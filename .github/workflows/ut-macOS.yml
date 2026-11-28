@@ -20,6 +20,30 @@ permissions:
 
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
+  # Branch experiment only: probe a stock Linux ARM runner without downloading
+  # Apple binaries, changing boot settings or loading experimental kernel code.
+  xnulinux-preflight:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Check xnulinux host requirements
+        shell: bash
+        run: node scripts/ci/xnulinux-preflight.mjs | tee "$RUNNER_TEMP/xnulinux-preflight.json"
+      - name: Test preflight verdicts
+        run: node --test scripts/ci/__tests__/xnulinux-preflight.test.mjs
+      - name: Upload host evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: xnulinux-preflight-${{ github.sha }}
+          path: ${{ runner.temp }}/xnulinux-preflight.json
+          if-no-files-found: error
+
   # Keep the required context on the tests themselves. One 8-core M4 runs the
   # entire suite, installs dependencies once, and requests one scarce Mac slot.
   # There is no upstream build job: prepared outputs are an optional cache.
