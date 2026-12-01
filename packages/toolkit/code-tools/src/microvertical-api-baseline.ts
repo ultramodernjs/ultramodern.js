@@ -315,6 +315,44 @@ const rootGroupExpression = (
     : undefined;
 };
 
+/** Follow only annotation receivers; metadata can contain unrelated API calls. */
+const endpointAnnotationReceiver = (
+  node: Expression,
+): Expression | undefined => {
+  if (
+    !t.isCallExpression(node) ||
+    !t.isMemberExpression(node.callee) ||
+    node.callee.computed ||
+    !t.isIdentifier(node.callee.property)
+  )
+    return undefined;
+  const method = node.callee.property.name;
+  return (method === 'annotate' || method === 'annotateMerge') &&
+    node.arguments.length === (method === 'annotate' ? 2 : 1) &&
+    node.arguments.every(argument => !t.isSpreadElement(argument))
+    ? node.callee.object
+    : undefined;
+};
+
+/** Keep the foundation endpoint in the root module that owns its schema. */
+const rootEndpointExpression = (
+  graph: ContractGraph,
+  expression: Expression | undefined,
+): Expression | undefined => {
+  const seen = new Set<Node>();
+  let node = expression;
+  while (node !== undefined && seen.size < 128) {
+    node = unwrapExpression(node);
+    if (seen.has(node)) return undefined;
+    seen.add(node);
+    const receiver = endpointAnnotationReceiver(node);
+    if (receiver !== undefined) node = receiver;
+    else if (t.isIdentifier(node)) node = rootGroupExpression(graph, node);
+    else return node;
+  }
+  return undefined;
+};
+
 /** The foundation group the exported foundation API composes, when exact. */
 const foundationGroup = (
   graph: ContractGraph,
@@ -338,7 +376,11 @@ const foundationGroup = (
     ['HttpApiGroup', 'make'],
     ['foundation'],
   );
-  const endpoint = exactCall(endpointExpression, ['HttpApiEndpoint', 'get'], 3);
+  const endpoint = exactCall(
+    rootEndpointExpression(graph, endpointExpression),
+    ['HttpApiEndpoint', 'get'],
+    3,
+  );
   const endpointOptions = objectLiteral(endpoint?.arguments[2]);
   const endpointProperties =
     endpointOptions === undefined
@@ -457,6 +499,7 @@ const routePathValue = (
 const reachableEndpoints = (
   graph: ContractGraph,
   declaration: VariableDeclaration | undefined,
+  effectClientPackage: string,
 ): readonly ReachableEndpoint[] | undefined => {
   const active = new Set<Node>();
   const endpoints: ReachableEndpoint[] = [];
@@ -491,16 +534,31 @@ const reachableEndpoints = (
         );
       }
       if (kind === 'endpoint') {
+        const receiver = endpointAnnotationReceiver(node);
+        if (receiver !== undefined)
+          return visit(receiver, module, 'endpoint', group);
         if (
           !t.isCallExpression(node) ||
-          node.arguments.length < 2 ||
-          node.arguments.length > 3
+          !t.isMemberExpression(node.callee) ||
+          node.callee.computed ||
+          !t.isIdentifier(node.callee.property)
         )
           return false;
-        const callee = accessPath(node.callee);
+        const methodName = node.callee.property.name;
+        if (node.arguments.length < 2 || node.arguments.length > 3)
+          return false;
+        const nativeBinding = graph.resolveReference(
+          module,
+          node.callee.object,
+        );
         const method =
-          callee?.length === 2 && callee[0] === 'HttpApiEndpoint'
-            ? verbs[callee[1]]
+          nativeBinding?.kind === 'external' &&
+          nativeBinding.name === 'HttpApiEndpoint' &&
+          [effectClientPackage, 'effect/http-api'].includes(
+            nativeBinding.specifier,
+          ) &&
+          Object.hasOwn(verbs, methodName)
+            ? verbs[methodName]
             : undefined;
         const name = stringLiteral(node.arguments[0]);
         const routePath = routePathValue(graph, module, node.arguments[1]);
@@ -902,6 +960,7 @@ const validateParsedContract = (
   const endpoints = reachableEndpoints(
     graph,
     exportedConst(sourceFile, `${exportStem}Api`),
+    expectation.effectClientPackage,
   );
   if (!endpoints)
     return 'MicroVertical root API must compose bounded native endpoint declarations without ambiguous identities';
