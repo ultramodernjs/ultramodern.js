@@ -1,8 +1,31 @@
 name: UltraModern Packed Release Acceptance
 
 on:
+  workflow_dispatch:
+    inputs:
+      diagnostic_producer_run_id:
+        description: Original producer run to replay without publication authority
+        required: true
+        type: string
+      diagnostic_producer_run_attempt:
+        description: Original producer attempt
+        required: true
+        type: string
+      diagnostic_bundle_artifact_id:
+        description: Immutable bundle artifact id from that producer
+        required: true
+        type: string
   workflow_call:
     inputs:
+      diagnostic_producer_run_id:
+        default: ''
+        type: string
+      diagnostic_producer_run_attempt:
+        default: ''
+        type: string
+      diagnostic_bundle_artifact_id:
+        default: ''
+        type: string
       required_renderer_features:
         default: false
         type: boolean
@@ -58,6 +81,12 @@ jobs:
       producer_run_identity: ${{ inputs.producer_run_identity }}
       release_source_commit: ${{ inputs.release_source_commit }}
     steps:
+      - name: Require an explicit invocation identity
+        if: inputs.producer_artifact_identity == '' && inputs.diagnostic_producer_run_id == '' && inputs.diagnostic_producer_run_attempt == '' && inputs.diagnostic_bundle_artifact_id == ''
+        run: |
+          echo "Diagnostic replay requires all three original producer identifiers." >&2
+          exit 1
+
       - name: Checkout acceptance runner
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,6 +122,7 @@ jobs:
         run: mise exec -- pnpm install --frozen-lockfile --ignore-scripts --filter @scripts/ultramodern-production-readiness --filter modern-js-monorepo --filter tests
 
       - name: Download immutable release bundle
+        if: inputs.diagnostic_producer_run_id == '' && inputs.diagnostic_producer_run_attempt == '' && inputs.diagnostic_bundle_artifact_id == ''
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           github-token: ${{ github.token }}
@@ -100,6 +130,57 @@ jobs:
           path: .modern/bleedingdev-publish
           repository: ${{ github.repository }}
           run-id: ${{ github.run_id }}
+
+      - name: Read diagnostic producer metadata
+        if: inputs.diagnostic_producer_run_id != '' || inputs.diagnostic_producer_run_attempt != '' || inputs.diagnostic_bundle_artifact_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCER_RUN: ${{ inputs.diagnostic_producer_run_id }}
+          PRODUCER_ATTEMPT: ${{ inputs.diagnostic_producer_run_attempt }}
+          BUNDLE_ARTIFACT: ${{ inputs.diagnostic_bundle_artifact_id }}
+        run: |
+          [[ "$PRODUCER_RUN" =~ ^[1-9][0-9]*$ && "$PRODUCER_ATTEMPT" =~ ^[1-9][0-9]*$ && "$BUNDLE_ARTIFACT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/ultramodern-release-acceptance.yml@$GITHUB_REF" ]]
+          mkdir -p "$RUNNER_TEMP/erp-runtime-diagnostics"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PRODUCER_RUN/attempts/$PRODUCER_ATTEMPT" > "$RUNNER_TEMP/erp-diagnostic-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BUNDLE_ARTIFACT" > "$RUNNER_TEMP/erp-diagnostic-artifact.json"
+
+      - name: Download diagnostic immutable bundle
+        if: inputs.diagnostic_producer_run_id != '' || inputs.diagnostic_producer_run_attempt != '' || inputs.diagnostic_bundle_artifact_id != ''
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          github-token: ${{ github.token }}
+          artifact-ids: ${{ inputs.diagnostic_bundle_artifact_id }}
+          merge-multiple: true
+          path: .modern/bleedingdev-publish
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.diagnostic_producer_run_id }}
+
+      - name: Authenticate diagnostic bundle and provenance
+        if: inputs.diagnostic_producer_run_id != '' || inputs.diagnostic_producer_run_attempt != '' || inputs.diagnostic_bundle_artifact_id != ''
+        id: diagnostic-producer
+        env:
+          PRODUCER_RUN: ${{ inputs.diagnostic_producer_run_id }}
+          PRODUCER_ATTEMPT: ${{ inputs.diagnostic_producer_run_attempt }}
+          BUNDLE_ARTIFACT: ${{ inputs.diagnostic_bundle_artifact_id }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import { diagnosticProducer } from './scripts/ultramodern-production-readiness/published-create-proof/acceptance-profile.mjs';
+          import { readReleaseManifest } from './scripts/ultramodern-publish/lib/source-create-proof/release-manifest.mjs';
+          const e = process.env;
+          const provenance = diagnosticProducer({
+            artifact: JSON.parse(fs.readFileSync(`${e.RUNNER_TEMP}/erp-diagnostic-artifact.json`)),
+            run: JSON.parse(fs.readFileSync(`${e.RUNNER_TEMP}/erp-diagnostic-run.json`)),
+            repository: e.GITHUB_REPOSITORY, runId: e.PRODUCER_RUN,
+            attempt: e.PRODUCER_ATTEMPT, artifactId: e.BUNDLE_ARTIFACT,
+            toolsCommit: e.GITHUB_SHA,
+            release: readReleaseManifest({manifestPath: e.BLEEDINGDEV_RELEASE_MANIFEST}),
+          });
+          fs.writeFileSync(`${e.RUNNER_TEMP}/erp-runtime-diagnostics/provenance.json`, JSON.stringify(provenance, null, 2));
+          fs.appendFileSync(e.GITHUB_OUTPUT, `run_identity=${provenance.runIdentity}\n`);
+          JS
 
       # Resolves the same browser-smoke runtime the acceptance profile uses and
       # reports its playwright version, so the cache key below comes from a
@@ -150,8 +231,14 @@ jobs:
           # 16-vCPU runner; installs keep the reviewed concurrency profile.
           BLEEDINGDEV_ACCEPT_BUILD_CONCURRENCY: '16'
           PRODUCER_RUN_IDENTITY: ${{ inputs.producer_run_identity }}
+          DIAGNOSTIC_RUN_IDENTITY: ${{ steps.diagnostic-producer.outputs.run_identity }}
           ACCEPTANCE_WORK_DIR: ${{ steps.acceptance-workspace.outputs.path }}
         run: |
+          if [[ -n "$DIAGNOSTIC_RUN_IDENTITY" ]]; then
+            export ULTRAMODERN_ERP_DIAGNOSTICS_DIR="$RUNNER_TEMP/erp-runtime-diagnostics"
+            PRODUCER_RUN_IDENTITY="$DIAGNOSTIC_RUN_IDENTITY"
+            BLEEDINGDEV_RELEASE_ACCEPTANCE_RECEIPT="$RUNNER_TEMP/erp-runtime-diagnostics/diagnostic-receipt.json"
+          fi
           node scripts/ultramodern-publish/run-release-acceptance.mjs \
             --manifest "$BLEEDINGDEV_RELEASE_MANIFEST" \
             --scale-profile erp-10 \
@@ -159,12 +246,31 @@ jobs:
             --run-identity "$PRODUCER_RUN_IDENTITY" \
             --work-dir "$ACCEPTANCE_WORK_DIR"
 
+      # Preserve portable dependency symlinks without letting the artifact
+      # globber follow cycles in a captured deployment.
+      - name: Pack diagnostic-only ERP evidence
+        if: always() && (inputs.diagnostic_producer_run_id != '' || inputs.diagnostic_producer_run_attempt != '' || inputs.diagnostic_bundle_artifact_id != '')
+        run: |
+          if [[ -d "$RUNNER_TEMP/erp-runtime-diagnostics" ]]; then
+            tar -czf "$RUNNER_TEMP/erp-runtime-diagnostics.tgz" -C "$RUNNER_TEMP" erp-runtime-diagnostics
+          fi
+
+      - name: Upload diagnostic-only ERP evidence
+        if: always() && (inputs.diagnostic_producer_run_id != '' || inputs.diagnostic_producer_run_attempt != '' || inputs.diagnostic_bundle_artifact_id != '')
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: erp-runtime-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/erp-runtime-diagnostics.tgz
+          include-hidden-files: true
+          retention-days: 3
+          if-no-files-found: error
+
       - name: Report CPU use of the ERP-10 acceptance
         if: always()
         run: node scripts/ci/cpu-usage.mjs report --out "$RUNNER_TEMP/cpu-erp.txt" --label "ERP-10 acceptance"
 
       - name: Upload failed ERP diagnostics
-        if: failure() && steps.erp-acceptance.outcome == 'failure'
+        if: failure() && steps.erp-acceptance.outcome == 'failure' && inputs.diagnostic_producer_run_id == '' && inputs.diagnostic_producer_run_attempt == '' && inputs.diagnostic_bundle_artifact_id == ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: erp-diagnostics-${{ inputs.producer_artifact_identity }}
@@ -182,6 +288,7 @@ jobs:
       # The ERP receipts the seal job binds the renderer rows to. The public
       # acceptance artifact is still written once, by `seal`.
       - name: Upload exact-artifact ERP receipts
+        if: inputs.producer_artifact_identity != '' && inputs.diagnostic_producer_run_id == '' && inputs.diagnostic_producer_run_attempt == '' && inputs.diagnostic_bundle_artifact_id == ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ env.BLEEDINGDEV_RELEASE_ERP_RECEIPTS_ARTIFACT }}-${{ inputs.producer_artifact_identity }}
@@ -197,7 +304,7 @@ jobs:
   # the bundle, concurrently with the ERP leg above.
   renderer-features:
     name: Exact-bundle installed renderer features
-    if: inputs.required_renderer_features
+    if: inputs.producer_artifact_identity != '' && (inputs.diagnostic_producer_run_id == '' && inputs.diagnostic_producer_run_attempt == '' && inputs.diagnostic_bundle_artifact_id == '') && inputs.required_renderer_features
     # Feature proofs validate a job-owned RUNNER_TEMP on GitHub or Depot GHA.
     runs-on: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 180
@@ -340,6 +447,8 @@ jobs:
     # required, and been skipped exactly when they were not. A failed or
     # unexpectedly skipped leg never reaches a receipt.
     if: >-
+      inputs.producer_artifact_identity != '' &&
+      (inputs.diagnostic_producer_run_id == '' && inputs.diagnostic_producer_run_attempt == '' && inputs.diagnostic_bundle_artifact_id == '') &&
       always() && cancelled() == false &&
       needs.accept-release.result == 'success' &&
       needs.renderer-features.result == (inputs.required_renderer_features && 'success' || 'skipped')

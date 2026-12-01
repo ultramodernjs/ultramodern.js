@@ -11,6 +11,7 @@ import { readSmokeContract } from '../browser-smoke/contract.mjs';
 import { createSmokeTargets } from '../browser-smoke/targets.mjs';
 import {
   assembleOperationalEvidence,
+  captureDiagnosticLog,
   captureOperationalBaseline,
   proveOperationalTarget,
 } from '../operational-independence.mjs';
@@ -112,6 +113,170 @@ const forbiddenDefaultOffRscDependencies = Object.freeze([
   'react-server-dom-rspack',
   'rsbuild-plugin-rsc',
 ]);
+
+// This validates a diagnostic replay, never publication or receipt authority.
+function diagnosticProducer({
+  artifact,
+  run,
+  repository,
+  runId,
+  attempt,
+  artifactId,
+  release,
+  toolsCommit,
+}) {
+  for (const value of [runId, attempt, artifactId])
+    if (!/^[1-9][0-9]*$/u.test(String(value)))
+      throw new Error(
+        'Diagnostic producer identifiers must be positive integers',
+      );
+  if (
+    String(artifact.id) !== String(artifactId) ||
+    artifact.expired !== false ||
+    artifact.name !==
+      `bleedingdev-release-bundle-run-${runId}-attempt-${attempt}` ||
+    String(artifact.workflow_run?.id) !== String(runId) ||
+    String(run.id) !== String(runId) ||
+    run.run_attempt !== Number(attempt) ||
+    run.path !== '.github/workflows/publish-bleedingdev.yml' ||
+    run.event !== 'workflow_dispatch' ||
+    run.head_branch !== 'main-ultramodern' ||
+    run.status !== 'completed' ||
+    run.repository?.full_name !== repository ||
+    run.head_repository?.full_name !== repository ||
+    artifact.workflow_run?.repository_id !== run.repository?.id ||
+    artifact.workflow_run?.head_repository_id !== run.repository?.id ||
+    artifact.workflow_run?.head_branch !== run.head_branch ||
+    artifact.workflow_run?.head_sha !== run.head_sha ||
+    release.source.repository !== repository ||
+    release.source.commit !== run.head_sha ||
+    !/^[a-f0-9]{40}$/u.test(toolsCommit)
+  )
+    throw new Error('Diagnostic bundle does not match its original producer');
+  return {
+    kind: 'erp-diagnostic-replay',
+    producerRunId: String(runId),
+    producerAttempt: String(attempt),
+    artifactId: String(artifactId),
+    sourceCommit: run.head_sha,
+    toolsCommit,
+    manifestSha256: release.manifestSha256,
+    runIdentity: `github:${repository}:run:${runId}:attempt:${attempt}`,
+  };
+}
+
+function installDiagnosticObserver(projectDir) {
+  if (!process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR) return;
+  const filename = path.join(
+    projectDir,
+    'verticals/inventory/src/modern.runtime.ts',
+  );
+  const source = fs.readFileSync(filename, 'utf8');
+  const ast = parseSync(source, {
+    babelrc: false,
+    configFile: false,
+    filename,
+    parserOpts: { plugins: ['typescript'] },
+  });
+  let inserted = 0;
+  traverse(ast, {
+    CallExpression(call) {
+      if (
+        !types.isIdentifier(call.node.callee, { name: 'defineRuntimeConfig' })
+      )
+        return;
+      const config = call.node.arguments[0];
+      if (!types.isObjectExpression(config))
+        throw new Error('Diagnostic fixture runtime config must be an object');
+      if (
+        config.properties.some(property =>
+          isNamedObjectProperty(property, 'plugins'),
+        )
+      )
+        throw new Error(
+          'Diagnostic inventory fixture unexpectedly declares plugins',
+        );
+      config.properties.push(
+        types.objectProperty(
+          types.identifier('plugins'),
+          types.arrayExpression([types.identifier('erpDiagnosticObserver')]),
+        ),
+      );
+      inserted += 1;
+    },
+  });
+  if (inserted !== 1)
+    throw new Error('Diagnostic fixture requires one runtime config');
+  ast.program.body.unshift(
+    types.importDeclaration(
+      [types.importDefaultSpecifier(types.identifier('erpDiagnosticObserver'))],
+      types.stringLiteral('./erp-render-diagnostics'),
+    ),
+  );
+  const result = transformFromAstSync(ast, source, {
+    babelrc: false,
+    configFile: false,
+    filename,
+  });
+  if (typeof result?.code !== 'string')
+    throw new Error('Diagnostic fixture runtime transform failed');
+  fs.writeFileSync(filename, result.code);
+  fs.writeFileSync(
+    path.join(path.dirname(filename), 'erp-render-diagnostics.ts'),
+    diagnosticObserverSource(),
+  );
+}
+
+function diagnosticObserverSource() {
+  return String.raw`import type { RuntimePlugin } from '@modern-js/runtime';
+import { getRouterRuntimeState, getRouterServerSnapshot } from '@modern-js/runtime-extensions/router-state';
+const clean = (value: string, limit: number) => value
+  .replace(/\bhttps?:\/\/\S+/giu, '[URL omitted]')
+  .replace(/"([^"\n]*(?:token|secret|password|authorization|cookie)[^"\n]*)"\s*:\s*"(?:\\.|[^"\\])*"/giu, '"$1":"[REDACTED]"')
+  .replace(/\b(?:cookie|set-cookie)\s*:[^\n]*/giu, 'Cookie: [REDACTED]')
+  .replace(/\b(authorization\s*:\s*(?:bearer\s+)?)[^\s,\n]+/giu, '$1[REDACTED]')
+  .replace(/\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|AUTHORIZATION|COOKIE)[A-Z0-9_]*)\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s,\n]+)/giu, '$1=[REDACTED]')
+  .slice(0, limit);
+// Keep both native modes observational: no root, assets, template, or stream transforms.
+export default {
+  name: 'erp-diagnostic-observer',
+  setup(api) {
+    const observe = (
+      render: Parameters<Parameters<typeof api.extendStringSSRCollectors>[0]>[0]['render'],
+    ): ReturnType<Parameters<typeof api.extendStreamSSR>[0]> => {
+      const snapshot = getRouterServerSnapshot(render.runtimeContext);
+      const state = getRouterRuntimeState(render.runtimeContext);
+      const resource = render.resource;
+      const template = resource && 'htmlTemplate' in resource && typeof resource.htmlTemplate === 'string'
+        ? resource.htmlTemplate : '';
+      const report = (event: string, value: Record<string, unknown>) =>
+        console.error('[erp-render-diagnostic]', JSON.stringify({ event, ...value }));
+      report('prepared', {
+        mode: render.mode, routerPresent: state?.instance !== undefined,
+        matchedRouteIds: snapshot?.matchedRouteIds, statusCode: snapshot?.statusCode,
+        errorRouteIds: Object.keys(snapshot?.errors ?? {}),
+        templateHasPlaceholder: template.includes('<!--<?- html ?>-->'),
+      });
+      return {
+        completedBody(html, info) {
+          report('body', { phase: info.phase, length: html.length, hasMarker: html.includes('data-build-marker=') });
+          return html;
+        },
+        onTerminal(terminal) {
+          report('terminal', {
+            status: terminal.status,
+            ...('error' in terminal && terminal.error instanceof Error
+              ? { error: clean(terminal.error.stack ?? terminal.error.message, 4096) } : {}),
+          });
+        },
+      };
+    };
+    api.extendStringSSRCollectors(({ render }) => ({ ...observe(render), effect() {} }));
+    api.extendStreamSSR(render => observe(render));
+  },
+} satisfies RuntimePlugin;
+`;
+}
 
 function assertDefaultOffRscInstall(projectDir, closureIdentities) {
   const forbiddenDependencies = forbiddenDefaultOffRscDependencies.filter(
@@ -1124,6 +1289,7 @@ async function acceptBuiltWorkspace({
       // such as clone-backed agent skills. Snapshot only after lifecycle
       // scripts and the full workspace check have completed so the exact
       // committed source built below is clean and promotable.
+      installDiagnosticObserver(projectDir);
       applicationSourceRevision = snapshotAcceptanceWorkspaceSource(
         projectDir,
         packageManagerEnv,
@@ -1173,6 +1339,17 @@ async function acceptBuiltWorkspace({
   });
   if (!nodeRuntimeReport || typeof nodeRuntimeReport !== 'object') {
     throw new Error('Node runtime acceptance did not produce a report');
+  }
+  if (process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR) {
+    const log = path.join(nodeRuntimeReport.artifactDir, 'inventory-serve.log');
+    captureDiagnosticLog(
+      log,
+      path.join(
+        process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR,
+        'C0-node',
+        'inventory-serve.log',
+      ),
+    );
   }
   runtimeReports.set('node', nodeRuntimeReport);
 
@@ -1507,7 +1684,10 @@ export {
   createAcceptanceRuntimeContext,
   createOperationalIndependenceCommit,
   createRuntimeArtifactBinding,
+  diagnosticObserverSource,
+  diagnosticProducer,
   inheritedPlaywrightBrowsersPath,
+  installDiagnosticObserver,
   operationalIndependenceIds,
   requiredPnpmCommands,
   reserveAcceptanceSmokePorts,

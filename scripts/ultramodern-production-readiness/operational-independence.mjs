@@ -22,6 +22,7 @@ import {
   parseMaybeJson,
   waitForTarget,
 } from './browser-smoke/http-validate.mjs';
+import { boundFailureEvidence } from './browser-smoke/log-tail.mjs';
 import { bindContractToExpectedReleaseIdentities } from './browser-smoke/runtime-evidence.mjs';
 import {
   createSmokeTargets,
@@ -1252,6 +1253,11 @@ async function runNodeServedBehavior({
       projectDir: workspace,
       servers,
       startup,
+      ...(operationalDiagnosticDirectory(workspace)
+        ? {
+            fetchImpl: diagnosticFetch(changedTarget, artifactDir),
+          }
+        : {}),
     });
     result = await verifyServedBehavior({
       app: changedTarget.app,
@@ -1721,12 +1727,184 @@ function captureOperationalBaseline({
   assertCleanGitWorkspace(root, revision, `${target} C0 build`, env);
   assertBaselineBuildCoverage(root, target);
   const apps = readTopologyApps(root, ids);
+  const diagnosticDir = operationalDiagnosticDirectory(root);
+  if (diagnosticDir)
+    captureRuntimeDiagnostic({
+      workspace: root,
+      app: apps.changed,
+      directory: diagnosticDir,
+      phase: `C0-${target}`,
+    });
   return {
     target,
     workspace: root,
     revision,
     apps,
     outputs: captureApps(root, apps, target),
+  };
+}
+
+function operationalDiagnosticDirectory(workspace) {
+  const directory = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+  if (!directory) return undefined;
+  const temporary = process.env.RUNNER_TEMP;
+  if (
+    !temporary ||
+    !path.isAbsolute(directory) ||
+    !isPathInside(fs.realpathSync(temporary), path.resolve(directory)) ||
+    path.resolve(directory) === fs.realpathSync(temporary) ||
+    isPathInside(workspace, path.resolve(directory))
+  )
+    throw new Error(
+      'ERP diagnostics must use a dedicated runner temporary directory',
+    );
+  fs.mkdirSync(directory, { recursive: true });
+  if (!isPathInside(fs.realpathSync(temporary), fs.realpathSync(directory)))
+    throw new Error(
+      'ERP diagnostic directory escapes runner temporary ownership',
+    );
+  return directory;
+}
+
+function captureDiagnosticLog(source, destination) {
+  const text = fs
+    .readFileSync(source, 'utf8')
+    .replace(/\bhttps?:\/\/\S+/giu, '[URL omitted]')
+    .replace(/\b(?:cookie|set-cookie)\s*:[^\n]*/giu, 'Cookie: [REDACTED]');
+  fs.writeFileSync(destination, boundFailureEvidence(text, 65_536));
+}
+
+function captureRuntimeDiagnostic({ workspace, app, directory, phase }) {
+  const source = path.join(workspace, app.path);
+  const destination = path.join(directory, phase);
+  const output = path.join(source, '.output');
+  const owner = fs.realpathSync(path.dirname(workspace));
+  const omitted = [];
+  const links = [];
+  const copied = new Map();
+  const excluded = name =>
+    name.startsWith('.env') ||
+    ['.npmrc', '.pnpmrc', '.cache', '.git'].includes(name);
+  fs.mkdirSync(destination, { recursive: true });
+  const copy = (filename, target) => {
+    const base = path.basename(filename);
+    if (excluded(base)) {
+      omitted.push(path.relative(output, filename));
+      return;
+    }
+    const real = fs.realpathSync(filename);
+    if (!isPathInside(owner, real))
+      throw new Error(
+        'Diagnostic runtime dependency escapes the owned fixture',
+      );
+    if (path.relative(owner, real).split(path.sep).some(excluded)) {
+      omitted.push(path.relative(output, filename));
+      return;
+    }
+    if (fs.lstatSync(filename).isSymbolicLink())
+      links.push({
+        path: path.relative(output, filename),
+        originalTarget: fs.readlinkSync(filename),
+      });
+    if (copied.has(real)) {
+      fs.symlinkSync(
+        path.relative(path.dirname(target), copied.get(real)) || '.',
+        target,
+      );
+      return;
+    }
+    copied.set(real, target);
+    const stat = fs.statSync(filename);
+    if (stat.isDirectory()) {
+      fs.mkdirSync(target, { recursive: true });
+      for (const name of fs.readdirSync(filename).sort())
+        copy(path.join(filename, name), path.join(target, name));
+    } else if (stat.isFile()) fs.copyFileSync(filename, target);
+    else throw new Error('Unsupported diagnostic runtime entry');
+  };
+  copy(output, path.join(destination, 'output'));
+  for (const relative of [
+    'package.json',
+    'modern.config.ts',
+    'src/modern.runtime.ts',
+    'src/erp-render-diagnostics.ts',
+    'src/routes/layout.tsx',
+    'src/routes/[lang]/page.tsx',
+  ]) {
+    const filename = path.join(source, relative);
+    if (!fs.existsSync(filename)) continue;
+    if (!isPathInside(owner, fs.realpathSync(filename)))
+      throw new Error('Diagnostic source escapes the owned fixture');
+    const target = path.join(destination, 'source', relative);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(filename, target);
+  }
+  writeEvidence(path.join(destination, 'snapshot.json'), {
+    kind: 'erp-runtime-diagnostic',
+    phase,
+    appId: app.id,
+    omitted,
+    materializedLinks: links,
+    output: createTreeSnapshot(path.join(destination, 'output')),
+  });
+}
+
+function diagnosticResponseStructure(body) {
+  const scripts = [
+    ...body.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu),
+  ];
+  let ssr;
+  for (const match of scripts) {
+    const payload = /id=["']__MODERN_SSR_DATA__["']/u.test(match[0])
+      ? match[1]
+      : match[1].match(/^\s*window\._SSR_DATA\s*=\s*([\s\S]*?)\s*;?\s*$/u)?.[1];
+    if (!payload || payload.length > 1_048_576) continue;
+    try {
+      const data = JSON.parse(payload);
+      ssr = {
+        mode: ['string', 'stream'].includes(data.mode) ? data.mode : 'unknown',
+        renderLevel: [0, 2].includes(data.renderLevel)
+          ? data.renderLevel
+          : 'unknown',
+      };
+    } catch {}
+  }
+  const inert = body.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/giu, '');
+  return {
+    byteLength: Buffer.byteLength(body),
+    sha256: sha256(Buffer.from(body)),
+    hasBuildMarker: extractUiMarker(body) !== undefined,
+    scriptCount: scripts.length,
+    // Tags only: never copy attributes, text, initialData, or executable scripts.
+    tags: Object.fromEntries(
+      ['html', 'body', 'div', 'main', 'template', 'title'].map(tag => [
+        tag,
+        [
+          ...inert.matchAll(
+            /<\/?([a-z][a-z0-9:-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*>/giu,
+          ),
+        ].filter(match => match[1].toLowerCase() === tag).length,
+      ]),
+    ),
+    ...(ssr ? { ssr } : {}),
+  };
+}
+
+function diagnosticFetch(target, artifactDir, fetchImpl = fetch) {
+  return async (url, options) => {
+    const response = await fetchImpl(url, options);
+    if (url === joinUrl(target.baseUrl, target.routes.ssr)) {
+      try {
+        writeEvidence(path.join(artifactDir, 'failed-response.json'), {
+          status: response.status,
+          structure: diagnosticResponseStructure(await response.clone().text()),
+        });
+      } catch {
+        // Observation cannot replace the response or native readiness failure.
+        console.error('ERP response diagnostic collection failed');
+      }
+    }
+    return response;
   };
 }
 
@@ -1779,6 +1957,7 @@ async function proveOperationalTarget({
   const runtimeArtifactDir = fs.mkdtempSync(
     path.join(os.tmpdir(), 'ultramodern-operational-runtime-'),
   );
+  const diagnosticDir = operationalDiagnosticDirectory(workspace);
   let proof;
   let failure;
   try {
@@ -1846,6 +2025,45 @@ async function proveOperationalTarget({
     };
   } catch (error) {
     failure = error;
+    if (diagnosticDir) {
+      try {
+        fs.mkdirSync(path.join(diagnosticDir, `C1-${target}`), {
+          recursive: true,
+        });
+        for (const filename of fs
+          .readdirSync(runtimeArtifactDir)
+          .filter(name => name.endsWith('.log'))) {
+          captureDiagnosticLog(
+            path.join(runtimeArtifactDir, filename),
+            path.join(diagnosticDir, `C1-${target}`, filename),
+          );
+        }
+        if (target === 'node') {
+          // Servers are already stopped; capture the failed response inside
+          // runNodeServedBehavior instead of requesting a different deployment.
+          const responseFile = path.join(
+            runtimeArtifactDir,
+            'failed-response.json',
+          );
+          if (fs.existsSync(responseFile))
+            fs.copyFileSync(
+              responseFile,
+              path.join(diagnosticDir, `C1-${target}`, 'response.json'),
+            );
+        }
+        captureRuntimeDiagnostic({
+          workspace,
+          app: apps.changed,
+          directory: diagnosticDir,
+          phase: `C1-${target}`,
+        });
+      } catch (diagnosticError) {
+        console.error(
+          'ERP diagnostic capture failed:',
+          boundFailureEvidence(diagnosticError.message, 512),
+        );
+      }
+    }
   } finally {
     fs.rmSync(runtimeArtifactDir, { recursive: true, force: true });
     try {
@@ -1913,10 +2131,14 @@ export {
   assertChangedPathsOwnedBy,
   assertCrossTargetIdentity,
   canonicalSerialize,
+  captureDiagnosticLog,
   captureOperationalBaseline,
+  captureRuntimeDiagnostic,
   compareTargetSnapshots,
   createBuildCommand,
   createOperationalProcessEnv,
+  diagnosticFetch,
+  diagnosticResponseStructure,
   digestCanonical,
   operationalSourceRevisions,
   proveOperationalTarget,
