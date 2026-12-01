@@ -26,7 +26,11 @@ export const sidecarProfiles = Object.freeze({
     publishBefore: sidecarPublishBefore,
   }),
   'mf-cohort': Object.freeze({
-    qualificationDependencies: Object.freeze({ webpack: '5.112.2' }),
+    // Qualify the framework's reviewed compiler, not npm's floating peer choice.
+    qualificationDependencies: Object.freeze({
+      '@rspack/core': '2.3.3',
+      webpack: '5.112.2',
+    }),
     recipeIds: Object.freeze([
       'mf-bridge-react',
       'mf-cli',
