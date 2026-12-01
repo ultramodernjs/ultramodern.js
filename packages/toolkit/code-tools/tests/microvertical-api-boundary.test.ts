@@ -1651,6 +1651,261 @@ test('accepts Effect combinators that add no endpoints, and applies prefix', () 
   ).toBeUndefined();
 });
 
+describe('native endpoint annotations', () => {
+  const endpoint = `HttpApiEndpoint.post('execute', '/catalog/search', { success: Schema.String })`;
+  const annotation = `Context.Service<{ readonly label: string }>('CatalogAnnotation')`;
+  const source = (
+    declarations: string,
+    expression: string,
+  ) => `import { HttpApi, HttpApiEndpoint, HttpApiGroup } from 'effect/http-api';
+import { Context, Schema } from 'effect';
+const CatalogAnnotation = ${annotation};
+${declarations}
+export const catalogSearchApi = HttpApi.make('CatalogSearchApi').add(
+  HttpApiGroup.make('catalogSearch').add(${expression})
+    .annotateEndpoints(CatalogAnnotation, { label: 'group endpoints' })
+    .annotateEndpointsMerge(Context.make(CatalogAnnotation, { label: 'group merge' }))
+    .prefix('/search')
+    .annotate(CatalogAnnotation, { label: 'group' }),
+).annotate(CatalogAnnotation, { label: 'api' })
+  .annotateMerge(Context.make(CatalogAnnotation, { label: 'api merge' }));`;
+  const check = (searchSource: string, route = '/search/catalog/search') => {
+    write(
+      path.join(root, 'verticals/catalog/shared/apis/catalog-search.ts'),
+      searchSource,
+    );
+    return validate(
+      contract
+        .replace(
+          'export const catalogApi =',
+          `import { catalogSearchApi } from './apis/catalog-search.ts';
+export const catalogApi =`,
+        )
+        .replace(
+          '.addHttpApi(catalogFoundationApi);',
+          '.addHttpApi(catalogFoundationApi).addHttpApi(catalogSearchApi);',
+        )
+        .replace(
+          'readiness: createMicroVerticalOperationContext',
+          `execute: createMicroVerticalOperationContext({method: 'POST', operationId: 'CatalogApi:catalogSearch:execute', routePath: '${route}'}), readiness: createMicroVerticalOperationContext`,
+        )
+        .replace(
+          `readinessPath: '/catalog-api/catalog/readiness' } as const;`,
+          `readinessPath: '/catalog-api/catalog/readiness', searchPath: '/catalog-api${route}' } as const;`,
+        ),
+    );
+  };
+
+  test.each(['effect/http-api', '@modern-js/bff-effect/effect-client'])(
+    'follows annotation receivers and local aliases imported from %s',
+    packageName => {
+      for (const [declarations, expression] of [
+        ['', `${endpoint}.annotate(CatalogAnnotation, { label: 'endpoint' })`],
+        [
+          '',
+          `${endpoint}.annotateMerge(Context.make(CatalogAnnotation, { label: 'merge' }))`,
+        ],
+        [
+          '',
+          `${endpoint}.annotate(HttpApi.SuccessParseOptions, { onExcessProperty: 'error' }).annotateMerge(Context.make(CatalogAnnotation, { label: 'merge' })).annotate(CatalogAnnotation, { label: 'override' })`,
+        ],
+        [
+          `const base = ${endpoint};
+const annotated = base.annotate(CatalogAnnotation, { label: 'alias' });
+const merged = annotated.annotateMerge(Context.make(CatalogAnnotation, { label: 'merge' }));
+const alias = merged;`,
+          `alias.annotate(CatalogAnnotation, { label: 'last' })`,
+        ],
+      ] satisfies [string, string][]) {
+        const searchSource = source(declarations, expression).replace(
+          "'effect/http-api'",
+          `'${packageName}'`,
+        );
+        expect(check(searchSource), expression).toBeUndefined();
+        expect(
+          check(searchSource, '/search/catalog/other'),
+          expression,
+        ).toContain('operation map');
+      }
+    },
+  );
+
+  test('accepts native annotations on the exact readiness foundation endpoint', () => {
+    const readiness = `HttpApiEndpoint.get('readiness', '/catalog/readiness', { success: catalogReadinessSchema })`;
+    const annotated = `${readiness}.annotate(CatalogAnnotation, { label: 'foundation' }).annotateMerge(Context.make(CatalogAnnotation, { label: 'merged' }))`;
+    const foundationSource = contract.replace(
+      'export const catalogMarkerSchema',
+      `import { Context } from 'effect';
+const CatalogAnnotation = ${annotation};
+export const catalogMarkerSchema`,
+    );
+    for (const expression of [
+      `${readiness}.annotate(CatalogAnnotation, { label: 'foundation' })`,
+      `${readiness}.annotateMerge(Context.make(CatalogAnnotation, { label: 'merged' }))`,
+      annotated,
+      'readinessAlias',
+      `${readiness}.annotate(Context.Service<typeof decoy>('EndpointAnnotation'), ${endpoint})`,
+    ]) {
+      const source = foundationSource.replace(readiness, expression).replace(
+        'export const catalogFoundationApi',
+        `const decoy = ${endpoint};
+const readinessEndpoint = ${annotated};
+const readinessAlias = readinessEndpoint.annotateMerge(Context.empty());
+export const catalogFoundationApi`,
+      );
+      expect(validate(source), expression).toBeUndefined();
+    }
+    for (const invalid of [
+      annotated.replace("'readiness',", "'notReadiness',"),
+      annotated.replace("'/catalog/readiness'", "'/catalog/other'"),
+      annotated.replace('HttpApiEndpoint.get', 'HttpApiEndpoint.post'),
+      annotated.replace(
+        'success: catalogReadinessSchema',
+        'success: Schema.String',
+      ),
+      annotated.replace(
+        'success: catalogReadinessSchema',
+        'success: catalogReadinessSchema, payload: Schema.String',
+      ),
+      `${readiness}.annotate(CatalogAnnotation)`,
+      `${readiness}.annotateMerge({}, {})`,
+      `${readiness}.decorate(CatalogAnnotation, {})`,
+      'cycle',
+      `${readiness}${'.annotateMerge(Context.empty())'.repeat(140)}`,
+    ]) {
+      const source = foundationSource
+        .replace(readiness, invalid)
+        .replace(
+          'export const catalogFoundationApi',
+          'const cycle = cycle.annotateMerge(Context.empty());\nexport const catalogFoundationApi',
+        );
+      expect(validate(source), invalid).toContain('exact readiness endpoint');
+    }
+  });
+
+  test('requires a native constructor binding behind annotation receivers', () => {
+    const searchSource = source(
+      '',
+      `${endpoint}.annotate(CatalogAnnotation, { label: 'endpoint' })`,
+    );
+    for (const packageName of [
+      'effect/http-api',
+      '@modern-js/bff-effect/effect-client',
+    ]) {
+      const nativeSource = searchSource.replace(
+        "'effect/http-api'",
+        `'${packageName}'`,
+      );
+      expect(
+        check(
+          nativeSource
+            .replace(
+              'HttpApi, HttpApiEndpoint, HttpApiGroup',
+              'HttpApi, HttpApiEndpoint as Endpoint, HttpApiGroup',
+            )
+            .replace('HttpApiEndpoint.post', 'Endpoint.post'),
+        ),
+      ).toBeUndefined();
+      expect(
+        check(
+          nativeSource
+            .replace(
+              'HttpApi, HttpApiEndpoint, HttpApiGroup',
+              'HttpApi, HttpApiGroup',
+            )
+            .replace(
+              'import { Context, Schema }',
+              `import * as Native from '${packageName}';
+import { Context, Schema }`,
+            )
+            .replace('HttpApiEndpoint.post', 'Native.HttpApiEndpoint.post'),
+        ),
+      ).toBeUndefined();
+    }
+    for (const nonNative of [
+      `import { HttpApiEndpoint } from './decoy.ts';`,
+      `import { HttpApiEndpoint } from 'not-effect/http-api';`,
+      `import type { HttpApiEndpoint } from 'effect/http-api';`,
+      `const HttpApiEndpoint = { post: (...args) => ({ annotate: () => args }) };`,
+    ]) {
+      write(
+        path.join(root, 'verticals/catalog/shared/apis/decoy.ts'),
+        `export const HttpApiEndpoint = { post: (...args) => ({ annotate: () => args }) };`,
+      );
+      const nonNativeSource = searchSource
+        .replace(
+          'HttpApi, HttpApiEndpoint, HttpApiGroup',
+          'HttpApi, HttpApiGroup',
+        )
+        .replace(
+          'const CatalogAnnotation =',
+          `${nonNative}
+const CatalogAnnotation =`,
+        );
+      expect(check(nonNativeSource), nonNative).toContain(
+        'bounded native endpoint declarations',
+      );
+    }
+  });
+
+  test('does not discover endpoint calls inside annotation metadata', () => {
+    const decoy = `HttpApiEndpoint.post('decoy', '/catalog/decoy', { success: Schema.String })`;
+    const searchSource = source(
+      `const decoy = ${decoy};
+const EndpointAnnotation = Context.Service<typeof decoy>('EndpointAnnotation');`,
+      `${endpoint}.annotate(EndpointAnnotation, ${decoy}).annotateMerge(Context.make(EndpointAnnotation, ${decoy}))`,
+    );
+    expect(check(searchSource)).toBeUndefined();
+    expect(check(searchSource, '/search/catalog/decoy')).toContain(
+      'operation map',
+    );
+  });
+
+  test('rejects invalid receivers, combinators, arities and duplicate identities', () => {
+    for (const expression of [
+      `${endpoint}.annotate(CatalogAnnotation)`,
+      `${endpoint}.annotate(CatalogAnnotation, {}, {})`,
+      `${endpoint}.annotateMerge()`,
+      `${endpoint}.annotateMerge({}, {})`,
+      `${endpoint}.annotate(...keys, {})`,
+      `${endpoint}.annotateMerge(...contexts)`,
+      `${endpoint}.decorate(CatalogAnnotation, {})`,
+      `${endpoint.replace('.post(', '.constructor(')}.annotateMerge(Context.empty())`,
+      `${endpoint.replace('HttpApiEndpoint.post', 'HttpApiEndpoint.shadow.post')}.annotateMerge(Context.empty())`,
+      `unknownEndpoint.annotate(CatalogAnnotation, {})`,
+      `makeEndpoint().annotateMerge(Context.empty())`,
+      `${endpoint}.annotate(CatalogAnnotation, {}), ${endpoint}.annotateMerge(Context.empty())`,
+    ]) {
+      expect(check(source('', expression)), expression).toContain(
+        'bounded native endpoint declarations',
+      );
+    }
+    expect(
+      check(
+        source('const a = b; const b = a.annotateMerge(Context.empty());', 'a'),
+      ),
+    ).toContain('bounded native endpoint declarations');
+    expect(
+      check(
+        source(
+          `const base = ${endpoint}; base.annotations = Context.empty();`,
+          'base.annotateMerge(Context.empty())',
+        ),
+      ),
+    ).toContain('bounded native endpoint declarations');
+    const nested = `${endpoint}${'.annotateMerge(Context.empty())'.repeat(140)}`;
+    expect(check(source('', nested))).toContain(
+      'bounded native endpoint declarations',
+    );
+    const wide = Array.from({ length: 2050 }, (_, index) =>
+      endpoint.replace("'execute'", `'execute${index}'`),
+    ).join(', ');
+    expect(check(source('', wide))).toContain(
+      'bounded native endpoint declarations',
+    );
+  });
+});
+
 test('accepts a root API annotated with parse options', () => {
   const rootApi = `export const catalogApi = HttpApi.make('CatalogApi').addHttpApi(catalogFoundationApi);`;
   expect(

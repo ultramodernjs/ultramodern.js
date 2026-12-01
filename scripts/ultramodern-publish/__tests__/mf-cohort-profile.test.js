@@ -26,7 +26,10 @@ test('closed MF cohort covers all 14 exact corrected identities and singleton pr
       .peerDependencies,
     { webpack: '^5.112.2' },
   );
-  assert.deepEqual(profile.qualificationDependencies, { webpack: '5.112.2' });
+  assert.deepEqual(profile.qualificationDependencies, {
+    '@rspack/core': '2.3.3',
+    webpack: '5.112.2',
+  });
   assert.equal(profile.recipeIds.length, 14);
   assert.equal(new Set(profile.recipeIds).size, 14);
   const packages = readSidecarBundleInputs('mf-cohort');
@@ -127,4 +130,26 @@ test('Modern.js config types activate the qualified recipe and preserve every ca
  export type { ModuleFederationRuntimePlugin } from '@module-federation/enhanced/runtime';
 `,
   );
+});
+
+test('MF qualification uses the framework locked Rspack compiler as a direct input', async () => {
+  const { sidecarProfile } = await import('../sidecar-profiles.mjs');
+  const profile = sidecarProfile('mf-cohort');
+  const { parsePnpmLockfile } = await import(
+    '../../lib/parse-pnpm-lockfile.mjs'
+  );
+  const lock = parsePnpmLockfile(
+    fs.readFileSync(
+      new URL('../../../pnpm-lock.yaml', `file://${__filename}`),
+      'utf8',
+    ),
+  );
+  const framework = lock.importers['packages/solutions/app-tools-extensions'];
+  const rsbuildVersion = framework.devDependencies['@rsbuild/core'].version;
+  const rsbuild = lock.snapshots[`@rsbuild/core@${rsbuildVersion}`];
+  const rspackVersion = rsbuild.dependencies['@rspack/core'];
+  const qualified = profile.qualificationDependencies['@rspack/core'];
+  assert.equal(qualified, rspackVersion.split('(')[0]);
+  assert(Object.hasOwn(lock.packages, `@rspack/core@${qualified}`));
+  assert(Object.hasOwn(lock.snapshots, `@rspack/core@${rspackVersion}`));
 });

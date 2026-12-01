@@ -181,3 +181,38 @@ test('only the two ERP coordinator steps receive the dedicated read token', () =
   );
   assert.doesNotMatch(publish, /SUPPORT_ARTIFACT_GITHUB_TOKEN/u);
 });
+
+test('every release support admission invocation receives a step-scoped read token', () => {
+  const cases = [
+    ['native-compatibility.yml', 1],
+    ['publish-bleedingdev.yml', 3],
+  ];
+  for (const [filename, expectedCount] of cases) {
+    const workflow = parse(
+      fs.readFileSync(
+        new URL(`../../../.github/workflows/${filename}`, import.meta.url),
+        'utf8',
+      ),
+    );
+    assert.equal(workflow.env?.GH_TOKEN, undefined, filename);
+    const recipients = [];
+    for (const job of Object.values(workflow.jobs)) {
+      assert.equal(job.env?.GH_TOKEN, undefined, filename);
+      for (const step of job.steps ?? []) {
+        if (
+          !/ultramodern:prepare-bleedingdev-publish|scripts\/ultramodern-publish\/prepare-bleedingdev-packages\.mjs/u.test(
+            step.run ?? '',
+          )
+        )
+          continue;
+        recipients.push(step);
+        assert.match(
+          step.env?.GH_TOKEN ?? '',
+          /^\$\{\{ github\.token \}\}$/u,
+          `${filename}: ${step.name}`,
+        );
+      }
+    }
+    assert.equal(recipients.length, expectedCount, filename);
+  }
+});
