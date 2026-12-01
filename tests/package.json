@@ -26,7 +26,7 @@
     "@scripts/rstest-config": "workspace:*",
     "@swc/core": "1.16.22",
     "@types/node": "^26.6.6",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.0",
     "enhanced-resolve": "5.27.0",
     "fs-extra": "^11.4.1",
     "get-port": "7.2.0",
