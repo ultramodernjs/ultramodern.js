@@ -3,6 +3,7 @@ import {
   expectedAppIdFromRootSelector,
 } from './contract.mjs';
 import {
+  boundFailureEvidence,
   formatFailureWithLogEvidence,
   readCombinedLogTail,
 } from './log-tail.mjs';
@@ -84,6 +85,32 @@ export function assertPass(condition, message, details = {}) {
   }
 }
 
+function diagnosticUrl(value) {
+  try {
+    const url = new URL(value);
+    if (
+      !['http:', 'https:'].includes(url.protocol) ||
+      !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    ) {
+      return '<non-local URL>';
+    }
+    return boundFailureEvidence(`${url.origin}${url.pathname}`, 256);
+  } catch {
+    return '<unavailable URL>';
+  }
+}
+
+function diagnosticText(value, limit) {
+  return boundFailureEvidence(
+    String(value ?? '')
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/giu, '[script omitted]')
+      .replace(/<(?:"[^"]*"|'[^']*'|[^'">])*>/gu, ' ')
+      .replace(/\bhttps?:\/\/[^\s"'<>]+/giu, diagnosticUrl)
+      .replace(/[?#][^\s"'<>]*/gu, '?[REDACTED]'),
+    limit,
+  );
+}
+
 export async function fetchText(url, fetchImpl) {
   const response = await fetchImpl(url);
   return {
@@ -92,6 +119,17 @@ export async function fetchText(url, fetchImpl) {
     ok: response.ok,
     status: response.status,
     url,
+    finalUrl: diagnosticUrl(response.url || url),
+    ssrHeaders: {
+      'x-modernjs-render': diagnosticText(
+        response.headers?.get?.('x-modernjs-render'),
+        128,
+      ),
+      'x-modern-ssr-fallback': diagnosticText(
+        response.headers?.get?.('x-modern-ssr-fallback'),
+        128,
+      ),
+    },
   };
 }
 
@@ -101,12 +139,24 @@ async function waitForTargetSsr(
 ) {
   const startedAt = Date.now();
   let lastError;
+  let ssrResponse;
   while (Date.now() - startedAt < timeoutMs) {
+    ssrResponse = undefined;
     try {
       const response = await fetchText(
         joinUrl(target.baseUrl, target.routes.ssr),
         fetchImpl,
       );
+      ssrResponse = {
+        requestedUrl: diagnosticUrl(response.url),
+        finalUrl: response.finalUrl,
+        status: response.status,
+        contentType: diagnosticText(response.contentType, 128),
+        headers: response.ssrHeaders,
+        bodyPreview: response.finalUrl.startsWith('http')
+          ? diagnosticText(response.body, 1_024)
+          : '<non-local response omitted>',
+      };
       if (response.status < 500) {
         const expectedBuildMarker = target.app.marker?.build;
         const actualBuildMarker = extractUiMarker(response.body);
@@ -117,7 +167,11 @@ async function waitForTargetSsr(
           return;
         }
         lastError = new Error(
-          `foreign SSR build marker ${actualBuildMarker ?? '<missing>'}; expected ${expectedBuildMarker}`,
+          `${
+            actualBuildMarker === undefined
+              ? 'missing SSR build marker'
+              : `foreign SSR build marker ${diagnosticText(actualBuildMarker, 128)}`
+          }; expected ${diagnosticText(expectedBuildMarker, 128)}`,
         );
       } else {
         lastError = new Error(`HTTP ${response.status}`);
@@ -127,10 +181,17 @@ async function waitForTargetSsr(
     }
     await new Promise(resolve => setTimeout(resolve, retryDelayMs));
   }
+  const cause = diagnosticText(
+    lastError instanceof Error ? lastError.message : lastError,
+    512,
+  );
   throw new BrowserSmokeError(
-    `${target.app.id} did not become reachable at ${target.baseUrl}`,
+    `${target.app.id} did not become reachable at ${diagnosticUrl(target.baseUrl)}\ncause: ${cause}${
+      ssrResponse ? `\nSSR response: ${JSON.stringify(ssrResponse)}` : ''
+    }`,
     {
-      cause: lastError instanceof Error ? lastError.message : String(lastError),
+      cause,
+      ...(ssrResponse ? { ssrResponse } : {}),
     },
   );
 }
@@ -218,11 +279,16 @@ export async function waitForTarget(
       logPath: serverLogPath,
       ...(logTail ? { logTail } : {}),
     };
-    const failureMessage = details.cause
-      ? `${error instanceof Error ? error.message : String(error)}\ncause: ${details.cause}`
-      : error instanceof Error
-        ? error.message
-        : String(error);
+    const failureMessage =
+      details.cause &&
+      !(
+        error instanceof Error &&
+        error.message.includes(`cause: ${details.cause}`)
+      )
+        ? `${error instanceof Error ? error.message : String(error)}\ncause: ${details.cause}`
+        : error instanceof Error
+          ? error.message
+          : String(error);
     throw new BrowserSmokeError(
       formatFailureWithLogEvidence(failureMessage, details),
       details,
