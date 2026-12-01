@@ -14,6 +14,29 @@ const layer = HttpApiBuilder.layer(fixtureApi).pipe(Layer.provide(handlers));
 export default defineEffectBff({api: fixtureApi, layer});`;
 
 describe('strict Effect runtime binding provenance', () => {
+  test('proves native import binding identity without assuming live imported values are constant', () => {
+    const source = `import { defineEffectBff as defineNative, HttpApiBuilder as Builder, Layer as Layers } from '@modern-js/bff-effect/effect-edge';
+import { fixtureApi } from '../shared/api.ts';
+const readinessLayer = Builder.group(fixtureApi, 'foundation', handlers =>
+  handlers.handle('readiness', () => undefined));
+const operationLayer = Builder.group(fixtureApi, 'fixture', handlers =>
+  handlers.handle('get', () => undefined));
+const layer = Builder.layer(fixtureApi).pipe(
+  Layers.provide(Layers.mergeAll(operationLayer, readinessLayer)));
+const apiRuntime = defineNative({ api: fixtureApi, layer });
+export default apiRuntime;`;
+    expect(violation(source)).toBeUndefined();
+    for (const invalid of [
+      `${source}\ndefineNative = fake;`,
+      `${source}\nBuilder = fake;`,
+      `${source}\nLayers = fake;`,
+      `${source}\nconst alias = Builder; alias.group = fake;`,
+      `${source}\nconst alias = Layers; alias.provide = fake;`,
+      source.replace('defineEffectBff as defineNative', 'fake as defineNative'),
+    ])
+      expect(violation(invalid), invalid).toBeDefined();
+  });
+
   test('analyzes a valid graph above 64 modules and rejects real budget overflow', () => {
     const sourceFor = (count: number) => `
 ${imports}
