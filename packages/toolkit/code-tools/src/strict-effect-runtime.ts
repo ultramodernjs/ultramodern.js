@@ -217,7 +217,12 @@ export function strictEffectRuntimeTopologyViolation(
       const nodePath = paths.get(node);
       if (!nodePath) throw new Error('Missing API lexical scope');
       const value = nodePath.scope.getBinding(node.name);
-      return value?.constant && !mutated.has(value) ? value : undefined;
+      // Imported values are live; their lexical bindings must not be reassigned.
+      return value &&
+        value.constantViolations.length === 0 &&
+        !mutated.has(value)
+        ? value
+        : undefined;
     };
     const declaration = (node: t.Node): t.Node | undefined =>
       binding(node)?.path.node;
