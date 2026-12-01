@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
 const { createRequire } = require('node:module');
 const net = require('node:net');
 const os = require('node:os');
@@ -2020,6 +2021,106 @@ test('does not accept SSR readiness from a foreign build marker', async () => {
   });
 
   assert.equal(attempts, 2);
+});
+
+test('SSR readiness reports bounded real HTTP failure evidence without weakening marker checks', async t => {
+  const { waitForTarget } = await loadSmoke();
+  const server = http.createServer((request, reply) => {
+    const pathname = new URL(request.url, 'http://localhost').pathname;
+    if (pathname === '/redirect') {
+      reply.writeHead(302, { location: '/missing?token=redirect-secret' });
+      reply.end();
+      return;
+    }
+    reply.writeHead(pathname === '/not-found' ? 404 : 200, {
+      'content-type': 'text/html; charset=utf-8',
+      'x-modernjs-render': pathname === '/fallback' ? 'client' : 'server',
+      'x-modern-ssr-fallback': '1;reason=error',
+      'set-cookie': 'session=header-secret',
+      'x-private-debug': 'private-header-secret',
+    });
+    reply.end(
+      pathname === '/correct'
+        ? '<p data-build-marker="expected-build">ready</p>'
+        : pathname === '/foreign'
+          ? '<p data-build-marker="other-build">foreign</p>'
+          : '<html><body>marker absent API_TOKEN=body-secret /login?code=query-secret http://url-user:url-password@127.0.0.1/private?code=absolute-secret <script>window.state = "script-secret";</script><input type="password" value="form-secret"><input type="password" value="prefix>credential-suffix"><div title=\'single>attribute-secret\'>text</div>' +
+            'x'.repeat(2_000) +
+            'omitted-tail</body></html>',
+    );
+  });
+  await new Promise(resolve =>
+    server.listen({ host: '127.0.0.1', port: 0 }, resolve),
+  );
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const target = {
+    app: { id: 'inventory', marker: { build: 'expected-build' } },
+    baseUrl,
+    routes: { ssr: '/correct' },
+  };
+  await waitForTarget(target, {
+    fetchImpl: fetch,
+    retryDelayMs: 1,
+    timeoutMs: 1_000,
+  });
+
+  for (const route of [
+    '/missing',
+    '/not-found',
+    '/redirect',
+    '/foreign',
+    '/fallback',
+  ]) {
+    await t.test(route, async () => {
+      await assert.rejects(
+        waitForTarget(
+          { ...target, routes: { ssr: `${route}?token=request-secret` } },
+          {
+            fetchImpl: fetch,
+            retryDelayMs: 1,
+            ...(route === '/fallback'
+              ? { serverExit: new Promise(() => {}) }
+              : {}),
+            timeoutMs: 100,
+          },
+        ),
+        error => {
+          assert.match(error.message, /did not become reachable/);
+          assert.match(
+            error.message,
+            route === '/foreign'
+              ? /foreign SSR build marker other-build/
+              : /missing SSR build marker/,
+          );
+          const evidence = error.details.ssrResponse;
+          assert.equal(evidence.requestedUrl, `${baseUrl}${route}`);
+          assert.equal(
+            evidence.finalUrl,
+            `${baseUrl}${route === '/redirect' ? '/missing' : route}`,
+          );
+          assert.equal(evidence.status, route === '/not-found' ? 404 : 200);
+          assert.equal(evidence.contentType, 'text/html; charset=utf-8');
+          assert.deepEqual(evidence.headers, {
+            'x-modernjs-render': route === '/fallback' ? 'client' : 'server',
+            'x-modern-ssr-fallback': '1;reason=error',
+          });
+          assert.ok(evidence.bodyPreview.length <= 1_024);
+          assert.match(error.message, /SSR response:/);
+          assert.ok(error.message.includes(JSON.stringify(evidence)));
+          assert.doesNotMatch(
+            JSON.stringify(error),
+            /request-secret|redirect-secret|header-secret|body-secret|query-secret|absolute-secret|url-user|url-password|script-secret|form-secret|credential-suffix|attribute-secret|omitted-tail/,
+          );
+          assert.doesNotMatch(
+            error.message,
+            /request-secret|redirect-secret|header-secret|body-secret|query-secret|absolute-secret|url-user|url-password|script-secret|form-secret|credential-suffix|attribute-secret|omitted-tail/,
+          );
+          return true;
+        },
+      );
+    });
+  }
 });
 
 test('fails readiness when required MF manifest never becomes valid JSON', async () => {
