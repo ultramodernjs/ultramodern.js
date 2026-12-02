@@ -275,7 +275,7 @@
     "typescript": "7.0.2"
   },
   "peerDependencies": {
-    "@rsbuild/core": "2.3.3",
+    "@rsbuild/core": "2.3.2",
     "@loadable/component": "5.16.7",
     "@modern-js/runtime-renderer-extensions": "workspace:^3.8.3",
     "react": "^19.3.1",
@@ -307,7 +307,7 @@
     "@modern-js/rslib": "workspace:*",
     "@module-federation/modern-js-v3": "npm:@bleedingdev/mf-modern-js-v3@2.9.6",
     "@module-federation/runtime-tools": "npm:@bleedingdev/mf-runtime-tools@2.9.5",
-    "@rsbuild/core": "2.3.3",
+    "@rsbuild/core": "2.3.2",
     "@rsbuild/plugin-svgr": "2.0.5",
     "@types/babel__core": "^7.20.5",
     "@scripts/rstest-config": "workspace:*",

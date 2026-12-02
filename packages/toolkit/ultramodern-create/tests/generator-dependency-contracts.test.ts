@@ -198,6 +198,8 @@ test('Cloudflare metadata records the nested Miniflare runtime without overridin
 test('generated dependency policy applies current fixes only within each reviewed major', () => {
   const overrides = ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides;
   for (const [selector, target] of Object.entries({
+    '@rspack/core@>=2.3.3 <2.4.0': '2.3.2',
+    '@rsbuild/core@>=2.3.3 <2.4.0': '2.3.2',
     'axios@>=1.0.0 <1.21.1': '1.21.1',
     'brace-expansion@>=5.0.0 <5.0.13': '5.0.13',
     'tar@>=7.0.0 <7.5.23': '7.5.23',

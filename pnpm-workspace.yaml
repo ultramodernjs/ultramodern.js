@@ -74,6 +74,10 @@ overrides:
   # Minimum versions that contain the October 2026 advisory fixes.
   'source-map-js@>=1.0.0 <1.2.2': 1.2.2
   'proxy-addr@>=2.0.0 <2.0.8': 2.0.8
+  # Rspack 2.3.3+ drops ProvideSharedPlugin providers on persistent-cache
+  # warm builds (web-infra-dev/rspack#17034). Hold 2.3.2 until a fixed release.
+  '@rspack/core@>=2.3.3 <2.4.0': 2.3.2
+  '@rsbuild/core@>=2.3.3 <2.4.0': 2.3.2
   # Keep Miniflare and image plugins on one compatible Sharp native patch.
   'sharp@>=0.35.0 <0.35.5': 0.35.5
   'axios@>=1.0.0 <1.20.0': 1.21.1

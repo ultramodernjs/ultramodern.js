@@ -257,7 +257,7 @@
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/rslib": "workspace:*",
     "@remix-run/web-fetch": "^4.4.2",
-    "@rsbuild/core": "2.3.3",
+    "@rsbuild/core": "2.3.2",
     "@rslib/core": "1.0.7",
     "@scripts/rstest-config": "workspace:*",
     "@testing-library/dom": "^10.4.2",

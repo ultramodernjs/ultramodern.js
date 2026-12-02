@@ -13,7 +13,7 @@
     "@tanstack/router-core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-7d4e7415b69a93439451cbcfbcbb4cc15d09edde-44303834194-1/tanstack-router-core-1.171.39.tgz"
   },
   "devDependencies": {
-    "@rsbuild/core": "2.3.3",
+    "@rsbuild/core": "2.3.2",
     "@babel/core": "8.1.2",
     "playwright": "1.65.1",
     "typescript": "7.0.2"

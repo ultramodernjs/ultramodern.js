@@ -30,7 +30,7 @@
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/plugin": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rsbuild/core": "2.3.3",
+    "@rsbuild/core": "2.3.2",
     "@storybook/addon-docs": "^10.6.7",
     "@storybook/addon-onboarding": "^10.6.7",
     "@storybook/react": "^10.6.7",

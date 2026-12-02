@@ -66,8 +66,9 @@ const mfTransitions = Object.fromEntries(
 // Registry declarations reviewed against the immutable .7 checkout.
 // The isolated renderer build inputs and broad consumer peers are not moved.
 const registryAdvances = {
-  '@rsbuild/core': { from: ['2.3.2'], to: '2.3.3' },
-  '@rspack/core': { from: ['2.2.9'], via: ['2.3.2'], to: '2.3.3' },
+  // Rspack 2.3.3+ loses MF providers on warm builds (rspack#17034).
+  '@rsbuild/core': { from: ['2.3.3'], to: '2.3.2' },
+  '@rspack/core': { from: ['2.2.9', '2.3.3'], to: '2.3.2' },
   '@vercel/nft': {
     from: ['^1.11.0'],
     via: ['^1.11.2', '^1.11.6'],
