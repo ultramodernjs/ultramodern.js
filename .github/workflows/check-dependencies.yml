@@ -1,4 +1,4 @@
-name: Check Dependency Version Consistency
+name: Check Dependencies
 
 on:
   push:
@@ -9,6 +9,8 @@ on:
     branches:
       - main
       - main-ultramodern
+
+  merge_group:
 
 permissions:
   contents: read
@@ -38,8 +40,11 @@ jobs:
       - name: Install dependencies
         run: mise exec -- pnpm install
 
-      - name: Check dependency version consistency
+      - name: Check renderer Core provenance
         run: mise exec -- pnpm run check-dependencies
 
       - name: Check pnpm overrides are live
         run: mise exec -- pnpm run check-overrides
+
+      - name: Build and run compiler and runtime dependencies cold and warm
+        run: mise exec -- node scripts/ultramodern-dependencies/check-behaviour.mjs
