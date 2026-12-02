@@ -165,7 +165,7 @@ function diagnosticProducer({
   };
 }
 
-function installDiagnosticObserver(projectDir) {
+function installDiagnosticObserver(projectDir, env, runImpl = run) {
   if (!process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR) return;
   const filename = path.join(
     projectDir,
@@ -217,18 +217,24 @@ function installDiagnosticObserver(projectDir) {
     babelrc: false,
     configFile: false,
     filename,
+    generatorOpts: { retainLines: true },
   });
   if (typeof result?.code !== 'string')
     throw new Error('Diagnostic fixture runtime transform failed');
   fs.writeFileSync(filename, result.code);
-  fs.writeFileSync(
-    path.join(path.dirname(filename), 'erp-render-diagnostics.ts'),
-    diagnosticObserverSource(),
+  const observer = path.join(
+    path.dirname(filename),
+    'erp-render-diagnostics.ts',
   );
+  fs.writeFileSync(observer, diagnosticObserverSource());
+  runImpl('pnpm', ['exec', 'oxfmt', '--threads=1', filename, observer], {
+    cwd: projectDir,
+    env,
+  });
 }
 
 function diagnosticObserverSource() {
-  return String.raw`import type { RuntimePlugin } from '@modern-js/runtime';
+  return String.raw`import type { RuntimePlugin, getMonitors } from '@modern-js/runtime';
 import { getRouterRuntimeState, getRouterServerSnapshot } from '@modern-js/runtime-extensions/router-state';
 
 const clean = (value: string, limit: number) => value
@@ -238,8 +244,11 @@ const clean = (value: string, limit: number) => value
   .replaceAll(/\b(?<prefix>authorization\s*:\s*(?:bearer\s+)?)[^\s,\n]+/giu, '$<prefix>[REDACTED]')
   .replaceAll(/\b(?<key>[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|AUTHORIZATION|COOKIE)[A-Z0-9_]*)\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s,\n]+)/giu, '$<key>=[REDACTED]')
   .slice(0, limit);
-const report = (event: string, value: Record<string, unknown>) =>
-  console.error('[erp-render-diagnostic]', JSON.stringify({ event, ...value }));
+const report = (
+  monitors: Pick<ReturnType<typeof getMonitors>, 'error'>,
+  event: string,
+  value: Record<string, unknown>,
+) => monitors.error('[erp-render-diagnostic]', JSON.stringify({ event, ...value }));
 // Keep both native modes observational: no root, assets, template, or stream transforms.
 export default {
   name: 'erp-diagnostic-observer',
@@ -250,9 +259,9 @@ export default {
       const snapshot = getRouterServerSnapshot(render.runtimeContext);
       const state = getRouterRuntimeState(render.runtimeContext);
       const { resource } = render;
-      const template = resource && 'htmlTemplate' in resource && typeof resource.htmlTemplate === 'string'
+      const template = resource !== undefined && 'htmlTemplate' in resource && typeof resource.htmlTemplate === 'string'
         ? resource.htmlTemplate : '';
-      report('prepared', {
+      report(render.monitors, 'prepared', {
         mode: render.mode, routerPresent: state?.instance !== undefined,
         matchedRouteIds: snapshot?.matchedRouteIds, statusCode: snapshot?.statusCode,
         errorRouteIds: Object.keys(snapshot?.errors ?? {}),
@@ -260,11 +269,11 @@ export default {
       });
       return {
         completedBody(html, info) {
-          report('body', { phase: info.phase, length: html.length, hasMarker: html.includes('data-build-marker=') });
+          report(render.monitors, 'body', { phase: info.phase, length: html.length, hasMarker: html.includes('data-build-marker=') });
           return html;
         },
         onTerminal(terminal) {
-          report('terminal', {
+          report(render.monitors, 'terminal', {
             status: terminal.status,
             ...('error' in terminal && terminal.error instanceof Error
               ? { error: clean(terminal.error.stack ?? terminal.error.message, 4096) } : {}),
@@ -274,7 +283,7 @@ export default {
     };
     api.extendStringSSRCollectors(({ render }) => ({
       ...observe(render),
-      effect() { report('effect', { mode: render.mode }); },
+      effect() { report(render.monitors, 'effect', { mode: render.mode }); },
     }));
     api.extendStreamSSR(render => observe(render));
   },
@@ -1285,6 +1294,7 @@ async function acceptBuiltWorkspace({
 
   await recordAcceptanceResult(receipt, 'pnpm-check', () =>
     withDuration(() => {
+      installDiagnosticObserver(projectDir, packageManagerEnv, runImpl);
       runImpl('pnpm', requiredPnpmCommands.check, {
         cwd: projectDir,
         env: packageManagerEnv,
@@ -1293,7 +1303,6 @@ async function acceptBuiltWorkspace({
       // such as clone-backed agent skills. Snapshot only after lifecycle
       // scripts and the full workspace check have completed so the exact
       // committed source built below is clean and promotable.
-      installDiagnosticObserver(projectDir);
       applicationSourceRevision = snapshotAcceptanceWorkspaceSource(
         projectDir,
         packageManagerEnv,
