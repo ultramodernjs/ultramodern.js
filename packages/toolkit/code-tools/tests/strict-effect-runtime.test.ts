@@ -440,6 +440,27 @@ export default assembleEffectBffRuntime({ api: fixtureApi, handlers, transport }
       ),
     ])
       expect(violation(invalid), invalid).toBeDefined();
+    // The factory binding is immutable, but the state its callback reads is not.
+    const live = factory
+      .replace(
+        "const make = (path: string) => Effect.fn('LiveChanges.serve')",
+        "let active = Effect.fn('LiveChanges.serve')",
+      )
+      .replace(
+        "const serveRoute = make('/live-changes');",
+        'const make = () => () => active(); const serveRoute = make();',
+      );
+    const snapshot = live.replace(
+      'const make = () => () => active();',
+      'const make = () => { const current = active; return () => current(); };',
+    );
+    for (const mutable of [live, snapshot]) {
+      expect(
+        violation(mutable.replace('let active', 'const active')),
+        mutable,
+      ).toBeUndefined();
+      expect(violation(`${mutable}\nactive = fake;`), mutable).toBeDefined();
+    }
   });
 
   test('traces both Effect.match callbacks after an Effect.fn body', () => {

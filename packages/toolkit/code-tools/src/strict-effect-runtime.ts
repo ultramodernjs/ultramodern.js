@@ -516,6 +516,27 @@ export function strictEffectRuntimeTopologyViolation(
       const decl = declaration(node);
       return t.isFunctionDeclaration(decl) ? decl : node;
     };
+    /**
+     * A local factory's callbacks are only as fixed as the outer bindings it
+     * reads: a reassigned or mutated capture could swap the callback, or the
+     * value it snapshots, after this proof.
+     */
+    const immutableCaptures = (factory: RouteFunction): boolean => {
+      let immutable = true;
+      t.traverseFast(factory, node => {
+        if (!immutable || !t.isIdentifier(node)) return;
+        const nodePath = paths.get(node);
+        if (!nodePath?.isReferencedIdentifier()) return;
+        const outer = nodePath.scope.getBinding(node.name);
+        if (
+          outer &&
+          !outer.path.findParent(parent => parent.node === factory) &&
+          binding(node) === undefined
+        )
+          immutable = false;
+      });
+      return immutable;
+    };
     /** Every callback executed by a supported Effect.fn result transform. */
     const routeTransform = (
       node: t.Node,
@@ -568,7 +589,12 @@ export function strictEffectRuntimeTopologyViolation(
           t.isStringLiteral(routeValue(factory.arguments[0])));
       if (!traced) {
         const local = routeValue(factory);
-        if (!routeFunctionNode(local) || local.async || local.generator)
+        if (
+          !routeFunctionNode(local) ||
+          local.async ||
+          local.generator ||
+          !immutableCaptures(local)
+        )
           return undefined;
         const result = returned(local.body);
         return result ? routeFunctions(result, seen) : undefined;
