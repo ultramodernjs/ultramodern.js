@@ -14,6 +14,40 @@ const layer = HttpApiBuilder.layer(fixtureApi).pipe(Layer.provide(handlers));
 export default defineEffectBff({api: fixtureApi, layer});`;
 
 describe('strict Effect runtime binding provenance', () => {
+  test('accepts neutral handler layers and native observability without losing a reachable group', () => {
+    const source = `${imports}
+import { Logger, References, Tracer } from 'effect';
+const observability = Layer.mergeAll(
+  Logger.layer([Logger.defaultLogger, Logger.tracerLogger]),
+  Layer.succeed(Tracer.Tracer, Tracer.make({ span: options => new Tracer.NativeSpan(options) })),
+  Layer.succeed(References.MinimumLogLevel, 'Info'));
+${group}
+const generated = Layer.mergeAll(Layer.empty).pipe(Layer.provide(Layer.empty));
+export const makeRuntime = () => assembleEffectBffRuntime({
+  api: fixtureApi, handlers: Layer.mergeAll(handlers, generated), transport: observability
+});
+export default makeRuntime();`;
+    expect(violation(source)).toBeUndefined();
+    for (const invalid of [
+      source.replace('Layer.mergeAll(handlers, generated)', 'generated'),
+      source.replace('Layer.mergeAll(handlers, generated)', 'Layer.empty'),
+      source.replace(
+        'Logger, References, Tracer',
+        'fake as Logger, References, Tracer',
+      ),
+      `${source}\nLogger.layer = fake;`,
+      `${source}\nLayer.succeed = fake;`,
+      source.replace(
+        'handlers: Layer.mergeAll(handlers, generated)',
+        'handlers: fake',
+      ),
+      source.replace(
+        'HttpApiBuilder.group(fixtureApi',
+        'HttpApiBuilder.group(foreignApi',
+      ),
+    ])
+      expect(violation(invalid), invalid).toBeDefined();
+  });
   test('proves native import binding identity without assuming live imported values are constant', () => {
     const source = `import { defineEffectBff as defineNative, HttpApiBuilder as Builder, Layer as Layers } from '@modern-js/bff-effect/effect-edge';
 import { fixtureApi } from '../shared/api.ts';

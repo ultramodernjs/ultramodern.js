@@ -130,6 +130,139 @@ const validate = (source = contract) => {
   return microVerticalApiBaselineViolation('catalog', file, expectation);
 };
 
+const hostHealthContract = `import { HttpApi, HttpApiEndpoint, HttpApiGroup } from '@modern-js/bff-effect/effect-client';
+import { identity as keepApi } from 'effect';
+import { HostHealthSchema } from './host-health.ts';
+export const catalogFoundationApi = HttpApi.make('CatalogApiFoundation').add(
+  HttpApiGroup.make('foundation').add(HttpApiEndpoint.get('readiness', '/catalog/readiness', { success: HostHealthSchema })));
+export const catalogApi = HttpApi.make('CatalogApi').addHttpApi(catalogFoundationApi)
+  .annotate(HttpApi.ParseOptions, { onExcessProperty: 'error' }).pipe(keepApi);
+export const catalogOperationContexts = {};
+export const catalogApiContract = { apiPrefix: '/catalog-api', basePath: '/catalog-api/catalog', ownerId: 'catalog', readinessPath: '/catalog-api/catalog/readiness' } as const;`;
+const hostHealthSchema = `import { Schema } from 'effect';
+import { MicroVerticalBuildMarkerSchema } from '${baseline}';
+export const HostHealthSchema = Schema.Struct({
+  marker: MicroVerticalBuildMarkerSchema,
+  status: Schema.Literal('foundation_only'),
+  activationDefault: Schema.Literal('inactive'),
+  businessPublished: Schema.Literal(false),
+});`;
+
+test('proves owner-local host health without fabricating canonical readiness checks', () => {
+  const schemaFile = path.join(path.dirname(file), 'host-health.ts');
+  write(schemaFile, hostHealthSchema);
+  expect(validate(hostHealthContract)).toBeUndefined();
+  for (const invalid of [
+    hostHealthSchema.replace(
+      'marker: MicroVerticalBuildMarkerSchema',
+      'marker: Schema.Unknown',
+    ),
+    hostHealthSchema.replace(
+      'marker: MicroVerticalBuildMarkerSchema',
+      'marker: Schema.Struct({ version: Schema.String })',
+    ),
+    hostHealthSchema.replace(
+      "status: Schema.Literal('foundation_only')",
+      'status: Schema.Any',
+    ),
+    hostHealthSchema.replace("'effect'", "'fake-effect'"),
+    hostHealthSchema.replace(`'${baseline}'`, "'fake-baseline'"),
+    `${hostHealthSchema}\nHostHealthSchema.fields.marker = fake;`,
+    `${hostHealthSchema}\nSchema.Struct = fake;`,
+    hostHealthSchema.replace('Schema.Struct({', 'fake({'),
+  ]) {
+    write(schemaFile, invalid);
+    expect(validate(hostHealthContract), invalid).toBeDefined();
+  }
+  write(schemaFile, hostHealthSchema);
+  for (const invalid of [
+    hostHealthContract.replace("'/catalog/readiness'", "'/catalog/foreign'"),
+    hostHealthContract.replace('HttpApiEndpoint.get', 'HttpApiEndpoint.post'),
+    hostHealthContract.replace(
+      "basePath: '/catalog-api/catalog'",
+      "basePath: '/foreign'",
+    ),
+    `${hostHealthContract}\nkeepApi = fake;`,
+    hostHealthContract.replace(
+      'import { identity as keepApi }',
+      'import { fake as keepApi }',
+    ),
+    hostHealthContract.replace(
+      'catalogOperationContexts = {}',
+      "catalogOperationContexts = { readiness: createMicroVerticalOperationContext({ method: 'GET', operationId: 'CatalogApi:/catalog/readiness', routePath: '/catalog/readiness' }) }",
+    ),
+  ])
+    expect(validate(invalid), invalid).toBeDefined();
+});
+
+test('proves native injected clients are constructed once in their service Layer', () => {
+  const clientFile = path.join(
+    root,
+    'verticals/catalog/src/api/catalog-client.ts',
+  );
+  const nativeClient = `import { Context, Effect, Layer } from 'effect';
+import { HttpClient } from 'effect/http';
+import { HttpApiClient } from 'effect/http-api';
+import { catalogApi } from '../../shared/api';
+export class CatalogClient extends Context.Service()('CatalogClient') {}
+export const CatalogClientLive = Layer.effect(CatalogClient, Effect.gen(function* () {
+  const httpClient = yield* HttpClient.HttpClient;
+  return yield* HttpApiClient.makeWith(catalogApi, { httpClient });
+}));`;
+  const check = () => checkMicroVerticalApiBoundaries({ workspaceRoot: root });
+  write(clientFile, nativeClient);
+  expect(check().diagnostics).toEqual([]);
+  for (const invalid of [
+    nativeClient.replace('Layer.effect(CatalogClient,', 'fake(CatalogClient,'),
+    nativeClient.replace(
+      'const httpClient = yield* HttpClient.HttpClient;',
+      'const httpClient = FetchHttpClient.make();',
+    ),
+    nativeClient.replace(
+      '{ httpClient }',
+      '{ httpClient: FetchHttpClient.make() }',
+    ),
+    nativeClient.replace('makeWith(catalogApi,', 'makeWith(foreignApi,'),
+    nativeClient.replace(
+      'return yield* HttpApiClient.makeWith',
+      'return () => HttpApiClient.makeWith',
+    ),
+    nativeClient.replace(
+      'CatalogClientLive = Layer.effect',
+      'CatalogClientLive = () => Layer.effect',
+    ),
+    nativeClient.replace('HttpApiClient.makeWith', 'HttpApiClient.make'),
+    nativeClient.replace(
+      'import { HttpApiClient }',
+      'import { fake as HttpApiClient }',
+    ),
+    nativeClient.replace(
+      'import { HttpClient }',
+      'import { fake as HttpClient }',
+    ),
+    `${nativeClient}\nHttpApiClient.makeWith = fake;`,
+    `${nativeClient}\nLayer.effect = fake;`,
+    `${nativeClient}\nEffect.gen = fake;`,
+    `${nativeClient}\nimport * as Http from 'effect/http'; export const ambient = CatalogClientLive.pipe(Layer.provide(Http.FetchHttpClient.layer));`,
+    nativeClient
+      .replace(
+        'import { HttpClient }',
+        'import { HttpClient, FetchHttpClient }',
+      )
+      .replace('}));', '})).pipe(Layer.provide(FetchHttpClient.layer));'),
+    `${nativeClient}\nexport const perOperation = () => HttpApiClient.makeWith(catalogApi, { httpClient: other });`,
+    `${nativeClient}\nexport const perOperation = () => (Math.random() > 0.5 ? HttpApiClient.makeWith : HttpApiClient.make)(catalogApi, { httpClient: other });`,
+    `${nativeClient.replace('import { HttpClient }', 'import { HttpClient, FetchHttpClient }')}\nconst { layer: fetchLayer } = FetchHttpClient; export const AmbientLive = CatalogClientLive.pipe(Layer.provide(fetchLayer));`,
+  ]) {
+    write(clientFile, invalid);
+    const result = check();
+    expect(
+      result.diagnostics.length + result.toolErrors.length,
+      invalid,
+    ).toBeGreaterThan(0);
+  }
+});
+
 const subApi = (
   exportName: string,
   group: string,

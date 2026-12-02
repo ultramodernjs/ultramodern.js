@@ -438,24 +438,55 @@ export function strictEffectRuntimeTopologyViolation(
       };
       return !!body && chain(body);
     };
-    const handlers = (node: t.Node, api: string): boolean =>
-      guarded(node, node => {
+    const handlerCounts = new Map<t.Node, Map<string, number>>();
+    const handlerCount = (node: t.Node, api: string): number | undefined => {
+      node = unwrap(node);
+      const cached = handlerCounts.get(node)?.get(api);
+      if (cached !== undefined) return cached;
+      let count: number | undefined;
+      const valid = guarded(node, node => {
         const init = initialized(node) ?? externalValue(node);
-        if (init) return handlers(init, api);
+        if (init) {
+          count = handlerCount(init, api);
+          return count !== undefined;
+        }
+        if (method(node, 'Layer', 'empty', layerSources)) {
+          count = 0;
+          return true;
+        }
         if (!t.isCallExpression(node)) return false;
-        if (pipe(node, value => handlers(value, api))) return true;
-        if (method(node.callee, 'Layer', 'mergeAll', layerSources))
-          return (
-            node.arguments.length > 0 &&
-            node.arguments.every(argument => handlers(argument, api))
+        if (
+          pipe(node, value => {
+            count = handlerCount(value, api);
+            return count !== undefined;
+          })
+        )
+          return true;
+        if (method(node.callee, 'Layer', 'mergeAll', layerSources)) {
+          const counts = node.arguments.map(argument =>
+            handlerCount(argument, api),
           );
-        return (
+          if (!counts.length || counts.some(value => value === undefined))
+            return false;
+          count = counts.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+          return true;
+        }
+        const group =
           method(node.callee, 'HttpApiBuilder', 'group') &&
           node.arguments.length === 3 &&
           apiIdentity(node.arguments[0]) === api &&
-          handled(node.arguments[2])
-        );
+          handled(node.arguments[2]);
+        if (group) count = 1;
+        return group;
       });
+      if (!valid || count === undefined) return undefined;
+      const counts = handlerCounts.get(node) ?? new Map<string, number>();
+      counts.set(api, count);
+      handlerCounts.set(node, counts);
+      return count;
+    };
+    const handlers = (node: t.Node, api: string): boolean =>
+      (handlerCount(node, api) ?? 0) > 0;
     const effectSources = [edge, 'effect', 'effect/Effect'];
     type RouteFunction = t.ArrowFunctionExpression | t.FunctionExpression;
     const routeFunctionNode = (node: t.Node): node is RouteFunction =>
@@ -620,6 +651,13 @@ export function strictEffectRuntimeTopologyViolation(
             node.arguments.length === 1 &&
             capturedTransport(node.arguments[0])) ||
           method(node.callee, 'HttpRouter', 'cors') ||
+          (method(node.callee, 'Layer', 'succeed', layerSources) &&
+            node.arguments.length === 2) ||
+          (method(node.callee, 'Logger', 'layer', [
+            'effect',
+            'effect/Logger',
+          ]) &&
+            node.arguments.length === 1) ||
           (method(node.callee, 'Layer', 'mergeAll', layerSources) &&
             node.arguments.length > 0 &&
             node.arguments.every(argument => transport(argument, provided)))

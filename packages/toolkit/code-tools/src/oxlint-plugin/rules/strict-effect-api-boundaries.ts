@@ -1,3 +1,4 @@
+import { microVerticalHostHealthSchemaIsExact } from '../../microvertical-api-baseline.ts';
 import {
   createEffectApiImportResolver,
   strictEffectRuntimeTopologyViolation,
@@ -129,13 +130,15 @@ export const createStrictEffectApiBoundariesRule = (): Rule => ({
             /\bHttpApiEndpoint\./u,
             'Generated shared API contracts must declare endpoints through HttpApiEndpoint.',
           );
-          reportMissingProgramPattern(
-            context,
-            node,
-            source,
-            /\bSchema\./u,
-            'Generated shared API contracts must model request, response and error shapes with Schema.',
-          );
+          if (
+            !/\bSchema\./u.test(source) &&
+            !microVerticalHostHealthSchemaIsExact(filename, source)
+          )
+            context.report({
+              node,
+              message:
+                'Generated shared API contracts must model request, response and error shapes with Schema, locally or through a concrete owned host-health codec.',
+            });
         }
 
         if (!apiFile) {

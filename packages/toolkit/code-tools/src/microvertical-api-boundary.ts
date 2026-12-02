@@ -605,7 +605,10 @@ function check(
       contract: string,
       stem: string,
       rpc: boolean,
-    ): string[] => {
+    ): {
+      readonly diagnostics: readonly string[];
+      readonly native: boolean;
+    } => {
       const graph = createModuleGraph();
       const contractModule = graph.module(absolute(contract));
       const factory = rpc ? 'makeEffectRpcClient' : 'makeEffectHttpApiClient';
@@ -828,8 +831,136 @@ function check(
         );
       };
       const violations = new Set<string>();
+      let nativeClient = false;
+      const nativeMethod = (
+        module: SourceModule,
+        node: t.Node,
+        name: string,
+        member: string,
+        sources: readonly string[],
+      ) => {
+        const values = graph.evaluate(module, node);
+        return (
+          values.length > 0 &&
+          values.every(
+            value =>
+              value.kind === 'external' &&
+              value.name === name &&
+              value.members.length === 1 &&
+              value.members[0] === member &&
+              sources.includes(value.specifier),
+          )
+        );
+      };
       for (const source of composedModules(client, appPath)) {
         const module = graph.module(absolute(source));
+        const scopedClients = new Set<t.Node>();
+        // A top-level immutable Layer value, not a Layer factory called per operation.
+        const moduleLayers = new Set<t.Node>();
+        for (const statement of module.file.program.body) {
+          const declaration = t.isExportNamedDeclaration(statement)
+            ? statement.declaration
+            : statement;
+          if (t.isVariableDeclaration(declaration, { kind: 'const' }))
+            for (const binding of declaration.declarations)
+              if (
+                binding.init &&
+                t.isIdentifier(binding.id) &&
+                graph.resolveReference(module, binding.id)?.kind ===
+                  'declaration'
+              )
+                moduleLayers.add(binding.init);
+        }
+        t.traverseFast(module.file, node => {
+          if (!moduleLayers.has(node)) return;
+          if (
+            !t.isCallExpression(node) ||
+            !nativeMethod(module, node.callee, 'Layer', 'effect', [
+              'effect',
+              effect,
+            ]) ||
+            node.arguments.length !== 2
+          )
+            return;
+          const generator = node.arguments[1];
+          if (
+            !t.isCallExpression(generator) ||
+            !nativeMethod(module, generator.callee, 'Effect', 'gen', [
+              'effect',
+              effect,
+            ]) ||
+            generator.arguments.length !== 1
+          )
+            return;
+          const body = generator.arguments[0];
+          if (
+            !t.isFunctionExpression(body) ||
+            !body.generator ||
+            body.async ||
+            body.params.length
+          )
+            return;
+          const [acquire, result, ...rest] = body.body.body;
+          if (
+            rest.length ||
+            !t.isVariableDeclaration(acquire, { kind: 'const' }) ||
+            acquire.declarations.length !== 1 ||
+            !t.isReturnStatement(result)
+          )
+            return;
+          const declaration = acquire.declarations[0];
+          const injected = declaration.init;
+          const returned = result.argument;
+          if (
+            !t.isIdentifier(declaration.id) ||
+            !t.isYieldExpression(injected) ||
+            !injected.delegate ||
+            !injected.argument ||
+            !nativeMethod(
+              module,
+              injected.argument,
+              'HttpClient',
+              'HttpClient',
+              ['effect/http', effect],
+            ) ||
+            !t.isYieldExpression(returned) ||
+            !returned.delegate ||
+            !t.isCallExpression(returned.argument)
+          )
+            return;
+          const construction = returned.argument;
+          if (
+            !nativeMethod(
+              module,
+              construction.callee,
+              'HttpApiClient',
+              'makeWith',
+              httpApiSources,
+            )
+          )
+            return;
+          const options = construction.arguments[1];
+          if (
+            construction.arguments.length !== 2 ||
+            !t.isObjectExpression(options) ||
+            options.properties.length !== 1
+          )
+            return;
+          const transport = options.properties[0];
+          if (
+            !t.isObjectProperty(transport) ||
+            transport.computed ||
+            !t.isIdentifier(transport.key, { name: 'httpClient' })
+          )
+            return;
+          const binding = graph.resolveReference(module, transport.value);
+          if (
+            binding?.kind === 'declaration' &&
+            binding.module.path === module.path &&
+            binding.expression === injected
+          )
+            scopedClients.add(construction);
+        });
         t.traverseFast(module.file, node => {
           if (!t.isCallExpression(node) && !t.isOptionalCallExpression(node))
             return;
@@ -845,9 +976,53 @@ function check(
             violations.add(
               `${source}: must construct the client from its own API contract`,
             );
+          if (
+            !rpc &&
+            graph
+              .evaluate(module, node.callee)
+              .some(
+                value =>
+                  value.kind === 'external' &&
+                  value.name === 'HttpApiClient' &&
+                  value.members.length === 1 &&
+                  (value.members[0] === 'makeWith' ||
+                    value.members[0] === 'make') &&
+                  httpApiSources.includes(value.specifier),
+              )
+          ) {
+            nativeClient = true;
+            if (!scopedClients.has(node) || !ownedBy(module, node.arguments[0]))
+              violations.add(
+                `${source}: native HttpApiClient must be constructed once in Layer.effect from the injected HttpClient and its own API contract`,
+              );
+          }
         });
       }
-      return [...violations];
+      if (nativeClient)
+        for (const source of composedModules(client, appPath)) {
+          const module = graph.module(absolute(source));
+          t.traverseFast(module.file, node => {
+            if (
+              (t.isIdentifier(node) ||
+                t.isMemberExpression(node) ||
+                t.isOptionalMemberExpression(node)) &&
+              graph
+                .evaluate(module, node)
+                .some(
+                  value =>
+                    value.kind === 'external' &&
+                    (value.name === 'FetchHttpClient' ||
+                      (value.name === '*' &&
+                        value.members[0] === 'FetchHttpClient')) &&
+                    ['effect/http', effect].includes(value.specifier),
+                )
+            )
+              violations.add(
+                `${source}: injected native clients must not reconstruct ambient Fetch transport`,
+              );
+          });
+        }
+      return { diagnostics: [...violations], native: nativeClient };
     };
     const moduleShape = (
       file: string,
@@ -1145,38 +1320,33 @@ function check(
             path.posix.dirname(client),
             contract,
           );
-          moduleShape(
-            client,
-            [
+          const constructions = exists(contract)
+            ? foreignClientConstructions(client, appPath, contract, stem, rpc)
+            : undefined;
+          if (!constructions?.native)
+            moduleShape(
+              client,
               [
-                effect,
                 [
-                  'Effect',
-                  rpc ? 'makeEffectRpcClient' : 'makeEffectHttpApiClient',
+                  effect,
+                  [
+                    'Effect',
+                    rpc ? 'makeEffectRpcClient' : 'makeEffectHttpApiClient',
+                  ],
+                ],
+                [
+                  relativeContract.startsWith('.')
+                    ? relativeContract
+                    : `./${relativeContract}`,
+                  [],
                 ],
               ],
-              [
-                relativeContract.startsWith('.')
-                  ? relativeContract
-                  : `./${relativeContract}`,
-                [],
-              ],
-            ],
-            [rpc ? 'makeEffectRpcClient' : 'makeEffectHttpApiClient'],
-            [],
-            undefined,
-            appPath,
-          );
-          if (exists(contract))
-            diagnostics.push(
-              ...foreignClientConstructions(
-                client,
-                appPath,
-                contract,
-                stem,
-                rpc,
-              ),
+              [rpc ? 'makeEffectRpcClient' : 'makeEffectHttpApiClient'],
+              [],
+              undefined,
+              appPath,
             );
+          if (constructions) diagnostics.push(...constructions.diagnostics);
         }
         moduleShape(
           `${appPath}/api/effect-api.ts`,
