@@ -403,6 +403,7 @@ export function strictEffectRuntimeTopologyViolation(
     const pipe = (
       node: t.CallExpression,
       check: (node: t.Node) => boolean,
+      requestProvisioning = false,
     ): boolean =>
       t.isMemberExpression(node.callee) &&
       !node.callee.computed &&
@@ -412,8 +413,11 @@ export function strictEffectRuntimeTopologyViolation(
         argument =>
           method(argument, 'Layer', 'orDie', layerSources) ||
           (t.isCallExpression(argument) &&
-            method(argument.callee, 'Layer', 'provide', layerSources) &&
-            argument.arguments.length > 0),
+            ((method(argument.callee, 'Layer', 'provide', layerSources) &&
+              argument.arguments.length > 0) ||
+              (requestProvisioning &&
+                method(argument.callee, 'HttpRouter', 'provideRequest') &&
+                argument.arguments.length === 1))),
       );
     const handled = (node: t.Node): boolean => {
       node = unwrap(node);
@@ -479,7 +483,13 @@ export function strictEffectRuntimeTopologyViolation(
         if (group) count = 1;
         return group;
       });
-      if (!valid || count === undefined) return undefined;
+      // Router branches contribute no API groups, but remain part of the same
+      // composed Layer. Prove them as transports, never as arbitrary layers.
+      if (!valid) {
+        if (!transport(node)) return undefined;
+        count = 0;
+      }
+      if (count === undefined) return undefined;
       const counts = handlerCounts.get(node) ?? new Map<string, number>();
       counts.set(api, count);
       handlerCounts.set(node, counts);
@@ -488,42 +498,97 @@ export function strictEffectRuntimeTopologyViolation(
     const handlers = (node: t.Node, api: string): boolean =>
       (handlerCount(node, api) ?? 0) > 0;
     const effectSources = [edge, 'effect', 'effect/Effect'];
-    type RouteFunction = t.ArrowFunctionExpression | t.FunctionExpression;
+    type RouteFunction =
+      | t.ArrowFunctionExpression
+      | t.FunctionExpression
+      | t.FunctionDeclaration;
     const routeFunctionNode = (node: t.Node): node is RouteFunction =>
-      t.isArrowFunctionExpression(node) || t.isFunctionExpression(node);
+      t.isArrowFunctionExpression(node) ||
+      t.isFunctionExpression(node) ||
+      t.isFunctionDeclaration(node);
     /** The value an immutable owner-local alias names, without evaluating application code. */
     const routeValue = (node: t.Node, seen = new Set<t.Node>()): t.Node => {
       node = unwrap(node);
       if (seen.has(node) || seen.size >= 128) return node;
       seen.add(node);
       const init = initialized(node) ?? externalValue(node);
-      return init ? routeValue(init, seen) : node;
-    };
-    /** The recovery callback of `Effect.catchTag('Tag', recover)`. */
-    const routeRecovery = (node: t.Node): RouteFunction | undefined => {
-      const value = routeValue(node);
-      if (
-        !t.isCallExpression(value) ||
-        !method(value.callee, 'Effect', 'catchTag', effectSources) ||
-        value.arguments.length !== 2 ||
-        !t.isStringLiteral(routeValue(value.arguments[0]))
-      )
-        return undefined;
-      const recovery = routeValue(value.arguments[1]);
-      return routeFunctionNode(recovery) ? recovery : undefined;
+      if (init) return routeValue(init, seen);
+      const decl = declaration(node);
+      return t.isFunctionDeclaration(decl) ? decl : node;
     };
     /**
-     * A route handler function, or an `Effect.fn(body, ...recoveries)` /
-     * `Effect.fn(name)(body, ...recoveries)` one: the body first, then each
-     * catchTag recovery, so lexical captures stay attributable to them.
+     * A local factory's callbacks are only as fixed as the outer bindings it
+     * reads: a reassigned or mutated capture could swap the callback, or the
+     * value it snapshots, after this proof.
      */
-    const routeFunctions = (
+    const immutableCaptures = (factory: RouteFunction): boolean => {
+      let immutable = true;
+      t.traverseFast(factory, node => {
+        if (!immutable || !t.isIdentifier(node)) return;
+        const nodePath = paths.get(node);
+        if (!nodePath?.isReferencedIdentifier()) return;
+        // Type positions are erased: `typeof active` captures nothing at runtime.
+        const owner = nodePath.findParent(
+          parent =>
+            parent.node === factory ||
+            t.isTSType(parent.node) ||
+            t.isTSTypeAliasDeclaration(parent.node) ||
+            t.isTSInterfaceDeclaration(parent.node),
+        );
+        if (owner && owner.node !== factory) return;
+        const outer = nodePath.scope.getBinding(node.name);
+        if (
+          outer &&
+          !outer.path.findParent(parent => parent.node === factory) &&
+          binding(node) === undefined
+        )
+          immutable = false;
+      });
+      return immutable;
+    };
+    /** Every callback executed by a supported Effect.fn result transform. */
+    const routeTransform = (
       node: t.Node,
     ): readonly RouteFunction[] | undefined => {
       const value = routeValue(node);
+      if (!t.isCallExpression(value)) return undefined;
+      if (
+        method(value.callee, 'Effect', 'catchTag', effectSources) &&
+        value.arguments.length === 2 &&
+        t.isStringLiteral(routeValue(value.arguments[0]))
+      ) {
+        const recovery = routeValue(value.arguments[1]);
+        return routeFunctionNode(recovery) ? [recovery] : undefined;
+      }
+      if (
+        method(value.callee, 'Effect', 'match', effectSources) &&
+        value.arguments.length === 1
+      ) {
+        const options = properties(routeValue(value.arguments[0]));
+        const failure = options?.get('onFailure');
+        const success = options?.get('onSuccess');
+        const callbacks =
+          options?.size === 2 && failure && success
+            ? [routeValue(failure), routeValue(success)]
+            : undefined;
+        return callbacks?.every(routeFunctionNode) ? callbacks : undefined;
+      }
+      return undefined;
+    };
+    /**
+     * A route handler function, or an `Effect.fn(body, ...transforms)` /
+     * `Effect.fn(name)(body, ...transforms)` one: the body first, then each
+     * result-transform callback, so lexical captures stay attributable to them.
+     */
+    const routeFunctions = (
+      node: t.Node,
+      seen = new Set<t.Node>(),
+    ): readonly RouteFunction[] | undefined => {
+      const value = routeValue(node);
+      if (seen.has(value) || seen.size >= 128) return undefined;
+      seen.add(value);
       if (routeFunctionNode(value)) return [value];
-      if (!t.isCallExpression(value) || value.arguments.length === 0)
-        return undefined;
+      if (!t.isCallExpression(value)) return undefined;
       const factory = unwrap(value.callee);
       const traced =
         method(factory, 'Effect', 'fn', effectSources) ||
@@ -531,15 +596,28 @@ export function strictEffectRuntimeTopologyViolation(
           method(factory.callee, 'Effect', 'fn', effectSources) &&
           factory.arguments.length === 1 &&
           t.isStringLiteral(routeValue(factory.arguments[0])));
-      if (!traced) return undefined;
+      if (!traced) {
+        const local = routeValue(factory);
+        if (
+          !routeFunctionNode(local) ||
+          local.async ||
+          local.generator ||
+          !immutableCaptures(local)
+        )
+          return undefined;
+        const result = returned(local.body);
+        return result ? routeFunctions(result, seen) : undefined;
+      }
+      if (value.arguments.length === 0) return undefined;
       const [body, ...transforms] = value.arguments;
       const bodyValue = routeValue(body);
-      const recoveries = transforms.map(routeRecovery);
+      const callbacks = transforms.map(routeTransform);
       return routeFunctionNode(bodyValue) &&
-        recoveries.every(
-          (recovery): recovery is RouteFunction => recovery !== undefined,
+        callbacks.every(
+          (functions): functions is readonly RouteFunction[] =>
+            functions !== undefined,
         )
-        ? [bodyValue, ...recoveries]
+        ? [bodyValue, ...callbacks.flat()]
         : undefined;
     };
     /** The handler functions of a static `HttpRouter.add(method, path, handler)` route. */
@@ -644,7 +722,7 @@ export function strictEffectRuntimeTopologyViolation(
               argument.arguments.length === 1,
           );
         return (
-          pipe(node, value => transport(value, providedHere)) ||
+          pipe(node, value => transport(value, providedHere), true) ||
           routeHandler(node) !== undefined ||
           (provided &&
             method(node.callee, 'Layer', 'unwrap', layerSources) &&
