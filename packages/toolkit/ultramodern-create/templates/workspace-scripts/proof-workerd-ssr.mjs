@@ -1271,6 +1271,7 @@ const proveRoute = async (app, route, fetchRoute, apps, recorders, log) => {
     outboundRequests: routeOutboundRequests,
     stylesheetHrefs,
     degradedBoundaryCount: count(html, 'data-modern-distributed-ssr-status="degraded"'),
+    html,
   };
 };
 
@@ -1396,13 +1397,19 @@ const main = async () => {
           if (shell.serverRenderedRoutes.includes(route)) {
             assert(
               shell.serverRenderedRemoteIds.length === 0 || proof.boundaries.length > 0,
-              `${shell.id} rendered no distributed SSR boundaries for ${route}`,
+              [
+                `${shell.id} rendered no distributed SSR boundaries for ${route}`,
+                `status ${proof.status}, ${proof.htmlBytes} bytes, ${proof.fragmentBindingRequests.length} fragment requests`,
+                ...log.errors.map((error) => `worker error: ${error}`),
+                `html: ${diagnosticText(proof.html, 2048)}`,
+              ].join("\n"),
             );
             for (const boundary of proof.boundaries) {
               renderedRemoteIds.add(boundary.remote);
             }
           }
-          report.proofs.push({ shellId: shell.id, ...proof });
+          const { html: _html, ...recorded } = proof;
+        report.proofs.push({ shellId: shell.id, ...recorded });
         }
         for (const remoteId of shell.serverRenderedRemoteIds) {
           assert(
@@ -1431,17 +1438,15 @@ const main = async () => {
         );
         try {
           for (const route of vertical.ssrRoutes) {
-            report.verticalProofs.push({
-              appId: vertical.id,
-              ...(await proveRoute(
-                vertical,
-                route,
-                (url, init) => runtime.dispatchFetch(url, init),
-                apps,
-                recorders,
-                runtimeLog,
-              )),
-            });
+            const { html: _html, ...recorded } = await proveRoute(
+              vertical,
+              route,
+              (url, init) => runtime.dispatchFetch(url, init),
+              apps,
+              recorders,
+              runtimeLog,
+            );
+            report.verticalProofs.push({ appId: vertical.id, ...recorded });
           }
         } finally {
           await runtime.dispose();
