@@ -9,7 +9,9 @@ import { afterAll, expect, it } from '@rstest/core';
 // Rspack 2.3.3-2.3.5 dropped them when the persistent cache was restored
 // (web-infra-dev/rspack#17034), so check a real warm rebuild, not the config.
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-mf-warm-'));
-afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+afterAll(() =>
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }),
+);
 
 const write = (file: string, content: string) => {
   fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -49,10 +51,12 @@ const build = () =>
       ],
     });
     compiler.run((error, stats) => {
-      compiler.close(() => {});
-      if (error) reject(error);
-      else if (stats?.hasErrors()) reject(new Error(stats.toString()));
-      else resolve();
+      // Release the persistent cache before the next build or cleanup.
+      compiler.close(closeError => {
+        if (error ?? closeError) reject(error ?? closeError);
+        else if (stats?.hasErrors()) reject(new Error(stats.toString()));
+        else resolve();
+      });
     });
   });
 
