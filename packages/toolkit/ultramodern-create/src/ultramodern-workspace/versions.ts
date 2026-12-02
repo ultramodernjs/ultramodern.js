@@ -13,6 +13,12 @@ export const MODULE_FEDERATION_RUNTIME_FORK_VERSION = '2.9.5';
 // All three aliases share the corrected upstream 2.9.3 sidecar graph. Fork
 // versions advance independently because earlier published bytes are immutable.
 export const MODULE_FEDERATION_MODERN_JS_V3_FORK_VERSION = '2.9.6';
+// The compiler the framework is built and tested with. @rsbuild/core asks for
+// ~2.3.3, so without this pin generated workspaces float to untested Rspack.
+// Rspack 2.3.4+ drops Module Federation shared providers when a persistent
+// cache is restored, so a warm rebuild serves empty SSR (upstream fix:
+// web-infra-dev/rspack#17003). Advance together with the repository lockfile.
+export const RSPACK_VERSION = '2.3.3';
 export const ZEPHYR_RSPACK_PLUGIN_VERSION = '1.8.0';
 export const ZEPHYR_AGENT_VERSION = '1.8.0';
 export const WRANGLER_VERSION = '4.162.0';

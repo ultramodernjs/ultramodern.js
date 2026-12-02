@@ -82,6 +82,7 @@ test('local source generation uses native workspace requests without copied rele
     });
     assert.deepEqual(policy.overrides, {
       'braces@>=3.0.0 <3.0.4': 'npm:@bleedingdev/braces@3.0.4',
+      '@rspack/core@>=2.3.4 <2.4.0': '2.3.3',
       'sharp@>=0.35.0 <0.35.5': '0.35.5',
       'axios@>=1.0.0 <1.21.1': '1.21.1',
       'brace-expansion@>=5.0.0 <5.0.13': '5.0.13',
