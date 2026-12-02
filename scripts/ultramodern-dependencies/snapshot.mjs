@@ -483,7 +483,7 @@ export const targets = Object.freeze({
   'sass-embedded': '1.108.2',
   semver: '7.8.6',
   seroval: '1.8.2',
-  'seroval-plugins': '1.8.0',
+  'seroval-plugins': '1.8.1',
   'solid-js': '2.0.1',
   storybook: '10.6.7',
   'storybook-addon-modernjs': '3.6.3',

@@ -2332,8 +2332,8 @@ importers:
         specifier: 1.8.2
         version: 1.8.2
       seroval-plugins:
-        specifier: 1.8.0
-        version: 1.8.0(seroval@1.8.2)
+        specifier: 1.8.1
+        version: 1.8.1(seroval@1.8.2)
       tsrs:
         specifier: 7.1.0-beta.tsrs3
         version: 7.1.0-beta.tsrs3
@@ -6037,8 +6037,8 @@ importers:
         specifier: 1.8.2
         version: 1.8.2
       seroval-plugins:
-        specifier: 1.8.0
-        version: 1.8.0(seroval@1.8.2)
+        specifier: 1.8.1
+        version: 1.8.1(seroval@1.8.2)
     devDependencies:
       '@modern-js/ultramodern-app-tools':
         specifier: workspace:*
@@ -18327,6 +18327,12 @@ packages:
     peerDependencies:
       seroval: 1.8.2
 
+  seroval-plugins@1.8.1:
+    resolution: {integrity: sha512-4sKSORDRE0pGQdOzaJidLHCHfAR1vQy4LgUe88Q3osb5pF/vbrrTnkSh6cJtjsoAFB6du+OeGzuiFiAz0hgGjg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      seroval: 1.8.2
+
   seroval@1.8.2:
     resolution: {integrity: sha512-zmMxi/9MdLK1MKazLmIP6Rk39RuK0Xydd+QHeOYntS37olJeTjB3+nwVj4ce/ZWiZJeRhcO5htfxt0mUzQBscQ==}
     engines: {node: '>=20'}
@@ -23730,7 +23736,7 @@ snapshots:
     dependencies:
       csstype: 3.2.3
       seroval: 1.8.2
-      seroval-plugins: 1.8.0(seroval@1.8.2)
+      seroval-plugins: 1.8.1(seroval@1.8.2)
       solid-js: 2.0.1
 
   '@speed-highlight/core@1.2.24': {}
@@ -30677,6 +30683,10 @@ snapshots:
     dependencies:
       seroval: 1.8.2
 
+  seroval-plugins@1.8.1(seroval@1.8.2):
+    dependencies:
+      seroval: 1.8.2
+
   seroval@1.8.2: {}
 
   serve-static@2.2.1(supports-color@10.2.2):
@@ -30908,7 +30918,7 @@ snapshots:
     dependencies:
       '@solidjs/signals': 2.0.1
       seroval: 1.8.2
-      seroval-plugins: 1.8.0(seroval@1.8.2)
+      seroval-plugins: 1.8.1(seroval@1.8.2)
 
   source-map-js@1.2.2: {}
 

@@ -219,7 +219,7 @@ for (const renderer of renderers) {
       if (renderer === 'octane') {
         assert.equal(manifest.dependencies['@tsrx/oxc'], '0.24.0');
         assert.equal(manifest.dependencies.seroval, '1.8.2');
-        assert.equal(manifest.dependencies['seroval-plugins'], '1.8.0');
+        assert.equal(manifest.dependencies['seroval-plugins'], '1.8.1');
       }
       if (renderer !== 'react') {
         const [filter, packages, operation, script] =

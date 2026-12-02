@@ -306,6 +306,23 @@ test('the verifier enforces the latest tuple and obsolete-runtime rejection in a
         ? { exports: { '.': './dist/index.cjs', './web': './dist/index.cjs' } }
         : {}),
     });
+  const routerPlugin = path.join(
+    directory,
+    'node_modules/@tanstack/router-core/node_modules/seroval-plugins',
+  );
+  await fs.mkdir(routerPlugin, { recursive: true });
+  await fs.writeFile(
+    path.join(routerPlugin, 'package.json'),
+    JSON.stringify({
+      name: 'seroval-plugins',
+      version: '1.8.0',
+      main: './index.cjs',
+    }),
+  );
+  await fs.writeFile(
+    path.join(routerPlugin, 'index.cjs'),
+    'module.exports = {};',
+  );
   await fs.mkdir(path.join(directory, 'node_modules/.pnpm'));
   const graph = await assertNativePackageGraph(directory);
   for (const [name, version] of Object.entries(admissionTuple))
@@ -320,6 +337,8 @@ test('the verifier enforces the latest tuple and obsolete-runtime rejection in a
     ['playwright', '1.64.1'],
     ['seroval', '1.6.7'],
     ['seroval-plugins', '1.6.7'],
+    ['seroval-plugins', '1.8.0'],
+    ['seroval-plugins', '1.8.2'],
   ]) {
     const filename = manifests.get(name);
     const original = await fs.readFile(filename, 'utf8');
@@ -330,6 +349,19 @@ test('the verifier enforces the latest tuple and obsolete-runtime rejection in a
     await assert.rejects(assertNativePackageGraph(directory), /drift/u, name);
     await fs.writeFile(filename, original);
   }
+  const routerPluginManifest = path.join(routerPlugin, 'package.json');
+  const routerPluginOriginal = await fs.readFile(routerPluginManifest, 'utf8');
+  for (const version of ['1.6.7', '1.8.1']) {
+    await fs.writeFile(
+      routerPluginManifest,
+      JSON.stringify({ ...JSON.parse(routerPluginOriginal), version }),
+    );
+    await assert.rejects(
+      assertNativePackageGraph(directory),
+      /Router HTTP serializer plugins version drift/u,
+    );
+  }
+  await fs.writeFile(routerPluginManifest, routerPluginOriginal);
   await fs.mkdir(path.join(directory, 'node_modules/.pnpm/solid-js@1.9.17'));
   await assert.rejects(
     assertNativePackageGraph(directory),

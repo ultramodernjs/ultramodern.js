@@ -22,7 +22,7 @@ const completed = () => ({
     '@babel/core': '8.1.2',
     typescript: '7.0.2',
     seroval: '1.8.2',
-    'seroval-plugins': '1.8.0',
+    'seroval-plugins': '1.8.1',
   },
   types: {
     entries: ['node_modules/.modern-js/solid/index/index.ts'],
@@ -105,6 +105,16 @@ test('the generated Solid row requires the completed strict/browser result', () 
     assert.throws(() => verifyGeneratedSolidResult(result, binding));
   }
 });
+
+for (const version of ['1.8.0', '1.8.2'])
+  test(`generated Solid rejects serializer plugins ${version} outside the accepted 1.8.1 tuple`, () => {
+    const result = completed();
+    result.tuple['seroval-plugins'] = version;
+    assert.throws(
+      () => verifyGeneratedSolidResult(result, binding),
+      /stable Solid 2\.0\.1 tuple/u,
+    );
+  });
 
 test('Solid 1, retired release candidates, stale manifests and absent generated entry/type evidence cannot qualify', () => {
   for (const mutate of [

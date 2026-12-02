@@ -136,11 +136,11 @@ export function assertInstalledNavigationTuple({
   for (const name of ['seroval', 'seroval-plugins']) {
     const fromSolid = check(native['solid-js'].directory, name, {
       name,
-      version: name === 'seroval' ? '1.8.2' : '1.8.0',
+      version: name === 'seroval' ? '1.8.2' : '1.8.1',
     });
     const fromWeb = check(native['@solidjs/web'].directory, name, {
       name,
-      version: name === 'seroval' ? '1.8.2' : '1.8.0',
+      version: name === 'seroval' ? '1.8.2' : '1.8.1',
     });
     assert.equal(
       fromSolid.directory,
@@ -152,6 +152,6 @@ export function assertInstalledNavigationTuple({
     ...result,
     solid: solidVersion,
     nativeSerializer: '1.8.2',
-    nativeSerializerPlugins: '1.8.0',
+    nativeSerializerPlugins: '1.8.1',
   };
 }
