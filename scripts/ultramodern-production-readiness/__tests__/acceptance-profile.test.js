@@ -1,10 +1,11 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const { registerHooks } = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { pathToFileURL } = require('node:url');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 const {
   createOperationalAcceptanceReceiptFixture,
 } = require('./support/operational-acceptance-fixture');
@@ -61,6 +62,7 @@ const replacements = new Map([
   [
     moduleUrl('../operational-independence.mjs'),
     `
+    export { captureDiagnosticLog } from ${JSON.stringify(moduleUrl('../operational-independence.mjs'))};
     import fs from 'node:fs';
     export const captureOperationalBaseline = ({ target }) => ({ target });
     export const proveOperationalTarget = () => { throw new Error('Use test process boundary'); };
@@ -169,10 +171,30 @@ async function fixture(root, mode) {
   };
 }
 
-for (const mode of ['source', 'published']) {
-  test(`${mode} executes full consumer checks and records both runtime platforms`, async t => {
+for (const [mode, diagnostic] of [
+  ['source', false],
+  ['published', false],
+  ['source', true],
+  ['published', true],
+]) {
+  test(`${mode}${diagnostic ? ' diagnostic' : ''} executes full consumer checks and records both runtime platforms`, async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), `erp-${mode}-runner-`));
     t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+    const previousDiagnostics = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+    if (diagnostic) {
+      process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = path.join(
+        root,
+        'diagnostics',
+      );
+      fs.mkdirSync(path.join(root, 'diagnostics/C0-node'), {
+        recursive: true,
+      });
+    } else delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+    t.after(() => {
+      if (previousDiagnostics === undefined)
+        delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+      else process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = previousDiagnostics;
+    });
     const previousBrowserPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
     process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(
       root,
@@ -198,6 +220,7 @@ for (const mode of ['source', 'published']) {
     let badBrowser;
     let badPlatform;
     let badOperational;
+    let formatterCalls = 0;
     function write(relative, source) {
       const file = path.join(projectDir, relative);
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -209,9 +232,30 @@ for (const mode of ['source', 'published']) {
     const runImpl = (command, args, options = {}) => {
       if (args.length === 1 && args[0] === '--version')
         return command === 'npm' ? '11.0.0' : release.tools.pnpm;
+      if (command === 'pnpm' && args[0] === 'exec' && args[1] === 'oxfmt') {
+        assert.equal(diagnostic, true);
+        assert.deepEqual(args.slice(0, 3), ['exec', 'oxfmt', '--threads=1']);
+        assert.deepEqual(
+          args.slice(3),
+          ['modern.runtime.ts', 'erp-render-diagnostics.ts'].map(name =>
+            path.join(projectDir, 'verticals/inventory/src', name),
+          ),
+        );
+        assert.equal(options.cwd, projectDir);
+        assert.equal(
+          options.env.PLAYWRIGHT_BROWSERS_PATH,
+          process.env.PLAYWRIGHT_BROWSERS_PATH,
+        );
+        formatterCalls += 1;
+        return '';
+      }
       if (command === 'pnpm' && args[0] === 'exec') return '/test-tools/pnpm';
       if (command === 'pnpm' && args.includes('consumer')) {
         write('package.json', { name: 'consumer' });
+        write(
+          'verticals/inventory/src/modern.runtime.ts',
+          "import { defineRuntimeConfig } from '@modern-js/runtime'; export default defineRuntimeConfig({router: {framework: 'tanstack'}});",
+        );
         write('apps/shell/package.json', { name: 'shell' });
         write('apps/shell/node_modules/@modern-js/runtime/package.json', {
           name: '@modern-js/runtime',
@@ -247,6 +291,19 @@ for (const mode of ['source', 'published']) {
         command === 'pnpm' &&
         ['install', 'check', 'build', 'cloudflare:build'].includes(args[0])
       ) {
+        if (args[0] === 'check') {
+          assert.equal(
+            fs.existsSync(
+              path.join(
+                projectDir,
+                'verticals/inventory/src/erp-render-diagnostics.ts',
+              ),
+            ),
+            diagnostic,
+            'existing pnpm check must see the generated observer only in diagnostic mode',
+          );
+          assert.equal(formatterCalls > 0, diagnostic);
+        }
         commands.push(args.join(' '));
         assert.equal(
           options.env.PLAYWRIGHT_BROWSERS_PATH,
@@ -317,7 +374,14 @@ for (const mode of ['source', 'published']) {
             ]),
           ),
         }));
+        const artifactDir = path.join(root, `browser-${platform}`);
+        fs.mkdirSync(artifactDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(artifactDir, 'inventory-serve.log'),
+          'controlled native server log\n',
+        );
         return {
+          artifactDir,
           artifactMode,
           platform,
           shellRuntime: platform,
@@ -416,3 +480,612 @@ for (const mode of ['source', 'published']) {
     assert.equal(JSON.parse(fs.readFileSync(outPath, 'utf8')).passed, false);
   });
 }
+
+test('diagnostic replay binds immutable producer metadata without granting release authority', async () => {
+  const { diagnosticProducer } = await import(profileUrl);
+  const commit = 'a'.repeat(40);
+  const fixture = {
+    artifact: {
+      id: 33,
+      expired: false,
+      name: 'bleedingdev-release-bundle-run-11-attempt-2',
+      workflow_run: {
+        id: 11,
+        repository_id: 7,
+        head_repository_id: 7,
+        head_branch: 'main-ultramodern',
+        head_sha: commit,
+      },
+    },
+    run: {
+      id: 11,
+      run_attempt: 2,
+      path: '.github/workflows/publish-bleedingdev.yml',
+      event: 'workflow_dispatch',
+      head_branch: 'main-ultramodern',
+      head_sha: commit,
+      status: 'completed',
+      repository: { id: 7, full_name: 'owner/repo' },
+      head_repository: { full_name: 'owner/repo' },
+    },
+    repository: 'owner/repo',
+    runId: '11',
+    attempt: '2',
+    artifactId: '33',
+    toolsCommit: 'b'.repeat(40),
+    release: {
+      source: { repository: 'owner/repo', commit },
+      manifestSha256: 'c'.repeat(64),
+    },
+  };
+  const provenance = diagnosticProducer(fixture);
+  assert.equal(provenance.sourceCommit, commit);
+  assert.equal(provenance.toolsCommit, 'b'.repeat(40));
+  assert.equal(provenance.runIdentity, 'github:owner/repo:run:11:attempt:2');
+  for (const [field, value] of [
+    ['id', 99],
+    ['expired', true],
+    ['name', 'different-artifact'],
+    [
+      'workflow_run',
+      { ...fixture.artifact.workflow_run, head_sha: 'd'.repeat(40) },
+    ],
+    [
+      'workflow_run',
+      { ...fixture.artifact.workflow_run, head_repository_id: 99 },
+    ],
+  ])
+    assert.throws(() =>
+      diagnosticProducer({
+        ...fixture,
+        artifact: { ...fixture.artifact, [field]: value },
+      }),
+    );
+  for (const [field, value] of [
+    ['path', '.github/workflows/native-compatibility.yml'],
+    ['head_branch', 'other'],
+    ['event', 'pull_request'],
+    ['status', 'in_progress'],
+    ['run_attempt', 1],
+    ['head_repository', { full_name: 'fork/repo' }],
+  ])
+    assert.throws(() =>
+      diagnosticProducer({
+        ...fixture,
+        run: { ...fixture.run, [field]: value },
+      }),
+    );
+  assert.throws(() =>
+    diagnosticProducer({ ...fixture, attempt: '1\nrun_identity=forged' }),
+  );
+  assert.throws(() =>
+    diagnosticProducer({
+      ...fixture,
+      release: { source: { repository: 'owner/repo', commit: 'e'.repeat(40) } },
+    }),
+  );
+});
+
+test('diagnostic fixture observer is opt-in and reports original terminal errors without rendering changes', async t => {
+  const { stripTypeScriptTypes } = require('node:module');
+  const { diagnosticObserverSource, installDiagnosticObserver } = await import(
+    profileUrl
+  );
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'erp-observer-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const filename = path.join(root, 'verticals/inventory/src/modern.runtime.ts');
+  fs.mkdirSync(path.dirname(filename), { recursive: true });
+  const original =
+    'import { defineRuntimeConfig } from "@modern-js/runtime"; export default defineRuntimeConfig({router: {framework: "tanstack"}});';
+  fs.writeFileSync(filename, original);
+  const previous = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+  delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+  installDiagnosticObserver(root);
+  assert.equal(fs.readFileSync(filename, 'utf8'), original);
+  try {
+    process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = path.join(
+      root,
+      'diagnostics',
+    );
+    installDiagnosticObserver(root, {}, (command, args) => {
+      assert.equal(command, 'pnpm');
+      assert.deepEqual(args, [
+        'exec',
+        'oxfmt',
+        '--threads=1',
+        filename,
+        path.join(path.dirname(filename), 'erp-render-diagnostics.ts'),
+      ]);
+    });
+  } finally {
+    if (previous === undefined)
+      delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+    else process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = previous;
+  }
+  assert.match(
+    fs.readFileSync(filename, 'utf8'),
+    /plugins: \[erpDiagnosticObserver\]/,
+  );
+  // Load the checked-in native source graph, not ignored local build outputs.
+  const nativeUrl = relative =>
+    pathToFileURL(path.resolve(__dirname, '../../..', relative)).href;
+  const stateModule = nativeUrl(
+    'packages/runtime/runtime-extensions/src/routerState.ts',
+  );
+  const lifecycleModule = nativeUrl(
+    'packages/runtime/plugin-runtime/src/core/server/shared.ts',
+  );
+  const monitorsModule = nativeUrl(
+    'packages/runtime/plugin-runtime/src/core/context/monitors/index.ts',
+  );
+  const constantsModule = nativeUrl(
+    'packages/toolkit/utils/src/universal/constants.ts',
+  );
+  const nativeModules = new Set([
+    stateModule,
+    lifecycleModule,
+    monitorsModule,
+    nativeUrl(
+      'packages/runtime/plugin-runtime/src/core/context/monitors/default.ts',
+    ),
+    constantsModule,
+    nativeUrl('packages/runtime/runtime-extensions/src/contextExtensions.ts'),
+    nativeUrl('packages/runtime/plugin-runtime/src/core/server/utils.ts'),
+    nativeUrl(
+      'packages/runtime/plugin-runtime/src/router/runtime/routerHelper.ts',
+    ),
+  ]);
+  const nativeLoader = registerHooks({
+    resolve(specifier, context, next) {
+      if (nativeModules.has(context.parentURL)) {
+        const candidate =
+          specifier === '@modern-js/utils/universal/constants'
+            ? constantsModule
+            : specifier.startsWith('.')
+              ? new URL(`${specifier}.ts`, context.parentURL).href
+              : undefined;
+        if (nativeModules.has(candidate))
+          return { url: candidate, shortCircuit: true };
+      }
+      return next(specifier, context);
+    },
+    load(url, context, next) {
+      if (nativeModules.has(url))
+        return {
+          format: 'module',
+          shortCircuit: true,
+          source: stripTypeScriptTypes(
+            fs.readFileSync(fileURLToPath(url), 'utf8'),
+          ),
+        };
+      return next(url, context);
+    },
+  });
+  t.after(() => nativeLoader.deregister());
+  const source = diagnosticObserverSource().replace(
+    '@modern-js/runtime-extensions/router-state',
+    stateModule,
+  );
+  const { default: observer } = await import(
+    `data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(source))}`
+  );
+  const factories = new Map();
+  observer.setup({
+    extendStringSSRCollectors(callback) {
+      factories.set('string', ({ render }) => callback({ render }));
+    },
+    extendStreamSSR(callback) {
+      factories.set('stream', ({ render }) =>
+        callback({ ...render, terminalMarker: 'native-terminal' }),
+      );
+    },
+  });
+  assert.deepEqual([...factories.keys()].sort(), ['stream', 'string']);
+  // No replacement lifecycle or direct observer.onTerminal invocation.
+  const { createSSRRenderLifecycle } = await import(lifecycleModule);
+  const messages = [];
+  const lines = [];
+  const originalError = console.error;
+  console.error = (...args) => {
+    assert.equal(args[0], '[erp-render-diagnostic]');
+    messages.push(JSON.parse(args[1]));
+    lines.push(args.join(' '));
+  };
+  try {
+    // The genuine native monitor captures its console sink at module load.
+    // After that, reject direct global console use by the generated observer.
+    const { getMonitors } = await import(monitorsModule);
+    console.error = () => {
+      throw new Error('Generated observer must use the native render monitor');
+    };
+    for (const [mode, factory] of factories) {
+      messages.length = 0;
+      const collector = factory({
+        render: {
+          runtimeContext: {},
+          mode,
+          request: new Request('http://localhost/en'),
+          platform: 'node',
+          isRsc: false,
+          monitors: getMonitors(),
+          resource: { htmlTemplate: '<!--<?- html ?>-->' },
+        },
+      });
+      assert.deepEqual(
+        Object.keys(collector).sort(),
+        (mode === 'string'
+          ? ['completedBody', 'effect', 'onTerminal']
+          : ['completedBody', 'onTerminal']
+        ).sort(),
+      );
+      const lifecycle = createSSRRenderLifecycle([collector]);
+      const chunk = {
+        name: 'data',
+        template: 'native-template',
+        placeholder: 'native-placeholder',
+        content: 'native-content',
+      };
+      assert.equal(lifecycle.transformTemplateChunk(chunk), chunk);
+      const asset = { url: '/native.js' };
+      assert.equal(
+        lifecycle.transformAssets([{ name: 'native', assets: [asset] }], {
+          kind: 'script',
+          source: 'template',
+          template: '',
+          createAsset: url => ({ url }),
+        })[0],
+        asset,
+      );
+      assert.equal(lifecycle.getRouterData(), undefined);
+      const html = '<p data-build-marker="owned">body</p>';
+      assert.equal(
+        lifecycle.completedBody(html, mode === 'stream' ? 'shell' : 'complete'),
+        html,
+      );
+      const failure = new Error(
+        'original render error API_TOKEN=private-value https://user:password@localhost/?token=url-secret https://user:)observer-pass@localhost/?signature=observer-url-secret\nPASSWORD="quoted secret"\nAuthorization: Bearer bearer-secret\n{"apiToken":"json-secret"}\nCookie: session=cookie-secret; extra=second-cookie',
+      );
+      // Same terminal payload and lifecycle call used by native stream/string fallback.
+      const terminal = { status: 'fallback', error: failure };
+      lifecycle.finish(terminal);
+      lifecycle.finish({ status: 'complete' });
+      assert.equal(lifecycle.terminal, terminal);
+      assert.equal(lifecycle.terminal.error, failure);
+      assert.equal(messages.length, 3);
+      assert.equal(messages[0].mode, mode);
+      assert.equal(messages[0].templateHasPlaceholder, true);
+      assert.equal(messages[1].phase, mode === 'stream' ? 'shell' : 'complete');
+      assert.equal(messages[1].hasMarker, true);
+      assert.equal(messages[2].status, 'fallback');
+      assert.match(messages[2].error, /original render error/);
+      assert.doesNotMatch(
+        JSON.stringify(messages),
+        /private-value|url-secret|user:password|quoted secret|bearer-secret|cookie-secret|second-cookie|observer-pass|observer-url-secret|json-secret/,
+      );
+      assert.match(messages[2].error, /API_TOKEN=\[REDACTED\]/);
+      assert.match(messages[2].error, /Authorization=\[REDACTED\]/);
+      assert.match(messages[2].error, /"apiToken":"\[REDACTED\]"/);
+      assert.ok(messages[2].error.length <= 4096);
+      if (mode === 'string') {
+        assert.equal(await collector.effect(), undefined);
+        assert.deepEqual(messages[3], { event: 'effect', mode: 'string' });
+      }
+      messages.length = 0;
+      factory({
+        render: {
+          runtimeContext: {},
+          mode,
+          request: new Request('http://localhost/en'),
+          platform: 'node',
+          isRsc: false,
+          monitors: getMonitors(),
+        },
+      });
+      assert.equal(messages[0].templateHasPlaceholder, false);
+    }
+    const nativeLog = path.join(root, 'native.log');
+    const capturedLog = path.join(root, 'captured.log');
+    fs.writeFileSync(nativeLog, `${lines.join('\n')}\n`);
+    const { captureDiagnosticLog } = await import(
+      '../operational-independence.mjs'
+    );
+    captureDiagnosticLog(nativeLog, capturedLog);
+    const copied = fs.readFileSync(capturedLog, 'utf8');
+    const events = copied
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line.slice('[erp-render-diagnostic] '.length)));
+    assert.equal(
+      events.filter(
+        event => event.event === 'terminal' && event.status === 'fallback',
+      ).length,
+      2,
+    );
+    assert.doesNotMatch(
+      copied,
+      /private-value|url-secret|observer-pass|json-secret|cookie-secret/,
+    );
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test('diagnostic observer emits a portable declaration using its public native plugin type', async t => {
+  const { spawnSync } = require('node:child_process');
+  const compilerRoot = path.dirname(require.resolve('typescript/package.json'));
+  const root = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'erp-observer-declaration-'),
+  );
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const filename = path.join(root, 'erp-render-diagnostics.ts');
+  const { diagnosticObserverSource } = await import(profileUrl);
+  fs.writeFileSync(filename, diagnosticObserverSource());
+  // Isolated declaration emission checks the exported API without substituting
+  // native imports. Full native typechecking remains the workspace check's job.
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(compilerRoot, 'bin/tsc'),
+      '--ignoreConfig',
+      '--noCheck',
+      '--declaration',
+      '--emitDeclarationOnly',
+      '--isolatedDeclarations',
+      '--target',
+      'esnext',
+      '--module',
+      'esnext',
+      filename,
+    ],
+    { cwd: root, encoding: 'utf8', timeout: 10000 },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(
+    fs.readFileSync(path.join(root, 'erp-render-diagnostics.d.ts'), 'utf8'),
+    /declare const erpDiagnosticObserver: RuntimePlugin;\s*export default erpDiagnosticObserver;/,
+  );
+});
+
+test('both generated diagnostic files pass native workspace formatting and strict lint', async t => {
+  const { spawnSync } = require('node:child_process');
+  const { createRequire } = require('node:module');
+  const fixtureRoot = path.resolve(
+    __dirname,
+    '../../../packages/toolkit/ultramodern-create',
+  );
+  const fixtureRequire = createRequire(path.join(fixtureRoot, 'package.json'));
+  const core = fixtureRequire.resolve('ultracite/oxlint/core');
+  const lintRequire = createRequire(core);
+  const oxlintRoot = path.dirname(lintRequire.resolve('oxlint/package.json'));
+  const ultraciteRoot = path.resolve(path.dirname(core), '../../..');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'erp-observer-lint-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true });
+  fs.symlinkSync(oxlintRoot, path.join(root, 'node_modules/oxlint'), 'dir');
+  fs.symlinkSync(
+    ultraciteRoot,
+    path.join(root, 'node_modules/ultracite'),
+    'dir',
+  );
+  fs.copyFileSync(
+    path.join(fixtureRoot, 'template-workspace/oxlint.config.ts'),
+    path.join(root, 'oxlint.config.ts'),
+  );
+  const oxfmtRoot = path.dirname(lintRequire.resolve('oxfmt/package.json'));
+  fs.symlinkSync(oxfmtRoot, path.join(root, 'node_modules/oxfmt'), 'dir');
+  fs.copyFileSync(
+    path.join(fixtureRoot, 'template-workspace/oxfmt.config.ts'),
+    path.join(root, 'oxfmt.config.ts'),
+  );
+  const runtime = path.join(root, 'verticals/inventory/src/modern.runtime.ts');
+  const filename = path.join(
+    root,
+    'verticals/inventory/src/erp-render-diagnostics.ts',
+  );
+  fs.mkdirSync(path.dirname(filename), { recursive: true });
+  fs.writeFileSync(
+    runtime,
+    "import { defineRuntimeConfig } from '@modern-js/runtime';\n\nexport default defineRuntimeConfig({\n  router: { framework: 'tanstack' },\n});\n",
+  );
+  const { installDiagnosticObserver } = await import(profileUrl);
+  const previous = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+  process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = path.join(root, 'diagnostics');
+  try {
+    installDiagnosticObserver(
+      root,
+      { PATH: process.env.PATH },
+      (command, args, options) => {
+        assert.equal(command, 'pnpm');
+        assert.deepEqual(args, [
+          'exec',
+          'oxfmt',
+          '--threads=1',
+          runtime,
+          filename,
+        ]);
+        assert.equal(options.cwd, root);
+        assert.equal(options.env.PATH, process.env.PATH);
+        const formatted = spawnSync(
+          process.execPath,
+          [path.join(oxfmtRoot, 'bin/oxfmt'), ...args.slice(2)],
+          {
+            cwd: options.cwd,
+            encoding: 'utf8',
+            env: { ...process.env, ...options.env },
+            timeout: 10000,
+          },
+        );
+        assert.ifError(formatted.error);
+        assert.equal(formatted.status, 0, formatted.stdout + formatted.stderr);
+      },
+    );
+  } finally {
+    if (previous === undefined)
+      delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+    else process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = previous;
+  }
+  const formatted = spawnSync(
+    process.execPath,
+    [
+      path.join(oxfmtRoot, 'bin/oxfmt'),
+      '--check',
+      '--threads=1',
+      runtime,
+      filename,
+    ],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 10000,
+    },
+  );
+  assert.ifError(formatted.error);
+  assert.equal(formatted.status, 0, formatted.stdout + formatted.stderr);
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(oxlintRoot, 'bin/oxlint'),
+      '--config',
+      'oxlint.config.ts',
+      runtime,
+      filename,
+      '--threads',
+      '1',
+    ],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 10000,
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('diagnostic workflow uses explicit inputs even when its normal caller is workflow_dispatch', async t => {
+  const yaml = fs.readFileSync(
+    path.resolve(
+      __dirname,
+      '../../../.github/workflows/ultramodern-release-acceptance.yml',
+    ),
+    'utf8',
+  );
+  const names = [
+    'diagnostic_producer_run_id',
+    'diagnostic_producer_run_attempt',
+    'diagnostic_bundle_artifact_id',
+  ];
+  const seal = yaml.slice(yaml.indexOf('\n  seal:'));
+  for (const name of names) {
+    assert.ok(seal.includes(`inputs.${name} == ''`));
+    assert.ok(yaml.includes(`${name}:\n        description:`));
+  }
+  const receipts = yaml.slice(
+    yaml.indexOf('      - name: Upload exact-artifact ERP receipts'),
+  );
+  for (const name of names)
+    assert.ok(
+      receipts
+        .slice(0, receipts.indexOf('        uses:'))
+        .includes(`inputs.${name} == ''`),
+    );
+  assert.match(yaml, /name: erp-runtime-diagnostic-/);
+  assert.doesNotMatch(yaml, /id-token: write|actions: write|contents: write/);
+  const { parse } = await import('yaml');
+  const workflow = parse(yaml);
+  const steps = workflow.jobs['accept-release'].steps;
+  const coordinator = steps.find(step => step.id === 'erp-acceptance');
+  assert.deepEqual(
+    steps
+      .filter(step =>
+        Object.hasOwn(step.env ?? {}, 'SUPPORT_ARTIFACT_GITHUB_TOKEN'),
+      )
+      .map(step => step.id),
+    ['erp-acceptance'],
+  );
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'erp-command-proof-'));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  const scriptDir = path.join(root, 'scripts/ultramodern-publish');
+  fs.mkdirSync(scriptDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(scriptDir, 'run-release-acceptance.mjs'),
+    `console.log(JSON.stringify({ args: process.argv.slice(2), diagnostics: process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR }));`,
+  );
+  for (const diagnosticIdentity of ['', 'github:owner/repo:run:11:attempt:2']) {
+    const env = {
+      ...process.env,
+      DIAGNOSTIC_RUN_IDENTITY: diagnosticIdentity,
+      PRODUCER_RUN_IDENTITY: 'normal-producer',
+      BLEEDINGDEV_RELEASE_MANIFEST: path.join(root, 'manifest.json'),
+      BLEEDINGDEV_RELEASE_ACCEPTANCE_RECEIPT: path.join(root, 'canonical.json'),
+      ACCEPTANCE_WORK_DIR: root,
+      RUNNER_TEMP: root,
+    };
+    delete env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+    const actual = JSON.parse(
+      execFileSync('/bin/bash', ['-e', '-c', coordinator.run], {
+        cwd: root,
+        env,
+        encoding: 'utf8',
+      }),
+    );
+    const diagnosticDirectory = path.join(root, 'erp-runtime-diagnostics');
+    assert.equal(
+      actual.args[actual.args.indexOf('--run-identity') + 1],
+      diagnosticIdentity || 'normal-producer',
+    );
+    assert.equal(
+      actual.args[actual.args.indexOf('--receipt') + 1],
+      diagnosticIdentity
+        ? path.join(diagnosticDirectory, 'diagnostic-receipt.json')
+        : path.join(root, 'canonical.json'),
+    );
+    assert.equal(
+      actual.diagnostics,
+      diagnosticIdentity ? diagnosticDirectory : undefined,
+    );
+  }
+  const normal = {
+    ...Object.fromEntries(names.map(name => [name, ''])),
+    producer_artifact_identity: 'run-11-attempt-2',
+    required_renderer_features: true,
+  };
+  const diagnostic = {
+    ...normal,
+    producer_artifact_identity: '',
+    diagnostic_producer_run_id: '11',
+    diagnostic_producer_run_attempt: '2',
+    diagnostic_bundle_artifact_id: '33',
+  };
+  const enabled = (expression, inputs) =>
+    Function(
+      'inputs',
+      'needs',
+      'always',
+      'cancelled',
+      `return (${expression.replaceAll('needs.accept-release', "needs['accept-release']").replaceAll('needs.renderer-features', "needs['renderer-features']")});`,
+    )(
+      inputs,
+      {
+        'accept-release': { result: 'success' },
+        'renderer-features': { result: 'success' },
+      },
+      () => true,
+      () => false,
+    );
+  for (const expression of [
+    workflow.jobs.seal.if,
+    workflow.jobs['renderer-features'].if,
+    steps.find(step => step.name === 'Upload exact-artifact ERP receipts').if,
+  ]) {
+    assert.equal(enabled(expression, normal), true);
+    assert.equal(enabled(expression, diagnostic), false);
+    for (const name of names)
+      assert.equal(enabled(expression, { ...normal, [name]: '1' }), false);
+    assert.equal(
+      enabled(expression, { ...normal, producer_artifact_identity: '' }),
+      false,
+    );
+  }
+});

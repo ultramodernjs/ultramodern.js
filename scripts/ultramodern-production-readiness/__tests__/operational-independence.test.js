@@ -821,6 +821,18 @@ test('operational proof fails when the sibling differs from its C0 build snapsho
   gitIn(root, ['switch', '--quiet', '--detach', c0]);
 
   const builds = [];
+  const diagnosticDir = fs.realpathSync(makeRoot(t, 'erp-proof-failure-'));
+  const oldDiagnostic = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+  const oldTemporary = process.env.RUNNER_TEMP;
+  process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = diagnosticDir;
+  process.env.RUNNER_TEMP = fs.realpathSync(os.tmpdir());
+  t.after(() => {
+    if (oldDiagnostic === undefined)
+      delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+    else process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = oldDiagnostic;
+    if (oldTemporary === undefined) delete process.env.RUNNER_TEMP;
+    else process.env.RUNNER_TEMP = oldTemporary;
+  });
   await assert.rejects(
     proveOperationalTarget({
       baseline,
@@ -839,4 +851,149 @@ test('operational proof fails when the sibling differs from its C0 build snapsho
   );
   assert.deepEqual(builds, ['pnpm --filter @fixture/catalog run build']);
   assert.equal(gitIn(root, ['rev-parse', 'HEAD']), c0);
+  assert.equal(
+    JSON.parse(
+      fs.readFileSync(path.join(diagnosticDir, 'C1-node/snapshot.json')),
+    ).kind,
+    'erp-runtime-diagnostic',
+  );
+});
+
+test('diagnostic runtime snapshot retains nested deploy bytes while excluding credentials and foreign dependencies', async t => {
+  const { captureDiagnosticLog, captureRuntimeDiagnostic } = await loadProof();
+  const root = makeRoot(t, 'erp-runtime-diagnostic-');
+  const workspace = path.join(root, 'workspace');
+  const app = { id: 'inventory', path: 'verticals/inventory' };
+  const output = `${app.path}/.output`;
+  for (const [relative, body] of [
+    ['index.js', 'genuine-entry'],
+    ['route.json', '{"routes":[]}'],
+    ['html/index.html', '<!--<?- html ?>-->'],
+    ['bundles/(lang)/page.js', 'genuine-page'],
+    ['node_modules/dependency/index.js', 'genuine-dependency'],
+    ['.env', 'ENV_TOKEN=private'],
+    ['node_modules/dependency/.npmrc', '//registry/:_authToken=private'],
+    ['node_modules/.cache/private', 'private'],
+  ])
+    writeFile(workspace, `${output}/${relative}`, body);
+  writeFile(
+    workspace,
+    `${app.path}/src/routes/[lang]/page.tsx`,
+    'genuine-source',
+  );
+  fs.symlinkSync('.env', path.join(workspace, output, 'credential-alias.js'));
+  fs.symlinkSync('.', path.join(workspace, output, 'self'));
+  const directory = path.join(root, 'diagnostics');
+  captureRuntimeDiagnostic({ workspace, app, directory, phase: 'C1-node' });
+  const nativeLog = path.join(root, 'native-serve.log');
+  fs.writeFileSync(
+    nativeLog,
+    'Error: original render failure API_TOKEN=private-value\nCookie: session=cookie-secret; extra=second-cookie\nSet-Cookie: session=set-cookie-secret\n    at https://user:password@localhost/?token=url-secret\n    at https://user:)password-value@localhost/?signature=parenthesis-url-secret\n' +
+      'x'.repeat(70_000),
+  );
+  for (const phase of ['C0-node', 'C1-node']) {
+    fs.mkdirSync(path.join(directory, phase), { recursive: true });
+    const copiedLog = path.join(directory, phase, 'inventory-serve.log');
+    captureDiagnosticLog(nativeLog, copiedLog);
+    const evidence = fs.readFileSync(copiedLog, 'utf8');
+    assert.match(evidence, /original render failure/);
+    assert.doesNotMatch(
+      evidence,
+      /private-value|cookie-secret|second-cookie|set-cookie-secret|user:password|url-secret|password-value|parenthesis-url-secret/,
+    );
+    assert.ok(evidence.length <= 65_536);
+  }
+  const captured = path.join(directory, 'C1-node/output');
+  assert.equal(
+    fs.readFileSync(path.join(captured, 'bundles/(lang)/page.js'), 'utf8'),
+    'genuine-page',
+  );
+  assert.equal(
+    fs.readFileSync(
+      path.join(captured, 'node_modules/dependency/index.js'),
+      'utf8',
+    ),
+    'genuine-dependency',
+  );
+  assert.equal(fs.existsSync(path.join(captured, '.env')), false);
+  assert.equal(
+    fs.existsSync(path.join(captured, 'credential-alias.js')),
+    false,
+  );
+  assert.equal(
+    fs.readFileSync(path.join(captured, 'self/bundles/(lang)/page.js'), 'utf8'),
+    'genuine-page',
+  );
+  assert.equal(
+    fs.existsSync(path.join(captured, 'node_modules/dependency/.npmrc')),
+    false,
+  );
+  assert.equal(
+    fs.existsSync(path.join(captured, 'node_modules/.cache')),
+    false,
+  );
+  const outside = makeRoot(t, 'erp-foreign-');
+  fs.writeFileSync(path.join(outside, 'private.js'), 'foreign-secret');
+  fs.symlinkSync(
+    path.join(outside, 'private.js'),
+    path.join(workspace, output, 'foreign.js'),
+  );
+  assert.throws(
+    () =>
+      captureRuntimeDiagnostic({ workspace, app, directory, phase: 'foreign' }),
+    /escapes the owned fixture/,
+  );
+});
+
+test('diagnostic response structure exposes only SSR enums and fixed tag counts', async () => {
+  const { diagnosticResponseStructure } = await loadProof();
+  for (const script of [
+    '<script>window._SSR_DATA = {"mode":"string","renderLevel":0,"data":{"password":"private"}};</script>',
+    '<script id="__MODERN_SSR_DATA__" type="application/json">{"mode":"string","renderLevel":0,"initialData":{"token":"private"}}</script>',
+  ]) {
+    const body = `<html><body><div title="prefix><main>attribute-secret">${script}</div></body></html>`;
+    const summary = diagnosticResponseStructure(body);
+    assert.deepEqual(summary.ssr, { mode: 'string', renderLevel: 0 });
+    assert.equal(summary.tags.main, 0);
+    assert.equal(summary.tags.div, 2);
+    assert.equal(summary.sha256, digest(body));
+    assert.doesNotMatch(
+      JSON.stringify(summary),
+      /private|attribute-secret|initialData|password/,
+    );
+  }
+});
+
+test('diagnostic HTTP observation preserves the real response and original transport failure', async t => {
+  const http = require('node:http');
+  const { diagnosticFetch } = await loadProof();
+  const root = makeRoot(t, 'erp-http-diagnostic');
+  const body =
+    '<html><body><script>window._SSR_DATA = {"mode":"string","renderLevel":0,"data":{"token":"do-not-copy"}}</script></body></html>';
+  const server = http.createServer((_, reply) => {
+    reply.writeHead(200, { 'content-type': 'text/html' });
+    reply.end(body);
+  });
+  await new Promise(resolve =>
+    server.listen({ host: '127.0.0.1', port: 0 }, resolve),
+  );
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const observed = diagnosticFetch({ baseUrl, routes: { ssr: '/en' } }, root);
+  const response = await observed(`${baseUrl}/en`);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), body);
+  const evidence = fs.readFileSync(
+    path.join(root, 'failed-response.json'),
+    'utf8',
+  );
+  assert.doesNotMatch(evidence, /do-not-copy|token/);
+  assert.equal(JSON.parse(evidence).structure.ssr.renderLevel, 0);
+  const original = new Error('original transport failure');
+  await assert.rejects(
+    diagnosticFetch({ baseUrl, routes: { ssr: '/en' } }, root, async () => {
+      throw original;
+    })(`${baseUrl}/en`),
+    error => error === original,
+  );
 });
