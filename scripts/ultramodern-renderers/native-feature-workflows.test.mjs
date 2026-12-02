@@ -14,6 +14,13 @@ const readWorkflow = name =>
     ),
   );
 
+const normalReleaseInputs = {
+  producer_artifact_identity: 'run-11-attempt-1',
+  diagnostic_producer_run_id: '',
+  diagnostic_producer_run_attempt: '',
+  diagnostic_bundle_artifact_id: '',
+};
+
 test('published ERP runs with reviewed tooling and provisioned browsers', () => {
   const job = readWorkflow('accept-bleedingdev-release').jobs[
     'accept-published'
@@ -437,10 +444,31 @@ test('the renderer leg executes rows without the ERP receipt only the seal leg b
   // release.mjs reads --acceptance-receipt only in its last step, so the
   // rows must not wait for the ERP leg that produces it.
   assert.equal(jobs['renderer-features'].needs, undefined);
-  assert.equal(
-    jobs['renderer-features'].if,
-    'inputs.required_renderer_features',
-  );
+  for (const required of [true, false]) {
+    assert.equal(
+      runInNewContext(jobs['renderer-features'].if, {
+        inputs: {
+          ...normalReleaseInputs,
+          required_renderer_features: required,
+        },
+      }),
+      required,
+    );
+    for (const name of Object.keys(normalReleaseInputs).filter(key =>
+      key.startsWith('diagnostic_'),
+    )) {
+      assert.equal(
+        runInNewContext(jobs['renderer-features'].if, {
+          inputs: {
+            ...normalReleaseInputs,
+            required_renderer_features: required,
+            [name]: '1',
+          },
+        }),
+        false,
+      );
+    }
+  }
   assert.deepEqual(jobs.seal.needs, ['accept-release', 'renderer-features']);
   const executed = jobs['renderer-features'].steps.find(
     step => step.id === 'renderer-features',
@@ -509,11 +537,15 @@ test('the seal leg demands exactly the renderer result its inputs asked for', ()
   const condition = seal.if
     .replaceAll('needs.accept-release', 'needs["accept-release"]')
     .replaceAll('needs.renderer-features', 'needs["renderer-features"]');
-  function evaluate(required, erp, renderer) {
+  function evaluate(required, erp, renderer, overrides = {}) {
     return runInNewContext(condition, {
       always: () => true,
       cancelled: () => false,
-      inputs: { required_renderer_features: required },
+      inputs: {
+        ...normalReleaseInputs,
+        required_renderer_features: required,
+        ...overrides,
+      },
       needs: {
         'accept-release': { result: erp },
         'renderer-features': { result: renderer },
@@ -522,6 +554,11 @@ test('the seal leg demands exactly the renderer result its inputs asked for', ()
   }
   assert.equal(evaluate(true, 'success', 'success'), true);
   assert.equal(evaluate(false, 'success', 'skipped'), true);
+  for (const name of Object.keys(normalReleaseInputs).filter(key =>
+    key.startsWith('diagnostic_'),
+  )) {
+    assert.equal(evaluate(true, 'success', 'success', { [name]: '1' }), false);
+  }
   for (const [required, erp, renderer] of [
     [true, 'success', 'skipped'],
     [true, 'success', 'failure'],

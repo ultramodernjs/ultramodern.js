@@ -654,7 +654,7 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
         html,
       );
       const failure = new Error(
-        'original render error API_TOKEN=private-value https://user:password@localhost/?token=url-secret https://user:)observer-pass@localhost/?signature=observer-url-secret\nPASSWORD="quoted secret"\nAuthorization: Bearer bearer-secret\nCookie: session=cookie-secret; extra=second-cookie',
+        'original render error API_TOKEN=private-value https://user:password@localhost/?token=url-secret https://user:)observer-pass@localhost/?signature=observer-url-secret\nPASSWORD="quoted secret"\nAuthorization: Bearer bearer-secret\n{"apiToken":"json-secret"}\nCookie: session=cookie-secret; extra=second-cookie',
       );
       // Same terminal payload and lifecycle call used by native stream/string fallback.
       const terminal = { status: 'fallback', error: failure };
@@ -671,13 +671,72 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
       assert.match(messages[2].error, /original render error/);
       assert.doesNotMatch(
         JSON.stringify(messages),
-        /private-value|url-secret|user:password|quoted secret|bearer-secret|cookie-secret|second-cookie|observer-pass|observer-url-secret/,
+        /private-value|url-secret|user:password|quoted secret|bearer-secret|cookie-secret|second-cookie|observer-pass|observer-url-secret|json-secret/,
       );
+      assert.match(messages[2].error, /API_TOKEN=\[REDACTED\]/);
+      assert.match(messages[2].error, /Authorization=\[REDACTED\]/);
+      assert.match(messages[2].error, /"apiToken":"\[REDACTED\]"/);
       assert.ok(messages[2].error.length <= 4096);
+      if (mode === 'string') {
+        assert.equal(await collector.effect(), undefined);
+        assert.deepEqual(messages[3], { event: 'effect', mode: 'string' });
+      }
     }
   } finally {
     console.error = originalError;
   }
+});
+
+test('generated diagnostic observer passes the native workspace strict lint configuration', async t => {
+  const { spawnSync } = require('node:child_process');
+  const { createRequire } = require('node:module');
+  const fixtureRoot = path.resolve(
+    __dirname,
+    '../../../packages/toolkit/ultramodern-create',
+  );
+  const fixtureRequire = createRequire(path.join(fixtureRoot, 'package.json'));
+  const core = fixtureRequire.resolve('ultracite/oxlint/core');
+  const lintRequire = createRequire(core);
+  const oxlintRoot = path.dirname(lintRequire.resolve('oxlint/package.json'));
+  const ultraciteRoot = path.resolve(path.dirname(core), '../../..');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'erp-observer-lint-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true });
+  fs.symlinkSync(oxlintRoot, path.join(root, 'node_modules/oxlint'), 'dir');
+  fs.symlinkSync(
+    ultraciteRoot,
+    path.join(root, 'node_modules/ultracite'),
+    'dir',
+  );
+  fs.copyFileSync(
+    path.join(fixtureRoot, 'template-workspace/oxlint.config.ts'),
+    path.join(root, 'oxlint.config.ts'),
+  );
+  const filename = path.join(
+    root,
+    'verticals/inventory/src/erp-render-diagnostics.ts',
+  );
+  fs.mkdirSync(path.dirname(filename), { recursive: true });
+  const { diagnosticObserverSource } = await import(profileUrl);
+  fs.writeFileSync(filename, diagnosticObserverSource());
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(oxlintRoot, 'bin/oxlint'),
+      '--config',
+      'oxlint.config.ts',
+      filename,
+      '--threads',
+      '1',
+    ],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 10000,
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
 test('diagnostic workflow uses explicit inputs even when its normal caller is workflow_dispatch', async t => {

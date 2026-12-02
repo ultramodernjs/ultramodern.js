@@ -230,13 +230,16 @@ function installDiagnosticObserver(projectDir) {
 function diagnosticObserverSource() {
   return String.raw`import type { RuntimePlugin } from '@modern-js/runtime';
 import { getRouterRuntimeState, getRouterServerSnapshot } from '@modern-js/runtime-extensions/router-state';
+
 const clean = (value: string, limit: number) => value
-  .replace(/\bhttps?:\/\/\S+/giu, '[URL omitted]')
-  .replace(/"([^"\n]*(?:token|secret|password|authorization|cookie)[^"\n]*)"\s*:\s*"(?:\\.|[^"\\])*"/giu, '"$1":"[REDACTED]"')
-  .replace(/\b(?:cookie|set-cookie)\s*:[^\n]*/giu, 'Cookie: [REDACTED]')
-  .replace(/\b(authorization\s*:\s*(?:bearer\s+)?)[^\s,\n]+/giu, '$1[REDACTED]')
-  .replace(/\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|AUTHORIZATION|COOKIE)[A-Z0-9_]*)\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s,\n]+)/giu, '$1=[REDACTED]')
+  .replaceAll(/\bhttps?:\/\/\S+/giu, '[URL omitted]')
+  .replaceAll(/"(?<key>[^"\n]*(?:token|secret|password|authorization|cookie)[^"\n]*)"\s*:\s*"(?:\\.|[^"\\])*"/giu, '"$<key>":"[REDACTED]"')
+  .replaceAll(/\b(?:cookie|set-cookie)\s*:[^\n]*/giu, 'Cookie: [REDACTED]')
+  .replaceAll(/\b(?<prefix>authorization\s*:\s*(?:bearer\s+)?)[^\s,\n]+/giu, '$<prefix>[REDACTED]')
+  .replaceAll(/\b(?<key>[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|AUTHORIZATION|COOKIE)[A-Z0-9_]*)\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s,\n]+)/giu, '$<key>=[REDACTED]')
   .slice(0, limit);
+const report = (event: string, value: Record<string, unknown>) =>
+  console.error('[erp-render-diagnostic]', JSON.stringify({ event, ...value }));
 // Keep both native modes observational: no root, assets, template, or stream transforms.
 export default {
   name: 'erp-diagnostic-observer',
@@ -246,11 +249,9 @@ export default {
     ): ReturnType<Parameters<typeof api.extendStreamSSR>[0]> => {
       const snapshot = getRouterServerSnapshot(render.runtimeContext);
       const state = getRouterRuntimeState(render.runtimeContext);
-      const resource = render.resource;
+      const { resource } = render;
       const template = resource && 'htmlTemplate' in resource && typeof resource.htmlTemplate === 'string'
         ? resource.htmlTemplate : '';
-      const report = (event: string, value: Record<string, unknown>) =>
-        console.error('[erp-render-diagnostic]', JSON.stringify({ event, ...value }));
       report('prepared', {
         mode: render.mode, routerPresent: state?.instance !== undefined,
         matchedRouteIds: snapshot?.matchedRouteIds, statusCode: snapshot?.statusCode,
@@ -271,7 +272,10 @@ export default {
         },
       };
     };
-    api.extendStringSSRCollectors(({ render }) => ({ ...observe(render), effect() {} }));
+    api.extendStringSSRCollectors(({ render }) => ({
+      ...observe(render),
+      effect() { report('effect', { mode: render.mode }); },
+    }));
     api.extendStreamSSR(render => observe(render));
   },
 } satisfies RuntimePlugin;
