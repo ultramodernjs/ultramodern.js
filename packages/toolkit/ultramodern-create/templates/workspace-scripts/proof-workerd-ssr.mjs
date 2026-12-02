@@ -1400,8 +1400,8 @@ const main = async () => {
               [
                 `${shell.id} rendered no distributed SSR boundaries for ${route}`,
                 `status ${proof.status}, ${proof.htmlBytes} bytes, ${proof.fragmentBindingRequests.length} fragment requests`,
-                ...log.errors.map((error) => `worker error: ${error}`),
-                `html: ${diagnosticText(proof.html, 2048)}`,
+                ...log.errors.map((error) => `worker error: ${error.preview}`),
+                `html: ${diagnosticText(proof.html, 2048).preview}`,
               ].join("\n"),
             );
             for (const boundary of proof.boundaries) {
