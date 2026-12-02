@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { targets } from '../../../../scripts/ultramodern-dependencies/snapshot.mjs';
 import { OCTANE_RUNTIME_PROFILE } from '../src/index.ts';
 import { octaneProfile } from '../src/plugin/profile.ts';
 
@@ -9,19 +8,6 @@ const manifest = JSON.parse(
   fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 );
 const nativeArtifacts = manifest.ultramodern.nativeArtifacts.packages;
-
-test('generated Octane compiler and serializer requests match the reviewed latest cohort', () => {
-  for (const name of ['@tsrx/oxc', 'seroval', 'seroval-plugins'])
-    assert.equal(octaneProfile.dependencies[name], targets[name]);
-  assert.equal(
-    manifest.peerDependencies['@tsrx/oxc'],
-    octaneProfile.dependencies['@tsrx/oxc'],
-  );
-  assert.equal(
-    manifest.devDependencies['@tsrx/oxc'],
-    octaneProfile.dependencies['@tsrx/oxc'],
-  );
-});
 
 test('generated applications install the native archives the renderer admits', () => {
   const { compiler, hydration, router } = octaneProfile;

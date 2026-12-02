@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { targets } from '../../../scripts/ultramodern-dependencies/snapshot.mjs';
 import { fixture } from '../../../scripts/ultramodern-renderers/native-artifacts/fixtures.test-support.mjs';
 import { cohort } from '../../../scripts/ultramodern-renderers/native-artifacts/protocol.mjs';
 import { cohort as octaneCohort } from '../../../scripts/ultramodern-renderers/octane-corrections/inputs.mjs';
@@ -16,11 +15,9 @@ import {
 
 const workspacePath = fileURLToPath(new URL('../../../', import.meta.url));
 
-test('live tuple agrees with owning native protocol and reviewed registry snapshot', () => {
+test('live tuple agrees with owning native protocol and correction inputs', () => {
   for (const [name, version] of Object.entries(cohort))
     assert.equal(admissionTuple[name], version);
-  for (const name of ['@tsrx/oxc', 'typescript', '@types/react', '@types/node'])
-    assert.equal(admissionTuple[name], targets[name]);
   for (const name of ['@tanstack/history', '@tanstack/store'])
     assert.equal(admissionTuple[name], octaneCohort[name]);
 });

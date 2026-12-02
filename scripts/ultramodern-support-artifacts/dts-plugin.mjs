@@ -26,7 +26,7 @@ const identity = JSON.parse(
 // Exact consumer toolchain; Rslib and its own plugin dependency stay unpatched.
 const fixtureDependencies = Object.freeze({
   '@rslib/core': '1.0.7',
-  '@rsbuild/core': '2.3.3',
+  '@rsbuild/core': '2.3.2',
   tsrs: '7.1.0-beta.tsrs3',
   '@effect/tsgo': '0.73.2',
 });

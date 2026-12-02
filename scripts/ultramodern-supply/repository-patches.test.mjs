@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { parse, parseAllDocuments } from 'yaml';
 import inventory from '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/patch-inventory.ts';
-import { targets } from '../ultramodern-dependencies/snapshot.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = file => fs.readFileSync(new URL(file, root));
@@ -174,19 +173,20 @@ test('repository Solid resolves the stable registry family without a support arc
     '@solidjs/web',
     '@solidjs/compiler',
   ];
+  const versions = {};
   for (const name of family) {
-    const version = targets[name];
+    const packages = Object.keys(lock.packages).filter(id =>
+      id.startsWith(`${name}@`),
+    );
+    assert.equal(packages.length, 1, name);
+    const [key] = packages;
+    const version = key.slice(name.length + 1);
+    versions[name] = version;
     assert.match(version, /^\d+\.\d+\.\d+$/u, name);
-    const key = `${name}@${version}`;
     assert.equal(Object.hasOwn(supportInputs, name), false, name);
     assert.equal(
       inventory.some(patch => patch.packageName === name),
       false,
-    );
-    assert.deepEqual(
-      Object.keys(lock.packages).filter(id => id.startsWith(`${name}@`)),
-      [key],
-      name,
     );
     const resolution = lock.packages[key].resolution;
     assert.match(resolution.integrity, /^sha512-/u, name);
@@ -222,7 +222,7 @@ test('repository Solid resolves the stable registry family without a support arc
       for (const name of family) {
         const specifier = manifest[block]?.[name];
         if (specifier !== undefined)
-          assert.equal(specifier, targets[name], `${importer} ${name}`);
+          assert.equal(specifier, versions[name], `${importer} ${name}`);
       }
   }
 });

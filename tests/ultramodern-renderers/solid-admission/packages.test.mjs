@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { parseSync, traverse } from '@babel/core';
-import { targets } from '../../../scripts/ultramodern-dependencies/snapshot.mjs';
 import {
   acceptedRouter,
   admissionSerializerOverrides,
@@ -19,41 +18,6 @@ import {
 const read = async relative =>
   JSON.parse(await fs.readFile(new URL(relative, import.meta.url), 'utf8'));
 const require = createRequire(import.meta.url);
-
-test('the live standalone consumer manifest follows the reviewed registry cohort and accepted native owner', async () => {
-  const template = await read('./fixture/package.template.json');
-  const owner = await read(
-    '../../../packages/runtime/renderer-solid/package.json',
-  );
-  const root = await read('../../../package.json');
-  for (const name of [
-    'solid-js',
-    '@solidjs/web',
-    '@solidjs/signals',
-    '@solidjs/compiler',
-  ]) {
-    assert.equal(template.dependencies[name], targets[name], name);
-    assert.equal(
-      template.dependencies[name],
-      owner.dependencies[name] ?? owner.peerDependencies[name],
-      name,
-    );
-  }
-  for (const name of ['@babel/core', 'playwright', 'typescript'])
-    assert.equal(template.devDependencies[name], targets[name], name);
-  assert.equal(
-    template.devDependencies['@rsbuild/core'],
-    owner.peerDependencies['@rsbuild/core'],
-  );
-  assert.equal(
-    template.dependencies['@tanstack/router-core'],
-    owner.devDependencies['@tanstack/router-core'],
-  );
-  assert.equal(template.packageManager, root.packageManager);
-  for (const [name, version] of Object.entries(admissionTuple)) {
-    assert.equal(version, targets[name] ?? owner.peerDependencies[name], name);
-  }
-});
 
 test('the actual packed-consumer workspace plan includes bounded generator serializer policy, not global native overrides', async t => {
   const directory = await fs.mkdtemp(

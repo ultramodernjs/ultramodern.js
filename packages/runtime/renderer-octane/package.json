@@ -219,7 +219,7 @@
     "@tanstack/router-core": "1.171.39",
     "octane": "0.20.0",
     "i18next": ">=25.7.4",
-    "@rsbuild/core": "2.3.3",
+    "@rsbuild/core": "2.3.2",
     "@tsrx/oxc": "0.24.0"
   },
   "peerDependenciesMeta": {
@@ -252,7 +252,7 @@
     "@octanejs/tanstack-router": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-tanstack-router-0.3.6.tgz",
     "@tanstack/router-core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz",
     "@modern-js/tsconfig": "workspace:*",
-    "@rsbuild/core": "2.3.3",
+    "@rsbuild/core": "2.3.2",
     "@rslib/core": "1.0.7",
     "@scripts/rstest-config": "workspace:*",
     "@types/node": "^26.6.6",
