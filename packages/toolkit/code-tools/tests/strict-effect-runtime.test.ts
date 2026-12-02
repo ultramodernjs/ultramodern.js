@@ -338,6 +338,151 @@ export default assembleEffectBffRuntime({ api: fixtureApi, handlers, transport }
 `;
   const recovered = native.replace(plainBody, recoveredBody);
 
+  test('counts real API groups alongside router branches in the handler layer', () => {
+    const mixed = native.replace(
+      'handlers, transport }',
+      'handlers: Layer.mergeAll(handlers, transport), transport: Layer.empty }',
+    );
+    expect(violation(mixed)).toBeUndefined();
+    for (const invalid of [
+      mixed.replace('Layer.mergeAll(handlers, transport)', 'transport'),
+      mixed.replace(
+        'Layer.mergeAll(handlers, transport)',
+        'Layer.mergeAll(handlers, unknownLayer)',
+      ),
+      mixed.replace(
+        'Layer.mergeAll(handlers, transport)',
+        'Layer.mergeAll(handlers, transport).pipe(unknownModifier)',
+      ),
+      mixed.replace(
+        'HttpApiBuilder.group(fixtureApi',
+        'HttpApiBuilder.group(foreignApi',
+      ),
+    ])
+      expect(violation(invalid), invalid).toBeDefined();
+  });
+
+  test('follows request provisioning around a proven router without providing construction requirements', () => {
+    const provided = native.replace(
+      'handlers, transport }',
+      'handlers, transport: transport.pipe(HttpRouter.provideRequest(Layer.empty), Layer.orDie) }',
+    );
+    expect(violation(provided)).toBeUndefined();
+    for (const invalid of [
+      provided.replace(
+        'transport.pipe(HttpRouter',
+        'unknownLayer.pipe(HttpRouter',
+      ),
+      provided.replace(
+        'HttpRouter.provideRequest(Layer.empty)',
+        'HttpRouter.provideRequest()',
+      ),
+      `${provided}\nHttpRouter.provideRequest = fake;`,
+      provided
+        .replace(
+          "const transport = HttpRouter.add('GET', routePath, serveRoute);",
+          `const transport = Layer.unwrap(Effect.map(service, value =>
+          HttpRouter.add('GET', routePath, () => value.serve)));`,
+        )
+        .replace(
+          'import { Effect }',
+          "import { service } from './service.ts'; import { Effect }",
+        ),
+    ])
+      expect(violation(invalid), invalid).toBeDefined();
+  });
+
+  test('traces an immutable local factory to its returned Effect.fn callback', () => {
+    const factory = native
+      .replace(
+        "const serveRoute = Effect.fn('LiveChanges.serve')",
+        "const make = (path: string) => Effect.fn('LiveChanges.serve')",
+      )
+      .replace(
+        'const transport =',
+        "const serveRoute = make('/live-changes'); const transport =",
+      );
+    expect(violation(factory)).toBeUndefined();
+    expect(
+      violation(
+        factory
+          .replaceAll("make('/live-changes')", 'make()')
+          .replace('(path: string)', '()'),
+      ),
+    ).toBeUndefined();
+    expect(
+      violation(
+        factory
+          .replace(
+            'const make = (path: string) => Effect.fn',
+            'function make(path: string) { return Effect.fn',
+          )
+          .replace(plainBody, `${plainBody} }`),
+      ),
+    ).toBeUndefined();
+    for (const invalid of [
+      `${factory}\nmake = fake;`,
+      factory.replace('(path: string) =>', 'async (path: string) =>'),
+      factory.replace('(path: string) =>', '(Effect) =>'),
+      factory.replace(
+        "make('/live-changes')",
+        "unknownFactory('/live-changes')",
+      ),
+      factory.replace(
+        "const make = (path: string) => Effect.fn('LiveChanges.serve')(function* serve() { " +
+          plainBody,
+        'const make = (path: string) => make(path);',
+      ),
+      factory.replace(
+        "const make = (path: string) => Effect.fn('LiveChanges.serve')(function* serve() { " +
+          plainBody,
+        'const make = (path: string) => { if (path) return () => Effect.void; return unknown; };',
+      ),
+    ])
+      expect(violation(invalid), invalid).toBeDefined();
+  });
+
+  test('traces both Effect.match callbacks after an Effect.fn body', () => {
+    const matched = native.replace(
+      plainBody,
+      'return yield* Effect.void; }, Effect.match({ onFailure: () => undefined, onSuccess: response => response }));',
+    );
+    expect(violation(matched)).toBeUndefined();
+    for (const invalid of [
+      `${matched}\nEffect.match = fake;`,
+      matched.replace('onSuccess: response => response', 'onSuccess: unknown'),
+      matched.replace('onFailure: () => undefined, ', ''),
+      matched.replace('Effect.match({', 'unknown.match({'),
+    ])
+      expect(violation(invalid), invalid).toBeDefined();
+    const captured = matched
+      .replace(
+        'import { Effect }',
+        "import { service } from './service.ts'; import { Effect }",
+      )
+      .replace(
+        "const transport = HttpRouter.add('GET', routePath, serveRoute);",
+        `const transport = Layer.unwrap(Effect.map(service, value =>
+          HttpRouter.add('GET', routePath, Effect.fn(function* () { return yield* Effect.void; },
+            Effect.match({ onFailure: () => value.serve, onSuccess: response => response })))
+        )).pipe(Layer.provide(Layer.empty));`,
+      );
+    for (const source of [
+      captured,
+      captured.replace(
+        'onFailure: () => value.serve, onSuccess: response => response',
+        'onFailure: () => undefined, onSuccess: () => value.serve',
+      ),
+    ]) {
+      expect(violation(source)).toBeUndefined();
+      expect(
+        violation(
+          source.replace('() => value.serve', '(value) => value.serve'),
+        ),
+      ).toBeDefined();
+    }
+  });
+
   test('accepts immutable route paths and named Effect.fn handlers with catchTag recovery', () => {
     for (const source of [
       native,
