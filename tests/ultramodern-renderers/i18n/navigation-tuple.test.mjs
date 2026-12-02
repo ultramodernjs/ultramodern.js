@@ -55,7 +55,7 @@ function fixture() {
       '/native/solid-js',
       name,
       `/native/${name}`,
-      name === 'seroval' ? '1.8.2' : '1.8.0',
+      name === 'seroval' ? '1.8.2' : '1.8.1',
     );
     packages.set(`/native/@solidjs/web:${name}`, item);
   }
@@ -87,7 +87,7 @@ test('accepts the exact stable Solid 2.0.1 native graph and separate Octane rout
   const { check } = fixture();
   assert.equal(check('solid').solid, '2.0.1');
   assert.equal(check('solid').nativeSerializer, '1.8.2');
-  assert.equal(check('solid').nativeSerializerPlugins, '1.8.0');
+  assert.equal(check('solid').nativeSerializerPlugins, '1.8.1');
   assert.equal(check('octane').routerCore.version, '1.171.34');
 });
 
@@ -116,6 +116,13 @@ for (const name of ['seroval', 'seroval-plugins'])
     const { packages, check } = fixture();
     packages.get(`/native/solid-js:${name}`).manifest.version = '1.6.9';
     assert.throws(() => check('solid'), /package version/);
+  });
+
+for (const version of ['1.8.0', '1.8.2'])
+  test(`rejects native serializer plugins ${version} outside the accepted 1.8.1 tuple`, () => {
+    const { packages, check } = fixture();
+    packages.get('/native/solid-js:seroval-plugins').manifest.version = version;
+    assert.throws(() => check('solid'), /seroval-plugins package version/);
   });
 
 test('rejects duplicate signals through their actual SolidJS owner', () => {
@@ -193,15 +200,79 @@ test('package owner resolution skips nameless dist package markers', () => {
   }
 });
 
-test('rejects duplicate native serializer instances with matching versions', () => {
-  const { packages, check } = fixture();
-  const item = packages.get('/native/@solidjs/web:seroval');
-  packages.set('/native/@solidjs/web:seroval', {
-    ...item,
-    directory: '/duplicate-seroval',
+for (const variant of ['accepted', 'obsolete', 'drifted', 'split'])
+  test(`real package owners enforce the ${variant} native plugin graph`, () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'native-serializer-'));
+    try {
+      const { packages, expected } = fixture();
+      const local = directory => path.join(root, directory);
+      for (const item of packages.values()) {
+        fs.mkdirSync(local(item.directory), { recursive: true });
+        fs.writeFileSync(
+          path.join(local(item.directory), 'package.json'),
+          JSON.stringify(item.manifest),
+        );
+      }
+      for (const [resolution, item] of packages) {
+        const [owner, request] = resolution.split(':');
+        const link = path.join(local(owner), 'node_modules', request);
+        fs.mkdirSync(path.dirname(link), { recursive: true });
+        fs.symlinkSync(local(item.directory), link, 'dir');
+      }
+      const check = () =>
+        assertInstalledNavigationTuple({
+          appRoot: local('/app'),
+          renderer: 'solid',
+          expected: expected.solid,
+        });
+      const pluginManifest = path.join(
+        local('/native/seroval-plugins'),
+        'package.json',
+      );
+      if (variant === 'accepted') {
+        assert.equal(check().nativeSerializerPlugins, '1.8.1');
+        return;
+      }
+      if (variant === 'obsolete' || variant === 'drifted') {
+        fs.writeFileSync(
+          pluginManifest,
+          JSON.stringify({
+            name: 'seroval-plugins',
+            version: variant === 'obsolete' ? '1.8.0' : '1.8.2',
+          }),
+        );
+        assert.throws(check, /seroval-plugins package version/);
+        return;
+      }
+      const accepted = JSON.stringify({
+        name: 'seroval-plugins',
+        version: '1.8.1',
+      });
+      const duplicate = local('/duplicate-plugins');
+      fs.mkdirSync(duplicate);
+      fs.writeFileSync(path.join(duplicate, 'package.json'), accepted);
+      const webLink = path.join(
+        local('/native/@solidjs/web'),
+        'node_modules/seroval-plugins',
+      );
+      fs.unlinkSync(webLink);
+      fs.symlinkSync(duplicate, webLink, 'dir');
+      assert.throws(check, /share the native serializer instance/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
-  assert.throws(() => check('solid'), /share the native serializer instance/);
-});
+
+for (const name of ['seroval', 'seroval-plugins'])
+  test(`rejects duplicate native ${name} instances with matching versions`, () => {
+    const { packages, check } = fixture();
+    const item = packages.get(`/native/@solidjs/web:${name}`);
+    packages.set(`/native/@solidjs/web:${name}`, {
+      ...item,
+      directory: `/duplicate-${name}`,
+    });
+    assert.throws(() => check('solid'), /share the native serializer instance/);
+  });
 
 test('accepts explicitly supplied sidecar identities without inventing a version suffix', () => {
   const { packages, expected, check } = fixture();

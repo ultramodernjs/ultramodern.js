@@ -31,8 +31,14 @@ export const admissionTuple = Object.freeze({
   playwright: '1.65.1',
   typescript: '7.0.2',
   seroval: '1.8.2',
-  'seroval-plugins': '1.8.0',
+  'seroval-plugins': '1.8.1',
   isbot: '5.2.3',
+});
+
+// Bounded corrections for obsolete router HTTP codecs are not native latest pins.
+const serializerSecurityFloors = Object.freeze({
+  seroval: '1.8.2',
+  'seroval-plugins': '1.8.0',
 });
 
 // The authored owner's authenticated native descriptor is the only accepted
@@ -96,7 +102,7 @@ export function admissionSerializerOverrides(source) {
         );
         assert.equal(
           value.value,
-          admissionTuple[selector.split('@')[0]],
+          serializerSecurityFloors[selector.split('@')[0]],
           `Generator serializer policy drift: ${selector}`,
         );
         return [selector, value.value];
@@ -378,7 +384,7 @@ export async function assertNativePackageGraph(consumerDirectory) {
   const plugin = await installedManifest('seroval-plugins', coreResolve);
   assert.equal(
     plugin.manifest.version,
-    admissionTuple['seroval-plugins'],
+    serializerSecurityFloors['seroval-plugins'],
     'Router HTTP serializer plugins version drift',
   );
   const pluginResolve = createRequire(
@@ -386,12 +392,12 @@ export async function assertNativePackageGraph(consumerDirectory) {
   );
   assert.equal(
     (await installedManifest('seroval', pluginResolve)).manifest.version,
-    admissionTuple.seroval,
+    serializerSecurityFloors.seroval,
     'Router HTTP serializer plugin version drift',
   );
   assert.equal(
     (await installedManifest('seroval', coreResolve)).manifest.version,
-    admissionTuple.seroval,
+    serializerSecurityFloors.seroval,
     'Router HTTP serializer version drift',
   );
   const installed = await readdir(

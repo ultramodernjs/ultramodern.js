@@ -17,7 +17,7 @@ const installedTuple = Object.freeze({
   '@babel/core': '8.1.2',
   typescript: '7.0.2',
   seroval: '1.8.2',
-  'seroval-plugins': '1.8.0',
+  'seroval-plugins': '1.8.1',
 });
 
 /** Only the completed original strict-build/browser proof may supply this row. */
