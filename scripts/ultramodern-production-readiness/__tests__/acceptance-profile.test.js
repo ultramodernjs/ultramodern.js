@@ -810,6 +810,43 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
   }
 });
 
+test('diagnostic observer emits a portable declaration using its public native plugin type', async t => {
+  const { spawnSync } = require('node:child_process');
+  const compilerRoot = path.dirname(require.resolve('typescript/package.json'));
+  const root = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'erp-observer-declaration-'),
+  );
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const filename = path.join(root, 'erp-render-diagnostics.ts');
+  const { diagnosticObserverSource } = await import(profileUrl);
+  fs.writeFileSync(filename, diagnosticObserverSource());
+  // Isolated declaration emission checks the exported API without substituting
+  // native imports. Full native typechecking remains the workspace check's job.
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(compilerRoot, 'bin/tsc'),
+      '--ignoreConfig',
+      '--noCheck',
+      '--declaration',
+      '--emitDeclarationOnly',
+      '--isolatedDeclarations',
+      '--target',
+      'esnext',
+      '--module',
+      'esnext',
+      filename,
+    ],
+    { cwd: root, encoding: 'utf8', timeout: 10000 },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(
+    fs.readFileSync(path.join(root, 'erp-render-diagnostics.d.ts'), 'utf8'),
+    /declare const erpDiagnosticObserver: RuntimePlugin;\s*export default erpDiagnosticObserver;/,
+  );
+});
+
 test('both generated diagnostic files pass native workspace formatting and strict lint', async t => {
   const { spawnSync } = require('node:child_process');
   const { createRequire } = require('node:module');

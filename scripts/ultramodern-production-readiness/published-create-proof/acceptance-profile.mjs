@@ -250,7 +250,7 @@ const report = (
   value: Record<string, unknown>,
 ) => monitors.error('[erp-render-diagnostic]', JSON.stringify({ event, ...value }));
 // Keep both native modes observational: no root, assets, template, or stream transforms.
-export default {
+const erpDiagnosticObserver: RuntimePlugin = {
   name: 'erp-diagnostic-observer',
   setup(api) {
     const observe = (
@@ -287,7 +287,9 @@ export default {
     }));
     api.extendStreamSSR(render => observe(render));
   },
-} satisfies RuntimePlugin;
+};
+
+export default erpDiagnosticObserver;
 `;
 }
 
