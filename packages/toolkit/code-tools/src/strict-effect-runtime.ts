@@ -527,6 +527,15 @@ export function strictEffectRuntimeTopologyViolation(
         if (!immutable || !t.isIdentifier(node)) return;
         const nodePath = paths.get(node);
         if (!nodePath?.isReferencedIdentifier()) return;
+        // Type positions are erased: `typeof active` captures nothing at runtime.
+        const owner = nodePath.findParent(
+          parent =>
+            parent.node === factory ||
+            t.isTSType(parent.node) ||
+            t.isTSTypeAliasDeclaration(parent.node) ||
+            t.isTSInterfaceDeclaration(parent.node),
+        );
+        if (owner && owner.node !== factory) return;
         const outer = nodePath.scope.getBinding(node.name);
         if (
           outer &&

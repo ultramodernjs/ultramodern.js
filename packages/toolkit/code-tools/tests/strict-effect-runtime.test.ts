@@ -461,6 +461,15 @@ export default assembleEffectBffRuntime({ api: fixtureApi, handlers, transport }
       ).toBeUndefined();
       expect(violation(`${mutable}\nactive = fake;`), mutable).toBeDefined();
     }
+    // A type-only reference is erased and captures no runtime state.
+    expect(
+      violation(
+        `${live.replace(
+          'const make = () => () => active();',
+          'const make = () => { type Snapshot = typeof active; return serve; }; const serve = Effect.fn(function* () { return yield* Effect.void; });',
+        )}\nactive = fake;`,
+      ),
+    ).toBeUndefined();
   });
 
   test('traces both Effect.match callbacks after an Effect.fn body', () => {
