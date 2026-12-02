@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import * as t from '@babel/types';
 import { baselinePublicIdentityIsExact } from './microvertical-api-owner.ts';
 import {
@@ -358,8 +359,8 @@ const foundationGroup = (
   graph: ContractGraph,
   declaration: VariableDeclaration | undefined,
   stem: string,
-  readinessSchemaName: string,
-): Expression | undefined => {
+  readinessSchemaName?: string,
+): { readonly group: Expression; readonly success: Expression } | undefined => {
   const group = rootGroupExpression(
     graph,
     singleAddedArgument(
@@ -386,14 +387,217 @@ const foundationGroup = (
     endpointOptions === undefined
       ? undefined
       : propertyAssignments(endpointOptions.properties);
-  return endpoint !== undefined &&
+  const success = endpointProperties?.get('success')?.value;
+  return group !== undefined &&
+    endpoint !== undefined &&
     stringLiteral(endpoint.arguments[0]) === 'readiness' &&
     stringLiteral(endpoint.arguments[1]) === `/${stem}/readiness` &&
     endpointProperties?.size === 1 &&
-    identifierName(endpointProperties.get('success')?.value) ===
-      readinessSchemaName
-    ? group
+    success !== undefined &&
+    (readinessSchemaName === undefined ||
+      identifierName(success) === readinessSchemaName)
+    ? { group, success }
     : undefined;
+};
+
+const nativeIdentity = (
+  graph: ContractGraph,
+  module: SourceModule,
+  node: Node,
+): boolean => {
+  const value = graph.resolveReference(module, node);
+  return (
+    value?.kind === 'external' &&
+    value.name === 'identity' &&
+    ['effect', 'effect/Function'].includes(value.specifier)
+  );
+};
+
+/**
+ * An owner-local host-health codec: a concrete native Struct with the actual
+ * shared build marker, not a claim that unimplemented business checks are ready.
+ */
+const hostHealthSchemaIsExact = (
+  graph: ContractGraph,
+  success: Node,
+): boolean => {
+  const active = new Set<Node>();
+  let visits = 0;
+  const native = (
+    module: SourceModule,
+    node: Node,
+    name: string,
+    sources: readonly string[],
+  ) => {
+    const binding = graph.resolveReference(module, node);
+    return (
+      binding?.kind === 'external' &&
+      binding.name === name &&
+      sources.includes(binding.specifier)
+    );
+  };
+  const schemaSources = [
+    'effect',
+    'effect/Schema',
+    '@modern-js/bff-effect/effect-client',
+  ];
+  const member = (module: SourceModule, node: Node): string | undefined =>
+    t.isMemberExpression(node) &&
+    !node.computed &&
+    t.isIdentifier(node.property) &&
+    native(module, node.object, 'Schema', schemaSources)
+      ? node.property.name
+      : undefined;
+  const resolve = (module: SourceModule, node: Node) =>
+    graph.resolveReference(module, node);
+  const marker = (
+    module: SourceModule,
+    node: Node,
+    seen = new Set<Node>(),
+  ): boolean => {
+    if (seen.has(node) || seen.size >= 128) return false;
+    seen.add(node);
+    const value = resolve(module, node);
+    return value?.kind === 'external'
+      ? value.name === 'MicroVerticalBuildMarkerSchema' &&
+          value.specifier === '@modern-js/bff-effect/microvertical-api'
+      : value?.kind === 'declaration' &&
+          value.module.boundary === graph.root.boundary &&
+          marker(value.module, value.expression, seen);
+  };
+  const concrete = (
+    module: SourceModule,
+    expression: Node,
+    root = false,
+  ): boolean => {
+    const node = unwrapExpression(expression);
+    if (
+      active.has(node) ||
+      active.size >= 128 ||
+      ++visits > 2048 ||
+      module.mutations.length
+    )
+      return false;
+    active.add(node);
+    try {
+      if (t.isIdentifier(node)) {
+        const value = resolve(module, node);
+        return (
+          value?.kind === 'declaration' &&
+          value.module.boundary === graph.root.boundary &&
+          concrete(value.module, value.expression, root)
+        );
+      }
+      if (
+        !root &&
+        ['String', 'Number', 'Boolean', 'Null'].includes(
+          member(module, node) ?? '',
+        )
+      )
+        return true;
+      if (!t.isCallExpression(node)) return false;
+      const schemaFactory = member(module, node.callee);
+      if (schemaFactory === 'Struct' && node.arguments.length === 1) {
+        const object = objectLiteral(node.arguments[0]);
+        const fields = object && propertyAssignments(object.properties);
+        return (
+          !!fields?.size &&
+          (!root || fields.has('marker')) &&
+          [...fields].every(([key, field]) =>
+            root && key === 'marker'
+              ? marker(module, field.value)
+              : concrete(module, field.value),
+          )
+        );
+      }
+      if (root) return false;
+      if (schemaFactory === 'Literal')
+        return (
+          node.arguments.length > 0 &&
+          node.arguments.every(
+            argument =>
+              t.isStringLiteral(argument) ||
+              t.isNumericLiteral(argument) ||
+              t.isBooleanLiteral(argument),
+          )
+        );
+      if (schemaFactory === 'Union')
+        return (
+          node.arguments.length > 0 &&
+          node.arguments.every(argument => concrete(module, argument))
+        );
+      return (
+        ['Array', 'optionalKey', 'NullOr'].includes(schemaFactory ?? '') &&
+        node.arguments.length === 1 &&
+        concrete(module, node.arguments[0])
+      );
+    } finally {
+      active.delete(node);
+    }
+  };
+  return concrete(graph.root, success, true);
+};
+
+/** Source proof used by Oxlint when a root consumes its concrete codec from an owned module. */
+export const microVerticalHostHealthSchemaIsExact = (
+  filePath: string,
+  source: string,
+): boolean => {
+  try {
+    if (
+      !fs.existsSync(filePath) ||
+      fs.readFileSync(filePath, 'utf8') !== source
+    )
+      return false;
+    const modules = createModuleGraph();
+    const graph: ContractGraph = { ...modules, root: modules.module(filePath) };
+    if (
+      graph.root.mutations.length ||
+      !importsExactBindings(
+        graph.root.file,
+        '@modern-js/bff-effect/effect-client',
+        ['HttpApi', 'HttpApiEndpoint', 'HttpApiGroup'],
+      )
+    )
+      return false;
+    return graph.root.file.program.body.some(statement => {
+      if (
+        !t.isExportNamedDeclaration(statement) ||
+        !t.isVariableDeclaration(statement.declaration)
+      )
+        return false;
+      return statement.declaration.declarations.some(declaration => {
+        if (
+          !t.isIdentifier(declaration.id) ||
+          !declaration.id.name.endsWith('FoundationApi')
+        )
+          return false;
+        const exportStem = declaration.id.name.slice(
+          0,
+          -'FoundationApi'.length,
+        );
+        const stem = exportStem.replaceAll(
+          /[A-Z]/gu,
+          letter => `-${letter.toLowerCase()}`,
+        );
+        const foundation = foundationGroup(graph, declaration, stem);
+        return (
+          !!foundation &&
+          rootComposesFoundation(
+            graph,
+            exportedConst(graph.root.file, `${exportStem}Api`),
+            stem,
+            `${exportStem}FoundationApi`,
+            foundation.group,
+          ) &&
+          hostHealthSchemaIsExact(graph, foundation.success)
+        );
+      });
+    });
+  } catch (error) {
+    if (error instanceof SourceSyntaxError) return false;
+    throw error;
+  }
 };
 
 /**
@@ -408,7 +612,6 @@ const rootComposesFoundation = (
   foundationName: string,
   foundation: Expression,
 ): boolean => {
-  const sourceFile = graph.root.file;
   const chain = directCallChain(declaration?.init);
   const first = chain?.methods[0];
   const firstArgument = first?.arguments[0];
@@ -430,8 +633,7 @@ const rootComposesFoundation = (
         (method.name === 'addHttpApi' ||
           (index === chain.methods.length - 1 &&
             method.name === 'pipe' &&
-            identifierName(method.arguments[0]) === 'identity' &&
-            importsExactBindings(sourceFile, 'effect', ['identity'])))
+            nativeIdentity(graph, graph.root, method.arguments[0])))
       );
     }) &&
     firstArgument !== undefined &&
@@ -617,10 +819,7 @@ const reachableEndpoints = (
           );
         if (method.arguments.length !== 1) return false;
         if (method.name === 'pipe')
-          return (
-            identifierName(method.arguments[0]) === 'identity' &&
-            importsExactBindings(module.file, 'effect', ['identity'])
-          );
+          return nativeIdentity(graph, module, method.arguments[0]);
         return (
           kind === 'api' &&
           method.name === 'addHttpApi' &&
@@ -747,13 +946,14 @@ const operationMapIsConnected = (
   stem: string,
   operationPaths: Readonly<Record<string, string>>,
   endpoints: readonly ReachableEndpoint[],
+  requireReadiness = true,
 ): boolean => {
   const map = objectLiteral(declaration?.init);
   const properties =
     map === undefined ? undefined : propertyAssignments(map.properties);
   return (
     properties !== undefined &&
-    properties.has('readiness') &&
+    (!requireReadiness || properties.has('readiness')) &&
     [...properties].every(([key, property]) =>
       operationContextIsConstructed(
         property,
@@ -907,27 +1107,34 @@ const validateParsedContract = (
   const markerSchemaName = `${exportStem}MarkerSchema`;
   const readinessSchemaName = `${exportStem}ReadinessSchema`;
   const markerDeclaration = exportedConst(sourceFile, markerSchemaName);
+  const readinessDeclaration = exportedConst(sourceFile, readinessSchemaName);
+  const canonicalReadiness = readinessDeclaration !== undefined;
   if (
     !importsExactBindings(sourceFile, expectation.effectClientPackage, [
       'HttpApi',
       'HttpApiEndpoint',
       'HttpApiGroup',
-      'Schema',
+      ...(canonicalReadiness ? ['Schema'] : []),
     ])
   ) {
     return 'MicroVertical root contract must import exact Effect API primitives from the framework client package';
   }
   if (
+    canonicalReadiness &&
     !importsSharedBaselinePrimitives(sourceFile, expectation.baselinePackage)
   ) {
     return 'MicroVertical root contract must import exact baseline primitives from the framework baseline package';
   }
-  if (!markerSchemaIsShared(sourceFile, markerDeclaration)) {
+  if (
+    canonicalReadiness &&
+    !markerSchemaIsShared(sourceFile, markerDeclaration)
+  ) {
     return 'MicroVertical root contract must consume the shared build marker schema without overriding shared fields';
   }
   if (
+    canonicalReadiness &&
     !readinessSchemaIsShared(
-      exportedConst(sourceFile, readinessSchemaName),
+      readinessDeclaration,
       markerSchemaName,
       declarationIsIdentifier(
         markerDeclaration,
@@ -941,18 +1148,23 @@ const validateParsedContract = (
     graph,
     exportedConst(sourceFile, foundationName),
     stem,
-    readinessSchemaName,
+    canonicalReadiness ? readinessSchemaName : undefined,
   );
   if (foundation === undefined) {
     return 'MicroVertical readiness foundation API must directly compose its exact readiness endpoint and foundation identity';
   }
+  if (
+    !canonicalReadiness &&
+    !hostHealthSchemaIsExact(graph, foundation.success)
+  )
+    return 'MicroVertical host health must use a concrete owner-local native schema containing the exact shared build marker';
   if (
     !rootComposesFoundation(
       graph,
       exportedConst(sourceFile, `${exportStem}Api`),
       stem,
       foundationName,
-      foundation,
+      foundation.group,
     )
   ) {
     return 'MicroVertical root API must explicitly compose its readiness foundation API';
@@ -964,12 +1176,25 @@ const validateParsedContract = (
   );
   if (!endpoints)
     return 'MicroVertical root API must compose bounded native endpoint declarations without ambiguous identities';
+  const operations = exportedConst(
+    sourceFile,
+    `${exportStem}OperationContexts`,
+  );
+  if (
+    !canonicalReadiness &&
+    (objectLiteral(operations?.init)?.properties.length ?? 0) > 0 &&
+    !importsExactBindings(sourceFile, expectation.baselinePackage, [
+      'createMicroVerticalOperationContext',
+    ])
+  )
+    return 'MicroVertical operation map must import the shared context constructor';
   if (
     !operationMapIsConnected(
-      exportedConst(sourceFile, `${exportStem}OperationContexts`),
+      operations,
       stem,
       expectation.operationPaths ?? {},
       endpoints,
+      canonicalReadiness || endpoints.length !== 1,
     )
   ) {
     return 'MicroVertical operation map must construct every operation with the shared context constructor';

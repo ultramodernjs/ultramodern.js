@@ -46,6 +46,73 @@ test('matches legacy Effect imports by path segment', () => {
 const schemaDiagnostic =
   'API modules must use concrete request, response and error schemas; Schema.UnknownFromJsonString, Schema.Unknown and Schema.Any are forbidden in UltraModern API code.';
 
+test('real Oxlint follows a concrete owned host-health success codec instead of requiring a dead Schema reference', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'um-host-health-'));
+  try {
+    const owner = path.join(root, 'verticals/fixture');
+    const shared = path.join(owner, 'shared');
+    fs.mkdirSync(shared, { recursive: true });
+    fs.writeFileSync(
+      path.join(owner, 'package.json'),
+      '{"name":"@fixture/owner"}',
+    );
+    fs.writeFileSync(
+      path.join(shared, 'api.ts'),
+      `import { HttpApi, HttpApiGroup, HttpApiEndpoint } from '@modern-js/bff-effect/effect-client';
+import { HealthSchema } from './health.ts';
+export const fixtureFoundationApi = HttpApi.make('FixtureApiFoundation').add(
+  HttpApiGroup.make('foundation').add(HttpApiEndpoint.get('readiness', '/fixture/readiness', { success: HealthSchema })));
+export const fixtureApi = HttpApi.make('FixtureApi').addHttpApi(fixtureFoundationApi);`,
+    );
+    const health = `import { Schema } from 'effect';
+import { MicroVerticalBuildMarkerSchema } from '@modern-js/bff-effect/microvertical-api';
+export const HealthSchema = Schema.Struct({ marker: MicroVerticalBuildMarkerSchema, status: Schema.Literal('foundation_only') });`;
+    const lint = () =>
+      runOxlintRules({
+        cwd: root,
+        targets: ['verticals/fixture'],
+        rules: { 'ultramodern/strict-effect-api-boundaries': 'error' },
+      });
+    fs.writeFileSync(path.join(shared, 'health.ts'), health);
+    const valid = lint();
+    expect(valid.stdout + valid.stderr).not.toMatch(/Error running JS plugin/u);
+    expect(valid.exitCode, valid.stdout + valid.stderr).toBe(0);
+    for (const invalid of [
+      health.replace(
+        'marker: MicroVerticalBuildMarkerSchema',
+        'marker: Schema.Unknown',
+      ),
+      health.replace("Schema.Literal('foundation_only')", 'Schema.Any'),
+      `${health}\nSchema.Struct = fake;`,
+    ]) {
+      fs.writeFileSync(path.join(shared, 'health.ts'), invalid);
+      const result = lint();
+      expect(result.exitCode, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain(
+        'concrete owned host-health codec',
+      );
+      expect(result.stdout + result.stderr).not.toMatch(
+        /Error running JS plugin/u,
+      );
+    }
+    fs.writeFileSync(path.join(shared, 'health.ts'), health);
+    const apiFile = path.join(shared, 'api.ts');
+    fs.writeFileSync(
+      apiFile,
+      fs
+        .readFileSync(apiFile, 'utf8')
+        .replace('.addHttpApi(fixtureFoundationApi)', ''),
+    );
+    const discardedFoundation = lint();
+    expect(discardedFoundation.exitCode).toBe(1);
+    expect(discardedFoundation.stdout + discardedFoundation.stderr).toContain(
+      'concrete owned host-health codec',
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 /** Runs the real Oxlint AST through the rule, so type positions parse as Oxlint parses them. */
 const lintApiModules = (sources: Readonly<Record<string, string>>) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'um-strict-boundaries-'));
