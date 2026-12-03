@@ -18,6 +18,7 @@ import {
   CLOUDFLARE_WORKER_PLATFORM_MODULES,
   getCloudflareWorkerRouteDataEntryName,
 } from './cloudflare-output-contract';
+import { CloudflareRuntimeContextPlugin } from './cloudflare-runtime-context';
 import type { ResolvedDeployTarget } from './deploy-output/target';
 import { getTemplatePath } from './read-template';
 
@@ -899,6 +900,9 @@ const createCloudflareBundlerChain = (
     // RSC entries resolve `@modern-js/render/rsc` and React through the
     // `workerd`/`worker` export conditions instead of pinned files.
     chain.plugins.delete('plugin-module-federation');
+    chain
+      .plugin('cloudflare-runtime-context')
+      .use(CloudflareRuntimeContextPlugin, [appContext.appDirectory]);
     if (!rscEnabled) {
       setAliasIfPresent(chain.resolve.alias, 'react$', reactFile);
       setAliasIfPresent(
