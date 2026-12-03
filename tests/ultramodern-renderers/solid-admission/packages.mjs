@@ -26,7 +26,7 @@ export const admissionTuple = Object.freeze({
   '@solidjs/signals': '2.0.1',
   '@solidjs/compiler': '2.0.1',
   '@rsbuild/core': '2.3.2',
-  '@rspack/core': '2.3.2',
+  '@rspack/core': '2.3.6',
   '@babel/core': '8.1.2',
   playwright: '1.65.1',
   typescript: '7.0.2',
