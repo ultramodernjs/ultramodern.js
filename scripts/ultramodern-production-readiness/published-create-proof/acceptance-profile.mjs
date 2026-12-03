@@ -363,35 +363,27 @@ const erpDiagnosticObserver: RuntimePlugin = {
         // strip the renderer marker and completedBody observes the shell.
         streamPhase: 'render',
       };
+      const probe = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          scan(chunk);
+          controller.enqueue(chunk);
+        },
+        flush() { complete(); },
+      });
       if (render.platform === 'web') {
         return {
           ...rootObserver,
           processReadableStream(source) {
-            return source.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-              transform(chunk, controller) {
-                scan(chunk);
-                controller.enqueue(chunk);
-              },
-              flush() { complete(); },
-            }));
+            return source.pipeThrough(probe);
           },
         };
       }
       // Do not put Node builtins into the shared browser/Worker module graph.
-      const { Transform } = globalThis.process.getBuiltinModule('node:stream');
+      const { Duplex } = globalThis.process.getBuiltinModule('node:stream');
       return {
         ...rootObserver,
         processStream(source) {
-          return source.pipe(new Transform({
-            transform(chunk: Buffer, _encoding, callback) {
-              scan(chunk);
-              callback(null, chunk);
-            },
-            flush(callback) {
-              complete();
-              callback();
-            },
-          }));
+          return source.pipe(Duplex.fromWeb(probe));
         },
       };
     });
