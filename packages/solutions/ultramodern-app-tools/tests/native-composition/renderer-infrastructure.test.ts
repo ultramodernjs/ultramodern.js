@@ -1574,7 +1574,7 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
             });
           },
         );
-        const json = stats.toJson({
+        const statsOptions = {
           all: false,
           children: true,
           modules: true,
@@ -1589,21 +1589,23 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
           groupModulesByExtension: false,
           groupModulesByAttributes: false,
           modulesSpace: Number.MAX_SAFE_INTEGER,
-        });
-        const moduleNames: string[] = [];
-        const collect = (value: {
-          name?: string;
-          modules?: unknown[];
-          children?: unknown[];
-        }) => {
-          if (value.name) moduleNames.push(value.name);
-          for (const child of [
-            ...(value.modules ?? []),
-            ...(value.children ?? []),
-          ])
-            collect(child as typeof value);
+        } satisfies Rspack.StatsOptions;
+        const collectModule = (module: Rspack.StatsModule): string[] => {
+          if (module.modules?.length) {
+            return module.modules.flatMap(collectModule);
+          }
+          return module.name ? [module.name] : [];
         };
-        collect(json);
+        const collectCompilation = (
+          compilation: Rspack.StatsCompilation,
+        ): string[] => [
+          ...(compilation.modules ?? []).flatMap(collectModule),
+          ...(compilation.children ?? []).flatMap(collectCompilation),
+        ];
+        // MultiStats treats a boolean `children` as the preset for each compiler.
+        const moduleNames = stats.stats.flatMap(stat =>
+          collectCompilation(stat.toJson(statsOptions)),
+        );
         expect(moduleNames.length).toBeGreaterThan(0);
         expect(moduleNames.join('\n')).not.toMatch(
           /(?:node_modules[/\\](?:\.pnpm[/\\])?react(?:-dom|-refresh)?[/@\\]|@modern-js[/\\]runtime|react\/jsx-runtime|ReactRefresh)/u,
