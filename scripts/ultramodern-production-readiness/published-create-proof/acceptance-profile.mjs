@@ -233,8 +233,38 @@ function installDiagnosticObserver(projectDir, env, runImpl = run) {
   });
 }
 
+function captureFailedCloudflareModules(projectDir, diagnosticDir) {
+  const copyModules = (source, destination) => {
+    for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
+      const from = path.join(source, entry.name);
+      const to = path.join(destination, entry.name);
+      if (entry.isDirectory()) copyModules(from, to);
+      else if (entry.isFile() && /\.[cm]?js(?:\.map)?$/u.test(entry.name)) {
+        fs.mkdirSync(destination, { recursive: true });
+        fs.copyFileSync(from, to);
+      }
+    }
+  };
+  for (const [kind, id] of [
+    ['apps', operationalIndependenceIds.shell],
+    ['verticals', operationalIndependenceIds.changed],
+  ]) {
+    const source = path.join(projectDir, kind, id, '.output');
+    // A failed command can leave untouched Node output behind.
+    if (!fs.existsSync(path.join(source, 'wrangler.json'))) continue;
+    if (!fs.lstatSync(source).isDirectory()) continue;
+    copyModules(
+      source,
+      path.join(diagnosticDir, 'cloudflare-build-failed', id, 'output'),
+    );
+  }
+}
+
 function diagnosticObserverSource() {
   return String.raw`import type { RuntimePlugin, getMonitors } from '@modern-js/runtime';
+import type { ReactElement } from 'react';
+import { createElement, Fragment } from 'react';
 import { getRouterRuntimeState, getRouterServerSnapshot } from '@modern-js/runtime-extensions/router-state';
 
 const clean = (value: string, limit: number) => value
@@ -249,7 +279,17 @@ const report = (
   event: string,
   value: Record<string, unknown>,
 ) => monitors.error('[erp-render-diagnostic]', JSON.stringify({ event, ...value }));
-// Keep both native modes observational: no root, assets, template, or stream transforms.
+const sentinel = 'data-erp-react-probe="root"';
+const buildMarker = 'data-build-marker=';
+const hero = '<h1';
+const boundary = 'data-modern-distributed-ssr-boundary=';
+const overlap = Math.max(sentinel.length, buildMarker.length, hero.length, boundary.length) - 1;
+const markers = (html: string) => ({
+  hasSentinel: html.includes(sentinel),
+  hasMarker: html.includes(buildMarker),
+  hasHero: html.includes(hero),
+  hasBoundary: html.includes(boundary),
+});
 const erpDiagnosticObserver: RuntimePlugin = {
   name: 'erp-diagnostic-observer',
   setup(api) {
@@ -269,7 +309,7 @@ const erpDiagnosticObserver: RuntimePlugin = {
       });
       return {
         completedBody(html, info) {
-          report(render.monitors, 'body', { phase: info.phase, length: html.length, hasMarker: html.includes('data-build-marker=') });
+          report(render.monitors, 'body', { phase: info.phase, length: html.length, ...markers(html) });
           return html;
         },
         onTerminal(terminal) {
@@ -285,7 +325,73 @@ const erpDiagnosticObserver: RuntimePlugin = {
       ...observe(render),
       effect() { report(render.monitors, 'effect', { mode: render.mode }); },
     }));
-    api.extendStreamSSR(render => observe(render));
+    api.extendStreamSSR(render => {
+      const observer = observe(render);
+      let rootEntered = false;
+      let bytes = 0;
+      let tail = '';
+      const seen = markers('');
+      const decoder = new TextDecoder();
+      const scan = (chunk: Uint8Array) => {
+        bytes += chunk.byteLength;
+        const window = tail + decoder.decode(chunk, { stream: true });
+        const found = markers(window);
+        seen.hasSentinel ||= found.hasSentinel;
+        seen.hasMarker ||= found.hasMarker;
+        seen.hasHero ||= found.hasHero;
+        seen.hasBoundary ||= found.hasBoundary;
+        tail = window.slice(-overlap);
+      };
+      const complete = () =>
+        report(render.monitors, 'fizz', { bytes, rootEntered, ...seen });
+      function DiagnosticRoot({ root }: { root: ReactElement }) {
+        rootEntered = true;
+        return createElement(
+          Fragment,
+          null,
+          createElement('span', { hidden: true, 'data-erp-react-probe': 'root' }),
+          root,
+        );
+      }
+      const rootObserver: ReturnType<Parameters<typeof api.extendStreamSSR>[0]> = {
+        ...observer,
+        modifyRootElement(root) {
+          report(render.monitors, 'root', { elementType: typeof root.type });
+          return createElement(DiagnosticRoot, { root });
+        },
+        // Node feeds Fizz into render-phase transforms before body transforms
+        // strip the renderer marker and completedBody observes the shell.
+        streamPhase: 'render',
+      };
+      if (render.platform === 'web') {
+        return {
+          ...rootObserver,
+          processReadableStream(source) {
+            return source.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+              transform(chunk, controller) {
+                scan(chunk);
+                controller.enqueue(chunk);
+              },
+              flush() { complete(); },
+            }));
+          },
+        };
+      }
+      // Do not put Node builtins into the shared browser/Worker module graph.
+      const { Duplex } = globalThis.process.getBuiltinModule('node:stream');
+      return {
+        ...rootObserver,
+        processStream(source) {
+          return source.pipe(Duplex.from(async function* observeFizz(chunks: AsyncIterable<Buffer>) {
+            for await (const chunk of chunks) {
+              scan(chunk);
+              yield chunk;
+            }
+            complete();
+          }));
+        },
+      };
+    });
   },
 };
 
@@ -1408,10 +1514,22 @@ async function acceptBuiltWorkspace({
   }
   await recordAcceptanceResult(receipt, 'cloudflare-build', () =>
     withDuration(() => {
-      runImpl('pnpm', requiredPnpmCommands.cloudflareBuild, {
-        cwd: projectDir,
-        env: createAcceptanceBuildEnv(deploymentEnv),
-      });
+      try {
+        runImpl('pnpm', requiredPnpmCommands.cloudflareBuild, {
+          cwd: projectDir,
+          env: createAcceptanceBuildEnv(deploymentEnv),
+        });
+      } catch (error) {
+        const diagnosticDir = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+        if (diagnosticDir) {
+          try {
+            captureFailedCloudflareModules(projectDir, diagnosticDir);
+          } catch {
+            console.error('Could not capture failed Cloudflare build modules');
+          }
+        }
+        throw error;
+      }
       operationalBaselines.cloudflare = captureOperationalBaseline({
         workspace: projectDir,
         target: 'cloudflare',
