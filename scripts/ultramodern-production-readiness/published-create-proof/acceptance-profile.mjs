@@ -378,16 +378,19 @@ const erpDiagnosticObserver: RuntimePlugin = {
         };
       }
       // Do not put Node builtins into the shared browser/Worker module graph.
-      const { Duplex } = globalThis.process.getBuiltinModule('node:stream');
+      const { Transform } = globalThis.process.getBuiltinModule('node:stream');
       return {
         ...rootObserver,
         processStream(source) {
-          return source.pipe(Duplex.from(async function* observeFizz(chunks: AsyncIterable<Buffer>) {
-            for await (const chunk of chunks) {
+          return source.pipe(new Transform({
+            transform(chunk: Buffer, _encoding, callback) {
               scan(chunk);
-              yield chunk;
-            }
-            complete();
+              callback(null, chunk);
+            },
+            flush(callback) {
+              complete();
+              callback();
+            },
           }));
         },
       };
