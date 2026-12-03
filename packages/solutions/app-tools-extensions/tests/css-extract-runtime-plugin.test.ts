@@ -94,6 +94,57 @@ describe('CssExtractRuntimePlugin', () => {
     );
   });
 
+  it('reuses HMR-tagged links without merging distinct query versions', () => {
+    // Link lookup emitted by the Rspack 2.3.6 extract-CSS runtime.
+    const source = `
+var __webpack_require__ = { miniCssF: () => 'static/css/lazy.css' };
+function findStylesheet(href, fullhref) {
+	var matches = function (dataHref) {
+		if (dataHref === href || dataHref === fullhref) return true;
+		var query = dataHref.lastIndexOf('?');
+		if (query < 0) return false;
+		dataHref = dataHref.slice(0, query);
+		return dataHref === href || dataHref === fullhref;
+	};
+	var existingLinkTags = document.getElementsByTagName("link");
+	for (var i = 0; i < existingLinkTags.length; i++) {
+		var tag = existingLinkTags[i];
+		var dataHref = tag.getAttribute("data-href") || tag.getAttribute("href");
+		if (tag.rel === "stylesheet" && dataHref && matches(dataHref)) return tag;
+	}
+}
+findStylesheet(__webpack_require__.miniCssF(), fullhref);
+`;
+    const runtime = normalizeCssExtractRuntimeStylesheetLookup(source);
+    const baseURI = 'https://inventory.example/';
+    const lookup = (attributeHref: string, version = '') => {
+      const tag = {
+        getAttribute: (name: string) =>
+          name === 'href' ? attributeHref : undefined,
+        href: new URL(attributeHref, baseURI).href,
+        rel: 'stylesheet',
+      };
+      return (
+        vm.runInNewContext(runtime, {
+          document: { baseURI, getElementsByTagName: () => [tag] },
+          fullhref: `/static/js/../../static/css/lazy.css${version}`,
+          URL,
+        }) === tag
+      );
+    };
+
+    const stylesheet = '/static/css/lazy.css';
+    const hmr = '?1796278200123';
+    expect(lookup(`${stylesheet}${hmr}`)).toBe(true);
+    expect(lookup(`/static/js/../../static/css/lazy.css${hmr}`)).toBe(true);
+    expect(lookup(`${stylesheet}?version=2${hmr}`, '?version=2')).toBe(true);
+    expect(lookup(`${stylesheet}?version=1${hmr}`, '?version=2')).toBe(false);
+    expect(lookup('/static/js/../../static/css/lazy.css?version=1')).toBe(
+      false,
+    );
+    expect(lookup(`${stylesheet}?version=1`)).toBe(false);
+  });
+
   it('reuses the equivalent SSR stylesheet without crossing runtime origins', async () => {
     const context = await fs.mkdtemp(
       path.join(os.tmpdir(), 'modern-css-extract-runtime-'),

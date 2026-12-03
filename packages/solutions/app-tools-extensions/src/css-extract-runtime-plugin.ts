@@ -3,10 +3,14 @@ import type { Rspack } from '@rsbuild/core';
 const PLUGIN_NAME = 'ModernjsCssExtractRuntimePlugin';
 const CSS_LOADING_RUNTIME_MODULE = 'webpack/runtime/css loading';
 const CSS_EXTRACT_STYLESHEET_MATCH =
-  '\t\tif (tag.rel === "stylesheet" && (dataHref === href || dataHref === fullhref)) return tag;';
-const CSS_EXTRACT_STYLESHEET_MATCH_WITH_NORMALIZED_URL = `\t\tvar absoluteHref = tag.href;
-\t\tvar absoluteFullHref = new URL(fullhref, document.baseURI).href;
-\t\tif (tag.rel === "stylesheet" && (dataHref === href || dataHref === fullhref || absoluteHref === absoluteFullHref)) return tag;`;
+  '\t\tif (tag.rel === "stylesheet" && dataHref && matches(dataHref)) return tag;';
+const CSS_EXTRACT_STYLESHEET_MATCH_WITH_NORMALIZED_URL = `\t\tif (tag.rel === "stylesheet" && dataHref) {
+\t\t\tvar lastQuery = dataHref.lastIndexOf("?");
+\t\t\tvar hasHmrTimestamp = lastQuery >= 0 && /^[0-9]+$/.test(dataHref.slice(lastQuery + 1));
+\t\t\tvar absoluteFullHref = new URL(fullhref, document.baseURI).href;
+\t\t\tif (dataHref === href || dataHref === fullhref || tag.href === absoluteFullHref) return tag;
+\t\t\tif (hasHmrTimestamp && (matches(dataHref) || new URL(dataHref.slice(0, lastQuery), document.baseURI).href === absoluteFullHref)) return tag;
+\t\t}`;
 
 const isAutomaticPublicPath = (publicPath: unknown) =>
   publicPath === 'auto' || publicPath === 'auto/';
@@ -18,10 +22,8 @@ export const normalizeCssExtractRuntimeStylesheetLookup = (
   // names as strings. A path such as `/static/js/../../static/css/lazy.css`
   // is browser-equivalent to the SSR link `/static/css/lazy.css`, but its
   // runtime lookup compares the two raw strings and inserts a duplicate link.
-  // Compare the complete resolved URLs as well, while preserving the upstream
-  // raw `data-href` and `href` matching behaviour (Rspack 2.3.2 runtime).
-  // Query strings remain part of canonical identity so a newly versioned
-  // stylesheet is never suppressed by URL normalization.
+  // Compare complete resolved URLs. Rspack appends `?${Date.now()}` for HMR;
+  // only let its matcher strip that suffix, not an independent version query.
   if (!source.includes('__webpack_require__.miniCssF')) {
     return source;
   }

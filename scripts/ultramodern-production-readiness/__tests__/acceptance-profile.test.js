@@ -317,8 +317,21 @@ for (const [mode, diagnostic] of [
               ])
             : undefined,
         );
-        if (args[0] === failCommand)
+        if (args[0] === failCommand) {
+          if (failCommand === 'cloudflare:build') {
+            const output = path.join(projectDir, 'verticals/inventory/.output');
+            fs.mkdirSync(path.join(output, 'server'), { recursive: true });
+            for (const [name, content] of Object.entries({
+              'wrangler.json': '{}',
+              'server/index.mjs': 'export default {};',
+              'server/index.mjs.map': '{}',
+              'index.html': '<p>not captured</p>',
+              '.env.fixture.js': 'not captured',
+            }))
+              fs.writeFileSync(path.join(output, name), content);
+          }
           throw new Error(`Real ${failCommand} failed`);
+        }
       }
       return '';
     };
@@ -453,6 +466,24 @@ for (const [mode, diagnostic] of [
       const failed = JSON.parse(fs.readFileSync(outPath, 'utf8'));
       assert.equal(failed.passed, false);
       assert(failed.results.some(result => result.status === 'not-run'));
+      if (command === 'cloudflare:build') {
+        const output = path.join(
+          root,
+          'diagnostics/cloudflare-build-failed/inventory/output',
+        );
+        assert.equal(fs.existsSync(output), diagnostic);
+        if (diagnostic) {
+          assert.deepEqual(fs.readdirSync(output), ['server']);
+          assert.deepEqual(fs.readdirSync(path.join(output, 'server')).sort(), [
+            'index.mjs',
+            'index.mjs.map',
+          ]);
+          assert.equal(
+            fs.readFileSync(path.join(output, 'server/index.mjs'), 'utf8'),
+            'export default {};',
+          );
+        }
+      }
     }
     failCommand = undefined;
     for (const platform of ['node', 'workerd']) {
@@ -567,7 +598,16 @@ test('diagnostic replay binds immutable producer metadata without granting relea
 });
 
 test('diagnostic fixture observer is opt-in and reports original terminal errors without rendering changes', async t => {
-  const { stripTypeScriptTypes } = require('node:module');
+  const { createRequire, stripTypeScriptTypes } = require('node:module');
+  const { PassThrough, Readable } = require('node:stream');
+  const runtimeRequire = createRequire(
+    path.resolve(
+      __dirname,
+      '../../../packages/runtime/plugin-runtime/package.json',
+    ),
+  );
+  const { createElement } = runtimeRequire('react');
+  const { renderToString } = runtimeRequire('react-dom/server');
   const { diagnosticObserverSource, installDiagnosticObserver } = await import(
     profileUrl
   );
@@ -662,10 +702,12 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
     },
   });
   t.after(() => nativeLoader.deregister());
-  const source = diagnosticObserverSource().replace(
-    '@modern-js/runtime-extensions/router-state',
-    stateModule,
-  );
+  const source = diagnosticObserverSource()
+    .replace('@modern-js/runtime-extensions/router-state', stateModule)
+    .replace(
+      /from 'react'/gu,
+      `from '${pathToFileURL(runtimeRequire.resolve('react')).href}'`,
+    );
   const { default: observer } = await import(
     `data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(source))}`
   );
@@ -683,6 +725,7 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
   assert.deepEqual([...factories.keys()].sort(), ['stream', 'string']);
   // No replacement lifecycle or direct observer.onTerminal invocation.
   const { createSSRRenderLifecycle } = await import(lifecycleModule);
+  await new Promise(resolve => setImmediate(resolve));
   const messages = [];
   const lines = [];
   const originalError = console.error;
@@ -715,7 +758,13 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
         Object.keys(collector).sort(),
         (mode === 'string'
           ? ['completedBody', 'effect', 'onTerminal']
-          : ['completedBody', 'onTerminal']
+          : [
+              'completedBody',
+              'modifyRootElement',
+              'onTerminal',
+              'processStream',
+              'streamPhase',
+            ]
         ).sort(),
       );
       const lifecycle = createSSRRenderLifecycle([collector]);
@@ -783,6 +832,106 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
       });
       assert.equal(messages[0].templateHasPlaceholder, false);
     }
+    messages.length = 0;
+    const collector = factories.get('stream')({
+      render: {
+        runtimeContext: {},
+        mode: 'stream',
+        platform: 'node',
+        monitors: getMonitors(),
+      },
+    });
+    assert.equal(collector.streamPhase, 'render');
+    const rootElement = createElement(
+      'main',
+      null,
+      createElement('h1', { 'data-build-marker': 'private-marker-value' }, 'Ü'),
+      createElement('div', {
+        'data-modern-distributed-ssr-boundary': 'private-boundary-value',
+      }),
+    );
+    const rendered = renderToString(collector.modifyRootElement(rootElement));
+    assert.match(
+      rendered,
+      /<span hidden="" data-erp-react-probe="root"><\/span>/,
+    );
+    const bytes = Buffer.from(rendered);
+    const sourceStream = new PassThrough();
+    const output = collector.processStream(sourceStream);
+    Readable.from(Array.from(bytes, byte => Buffer.from([byte]))).pipe(
+      sourceStream,
+    );
+    const received = [];
+    for await (const chunk of output) received.push(chunk);
+    assert.deepEqual(Buffer.concat(received), bytes);
+    const lostShell = '<main></main>';
+    assert.equal(
+      createSSRRenderLifecycle([collector]).completedBody(lostShell, 'shell'),
+      lostShell,
+    );
+    assert.deepEqual(messages.slice(1), [
+      { event: 'root', elementType: 'string' },
+      {
+        event: 'fizz',
+        bytes: bytes.length,
+        rootEntered: true,
+        hasSentinel: true,
+        hasMarker: true,
+        hasHero: true,
+        hasBoundary: true,
+      },
+      {
+        event: 'body',
+        phase: 'shell',
+        length: lostShell.length,
+        hasSentinel: false,
+        hasMarker: false,
+        hasHero: false,
+        hasBoundary: false,
+      },
+    ]);
+    assert.doesNotMatch(
+      JSON.stringify(messages),
+      /private-marker-value|private-boundary-value/,
+    );
+    messages.length = 0;
+    const workerCollector = factories.get('stream')({
+      render: {
+        runtimeContext: {},
+        mode: 'stream',
+        platform: 'web',
+        monitors: getMonitors(),
+      },
+    });
+    const workerRendered = renderToString(
+      workerCollector.modifyRootElement(rootElement),
+    );
+    const workerBytes = new TextEncoder().encode(workerRendered);
+    const workerSource = new ReadableStream({
+      start(controller) {
+        for (const byte of workerBytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    });
+    const workerReceived = [];
+    for await (const chunk of workerCollector.processReadableStream(
+      workerSource,
+    ))
+      workerReceived.push(chunk);
+    assert.deepEqual(Buffer.concat(workerReceived), Buffer.from(workerBytes));
+    assert.deepEqual(messages.at(-1), {
+      event: 'fizz',
+      bytes: workerBytes.length,
+      rootEntered: true,
+      hasSentinel: true,
+      hasMarker: true,
+      hasHero: true,
+      hasBoundary: true,
+    });
+    assert.doesNotMatch(
+      JSON.stringify(messages),
+      /private-marker-value|private-boundary-value/,
+    );
     const nativeLog = path.join(root, 'native.log');
     const capturedLog = path.join(root, 'captured.log');
     fs.writeFileSync(nativeLog, `${lines.join('\n')}\n`);

@@ -13,11 +13,8 @@ export const MODULE_FEDERATION_RUNTIME_FORK_VERSION = '2.9.5';
 // All three aliases share the corrected upstream 2.9.3 sidecar graph. Fork
 // versions advance independently because earlier published bytes are immutable.
 export const MODULE_FEDERATION_MODERN_JS_V3_FORK_VERSION = '2.9.6';
-// Rspack 2.3.3+ drops ProvideSharedPlugin providers on persistent-cache warm
-// builds (web-infra-dev/rspack#17034). @rsbuild/core 2.3.2 asks for ~2.3.2,
-// which would float generated apps onto the broken releases.
-export const RSPACK_VERSION = '2.3.2';
-// Later Rsbuild 2.3 releases require the broken Rspack releases.
+// Rspack 2.3.6 restores Module Federation providers on legacy cache restart.
+export const RSPACK_VERSION = '2.3.6';
 export const RSBUILD_VERSION = '2.3.2';
 export const ZEPHYR_RSPACK_PLUGIN_VERSION = '1.8.0';
 export const ZEPHYR_AGENT_VERSION = '1.8.0';
