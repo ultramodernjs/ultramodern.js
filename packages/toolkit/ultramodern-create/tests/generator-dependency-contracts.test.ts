@@ -200,28 +200,28 @@ test('generated dependency policy applies current fixes only within each reviewe
   for (const [selector, target] of Object.entries({
     '@rspack/core@>=2.3.2 <2.4.0': '2.3.6',
     '@rsbuild/core@>=2.3.3 <2.4.0': '2.3.2',
-    'axios@>=1.0.0 <1.21.1': '1.21.1',
-    'brace-expansion@>=5.0.0 <5.0.13': '5.0.13',
-    'tar@>=7.0.0 <7.5.23': '7.5.23',
-    'undici@>=8.0.0 <8.12.4': '8.12.4',
-    'seroval@>=1.0.0 <1.8.1': '1.8.2',
-    'seroval-plugins@>=1.0.0 <1.8.0': '1.8.0',
+    'axios@>=1.0.0 <1.22.0': '1.22.0',
+    'brace-expansion@>=5.0.0 <5.1.2': '5.1.2',
+    'tar@>=7.0.0 <7.5.24': '7.5.24',
+    'undici@>=8.0.0 <8.14.1': '8.14.1',
+    'seroval@>=1.0.0 <1.8.5': '1.8.5',
+    'seroval-plugins@>=1.0.0 <1.8.1': '1.8.1',
     'qs@>=6.0.0 <6.17.1': '6.17.1',
     'smol-toml@>=1.0.0 <1.9.1': '1.9.1',
-    'dompurify@>=3.0.0 <3.4.18': '3.4.18',
-    'serialize-javascript@>=7.0.0 <7.1.4': '7.1.4',
-    'ws@>=8.0.0 <8.23.0': '8.23.0',
+    'dompurify@>=3.0.0 <3.5.1': '3.5.1',
+    'serialize-javascript@>=7.0.0 <7.1.5': '7.1.5',
+    'ws@>=8.0.0 <8.23.1': '8.23.1',
     'isomorphic-ws@5.0.0>ws:peer': '*',
     'follow-redirects@>=1.0.0 <1.16.3': '1.16.3',
     'postcss-selector-parser@>=7.0.0 <7.2.1': '7.2.1',
-    'react-router@>=8.0.0 <8.5.1': '8.5.1',
+    'react-router@>=8.0.0 <8.5.3': '8.5.3',
   })) {
     assert.equal(
       Object.entries(overrides).find(([key]) => key === selector)?.[1],
       target,
     );
   }
-  assert.equal(overrides['undici@>=7.0.0 <7.30.1'], '7.30.1');
+  assert.equal(overrides['undici@>=7.0.0 <7.30.5'], '7.30.5');
   assert.equal(
     overrides['braces@>=3.0.0 <3.0.4'],
     'npm:@bleedingdev/braces@3.0.4',

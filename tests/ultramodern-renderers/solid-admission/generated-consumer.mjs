@@ -277,7 +277,7 @@ async function installedTuple(appRoot, cohort) {
         if (manifest?.name === name.split('/')[0]) {
           assert.equal(
             manifest.version,
-            name === 'seroval' ? '1.8.2' : '1.8.1',
+            name === 'seroval' ? '1.8.5' : '1.8.1',
             `Solid native serializer drift: ${name}`,
           );
           tuple[manifest.name] = manifest.version;

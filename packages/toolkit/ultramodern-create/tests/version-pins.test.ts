@@ -84,24 +84,24 @@ test('local source generation uses native workspace requests without copied rele
       'braces@>=3.0.0 <3.0.4': 'npm:@bleedingdev/braces@3.0.4',
       '@rspack/core@>=2.3.2 <2.4.0': '2.3.6',
       '@rsbuild/core@>=2.3.3 <2.4.0': '2.3.2',
-      'sharp@>=0.35.0 <0.35.5': '0.35.5',
-      'axios@>=1.0.0 <1.21.1': '1.21.1',
-      'brace-expansion@>=5.0.0 <5.0.13': '5.0.13',
-      'tar@>=7.0.0 <7.5.23': '7.5.23',
-      'seroval@>=1.0.0 <1.8.1': '1.8.2',
-      'seroval-plugins@>=1.0.0 <1.8.0': '1.8.0',
+      'sharp@>=0.35.0 <0.35.6': '0.35.6',
+      'axios@>=1.0.0 <1.22.0': '1.22.0',
+      'brace-expansion@>=5.0.0 <5.1.2': '5.1.2',
+      'tar@>=7.0.0 <7.5.24': '7.5.24',
+      'seroval@>=1.0.0 <1.8.5': '1.8.5',
+      'seroval-plugins@>=1.0.0 <1.8.1': '1.8.1',
       'qs@>=6.0.0 <6.17.1': '6.17.1',
       'smol-toml@>=1.0.0 <1.9.1': '1.9.1',
-      'serialize-javascript@>=7.0.0 <7.1.4': '7.1.4',
-      'ws@>=8.0.0 <8.23.0': '8.23.0',
+      'serialize-javascript@>=7.0.0 <7.1.5': '7.1.5',
+      'ws@>=8.0.0 <8.23.1': '8.23.1',
       'isomorphic-ws@5.0.0>ws:peer': '*',
       'follow-redirects@>=1.0.0 <1.16.3': '1.16.3',
       'postcss-selector-parser@>=7.0.0 <7.2.1': '7.2.1',
-      'react-router@>=8.0.0 <8.5.1': '8.5.1',
-      'undici@>=7.0.0 <7.30.1': '7.30.1',
-      'undici@>=8.0.0 <8.12.4': '8.12.4',
+      'react-router@>=8.0.0 <8.5.3': '8.5.3',
+      'undici@>=7.0.0 <7.30.5': '7.30.5',
+      'undici@>=8.0.0 <8.14.1': '8.14.1',
       'body-parser@>=2.0.0 <2.4.0': '2.4.0',
-      'dompurify@>=3.0.0 <3.4.18': '3.4.18',
+      'dompurify@>=3.0.0 <3.5.1': '3.5.1',
     });
     assert.deepEqual(
       policy.overrides,
@@ -493,6 +493,21 @@ test('Braces producer policy matches the canonical reviewed sidecar', () => {
   );
 });
 
+test('workspace validation permits newer dependency corrections', () => {
+  const required = ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides;
+  const dompurify = 'dompurify@>=3.0.0 <3.5.1';
+  for (const corrections of [
+    { [dompurify]: '3.6.0' },
+    { 'dompurify@>=3.0.0 <3.5.1': '3.5.1' },
+    { tar: '8.1.2' },
+    { 'jsdom>undici@>7.0.0 <8.0.0': '7.31.0' },
+  ]) {
+    assertWorkspaceDependencyOverrides({
+      overrides: { ...required, ...corrections },
+    });
+  }
+});
+
 test('workspace validation requires all reviewed dependency corrections', () => {
   const required = ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides;
   assert.throws(
@@ -506,7 +521,7 @@ test('workspace validation requires all reviewed dependency corrections', () => 
       () => assertWorkspaceDependencyOverrides({ overrides }),
       /must be/u,
     );
-    overrides[selector] = '3.0.3';
+    overrides[selector] = '0.0.0';
     assert.throws(
       () => assertWorkspaceDependencyOverrides({ overrides }),
       /must be/u,
@@ -514,7 +529,7 @@ test('workspace validation requires all reviewed dependency corrections', () => 
   }
 });
 
-test('workspace validation rejects competing selectors but permits unrelated overrides', () => {
+test('workspace validation rejects extra overrides below the floor but permits unrelated overrides', () => {
   const required = ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides;
   assert.doesNotThrow(() =>
     assertWorkspaceDependencyOverrides({
@@ -547,9 +562,30 @@ test('workspace validation rejects competing selectors but permits unrelated ove
     assert.throws(
       () =>
         assertWorkspaceDependencyOverrides({
-          overrides: { ...required, [selector]: '3.0.3' },
+          overrides: { ...required, [selector]: '0.0.0' },
         }),
-      /conflicts with the producer policy/u,
+      /producer floor/u,
+    );
+  }
+});
+
+test('workspace validation rejects non-exact extra dependency corrections', () => {
+  for (const value of [
+    '^3.6.0',
+    '3.6.0-beta.1',
+    '3.6.0+build',
+    'npm:dompurify@3.6.0',
+    '-',
+  ]) {
+    assert.throws(
+      () =>
+        assertWorkspaceDependencyOverrides({
+          overrides: {
+            ...ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides,
+            dompurify: value,
+          },
+        }),
+      /override dompurify must be an exact version at or above the producer floor 3\.5\.1/u,
     );
   }
 });

@@ -70,7 +70,7 @@ test('the harness packs exactly the sidecars the release publishes', async () =>
       const policy =
         "packages: []\nminimumReleaseAge: 0\ntrustPolicy: no-downgrade\ntrustPolicyIgnoreAfter: 1440\nverifyDepsBeforeRun: error\npackageImportMethod: clone-or-copy\noverrides:\n  'braces@>=3.0.0 <3.0.4': 'npm:@bleedingdev/braces@" +
         braces.version +
-        "'\n  'sharp@>=0.35.0 <0.35.5': '0.35.5'\n";
+        "'\n  'sharp@>=0.35.0 <0.35.6': '0.35.6'\n";
       fs.writeFileSync(path.join(consumer, 'pnpm-workspace.yaml'), policy);
       await runPnpmAsync(['install', '--ignore-scripts'], {
         cwd: consumer,
