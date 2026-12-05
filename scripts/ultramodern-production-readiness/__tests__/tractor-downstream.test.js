@@ -1340,7 +1340,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
       );
       fs.writeFileSync(
         path.join(workspace, 'pnpm-workspace.yaml'),
-        `minimumReleaseAge: 0\ntrustPolicy: no-downgrade\ntrustPolicyIgnoreAfter: 1440\ntrustPolicyExclude:\n  - tsrs@7.1.0-beta.tsrs3\noverrides:\n  'braces@>=3.0.0 <3.0.4': npm:@bleedingdev/braces@3.0.4\n  'sharp@>=0.35.0 <0.35.5': 0.35.5\npackageExtensions:\n  '@rslib/core@1.0.7':\n    peerDependencies:\n      rsbuild-plugin-dts: 1.0.7\n`,
+        `minimumReleaseAge: 0\ntrustPolicy: no-downgrade\ntrustPolicyIgnoreAfter: 1440\ntrustPolicyExclude:\n  - tsrs@7.1.0-beta.tsrs3\noverrides:\n  'braces@>=3.0.0 <3.0.4': npm:@bleedingdev/braces@3.0.4\n  'sharp@>=0.35.0 <0.35.6': 0.35.6\npackageExtensions:\n  '@rslib/core@1.0.7':\n    peerDependencies:\n      rsbuild-plugin-dts: 1.0.7\n`,
       );
     },
   });
@@ -1349,7 +1349,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
     producerReactDependencies,
     pnpmOverrides: {
       'braces@>=3.0.0 <3.0.4': 'npm:@bleedingdev/braces@3.0.4',
-      'sharp@>=0.35.0 <0.35.5': '0.35.5',
+      'sharp@>=0.35.0 <0.35.6': '0.35.6',
     },
     pnpmPackageExtensions: {
       '@rslib/core@1.0.7': {
@@ -2422,7 +2422,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
     );
     const pnpmOverrides = {
       'braces@>=3.0.0 <3.0.4': 'npm:@bleedingdev/braces@3.0.4',
-      'sharp@>=0.35.0 <0.35.5': '0.35.5',
+      'sharp@>=0.35.0 <0.35.6': '0.35.6',
     };
     const producerOptions = {
       producerEffectDependencies,
@@ -2552,7 +2552,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
         },
       );
     }
-    assert.match(policyText, /sharp@>=0\.35\.0 <0\.35\.5.*0\.35\.5/u);
+    assert.match(policyText, /sharp@>=0\.35\.0 <0\.35\.6.*0\.35\.6/u);
     assert.match(policyText, /zod: npm:@bleedingdev\/zod@4\.6\.5/u);
     assert.match(policyText, /ipx: npm:@bleedingdev\/ipx@3\.2\.2/u);
     assert.doesNotMatch(policyText, /@bleedingdev\/effect|4\.0\.0-rc\.117/u);

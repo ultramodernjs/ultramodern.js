@@ -16,9 +16,9 @@ export const reactProfile: RendererBuildProfile<'react'> = {
   hydration: { name: 'react-dom', version: '19.3.1' },
   router: {
     name: 'react-router',
-    version: '8.5.1',
+    version: '8.5.3',
     coreName: 'react-router',
-    coreVersion: '8.5.1',
+    coreVersion: '8.5.3',
   },
   sourceExtensions: ['.tsx', '.ts', '.jsx', '.js'],
   jsxImportSource: 'react',
@@ -32,7 +32,7 @@ export const reactProfile: RendererBuildProfile<'react'> = {
     '@rsbuild/plugin-svgr': '2.0.5',
     '@loadable/component': '5.16.7',
     'react-helmet-async': '3.1.0',
-    'react-router': '8.5.1',
+    'react-router': '8.5.3',
   },
   capabilities: {
     worker: true,

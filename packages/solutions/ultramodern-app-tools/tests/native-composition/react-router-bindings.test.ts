@@ -13,9 +13,9 @@ const tanstack = '@modern-js/plugin-tanstack';
 const reactRouter = {
   framework: 'react-router',
   name: 'react-router',
-  version: '8.5.1',
+  version: '8.5.3',
   coreName: 'react-router',
-  coreVersion: '8.5.1',
+  coreVersion: '8.5.3',
 };
 const tanstackRouter = {
   framework: 'tanstack',
@@ -260,7 +260,7 @@ describe('React router owner bindings', () => {
       install(
         install(app, '@modern-js/runtime', '3.9.0'),
         'react-router',
-        '8.5.1',
+        '8.5.3',
       );
       const bindings = resolveReactRouterBindings({
         entrypoints: [entry('main')],

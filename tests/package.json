@@ -7,8 +7,8 @@
   "scripts": {
     "test": "node utils/runWithPrerequisites.mjs -- pnpm run test:prepared",
     "test:rstest": "pnpm test:framework && pnpm test:rstest-adapter",
-    "test:framework": "node utils/runWithPrerequisites.mjs -- rstest",
-    "test:framework:prepared": "node utils/runWithPrerequisites.mjs --prepared -- rstest",
+    "test:framework": "node utils/runWithPrerequisites.mjs -- node ./node_modules/@rstest/core/bin/rstest.js",
+    "test:framework:prepared": "node utils/runWithPrerequisites.mjs --prepared -- node ./node_modules/@rstest/core/bin/rstest.js",
     "test:rstest-adapter": "rstest -c rstest.adapter.config.mts",
     "test:builder": "node utils/runWithPrerequisites.mjs -- pnpm --dir e2e/builder test",
     "test:builder:prepared": "node utils/runWithPrerequisites.mjs --prepared -- pnpm --dir e2e/builder test",

@@ -17,5 +17,5 @@ test('the MF host uses native framework routing without a global router alias or
   const runtime = JSON.parse(
     read('packages/runtime/plugin-runtime/package.json'),
   );
-  assert.equal(runtime.dependencies['react-router'], '8.5.1');
+  assert.equal(runtime.dependencies['react-router'], '8.5.3');
 });

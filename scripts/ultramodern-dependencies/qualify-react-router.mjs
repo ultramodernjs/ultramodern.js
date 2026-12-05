@@ -50,7 +50,7 @@ try {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.symlinkSync(source, target, 'dir');
   }
-  const queue = [['react-router', '8.5.1']];
+  const queue = [['react-router', '8.5.3']];
   while (queue.length) {
     const [name, version] = queue.shift();
     const target = path.join(modules, name);
@@ -219,7 +219,7 @@ try {
   console.log(
     JSON.stringify(
       {
-        router: '8.5.1',
+        router: '8.5.3',
         compilerVersion,
         downloaded,
         runtimeExports: names.size,

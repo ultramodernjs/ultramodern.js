@@ -158,7 +158,52 @@ export function validateBackendFederationEntrypoints(
     requiredFile(root, `${appPath}/${relative}`, `${appId} API surface`);
 }
 
-/** Keep every native dependency path on the producer's reviewed corrections. */
+type ExactVersion = { text: string; parts: number[] };
+
+function exactVersion(value: unknown): ExactVersion | undefined {
+  if (
+    typeof value !== 'string' ||
+    !/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/u.test(value)
+  ) {
+    return undefined;
+  }
+  return { text: value, parts: value.split('.').map(part => Number(part)) };
+}
+
+function compareVersions(a: ExactVersion, b: ExactVersion): number {
+  for (const [index, part] of a.parts.entries()) {
+    const other = b.parts[index];
+    if (part < other) return -1;
+    if (part > other) return 1;
+  }
+  return 0;
+}
+
+/** Whether a selector range admits only versions of one major (>=1). */
+function rangeConfinedToMajor(
+  range: string | undefined,
+  major: number,
+): boolean {
+  if (!range || major < 1) return false;
+  const text = range.trim();
+  const shorthand = /^[\^~]?(\d+)(?:\.(?:\d+|x|\*)){0,2}$/u.exec(text);
+  if (shorthand) return Number(shorthand[1]) === major;
+  const comparators = text.split(/\s+/u);
+  if (comparators.length !== 2) return false;
+  const lower = /^>=?\s*(\d+)\.\d+\.\d+$/u.exec(comparators[0]);
+  const upper = /^<(=?)\s*(\d+)\.(\d+)\.(\d+)$/u.exec(comparators[1]);
+  if (!lower || !upper || Number(lower[1]) !== major) return false;
+  const [, inclusive, upperMajor, upperMinor, upperPatch] = upper;
+  return (
+    Number(upperMajor) === major ||
+    (inclusive === '' &&
+      Number(upperMajor) === major + 1 &&
+      upperMinor === '0' &&
+      upperPatch === '0')
+  );
+}
+
+/** Treat producer version corrections as floors and preserve non-version corrections exactly. */
 export function assertWorkspaceDependencyOverrides(
   workspace: JsonRecord,
   rootManifest: JsonRecord = {},
@@ -169,25 +214,61 @@ export function assertWorkspaceDependencyOverrides(
   );
   const support = readSupportArtifacts(rootManifest);
   const required = ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides;
+  const floorsByPackage = new Map<string, ExactVersion[]>();
   for (const [selector, specifier] of Object.entries(required)) {
+    const floor = exactVersion(specifier);
+    const actual = exactVersion(overrides[selector]);
     assert(
-      overrides[selector] === specifier,
-      `Workspace dependency override ${selector} must be ${specifier}`,
+      Object.hasOwn(overrides, selector),
+      `Workspace dependency override ${selector} must be present (producer correction: ${specifier})`,
     );
+    assert(
+      floor
+        ? actual && compareVersions(actual, floor) >= 0
+        : overrides[selector] === specifier,
+      floor
+        ? `Workspace dependency override ${selector} must be an exact version at or above the producer floor ${specifier}`
+        : `Workspace dependency override ${selector} must be ${specifier}`,
+    );
+    const name = selector.slice(0, selector.indexOf('@', 1));
+    const floors = floorsByPackage.get(name) ?? [];
+    if (floor) floors.push(floor);
+    floorsByPackage.set(name, floors);
   }
-  const managed = Object.keys(required).map(selector =>
-    selector.slice(0, selector.indexOf('@', 1)),
-  );
+  const managed = [...floorsByPackage.keys()];
   // Match the final dependency target, allowing > inside semver ranges.
   // A managed parent such as braces@3>foo still targets unrelated foo.
   const managedSelector = new RegExp(
-    `(?:^|>)\\s*(?:${managed.map(name => RegExp.escape(name)).join('|')})(?:@(?:[^>]|>(?=\\s*(?:=|\\d|v\\d)))*)?\\s*$`,
+    `(?:^|>)\\s*(${managed.map(name => RegExp.escape(name)).join('|')})(?:@((?:[^>]|>(?=\\s*(?:=|\\d|v\\d)))*))?\\s*$`,
     'u',
   );
-  for (const selector of Object.keys(overrides)) {
+  for (const [selector, value] of Object.entries(overrides)) {
+    if (Object.hasOwn(required, selector)) continue;
+    const match = managedSelector.exec(selector);
+    if (!match) continue;
+    const [, name, range] = match;
+    const version = exactVersion(value);
+    const floors = floorsByPackage.get(name) ?? [];
+    const ranked = [...floors].sort((a, b) => compareVersions(b, a));
+    const sameMajor = ranked.find(
+      target => target.parts[0] === version?.parts[0],
+    );
+    // A selector confined to a major the producer does not correct (for
+    // example react-router@^7.0.0 when the producer corrects 8.x) cannot reach
+    // a corrected edge, so it is the consumer's own in-major correction.
+    if (
+      version &&
+      !sameMajor &&
+      version.parts[0] < (ranked[0]?.parts[0] ?? 0) &&
+      rangeConfinedToMajor(range, version.parts[0])
+    )
+      continue;
+    const floor = sameMajor ?? ranked[0];
     assert(
-      Object.hasOwn(required, selector) || !managedSelector.test(selector),
-      `Workspace dependency override ${selector} conflicts with the producer policy`,
+      version && floor && compareVersions(version, floor) >= 0,
+      floor
+        ? `Workspace dependency override ${selector} must be an exact version at or above the producer floor ${floor.text}`
+        : `Workspace dependency override ${selector} has no exact-version producer floor and cannot be added`,
     );
   }
   if (support) {

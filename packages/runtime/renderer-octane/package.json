@@ -208,7 +208,7 @@
     "@modern-js/renderer-core": "workspace:*",
     "@volar/language-core": "2.4.31",
     "jsonc-parser": "3.3.1",
-    "seroval": "1.8.2",
+    "seroval": "1.8.5",
     "seroval-plugins": "1.8.1",
     "tsrs": "7.1.0-beta.tsrs3"
   },

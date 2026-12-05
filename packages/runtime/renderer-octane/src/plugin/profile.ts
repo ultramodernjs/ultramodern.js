@@ -36,7 +36,7 @@ export const octaneProfile: RendererBuildProfile<'octane'> = {
     '@tanstack/router-core':
       'https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz',
     '@modern-js/renderer-octane': '3.8.3',
-    seroval: '1.8.2',
+    seroval: '1.8.5',
     'seroval-plugins': '1.8.1',
   },
   capabilities: {

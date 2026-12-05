@@ -15,7 +15,7 @@
     "@rspack/core": "2.3.6",
     "@tanstack/router-core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz",
     "octane": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz",
-    "seroval": "1.8.2",
+    "seroval": "1.8.5",
     "seroval-plugins": "1.8.1",
     "typescript": "7.0.2"
   },

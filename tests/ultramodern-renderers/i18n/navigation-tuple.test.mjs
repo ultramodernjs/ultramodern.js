@@ -55,7 +55,7 @@ function fixture() {
       '/native/solid-js',
       name,
       `/native/${name}`,
-      name === 'seroval' ? '1.8.2' : '1.8.1',
+      name === 'seroval' ? '1.8.5' : '1.8.1',
     );
     packages.set(`/native/@solidjs/web:${name}`, item);
   }
@@ -86,7 +86,7 @@ function fixture() {
 test('accepts the exact stable Solid 2.0.1 native graph and separate Octane router graph', () => {
   const { check } = fixture();
   assert.equal(check('solid').solid, '2.0.1');
-  assert.equal(check('solid').nativeSerializer, '1.8.2');
+  assert.equal(check('solid').nativeSerializer, '1.8.5');
   assert.equal(check('solid').nativeSerializerPlugins, '1.8.1');
   assert.equal(check('octane').routerCore.version, '1.171.34');
 });

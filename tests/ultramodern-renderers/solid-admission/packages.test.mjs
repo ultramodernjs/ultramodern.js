@@ -76,8 +76,8 @@ test('the actual packed-consumer workspace plan includes bounded generator seria
           `file:${item.tarball}`,
         ]),
       ),
-      'seroval@>=1.0.0 <1.8.1': '1.8.2',
-      'seroval-plugins@>=1.0.0 <1.8.0': '1.8.0',
+      'seroval@>=1.0.0 <1.8.5': '1.8.5',
+      'seroval-plugins@>=1.0.0 <1.8.1': '1.8.1',
     },
   });
   await fs.appendFile(
@@ -165,21 +165,21 @@ test('serializer planning rejects missing, broad, stale and computed generator c
     'utf8',
   );
   const expected = {
-    'seroval@>=1.0.0 <1.8.1': '1.8.2',
-    'seroval-plugins@>=1.0.0 <1.8.0': '1.8.0',
+    'seroval@>=1.0.0 <1.8.5': '1.8.5',
+    'seroval-plugins@>=1.0.0 <1.8.1': '1.8.1',
   };
   assert.deepEqual(admissionSerializerOverrides(source), expected);
   for (const [from, to] of [
-    ["'seroval@>=1.0.0 <1.8.1'", "'seroval'"],
-    ["'seroval-plugins@>=1.0.0 <1.8.0'", "'seroval-plugins'"],
-    ["'seroval@>=1.0.0 <1.8.1': '1.8.2'", "'seroval@>=1.0.0 <1.8.1': '1.7.0'"],
+    ["'seroval@>=1.0.0 <1.8.5'", "'seroval'"],
+    ["'seroval-plugins@>=1.0.0 <1.8.1'", "'seroval-plugins'"],
+    ["'seroval@>=1.0.0 <1.8.5': '1.8.5'", "'seroval@>=1.0.0 <1.8.5': '1.7.0'"],
     [
-      "'seroval-plugins@>=1.0.0 <1.8.0': '1.8.0'",
-      "'seroval-plugins@>=1.0.0 <1.8.0': unknownVersion",
+      "'seroval-plugins@>=1.0.0 <1.8.1': '1.8.1'",
+      "'seroval-plugins@>=1.0.0 <1.8.1': unknownVersion",
     ],
     [
-      "'seroval@>=1.0.0 <1.8.1': '1.8.2'",
-      "'seroval@>=1.0.0 <1.8.1': '1.8.2', 'seroval@>=1.0.0 <1.8.1': '1.7.0'",
+      "'seroval@>=1.0.0 <1.8.5': '1.8.5'",
+      "'seroval@>=1.0.0 <1.8.5': '1.8.5', 'seroval@>=1.0.0 <1.8.5': '1.7.0'",
     ],
   ]) {
     assert(source.includes(from));
@@ -279,7 +279,7 @@ test('the verifier enforces the latest tuple and obsolete-runtime rejection in a
     path.join(routerPlugin, 'package.json'),
     JSON.stringify({
       name: 'seroval-plugins',
-      version: '1.8.0',
+      version: '1.8.1',
       main: './index.cjs',
     }),
   );
@@ -315,7 +315,7 @@ test('the verifier enforces the latest tuple and obsolete-runtime rejection in a
   }
   const routerPluginManifest = path.join(routerPlugin, 'package.json');
   const routerPluginOriginal = await fs.readFile(routerPluginManifest, 'utf8');
-  for (const version of ['1.6.7', '1.8.1']) {
+  for (const version of ['1.6.7', '1.8.0']) {
     await fs.writeFile(
       routerPluginManifest,
       JSON.stringify({ ...JSON.parse(routerPluginOriginal), version }),
