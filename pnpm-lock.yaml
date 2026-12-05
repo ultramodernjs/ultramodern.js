@@ -4640,6 +4640,9 @@ importers:
       '@modern-js/plugin-bff':
         specifier: workspace:*
         version: link:../../../../packages/cli/plugin-bff
+      '@modern-js/plugin-bff-extensions':
+        specifier: workspace:*
+        version: link:../../../../packages/cli/plugin-bff-extensions
       '@modern-js/runtime':
         specifier: workspace:*
         version: link:../../../../packages/runtime/plugin-runtime
@@ -4701,6 +4704,9 @@ importers:
       '@modern-js/plugin-bff':
         specifier: workspace:*
         version: link:../../../../packages/cli/plugin-bff
+      '@modern-js/plugin-bff-extensions':
+        specifier: workspace:*
+        version: link:../../../../packages/cli/plugin-bff-extensions
       '@modern-js/runtime':
         specifier: workspace:*
         version: link:../../../../packages/runtime/plugin-runtime

@@ -28,9 +28,8 @@ describe.sequential('native Effect clients across packages', () => {
       producer,
       ...clients.map(name => path.join(root, name)),
     ]);
-    expect(
-      (await modernBuild(producer, [], { stdout: false, stderr: false })).code,
-    ).toBe(0);
+    const build = await modernBuild(producer);
+    expect(build.code, `${build.stdout}\n${build.stderr}`).toBe(0);
     const port = await getPort();
     producerOrigin = `http://127.0.0.1:${port}`;
     producerApp = await modernServe(producer, port, {});
@@ -57,10 +56,8 @@ describe.sequential('native Effect clients across packages', () => {
     test(`inferred requests work through ${name === 'bff-client-app' ? 'the hosted API' : 'a separate API origin'}`, async () => {
       const appDir = path.join(root, name);
       const env = { MODERN_TEST_API_ORIGIN: producerOrigin };
-      expect(
-        (await modernBuild(appDir, [], { env, stdout: false, stderr: false }))
-          .code,
-      ).toBe(0);
+      const build = await modernBuild(appDir, [], { env });
+      expect(build.code, `${build.stdout}\n${build.stderr}`).toBe(0);
       const port = await getPort();
       const app = await modernServe(appDir, port, { env });
       const page = await browser.newPage();

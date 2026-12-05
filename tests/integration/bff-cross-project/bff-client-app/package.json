@@ -14,6 +14,7 @@
   "dependencies": {
     "@modern-js/bff-effect": "workspace:*",
     "@modern-js/plugin-bff": "workspace:*",
+    "@modern-js/plugin-bff-extensions": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/server-runtime": "workspace:*",
     "bff-api-app": "workspace:*",
