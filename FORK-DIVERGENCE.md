@@ -360,15 +360,6 @@ fork audit passed. Owner: `bleedingdev`.
 | --- | --- | --- | --- |
 | `packages/toolkit/types/cli/index.d.ts` | bleedingdev | Import React types explicitly so backend consumers with Node-only ambient types can resolve exported route declarations. | inline-patch |
 
-### Framework dependency security floors (2026-12-05)
-
-| Upstream-owned path | Owner | Reason | Disposition |
-| --- | --- | --- | --- |
-| `packages/runtime/plugin-image/package.json` | bleedingdev | Publish the patched Sharp dependency range. | inline-patch |
-| `packages/runtime/plugin-runtime/package.json` | bleedingdev | Publish the patched React Router pin. | inline-patch |
-| `packages/server/server/package.json` | bleedingdev | Publish the patched ws dependency range. | inline-patch |
-| `packages/toolkit/runtime-utils/package.json` | bleedingdev | Publish the patched React Router peer range and use the same release in development. | inline-patch |
-
 ### Disposition vocabulary
 
 | Disposition | Meaning |
@@ -3193,7 +3184,11 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/server/core/tests/adapters/resourceLoading.test.ts","owner":"bleedingdev","reason":"2026-11-21: Exercise the native render-resource hooks with concurrent first renders, API and static short-circuits, development reloads and strict eager SSR failure; keep policy and instrumentation in server-runtime-extensions.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/adapters/static.test.ts","owner":"bleedingdev","reason":"2026-11-21: Verify that native file-metadata callbacks run after containment checks and gate asset responders without replacing native headers, MIME or body handling.","dispositions":["inline-patch"]},
     {"path":"packages/document/docs/en/guides/get-started/ultramodern.mdx","owner":"bleedingdev","reason":"2026-11-21: Align the English toolchain table with the reviewed Effect TSGo 0.73.2, compatible tsrs 7.1.0-beta.tsrs3 and Ultracite 8.3.1 cohort. This version-only documentation update preserves upstream-owned file identity.","dispositions":["inline-patch"]},
-    {"path":"packages/document/docs/zh/guides/get-started/ultramodern.mdx","owner":"bleedingdev","reason":"2026-11-21: Align the Chinese toolchain table with the reviewed Effect TSGo 0.73.2, compatible tsrs 7.1.0-beta.tsrs3 and Ultracite 8.3.1 cohort. This version-only documentation update preserves upstream-owned file identity.","dispositions":["inline-patch"]}
+    {"path":"packages/document/docs/zh/guides/get-started/ultramodern.mdx","owner":"bleedingdev","reason":"2026-11-21: Align the Chinese toolchain table with the reviewed Effect TSGo 0.73.2, compatible tsrs 7.1.0-beta.tsrs3 and Ultracite 8.3.1 cohort. This version-only documentation update preserves upstream-owned file identity.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-image/package.json","owner":"bleedingdev","reason":"2026-12-05: Publish the patched Sharp ^0.35.6 range so the published dependency matches the generated workspace security floor.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/package.json","owner":"bleedingdev","reason":"2026-12-05: Publish React Router 8.5.3 so the published pin matches the generated workspace security floor.","dispositions":["inline-patch"]},
+    {"path":"packages/server/server/package.json","owner":"bleedingdev","reason":"2026-12-05: Publish the patched ws ^8.23.1 range so the published dependency matches the generated workspace security floor.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/package.json","owner":"bleedingdev","reason":"2026-12-05: Publish the patched React Router ^8.5.3 peer range and develop against the same 8.5.3 release.","dispositions":["inline-patch"]}
   ]
 }
 ```
@@ -5268,6 +5263,10 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/server/core/tests/adapters/static.test.ts` | bleedingdev | 2026-11-21: Verify that native file-metadata callbacks run after containment checks and gate asset responders without replacing native headers, MIME or body handling. | `inline-patch` |
 | `packages/document/docs/en/guides/get-started/ultramodern.mdx` | bleedingdev | 2026-11-21: Align the English toolchain table with the reviewed Effect TSGo 0.73.2, compatible tsrs 7.1.0-beta.tsrs3 and Ultracite 8.3.1 cohort. This version-only documentation update preserves upstream-owned file identity. | `inline-patch` |
 | `packages/document/docs/zh/guides/get-started/ultramodern.mdx` | bleedingdev | 2026-11-21: Align the Chinese toolchain table with the reviewed Effect TSGo 0.73.2, compatible tsrs 7.1.0-beta.tsrs3 and Ultracite 8.3.1 cohort. This version-only documentation update preserves upstream-owned file identity. | `inline-patch` |
+| `packages/runtime/plugin-image/package.json` | bleedingdev | 2026-12-05: Publish the patched Sharp ^0.35.6 range so the published dependency matches the generated workspace security floor. | `inline-patch` |
+| `packages/runtime/plugin-runtime/package.json` | bleedingdev | 2026-12-05: Publish React Router 8.5.3 so the published pin matches the generated workspace security floor. | `inline-patch` |
+| `packages/server/server/package.json` | bleedingdev | 2026-12-05: Publish the patched ws ^8.23.1 range so the published dependency matches the generated workspace security floor. | `inline-patch` |
+| `packages/toolkit/runtime-utils/package.json` | bleedingdev | 2026-12-05: Publish the patched React Router ^8.5.3 peer range and develop against the same 8.5.3 release. | `inline-patch` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration
