@@ -2552,7 +2552,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
         },
       );
     }
-    assert.match(policyText, /sharp@>=0\.35\.0 <0\.35\.5.*0\.35\.5/u);
+    assert.match(policyText, /sharp@>=0\.35\.0 <0\.35\.6.*0\.35\.6/u);
     assert.match(policyText, /zod: npm:@bleedingdev\/zod@4\.6\.5/u);
     assert.match(policyText, /ipx: npm:@bleedingdev\/ipx@3\.2\.2/u);
     assert.doesNotMatch(policyText, /@bleedingdev\/effect|4\.0\.0-rc\.117/u);

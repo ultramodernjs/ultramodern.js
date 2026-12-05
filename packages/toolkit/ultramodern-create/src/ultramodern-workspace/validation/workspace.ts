@@ -158,7 +158,7 @@ export function validateBackendFederationEntrypoints(
     requiredFile(root, `${appPath}/${relative}`, `${appId} API surface`);
 }
 
-type ExactVersion = { text: string; parts: bigint[] };
+type ExactVersion = { text: string; parts: number[] };
 
 function exactVersion(value: unknown): ExactVersion | undefined {
   if (
@@ -167,7 +167,7 @@ function exactVersion(value: unknown): ExactVersion | undefined {
   ) {
     return undefined;
   }
-  return { text: value, parts: value.split('.').map(part => BigInt(part)) };
+  return { text: value, parts: value.split('.').map(part => Number(part)) };
 }
 
 function compareVersions(a: ExactVersion, b: ExactVersion): number {
@@ -182,22 +182,22 @@ function compareVersions(a: ExactVersion, b: ExactVersion): number {
 /** Whether a selector range admits only versions of one major (>=1). */
 function rangeConfinedToMajor(
   range: string | undefined,
-  major: bigint,
+  major: number,
 ): boolean {
-  if (!range || major < 1n) return false;
+  if (!range || major < 1) return false;
   const text = range.trim();
   const shorthand = /^[\^~]?(\d+)(?:\.(?:\d+|x|\*)){0,2}$/u.exec(text);
-  if (shorthand) return BigInt(shorthand[1]) === major;
+  if (shorthand) return Number(shorthand[1]) === major;
   const comparators = text.split(/\s+/u);
   if (comparators.length !== 2) return false;
   const lower = /^>=?\s*(\d+)\.\d+\.\d+$/u.exec(comparators[0]);
   const upper = /^<(=?)\s*(\d+)\.(\d+)\.(\d+)$/u.exec(comparators[1]);
-  if (!lower || !upper || BigInt(lower[1]) !== major) return false;
+  if (!lower || !upper || Number(lower[1]) !== major) return false;
   const [, inclusive, upperMajor, upperMinor, upperPatch] = upper;
   return (
-    BigInt(upperMajor) === major ||
+    Number(upperMajor) === major ||
     (inclusive === '' &&
-      BigInt(upperMajor) === major + 1n &&
+      Number(upperMajor) === major + 1 &&
       upperMinor === '0' &&
       upperPatch === '0')
   );
@@ -259,7 +259,7 @@ export function assertWorkspaceDependencyOverrides(
     if (
       version &&
       !sameMajor &&
-      version.parts[0] < (ranked[0]?.parts[0] ?? 0n) &&
+      version.parts[0] < (ranked[0]?.parts[0] ?? 0) &&
       rangeConfinedToMajor(range, version.parts[0])
     )
       continue;
