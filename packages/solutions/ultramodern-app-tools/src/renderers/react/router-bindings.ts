@@ -19,9 +19,9 @@ const TANSTACK_OWNER = '@modern-js/plugin-tanstack';
 const DECLARED_REACT_ROUTER = Object.freeze<RouterPackageBinding>({
   framework: 'react-router',
   name: 'react-router',
-  version: '8.5.1',
+  version: '8.5.3',
   coreName: 'react-router',
-  coreVersion: '8.5.1',
+  coreVersion: '8.5.3',
 });
 const DECLARED_TANSTACK_ROUTER = Object.freeze<RouterPackageBinding>({
   framework: 'tanstack',

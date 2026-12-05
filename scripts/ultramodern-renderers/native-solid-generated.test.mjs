@@ -21,7 +21,7 @@ const completed = () => ({
     '@solidjs/compiler': '2.0.1',
     '@babel/core': '8.1.2',
     typescript: '7.0.2',
-    seroval: '1.8.2',
+    seroval: '1.8.5',
     'seroval-plugins': '1.8.1',
   },
   types: {

@@ -360,6 +360,15 @@ fork audit passed. Owner: `bleedingdev`.
 | --- | --- | --- | --- |
 | `packages/toolkit/types/cli/index.d.ts` | bleedingdev | Import React types explicitly so backend consumers with Node-only ambient types can resolve exported route declarations. | inline-patch |
 
+### Framework dependency security floors (2026-12-05)
+
+| Upstream-owned path | Owner | Reason | Disposition |
+| --- | --- | --- | --- |
+| `packages/runtime/plugin-image/package.json` | bleedingdev | Publish the patched Sharp dependency range. | inline-patch |
+| `packages/runtime/plugin-runtime/package.json` | bleedingdev | Publish the patched React Router pin. | inline-patch |
+| `packages/server/server/package.json` | bleedingdev | Publish the patched ws dependency range. | inline-patch |
+| `packages/toolkit/runtime-utils/package.json` | bleedingdev | Publish the patched React Router peer range and use the same release in development. | inline-patch |
+
 ### Disposition vocabulary
 
 | Disposition | Meaning |

@@ -1957,7 +1957,7 @@ importers:
         specifier: ^4.1.0
         version: 4.1.0(@types/node@26.6.6)
       sharp:
-        specifier: 0.35.6
+        specifier: ^0.35.6
         version: 0.35.6(@types/node@26.6.6)
     devDependencies:
       '@modern-js/app-tools':
@@ -2919,7 +2919,7 @@ importers:
         specifier: ^9.0.0
         version: 9.0.0
       ws:
-        specifier: 8.23.1
+        specifier: ^8.23.1
         version: 8.23.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     devDependencies:
       '@modern-js/builder':
@@ -4215,7 +4215,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/toolkit/utils
       axios:
-        specifier: 1.22.0
+        specifier: ^1.22.0
         version: 1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
     devDependencies:
       '@types/node':
@@ -4708,7 +4708,7 @@ importers:
         specifier: workspace:*
         version: link:../../../../packages/server/server-runtime
       axios:
-        specifier: 1.22.0
+        specifier: ^1.22.0
         version: 1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       bff-api-app:
         specifier: workspace:*
@@ -5242,7 +5242,7 @@ importers:
         specifier: ^26.6.6
         version: 26.6.6
       axios:
-        specifier: 1.22.0
+        specifier: ^1.22.0
         version: 1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
 
   tests/integration/entries/fixtures/app-builder:
@@ -6937,7 +6937,7 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/runtime/plugin-runtime
       axios:
-        specifier: 1.22.0
+        specifier: ^1.22.0
         version: 1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       express:
         specifier: ^5.3.0
@@ -6996,7 +6996,7 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/runtime/plugin-runtime
       axios:
-        specifier: 1.22.0
+        specifier: ^1.22.0
         version: 1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       express:
         specifier: ^5.3.0
@@ -7021,7 +7021,7 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/runtime/plugin-runtime
       axios:
-        specifier: 1.22.0
+        specifier: ^1.22.0
         version: 1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       express:
         specifier: ^5.3.0
@@ -7181,7 +7181,7 @@ importers:
         specifier: ^26.6.6
         version: 26.6.6
       axios:
-        specifier: 1.22.0
+        specifier: ^1.22.0
         version: 1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
 
   tests/integration/ssr/fixtures/base:

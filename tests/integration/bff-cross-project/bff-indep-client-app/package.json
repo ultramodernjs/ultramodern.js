@@ -16,7 +16,7 @@
     "@modern-js/plugin-bff": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/server-runtime": "workspace:*",
-    "axios": "^1.21.1",
+    "axios": "^1.22.0",
     "bff-api-app": "workspace:*",
     "effect": "4.1.4",
     "express": "^5.3.0",
