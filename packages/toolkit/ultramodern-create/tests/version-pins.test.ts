@@ -501,6 +501,10 @@ test('workspace validation permits newer dependency corrections', () => {
     { 'dompurify@>=3.0.0 <3.5.1': '3.5.1' },
     { tar: '8.1.2' },
     { 'jsdom>undici@>7.0.0 <8.0.0': '7.31.0' },
+    // Older majors the producer does not correct stay consumer-owned.
+    { 'react-router@^7.0.0': '7.18.7' },
+    { 'brace-expansion@^1.0.0': '1.1.21' },
+    { 'brace-expansion@>=2.0.0 <3.0.0': '2.1.7' },
   ]) {
     assertWorkspaceDependencyOverrides({
       overrides: { ...required, ...corrections },
@@ -586,6 +590,26 @@ test('workspace validation rejects non-exact extra dependency corrections', () =
           },
         }),
       /override dompurify must be an exact version at or above the producer floor 3\.5\.1/u,
+    );
+  }
+});
+
+test('workspace validation rejects older majors that can reach corrected edges', () => {
+  for (const [selector, value] of [
+    ['react-router', '7.18.7'],
+    ['react-router@>=7.0.0', '7.18.7'],
+    ['react-router@>=7.0.0 <9.0.0', '7.18.7'],
+    ['react-router@^7.0.0 || ^8.0.0', '7.18.7'],
+  ]) {
+    assert.throws(
+      () =>
+        assertWorkspaceDependencyOverrides({
+          overrides: {
+            ...ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides,
+            [selector]: value,
+          },
+        }),
+      /producer floor 8\.5\.3/u,
     );
   }
 });

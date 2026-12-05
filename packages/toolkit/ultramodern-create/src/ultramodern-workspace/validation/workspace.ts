@@ -179,6 +179,30 @@ function compareVersions(a: ExactVersion, b: ExactVersion): number {
   return 0;
 }
 
+/** Whether a selector range admits only versions of one major (>=1). */
+function rangeConfinedToMajor(
+  range: string | undefined,
+  major: bigint,
+): boolean {
+  if (!range || major < 1n) return false;
+  const text = range.trim();
+  const shorthand = /^[\^~]?(\d+)(?:\.(?:\d+|x|\*)){0,2}$/u.exec(text);
+  if (shorthand) return BigInt(shorthand[1]) === major;
+  const comparators = text.split(/\s+/u);
+  if (comparators.length !== 2) return false;
+  const lower = /^>=?\s*(\d+)\.\d+\.\d+$/u.exec(comparators[0]);
+  const upper = /^<(=?)\s*(\d+)\.(\d+)\.(\d+)$/u.exec(comparators[1]);
+  if (!lower || !upper || BigInt(lower[1]) !== major) return false;
+  const [, inclusive, upperMajor, upperMinor, upperPatch] = upper;
+  return (
+    BigInt(upperMajor) === major ||
+    (inclusive === '' &&
+      BigInt(upperMajor) === major + 1n &&
+      upperMinor === '0' &&
+      upperPatch === '0')
+  );
+}
+
 /** Treat producer version corrections as floors and preserve non-version corrections exactly. */
 export function assertWorkspaceDependencyOverrides(
   workspace: JsonRecord,
@@ -215,18 +239,31 @@ export function assertWorkspaceDependencyOverrides(
   // Match the final dependency target, allowing > inside semver ranges.
   // A managed parent such as braces@3>foo still targets unrelated foo.
   const managedSelector = new RegExp(
-    `(?:^|>)\\s*(${managed.map(name => RegExp.escape(name)).join('|')})(?:@(?:[^>]|>(?=\\s*(?:=|\\d|v\\d)))*)?\\s*$`,
+    `(?:^|>)\\s*(${managed.map(name => RegExp.escape(name)).join('|')})(?:@((?:[^>]|>(?=\\s*(?:=|\\d|v\\d)))*))?\\s*$`,
     'u',
   );
   for (const [selector, value] of Object.entries(overrides)) {
     if (Object.hasOwn(required, selector)) continue;
-    const name = managedSelector.exec(selector)?.[1];
-    if (!name) continue;
+    const match = managedSelector.exec(selector);
+    if (!match) continue;
+    const [, name, range] = match;
     const version = exactVersion(value);
     const floors = floorsByPackage.get(name) ?? [];
     const ranked = [...floors].sort((a, b) => compareVersions(b, a));
-    const floor =
-      ranked.find(target => target.parts[0] === version?.parts[0]) ?? ranked[0];
+    const sameMajor = ranked.find(
+      target => target.parts[0] === version?.parts[0],
+    );
+    // A selector confined to a major the producer does not correct (for
+    // example react-router@^7.0.0 when the producer corrects 8.x) cannot reach
+    // a corrected edge, so it is the consumer's own in-major correction.
+    if (
+      version &&
+      !sameMajor &&
+      version.parts[0] < (ranked[0]?.parts[0] ?? 0n) &&
+      rangeConfinedToMajor(range, version.parts[0])
+    )
+      continue;
+    const floor = sameMajor ?? ranked[0];
     assert(
       version && floor && compareVersions(version, floor) >= 0,
       floor
