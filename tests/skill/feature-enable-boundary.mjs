@@ -80,6 +80,30 @@ test('scan diagnoses UltraModern before requiring an app manifest', t => {
   assert.match(result.stderr, /UltraModern/);
 });
 
+test('workspace-linked UltraModern apps are refused without a catalog', t => {
+  const root = workspace(t, 'packages:\n  - apps/*\n');
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ modernjs: { workspace: 'ultramodern-superapp' } }),
+  );
+  const nested = path.join(root, 'apps', 'shell');
+  app(nested);
+  const localManifest = manifest.replace('3.8.2', 'workspace:*');
+  fs.writeFileSync(path.join(nested, 'package.json'), localManifest);
+  const result = run('enable.mjs', ['bff'], nested);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /UltraModern/);
+  assert.equal(
+    fs.readFileSync(path.join(nested, 'package.json'), 'utf8'),
+    localManifest,
+  );
+  assert.equal(
+    fs.readFileSync(path.join(nested, 'modern.config.js'), 'utf8'),
+    config,
+  );
+  assert.ok(!fs.existsSync(path.join(nested, 'api')));
+});
+
 test('topology files without the named catalog do not block ordinary Modern.js', t => {
   const root = workspace(t, 'catalogs:\n  ordinary:\n    ultramodern: 1.0.0\n');
   app(root);

@@ -60,3 +60,18 @@ test('sync does not write through a user-owned host or skills directory link', t
     '../../scripts/skills/available',
   );
 });
+
+test('dry-run and sync agree on a case-only skill rename', t => {
+  const { root, sync } = mirrorFixture(t);
+  const source = path.join(root, 'scripts/skills');
+  fs.renameSync(path.join(source, 'available'), path.join(source, 'Available'));
+  sync('--target=codex');
+  fs.renameSync(path.join(source, 'Available'), path.join(source, 'available'));
+  const mirrors = path.join(root, '.agents/skills');
+
+  const preview = sync('--target=codex', '--dry-run').toString();
+  assert.deepEqual(fs.readdirSync(mirrors), ['Available']);
+  const result = sync('--target=codex').toString();
+  assert.equal(preview.replaceAll('[dry-run] ', ''), result);
+  assert.deepEqual(fs.readdirSync(mirrors), ['available']);
+});

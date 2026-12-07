@@ -633,14 +633,25 @@ function hasUltramodernCatalog(yaml) {
 function findUltramodernWorkspace(dir) {
   if (!exists(dir)) return null;
   for (let root = fs.realpathSync(dir); ; root = path.dirname(root)) {
-    const workspaceFile = path.join(root, 'pnpm-workspace.yaml');
     if (
       exists(root, 'topology', 'reference-topology.json') &&
-      exists(root, 'topology', 'ownership.json') &&
-      exists(workspaceFile) &&
-      hasUltramodernCatalog(readText(workspaceFile))
+      exists(root, 'topology', 'ownership.json')
     ) {
-      return root;
+      const manifest = path.join(root, 'package.json');
+      if (
+        exists(manifest) &&
+        JSON.parse(readText(manifest))?.modernjs?.workspace ===
+          'ultramodern-superapp'
+      ) {
+        return root;
+      }
+      const workspaceFile = path.join(root, 'pnpm-workspace.yaml');
+      if (
+        exists(workspaceFile) &&
+        hasUltramodernCatalog(readText(workspaceFile))
+      ) {
+        return root;
+      }
     }
     if (path.dirname(root) === root) return null;
   }
@@ -651,7 +662,7 @@ export function classifyProject(dir) {
   if (workspace) {
     return {
       state: 'ultramodern',
-      reason: `检测到 UltraModern 工作区：${workspace}。feature-enable 仅用于普通 Modern.js v3 应用。如需添加业务域，请在工作区根目录运行 \`pnpm exec ultramodern-create catalog --vertical\`；其他操作见 docs/ultramodern-native-workflows.md。`,
+      reason: `检测到 UltraModern 工作区：${workspace}。feature-enable 仅用于普通 Modern.js v3 应用。如需添加业务域，请在工作区根目录运行 \`pnpm exec ultramodern-create catalog --vertical\`；其他操作见 https://github.com/ultramodernjs/ultramodern.js/blob/main-ultramodern/docs/ultramodern-native-workflows.md`,
       signals: [],
       appTools: null,
     };

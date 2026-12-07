@@ -121,29 +121,46 @@ function syncTarget(name, skills, dryRun) {
     return;
   }
   const linkTarget = skill => path.relative(root, path.join(SOURCE_DIR, skill));
+  const identity = stat => `${stat.dev}:${stat.ino}`;
+  const retired = new Set();
+  const remove = [];
   for (const entry of target
     ? fs.readdirSync(root, { withFileTypes: true })
     : []) {
     if (!entry.isSymbolicLink() || skills.has(entry.name)) continue;
     const dest = path.join(root, entry.name);
     if (fs.readlinkSync(dest) !== linkTarget(entry.name)) continue;
-    log(`remove retired mirror: ${path.join(relativeRoot, entry.name)}`);
-    if (!dryRun) fs.unlinkSync(dest);
+    retired.add(identity(fs.lstatSync(dest, { bigint: true })));
+    remove.push(entry.name);
   }
+  const add = [];
+  const occupied = [];
   for (const skill of skills) {
     const dest = path.join(root, skill);
     const expected = linkTarget(skill);
-    const current = fs.lstatSync(dest, { throwIfNoEntry: false });
-    if (current) {
+    const current = fs.lstatSync(dest, { throwIfNoEntry: false, bigint: true });
+    // On a case-insensitive volume a renamed skill can still find the retired
+    // link under its old spelling. A multiply linked entry isn't that alias.
+    if (current && !(current.nlink === 1n && retired.has(identity(current)))) {
       if (!current.isSymbolicLink() || fs.readlinkSync(dest) !== expected) {
-        log(`skip occupied destination: ${path.join(relativeRoot, skill)}`);
+        occupied.push(skill);
       }
       continue;
     }
+    add.push([skill, expected]);
+  }
+  for (const skill of remove) {
+    log(`remove retired mirror: ${path.join(relativeRoot, skill)}`);
+    if (!dryRun) fs.unlinkSync(path.join(root, skill));
+  }
+  for (const skill of occupied) {
+    log(`skip occupied destination: ${path.join(relativeRoot, skill)}`);
+  }
+  for (const [skill, expected] of add) {
     log(`${name}: ${path.join(relativeRoot, skill)} -> ${expected}`);
     if (!dryRun) {
       fs.mkdirSync(root, { recursive: true });
-      fs.symlinkSync(expected, dest, 'dir');
+      fs.symlinkSync(expected, path.join(root, skill), 'dir');
     }
   }
 }

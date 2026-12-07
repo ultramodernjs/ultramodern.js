@@ -13,7 +13,7 @@ description: 在已有的 Modern.js 3.0 应用里启用可选功能：自动启�
 ## UltraModern 工作区先分流
 
 扫描和启用命令只用于普通 Modern.js v3 应用。UltraModern 工作区请使用
-[原生工作流](../../docs/ultramodern-native-workflows.md)。
+[原生工作流](https://github.com/ultramodernjs/ultramodern.js/blob/main-ultramodern/docs/ultramodern-native-workflows.md)。
 
 ## 能力矩阵（按自动化级别分层）
 

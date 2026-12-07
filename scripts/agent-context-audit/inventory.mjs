@@ -22,14 +22,15 @@ function category(file) {
     /\.(?:md|mdx|markdown|mdoc|rst|adoc|txt|org)(?:\.handlebars)?$/iu.test(
       name,
     );
-  if (!instruction && !skill && !prose && !file.startsWith('docs/')) return;
   if (
     file.startsWith('.changeset/') ||
-    /^(?:CHANGELOG|LICENSE|NOTICE)(?:\.|$)/iu.test(name)
+    /^(?:CHANGELOG|LICENSE|NOTICE|COPYING)(?:\.|$)/iu.test(name) ||
+    file.includes('/third-party-licenses/')
   )
     return 'release-or-license';
+  if (!instruction && !skill && !prose && !file.startsWith('docs/')) return;
   if (file.startsWith('packages/document/')) return 'documentation-site';
-  if (file.includes('/template/') || file.includes('/template-workspace/'))
+  if (/\/(?:template|templates|template-workspace)\//u.test(file))
     return 'generated-consumer-input';
   if (file === 'FORK-DIVERGENCE.md' || file.includes('/evidence/'))
     return 'governance-or-evidence';
