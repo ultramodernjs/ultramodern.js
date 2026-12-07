@@ -1,11 +1,10 @@
 # ADR-0009: MCP Capability Parity via CLI
 
-- Status: Retired (2026-06-12) — machinery removed in fork cleanup, see `docs/research/fork-audit-2026-06-12-findings.md`. The entire implementation (`scripts/ai-capabilities` bridge/adapter/parity validator, the nightly `mcp-cli-parity` job, the npm scripts, and the rc-contract-profile targets) was deleted as dead: the bridge used LSP `Content-Length` framing that no MCP client can speak, and the parity gate was tautological. `contracts/ai-capabilities.json` is retained as a spec-only document with zero code consumers.
+- Status: Retired (2026-06-12) — machinery removed in fork cleanup, see `docs/research/fork-audit-2026-06-12-findings.md`. The entire implementation (`scripts/ai-capabilities` bridge/adapter/parity validator, the nightly `mcp-cli-parity` job, the npm scripts, and the rc-contract-profile targets) was deleted as dead: the bridge used LSP `Content-Length` framing that no MCP client can speak, and the parity gate was tautological. The spec-only capability registry was also removed.
 - Date: 2026-02-26
 - Decision Type: Tooling and operational contract
 - Depends on:
   - `ADR-0004-telemetry-standardization-and-exporters.md`
-  - `GATES-0001-ticket-execution-gates.md`
 
 ## 1. Context
 
@@ -105,16 +104,3 @@ For every MCP capability, CLI must provide:
 3. All mutating CLI capabilities require explicit confirmation or non-interactive policy flag.
 4. Bridge-backed capability list is explicit and tracked for native migration.
 5. Operational docs reference both invocation forms (MCP and CLI) for each capability.
-
-## 9. Implementation Note (2026-02-26)
-
-The current bootstrap implementation is contract-driven:
-
-1. capability contract: `docs/super-app-rfc-adr/contracts/ai-capabilities.json`
-2. parity validation: `pnpm run validate:mcp-cli-parity`
-3. adapter artifact generation:
-   - `pnpm run generate:mcp-adapter`
-   - emits `.modern/mcp/adapter-manifest.json` and `.modern/mcporter.json`
-4. MCP bridge server:
-   - `pnpm run serve:mcp-cli-bridge`
-   - tools are exposed from the capability contract and executed via mapped CLI invocations

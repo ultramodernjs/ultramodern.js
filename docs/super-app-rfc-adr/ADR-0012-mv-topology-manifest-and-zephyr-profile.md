@@ -7,7 +7,6 @@
 - Related:
   - `DELIVERY-0001-micro-vertical-reference-delivery.md`
   - `ADR-0002-app-level-mf-ssr-strategy.md`
-  - `CI-GATES-0001-check-and-artifact-map.md`
   - `contracts/mv-topology-manifest.schema.json`
 
 ## 1. Context

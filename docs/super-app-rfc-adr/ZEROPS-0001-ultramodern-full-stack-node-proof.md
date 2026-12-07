@@ -6,7 +6,7 @@
 - Related:
   - `ADR-0012-mv-topology-manifest-and-zephyr-profile.md`
   - `WORKSPACE-0001-micro-vertical-workspace-scaffolding.md`
-  - `PREFLIGHT-0001-ultramodern-superapp-readiness.md`
+  - [UltraModern workspace validation](../../packages/document/docs/en/guides/get-started/ultramodern.mdx)
 
 ## 1. Purpose
 
