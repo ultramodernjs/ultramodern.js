@@ -2,11 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import {
-  applyExactPatch,
-  packFiles,
-} from '../../ultramodern-artifacts/reconstruct.mjs';
-import { artifactPolicy } from '../../ultramodern-artifacts/protocol.mjs';
+import { reconstructPackage } from '../../ultramodern-artifacts/reconstruct.mjs';
 import { readBytes } from '../../ultramodern-artifacts/transport.mjs';
 import {
   admittedSupportPackages,
@@ -207,10 +203,11 @@ export async function verifyPackedSupportInputs({
     for (const name of selected) {
       const artifact = descriptor.packages[name];
       const input = packages[name];
-      const canonicalBytes = await reconstructSelectedSupport({
+      const canonicalBytes = await reconstructPackage({
+        protocol,
         name,
         input,
-        scratch,
+        directory: scratch,
         fetchArtifact,
         signal,
       });
@@ -271,74 +268,6 @@ export async function verifyPackedSupportInputs({
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
-}
-
-// Reconstruct only selected payloads. The envelope is always the closed cohort;
-// an unrelated tool's archive is never admitted on behalf of this importer.
-async function reconstructSelectedSupport({
-  name,
-  input: item,
-  scratch,
-  fetchArtifact,
-  signal,
-}) {
-  const patch = fs.readFileSync(item.patchPath);
-  assert.equal(
-    protocol.sha256(patch),
-    item.patchSha256,
-    `${name}: canonical patch digest`,
-  );
-  const upstream = await readBytes(item.upstream.request, {
-    fetchArtifact,
-    signal,
-  });
-  assert.equal(
-    protocol.integrity(upstream),
-    item.upstream.integrity,
-    `${name}: upstream npm integrity`,
-  );
-  const original = inspectSupportTarball(upstream);
-  const validateLicense = files =>
-    artifactPolicy(protocol).validateNpmLicense({
-      name,
-      upstream: item.upstream,
-      files,
-    });
-  validateLicense(original.fileContents);
-  const directory = path.join(scratch, name.replaceAll('/', '__'));
-  fs.mkdirSync(directory);
-  for (const file of original.files) {
-    const absolute = path.join(directory, file.path);
-    fs.mkdirSync(path.dirname(absolute), { recursive: true });
-    fs.writeFileSync(absolute, original.fileContents.get(file.path), {
-      flag: 'wx',
-      mode: file.mode & 0o777,
-    });
-  }
-  applyExactPatch(patch, directory);
-  const files = new Map();
-  function collect(relative = '') {
-    for (const entry of fs.readdirSync(path.join(directory, relative), {
-      withFileTypes: true,
-    })) {
-      const file = path.posix.join(relative, entry.name);
-      assert(!entry.isSymbolicLink(), 'Symlink in reconstructed archive');
-      if (entry.isDirectory()) collect(file);
-      else {
-        assert(entry.isFile(), 'Non-file in reconstructed archive');
-        const absolute = path.join(directory, file);
-        files.set(file, {
-          bytes: fs.readFileSync(absolute),
-          mode: fs.statSync(absolute).mode,
-        });
-      }
-    }
-  }
-  collect();
-  validateLicense(
-    new Map([...files].map(([file, value]) => [file, value.bytes])),
-  );
-  return packFiles(files);
 }
 
 /** Full admission: authentication alone never returns validated consumer pins. */

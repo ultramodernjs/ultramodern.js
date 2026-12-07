@@ -216,6 +216,13 @@ function dtsOwner(f) {
 test('shipped DTS reconstructs 1.0.7 from its admitted patch, without the next producer input', async () => {
   const f = fixture();
   const name = 'rsbuild-plugin-dts';
+  // Independent pre-refactor oracle: the old consumer authenticated and accepted
+  // the shipped release at bea0d22f405070b9beccba0cf6f1a7b3d5767784 / run 44174451205.1.
+  // Pin every uncompressed tar byte, not this suite's shared archive generator.
+  assert.equal(
+    p.sha256(gunzipSync(f.payloads.get(p.assetFilename(name, '1.0.7')))),
+    '2a34a746890003c8b13e45375803a34fd3d7edd62a20dd0f9a52b9c2f2d42ba6',
+  );
   const pins = await verifySupportInputs({
     ...f,
     owningPackages: [dtsOwner(f)],

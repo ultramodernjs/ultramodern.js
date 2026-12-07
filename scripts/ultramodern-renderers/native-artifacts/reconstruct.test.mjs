@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { reconstructPackage } from '../../ultramodern-artifacts/reconstruct.mjs';
 import { inspectNpmTarball } from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { fixture } from './fixtures.test-support.mjs';
+import * as protocol from './protocol.mjs';
 import { assetFilename, cohort, sha256 } from './protocol.mjs';
 import { applyExactPatch, packFiles, reconstruct } from './reconstruct.mjs';
 
@@ -100,9 +102,21 @@ test('reconstructs complete authenticated upstream archives using only exact can
     'tanstack-router-core-1.171.39.tgz',
   ]);
   for (const [name, { version }] of Object.entries(manifest.packages)) {
-    const packed = inspectNpmTarball(
-      fs.readFileSync(path.join(output, assetFilename(name, version))),
+    const bytes = fs.readFileSync(
+      path.join(output, assetFilename(name, version)),
     );
+    assert.deepEqual(
+      await reconstructPackage({
+        protocol,
+        name,
+        input: recipe.packages[name],
+        directory,
+        fetchArtifact,
+      }),
+      bytes,
+      `${name}: selected-only and whole-cohort reconstruction bytes`,
+    );
+    const packed = inspectNpmTarball(bytes);
     assert.equal(packed.packageJson.name, name);
     assert.equal(packed.packageJson.version, version);
     assert.equal(

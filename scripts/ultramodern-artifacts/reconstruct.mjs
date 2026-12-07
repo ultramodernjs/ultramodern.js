@@ -244,15 +244,17 @@ function collect(directory, relative = '', result = new Map()) {
   }
   return result;
 }
-export async function reconstructArtifact({
+export async function reconstructPackage({
   protocol,
-  recipe,
-  producer,
+  name,
+  input: item,
   directory,
   fetchArtifact = fetch,
   signal,
 }) {
   const policy = artifactPolicy(protocol);
+  const { sha256, integrity } = protocol;
+  const version = protocol.cohort[name];
   const inspectArchive = policy.inspectNpmTarball ?? inspectNpmTarball;
   const validateLicense =
     policy.validateNpmLicense ??
@@ -262,9 +264,68 @@ export async function reconstructArtifact({
         upstream.licenseSha256,
         `${name}: upstream license`,
       ));
+  const patch = fs.readFileSync(item.patchPath);
+  assert.equal(
+    sha256(patch),
+    item.patchSha256,
+    `${name}: canonical patch digest`,
+  );
+  const bytes = await readBytes(item.upstream.request, {
+    fetchArtifact,
+    signal,
+  });
+  assert.equal(
+    integrity(bytes),
+    item.upstream.integrity,
+    `${name}: upstream npm integrity`,
+  );
+  const original = inspectArchive(bytes);
+  assert.equal(original.packageJson.name, name);
+  assert.equal(original.packageJson.version, version);
+  validateLicense({
+    name,
+    upstream: item.upstream,
+    files: original.fileContents,
+  });
+  const unpacked = path.join(directory, name.replaceAll('/', '__'));
+  fs.mkdirSync(unpacked);
+  try {
+    for (const file of original.files) {
+      const absolute = path.join(unpacked, file.path);
+      fs.mkdirSync(path.dirname(absolute), { recursive: true });
+      fs.writeFileSync(absolute, original.fileContents.get(file.path), {
+        flag: 'wx',
+        mode: file.mode & 0o777,
+      });
+    }
+    applyExactPatch(patch, unpacked);
+    const corrected = collect(unpacked);
+    validateLicense({
+      name,
+      upstream: item.upstream,
+      files: new Map(
+        [...corrected].map(([file, value]) => [file, value.bytes]),
+      ),
+    });
+    const archive = packFiles(corrected);
+    const packed = inspectArchive(archive);
+    assert.equal(packed.packageJson.name, name);
+    assert.equal(packed.packageJson.version, version);
+    return archive;
+  } finally {
+    fs.rmSync(unpacked, { recursive: true, force: true });
+  }
+}
+export async function reconstructArtifact({
+  protocol,
+  recipe,
+  producer,
+  directory,
+  fetchArtifact = fetch,
+  signal,
+}) {
   const {
     cohort,
-    sha256,
     integrity,
     validateProducer,
     assetFilename,
@@ -278,68 +339,26 @@ export async function reconstructArtifact({
   const packages = {};
   for (const [name, version] of Object.entries(cohort)) {
     const item = recipe.packages[name];
-    const patch = fs.readFileSync(item.patchPath);
-    assert.equal(
-      sha256(patch),
-      item.patchSha256,
-      `${name}: canonical patch digest`,
-    );
-    const bytes = await readBytes(item.upstream.request, {
+    const archive = await reconstructPackage({
+      protocol,
+      name,
+      input: item,
+      directory,
       fetchArtifact,
       signal,
     });
-    assert.equal(
-      integrity(bytes),
-      item.upstream.integrity,
-      `${name}: upstream npm integrity`,
+    fs.writeFileSync(
+      path.join(directory, assetFilename(name, version)),
+      archive,
+      { flag: 'wx' },
     );
-    const original = inspectArchive(bytes);
-    assert.equal(original.packageJson.name, name);
-    assert.equal(original.packageJson.version, version);
-    validateLicense({
-      name,
+    packages[name] = {
+      version,
+      request: releaseUrl(producer, assetFilename(name, version)),
+      integrity: integrity(archive),
       upstream: item.upstream,
-      files: original.fileContents,
-    });
-    const unpacked = path.join(directory, name.replaceAll('/', '__'));
-    fs.mkdirSync(unpacked);
-    try {
-      for (const file of original.files) {
-        const absolute = path.join(unpacked, file.path);
-        fs.mkdirSync(path.dirname(absolute), { recursive: true });
-        fs.writeFileSync(absolute, original.fileContents.get(file.path), {
-          flag: 'wx',
-          mode: file.mode & 0o777,
-        });
-      }
-      applyExactPatch(patch, unpacked);
-      const corrected = collect(unpacked);
-      validateLicense({
-        name,
-        upstream: item.upstream,
-        files: new Map(
-          [...corrected].map(([file, value]) => [file, value.bytes]),
-        ),
-      });
-      const archive = packFiles(corrected);
-      const packed = inspectArchive(archive);
-      assert.equal(packed.packageJson.name, name);
-      assert.equal(packed.packageJson.version, version);
-      fs.writeFileSync(
-        path.join(directory, assetFilename(name, version)),
-        archive,
-        { flag: 'wx' },
-      );
-      packages[name] = {
-        version,
-        request: releaseUrl(producer, assetFilename(name, version)),
-        integrity: integrity(archive),
-        upstream: item.upstream,
-        patchSha256: item.patchSha256,
-      };
-    } finally {
-      fs.rmSync(unpacked, { recursive: true, force: true });
-    }
+      patchSha256: item.patchSha256,
+    };
   }
   const manifest = { protocol: protocol.protocol, producer, packages };
   fs.writeFileSync(
