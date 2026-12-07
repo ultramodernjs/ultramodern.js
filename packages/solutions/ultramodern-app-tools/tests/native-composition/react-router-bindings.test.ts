@@ -4,8 +4,8 @@ import path from 'node:path';
 import type { Entrypoint } from '@modern-js/types/cli/base';
 import { describe, expect, it } from '@rstest/core';
 import { validateDescriptor } from '../../../../../scripts/ultramodern-renderers/native-artifacts/protocol.mjs';
-import { supportProtocol } from '../../../../../scripts/ultramodern-support-artifacts/protocol.mjs';
 import { validateRendererRouterBindings } from '../../../../toolkit/backend-federation-contracts/src/backend-federation-contract';
+import { parseSupportArtifacts } from '../../../../toolkit/ultramodern-create/src/ultramodern-workspace/package-source';
 import { resolveReactRouterBindings } from '../../src/renderers/react/router-bindings';
 
 const legacy = '@modern-js/plugin-router';
@@ -344,7 +344,7 @@ describe('React router owner bindings', () => {
     expect(provider.peerDependencies['@tanstack/router-core']).toBe(
       tanstackRouter.coreVersion,
     );
-    const support = supportProtocol.validateDescriptor(
+    const support = parseSupportArtifacts(
       provider.ultramodern.supportArtifacts,
     );
     const native = validateDescriptor(provider.ultramodern.nativeArtifacts);
