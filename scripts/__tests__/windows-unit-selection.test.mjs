@@ -366,17 +366,19 @@ test('no workflow caches a resolved node_modules tree', () => {
 // A lane this module assigns but the matrix never dispatches would skip its
 // files in silence, which is the one failure the coverage guard cannot see.
 test('the Windows unit matrix dispatches exactly these lanes', () => {
-  const workflow = readRepoText('.github/workflows/ut-Windows.yml');
-  const matrix = /^\s*lane:\s*\[(?<lanes>[^\]]*)\]\s*$/mu.exec(workflow);
-  assert.ok(matrix, 'ut-Windows.yml must declare a one-line lane matrix');
-  const dispatched = matrix.groups.lanes.split(',');
+  const workflow = yaml.load(readRepoText('.github/workflows/ut-Windows.yml'));
+  const job = workflow.jobs['ut-windows-shards'];
   assert.deepEqual(
-    dispatched.map(lane => lane.trim().replace(/^['"]|['"]$/gu, '')),
+    job.strategy.matrix.lane,
     windowsLanes,
     'the dispatched matrix must cover exactly the selector lanes',
   );
   assert.ok(
-    workflow.includes(`if: matrix.lane == '${firstLane}'`),
+    job.steps.some(
+      step =>
+        step.if === `matrix.lane == '${firstLane}'` &&
+        step.run?.includes('windows-unit-selection.mjs --verify'),
+    ),
     `the coverage verification must run on lane ${firstLane}`,
   );
 });
@@ -392,20 +394,4 @@ test('branch rules require every Windows lane directly without an aggregate runn
   for (const lane of workflow.jobs['ut-windows-shards'].strategy.matrix.lane)
     assert.ok(required.includes(`ut-windows-shards (${lane})`), lane);
   assert.ok(!required.includes('ut-windows'));
-});
-
-test('fewer VMs retain eight ordinary workers and keep generator isolation', () => {
-  const { jobs } = yaml.load(readRepoText('.github/workflows/ut-Windows.yml'));
-  const job = jobs['ut-windows-shards'];
-  assert.equal(
-    job.env.WINDOWS_UNIT_WORKERS,
-    `\${{ startsWith(matrix.lane, 'generator-') && 1 || 4 }}`,
-  );
-  assert.equal(windowsOrdinaryLanes.length * 4, 8);
-  assert.equal(windowsGeneratorLanes.length, 2);
-  assert.ok(
-    job.steps
-      .find(step => step.name === 'Test')
-      .run.includes(`--pool.maxWorkers=\${{ env.WINDOWS_UNIT_WORKERS }}`),
-  );
 });

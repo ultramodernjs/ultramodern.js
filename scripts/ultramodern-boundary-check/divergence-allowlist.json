@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1460,
-  "totalHunks": 4963,
-  "totalChangedLines": 105077,
+  "totalFiles": 1457,
+  "totalHunks": 4958,
+  "totalChangedLines": 104709,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -3229,11 +3229,6 @@
       "changedLines": 10
     },
     {
-      "file": "packages/runtime/plugin-runtime/tests/publicTypeDependencies.test.ts",
-      "hunks": 1,
-      "changedLines": 76
-    },
-    {
       "file": "packages/runtime/plugin-runtime/tests/router/__snapshots__/templates.test.ts.snap",
       "hunks": 1,
       "changedLines": 149
@@ -3689,11 +3684,6 @@
       "changedLines": 396
     },
     {
-      "file": "packages/server/bff-core/tests/exportSurface.test.ts",
-      "hunks": 1,
-      "changedLines": 10
-    },
-    {
       "file": "packages/server/bff-core/tests/fixtures/upload/lambda/index.ts",
       "hunks": 1,
       "changedLines": 16
@@ -3711,7 +3701,7 @@
     {
       "file": "packages/server/bff-core/tests/operators/http.matrix.test.ts",
       "hunks": 1,
-      "changedLines": 232
+      "changedLines": 83
     },
     {
       "file": "packages/server/bff-core/tests/operators/http.test.ts",
@@ -4416,7 +4406,7 @@
     {
       "file": "packages/server/server/tests/dependencyTree.test.ts",
       "hunks": 1,
-      "changedLines": 91
+      "changedLines": 59
     },
     {
       "file": "packages/server/server/tests/devRuntimeReload.test.ts",
@@ -5029,11 +5019,6 @@
       "changedLines": 45
     },
     {
-      "file": "packages/solutions/app-tools/tests/commands/index.test.ts",
-      "hunks": 1,
-      "changedLines": 75
-    },
-    {
       "file": "packages/solutions/app-tools/tests/config/default.test.ts",
       "hunks": 1,
       "changedLines": 6
@@ -5060,8 +5045,8 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/index.test.ts",
-      "hunks": 4,
-      "changedLines": 17
+      "hunks": 2,
+      "changedLines": 10
     },
     {
       "file": "packages/solutions/app-tools/tests/initAppContext.test.ts",
@@ -5091,7 +5076,7 @@
     {
       "file": "packages/solutions/app-tools/tests/types.test.ts",
       "hunks": 5,
-      "changedLines": 149
+      "changedLines": 130
     },
     {
       "file": "packages/solutions/app-tools/tests/utils.test.ts",

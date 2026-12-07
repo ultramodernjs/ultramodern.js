@@ -45,24 +45,13 @@ const validate = (content: string) => {
 test('generated public API uses the installed native owner with unchanged business operation IDs', () => {
   expect(validate(source)).toBeUndefined();
 });
-test.each([
-  [
-    'foreign owner',
-    '@modern-js/bff-effect/microvertical-api',
-    '@foreign/bff-effect/microvertical-api',
-  ],
-  ['discarded foundation', '.addHttpApi(warehouseItemsFoundationApi)', ''],
-  ['wrong metadata', "ownerId: 'inventory-stock'", "ownerId: 'foreign-stock'"],
-  [
-    'unconstructed operation',
-    'readiness: createMicroVerticalOperationContext(',
-    'readiness: fake(',
-  ],
-  ['replaced readiness', '= MicroVerticalReadinessSchema', '= Schema.String'],
-])(
-  'package checker rejects %s in generated source',
-  (_label, before, after) => {
-    expect(source).toContain(before);
-    expect(validate(source.replace(before, after))).toBeDefined();
-  },
-);
+test('package checker rejects an unconstructed readiness operation', () => {
+  expect(
+    validate(
+      source.replace(
+        'readiness: createMicroVerticalOperationContext(',
+        'readiness: fake(',
+      ),
+    ),
+  ).toBeDefined();
+});

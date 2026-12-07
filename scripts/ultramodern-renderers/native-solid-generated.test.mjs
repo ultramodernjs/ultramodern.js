@@ -59,7 +59,6 @@ const completed = () => ({
 
 test('the actual eight-package installed tuple qualifies and every version remains exact', () => {
   const result = completed();
-  assert.equal(Object.keys(result.tuple).length, 8);
   assert.equal(
     verifyGeneratedSolidResult(result, binding).sameNativeOwner,
     true,

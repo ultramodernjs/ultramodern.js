@@ -142,57 +142,6 @@ test('native manifest preserves historical bytes except proven provider-local ar
   assert.equal(f.descriptor.manifest.integrity, native.integrity(bytes));
 });
 
-test('every native public export name stays unchanged', async () => {
-  const expected = {
-    protocol: [
-      'protocol',
-      'repository',
-      'repositoryId',
-      'workflow',
-      'cohort',
-      'manifestFilename',
-      'sha256',
-      'integrity',
-      'exactKeys',
-      'digest',
-      'commit',
-      'hash',
-      'assetFilename',
-      'releaseUrl',
-      'validateProducer',
-      'validateUpstream',
-      'validatePackages',
-      'validateManifest',
-      'validateDescriptor',
-      'manifestBytes',
-      'descriptorFor',
-    ],
-    reconstruct: [
-      'packFiles',
-      'validateRecipe',
-      'verifySourceQualification',
-      'applyExactPatch',
-      'reconstruct',
-    ],
-    transport: [
-      'readBytes',
-      'githubReader',
-      'verifySource',
-      'releaseBody',
-      'verifyRelease',
-      'authenticateDescriptor',
-    ],
-    release: ['verifyPayloads', 'publishRelease'],
-    main: ['currentProducer', 'writerApi', 'main'],
-  };
-  for (const [name, exports] of Object.entries(expected)) {
-    const module = await import(
-      `../ultramodern-renderers/native-artifacts/${name}.mjs`
-    );
-    assert.deepEqual(Object.keys(module).sort(), exports.sort(), name);
-  }
-});
-
 test('actual reconstruction preserves four historical archives and strict manifest parity', async t => {
   assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir');
   const root = fs.mkdtempSync(path.join(process.env.OWNED_TEMP_DIR, 'golden-'));

@@ -181,6 +181,8 @@ test('source/actor/workflow guards fail closed', () => {
     'GITHUB_ACTOR',
     'GITHUB_TRIGGERING_ACTOR',
     'GITHUB_REPOSITORY',
+    'GITHUB_REPOSITORY_ID',
+    'GITHUB_REF',
     'GITHUB_WORKFLOW_REF',
     'GITHUB_EVENT_NAME',
   ])

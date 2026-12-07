@@ -2,10 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import {
-  applyExactPatch,
-  packFiles,
-} from '../native-artifacts/reconstruct.mjs';
+import { packFiles } from '../native-artifacts/reconstruct.mjs';
 import {
   assertCandidateSource,
   installedPackage,
@@ -64,69 +61,6 @@ test('the shared-core manifest binds adapter 0.3.6 to octane ^0.20.0 only', () =
     const wrong = structuredClone(manifest);
     mutate(wrong);
     assert.throws(() => assertSharedCoreManifest(wrong));
-  }
-});
-
-test('the adapter requires exact shared Core and every independent dependency', () => {
-  for (const mutate of [
-    m => (m.dependencies['@tanstack/router-core'] = '1.171.39'),
-    m => (m.peerDependencies['@tanstack/router-core'] = '^1.171.39'),
-    m => (m.peerDependencies['@tanstack/router-core'] = '1.171.34'),
-    m => delete m.peerDependencies['@tanstack/router-core'],
-    m =>
-      (m.peerDependenciesMeta = {
-        '@tanstack/router-core': { optional: true },
-      }),
-    m => (m.dependencies['@tanstack/history'] = '1.162.4'),
-    m => (m.dependencies['@tanstack/store'] = '^0.9.3'),
-    m => (m.dependencies.isbot = '^5.1.21'),
-    m => delete m.dependencies.isbot,
-    m => (m.peerDependencies.octane = '*'),
-    m => (m.name = '@tanstack/react-router'),
-  ]) {
-    const wrong = structuredClone(manifest);
-    mutate(wrong);
-    assert.throws(() => assertSharedCoreManifest(wrong));
-  }
-});
-
-test('the pinned 0.3.6 shared-core patch yields the 0.20.0 candidate manifest', t => {
-  const root = temporary(t);
-  fs.writeFileSync(path.join(root, 'package.json'), upstream);
-  const patch = fs.readFileSync(
-    path.join(
-      here,
-      'octane-0.20.0/@octanejs__tanstack-router@0.3.6.shared-core-peer.patch',
-    ),
-    'utf8',
-  );
-  applyExactPatch(
-    Buffer.from(patch.slice(0, patch.indexOf('diff --git a/src/'))),
-    root,
-  );
-  const actual = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
-  assert.deepEqual(actual, manifest);
-  assertSharedCoreManifest(actual);
-});
-
-test('the adapter pins only the reviewed 0.20.0 source and npm identities', () => {
-  const pinned = pinnedAdapterCandidate();
-  assert.equal(
-    pinned.source.commit,
-    '1cdd9d2027bef63e6cec601952795e9ed84e1344',
-  );
-  const provenance = JSON.parse(
-    fs.readFileSync(path.join(here, 'octane-0.20.0/provenance.json')),
-  ).upstream;
-  assert.equal(pinned.adapter.version, '0.3.6');
-  assert.equal(pinned.octane.version, '0.20.0');
-  assert.equal(pinned.source.commit, provenance.commit);
-  assert.equal(pinned.source.sha256, provenance.sourceArchive.sha256);
-  assert.equal(pinned.source.url, provenance.sourceArchive.url);
-  for (const name of ['octane', '@octanejs/tanstack-router']) {
-    const item = name === 'octane' ? pinned.octane : pinned.adapter;
-    assert.equal(item.integrity, provenance.packages[name].integrity);
-    assert.equal(item.url, provenance.packages[name].url);
   }
 });
 

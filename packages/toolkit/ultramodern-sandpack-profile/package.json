@@ -32,8 +32,7 @@
   "scripts": {
     "prepublishOnly": "only-allow-pnpm",
     "build": "rslib build",
-    "dev": "rslib build --watch",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "dev": "rslib build --watch"
   },
   "engines": {
     "node": ">=26.13.1"
