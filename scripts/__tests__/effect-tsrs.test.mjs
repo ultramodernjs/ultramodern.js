@@ -39,14 +39,6 @@ test('compiler launcher selects locality assignment and the supported Rslib adap
   assert.equal(value.compiler, provider.getExePath());
 });
 
-test('compiler policy distinguishes unpublished targets from broken installs', () => {
-  assert.equal(
-    provider.getCompilerPolicy('unsupported-os', 'x64').backend,
-    'effect-go',
-  );
-  assert.equal(provider.getCompilerPolicy('darwin', 'arm64').backend, 'tsrs');
-});
-
 test('compiler launcher preserves explicit assignment and defaults empty assignment', () => {
   for (const [assignment, expected] of [
     ['go', 'go'],
@@ -92,8 +84,6 @@ test('compiler launcher reuses the calling package manager', () => {
 });
 
 test('compiler launcher rejects an unpatched binary before executing the requested command', () => {
-  const owned =
-    provider.getCompilerPolicy().distribution === 'ultramodern-effect-tsrs';
   const executionMarker = 'UNPATCHED_COMMAND_EXECUTED';
   const result = spawnSync(
     process.execPath,
@@ -114,9 +104,7 @@ test('compiler launcher rejects an unpatched binary before executing the request
   assert.equal(result.status, 1);
   assert.match(
     result.stderr,
-    owned
-      ? /Invalid owned Effect compiler payload: executable override differs from verified owned compiler:/
-      : /Effect-enabled compiler .* is required/,
+    /Invalid owned Effect compiler payload: executable override differs from verified owned compiler:/,
   );
   assert.ok(!result.stdout.includes(executionMarker));
 });

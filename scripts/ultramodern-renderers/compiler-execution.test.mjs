@@ -33,9 +33,7 @@ for (const [command, ...args] of solidTypeChecks) {
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.ok(result.stdout.includes(`+effect-tsgo.${provider.effectVersion}`));
-    if (provider.getCompilerPolicy().backend === 'tsrs') {
-      assert.ok(result.stdout.includes(`tsrs ${provider.tsrsVersion}`));
-    }
+    assert.ok(result.stdout.includes(`tsrs ${provider.tsrsVersion}`));
   });
 
   test(`Solid ${args[2]} type contracts pass without emitting`, () => {

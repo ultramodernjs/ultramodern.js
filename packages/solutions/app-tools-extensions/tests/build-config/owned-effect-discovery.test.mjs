@@ -288,7 +288,7 @@ test('renamed-package CJS/ESM layout and source discovery share owned selection 
     assert.equal(cjsDiscovery.resolveInstalledEffectCompiler(from), official);
     assert.throws(
       () => cjsDiscovery.resolveInstalledEffectCompiler(from, 'tsrs'),
-      /Effect-Go cannot provide this API/,
+      /owned Effect tsrs payload is required/,
     );
   } finally {
     childProcess.execFileSync = execute;
@@ -395,10 +395,6 @@ test('the declared root cohort resolves the real shared CJS helper without dist 
         join(root, 'node_modules', name, 'package.json'),
         JSON.stringify(manifest),
       );
-    write(
-      join(root, 'node_modules/tsrs/lib/platform.js'),
-      `exports.getPlatformPackageName = () => ${JSON.stringify(tsrsTarget)};`,
-    );
     const providerFile = join(root, 'scripts/tsrs-dts/compiler.cjs');
     write(
       providerFile,
@@ -411,10 +407,7 @@ test('the declared root cohort resolves the real shared CJS helper without dist 
     const provider = require(providerFile);
     const executable = join(payload, binary);
     assert.equal(provider.getExePath(), executable);
-    assert.equal(
-      provider.getCompilerPolicy().distribution,
-      'ultramodern-effect-tsrs',
-    );
+    assert.equal(provider.distribution, 'ultramodern-effect-tsrs');
     assert.equal(existsSync(join(owner, 'dist')), false);
     write(
       join(owner, 'package.json'),

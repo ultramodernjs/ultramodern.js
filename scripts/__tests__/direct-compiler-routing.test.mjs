@@ -68,9 +68,7 @@ for (const { directory, scripts, checkScript } of projects) {
       }
       const output = runScript(script, ['--version'], 5000);
       assert.ok(output.includes(`+effect-tsgo.${provider.effectVersion}`));
-      if (provider.getCompilerPolicy().backend === 'tsrs') {
-        assert.ok(output.includes(`tsrs ${provider.tsrsVersion}`));
-      }
+      assert.ok(output.includes(`tsrs ${provider.tsrsVersion}`));
     });
   }
 

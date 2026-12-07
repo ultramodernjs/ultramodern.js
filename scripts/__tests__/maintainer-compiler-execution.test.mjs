@@ -54,9 +54,7 @@ for (const name of packages) {
       assert.ok(
         result.stdout.includes(`+effect-tsgo.${provider.effectVersion}`),
       );
-      if (provider.getCompilerPolicy().backend === 'tsrs') {
-        assert.ok(result.stdout.includes(`tsrs ${provider.tsrsVersion}`));
-      }
+      assert.ok(result.stdout.includes(`tsrs ${provider.tsrsVersion}`));
     });
   }
 }
