@@ -24,7 +24,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import yaml from '../../packages/toolkit/utils/compiled/js-yaml/index.js';
+import * as yaml from 'js-yaml';
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

@@ -48,9 +48,6 @@ jobs:
       - name: Install the workspace used by parser and publication commands
         run: mise exec -- pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Generate workflow parser
-        run: mise exec -- pnpm --filter @scripts/prebundle start js-yaml
-
       - name: Run validator unit tests
         run: |
           node --test scripts/security/__tests__/*.test.mjs

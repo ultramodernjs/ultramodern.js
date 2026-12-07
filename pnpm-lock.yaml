@@ -289,6 +289,9 @@ importers:
       husky:
         specifier: ^9.1.7
         version: 9.1.7
+      js-yaml:
+        specifier: 5.5.1
+        version: 5.5.1
       lint-staged:
         specifier: ~17.7.0
         version: 17.7.0

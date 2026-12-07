@@ -26,14 +26,11 @@
  * publishing through the npm-publish environment.
  *
  * Intentional exceptions go into ALLOWLIST below with a written reason.
- *
- * Generate its js-yaml input with `pnpm --filter @scripts/prebundle start js-yaml`
- * before running it without a package build.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import yaml from '../../packages/toolkit/utils/compiled/js-yaml/index.js';
+import * as yaml from 'js-yaml';
 import { evaluateJobSchedule } from './github-job-condition.mjs';
 import {
   findUnloadableImports,

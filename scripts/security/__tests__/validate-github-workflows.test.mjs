@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import yaml from '../../../packages/toolkit/utils/compiled/js-yaml/index.js';
+import * as yaml from 'js-yaml';
 import { evaluateJobSchedule } from '../github-job-condition.mjs';
 import { listTrackedFiles } from '../static-import-closure.mjs';
 import {
@@ -29,6 +29,45 @@ jobs:
       - name: Run
         run: echo ok
 `;
+
+test('workflow validation needs only the installed YAML package, not build outputs', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-validator-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const scripts = path.join(root, 'scripts', 'security');
+  fs.mkdirSync(scripts, { recursive: true });
+  for (const file of [
+    'validate-github-workflows.mjs',
+    'github-job-condition.mjs',
+    'static-import-closure.mjs',
+  ]) {
+    fs.copyFileSync(
+      new URL(`../${file}`, import.meta.url),
+      path.join(scripts, file),
+    );
+  }
+  fs.cpSync(
+    new URL('.', import.meta.resolve('js-yaml/package.json')),
+    path.join(root, 'node_modules', 'js-yaml'),
+    { recursive: true },
+  );
+  const probe = `
+    import assert from 'node:assert/strict';
+    import { validateWorkflowContent } from './scripts/security/validate-github-workflows.mjs';
+    const validate = source => validateWorkflowContent('.github/workflows/example.yml', source);
+    const workflow = ${JSON.stringify(compliantWorkflow)};
+    assert.deepEqual(validate(workflow), []);
+    assert.ok(validate(workflow.replace('  push:', '  pull_request_target:')).some(
+      error => error.includes('pull_request_target'),
+    ));
+  `;
+  const result = spawnSync(
+    process.execPath,
+    ['--input-type=module', '--eval', probe],
+    { cwd: root, encoding: 'utf8' },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+});
 
 test('Renovate permits immediate updates while retaining supply-chain checks', () => {
   for (const relativePath of [
@@ -2838,7 +2877,7 @@ test('a later fixed test file cannot load an eager dependency before install', (
   assert.equal(errors.length, 1);
   assert.ok(errors[0].includes('job example runs ' + later));
   assert.ok(errors[0].includes('before any dependency install'));
-  assert.ok(errors[0].includes('compiled/js-yaml/index.js'));
+  assert.ok(errors[0].includes('statically loads js-yaml via '));
 });
 
 test('release jobs and steps reject continue-on-error', () => {
