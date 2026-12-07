@@ -4,10 +4,6 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { verifySupportConsumer } from '../../../../scripts/ultramodern-publish/verify-support-consumer.mjs';
-import {
-  inputs,
-  supportProtocol as protocol,
-} from '../../../../scripts/ultramodern-support-artifacts/protocol.mjs';
 import { solidProfile } from '../../../runtime/renderer-solid/src/plugin/profile';
 import generatorManifest from '../package.json';
 import { readWorkspacePackageSource } from '../src/ultramodern-tooling/config/metadata';
@@ -42,39 +38,6 @@ import {
   assertRendererDependencies,
   assertWorkspaceRootToolingDependencies,
 } from '../src/ultramodern-workspace/validation/renderer';
-
-// This fixture reaches the publisher authentication boundary but never passes it.
-function producerDescriptor() {
-  const source = 'a'.repeat(40);
-  const producer = {
-    repository: protocol.repository,
-    repositoryId: protocol.repositoryId,
-    workflow: protocol.workflow,
-    source,
-    runId: 1,
-    runAttempt: 1,
-    tag: `support-artifacts-${source}-1-1`,
-  };
-  return protocol.descriptorFor({
-    protocol: protocol.protocol,
-    producer,
-    packages: Object.fromEntries(
-      Object.entries(protocol.cohort).map(([name, version]) => [
-        name,
-        {
-          version,
-          request: protocol.releaseUrl(
-            producer,
-            protocol.assetFilename(name, version),
-          ),
-          integrity: protocol.integrity(Buffer.from(name)),
-          upstream: inputs[name].upstream,
-          patchSha256: inputs[name].patchSha256,
-        },
-      ]),
-    ),
-  });
-}
 
 // Generation consumes the already-admitted cohort, not the next producer cohort.
 function shippedDescriptor() {
@@ -261,7 +224,7 @@ test('installed optional peers require direct physical hosts; development owners
     fs.writeFileSync(filename, JSON.stringify(manifest));
   };
   try {
-    const support = producerDescriptor();
+    const support = shippedDescriptor();
     write('.', {
       name: '@modern-js/ultramodern-create',
       dependencies: {
