@@ -53,7 +53,7 @@
   - runtime CLI parity commands remain implemented:
     - `modern runtime status`
     - `modern runtime fallback-signal`
-  - the MCP lane (`scripts/ai-capabilities` parity validator, adapter generator, and CLI bridge plus their npm scripts and gates) was deleted in the fork cleanup; `contracts/ai-capabilities.json` is spec-only with no code consumers.
+  - the MCP lane (`scripts/ai-capabilities` parity validator, adapter generator, and CLI bridge plus their npm scripts and gates) was deleted in the fork cleanup, along with its unused capability registry.
 
 ## EPIC-1: RsDoctor Default-On (ADR-0001)
 

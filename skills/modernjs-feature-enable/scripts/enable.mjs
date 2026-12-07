@@ -743,12 +743,6 @@ function main() {
     );
     process.exit(1);
   }
-  if (!exists(dir, 'package.json')) {
-    console.error(`未找到 package.json: ${dir}`);
-    process.exit(1);
-  }
-
-  // v3 自保护（不依赖 scan）：v2 / workspace+v2信号 / 非 app-tools → 中止，**不改任何文件**
   const cls = classifyProject(dir);
   if (cls.state !== 'v3') {
     console.error(

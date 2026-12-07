@@ -5,7 +5,7 @@
 - Related Beads: `modernjs-99vw`, `modernjs-fikq`, `modernjs-04jb`, `modernjs-a6d4`, `modernjs-ztla`, `modernjs-5dic`, `modernjs-b5cb`, `modernjs-sddt`
 - Related Documents:
   - `ARCH-0001-effect-tanstack-target-architecture.md`
-  - `PREFLIGHT-0001-ultramodern-superapp-readiness.md`
+  - [UltraModern workspace validation](../../packages/document/docs/en/guides/get-started/ultramodern.mdx)
   - `CLOUDFLARE-ZEPHYR-0001-ultramodern-worker-ssr.md`
   - `ADR-0002-app-level-mf-ssr-strategy.md`
   - `ADR-0005-cross-project-bff-hardening.md`

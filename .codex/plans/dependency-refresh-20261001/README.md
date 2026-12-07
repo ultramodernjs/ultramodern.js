@@ -52,7 +52,7 @@ python3 /Users/satan/.codex/skills/plan-graph/scripts/plan_graph.py validate \
   --depends dr-tooling:dr-release
 ```
 
-Run the identical selection and edges with `dag --format mermaid` to inspect the graph and `frontier --lanes 3 --max-depth 2` for executable work. Validation and the initial frontier are recorded in `validation.txt`; no work is marked completed merely because it has been planned.
+Run the identical selection and edges with `dag --format mermaid` to inspect the graph and `frontier --lanes 3 --max-depth 2` for executable work. Use Beads for current status.
 
 ## Release contract
 

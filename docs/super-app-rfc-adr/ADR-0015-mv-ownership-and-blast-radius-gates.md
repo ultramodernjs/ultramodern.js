@@ -8,7 +8,6 @@
 - Depends on:
   - `BOUNDARY-0001-framework-core-vs-module-vs-external-matrix.md`
   - `ADR-0006-boundary-anti-pattern-checks.md`
-  - `ADR-0007-module-certification-gates.md`
   - `DELIVERY-0001-micro-vertical-reference-delivery.md`
   - `contracts/mv-ownership.schema.json`
 

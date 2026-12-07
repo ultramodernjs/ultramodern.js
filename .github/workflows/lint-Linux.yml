@@ -76,6 +76,11 @@ jobs:
       - name: Reject masked failures, skipped and retried tests
         run: node --test scripts/__tests__/no-masked-failures.test.mjs scripts/__tests__/rstest-no-retry.test.mjs
 
+      - name: Verify agent skill boundaries
+        run: |
+          node scripts/agent-context-audit/sync-probe.mjs scripts/sync-skills.mjs --require-perfect
+          node --test scripts/__tests__/sync-skills-ownership.test.mjs tests/skill/feature-enable-boundary.mjs
+
       - name: Test the test quality check
         run: node --test scripts/test-quality/check.test.cjs
 

@@ -8,7 +8,6 @@ import path from 'node:path';
 import {
   classifyProject,
   DEPRECATED,
-  exists,
   featureMatrix,
   findConfigFile,
   TIER_LABEL,
@@ -21,8 +20,6 @@ function fail(msg) {
 
 function main() {
   const dir = path.resolve(process.argv[2] || '.');
-  if (!exists(dir, 'package.json')) fail(`缺少 package.json: ${dir}`);
-  // 统一用 classifyProject：semver 2.x、或 workspace/link 等非语义协议且命中 v2-only 信号 → 判 v2 阻断
   const cls = classifyProject(dir);
   if (cls.state !== 'v3') fail(cls.reason);
   const appTools = cls.appTools;
