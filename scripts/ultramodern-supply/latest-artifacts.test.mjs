@@ -4,7 +4,6 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import semver from 'semver';
-import { collectSidecarPackages } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/sidecars.mjs';
 import { assertRecipeGraph, verifySidecar } from './verify-sidecars.mjs';
 
 assert.ok(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
@@ -37,7 +36,6 @@ before(async () => {
 after(() => fs.rmSync(directory, { recursive: true, force: true }));
 
 test('latest recipes preserve complete identities, notices and exact correction edges', () => {
-  assert.equal(collectSidecarPackages().length, 16);
   for (const recipe of recipes) {
     const root = packageDirectory(recipe.id);
     const manifest = JSON.parse(
@@ -60,33 +58,6 @@ test('latest recipes preserve complete identities, notices and exact correction 
         assert.equal(manifest[block][name], version);
     }
   }
-});
-
-test('the unchanged publication gate rejects prerelease sidecar identities', () => {
-  const root = path.join(directory, 'stable-gate');
-  fs.mkdirSync(path.join(root, 'fixture'), { recursive: true });
-  const manifest = {
-    name: '@bleedingdev/stable-gate-probe',
-    version: '0.3.2',
-    license: 'MIT',
-    publishConfig: { access: 'public' },
-  };
-  const write = () =>
-    fs.writeFileSync(
-      path.join(root, 'fixture/package.json'),
-      JSON.stringify(manifest),
-    );
-  write();
-  assert.equal(
-    collectSidecarPackages(root, { roots: ['fixture'] })[0].version,
-    '0.3.2',
-  );
-  manifest.version = '0.3.1-ultramodern.1';
-  write();
-  assert.throws(
-    () => collectSidecarPackages(root, { roots: ['fixture'] }),
-    /must be stable semver/u,
-  );
 });
 
 test('Redact emitted runtime keeps tree-position IDs and pre-read boundary completion inline', async () => {

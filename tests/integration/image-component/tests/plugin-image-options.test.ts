@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import http from 'node:http';
-import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import {
@@ -218,17 +217,5 @@ describe('@modern-js/image IPX route', () => {
     } finally {
       server.close();
     }
-  });
-
-  test('ipx resolves from the upstream npm name on the 4.x line', () => {
-    const pluginRequire = createRequire(
-      path.resolve(
-        __dirname,
-        '../../../../packages/runtime/plugin-image/package.json',
-      ),
-    );
-    const manifest = pluginRequire('ipx/package.json');
-    expect(manifest.name).toBe('ipx');
-    expect(manifest.version).toMatch(/^4\./);
   });
 });

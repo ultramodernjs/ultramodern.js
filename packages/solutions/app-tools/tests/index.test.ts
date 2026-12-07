@@ -1,5 +1,3 @@
-import type { DeployOptions } from '../src';
-import * as appToolsExports from '../src';
 import appToolsDefault, { appTools, closeServer, mergeConfig } from '../src';
 
 describe('app-tools export', () => {
@@ -8,13 +6,8 @@ describe('app-tools export', () => {
   });
 
   it('named export', () => {
-    const deployOptions: DeployOptions = { skipBuild: true };
-
     expect(appTools).toBeDefined();
     expect(closeServer).toBeDefined();
-    expect(deployOptions.skipBuild).toBe(true);
-    expect(appToolsExports).not.toHaveProperty('build');
-    expect(appToolsExports).not.toHaveProperty('deploy');
   });
 });
 

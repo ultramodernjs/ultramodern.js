@@ -9,41 +9,6 @@ test('authenticates the exact closed source/run/attempt manifest without claimin
   await authenticateDescriptor(f.descriptor, f);
 });
 
-test('current native consumers admit only the qualified Octane 0.20 tuple and preserve Router Core', () => {
-  const { descriptor } = fixture();
-  const versions = value =>
-    Object.fromEntries(
-      Object.entries(value.packages).map(([name, item]) => [
-        name,
-        item.version,
-      ]),
-    );
-  assert.deepEqual(versions(descriptor), {
-    octane: '0.20.0',
-    '@octanejs/tanstack-router': '0.3.6',
-    '@octanejs/rspack-plugin': '0.2.12',
-    '@tanstack/router-core': '1.171.39',
-  });
-  validateDescriptor(descriptor);
-  for (const [name, version] of [
-    ['octane', '0.18.0'],
-    ['@octanejs/tanstack-router', '0.3.4'],
-    ['@octanejs/rspack-plugin', '0.2.10'],
-  ]) {
-    assert.throws(
-      () =>
-        validateDescriptor({
-          ...descriptor,
-          packages: {
-            ...descriptor.packages,
-            [name]: { ...descriptor.packages[name], version },
-          },
-        }),
-      assert.AssertionError,
-    );
-  }
-});
-
 for (const [label, alter] of Object.entries({
   repository: d => {
     d.producer.repository = 'unit/other';

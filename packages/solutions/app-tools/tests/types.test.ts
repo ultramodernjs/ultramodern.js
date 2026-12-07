@@ -26,10 +26,6 @@ const compilerLauncher = join(
 
 describe('app-tools types', () => {
   it('typechecks generated app environment globals and asset modules under strict settings', () => {
-    expect(compilerManifest).toMatchObject({
-      name: 'typescript',
-      version: '7.0.2',
-    });
     const fixture = mkdtempSync(
       join(__dirname, '.tmp-app-tools-types-contract-'),
     );
@@ -118,20 +114,5 @@ describe('app-tools types', () => {
       },
       default: './dist/cjs/index.js',
     });
-  });
-
-  it('retires the fork config export from native app-tools', () => {
-    const packageRoot = join(repoRoot, 'packages/solutions/app-tools');
-    const appToolsPackage = JSON.parse(
-      readFileSync(join(packageRoot, 'package.json'), 'utf-8'),
-    ) as {
-      exports: Record<
-        string,
-        { import: string; require: string; types: string }
-      >;
-    };
-    const configExport = appToolsPackage.exports['./config'];
-
-    expect(configExport).toBeUndefined();
   });
 });

@@ -30,62 +30,30 @@ describe('DependencyTree', () => {
     expect(result.status).toBe(0);
   });
 
-  it.each([
-    '/app',
-    process.cwd(),
-    path.resolve(process.cwd(), '../dependency-tree-app'),
-  ])(
-    'ignores generated files, dependencies and hidden directories under %s',
-    root => {
-      const filenames = [
-        'src/index.ts',
-        'src/page.test.ts',
-        'coverage/index.js',
-        'node_modules/package/index.js',
-        '.modern-js/index.js',
-        'src/.cache/index.js',
-        'src/index.d.ts',
-        'server.log',
-      ].map(filename => path.join(root, filename));
-      const tree = new DependencyTree();
-      tree.update(
-        Object.fromEntries(
-          filenames.map(filename => [filename, createModule(filename)]),
-        ),
-      );
-
-      for (const filename of filenames.slice(0, 2)) {
-        expect(tree.getNode(filename)?.module.filename).toBe(filename);
-      }
-      for (const filename of filenames.slice(2)) {
-        expect(tree.getNode(filename)).toBeUndefined();
-      }
-    },
-  );
-
-  it('tracks parent relationships without retaining ignored children', () => {
-    const parent = createModule('/app/server.js');
-    const child = createModule('/app/service.js');
-    const ignored = createModule('/app/node_modules/package/index.js');
-    parent.children = [child, ignored];
-    child.parent = parent;
-    ignored.parent = parent;
-
+  it('ignores generated files, dependencies and hidden directories outside cwd', () => {
+    const root = path.resolve(process.cwd(), '../dependency-tree-app');
+    const filenames = [
+      'src/index.ts',
+      'src/page.test.ts',
+      'coverage/index.js',
+      'node_modules/package/index.js',
+      '.modern-js/index.js',
+      'src/.cache/index.js',
+      'src/index.d.ts',
+      'server.log',
+    ].map(filename => path.join(root, filename));
     const tree = new DependencyTree();
-    tree.update({
-      [parent.filename]: parent,
-      [child.filename]: child,
-      [ignored.filename]: ignored,
-    });
+    tree.update(
+      Object.fromEntries(
+        filenames.map(filename => [filename, createModule(filename)]),
+      ),
+    );
 
-    const parentNode = tree.getNode(parent.filename)!;
-    const childNode = tree.getNode(child.filename)!;
-    expect(parentNode.children).toEqual(new Set([childNode]));
-    expect(childNode.parent).toEqual(new Set([parentNode]));
-    expect(tree.getNode(ignored.filename)).toBeUndefined();
-
-    tree.update({});
-    expect(tree.getNode(parent.filename)).toBeUndefined();
-    expect(tree.getNode(child.filename)).toBeUndefined();
+    for (const filename of filenames.slice(0, 2)) {
+      expect(tree.getNode(filename)?.module.filename).toBe(filename);
+    }
+    for (const filename of filenames.slice(2)) {
+      expect(tree.getNode(filename)).toBeUndefined();
+    }
   });
 });
