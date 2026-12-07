@@ -6,8 +6,6 @@
 - Related Plan: `.codex/plans/ultramodern-mv-operations-certification.plan.md`
 - Depends on:
   - `ADR-0002-app-level-mf-ssr-strategy.md`
-  - `ADR-0007-module-certification-gates.md`
-  - `CI-GATES-0001-check-and-artifact-map.md`
   - `ADR-0012-mv-topology-manifest-and-zephyr-profile.md`
   - `ADR-0015-mv-ownership-and-blast-radius-gates.md`
   - `ADR-0019-federated-loading-unified-delivery.md`

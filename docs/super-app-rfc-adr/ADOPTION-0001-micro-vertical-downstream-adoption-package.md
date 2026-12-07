@@ -38,7 +38,7 @@ This order is intentional:
 | When should we extract a remote or service? | `GOVERNANCE-0001-micro-vertical-extraction-governance.md` |
 | How do we certify production readiness? | `OPERATIONS-0001-micro-vertical-certification-and-operations.md` |
 | Which contracts are machine-readable? | `docs/super-app-rfc-adr/contracts/` |
-| Which gates prove the package still works? | `CI-GATES-0001-check-and-artifact-map.md` |
+| Where are repository checks defined? | [CI workflows](../../.github/workflows/) |
 | How do we prove Cloudflare and Zephyr behavior? | `CLOUDFLARE-ZEPHYR-0001-ultramodern-worker-ssr.md` plus the generated workspace's own proof scripts (`scripts/ultramodern-cloudflare-proof.mjs`, `scripts/proof-cloudflare-version.mjs`; `pnpm cloudflare:proof`) |
 
 ## 4. Tractor Reference Architecture

@@ -7,7 +7,6 @@
 - Depends on:
   - `ADR-0002-app-level-mf-ssr-strategy.md`
   - `ADR-0004-telemetry-standardization-and-exporters.md`
-  - `ADR-0007-module-certification-gates.md`
 
 ## 1. Context
 

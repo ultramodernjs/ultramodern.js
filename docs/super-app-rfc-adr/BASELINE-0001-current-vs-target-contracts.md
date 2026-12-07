@@ -47,7 +47,6 @@ Architecture board approval for this baseline requires:
 2. Quantifiable alpha promotion checks for app-level MF SSR.
 3. Explicit security ownership for tenant binding, envelope policy, and SSR leak prevention.
 4. Ticket mapping for every gap with blocker semantics in Beads.
-5. Gate D evidence (>=2 subagent review log per `GATES-0001`) is attached for contract-closing tickets.
 
 ## 5. Upstream Compatibility Constraints
 
