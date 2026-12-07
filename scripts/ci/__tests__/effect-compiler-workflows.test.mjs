@@ -43,6 +43,19 @@ const step = (jobId, matcher) =>
 const stage =
   'node scripts/ultramodern-publish/stage-effect-compiler-payload.mjs stage --input .modern/effect-compiler-input --complete-manifest';
 
+test('release compiler propagation runs in native CI only after validated staging', () => {
+  const steps = read('ut-Linux').jobs['ut-linux'].steps;
+  const staged = steps.findIndex(step => step.run === stage);
+  const probe =
+    'scripts/ultramodern-publish/__tests__/built-framework/compiler-propagation.test.mjs';
+  const selected = steps.filter(step => step.run?.includes(probe));
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].if, undefined);
+  assert.equal(selected[0]['continue-on-error'], undefined);
+  assert(staged >= 0);
+  assert(steps.indexOf(selected[0]) > staged);
+});
+
 function checkCompilerVersionGuard(run, end, sourcePath) {
   const guard = run.slice(run.indexOf('const version ='), run.indexOf(end));
   const expected =
