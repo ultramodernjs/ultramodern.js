@@ -3,7 +3,9 @@ const { createRequire } = require('node:module');
 const { dirname, join } = require('node:path');
 const {
   resolveOwnedEffectCompiler,
+  readOwnedEffectCompilerSource,
 } = require('../../packages/solutions/app-tools-extensions/compiler/resolve.cjs');
+const compilerSource = readOwnedEffectCompilerSource();
 
 function ownedCompiler() {
   return resolveOwnedEffectCompiler({ from: __filename });
@@ -18,8 +20,9 @@ if (
   typeof tsrs.version !== 'string' ||
   typeof tsrs.tsrs?.typescriptVersion !== 'string' ||
   !/^7\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(tsrs.tsrs.typescriptVersion) ||
-  /^(.+)\.tsrs[1-9]\d*$/.exec(tsrs.version)?.[1] !==
-    tsrs.tsrs.typescriptVersion ||
+  tsrs.version !== compilerSource.tsrs.version ||
+  tsrs.tsrs.typescriptVersion !== compilerSource.typescript.version ||
+  tsrs.tsrs.typescriptCommit !== compilerSource.typescript.sourceCommit ||
   !/^[a-f\d]{40}$/.test(tsrs.tsrs?.typescriptCommit ?? '') ||
   !tsrs.optionalDependencies ||
   typeof tsrs.optionalDependencies !== 'object' ||
@@ -31,7 +34,7 @@ if (
 if (effect.name !== '@effect/tsgo' || typeof effect.version !== 'string') {
   throw new Error(`Invalid Effect compiler metadata: ${effectManifestPath}`);
 }
-// @effect/tsgo@0.73.2 exports no tsrs capability API. These are its CLI's
+// The reviewed Effect release exports no tsrs capability API. These are its CLI's
 // tsrsReplacementTargets / resolveTsrs targets, not all upstream tsrs targets.
 const effectTsrsTargets = new Set([
   '@tsrs/darwin-arm64',
@@ -44,7 +47,7 @@ const effectTsrsTargets = new Set([
 const reportedUnsupportedTargets = new Set();
 
 function getCompilerPolicy(platform = process.platform, arch = process.arch) {
-  if (effect.version !== '0.73.2') {
+  if (effect.version !== compilerSource.effect.baseVersion) {
     throw new Error(
       `Unreviewed Effect tsrs capability contract: ${effect.version}`,
     );
@@ -52,7 +55,11 @@ function getCompilerPolicy(platform = process.platform, arch = process.arch) {
   const { getPlatformPackageName } = require(
     join(dirname(tsrsManifestPath), 'lib/platform.js'),
   );
-  const nativePackage = getPlatformPackageName(platform, arch);
+  const nativePackage = getPlatformPackageName(
+    { fs: require('node:fs'), childProcess: require('node:child_process') },
+    platform,
+    arch,
+  );
   if (
     typeof nativePackage !== 'string' ||
     !nativePackage.startsWith('@tsrs/')

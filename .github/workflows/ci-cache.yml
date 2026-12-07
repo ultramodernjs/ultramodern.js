@@ -31,6 +31,7 @@ jobs:
     uses: ./.github/workflows/effect-compiler-payload.yml
 
   seed:
+    needs: effect-compiler-payload
     # Explicit dispatch can warm a durable development branch for measurement.
     # PR and merge-queue refs never write caches.
     if: github.ref == 'refs/heads/main-ultramodern' || github.event_name == 'workflow_dispatch'
@@ -39,11 +40,8 @@ jobs:
       matrix:
         include:
           - runner: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
-            compiler_payload: false
           - runner: depot-windows-2025-16
-            compiler_payload: false
           - runner: ${{ vars.DEPOT_MACOS_RUNNER || 'depot-macos-26' }}
-            compiler_payload: false
 
     runs-on: ${{ matrix.runner }}
 
@@ -51,7 +49,7 @@ jobs:
       run:
         shell: bash
 
-    steps: &seed-steps
+    steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,7 +61,7 @@ jobs:
         with:
           version: 2026.11.8
           install: true
-          cache_save: ${{ matrix.compiler_payload == false }}
+          cache_save: true
 
       - name: Setup Node.js 26.13.1
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -110,14 +108,14 @@ jobs:
       # pnpm writes this result only after its own policy verification passes.
       # Keep the writer on the trusted default branch; PR jobs restore only.
       - name: Validate pnpm verification seed
-        if: github.ref == 'refs/heads/main-ultramodern' && matrix.compiler_payload == false && steps.pnpm-verification.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main-ultramodern' && steps.pnpm-verification.outputs.cache-hit != 'true'
         run: |
           pnpm_version="$(pnpm --version)"
           cache_directory="$(pnpm cache path)"
           node scripts/ci/pnpm-verification-cache.mjs seed "$pnpm_version" "$cache_directory"
 
       - name: Save pnpm verification
-        if: github.ref == 'refs/heads/main-ultramodern' && matrix.compiler_payload == false && steps.pnpm-verification.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main-ultramodern' && steps.pnpm-verification.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-verification.outputs.path }}
@@ -126,7 +124,7 @@ jobs:
       # Saved right after install, not in a post step, so a later failure
       # cannot skip the save.
       - name: Save pnpm store cache
-        if: matrix.compiler_payload == false && steps.pnpm-cache.outputs.cache-hit != 'true'
+        if: steps.pnpm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
@@ -152,21 +150,19 @@ jobs:
           --version ${{ steps.browser-runtime.outputs.version }}
 
       - name: Save Playwright browser cache
-        if: matrix.compiler_payload == false && steps.browser-cache.outputs.cache-hit != 'true'
+        if: steps.browser-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.browser-runtime.outputs.cache_path }}
           key: ${{ steps.browser-runtime.outputs.cache_key }}
 
       - name: Download corrected Effect compiler payload
-        if: matrix.compiler_payload
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: effect-compiler-payload-${{ github.sha }}
           path: .modern/effect-compiler-input
 
       - name: Validate and restage corrected Effect compiler payload
-        if: matrix.compiler_payload
         run: node scripts/ultramodern-publish/stage-effect-compiler-payload.mjs stage --input .modern/effect-compiler-input --complete-manifest
 
       # Nx 23's local database is machine-specific. Transfer validated build
@@ -210,33 +206,14 @@ jobs:
       # Snapshot last: moving regular trees avoids a second copy of 2 GB.
       # Installation and all genuine native install hooks have already passed.
       - name: Encode installed dependency links and snapshot regular files
-        if: (runner.os == 'Windows' || runner.os == 'macOS') && matrix.compiler_payload == false && steps.dependencies-snapshot.outputs.cache-hit != 'true'
+        if: (runner.os == 'Windows' || runner.os == 'macOS') && steps.dependencies-snapshot.outputs.cache-hit != 'true'
         run: node scripts/ci/dependency-snapshot.mjs snapshot
 
       # Consumer jobs restore this archive and execute the native tools before
       # testing; a second local tar round trip duplicates that proof.
       - name: Save installed dependency snapshot
-        if: (runner.os == 'Windows' || runner.os == 'macOS') && matrix.compiler_payload == false && steps.dependencies-snapshot.outputs.cache-hit != 'true'
+        if: (runner.os == 'Windows' || runner.os == 'macOS') && steps.dependencies-snapshot.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci-dependencies/snapshot
           key: ${{ steps.dependencies-identity.outputs.key }}
-
-  # Only these two builds consume the same-run corrected compiler artifact.
-  # Dependency, browser and unit-build caches start alongside its producer.
-  seed-integration:
-    needs: effect-compiler-payload
-    if: github.ref == 'refs/heads/main-ultramodern' || github.event_name == 'workflow_dispatch'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
-            compiler_payload: true
-          - runner: depot-windows-2025-16
-            compiler_payload: true
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    steps: *seed-steps

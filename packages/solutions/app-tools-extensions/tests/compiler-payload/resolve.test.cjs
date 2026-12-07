@@ -40,7 +40,7 @@ function fixture({ absent = false, targets = source.targets } = {}) {
     'resolve.cjs',
     'resolve.d.cts',
     'source.json',
-    'constraint.patch',
+    'effect-tsrs.patch',
   ]) {
     fs.copyFileSync(
       path.join(originalCompiler, file),
@@ -465,7 +465,7 @@ for (const [label, mutate] of [
   [
     'patch hash',
     f => {
-      fs.appendFileSync(path.join(f.compiler, 'constraint.patch'), 'tampered');
+      fs.appendFileSync(path.join(f.compiler, 'effect-tsrs.patch'), 'tampered');
     },
   ],
 ])

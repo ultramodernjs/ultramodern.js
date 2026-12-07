@@ -17,8 +17,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  effect-compiler-payload:
+    if: github.repository == 'ultramodernjs/ultramodern.js' && github.repository_id == '1151231350' && github.ref == 'refs/heads/main-ultramodern' && github.actor == 'BleedingDev' && github.triggering_actor == 'BleedingDev'
+    uses: ./.github/workflows/effect-compiler-payload.yml
+
   produce:
     if: github.repository == 'ultramodernjs/ultramodern.js' && github.repository_id == '1151231350' && github.ref == 'refs/heads/main-ultramodern' && github.actor == 'BleedingDev' && github.triggering_actor == 'BleedingDev'
+    needs: effect-compiler-payload
     runs-on: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 90
     permissions:
@@ -43,6 +48,13 @@ jobs:
           cache: false
           cache_save: false
           install_args: node@26.13.1 pnpm@12.21.0
+      - name: Download the same-run owned compiler payload
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: effect-compiler-payload-${{ github.sha }}
+          path: .modern/effect-compiler-input
+      - name: Validate and restage the owned compiler payload
+        run: node scripts/ultramodern-publish/stage-effect-compiler-payload.mjs stage --input .modern/effect-compiler-input --complete-manifest
       - name: Qualify source and reconstruct exact npm layouts
         run: |
           SUPPORT_PNPM_BINARY="$(mise which pnpm --tool pnpm@12.21.0)"
@@ -56,7 +68,7 @@ jobs:
           retention-days: 14
 
   qualify:
-    needs: produce
+    needs: [effect-compiler-payload, produce]
     runs-on: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 90
     permissions:
@@ -85,6 +97,13 @@ jobs:
         with:
           name: support-artifacts-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/support-artifacts
+      - name: Download the same-run owned compiler payload
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: effect-compiler-payload-${{ github.sha }}
+          path: .modern/effect-compiler-input
+      - name: Validate and restage the owned compiler payload
+        run: node scripts/ultramodern-publish/stage-effect-compiler-payload.mjs stage --input .modern/effect-compiler-input --complete-manifest
       - name: Qualify the actual reconstructed archives
         env:
           NATIVE_MANIFEST_URL: ${{ inputs.native_manifest }}
@@ -118,7 +137,10 @@ jobs:
         with:
           name: support-artifacts-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/support-artifacts
-      - name: Publish only the verified closed cohort
+      - name: Require exact trunk push CI and publish the verified cohort
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/ultramodern-support-artifacts/main.mjs publish "$RUNNER_TEMP/support-artifacts"
+        run: |
+          set -euo pipefail
+          node scripts/ci/assert-trunk-checks.mjs
+          node scripts/ultramodern-support-artifacts/main.mjs publish "$RUNNER_TEMP/support-artifacts"

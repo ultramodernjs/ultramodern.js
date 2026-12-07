@@ -30,8 +30,8 @@ export const RSBUILD_PLUGIN_TAILWINDCSS_VERSION = '2.0.4';
 // The cohort consumes upstream Effect without a patch or sidecar.
 // See FORK-DIVERGENCE.md, packages/toolkit/ultramodern-create.
 export const EFFECT_VERSION = '4.1.4';
-export const EFFECT_TSGO_VERSION = '0.73.2';
-export const TSRS_VERSION = '7.1.0-beta.tsrs3';
+export const EFFECT_TSGO_VERSION = '0.74.2';
+export const TSRS_VERSION = '7.1.0-rc.1';
 export const COMPILER_TRUST_EXCEPTIONS = Object.freeze([
   `tsrs@${TSRS_VERSION}`,
 ]);

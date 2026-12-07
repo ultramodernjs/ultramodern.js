@@ -1,11 +1,14 @@
 name: Lint(Ubuntu)
 
 concurrency:
-  group: ubuntu-lint-${{ github.head_ref }}
+  group: ubuntu-lint-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 # Controls when the action will run.
 on:
+  push:
+    branches: [main-ultramodern]
+
   # Triggers the workflow on pull request events but only for the main branch
   pull_request:
     branches: [main, main-ultramodern]

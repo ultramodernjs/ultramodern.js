@@ -233,7 +233,7 @@
     "@modern-js/types": "workspace:*",
     "@modern-js/utils": "workspace:*",
     "@module-federation/runtime": "npm:@bleedingdev/mf-runtime@2.9.5",
-    "@swc/core": "1.16.30",
+    "@swc-next/core": "0.10.0",
     "esbuild": "^0.28.2"
   },
   "peerDependencies": {

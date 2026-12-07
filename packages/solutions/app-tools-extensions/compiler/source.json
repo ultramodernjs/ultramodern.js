@@ -2,18 +2,19 @@
   "schemaVersion": 1,
   "distribution": "ultramodern-effect-tsrs",
   "effect": {
-    "baseVersion": "0.73.2",
-    "baseCommit": "ec0221e2bf7a3fe867b1157ca598816314ee2ca1"
+    "baseVersion": "0.74.2",
+    "baseCommit": "088533ae2dd30d074f76a4f137b780d878c257ac"
   },
   "tsrs": {
-    "version": "7.1.0-beta.tsrs3",
-    "sourceCommit": "eba9b2b796ef5e4a80b793e0b94b72bc7d4a9c05"
+    "version": "7.1.0-rc.1",
+    "sourceCommit": "5132f4ea1fa84d7c40b3321047634847a26983d2"
   },
   "typescript": {
-    "version": "7.1.0-beta",
-    "sourceCommit": "3e9236361fa97a9e6c685f4833ac457ae2d8c50a"
+    "version": "7.1.1-rc",
+    "sourceCommit": "75280642094620aaa7fa01077be1f456d0178655"
   },
-  "patchSha256": "ff80d7bfd466658f2e6e2aed3468a81975b1e1d2de5d6dc393d3711fa0017b17",
+  "patchSha256": "148c28cff85ca763ba8823dc811fe296e079a103109ad2cd6aa8c71adac907d7",
+  "rustToolchain": "1.100.1",
   "optimization": "none",
   "macos": {
     "architecture": "arm64",

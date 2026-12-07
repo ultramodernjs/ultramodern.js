@@ -10,6 +10,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compileFunction } from 'node:vm';
 import { parseSync, types } from '@babel/core';
+import { parseDocument, stringify as stringifyYaml } from 'yaml';
 import { generatorTestTempParent } from '../../tests/utils/generatorTestTemp.mjs';
 import {
   assertConsumerLockfile,
@@ -80,6 +81,7 @@ const nativeConsumer = compileFunction(
   [
     'assert',
     'fs',
+    'stringifyYaml',
     'path',
     'process',
     'repoRoot',
@@ -118,6 +120,7 @@ function assertConsumerScratch(repoRoot, tempParent, options) {
   const createConsumer = nativeConsumer(
     assert,
     fs,
+    stringifyYaml,
     path,
     process,
     repoRoot,
@@ -192,6 +195,7 @@ test('invalid runner scratch and links into the checkout fail before allocation'
     const createConsumer = nativeConsumer(
       assert,
       fs,
+      stringifyYaml,
       path,
       process,
       checkout,
@@ -238,6 +242,7 @@ test('consumer manifests preserve audited upstream compilers and select the supp
         const createConsumer = nativeConsumer(
           assert,
           fs,
+          stringifyYaml,
           path,
           process,
           fileURLToPath(new URL('../../', import.meta.url)),
@@ -255,6 +260,11 @@ test('consumer manifests preserve audited upstream compilers and select the supp
           (command, args, { cwd }) => {
             assert.equal(command, 'pnpm');
             assert.deepEqual(args, ['install', '--no-frozen-lockfile']);
+            const workspace = parseDocument(
+              fs.readFileSync(path.join(cwd, 'pnpm-workspace.yaml'), 'utf8'),
+            );
+            assert.notEqual(workspace.contents.flow, true);
+            assert.deepEqual(workspace.get('packages').toJSON(), []);
             emitted[target] = JSON.parse(
               fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'),
             ).devDependencies;
@@ -1130,6 +1140,7 @@ test('consumer install timeout reports captured output and identity before clean
     const createConsumer = nativeConsumer(
       assert,
       fs,
+      stringifyYaml,
       path,
       process,
       fileURLToPath(new URL('../../', import.meta.url)),

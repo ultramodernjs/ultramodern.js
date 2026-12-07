@@ -107,7 +107,7 @@ workspaces declare an engine baseline of Node `>=26.13.1` with pnpm `>=12.21.0`.
 `packageManager`, `.mise.toml`, generated validation, and CI should all agree
 on those values; do not reintroduce Corepack or older pnpm aliases.
 
-The current React dependency cohort also pins `@effect/tsgo@0.73.2`,
+The current React dependency cohort also pins `@effect/tsgo@0.74.2`,
 `@tanstack/react-router@1.170.46`, `@tanstack/router-core@1.171.39`,
 `@tanstack/history@1.162.5`, and the Module Federation integration `2.9.3`
 cohort, `@module-federation/node@2.7.53`. Move these only through the
@@ -137,17 +137,14 @@ stays active during `rslib build --watch`. Run
 includes a boundary test that scans generator sources, templates, and generated
 workspace output for compiler API imports.
 
-Generated workspaces and apps pin `tsrs@7.1.0-beta.tsrs3` and
-`@effect/tsgo@0.73.2`. Root postinstall runs
+Generated workspaces and apps pin `tsrs@7.1.0-rc.1` and
+`@effect/tsgo@0.74.2`. Root postinstall runs
 `ultramodern-create ultramodern compiler-prepare` before skills install.
-The installed tsrs platform metadata selects the official
-`effect-tsgo tsrs --version` readiness check on supported hosts.
-Hosts without a declared native tsrs package use `effect-tsgo tsc --version`
-and print an explicit Effect-Go notice. Missing supported artifacts remain
-fatal. These official proxy commands run the provider's Effect-enabled
-binaries without changing the package store.
-The shared compiler resolver selects the provider's tsrs for generated React and
-Solid checks and Modern/Rspack builds, or Effect-Go on unsupported tsrs hosts.
+Postinstall resolves the owned compiler through the installed App Tools carrier,
+validates its artifact identity, and runs its native `--version` check.
+Missing, mismatched, or unlaunchable payloads fail without an official-CLI fallback.
+The shared resolver uses that same Effect-aware compiler for generated React and
+Solid checks and Modern/Rspack builds.
 The installed typecheck command turns on the tsrs fast preset (`TSRS_FAST=1`)
 and, in build mode, runs `--checkers` set to the core count minus 2, from 4 to 8.
 On a 27-project workspace this cut check time by about 20% at about the same
@@ -167,7 +164,7 @@ explicit `TSRS_CHECKER_ASSIGNMENT` is kept; with `fast: false` it defaults to
 `locality`. Octane apps retain `octane-tsc` for their native TS7 checker.
 All renderer profiles retain exact stable `typescript@7.0.2` for metadata and
 tool dependencies. This is separate from tsrs's embedded TypeScript
-`7.1.0-beta`. Package releases can be installed immediately, without
+`7.1.1-rc`. Package releases can be installed immediately, without
 release-age waits or per-version age exceptions.
 Generated app/package source must not
 depend on compiler API internals. If a future AST utility is needed, keep it

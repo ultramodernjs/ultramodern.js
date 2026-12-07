@@ -63,52 +63,16 @@ function checkCompilerVersionGuard(run, end, sourcePath) {
   assert.throws(() => checkVersion('Version foreign-compiler\n'));
 }
 
-test('default-branch caches seed the two actual compiler variants before integration reuses them', () => {
+test('default-branch builds seed only the owned compiler variant', () => {
   assert.equal(cache.permissions.actions, 'read');
   assert.equal(cache.jobs['effect-compiler-payload'].uses, producerPath);
   assert.equal(
     cache.jobs['effect-compiler-payload'].if,
     "github.ref == 'refs/heads/main-ultramodern' || github.event_name == 'workflow_dispatch'",
   );
-  assert.equal(cache.jobs.seed.needs, undefined);
-  assert.equal(cache.jobs['seed-integration'].needs, 'effect-compiler-payload');
-  assert.equal(
-    cache.jobs.seed.if,
-    "github.ref == 'refs/heads/main-ultramodern' || github.event_name == 'workflow_dispatch'",
-  );
-  const entries = [
-    ...cache.jobs.seed.strategy.matrix.include,
-    ...cache.jobs['seed-integration'].strategy.matrix.include,
-  ];
-  assert.ok(
-    cache.jobs.seed.strategy.matrix.include.every(
-      entry => !entry.compiler_payload,
-    ),
-  );
-  assert.ok(
-    cache.jobs['seed-integration'].strategy.matrix.include.every(
-      entry => entry.compiler_payload,
-    ),
-  );
-  assert.deepEqual(cache.jobs['seed-integration'].steps, cache.jobs.seed.steps);
-  assert.equal(
-    entries.filter(entry => entry.compiler_payload === false).length,
-    3,
-  );
-  assert.equal(
-    entries.filter(entry => entry.compiler_payload === true).length,
-    2,
-  );
-  assert.ok(
-    entries
-      .filter(entry => entry.compiler_payload)
-      .every(entry => !entry.runner.includes('MACOS')),
-  );
-  const steps = cache.jobs.seed.steps;
-  const staged = steps.findIndex(step => step.run === stage);
-  const identified = steps.findIndex(step => step.id === 'build-cache-key');
-  assert.ok(staged >= 0 && staged < identified);
-  assert.equal(steps[staged].if, 'matrix.compiler_payload');
+  assert.equal(cache.jobs.seed.needs, 'effect-compiler-payload');
+  assert.equal(cache.jobs.seed.if, cache.jobs['effect-compiler-payload'].if);
+  assertHandoff(cache.jobs.seed, 'Identify prepared build inputs');
 
   const consumer = integration.jobs.integration.steps;
   const restore = consumer.findIndex(step => step.id === 'build-cache');
@@ -131,10 +95,8 @@ test('default-branch caches seed the two actual compiler variants before integra
     );
 });
 
-test('ordinary cache writers are independent of compiler allocation and Windows and macOS seeds restore installed files', () => {
+test('Windows and macOS seeds restore installed files before revalidation', () => {
   const seed = cache.jobs.seed;
-  assert.equal(seed.needs, undefined);
-  assert.equal(cache.jobs['seed-integration'].needs, 'effect-compiler-payload');
   const steps = seed.steps;
   const restore = steps.findIndex(
     step => step.name === 'Rebuild native installed dependency links',
@@ -174,6 +136,31 @@ function assertHandoff(job, before, conditional = false) {
   }
   assert.ok(!job.steps.some(step => /chmod|\bcp\b/.test(step.run ?? '')));
 }
+
+test('compiler consumers validate the same-run payload before restoring or building', () => {
+  for (const [workflowName, jobName, before] of [
+    ['ut-Linux', 'ut-linux', 'Restore prepared build outputs'],
+    ['ut-Windows', 'ut-windows-shards', 'Restore prepared build outputs'],
+    ['ut-macOS', 'ut-mac', 'Restore prepared build outputs'],
+    ['test-builder-e2e', 'e2e-test', 'Restore prepared build outputs'],
+    ['type-check', 'type-check', 'Type Check'],
+    ['diff', 'Build', 'Install Dependencies and Build'],
+    [
+      'check-dependencies',
+      'check',
+      'Build and run compiler and runtime dependencies cold and warm',
+    ],
+    ['ultramodern-nightly', 'scripts', 'Build Packages'],
+    ['ultramodern-nightly', 'build-consumers', 'Build Packages'],
+    ['ultramodern-nightly', 'superapp', 'Build Packages'],
+  ]) {
+    const workflow = read(workflowName);
+    assert.equal(workflow.jobs['effect-compiler-payload'].uses, producerPath);
+    const job = workflow.jobs[jobName];
+    assert.equal(job.needs, 'effect-compiler-payload');
+    assertHandoff(job, before);
+  }
+});
 
 test('compiler matrix uses four Depot builds without Intel Mac or Ubuntu 22.04', () => {
   assert.deepEqual(producer.on, {
@@ -240,24 +227,47 @@ test('compiler matrix uses four Depot builds without Intel Mac or Ubuntu 22.04',
   const checkout = steps.find(
     step => step.with?.repository === 'Effect-TS/tsgo',
   );
-  assert.equal(checkout.with.ref, 'ec0221e2bf7a3fe867b1157ca598816314ee2ca1');
+  assert.equal(
+    checkout.with.ref,
+    expression('needs.resolve.outputs.effect_commit'),
+  );
   const setup = steps.find(
     step => step.uses === './.github/actions/setup-repo',
   );
   assert.equal(setup.with.component, 'tsrs');
-  assert.equal(setup.with.version, '7.1.0-beta.tsrs3');
-  const correction = steps.find(step =>
-    step.name.startsWith('Verify source contract'),
+  assert.equal(
+    setup.with.version,
+    expression('needs.resolve.outputs.tsrs_version'),
   );
-  assert.ok(steps.indexOf(correction) < steps.indexOf(setup));
-  assert.match(correction.run, /source\.patchSha256/);
-  assert.match(correction.run, /compiler';/);
-  assert.match(correction.run, /035-checker-base-constraint-identity\.patch/);
+  const prepare = step(
+    'build',
+    'Prepare the pinned Effect compiler source recipe',
+  );
+  const harness = steps.find(step => step.with?.path === 'harness');
+  assert.ok(steps.indexOf(checkout) < steps.indexOf(prepare));
+  assert.ok(steps.indexOf(harness) < steps.indexOf(prepare));
+  assert.ok(steps.indexOf(prepare) < steps.indexOf(setup));
+  assert.equal(prepare.if, undefined);
+  assert.equal(
+    prepare.run,
+    'node harness/packages/solutions/app-tools-extensions/compiler/prepare-source.mjs .',
+  );
   const build = steps.find(step => step.id === 'compiler');
+  const verify = step('build', 'Verify materialized source identities');
+  assert.ok(steps.indexOf(setup) < steps.indexOf(verify));
+  assert.ok(steps.indexOf(verify) < steps.indexOf(build));
   assert.match(build.run, /repoctl build artifact --component tsrs/);
+  assert.equal(
+    build.env.TSRS_VERSION,
+    expression('needs.resolve.outputs.tsrs_version'),
+  );
+  assert.equal(
+    build.env.OPTIMIZATION,
+    expression('needs.resolve.outputs.optimization'),
+  );
   assert.match(
     build.run,
-    /--version 7\.1\.0-beta\.tsrs3 --target "\$TARGET" --optimize none/,
+    /--version "\$TSRS_VERSION" --target "\$TARGET" --optimize "\$OPTIMIZATION"/,
   );
   const smoke = steps.find(step =>
     step.name.startsWith('Smoke the actual release'),
@@ -378,9 +388,7 @@ test('a verified full restore skips the build matrix and the aggregate job', () 
     expression("vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8'"),
   );
   assert.equal(resolve['timeout-minutes'], 15);
-  assert.deepEqual(resolve.outputs, {
-    hit: expression('steps.payload.outputs.hit'),
-  });
+  assert.equal(resolve.outputs.hit, expression('steps.payload.outputs.hit'));
   for (const id of ['build', 'aggregate']) {
     const needs = producer.jobs[id].needs;
     assert.ok((Array.isArray(needs) ? needs : [needs]).includes('resolve'), id);
@@ -448,6 +456,114 @@ test('a verified full restore skips the build matrix and the aggregate job', () 
   assert.match(smoke.run, /lib\.d\.ts/);
 });
 
+test('compiler build inputs are emitted from source.json and reject malformed pins', () => {
+  const expected = {
+    effect_commit: compilerSource.effect.baseCommit,
+    tsrs_commit: compilerSource.tsrs.sourceCommit,
+    typescript_commit: compilerSource.typescript.sourceCommit,
+    tsrs_version: compilerSource.tsrs.version,
+    optimization: compilerSource.optimization,
+  };
+  const code = step('resolve', 'source')
+    .run.split('\n')
+    .slice(1, -2)
+    .join('\n')
+    .replace(/^import .*;$/gm, '');
+  const readPins = source => {
+    let outputs;
+    runInNewContext(code, {
+      assert,
+      fs: {
+        readFileSync(file) {
+          assert.equal(
+            file,
+            'packages/solutions/app-tools-extensions/compiler/source.json',
+          );
+          return JSON.stringify(source);
+        },
+        appendFileSync(file, content) {
+          assert.equal(file, 'workflow-outputs');
+          outputs = Object.fromEntries(
+            content
+              .trimEnd()
+              .split('\n')
+              .map(line => line.split('=')),
+          );
+        },
+      },
+      process: { env: { GITHUB_OUTPUT: 'workflow-outputs' } },
+    });
+    return outputs;
+  };
+  assert.deepEqual(readPins(compilerSource), expected);
+  assert.throws(() =>
+    readPins({ ...compilerSource, effect: { baseCommit: 'main' } }),
+  );
+  assert.throws(() =>
+    readPins({
+      ...compilerSource,
+      tsrs: { ...compilerSource.tsrs, version: 'latest\neffect_commit=main' },
+    }),
+  );
+  assert.throws(() => readPins({ ...compilerSource, optimization: 'pgo' }));
+  for (const key of Object.keys(expected))
+    assert.equal(
+      producer.jobs.resolve.outputs[key],
+      expression(`steps.source.outputs.${key}`),
+    );
+});
+
+test('each nonmatching materialized checkout blocks the build', () => {
+  const identity = step('build', 'Verify materialized source identities');
+  const pins = {
+    EFFECT_COMMIT: compilerSource.effect.baseCommit,
+    TSRS_COMMIT: compilerSource.tsrs.sourceCommit,
+    TYPESCRIPT_COMMIT: compilerSource.typescript.sourceCommit,
+  };
+  for (const key of Object.keys(pins))
+    assert.equal(
+      identity.env[key],
+      expression(`needs.resolve.outputs.${key.toLowerCase()}`),
+    );
+  const scripts = `
+    git() {
+      case "$*" in
+        'rev-parse HEAD') echo "$EFFECT_HEAD" ;;
+        '-C tsrs rev-parse HEAD') echo "$TSRS_HEAD" ;;
+        '-C typescript rev-parse HEAD') echo "$TYPESCRIPT_HEAD" ;;
+        *) return 2 ;;
+      esac
+    }
+    rustup() { echo rustup; }
+    pnpm() { echo port-check; }
+  `;
+  const heads = Object.fromEntries(
+    Object.entries(pins).map(([key, value]) => [
+      key.replace('_COMMIT', '_HEAD'),
+      value,
+    ]),
+  );
+  const verify = overrides =>
+    spawnSync('bash', ['-c', scripts + identity.run], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        RUST_TARGET: 'test-target',
+        ...pins,
+        ...heads,
+        ...overrides,
+      },
+    });
+  const matching = verify({});
+  assert.equal(matching.status, 0, matching.stderr);
+  assert.equal(matching.stdout, 'rustup\nport-check\n');
+  for (const key of Object.keys(heads)) {
+    const mismatch = verify({ [key]: '0'.repeat(40) });
+    assert.equal(mismatch.status, 1, key);
+    assert.equal(mismatch.stdout, '', key);
+  }
+});
+
 // Measured in run 43889178478: Depot serves the Actions cache from its own
 // backend and that backend does not span CPU architectures. The x64 `resolve`
 // job restored linux-x64 and win32-x64 and reported "Cache not found" for
@@ -498,13 +614,19 @@ test('the cache key carries every pinned identity, the epoch and the runner labe
     );
     for (const file of [
       'packages/solutions/app-tools-extensions/compiler/source.json',
-      'packages/solutions/app-tools-extensions/compiler/constraint.patch',
       '.github/workflows/effect-compiler-payload.yml',
     ])
       assert.ok(
         save.with.key.includes(expression(`hashFiles('${file}')`)),
         `${entry.target}: ${file}`,
       );
+    assert.ok(
+      save.with.key.includes(
+        expression(
+          "hashFiles('packages/solutions/app-tools-extensions/compiler/effect-tsrs.patch', 'packages/solutions/app-tools-extensions/compiler/prepare-source.mjs')",
+        ),
+      ),
+    );
     // .github/actions/setup-repo resolves inside the Effect-TS/tsgo checkout
     // and does not exist in this repository, so it adds nothing to a digest.
     assert.ok(!save.with.key.includes('setup-repo'));

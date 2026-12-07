@@ -18,9 +18,10 @@ test('normal validation treats support publication as sensitive without filterin
   for (const mutate of [
     workflow => {
       for (const job of Object.values(workflow.jobs))
-        job.steps = job.steps.filter(
-          step => !step.uses?.startsWith('step-security/harden-runner@'),
-        );
+        if (job.steps)
+          job.steps = job.steps.filter(
+            step => !step.uses?.startsWith('step-security/harden-runner@'),
+          );
     },
     workflow => {
       workflow.jobs.qualify.steps.push({
@@ -70,7 +71,79 @@ test('both security workflows execute the shared kernel and support controls', (
   }
 });
 
+const compilerDownload = job =>
+  job.steps.find(step =>
+    step.with?.name?.startsWith('effect-compiler-payload-'),
+  );
+const compilerStage = job =>
+  job.steps.find(step =>
+    step.run?.includes('stage-effect-compiler-payload.mjs'),
+  );
+const publisher = workflow =>
+  workflow.jobs.publish.steps.find(step =>
+    step.run?.includes('main.mjs publish'),
+  );
+
 for (const [label, mutate] of Object.entries({
+  'untrusted compiler producer': workflow => {
+    workflow.jobs['effect-compiler-payload'].uses =
+      'owner/other/.github/workflows/effect-compiler-payload.yml@main';
+  },
+  'unrestricted compiler producer': workflow => {
+    delete workflow.jobs['effect-compiler-payload'].if;
+  },
+  'inherited producer secrets': workflow => {
+    workflow.jobs['effect-compiler-payload'].secrets = 'inherit';
+  },
+  'missing production compiler prerequisite': workflow => {
+    delete workflow.jobs.produce.needs;
+  },
+  'missing qualification compiler prerequisite': workflow => {
+    workflow.jobs.qualify.needs = ['produce'];
+  },
+  'compiler payload from another run': workflow => {
+    compilerDownload(workflow.jobs.qualify).with['run-id'] = '123';
+  },
+  'compiler payload not bound to the dispatch SHA': workflow => {
+    compilerDownload(workflow.jobs.produce).with.name =
+      'effect-compiler-payload';
+  },
+  'skipped compiler payload download': workflow => {
+    compilerDownload(workflow.jobs.produce).if = 'false';
+  },
+  'incomplete compiler manifest': workflow => {
+    const stage = compilerStage(workflow.jobs.qualify);
+    stage.run = stage.run.replace(' --complete-manifest', '');
+  },
+  'compiler payload staged after qualification': workflow => {
+    const { qualify } = workflow.jobs;
+    const [stage] = qualify.steps.splice(
+      qualify.steps.indexOf(compilerStage(qualify)),
+      1,
+    );
+    qualify.steps.push(stage);
+  },
+  'compiler stage failure ignored': workflow => {
+    compilerStage(workflow.jobs.produce)['continue-on-error'] = true;
+  },
+  'missing exact trunk check': workflow => {
+    const step = publisher(workflow);
+    step.run = step.run.replace(
+      'node scripts/ci/assert-trunk-checks.mjs\n',
+      '',
+    );
+  },
+  'fail-open trunk check': workflow => {
+    const step = publisher(workflow);
+    step.run = step.run.replace('set -euo pipefail\n', '');
+  },
+  'publication token also exposed to the job': workflow => {
+    workflow.jobs.publish.env = structuredClone(publisher(workflow).env);
+  },
+  'publication token inherited instead of step-scoped': workflow => {
+    workflow.jobs.publish.env = publisher(workflow).env;
+    delete publisher(workflow).env;
+  },
   'optional native manifest': workflow => {
     workflow.on.workflow_dispatch.inputs.native_manifest.required = false;
   },

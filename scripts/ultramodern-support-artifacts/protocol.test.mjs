@@ -62,7 +62,7 @@ test('active v4 has six support identities and seven release assets', () => {
   ]);
   assert.deepEqual(Object.keys(inputs).sort(), Object.keys(m.packages).sort());
   assert.equal(Object.keys(m.packages).length + 1, 7);
-  assert.equal(p.cohort['rsbuild-plugin-dts'], '1.0.7');
+  assert.equal(p.cohort['rsbuild-plugin-dts'], '1.1.1');
   assert.equal(p.manifestFilename, 'support-artifacts.json');
   assert.equal(
     p.descriptorFor(m).manifest.request,

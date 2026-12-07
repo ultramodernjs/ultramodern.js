@@ -153,4 +153,4 @@ minimumReleaseAge: 0
 
 # Reviewed exact compiler release; keep no-downgrade for every other release.
 trustPolicyExclude:
-  - 'tsrs@7.1.0-beta.tsrs3'
+  - 'tsrs@7.1.0-rc.1'

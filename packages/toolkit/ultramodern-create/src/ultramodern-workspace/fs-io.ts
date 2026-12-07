@@ -225,6 +225,8 @@ export function formatGeneratedWorkspaceFiles(
   targetDir: string,
   relativePaths?: readonly string[],
 ) {
+  // Oxfmt matches discovered files against the config directory.
+  const workspaceRoot = fs.realpathSync(targetDir);
   const targets =
     relativePaths === undefined
       ? ['.']
@@ -232,12 +234,12 @@ export function formatGeneratedWorkspaceFiles(
           .filter(relativePath =>
             formattableExtensions.has(path.extname(relativePath)),
           )
-          .map(relativePath => path.resolve(targetDir, relativePath));
+          .map(relativePath => path.resolve(workspaceRoot, relativePath));
 
   if (targets.length === 0) return;
 
   const oxfmtBin = resolveOxfmtBin();
-  const oxfmtConfigPath = writePreformatConfig(targetDir);
+  const oxfmtConfigPath = writePreformatConfig(workspaceRoot);
   try {
     const result = spawnSync(
       process.execPath,
@@ -251,7 +253,7 @@ export function formatGeneratedWorkspaceFiles(
         ...targets,
       ],
       {
-        cwd: targetDir,
+        cwd: workspaceRoot,
         encoding: 'utf-8',
         env: {
           ...process.env,

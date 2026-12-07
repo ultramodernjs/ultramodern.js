@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import * as childProcess from 'node:child_process';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
 import {
   accessSync,
   chmodSync,
@@ -40,7 +42,8 @@ const tsrsManifest = JSON.parse(readFileSync(tsrsManifestPath, 'utf8'));
 const tsrsRequire = createRequire(tsrsManifestPath);
 const { getPlatformPackageName } = tsrsRequire(
   join(dirname(tsrsManifestPath), 'lib/platform.js'),
-) as { getPlatformPackageName: () => string };
+) as { getPlatformPackageName: (modules: typeof platformModules) => string };
+const platformModules = { fs, childProcess };
 const tsrsSupported =
   [
     '@tsrs/darwin-arm64',
@@ -48,9 +51,28 @@ const tsrsSupported =
     '@tsrs/win32-x64',
     '@tsrs/linux-x64-gnu',
     '@tsrs/linux-arm64-gnu',
-  ].includes(getPlatformPackageName()) &&
-  tsrsManifest.optionalDependencies[getPlatformPackageName()] ===
+  ].includes(getPlatformPackageName(platformModules)) &&
+  tsrsManifest.optionalDependencies[getPlatformPackageName(platformModules)] ===
     tsrsManifest.version;
+const compilerRoot = join(import.meta.dirname, '../../compiler');
+const compilerSource = JSON.parse(
+  readFileSync(join(compilerRoot, 'source.json'), 'utf8'),
+);
+const payloadRoot = join(compilerRoot, 'payload');
+const payloadManifestPath = join(payloadRoot, 'manifest.json');
+const payloadTarget = getPlatformPackageName(platformModules)
+  .slice('@tsrs/'.length)
+  .replace(/-gnu$/u, '');
+const ownedArtifact =
+  compilerSource.targets.includes(payloadTarget) &&
+  existsSync(payloadManifestPath)
+    ? join(
+        payloadRoot,
+        JSON.parse(readFileSync(payloadManifestPath, 'utf8')).targets[
+          payloadTarget
+        ].executable,
+      )
+    : undefined;
 const tsrsTest = tsrsSupported ? test : test.skip;
 
 tsrsTest(
@@ -178,7 +200,7 @@ test('resolves the repository root origin to its actual declared Effect compiler
         encoding: 'utf8',
       });
       assert.ok(version.includes(`+effect-tsgo.${effect.version}`));
-      if (tsrsSupported) assert.ok(version.includes(`tsrs ${tsrs.version}`));
+      if (ownedArtifact) assert.ok(version.includes(`tsrs ${tsrs.version}`));
     }),
   );
 });
@@ -418,7 +440,7 @@ for (const format of ['cjs', 'esm-node']) {
         'resolve.cjs',
         'resolve.d.cts',
         'source.json',
-        'constraint.patch',
+        'effect-tsrs.patch',
       ]) {
         copyFileSync(
           join(import.meta.dirname, '../../compiler', filename),
@@ -706,7 +728,9 @@ for (const mutation of [
         if (mutation === 'target-version') {
           const filename = join(directory, 'node_modules/tsrs/package.json');
           const manifest = JSON.parse(readFileSync(filename, 'utf8'));
-          manifest.optionalDependencies[getPlatformPackageName()] = '0.17.0';
+          manifest.optionalDependencies[
+            getPlatformPackageName(platformModules)
+          ] = '0.17.0';
           writeFileSync(filename, JSON.stringify(manifest));
         } else if (mutation === 'embedded-commit') {
           const filename = effectMetadataPath(directory);
@@ -1204,45 +1228,9 @@ test('selects the actual declared generator Effect artifact from an empty stagin
     const platformManifestPath = createRequire(effectManifestPath).resolve(
       `${effectPlatformName}/package.json`,
     );
-    const upstream = JSON.parse(
-      readFileSync(
-        join(dirname(platformManifestPath), 'lib/upstream.json'),
-        'utf8',
-      ),
-    );
-    assert.equal(upstream.schemaVersion, 5);
-    const { getPlatformPackageName: getNativeName } = createRequire(
-      nativeManifestPath,
-    )(join(dirname(nativeManifestPath), 'lib/platform.js'));
-    const supported =
-      [
-        '@tsrs/darwin-arm64',
-        '@tsrs/darwin-x64',
-        '@tsrs/win32-x64',
-        '@tsrs/linux-x64-gnu',
-        '@tsrs/linux-arm64-gnu',
-      ].includes(getNativeName()) &&
-      nativeManifest.optionalDependencies[getNativeName()] ===
-        nativeManifest.version;
-    if (supported) {
-      const component = upstream.components.tsrs[nativeManifest.version];
-      assert.equal(
-        component.typescript.version,
-        nativeManifest.tsrs.typescriptVersion,
-      );
-      assert.equal(
-        component.typescript.gitHead,
-        nativeManifest.tsrs.typescriptCommit,
-      );
-    }
-    const expectedCompiler = supported
-      ? join(
-          dirname(platformManifestPath),
-          'artifacts/tsrs',
-          nativeManifest.version,
-          process.platform === 'win32' ? 'tsrs.exe' : 'tsrs',
-        )
-      : join(dirname(platformManifestPath), 'lib', compilerBasename);
+    const expectedCompiler =
+      ownedArtifact ??
+      join(dirname(platformManifestPath), 'lib', compilerBasename);
     const digest = (filename: string) =>
       createHash('sha256').update(readFileSync(filename)).digest('hex');
     await withEnvironment('EFFECT_TSGO_BIN', undefined, () => {

@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: docs-pages
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
@@ -22,6 +18,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Configure Pages
@@ -54,16 +51,43 @@ jobs:
         with:
           path: packages/document/doc_build
 
+  qualify:
+    if: github.ref == 'refs/heads/main-ultramodern'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require this exact trunk push to pass CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/assert-trunk-checks.mjs --wait-for-current-tip
+
   deploy:
-    needs: build
+    needs: [build, qualify]
+    concurrency:
+      group: docs-pages-deploy
+      cancel-in-progress: false
     runs-on: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Reject a superseded deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main-ultramodern" --jq .object.sha)
+          test "$tip" = "$GITHUB_SHA"
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

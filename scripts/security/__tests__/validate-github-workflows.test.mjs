@@ -2313,15 +2313,11 @@ test('integration gates pull requests with one job per suite', () => {
       `${workflowPath} must trigger on ${trigger}: integration gates pull requests, the merge queue and the release`,
     ]);
   }
-  assert.equal(
-    gateErrors(
-      content.replace(
-        '  merge_group:\n',
-        "  merge_group:\n  push:\n    paths-ignore: ['docs/**']\n",
-      ),
-    ).length,
-    1,
-  );
+  const filteredPush = yaml.load(content);
+  filteredPush.on.push['paths-ignore'] = ['docs/**'];
+  assert.deepEqual(gateErrors(yaml.dump(filteredPush)), [
+    `${workflowPath} on.push must not filter paths: a required check has to report on every change`,
+  ]);
   // A second suite chained in the same job runs only if the first passed.
   // Each mutation also leaves the rstest-adapter suite without its step.
   const adapterGate = "        if: matrix.suite == 'rstest-adapter'\n";

@@ -1,4 +1,6 @@
+import * as childProcess from 'node:child_process';
 import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire, findPackageJSON } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -23,9 +25,11 @@ if (typeof owningName !== 'string' || owningName.length === 0)
 
 const {
   resolveOwnedEffectCompiler,
+  readOwnedEffectCompilerSource,
 }: typeof import('../../compiler/resolve.cjs') = createRequire(owningModuleUrl)(
   `${owningName}/internal-effect-payload`,
 );
+const compilerSource = readOwnedEffectCompilerSource();
 export type EffectCompilerSelection =
   | { kind: 'owned'; executable: string }
   | { kind: 'official'; executable: string };
@@ -33,9 +37,9 @@ export type EffectCompilerSelection =
 const EFFECT_TSGO_PACKAGE = '@effect/tsgo';
 const EFFECT_TSGO_BIN = 'effect-tsgo';
 const NATIVE_TYPESCRIPT_PACKAGES = ['typescript', '@typescript/native'];
-// @effect/tsgo@0.73.2 exports no tsrs capability API. Keep this exact contract
+// The reviewed Effect release exports no tsrs capability API. Keep this contract
 // aligned with its CLI's tsrsReplacementTargets / resolveTsrs, not tsrs's list.
-const EFFECT_TSRS_PROVIDER_VERSION = '0.73.2';
+const EFFECT_TSRS_PROVIDER_VERSION = compilerSource.effect.baseVersion;
 const EFFECT_TSRS_TARGETS = new Set([
   '@tsrs/darwin-arm64',
   '@tsrs/darwin-x64',
@@ -226,8 +230,13 @@ function tsrsPlatform(manifestPath: string): {
   ) as PackageJson;
   const { getPlatformPackageName } = createRequire(manifestPath)(
     join(dirname(manifestPath), 'lib/platform.js'),
-  ) as { getPlatformPackageName: () => string };
-  const nativeName = getPlatformPackageName();
+  ) as {
+    getPlatformPackageName: (modules: {
+      fs: typeof fs;
+      childProcess: typeof childProcess;
+    }) => string;
+  };
+  const nativeName = getPlatformPackageName({ fs, childProcess });
   const embedded = manifest.tsrs;
   if (
     typeof nativeName !== 'string' ||
@@ -245,9 +254,9 @@ function tsrsPlatform(manifestPath: string): {
     typeof manifest.version !== 'string' ||
     typeof embedded?.typescriptVersion !== 'string' ||
     !/^7\.\d+\.\d+(?:[-+][\w.-]+)?$/u.test(embedded.typescriptVersion) ||
-    // tsrs releases are `<embedded TypeScript version>.tsrs<build>`.
-    /^(.+)\.tsrs[1-9]\d*$/u.exec(manifest.version)?.[1] !==
-      embedded.typescriptVersion ||
+    manifest.version !== compilerSource.tsrs.version ||
+    embedded.typescriptVersion !== compilerSource.typescript.version ||
+    embedded.typescriptCommit !== compilerSource.typescript.sourceCommit ||
     typeof embedded.typescriptCommit !== 'string' ||
     !/^[a-f\d]{40}$/u.test(embedded.typescriptCommit)
   ) {

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stringify as stringifyYaml } from 'yaml';
 import { generatorTestTempParent } from '../../tests/utils/generatorTestTemp.mjs';
 import { bleedingdevEdges } from '../../tests/utils/runWithPrerequisites.mjs';
 import { parsePnpmLockfile } from '../lib/parse-pnpm-lockfile.mjs';
@@ -459,32 +460,19 @@ export function createNativeConsumer(
         2,
       )}\n`,
     );
-    // JSON is valid YAML. The workspace boundary prevents pnpm from reading
-    // the fork's aliases, patches, peer settings, or store-local source links.
+    // The workspace boundary isolates repository policy. Use block YAML so
+    // pnpm can write release-age exclusions for the installed cohort.
     fs.writeFileSync(
       path.join(appDir, 'pnpm-workspace.yaml'),
-      `${JSON.stringify(
-        {
-          packages: [],
-          packageImportMethod: 'clone-or-copy',
-          strictPeerDependencies: false,
-          ...(manifest
-            ? {
-                overrides,
-                allowBuilds: manifest.allowBuilds,
-              }
-            : {
-                overrides,
-                allowBuilds: {
-                  '@swc/core': true,
-                  esbuild: true,
-                  'core-js': true,
-                },
-              }),
-        },
-        null,
-        2,
-      )}\n`,
+      stringifyYaml({
+        packages: [],
+        packageImportMethod: 'clone-or-copy',
+        strictPeerDependencies: false,
+        overrides,
+        allowBuilds: manifest
+          ? manifest.allowBuilds
+          : { '@swc/core': true, esbuild: true, 'core-js': true },
+      }),
     );
     for (const [name, kind] of [
       ['node_modules', 'dependencies'],

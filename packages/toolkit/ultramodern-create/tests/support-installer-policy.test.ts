@@ -20,7 +20,6 @@ import {
   assertWorkspaceDependencyOverrides,
   validateWorkspace,
 } from '../src/ultramodern-workspace/validation/workspace';
-import { RSLIB_CORE_VERSION } from '../src/ultramodern-workspace/versions';
 import { createWorkspaceValidationContract } from '../src/ultramodern-workspace/workspace-validation-contract';
 import { proveSupportInstallerMechanism } from './helpers/support-installer-mechanism.mjs';
 
@@ -70,16 +69,12 @@ test('descriptor policy declares only the exact compiler host peer and preserves
   assert.equal(source.strategy, 'workspace');
 });
 
-test('native host policy follows the compiler owner required by the shipped framework', () => {
+test('native host policy follows shipped compiler peers independently of repository build tooling', () => {
   const createManifest = JSON.parse(
     fs.readFileSync(
       path.resolve(import.meta.dirname, '../package.json'),
       'utf8',
     ),
-  );
-  assert.equal(
-    createManifest.devDependencies['@rslib/core'],
-    RSLIB_CORE_VERSION,
   );
   const require = createRequire(
     path.resolve(import.meta.dirname, '../package.json'),
@@ -88,9 +83,31 @@ test('native host policy follows the compiler owner required by the shipped fram
     fs.readFileSync(require.resolve('@rslib/core/package.json'), 'utf8'),
   );
   assert.equal(core.name, '@rslib/core');
-  assert.equal(core.version, RSLIB_CORE_VERSION);
+  assert.equal(core.version, createManifest.devDependencies['@rslib/core']);
+  const coreRequire = createRequire(
+    require.resolve('@rslib/core/package.json'),
+  );
+  const dts = JSON.parse(
+    fs.readFileSync(
+      path.resolve(
+        path.dirname(coreRequire.resolve('rsbuild-plugin-dts')),
+        '../package.json',
+      ),
+      'utf8',
+    ),
+  );
+  assert.equal(core.dependencies['rsbuild-plugin-dts'], dts.version);
+  const framework = JSON.parse(
+    fs.readFileSync(
+      path.resolve(
+        import.meta.dirname,
+        '../../../solutions/app-tools-extensions/package.json',
+      ),
+      'utf8',
+    ),
+  );
   assert.equal(
-    core.dependencies['rsbuild-plugin-dts'],
+    framework.peerDependencies['rsbuild-plugin-dts'],
     support.packages['rsbuild-plugin-dts'].version,
   );
   assert.equal(core.optionalDependencies?.['rsbuild-plugin-dts'], undefined);

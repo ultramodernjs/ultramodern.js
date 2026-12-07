@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { globSync } from 'node:fs';
 import { builtinModules } from 'node:module';
+import { ModuleResolutionKind } from '@typescript/typescript6';
 import ncc from '@vercel/ncc';
 import fs from 'fs-extra';
 import { dirname, join } from 'path';
@@ -59,7 +60,12 @@ async function emitDts(task: ParsedTask) {
       name.startsWith('node:') ||
       builtinModules.includes(name) ||
       name in externals,
-    plugins: [dts({ respectExternal: true })],
+    plugins: [
+      dts({
+        respectExternal: true,
+        compilerOptions: { moduleResolution: ModuleResolutionKind.Bundler },
+      }),
+    ],
   });
   try {
     await bundle.write({

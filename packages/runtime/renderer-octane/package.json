@@ -203,14 +203,14 @@
     "node": ">=26.13.1"
   },
   "dependencies": {
-    "@effect/tsgo": "0.73.2",
+    "@effect/tsgo": "0.74.2",
     "@modern-js/app-tools-extensions": "workspace:*",
     "@modern-js/renderer-core": "workspace:*",
     "@volar/language-core": "2.4.33",
     "jsonc-parser": "3.3.1",
     "seroval": "1.8.5",
     "seroval-plugins": "1.8.1",
-    "tsrs": "7.1.0-beta.tsrs3"
+    "tsrs": "7.1.0-rc.1"
   },
   "peerDependencies": {
     "@modern-js/i18n-runtime-extensions": "workspace:^3.8.3",

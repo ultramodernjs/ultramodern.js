@@ -38,8 +38,8 @@ test.each(['workspace', 'install'] as const)(
       strategy,
       modernPackageVersion: '3.8.3',
     } satisfies ResolvedPackageSource;
-    assert.equal(TSRS_VERSION, '7.1.0-beta.tsrs3');
-    assert.equal(EFFECT_TSGO_VERSION, '0.73.2');
+    assert.equal(TSRS_VERSION, '7.1.0-rc.1');
+    assert.equal(EFFECT_TSGO_VERSION, '0.74.2');
     assert.equal(EFFECT_VERSION, '4.1.4');
     assert.equal(TYPESCRIPT_VERSION, '7.0.2');
     for (const renderer of ['react', 'solid', 'octane', 'none'] as const) {
@@ -93,7 +93,7 @@ test('compiler adoption preserves strict supply-chain and diagnostic policies', 
   const manifest = JSON.parse(
     fs.readFileSync(require.resolve('tsrs/package.json'), 'utf8'),
   );
-  assert.equal(manifest.tsrs.typescriptVersion, '7.1.0-beta');
+  assert.equal(manifest.tsrs.typescriptVersion, '7.1.1-rc');
   assert.match(manifest.tsrs.typescriptCommit, /^[a-f\d]{40}$/u);
   assert.notEqual(manifest.tsrs.typescriptVersion, TYPESCRIPT_VERSION);
   assert.equal(Object.hasOwn(policy, 'minimumReleaseAgeExclude'), false);

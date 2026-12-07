@@ -1,6 +1,9 @@
 name: Integration Test
 
 on:
+  push:
+    branches: [main-ultramodern]
+
   # No path filter: a required check must report on every pull request and
   # merge-queue entry, and merge_group does not support path filters.
   pull_request:

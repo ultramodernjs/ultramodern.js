@@ -151,7 +151,7 @@ type Result = Expand<{ a: {} }>;
             options.create_checker_pool = Some(Arc::new(|program| {
                 Box::new(RetainedPool { program, idle: Arc::new(Mutex::new(None)) })
             }));
-            let program = new_program(options);
+            let program = new_program(&Context::default(), options).expect("build fixture program");
             let mut observed = Vec::new();
             for file in *history {
                 let source = program.get_source_file(&format!("/src/{file}")).unwrap();

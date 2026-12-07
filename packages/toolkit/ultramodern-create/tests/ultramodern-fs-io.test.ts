@@ -202,13 +202,15 @@ test('writeFile refuses symlinked directories that escape the workspace root', (
 
 test('workspace formatting leaves linked repos and generated routes untouched', () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'um-format-'));
+  const actualRoot = path.join(tempRoot, 'workspace');
   const root = path.join(tempRoot, 'workspace [demo]');
   const source = 'export const   value=1\n';
 
   try {
-    writeFile(root, 'owned.ts', source);
-    writeFile(root, 'repos/linked/source.ts', source);
-    writeFile(root, 'apps/web/routeTree.gen.ts', source);
+    writeFile(actualRoot, 'owned.ts', source);
+    writeFile(actualRoot, 'repos/linked/source.ts', source);
+    writeFile(actualRoot, 'apps/web/routeTree.gen.ts', source);
+    fs.symlinkSync(actualRoot, root, 'junction');
 
     formatGeneratedWorkspaceFiles(root);
 

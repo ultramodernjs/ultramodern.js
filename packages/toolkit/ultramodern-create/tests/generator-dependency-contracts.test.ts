@@ -54,8 +54,8 @@ test('workspace manifest producers emit the reviewed toolchain and dependency co
     assert.equal(workspace.packageManager, 'pnpm@12.21.0');
     assert.equal(app.engines.node, '>=26.13.1');
     for (const manifest of [workspace, app]) {
-      assert.equal(manifest.devDependencies['@effect/tsgo'], '0.73.2');
-      assert.equal(manifest.devDependencies.tsrs, '7.1.0-beta.tsrs3');
+      assert.equal(manifest.devDependencies['@effect/tsgo'], '0.74.2');
+      assert.equal(manifest.devDependencies.tsrs, '7.1.0-rc.1');
       assert.equal(manifest.devDependencies.typescript, '7.0.2');
       assert.equal(manifest.devDependencies['@types/node'], '26.6.11');
       assert.equal(manifest.devDependencies.wrangler, '4.162.0');

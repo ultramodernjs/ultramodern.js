@@ -17,9 +17,9 @@ import {
 
 rs.mock('node:child_process', () => ({ execFileSync: rs.fn() }));
 
-const tsrsVersion = '7.1.0-beta.tsrs3';
-const effectVersion = '0.73.2';
-const tsrsCommit = '3e9236361fa97a9e6c685f4833ac457ae2d8c50a';
+const tsrsVersion = '7.1.0-rc.1';
+const effectVersion = '0.74.2';
+const tsrsCommit = '75280642094620aaa7fa01077be1f456d0178655';
 const nativeCommit = '2bd066d87f5bafd315be9f40889d0a60b9e58e0b';
 const nativeName = `@typescript/typescript-${process.platform}-${process.arch}`;
 const effectName = `@effect/tsgo-${process.platform}-${process.arch}`;
@@ -46,7 +46,7 @@ function fixture(target: string) {
     name: 'tsrs',
     type: 'module',
     version: tsrsVersion,
-    tsrs: { typescriptVersion: '7.1.0-beta', typescriptCommit: tsrsCommit },
+    tsrs: { typescriptVersion: '7.1.1-rc', typescriptCommit: tsrsCommit },
     optionalDependencies: { [target]: tsrsVersion },
   };
   writeJson(join(owner, 'package.json'), tsrsManifest);
@@ -77,7 +77,7 @@ function fixture(target: string) {
       tsrs: {
         [tsrsVersion]: {
           gitHead: 'eba9b2b796ef5e4a80b793e0b94b72bc7d4a9c05',
-          typescript: { version: '7.1.0-beta', gitHead: tsrsCommit },
+          typescript: { version: '7.1.1-rc', gitHead: tsrsCommit },
         },
       },
     },
@@ -125,7 +125,7 @@ beforeEach(() => {
   rs.stubEnv('TSRS_BINARY', '');
   rs.mocked(execFileSync).mockReset();
   rs.mocked(execFileSync).mockReturnValue(
-    `Version 7.1.0-beta+effect-tsgo.${effectVersion} (tsrs ${tsrsVersion}, microsoft/TypeScript@${tsrsCommit.slice(0, 12)})`,
+    `Version 7.1.1-rc+effect-tsgo.${effectVersion} (tsrs ${tsrsVersion}, microsoft/TypeScript@${tsrsCommit.slice(0, 12)})`,
   );
 });
 afterEach(() => {
@@ -241,7 +241,7 @@ test.each([
   '7.1.0-beta.tsrs',
   '7.1.0.tsrs3',
 ])(
-  'rejects tsrs version %s outside the embedded TypeScript build scheme',
+  'rejects tsrs version %s outside the reviewed compiler source identity',
   version => {
     current = fixture('@tsrs/darwin-arm64');
     current.tsrsManifest.version = version;

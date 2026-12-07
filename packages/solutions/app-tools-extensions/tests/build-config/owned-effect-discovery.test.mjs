@@ -19,11 +19,15 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-const effectVersion = '0.73.2';
-const tsrsVersion = '7.1.0-beta.tsrs3';
-const typescriptCommit = '3e9236361fa97a9e6c685f4833ac457ae2d8c50a';
-const goodVersion = `Version 7.1.0-beta+effect-tsgo.${effectVersion} (tsrs ${tsrsVersion}, microsoft/TypeScript@${typescriptCommit.slice(0, 12)})`;
 const packageRoot = new URL('../../', import.meta.url);
+const compilerSource = JSON.parse(
+  readFileSync(new URL('compiler/source.json', packageRoot), 'utf8'),
+);
+const { baseVersion: effectVersion } = compilerSource.effect;
+const { version: tsrsVersion } = compilerSource.tsrs;
+const { version: typescriptVersion, sourceCommit: typescriptCommit } =
+  compilerSource.typescript;
+const goodVersion = `Version ${typescriptVersion}+effect-tsgo.${effectVersion} (tsrs ${tsrsVersion}, microsoft/TypeScript@${typescriptCommit.slice(0, 12)})`;
 
 function write(filename, content) {
   mkdirSync(dirname(filename), { recursive: true });
@@ -43,6 +47,10 @@ function sourceModule(name, format) {
       .replace(
         /import\s+\{([^}]+)\}\s+from\s+(['"][^'"]+['"]);/g,
         'const {$1} = require($2);',
+      )
+      .replace(
+        /import\s+\*\s+as\s+(\w+)\s+from\s+(['"][^'"]+['"]);/g,
+        'const $1 = require($2);',
       )
       .replaceAll('import.meta.url', 'pathToFileURL(__filename).href')
       .replaceAll('export function ', 'function ');
@@ -79,7 +87,7 @@ test('renamed-package CJS/ESM layout and source discovery share owned selection 
       effectVersion,
       tsrsVersion,
       typescriptCommit,
-      typescriptVersion: '7.1.0-beta',
+      typescriptVersion,
       artifactSha256: 'a'.repeat(64),
       manifestSha256: 'b'.repeat(64),
       target: 'darwin-arm64',
@@ -108,6 +116,7 @@ test('renamed-package CJS/ESM layout and source discovery share owned selection 
       `
       exports.selection = ${JSON.stringify(owned)};
       exports.calls = [];
+      exports.readOwnedEffectCompilerSource = () => (${JSON.stringify(compilerSource)});
       exports.resolveOwnedEffectCompiler = options => {
         exports.calls.push(options);
         if (exports.failure) throw new Error(exports.failure);
@@ -191,9 +200,9 @@ test('renamed-package CJS/ESM layout and source discovery share owned selection 
       delete process.env[variable];
     }
     for (const invalid of [
-      'Version 7.1.0-beta',
-      goodVersion.replace('0.73.2', '0.70.0'),
-      goodVersion.replace('tsrs3', 'tsrs2'),
+      `Version ${typescriptVersion}`,
+      goodVersion.replace(effectVersion, '0.70.0'),
+      goodVersion.replace(tsrsVersion, '7.1.0-rc.2'),
       goodVersion.replace(typescriptCommit.slice(0, 12), '0'.repeat(12)),
     ]) {
       version = invalid;
@@ -311,7 +320,11 @@ test('the declared root cohort resolves the real shared CJS helper without dist 
       source.targets.includes(target),
       'focused fixture needs a declared target',
     );
-    for (const filename of ['resolve.cjs', 'source.json', 'constraint.patch']) {
+    for (const filename of [
+      'resolve.cjs',
+      'source.json',
+      'effect-tsrs.patch',
+    ]) {
       write(
         join(owner, 'compiler', filename),
         readFileSync(new URL(`compiler/${filename}`, packageRoot)),

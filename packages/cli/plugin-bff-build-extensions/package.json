@@ -73,6 +73,9 @@
     }
   },
   "dependencies": {
+    "@babel/parser": "^8.1.5",
+    "@babel/traverse": "^8.1.5",
+    "@jridgewell/remapping": "2.3.5",
     "@modern-js/bff-core": "workspace:*",
     "@modern-js/plugin": "workspace:*",
     "@modern-js/plugin-bff": "workspace:*",
@@ -80,7 +83,7 @@
     "@modern-js/runtime-extensions": "workspace:*",
     "@modern-js/server-runtime-extensions": "workspace:*",
     "@modern-js/utils": "workspace:*",
-    "@swc/core": "1.16.30"
+    "magic-string": "0.30.21"
   },
   "peerDependencies": {
     "@modern-js/app-tools": "workspace:^3.11.3",

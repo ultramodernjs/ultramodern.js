@@ -1340,7 +1340,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
       );
       fs.writeFileSync(
         path.join(workspace, 'pnpm-workspace.yaml'),
-        `minimumReleaseAge: 0\ntrustPolicy: no-downgrade\ntrustPolicyIgnoreAfter: 1440\ntrustPolicyExclude:\n  - tsrs@7.1.0-beta.tsrs3\noverrides:\n  'braces@>=3.0.0 <3.0.4': npm:@bleedingdev/braces@3.0.4\n  'sharp@>=0.35.0 <0.35.6': 0.35.6\npackageExtensions:\n  '@rslib/core@1.0.7':\n    peerDependencies:\n      rsbuild-plugin-dts: 1.0.7\n`,
+        `minimumReleaseAge: 0\ntrustPolicy: no-downgrade\ntrustPolicyIgnoreAfter: 1440\ntrustPolicyExclude:\n  - tsrs@7.1.0-rc.1\noverrides:\n  'braces@>=3.0.0 <3.0.4': npm:@bleedingdev/braces@3.0.4\n  'sharp@>=0.35.0 <0.35.6': 0.35.6\npackageExtensions:\n  '@rslib/core@1.0.7':\n    peerDependencies:\n      rsbuild-plugin-dts: 1.0.7\n`,
       );
     },
   });
@@ -1358,7 +1358,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
     },
     trustPolicy: 'no-downgrade',
     trustPolicyIgnoreAfter: 1440,
-    trustPolicyExclude: ['tsrs@7.1.0-beta.tsrs3'],
+    trustPolicyExclude: ['tsrs@7.1.0-rc.1'],
   });
   assert.deepEqual(fs.readdirSync(root), []);
   const { stringify: stringifyYaml } = await import('yaml');
@@ -1368,7 +1368,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
     { trustPolicyExclude: ['*'] },
     { trustPolicyExclude: ['tsrs@^0.21.0'] },
     {
-      trustPolicyExclude: ['tsrs@7.1.0-beta.tsrs3', 'tsrs@7.1.0-beta.tsrs3'],
+      trustPolicyExclude: ['tsrs@7.1.0-rc.1', 'tsrs@7.1.0-rc.1'],
     },
   ]) {
     assert.throws(
@@ -2130,7 +2130,7 @@ for (const needsCompilerTrust of [true, false]) {
       next.publishOrder = Object.values(next.aliases);
       await writeCandidateCreatePackage(root, next, {
         '@effect/tsgo': '0.69.0',
-        ...(needsCompilerTrust ? { tsrs: '7.1.0-beta.tsrs3' } : {}),
+        ...(needsCompilerTrust ? { tsrs: '7.1.0-rc.1' } : {}),
       });
       const manifestFile = path.join(root, 'package.json');
       const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
@@ -2143,13 +2143,13 @@ for (const needsCompilerTrust of [true, false]) {
         'unrelated-compiler@9.9.9',
       ];
       const oldCompiler = 'tsrs@0.18.0-ts7.1.0-dev.20260929';
-      const managedExclusions = [oldCompiler, 'tsrs@7.1.0-beta.tsrs3'].sort();
+      const managedExclusions = [oldCompiler, 'tsrs@7.1.0-rc.1'].sort();
       // Native pnpm permits unsorted input; the upgraded policy is canonical.
       policy.trustPolicyExclude = [...managedExclusions, ...appExclusions];
       writeCompilerTrustOwnership(root, managedExclusions);
       policy.preferWorkspacePackages = true;
       fs.writeFileSync(policyFile, stringify(policy));
-      const producerTrust = needsCompilerTrust ? ['tsrs@7.1.0-beta.tsrs3'] : [];
+      const producerTrust = needsCompilerTrust ? ['tsrs@7.1.0-rc.1'] : [];
       const options = {
         producerEffectDependencies,
         producerReactDependencies,
@@ -2294,7 +2294,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
     );
     await writeCandidateCreatePackage(root, next, {
       '@effect/tsgo': '0.69.0',
-      tsrs: '7.1.0-beta.tsrs3',
+      tsrs: '7.1.0-rc.1',
       'unrelated-compiler': '9.9.9',
     });
     const artifactPath = next.createPackage.artifactPath;
@@ -2430,7 +2430,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       pnpmOverrides,
       trustPolicy: 'no-downgrade',
       trustPolicyIgnoreAfter: 1440,
-      trustPolicyExclude: ['tsrs@7.1.0-beta.tsrs3'],
+      trustPolicyExclude: ['tsrs@7.1.0-rc.1'],
     };
     const beforeShell = fs.readFileSync(shellManifestFile, 'utf8');
     const workspaceFile = path.join(root, 'pnpm-workspace.yaml');
@@ -2737,10 +2737,10 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       ['tsrs@^0.21.0'],
       ['tsrs@0.18.0-ts7.1.0-dev.20260929'],
       ['unrelated-compiler@9.9.9'],
-      ['@tsrs/linux-x64-gnu@7.1.0-beta.tsrs3'],
+      ['@tsrs/linux-x64-gnu@7.1.0-rc.1'],
       ['@effect/tsgo@0.69.0'],
       ['effect@4.1.4'],
-      ['tsrs@7.1.0-beta.tsrs3', 'tsrs@7.1.0-beta.tsrs3'],
+      ['tsrs@7.1.0-rc.1', 'tsrs@7.1.0-rc.1'],
     ]) {
       assert.throws(
         () =>
@@ -2808,7 +2808,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       next,
       {
         '@effect/tsgo': '0.69.0',
-        tsrs: '7.1.0-beta.tsrs3',
+        tsrs: '7.1.0-rc.1',
         'unrelated-compiler': '9.9.9',
       },
       { supportArtifacts: false },

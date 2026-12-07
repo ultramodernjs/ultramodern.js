@@ -279,8 +279,8 @@
     "@loadable/component": "5.16.7",
     "@modern-js/runtime-renderer-extensions": "workspace:^3.8.3",
     "react": "^19.3.1",
-    "@effect/tsgo": "0.73.2",
-    "tsrs": "7.1.0-beta.tsrs3",
+    "@effect/tsgo": "0.74.2",
+    "tsrs": "7.1.0-rc.1",
     "rsbuild-plugin-dts": "1.0.7"
   },
   "peerDependenciesMeta": {
@@ -323,8 +323,8 @@
     "prettier": "~3.10.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@effect/tsgo": "0.73.2",
-    "tsrs": "7.1.0-beta.tsrs3",
+    "@effect/tsgo": "0.74.2",
+    "tsrs": "7.1.0-rc.1",
     "rsbuild-plugin-dts": "1.0.7"
   },
   "sideEffects": false,

@@ -1,6 +1,6 @@
 # storybook
 
-Using [Storybook](https://storybook.js.org) with a Modern.js app via [`storybook-addon-modernjs`](https://www.npmjs.com/package/storybook-addon-modernjs) (on top of `storybook-react-rsbuild`).
+[Storybook](https://storybook.js.org) uses `storybook-react-rsbuild` to load [the preview’s Rsbuild config](.storybook/rsbuild.config.mts) from Modern.js. This keeps the app’s aliases, BFF client transform, and development proxy in the preview without a Storybook addon.
 
 The example includes:
 

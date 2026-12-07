@@ -4,10 +4,10 @@
   "type": "module",
   "devDependencies": {
     "@modern-js/renderer-octane": "workspace:*",
-    "@rsbuild/core": "2.3.8",
+    "@rsbuild/core": "2.3.2",
     "@tsrx/oxc": "0.24.0",
-    "@types/node": "^26.6.11",
-    "playwright-core": "1.65.2"
+    "@types/node": "^26.6.6",
+    "playwright-core": "1.65.1"
   },
   "dependencies": {
     "@octanejs/rspack-plugin": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-rspack-plugin-0.2.12.tgz",

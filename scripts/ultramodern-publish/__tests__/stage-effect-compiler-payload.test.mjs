@@ -36,7 +36,7 @@ const env = {
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const toolchain = {
   cargo: 'cargo 1.95.0 (04f5b22a1 2026-09-20)',
-  rustc: 'rustc 1.95.0 (6e4b7bbf5 2026-10-01)',
+  rustc: `rustc ${source.rustToolchain} (6e4b7bbf5 2026-10-01)`,
 };
 const toolchainVersion = command => toolchain[command];
 function fixture(t) {
@@ -100,7 +100,7 @@ test('prepared builds bind verified compiler bytes but never restore another run
     'resolve.cjs',
     'resolve.d.cts',
     'source.json',
-    'constraint.patch',
+    'effect-tsrs.patch',
   ])
     fs.copyFileSync(
       new URL(
@@ -340,6 +340,10 @@ test('cached bytes record the pinned identity and are accepted once, not twice',
   assert.equal(identity.componentVersion, source.tsrs.version);
   assert.equal(identity.optimization, source.optimization);
   assert.equal(identity.patchSha256, source.patchSha256);
+  assert.equal(
+    identity.preparationSha256,
+    hash(fs.readFileSync(new URL('prepare-source.mjs', canonicalCompiler))),
+  );
   assert.equal(identity.producedBy.sourceCommit, env.GITHUB_SHA);
   assert.deepEqual(
     assertCachedSourceIdentity({ input: output, target: 'linux-x64' }),
@@ -375,15 +379,26 @@ for (const [name, mutate] of [
     identity => ({ ...identity, typescriptSourceCommit: 'f'.repeat(40) }),
   ],
   [
-    'another correction patch',
+    'another Effect tsrs patch',
     identity => ({ ...identity, patchSha256: 'f'.repeat(64) }),
   ],
   [
     'another component version',
     identity => ({ ...identity, componentVersion: '0.22.0-ts7.1.0-beta' }),
   ],
+  [
+    'another source preparation recipe',
+    identity => ({ ...identity, preparationSha256: 'f'.repeat(64) }),
+  ],
   ['an optimized build', identity => ({ ...identity, optimization: 'speed' })],
   ['an unknown field', identity => ({ ...identity, embedded: true })],
+  [
+    'a different rustc version',
+    identity => ({
+      ...identity,
+      toolchain: { ...identity.toolchain, rustc: 'rustc 1.0.0 (old)' },
+    }),
+  ],
   ['no toolchain', ({ toolchain: _ignored, ...rest }) => rest],
   [
     'an unusable rustc',
@@ -410,7 +425,7 @@ for (const [name, mutate] of [
     fs.writeFileSync(output, JSON.stringify(mutate(identity)));
     assert.throws(
       () => assertCachedSourceIdentity({ input: output, target: 'linux-x64' }),
-      /different pinned source identity|rustc and cargo|producer receipt|not a receipt/,
+      /different pinned source identity|must record rustc|producer receipt|not a receipt/,
     );
   });
 }
@@ -499,7 +514,7 @@ for (const bootstrap of [
   'resolve.cjs',
   'resolve.d.cts',
   'source.json',
-  'constraint.patch',
+  'effect-tsrs.patch',
 ]) {
   for (const mutation of ['missing', 'changed', 'symlink']) {
     test(`release package rejects ${mutation} bootstrap ${bootstrap}`, t => {
@@ -515,7 +530,7 @@ for (const bootstrap of [
         'resolve.cjs',
         'resolve.d.cts',
         'source.json',
-        'constraint.patch',
+        'effect-tsrs.patch',
       ]) {
         fs.writeFileSync(
           path.join(packageRoot, 'compiler', filename),

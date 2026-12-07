@@ -30,26 +30,31 @@ export default async function loader(
       );
     const query = new URLSearchParams(this.resourceQuery);
     if (query.has('modern-bff-runtime-source')) {
-      const { transform } = await import('@swc/core');
-      const transformed = await transform(source, {
+      const { transformSync } = await import(
+        /* webpackIgnore: true */ '@swc-next/core'
+      );
+      const { code, diagnostics } = transformSync(source, {
         filename: this.resourcePath,
-        sourceMaps: false,
-        jsc: {
-          parser: {
-            syntax: 'typescript',
-            tsx: /\.[jt]sx$/.test(this.resourcePath),
-          },
-          target: 'es2024',
+        sourceMap: false,
+        parser: {
+          lang: /\.[jt]sx$/.test(this.resourcePath) ? 'tsx' : 'ts',
+          sourceType: 'module',
         },
-        module: { type: 'es6' },
+        transformer: {
+          target: 'es2024',
+          module: 'preserve',
+          jsx: { runtime: 'classic' },
+        },
       });
+      const errors = diagnostics.filter(({ severity }) => severity === 'error');
+      if (errors.length > 0) {
+        throw new Error(
+          `${this.resourcePath}: ${errors.map(({ message }) => message).join('\n')}`,
+        );
+      }
       callback(
         undefined,
-        await bundleEffectWorkerRuntimeSource(
-          transformed.code,
-          this.resourcePath,
-          this,
-        ),
+        await bundleEffectWorkerRuntimeSource(code, this.resourcePath, this),
       );
     } else if (query.has('modern-bff-runtime')) {
       callback(

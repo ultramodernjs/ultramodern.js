@@ -18,7 +18,7 @@ const serializerUrl = pathToFileURL(
 
 const prelude = `
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { createRequire, SourceMap } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -83,7 +83,7 @@ assert.deepEqual(swcLoads(nativeLoadAttempts), [], 'serialization and empty outp
 `);
 });
 
-test('the owning transform loads native SWC and preserves global replacement semantics', () => {
+test('the owning transform replaces free references without loading native SWC', () => {
   runNativeCase(`
 const directory = process.env.BFF_GLOBAL_VARS_TEST_DIRECTORY;
 const nested = path.join(directory, 'nested');
@@ -97,6 +97,12 @@ const source = [
   '  revision: ULTRAMODERN_SOURCE_REVISION,',
   '  release: ULTRAMODERN_RELEASE_VERSION,',
   '  settings: BUILD_SETTINGS,',
+  '  shorthand: { BUILD_SETTINGS },',
+  '  shadowed: ((BUILD_SETTINGS) => BUILD_SETTINGS)(42),',
+  '  property: ({ BUILD_SETTINGS: 17 }).BUILD_SETTINGS,',
+  '  protoProperty: { __proto__ },',
+  '  dotted: BUILD_ENV /* retained */ .nested.value,',
+  '  shadowedDotted: ((BUILD_ENV) => BUILD_ENV.nested.value)({ nested: { value: 3 } }),',
   '  literal,',
   '  nearMatch: typeof ULTRAMODERN_BUILD_MARKER_NEAR_MATCH,',
   '};',
@@ -115,7 +121,7 @@ await writeFile(filename + '.map', originalSourceMap);
 const esmFilename = path.join(nested, 'entry.mjs');
 await writeFile(esmFilename, 'export const marker = ULTRAMODERN_BUILD_MARKER;\\n');
 const strictFilename = path.join(nested, 'strict.cjs');
-await writeFile(strictFilename, "'use strict';\\nmodule.exports = function () { return this; };\\n");
+await writeFile(strictFilename, "#!/usr/bin/env node\\n'use strict';\\nmodule.exports = function () { return this; };\\n");
 const untouchedFilename = path.join(nested, 'readme.txt');
 await writeFile(untouchedFilename, 'ULTRAMODERN_BUILD_MARKER');
 const expected = {
@@ -123,6 +129,12 @@ const expected = {
   revision: 'release/erp-10@4f2a9c7',
   release: '1.2.3-release.4',
   settings: { nullable: null, enabled: true, labels: ['tractor', 'český'] },
+  shorthand: { BUILD_SETTINGS: { nullable: null, enabled: true, labels: ['tractor', 'český'] } },
+  shadowed: 42,
+  property: 17,
+  protoProperty: { ['__proto__']: { own: true } },
+  dotted: 2,
+  shadowedDotted: 3,
   literal: 'ULTRAMODERN_BUILD_MARKER',
   nearMatch: 'undefined',
 };
@@ -131,7 +143,10 @@ const globals = serializeServerGlobalVars({
   ULTRAMODERN_SOURCE_REVISION: expected.revision,
   ULTRAMODERN_RELEASE_VERSION: expected.release,
   BUILD_SETTINGS: expected.settings,
+  'BUILD_ENV.nested': 1,
+  'BUILD_ENV.nested.value': expected.dotted,
 });
+Object.defineProperty(globals, '__proto__', { value: '{"own":true}', enumerable: true });
 assert.deepEqual(swcLoads(), []);
 // Exactly the emitted inventory: files beside it are not walked into.
 const unreported = path.join(nested, 'unreported.js');
@@ -142,7 +157,7 @@ const transformed = transformServerGlobalVars(
 );
 assert.ok(transformed instanceof Promise);
 assert.equal(await transformed, undefined);
-assert.ok(swcLoads().some(filename => filename.endsWith('.node')), 'real SWC native binding must execute');
+assert.deepEqual(swcLoads(nativeLoadAttempts), [], 'replacing globals must not attempt native SWC loading');
 const require = createRequire(import.meta.url);
 assert.deepEqual(require(filename), expected);
 assert.equal((await import(pathToFileURL(esmFilename).href)).marker, expected.marker);
@@ -150,6 +165,8 @@ assert.equal(require(strictFilename)(), undefined, 'the release banner must keep
 const code = await readFile(filename, 'utf8');
 assert.ok(code.includes('// ULTRAMODERN_BUILD_MARKER remains a comment.'));
 assert.ok(code.includes('ULTRAMODERN_BUILD_MARKER_NEAR_MATCH'));
+assert.ok(code.includes('/* retained */'));
+assert.ok((await readFile(strictFilename, 'utf8')).startsWith('#!/usr/bin/env node\\n'));
 assert.equal(await readFile(untouchedFilename, 'utf8'), 'ULTRAMODERN_BUILD_MARKER');
 assert.equal(await readFile(unreported, 'utf8'), 'module.exports = ULTRAMODERN_BUILD_MARKER;\\n');
 const transformedSourceMap = await readFile(filename + '.map', 'utf8');
@@ -159,10 +176,13 @@ assert.equal(sourceMap.version, 3);
 assert.ok(sourceMap.sources.some(source => source.endsWith('original-entry.cjs')));
 assert.ok(sourceMap.mappings.length > 0);
 assert.deepEqual(sourceMap.sourcesContent, [source]);
+const generatedLine = code.split('\\n').findIndex(line => line.includes('nearMatch:'));
+const { originalLine } = new SourceMap(sourceMap).findEntry(generatedLine, 2);
+assert.equal(originalLine, source.split('\\n').findIndex(line => line.includes('nearMatch:')));
 `);
 });
 
-test('native transform failures reject the original asynchronous API', () => {
+test('invalid JavaScript rejects the original asynchronous API', () => {
   runNativeCase(`
 const filename = path.join(process.env.BFF_GLOBAL_VARS_TEST_DIRECTORY, 'invalid.js');
 const source = 'const = GLOBAL_VALUE;';
@@ -173,7 +193,7 @@ const transformed = transformServerGlobalVars(
 );
 assert.ok(transformed instanceof Promise);
 await assert.rejects(transformed);
-assert.ok(swcLoads().some(filename => filename.endsWith('.node')));
+assert.deepEqual(swcLoads(nativeLoadAttempts), []);
 assert.equal(await readFile(filename, 'utf8'), source);
 `);
 });

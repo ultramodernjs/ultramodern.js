@@ -18,8 +18,8 @@ const smokeManifest = JSON.parse(
 );
 
 for (const [name, version] of Object.entries({
-  '@effect/tsgo': '0.73.2',
-  tsrs: '7.1.0-beta.tsrs3',
+  '@effect/tsgo': '0.74.2',
+  tsrs: '7.1.0-rc.1',
 })) {
   test(`the exported app and smoke fixture pin ${name} to ${version}`, () => {
     assert.equal(rootManifest.devDependencies[name], version);

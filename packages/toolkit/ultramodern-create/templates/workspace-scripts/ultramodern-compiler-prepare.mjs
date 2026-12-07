@@ -1,90 +1,28 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { constants as osConstants } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
 
 const workspaceRoot = resolve(
   process.env.ULTRAMODERN_WORKSPACE_ROOT ?? process.cwd(),
 );
-const require = createRequire(join(workspaceRoot, 'package.json'));
-const tsrsManifestPath = require.resolve('tsrs/package.json');
-const tsrs = JSON.parse(readFileSync(tsrsManifestPath, 'utf8'));
-if (
-  tsrs.name !== 'tsrs' ||
-  typeof tsrs.version !== 'string' ||
-  !tsrs.optionalDependencies ||
-  typeof tsrs.optionalDependencies !== 'object' ||
-  Array.isArray(tsrs.optionalDependencies) ||
-  Object.keys(tsrs.optionalDependencies).length === 0
-) {
-  throw new Error(`Invalid tsrs platform metadata: ${tsrsManifestPath}`);
-}
-// Let the installed tsrs release choose its host/libc identity. An omitted
-// platform is unsupported. Missing artifacts for a supported host must fail
-// through the official proxy, never trigger an unpatched compiler fallback.
-const { getPlatformPackageName } = await import(
-  pathToFileURL(join(dirname(tsrsManifestPath), 'lib/platform.js')).href
+const from = join(workspaceRoot, 'package.json');
+const require = createRequire(from);
+const { resolveOwnedEffectCompiler } = require(
+  '@modern-js/app-tools-extensions/internal-effect-payload',
 );
-const platformPackage = getPlatformPackageName();
-if (
-  typeof platformPackage !== 'string' ||
-  !platformPackage.startsWith('@tsrs/')
-) {
-  throw new Error(`Invalid tsrs platform identity: ${platformPackage}`);
-}
-const declaresTsrs = Object.hasOwn(tsrs.optionalDependencies, platformPackage);
-if (
-  declaresTsrs &&
-  tsrs.optionalDependencies[platformPackage] !== tsrs.version
-) {
+const compiler = resolveOwnedEffectCompiler({ from });
+if (compiler.kind !== 'owned') {
   throw new Error(
-    `tsrs platform dependency does not match ${tsrs.version}: ${platformPackage}`,
+    `Owned Effect compiler is unavailable for ${process.platform}-${process.arch}; install a release with a payload for this host.`,
   );
 }
-
-const effectManifestPath = require.resolve('@effect/tsgo/package.json');
-const effect = JSON.parse(readFileSync(effectManifestPath, 'utf8'));
-const effectBin =
-  typeof effect.bin === 'string' ? effect.bin : effect.bin?.['effect-tsgo'];
-if (effect.name !== '@effect/tsgo' || typeof effectBin !== 'string') {
-  throw new Error(`Invalid Effect compiler CLI metadata: ${effectManifestPath}`);
-}
-// @effect/tsgo@0.73.2 exports no tsrs capability API. Its CLI's
-// tsrsReplacementTargets / resolveTsrs contract is narrower than tsrs itself.
-const effectTsrsTargets = new Set([
-  '@tsrs/darwin-arm64',
-  '@tsrs/darwin-x64',
-  '@tsrs/win32-x64',
-  '@tsrs/win32-arm64',
-  '@tsrs/linux-x64-gnu',
-  '@tsrs/linux-arm64-gnu',
-]);
-if (effect.version !== '0.73.2') {
-  throw new Error(`Unreviewed Effect tsrs capability contract: ${effect.version}`);
-}
-const supportsTsrs = declaresTsrs && effectTsrsTargets.has(platformPackage);
-console.info(
-  supportsTsrs
-    ? `[ultramodern] Validating Effect-enabled tsrs ${tsrs.version} for ${platformPackage}.`
-    : `[ultramodern] ${declaresTsrs ? `@effect/tsgo@${effect.version} does not provide a tsrs replacement for ${platformPackage}` : `tsrs ${tsrs.version} does not publish ${platformPackage}`}; using Effect-Go.`,
-);
-const result = spawnSync(
-  process.execPath,
-  [
-    resolve(dirname(effectManifestPath), effectBin),
-    supportsTsrs ? 'tsrs' : 'tsc',
-    '--version',
-  ],
-  {
-    cwd: workspaceRoot,
-    env: process.env,
-    stdio: 'inherit',
-  },
-);
+const result = spawnSync(compiler.executable, ['--version'], {
+  cwd: workspaceRoot,
+  stdio: 'inherit',
+});
 if (result.error) throw result.error;
 process.exit(
   result.status ??

@@ -136,8 +136,8 @@
     "i18next": "27.2.11",
     "@babel/core": "8.1.5",
     "typescript": "7.0.2",
-    "@effect/tsgo": "0.73.2",
-    "tsrs": "7.1.0-beta.tsrs3",
+    "@effect/tsgo": "0.74.2",
+    "tsrs": "7.1.0-rc.1",
     "@typescript/native": "npm:typescript@7.0.2"
   },
   "devDependencies": {

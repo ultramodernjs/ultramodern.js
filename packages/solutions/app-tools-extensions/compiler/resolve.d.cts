@@ -11,6 +11,7 @@ export interface OwnedEffectSource {
   tsrs: { version: string; sourceCommit: string };
   typescript: { version: string; sourceCommit: string };
   patchSha256: string;
+  rustToolchain: string;
   optimization: 'none';
   /** Support policy; selection checks process architecture, not chip generation. */
   macos: { architecture: 'arm64'; minimumChip: 'M3' };
@@ -77,3 +78,6 @@ export function validateOwnedEffectPayload(options?: {
 }):
   | { kind: 'absent' }
   | { kind: 'owned'; manifest: OwnedEffectManifest; manifestSha256: string };
+
+/** Read the source contract and verify its patch digest. */
+export function readOwnedEffectCompilerSource(): OwnedEffectSource;

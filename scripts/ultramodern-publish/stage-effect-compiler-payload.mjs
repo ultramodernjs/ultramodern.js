@@ -47,10 +47,10 @@ export function producerIdentity(env = process.env) {
 
 function checkSource() {
   if (
-    digest(fs.readFileSync(path.join(compilerRoot, 'constraint.patch'))) !==
+    digest(fs.readFileSync(path.join(compilerRoot, 'effect-tsrs.patch'))) !==
     source.patchSha256
   )
-    fail('committed correction does not match source.json');
+    fail('committed Effect tsrs patch does not match source.json');
 }
 
 /**
@@ -69,12 +69,10 @@ const pinnedSourceIdentity = target => ({
   typescriptSourceCommit: source.typescript.sourceCommit,
   optimization: source.optimization,
   patchSha256: source.patchSha256,
+  preparationSha256: digest(
+    fs.readFileSync(path.join(compilerRoot, 'prepare-source.mjs')),
+  ),
 });
-
-const toolchainPatterns = {
-  cargo: /^cargo \d+\.\d+/u,
-  rustc: /^rustc \d+\.\d+/u,
-};
 
 function checkToolchain(toolchain) {
   if (
@@ -82,10 +80,14 @@ function checkToolchain(toolchain) {
     typeof toolchain !== 'object' ||
     Array.isArray(toolchain) ||
     Object.keys(toolchain).sort().join(',') !== 'cargo,rustc' ||
-    !toolchainPatterns.cargo.test(toolchain.cargo) ||
-    !toolchainPatterns.rustc.test(toolchain.rustc)
+    typeof toolchain.cargo !== 'string' ||
+    !/^cargo \d+\.\d+/u.test(toolchain.cargo) ||
+    typeof toolchain.rustc !== 'string' ||
+    toolchain.rustc.split(' ', 2).join(' ') !== `rustc ${source.rustToolchain}`
   )
-    fail('cached bytes must record the rustc and cargo that built them');
+    fail(
+      `cached bytes must record rustc ${source.rustToolchain} and the cargo that built them`,
+    );
 }
 
 function checkTarget(target) {
@@ -243,7 +245,7 @@ export function assertReleaseCompilerPayload(
     'resolve.cjs',
     'resolve.d.cts',
     'source.json',
-    'constraint.patch',
+    'effect-tsrs.patch',
   ]) {
     let packagedFile;
     try {

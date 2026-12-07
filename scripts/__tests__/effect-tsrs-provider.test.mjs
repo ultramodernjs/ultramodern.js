@@ -8,9 +8,9 @@ const source = readFileSync(
   new URL('../tsrs-dts/compiler.cjs', import.meta.url),
   'utf8',
 );
-const tsrsVersion = '7.1.0-beta.tsrs3';
-const typescriptCommit = '3e9236361fa97a9e6c685f4833ac457ae2d8c50a';
-const effectVersion = '0.73.2';
+const tsrsVersion = '7.1.0-rc.1';
+const typescriptCommit = '75280642094620aaa7fa01077be1f456d0178655';
+const effectVersion = '0.74.2';
 const tsrsPath = '/fixture/node_modules/tsrs/package.json';
 const effectPath = '/fixture/node_modules/@effect/tsgo/package.json';
 const nativeRoot = '/fixture/node_modules/@effect/tsgo-darwin-arm64';
@@ -24,7 +24,7 @@ function loadProvider(
     [tsrsPath]: {
       name: 'tsrs',
       version: tsrsVersion,
-      tsrs: { typescriptVersion: '7.1.0-beta', typescriptCommit },
+      tsrs: { typescriptVersion: '7.1.1-rc', typescriptCommit },
       optionalDependencies: {
         '@tsrs/darwin-arm64': tsrsVersion,
         '@tsrs/darwin-x64': tsrsVersion,
@@ -47,7 +47,7 @@ function loadProvider(
         tsrs: {
           [tsrsVersion]: {
             gitHead: 'eba9b2b796ef5e4a80b793e0b94b72bc7d4a9c05',
-            typescript: { version: '7.1.0-beta', gitHead: typescriptCommit },
+            typescript: { version: '7.1.1-rc', gitHead: typescriptCommit },
           },
         },
       },
@@ -61,6 +61,13 @@ function loadProvider(
       '../../packages/solutions/app-tools-extensions/compiler/resolve.cjs'
     ) {
       return {
+        readOwnedEffectCompilerSource() {
+          return {
+            tsrs: { version: tsrsVersion },
+            typescript: { version: '7.1.1-rc', sourceCommit: typescriptCommit },
+            effect: { baseVersion: effectVersion },
+          };
+        },
         resolveOwnedEffectCompiler(options) {
           assert.equal(options.from, '/fixture/scripts/tsrs-dts/compiler.cjs');
           if (artifacts.owned instanceof Error) throw artifacts.owned;
@@ -91,11 +98,16 @@ function loadProvider(
         },
       };
     }
+    if (name === 'node:child_process') return {};
     if (name === 'node:module') return { createRequire: () => fixtureRequire };
     if (name === 'node:path') return path;
     if (name === path.join(path.dirname(tsrsPath), 'lib/platform.js')) {
       return {
-        getPlatformPackageName: (os = host.platform, arch = host.arch) =>
+        getPlatformPackageName: (
+          _modules,
+          os = host.platform,
+          arch = host.arch,
+        ) =>
           `@tsrs/${os}-${arch}${os === 'linux' ? (host.musl ? '-musl' : '-gnu') : ''}`,
       };
     }
@@ -131,7 +143,7 @@ test('root provider selects the read-only metadata-bound Effect tsrs artifact', 
     provider.getExePath(),
     `${nativeRoot}/artifacts/tsrs/${tsrsVersion}/tsrs`,
   );
-  assert.equal(provider.typescriptVersion, '7.1.0-beta');
+  assert.equal(provider.typescriptVersion, '7.1.1-rc');
   assert.equal(provider.typescriptCommit, typescriptCommit);
   assert.equal(provider.getCompilerPolicy('win32', 'x64').backend, 'tsrs');
   assert.equal(provider.getCompilerPolicy('darwin', 'x64').backend, 'tsrs');
@@ -281,7 +293,7 @@ test('root provider prefers source payload without official platform metadata', 
     provider.getCompilerPolicy().distribution,
     'ultramodern-effect-tsrs',
   );
-  assert.equal(provider.typescriptVersion, '7.1.0-beta');
+  assert.equal(provider.typescriptVersion, '7.1.1-rc');
 });
 
 test('root provider never falls back from a malformed owned payload', () => {

@@ -6,6 +6,9 @@ concurrency:
 
 # Controls when the action will run.
 on:
+  push:
+    branches: [main-ultramodern]
+
   # Triggers the workflow on pull request events but only for the main branch
   pull_request:
     branches: [main, main-ultramodern]
@@ -16,11 +19,16 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
+  effect-compiler-payload:
+    uses: ./.github/workflows/effect-compiler-payload.yml
+
   ut-linux:
+    needs: effect-compiler-payload
     # The type of runner that the job will run on
     runs-on: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
 
@@ -67,6 +75,20 @@ jobs:
 
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Test SWC Next native contracts
+        run: pnpm run test:swc-next
+
+      - name: Download corrected Effect compiler payload
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: effect-compiler-payload-${{ github.sha }}
+          path: .modern/effect-compiler-input
+
+      # Artifact transport strips executable modes; only the CI stager repairs
+      # owned generated output after validating the complete same-run receipt.
+      - name: Validate and restage corrected Effect compiler payload
+        run: node scripts/ultramodern-publish/stage-effect-compiler-payload.mjs stage --input .modern/effect-compiler-input --complete-manifest
 
       - name: Restore prepared build outputs
         id: build-cache

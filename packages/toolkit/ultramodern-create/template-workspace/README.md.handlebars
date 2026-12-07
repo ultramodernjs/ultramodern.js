@@ -108,16 +108,13 @@ core count minus 2, from 4 to 8. Change these defaults in this root
 `package.json` under `"ultramodern": { "typecheck": { "fast", "checkers", "builders" } }`,
 or for one run with `TSRS_FAST`, `ULTRAMODERN_TYPECHECK_CHECKERS` and
 `ULTRAMODERN_TYPECHECK_BUILDERS`. Flags passed to the command win over both.
-The workspace pins `tsrs@7.1.0-beta.tsrs3` and `@effect/tsgo@0.73.2`.
+The workspace pins `tsrs@7.1.0-rc.1` and `@effect/tsgo@0.74.2`.
 Postinstall runs `ultramodern-create ultramodern compiler-prepare` before skill
-setup. This uses installed tsrs platform metadata to run the official
-`effect-tsgo tsrs --version` readiness check on supported hosts, or
-`effect-tsgo tsc --version` with an explicit Effect-Go notice on hosts without
-a native tsrs package. Missing supported artifacts are fatal. These proxy
-commands use the provider's Effect-enabled binaries without modifying the
-package store.
+setup. This resolves the owned compiler through the installed App Tools carrier,
+validates its artifact identity, and runs its native `--version` check. Missing,
+mismatched, or unlaunchable payloads fail without an official-CLI fallback.
 `typescript@7.0.2` remains a separate metadata/tool dependency;
-tsrs embeds TypeScript `7.1.0-beta`, not `7.0.2`.
+tsrs embeds TypeScript `7.1.1-rc`, not `7.0.2`.
 
 Read-only agent reference repositories under `repos/` (Effect and
 UltraModern.js source lookup using squashed git subtrees) are an explicit
