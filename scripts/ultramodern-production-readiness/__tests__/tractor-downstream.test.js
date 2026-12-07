@@ -10,24 +10,12 @@ const { createProcessEnv, runCommand } = require('../../lib/process-kit');
 
 const cohortInstallPromise = import('../tractor-downstream/cohort-install.mjs');
 const runnerPromise = import('../tractor-downstream/main.mjs');
-const supportProtocolPromise = import(
-  '../../ultramodern-support-artifacts/protocol.mjs'
-);
-// The exact producer's support release: its descriptor, shipped inside the
-// packed create package, owns the OpenTelemetry artifact request.
-const supportProducer = {
-  repository: 'ultramodernjs/ultramodern.js',
-  repositoryId: 1151231350,
-  workflow: '.github/workflows/support-artifacts.yml',
-  source: 'd'.repeat(40),
-  runId: 43934193068,
-  runAttempt: 2,
-  tag: `support-artifacts-${'d'.repeat(40)}-43934193068-2`,
-};
-const supportReleaseUrl = `https://github.com/ultramodernjs/ultramodern.js/releases/download/${supportProducer.tag}/`;
+const createManifest = require('../../../packages/toolkit/ultramodern-create/package.json');
+const shippedSupport = createManifest.ultramodern.supportArtifacts;
+const telemetrySupport = shippedSupport.packages['@effect/opentelemetry'];
 const producerEffectDependencies = {
-  effect: '4.1.4',
-  '@effect/opentelemetry': `${supportReleaseUrl}effect-opentelemetry-4.1.4.tgz`,
+  effect: telemetrySupport.version,
+  '@effect/opentelemetry': telemetrySupport.request,
   '@effect/tsgo': '0.69.0',
 };
 const producerReactDependencies = {
@@ -163,29 +151,6 @@ function writeAuthenticatedCohort(root) {
   );
 }
 
-async function supportArtifactsDescriptor() {
-  const { inputs, supportProtocol } = await supportProtocolPromise;
-  return supportProtocol.descriptorFor({
-    protocol: supportProtocol.protocol,
-    producer: supportProducer,
-    packages: Object.fromEntries(
-      Object.entries(supportProtocol.cohort).map(([name, version]) => [
-        name,
-        {
-          version,
-          request: supportProtocol.releaseUrl(
-            supportProducer,
-            supportProtocol.assetFilename(name, version),
-          ),
-          integrity: `sha512-${Buffer.alloc(64, name.length).toString('base64')}`,
-          upstream: inputs[name].upstream,
-          patchSha256: 'e'.repeat(64),
-        },
-      ]),
-    ),
-  });
-}
-
 async function writeCandidateCreatePackage(
   root,
   next,
@@ -213,12 +178,12 @@ async function writeCandidateCreatePackage(
       version: next.release.version,
       publishConfig: { access: 'public' },
       dependencies,
-      devDependencies: { '@rslib/core': '1.0.7' },
+      devDependencies: { '@rslib/core': '1.1.1' },
       ...(supportArtifacts || nativeArtifacts
         ? {
             ultramodern: {
               ...(supportArtifacts
-                ? { supportArtifacts: await supportArtifactsDescriptor() }
+                ? { supportArtifacts: structuredClone(shippedSupport) }
                 : {}),
               ...(nativeArtifacts ? { nativeArtifacts } : {}),
             },
@@ -299,7 +264,7 @@ test('cohort staging projects packed tooling hosts per importer, including optio
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   writeAuthenticatedCohort(root);
   const next = structuredClone(release);
-  const support = await supportArtifactsDescriptor();
+  const support = structuredClone(shippedSupport);
   assert.equal(Object.hasOwn(support.packages, 'solid-js'), false);
   const framework = {
     runtime: {},
@@ -485,6 +450,9 @@ test('cohort staging projects packed tooling hosts per importer, including optio
   }
   for (const extensions of [
     { '@rslib/core@*': options.pnpmPackageExtensions['@rslib/core@1.0.7'] },
+    {
+      '@rslib/core@1.1.1': options.pnpmPackageExtensions['@rslib/core@1.0.7'],
+    },
     {
       '@rslib/core@1.0.7': {
         peerDependencies: { 'rsbuild-plugin-dts': '*' },
@@ -2299,7 +2267,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
     });
     const artifactPath = next.createPackage.artifactPath;
     const bytes = fs.readFileSync(artifactPath);
-    const supportArtifacts = await supportArtifactsDescriptor();
+    const supportArtifacts = structuredClone(shippedSupport);
     const hostSupport = Object.fromEntries(
       [
         '@effect/opentelemetry',
@@ -2677,7 +2645,10 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
         ...producerEffectDependencies,
         '@effect/opentelemetry': producerEffectDependencies[
           '@effect/opentelemetry'
-        ].replace('-43934193068-2/', '-43934193068-3/'),
+        ].replace(
+          shippedSupport.producer.tag,
+          `${shippedSupport.producer.tag}0`,
+        ),
       },
       { ...producerEffectDependencies, '@effect/tsgo': '0.68.0' },
       {

@@ -2,12 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { stringify as dump, parse as load } from 'yaml';
+import createManifest from '../../../packages/toolkit/ultramodern-create/package.json' with {
+  type: 'json',
+};
+import { RSLIB_CORE_VERSION } from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
+import { bindArtifactProtocol } from '../../ultramodern-artifacts/protocol.mjs';
 import {
   inspectNpmTarball,
   readVerifiedPackageArtifactBytes,
 } from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { validateDescriptor as validateNativeDescriptor } from '../../ultramodern-renderers/native-artifacts/protocol.mjs';
-import { supportProtocol } from '../../ultramodern-support-artifacts/protocol.mjs';
 import { validateExactExclusions } from '../published-create-proof/dependency-closure-audit.mjs';
 import {
   compilerBootstrapSelectors,
@@ -15,6 +19,31 @@ import {
   reviewedCompilerTrustExclusions,
 } from '../published-create-proof/package-cohort.mjs';
 import { collectPackageJsonFiles } from './contract.mjs';
+
+// The support build recipes can advance before the generator ships their artifacts.
+const shippedSupport = createManifest.ultramodern.supportArtifacts;
+const shippedSupportProtocol = bindArtifactProtocol({
+  protocol: 'ultramodern.support-artifacts.v4',
+  repository: 'ultramodernjs/ultramodern.js',
+  repositoryId: 1151231350,
+  workflow: '.github/workflows/support-artifacts.yml',
+  cohort: Object.fromEntries(
+    Object.entries(shippedSupport.packages).map(([name, pin]) => [
+      name,
+      pin.version,
+    ]),
+  ),
+  manifestFilename: 'support-artifacts.json',
+  tagPrefix: 'support-artifacts',
+  releaseTitle: 'Support artifacts',
+  reconstructionPrefix: 'support-reconstruction-',
+  validateUpstream(value, name) {
+    assert(
+      isDeepStrictEqual(value, shippedSupport.packages[name].upstream),
+      `${name}: shipped support provenance`,
+    );
+  },
+});
 
 const dependencyBlocks = [
   'dependencies',
@@ -66,7 +95,7 @@ function admitTractorEffectDependencies(
 ) {
   const descriptor = packedManifest.ultramodern?.supportArtifacts;
   try {
-    supportProtocol.validateDescriptor(descriptor);
+    shippedSupportProtocol.validateDescriptor(descriptor);
   } catch (cause) {
     throw new Error(
       'Release create package must ship a valid support artifact descriptor for its Effect selection',
@@ -572,8 +601,7 @@ export function prepareTractorCohortInstallation(
     }
     return changed ? [[file, manifest]] : [];
   });
-  const compilerVersion = packed.packageJson.devDependencies?.['@rslib/core'];
-  const compilerHostSelector = `@rslib/core@${compilerVersion}`;
+  const compilerHostSelector = `@rslib/core@${RSLIB_CORE_VERSION}`;
   const compilerHostExtension = {
     peerDependencies: {
       'rsbuild-plugin-dts':
@@ -586,13 +614,12 @@ export function prepareTractorCohortInstallation(
     Array.isArray(pnpmPackageExtensions) ||
     Object.entries(pnpmPackageExtensions).some(
       ([selector, extension]) =>
-        typeof compilerVersion !== 'string' ||
         selector !== compilerHostSelector ||
         !isDeepStrictEqual(extension, compilerHostExtension),
     )
   ) {
     throw new Error(
-      'Producer support package extensions must match the packed compiler and its exact required host peer',
+      'Producer support package extensions must match the shipped Rslib host and its exact required host peer',
     );
   }
   const supportOverrideSelector = new RegExp(

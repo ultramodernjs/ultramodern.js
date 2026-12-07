@@ -12,38 +12,10 @@ const baselineRevision = 'cb6974e31bc919c86ae5bb86044409f0f1e036d5';
 const verticalIds = ['checkout', 'decide', 'explore'];
 const product = { detailName: 'Example', sku: 'EX-01', slug: 'example' };
 
-async function supportArtifactsDescriptor() {
-  const { inputs, supportProtocol } = await import(
-    '../../../ultramodern-support-artifacts/protocol.mjs'
-  );
-  const producer = {
-    repository: supportProtocol.repository,
-    repositoryId: supportProtocol.repositoryId,
-    workflow: supportProtocol.workflow,
-    source: 'd'.repeat(40),
-    runId: 43934193068,
-    runAttempt: 2,
-    tag: `support-artifacts-${'d'.repeat(40)}-43934193068-2`,
-  };
-  return supportProtocol.descriptorFor({
-    protocol: supportProtocol.protocol,
-    producer,
-    packages: Object.fromEntries(
-      Object.entries(supportProtocol.cohort).map(([name, version]) => [
-        name,
-        {
-          version,
-          request: supportProtocol.releaseUrl(
-            producer,
-            supportProtocol.assetFilename(name, version),
-          ),
-          integrity: `sha512-${Buffer.alloc(64, name.length).toString('base64')}`,
-          upstream: inputs[name].upstream,
-          patchSha256: inputs[name].patchSha256,
-        },
-      ]),
-    ),
-  });
+const createManifest = require('../../../../packages/toolkit/ultramodern-create/package.json');
+
+function supportArtifactsDescriptor() {
+  return structuredClone(createManifest.ultramodern.supportArtifacts);
 }
 
 function writeJson(filePath, value) {

@@ -1,9 +1,7 @@
 const assert = require('node:assert/strict');
-const childProcess = require('node:child_process');
-const { spawnSync } = childProcess;
+const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const { createRequire, syncBuiltinESMExports } = require('node:module');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
@@ -1116,37 +1114,14 @@ test('browser smoke diagnostics redact structured and embedded JSON secrets', as
   }
 });
 
-test('asserts generated cohorts only from strict manifest expectations', async t => {
+test('asserts generated cohorts only from strict manifest expectations', async () => {
   const { assertGeneratedCohort } = await import(
     '../published-create-proof/package-cohort.mjs'
-  );
-  const { YAML_SPECIFIER, YAML_VERSION } = await import(
-    '../published-create-proof/dependency-closure-audit.mjs'
-  );
-  const yamlRequire = createRequire(
-    path.join(__dirname, '../../prebundle/package.json'),
-  );
-  const yamlManifest = yamlRequire('js-yaml/package.json');
-  assert.equal(yamlManifest.version, YAML_VERSION);
-  const yamlCli = path.join(
-    path.dirname(yamlRequire.resolve('js-yaml/package.json')),
-    yamlManifest.bin['js-yaml'],
   );
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), 'published-create-cohort-'),
   );
   const catalogPath = path.join(root, 'pnpm-workspace.yaml');
-  // Exercise the installed pinned CLI without downloading it for each check.
-  t.mock.method(childProcess, 'spawnSync', (command, args, options) => {
-    assert.equal(command, 'pnpm');
-    assert.deepEqual(args, ['dlx', YAML_SPECIFIER, catalogPath]);
-    return spawnSync(process.execPath, [yamlCli, catalogPath], options);
-  });
-  syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
-  });
   const version = '3.2.0-framework.1';
   const release = {
     aliases: {

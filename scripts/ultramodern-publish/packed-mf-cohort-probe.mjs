@@ -87,6 +87,20 @@ export async function packedMfCohortProbeMain(sdkProbe) {
       }
     }
   }
+  const consumer = JSON.parse(
+    fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
+  );
+  const enhancedRequire = createRequire(
+    path.join(roots.get('enhanced'), 'package.json'),
+  );
+  const expectedWebpack = consumer.dependencies?.webpack;
+  assert.ok(expectedWebpack, 'Missing Webpack qualification pin');
+  const qualifiedWebpack = enhancedRequire('webpack');
+  assert.equal(
+    qualifiedWebpack.version,
+    expectedWebpack,
+    'Webpack qualification',
+  );
   const load = file => import(pathToFileURL(file));
   const loadInstalled = name => import(import.meta.resolve(name));
   // Real top-level APIs of both runtime formats, including reset of stale containers.
@@ -203,9 +217,9 @@ export async function packedMfCohortProbeMain(sdkProbe) {
   // Exercise the actual enhanced/Rspack option path, not a disconnected copy.
   for (const owner of ['enhanced', 'rspack']) {
     const from = createRequire(path.join(roots.get(owner), 'package.json'));
-    const bundler = from(owner === 'enhanced' ? 'webpack' : '@rspack/core');
+    const bundler =
+      owner === 'enhanced' ? qualifiedWebpack : from('@rspack/core');
     if (owner === 'enhanced') {
-      assert.equal(bundler.version, '5.112.2', 'Latest Webpack qualification');
       const Factory = from(
         './dist/src/lib/container/FallbackModuleFactory.js',
       ).default;

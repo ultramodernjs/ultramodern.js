@@ -72,6 +72,18 @@ test('serialized MF cohort probe rejects missing, linked and stale physical iden
       }),
     );
   }
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ dependencies: { webpack: '5.113.0' } }),
+  );
+  const webpack = path.join(root, 'node_modules/webpack');
+  fs.mkdirSync(webpack);
+  const webpackEntry = path.join(webpack, 'index.js');
+  fs.writeFileSync(webpackEntry, 'exports.version = "5.112.2";');
+  result = run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Webpack qualification/u);
+  fs.writeFileSync(webpackEntry, 'exports.version = "5.113.0";');
   result = run();
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /mf-runtime-core[/\\]dist[/\\]index\.cjs/u);
