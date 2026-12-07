@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1460,
-  "totalHunks": 4963,
-  "totalChangedLines": 105133,
+  "totalFiles": 1464,
+  "totalHunks": 4944,
+  "totalChangedLines": 105862,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -25,13 +25,13 @@
     },
     {
       "file": "packages/cli/adapter-rstest/src/index.ts",
-      "hunks": 2,
-      "changedLines": 8
+      "hunks": 4,
+      "changedLines": 12
     },
     {
       "file": "packages/cli/adapter-rstest/tests/index.test.ts",
-      "hunks": 2,
-      "changedLines": 2
+      "hunks": 3,
+      "changedLines": 22
     },
     {
       "file": "packages/cli/builder/CHANGELOG.md",
@@ -41,7 +41,7 @@
     {
       "file": "packages/cli/builder/package.json",
       "hunks": 13,
-      "changedLines": 76
+      "changedLines": 80
     },
     {
       "file": "packages/cli/builder/rslib.config.mts",
@@ -75,8 +75,8 @@
     },
     {
       "file": "packages/cli/builder/src/plugins/postcss.ts",
-      "hunks": 9,
-      "changedLines": 75
+      "hunks": 11,
+      "changedLines": 98
     },
     {
       "file": "packages/cli/builder/src/plugins/rscConfig.ts",
@@ -97,6 +97,11 @@
       "file": "packages/cli/builder/src/shared/pluginOptions.ts",
       "hunks": 1,
       "changedLines": 236
+    },
+    {
+      "file": "packages/cli/builder/src/shared/rsc/rsc-server-entry-loader.ts",
+      "hunks": 4,
+      "changedLines": 46
     },
     {
       "file": "packages/cli/builder/src/shared/rsc/rscClientBrowserFallback.ts",
@@ -120,8 +125,8 @@
     },
     {
       "file": "packages/cli/builder/tests/__snapshots__/cache.test.ts.snap",
-      "hunks": 4,
-      "changedLines": 6
+      "hunks": 1,
+      "changedLines": 33
     },
     {
       "file": "packages/cli/builder/tests/__snapshots__/default.test.ts.snap",
@@ -134,9 +139,14 @@
       "changedLines": 3623
     },
     {
+      "file": "packages/cli/builder/tests/__snapshots__/parseConfig.test.ts.snap",
+      "hunks": 3,
+      "changedLines": 24
+    },
+    {
       "file": "packages/cli/builder/tests/__snapshots__/postcssLegacy.test.ts.snap",
-      "hunks": 195,
-      "changedLines": 515
+      "hunks": 160,
+      "changedLines": 981
     },
     {
       "file": "packages/cli/builder/tests/cache.test.ts",
@@ -181,7 +191,12 @@
     {
       "file": "packages/cli/builder/tests/pluginOptions.test.ts",
       "hunks": 1,
-      "changedLines": 431
+      "changedLines": 434
+    },
+    {
+      "file": "packages/cli/builder/tests/postcssLegacy.test.ts",
+      "hunks": 6,
+      "changedLines": 74
     },
     {
       "file": "packages/cli/builder/tests/reactCompiler.test.ts",
@@ -197,6 +212,11 @@
       "file": "packages/cli/builder/tests/rscConfig.test.ts",
       "hunks": 3,
       "changedLines": 232
+    },
+    {
+      "file": "packages/cli/builder/tests/rscServerEntryLoader.test.ts",
+      "hunks": 1,
+      "changedLines": 30
     },
     {
       "file": "packages/cli/builder/tests/tsgo.test.ts",
@@ -2070,8 +2090,8 @@
     },
     {
       "file": "packages/document/package.json",
-      "hunks": 11,
-      "changedLines": 43
+      "hunks": 10,
+      "changedLines": 45
     },
     {
       "file": "packages/document/rspress.config.ts",
@@ -3781,7 +3801,7 @@
     {
       "file": "packages/server/core/package.json",
       "hunks": 10,
-      "changedLines": 33
+      "changedLines": 35
     },
     {
       "file": "packages/server/core/src/adapters/node/helper/index.ts",
@@ -4591,7 +4611,7 @@
     {
       "file": "packages/solutions/app-tools/package.json",
       "hunks": 15,
-      "changedLines": 68
+      "changedLines": 70
     },
     {
       "file": "packages/solutions/app-tools/rslib.config.mts",
@@ -4935,8 +4955,8 @@
     },
     {
       "file": "packages/solutions/app-tools/src/utils/getSelectedEntries.ts",
-      "hunks": 2,
-      "changedLines": 10
+      "hunks": 3,
+      "changedLines": 12
     },
     {
       "file": "packages/solutions/app-tools/src/utils/initAppContext.ts",
