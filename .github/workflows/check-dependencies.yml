@@ -12,6 +12,8 @@ on:
 
   merge_group:
 
+  workflow_dispatch:
+
 permissions:
   actions: read
   contents: read
