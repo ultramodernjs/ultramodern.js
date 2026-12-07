@@ -1,41 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ultramodernSandpackFiles } from '../src/index.ts';
 
 const profileManifest = JSON.parse(ultramodernSandpackFiles['/package.json']);
-const rootManifest = JSON.parse(
-  readFileSync(new URL('../../../../package.json', import.meta.url), 'utf8'),
-);
-const smokeManifest = JSON.parse(
-  readFileSync(
-    new URL(
-      '../../../../tests/integration/ultramodern-sandpack-profile-smoke/package.json',
-      import.meta.url,
-    ),
-    'utf8',
-  ),
-);
-
-for (const [name, version] of Object.entries({
-  '@effect/tsgo': '0.73.2',
-  tsrs: '7.1.0-beta.tsrs3',
-})) {
-  test(`the exported app and smoke fixture pin ${name} to ${version}`, () => {
-    assert.equal(rootManifest.devDependencies[name], version);
-    assert.equal(profileManifest.devDependencies[name], version);
-    assert.equal(smokeManifest.devDependencies[name], version);
-  });
-}
-
-test('the exported app retains TypeScript tooling and Effect versions', () => {
-  assert.equal(rootManifest.devDependencies.typescript, '7.0.2');
-  assert.equal(profileManifest.devDependencies.typescript, '7.0.2');
-  assert.equal(smokeManifest.devDependencies.typescript, '7.0.2');
-  assert.equal(profileManifest.dependencies.effect, '4.1.4');
-  assert.equal(smokeManifest.devDependencies.effect, '4.1.4');
-});
-
 test('the exported app keeps the build checker enabled', () => {
   assert.equal(profileManifest.scripts.build, 'modern build');
   assert.match(

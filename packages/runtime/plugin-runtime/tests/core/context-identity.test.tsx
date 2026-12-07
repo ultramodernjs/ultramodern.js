@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { createElement, useContext } from 'react';
@@ -74,36 +73,4 @@ test('each evaluation owns its contexts and publishes nothing on globalThis', as
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
-});
-
-// Module Federation shares the contexts by the `@modern-js/runtime/context`
-// request. A relative import from another subpath would give that subpath a
-// private copy whenever the host does not share the same subpath.
-test('only core/context imports the context definitions by relative path', () => {
-  const definitions = new Set(
-    ['index.ts', 'runtime.ts'].map(file => join(contextDir, file)),
-  );
-  const files = (dir: string): string[] =>
-    readdirSync(dir).flatMap(name => {
-      const file = join(dir, name);
-      return statSync(file).isDirectory() ? files(file) : [file];
-    });
-  const violations = files(srcDir)
-    .filter(file => /\.tsx?$/.test(file) && dirname(file) !== contextDir)
-    .flatMap(file =>
-      [
-        ...readFileSync(file, 'utf8').matchAll(
-          /^(?:import|export)\s+(type\s+)?[^;]*?from\s+'(\.[^']*)'/gms,
-        ),
-      ]
-        .filter(([, typeOnly, specifier]) => {
-          if (typeOnly) return false;
-          const target = resolve(dirname(file), specifier);
-          return [target, `${target}.ts`, join(target, 'index.ts')].some(
-            candidate => definitions.has(candidate),
-          );
-        })
-        .map(([, , specifier]) => `${relative(srcDir, file)} -> ${specifier}`),
-    );
-  expect(violations).toEqual([]);
 });

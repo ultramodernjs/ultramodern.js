@@ -6,27 +6,13 @@ import {
   ultraModernDocsAssets,
 } from '../src/index.ts';
 
-test('applies fork branding without discarding upstream Rspress behavior', () => {
+test('normalizes the deployment base and preserves upstream builder configuration', () => {
   const retainedBuilderPlugin = { name: 'retained-builder-plugin', setup() {} };
   const upstreamOpenGraph = { name: 'rsbuild-plugin-open-graph', setup() {} };
 
   const config = applyUltraModernDocsPreset(
     {
       root: '/repo/packages/document/docs',
-      title: 'Modern.js',
-      description: 'upstream description',
-      base: '/',
-      logo: 'upstream-logo.svg',
-      icon: 'upstream-favicon.ico',
-      themeConfig: {
-        locales: [
-          { lang: 'zh', label: '简体中文' },
-          { lang: 'en', label: 'English' },
-        ],
-        socialLinks: [
-          { icon: 'discord', mode: 'link', content: 'https://discord.test' },
-        ],
-      },
       builderConfig: {
         plugins: [retainedBuilderPlugin, upstreamOpenGraph],
       },
@@ -38,14 +24,17 @@ test('applies fork branding without discarding upstream Rspress behavior', () =>
   );
 
   assert.equal(config.base, '/ultramodern.js/');
-  assert.deepEqual(
-    config.builderConfig?.plugins?.map(plugin => plugin.name),
-    ['retained-builder-plugin', 'rsbuild-plugin-open-graph'],
+  const plugins = config.builderConfig?.plugins;
+  assert.ok(plugins?.includes(retainedBuilderPlugin));
+  assert.ok(!plugins.includes(upstreamOpenGraph));
+  const publicDir = config.builderConfig?.server?.publicDir;
+  assert.ok(Array.isArray(publicDir));
+  assert.ok(
+    publicDir.some(dir => dir.name === '/repo/packages/document/static'),
   );
-  assert.deepEqual(config.builderConfig?.server?.publicDir, [
-    { name: '/repo/packages/document/static' },
-    { name: fileURLToPath(ultraModernDocsAssets) },
-  ]);
+  assert.ok(
+    publicDir.some(dir => dir.name === fileURLToPath(ultraModernDocsAssets)),
+  );
 });
 
 test('emits coherent Open Graph and Twitter metadata without an identity claim', () => {

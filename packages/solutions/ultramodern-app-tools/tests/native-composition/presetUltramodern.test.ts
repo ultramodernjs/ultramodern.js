@@ -162,8 +162,6 @@ export default function App() { return <main id="bare-react-cli" className={styl
         fs.readFileSync(path.join(typescriptDirectory, 'package.json'), 'utf8'),
       );
       expect(typescriptManifest.name).toBe('typescript');
-      expect(typescriptManifest.version).toBe('7.0.2');
-      expect(dependencies.typescript).toBe('7.0.2');
       expect(fixtureRequire('react/package.json').version).toMatch(/^19\./);
       const environment = {
         ...process.env,

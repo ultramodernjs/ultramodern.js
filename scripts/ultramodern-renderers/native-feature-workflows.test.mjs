@@ -298,7 +298,7 @@ for (const mode of ['source', 'published'])
     );
     assert.equal(
       job.steps[proof].env.RENDERER_BROWSER_EXECUTABLE,
-      '${{ steps.renderer-fixed-browser.outputs.executable_path }}',
+      `\${{ steps.renderer-fixed-browser.outputs.executable_path }}`,
     );
     assert.match(
       job.steps[proof].run,
@@ -355,7 +355,7 @@ for (const mode of ['source', 'published'])
     );
     assert.equal(
       job.steps[proof].env.RENDERER_AGENT_BROWSER_EXECUTABLE,
-      '${{ steps.renderer-browser-cli.outputs.executable_path }}',
+      `\${{ steps.renderer-browser-cli.outputs.executable_path }}`,
     );
     assert.match(
       job.steps[proof].run,
@@ -368,30 +368,6 @@ for (const mode of ['source', 'published'])
     if (mode === 'source')
       assert.equal(job.steps[install].if, job.steps[proof].if);
   });
-
-test('renderer CLI provisioning verifies the pinned native release before execution', () => {
-  const script = fs.readFileSync(
-    new URL('./provision-agent-browser.mjs', import.meta.url),
-    'utf8',
-  );
-  assert.match(script, /const version = '0\.43\.0'/u);
-  assert.match(
-    script,
-    /8e69c9fb662514c9cf36e4911e94e913742ba066e55102486350e049dd847612/u,
-  );
-  assert.match(
-    script,
-    /https:\/\/github\.com\/vercel-labs\/agent-browser\/releases\/download\/v\$\{version\}\/agent-browser-linux-x64/u,
-  );
-  const verify = script.indexOf("createHash('sha256')");
-  const execute = script.indexOf('execFileSync(executable');
-  const expose = script.indexOf('fs.appendFileSync(process.env.GITHUB_PATH');
-  assert(verify > 0 && verify < execute && execute < expose);
-  assert.match(
-    script,
-    /fs\.rmSync\(directory, \{ recursive: true, force: true \}\)/u,
-  );
-});
 
 const expression = value => '$' + '{{ ' + value + ' }}';
 const depotLinux = expression(

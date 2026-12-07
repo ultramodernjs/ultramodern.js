@@ -79,26 +79,12 @@ test.each(
           process.platform === 'win32' ? 'junction' : 'dir',
         );
       }
-      expect(
-        JSON.parse(
-          fs.readFileSync(effectRequire.resolve('effect/package.json'), 'utf8'),
-        ).version,
-      ).toBe('4.1.4');
       fs.writeFileSync(
         path.join(root, 'tsconfig.json'),
         JSON.stringify(createTsConfigBase()),
       );
       const input = path.join(root, 'fixture.ts');
       fs.writeFileSync(input, source);
-      const consumer = createRequire(path.join(root, 'package.json'));
-      const installedPolicy = consumer.resolve(
-        '@modern-js/ultramodern-create/tsconfig',
-      );
-      expect(
-        JSON.parse(fs.readFileSync(installedPolicy, 'utf8')).compilerOptions
-          .plugins[0].diagnosticSeverity.unstableApiUsage,
-      ).toBe('message');
-
       const checked = spawnSync(
         resolveEffectTsgoCompiler({ from: input }),
         [

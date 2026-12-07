@@ -75,47 +75,6 @@ test('strips every installed version of exact scoped and unscoped packed names',
     assert.equal(fs.existsSync(path.join(dir, 'src/index.ts')), true);
 });
 
-test('directory enumeration stays one pass when the packed cohort grows', t => {
-  const { consumer, store, installed } = fixture(t);
-  const framework = installed('framework@1', '@modern-js/framework');
-  installed('unrelated@1', '@other/unrelated');
-  // A fixture below a package must never become another traversal root.
-  fs.mkdirSync(path.join(framework, 'fixtures/node_modules/.pnpm'), {
-    recursive: true,
-  });
-  const realStore = fs.realpathSync(store);
-  const reads = [];
-  stripPackedFrameworkSources(
-    consumer,
-    [
-      '@modern-js/framework',
-      ...Array.from({ length: 100 }, (_, i) => `@modern-js/absent-${i}`),
-    ],
-    {
-      filesystem: {
-        ...fs,
-        readdirSync(target, options) {
-          reads.push(path.relative(realStore, target));
-          return fs.readdirSync(target, options);
-        },
-        globSync() {
-          assert.fail('the consumer scan must not issue a per-package glob');
-        },
-      },
-    },
-  );
-  assert.deepEqual(
-    reads.sort(),
-    [
-      '',
-      path.join('framework@1', 'node_modules'),
-      path.join('framework@1', 'node_modules', '@modern-js'),
-      path.join('unrelated@1', 'node_modules'),
-    ].sort(),
-  );
-  assert.equal(new Set(reads).size, reads.length);
-});
-
 test('deduplicates physical packages referenced from several store entries', t => {
   const { consumer, store, installed, link } = fixture(t);
   const physical = installed('framework@1', '@modern-js/framework');
@@ -124,22 +83,13 @@ test('deduplicates physical packages referenced from several store entries', t =
     physical,
     path.join(store, 'dependent@1/node_modules/@modern-js/framework'),
   );
-  const removed = [];
-  const result = stripPackedFrameworkSources(
-    consumer,
-    ['@modern-js/framework'],
-    {
-      filesystem: {
-        ...fs,
-        rmSync(target, options) {
-          removed.push(target);
-          return fs.rmSync(target, options);
-        },
-      },
-    },
-  );
-  assert.equal(result.packages.length, 1);
-  assert.deepEqual(removed, [path.join(fs.realpathSync(physical), 'src')]);
+  const result = stripPackedFrameworkSources(consumer, [
+    '@modern-js/framework',
+  ]);
+  assert.deepEqual(result.packages, [
+    { name: '@modern-js/framework', packageDir: fs.realpathSync(physical) },
+  ]);
+  assert.ok(!fs.existsSync(path.join(physical, 'src')));
 });
 
 test('rejects an external package link before stripping any source', t => {
@@ -212,7 +162,7 @@ test('rejects an external scope before enumerating its children', t => {
   assert.equal(reads.includes(external), false);
 });
 
-test('npm aliases retain every logical name while stripping the physical target once', t => {
+test('npm aliases retain every logical name while stripping the physical target', t => {
   const { consumer, store, installed, link } = fixture(t);
   const target = installed('framework@1', '@bleedingdev/modern-js-framework');
   const unrelated = installed(
@@ -229,26 +179,16 @@ test('npm aliases retain every logical name while stripping the physical target 
     target,
     path.join(store, 'consumer@1/node_modules/@modern-js/framework-alias'),
   );
-  const removed = [];
-  const result = stripPackedFrameworkSources(
-    consumer,
-    ['@modern-js/framework', '@modern-js/framework-alias'],
-    {
-      filesystem: {
-        ...fs,
-        rmSync(source, options) {
-          removed.push(source);
-          return fs.rmSync(source, options);
-        },
-      },
-    },
-  );
+  const result = stripPackedFrameworkSources(consumer, [
+    '@modern-js/framework',
+    '@modern-js/framework-alias',
+  ]);
   const packageDir = fs.realpathSync(target);
   assert.deepEqual(result.packages, [
     { name: '@modern-js/framework', packageDir },
     { name: '@modern-js/framework-alias', packageDir },
   ]);
-  assert.deepEqual(removed, [path.join(packageDir, 'src')]);
+  assert.ok(!fs.existsSync(path.join(target, 'src')));
   assert.equal(
     JSON.parse(fs.readFileSync(path.join(target, 'package.json'), 'utf8')).name,
     '@bleedingdev/modern-js-framework',

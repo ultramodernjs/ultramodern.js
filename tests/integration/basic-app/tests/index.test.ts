@@ -33,7 +33,6 @@ describe('test dev', () => {
     await browser.close();
   });
   test(`should render page correctly`, async () => {
-    const errors = [];
     await page.goto(`http://localhost:${appPort}`, {
       waitUntil: ['networkidle0'],
     });
@@ -41,7 +40,6 @@ describe('test dev', () => {
     const root = await page.$('.description');
     const targetText = await page.evaluate(el => el?.textContent, root);
     expect(targetText?.trim()).toEqual('Get started by editing src/App.tsx');
-    expect(errors.length).toEqual(0);
   });
 
   test('should load env variables correctly in development', async () => {
@@ -100,14 +98,13 @@ describe('test build', () => {
     delete process.env.DEBUG;
   });
 
-  test(`should get right alias build!`, async () => {
-    expect(buildRes.code === 0).toBe(true);
+  test(`emits route metadata and entry HTML`, async () => {
+    expect(buildRes.code).toBe(0);
     expect(existsSync('route.json')).toBe(true);
     expect(existsSync('html/index/index.html')).toBe(true);
   });
 
   test('should visit page correctly', async () => {
-    expect(buildRes.code === 0).toBe(true);
     await page.goto(`${host}:${port}`);
 
     const description = await page.$('.description');

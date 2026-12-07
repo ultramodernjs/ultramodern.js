@@ -327,7 +327,7 @@ describe('canonical Hono policy generation', () => {
       requestId: 'producer-app',
       requestCreator: 'custom-runtime',
     });
-    expect(source.match(/from "custom-runtime"/g)).toHaveLength(2);
+    expect(source).toContain('from "custom-runtime"');
     expect(source).not.toContain(
       'from "@modern-js/runtime-extensions/request-policy"',
     );

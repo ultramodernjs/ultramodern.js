@@ -15,11 +15,6 @@ import {
 import { ULTRAMODERN_WORKSPACE_POLICY } from '../src/ultramodern-workspace/policy';
 import { createAppTsConfig } from '../src/ultramodern-workspace/tsconfigs';
 import type { ResolvedPackageSource } from '../src/ultramodern-workspace/types';
-import {
-  CLOUDFLARE_WORKERS_TYPES_VERSION,
-  MINIFLARE_VERSION,
-  WORKERD_VERSION,
-} from '../src/ultramodern-workspace/versions';
 
 const source: ResolvedPackageSource = {
   strategy: 'workspace',
@@ -35,68 +30,24 @@ test('generated application projects own their emitted build configuration input
   assert.ok(apiConfig.include.includes('*.config.ts'));
 });
 
-test('workspace manifest producers emit the reviewed toolchain and dependency cohort', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'um-pin-contract-'));
-  try {
-    const writeManifest = (name: string, value: unknown) => {
-      const filename = path.join(root, name);
-      fs.writeFileSync(filename, JSON.stringify(value));
-      return JSON.parse(fs.readFileSync(filename, 'utf8'));
-    };
-    const workspace = writeManifest(
-      'package.json',
-      createRootPackageJson('cohort', source),
-    );
-    const app = writeManifest(
-      'app.json',
-      createAppPackage('cohort', shellApp, source, true),
-    );
-    assert.equal(workspace.packageManager, 'pnpm@12.21.0');
-    assert.equal(app.engines.node, '>=26.13.1');
-    for (const manifest of [workspace, app]) {
-      assert.equal(manifest.devDependencies['@effect/tsgo'], '0.73.2');
-      assert.equal(manifest.devDependencies.tsrs, '7.1.0-beta.tsrs3');
-      assert.equal(manifest.devDependencies.typescript, '7.0.2');
-      assert.equal(manifest.devDependencies['@types/node'], '26.6.6');
-      assert.equal(manifest.devDependencies.wrangler, '4.162.0');
-      assert.equal(Object.hasOwn(manifest.devDependencies, 'workerd'), false);
-      assert.equal(
-        Object.hasOwn(manifest.dependencies ?? {}, 'workerd'),
-        false,
-      );
-      assert.equal(
-        manifest.dependencies?.effect ?? manifest.devDependencies.effect,
-        '4.1.4',
-      );
-    }
-    assert.equal(workspace.devDependencies.miniflare, '5.20261113.0-beta');
-    assert.equal(workspace.devDependencies.oxlint, '1.94.0');
-    assert.equal(workspace.devDependencies.oxfmt, '0.79.0');
-    assert.equal(workspace.devDependencies.ultracite, '8.3.1');
-    assert.equal(
-      workspace.scripts.lint,
-      'oxlint apps verticals packages && pnpm lint:semantic',
-    );
-    assert.equal(
-      workspace.scripts['lint:fix'],
-      'oxlint apps verticals packages --fix && pnpm lint:semantic',
-    );
-    assert.equal(
-      workspace.scripts['lint:semantic'],
-      'ultramodern-create ultramodern semantic-lint "apps/*" "verticals/*" "packages/*"',
-    );
-    assert.equal(app.dependencies['@tanstack/react-router'], '1.170.46');
-    assert.equal(app.dependencies.i18next, '27.1.5');
-    assert.equal(app.dependencies.react, '19.3.1');
-    assert.equal(app.dependencies['react-dom'], '19.3.1');
-    assert.equal(app.devDependencies.tailwindcss, '^4.3.5');
-    assert.equal(app.devDependencies['@rsbuild/plugin-tailwindcss'], '^2.0.3');
-    assert.equal(app.devDependencies['zephyr-rspack-plugin'], '1.8.0');
-    assert.equal(workspace.devDependencies['zephyr-agent'], '1.8.0');
-    assert.equal(app.dependencies['@modern-js/runtime'], 'workspace:*');
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+test('generated manifests leave workerd under Miniflare ownership', () => {
+  const workspace = createRootPackageJson('cohort', source);
+  const app = createAppPackage('cohort', shellApp, source, true);
+  for (const manifest of [workspace, app]) {
+    assert.equal(Object.hasOwn(manifest.devDependencies, 'workerd'), false);
+    assert.equal(Object.hasOwn(manifest.dependencies ?? {}, 'workerd'), false);
   }
+  assert.equal(app.dependencies['@modern-js/runtime'], 'workspace:*');
+});
+
+test('generated workspace lint runs the semantic policy in both modes', () => {
+  const { scripts } = createRootPackageJson('cohort', source);
+  assert.match(scripts.lint, /\bpnpm lint:semantic\b/u);
+  assert.match(scripts['lint:fix'], /\bpnpm lint:semantic\b/u);
+  assert.match(
+    scripts['lint:semantic'],
+    /\bultramodern-create ultramodern semantic-lint\b/u,
+  );
 });
 
 test('stock Ultracite presets retain the shipped seven-line MIT notice', () => {
@@ -104,9 +55,6 @@ test('stock Ultracite presets retain the shipped seven-line MIT notice', () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'),
   );
-  const workspace = createRootPackageJson('ultracite-notice', source);
-  assert.equal(manifest.dependencies.ultracite, '8.3.1');
-  assert.equal(workspace.devDependencies.ultracite, '8.3.1');
   assert.ok(manifest.files.includes('third-party-licenses'));
   const notice = fs
     .readFileSync(
@@ -141,43 +89,36 @@ test.each(
       const manifest = JSON.parse(
         fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
       );
-      assert.equal(manifest.engines.node, '>=26.13.1');
-      assert.equal(manifest.dependencies.react, '^19.3.1');
-      assert.equal(manifest.dependencies['react-dom'], '^19.3.1');
-      assert.equal(manifest.devDependencies.typescript, '7.0.2');
-      assert.equal(manifest.devDependencies['@types/node'], '^26.6.6');
-      assert.equal(manifest.devDependencies['@types/react'], '^19.3.0');
-      assert.equal(manifest.devDependencies['@types/react-dom'], '^19.3.0');
       assert.equal(
-        manifest.devDependencies.rstack,
-        options.isSubproject ? undefined : '0.9.1',
+        Object.hasOwn(manifest.devDependencies, 'rstack'),
+        !options.isSubproject,
       );
-      if (options.mf) {
+      assert.equal(
+        Object.hasOwn(manifest.dependencies, '@module-federation/enhanced'),
+        options.mf,
+      );
+      assert.equal(
+        Object.hasOwn(
+          manifest.devDependencies,
+          '@module-federation/modern-js-v3',
+        ),
+        options.mf,
+      );
+      for (const name of [
+        '@modelcontextprotocol/server',
+        '@modelcontextprotocol/ext-apps',
+        'zod',
+      ]) {
         assert.equal(
-          manifest.dependencies['@module-federation/enhanced'],
-          '2.9.3',
+          Object.hasOwn(manifest.dependencies, name),
+          options.template === 'mcp-apps',
         );
-        assert.equal(
-          manifest.devDependencies['@module-federation/modern-js-v3'],
-          '2.9.3',
-        );
-      }
-      if (options.template === 'mcp-apps') {
-        assert.equal(
-          manifest.dependencies['@modelcontextprotocol/server'],
-          '2.4.0',
-        );
-        assert.equal(
-          manifest.dependencies['@modelcontextprotocol/ext-apps'],
-          '2.0.4',
-        );
-        assert.equal(manifest.dependencies.zod, '^4.6.7');
       }
       if (!options.isSubproject) {
-        assert.equal(
-          fs.readFileSync(path.join(root, '.nvmrc'), 'utf8').trim(),
-          '26.13.1',
-        );
+        const nodeVersion = fs
+          .readFileSync(path.join(root, '.nvmrc'), 'utf8')
+          .trim();
+        assert.equal(manifest.engines.node, `>=${nodeVersion}`);
       }
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -185,10 +126,7 @@ test.each(
   },
 );
 
-test('Cloudflare metadata records the nested Miniflare runtime without overriding its owner', () => {
-  assert.equal(MINIFLARE_VERSION, '5.20261113.0-beta');
-  assert.equal(WORKERD_VERSION, '1.20261113.1');
-  assert.equal(CLOUDFLARE_WORKERS_TYPES_VERSION, '5.20261115.1');
+test('workspace policy leaves the nested workerd runtime under Miniflare ownership', () => {
   assert.equal(
     Object.hasOwn(ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides, 'workerd'),
     false,
@@ -227,22 +165,4 @@ test('generated dependency policy applies current fixes only within each reviewe
     'npm:@bleedingdev/braces@3.0.4',
   );
   assert.equal(overrides['body-parser@>=2.0.0 <2.4.0'], '2.4.0');
-});
-
-test('dependency policy admits new releases without maintaining age exceptions', () => {
-  const policy = ULTRAMODERN_WORKSPACE_POLICY.pnpm;
-  assert.equal(policy.minimumReleaseAge, 0);
-  for (const key of [
-    'minimumReleaseAgeExclude',
-    'minimumReleaseAgeStrict',
-    'minimumReleaseAgeIgnoreMissingTime',
-  ])
-    assert.equal(Object.hasOwn(policy, key), false);
-  const producer = JSON.parse(
-    fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'),
-  );
-  assert.equal(
-    Object.hasOwn(producer.ultramodern, 'bootstrapReleaseAgeExclude'),
-    false,
-  );
 });

@@ -1,4 +1,3 @@
-import { isVersionAtLeast18 } from '@modern-js/utils';
 import path, { join } from 'path';
 import {
   getPort,
@@ -31,10 +30,6 @@ describe('RSC serve HTML closing tags', () => {
   let appPort: number;
 
   beforeAll(async () => {
-    if (!isVersionAtLeast18()) {
-      return;
-    }
-
     const appDir = join(fixtureDir, 'rsc-closing-tags');
     appPort = await getPort();
     const buildRes = await modernBuild(appDir);
@@ -51,11 +46,6 @@ describe('RSC serve HTML closing tags', () => {
   });
 
   test('modern serve should end the response with body and html closing tags', async () => {
-    if (!isVersionAtLeast18()) {
-      expect(true).toBe(true);
-      return;
-    }
-
     const res = await fetch(`http://127.0.0.1:${appPort}`);
     const html = await res.text();
 
@@ -72,10 +62,6 @@ describe('RSC dev HTML closing tags', () => {
   let appPort: number;
 
   beforeAll(async () => {
-    if (!isVersionAtLeast18()) {
-      return;
-    }
-
     const appDir = join(fixtureDir, 'rsc-closing-tags');
     appPort = await getPort();
     app = await launchApp(appDir, appPort);
@@ -88,11 +74,6 @@ describe('RSC dev HTML closing tags', () => {
   });
 
   test('modern dev should not duplicate body and html closing tags', async () => {
-    if (!isVersionAtLeast18()) {
-      expect(true).toBe(true);
-      return;
-    }
-
     const res = await fetch(`http://127.0.0.1:${appPort}`);
     const html = await res.text();
 

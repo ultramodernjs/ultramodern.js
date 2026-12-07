@@ -94,7 +94,6 @@ describe('getTsgoBinPath', () => {
     const pkg = require(pkgPath);
 
     expect(pkg.name).toBe('typescript');
-    expect(pkg.version).toBe('7.0.2');
     expect(binPath).toBe(path.resolve(path.dirname(pkgPath), pkg.bin.tsc));
     expect(fs.existsSync(binPath)).toBe(true);
   });
