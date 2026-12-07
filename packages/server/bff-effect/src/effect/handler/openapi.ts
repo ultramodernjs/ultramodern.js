@@ -40,6 +40,6 @@ export function createOpenApiLayer(
   return HttpRouter.add(
     'GET',
     openApiOptions.path,
-    HttpServerResponse.jsonUnsafe(OpenApi.fromApi(api as HttpApi.Top)),
+    (api as HttpApi.Top).pipe(OpenApi.fromApi, HttpServerResponse.jsonUnsafe),
   );
 }
