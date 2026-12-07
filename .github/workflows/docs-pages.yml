@@ -53,7 +53,7 @@ jobs:
 
   qualify:
     if: github.ref == 'refs/heads/main-ultramodern'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 95
     permissions:
       actions: read
