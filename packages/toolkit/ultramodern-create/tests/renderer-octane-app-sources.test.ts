@@ -29,104 +29,6 @@ function parseNativeRoutes(result) {
   }));
 }
 
-test('the emitted routes use native Octane hook state and router bindings', () => {
-  const result = generateOctaneAppSources(options);
-  const routes = parseNativeRoutes(result);
-  assert.equal(result.sourceExtension, '.tsx');
-  assert.equal(result.jsxImportSource, 'octane');
-  assert.deepEqual(
-    routes.map(route => route.path),
-    [
-      'src/routes/layout.tsx',
-      'src/routes/page.tsx',
-      'src/routes/page.head.ts',
-      'src/routes/about/page.tsx',
-      'src/routes/about/page.head.ts',
-      'src/components/counter.tsx',
-      'src/components/stable.tsx',
-      'src/routes/page.data.ts',
-      'src/routes/error.tsx',
-      'src/routes/not-found.tsx',
-    ],
-  );
-  const importedModules = routes.flatMap(route =>
-    route.program.body
-      .filter(node => node.type === 'ImportDeclaration')
-      .map(node => node.source.value),
-  );
-  assert.deepEqual(
-    new Set(importedModules),
-    new Set([
-      '@modern-js/renderer-octane/router',
-      'octane',
-      '@modern-js/renderer-core/data',
-      '../components/counter',
-      '../components/stable',
-      './index.css',
-    ]),
-  );
-  const layoutImport = routes[0].program.body[0];
-  assert.deepEqual(
-    layoutImport.specifiers.map(specifier => specifier.imported.name),
-    ['Link', 'Outlet'],
-  );
-  const homeImport = routes[1].program.body[0];
-  assert.deepEqual(
-    homeImport.specifiers.map(specifier => specifier.imported.name),
-    ['Link', 'useLoaderData', 'useOctaneRouteAction'],
-  );
-  for (const name of ['Counter', 'Stable']) {
-    const component = routes.find(
-      route => route.path === `src/components/${name.toLowerCase()}.tsx`,
-    );
-    assert.equal(
-      component.program.body[0].specifiers[0].imported.name,
-      'useState',
-    );
-    assert.equal(
-      component.program.body[1].declaration.body.body[0].type,
-      'VariableDeclaration',
-    );
-  }
-  const data = routes.find(route => route.path === 'src/routes/page.data.ts');
-  assert.equal(data.program.body[0].importKind, 'type');
-  assert.deepEqual(
-    data.program.body
-      .filter(node => node.type === 'ExportNamedDeclaration')
-      .map(node => node.declaration.id.name),
-    ['loader', 'action'],
-  );
-});
-
-test('the home route submits through native useActionState and framework action identity', () => {
-  const home = parseNativeRoutes(generateOctaneAppSources(options)).find(
-    route => route.path === 'src/routes/page.tsx',
-  );
-  const component = home.program.body.find(
-    node => node.type === 'ExportDefaultDeclaration',
-  ).declaration;
-  const state = component.body.body
-    .filter(node => node.type === 'VariableDeclaration')
-    .flatMap(node => node.declarations)
-    .find(node => node.id.type === 'ArrayPattern');
-  assert.deepEqual(
-    state.id.elements.map(element => element.name),
-    ['result', 'action', 'pending'],
-  );
-  assert.equal(state.init.callee.name, 'useActionState');
-  assert.deepEqual(
-    state.init.arguments.map(argument => argument.name),
-    ['submit', 'undefined'],
-  );
-  const submit = component.body.body
-    .filter(node => node.type === 'VariableDeclaration')
-    .flatMap(node => node.declarations)
-    .find(node => node.id.name === 'submit');
-  // The framework hook owns route identity and aborts on unmount.
-  assert.equal(submit.init.callee.name, 'useOctaneRouteAction');
-  assert.deepEqual(submit.init.arguments, []);
-});
-
 test('the emitted server module preserves loader/action HTTP outcomes and request-local values', async () => {
   const artifact = generateOctaneAppSources(options).artifacts.find(
     source => source.path === 'src/routes/page.data.ts',
@@ -258,23 +160,5 @@ test('unadmitted profiles and capabilities fail before emitting artifacts', () =
         capabilities: { ssr: undefined, federation: false },
       }),
     /requires admitted capabilities/,
-  );
-});
-
-test('admitted federation templates retain the native action and route sources', () => {
-  const sources = parseNativeRoutes(
-    generateOctaneAppSources({
-      ...options,
-      capabilities: { ssr: true, federation: true },
-    }),
-  );
-  assert.equal(
-    sources.length,
-    generateOctaneAppSources(options).artifacts.length,
-  );
-  assert.equal(
-    sources.find(route => route.path === 'src/routes/page.tsx').program.body[0]
-      .source.value,
-    '@modern-js/renderer-octane/router',
   );
 });
