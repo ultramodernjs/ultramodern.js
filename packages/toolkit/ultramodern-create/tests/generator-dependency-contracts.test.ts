@@ -57,7 +57,7 @@ test('workspace manifest producers emit the reviewed toolchain and dependency co
       assert.equal(manifest.devDependencies['@effect/tsgo'], '0.73.2');
       assert.equal(manifest.devDependencies.tsrs, '7.1.0-beta.tsrs3');
       assert.equal(manifest.devDependencies.typescript, '7.0.2');
-      assert.equal(manifest.devDependencies['@types/node'], '26.6.6');
+      assert.equal(manifest.devDependencies['@types/node'], '26.6.11');
       assert.equal(manifest.devDependencies.wrangler, '4.162.0');
       assert.equal(Object.hasOwn(manifest.devDependencies, 'workerd'), false);
       assert.equal(
@@ -70,9 +70,9 @@ test('workspace manifest producers emit the reviewed toolchain and dependency co
       );
     }
     assert.equal(workspace.devDependencies.miniflare, '5.20261113.0-beta');
-    assert.equal(workspace.devDependencies.oxlint, '1.94.0');
-    assert.equal(workspace.devDependencies.oxfmt, '0.79.0');
-    assert.equal(workspace.devDependencies.ultracite, '8.3.1');
+    assert.equal(workspace.devDependencies.oxlint, '1.97.0');
+    assert.equal(workspace.devDependencies.oxfmt, '0.82.0');
+    assert.equal(workspace.devDependencies.ultracite, '8.3.2');
     assert.equal(
       workspace.scripts.lint,
       'oxlint apps verticals packages && pnpm lint:semantic',
@@ -86,13 +86,13 @@ test('workspace manifest producers emit the reviewed toolchain and dependency co
       'ultramodern-create ultramodern semantic-lint "apps/*" "verticals/*" "packages/*"',
     );
     assert.equal(app.dependencies['@tanstack/react-router'], '1.170.46');
-    assert.equal(app.dependencies.i18next, '27.1.5');
+    assert.equal(app.dependencies.i18next, '27.2.11');
     assert.equal(app.dependencies.react, '19.3.1');
     assert.equal(app.dependencies['react-dom'], '19.3.1');
     assert.equal(app.devDependencies.tailwindcss, '^4.3.5');
-    assert.equal(app.devDependencies['@rsbuild/plugin-tailwindcss'], '^2.0.3');
-    assert.equal(app.devDependencies['zephyr-rspack-plugin'], '1.8.0');
-    assert.equal(workspace.devDependencies['zephyr-agent'], '1.8.0');
+    assert.equal(app.devDependencies['@rsbuild/plugin-tailwindcss'], '^2.0.4');
+    assert.equal(app.devDependencies['zephyr-rspack-plugin'], '1.10.0');
+    assert.equal(workspace.devDependencies['zephyr-agent'], '1.10.0');
     assert.equal(app.dependencies['@modern-js/runtime'], 'workspace:*');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -105,8 +105,8 @@ test('stock Ultracite presets retain the shipped seven-line MIT notice', () => {
     fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'),
   );
   const workspace = createRootPackageJson('ultracite-notice', source);
-  assert.equal(manifest.dependencies.ultracite, '8.3.1');
-  assert.equal(workspace.devDependencies.ultracite, '8.3.1');
+  assert.equal(manifest.dependencies.ultracite, '8.3.2');
+  assert.equal(workspace.devDependencies.ultracite, '8.3.2');
   assert.ok(manifest.files.includes('third-party-licenses'));
   const notice = fs
     .readFileSync(
@@ -145,8 +145,8 @@ test.each(
       assert.equal(manifest.dependencies.react, '^19.3.1');
       assert.equal(manifest.dependencies['react-dom'], '^19.3.1');
       assert.equal(manifest.devDependencies.typescript, '7.0.2');
-      assert.equal(manifest.devDependencies['@types/node'], '^26.6.6');
-      assert.equal(manifest.devDependencies['@types/react'], '^19.3.0');
+      assert.equal(manifest.devDependencies['@types/node'], '^26.6.11');
+      assert.equal(manifest.devDependencies['@types/react'], '^19.3.3');
       assert.equal(manifest.devDependencies['@types/react-dom'], '^19.3.0');
       assert.equal(
         manifest.devDependencies.rstack,
@@ -198,8 +198,8 @@ test('Cloudflare metadata records the nested Miniflare runtime without overridin
 test('generated dependency policy applies current fixes only within each reviewed major', () => {
   const overrides = ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides;
   for (const [selector, target] of Object.entries({
-    '@rspack/core@>=2.3.2 <2.4.0': '2.3.6',
-    '@rsbuild/core@>=2.3.3 <2.4.0': '2.3.2',
+    '@rspack/core@>=2.3.2 <2.3.6': '2.3.6',
+    '@rsbuild/core@>=2.3.2 <2.3.8': '2.3.8',
     'axios@>=1.0.0 <1.22.0': '1.22.0',
     'brace-expansion@>=5.0.0 <5.1.2': '5.1.2',
     'tar@>=7.0.0 <7.5.24': '7.5.24',

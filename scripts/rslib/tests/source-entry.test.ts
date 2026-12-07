@@ -25,6 +25,9 @@ function createFixtureBuildConfig(outputRoot: string): RslibConfig {
 
   return {
     ...rslibConfig,
+    performance: {
+      buildCache: { cacheDirectory: path.join(outputRoot, '.rspack-cache') },
+    },
     lib: rslibConfig.lib?.map(libConfig => ({
       ...libConfig,
       dts:

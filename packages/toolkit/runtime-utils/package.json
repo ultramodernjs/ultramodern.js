@@ -168,7 +168,7 @@
     "@modern-js/types": "workspace:*",
     "@modern-js/utils": "workspace:*",
     "@swc/helpers": "^0.5.24",
-    "lru-cache": "^11.5.3"
+    "lru-cache": "^11.5.4"
   },
   "peerDependencies": {
     "react": "^19.3.1",
@@ -188,12 +188,12 @@
   },
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
-    "@rslib/core": "1.0.7",
+    "@rslib/core": "1.1.1",
     "@scripts/rstest-config": "workspace:*",
     "@types/ioredis-mock": "https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-bea0d22f405070b9beccba0cf6f1a7b3d5767784-44174451205-1/types-ioredis-mock-8.2.8.tgz",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "happy-dom": "^21.0.4",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.1.1",
     "ioredis-mock": "https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-bea0d22f405070b9beccba0cf6f1a7b3d5767784-44174451205-1/ioredis-mock-8.13.1.tgz",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

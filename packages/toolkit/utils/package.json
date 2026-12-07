@@ -234,7 +234,7 @@
   },
   "dependencies": {
     "@swc/helpers": "^0.5.24",
-    "caniuse-lite": "^1.0.30001826",
+    "caniuse-lite": "^1.0.30001832",
     "dotenv": "18.0.10",
     "import-meta-resolve": "^4.2.0",
     "lodash": "^4.18.1",
@@ -244,9 +244,9 @@
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
     "@modern-js/types": "workspace:*",
-    "@rslib/core": "1.0.7",
+    "@rslib/core": "1.1.1",
     "@scripts/rstest-config": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "happy-dom": "^21.0.4",
     "rxjs": "7.8.2"
   },

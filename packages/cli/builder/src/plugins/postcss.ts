@@ -55,27 +55,18 @@ export const pluginPostcss = (
       }
 
       // only web target provides CSS outputs, so we can ignore other target
-      const cssSupport = getCssSupport(config.output.overrideBrowserslist!);
+      const browserslist = config.output.overrideBrowserslist!;
+      const cssSupport = getCssSupport(browserslist);
       const enableExtractCSS = !config.output?.injectStyles;
 
       const enableCssMinify = !enableExtractCSS && isProd();
 
       const cssnanoOptions: Options = {
-        preset: [
-          'default',
-          {
-            // merge longhand will break safe-area-inset-top, so disable it
-            // https://github.com/cssnano/cssnano/issues/803
-            // https://github.com/cssnano/cssnano/issues/967
-            mergeLonghand: false,
-            /**
-             * normalizeUrl will transform relative url from `./assets/img.svg` to `assets/img.svg`.
-             * It may break the behavior of webpack resolver while using style-loader.
-             * So disable it while `output.injectStyles = true`
-             */
-            normalizeUrl: false,
-          },
-        ],
+        // v10 combines longhand, duplicate and rule merging. Keep longhands
+        // intact for safe-area-inset-top (cssnano #803, #967).
+        // Keep ./ URLs intact for injected styles and their resolver.
+        disable: ['merge', 'normalizeUrl'],
+        browserslist: { query: browserslist },
       };
 
       const plugins = await Promise.all([
@@ -105,7 +96,7 @@ export const pluginPostcss = (
               applyOptionsChain(
                 {
                   flexbox: 'no-2009',
-                  overrideBrowserslist: config.output.overrideBrowserslist!,
+                  overrideBrowserslist: browserslist,
                 },
                 autoprefixer,
               ),

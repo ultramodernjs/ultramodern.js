@@ -114,3 +114,28 @@ test('Oxlint prints plugin crashes instead of an empty unix-format warning', () 
     expect(output).toMatch(/fixture\.tsx/u);
     expect(output).not.toMatch(/:0:0: {2}\[Warning\]/u);
   }));
+
+test('Oxlint ignores generated and declaration files without reading nested configs', () =>
+  withFixture(root => {
+    fs.mkdirSync(path.join(root, 'src/dist'));
+    fs.writeFileSync(path.join(root, 'src/dist/broken.ts'), 'const =');
+    fs.writeFileSync(path.join(root, 'src/broken.d.ts'), 'const =');
+    fs.writeFileSync(path.join(root, 'src/.oxlintrc.json'), 'invalid config');
+    const run = () =>
+      runOxlintRules({
+        cwd: root,
+        targets: ['src', 'missing'],
+        rules: { 'ultramodern/no-literal-visible-jsx-attributes': 'error' },
+      });
+    expect(run()).toMatchObject({ exitCode: 0, stderr: '' });
+
+    fs.writeFileSync(
+      path.join(root, 'src/fixture.tsx'),
+      'export const View = () => <input placeholder="Visible copy" />;',
+    );
+    const result = run();
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout + result.stderr).toMatch(
+      /no-literal-visible-jsx-attributes/u,
+    );
+  }));

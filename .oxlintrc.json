@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["import", "jsdoc"],
+  "categories": {
+    "correctness": "off"
+  },
+  "overrides": [
+    {
+      "files": ["packages/toolkit/code-tools/src/**/*.{ts,tsx}"],
+      "rules": {
+        "import/no-cycle": "error",
+        "jsdoc/no-bad-blocks": "error"
+      }
+    }
+  ]
+}

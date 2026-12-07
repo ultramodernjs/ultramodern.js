@@ -7,7 +7,7 @@
   "typings": "src/index.ts",
   "dependencies": {
     "@modern-js/tsconfig": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "typescript": "7.0.2",
     "path-serializer": "0.8.1"
   }

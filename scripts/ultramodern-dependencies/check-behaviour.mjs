@@ -12,7 +12,7 @@ const runtimeAt = root =>
     path.join(root, 'packages/runtime/plugin-runtime/package.json'),
   );
 
-async function buildFixture(root, directory, revision) {
+async function buildFixture(root, directory) {
   // Resolve what the framework installs, not a second list of approved versions.
   const builder = createRequire(
     path.join(root, 'packages/cli/builder/package.json'),
@@ -56,6 +56,14 @@ async function buildFixture(root, directory, revision) {
         rspack: {
           resolve: { alias },
           externals: [],
+          module: {
+            rules: [
+              {
+                include: [path.join(directory, 'index.js')],
+                use: [path.join(directory, 'cache-probe-loader.cjs')],
+              },
+            ],
+          },
           plugins: [
             new ModuleFederationPlugin({
               name: 'dependency_behaviour',
@@ -84,9 +92,9 @@ async function buildFixture(root, directory, revision) {
     );
     assert.ok(entry, 'The fixture entry must be present in compiler stats.');
     assert.equal(
-      entry.built,
-      revision === 0,
-      'The warm build must restore the unchanged entry from the disk cache.',
+      fs.readFileSync(path.join(directory, 'entry-loader-runs.txt'), 'utf8'),
+      'loaded\n',
+      'The warm build must reuse the unchanged entry loader result from disk.',
     );
   } finally {
     await build.close();
@@ -104,6 +112,17 @@ export async function checkBehaviour(root) {
   const write = (file, content) =>
     fs.writeFileSync(path.join(directory, file), content);
   try {
+    write(
+      'cache-probe-loader.cjs',
+      `module.exports = function(source) {
+  this.cacheable(true);
+  require('node:fs').appendFileSync(
+    require('node:path').join(this.rootContext, 'entry-loader-runs.txt'),
+    'loaded\\n',
+  );
+  return source;
+};\n`,
+    );
     write(
       'package.json',
       JSON.stringify({
@@ -145,15 +164,11 @@ function Order() {
     );
     for (const revision of [0, 1]) {
       write('revision.js', `export default ${revision};\n`);
-      execFileSync(
-        process.execPath,
-        [script, '--build', root, directory, String(revision)],
-        {
-          env: { ...process.env, NODE_ENV: 'production' },
-          stdio: 'inherit',
-          timeout: 60_000,
-        },
-      );
+      execFileSync(process.execPath, [script, '--build', root, directory], {
+        env: { ...process.env, NODE_ENV: 'production' },
+        stdio: 'inherit',
+        timeout: 60_000,
+      });
       const result = JSON.parse(
         execFileSync(
           process.execPath,
@@ -183,11 +198,7 @@ function Order() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === script) {
   if (process.argv[2] === '--build') {
-    await buildFixture(
-      process.argv[3],
-      process.argv[4],
-      Number(process.argv[5]),
-    );
+    await buildFixture(process.argv[3], process.argv[4]);
   } else {
     await checkBehaviour(fileURLToPath(new URL('../../', import.meta.url)));
   }

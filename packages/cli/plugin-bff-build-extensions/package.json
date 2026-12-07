@@ -80,7 +80,7 @@
     "@modern-js/runtime-extensions": "workspace:*",
     "@modern-js/server-runtime-extensions": "workspace:*",
     "@modern-js/utils": "workspace:*",
-    "@swc/core": "1.16.22"
+    "@swc/core": "1.16.30"
   },
   "peerDependencies": {
     "@modern-js/app-tools": "workspace:^3.11.3",
@@ -104,10 +104,10 @@
     "@modern-js/server-core": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
     "@modern-js/types": "workspace:*",
-    "@rsbuild/core": "2.3.2",
-    "@rslib/core": "1.0.7",
+    "@rsbuild/core": "2.3.8",
+    "@rslib/core": "1.1.1",
     "@scripts/rstest-config": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "effect": "4.1.4",
     "esbuild": "^0.28.2",
     "typescript": "7.0.2",

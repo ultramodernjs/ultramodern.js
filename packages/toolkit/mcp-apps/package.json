@@ -52,7 +52,7 @@
     "typecheck": "node ../../../scripts/with-effect-tsrs.mjs --project tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@rsbuild/core": "2.3.2"
+    "@rsbuild/core": "2.3.8"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0",
@@ -72,10 +72,10 @@
   },
   "devDependencies": {
     "@module-federation/enhanced": "npm:@bleedingdev/mf-enhanced@2.9.5",
-    "@rslib/core": "1.0.7",
+    "@rslib/core": "1.1.1",
     "@scripts/rstest-config": "workspace:*",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

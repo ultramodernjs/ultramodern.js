@@ -289,20 +289,20 @@
     "@loadable/component": "5.16.7",
     "@modern-js/rslib": "workspace:*",
     "@modern-js/utils": "workspace:*",
-    "@rsbuild/core": "2.3.2",
-    "@rslib/core": "1.0.7",
+    "@rsbuild/core": "2.3.8",
+    "@rslib/core": "1.1.1",
     "@scripts/rstest-config": "workspace:*",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
-    "nock": "^15.0.6",
+    "nock": "^15.0.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "7.0.2",
-    "react-helmet-async": "3.1.0"
+    "react-helmet-async": "3.2.0"
   },
   "sideEffects": false,
   "publishConfig": {
@@ -312,7 +312,7 @@
   },
   "peerDependencies": {
     "react": "^19.3.1",
-    "react-helmet-async": "3.1.0"
+    "react-helmet-async": "3.2.0"
   },
   "peerDependenciesMeta": {
     "react": {

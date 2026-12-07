@@ -82,11 +82,11 @@
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
     "@modern-js/types": "workspace:*",
-    "@rslib/core": "1.0.7",
+    "@rslib/core": "1.1.1",
     "@scripts/rstest-config": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/qs": "^6.15.1",
-    "nock": "^15.0.6",
+    "nock": "^15.0.7",
     "typescript": "7.0.2"
   },
   "sideEffects": false,

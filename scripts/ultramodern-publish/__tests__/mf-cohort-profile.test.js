@@ -28,7 +28,7 @@ test('closed MF cohort covers all 14 exact corrected identities and singleton pr
   );
   assert.deepEqual(profile.qualificationDependencies, {
     '@rspack/core': '2.3.6',
-    webpack: '5.112.2',
+    webpack: '5.113.0',
   });
   assert.equal(profile.recipeIds.length, 14);
   assert.equal(new Set(profile.recipeIds).size, 14);

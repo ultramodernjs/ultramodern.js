@@ -28,7 +28,7 @@ export const admissionTuple = Object.freeze({
   '@rsbuild/core': '2.3.2',
   '@rspack/core': '2.3.6',
   '@babel/core': '8.1.2',
-  playwright: '1.65.1',
+  playwright: '1.65.2',
   typescript: '7.0.2',
   seroval: '1.8.5',
   'seroval-plugins': '1.8.1',

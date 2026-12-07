@@ -91,16 +91,16 @@
     "@modern-js/runtime-utils": "workspace:*",
     "@modern-js/types": "workspace:*",
     "@modern-js/utils": "workspace:*",
-    "@rsbuild/core": "2.3.2",
+    "@rsbuild/core": "2.3.8",
     "@swc/helpers": "^0.5.24",
     "jiti": "2.7.0"
   },
   "devDependencies": {
     "@modern-js/builder": "workspace:*",
     "@modern-js/rslib": "workspace:*",
-    "@rslib/core": "1.0.7",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
+    "@rslib/core": "1.1.1",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "typescript": "7.0.2"
   },
   "sideEffects": false,

@@ -6,7 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { writeFile } from '../src/ultramodern-workspace/fs-io';
+import {
+  formatGeneratedWorkspaceFiles,
+  writeFile,
+} from '../src/ultramodern-workspace/fs-io';
 
 const require = createRequire(import.meta.url);
 
@@ -192,6 +195,37 @@ test('writeFile refuses symlinked directories that escape the workspace root', (
       /outside workspace root|symlink/i,
     );
     assert.equal(fs.existsSync(escapedFile), false);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('workspace formatting leaves linked repos and generated routes untouched', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'um-format-'));
+  const root = path.join(tempRoot, 'workspace [demo]');
+  const source = 'export const   value=1\n';
+
+  try {
+    writeFile(root, 'owned.ts', source);
+    writeFile(root, 'repos/linked/source.ts', source);
+    writeFile(root, 'apps/web/routeTree.gen.ts', source);
+
+    formatGeneratedWorkspaceFiles(root);
+
+    assert.equal(
+      fs.readFileSync(path.join(root, 'owned.ts'), 'utf-8'),
+      'export const value = 1;\n',
+    );
+    for (const relativePath of [
+      'repos/linked/source.ts',
+      'apps/web/routeTree.gen.ts',
+    ]) {
+      assert.equal(
+        fs.readFileSync(path.join(root, relativePath), 'utf-8'),
+        source,
+        relativePath,
+      );
+    }
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }

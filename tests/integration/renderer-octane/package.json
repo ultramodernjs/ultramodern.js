@@ -15,7 +15,7 @@
   "devDependencies": {
     "@modern-js/ultramodern-app-tools": "workspace:*",
     "@octanejs/rspack-plugin": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-rspack-plugin-0.2.12.tgz",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "typescript": "7.0.2"
   },
   "ultramodern": {

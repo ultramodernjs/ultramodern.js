@@ -15,13 +15,13 @@ export const MODULE_FEDERATION_RUNTIME_FORK_VERSION = '2.9.5';
 export const MODULE_FEDERATION_MODERN_JS_V3_FORK_VERSION = '2.9.6';
 // Rspack 2.3.6 restores Module Federation providers on legacy cache restart.
 export const RSPACK_VERSION = '2.3.6';
-export const RSBUILD_VERSION = '2.3.2';
-export const ZEPHYR_RSPACK_PLUGIN_VERSION = '1.8.0';
-export const ZEPHYR_AGENT_VERSION = '1.8.0';
+export const RSBUILD_VERSION = '2.3.8';
+export const ZEPHYR_RSPACK_PLUGIN_VERSION = '1.10.0';
+export const ZEPHYR_AGENT_VERSION = '1.10.0';
 export const WRANGLER_VERSION = '4.162.0';
 export const CLOUDFLARE_COMPATIBILITY_DATE = '2026-06-02';
 export const TAILWIND_VERSION = '4.3.5';
-export const RSBUILD_PLUGIN_TAILWINDCSS_VERSION = '2.0.3';
+export const RSBUILD_PLUGIN_TAILWINDCSS_VERSION = '2.0.4';
 // FORK: upstream Modern.js has no Effect lane at all. `EFFECT_VERSION` is the
 // single source of truth for the fork's lockstep Effect cohort — moving it
 // requires moving the exact `effect` and `@effect/opentelemetry` peer and
@@ -39,11 +39,11 @@ export const COMPILER_TRUST_EXCEPTIONS = Object.freeze([
 // TypeScript revision embedded in tsrs.
 export const TYPESCRIPT_STABLE_VERSION = '7.0.2';
 export const TYPESCRIPT_VERSION = TYPESCRIPT_STABLE_VERSION;
-export const OXLINT_VERSION = '1.94.0';
-export const OXFMT_VERSION = '0.79.0';
-export const ULTRACITE_VERSION = '8.3.1';
+export const OXLINT_VERSION = '1.97.0';
+export const OXFMT_VERSION = '0.82.0';
+export const ULTRACITE_VERSION = '8.3.2';
 export const LEFTHOOK_VERSION = '2.2.2';
-export const I18NEXT_VERSION = '27.1.5';
+export const I18NEXT_VERSION = '27.2.11';
 export const MODULE_FEDERATION_NODE_VERSION = '2.7.53';
 // Wrangler owns this exact Miniflare release, not the older npm latest tag.
 export const MINIFLARE_VERSION = '5.20261113.0-beta';
@@ -58,8 +58,8 @@ export const NODE_FETCH_VERSION = '3.3.2';
 // never float; the cohort advances centrally as an exact bump.
 export const REACT_VERSION = '19.3.1';
 export const REACT_DOM_VERSION = '19.3.1';
-export const TYPES_NODE_VERSION = '26.6.6';
-export const TYPES_REACT_VERSION = '19.3.0';
+export const TYPES_NODE_VERSION = '26.6.11';
+export const TYPES_REACT_VERSION = '19.3.3';
 export const TYPES_REACT_DOM_VERSION = '19.3.0';
 export const NODE_VERSION = '26.13.1';
 export const PNPM_VERSION = '12.21.0';

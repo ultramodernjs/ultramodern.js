@@ -72,7 +72,8 @@
     "check-doc-bundle": "cd ./scripts/check-doc-bundle && pnpm start",
     "test:build-consumers": "pnpm --dir scripts/rslib test && pnpm --filter ultramodern-sandpack-profile-smoke test && node --test scripts/prebundle/ultramodern/packed-utils-consumer.test.mjs",
     "test:build-consumers:release": "pnpm run test:build-consumers && ULTRAMODERN_RELEASE_LANE=1 node scripts/prebundle/ultramodern/packed-runtime-consumer.test.mjs",
-    "validate:supply": "node scripts/ultramodern-supply/sync-patches.mjs && node scripts/ultramodern-supply/verify-sidecars.mjs"
+    "validate:supply": "node scripts/ultramodern-supply/sync-patches.mjs && node scripts/ultramodern-supply/verify-sidecars.mjs",
+    "lint:oxlint": "oxlint packages/toolkit/code-tools/src --deny-warnings"
   },
   "engines": {
     "node": ">=26.13.1",
@@ -85,6 +86,9 @@
     ],
     "**/package.json": [
       "pnpm check-dependencies"
+    ],
+    "packages/toolkit/code-tools/src/**/*.{ts,tsx}": [
+      "oxlint --no-error-on-unmatched-pattern --deny-warnings"
     ]
   },
   "dependencies": {
@@ -92,12 +96,12 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@babel/core": "8.1.2",
-    "@babel/plugin-transform-modules-commonjs": "^8.1.2",
-    "@biomejs/biome": "2.6.8",
-    "@changesets/cli": "^3.0.3",
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
+    "@babel/core": "8.1.5",
+    "@babel/plugin-transform-modules-commonjs": "^8.1.5",
+    "@biomejs/biome": "2.6.10",
+    "@changesets/cli": "^3.1.0",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@effect/tsgo": "0.73.2",
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/app-tools-extensions": "workspace:*",
@@ -105,16 +109,17 @@
     "@modern-js/ultramodern-create": "workspace:*",
     "@rstest/core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-bea0d22f405070b9beccba0cf6f1a7b3d5767784-44174451205-1/rstest-core-0.12.6.tgz",
     "@scripts/build": "workspace:*",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "check-dependency-version-consistency": "6.0.1",
     "husky": "^9.1.7",
-    "lint-staged": "~17.6.1",
-    "nx": "^24.0.6",
-    "oxfmt": "0.79.0",
+    "lint-staged": "~17.7.0",
+    "nx": "^24.1.1",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
     "rimraf": "^6.1.4",
-    "typescript": "7.0.2",
-    "tsrs": "7.1.0-beta.tsrs3"
+    "tsrs": "7.1.0-beta.tsrs3",
+    "typescript": "7.0.2"
   },
   "commitlint": {
     "extends": [

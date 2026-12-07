@@ -39,10 +39,10 @@
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rslib/core": "1.0.7",
+    "@rslib/core": "1.1.1",
     "@rstest/core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-bea0d22f405070b9beccba0cf6f1a7b3d5767784-44174451205-1/rstest-core-0.12.6.tgz",
     "@scripts/rstest-config": "workspace:*",
-    "@types/node": "^26.6.6"
+    "@types/node": "^26.6.11"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
