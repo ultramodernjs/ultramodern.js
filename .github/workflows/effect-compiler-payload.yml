@@ -423,7 +423,7 @@ jobs:
             const invalid = check();
             assert.equal(invalid.status, 2, invalid.output);
             const diagnostics = invalid.output.trim().split(/\r?\n/).map(line => {
-              const diagnostic = /^index\.ts\((\d+),\d+\): error TS(\d+):/.exec(line);
+              const diagnostic = /^(?:.*[\\/])?index\.ts\((\d+),\d+\): error TS(\d+):/.exec(line);
               assert.ok(diagnostic, invalid.output);
               return `${diagnostic[1]}:${diagnostic[2]}`;
             });
