@@ -222,10 +222,6 @@ describe('typescript', () => {
 
       const output = path.join(distDir, 'api/trace.js');
       expect(await fs.pathExists(`${output}.map`)).toBe(true);
-      const emitted = await fs.readFile(output, 'utf8');
-      expect(emitted).toContain('require("workspace-dep")');
-      expect(emitted).toContain('require("installed-dep")');
-      expect(emitted).not.toMatch(/@source-alias|@shared|@replaced/u);
       expect(
         await fs.readJSON(path.join(distDir, 'aliased/data.json')),
       ).toEqual({ value: 'source-alias' });

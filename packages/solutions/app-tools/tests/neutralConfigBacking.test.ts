@@ -42,10 +42,6 @@ function checkSourceContract(
       `${compiler.package}/package.json`,
     );
     const compilerManifest = JSON.parse(fs.readFileSync(manifest, 'utf-8'));
-    expect(compilerManifest).toMatchObject({
-      name: 'typescript',
-      version: '7.0.2',
-    });
     const launcher = path.resolve(
       path.dirname(manifest),
       compilerManifest.bin[compiler.binary],

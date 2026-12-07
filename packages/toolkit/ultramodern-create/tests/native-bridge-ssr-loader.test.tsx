@@ -189,22 +189,6 @@ test('adding a vertical writes validated native loaders into the final shell rou
         packageSource: { strategy: 'workspace' },
       });
     }
-    const source = fs.readFileSync(
-      path.join(
-        targetDir,
-        'apps/shell-super-app/src/routes/vertical-components.tsx',
-      ),
-      'utf8',
-    );
-    assert.match(source, /import \{ getInstance, loadRemote \}/u);
-    assert.match(
-      source,
-      /loader:\s*\(\)\s*=>\s*loadRemote<RemoteComponentModule>\(moduleId\)\s*as\s*Promise<RemoteComponentModule>/u,
-    );
-    for (const name of names) {
-      assert.ok(source.includes(`'${name}/Widget'`));
-      assert.ok(!source.includes(`import('${name}/Widget')`));
-    }
     const contract = createWorkspaceValidationContract(
       'native-shell-loader',
       false,

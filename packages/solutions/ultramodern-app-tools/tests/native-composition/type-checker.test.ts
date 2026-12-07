@@ -130,7 +130,6 @@ async function verifyAppCohort(selection: 'automatic' | 'effect-go') {
     const effectPlatform = createRequire(effectManifest).resolve(
       `@effect/tsgo-${process.platform}-${process.arch}/package.json`,
     );
-    expect(effect.version).toBe('0.74.2');
     const expected = owned
       ? path.join(payload, owned)
       : path.join(

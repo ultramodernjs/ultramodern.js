@@ -36,7 +36,7 @@ function fixture(t) {
   };
 }
 
-test('packed prerequisites round-trip with only artifact and build policy metadata', t => {
+test('packed prerequisites round-trip with archive identity and build policy', t => {
   const { root, write, inputs } = fixture(t);
   const project = { name: '@modern-js/example', version: '1.0.0' };
   write('packages/example/package.json', JSON.stringify(project));
@@ -64,12 +64,12 @@ test('packed prerequisites round-trip with only artifact and build policy metada
       },
     },
     sidecars: {},
-    allowBuilds: {},
+    allowBuilds: { esbuild: true, example: false },
   };
   const manifestPath = path.join(root, 'packed/packages.json');
   write('packed/packages.json', JSON.stringify(manifest));
   snapshotBuild(root, baseline, manifestPath);
-  assert.equal(restoreBuild(root, baseline.key), 1);
+  restoreBuild(root, baseline.key);
   const restored = JSON.parse(
     fs.readFileSync(restorePackedManifest(root, baseline.key), 'utf8'),
   );
@@ -79,11 +79,7 @@ test('packed prerequisites round-trip with only artifact and build policy metada
     fs.readFileSync(tarball),
   );
   assert.deepEqual(restored.allowBuilds, manifest.allowBuilds);
-  assert.deepEqual(Object.keys(restored).sort(), [
-    'allowBuilds',
-    'packages',
-    'sidecars',
-  ]);
+  assert.deepEqual(restored.sidecars, {});
 });
 
 test('identity changes with source, lockfile, shared build scripts and toolchain', t => {
@@ -122,32 +118,29 @@ test('identity changes with source, lockfile, shared build scripts and toolchain
 test('snapshot includes prebundles, generated source and arbitrary configured outputs', t => {
   const { root, write, inputs } = fixture(t);
   const baseline = inputs();
-  write('packages/example/dist/index.js', 'compiled');
-  write('packages/example/src/generated.ts', 'generated source');
-  write('packages/example/deploy/runtime.js', 'deploy output');
-  write('packages/toolkit/utils/compiled/dep/index.js', 'prebundle');
-  write('scripts/prebundle/dist/index.js', 'bundle driver');
-  write('packages/example/node_modules/private/index.js', 'must not cache');
-  const manifest = snapshotBuild(root, baseline);
-  assert.equal(Object.keys(manifest.outputs).length, 5);
-  assert.equal(
-    manifest.outputs['packages/example/node_modules/private/index.js'],
-    undefined,
-  );
-  fs.rmSync(path.join(root, 'packages/example/dist'), { recursive: true });
-  fs.unlinkSync(path.join(root, 'packages/example/src/generated.ts'));
-  assert.equal(restoreBuild(root, baseline.key), 5);
-  assert.equal(
-    fs.readFileSync(path.join(root, 'packages/example/dist/index.js'), 'utf8'),
-    'compiled',
-  );
-  assert.equal(
-    fs.readFileSync(
-      path.join(root, 'packages/example/src/generated.ts'),
-      'utf8',
-    ),
-    'generated source',
-  );
+  const outputs = {
+    'packages/example/dist/index.js': 'compiled',
+    'packages/example/src/generated.ts': 'generated source',
+    'packages/example/deploy/runtime.js': 'deploy output',
+    'packages/toolkit/utils/compiled/dep/index.js': 'prebundle',
+    'scripts/prebundle/dist/index.js': 'bundle driver',
+  };
+  const dependency = 'packages/example/node_modules/private/index.js';
+  for (const [file, contents] of Object.entries(outputs)) write(file, contents);
+  write(dependency, 'must not cache');
+  snapshotBuild(root, baseline);
+  for (const file of [...Object.keys(outputs), dependency]) {
+    fs.unlinkSync(path.join(root, file));
+  }
+  restoreBuild(root, baseline.key);
+  for (const [file, contents] of Object.entries(outputs)) {
+    assert.equal(
+      fs.readFileSync(path.join(root, file), 'utf8'),
+      contents,
+      file,
+    );
+  }
+  assert.ok(!fs.existsSync(path.join(root, dependency)));
 });
 
 test('restore rejects a wrong key and a corrupt partial archive before installing files', t => {

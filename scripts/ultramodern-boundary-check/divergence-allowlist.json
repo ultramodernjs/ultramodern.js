@@ -3201,7 +3201,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/core/context-identity.test.tsx",
       "hunks": 1,
-      "changedLines": 109
+      "changedLines": 76
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/core/react/wrapper.test.tsx",
@@ -3591,7 +3591,7 @@
     {
       "file": "packages/runtime/render/tests/build.test.mjs",
       "hunks": 1,
-      "changedLines": 96
+      "changedLines": 81
     },
     {
       "file": "packages/runtime/render/tests/fixtures/rsc-client.ts",
@@ -4576,7 +4576,7 @@
     {
       "file": "packages/server/utils/tests/ts.test.ts",
       "hunks": 29,
-      "changedLines": 621
+      "changedLines": 617
     },
     {
       "file": "packages/server/utils/tsconfig.json",
@@ -5091,7 +5091,7 @@
     {
       "file": "packages/solutions/app-tools/tests/neutralConfigBacking.test.ts",
       "hunks": 1,
-      "changedLines": 424
+      "changedLines": 420
     },
     {
       "file": "packages/solutions/app-tools/tests/onPrepareCleanup.test.ts",

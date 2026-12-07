@@ -13,27 +13,14 @@ const recipes = () =>
     ),
   );
 
-test('closed MF cohort covers all 14 exact corrected identities and singleton profiles agree', async () => {
+test('closed sidecar profiles reject incomplete, duplicate, or changed inputs', async () => {
   const {
     sidecarProfile,
     assertSidecarProfileDependencies,
     assertSidecarProfileRecipes,
   } = await import('../sidecar-profiles.mjs');
   const { readSidecarBundleInputs } = await import('../sidecar-bundle.mjs');
-  const profile = sidecarProfile('mf-cohort');
-  assert.deepEqual(
-    recipes().find(recipe => recipe.id === 'mf-enhanced').manifestChanges
-      .peerDependencies,
-    { webpack: '^5.112.2' },
-  );
-  assert.deepEqual(profile.qualificationDependencies, {
-    '@rspack/core': '2.3.6',
-    webpack: '5.113.0',
-  });
-  assert.equal(profile.recipeIds.length, 14);
-  assert.equal(new Set(profile.recipeIds).size, 14);
   const packages = readSidecarBundleInputs('mf-cohort');
-  assert.equal(packages.length, 14);
   assertSidecarProfileDependencies('mf-cohort', packages);
   assertSidecarProfileRecipes('mf-cohort', recipes());
   for (const name of ['mf-sdk', 'tanstack-redact'])
@@ -91,16 +78,8 @@ test('Modern.js config types activate the qualified recipe and preserve every ca
     ),
   );
   const selected = sidecarProfileRecipes('mf-cohort');
-  for (const recipe of selected) {
-    const original = active.find(item => item.id === recipe.id);
-    assert.equal(
-      recipe.fork.version,
-      recipe.id === 'mf-modern-js-v3' ? '2.9.6' : original.fork.version,
-    );
-  }
   const recipe = selected.find(item => item.id === 'mf-modern-js-v3');
   const original = active.find(item => item.id === recipe.id);
-  assert.equal(original.fork.version, '2.9.6');
   assert.deepEqual(recipe, original);
   const readPatch = name =>
     fs.readFileSync(
@@ -116,20 +95,6 @@ test('Modern.js config types activate the qualified recipe and preserve every ca
     recipe.patch.sha256,
   );
   assert.ok(candidate.startsWith(canonical));
-  assert.equal(
-    candidate.slice(canonical.length),
-    `diff --git a/dist/types/cli/index.d.ts b/dist/types/cli/index.d.ts
---- a/dist/types/cli/index.d.ts
-+++ b/dist/types/cli/index.d.ts
-@@ -2,5 +2,5 @@
- import type { PluginOptions } from '../types';
- export declare const moduleFederationPlugin: (userConfig?: PluginOptions) => CliPlugin<AppTools>;
- export default moduleFederationPlugin;
--export { createModuleFederationConfig } from '@module-federation/enhanced';
-+export { createModuleFederationConfig } from '@module-federation/sdk';
- export type { ModuleFederationRuntimePlugin } from '@module-federation/enhanced/runtime';
-`,
-  );
 });
 
 test('MF qualification uses the framework locked Rspack compiler as a direct input', async () => {

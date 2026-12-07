@@ -191,7 +191,7 @@ module.exports = async context => {
   }
 });
 
-test('Octane pins TypeScript 7 while keeping its named AST tool separate', async () => {
+test('Octane keeps its AST tool separate and rejects aliases to a different compiler version', async () => {
   const tempRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'um-octane-ast-tool-'),
   );
@@ -217,17 +217,16 @@ test('Octane pins TypeScript 7 while keeping its named AST tool separate', async
     assertOverlayPreservedBaseline(options);
     const manifestPath = path.join(workspaceRoot, 'package.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    assert.equal(
-      manifest.devDependencies['@typescript/native'],
-      'npm:typescript@7.0.2',
-    );
     const appManifest = JSON.parse(
       fs.readFileSync(
         path.join(workspaceRoot, 'apps/shell-super-app/package.json'),
         'utf8',
       ),
     );
-    assert.equal(appManifest.devDependencies.typescript, '7.0.2');
+    const compilerVersion = appManifest.devDependencies.typescript;
+    assert.match(compilerVersion, /^7\.\d+\.\d+$/u);
+    const compilerAlias = `npm:typescript@${compilerVersion}`;
+    assert.equal(manifest.devDependencies['@typescript/native'], compilerAlias);
     assert.equal(
       appManifest.scripts.typecheck,
       'octane-tsc --noEmit --project tsconfig.json',
@@ -241,29 +240,29 @@ test('Octane pins TypeScript 7 while keeping its named AST tool separate', async
       assert.equal(manifest[group]?.['tsrx-tsc'], undefined);
     }
     manifest.dependencies = {
-      '@typescript/native': 'npm:typescript@7.0.2',
+      '@typescript/native': compilerAlias,
     };
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
     assertOverlayPreservedBaseline(options);
-    manifest.dependencies['@typescript/native'] = 'npm:typescript@7.0.1';
+    manifest.dependencies['@typescript/native'] = 'npm:typescript@0.0.0';
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
     assert.throws(
       () => assertOverlayPreservedBaseline(options),
-      /alias "@typescript\/native".*typescript.*7\.0\.2/u,
+      /alias "@typescript\/native".*typescript/u,
     );
     delete manifest.dependencies;
-    manifest.devDependencies.arbitraryCompiler = 'npm:typescript@7.0.1';
+    manifest.devDependencies.arbitraryCompiler = 'npm:typescript@0.0.0';
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
     assert.throws(
       () => assertOverlayPreservedBaseline(options),
-      /alias "arbitraryCompiler".*typescript.*7\.0\.2/u,
+      /alias "arbitraryCompiler".*typescript/u,
     );
     delete manifest.devDependencies.arbitraryCompiler;
-    manifest.devDependencies['@typescript/native'] = 'npm:typescript@7.0.1';
+    manifest.devDependencies['@typescript/native'] = 'npm:typescript@0.0.0';
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
     assert.throws(
       () => assertOverlayPreservedBaseline(options),
-      /@typescript\/native.*7\.0\.2/u,
+      /@typescript\/native/u,
     );
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });

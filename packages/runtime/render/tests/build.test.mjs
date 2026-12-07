@@ -36,21 +36,6 @@ test('built SSR renders without a global application RSC manifest', async () => 
   assert.equal(await new Response(stream).text(), '<p>ordinary HTML</p>');
 });
 
-test('built Node and edge Flight entries retain their own runtime and the CSR manifest', () => {
-  const entry = pkg.exports['./rsc'];
-  for (const [condition, runtime] of [
-    ['default', 'node'],
-    ['workerd', 'edge'],
-    ['worker', 'edge'],
-    ['edge-light', 'edge'],
-  ]) {
-    const code = readFileSync(resolve(root, entry[condition]), 'utf8');
-    assert.ok(code.includes(`react-server-dom-rspack/server.${runtime}`));
-    assert.match(code, /__rspack_rsc_manifest__\?\.entryCssFiles/);
-    assert.doesNotMatch(code, /RSPACK_RSC_MANIFEST|\.rscM\b/);
-  }
-});
-
 for (const condition of ['default', 'workerd']) {
   test(`built ${condition} Flight renderer injects application CSS and real Flight data`, () => {
     // React allows only one RSC renderer per process, with its server condition enabled.

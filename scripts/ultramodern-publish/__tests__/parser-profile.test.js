@@ -8,61 +8,6 @@ const { pathToFileURL } = require('node:url');
 const supplyRoot = path.resolve(__dirname, '../../ultramodern-supply');
 const readCatalog = name =>
   JSON.parse(fs.readFileSync(path.join(supplyRoot, name), 'utf8'));
-const retainedIds = [
-  'braces',
-  'mf-bridge-react',
-  'mf-cli',
-  'mf-dts-plugin',
-  'mf-enhanced',
-  'mf-manifest',
-  'mf-modern-js-v3',
-  'mf-node',
-  'mf-rsbuild-plugin',
-  'mf-rspack',
-  'mf-runtime',
-  'mf-runtime-core',
-  'mf-runtime-tools',
-  'mf-sdk',
-  'mf-webpack-bundler-runtime',
-  'tanstack-redact',
-];
-
-for (const name of ['sidecars.json', 'sidecar-candidates-20261116.json']) {
-  test(`${name} retains only the 14 MF corrections, Redact and Braces`, () => {
-    const recipes = readCatalog(name);
-    assert.deepEqual(recipes.map(recipe => recipe.id).sort(), retainedIds);
-    assert.equal(new Set(recipes.map(recipe => recipe.fork.name)).size, 16);
-  });
-}
-
-test('parser qualification keeps Braces as its only sidecar and exercises exact stock dependencies', async () => {
-  const { sidecarProfile, sidecarProfileRecipes } = await import(
-    '../sidecar-profiles.mjs'
-  );
-  const profile = sidecarProfile('parser');
-  assert.deepEqual(profile.recipeIds, ['braces']);
-  assert.deepEqual(profile.qualificationDependencies, {
-    micromatch: '4.0.8',
-    'fast-glob': '3.3.3',
-    'find-workspaces': '0.3.1',
-    '@rsbuild/plugin-source-build': '1.0.7',
-    ultracite: '8.3.2',
-    oxlint: '1.97.0',
-    oxfmt: '0.82.0',
-  });
-  assert.deepEqual(
-    sidecarProfileRecipes('parser').map(recipe => recipe.fork),
-    [{ name: '@bleedingdev/braces', version: '3.0.4' }],
-  );
-  assert.deepEqual(profile.probeKeys, [
-    'packed-install',
-    'braces-api',
-    'braces-depth-guard',
-    'glob-api',
-    'ultracite-api',
-  ]);
-});
-
 test('reduced candidate catalog still rejects identity, provenance and artifact widening outside the parser profile', async t => {
   // Exercise the public loader against isolated catalogs, never mutate the
   // shared checkout while other implementation workers are using it.

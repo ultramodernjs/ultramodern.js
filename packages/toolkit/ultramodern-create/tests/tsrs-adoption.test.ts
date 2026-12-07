@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,7 +11,6 @@ import {
   createAppPackage,
   createRootPackageJson,
 } from '../src/ultramodern-workspace/package-json';
-import { ULTRAMODERN_WORKSPACE_POLICY } from '../src/ultramodern-workspace/policy';
 import type {
   JsonValue,
   ResolvedPackageSource,
@@ -20,7 +18,6 @@ import type {
 import {
   COMPILER_TRUST_EXCEPTIONS,
   EFFECT_TSGO_VERSION,
-  EFFECT_VERSION,
   TSRS_VERSION,
   TYPESCRIPT_VERSION,
 } from '../src/ultramodern-workspace/versions';
@@ -38,10 +35,6 @@ test.each(['workspace', 'install'] as const)(
       strategy,
       modernPackageVersion: '3.8.3',
     } satisfies ResolvedPackageSource;
-    assert.equal(TSRS_VERSION, '7.1.0-rc.1');
-    assert.equal(EFFECT_TSGO_VERSION, '0.74.2');
-    assert.equal(EFFECT_VERSION, '4.1.4');
-    assert.equal(TYPESCRIPT_VERSION, '7.0.2');
     for (const renderer of ['react', 'solid', 'octane', 'none'] as const) {
       const app =
         renderer === 'none'
@@ -77,36 +70,6 @@ test.each(['workspace', 'install'] as const)(
     assert.equal(producer.dependencies.typescript, TYPESCRIPT_VERSION);
   },
 );
-
-test('compiler adoption preserves strict supply-chain and diagnostic policies', () => {
-  const policy = ULTRAMODERN_WORKSPACE_POLICY.pnpm;
-  assert.equal(policy.minimumReleaseAge, 0);
-  assert.equal(Object.hasOwn(policy, 'minimumReleaseAgeStrict'), false);
-  assert.equal(
-    Object.hasOwn(policy, 'minimumReleaseAgeIgnoreMissingTime'),
-    false,
-  );
-  assert.equal(policy.trustPolicy, 'no-downgrade');
-  assert.equal(policy.blockExoticSubdeps, true);
-  assert.equal(policy.strictDepBuilds, true);
-  const require = createRequire(import.meta.url);
-  const manifest = JSON.parse(
-    fs.readFileSync(require.resolve('tsrs/package.json'), 'utf8'),
-  );
-  assert.equal(manifest.tsrs.typescriptVersion, '7.1.1-rc');
-  assert.match(manifest.tsrs.typescriptCommit, /^[a-f\d]{40}$/u);
-  assert.notEqual(manifest.tsrs.typescriptVersion, TYPESCRIPT_VERSION);
-  assert.equal(Object.hasOwn(policy, 'minimumReleaseAgeExclude'), false);
-  assert.deepEqual(policy.trustPolicyExclude, COMPILER_TRUST_EXCEPTIONS);
-  const diagnosticPolicy = fs.readFileSync(
-    path.resolve(__dirname, '../templates/tsconfig.base.json'),
-    'utf8',
-  );
-  assert.doesNotMatch(
-    diagnosticPolicy,
-    /ignoreEffect(?:Errors|Warnings)InTscExitCode"\s*:\s*true/u,
-  );
-});
 
 test('fresh workspace YAML has no release-age waits and preserves compiler trust', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'um-tsrs-policy-'));

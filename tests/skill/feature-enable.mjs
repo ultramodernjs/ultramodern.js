@@ -867,13 +867,11 @@ try {
       svServer.plugins.length === 0 &&
       svServer.onError(new Error('fixture'), {}) === undefined,
   );
+  const svReport = sv.report();
   check(
-    'server: TypeScript 编译与运行时加载均成功',
-    typeof svServer === 'object',
-  );
-  check(
-    'server: 业务语义进 manual（不声称已迁好）',
-    /业务语义需人工补全/.test(sv.report().manual.join('\n')),
+    'server: report.tier=scaffold，业务语义需人工补全',
+    svReport.tier === 'scaffold' &&
+      /业务语义需人工补全/.test(svReport.manual.join('\n')),
   );
   const svRe = execFileSync(
     'node',
@@ -890,11 +888,12 @@ try {
     [path.join(SCRIPTS, 'enable.mjs'), 'styled-components', sc.work],
     { encoding: 'utf8' },
   );
+  const scDependencies = JSON.parse(sc.read('package.json')).dependencies;
   check(
     'styled-components: 加依赖 + 运行时注册插件',
-    JSON.parse(sc.read('package.json')).dependencies[
-      '@modern-js/plugin-styled-components'
-    ] && countPlugin(loadConfig(sc), 'styled-components') === 1,
+    scDependencies['@modern-js/plugin-styled-components'] &&
+      scDependencies['styled-components'] &&
+      countPlugin(loadConfig(sc), 'styled-components') === 1,
   );
 
   // ===== D5. tailwindcss（Rsbuild 原生脚手架）=====
@@ -921,9 +920,19 @@ try {
     'tailwindcss: 根布局执行时加载可解析的全局样式资产',
     twLayout.loadedStylesheets.includes(path.join(tw.work, 'src/tailwind.css')),
   );
+  const twReport = tw.report();
   check(
     'tailwindcss: v4 分支说明进 manual',
-    /Tailwind v4/.test(tw.report().manual.join('\n')),
+    /Tailwind v4/.test(twReport.manual.join('\n')),
+  );
+  check(
+    'tailwindcss: report.tier=scaffold、complete=false（非完整 auto 启用）',
+    twReport.tier === 'scaffold' && twReport.complete === false,
+  );
+  check(
+    'tailwindcss: 依赖改动进 changed（tailwindcss/autoprefixer）',
+    twReport.changed.some(c => /tailwindcss@/.test(c)) &&
+      twReport.changed.some(c => /autoprefixer@/.test(c)),
   );
   // 接入后 scan 视为已启用；未接入（无 layout 自动接入路径）则应是 partial 而非已启用
   const twScan = execFileSync(
@@ -1011,69 +1020,6 @@ try {
     cw.has('src/routes/bff-demo/page.tsx') &&
       cwDemo.apiCalls.length === 1 &&
       cwDemo.stateChanges.length === 1,
-  );
-
-  // ===== D9. styled-components：补 peer styled-components；缺 peer 不算完整启用 =====
-  console.log('== D9. styled-components peer + completeness ==');
-  const scp = prepare('v3-app-no-bff');
-  execFileSync(
-    'node',
-    [path.join(SCRIPTS, 'enable.mjs'), 'styled-components', scp.work],
-    { encoding: 'utf8' },
-  );
-  const scpPkg = JSON.parse(scp.read('package.json'));
-  check(
-    'styled-components: 补装 peer styled-components 到 dependencies',
-    Boolean(scpPkg.dependencies['styled-components']),
-  );
-  // scan：缺 peer 时不算完整启用（删掉 peer 再扫）
-  const scpNoPeer = prepare('v3-app-no-bff');
-  execFileSync(
-    'node',
-    [path.join(SCRIPTS, 'enable.mjs'), 'styled-components', scpNoPeer.work],
-    { encoding: 'utf8' },
-  );
-  const noPeerPkgPath = path.join(scpNoPeer.work, 'package.json');
-  const noPeerPkg = JSON.parse(scpNoPeer.read('package.json'));
-  delete noPeerPkg.dependencies['styled-components'];
-  fs.writeFileSync(noPeerPkgPath, `${JSON.stringify(noPeerPkg, null, 2)}\n`);
-  const noPeerScan = execFileSync(
-    'node',
-    [path.join(SCRIPTS, 'scan.mjs'), scpNoPeer.work],
-    { encoding: 'utf8' },
-  );
-  check(
-    'scan: 缺 styled-components peer → 不标已启用',
-    /styled-components（.*）：未启用/.test(noPeerScan),
-  );
-
-  // ===== D10. scaffold tier（tailwind/server）：依赖进 changed、report.tier=scaffold（非完整 auto）=====
-  console.log('== D10. scaffold tier + deps in changed ==');
-  const tw2 = prepare('v3-app-no-bff');
-  const tw2Out = execFileSync(
-    'node',
-    [path.join(SCRIPTS, 'enable.mjs'), 'tailwindcss', tw2.work, '--json'],
-    { encoding: 'utf8' },
-  );
-  const tw2Report = JSON.parse(tw2Out);
-  check(
-    'tailwindcss: 依赖改动进 changed（tailwindcss/postcss/autoprefixer）',
-    tw2Report.changed.some(c => /tailwindcss@/.test(c)) &&
-      tw2Report.changed.some(c => /autoprefixer@/.test(c)),
-  );
-  check(
-    'tailwindcss: report.tier=scaffold、complete=false（非完整 auto 启用）',
-    tw2Report.tier === 'scaffold' && tw2Report.complete === false,
-  );
-  const sv2 = prepare('v3-app-no-bff');
-  const sv2Out = execFileSync(
-    'node',
-    [path.join(SCRIPTS, 'enable.mjs'), 'server', sv2.work, '--json'],
-    { encoding: 'utf8' },
-  );
-  check(
-    'server: report.tier=scaffold（非 auto）',
-    JSON.parse(sv2Out).tier === 'scaffold',
   );
 
   // ===== D11. styled-components 半启用：config 有插件但缺 peer → 仍补 peer（不直接 return）=====
