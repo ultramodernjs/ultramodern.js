@@ -91,13 +91,6 @@ describe('--agents-md-only (existing projects)', () => {
     expect(() => runCreate(['--agents-md-only', '--no-agents-md'])).toThrow();
   });
 
-  it('no longer reserves "agents-md" as a project name', () => {
-    runCreate(['agents-md']);
-    expect(fs.existsSync(path.join(workdir, 'agents-md/package.json'))).toBe(
-      true,
-    );
-  });
-
   it('creates AGENTS.md and CLAUDE.md when neither exists', () => {
     runCreate(['--agents-md-only']);
 

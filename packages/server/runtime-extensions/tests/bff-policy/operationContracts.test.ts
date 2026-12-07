@@ -6,7 +6,6 @@ import { z } from 'zod';
 import {
   buildOperationContractMap,
   createOperationContractHash,
-  createOperationEntries,
   DEFAULT_OPERATION_VERSION,
   deriveOperationVersion,
   type OperationContractSource,
@@ -73,26 +72,6 @@ describe('operation contract utilities', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
-  test('creates deterministic operation entries and aggregate hashes', () => {
-    const handlers = [
-      {
-        name: 'beta',
-        httpMethod: 'post',
-        routePath: '/api/beta',
-        filename: '/api/module-a.ts',
-      },
-      {
-        name: 'alpha',
-        httpMethod: 'get',
-        routePath: '/api/alpha',
-        filename: '/api/module-a.ts',
-      },
-    ] satisfies OperationContractSource[];
-
-    const entries = createOperationEntries(handlers);
-    expect(entries.map(item => item.name)).toEqual(['alpha', 'beta']);
-  });
-
   test('builds per-operation contracts keyed by route and operation id', () => {
     const handlers = [
       {

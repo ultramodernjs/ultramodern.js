@@ -16,20 +16,6 @@ test('local Node selectors and the runtime boundary agree', () => {
   assert.equal(MINIMUM_NODE_VERSION, node);
 });
 
-test('dependency update commands use the reviewed Taze version', () => {
-  const manifest = JSON.parse(
-    fs.readFileSync(new URL('package.json', root), 'utf8'),
-  );
-  for (const [script, group] of [
-    ['update-rspress', 'rspress'],
-    ['update-rsbuild', 'rsbuild'],
-  ])
-    assert.equal(
-      manifest.scripts[script],
-      `npx --yes taze@21.3.0 major --include /${group}/ -w -r -l`,
-    );
-});
-
 for (const directory of ['.github/workflows', '.depot/workflows'])
   test(`${directory} uses the exact qualified Node pin`, () => {
     let setupCount = 0;

@@ -29,7 +29,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # This makes Actions fetch only one branch to release
           fetch-depth: 1
           persist-credentials: false
 
@@ -70,6 +69,17 @@ jobs:
 
       - name: Reject masked failures, skipped and retried tests
         run: node --test scripts/__tests__/no-masked-failures.test.mjs scripts/__tests__/rstest-no-retry.test.mjs
+
+      - name: Test the test quality check
+        run: node --test scripts/test-quality/check.test.cjs
+
+      - name: Reject brittle test assertions
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        env:
+          TEST_QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$TEST_QUALITY_BASE"
+          node scripts/test-quality/check.cjs --base "$TEST_QUALITY_BASE"
 
       - name: Check Changeset
         run: pnpm run check-changeset

@@ -263,12 +263,19 @@ test('packed runtime registry and TanStack runtime declarations resolve for a Ty
     const lockfile = parse(
       readFileSync(join(consumerDirectory, 'pnpm-lock.yaml'), 'utf8'),
     );
-    assert.deepEqual(
-      lockfile.overrides,
-      overrides,
-      'pnpm must apply every packed workspace package override',
-    );
-    assert.equal(lockfile.settings.autoInstallPeers, false);
+    const resolvedPackages = Object.entries(lockfile.packages ?? {});
+    for (const [name, tarball] of Object.entries(overrides)) {
+      const resolved = resolvedPackages.filter(([key]) =>
+        key.startsWith(`${name}@`),
+      );
+      assert.ok(
+        resolved.length,
+        `${name} is missing from the installed closure`,
+      );
+      for (const [key, entry] of resolved) {
+        assert.equal(entry.resolution?.tarball, tarball, `${key} provenance`);
+      }
+    }
 
     writeFileSync(
       join(consumerDirectory, 'positive.ts'),

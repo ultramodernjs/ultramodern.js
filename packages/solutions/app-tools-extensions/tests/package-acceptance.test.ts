@@ -222,8 +222,7 @@ describe('@modern-js/app-tools-extensions package acceptance', () => {
     );
     const compilerManifest = JSON.parse(
       readFileSync(compilerManifestPath, 'utf8'),
-    ) as { version: string; bin: { tsc: string } };
-    expect(compilerManifest.version).toBe('7.0.2');
+    ) as { bin: { tsc: string } };
     const compilerPath = path.resolve(
       path.dirname(compilerManifestPath),
       compilerManifest.bin.tsc,

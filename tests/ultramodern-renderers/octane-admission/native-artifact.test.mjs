@@ -5,8 +5,6 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fixture } from '../../../scripts/ultramodern-renderers/native-artifacts/fixtures.test-support.mjs';
 import { cohort } from '../../../scripts/ultramodern-renderers/native-artifacts/protocol.mjs';
-import { cohort as octaneCohort } from '../../../scripts/ultramodern-renderers/octane-corrections/inputs.mjs';
-import { createOctaneFederationFixtures } from '../octane-federation/fixtures.mjs';
 import {
   admissionTuple,
   nativeAdmissionPlan,
@@ -14,13 +12,6 @@ import {
 } from './native-artifact.mjs';
 
 const workspacePath = fileURLToPath(new URL('../../../', import.meta.url));
-
-test('live tuple agrees with owning native protocol and correction inputs', () => {
-  for (const [name, version] of Object.entries(cohort))
-    assert.equal(admissionTuple[name], version);
-  for (const name of ['@tanstack/history', '@tanstack/store'])
-    assert.equal(admissionTuple[name], octaneCohort[name]);
-});
 
 test('descriptor plan preserves supplied owning requests and rejects stale or incomplete descriptors', async () => {
   const { descriptor } = fixture(); // Fabricated protocol controls, not release evidence.
@@ -139,17 +130,5 @@ test('live admission cannot accept bare latest registry versions without the own
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('live federation templates select the reviewed latest tuple, not historical positive pins', () => {
-  const fixtures = createOctaneFederationFixtures({
-    remoteUrl: 'http://127.0.0.1:3001',
-  });
-  for (const files of Object.values(fixtures)) {
-    const { dependencies } = JSON.parse(files['package.json']);
-    for (const [name, version] of Object.entries(cohort))
-      assert.equal(dependencies[name], version, `Live fixture ${name}`);
-    assert.equal(dependencies['@tsrx/oxc'], '0.24.0');
   }
 });

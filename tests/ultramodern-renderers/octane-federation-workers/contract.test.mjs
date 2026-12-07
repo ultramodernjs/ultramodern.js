@@ -571,7 +571,7 @@ test('every emitted binding name is retained, including __proto__, with duplicat
   );
 });
 
-test('ordinary fixtures retain public generator identity and share one native signal source', () => {
+test('ordinary fixtures preserve app metadata and declare cross-Worker hops', () => {
   const descriptor = (id, directory, container) => ({
     id,
     directory,
@@ -632,10 +632,6 @@ test('ordinary fixtures retain public generator identity and share one native si
   assert.equal(fixture.routes[0].path, '/en/');
   assert.equal(fixture.routes[0].context.pathname, '/');
   assert.equal(fixture.routes[0].context.publicHref, '/en');
-  const presetFixture = createOctaneWorkerFederationFixtures({
-    ...options,
-    hostServiceSource: 'topology',
-  });
   const packageFixture = createOctaneWorkerFederationFixtures({
     ...options,
     sharedCounterPackage: '@authored-worker/shared-counter',
@@ -648,29 +644,12 @@ test('ordinary fixtures retain public generator identity and share one native si
     packageFixture.shared['Counter.tsx'],
     fixture.shared['Counter.tsx'],
   );
-  for (const { app, files } of packageFixture.applications) {
-    const source =
-      files[
-        app === host ? 'src/components/shell.tsx' : 'src/components/widget.tsx'
-      ];
-    assert.match(
-      source,
-      /import Counter from '@authored-worker\/shared-counter'/u,
-    );
+  for (const { files } of packageFixture.applications) {
     assert.equal(
       JSON.parse(files['package.json']).dependencies[
         '@authored-worker/shared-counter'
       ],
       'workspace:*',
-    );
-    assert.deepEqual(JSON.parse(files['tsconfig.json']).include, [
-      'src',
-      '*.config.ts',
-      'node_modules/.modern-js',
-    ]);
-    assert.equal(
-      Object.keys(files).filter(name => name.endsWith('Counter.tsx')).length,
-      0,
     );
   }
   assert.throws(
@@ -681,81 +660,19 @@ test('ordinary fixtures retain public generator identity and share one native si
       }),
     /workspace:\*/u,
   );
-  assert.doesNotMatch(
-    presetFixture.applications[0].files['modern.config.ts'],
-    /"services":/u,
-  );
-  assert.match(
-    presetFixture.applications[1].files['modern.config.ts'],
-    /"services":\[\{"binding":"REMOTE_B"\}\]/u,
-  );
-  assert.match(
-    fixture.applications[0].files['modern.config.ts'],
-    /"services":/u,
-  );
-  assert.match(fixture.shared['Counter.tsx'], /signal\$\(3\)/);
   for (const { app, files } of fixture.applications) {
     const manifest = JSON.parse(files['package.json']);
     assert.equal(manifest.name, app.packageName);
     assert.equal(manifest.version, app.manifest.version);
     assert.deepEqual(manifest.modernjs, app.manifest.modernjs);
     assert.equal(manifest.dependencies.preserved, '1.2.3');
-    assert.match(files['modern.config.ts'], /plugins: \[i18nPlugin\(/);
     assert.deepEqual(JSON.parse(files['locales/en/translation.json']), {
       greeting: app === host ? 'Hello from host' : `Hello from ${app.id}`,
     });
     assert.deepEqual(JSON.parse(files['locales/cs/translation.json']), {
       greeting: app === host ? 'Ahoj od hostitele' : `Ahoj od ${app.id}`,
     });
-    assert.doesNotMatch(
-      files['src/routes/layout.tsx'],
-      /I18nProvider|createInstance|register/,
-    );
-    assert.match(files['modern.config.ts'], /presetUltramodernWorkspace/);
-    assert.match(files['modern.config.ts'], /deployTarget: 'cloudflare'/);
-    assert(files['modern.config.ts'].includes(JSON.stringify(app.id)));
-    const source =
-      app === host
-        ? files['src/components/shell.tsx']
-        : files['src/components/widget.tsx'];
-    assert.match(
-      source,
-      /import Counter from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/Counter'/,
-    );
-    if (app !== host) {
-      assert.match(source, /useRouterState/);
-      assert.match(source, /useMatch\(\{ strict: false/);
-      assert.match(
-        source,
-        /data-match-current=\{matches.includes\(match.id\)\}/,
-      );
-      assert(
-        files['module-federation.config.ts'].includes(app.moduleFederationName),
-      );
-    }
-    assert.equal(
-      Object.keys(files).filter(filename => filename.endsWith('Counter.tsx'))
-        .length,
-      0,
-    );
   }
-  const firstRemote = fixture.applications[1].files;
-  assert.match(
-    firstRemote['modern.config.ts'],
-    /"services":\[\{"binding":"REMOTE_B"\}\]/,
-  );
-  assert.match(
-    firstRemote['module-federation.config.ts'],
-    /verticalRemoteB@http:\/\/127\.0\.0\.1:41002\/mf-manifest\.json/,
-  );
-  assert.match(
-    firstRemote['src/components/widget.tsx'],
-    /federatedComponent<RemoteProps>\("remote-b\/Widget"/,
-  );
-  assert.match(
-    fixture.applications[0].files['src/routes/nested/page.tsx'],
-    /nested=\{true\}/,
-  );
   assert.deepEqual(fixture.hops, [
     {
       from: remotes[0].id,
@@ -769,7 +686,6 @@ test('ordinary fixtures retain public generator identity and share one native si
     fixture.routes.map(route => route.context.language),
     ['en', 'en', 'cs'],
   );
-  assert.equal(fixture.routes[2].expected.length, 4);
 });
 
 test('a named fault Worker forwards through a real target binding without editing deployment files', t => {

@@ -132,20 +132,6 @@ function fixtureArchives(f) {
   );
 }
 
-test('historical packer source and canonical tar reference are pinned independently', () => {
-  const reference = fs.readFileSync(
-    new URL('./native-pack.test-reference.mjs', import.meta.url),
-  );
-  assert.equal(
-    native.sha256(reference),
-    'fe769019bffc82212abf6977d9b6be817a2d7de875af161114677784635d163c',
-  );
-  assert.equal(
-    native.sha256(Buffer.from(`export ${historicalPackFiles.toString()}`)),
-    '2c5f595e7776fb67e898a3b92c35dfe7a02d4ac4a2663b5f7ebb19caf6fb58d2',
-  );
-});
-
 test('native manifest preserves historical bytes except proven provider-local archive pins', () => {
   const golden = readGolden('manifest');
   const f = fixture(historical);
@@ -154,7 +140,6 @@ test('native manifest preserves historical bytes except proven provider-local ar
   assertGoldenParity(bytes, golden, archives, archives, 'fixture');
   assert.deepEqual(f.payloads.get(native.manifestFilename), bytes);
   assert.equal(f.descriptor.manifest.integrity, native.integrity(bytes));
-  assert.equal(f.payloads.size, 5);
 });
 
 test('every native public export name stays unchanged', async () => {
@@ -250,7 +235,15 @@ test('actual reconstruction preserves four historical archives and strict manife
     path.join(directory, native.manifestFilename),
   );
   const manifest = JSON.parse(manifestBytes);
-  assert.equal(fs.readdirSync(directory).length, 5);
+  assert.deepEqual(
+    fs.readdirSync(directory).sort(),
+    [
+      native.manifestFilename,
+      ...Object.entries(JSON.parse(golden).packages).map(
+        ([name, { version }]) => native.assetFilename(name, version),
+      ),
+    ].sort(),
+  );
   const archives = new Map();
   for (const [name, item] of Object.entries(manifest.packages)) {
     const bytes = fs.readFileSync(

@@ -1,4 +1,3 @@
-import { isVersionAtLeast18 } from '@modern-js/utils';
 import path from 'path';
 import type { Browser, Page } from 'puppeteer';
 import puppeteer from 'puppeteer';
@@ -23,16 +22,6 @@ interface TestOptions {
   page: Page;
 }
 
-function skipForLowerNodeVersion() {
-  if (!isVersionAtLeast18()) {
-    test('should skip in lower node version', () => {
-      expect(true).toBe(true);
-    });
-    return true;
-  }
-  return false;
-}
-
 function runTests({ mode }: TestConfig) {
   describe(`${mode}`, () => {
     let app: any;
@@ -40,10 +29,6 @@ function runTests({ mode }: TestConfig) {
     let page: Page;
     let browser: Browser;
     const errors: string[] = [];
-
-    if (skipForLowerNodeVersion()) {
-      return;
-    }
 
     beforeAll(async () => {
       appPort = await getPort();

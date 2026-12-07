@@ -48,7 +48,7 @@ test('the published SDK preserves application peers, accepted artifacts and fram
   );
   assert.equal(published.name, '@bleedingdev/modern-js-renderer-octane');
   const alias = name =>
-    `npm:@bleedingdev/modern-js-${name.slice('@modern-js/'.length)}@3.9.0-ultramodern.0`;
+    `npm:@bleedingdev/modern-js-${name.slice('@modern-js/'.length)}@${options.dependencyVersion}`;
   for (const block of ['dependencies', 'devDependencies'])
     for (const [name, request] of Object.entries(manifest[block]))
       if (name.startsWith('@modern-js/') && request.startsWith('workspace:'))
@@ -63,11 +63,10 @@ test('the published SDK preserves application peers, accepted artifacts and fram
     supportedPeers.toSorted(),
   );
   for (const name of supportedPeers) {
-    assert.equal(typeof published.peerDependencies?.[name], 'string');
     assert.equal(
       published.peerDependencies[name],
       name === frameworkPeer
-        ? '3.9.0-ultramodern.0'
+        ? options.dependencyVersion
         : manifest.peerDependencies[name],
     );
     assert.equal(published.dependencies?.[name], undefined);

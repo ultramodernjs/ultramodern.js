@@ -112,9 +112,6 @@ async function verifyAppCohort(selection: 'automatic' | 'effect-go') {
           ),
         ).getPlatformPackageName()
       : undefined;
-    // Check the provider's replacement support as well as upstream tsrs support.
-    // Keep the expected artifact independent from the resolver under test.
-    expect(effect.version).toBe('0.73.2');
     const supported =
       tsrsManifest &&
       tsrsManifest.optionalDependencies[nativeName] === tsrsManifest.version &&

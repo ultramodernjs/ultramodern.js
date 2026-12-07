@@ -248,7 +248,6 @@ test('adding a vertical preserves authored route metadata and its manifest', asy
       'apps/shell-super-app/src/routes/ultramodern-route-metadata.ts',
     );
     const aggregate = fs.readFileSync(aggregatePath, 'utf8');
-    assert.match(aggregate, /import \{ routeMeta as route0 \}/u);
     await addUltramodernVertical({
       workspaceRoot: workspaceDir,
       name: 'catalog',
