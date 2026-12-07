@@ -26,4 +26,4 @@ npx skills add web-infra-dev/modern.js --list
 
 锁版本：在仓库后加 `#<tag>`（含本 Skill 的发布 tag / 分支 / commit），如
 
-> 参与 Modern.js 框架开发时使用的 Skills（如依赖检查），见 [`.agents/skills/`](../.agents/skills/README.md)。
+> 参与 Modern.js 框架开发时，请参阅[维护者依赖审计](../scripts/skills/dependency-audit/SKILL.md)。
