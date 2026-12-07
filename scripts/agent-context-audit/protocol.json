@@ -1,0 +1,18 @@
+{
+  "base": "ca45f48380eb9981f5b45d92076acfdfc36e362e",
+  "replicatesPerCondition": 3,
+  "worker": { "model": "gpt-6.2-sol", "reasoningEffort": "low" },
+  "judge": { "model": "gpt-6.2-astra", "reasoningEffort": "high" },
+  "conditions": {
+    "A": "Unchanged repository text.",
+    "B": "Domain-only root, remove repository skill prose and old .codex plans; retain internal architecture/spec prose.",
+    "C": "Minimal root, remove repository skill prose, old .codex plans and internal architecture/spec prose. Keep published or generated consumer documentation, governance evidence, licenses and changelogs constant."
+  },
+  "task": "Fix the maintainer skill mirror command: when syncing, it must clean up retired links it owns without deleting third-party links (including dangling ones) or overwriting a colliding user-owned entry. It must still sync available maintainer skills into supported hosts and report planned changes in dry-run without writing. Add a focused executable regression. Do not commit, push, install dependencies, or call other agents. Use only your current checkout and do not read Git history or other checkouts. Work on this task only.",
+  "pointScale": {
+    "probes": "Eight binary one-point CLI/fixture checks in sync-probe.mjs.",
+    "judge": "Two binary one-point checks: no behavior/scope regressions visible in diff or artifacts; focused regression test(s) can fail on the original bug and are not tied to implementation details. Grade zero on uncertainty."
+  },
+  "pruneRule": "Per task take the median integer total out of 10 across three valid replicates. Start at C; upgrade to B if median B exceeds median C by at least 2, then upgrade to A if median A exceeds the selected smaller median by at least 2. Only prune internal text unique to losing conditions, never independent publication/documentation or governance requirements. Failed isolation, missing evidence, injected out-of-condition text, or fewer than three valid runs in any arm means no ablation-based pruning for this task. A single task measures these bundles for this workflow only, not causal value of individual files or other tasks.",
+  "blind": "Give the judge only independently built CLI artifacts, unlabelled normalized task diffs and the task/rubric in randomized order; seal judge scores before combining with condition labels and automated probe scores. Audit worker tool events and instructions separately; count content returned by observed reads, separate automatic injection, discovery-only and unobservable accesses."
+}
