@@ -337,7 +337,9 @@ export function renderTemplate(
   template: string,
   data: Record<string, string>,
 ): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (match, key) => data[key] ?? match);
+  return template
+    .replaceAll('\r\n', '\n')
+    .replace(/\{\{(\w+)\}\}/g, (match, key) => data[key] ?? match);
 }
 
 function collectTemplateFiles(dir: string): string[] {

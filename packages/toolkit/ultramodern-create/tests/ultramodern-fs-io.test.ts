@@ -8,10 +8,27 @@ import { pathToFileURL } from 'node:url';
 
 import {
   formatGeneratedWorkspaceFiles,
+  renderTemplate,
   writeFile,
 } from '../src/ultramodern-workspace/fs-io';
 
 const require = createRequire(import.meta.url);
+
+test('repository templates render stable LF bytes from either checkout line ending', () => {
+  const template = 'export const value = {{value}};\n';
+  const value = '"first\\nsecond"';
+  for (const source of [template, template.replaceAll('\n', '\r\n')]) {
+    assert.equal(
+      renderTemplate(source, { value }),
+      `export const value = ${value};\n`,
+    );
+  }
+  assert.equal(
+    renderTemplate('{{value}}\r\n', { value: 'first\r\nsecond' }),
+    'first\r\nsecond\n',
+    'substituted values are preserved verbatim',
+  );
+});
 
 type FormatterAudit = {
   kind: 'formatter' | 'worker';
