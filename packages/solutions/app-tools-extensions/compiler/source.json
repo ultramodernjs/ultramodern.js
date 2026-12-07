@@ -13,7 +13,7 @@
     "version": "7.1.1-rc",
     "sourceCommit": "75280642094620aaa7fa01077be1f456d0178655"
   },
-  "patchSha256": "148c28cff85ca763ba8823dc811fe296e079a103109ad2cd6aa8c71adac907d7",
+  "patchSha256": "788b77e237daf1721947d5c4526c9a8bac14bd811d02f04729202957fa684edf",
   "rustToolchain": "1.100.1",
   "optimization": "none",
   "macos": {

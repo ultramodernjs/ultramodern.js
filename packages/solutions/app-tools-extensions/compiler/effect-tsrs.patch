@@ -4896,3 +4896,24 @@ index d9e6d0c776935cdd22fc4bc78a0533f7aefd6264..9a7238875789313d74abf34748bb0aa9
      let (file_names, literal_file_names_len, extension_shadowed_file_names) =
          get_file_names(&base_path_for_file_names, &mut errors);
      let mut compile_on_save = false;
+diff --git a/crates/tsrs_checker/src/checker_03.rs b/crates/tsrs_checker/src/checker_03.rs
+index 4ac1b84..c11004e 100644
+--- a/crates/tsrs_checker/src/checker_03.rs
++++ b/crates/tsrs_checker/src/checker_03.rs
+@@ -2696,10 +2696,12 @@
+                 // variable renaming in function type notation is confusing,
+                 // so we forbid it even if noUnusedLocals is not enabled
+                 self.renamed_binding_elements_in_types.push(node);
+-                // Still resolve the type like the end of this function does for every other declaration,
+-                // so implicit any errors are reported by checking instead of by whatever asks for the type later
+-                let symbol = self.get_symbol_of_declaration(node).unwrap();
+-                self.get_type_of_symbol(symbol);
++                // An annotated signature does not execute this rename. Only resolve
++                // unannotated bindings here to report implicit any during checking.
++                if get_root_declaration(node).type_node().is_none() {
++                    let symbol = self.get_symbol_of_declaration(node).unwrap();
++                    self.get_type_of_symbol(symbol);
++                }
+                 return;
+             }
+             if is_object_binding_pattern(node.parent().unwrap())

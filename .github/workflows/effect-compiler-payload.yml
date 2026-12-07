@@ -385,6 +385,52 @@ jobs:
           } finally { fs.rmSync(root, { recursive: true, force: true }); }
           JS
 
+      - name: Check release binary destructured signature diagnostics
+        timeout-minutes: 5
+        env:
+          ARTIFACT_DIR: ${{ steps.compiler.outputs.artifact_path }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { spawnSync } from 'node:child_process';
+          import fs from 'node:fs';
+          import os from 'node:os';
+          import path from 'node:path';
+          const binary = path.resolve(process.env.ARTIFACT_DIR, process.platform === 'win32' ? 'tsrs.exe' : 'tsrs');
+          const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-bindings-'));
+          try {
+            fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({
+              compilerOptions: { strict: true, noEmit: true, skipLibCheck: false, types: [] },
+              files: ['ambient.d.ts', 'index.ts'],
+            }));
+            const write = (file, source) => fs.writeFileSync(path.join(root, file), source);
+            const signature = 'export declare function read({missing: local, ...rest}: {present: number}): void;\n';
+            const check = () => {
+              const result = spawnSync(binary, ['--project', root, '--pretty', 'false'], { cwd: root, encoding: 'utf8', timeout: 120000 });
+              assert.ifError(result.error);
+              assert.equal(result.signal, null);
+              return { status: result.status, output: result.stdout + result.stderr };
+            };
+            write('ambient.d.ts', signature);
+            write('index.ts', 'import { read } from "./ambient";\nread({present: 1});\n');
+            const valid = check();
+            assert.equal(valid.status, 0, valid.output);
+            write('index.ts', signature + [
+              'export declare function plain({missing}: {}): void;',
+              'export function implemented({missing: local, ...rest}: {present: number}): void {}',
+              'export declare function untyped({missing: local}): void;',
+            ].join('\n') + '\n');
+            const invalid = check();
+            assert.equal(invalid.status, 2, invalid.output);
+            const diagnostics = invalid.output.trim().split(/\r?\n/).map(line => {
+              const diagnostic = /^index\.ts\((\d+),\d+\): error TS(\d+):/.exec(line);
+              assert.ok(diagnostic, invalid.output);
+              return `${diagnostic[1]}:${diagnostic[2]}`;
+            });
+            assert.deepEqual(diagnostics.sort(), ['1:2842', '2:2339', '3:2339', '4:2842', '4:7031'], invalid.output);
+          } finally { fs.rmSync(root, { recursive: true, force: true }); }
+          JS
+
       - name: Include source licenses and static dependency notices before receipt creation
         env:
           ARTIFACT_DIR: ${{ steps.compiler.outputs.artifact_path }}

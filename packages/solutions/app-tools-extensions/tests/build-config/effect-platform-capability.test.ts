@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import * as actual from 'node:module' with { rstest: 'importActual' };
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { rs } from '@rstest/core';
@@ -14,6 +15,25 @@ import {
   resolveInstalledEffectCompiler,
   validateConfiguredEffectCompiler,
 } from '../../src/build-config/internal-effect-discovery';
+
+// This matrix models the official provider, not the host's owned carrier.
+rs.mock('node:module', () => {
+  return {
+    ...actual,
+    createRequire: (from: string | URL) => {
+      const require = actual.createRequire(from);
+      return Object.assign((id: string) => {
+        const exports = require(id);
+        return id === '@modern-js/app-tools-extensions/internal-effect-payload'
+          ? {
+              ...exports,
+              resolveOwnedEffectCompiler: () => ({ kind: 'absent' }),
+            }
+          : exports;
+      }, require);
+    },
+  };
+});
 
 rs.mock('node:child_process', () => ({ execFileSync: rs.fn() }));
 
