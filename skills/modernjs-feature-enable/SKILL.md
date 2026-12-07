@@ -1,92 +1,20 @@
 ---
 name: modernjs-feature-enable
-description: 在已有的 Modern.js 3.0 应用里启用可选功能：自动启用 BFF、SSG、styled-components，并脚手架化 Tailwind CSS、自定义 Web Server。v3 已移除 `modern new`，本 skill 是其手动等价物：装插件 + 改 modern.config + 必要的 tsconfig/scaffold/report。在「想给现有 Modern.js 项目加 BFF/SSG/Tailwind/自定义 Web Server 等能力」时使用。
+description: 在已有的 Modern.js v3 应用里启用 BFF、SSG、styled-components、Tailwind CSS 或自定义 Web Server。用于查询当前启用状态，或代替已移除的 modern new 启用可选功能。
 ---
 
-# Enable Modern.js Features
+# 启用 Modern.js 功能
 
-为**已有的 Modern.js v3 应用**启用可选功能。
+UltraModern 工作区不使用以下脚本，改用[原生工作流](https://github.com/ultramodernjs/ultramodern.js/blob/main-ultramodern/docs/ultramodern-native-workflows.md)。不要引导用户运行[已移除的 `modern new`](https://modernjs.dev/zh/guides/upgrade/other)。
 
-> ⚠️ **`modern new` 在 Modern.js 3.0 已移除**（见 `packages/document/docs/zh/guides/upgrade/other.md:107`、`:111`：「移除了 `modern new` 和 `modern upgrade` 命令，需要按照文档手动操作」「`modern new` 命令在 Modern.js 3.0 中不再支持，无法通过命令添加入口或启用功能」）。
-> `packages/document/docs/{zh,en}/apis/app/commands.mdx` 里残留的 `## modern new` 是 **stale doc**，不可作为现行依据，**不要让用户去跑 `modern new`**。本 skill 即官方推荐的「按文档手动操作」的自动化等价物。
+从技能目录运行脚本，`<projectDir>` 使用应用的绝对路径。
 
-## UltraModern 工作区先分流
+1. 运行 `node scripts/scan.mjs <projectDir>`。以 `.agents/runs/modernjs-feature-enable/context.json` 为准，查看功能参数、自动化级别和当前状态。若扫描未确认是 v3，不运行启用脚本。
+2. 用户只问原因、可用功能或当前状态时，到扫描为止。扫描只写报告，不改应用。只有用户明确要求启用某项功能且项目目录明确时，才直接运行 `node scripts/enable.mjs <feature> <projectDir> --install`，无需再次确认。如果 lockfile 有未提交改动、离线或包管理器不明确，省略 `--install`，根据项目实际使用的包管理器给出手动安装命令。工作区以其包管理器管理该依赖的目录为准。
+3. 查看应用下 `.agents/runs/modernjs-feature-enable/report.json` 的 `changed`、`manual` 和 `install`。如有安装失败，报告失败并给出手动命令，不自动重试或回滚。安装完成后，用项目的 `modern dev` 或 `modern build` 验证。对 scaffold 项，区分已生成的骨架与待完成的接入；不要报告为完整启用。
 
-扫描和启用命令只用于普通 Modern.js v3 应用。UltraModern 工作区请使用
-[原生工作流](https://github.com/ultramodernjs/ultramodern.js/blob/main-ultramodern/docs/ultramodern-native-workflows.md)。
+明确要求 Tailwind v4 时，按 [手动接入指南](references/other-features.md)操作，不运行默认生成 v3 的脚本。
 
-## 能力矩阵（按自动化级别分层）
+手动处理时，以报告和 `context.json` 中的 `doc` 为起点。保留用户文件、其他配置和插件的顺序。不能可靠定位配置或解析文件时，给出人工步骤，不猜测改写。需手动添加的 `@modern-js/*` 官方包与 `@modern-js/app-tools` 保持同版本。
 
-> **不是「Modern.js v3 只能启用这几个」**。v3 里很多能力是**内置约定/配置**（Less/Sass 默认支持、Data Loader 是 `.data.ts` 约定、SSR/RSC 是配置/架构选择），不存在「启用插件」这一步，故不在本矩阵；微前端是架构决策。本 skill 覆盖的是「装插件/改配置就能开」的可选能力。
-
-| 功能               | 参数值              | 级别                            | 现行依据（当前仓库文档）                                                                   |
-| ------------------ | ------------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
-| BFF（一体化后端）  | `bff`               | ✅ 可自动启用                   | `guides/advanced-features/bff/function.mdx`、`components/enable-bff.mdx`                   |
-| 静态站点生成 SSG   | `ssg`               | ✅ 可自动启用                   | `components/enable-ssg.mdx`、`configure/app/output/ssg.mdx`                                |
-| styled-components  | `styled-components` | ✅ 可自动启用                   | `cli/plugin-styled-components`、`plugin/official/cli-plugins/plugin-styled-components.mdx` |
-| Tailwind CSS（v3） | `tailwindcss`       | 🛠 脚手架（骨架自动 + 语义人工） | `guides/basic-features/css/tailwindcss.mdx`（Rsbuild 原生，非 @modern-js 插件）            |
-| 自定义 Web Server  | `server`            | 🛠 脚手架（骨架自动 + 语义人工） | `guides/advanced-features/web-server.mdx`、`@modern-js/server-runtime`                     |
-
-> ✅ 可自动启用 = 装依赖 + modern.config 插件 + 必要文件，全自动闭环。
-> 🛠 脚手架 = 自动生成可构建骨架（server/modern.server.ts 含 middlewares/renderMiddlewares/plugins/onError 字段 + 示例注释；tailwind 的 config/postcss/css）+ 依赖，但业务语义（server 中间件逻辑、tailwind 的 CSS 接入与 v3·v4 选择）需人工补，report 会写清。
-> **微前端不在本矩阵的「可启用项」里**（v3 无 plugin-garfish，是 Module Federation / `masterApp` 架构决策）；它仍是 Modern.js 能力，`enable.mjs microFrontend` 会输出独立方案的可执行 checklist，详见 `references/other-features.md`，不会让用户以为「没这功能」。
-
-## 执行步骤
-
-### 步骤 1：扫描项目
-
-```bash
-node scripts/scan.mjs <projectDir>
-```
-
-产出 `context.json`：判定是否 v3（仅支持 v3 项目）、列出各功能当前是否已启用、是否支持自动化。
-
-### 步骤 2：启用功能
-
-> **执行纪律（重要）**：仅当用户**明确说「启用 X / enable X」且项目目录明确、scan 判定为 v3** 时，才
-> **立即直接运行** `node scripts/enable.mjs X <projectDir>`——不要只描述、不要等二次确认、不要停在「我会执行…」就没动作，一条命令改完源文件。
-> **反之**：用户只是问「为什么 / 能启用哪些 / 扫描一下 / 当前状态」时，**只跑 `scan.mjs` 给能力矩阵与报告，绝不改文件**。
->
-> **一步到位（依赖自动安装）**：默认带 `--install`，启用完直接可 `modern dev/build`，不用用户再手动装依赖：
-> `node scripts/enable.mjs X <projectDir> --install`。
-> **但**遇到以下情况**先不要带 `--install`**（只跑 enable，把 install 命令告诉用户）：工作区有**未提交的
-> lockfile 改动**、**离线/无法联网**、或包管理器不明确——因为 install 会改 lockfile、耗时、依赖网络。
-
-**BFF（自动化）**（默认带 `--install` 一步到位；异常情况按上方执行纪律去掉 `--install`）：
-
-```bash
-node scripts/enable.mjs bff <projectDir> --install
-```
-
-自动完成（依据 `components/enable-bff.mdx`）：
-
-- **依赖**：添加 `@modern-js/plugin-bff`，版本与 `@modern-js/app-tools` 保持一致（官方包统一版本号）
-- **配置**：`modern.config.*` 顶层 `plugins` 追加 `bffPlugin()`（已有则幂等跳过）
-- **tsconfig**：添加 `paths["@api/*"] = ["./api/lambda/*"]` 与 `include` 增加 `api`（非标准 JSON 则进人工清单）
-- **端到端示例**（依据 `bff/function.mdx`）：生成/复用 `api/lambda/hello.ts`（`export const get`，已有 api 不覆盖、优先复用已有 GET/default），并**接进真实页面**——默认模板首页可安全替换则改 `src/routes/page.tsx`（`import { get as hello } from '@api/hello'` + `useEffect`），已有业务首页则新建 `src/routes/bff-demo/page.tsx`（report 写清访问路径）；非约定式路由进人工清单给出示例
-
-查看 `.agents/runs/modernjs-feature-enable/report.json` 的 `changed` / `manual`。
-
-**其它能力**：`styled-components`（插件，自动）、`tailwindcss`（Rsbuild 原生脚手架）、`server`（生成 `server/modern.server.ts` 骨架 + `@modern-js/server-runtime` + tsconfig include，业务语义人工）、`microFrontend`（输出可执行 checklist）。
-
-**SSG（自动化）**（同样默认带 `--install`）：
-
-```bash
-node scripts/enable.mjs ssg <projectDir> --install
-```
-
-自动完成（依据 `components/enable-ssg.mdx`）：添加 `@modern-js/plugin-ssg`（同 app-tools 版本）、`plugins` 追加 `ssgPlugin()`、顶层 `output` 合并 `ssg: true`（已有 output 不覆盖其它字段）。详见 `references/enable-ssg.md`。
-
-> CJS（`module.exports`/`require`）配置会插入 `const { xxxPlugin } = require(...)`；插入失败或无法确定绑定时进人工清单，不写运行时未定义的半成品。
-
-**其它功能（manual）**：读 `references/other-features.md`，按当前文档手动启用。
-
-### 步骤 3：安装依赖 + 验证
-
-读 `references/install-dependencies.md` 选包管理器安装，然后 `modern dev` / `modern build` 验证。
-
-## 安全红线
-
-- 改写优先结构化；解析不了（非标准 JSON、定位不到配置对象）一律进人工清单，不盲改。
-- 不覆盖已有 `api/` 等用户文件；已启用的功能幂等跳过。
-- 报告区分 `changed`（已自动改写）/ `manual`（需人工）；遇到 `modern new` 这类废弃路径明确标注，不引导用户使用。
+微前端需要先确定架构，不按插件启用。`node scripts/enable.mjs microFrontend <projectDir>` 只生成 [架构清单](references/other-features.md#microfrontend)，不改应用。
