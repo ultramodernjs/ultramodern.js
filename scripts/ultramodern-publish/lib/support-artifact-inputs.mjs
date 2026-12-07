@@ -9,12 +9,12 @@ import {
 import { artifactPolicy } from '../../ultramodern-artifacts/protocol.mjs';
 import { readBytes } from '../../ultramodern-artifacts/transport.mjs';
 import {
+  admittedSupportPackages,
+  authenticateDescriptor,
   inputs,
   inspectSupportTarball,
   supportProtocol as protocol,
-} from '../../ultramodern-support-artifacts/protocol.mjs';
-import { releaseRecipe } from '../../ultramodern-support-artifacts/recipes.mjs';
-import { authenticateDescriptor } from '../../ultramodern-support-artifacts/transport.mjs';
+} from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
 import { inspectNpmTarball } from './prepare-bleedingdev-packages/release-artifacts.mjs';
 
 const authenticated = new WeakMap();
@@ -202,13 +202,14 @@ export async function verifyPackedSupportInputs({
     path.join(fs.realpathSync(process.env.OWNED_TEMP_DIR), 'support-consumer-'),
   );
   try {
-    const recipe = releaseRecipe();
+    const packages = admittedSupportPackages();
     const pins = {};
     for (const name of selected) {
       const artifact = descriptor.packages[name];
+      const input = packages[name];
       const canonicalBytes = await reconstructSelectedSupport({
         name,
-        recipe,
+        input,
         scratch,
         fetchArtifact,
         signal,
@@ -219,8 +220,8 @@ export async function verifyPackedSupportInputs({
           descriptor.producer,
           protocol.assetFilename(name, protocol.cohort[name]),
         ),
-        upstream: recipe.packages[name].upstream,
-        patchSha256: recipe.packages[name].patchSha256,
+        upstream: input.upstream,
+        patchSha256: input.patchSha256,
       };
       // Compressed bytes have their own authenticated identity; only tar bytes
       // are canonical across Node/zlib providers.
@@ -276,12 +277,11 @@ export async function verifyPackedSupportInputs({
 // an unrelated tool's archive is never admitted on behalf of this importer.
 async function reconstructSelectedSupport({
   name,
-  recipe,
+  input: item,
   scratch,
   fetchArtifact,
   signal,
 }) {
-  const item = recipe.packages[name];
   const patch = fs.readFileSync(item.patchPath);
   assert.equal(
     protocol.sha256(patch),

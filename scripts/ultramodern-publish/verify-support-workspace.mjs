@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { supportProtocol as protocol } from '../ultramodern-support-artifacts/protocol.mjs';
+import { supportProtocol as protocol } from '../ultramodern-support-artifacts/admitted-cohort.mjs';
 import { isDirectRun } from './lib/direct-run.mjs';
 import {
   supportWorkspaceImporters,

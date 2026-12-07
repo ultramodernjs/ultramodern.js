@@ -4,15 +4,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { packFiles } from '../../ultramodern-artifacts/reconstruct.mjs';
+import {
+  packFiles,
+  reconstructArtifact,
+} from '../../ultramodern-artifacts/reconstruct.mjs';
 import { releaseBody } from '../../ultramodern-artifacts/transport.mjs';
 import {
+  admittedSupportPackages,
   inputs,
   inspectSupportTarball,
   supportProtocol as p,
-} from '../../ultramodern-support-artifacts/protocol.mjs';
-import { releaseRecipe } from '../../ultramodern-support-artifacts/recipes.mjs';
-import { reconstruct } from '../../ultramodern-support-artifacts/reconstruct.mjs';
+} from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
 import { inspectNpmTarball } from '../lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import {
   parseSupportConsumerArgs,
@@ -94,8 +96,17 @@ async function npmFetch(url) {
 before(async () => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-support-'));
   process.env.OWNED_TEMP_DIR = directory;
-  canonical = await reconstruct({
-    recipe: releaseRecipe(),
+  canonical = await reconstructArtifact({
+    protocol: p,
+    recipe: {
+      packages: admittedSupportPackages(),
+      qualifySource() {
+        throw new Error('Consumer fixture must not qualify producer source');
+      },
+      qualifyPacked() {
+        throw new Error('Consumer fixture must not qualify producer archives');
+      },
+    },
     producer,
     directory: path.join(directory, 'canonical'),
     fetchArtifact: npmFetch,

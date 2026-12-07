@@ -2,16 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { stringify as dump, parse as load } from 'yaml';
-import createManifest from '../../../packages/toolkit/ultramodern-create/package.json' with {
-  type: 'json',
-};
 import { RSLIB_CORE_VERSION } from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
-import { bindArtifactProtocol } from '../../ultramodern-artifacts/protocol.mjs';
 import {
   inspectNpmTarball,
   readVerifiedPackageArtifactBytes,
 } from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { validateDescriptor as validateNativeDescriptor } from '../../ultramodern-renderers/native-artifacts/protocol.mjs';
+import { supportProtocol as shippedSupportProtocol } from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
 import { validateExactExclusions } from '../published-create-proof/dependency-closure-audit.mjs';
 import {
   compilerBootstrapSelectors,
@@ -19,31 +16,6 @@ import {
   reviewedCompilerTrustExclusions,
 } from '../published-create-proof/package-cohort.mjs';
 import { collectPackageJsonFiles } from './contract.mjs';
-
-// The support build recipes can advance before the generator ships their artifacts.
-const shippedSupport = createManifest.ultramodern.supportArtifacts;
-const shippedSupportProtocol = bindArtifactProtocol({
-  protocol: 'ultramodern.support-artifacts.v4',
-  repository: 'ultramodernjs/ultramodern.js',
-  repositoryId: 1151231350,
-  workflow: '.github/workflows/support-artifacts.yml',
-  cohort: Object.fromEntries(
-    Object.entries(shippedSupport.packages).map(([name, pin]) => [
-      name,
-      pin.version,
-    ]),
-  ),
-  manifestFilename: 'support-artifacts.json',
-  tagPrefix: 'support-artifacts',
-  releaseTitle: 'Support artifacts',
-  reconstructionPrefix: 'support-reconstruction-',
-  validateUpstream(value, name) {
-    assert(
-      isDeepStrictEqual(value, shippedSupport.packages[name].upstream),
-      `${name}: shipped support provenance`,
-    );
-  },
-});
 
 const dependencyBlocks = [
   'dependencies',

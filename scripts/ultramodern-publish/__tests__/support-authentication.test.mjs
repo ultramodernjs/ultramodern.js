@@ -6,8 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
-import { supportProtocol } from '../../ultramodern-support-artifacts/protocol.mjs';
-import { githubReader } from '../../ultramodern-support-artifacts/transport.mjs';
+import {
+  githubReader,
+  supportProtocol,
+} from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
 import {
   supportAdmissionRun,
   verifyInstalledSupportWorkspace,

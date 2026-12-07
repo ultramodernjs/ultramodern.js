@@ -8,10 +8,10 @@ import { parse as parseYaml } from 'yaml';
 import { packFiles } from '../ultramodern-artifacts/reconstruct.mjs';
 import { readBytes } from '../ultramodern-artifacts/transport.mjs';
 import {
+  githubReader,
   inspectSupportTarball,
   supportProtocol as protocol,
-} from '../ultramodern-support-artifacts/protocol.mjs';
-import { githubReader } from '../ultramodern-support-artifacts/transport.mjs';
+} from '../ultramodern-support-artifacts/admitted-cohort.mjs';
 import { isDirectRun } from './lib/direct-run.mjs';
 import { verifySupportInputs } from './lib/support-artifact-inputs.mjs';
 

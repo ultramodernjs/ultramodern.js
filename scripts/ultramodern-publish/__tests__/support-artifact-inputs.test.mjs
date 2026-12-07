@@ -4,14 +4,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { packFiles } from '../../ultramodern-artifacts/reconstruct.mjs';
+import {
+  packFiles,
+  reconstructArtifact,
+} from '../../ultramodern-artifacts/reconstruct.mjs';
 import { releaseBody } from '../../ultramodern-artifacts/transport.mjs';
 import {
+  admittedSupportPackages,
   inputs,
   supportProtocol as p,
-} from '../../ultramodern-support-artifacts/protocol.mjs';
-import { releaseRecipe } from '../../ultramodern-support-artifacts/recipes.mjs';
-import { reconstruct } from '../../ultramodern-support-artifacts/reconstruct.mjs';
+} from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
 import {
   authSupportDescriptor,
   verifyPackedSupportInputs,
@@ -53,8 +55,17 @@ async function upstreamFetch(url) {
 before(async () => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), 'support-test-'));
   process.env.OWNED_TEMP_DIR = directory;
-  canonical = await reconstruct({
-    recipe: releaseRecipe(),
+  canonical = await reconstructArtifact({
+    protocol: p,
+    recipe: {
+      packages: admittedSupportPackages(),
+      qualifySource() {
+        throw new Error('Consumer fixture must not qualify producer source');
+      },
+      qualifyPacked() {
+        throw new Error('Consumer fixture must not qualify producer archives');
+      },
+    },
     producer,
     directory: path.join(directory, 'canonical'),
     fetchArtifact: upstreamFetch,
@@ -191,6 +202,58 @@ test('full byte-backed admission returns immutable canonical pins and checks pac
   }
   assert(Object.isFrozen(pins));
   assert(f.downloads.includes(f.descriptor.manifest.request));
+});
+function dtsOwner(f) {
+  const name = 'rsbuild-plugin-dts';
+  return {
+    ...owner(f, manifest => {
+      manifest.dependencies = { [name]: f.descriptor.packages[name].request };
+      manifest.peerDependencies = { [name]: p.cohort[name] };
+    }),
+    supportPackages: [name],
+  };
+}
+test('shipped DTS reconstructs 1.0.7 from its admitted patch, without the next producer input', async () => {
+  const f = fixture();
+  const name = 'rsbuild-plugin-dts';
+  const pins = await verifySupportInputs({
+    ...f,
+    owningPackages: [dtsOwner(f)],
+  });
+  assert.deepEqual(Object.keys(pins), [name]);
+  assert.equal(pins[name].version, '1.0.7');
+  assert.equal(pins[name].patchSha256, inputs[name].patchSha256);
+  assert.deepEqual(
+    new Set(f.downloads),
+    new Set([
+      f.descriptor.manifest.request,
+      f.descriptor.packages[name].request,
+      inputs[name].upstream.request,
+    ]),
+  );
+});
+test('re-sealing shipped DTS metadata and GitHub digests cannot bypass canonical reconstruction', async () => {
+  const f = fixture();
+  const name = 'rsbuild-plugin-dts';
+  const filename = p.assetFilename(name, p.cohort[name]);
+  const bytes = packFiles(
+    new Map([
+      [
+        'package.json',
+        {
+          bytes: Buffer.from(JSON.stringify({ name, version: '1.0.7' })),
+          mode: 0o644,
+        },
+      ],
+    ]),
+  );
+  f.payloads.set(filename, bytes);
+  f.manifest.packages[name].integrity = p.integrity(bytes);
+  f.seal();
+  await assert.rejects(
+    verifySupportInputs({ ...f, owningPackages: [dtsOwner(f)] }),
+    /canonical corrected archive authority: tar bytes mismatch/,
+  );
 });
 test('validation-only or forged authority cannot admit pins', async () => {
   const f = fixture();
