@@ -20,12 +20,21 @@ const cases = {
     assert(!fs.existsSync(path.join(root, '.agents')));
     assert(!fs.existsSync(path.join(root, '.claude')));
   },
-  'retired mirror removed even with zero maintainer skills': ({ run, put, root }) => {
+  'retired mirror removed even with zero maintainer skills': ({
+    run,
+    put,
+    root,
+  }) => {
     put('.agents', 'retired', '../../scripts/skills/retired');
     run('--target=codex');
     assert.deepEqual(fs.readdirSync(path.join(root, '.agents/skills')), []);
   },
-  'foreign dangling and prefix lookalikes survive': ({ add, run, put, link }) => {
+  'foreign dangling and prefix lookalikes survive': ({
+    add,
+    run,
+    put,
+    link,
+  }) => {
     add();
     for (const name of ['external', 'skills-extra/external']) {
       const target = `../../scripts/${name}`;
@@ -35,28 +44,48 @@ const cases = {
       assert.equal(link('.agents', entry), target);
     }
   },
-  'colliding external link survives': ({ add, runWithCollision, put, link }) => {
+  'colliding external link survives': ({
+    add,
+    runWithCollision,
+    put,
+    link,
+  }) => {
     add();
     put('.agents', 'sample', '../../external');
     runWithCollision('--target=codex');
     assert.equal(link('.agents', 'sample'), '../../external');
   },
-  'colliding real directory and its content survive': ({ add, runWithCollision, root }) => {
+  'colliding real directory and its content survive': ({
+    add,
+    runWithCollision,
+    root,
+  }) => {
     add();
     const dir = path.join(root, '.agents/skills/sample');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'private.txt'), 'keep');
     runWithCollision('--target=codex');
-    assert.equal(fs.readFileSync(path.join(dir, 'private.txt'), 'utf8'), 'keep');
+    assert.equal(
+      fs.readFileSync(path.join(dir, 'private.txt'), 'utf8'),
+      'keep',
+    );
   },
-  'dry-run describes owned changes without writing': ({ add, run, put, link, root }) => {
+  'dry-run describes owned changes without writing': ({
+    add,
+    run,
+    put,
+    link,
+    root,
+  }) => {
     add();
     put('.agents', 'retired', '../../scripts/skills/retired');
     const result = run('--target=codex', '--dry-run');
     assert.match(result.stdout, /retired/u);
     assert.match(result.stdout, /sample/u);
     assert.equal(link('.agents', 'retired'), '../../scripts/skills/retired');
-    assert.deepEqual(fs.readdirSync(path.join(root, '.agents/skills')), ['retired']);
+    assert.deepEqual(fs.readdirSync(path.join(root, '.agents/skills')), [
+      'retired',
+    ]);
   },
   'valid mirror converges on repeated runs': ({ add, run, link }) => {
     add();
@@ -99,7 +128,14 @@ for (const [name, probe] of Object.entries(cases)) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.symlinkSync(target, file);
     };
-    probe({ root, run, runWithCollision, add, put, link: (host, name) => fs.readlinkSync(hostEntry(host, name)) });
+    probe({
+      root,
+      run,
+      runWithCollision,
+      add,
+      put,
+      link: (host, name) => fs.readlinkSync(hostEntry(host, name)),
+    });
     results.push({ name, point: 1 });
   } catch (error) {
     results.push({ name, point: 0, error: error.code ?? error.message });
@@ -109,4 +145,8 @@ for (const [name, probe] of Object.entries(cases)) {
 }
 const score = results.reduce((sum, result) => sum + result.point, 0);
 console.log(JSON.stringify({ score, results }, null, 2));
-if (process.argv.includes('--require-perfect') && score !== Object.keys(cases).length) process.exitCode = 1;
+if (
+  process.argv.includes('--require-perfect') &&
+  score !== Object.keys(cases).length
+)
+  process.exitCode = 1;

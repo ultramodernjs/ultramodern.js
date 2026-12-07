@@ -94,84 +94,58 @@ function resolveTargets(target) {
 }
 
 function listSkillDirs() {
-  if (!fs.existsSync(SOURCE_DIR)) {
-    return [];
-  }
-
-  return fs
-    .readdirSync(SOURCE_DIR, { withFileTypes: true })
-    .filter(entry => entry.isDirectory())
-    .filter(entry =>
-      fs.existsSync(path.join(SOURCE_DIR, entry.name, 'SKILL.md')),
-    )
-    .map(entry => ({
-      name: entry.name,
-      source: path.join(SOURCE_DIR, entry.name),
-    }));
+  const entries = fs.existsSync(SOURCE_DIR)
+    ? fs.readdirSync(SOURCE_DIR, { withFileTypes: true })
+    : [];
+  return new Set(
+    entries
+      .filter(
+        entry =>
+          entry.isDirectory() &&
+          fs.existsSync(path.join(SOURCE_DIR, entry.name, 'SKILL.md')),
+      )
+      .map(entry => entry.name),
+  );
 }
 
-function relativeSymlinkTarget(fromDir, toDir) {
-  const relative = path.relative(fromDir, toDir);
-  return relative.startsWith('.') ? relative : `.${path.sep}${relative}`;
-}
-
-function cleanupBrokenSkillLinks(targetRoot, dryRun) {
-  if (!fs.existsSync(targetRoot)) return;
-
-  for (const entry of fs.readdirSync(targetRoot)) {
-    const fullPath = path.join(targetRoot, entry);
-    let stat;
-    try {
-      stat = fs.lstatSync(fullPath);
-    } catch {
-      continue;
-    }
-    if (!stat.isSymbolicLink()) continue;
-
-    let target;
-    try {
-      target = fs.realpathSync(fullPath);
-    } catch {
-      if (dryRun) {
-        console.log(
-          `[dry-run] remove broken: ${path.relative(REPO_ROOT, fullPath)}`,
-        );
-        continue;
-      }
-      fs.rmSync(fullPath, { recursive: true, force: true });
-      continue;
-    }
-
-    if (target.startsWith(SOURCE_DIR) && !fs.existsSync(target)) {
-      if (dryRun) {
-        console.log(
-          `[dry-run] remove missing source: ${path.relative(REPO_ROOT, fullPath)}`,
-        );
-        continue;
-      }
-      fs.rmSync(fullPath, { recursive: true, force: true });
-    }
-  }
-}
-
-function syncSkill(skill, targetName, dryRun) {
-  const targetRoot = path.join(REPO_ROOT, TARGETS[targetName]);
-  const dest = path.join(targetRoot, skill.name);
-  const linkTarget = relativeSymlinkTarget(targetRoot, skill.source);
-
-  if (dryRun) {
-    console.log(
-      `[dry-run] ${targetName}: ${path.relative(REPO_ROOT, dest)} -> ${linkTarget}`,
-    );
+function syncTarget(name, skills, dryRun) {
+  const relativeRoot = TARGETS[name];
+  const root = path.join(REPO_ROOT, relativeRoot);
+  const host = fs.lstatSync(path.dirname(root), { throwIfNoEntry: false });
+  const target = host?.isDirectory()
+    ? fs.lstatSync(root, { throwIfNoEntry: false })
+    : undefined;
+  const log = message => console.log(`${dryRun ? '[dry-run] ' : ''}${message}`);
+  if ((host && !host.isDirectory()) || (target && !target.isDirectory())) {
+    log(`skip occupied mirror directory: ${relativeRoot}`);
     return;
   }
-
-  fs.mkdirSync(targetRoot, { recursive: true });
-  fs.rmSync(dest, { recursive: true, force: true });
-  fs.symlinkSync(linkTarget, dest, 'dir');
-  console.log(
-    `${targetName}: ${path.relative(REPO_ROOT, dest)} -> ${linkTarget}`,
-  );
+  const linkTarget = skill => path.relative(root, path.join(SOURCE_DIR, skill));
+  for (const entry of target
+    ? fs.readdirSync(root, { withFileTypes: true })
+    : []) {
+    if (!entry.isSymbolicLink() || skills.has(entry.name)) continue;
+    const dest = path.join(root, entry.name);
+    if (fs.readlinkSync(dest) !== linkTarget(entry.name)) continue;
+    log(`remove retired mirror: ${path.join(relativeRoot, entry.name)}`);
+    if (!dryRun) fs.unlinkSync(dest);
+  }
+  for (const skill of skills) {
+    const dest = path.join(root, skill);
+    const expected = linkTarget(skill);
+    const current = fs.lstatSync(dest, { throwIfNoEntry: false });
+    if (current) {
+      if (!current.isSymbolicLink() || fs.readlinkSync(dest) !== expected) {
+        log(`skip occupied destination: ${path.join(relativeRoot, skill)}`);
+      }
+      continue;
+    }
+    log(`${name}: ${path.join(relativeRoot, skill)} -> ${expected}`);
+    if (!dryRun) {
+      fs.mkdirSync(root, { recursive: true });
+      fs.symlinkSync(expected, dest, 'dir');
+    }
+  }
 }
 
 async function main() {
@@ -182,17 +156,8 @@ async function main() {
   const targetNames = resolveTargets(chosen);
   const skills = listSkillDirs();
 
-  if (skills.length === 0) {
-    console.log('No maintainer skills found under scripts/skills/.');
-    return;
-  }
-
   for (const targetName of targetNames) {
-    const targetRoot = path.join(REPO_ROOT, TARGETS[targetName]);
-    cleanupBrokenSkillLinks(targetRoot, dryRun);
-    for (const skill of skills) {
-      syncSkill(skill, targetName, dryRun);
-    }
+    syncTarget(targetName, skills, dryRun);
   }
 }
 

@@ -604,8 +604,66 @@ export function detectV2Signals(dir) {
   return signals;
 }
 
-// 判定项目可启用性。返回 { state: 'v2'|'v3'|'unknown', reason, signals, appTools }
+function hasUltramodernCatalog(yaml) {
+  // The generator writes catalogs as a block mapping. Check its direct keys,
+  // not dependency names inside other catalogs.
+  const lines = yaml.split(/\r?\n/);
+  const start = lines.findIndex(line =>
+    /^(?:catalogs|'catalogs'|"catalogs"):\s*(?:#.*)?$/.test(line),
+  );
+  if (start === -1) return false;
+  let indent;
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(?:#.*)?$/.test(line)) continue;
+    const spaces = /^ */.exec(line)[0].length;
+    if (spaces === 0) break;
+    indent ??= spaces;
+    if (
+      spaces === indent &&
+      /^(?:ultramodern|'ultramodern'|"ultramodern"):(?:\s|$)/.test(
+        line.slice(indent),
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findUltramodernWorkspace(dir) {
+  if (!exists(dir)) return null;
+  for (let root = fs.realpathSync(dir); ; root = path.dirname(root)) {
+    const workspaceFile = path.join(root, 'pnpm-workspace.yaml');
+    if (
+      exists(root, 'topology', 'reference-topology.json') &&
+      exists(root, 'topology', 'ownership.json') &&
+      exists(workspaceFile) &&
+      hasUltramodernCatalog(readText(workspaceFile))
+    ) {
+      return root;
+    }
+    if (path.dirname(root) === root) return null;
+  }
+}
+
 export function classifyProject(dir) {
+  const workspace = findUltramodernWorkspace(dir);
+  if (workspace) {
+    return {
+      state: 'ultramodern',
+      reason: `检测到 UltraModern 工作区：${workspace}。feature-enable 仅用于普通 Modern.js v3 应用。如需添加业务域，请在工作区根目录运行 \`pnpm exec ultramodern-create catalog --vertical\`；其他操作见 docs/ultramodern-native-workflows.md。`,
+      signals: [],
+      appTools: null,
+    };
+  }
+  if (!exists(dir, 'package.json')) {
+    return {
+      state: 'unknown',
+      reason: `缺少 package.json: ${dir}`,
+      signals: [],
+      appTools: null,
+    };
+  }
   const pkg = JSON.parse(readText(path.join(dir, 'package.json')));
   const deps = {
     ...pkg.dependencies,
