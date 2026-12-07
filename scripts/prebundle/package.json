@@ -40,14 +40,11 @@
     "typescript": "7.0.2"
   },
   "devDependencies": {
-    "@rollup/plugin-json": "6.2.0",
     "@svgr/core": "8.1.0",
     "@svgr/plugin-jsx": "8.1.0",
     "@svgr/plugin-svgo": "8.1.0",
     "@types/debug": "4.1.13",
     "@types/fs-extra": "11.0.4",
-
-    "@types/js-yaml": "4.0.9",
     "@types/less": "3.0.8",
     "@types/lodash": "^4.17.28",
     "@types/mime-types": "3.0.1",
@@ -81,7 +78,6 @@
     "nanoid": "6.0.2",
     "normalize-path": "3.0.0",
     "ora": "10.0.0",
-    "p-map": "7.1.2",
     "pkg-up": "link:ultramodern/vendor/pkg-up",
     "postcss-custom-properties": "15.0.5",
     "postcss-flexbugs-fixes": "5.0.2",
