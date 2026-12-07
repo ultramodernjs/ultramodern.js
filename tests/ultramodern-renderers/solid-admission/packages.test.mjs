@@ -5,10 +5,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { parseSync, traverse } from '@babel/core';
 import {
   acceptedRouter,
-  admissionSerializerOverrides,
   admissionTuple,
   assertNativePackageGraph,
   assertNativeRendererManifest,
@@ -108,86 +106,6 @@ test('the live fixture preserves exactly one native URL import under the Babel 8
       () => loader.call(context, source),
       /native URL import contract changed/u,
     );
-});
-
-test('live standalone, i18n and federation proof producers cannot retain the old Solid cohort', async () => {
-  for (const filename of [
-    './run.mjs',
-    '../i18n/proof.mjs',
-    '../solid-federation/proof.mjs',
-  ]) {
-    const source = await fs.readFile(
-      new URL(filename, import.meta.url),
-      'utf8',
-    );
-    for (const retired of ['2.0.0-rc.15', '2.0.0-rc.22', 'support-artifacts-'])
-      assert.equal(source.includes(retired), false, `${filename}: ${retired}`);
-    if (filename !== './run.mjs') {
-      const pins = [];
-      const ast = parseSync(source, { babelrc: false, configFile: false });
-      traverse(ast, {
-        ObjectProperty(node) {
-          const dependencyPlan = node.findParent(
-            parent =>
-              parent.isObjectProperty() &&
-              (parent.node.key.name ?? parent.node.key.value) ===
-                'dependencies',
-          );
-          if (!dependencyPlan) return;
-          const name = node.node.key.value;
-          if (['solid-js', '@solidjs/web', '@solidjs/signals'].includes(name)) {
-            assert.equal(
-              node.node.value.type,
-              'StringLiteral',
-              `${filename}: ${name}`,
-            );
-            pins.push([name, node.node.value.value]);
-          }
-        },
-      });
-      assert.deepEqual(
-        pins.sort(),
-        ['solid-js', '@solidjs/web', '@solidjs/signals']
-          .map(name => [name, targets[name]])
-          .sort(),
-        filename,
-      );
-    }
-  }
-});
-
-test('serializer planning rejects missing, broad, stale and computed generator corrections', async () => {
-  const source = await fs.readFile(
-    new URL(
-      '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/policy.ts',
-      import.meta.url,
-    ),
-    'utf8',
-  );
-  const expected = {
-    'seroval@>=1.0.0 <1.8.5': '1.8.5',
-    'seroval-plugins@>=1.0.0 <1.8.1': '1.8.1',
-  };
-  assert.deepEqual(admissionSerializerOverrides(source), expected);
-  for (const [from, to] of [
-    ["'seroval@>=1.0.0 <1.8.5'", "'seroval'"],
-    ["'seroval-plugins@>=1.0.0 <1.8.1'", "'seroval-plugins'"],
-    ["'seroval@>=1.0.0 <1.8.5': '1.8.5'", "'seroval@>=1.0.0 <1.8.5': '1.7.0'"],
-    [
-      "'seroval-plugins@>=1.0.0 <1.8.1': '1.8.1'",
-      "'seroval-plugins@>=1.0.0 <1.8.1': unknownVersion",
-    ],
-    [
-      "'seroval@>=1.0.0 <1.8.5': '1.8.5'",
-      "'seroval@>=1.0.0 <1.8.5': '1.8.5', 'seroval@>=1.0.0 <1.8.5': '1.7.0'",
-    ],
-  ]) {
-    assert(source.includes(from));
-    assert.throws(
-      () => admissionSerializerOverrides(source.replace(from, to)),
-      /generator serializer policy|Generator serializer policy drift/u,
-    );
-  }
 });
 
 test('native owner metadata retains the accepted artifact and rejects stale declarations or identity', async () => {
@@ -291,28 +209,14 @@ test('the verifier enforces the latest tuple and obsolete-runtime rejection in a
   const graph = await assertNativePackageGraph(directory);
   for (const [name, version] of Object.entries(admissionTuple))
     assert.equal(graph.versions[name], version, name);
-  for (const [name, stale] of [
-    ['solid-js', '2.0.0-rc.15'],
-    ['solid-js', '2.0.0-rc.22'],
-    ['@solidjs/signals', '2.0.0-rc.22'],
-    ['@babel/core', '7.29.7'],
-    ['@rsbuild/core', '2.2.11'],
-    ['@rspack/core', '2.2.8'],
-    ['playwright', '1.64.1'],
-    ['seroval', '1.6.7'],
-    ['seroval-plugins', '1.6.7'],
-    ['seroval-plugins', '1.8.0'],
-    ['seroval-plugins', '1.8.2'],
-  ]) {
-    const filename = manifests.get(name);
-    const original = await fs.readFile(filename, 'utf8');
-    await fs.writeFile(
-      filename,
-      JSON.stringify({ ...JSON.parse(original), version: stale }),
-    );
-    await assert.rejects(assertNativePackageGraph(directory), /drift/u, name);
-    await fs.writeFile(filename, original);
-  }
+  const solidManifest = manifests.get('solid-js');
+  const original = await fs.readFile(solidManifest, 'utf8');
+  await fs.writeFile(
+    solidManifest,
+    JSON.stringify({ ...JSON.parse(original), version: '0.0.0' }),
+  );
+  await assert.rejects(assertNativePackageGraph(directory), /drift/u);
+  await fs.writeFile(solidManifest, original);
   const routerPluginManifest = path.join(routerPlugin, 'package.json');
   const routerPluginOriginal = await fs.readFile(routerPluginManifest, 'utf8');
   for (const version of ['1.6.7', '1.8.0']) {

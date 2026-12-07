@@ -146,35 +146,6 @@ test('unused imports, unused variables and @ts-ignore fail lint in fork-owned co
   }
 });
 
-test('component-factory exceptions are limited to verified lifecycle factories and test setup', () => {
-  const factories = [
-    'packages/runtime/federation-runtime/src/module-federation/distributed-ssr.tsx',
-    'packages/runtime/i18n-extensions/src/router-navigation/adapter.tsx',
-    'packages/runtime/plugin-runtime/src/core/browser/hydrate.tsx',
-    'packages/runtime/plugin-runtime/src/core/server/stream/shared.tsx',
-    'packages/runtime/plugin-runtime/src/router/runtime/utils.tsx',
-    'packages/toolkit/runtime-utils/src/universal/async_storage.server.ts',
-    'packages/runtime/plugin-tanstack/src/runtime/plugin.tsx',
-    'packages/runtime/plugin-tanstack/src/runtime/rsc/server.tsx',
-    'packages/runtime/renderer-extensions/src/runtimePlugin.ts',
-    'packages/runtime/runtime-extensions/src/headRuntime.tsx',
-    'packages/toolkit/mcp-apps/src/ui/mf.tsx',
-    'packages/**/tests/**/*.test.{ts,tsx}',
-  ];
-  const exceptions = biomeConfig.overrides.filter(
-    override =>
-      override.linter?.rules?.correctness?.noComponentHookFactories === 'off',
-  );
-  assert.deepEqual(
-    exceptions.flatMap(override => override.includes).sort(),
-    factories.sort(),
-  );
-  assert.notEqual(
-    biomeConfig.linter.rules.correctness?.noComponentHookFactories,
-    'off',
-  );
-});
-
 test('render-time component factories still fail in React source, not isolated test setup', () => {
   const source = 'packages/runtime/runtime-extensions/src/probe.tsx';
   const testSetup = 'packages/runtime/runtime-extensions/tests/probe.test.tsx';

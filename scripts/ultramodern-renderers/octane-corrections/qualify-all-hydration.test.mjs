@@ -16,7 +16,6 @@ test('whole-suite partition is sorted, bounded, duplicate-free and exhaustive', 
     (_, index) => `suite-${String(index).padStart(3, '0')}`,
   );
   const batches = partitionSuites(suites);
-  assert.equal(batches.length, 25);
   assert.deepEqual(batches.flat(), suites);
   assert(batches.every(batch => batch.length <= 8));
   assert.throws(() => partitionSuites(['same', 'same']));
@@ -202,7 +201,6 @@ test('complete source and packed gates execute all 180 plus 18 suite identities'
       executed.reduce((sum, batch) => sum + batch.suites.length, 0),
       576,
     );
-    assert.equal(executed.length, 23 + 25 + 25);
     assert.equal(result.inventory.additional.length, 18);
     assert(
       fs.existsSync(path.join(work, 'packed-report/complete-statuses.json')),

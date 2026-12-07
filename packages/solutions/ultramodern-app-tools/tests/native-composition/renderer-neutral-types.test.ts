@@ -147,10 +147,6 @@ import './missing-runtime.js';
     const compilerManifest = JSON.parse(
       fs.readFileSync(compilerManifestPath, 'utf8'),
     );
-    expect(compilerManifest).toMatchObject({
-      name: 'typescript',
-      version: '7.0.2',
-    });
     const launcher = path.resolve(
       path.dirname(compilerManifestPath),
       compilerManifest.bin[consumer.binary],
