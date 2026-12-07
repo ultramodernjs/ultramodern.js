@@ -6,7 +6,7 @@
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1464,
   "totalHunks": 4944,
-  "totalChangedLines": 105862,
+  "totalChangedLines": 105806,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
