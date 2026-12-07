@@ -41,6 +41,14 @@ assert.notEqual(cjsConfig.resolveEffectTsgoCompiler, esmConfig.resolveEffectTsgo
 assert.equal(require.resolve('@ultramodern/app-tools-extensions/internal-effect-discovery'), join(packageDirectory, 'dist/cjs/build-config/internal-effect-discovery.js'));
 assert.equal(fileURLToPath(import.meta.resolve('@ultramodern/app-tools-extensions/internal-effect-discovery')), require.resolve('@ultramodern/app-tools-extensions/internal-effect-discovery'));
 assert.equal(cjsSelection.resolveInstalledEffectCompiler(import.meta.url), proof.artifactPath);
+if (!proof.ownedPayload) {
+  for (const discovery of [cjsSelection, esmSelection.default]) {
+    assert.throws(
+      () => discovery.resolveInstalledEffectCompiler(import.meta.url, 'tsrs'),
+      /owned .*payload.*required/u,
+    );
+  }
+}
 const cjsCompiler = cjsConfig.resolveEffectTsgoCompiler({ from: import.meta.url });
 const esmCompiler = esmConfig.resolveEffectTsgoCompiler({ from: import.meta.url });
 assert.equal(cjsConfig.resolveEffectTsgoCompiler({ from: import.meta.url }), cjsCompiler);
@@ -172,13 +180,12 @@ try {
   const nativeCompilerPath = supported
     ? realpathSync((await import(pathToFileURL(join(tsrs.sourceDirectory, 'lib/getExePath.js')).href)).default({ fs, module, path, url }))
     : realpathSync(join(dirname(nativePlatformManifest), 'lib', binaryName));
-  // The upstream provider has no RC replacement. With no owned payload,
-  // publish an Effect-Go-only fixture rather than presenting tsrs as usable.
-  const fixtureDependencies = ['@effect/tsgo', 'typescript'];
-  if (!staged && supported) rmSync(join(fixtureRoot, 'node_modules/tsrs'));
-  else fixtureDependencies.push('tsrs');
+  // Keep the installed RC peer: ordinary official Go discovery must not infer
+  // an official RC replacement from its presence.
+  const fixtureDependencies = ['@effect/tsgo', 'typescript', 'tsrs'];
   const digest = filename => createHash('sha256').update(readFileSync(filename)).digest('hex');
   const proof = {
+    ownedPayload: staged,
     artifactPath,
     nativeCompilerPath,
     artifactDigest: digest(artifactPath),

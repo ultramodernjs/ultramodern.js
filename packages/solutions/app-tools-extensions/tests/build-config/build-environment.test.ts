@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import * as childProcess from 'node:child_process';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import * as fs from 'node:fs';
 import {
   accessSync,
   chmodSync,
@@ -21,10 +19,8 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import {
-  getBuildConfigEnvironment,
-  resolveEffectTsgoCompiler as resolveInstalledCompiler,
-} from '../../src/build-config/public';
+import { transformSync } from 'esbuild';
+import { getBuildConfigEnvironment } from '../../src/build-config/public';
 
 const nativePlatformName = `@typescript/typescript-${process.platform}-${process.arch}`;
 const effectPlatformName = `@effect/tsgo-${process.platform}-${process.arch}`;
@@ -36,42 +32,7 @@ const fixtureRequire = createRequire(import.meta.url);
 const effectVersion = JSON.parse(
   readFileSync(fixtureRequire.resolve('@effect/tsgo/package.json'), 'utf8'),
 ).version;
-const tsrsManifestPath = fixtureRequire.resolve('tsrs/package.json');
-const tsrsManifest = JSON.parse(readFileSync(tsrsManifestPath, 'utf8'));
-const tsrsRequire = createRequire(tsrsManifestPath);
-const { getPlatformPackageName } = tsrsRequire(
-  join(dirname(tsrsManifestPath), 'lib/platform.js'),
-) as { getPlatformPackageName: (modules: typeof platformModules) => string };
-const platformModules = { fs, childProcess };
-const tsrsSupported =
-  [
-    '@tsrs/darwin-arm64',
-    '@tsrs/darwin-x64',
-    '@tsrs/win32-x64',
-    '@tsrs/linux-x64-gnu',
-    '@tsrs/linux-arm64-gnu',
-  ].includes(getPlatformPackageName(platformModules)) &&
-  tsrsManifest.optionalDependencies[getPlatformPackageName(platformModules)] ===
-    tsrsManifest.version;
 const compilerRoot = join(import.meta.dirname, '../../compiler');
-const compilerSource = JSON.parse(
-  readFileSync(join(compilerRoot, 'source.json'), 'utf8'),
-);
-const payloadRoot = join(compilerRoot, 'payload');
-const payloadManifestPath = join(payloadRoot, 'manifest.json');
-const payloadTarget = getPlatformPackageName(platformModules)
-  .slice('@tsrs/'.length)
-  .replace(/-gnu$/u, '');
-const ownedArtifact =
-  compilerSource.targets.includes(payloadTarget) &&
-  existsSync(payloadManifestPath)
-    ? join(
-        payloadRoot,
-        JSON.parse(readFileSync(payloadManifestPath, 'utf8')).targets[
-          payloadTarget
-        ].executable,
-      )
-    : undefined;
 // These fixtures exercise the official provider with an actual payload-free
 // installation. Do not remove or mask the payload in the shared checkout.
 const compilerFiles = [
@@ -81,7 +42,7 @@ const compilerFiles = [
   'effect-tsrs.patch',
 ];
 let officialFixture: string;
-let resolveEffectTsgoCompiler: typeof resolveInstalledCompiler;
+let resolveEffectTsgoCompiler: typeof import('../../src/build-config/public').resolveEffectTsgoCompiler;
 let resolveEffectTsrsCompiler: typeof import('../../src/build-config/public').resolveEffectTsrsCompiler;
 beforeAll(() => {
   officialFixture = mkdtempSync(join(tmpdir(), 'app-tools-official-provider-'));
@@ -90,9 +51,21 @@ beforeAll(() => {
     'build-environment.js',
     'internal-effect-discovery.js',
   ]) {
-    copyFileSync(
-      join(compilerRoot, '../dist/cjs/build-config', filename),
+    // Compile only these two source modules so discovery tests never use stale dist.
+    const sourceFile = join(
+      compilerRoot,
+      '../src/build-config',
+      filename.replace(/\.js$/u, '.ts'),
+    );
+    writeFileSync(
       join(officialFixture, 'build-config', filename),
+      transformSync(readFileSync(sourceFile, 'utf8'), {
+        loader: 'ts',
+        format: 'cjs',
+        define: {
+          'import.meta.url': JSON.stringify(pathToFileURL(sourceFile).href),
+        },
+      }).code,
     );
   }
   mkdirSync(join(officialFixture, 'compiler'));
@@ -120,35 +93,6 @@ beforeAll(() => {
 afterAll(() => {
   rmSync(officialFixture, { recursive: true, force: true });
 });
-
-const hasFixtureExecutable =
-  process.platform !== 'win32' || ownedArtifact !== undefined;
-const tsrsTest = tsrsSupported && hasFixtureExecutable ? test : test.skip;
-
-tsrsTest(
-  'the strict API resolver selects the metadata-bound tsrs artifact',
-  async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'app-tools-strict-tsrs-'));
-    try {
-      writeEffectTsgoPackage(directory);
-      const compiler = writeTsrsPackage(directory);
-      const from = join(directory, 'consumer.mjs');
-      await withEnvironment('EFFECT_TSGO_BIN', undefined, () =>
-        withEnvironment('TSRS_BINARY', undefined, () => {
-          assert.equal(
-            realpathSync(resolveEffectTsrsCompiler({ from })),
-            realpathSync(compiler),
-          );
-        }),
-      );
-      await withEnvironment('EFFECT_TSGO_BIN', compiler, () => {
-        assert.equal(resolveEffectTsrsCompiler({ from }), compiler);
-      });
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  },
-);
 
 test('the strict API resolver rejects an Effect-Go-only installation', async () => {
   const directory = mkdtempSync(
@@ -191,7 +135,7 @@ test('the strict API resolver rejects an explicitly configured Effect-Go binary'
         error => {
           assert.ok(error instanceof Error);
           assert.ok(error.cause instanceof Error);
-          assert.match(error.cause.message, /not Effect-Go/u);
+          assert.match(error.cause.message, /owned .*payload.*required/u);
           return true;
         },
       );
@@ -235,7 +179,7 @@ if (process.platform !== 'win32') {
   });
 }
 
-test('resolves the repository root origin to its actual declared Effect compiler cohort', async () => {
+test('resolves the repository root origin to its declared official Effect-Go cohort', async () => {
   const from = join(import.meta.dirname, '../../../../../package.json');
   const rootRequire = createRequire(from);
   const root = JSON.parse(readFileSync(from, 'utf8'));
@@ -245,22 +189,11 @@ test('resolves the repository root origin to its actual declared Effect compiler
   assert.equal(tsrs.version, root.devDependencies.tsrs);
   await withEnvironment('EFFECT_TSGO_BIN', undefined, () =>
     withEnvironment('TSRS_BINARY', undefined, () => {
-      if (!ownedArtifact && tsrsSupported) {
-        assert.throws(
-          () => resolveInstalledCompiler({ from }),
-          /Effect replacement metadata does not match tsrs/u,
-        );
-        return;
-      }
-      const compiler = resolveInstalledCompiler({ from });
+      const compiler = resolveEffectTsgoCompiler({ from });
       const version = execFileSync(compiler, ['--version'], {
         encoding: 'utf8',
       });
       assert.ok(version.includes(`+effect-tsgo.${effect.version}`));
-      if (ownedArtifact) {
-        assert.equal(compiler, realpathSync(ownedArtifact));
-        assert.ok(version.includes(`tsrs ${tsrs.version}`));
-      }
     }),
   );
 });
@@ -422,53 +355,6 @@ function writeCompiler(compilerPath: string, mode: number): void {
     `#!/usr/bin/env node\nconsole.log('fixture compiler');\n`,
   );
   chmodSync(compilerPath, mode);
-}
-
-function writeTsrsPackage(directory: string): string {
-  const owner = join(directory, 'node_modules/tsrs');
-  mkdirSync(join(owner, 'lib'), { recursive: true });
-  writeFileSync(join(owner, 'package.json'), JSON.stringify(tsrsManifest));
-  copyFileSync(
-    join(dirname(tsrsManifestPath), 'lib/platform.js'),
-    join(owner, 'lib/platform.js'),
-  );
-  // Bundled discovery must not resolve, execute, or mutate the installed
-  // native tsrs binary. The official provider proxy does not need it either.
-  writeFileSync(
-    join(owner, 'lib/getExePath.js'),
-    'throw new Error("Installed tsrs binary must not be used");',
-  );
-  const metadata = JSON.parse(
-    readFileSync(effectMetadataPath(directory), 'utf8'),
-  );
-  metadata.components.tsrs = {
-    [tsrsManifest.version]: {
-      gitHead: compilerSource.tsrs.sourceCommit,
-      typescript: {
-        version: tsrsManifest.tsrs.typescriptVersion,
-        gitHead: tsrsManifest.tsrs.typescriptCommit,
-      },
-    },
-  };
-  writeFileSync(effectMetadataPath(directory), JSON.stringify(metadata));
-  const compiler = join(
-    directory,
-    'node_modules',
-    effectPlatformName,
-    'artifacts/tsrs',
-    tsrsManifest.version,
-    process.platform === 'win32' ? 'tsrs.exe' : 'tsrs',
-  );
-  mkdirSync(dirname(compiler), { recursive: true });
-  if (process.platform === 'win32' && ownedArtifact) {
-    symlinkSync(ownedArtifact, compiler, 'file');
-  } else {
-    const stamp = `Version ${tsrsManifest.tsrs.typescriptVersion}+effect-tsgo.${effectVersion} (tsrs ${tsrsManifest.version}, microsoft/TypeScript@${tsrsManifest.tsrs.typescriptCommit.slice(0, 12)})`;
-    writeFileSync(compiler, `#!/bin/sh\nprintf '%s\\n' '${stamp}'\n`, {
-      mode: 0o700,
-    });
-  }
-  return compiler;
 }
 
 for (const format of ['cjs', 'esm-node']) {
@@ -692,264 +578,6 @@ test('rejects an executable override that is not an Effect-enabled compiler', as
     );
   });
 });
-
-tsrsTest(
-  'prefers verified bundled tsrs using real capability metadata from the requesting origin',
-  async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'app-tools-effect-tsrs-'));
-    try {
-      writeEffectTsgoPackage(directory);
-      const compiler = writeTsrsPackage(directory);
-      await withEnvironment('EFFECT_TSGO_BIN', undefined, () =>
-        withEnvironment('TSRS_BINARY', undefined, () => {
-          assert.equal(
-            resolveEffectTsgoCompiler({
-              from: join(directory, 'modern.config.ts'),
-            }),
-            realpathSync(compiler),
-          );
-          assert.equal(existsSync(join(directory, 'cli-started')), false);
-        }),
-      );
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  },
-);
-
-tsrsTest(
-  'validates explicit and TSRS_BINARY selections with truthful aliases without changing assignment in the parent',
-  async () => {
-    const directory = mkdtempSync(
-      join(tmpdir(), 'app-tools-effect-tsrs-override-'),
-    );
-    try {
-      writeEffectTsgoPackage(directory);
-      const compiler = writeTsrsPackage(directory);
-      const manifestFile = join(directory, 'node_modules/tsrs/package.json');
-      const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
-      manifest.name = '@ont-os/tsrs-candidate';
-      writeFileSync(manifestFile, JSON.stringify(manifest));
-      const renamed = join(
-        directory,
-        process.platform === 'win32'
-          ? 'selected-compiler.exe'
-          : 'selected-compiler',
-      );
-      symlinkSync(compiler, renamed, 'file');
-      const from = join(directory, 'modern.config.ts');
-      await withEnvironment(
-        'TSRS_CHECKER_ASSIGNMENT',
-        'round-robin',
-        async () => {
-          await withEnvironment('EFFECT_TSGO_BIN', renamed, () => {
-            assert.equal(resolveEffectTsgoCompiler({ from }), renamed);
-          });
-          await withEnvironment('EFFECT_TSGO_BIN', undefined, () =>
-            withEnvironment('TSRS_BINARY', renamed, () => {
-              assert.equal(
-                resolveEffectTsgoCompiler({ from }),
-                realpathSync(renamed),
-              );
-            }),
-          );
-          assert.equal(process.env.TSRS_CHECKER_ASSIGNMENT, 'round-robin');
-        },
-      );
-      await withEnvironment('EFFECT_TSGO_BIN', undefined, () =>
-        withEnvironment('TSRS_BINARY', process.execPath, () => {
-          assert.throws(
-            () => resolveEffectTsgoCompiler({ from }),
-            /Native tsrs validation failed.*Effect-enabled tsrs/su,
-          );
-        }),
-      );
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  },
-);
-
-for (const mutation of [
-  'target-version',
-  'embedded-commit',
-  'missing-artifact',
-  'unpatched',
-] as const) {
-  tsrsTest(
-    `does not fall back to TypeScript when installed tsrs has ${mutation}`,
-    async () => {
-      const directory = mkdtempSync(
-        join(tmpdir(), 'app-tools-effect-tsrs-invalid-'),
-      );
-      try {
-        writeEffectTsgoPackage(directory);
-        const compiler = writeTsrsPackage(directory);
-        // A fallback artifact exists, but must never hide a broken tsrs selection.
-        writeCompiler(effectCompilerPath(directory), 0o700);
-        if (mutation === 'target-version') {
-          const filename = join(directory, 'node_modules/tsrs/package.json');
-          const manifest = JSON.parse(readFileSync(filename, 'utf8'));
-          manifest.optionalDependencies[
-            getPlatformPackageName(platformModules)
-          ] = '0.17.0';
-          writeFileSync(filename, JSON.stringify(manifest));
-        } else if (mutation === 'embedded-commit') {
-          const filename = effectMetadataPath(directory);
-          const metadata = JSON.parse(readFileSync(filename, 'utf8'));
-          metadata.components.tsrs[tsrsManifest.version].typescript.gitHead =
-            'f'.repeat(40);
-          writeFileSync(filename, JSON.stringify(metadata));
-        } else if (mutation === 'missing-artifact') {
-          rmSync(dirname(compiler), { recursive: true, force: true });
-        } else {
-          rmSync(compiler);
-          writeCompiler(compiler, 0o700);
-        }
-        await withEnvironment('EFFECT_TSGO_BIN', undefined, () =>
-          withEnvironment('TSRS_BINARY', undefined, () => {
-            assert.throws(
-              () =>
-                resolveEffectTsgoCompiler({
-                  from: join(directory, 'modern.config.ts'),
-                }),
-              /Native tsrs (?:package resolution|validation) failed/u,
-            );
-          }),
-        );
-        assert.equal(existsSync(join(directory, 'cli-started')), false);
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
-    },
-  );
-}
-
-for (const target of ['@tsrs/win32-x64', '@tsrs/darwin-x64']) {
-  (hasFixtureExecutable ? test : test.skip)(
-    `selects the bundled Effect tsrs artifact for supported target ${target}`,
-    async () => {
-      const directory = mkdtempSync(
-        join(tmpdir(), 'app-tools-effect-tsrs-host-'),
-      );
-      try {
-        writeEffectTsgoPackage(directory);
-        const compiler = writeTsrsPackage(directory);
-        // Report either target independently of the test host, while executing
-        // the host fixture executable to validate its Effect stamp.
-        writeFileSync(
-          join(directory, 'node_modules/tsrs/lib/platform.js'),
-          `export const getPlatformPackageName = () => ${JSON.stringify(target)};`,
-        );
-        // An available Effect-Go artifact must not override supported tsrs.
-        writeCompiler(effectCompilerPath(directory), 0o700);
-        await withEnvironment('EFFECT_TSGO_BIN', undefined, () =>
-          withEnvironment('TSRS_BINARY', undefined, () => {
-            assert.equal(
-              resolveEffectTsgoCompiler({
-                from: join(directory, 'modern.config.ts'),
-              }),
-              realpathSync(compiler),
-            );
-            assert.equal(existsSync(join(directory, 'cli-started')), false);
-          }),
-        );
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
-    },
-  );
-}
-
-for (const target of ['@tsrs/linux-x64-musl', '@tsrs/linux-arm64-musl']) {
-  test(`selects Effect-Go when Effect does not package declared tsrs target ${target}`, async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'app-tools-effect-go-host-'));
-    try {
-      writeEffectTsgoPackage(directory);
-      writeCompiler(effectCompilerPath(directory), 0o700);
-      const owner = join(directory, 'node_modules/tsrs');
-      mkdirSync(join(owner, 'lib'), { recursive: true });
-      const manifest = {
-        ...tsrsManifest,
-        optionalDependencies: { ...tsrsManifest.optionalDependencies },
-      };
-      manifest.optionalDependencies[target] = tsrsManifest.version;
-      writeFileSync(join(owner, 'package.json'), JSON.stringify(manifest));
-      writeFileSync(
-        join(owner, 'lib/platform.js'),
-        `export const getPlatformPackageName = () => ${JSON.stringify(target)};`,
-      );
-      writeFileSync(
-        join(owner, 'lib/getExePath.js'),
-        'throw new Error("Unsupported tsrs resolver must not run");',
-      );
-      await withEnvironment('EFFECT_TSGO_BIN', undefined, () => {
-        assert.equal(
-          resolveEffectTsgoCompiler({
-            from: join(directory, 'modern.config.ts'),
-          }),
-          realpathSync(effectCompilerPath(directory)),
-        );
-      });
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-}
-
-for (const mutation of [
-  'declared-missing-binary',
-  'target-version',
-  'missing-helper',
-  'missing-metadata',
-  'empty-metadata',
-]) {
-  test(`does not treat ${mutation} as an unsupported tsrs host`, async () => {
-    const directory = mkdtempSync(
-      join(tmpdir(), 'app-tools-effect-tsrs-capability-'),
-    );
-    try {
-      writeEffectTsgoPackage(directory);
-      writeCompiler(effectCompilerPath(directory), 0o700);
-      const owner = join(directory, 'node_modules/tsrs');
-      mkdirSync(join(owner, 'lib'), { recursive: true });
-      const manifest = {
-        ...tsrsManifest,
-        optionalDependencies: { '@tsrs/darwin-arm64': tsrsManifest.version },
-      };
-      if (mutation === 'target-version')
-        manifest.optionalDependencies['@tsrs/darwin-arm64'] = '0.17.0';
-      if (mutation === 'missing-metadata')
-        delete (manifest as Partial<typeof manifest>).optionalDependencies;
-      if (mutation === 'empty-metadata')
-        Reflect.deleteProperty(
-          manifest.optionalDependencies,
-          '@tsrs/darwin-arm64',
-        );
-      writeFileSync(join(owner, 'package.json'), JSON.stringify(manifest));
-      if (mutation !== 'missing-helper')
-        writeFileSync(
-          join(owner, 'lib/platform.js'),
-          'export const getPlatformPackageName = () => "@tsrs/darwin-arm64";',
-        );
-      writeFileSync(
-        join(owner, 'lib/getExePath.js'),
-        'export default function getExePath() { throw new Error("Missing declared native binary"); }',
-      );
-      await withEnvironment('EFFECT_TSGO_BIN', undefined, () => {
-        assert.throws(
-          () =>
-            resolveEffectTsgoCompiler({
-              from: join(directory, 'modern.config.ts'),
-            }),
-          /Native tsrs (?:package resolution|validation) failed/u,
-        );
-      });
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-}
 
 test('resolves Effect TS-Go from the requesting module origin', async () => {
   const originDirectory = mkdtempSync(
@@ -1180,7 +808,7 @@ test('rejects a provider with no installed native backend without starting its C
         '--eval',
         `
           import assert from 'node:assert/strict';
-          const { resolveEffectTsgoCompiler } = await import(process.argv[1]);
+          const { default: { resolveEffectTsgoCompiler } } = await import(process.argv[1]);
           assert.throws(
             () => resolveEffectTsgoCompiler({ from: process.argv[2] }),
             /Native TypeScript package resolution failed.*No native TypeScript backend/su,
@@ -1256,7 +884,7 @@ test('preserves an installed TypeScript export with a missing target instead of 
   }
 });
 
-test('selects the actual declared generator Effect artifact from an empty staging cwd', async () => {
+test('selects the declared generator official Effect-Go artifact from an empty staging cwd', async () => {
   const directory = mkdtempSync(
     join(tmpdir(), 'app-tools-effect-tsgo-real-provider-'),
   );
@@ -1290,9 +918,11 @@ test('selects the actual declared generator Effect artifact from an empty stagin
     const platformManifestPath = createRequire(effectManifestPath).resolve(
       `${effectPlatformName}/package.json`,
     );
-    const expectedCompiler =
-      ownedArtifact ??
-      join(dirname(platformManifestPath), 'lib', compilerBasename);
+    const expectedCompiler = join(
+      dirname(platformManifestPath),
+      'lib',
+      compilerBasename,
+    );
     const digest = (filename: string) =>
       createHash('sha256').update(readFileSync(filename)).digest('hex');
     await withEnvironment('EFFECT_TSGO_BIN', undefined, () => {
@@ -1300,14 +930,7 @@ test('selects the actual declared generator Effect artifact from an empty stagin
         const from = pathToFileURL(
           join(generatorDirectory, 'module-federation.config.ts'),
         );
-        if (!ownedArtifact && tsrsSupported) {
-          assert.throws(
-            () => resolveInstalledCompiler({ from }),
-            /Effect replacement metadata does not match tsrs/u,
-          );
-          return;
-        }
-        const compiler = resolveInstalledCompiler({ from });
+        const compiler = resolveEffectTsgoCompiler({ from });
         assert.equal(digest(compiler), digest(expectedCompiler));
         assert.deepEqual(
           readFileSync(compiler),
