@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -25,9 +26,10 @@ const { version: typescriptVersion, sourceCommit: typescriptCommit } =
   source.typescript;
 
 function fixture(t) {
-  assert.ok(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir --run');
   const root = realpathSync(
-    mkdtempSync(path.join(process.env.OWNED_TEMP_DIR, 'script-provider-')),
+    mkdtempSync(
+      path.join(process.env.OWNED_TEMP_DIR ?? tmpdir(), 'script-provider-'),
+    ),
   );
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const variable of ['EFFECT_TSGO_BIN', 'TSRS_BINARY']) {

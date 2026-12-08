@@ -213,7 +213,7 @@ async function listFiles(shard, suite) {
 test('native core shards and generator runners run every discovered file exactly once', async () => {
   const coreShards = [
     ...new Set(
-      scheduledJobs()
+      integration.strategy.matrix.include
         .filter(job => job.suite === 'framework')
         .map(job => job.shard),
     ),

@@ -309,6 +309,14 @@ export function prepareTractorCohortInstallation(
       compilerSelectors,
       packed.packageJson,
     ),
+    // Adopt the same compiler identities that the authenticated bootstrap
+    // approves; retaining an app's old tsrs invalidates the owned payload.
+    ...Object.fromEntries(
+      compilerSelectors.map(selector => {
+        const separator = selector.lastIndexOf('@');
+        return [selector.slice(0, separator), selector.slice(separator + 1)];
+      }),
+    ),
     ...reactDependencies,
   };
   const supportArtifacts = packed.packageJson.ultramodern.supportArtifacts;

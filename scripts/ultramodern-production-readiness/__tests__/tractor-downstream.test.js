@@ -2260,11 +2260,12 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       (left, right) =>
         left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
     );
-    await writeCandidateCreatePackage(root, next, {
+    const bootstrapCompilers = {
       '@effect/tsgo': '0.69.0',
       tsrs: '7.1.0-rc.1',
       'unrelated-compiler': '9.9.9',
-    });
+    };
+    await writeCandidateCreatePackage(root, next, bootstrapCompilers);
     const artifactPath = next.createPackage.artifactPath;
     const bytes = fs.readFileSync(artifactPath);
     const supportArtifacts = structuredClone(shippedSupport);
@@ -2285,6 +2286,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
     rootManifest.devDependencies = {
       '@acme/private-build-tool': '7.8.9',
       'rsbuild-plugin-dts': '1.0.3',
+      tsrs: '7.1.0-beta.tsrs3',
       react: '19.2.8',
       'react-dom': '19.2.8',
       '@types/react': '^19.2.18',
@@ -2347,6 +2349,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
           },
           devDependencies: {
             '@effect/tsgo': '0.41.0',
+            tsrs: 'catalog:',
             '@types/react': '^19.2.18',
             '@types/react-dom': '^19.2.7',
           },
@@ -2367,6 +2370,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       effect: '4.0.0-rc.117',
       '@effect/opentelemetry': '4.0.0-rc.117',
       '@effect/tsgo': '0.41.0',
+      tsrs: '7.1.0-beta.tsrs3',
       react: '19.2.8',
       'react-dom': '19.2.8',
       '@types/react': '^19.2.18',
@@ -2383,6 +2387,8 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       'parent>effect': 'npm:@bleedingdev/effect@4.0.0-rc.117',
       '@effect/opentelemetry': '4.0.0-rc.117',
       '@effect/tsgo': '0.41.0',
+      tsrs: '7.1.0-beta.tsrs3',
+      'parent>tsrs@^7': '7.1.0-beta.tsrs3',
     });
     fs.writeFileSync(
       path.join(root, 'pnpm-workspace.yaml'),
@@ -2426,6 +2432,11 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
     );
     assert.equal(result.dependencyCount, 1);
     const installedRoot = JSON.parse(fs.readFileSync(rootManifestFile, 'utf8'));
+    assert.equal(
+      installedRoot.devDependencies.tsrs,
+      bootstrapCompilers.tsrs,
+      'The app must host the authenticated compiler instead of its previous cohort compiler',
+    );
     assert.equal(
       installedRoot.devDependencies['rsbuild-plugin-dts'],
       hostSupport['rsbuild-plugin-dts'],
@@ -2473,6 +2484,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
     assert.deepEqual(parseYaml(policyText).catalog, {
       ipx: 'npm:@bleedingdev/ipx@3.2.2',
       ...producerEffectDependencies,
+      tsrs: bootstrapCompilers.tsrs,
       ...producerReactDependencies,
     });
     assert.deepEqual(
@@ -2541,6 +2553,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       JSON.parse(fs.readFileSync(shellManifestFile, 'utf8')).devDependencies,
       {
         '@effect/tsgo': '0.69.0',
+        tsrs: 'catalog:',
         '@types/react': '19.3.0',
         '@types/react-dom': '19.3.0',
       },
@@ -2566,6 +2579,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
         devDependencies: {
           ...JSON.parse(beforeManifest).devDependencies,
           ...producerReactDependencies,
+          tsrs: bootstrapCompilers.tsrs,
           'rsbuild-plugin-dts': hostSupport['rsbuild-plugin-dts'],
         },
         ultramodern: { authored: 'preserved', supportArtifacts },

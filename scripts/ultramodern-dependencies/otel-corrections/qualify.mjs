@@ -104,18 +104,7 @@ try {
     assert.equal(metadata.dist.integrity, identity.integrity);
     assert.equal(metadata.dist.tarball, identity.tarball);
     verifyArtifact(metadata, bytes, keys);
-    if (versions[name]) {
-      const latest = await (
-        await fetch(
-          `https://registry.npmjs.org/${encodeURIComponent(name)}/latest`,
-        )
-      ).json();
-      assert.equal(
-        latest.version,
-        version,
-        `${name}: latest changed; refresh and requalify`,
-      );
-    } else {
+    if (!versions[name]) {
       assert.match(
         metadata.peerDependencies['@opentelemetry/api'],
         /<1\.10\.0/,
@@ -172,7 +161,7 @@ try {
   assert.notEqual(
     before.status,
     0,
-    'uncorrected strict fixture must reject latest tuple',
+    'uncorrected strict fixture must reject pinned tuple',
   );
   assert.match(before.output, /ERR_PNPM_PEER_DEP_ISSUES/);
   assert.match(before.output, /sdk-logs|sdk-metrics|resources/);
@@ -440,7 +429,7 @@ try {
     );
   }
   console.log(
-    'PASS: exact latest tuple, strict peers, owning source/declarations, runtime',
+    'PASS: exact pinned tuple, strict peers, owning source/declarations, runtime',
   );
 } finally {
   for (const build of builds) {

@@ -217,9 +217,13 @@ async function installedTuple(appRoot, cohort) {
       directory = parent;
     }
   }
-  const renderer = createRequire(
-    requireApp.resolve('@modern-js/renderer-solid/package.json'),
+  const rendererManifestPath = requireApp.resolve(
+    '@modern-js/renderer-solid/package.json',
   );
+  const rendererManifest = JSON.parse(
+    await fs.readFile(rendererManifestPath, 'utf8'),
+  );
+  const renderer = createRequire(rendererManifestPath);
   assert.equal(
     await fs.realpath(renderer.resolve('@solidjs/compiler')),
     await fs.realpath(requireApp.resolve('@solidjs/compiler')),
@@ -230,7 +234,7 @@ async function installedTuple(appRoot, cohort) {
   );
   assert.equal(
     babel.version,
-    '8.1.2',
+    rendererManifest.dependencies['@babel/core'],
     'The owning renderer Babel host drifted',
   );
   tuple['@babel/core'] = babel.version;

@@ -29,9 +29,9 @@ export const reactProfile: RendererBuildProfile<'react'> = {
     '@modern-js/i18n-integration': '3.8.3',
     '@modern-js/runtime-renderer-extensions': '3.8.3',
     '@rsbuild/plugin-react': '2.1.1',
-    '@rsbuild/plugin-svgr': '2.0.5',
+    '@rsbuild/plugin-svgr': '2.0.6',
     '@loadable/component': '5.16.7',
-    'react-helmet-async': '3.1.0',
+    'react-helmet-async': '3.2.0',
     'react-router': '8.5.3',
   },
   capabilities: {
