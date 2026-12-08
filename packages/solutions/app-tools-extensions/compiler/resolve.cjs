@@ -81,15 +81,15 @@ function relativeFile(root, relative) {
   return absolute;
 }
 
-function sourceContract() {
+function readOwnedEffectCompilerSource() {
   const source = JSON.parse(
     fs.readFileSync(path.join(__dirname, 'source.json'), 'utf8'),
   );
   if (
-    sha256(fs.readFileSync(path.join(__dirname, 'constraint.patch'))) !==
+    sha256(fs.readFileSync(path.join(__dirname, 'effect-tsrs.patch'))) !==
     source.patchSha256
   ) {
-    fail('constraint.patch hash does not match source.json');
+    fail('effect-tsrs.patch hash does not match source.json');
   }
   return source;
 }
@@ -106,7 +106,7 @@ function validateOwnedEffectPayload({
       fail('complete payload required but payload is absent');
     return { kind: 'absent' };
   }
-  const source = sourceContract();
+  const source = readOwnedEffectCompilerSource();
   const manifestFile = relativeFile(root, 'manifest.json');
   const bytes = fs.readFileSync(manifestFile);
   const manifest = JSON.parse(bytes.toString('utf8'));
@@ -363,3 +363,5 @@ function resolveOwnedEffectCompiler({ from, configuredExecutable }) {
 
 exports.resolveOwnedEffectCompiler = resolveOwnedEffectCompiler;
 exports.validateOwnedEffectPayload = validateOwnedEffectPayload;
+
+exports.readOwnedEffectCompilerSource = readOwnedEffectCompilerSource;

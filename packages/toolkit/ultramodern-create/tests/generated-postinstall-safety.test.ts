@@ -247,10 +247,9 @@ test('generated postinstall installs vendored Codex skills without formatting co
     });
 
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(fs.readFileSync(compilerLog, 'utf8')).args, [
-      'tsrs',
-      '--version',
-    ]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(compilerLog, 'utf8')), {
+      from: fs.realpathSync(path.join(workspaceDir, 'package.json')),
+    });
     assert.equal(fs.readFileSync(consumerSourcePath, 'utf8'), consumerSource);
     assert.deepEqual(
       fs.readFileSync(

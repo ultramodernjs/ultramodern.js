@@ -41,6 +41,14 @@ assert.notEqual(cjsConfig.resolveEffectTsgoCompiler, esmConfig.resolveEffectTsgo
 assert.equal(require.resolve('@ultramodern/app-tools-extensions/internal-effect-discovery'), join(packageDirectory, 'dist/cjs/build-config/internal-effect-discovery.js'));
 assert.equal(fileURLToPath(import.meta.resolve('@ultramodern/app-tools-extensions/internal-effect-discovery')), require.resolve('@ultramodern/app-tools-extensions/internal-effect-discovery'));
 assert.equal(cjsSelection.resolveInstalledEffectCompiler(import.meta.url), proof.artifactPath);
+if (!proof.ownedPayload) {
+  for (const discovery of [cjsSelection, esmSelection.default]) {
+    assert.throws(
+      () => discovery.resolveInstalledEffectCompiler(import.meta.url, 'tsrs'),
+      /owned .*payload.*required/u,
+    );
+  }
+}
 const cjsCompiler = cjsConfig.resolveEffectTsgoCompiler({ from: import.meta.url });
 const esmCompiler = esmConfig.resolveEffectTsgoCompiler({ from: import.meta.url });
 assert.equal(cjsConfig.resolveEffectTsgoCompiler({ from: import.meta.url }), cjsCompiler);
@@ -58,6 +66,11 @@ assert.ok(resolvedCompiler === proof.artifactPath || resolvedCompiler.startsWith
 
 const fixtureSource = `
 import assert from 'node:assert/strict';
+import * as childProcess from 'node:child_process';
+import * as fs from 'node:fs';
+import * as module from 'node:module';
+import * as path from 'node:path';
+import * as url from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -91,7 +104,7 @@ try {
   // Exercise the ordinary producer's bytes. The fixture never transpiles or patches them.
   cpSync(join(sourcePackageRoot, 'dist'), join(installedDirectory, 'dist'), { recursive: true });
   mkdirSync(join(installedDirectory, 'compiler'));
-  for (const filename of ['resolve.cjs', 'resolve.d.cts', 'source.json', 'constraint.patch']) {
+  for (const filename of ['resolve.cjs', 'resolve.d.cts', 'source.json', 'effect-tsrs.patch']) {
     cpSync(join(sourcePackageRoot, 'compiler', filename), join(installedDirectory, 'compiler', filename));
   }
   const publishedManifest = structuredClone(sourceManifest);
@@ -139,28 +152,40 @@ try {
   const effect = compilerCohort['@effect/tsgo'];
   const tsrs = compilerCohort.tsrs;
   const { getPlatformPackageName } = await import(pathToFileURL(join(tsrs.sourceDirectory, 'lib/platform.js')).href);
-  // Upstream tsrs support does not imply that Effect ships its replacement.
-  // This independent expectation matches the official 0.73.2 CLI targets.
-  assert.equal(effect.sourcePackageJson.version, '0.73.2');
-  const nativeName = getPlatformPackageName();
-  const supported = tsrs.sourcePackageJson.optionalDependencies[nativeName] === tsrs.sourcePackageJson.version
-    && ['@tsrs/darwin-arm64', '@tsrs/darwin-x64', '@tsrs/win32-x64', '@tsrs/win32-arm64', '@tsrs/linux-x64-gnu', '@tsrs/linux-arm64-gnu'].includes(nativeName);
+  const compilerRoot = join(sourcePackageRoot, 'compiler');
+  const owned = JSON.parse(readFileSync(join(compilerRoot, 'source.json'), 'utf8'));
+  assert.equal(effect.sourcePackageJson.version, owned.effect.baseVersion);
+  assert.equal(tsrs.sourcePackageJson.version, owned.tsrs.version);
+  assert.equal(tsrs.sourcePackageJson.tsrs.typescriptCommit, owned.typescript.sourceCommit);
+  const nativeName = getPlatformPackageName({ fs, childProcess });
+  const target = nativeName.slice('@tsrs/'.length).replace(/-gnu$/, '');
+  const supported = owned.targets.includes(target);
   const native = compilerCohort.typescript;
   const effectPlatformManifest = createRequire(join(effect.sourceDirectory, 'package.json')).resolve('@effect/tsgo-' + process.platform + '-' + process.arch + '/package.json');
   const nativePlatformManifest = createRequire(join(native.sourceDirectory, 'package.json')).resolve('@typescript/typescript-' + process.platform + '-' + process.arch + '/package.json');
-  const upstream = JSON.parse(readFileSync(join(dirname(effectPlatformManifest), 'lib/upstream.json'), 'utf8'));
-  assert.equal(upstream.schemaVersion, 5);
-  assert.equal(upstream.components.tsrs[tsrs.sourcePackageJson.version].typescript.version, tsrs.sourcePackageJson.tsrs.typescriptVersion);
-  assert.equal(upstream.components.tsrs[tsrs.sourcePackageJson.version].typescript.gitHead, tsrs.sourcePackageJson.tsrs.typescriptCommit);
   const binaryName = process.platform === 'win32' ? 'tsc.exe' : 'tsc';
-  const artifactPath = realpathSync(supported
-    ? join(dirname(effectPlatformManifest), 'artifacts/tsrs', tsrs.sourcePackageJson.version, process.platform === 'win32' ? 'tsrs.exe' : 'tsrs')
-    : join(dirname(effectPlatformManifest), 'lib', binaryName));
+  let artifactPath;
+  const sourcePayload = join(compilerRoot, 'payload');
+  const staged = supported && existsSync(join(sourcePayload, 'manifest.json'));
+  if (staged) {
+    const payload = JSON.parse(readFileSync(join(sourcePayload, 'manifest.json'), 'utf8'));
+    assert.deepEqual(payload.source, owned);
+    const targetArtifact = payload.targets[target].executable;
+    const installedPayload = join(installedDirectory, 'compiler/payload');
+    cpSync(sourcePayload, installedPayload, { recursive: true });
+    artifactPath = realpathSync(join(installedPayload, targetArtifact));
+  } else {
+    artifactPath = realpathSync(join(dirname(effectPlatformManifest), 'lib', binaryName));
+  }
   const nativeCompilerPath = supported
-    ? realpathSync((await import(pathToFileURL(join(tsrs.sourceDirectory, 'lib/getExePath.js')).href)).default())
+    ? realpathSync((await import(pathToFileURL(join(tsrs.sourceDirectory, 'lib/getExePath.js')).href)).default({ fs, module, path, url }))
     : realpathSync(join(dirname(nativePlatformManifest), 'lib', binaryName));
+  // Keep the installed RC peer: ordinary official Go discovery must not infer
+  // an official RC replacement from its presence.
+  const fixtureDependencies = ['@effect/tsgo', 'typescript', 'tsrs'];
   const digest = filename => createHash('sha256').update(readFileSync(filename)).digest('hex');
   const proof = {
+    ownedPayload: staged,
     artifactPath,
     nativeCompilerPath,
     artifactDigest: digest(artifactPath),
@@ -171,7 +196,7 @@ try {
     type: 'module',
     dependencies: {
       [publishedManifest.name]: version,
-      ...Object.fromEntries(['@effect/tsgo', 'typescript', 'tsrs'].map(name => [name, generatorManifest.dependencies[name]])),
+      ...Object.fromEntries(fixtureDependencies.map(name => [name, generatorManifest.dependencies[name]])),
     },
   }));
   writeFileSync(join(fixtureRoot, 'proof.json'), JSON.stringify(proof));
@@ -181,6 +206,7 @@ try {
   mkdirSync(nativeCache);
   const environment = { ...process.env, TMPDIR: nativeCache, TMP: nativeCache, TEMP: nativeCache };
   delete environment.EFFECT_TSGO_BIN;
+  delete environment.TSRS_BINARY;
   delete environment.NODE_OPTIONS;
   delete environment.NODE_PATH;
   execFileSync(process.execPath, [consumerFile], {
@@ -198,6 +224,7 @@ try {
 
 test('renamed standalone publication selects the same native artifact through public CJS and native ESM config', () => {
   const environment = { ...process.env };
+  delete environment.TSRS_BINARY;
   delete environment.NODE_OPTIONS;
   delete environment.NODE_PATH;
   execFileSync(

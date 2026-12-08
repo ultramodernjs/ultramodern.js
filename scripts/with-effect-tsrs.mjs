@@ -4,12 +4,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import compilerProvider from './tsrs-dts/compiler.cjs';
 
-const { getExePath, getCompilerPolicy, effectVersion, tsrsVersion } =
+const { getExePath, effectVersion, tsrsVersion, typescriptVersion } =
   compilerProvider;
-const policy = getCompilerPolicy();
 const compiler = getExePath();
 const version = spawnSync(compiler, ['--version'], { encoding: 'utf8' });
-const effectStamp = /^Version \S+\+effect-tsgo\.([\d.]+)(?:\s|$)/u.exec(
+const effectStamp = /^Version (\S+)\+effect-tsgo\.([\d.]+)(?:\s|$)/u.exec(
   version.stdout?.trim() ?? '',
 );
 const tsrsStamp =
@@ -19,22 +18,17 @@ const tsrsStamp =
 if (
   version.error ||
   version.status !== 0 ||
-  effectStamp?.[1] !== effectVersion ||
-  (policy.backend === 'tsrs' &&
-    (!tsrsStamp ||
-      tsrsStamp[1] !== tsrsVersion ||
-      tsrsStamp[2].length < 12 ||
-      !compilerProvider.typescriptCommit.startsWith(tsrsStamp[2])))
+  effectStamp?.[1] !== typescriptVersion ||
+  effectStamp?.[2] !== effectVersion ||
+  !tsrsStamp ||
+  tsrsStamp[1] !== tsrsVersion ||
+  tsrsStamp[2].length < 12 ||
+  !compilerProvider.typescriptCommit.startsWith(tsrsStamp[2])
 ) {
   console.error(
-    `Effect-enabled compiler ${effectVersion} is required. Check the installed @effect/tsgo and tsrs versions.`,
+    `Repository-owned Effect ${effectVersion} / tsrs ${tsrsVersion} / TypeScript ${typescriptVersion} compiler stamp is required. Check the staged payload.`,
   );
   process.exit(1);
-}
-if (policy.backend === 'effect-go') {
-  console.error(
-    `The Effect tsrs replacement is unavailable for ${policy.nativePackage}; using the Effect-Go compiler.`,
-  );
 }
 const args = process.argv.slice(2);
 let command = args[0]?.startsWith('--') ? compiler : args.shift();

@@ -22,7 +22,7 @@ const launchOptions = {
   get executablePath() {
     return resolveExecutablePath();
   },
-  headless: 'new',
+  headless: true,
   dumpio: true,
   args: [
     '--no-sandbox',

@@ -1,12 +1,11 @@
 name: Corrected Effect compiler payload
 
 # The payload is a pure function of the pinned identities this workflow asserts
-# (Effect base commit, tsrs and TypeScript source commits, the correction patch
-# digest, the component version and `--optimize none`). Those pins moved twice
-# in the last 2060 commits of main-ultramodern, so rebuilding four Rust
-# compilers per run rebuilt identical bytes. `resolve` restores the per-target
-# bytes the default branch already built, verified and staged; the build matrix
-# runs only when that restore misses or its recorded identity does not match.
+# and preparation recipe (Effect base commit, tsrs and TypeScript source
+# commits, the patch digest, the component version and `--optimize none`).
+# `resolve` restores bytes the default branch already built, verified and
+# staged; the build matrix runs only when a restore misses or its recorded
+# identity does not match.
 on:
   workflow_call:
 
@@ -31,6 +30,11 @@ jobs:
         shell: bash
     outputs:
       hit: ${{ steps.payload.outputs.hit }}
+      effect_commit: ${{ steps.source.outputs.effect_commit }}
+      tsrs_commit: ${{ steps.source.outputs.tsrs_commit }}
+      typescript_commit: ${{ steps.source.outputs.typescript_commit }}
+      tsrs_version: ${{ steps.source.outputs.tsrs_version }}
+      optimization: ${{ steps.source.outputs.optimization }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,6 +45,27 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '26.13.1'
+
+      - name: Read the committed compiler build identity
+        id: source
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const source = JSON.parse(fs.readFileSync('packages/solutions/app-tools-extensions/compiler/source.json', 'utf8'));
+          const pins = {
+            effect_commit: source.effect.baseCommit,
+            tsrs_commit: source.tsrs.sourceCommit,
+            typescript_commit: source.typescript.sourceCommit,
+            tsrs_version: source.tsrs.version,
+            optimization: source.optimization,
+          };
+          for (const pin of [pins.effect_commit, pins.tsrs_commit, pins.typescript_commit])
+            assert.match(pin, /^[a-f0-9]{40}$/);
+          assert.match(pins.tsrs_version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+          assert.equal(pins.optimization, 'none');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(pins).map(([key, value]) => `${key}=${value}\n`).join(''));
+          JS
 
       # The epoch is the one key component no file digest can derive: a runner
       # image can ship a new rustc under an unchanged label.
@@ -67,7 +92,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .effect-compiler-cache/darwin-arm64
-          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-darwin-arm64-${{ vars.DEPOT_MACOS_RUNNER || 'depot-macos-26' }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/constraint.patch') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
+          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-darwin-arm64-${{ vars.DEPOT_MACOS_RUNNER || 'depot-macos-26' }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/effect-tsrs.patch', 'packages/solutions/app-tools-extensions/compiler/prepare-source.mjs') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
           enableCrossOsArchive: true
 
       - name: Restore the cached linux-x64 compiler
@@ -75,7 +100,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .effect-compiler-cache/linux-x64
-          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-linux-x64-depot-ubuntu-24.04-8-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/constraint.patch') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
+          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-linux-x64-depot-ubuntu-24.04-8-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/effect-tsrs.patch', 'packages/solutions/app-tools-extensions/compiler/prepare-source.mjs') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
           enableCrossOsArchive: true
 
       - name: Restore the cached linux-arm64 compiler
@@ -83,7 +108,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .effect-compiler-cache/linux-arm64
-          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-linux-arm64-depot-ubuntu-24.04-arm-8-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/constraint.patch') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
+          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-linux-arm64-depot-ubuntu-24.04-arm-8-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/effect-tsrs.patch', 'packages/solutions/app-tools-extensions/compiler/prepare-source.mjs') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
           enableCrossOsArchive: true
 
       - name: Restore the cached win32-x64 compiler
@@ -91,7 +116,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .effect-compiler-cache/win32-x64
-          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-win32-x64-${{ vars.DEPOT_WINDOWS_RUNNER || 'depot-windows-2025-8' }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/constraint.patch') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
+          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-win32-x64-${{ vars.DEPOT_WINDOWS_RUNNER || 'depot-windows-2025-8' }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/effect-tsrs.patch', 'packages/solutions/app-tools-extensions/compiler/prepare-source.mjs') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
           enableCrossOsArchive: true
 
       # Fail closed on a wrong restore: a partial restore or bytes whose
@@ -236,7 +261,7 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           chip="$(sysctl -n machdep.cpu.brand_string)"
-          if ! printf '%s\n' "$chip" | grep -Eq '^Apple M([3-9]|[1-9][0-9]+)( |$)'; then
+          if ! grep -Eq '^Apple M([3-9]|[1-9][0-9]+)( |$)' <<< "$chip"; then
             echo "::error::macOS compiler builds require Apple Silicon M3 or newer; got $chip"
             exit 1
           fi
@@ -253,7 +278,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Effect-TS/tsgo
-          ref: ec0221e2bf7a3fe867b1157ca598816314ee2ca1
+          ref: ${{ needs.resolve.outputs.effect_commit }}
           persist-credentials: false
 
       - name: Checkout the production correction and staging CLI
@@ -262,37 +287,27 @@ jobs:
           path: harness
           persist-credentials: false
 
-      - name: Verify source contract and add the exact production correction
-        run: |
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import fs from 'node:fs';
-          import { createHash } from 'node:crypto';
-          const root = 'harness/packages/solutions/app-tools-extensions/compiler';
-          const source = JSON.parse(fs.readFileSync(`${root}/source.json`));
-          assert.equal(source.effect.baseCommit, 'ec0221e2bf7a3fe867b1157ca598816314ee2ca1');
-          assert.equal(source.tsrs.sourceCommit, 'eba9b2b796ef5e4a80b793e0b94b72bc7d4a9c05');
-          assert.equal(source.typescript.sourceCommit, '3e9236361fa97a9e6c685f4833ac457ae2d8c50a');
-          assert.equal(source.optimization, 'none');
-          const patch = fs.readFileSync(`${root}/constraint.patch`);
-          assert.equal(createHash('sha256').update(patch).digest('hex'), source.patchSha256);
-          fs.writeFileSync('_patches/tsrs/035-checker-base-constraint-identity.patch', patch, { flag: 'wx' });
-          JS
+      - name: Prepare the pinned Effect compiler source recipe
+        run: node harness/packages/solutions/app-tools-extensions/compiler/prepare-source.mjs .
 
       - name: Materialize the original tsrs component
         uses: ./.github/actions/setup-repo
         with:
           component: tsrs
-          version: 7.1.0-beta.tsrs3
+          version: ${{ needs.resolve.outputs.tsrs_version }}
           target: ${{ matrix.target }}
 
       - name: Verify materialized source identities
         env:
           RUST_TARGET: ${{ matrix.rust_target }}
+          EFFECT_COMMIT: ${{ needs.resolve.outputs.effect_commit }}
+          TSRS_COMMIT: ${{ needs.resolve.outputs.tsrs_commit }}
+          TYPESCRIPT_COMMIT: ${{ needs.resolve.outputs.typescript_commit }}
         run: |
-          test "$(git rev-parse HEAD)" = ec0221e2bf7a3fe867b1157ca598816314ee2ca1
-          test "$(git -C tsrs rev-parse HEAD)" = eba9b2b796ef5e4a80b793e0b94b72bc7d4a9c05
-          test "$(git -C typescript rev-parse HEAD)" = 3e9236361fa97a9e6c685f4833ac457ae2d8c50a
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EFFECT_COMMIT"
+          test "$(git -C tsrs rev-parse HEAD)" = "$TSRS_COMMIT"
+          test "$(git -C typescript rev-parse HEAD)" = "$TYPESCRIPT_COMMIT"
           rustup target add "$RUST_TARGET"
           pnpm exec repoctl tsrs port-check
 
@@ -300,9 +315,11 @@ jobs:
         id: compiler
         env:
           TARGET: ${{ matrix.target }}
+          TSRS_VERSION: ${{ needs.resolve.outputs.tsrs_version }}
+          OPTIMIZATION: ${{ needs.resolve.outputs.optimization }}
         run: >-
           pnpm exec repoctl build artifact --component tsrs
-          --version 7.1.0-beta.tsrs3 --target "$TARGET" --optimize none
+          --version "$TSRS_VERSION" --target "$TARGET" --optimize "$OPTIMIZATION"
 
       - name: Setup Node.js 26.13.1 for release smoke and staging
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -365,6 +382,52 @@ jobs:
             assert.equal(result.status, 2, result.stdout + result.stderr);
             assert.match(result.stdout, /377001/);
             assert.doesNotMatch(result.stdout, /TS(?:2318|6053|2307)/);
+          } finally { fs.rmSync(root, { recursive: true, force: true }); }
+          JS
+
+      - name: Check release binary destructured signature diagnostics
+        timeout-minutes: 5
+        env:
+          ARTIFACT_DIR: ${{ steps.compiler.outputs.artifact_path }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { spawnSync } from 'node:child_process';
+          import fs from 'node:fs';
+          import os from 'node:os';
+          import path from 'node:path';
+          const binary = path.resolve(process.env.ARTIFACT_DIR, process.platform === 'win32' ? 'tsrs.exe' : 'tsrs');
+          const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-bindings-'));
+          try {
+            fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({
+              compilerOptions: { strict: true, noEmit: true, skipLibCheck: false, types: [] },
+              files: ['ambient.d.ts', 'index.ts'],
+            }));
+            const write = (file, source) => fs.writeFileSync(path.join(root, file), source);
+            const signature = 'export declare function read({missing: local, ...rest}: {present: number}): void;\n';
+            const check = () => {
+              const result = spawnSync(binary, ['--project', root, '--pretty', 'false'], { cwd: root, encoding: 'utf8', timeout: 120000 });
+              assert.ifError(result.error);
+              assert.equal(result.signal, null);
+              return { status: result.status, output: result.stdout + result.stderr };
+            };
+            write('ambient.d.ts', signature);
+            write('index.ts', 'import { read } from "./ambient";\nread({present: 1});\n');
+            const valid = check();
+            assert.equal(valid.status, 0, valid.output);
+            write('index.ts', signature + [
+              'export declare function plain({missing}: {}): void;',
+              'export function implemented({missing: local, ...rest}: {present: number}): void {}',
+              'export declare function untyped({missing: local}): void;',
+            ].join('\n') + '\n');
+            const invalid = check();
+            assert.equal(invalid.status, 2, invalid.output);
+            const diagnostics = invalid.output.trim().split(/\r?\n/).map(line => {
+              const diagnostic = /^(?:.*[\\/])?index\.ts\((\d+),\d+\): error TS(\d+):/.exec(line);
+              assert.ok(diagnostic, invalid.output);
+              return `${diagnostic[1]}:${diagnostic[2]}`;
+            });
+            assert.deepEqual(diagnostics.sort(), ['1:2842', '2:2339', '3:2339', '4:2842', '4:7031'], invalid.output);
           } finally { fs.rmSync(root, { recursive: true, force: true }); }
           JS
 
@@ -563,7 +626,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .effect-compiler-cache/darwin-arm64
-          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-darwin-arm64-${{ vars.DEPOT_MACOS_RUNNER || 'depot-macos-26' }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/constraint.patch') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
+          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-darwin-arm64-${{ vars.DEPOT_MACOS_RUNNER || 'depot-macos-26' }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/effect-tsrs.patch', 'packages/solutions/app-tools-extensions/compiler/prepare-source.mjs') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
           enableCrossOsArchive: true
 
       - name: Save the verified linux-x64 compiler
@@ -571,7 +634,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .effect-compiler-cache/linux-x64
-          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-linux-x64-depot-ubuntu-24.04-8-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/constraint.patch') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
+          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-linux-x64-depot-ubuntu-24.04-8-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/effect-tsrs.patch', 'packages/solutions/app-tools-extensions/compiler/prepare-source.mjs') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
           enableCrossOsArchive: true
 
       - name: Save the verified linux-arm64 compiler
@@ -579,7 +642,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .effect-compiler-cache/linux-arm64
-          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-linux-arm64-depot-ubuntu-24.04-arm-8-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/constraint.patch') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
+          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-linux-arm64-depot-ubuntu-24.04-arm-8-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/effect-tsrs.patch', 'packages/solutions/app-tools-extensions/compiler/prepare-source.mjs') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
           enableCrossOsArchive: true
 
       - name: Save the verified win32-x64 compiler
@@ -587,5 +650,5 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .effect-compiler-cache/win32-x64
-          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-win32-x64-${{ vars.DEPOT_WINDOWS_RUNNER || 'depot-windows-2025-8' }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/constraint.patch') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
+          key: effect-compiler-payload-v2-${{ steps.cache-key.outputs.epoch }}-win32-x64-${{ vars.DEPOT_WINDOWS_RUNNER || 'depot-windows-2025-8' }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/source.json') }}-${{ hashFiles('packages/solutions/app-tools-extensions/compiler/effect-tsrs.patch', 'packages/solutions/app-tools-extensions/compiler/prepare-source.mjs') }}-${{ hashFiles('.github/workflows/effect-compiler-payload.yml') }}
           enableCrossOsArchive: true

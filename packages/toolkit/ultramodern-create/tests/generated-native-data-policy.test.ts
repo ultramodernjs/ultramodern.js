@@ -119,15 +119,11 @@ test('generated Worker widget passes the shipped strict compiler policy', () => 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
-// Resolve through the same reviewed provider as the launcher, but capture only
-// compiler output. Supported fallback notices are not TypeScript diagnostics.
-// Check the official Go backend locally too, even when this host selects tsrs.
+// Resolve the owned compiler through the same provider as the launcher.
+// Also check the official Go backend as an independent comparison lane.
 // The pinned tsrs and Go CLIs reject these diagnostics with 2 and 1 respectively.
 const compilers = new Map<string, number>([
-  [
-    compilerProvider.getExePath(),
-    compilerProvider.getCompilerPolicy().backend === 'tsrs' ? 2 : 1,
-  ],
+  [compilerProvider.getExePath(), 2],
   [require('@effect/tsgo/lib/getExePath').default(), 1],
 ]);
 const policy = JSON.parse(

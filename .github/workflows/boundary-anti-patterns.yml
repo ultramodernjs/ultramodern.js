@@ -16,15 +16,6 @@ on:
     branches:
       - main
       - main-ultramodern
-    paths:
-      - 'packages/**'
-      - 'scripts/boundary-guards/**'
-      - 'scripts/ultramodern-boundary-check/**'
-      - 'docs/super-app-rfc-adr/contracts/**'
-      - 'package.json'
-      - 'AGENTS.md'
-      - 'FORK-DIVERGENCE.md'
-      - '.github/workflows/boundary-anti-patterns.yml'
 
 permissions:
   contents: read

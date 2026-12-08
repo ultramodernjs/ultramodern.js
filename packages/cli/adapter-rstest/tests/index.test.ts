@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { resolveModernRsbuildConfig } from '@modern-js/app-tools';
 import { afterEach, describe, expect, rstest, test } from '@rstest/core';
 import { withModernConfig } from '../src';
@@ -44,5 +45,24 @@ describe('withModernConfig', () => {
     expect(config.testEnvironment).toBe('node');
     expect(config.root).toBe('/app');
     expect(config.output?.module).toBe(true);
+  });
+
+  test('tracks an explicit Modern config for changed runs and build cache invalidation', async () => {
+    mockResolveModernRsbuildConfig.mockResolvedValue({
+      rsbuildConfig: {
+        performance: { buildCache: true },
+      },
+    });
+
+    const config = await withModernConfig({
+      cwd: __dirname,
+      configPath: 'config/modern.config.ts',
+    })({});
+
+    const configPath = join(__dirname, 'config', 'modern.config.ts');
+    expect(config.forceRerunTriggers).toEqual([configPath]);
+    expect(config.performance?.buildCache).toEqual({
+      buildDependencies: [configPath],
+    });
   });
 });

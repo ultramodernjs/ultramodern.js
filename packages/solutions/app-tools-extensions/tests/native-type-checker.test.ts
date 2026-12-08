@@ -1,3 +1,4 @@
+import * as childProcess from 'node:child_process';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -21,44 +22,55 @@ const tsrsManifest = JSON.parse(fs.readFileSync(tsrsManifestPath, 'utf8'));
 const { getPlatformPackageName } = require(
   path.join(path.dirname(tsrsManifestPath), 'lib/platform.js'),
 );
-const nativeName = getPlatformPackageName();
-const tsrsSupported =
-  tsrsManifest.optionalDependencies[nativeName] === tsrsManifest.version &&
-  [
-    '@tsrs/darwin-arm64',
-    '@tsrs/darwin-x64',
-    '@tsrs/win32-x64',
-    '@tsrs/linux-x64-gnu',
-    '@tsrs/linux-arm64-gnu',
-  ].includes(nativeName);
-// Resolve the real native compiler. Unsupported tsrs hosts retain Effect-Go.
-const compilerCommand = resolveNativeTypeCheckerCommand(compilerManifestPath);
+const nativeName = getPlatformPackageName({ fs, childProcess });
+const target = nativeName.slice('@tsrs/'.length).replace(/-gnu$/u, '');
+const payloadRoot = path.join(import.meta.dirname, '../compiler/payload');
+const payloadManifest = path.join(payloadRoot, 'manifest.json');
+const ownedExecutable = fs.existsSync(payloadManifest)
+  ? JSON.parse(fs.readFileSync(payloadManifest, 'utf8')).targets[target]
+      ?.executable
+  : undefined;
+const effectManifest = require.resolve('@effect/tsgo/package.json');
+const effect = JSON.parse(fs.readFileSync(effectManifest, 'utf8'));
+const effectPlatform = createRequire(effectManifest).resolve(
+  `@effect/tsgo-${process.platform}-${process.arch}/package.json`,
+);
+const effectGo = fs.realpathSync(
+  path.join(
+    path.dirname(effectPlatform),
+    'lib',
+    process.platform === 'win32' ? 'tsc.exe' : 'tsc',
+  ),
+);
 
-test('the native checker selects the host-supported bundled Effect compiler instead of the vanilla TypeScript package bin', () => {
-  const selected = resolveNativeTypeCheckerCommand(compilerManifestPath);
-  const effectManifest = require.resolve('@effect/tsgo/package.json');
-  const effect = JSON.parse(fs.readFileSync(effectManifest, 'utf8'));
-  const effectPlatform = createRequire(effectManifest).resolve(
-    `@effect/tsgo-${process.platform}-${process.arch}/package.json`,
-  );
-  const expected = tsrsSupported
-    ? path.join(
-        path.dirname(effectPlatform),
-        'artifacts/tsrs',
-        tsrsManifest.version,
-        process.platform === 'win32' ? 'tsrs.exe' : 'tsrs',
-      )
-    : path.join(
-        path.dirname(effectPlatform),
-        'lib',
-        process.platform === 'win32' ? 'tsc.exe' : 'tsc',
-      );
+function resolveChecker() {
+  if (ownedExecutable)
+    return resolveNativeTypeCheckerCommand(compilerManifestPath);
+  // The upstream provider does not publish an Effect-enabled RC artifact.
+  // Exercise the real Go checker explicitly when no owned RC is staged.
+  const previous = process.env.EFFECT_TSGO_BIN;
+  try {
+    process.env.EFFECT_TSGO_BIN = effectGo;
+    return resolveNativeTypeCheckerCommand(compilerManifestPath);
+  } finally {
+    if (previous === undefined) delete process.env.EFFECT_TSGO_BIN;
+    else process.env.EFFECT_TSGO_BIN = previous;
+  }
+}
+const compilerCommand = resolveChecker();
+
+test('the native checker selects the staged owned compiler or the explicitly configured Effect-Go compiler', () => {
+  const selected = resolveChecker();
+  const expected = ownedExecutable
+    ? path.join(payloadRoot, ownedExecutable)
+    : effectGo;
   expect(selected.executable).toBe(fs.realpathSync(expected));
   const version = execFileSync(selected.executable, ['--version'], {
     encoding: 'utf8',
   });
   expect(version).toContain(`+effect-tsgo.${effect.version}`);
-  if (tsrsSupported) expect(version).toContain(`tsrs ${tsrsManifest.version}`);
+  if (ownedExecutable)
+    expect(version).toContain(`tsrs ${tsrsManifest.version}`);
   expect(selected.args).toEqual([]);
 });
 
@@ -94,7 +106,7 @@ test('the checker preserves real TypeScript and Effect failures and their exit c
         files: ['index.ts'],
       }),
     );
-    const selected = resolveNativeTypeCheckerCommand(compilerManifestPath);
+    const selected = resolveChecker();
     const checker = new UltramodernNativeTypeChecker({
       compiler: () => selected,
       configFile,
@@ -247,7 +259,7 @@ test('watch rebuilds on checker-only inputs and removes projections after failur
       output: { path: path.join(root, 'dist') },
       plugins: [
         new UltramodernNativeTypeChecker({
-          compiler: () => resolveNativeTypeCheckerCommand(compilerManifestPath),
+          compiler: () => resolveChecker(),
           configFile,
           build: false,
           configOverwrite: { compilerOptions: { strict: true } },
@@ -407,7 +419,7 @@ test('the resolved checker overwrite reaches native JSX and type inputs without 
                   configureUltramodernTypeChecker(
                     chain,
                     CHAIN_ID.PLUGIN.TS_CHECKER,
-                    () => resolveNativeTypeCheckerCommand(compilerManifestPath),
+                    () => resolveChecker(),
                   );
                 },
               });
@@ -735,19 +747,10 @@ test.each([undefined, { fast: false }])(
 test.each(['selected', 'effect-go'])(
   '%s ordinary project checks build references but emit no app output and surface compiler failures',
   async backend => {
-    let selected = compilerCommand;
-    if (backend === 'effect-go') {
-      const previous = process.env.EFFECT_TSGO_BIN;
-      try {
-        process.env.EFFECT_TSGO_BIN =
-          require('@effect/tsgo/lib/getExePath').default();
-        selected = resolveNativeTypeCheckerCommand(compilerManifestPath);
-        expect(selected.configApi).toBeUndefined();
-      } finally {
-        if (previous === undefined) delete process.env.EFFECT_TSGO_BIN;
-        else process.env.EFFECT_TSGO_BIN = previous;
-      }
-    }
+    const selected =
+      backend === 'effect-go'
+        ? { executable: effectGo, args: [] }
+        : compilerCommand;
     const root = fs.mkdtempSync(
       path.join(os.tmpdir(), 'native-project-check-'),
     );

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { supportProtocol as protocol } from '../../ultramodern-support-artifacts/protocol.mjs';
+import { supportProtocol as protocol } from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
 import {
   inspectNpmTarball,
   readVerifiedPackageArtifactBytes,

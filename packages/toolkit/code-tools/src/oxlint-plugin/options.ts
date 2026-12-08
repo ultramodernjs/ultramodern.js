@@ -65,19 +65,8 @@ export const DEFAULT_TRANSLATION_FUNCTIONS = ['t'];
 
 export const DEFAULT_IGNORE_COMMENT_PATTERN = 'i18n-ignore';
 
-export const LETTER_PATTERN = /\p{L}/u;
-
 export const SPLIT_TRANSLATION_KEY_PATTERN =
   /\.(?:prefix|suffix|before|after)$/u;
-
-export const API_SOURCE_FILE_PATTERN =
-  /(?:^|\/)(?:api\/|shared\/api\.[cm]?[jt]sx?$)/u;
-export const FORBIDDEN_GENERATED_EFFECT_PATH_PATTERN =
-  /(?:^|\/)(?:(?:apps|verticals)\/[^/]+\/(?:api\/(?:effect|lambda)|shared\/effect|src\/effect))(?:\/|$)/u;
-export const API_ENTRY_PATTERN =
-  /(?:^|\/)(?:apps|verticals)\/[^/]+\/api\/index\.[cm]?[jt]sx?$/u;
-export const SHARED_API_CONTRACT_PATTERN =
-  /(?:^|\/)(?:apps|verticals)\/[^/]+\/shared\/api\.[cm]?[jt]sx?$/u;
 
 export const getCommonRuleOption = (
   context: RuleContext,

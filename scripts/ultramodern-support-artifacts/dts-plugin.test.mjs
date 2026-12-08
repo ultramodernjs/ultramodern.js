@@ -10,6 +10,8 @@ const read = relative => fs.readFileSync(new URL(relative, import.meta.url));
 test('rsbuild-plugin-dts input is the signed npm source and exact canonical patch', () => {
   const input = inputs['rsbuild-plugin-dts'];
   const identity = JSON.parse(read('./dts-plugin-registry.json'));
+  assert.equal(identity.name, 'rsbuild-plugin-dts');
+  assert.equal(identity.version, input.version);
   assert.deepEqual(Object.keys(input.upstream).sort(), [
     'archiveRoot',
     'integrity',

@@ -12,11 +12,18 @@ on:
 
   merge_group:
 
+  workflow_dispatch:
+
 permissions:
+  actions: read
   contents: read
 
 jobs:
+  effect-compiler-payload:
+    uses: ./.github/workflows/effect-compiler-payload.yml
+
   check:
+    needs: effect-compiler-payload
     runs-on: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
 
     steps:
@@ -45,6 +52,17 @@ jobs:
 
       - name: Check pnpm overrides are live
         run: mise exec -- pnpm run check-overrides
+
+      - name: Download corrected Effect compiler payload
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: effect-compiler-payload-${{ github.sha }}
+          path: .modern/effect-compiler-input
+
+      # Artifact transport strips executable modes; only the CI stager repairs
+      # owned generated output after validating the complete same-run receipt.
+      - name: Validate and restage corrected Effect compiler payload
+        run: node scripts/ultramodern-publish/stage-effect-compiler-payload.mjs stage --input .modern/effect-compiler-input --complete-manifest
 
       - name: Build and run compiler and runtime dependencies cold and warm
         run: mise exec -- node scripts/ultramodern-dependencies/check-behaviour.mjs

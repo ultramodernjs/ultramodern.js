@@ -1,11 +1,14 @@
 name: Lint(Ubuntu)
 
 concurrency:
-  group: ubuntu-lint-${{ github.head_ref }}
+  group: ubuntu-lint-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 # Controls when the action will run.
 on:
+  push:
+    branches: [main-ultramodern]
+
   # Triggers the workflow on pull request events but only for the main branch
   pull_request:
     branches: [main, main-ultramodern]
@@ -66,6 +69,9 @@ jobs:
 
       - name: Lint
         run: pnpm run lint --max-diagnostics=1000
+
+      - name: Lint code-tools with Oxlint
+        run: pnpm run lint:oxlint
 
       - name: Reject masked failures, skipped and retried tests
         run: node --test scripts/__tests__/no-masked-failures.test.mjs scripts/__tests__/rstest-no-retry.test.mjs

@@ -81,19 +81,19 @@
     "node": ">=26.13.1"
   },
   "dependencies": {
-    "@babel/core": "8.1.2",
+    "@babel/core": "8.1.5",
     "@jridgewell/remapping": "2.3.5",
     "@modern-js/renderer-core": "workspace:*",
     "@solidjs/signals": "2.0.1",
     "@solidjs/web": "2.0.1",
     "@tanstack/history": "1.162.5",
     "@types/convert-source-map": "2.0.3",
-    "isbot": "5.2.3"
+    "isbot": "5.2.5"
   },
   "peerDependencies": {
     "solid-js": "2.0.1",
     "@modern-js/i18n-runtime-extensions": "workspace:^3.8.3",
-    "@rsbuild/core": "2.3.2",
+    "@rsbuild/core": "2.3.8",
     "@solidjs/compiler": "2.0.1",
     "i18next": ">=25.7.4",
     "@tanstack/router-core": "1.171.39"
@@ -116,11 +116,11 @@
     "solid-js": "2.0.1",
     "@modern-js/i18n-runtime-extensions": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rsbuild/core": "2.3.2",
-    "@rslib/core": "1.0.7",
+    "@rsbuild/core": "2.3.8",
+    "@rslib/core": "1.1.1",
     "@scripts/rstest-config": "workspace:*",
     "@solidjs/compiler": "2.0.1",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@tanstack/router-core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz"
   },
   "sideEffects": false,

@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import type { BffCompilation } from '@modern-js/app-tools';
 import * as actualEffectLoader from '@modern-js/plugin-bff-extensions/effect-source-loader' with {
   rstest: 'importActual',
@@ -750,7 +751,12 @@ async function createLifecycleApp(mode: LifecycleMode) {
   );
   const read = (file: string) =>
     fs.readFile(path.join(appDirectory, 'dist', file), 'utf8');
-  return { appDirectory, api, afterBuild, read };
+  const evaluate = async (file: string): Promise<unknown> => {
+    const module = { exports: undefined };
+    runInNewContext(await read(file), { module });
+    return module.exports;
+  };
+  return { appDirectory, api, afterBuild, read, evaluate };
 }
 
 describe('one writer finalizes every emitted server file', () => {
@@ -770,10 +776,10 @@ describe('one writer finalizes every emitted server file', () => {
         for (const reverseCallbacks of [false, true]) {
           const app = await createLifecycleApp(mode);
           compileCalls.length = 0;
-          const bundled: string[] = [];
+          const bundled: unknown[] = [];
           bundleImplementation = async () => {
             // The Effect entry bundle runs only after global finalization.
-            bundled.push(await app.read('shared/schema.js'));
+            bundled.push(await app.evaluate('shared/schema.js'));
           };
           try {
             const plugins = [
@@ -795,14 +801,10 @@ describe('one writer finalizes every emitted server file', () => {
               'src/aliased.js',
             ];
             for (const output of outputs)
-              expect(await app.read(output)).toBe(
-                'module.exports = "final";\n',
-              );
+              expect(await app.evaluate(output)).toBe('final');
             expect(await app.read('src/stale.js')).toBe(PROOF_SOURCE);
             expect(bundled).toEqual(
-              mode.runtimeFramework === 'hono'
-                ? []
-                : ['module.exports = "final";\n'],
+              mode.runtimeFramework === 'hono' ? [] : ['final'],
             );
           } finally {
             await fs.remove(app.appDirectory);

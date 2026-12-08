@@ -152,6 +152,13 @@ jobs:
             [[ "$RECOVERY_QUALIFICATION_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
           fi
 
+      - name: Require successful trunk push CI before live npm publication
+        if: inputs.dry_run == false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_RUN_ID: ${{ inputs.recovery_run_id }}
+        run: node scripts/ci/assert-trunk-checks.mjs
+
       # Reject a duplicate source before starting the compiler matrix and
       # integration suites. Keep the bundle-time check to catch later changes.
       - name: Reject an already published source cohort before builds

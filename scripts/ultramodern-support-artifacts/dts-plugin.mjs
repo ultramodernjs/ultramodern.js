@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import {
+  readOwnedEffectCompilerSource,
+  resolveOwnedEffectCompiler,
+} from '../../packages/solutions/app-tools-extensions/compiler/resolve.cjs';
+import {
   applyExactPatch,
   packFiles,
 } from '../ultramodern-artifacts/reconstruct.mjs';
@@ -24,11 +28,12 @@ const identity = JSON.parse(
   fs.readFileSync(new URL('./dts-plugin-registry.json', import.meta.url)),
 );
 // Exact consumer toolchain; Rslib and its own plugin dependency stay unpatched.
+const compilerSource = readOwnedEffectCompilerSource();
 const fixtureDependencies = Object.freeze({
-  '@rslib/core': '1.0.7',
-  '@rsbuild/core': '2.3.2',
-  tsrs: '7.1.0-beta.tsrs3',
-  '@effect/tsgo': '0.73.2',
+  '@rslib/core': '1.1.1',
+  '@rsbuild/core': '2.3.8',
+  tsrs: compilerSource.tsrs.version,
+  '@effect/tsgo': compilerSource.effect.baseVersion,
 });
 const declaration =
   "export const greet = (name: string): string => 'hi ' + name;\n";
@@ -128,66 +133,42 @@ function reconstruct(original, patch, directory) {
   };
 }
 
-// Same invocation-private adapter as the app-tools native server compiler:
-// the version module reports tsrs's embedded TypeScript and getExePath selects
-// the metadata-bound Effect tsrs executable. Nothing is copied or relabelled.
+// The adapter only exposes the version and path of the validated owned compiler.
 function nativeAdapter({ fixture, directory, run, env }) {
-  const fixtureRequire = createRequire(path.join(fixture, 'package.json'));
-  const tsrs = JSON.parse(
-    fs.readFileSync(fixtureRequire.resolve('tsrs/package.json')),
+  const compiler = resolveOwnedEffectCompiler({
+    from: path.join(fixture, 'package.json'),
+  });
+  assert.equal(
+    compiler.kind,
+    'owned',
+    'DTS qualification requires the owned compiler payload',
   );
-  assert.equal(tsrs.version, fixtureDependencies.tsrs);
-  assert.match(tsrs.tsrs.typescriptVersion, /^7\.1\.\d+(?:-[\w.]+)?$/u);
-  assert.match(tsrs.tsrs.typescriptCommit, /^[a-f\d]{40}$/u);
-  const effectManifest = fixtureRequire.resolve('@effect/tsgo/package.json');
-  const effect = JSON.parse(fs.readFileSync(effectManifest));
-  assert.equal(effect.version, fixtureDependencies['@effect/tsgo']);
-  const platformName = `@effect/tsgo-${process.platform}-${process.arch}`;
-  const platformManifest = createRequire(effectManifest).resolve(
-    `${platformName}/package.json`,
-  );
-  const platform = JSON.parse(fs.readFileSync(platformManifest));
-  assert.equal(platform.name, platformName);
-  assert.equal(platform.version, effect.version);
-  const upstream = JSON.parse(
-    fs.readFileSync(
-      path.join(path.dirname(platformManifest), 'lib/upstream.json'),
-    ),
-  );
-  const component = upstream.components?.tsrs?.[tsrs.version];
-  assert.equal(upstream.schemaVersion, 5);
-  assert.match(component?.gitHead ?? '', /^[a-f\d]{40}$/u);
-  assert.equal(component.typescript?.version, tsrs.tsrs.typescriptVersion);
-  assert.equal(component.typescript.gitHead, tsrs.tsrs.typescriptCommit);
-  const executable = path.join(
-    path.dirname(platformManifest),
-    'artifacts/tsrs',
-    tsrs.version,
-    process.platform === 'win32' ? 'tsrs.exe' : 'tsrs',
-  );
+  const {
+    executable,
+    effectVersion,
+    tsrsVersion,
+    typescriptVersion,
+    typescriptCommit,
+  } = compiler;
   const stamp = run(executable, ['--version'], fixture, env);
   assert.equal(stamp.status, 0, stamp.output);
-  const match =
-    /\+effect-tsgo\.([\d.]+) \(tsrs ([^,]+), microsoft\/TypeScript@([a-f\d]{12,})\)\s*$/u.exec(
-      stamp.output,
-    );
-  assert(match, `unstamped Effect tsrs: ${stamp.output}`);
-  assert.equal(match[1], effect.version);
-  assert.equal(match[2], tsrs.version);
-  assert(tsrs.tsrs.typescriptCommit.startsWith(match[3]));
+  assert.equal(
+    stamp.output.trim(),
+    `Version ${typescriptVersion}+effect-tsgo.${effectVersion} (tsrs ${tsrsVersion}, microsoft/TypeScript@${typescriptCommit.slice(0, 12)})`,
+  );
   fs.mkdirSync(directory);
   writeFiles(directory, {
     'package.json': '{"type":"commonjs"}\n',
-    'compiler.cjs': `exports.version = ${JSON.stringify(tsrs.tsrs.typescriptVersion)};\n`,
+    'compiler.cjs': `exports.version = ${JSON.stringify(typescriptVersion)};\n`,
     'getExePath.js': `module.exports = () => {\n  process.env.TSRS_CHECKER_ASSIGNMENT = "go";\n  return ${JSON.stringify(executable)};\n};\n`,
   });
   return { executable, typescriptPath: path.join(directory, 'compiler.cjs') };
 }
 
 /**
- * Closed rsbuild-plugin-dts@1.0.7 qualifier. Source mode authenticates the
+ * Closed rsbuild-plugin-dts@1.1.1 qualifier. Source mode authenticates the
  * npm source and reconstructs the corrected archive; packed mode installs the
- * actual transported archive. Both prove, with unchanged @rslib/core 1.0.7 and
+ * actual transported archive. Both prove, with unchanged @rslib/core 1.1.1 and
  * the real Effect tsrs TypeScript 7.1 adapter, that the registry plugin fails
  * on typescript/sync while the corrected plugin emits declarations and still
  * reports compiler and declaration-emit diagnostics.
@@ -270,6 +251,7 @@ export async function qualifyDtsPlugin({
     );
     const original = inspectSupportTarball(sourceArchiveBytes);
     assert.equal(original.packageJson.name, name);
+    assert.equal(original.packageJson.version, input.version);
     const licenseBytes = original.fileContents.get(input.upstream.licensePath);
     assert(licenseBytes, 'npm license required');
     assert.equal(protocol.sha256(licenseBytes), input.upstream.licenseSha256);

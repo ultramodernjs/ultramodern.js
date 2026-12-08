@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import yaml from '../../packages/toolkit/utils/compiled/js-yaml/index.js';
+import * as yaml from 'js-yaml';
 import { digestFile, requiredRendererFeatureRows } from './feature-gates.mjs';
 import { retainFeatureEvidence } from './retain-feature-evidence.mjs';
 

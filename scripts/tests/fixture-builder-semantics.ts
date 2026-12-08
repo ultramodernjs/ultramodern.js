@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import {
   type BuilderInstance,
@@ -30,6 +30,17 @@ export async function assertCacheIsolation(configs: BundlerConfig[]) {
   try {
     const entry = join(sandbox, 'entry.js');
     await writeFile(entry, 'globalThis.builderCacheValue = BUILDER_ENV;\n');
+    const traceFile = join(sandbox, 'loader-runs.txt');
+    const loader = join(sandbox, 'cache-probe-loader.cjs');
+    await writeFile(
+      loader,
+      `module.exports = function(source) {
+  this.cacheable(true);
+  const { traceFile, name } = this.getOptions();
+  require('node:fs').appendFileSync(traceFile, name + '\\n');
+  return source;
+};\n`,
+    );
     // inspectConfig accepts a nonexistent framework config; a build needs a
     // real dependency so the second compiler can restore its persistent cache.
     const frameworkConfig = join(sandbox, 'modern.config.ts');
@@ -44,6 +55,16 @@ export async function assertCacheIsolation(configs: BundlerConfig[]) {
           return {
             ...config,
             entry: { main: entry },
+            module: {
+              ...config.module,
+              rules: [
+                ...(config.module?.rules ?? []),
+                {
+                  test: /entry\.js$/,
+                  use: [{ loader, options: { traceFile, name: config.name } }],
+                },
+              ],
+            },
             cache: {
               ...cache,
               buildDependencies: cache.buildDependencies?.map(
@@ -113,20 +134,12 @@ export async function assertCacheIsolation(configs: BundlerConfig[]) {
             config.name,
             `${pass} cache output for ${config.name}`,
           );
-          const entryModule = stats.stats[index]
-            .toJson({ all: false, modules: true, cachedModules: true })
-            .modules.find(
-              (module: any) =>
-                module.nameForCondition &&
-                basename(module.nameForCondition) === 'entry.js',
-            );
-          assert.ok(entryModule, `expected fixture entry for ${config.name}`);
-          assert.equal(
-            entryModule.built,
-            pass === 'cold',
-            `${pass} module restoration for ${config.name}`,
-          );
         }
+        assert.deepEqual(
+          (await readFile(traceFile, 'utf8')).trim().split('\n').sort(),
+          configs.map(config => config.name).sort(),
+          `${pass} build must execute each environment's loader only once across cache restarts`,
+        );
       } finally {
         await new Promise<void>((resolve, reject) =>
           compiler.close((error: Error | null) =>

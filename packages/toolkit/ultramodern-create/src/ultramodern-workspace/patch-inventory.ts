@@ -20,6 +20,16 @@ export default [
       'Resolve declaration outputs against the project root before alias rewriting and anchor discovery at that output so Windows short-path ancestors remain traversable. Preserve checked TypeScript 7 emit and alias rewriting; keep explicit native tsgo plus typescriptPath on the executable backend rather than importing typescript/sync in TypeScript 7.1; retire when the accepted Rslib dependency includes the same short-path fix.',
   },
   {
+    packageName: 'rsbuild-plugin-dts',
+    version: '1.1.1',
+    path: 'patches/rsbuild-plugin-dts@1.1.1.patch',
+    sha256: '058f27b78a71a08e3f84546ead063578e05238b6a85a82b176d61fcd163dfddf',
+    repository: true,
+    workspace: null,
+    reason:
+      'Preserve explicit Effect-aware tsgo selection and project-root declaration discovery and alias rewriting with Rslib 1.1.1. The published support cohort remains independently qualified on 1.0.7.',
+  },
+  {
     packageName: '@tanstack/redact',
     version: '0.3.1',
     path: 'patches/@tanstack__redact@0.3.1.patch',

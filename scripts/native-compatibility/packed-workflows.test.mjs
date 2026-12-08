@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import yaml from '../../packages/toolkit/utils/compiled/js-yaml/index.js';
+import * as yaml from 'js-yaml';
 
 const readWorkflow = name =>
   yaml.load(

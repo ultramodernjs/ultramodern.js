@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import yaml from '../../../packages/toolkit/utils/compiled/js-yaml/index.js';
+import * as yaml from 'js-yaml';
 
 const root = new URL('../../../', import.meta.url);
 const expression = value => ['$' + '{{', value, '}}'].join(' ');

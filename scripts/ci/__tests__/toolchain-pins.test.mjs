@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import yaml from '../../../packages/toolkit/utils/compiled/js-yaml/index.js';
+import * as yaml from 'js-yaml';
 import { MINIMUM_NODE_VERSION } from '../../ultramodern-node-policy/check-node-version.mjs';
 
 const root = new URL('../../../', import.meta.url);

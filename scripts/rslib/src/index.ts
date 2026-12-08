@@ -17,9 +17,6 @@ export const RSLIB_CODE_ENTRY_GLOB =
 
 export const rslibConfig: RslibConfig = {
   plugins: [pluginReact()],
-  performance: {
-    buildCache: false,
-  },
   lib: [
     {
       id: 'esm-node',

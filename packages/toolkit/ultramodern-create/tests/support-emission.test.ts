@@ -4,11 +4,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { verifySupportConsumer } from '../../../../scripts/ultramodern-publish/verify-support-consumer.mjs';
-import {
-  inputs,
-  supportProtocol as protocol,
-} from '../../../../scripts/ultramodern-support-artifacts/protocol.mjs';
 import { solidProfile } from '../../../runtime/renderer-solid/src/plugin/profile';
+import generatorManifest from '../package.json';
 import { readWorkspacePackageSource } from '../src/ultramodern-tooling/config/metadata';
 import {
   createVerticalDescriptor,
@@ -42,43 +39,15 @@ import {
   assertWorkspaceRootToolingDependencies,
 } from '../src/ultramodern-workspace/validation/renderer';
 
-// Synthetic authority only; no production URL or descriptor is activated.
-function descriptor() {
-  const source = 'a'.repeat(40);
-  const producer = {
-    repository: protocol.repository,
-    repositoryId: protocol.repositoryId,
-    workflow: protocol.workflow,
-    source,
-    runId: 1,
-    runAttempt: 1,
-    tag: `support-artifacts-${source}-1-1`,
-  };
-  return protocol.descriptorFor({
-    protocol: protocol.protocol,
-    producer,
-    packages: Object.fromEntries(
-      Object.entries(protocol.cohort).map(([name, version]) => [
-        name,
-        {
-          version,
-          request: protocol.releaseUrl(
-            producer,
-            protocol.assetFilename(name, version),
-          ),
-          integrity: protocol.integrity(Buffer.from(name)),
-          upstream: inputs[name].upstream,
-          patchSha256: inputs[name].patchSha256,
-        },
-      ]),
-    ),
-  });
+// Generation consumes the already-admitted cohort, not the next producer cohort.
+function shippedDescriptor() {
+  return structuredClone(generatorManifest.ultramodern.supportArtifacts);
 }
 
 test.each(['react', 'solid', 'octane', 'none'] as const)(
   '%s importers host the exact installed tooling closure, not foreign runtimes',
   renderer => {
-    const supportArtifacts = parseSupportArtifacts(descriptor());
+    const supportArtifacts = parseSupportArtifacts(shippedDescriptor());
     const source: ResolvedPackageSource = {
       strategy: 'workspace',
       modernPackageVersion: 'workspace:*',
@@ -255,7 +224,7 @@ test('installed optional peers require direct physical hosts; development owners
     fs.writeFileSync(filename, JSON.stringify(manifest));
   };
   try {
-    const support = parseSupportArtifacts(descriptor());
+    const support = shippedDescriptor();
     write('.', {
       name: '@modern-js/ultramodern-create',
       dependencies: {
@@ -267,7 +236,7 @@ test('installed optional peers require direct physical hosts; development owners
       name: '@modern-js/fixture-tools',
       peerDependencies: {
         '@modern-js/fixture-renderer': 'workspace:*',
-        'rsbuild-plugin-dts': '1.0.7',
+        'rsbuild-plugin-dts': support.packages['rsbuild-plugin-dts'].version,
       },
       peerDependenciesMeta: {
         '@modern-js/fixture-renderer': { optional: true },
@@ -378,7 +347,7 @@ test('installed optional peers require direct physical hosts; development owners
       name: '@modern-js/fixture-tools',
       peerDependencies: {
         '@modern-js/fixture-duplicate': 'workspace:*',
-        'rsbuild-plugin-dts': '1.0.7',
+        'rsbuild-plugin-dts': support.packages['rsbuild-plugin-dts'].version,
       },
       peerDependenciesMeta: {
         '@modern-js/fixture-duplicate': { optional: true },
@@ -414,7 +383,7 @@ test('installed optional peers require direct physical hosts; development owners
 test.each(['react', 'solid'] as const)(
   '%s actual root/importer manifests retain exact support authority',
   renderer => {
-    const supportArtifacts = parseSupportArtifacts(descriptor());
+    const supportArtifacts = parseSupportArtifacts(shippedDescriptor());
     const source: ResolvedPackageSource = {
       strategy: 'workspace',
       modernPackageVersion: 'workspace:*',
@@ -547,7 +516,7 @@ test.each(['react', 'solid'] as const)(
 );
 
 test('API apps and roots emit the admitted declaration plugin archive', () => {
-  const supportArtifacts = parseSupportArtifacts(descriptor());
+  const supportArtifacts = parseSupportArtifacts(shippedDescriptor());
   const request = supportArtifacts.packages['rsbuild-plugin-dts'].request;
   for (const preset of ['full-stack', 'api-only'] as const) {
     const app = createVerticalDescriptor('orders', 4101, { preset });
@@ -643,14 +612,14 @@ test('closed support inputs reject missing, mismatched and inactive authority', 
     value => (value.manifest.request = 'https://example.com/support.json'),
     value => (value.packages.octane = value.packages['rsbuild-plugin-dts']),
   ]) {
-    const value = descriptor();
+    const value = shippedDescriptor();
     mutate(value);
     assert.throws(() => parseSupportArtifacts(value));
   }
   assert.throws(() =>
     readSupportArtifacts({ ultramodern: { supportArtifacts: null } }),
   );
-  const support = parseSupportArtifacts(descriptor());
+  const support = parseSupportArtifacts(shippedDescriptor());
   const router = support.packages['@tanstack/react-router'];
   assert.throws(() =>
     selectSupportRequests({ '@tanstack/react-router': '1.170.45' }, support),

@@ -135,9 +135,9 @@
     "test": "rstest"
   },
   "dependencies": {
-    "@babel/parser": "^8.1.2",
-    "@babel/traverse": "^8.1.2",
-    "@babel/types": "^8.1.2",
+    "@babel/parser": "^8.1.5",
+    "@babel/traverse": "^8.1.5",
+    "@babel/types": "^8.1.5",
     "@modern-js/app-tools-extensions": "workspace:*",
     "@modern-js/builder": "workspace:*",
     "@modern-js/i18n-utils": "workspace:*",
@@ -150,13 +150,13 @@
     "@modern-js/server-utils": "workspace:*",
     "@modern-js/types": "workspace:*",
     "@modern-js/utils": "workspace:*",
-    "@rsbuild/core": "2.3.2",
-    "@swc/core": "1.16.22",
+    "@rsbuild/core": "2.3.8",
+    "@swc/core": "1.16.30",
     "@swc/helpers": "^0.5.24",
     "compression-webpack-plugin": "^12.0.0",
     "es-module-lexer": "^3.0.5",
     "esbuild": "^0.28.2",
-    "flatted": "^3.4.4",
+    "flatted": "^3.6.1",
     "import-meta-resolve": "^4.2.0",
     "mlly": "^1.8.2",
     "ndepe": "^0.1.13",
@@ -165,20 +165,20 @@
   },
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
-    "@rslib/core": "1.0.7",
+    "@rslib/core": "1.1.1",
     "@scripts/rstest-config": "workspace:*",
     "@types/babel__traverse": "7.28.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "7.0.2",
     "@loadable/component": "5.16.7",
-    "@rsbuild/plugin-svgr": "2.0.5"
+    "@rsbuild/plugin-svgr": "2.0.6"
   },
   "peerDependencies": {
     "@loadable/component": "5.16.7",
     "react": "^19.3.1",
-    "@rsbuild/plugin-svgr": "2.0.5"
+    "@rsbuild/plugin-svgr": "2.0.6"
   },
   "peerDependenciesMeta": {
     "@loadable/component": {

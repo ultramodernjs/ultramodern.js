@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, rs } from '@rstest/core';
+import postcss from 'postcss';
 import { createBuilder } from '../src';
 import { matchRules, unwrapConfig } from './helper';
 
@@ -69,23 +70,70 @@ describe('plugin-postcssLegacy', () => {
     expect(matchRules({ config, testFile: 'a.css' })).toMatchSnapshot();
   });
 
-  it('should register postcss plugin correctly when injectStyles is enabled in production environment', async () => {
-    rs.stubEnv('NODE_ENV', 'production');
+  it.each([
+    [undefined, '#00000080'],
+    [['chrome 57'], 'rgba(0,0,0,.5)'],
+  ] as const)(
+    'minifies injected production CSS for %j',
+    async (targets, color) => {
+      rs.stubEnv('NODE_ENV', 'production');
 
-    const rsbuild = await createBuilder({
-      bundlerType: 'rspack',
-      config: {
-        output: {
-          injectStyles: true,
+      const rsbuild = await createBuilder({
+        bundlerType: 'rspack',
+        config: {
+          output: {
+            injectStyles: true,
+            ...(targets && { overrideBrowserslist: [...targets] }),
+          },
         },
-      },
-      cwd: '',
-    });
+        cwd: '',
+      });
 
-    const config = await unwrapConfig(rsbuild);
+      const config = await unwrapConfig(rsbuild);
+      const rules = matchRules({ config, testFile: 'a.css' });
+      const loader = rules
+        .flatMap(rule => rule.oneOf ?? [])
+        .flatMap(rule => (Array.isArray(rule.use) ? rule.use : []))
+        .find(
+          entry =>
+            typeof entry === 'object' &&
+            entry?.loader?.includes('postcss-loader'),
+        );
+      if (!loader || typeof loader !== 'object') {
+        throw new Error('Expected a PostCSS loader for injected CSS');
+      }
+      const options: unknown = loader.options;
+      const postcssOptions =
+        options && typeof options === 'object' && 'postcssOptions' in options
+          ? options.postcssOptions
+          : undefined;
+      const plugins =
+        postcssOptions &&
+        typeof postcssOptions === 'object' &&
+        'plugins' in postcssOptions
+          ? postcssOptions.plugins
+          : undefined;
+      if (!Array.isArray(plugins)) {
+        throw new Error('Expected configured PostCSS plugins');
+      }
 
-    expect(matchRules({ config, testFile: 'a.css' })).toMatchSnapshot();
-  });
+      const result = await postcss(plugins).process(
+        `.fixture {
+        color: rgba(0, 0, 0, 0.5);
+        background-image: url("./assets/img.svg");
+        padding-top: env(safe-area-inset-top);
+        padding-right: 0;
+        padding-bottom: 0;
+        padding-left: 0;
+      }`,
+        { from: undefined },
+      );
+      expect(result.warnings()).toEqual([]);
+      expect(result.css).toBe(
+        `.fixture{color:${color};background-image:url("./assets/img.svg");padding-top:env(safe-area-inset-top);padding-right:0;padding-bottom:0;padding-left:0}`,
+      );
+    },
+  );
 });
 
 describe('lightningcss-loader', () => {

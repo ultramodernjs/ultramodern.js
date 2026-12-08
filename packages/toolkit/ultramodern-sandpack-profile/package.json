@@ -40,8 +40,8 @@
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rslib/core": "1.0.7",
-    "@types/node": "^26.6.6"
+    "@rslib/core": "1.1.1",
+    "@types/node": "^26.6.11"
   },
   "sideEffects": false,
   "publishConfig": {

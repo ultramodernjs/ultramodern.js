@@ -32,14 +32,6 @@ type OxlintRulesResult = {
   readonly stderr: string;
 };
 
-const ignoredDirectories = new Set([
-  '.modern',
-  '.modernjs',
-  '.output',
-  'dist',
-  'node_modules',
-]);
-
 const packageNames = new Set([
   '@modern-js/code-tools',
   '@bleedingdev/modern-js-code-tools',
@@ -112,42 +104,13 @@ const existingTargets = (cwd: string, targets: readonly string[]): string[] =>
     .map(target => path.resolve(cwd, target))
     .filter(target => fs.existsSync(target));
 
-const containsLintableSource = (filePath: string): boolean => {
-  if (!fs.existsSync(filePath)) {
-    return false;
-  }
-
-  const stats = fs.statSync(filePath);
-  if (stats.isFile()) {
-    return /\.(?:[cm]?[jt]sx?)$/u.test(filePath) && !filePath.endsWith('.d.ts');
-  }
-
-  if (!stats.isDirectory()) {
-    return false;
-  }
-
-  for (const entry of fs.readdirSync(filePath, { withFileTypes: true })) {
-    if (entry.isDirectory() && ignoredDirectories.has(entry.name)) {
-      continue;
-    }
-    if (containsLintableSource(path.join(filePath, entry.name))) {
-      return true;
-    }
-  }
-
-  return false;
-};
-
 export const runOxlintRules = ({
   cwd,
   targets,
   rules,
 }: OxlintRulesOptions): OxlintRulesResult => {
   const resolvedTargets = existingTargets(cwd, targets);
-  if (
-    resolvedTargets.length === 0 ||
-    !resolvedTargets.some(target => containsLintableSource(target))
-  ) {
+  if (resolvedTargets.length === 0) {
     return {
       exitCode: 0,
       stdout: '',
@@ -175,6 +138,7 @@ export default plugin.rules ? plugin : plugin.default;
     fs.writeFileSync(
       configPath,
       `export default {
+  categories: { correctness: 'off' },
   jsPlugins: [${JSON.stringify(adapterPath)}],
   rules: ${JSON.stringify(rules, null, 2)}
 };
@@ -191,6 +155,10 @@ export default plugin.rules ? plugin : plugin.default;
         '--format',
         'default',
         '--quiet',
+        '--disable-nested-config',
+        '--ignore-pattern=**/{.modern,.modernjs,.output,dist,node_modules}/**',
+        '--ignore-pattern=**/*.d.ts',
+        '--no-error-on-unmatched-pattern',
       ],
       {
         cwd,
@@ -202,7 +170,7 @@ export default plugin.rules ? plugin : plugin.default;
     return {
       exitCode: result.status ?? 1,
       stdout: result.stdout ?? '',
-      stderr: result.stderr ?? '',
+      stderr: result.error?.message ?? result.stderr ?? '',
     };
   } finally {
     fs.rmSync(tempDir, {

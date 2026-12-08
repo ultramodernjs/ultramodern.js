@@ -744,14 +744,14 @@ test('workflow identity commands bind immutable bytes and distinct producer/publ
 
 test('packed compiler trust flows from workspace environment through receipt and standalone verification', async t => {
   const fixture = await createEvidenceFixture({
-    compilerVersion: '7.1.0-beta.tsrs3',
+    compilerVersion: '7.1.0-rc.1',
     receiptsOnly: true,
   });
   t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
   const { assertAcceptanceReceipt } = await import(
     '../../ultramodern-production-readiness/published-create-proof/acceptance-receipt.mjs'
   );
-  const compiler = 'tsrs@7.1.0-beta.tsrs3';
+  const compiler = 'tsrs@7.1.0-rc.1';
   const verify = () =>
     spawnSync(
       process.execPath,

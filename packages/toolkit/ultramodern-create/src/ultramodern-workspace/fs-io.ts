@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -16,16 +17,11 @@ export const workspaceTemplateDir = path.join(
   'template-workspace',
 );
 const fileTemplatesDir = path.join(createPackageRoot, 'templates');
-const preformatConfigDir = '.modern-js';
-const preformatConfigPath = path.join(
-  preformatConfigDir,
-  'ultramodern-preformat.oxfmt.config.mjs',
-);
+// Unlike the published workspace config, generation also preformats JSON.
 const workspaceOxfmtIgnorePatterns = [
   '.agents',
   '.codex/skills',
   '.output',
-  '**/*.json',
   'dist',
   'node_modules',
   'repos/**',
@@ -229,29 +225,27 @@ export function formatGeneratedWorkspaceFiles(
   targetDir: string,
   relativePaths?: readonly string[],
 ) {
-  const oxfmtBin = resolveOxfmtBin();
-  const oxfmtConfigPath = writePreformatConfig(targetDir);
+  // Oxfmt matches discovered files against the config directory.
+  const workspaceRoot = fs.realpathSync(targetDir);
   const targets =
     relativePaths === undefined
-      ? [targetDir, `!${normalizePath(path.join(targetDir, 'repos'))}/**`]
+      ? ['.']
       : relativePaths
           .filter(relativePath =>
             formattableExtensions.has(path.extname(relativePath)),
           )
-          .map(relativePath => path.join(targetDir, relativePath));
+          .map(relativePath => path.resolve(workspaceRoot, relativePath));
 
-  if (targets.length === 0) {
-    removePreformatConfig(targetDir);
-    return;
-  }
+  if (targets.length === 0) return;
 
+  const oxfmtBin = resolveOxfmtBin();
+  const oxfmtConfigPath = writePreformatConfig(workspaceRoot);
   try {
     const result = spawnSync(
       process.execPath,
       [
         oxfmtBin,
-        // Generated batches are small; Oxfmt also forks one external-format
-        // worker per thread, multiplying startup costs across concurrent calls.
+        // Keep Oxfmt's external formatter worker pool bounded for small batches.
         '--threads=1',
         '--config',
         oxfmtConfigPath,
@@ -259,7 +253,7 @@ export function formatGeneratedWorkspaceFiles(
         ...targets,
       ],
       {
-        cwd: targetDir,
+        cwd: workspaceRoot,
         encoding: 'utf-8',
         env: {
           ...process.env,
@@ -279,13 +273,14 @@ export function formatGeneratedWorkspaceFiles(
       );
     }
   } finally {
-    removePreformatConfig(targetDir);
+    fs.rmSync(oxfmtConfigPath, { force: true });
   }
 }
 
 function writePreformatConfig(targetDir: string) {
-  const configPath = path.join(targetDir, preformatConfigPath);
-  fs.mkdirSync(path.dirname(configPath), { recursive: true });
+  // Oxfmt resolves ignorePatterns relative to the config file, not cwd.
+  const configName = `.ultramodern-preformat-${randomUUID()}.mjs`;
+  const configPath = path.resolve(targetDir, configName);
   const oxfmtUrl = pathToFileURL(resolveOxfmtEntry()).href;
   const ultraciteConfigUrl = pathToFileURL(resolveUltraciteOxfmtConfig()).href;
   fs.writeFileSync(
@@ -297,6 +292,7 @@ function writePreformatConfig(targetDir: string) {
       'export default defineConfig({',
       '  ...ultracite,',
       '  ignorePatterns: [',
+      `    ${JSON.stringify(configName)},`,
       ...workspaceOxfmtIgnorePatterns.map(
         pattern => `    ${JSON.stringify(pattern)},`,
       ),
@@ -307,18 +303,9 @@ function writePreformatConfig(targetDir: string) {
       '});',
       '',
     ].join('\n'),
-    'utf-8',
+    { encoding: 'utf-8', flag: 'wx' },
   );
   return configPath;
-}
-
-function removePreformatConfig(targetDir: string) {
-  fs.rmSync(path.join(targetDir, preformatConfigPath), { force: true });
-  try {
-    fs.rmdirSync(path.join(targetDir, preformatConfigDir));
-  } catch {
-    // The generated workspace may legitimately have other tool output here.
-  }
 }
 
 function resolveOxfmtBin() {
@@ -350,7 +337,9 @@ export function renderTemplate(
   template: string,
   data: Record<string, string>,
 ): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (match, key) => data[key] ?? match);
+  return template
+    .replaceAll('\r\n', '\n')
+    .replace(/\{\{(\w+)\}\}/g, (match, key) => data[key] ?? match);
 }
 
 function collectTemplateFiles(dir: string): string[] {

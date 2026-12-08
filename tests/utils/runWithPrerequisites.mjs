@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { yaml } from '@modern-js/utils';
-import spawn from 'cross-spawn';
+import { spawn, spawnSync } from 'cross-spawn';
 import {
   collectSidecarPackages,
   stageSidecarPackages,
@@ -15,7 +15,7 @@ import { packProjects, runPackingCommand } from './packagePacking.mjs';
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 export function runPnpm(args, options) {
-  const result = spawn.sync('pnpm', args, { encoding: 'utf8', ...options });
+  const result = spawnSync('pnpm', args, { encoding: 'utf8', ...options });
   if (result.error) throw result.error;
   if (result.status !== 0) {
     throw new Error(

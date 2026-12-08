@@ -1,11 +1,14 @@
-import {
-  API_ENTRY_PATTERN,
-  API_SOURCE_FILE_PATTERN,
-  FORBIDDEN_GENERATED_EFFECT_PATH_PATTERN,
-  LETTER_PATTERN,
-  SHARED_API_CONTRACT_PATTERN,
-} from './options.ts';
 import type { AstNode, CommonRuleOptions, RuleContext } from './types.ts';
+
+const LETTER_PATTERN = /\p{L}/u;
+
+const API_SOURCE_FILE_PATTERN = /(?:^|\/)(?:api\/|shared\/api\.[cm]?[jt]sx?$)/u;
+const FORBIDDEN_GENERATED_EFFECT_PATH_PATTERN =
+  /(?:^|\/)(?:(?:apps|verticals)\/[^/]+\/(?:api\/(?:effect|lambda)|shared\/effect|src\/effect))(?:\/|$)/u;
+const API_ENTRY_PATTERN =
+  /(?:^|\/)(?:apps|verticals)\/[^/]+\/api\/index\.[cm]?[jt]sx?$/u;
+const SHARED_API_CONTRACT_PATTERN =
+  /(?:^|\/)(?:apps|verticals)\/[^/]+\/shared\/api\.[cm]?[jt]sx?$/u;
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);

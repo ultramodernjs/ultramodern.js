@@ -1,6 +1,9 @@
 name: Native Compatibility
 
 on:
+  push:
+    branches: [main-ultramodern]
+
   # Required compatibility checks must report for every pull request and
   # merge-queue entry, including changes outside framework package paths.
   pull_request:

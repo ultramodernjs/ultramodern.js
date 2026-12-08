@@ -3,12 +3,14 @@ import path from 'node:path';
 import { fs } from '@modern-js/utils';
 import loader from '../src/effect-source-loader/rspack-loader';
 
-async function fixture() {
+async function fixture(
+  source = 'export const value: number = 42;',
+  extension = 'ts',
+) {
   const appDir = await fs.mkdtemp(
     path.join(os.tmpdir(), 'effect-rspack-loader-'),
   );
-  const entry = path.join(appDir, 'api/index.ts');
-  const source = 'export const value: number = 42;';
+  const entry = path.join(appDir, `api/index.${extension}`);
   await fs.outputFile(entry, source);
   await fs.outputJSON(path.join(appDir, 'package.json'), {
     name: 'effect-loader',
@@ -67,6 +69,37 @@ test('unexpected resources and failed code generation report one callback error'
     expect(invalid.callback).toHaveBeenCalledTimes(1);
     expect(invalid.callback.mock.calls[0][0]).toBeInstanceOf(Error);
     expect(invalid.callback.mock.calls[0][1]).toBeUndefined();
+  } finally {
+    await fs.remove(appDir);
+  }
+});
+
+test('source-runtime query compiles TSX without importing a JSX runtime', async () => {
+  const { appDir, run } = await fixture(
+    `const React = { createElement: (tag: string) => tag };
+     export const value = <div />;`,
+    'tsx',
+  );
+  try {
+    const { callback } = await run('?modern-bff-runtime-source');
+    expect(callback).toHaveBeenCalledTimes(1);
+    const [error, code, map] = callback.mock.calls[0];
+    expect(error).toBeUndefined();
+    expect(map).toBeUndefined();
+    const dataUrl = `data:text/javascript,${encodeURIComponent(code)}`;
+    await expect(import(dataUrl)).resolves.toMatchObject({ value: 'div' });
+  } finally {
+    await fs.remove(appDir);
+  }
+});
+
+test('source-runtime query fails instead of bundling malformed TypeScript', async () => {
+  const { appDir, run } = await fixture('export const = ;');
+  try {
+    const { callback } = await run('?modern-bff-runtime-source');
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback.mock.calls[0][0]?.message).toContain('Unexpected token');
+    expect(callback.mock.calls[0][1]).toBeUndefined();
   } finally {
     await fs.remove(appDir);
   }

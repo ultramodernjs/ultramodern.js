@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
-const spawn = require('cross-spawn');
+const { spawn } = require('cross-spawn');
 const treeKill = require('tree-kill');
 const {
   leasePort,

@@ -24,7 +24,7 @@ export const getSelectedEntries = async (
   }
 
   if (typeof entry === 'boolean') {
-    const { selected } = await inquirer.prompt([
+    const { selected } = await inquirer.prompt<{ selected: string[] }>([
       {
         type: 'checkbox',
         name: 'selected',

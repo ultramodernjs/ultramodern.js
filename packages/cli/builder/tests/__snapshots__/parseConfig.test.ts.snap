@@ -22,7 +22,13 @@ exports[`parseCommonConfig > dev.xxx 1`] = `
   },
   "output": {
     "charset": "ascii",
-    "dataUriLimit": 10000,
+    "dataUriLimit": {
+      "assets": 10000,
+      "font": 10000,
+      "image": 10000,
+      "media": 10000,
+      "svg": 10000,
+    },
     "distPath": {
       "html": "html",
     },
@@ -91,7 +97,13 @@ exports[`parseCommonConfig > dev.xxx 2`] = `
   },
   "output": {
     "charset": "ascii",
-    "dataUriLimit": 10000,
+    "dataUriLimit": {
+      "assets": 10000,
+      "font": 10000,
+      "image": 10000,
+      "media": 10000,
+      "svg": 10000,
+    },
     "distPath": {
       "html": "html",
     },
@@ -151,7 +163,13 @@ exports[`parseCommonConfig > output.disableCssModuleExtension 1`] = `
     "cssModules": {
       "auto": [Function],
     },
-    "dataUriLimit": 10000,
+    "dataUriLimit": {
+      "assets": 10000,
+      "font": 10000,
+      "image": 10000,
+      "media": 10000,
+      "svg": 10000,
+    },
     "distPath": {
       "html": "html",
     },

@@ -6,8 +6,7 @@
  * `require('...')`, and a dynamic `import('...')` outside any block that
  * is not an arrow function body: at module scope it starts loading as soon
  * as the module runs. A dynamic `import()` inside a function or block is a
- * lazy boundary and is not followed. Dependency-free on purpose: the workflow
- * validator itself runs without a root install.
+ * lazy boundary and is not followed. This module has no package dependencies.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';

@@ -1,9 +1,7 @@
 const assert = require('node:assert/strict');
-const childProcess = require('node:child_process');
-const { spawnSync } = childProcess;
+const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const { createRequire, syncBuiltinESMExports } = require('node:module');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
@@ -1116,37 +1114,14 @@ test('browser smoke diagnostics redact structured and embedded JSON secrets', as
   }
 });
 
-test('asserts generated cohorts only from strict manifest expectations', async t => {
+test('asserts generated cohorts only from strict manifest expectations', async () => {
   const { assertGeneratedCohort } = await import(
     '../published-create-proof/package-cohort.mjs'
-  );
-  const { YAML_SPECIFIER, YAML_VERSION } = await import(
-    '../published-create-proof/dependency-closure-audit.mjs'
-  );
-  const yamlRequire = createRequire(
-    path.join(__dirname, '../../prebundle/package.json'),
-  );
-  const yamlManifest = yamlRequire('js-yaml/package.json');
-  assert.equal(yamlManifest.version, YAML_VERSION);
-  const yamlCli = path.join(
-    path.dirname(yamlRequire.resolve('js-yaml/package.json')),
-    yamlManifest.bin['js-yaml'],
   );
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), 'published-create-cohort-'),
   );
   const catalogPath = path.join(root, 'pnpm-workspace.yaml');
-  // Exercise the installed pinned CLI without downloading it for each check.
-  t.mock.method(childProcess, 'spawnSync', (command, args, options) => {
-    assert.equal(command, 'pnpm');
-    assert.deepEqual(args, ['dlx', YAML_SPECIFIER, catalogPath]);
-    return spawnSync(process.execPath, [yamlCli, catalogPath], options);
-  });
-  syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
-  });
   const version = '3.2.0-framework.1';
   const release = {
     aliases: {
@@ -1338,7 +1313,7 @@ test('bootstrap accepts any fresh release without age selectors while retaining 
     '../published-create-proof/package-cohort.mjs'
   );
   const release = makeBootstrapRelease('3.99.0-ultramodern.999');
-  release.createPackage.packageJson.dependencies.tsrs = '7.1.0-beta.tsrs3';
+  release.createPackage.packageJson.dependencies.tsrs = '7.1.0-rc.1';
   const createPackage = resolveCreatePackage(release);
   const args = createPnpmDlxArgs(createPackage, ['new-app']);
   const { createAcceptanceWorkspaceEnv } = await import(
@@ -1359,7 +1334,7 @@ test('bootstrap accepts any fresh release without age selectors while retaining 
     createPnpmDlxArgs(createPackage, [], sourceEnv).filter(arg =>
       arg.startsWith('--config.trust-policy-exclude='),
     ),
-    [...cohort, 'tsrs@7.1.0-beta.tsrs3']
+    [...cohort, 'tsrs@7.1.0-rc.1']
       .sort()
       .map(selector => `--config.trust-policy-exclude=${selector}`),
   );
@@ -1372,7 +1347,7 @@ test('bootstrap accepts any fresh release without age selectors while retaining 
   assert.ok(args.includes('--config.trust-policy=no-downgrade'));
   assert.deepEqual(
     args.filter(arg => arg.startsWith('--config.trust-policy-exclude=')),
-    ['--config.trust-policy-exclude=tsrs@7.1.0-beta.tsrs3'],
+    ['--config.trust-policy-exclude=tsrs@7.1.0-rc.1'],
   );
   assert.throws(
     () =>

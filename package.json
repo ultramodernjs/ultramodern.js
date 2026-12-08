@@ -24,7 +24,7 @@
     "lint:package-json": "cd ./scripts/lint-package-json && pnpm start",
     "prepare-build": "node ./scripts/with-effect-tsrs.mjs nx run-many -t build -p @modern-js/* --exclude=@modern-js/main-doc,@modern-js/module-tools-docs --maxParallel=4 --skipRemoteCache",
     "prepare-build:local": "node ./scripts/with-effect-tsrs.mjs nx run-many -t build -p @modern-js/* --exclude=@modern-js/main-doc,@modern-js/module-tools-docs --maxParallel=8",
-    "prepare": "husky && node scripts/prepare-effect-compiler.mjs",
+    "prepare": "husky",
     "build:required": "node ./scripts/with-effect-tsrs.mjs nx run-many -t build -p @modern-js/* --exclude=@modern-js/main-doc,@modern-js/module-tools-docs --maxParallel=4 --skipRemoteCache",
     "lint": "biome check",
     "change": "changeset add",
@@ -53,7 +53,7 @@
     "validate:boundary-guards": "node scripts/boundary-guards/check-boundary-violations.js --profile scripts/boundary-guards/profile.json",
     "validate:boundary-divergence": "node scripts/ultramodern-boundary-check/check-fork-import-boundary.js",
     "validate:boundary-check": "node scripts/boundary-guards/check-boundary-violations.js --profile scripts/boundary-guards/profile.json; boundary_status=$?; node scripts/ultramodern-boundary-check/check-fork-import-boundary.js; divergence_status=$?; exit $((boundary_status || divergence_status))",
-    "validate:security-workflows": "pnpm --filter @scripts/prebundle start js-yaml && node scripts/security/validate-github-workflows.mjs",
+    "validate:security-workflows": "node scripts/security/validate-github-workflows.mjs",
     "validate:mf-contracts": "pnpm --dir tests run test:superapp-contracts",
     "validate:superapp-certification": "node scripts/superapp-certification/run-superapp-certification.js",
     "validate:superapp-certification:smoke": "node scripts/superapp-certification/run-superapp-certification.js --profile smoke",
@@ -68,11 +68,13 @@
     "validate:typescript": "node ./scripts/with-effect-tsrs.mjs node scripts/typescript-critical.mjs",
     "test:scripts:after-build": "node --test scripts/__tests__/*.test.mjs scripts/ultramodern-supply/dts-plugin.test.mjs scripts/ultramodern-supply/mf-split-chunks.test.mjs scripts/boundary-guards/__tests__/*.test.js scripts/ultramodern-boundary-check/__tests__/*.test.js scripts/superapp-certification/__tests__/*.test.js scripts/native-compatibility/*.test.mjs scripts/ultramodern-production-readiness/__tests__/built-framework/*.test.js scripts/ultramodern-publish/__tests__/built-framework/*.test.mjs",
     "test:publish-tooling": "node --test scripts/lib/__tests__/*.test.js scripts/ultramodern-publish/__tests__/*.test.js scripts/ultramodern-publish/__tests__/*.test.mjs scripts/ultramodern-production-readiness/__tests__/*.test.js",
-    "test:scripts": "pnpm --filter @scripts/prebundle start js-yaml && node --test scripts/__tests__/*.test.mjs scripts/ultramodern-supply/dts-plugin.test.mjs scripts/ultramodern-supply/mf-split-chunks.test.mjs scripts/lib/__tests__/*.test.js scripts/boundary-guards/__tests__/*.test.js scripts/ultramodern-boundary-check/__tests__/*.test.js scripts/superapp-certification/__tests__/*.test.js scripts/ultramodern-publish/__tests__/*.test.js scripts/ultramodern-publish/__tests__/*.test.mjs scripts/ultramodern-production-readiness/__tests__/*.test.js scripts/native-compatibility/*.test.mjs scripts/ultramodern-renderers/*.test.mjs scripts/ultramodern-production-readiness/__tests__/built-framework/*.test.js scripts/ultramodern-publish/__tests__/built-framework/*.test.mjs",
+    "test:scripts": "node --test scripts/__tests__/*.test.mjs scripts/ultramodern-supply/dts-plugin.test.mjs scripts/ultramodern-supply/mf-split-chunks.test.mjs scripts/lib/__tests__/*.test.js scripts/boundary-guards/__tests__/*.test.js scripts/ultramodern-boundary-check/__tests__/*.test.js scripts/superapp-certification/__tests__/*.test.js scripts/ultramodern-publish/__tests__/*.test.js scripts/ultramodern-publish/__tests__/*.test.mjs scripts/ultramodern-production-readiness/__tests__/*.test.js scripts/native-compatibility/*.test.mjs scripts/ultramodern-renderers/*.test.mjs scripts/ultramodern-production-readiness/__tests__/built-framework/*.test.js scripts/ultramodern-publish/__tests__/built-framework/*.test.mjs",
     "check-doc-bundle": "cd ./scripts/check-doc-bundle && pnpm start",
     "test:build-consumers": "pnpm --dir scripts/rslib test && pnpm --filter ultramodern-sandpack-profile-smoke test && node --test scripts/prebundle/ultramodern/packed-utils-consumer.test.mjs",
     "test:build-consumers:release": "pnpm run test:build-consumers && ULTRAMODERN_RELEASE_LANE=1 node scripts/prebundle/ultramodern/packed-runtime-consumer.test.mjs",
-    "validate:supply": "node scripts/ultramodern-supply/sync-patches.mjs && node scripts/ultramodern-supply/verify-sidecars.mjs"
+    "validate:supply": "node scripts/ultramodern-supply/sync-patches.mjs && node scripts/ultramodern-supply/verify-sidecars.mjs",
+    "lint:oxlint": "oxlint packages/toolkit/code-tools/src --deny-warnings",
+    "test:swc-next": "node --test scripts/ultramodern-dependencies/swc-next-compat.test.mjs"
   },
   "engines": {
     "node": ">=26.13.1",
@@ -85,6 +87,9 @@
     ],
     "**/package.json": [
       "pnpm check-dependencies"
+    ],
+    "packages/toolkit/code-tools/src/**/*.{ts,tsx}": [
+      "oxlint --no-error-on-unmatched-pattern --deny-warnings"
     ]
   },
   "dependencies": {
@@ -92,29 +97,32 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@babel/core": "8.1.2",
-    "@babel/plugin-transform-modules-commonjs": "^8.1.2",
-    "@biomejs/biome": "2.6.8",
-    "@changesets/cli": "^3.0.3",
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
-    "@effect/tsgo": "0.73.2",
+    "@babel/core": "8.1.5",
+    "@babel/plugin-transform-modules-commonjs": "^8.1.5",
+    "@biomejs/biome": "2.6.10",
+    "@changesets/cli": "^3.1.0",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@effect/tsgo": "0.74.2",
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/app-tools-extensions": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
     "@modern-js/ultramodern-create": "workspace:*",
     "@rstest/core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-bea0d22f405070b9beccba0cf6f1a7b3d5767784-44174451205-1/rstest-core-0.12.6.tgz",
     "@scripts/build": "workspace:*",
-    "@types/react": "^19.3.0",
+    "@swc-next/core": "0.10.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "check-dependency-version-consistency": "6.0.1",
     "husky": "^9.1.7",
-    "lint-staged": "~17.6.1",
-    "nx": "^24.0.6",
-    "oxfmt": "0.79.0",
+    "js-yaml": "5.5.1",
+    "lint-staged": "~17.7.0",
+    "nx": "^24.1.1",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
     "rimraf": "^6.1.4",
-    "typescript": "7.0.2",
-    "tsrs": "7.1.0-beta.tsrs3"
+    "tsrs": "7.1.0-rc.1",
+    "typescript": "7.0.2"
   },
   "commitlint": {
     "extends": [

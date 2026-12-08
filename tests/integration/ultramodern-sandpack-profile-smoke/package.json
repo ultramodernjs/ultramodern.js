@@ -10,7 +10,7 @@
     "test": "node --experimental-strip-types --test profile-build.smoke.ts"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.73.2",
+    "@effect/tsgo": "0.74.2",
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/i18n-integration": "workspace:*",
     "@modern-js/plugin-i18n": "workspace:*",
@@ -20,17 +20,17 @@
     "@modern-js/tsconfig": "workspace:*",
     "@modern-js/ultramodern-app-tools": "workspace:*",
     "@modern-js/ultramodern-sandpack-profile": "workspace:*",
-    "@rsbuild/plugin-tailwindcss": "2.0.3",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
+    "@rsbuild/plugin-tailwindcss": "2.0.4",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "effect": "4.1.4",
-    "i18next": "27.1.5",
-    "playwright": "^1.65.1",
+    "i18next": "27.2.11",
+    "playwright": "^1.65.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
-    "tsrs": "7.1.0-beta.tsrs3"
+    "tsrs": "7.1.0-rc.1"
   }
 }

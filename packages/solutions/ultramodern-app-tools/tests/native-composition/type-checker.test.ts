@@ -1,3 +1,4 @@
+import * as childProcess from 'node:child_process';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -92,43 +93,45 @@ async function verifyAppCohort(selection: 'automatic' | 'effect-go') {
         checker = new Constructor(options);
       },
     };
-    tools.bundlerChain(
-      { plugins: new Set(['checker']), plugin: () => checkerPlugin },
-      { CHAIN_ID: { PLUGIN: { TS_CHECKER: 'checker' } } },
-    );
     const appRequire = createRequire(path.join(appDirectory, 'package.json'));
-    const tsrsManifest =
-      selection === 'automatic' ? appRequire('tsrs/package.json') : undefined;
+    const tsrsPath = require.resolve('tsrs/package.json');
+    const tsrsManifest = require(tsrsPath);
+    const nativeName: string = require(
+      path.join(path.dirname(tsrsPath), 'lib/platform.js'),
+    ).getPlatformPackageName({ fs, childProcess });
+    const target = nativeName.slice('@tsrs/'.length).replace(/-gnu$/u, '');
+    const carrier = require.resolve(
+      '@modern-js/app-tools-extensions/internal-effect-payload',
+    );
+    const payload = path.join(path.dirname(carrier), 'payload');
+    const manifest = path.join(payload, 'manifest.json');
+    const owned = fs.existsSync(manifest)
+      ? JSON.parse(fs.readFileSync(manifest, 'utf8')).targets[target]
+          ?.executable
+      : undefined;
+    const configure = () =>
+      tools.bundlerChain(
+        { plugins: new Set(['checker']), plugin: () => checkerPlugin },
+        { CHAIN_ID: { PLUGIN: { TS_CHECKER: 'checker' } } },
+      );
+    if (owned && selection === 'effect-go') {
+      expect(configure).toThrow(/Cannot find module 'tsrs\/package.json'/u);
+      return;
+    }
+    if (!owned && selection === 'automatic' && !nativeName.endsWith('-musl')) {
+      expect(configure).toThrow(
+        /Effect replacement metadata does not match tsrs/u,
+      );
+      return;
+    }
+    configure();
     const effectManifest = appRequire.resolve('@effect/tsgo/package.json');
-    const effect = JSON.parse(fs.readFileSync(effectManifest, 'utf8'));
+    const effect = appRequire('@effect/tsgo/package.json');
     const effectPlatform = createRequire(effectManifest).resolve(
       `@effect/tsgo-${process.platform}-${process.arch}/package.json`,
     );
-    const nativeName = tsrsManifest
-      ? appRequire(
-          path.join(
-            path.dirname(appRequire.resolve('tsrs/package.json')),
-            'lib/platform.js',
-          ),
-        ).getPlatformPackageName()
-      : undefined;
-    const supported =
-      tsrsManifest &&
-      tsrsManifest.optionalDependencies[nativeName] === tsrsManifest.version &&
-      [
-        '@tsrs/darwin-arm64',
-        '@tsrs/darwin-x64',
-        '@tsrs/win32-x64',
-        '@tsrs/linux-x64-gnu',
-        '@tsrs/linux-arm64-gnu',
-      ].includes(nativeName);
-    const expected = supported
-      ? path.join(
-          path.dirname(effectPlatform),
-          'artifacts/tsrs',
-          tsrsManifest.version,
-          process.platform === 'win32' ? 'tsrs.exe' : 'tsrs',
-        )
+    const expected = owned
+      ? path.join(payload, owned)
       : path.join(
           path.dirname(effectPlatform),
           'lib',
@@ -139,7 +142,7 @@ async function verifyAppCohort(selection: 'automatic' | 'effect-go') {
       encoding: 'utf8',
     });
     expect(version).toContain(`+effect-tsgo.${effect.version}`);
-    if (supported) expect(version).toContain(`tsrs ${tsrsManifest.version}`);
+    if (owned) expect(version).toContain(`tsrs ${tsrsManifest.version}`);
     compiler = rspack({
       context: appDirectory,
       mode: 'development',

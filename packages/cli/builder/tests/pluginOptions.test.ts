@@ -321,8 +321,11 @@ describe('tools.less / tools.sass / tools.svgr in the bundler config', () => {
     rs.unstubAllEnvs();
   });
 
-  it('should mark every less-loader as parallel with tools.less.parallel', async () => {
-    const before = findLoaderUses(await getRules({}, 'a.less'), /less-loader/);
+  it('should apply tools.less.parallel to every less-loader', async () => {
+    const before = findLoaderUses(
+      await getRules({ tools: { less: { parallel: false } } }, 'a.less'),
+      /less-loader/,
+    );
     expect(before.length).toBeGreaterThan(0);
     expect(before.every(use => !use.parallel)).toBe(true);
 

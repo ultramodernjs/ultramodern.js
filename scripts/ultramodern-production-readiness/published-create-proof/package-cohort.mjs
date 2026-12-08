@@ -480,8 +480,8 @@ function assertBootstrapPolicy(createPackage) {
 // Only this reviewed compiler release
 // needs the bootstrap-approver workaround, and only when the producer pins it.
 function reviewedCompilerTrustExclusions(bootstrapSelectors) {
-  return bootstrapSelectors.includes('tsrs@7.1.0-beta.tsrs3')
-    ? ['tsrs@7.1.0-beta.tsrs3']
+  return bootstrapSelectors.includes('tsrs@7.1.0-rc.1')
+    ? ['tsrs@7.1.0-rc.1']
     : [];
 }
 

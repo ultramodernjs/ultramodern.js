@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { ResolveModernRsbuildConfigOptions } from '@modern-js/app-tools';
 import type { ExtendConfigFn } from '@rstest/core';
 
@@ -55,6 +56,9 @@ export function withModernConfig(
 
     const rstestExtendConfig = toRstestConfig({
       rsbuildConfig,
+      configPath: options.configPath
+        ? resolve(cwd, options.configPath)
+        : undefined,
       environmentName: options.environmentName || 'client',
       modifyRsbuildConfig: buildConfig => ({
         ...buildConfig,

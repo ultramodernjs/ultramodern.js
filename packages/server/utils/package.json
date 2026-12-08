@@ -51,8 +51,8 @@
     "@modern-js/rslib": "workspace:*",
     "@modern-js/server-core": "workspace:*",
     "@scripts/rstest-config": "workspace:*",
-    "@types/node": "^26.6.6",
-    "@rslib/core": "1.0.7"
+    "@types/node": "^26.6.11",
+    "@rslib/core": "1.1.1"
   },
   "sideEffects": false,
   "publishConfig": {

@@ -14,7 +14,7 @@
     "@modern-js/plugin-i18n": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "effect": "4.1.4",
-    "i18next": "27.1.5",
+    "i18next": "27.2.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

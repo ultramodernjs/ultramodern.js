@@ -26,14 +26,11 @@
  * publishing through the npm-publish environment.
  *
  * Intentional exceptions go into ALLOWLIST below with a written reason.
- *
- * Generate its js-yaml input with `pnpm --filter @scripts/prebundle start js-yaml`
- * before running it without a package build.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import yaml from '../../packages/toolkit/utils/compiled/js-yaml/index.js';
+import * as yaml from 'js-yaml';
 import { evaluateJobSchedule } from './github-job-condition.mjs';
 import {
   findUnloadableImports,
@@ -3451,15 +3448,37 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
       fail('must select the exact active Octane cohort at dispatch');
   }
   const jobs = workflow.jobs ?? {};
-  if (!sameKeys(jobs, ['produce', 'qualify', writer]))
-    fail(`must have exactly produce, qualify and ${writer} jobs`);
+  const payloadId = 'effect-compiler-payload';
+  const expectedJobs = [
+    'produce',
+    'qualify',
+    writer,
+    ...(support ? [payloadId] : []),
+  ];
+  if (!sameKeys(jobs, expectedJobs))
+    fail(
+      support
+        ? `must have exactly these jobs: ${expectedJobs.join(', ')}`
+        : `must have exactly produce, qualify and ${writer} jobs`,
+    );
   const guard =
     "github.repository == 'ultramodernjs/ultramodern.js' && github.repository_id == '1151231350' && github.ref == 'refs/heads/main-ultramodern' && github.actor == 'BleedingDev' && github.triggering_actor == 'BleedingDev'";
   if (String(jobs.produce?.if).replace(/\s+/gu, ' ').trim() !== guard)
     fail('must restrict production to the canonical branch and release actor');
+  const payload = jobs[payloadId];
+  if (
+    support &&
+    (!sameKeys(payload, ['if', 'uses']) ||
+      String(payload.if).replace(/\s+/gu, ' ').trim() !== guard ||
+      payload.uses !== './.github/workflows/effect-compiler-payload.yml')
+  )
+    fail(
+      'must call only the local owned compiler producer under the release actor guard',
+    );
+  const payloadNeeds = support ? [payloadId] : [];
   for (const [id, expectedNeeds, phase] of [
-    ['produce', [], 'produce'],
-    ['qualify', ['produce'], 'qualify'],
+    ['produce', payloadNeeds, 'produce'],
+    ['qualify', [...payloadNeeds, 'produce'], 'qualify'],
     [writer, ['produce', 'qualify'], 'publish'],
   ]) {
     const job = jobs[id];
@@ -3491,7 +3510,9 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
       fail(`${id} must select the exact owning Node without root pins`);
     const prefix =
       id === writer
-        ? ''
+        ? support
+          ? 'set -euo pipefail\nnode scripts/ci/assert-trunk-checks.mjs\n'
+          : ''
         : support
           ? [
               ...(id === 'qualify'
@@ -3527,6 +3548,53 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
       fail(
         `${id} must execute its mandatory exact qualification or publication command`,
       );
+    if (support && id === writer) {
+      const publication = steps[0];
+      if (
+        !sameKeys(publication, ['name', 'run', 'env']) ||
+        !sameKeys(publication.env, ['GH_TOKEN']) ||
+        publication.env.GH_TOKEN !== '${{ github.token }}' ||
+        Object.hasOwn(workflow.env ?? {}, 'GH_TOKEN') ||
+        Object.hasOwn(job.env ?? {}, 'GH_TOKEN') ||
+        job.steps.some(
+          step =>
+            step !== publication && Object.hasOwn(step.env ?? {}, 'GH_TOKEN'),
+        )
+      )
+        fail(
+          'publish must scope the GitHub token to the exact trunk gate and publisher step',
+        );
+    }
+    if (support && id !== writer) {
+      const inputPath = '.modern/effect-compiler-input';
+      const artifactName = 'effect-compiler-payload-${{ github.sha }}';
+      const download = (job.steps ?? []).filter(
+        step =>
+          actionMatches(step, 'actions/download-artifact') &&
+          (step.with?.name === artifactName || step.with?.path === inputPath),
+      );
+      const stageScript =
+        'scripts/ultramodern-publish/stage-effect-compiler-payload.mjs';
+      const stage = (job.steps ?? []).filter(step =>
+        String(step.run ?? '').includes(stageScript),
+      );
+      if (
+        download.length !== 1 ||
+        !sameKeys(download[0], ['name', 'uses', 'with']) ||
+        !sameKeys(download[0].with, ['name', 'path']) ||
+        download[0].with.name !== artifactName ||
+        download[0].with.path !== inputPath ||
+        stage.length !== 1 ||
+        !sameKeys(stage[0], ['name', 'run']) ||
+        String(stage[0].run).trim() !==
+          `node ${stageScript} stage --input ${inputPath} --complete-manifest` ||
+        job.steps.indexOf(download[0]) >= job.steps.indexOf(stage[0]) ||
+        job.steps.indexOf(stage[0]) >= job.steps.indexOf(steps[0])
+      )
+        fail(
+          `${id} must download the same-run owned compiler payload and validate its complete manifest before qualification`,
+        );
+    }
     if (
       support &&
       id === 'qualify' &&

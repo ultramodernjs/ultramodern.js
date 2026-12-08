@@ -177,7 +177,7 @@
     "@modern-js/surface-resolution": "workspace:*",
     "@modern-js/types": "workspace:*",
     "@modern-js/utils": "workspace:*",
-    "@rsbuild/core": "2.3.2",
+    "@rsbuild/core": "2.3.8",
     "@tanstack/redact": "npm:@bleedingdev/tanstack-redact@0.3.2",
     "react": "^19.3.1"
   },
@@ -189,9 +189,9 @@
     "@modern-js/rslib": "workspace:*",
     "@modern-js/server": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rslib/core": "1.0.7",
+    "@rslib/core": "1.1.1",
     "@scripts/rstest-config": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/i18n-integration": "workspace:*",
@@ -201,7 +201,7 @@
     "octane": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz",
     "@modern-js/renderer-solid": "workspace:*",
     "@modern-js/renderer-octane": "workspace:*",
-    "@rsbuild/plugin-svgr": "2.0.5",
+    "@rsbuild/plugin-svgr": "2.0.6",
     "@tsrx/oxc": "0.24.0"
   },
   "sideEffects": false,
@@ -260,7 +260,7 @@
     "@modern-js/runtime-renderer-extensions": "workspace:^3.8.3",
     "@modern-js/renderer-solid": "workspace:^3.8.3",
     "@modern-js/renderer-octane": "workspace:^3.8.3",
-    "@rsbuild/plugin-svgr": "2.0.5"
+    "@rsbuild/plugin-svgr": "2.0.6"
   },
   "peerDependenciesMeta": {
     "@modern-js/runtime": {

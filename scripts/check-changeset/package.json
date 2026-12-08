@@ -8,11 +8,11 @@
     "start": "tsx ./src/index.ts"
   },
   "dependencies": {
-    "@changesets/read": "^1.0.1",
+    "@changesets/read": "^1.1.0",
     "@manypkg/get-packages": "^3.1.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "tsx": "^4.23.15"
   }
 }

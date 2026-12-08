@@ -2,19 +2,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import {
-  applyExactPatch,
-  packFiles,
-} from '../../ultramodern-artifacts/reconstruct.mjs';
-import { artifactPolicy } from '../../ultramodern-artifacts/protocol.mjs';
+import { reconstructPackage } from '../../ultramodern-artifacts/reconstruct.mjs';
 import { readBytes } from '../../ultramodern-artifacts/transport.mjs';
 import {
+  admittedSupportPackages,
+  authenticateDescriptor,
   inputs,
   inspectSupportTarball,
   supportProtocol as protocol,
-} from '../../ultramodern-support-artifacts/protocol.mjs';
-import { releaseRecipe } from '../../ultramodern-support-artifacts/recipes.mjs';
-import { authenticateDescriptor } from '../../ultramodern-support-artifacts/transport.mjs';
+} from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
 import { inspectNpmTarball } from './prepare-bleedingdev-packages/release-artifacts.mjs';
 
 const authenticated = new WeakMap();
@@ -202,14 +198,16 @@ export async function verifyPackedSupportInputs({
     path.join(fs.realpathSync(process.env.OWNED_TEMP_DIR), 'support-consumer-'),
   );
   try {
-    const recipe = releaseRecipe();
+    const packages = admittedSupportPackages();
     const pins = {};
     for (const name of selected) {
       const artifact = descriptor.packages[name];
-      const canonicalBytes = await reconstructSelectedSupport({
+      const input = packages[name];
+      const canonicalBytes = await reconstructPackage({
+        protocol,
         name,
-        recipe,
-        scratch,
+        input,
+        directory: scratch,
         fetchArtifact,
         signal,
       });
@@ -219,8 +217,8 @@ export async function verifyPackedSupportInputs({
           descriptor.producer,
           protocol.assetFilename(name, protocol.cohort[name]),
         ),
-        upstream: recipe.packages[name].upstream,
-        patchSha256: recipe.packages[name].patchSha256,
+        upstream: input.upstream,
+        patchSha256: input.patchSha256,
       };
       // Compressed bytes have their own authenticated identity; only tar bytes
       // are canonical across Node/zlib providers.
@@ -270,75 +268,6 @@ export async function verifyPackedSupportInputs({
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
-}
-
-// Reconstruct only selected payloads. The envelope is always the closed cohort;
-// an unrelated tool's archive is never admitted on behalf of this importer.
-async function reconstructSelectedSupport({
-  name,
-  recipe,
-  scratch,
-  fetchArtifact,
-  signal,
-}) {
-  const item = recipe.packages[name];
-  const patch = fs.readFileSync(item.patchPath);
-  assert.equal(
-    protocol.sha256(patch),
-    item.patchSha256,
-    `${name}: canonical patch digest`,
-  );
-  const upstream = await readBytes(item.upstream.request, {
-    fetchArtifact,
-    signal,
-  });
-  assert.equal(
-    protocol.integrity(upstream),
-    item.upstream.integrity,
-    `${name}: upstream npm integrity`,
-  );
-  const original = inspectSupportTarball(upstream);
-  const validateLicense = files =>
-    artifactPolicy(protocol).validateNpmLicense({
-      name,
-      upstream: item.upstream,
-      files,
-    });
-  validateLicense(original.fileContents);
-  const directory = path.join(scratch, name.replaceAll('/', '__'));
-  fs.mkdirSync(directory);
-  for (const file of original.files) {
-    const absolute = path.join(directory, file.path);
-    fs.mkdirSync(path.dirname(absolute), { recursive: true });
-    fs.writeFileSync(absolute, original.fileContents.get(file.path), {
-      flag: 'wx',
-      mode: file.mode & 0o777,
-    });
-  }
-  applyExactPatch(patch, directory);
-  const files = new Map();
-  function collect(relative = '') {
-    for (const entry of fs.readdirSync(path.join(directory, relative), {
-      withFileTypes: true,
-    })) {
-      const file = path.posix.join(relative, entry.name);
-      assert(!entry.isSymbolicLink(), 'Symlink in reconstructed archive');
-      if (entry.isDirectory()) collect(file);
-      else {
-        assert(entry.isFile(), 'Non-file in reconstructed archive');
-        const absolute = path.join(directory, file);
-        files.set(file, {
-          bytes: fs.readFileSync(absolute),
-          mode: fs.statSync(absolute).mode,
-        });
-      }
-    }
-  }
-  collect();
-  validateLicense(
-    new Map([...files].map(([file, value]) => [file, value.bytes])),
-  );
-  return packFiles(files);
 }
 
 /** Full admission: authentication alone never returns validated consumer pins. */

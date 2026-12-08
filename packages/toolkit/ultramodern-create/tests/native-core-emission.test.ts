@@ -4,10 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import * as nativeProtocol from '../../../../scripts/ultramodern-renderers/native-artifacts/protocol.mjs';
-import {
-  inputs,
-  supportProtocol,
-} from '../../../../scripts/ultramodern-support-artifacts/protocol.mjs';
+import generatorManifest from '../package.json';
 import { readWorkspacePackageSource } from '../src/ultramodern-tooling/config/metadata';
 import {
   createVerticalDescriptor,
@@ -80,42 +77,10 @@ function nativeDescriptor(seed = 'f'): NativeArtifacts {
   });
 }
 
-function supportDescriptor() {
-  const source = 'a'.repeat(40);
-  const producer = {
-    repository: supportProtocol.repository,
-    repositoryId: supportProtocol.repositoryId,
-    workflow: supportProtocol.workflow,
-    source,
-    runId: 1,
-    runAttempt: 1,
-    tag: `support-artifacts-${source}-1-1`,
-  };
-  return parseSupportArtifacts(
-    supportProtocol.descriptorFor({
-      protocol: supportProtocol.protocol,
-      producer,
-      packages: Object.fromEntries(
-        Object.entries(supportProtocol.cohort).map(([name, version]) => [
-          name,
-          {
-            version,
-            request: supportProtocol.releaseUrl(
-              producer,
-              supportProtocol.assetFilename(name, version),
-            ),
-            integrity: supportProtocol.integrity(Buffer.from(name)),
-            upstream: inputs[name].upstream,
-            patchSha256: inputs[name].patchSha256,
-          },
-        ]),
-      ),
-    }),
-  );
-}
-
 const json = (value: unknown) => JSON.parse(JSON.stringify(value));
-const supportArtifacts = supportDescriptor();
+const supportArtifacts = parseSupportArtifacts(
+  generatorManifest.ultramodern.supportArtifacts,
+);
 // The script-side protocol validates; the runtime parser is under test.
 const nativeArtifacts = nativeProtocol.validateDescriptor(
   nativeDescriptor(),
@@ -288,7 +253,8 @@ test('invalid, mixed and unadmitted native Core authority is rejected', () => {
     (value: any) =>
       (value.packages[core].upstream.request =
         'https://example.com/router-core.tgz'),
-    (value: any) => (value.producer.workflow = supportProtocol.workflow),
+    (value: any) =>
+      (value.producer.workflow = supportArtifacts.producer.workflow),
     (value: any) => (value.protocol = 'ultramodern.native-artifacts.v2'),
     (value: any) =>
       (value.manifest.request = 'https://example.com/native.json'),

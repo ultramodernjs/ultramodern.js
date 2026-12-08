@@ -1,10 +1,13 @@
 name: E2E Test (Builder)
 
 concurrency:
-  group: test-builder-e2e-${{ github.head_ref || github.ref }}
+  group: test-builder-e2e-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 on:
+  push:
+    branches: [main-ultramodern]
+
   pull_request:
     branches: [main, main-ultramodern]
 
@@ -13,10 +16,15 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
+  effect-compiler-payload:
+    uses: ./.github/workflows/effect-compiler-payload.yml
+
   e2e-test:
+    needs: effect-compiler-payload
     runs-on: ${{ vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8' }}
 
     steps:
@@ -54,6 +62,17 @@ jobs:
 
       - name: Install Dependencies
         run: pnpm install
+
+      - name: Download corrected Effect compiler payload
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: effect-compiler-payload-${{ github.sha }}
+          path: .modern/effect-compiler-input
+
+      # Artifact transport strips executable modes; only the CI stager repairs
+      # owned generated output after validating the complete same-run receipt.
+      - name: Validate and restage corrected Effect compiler payload
+        run: node scripts/ultramodern-publish/stage-effect-compiler-payload.mjs stage --input .modern/effect-compiler-input --complete-manifest
 
       - name: Restore prepared build outputs
         id: build-cache
