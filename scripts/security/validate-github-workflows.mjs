@@ -3650,6 +3650,71 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
   return errors;
 }
 
+function collectDocsCompilerHandoffErrors(workflow, relativePath) {
+  if (relativePath !== '.github/workflows/docs-pages.yml') return [];
+  const errors = [];
+  const fail = reason =>
+    errors.push(`${relativePath} Docs Pages compiler handoff ${reason}`);
+  const producer = workflow.jobs?.['effect-compiler-payload'];
+  if (
+    producer?.uses !== './.github/workflows/effect-compiler-payload.yml' ||
+    Object.keys(producer).some(key => key !== 'uses')
+  )
+    fail('must use the mandatory local owned compiler producer');
+  const build = workflow.jobs?.build;
+  if (
+    ![build?.needs].flat().includes('effect-compiler-payload') ||
+    build?.if !== undefined ||
+    build?.['continue-on-error'] !== undefined
+  )
+    fail('must require successful compiler production before the docs build');
+  const steps = build?.steps ?? [];
+  const input = '.modern/effect-compiler-input';
+  const script =
+    'scripts/ultramodern-publish/stage-effect-compiler-payload.mjs';
+  const downloads = steps.filter(
+    step =>
+      actionMatches(step, 'actions/download-artifact') &&
+      (step.with?.path === input ||
+        step.with?.name?.startsWith('effect-compiler-payload')),
+  );
+  const stages = steps.filter(step => String(step.run ?? '').includes(script));
+  const download = downloads[0];
+  const stage = stages[0];
+  const buildIndex = steps.findIndex(step =>
+    String(step.run ?? '').includes('pnpm run prebuild:main-doc-docs'),
+  );
+  if (
+    downloads.length !== 1 ||
+    Object.keys(download.with ?? {})
+      .sort()
+      .join(',') !== 'name,path' ||
+    download.with.name !== 'effect-compiler-payload-${{ github.sha }}' ||
+    download.with.path !== input ||
+    download.if !== undefined ||
+    download['continue-on-error'] !== undefined ||
+    stages.length !== 1 ||
+    String(stage.run).trim() !==
+      `node ${script} stage --input ${input} --complete-manifest` ||
+    stage.if !== undefined ||
+    stage['continue-on-error'] !== undefined ||
+    steps.indexOf(download) >= steps.indexOf(stage) ||
+    buildIndex < 0 ||
+    steps.indexOf(stage) >= buildIndex ||
+    steps.some(
+      (step, index) =>
+        index <= steps.indexOf(stage) &&
+        (step.uses === './.github/actions/restore-build-cache' ||
+          actionMatches(step, 'actions/cache/restore') ||
+          actionMatches(step, 'actions/cache')),
+    )
+  )
+    fail(
+      'must download the SHA-bound same-run artifact and stage its complete manifest before restoring caches or building docs',
+    );
+  return errors;
+}
+
 export function validateWorkflowContent(relativePath, content, options = {}) {
   const allowlist = options.allowlist ?? ALLOWLIST;
   const sensitive =
@@ -3826,6 +3891,12 @@ export function validateWorkflowContent(relativePath, content, options = {}) {
     relativePath,
   )) {
     push('native-artifact-structure', message);
+  }
+  for (const message of collectDocsCompilerHandoffErrors(
+    workflow,
+    relativePath,
+  )) {
+    push('docs-compiler-handoff', message);
   }
 
   if (sensitive) {

@@ -30,6 +30,75 @@ jobs:
         run: echo ok
 `;
 
+const docsWorkflowPath = '.github/workflows/docs-pages.yml';
+const readDocsWorkflow = () =>
+  yaml.load(fs.readFileSync(path.join(repoRoot, docsWorkflowPath), 'utf8'));
+const docsCompilerStage = workflow =>
+  workflow.jobs.build.steps.find(step =>
+    step.run?.includes('stage-effect-compiler-payload.mjs'),
+  );
+const docsCompilerDownload = workflow =>
+  workflow.jobs.build.steps.find(step =>
+    step.with?.name?.startsWith('effect-compiler-payload-'),
+  );
+
+test('Docs Pages accepts the owned compiler handoff', () => {
+  assert.deepEqual(
+    validateWorkflowContent(docsWorkflowPath, yaml.dump(readDocsWorkflow())),
+    [],
+  );
+});
+
+for (const [label, mutate] of Object.entries({
+  'missing compiler producer': workflow => {
+    delete workflow.jobs['effect-compiler-payload'];
+  },
+  'missing build prerequisite': workflow => {
+    delete workflow.jobs.build.needs;
+  },
+  'missing compiler staging': workflow => {
+    const steps = workflow.jobs.build.steps;
+    steps.splice(steps.indexOf(docsCompilerStage(workflow)), 1);
+  },
+  'incomplete compiler manifest': workflow => {
+    const stage = docsCompilerStage(workflow);
+    stage.run = stage.run.replace(' --complete-manifest', '');
+  },
+  'compiler staged after docs build': workflow => {
+    const steps = workflow.jobs.build.steps;
+    const [stage] = steps.splice(steps.indexOf(docsCompilerStage(workflow)), 1);
+    steps.push(stage);
+  },
+  'prepared cache restored before staging': workflow => {
+    workflow.jobs.build.steps.unshift({
+      uses: './.github/actions/restore-build-cache',
+    });
+  },
+  'compiler artifact from another run': workflow => {
+    docsCompilerDownload(workflow).with['run-id'] = '123';
+  },
+  'compiler artifact not bound to SHA': workflow => {
+    docsCompilerDownload(workflow).with.name = 'effect-compiler-payload';
+  },
+  'skipped compiler staging': workflow => {
+    docsCompilerStage(workflow).if = 'false';
+  },
+  'ignored compiler stage failure': workflow => {
+    docsCompilerStage(workflow)['continue-on-error'] = true;
+  },
+})) {
+  test(`Docs Pages rejects ${label}`, () => {
+    const workflow = readDocsWorkflow();
+    mutate(workflow);
+    assert(
+      validateWorkflowContent(docsWorkflowPath, yaml.dump(workflow)).some(
+        error => error.includes('Docs Pages compiler handoff'),
+      ),
+      'The workflow validator must reject an unsafe compiler handoff',
+    );
+  });
+}
+
 test('workflow validation needs only the installed YAML package, not build outputs', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-validator-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
