@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1461,
-  "totalHunks": 4938,
-  "totalChangedLines": 105425,
+  "totalFiles": 1463,
+  "totalHunks": 4942,
+  "totalChangedLines": 105433,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -2236,7 +2236,7 @@
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/canonicalRoutes.ts",
       "hunks": 1,
-      "changedLines": 93
+      "changedLines": 92
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/context.tsx",
@@ -3666,7 +3666,7 @@
     {
       "file": "packages/server/bff-core/src/operators/standardSchema.ts",
       "hunks": 1,
-      "changedLines": 72
+      "changedLines": 71
     },
     {
       "file": "packages/server/bff-core/src/router/index.ts",
@@ -3772,6 +3772,11 @@
       "file": "packages/server/bff-runtime/src/match.ts",
       "hunks": 4,
       "changedLines": 5
+    },
+    {
+      "file": "packages/server/bff-runtime/src/response.ts",
+      "hunks": 1,
+      "changedLines": 4
     },
     {
       "file": "packages/server/bff-runtime/tsconfig.json",
@@ -3945,8 +3950,8 @@
     },
     {
       "file": "packages/server/core/src/serverBase.ts",
-      "hunks": 7,
-      "changedLines": 98
+      "hunks": 8,
+      "changedLines": 106
     },
     {
       "file": "packages/server/core/src/types/config/bff.ts",
@@ -4416,7 +4421,7 @@
     {
       "file": "packages/server/server/src/types/dev.ts",
       "hunks": 1,
-      "changedLines": 67
+      "changedLines": 64
     },
     {
       "file": "packages/server/server/tests/createDevServer.lifecycle.test.ts",
@@ -4744,6 +4749,11 @@
       "changedLines": 2
     },
     {
+      "file": "packages/solutions/app-tools/src/defineConfig.ts",
+      "hunks": 1,
+      "changedLines": 3
+    },
+    {
       "file": "packages/solutions/app-tools/src/esm/register-esm.mjs",
       "hunks": 3,
       "changedLines": 66
@@ -4881,7 +4891,7 @@
     {
       "file": "packages/solutions/app-tools/src/types/config/base.ts",
       "hunks": 1,
-      "changedLines": 85
+      "changedLines": 84
     },
     {
       "file": "packages/solutions/app-tools/src/types/config/deploy.ts",
@@ -5665,8 +5675,8 @@
     },
     {
       "file": "packages/toolkit/plugin/src/types/cli/hooks.ts",
-      "hunks": 3,
-      "changedLines": 16
+      "hunks": 4,
+      "changedLines": 19
     },
     {
       "file": "packages/toolkit/plugin/src/types/cli/index.ts",
@@ -5936,7 +5946,7 @@
     {
       "file": "packages/toolkit/types/cli/base.d.ts",
       "hunks": 1,
-      "changedLines": 133
+      "changedLines": 131
     },
     {
       "file": "packages/toolkit/types/cli/index.d.ts",
@@ -5991,7 +6001,7 @@
     {
       "file": "packages/toolkit/types/server/utils.d.ts",
       "hunks": 4,
-      "changedLines": 14
+      "changedLines": 12
     },
     {
       "file": "packages/toolkit/types/tests/neutralCliTypes.test.ts",
