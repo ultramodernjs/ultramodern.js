@@ -136,14 +136,14 @@ test('workspace policy leaves the nested workerd runtime under Miniflare ownersh
 test('generated dependency policy applies current fixes only within each reviewed major', () => {
   const overrides = ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides;
   for (const [selector, target] of Object.entries({
-    '@rspack/core@>=2.3.2 <2.3.6': '2.3.6',
-    '@rsbuild/core@>=2.3.2 <2.3.8': '2.3.8',
+    '@rspack/core@>=2.3.2 <2.3.7': '2.3.7',
+    '@rsbuild/core@>=2.3.2 <2.3.10': '2.3.10',
     'axios@>=1.0.0 <1.22.0': '1.22.0',
     'brace-expansion@>=5.0.0 <5.1.2': '5.1.2',
     'tar@>=7.0.0 <7.5.24': '7.5.24',
     'undici@>=8.0.0 <8.14.1': '8.14.1',
-    'seroval@>=1.0.0 <1.8.5': '1.8.5',
-    'seroval-plugins@>=1.0.0 <1.8.1': '1.8.1',
+    'seroval@>=1.0.0 <1.9.4': '1.9.4',
+    'seroval-plugins@>=1.0.0 <1.9.1': '1.9.1',
     'qs@>=6.0.0 <6.17.1': '6.17.1',
     'smol-toml@>=1.0.0 <1.9.1': '1.9.1',
     'dompurify@>=3.0.0 <3.5.1': '3.5.1',

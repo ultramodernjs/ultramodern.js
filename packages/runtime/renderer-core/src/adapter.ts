@@ -209,8 +209,7 @@ export interface ComposedRendererAdapter<
 }
 
 export type RendererAdapter<TRenderer extends Renderer = Renderer> =
-  | NativeRendererAdapter<TRenderer>
-  | ComposedRendererAdapter<TRenderer>;
+  NativeRendererAdapter<TRenderer> | ComposedRendererAdapter<TRenderer>;
 
 const adapterError = (name: unknown, detail: string) =>
   new Error(`Invalid renderer adapter ${String(name)}: ${detail}`);

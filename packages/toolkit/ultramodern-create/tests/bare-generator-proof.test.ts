@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { resolveCreatePackage } from '../../../../scripts/ultramodern-production-readiness/published-create-proof/package-cohort.mjs';
+import { PNPM_VERSION } from '../src/ultramodern-workspace/versions';
 import {
   assertBareWorkspacePolicyUnchanged,
   assertConformanceOutputRoot,
@@ -169,7 +170,7 @@ test('bare workspace policy rejects every install mutation and unsafe replacemen
 
 test('bare consumer starts with only the exact released generator direct dependency', () => {
   const manifest = createBareManifest({
-    tools: { pnpm: '11.27.1' },
+    tools: { pnpm: PNPM_VERSION },
     createPackage: {
       targetName: '@bleedingdev/modern-js-ultramodern-create',
       version: '3.8.3-ultramodern.candidate',
@@ -181,6 +182,7 @@ test('bare consumer starts with only the exact released generator direct depende
   assert.equal(Object.hasOwn(manifest, 'devDependencies'), false);
   assert.equal(Object.hasOwn(manifest, 'optionalDependencies'), false);
   assert.equal(manifest.engines.node, '>=26.13.1');
+  assert.equal(manifest.packageManager, `pnpm@${PNPM_VERSION}`);
 });
 
 test('an empty owned consumer outside the worktree has no ambient dependency ancestor', () => {

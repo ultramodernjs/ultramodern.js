@@ -6,7 +6,7 @@ const packageJson = `${JSON.stringify(
     version: '0.1.0',
     private: true,
     type: 'module',
-    packageManager: 'pnpm@12.21.0',
+    packageManager: 'pnpm@12.30.1',
     scripts: {
       dev: 'modern dev',
       start: 'modern dev --host 0.0.0.0',
@@ -14,7 +14,7 @@ const packageJson = `${JSON.stringify(
     },
     engines: {
       node: '>=26.13.1',
-      pnpm: '>=12.21.0',
+      pnpm: '>=12.30.1',
     },
     dependencies: {
       '@modern-js/i18n-integration':
@@ -25,24 +25,24 @@ const packageJson = `${JSON.stringify(
       '@modern-js/plugin-tanstack':
         'npm:@bleedingdev/modern-js-plugin-tanstack@latest',
       '@modern-js/runtime': 'npm:@bleedingdev/modern-js-runtime@latest',
-      effect: '4.1.4',
-      i18next: '27.2.11',
+      effect: '4.2.1',
+      i18next: '27.2.15',
       react: '19.3.1',
       'react-dom': '19.3.1',
     },
     devDependencies: {
-      '@effect/tsgo': '0.74.2',
+      '@effect/tsgo': '0.78.0',
       '@modern-js/ultramodern-app-tools':
         'npm:@bleedingdev/modern-js-ultramodern-app-tools@latest',
       '@modern-js/app-tools': 'npm:@bleedingdev/modern-js-app-tools@latest',
       '@modern-js/tsconfig': 'npm:@bleedingdev/modern-js-tsconfig@latest',
       '@rsbuild/plugin-tailwindcss': '2.0.4',
-      '@types/node': '^26.6.11',
-      '@types/react': '^19.3.3',
+      '@types/node': '^26.6.12',
+      '@types/react': '^19.3.4',
       '@types/react-dom': '^19.3.0',
       tailwindcss: '4.3.5',
-      typescript: '7.0.2',
-      tsrs: '7.1.0-rc.1',
+      typescript: '7.1.2',
+      tsrs: '7.1.0-rc.3',
     },
   },
   null,

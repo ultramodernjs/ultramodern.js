@@ -15,9 +15,7 @@ assert(
   temporary,
   'Run with owned-temp-dir --run websocket-corrections -- node scripts/ultramodern-dependencies/websocket-corrections/qualify.mjs',
 );
-const pnpm =
-  process.env.PNPM_BINARY ||
-  '/Users/satan/.local/share/mise/installs/pnpm/12.21.0/pnpm';
+const pnpm = process.env.PNPM_BINARY || 'pnpm';
 const guardian = '/Users/satan/bin/disk-guardian-artifacts';
 const owner = `websocket-corrections-${process.pid}`;
 const artifacts = [];
@@ -81,7 +79,7 @@ const receipt = {
   repository: {},
   cases: [],
 };
-assert.equal(receipt.pnpm, '12.21.0');
+assert.equal(receipt.pnpm, '12.30.1');
 const rootDocs = documents(path.join(repo, 'pnpm-lock.yaml'));
 const rootPolicy = YAML.parse(
   fs.readFileSync(path.join(repo, 'pnpm-workspace.yaml'), 'utf8'),

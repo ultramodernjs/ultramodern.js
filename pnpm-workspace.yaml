@@ -47,16 +47,22 @@ strictPeerDependencies: false
 # the shared dependency graph as a side effect.
 verifyDepsBeforeRun: error
 
+# sync:skills owns the workspace's agent directories.
+skills:
+  dirs: []
+
+strictDepBuilds: true
 allowBuilds:
   '@biomejs/biome': true
   '@parcel/watcher': true
   '@swc/core': true
   bufferutil: true
-  core-js: true
+  # These postinstalls only display messages.
+  core-js: false
+  es5-ext: false
   # Browser binaries are installed explicitly (examples/test-cypress and
   # scripts/lib/browser-provisioning.js), never as install side effects.
   cypress: false
-  es5-ext: true
   esbuild: true
   nx: true
   puppeteer: false
@@ -67,7 +73,7 @@ allowBuilds:
 
 patchedDependencies:
   'rsbuild-plugin-dts@1.0.7': patches/rsbuild-plugin-dts@1.0.7.patch
-  'rsbuild-plugin-dts@1.1.1': patches/rsbuild-plugin-dts@1.1.1.patch
+  'rsbuild-plugin-dts@1.1.3': patches/rsbuild-plugin-dts@1.1.3.patch
   '@svgr/babel-plugin-transform-svg-component@8.0.0': patches/@svgr__babel-plugin-transform-svg-component@8.0.0.patch
   'braces@3.0.3': patches/braces@3.0.3.patch
   '@module-federation/sdk@2.9.3': patches/@module-federation__sdk@2.9.3.patch
@@ -103,12 +109,11 @@ overrides:
   'body-parser@>=2.0.0 <2.4.0': 2.4.0
   'yaml@>=1.0.0 <1.10.3': 1.10.3
   # Admit the native serializer releases together.
-  'seroval@>=1.0.0 <1.8.5': 1.8.5
-  'seroval-plugins@>=1.0.0 <1.8.1': 1.8.1
+  'seroval@>=1.0.0 <1.9.4': 1.9.4
+  'seroval-plugins@>=1.0.0 <1.9.1': 1.9.1
   'yaml@>=2.0.0 <2.9.1': 2.9.1
   'qs@>=6.0.0 <6.16.0': 6.17.1
   'smol-toml@>=1.0.0 <1.9.0': 1.9.1
-  'dompurify@>=3.0.0 <3.5.1': 3.5.1
   'serialize-javascript@>=7.0.0 <7.1.5': 7.1.5
   'ws@>=7.0.0 <7.5.14': 7.5.14
   'ws@>=8.0.0 <8.23.1': 8.23.1
@@ -149,8 +154,13 @@ allowedDeprecatedVersions:
   uuid: 3.4.0
   trim: 0.0.1
 
+# Allow same-day releases while checking for weaker publisher evidence during
+# the first 24 hours, including on frozen installs.
 minimumReleaseAge: 0
+trustLockfile: false
+trustPolicy: no-downgrade
+trustPolicyIgnoreAfter: 1440
 
-# Reviewed exact compiler release; keep no-downgrade for every other release.
+# Remove this reviewed exception when the compiler leaves the lockfile.
 trustPolicyExclude:
-  - 'tsrs@7.1.0-rc.1'
+  - 'tsrs@7.1.0-rc.3'

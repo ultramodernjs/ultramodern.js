@@ -22,7 +22,7 @@ const contentTypes = new TypeIs([
 const createHonoRoutes = (handlerInfos: APIHandlerInfo[] = []) =>
   handlerInfos.map(({ routePath, handler, httpMethod }) => {
     const routeMiddlewares = Reflect.getMetadata('middleware', handler) || [];
-    const honoHandler = createHonoHandler(handler);
+    const honoHandler = createHonoHandler(handler, routePath);
 
     return {
       method: httpMethod.toLowerCase() as any,
@@ -65,10 +65,8 @@ const getParamNames = (routePath: string) => {
   return Object.keys(Object.fromEntries(paramNames.map(name => [name, true])));
 };
 
-export const createHonoHandler = (handler: Handler) => {
-  let cachedRoutePath: string | undefined;
-  let paramNames: string[] = [];
-
+const createHonoHandler = (handler: Handler, routePath: string) => {
+  const paramNames = getParamNames(routePath);
   return async (c: Context) => {
     const input = await getHonoInput(c);
 
@@ -98,11 +96,6 @@ export const createHonoHandler = (handler: Handler) => {
         throw error;
       }
     } else {
-      const routePath = c.req.routePath;
-      if (routePath !== cachedRoutePath) {
-        cachedRoutePath = routePath;
-        paramNames = getParamNames(routePath);
-      }
       const args: any[] = paramNames.map(name => input.params[name]);
       args.push(input);
 
@@ -124,7 +117,13 @@ export const createHonoHandler = (handler: Handler) => {
 const getHonoInput = async (c: Context) => {
   const draft: Record<string, any> = {
     params: c.req.param(),
-    query: parse(c.req.query()),
+    query: parse(
+      Object.fromEntries(
+        Object.entries(c.req.query()).filter(
+          (entry): entry is [string, string] => entry[1] !== undefined,
+        ),
+      ),
+    ),
     headers: c.req.header(),
     cookies: c.req.header('cookie'),
   };

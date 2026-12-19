@@ -25,8 +25,7 @@ export type DistributedSsrFragmentFailure = {
 };
 
 type DistributedSsrFragmentResult =
-  | DistributedSsrFragment
-  | DistributedSsrFragmentFailure;
+  DistributedSsrFragment | DistributedSsrFragmentFailure;
 
 export type DistributedSsrFragmentContext = {
   fragments?: Record<

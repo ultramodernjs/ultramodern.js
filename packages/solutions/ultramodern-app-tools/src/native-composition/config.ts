@@ -29,8 +29,7 @@ export interface ConfigParams {
 }
 
 export type UserConfigExport<Config> =
-  | Config
-  | ((context: ConfigParams) => Config | Promise<Config>);
+  Config | ((context: ConfigParams) => Config | Promise<Config>);
 
 export type SelectedCompositionFactory = (
   renderer: Renderer,

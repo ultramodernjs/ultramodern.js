@@ -75,7 +75,7 @@ ownerServerPlugin({ unexpected: true });
       );
       expect(compilerManifest).toMatchObject({
         name: 'typescript',
-        version: '7.0.2',
+        version: '7.1.2',
       });
       const launcher = path.resolve(
         path.dirname(compilerManifestPath),

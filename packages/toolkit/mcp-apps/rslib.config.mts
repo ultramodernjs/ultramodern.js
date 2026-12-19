@@ -33,6 +33,7 @@ export default defineConfig({
       source: {
         entry: {
           react: './src/ui/react.ts',
+          'app-entry': './src/ui/app-entry.ts',
           'mf-entry': './src/ui/mf-entry.ts',
         },
       },

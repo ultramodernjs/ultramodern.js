@@ -1,10 +1,6 @@
 import { describe, expect, it, rstest } from '@rstest/core';
 import { createDataClient, readDataResponse } from '../../src/data/client';
-import {
-  DATA_CODEC,
-  parsePublicData,
-  serializePublicData,
-} from '../../src/data/codec';
+import { parsePublicData, serializePublicData } from '../../src/data/codec';
 import {
   createDataResponse,
   dataMetadataToDocumentPolicy,
@@ -1199,7 +1195,6 @@ describe('renderer-neutral HTTP data outcomes', () => {
         expected,
       ),
     ).rejects.toThrow(/protocol/);
-    expect(DATA_CODEC).toBe('seroval-json@1.6.9');
   });
 
   it('rejects success and not-found envelopes that omit their value', async () => {

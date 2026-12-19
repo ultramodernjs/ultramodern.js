@@ -140,7 +140,6 @@ export const windowsUnitTimings = {
   'packages/solutions/app-tools-extensions/tests/empty-producer-release.test.ts': 1.0,
   'packages/solutions/ultramodern-app-tools/tests/native-composition/react-build-metadata.test.ts': 1.0,
   'packages/solutions/ultramodern-app-tools/tests/native-composition/index.test.ts': 0.9,
-  'packages/toolkit/ultramodern-create/tests/compiler-prepare.test.ts': 0.9,
   'packages/solutions/ultramodern-app-tools/tests/native-composition/type-checker.test.ts': 0.9,
   'packages/solutions/app-tools/tests/types.test.ts': 0.9,
   'packages/solutions/app-tools-extensions/tests/server-compiler/compilerProvider.test.ts': 0.9,

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { resolveEffectTsrsCompiler } from './build-config/build-environment';
+import { resolveNativeCompilerEnvironment } from './build-config/native-compiler-profile';
 import type { ServerCompilerProvider } from './server-compiler/types';
 
 type CompilerProvider = ServerCompilerProvider;
@@ -139,8 +140,7 @@ const inspectConfig = `
 
 /**
  * Bind all server compilation to the app's strict, metadata-validated Effect
- * tsrs cohort through the shared strict resolver. Explicit overrides undergo
- * --version stamp validation; there is never a vanilla/Effect-Go fallback.
+ * tsrs cohort through the shared strict resolver. Explicit overrides must select the same binary; there is never a vanilla/Effect-Go fallback.
  */
 export const nativeServerCompiler: CompilerProvider = async appDirectory => {
   const from = path.join(appDirectory, 'package.json');
@@ -166,10 +166,7 @@ export const nativeServerCompiler: CompilerProvider = async appDirectory => {
     throw new Error(`Missing tsrs TypeScript version for ${from}`);
   }
   const version = manifest.tsrs.typescriptVersion;
-  const env = {
-    ...process.env,
-    TSRS_CHECKER_ASSIGNMENT: process.env.TSRS_CHECKER_ASSIGNMENT || 'go',
-  };
+  const env = resolveNativeCompilerEnvironment(appDirectory);
   // rsbuild-plugin-dts requires a version module and adjacent getExePath.js,
   // with no app-origin argument. An invocation-private adapter is necessary: a
   // static package entry would rediscover from its own origin or share mutable
@@ -189,7 +186,8 @@ export const nativeServerCompiler: CompilerProvider = async appDirectory => {
     await writeFile(
       path.join(adapter, 'getExePath.js'),
       `module.exports = () => {
-  process.env.TSRS_CHECKER_ASSIGNMENT = ${JSON.stringify(env.TSRS_CHECKER_ASSIGNMENT)};
+  process.env.TSRS_FAST = ${JSON.stringify(env.TSRS_FAST)};
+  ${env.TSRS_CHECKER_ASSIGNMENT ? `process.env.TSRS_CHECKER_ASSIGNMENT = ${JSON.stringify(env.TSRS_CHECKER_ASSIGNMENT)};` : 'delete process.env.TSRS_CHECKER_ASSIGNMENT;'}
   return ${JSON.stringify(executable)};
 };\n`,
     );

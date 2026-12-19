@@ -12,9 +12,7 @@
  */
 
 export type DataRequestMode =
-  | 'cache-first'
-  | 'stale-while-revalidate'
-  | 'network-only';
+  'cache-first' | 'stale-while-revalidate' | 'network-only';
 
 export type DataMutationMode = 'optimistic' | 'pessimistic' | 'fire-and-forget';
 

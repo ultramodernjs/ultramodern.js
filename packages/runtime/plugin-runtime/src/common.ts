@@ -1,4 +1,5 @@
 import type { RuntimePlugin } from './core/plugin';
+import type { RouterConfig } from './router/runtime/types';
 
 export type { RuntimePlugin };
 
@@ -7,6 +8,7 @@ export const isBrowser = () =>
 
 export interface RuntimeConfig {
   plugins?: RuntimePlugin[];
+  router?: Partial<RouterConfig>;
   [key: string]: any;
 }
 

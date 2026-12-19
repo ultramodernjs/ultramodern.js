@@ -195,6 +195,19 @@ for (const renderer of renderers) {
       const files = snapshotWorkspace(targetDir);
       const manifest = JSON.parse(files[`${appDirectory}/package.json`]!);
       const rootManifest = JSON.parse(files['package.json']!);
+      const repository = JSON.parse(
+        fs.readFileSync(
+          path.resolve(__dirname, '../../../../package.json'),
+          'utf8',
+        ),
+      );
+      assert.equal(rootManifest.packageManager, repository.packageManager);
+      assert.equal(rootManifest.engines.pnpm, repository.engines.pnpm);
+      assert.ok(
+        files['.mise.toml']!.includes(
+          `pnpm = "${repository.packageManager.slice('pnpm@'.length)}"`,
+        ),
+      );
       const support = readSupportArtifacts(
         JSON.parse(
           fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8'),
@@ -212,14 +225,14 @@ for (const renderer of renderers) {
         // Stable Solid installs from the registry; support carries no Solid.
         assert.equal(supportPins.has('solid-js'), false);
         for (const name of ['solid-js', '@solidjs/web', '@solidjs/signals'])
-          assert.equal(manifest.dependencies[name], '2.0.1');
-        assert.equal(manifest.devDependencies['@solidjs/compiler'], '2.0.1');
+          assert.equal(manifest.dependencies[name], '2.0.5');
+        assert.equal(manifest.devDependencies['@solidjs/compiler'], '2.0.4');
         assert.equal(rootManifest.devDependencies['solid-js'], undefined);
       }
       if (renderer === 'octane') {
         assert.equal(manifest.dependencies['@tsrx/oxc'], '0.24.0');
-        assert.equal(manifest.dependencies.seroval, '1.8.5');
-        assert.equal(manifest.dependencies['seroval-plugins'], '1.8.1');
+        assert.equal(manifest.dependencies.seroval, '1.9.4');
+        assert.equal(manifest.dependencies['seroval-plugins'], '1.9.1');
       }
       if (renderer !== 'react') {
         const [filter, packages, operation, script] =
@@ -507,7 +520,9 @@ declare const ULTRAMODERN_SITE_URL: string;
               );
               assert.equal(
                 packageManifest[group][name],
-                supportPins.get(name)?.request,
+                name === '@effect/opentelemetry'
+                  ? '4.2.1'
+                  : supportPins.get(name)?.request,
               );
               continue;
             }

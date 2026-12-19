@@ -149,8 +149,7 @@ type EffectBffEntryModule = {
 };
 
 type UnsupportedEffectBffEntryShape =
-  | '`handler` export'
-  | 'default request handler';
+  '`handler` export' | 'default request handler';
 
 export type EffectBffEntryShapeFacts = {
   module: EffectBffEntryModule;

@@ -781,6 +781,10 @@ function validatePackedPackageJson(item, inspection) {
       }
     }
   }
+  if (item.sourceName === '@modern-js/app-tools-extensions' &&
+      inspection.files.some(file => file.path.startsWith('compiler/') || /(?:^|\/)tsrs(?:\.exe)?$/u.test(file.path))) {
+    throw new Error('App Tools must use the official Effect tsrs dependency, not a bundled compiler');
+  }
   if (item.sourceName === ultramodernCreateSourceName) {
     const filePaths = new Set(inspection.files.map(file => file.path));
     const missing = createTemplateRequiredFiles.filter(

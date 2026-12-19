@@ -9,7 +9,9 @@ import { SSR_HYDRATION_ID_PREFIX } from '@modern-js/utils/universal/constants';
 import { parseCookie } from 'cookie';
 import type React from 'react';
 import { createRoot } from 'react-dom/client';
+import type { MemoryRouterConfig } from '../../router/runtime/types';
 import { wrapRuntimeContextProvider } from '../react/wrapper';
+import { startResourceStages, withInteractiveMark } from '../resources/start';
 import type { SSRContainer } from '../types';
 import { hydrateRoot, hydrateWithReact } from './hydrate';
 
@@ -84,7 +86,10 @@ function isClientArgs(id: unknown): id is HTMLElement | string {
 export type RenderFunc = typeof render;
 
 async function renderApp(
-  App: React.ReactElement<{ basename: string }>,
+  App: React.ReactElement<{
+    basename?: string;
+    memoryRoute?: MemoryRouterConfig;
+  }>,
   id: HTMLElement | string | undefined,
   hydrateFromSsrData: boolean,
   internalRuntimeContext: ReturnType<typeof getGlobalInternalRuntimeContext>,
@@ -98,12 +103,18 @@ async function renderApp(
   };
 
   if (isClientArgs(id)) {
+    // Replaced at build time: without `performance.resourceStages` nothing of
+    // resource stages is bundled.
+    if (process.env.MODERN_RESOURCE_STAGES) {
+      startResourceStages();
+    }
     // TODO: This field may suitable to be called `requestData`, because both SSR and CSR can get the context
     const ssrData = getSSRData();
 
     Object.assign(context, {
       // garfish plugin params
       _internalRouterBaseName: App.props.basename,
+      _internalMemoryRoute: App.props.memoryRoute,
       ssrContext: ssrData.context,
       initialData: ssrData.data?.initialData,
     });
@@ -116,7 +127,10 @@ async function renderApp(
 
     async function ModernRender(App: React.ReactElement) {
       const renderFunc = IS_REACT18 ? renderWithReact18 : renderWithReact17;
-      return renderFunc(App, rootElement);
+      return renderFunc(
+        process.env.MODERN_RESOURCE_STAGES ? withInteractiveMark(App) : App,
+        rootElement,
+      );
     }
 
     async function ModernHydrate(
@@ -145,7 +159,10 @@ async function renderApp(
 }
 
 export async function render(
-  App: React.ReactElement<{ basename: string }>,
+  App: React.ReactElement<{
+    basename?: string;
+    memoryRoute?: MemoryRouterConfig;
+  }>,
   id?: HTMLElement | string,
 ) {
   return renderApp(App, id, true, getGlobalInternalRuntimeContext());

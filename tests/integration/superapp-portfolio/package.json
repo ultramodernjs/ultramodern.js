@@ -8,14 +8,14 @@
     "serve": "modern serve"
   },
   "dependencies": {
-    "@effect/opentelemetry": "https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-bea0d22f405070b9beccba0cf6f1a7b3d5767784-44174451205-1/effect-opentelemetry-4.1.4.tgz",
+    "@effect/opentelemetry": "4.2.1",
     "@modern-js/bff-effect": "workspace:*",
     "@modern-js/plugin-bff": "workspace:*",
     "@modern-js/plugin-bff-extensions": "workspace:*",
     "@modern-js/plugin-tanstack": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/server-runtime": "workspace:*",
-    "effect": "4.1.4",
+    "effect": "4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -23,8 +23,8 @@
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/plugin-bff-build-extensions": "workspace:*",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0"
   },
   "ultramodern": {

@@ -100,6 +100,7 @@ export function reactRendererBuildMetadataPlugin(
   const manifestValidation = {
     routerFrameworks: resolveRendererRouterFrameworks('react'),
   };
+  const pluginName = '@modern-js/renderer-react-build-metadata';
   let identities: RendererBuildIdentities | undefined;
   let development = false;
   const builderPlugin: RsbuildPlugin = {
@@ -168,7 +169,7 @@ export function reactRendererBuildMetadataPlugin(
     },
   };
   return {
-    name: '@modern-js/renderer-react-build-metadata',
+    name: pluginName,
     post: ['@modern-js/plugin-analyze', '@modern-js/plugin-bff'],
     setup(api) {
       if (isEntryMetadataRead()) return;
@@ -212,6 +213,14 @@ export function reactRendererBuildMetadataPlugin(
             : {}),
         });
         options.onBuildIdentities?.(identities);
+        if (api.getNormalizedConfig().performance?.parallelBuild) {
+          api.updateAppContext({
+            buildWorkerData: {
+              ...context.buildWorkerData,
+              [pluginName]: identities,
+            },
+          });
+        }
       });
 
       api.modifyResolvedConfig(config => ({
@@ -219,22 +228,31 @@ export function reactRendererBuildMetadataPlugin(
         builderPlugins: [...(config.builderPlugins ?? []), builderPlugin],
       }));
 
-      api.modifyBuilderEnvironments(({ environments }) => ({
-        environments: Object.fromEntries(
-          Object.entries(environments).map(([name, environment]) => [
-            name,
-            {
-              ...environment,
-              performance: rendererBuildCachePerformance(
-                environment.performance,
-                'react',
-                profile,
-                api.getNormalizedConfig().performance?.buildCache,
-              ),
-            },
-          ]),
-        ),
-      }));
+      api.modifyBuilderEnvironments(({ environments }) => {
+        // Entry planning runs once in the parent. Both compilers must stamp the
+        // same identities before their federation manifests can be emitted.
+        const planned = api.getAppContext().buildWorkerData?.[pluginName];
+        if (!identities && planned) {
+          identities = planned as RendererBuildIdentities;
+          options.onBuildIdentities?.(identities);
+        }
+        return {
+          environments: Object.fromEntries(
+            Object.entries(environments).map(([name, environment]) => [
+              name,
+              {
+                ...environment,
+                performance: rendererBuildCachePerformance(
+                  environment.performance,
+                  'react',
+                  profile,
+                  api.getNormalizedConfig().performance?.buildCache,
+                ),
+              },
+            ]),
+          ),
+        };
+      });
 
       api._internalServerPlugins(async ({ plugins }) => {
         const { command, distDirectory, apiOnly } = api.getAppContext();

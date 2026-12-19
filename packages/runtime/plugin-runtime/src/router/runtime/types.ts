@@ -1,3 +1,20 @@
+import type { ResourceStagesManifest } from '../../core/resources/manifest';
+import type {
+  MemoryRouteEntry,
+  MemoryRouteProviderProps,
+  MemoryRouterConfig,
+  MemoryRouterOptions,
+  MemoryRouteState,
+} from './memory';
+
+export type {
+  MemoryRouteEntry,
+  MemoryRouteProviderProps,
+  MemoryRouterConfig,
+  MemoryRouterOptions,
+  MemoryRouteState,
+};
+
 import type {
   Params,
   RouteObject,
@@ -44,6 +61,12 @@ export type RouterConfig = {
   oldVersion?: boolean;
   serverBase?: string[];
   supportHtml5History?: boolean;
+  /**
+   * Enable memory routing (`createMemoryRouter`) instead of browser/hash history.
+   * Accepts `true`, an initial path string (e.g. `'/dashboard'`), or full options
+   * (`{ entryPath, initialEntries, initialIndex, initialState, basename }`).
+   */
+  memory?: MemoryRouterConfig;
   basename?: string;
   createRoutes?: () => RouteObject[];
   /**
@@ -68,6 +91,8 @@ export type Routes = RouterConfig['routesConfig']['routes'];
 
 export interface RouteManifest {
   routeAssets: RouteAssets;
+  /** Lists of `performance.resourceStages`, see `core/resources/manifest`. */
+  resourceStages?: ResourceStagesManifest;
 }
 
 export interface RouteAssets {

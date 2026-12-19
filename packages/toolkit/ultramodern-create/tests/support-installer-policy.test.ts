@@ -56,8 +56,8 @@ test('descriptor policy declares only the exact compiler host peer and preserves
       ...policy,
       overrides: {
         ...security,
-        'rsbuild-plugin-dts@1.0.7>typescript': '7.0.2',
-        '@effect/opentelemetry@4.1.4>typescript': '7.0.2',
+        'rsbuild-plugin-dts@1.0.7>typescript': '7.1.2',
+        '@effect/opentelemetry@4.1.4>typescript': '7.1.2',
       },
     },
     rootManifest,
@@ -245,10 +245,10 @@ const nativeRequestModes = [
   'root-catalog-direct-reference',
 ];
 
-// pnpm12.21 resolves references to the request string, not an authorization:
-// https://github.com/pnpm/pnpm/blob/v12.21.0/pnpm/crates/config/src/override_version_references.rs#L47-L60
+// pnpm resolves references to the root request string:
+// https://github.com/pnpm/pnpm/blob/v12.30.1/pnpm/crates/config/src/override_version_references.rs#L54-L67
 // Its transitive guard has no exact-direct-request exemption:
-// https://github.com/pnpm/pnpm/blob/v12.21.0/pnpm/crates/resolving-deps-resolver/src/resolve_dependency_tree/walk/edge_resolution.rs#L466-L486
+// https://github.com/pnpm/pnpm/blob/v12.30.1/pnpm/crates/resolving-deps-resolver/src/resolve_dependency_tree/walk/edge_resolution.rs#L539-L560
 test.each(nativeRequestModes)(
   'pnpm URL override using %s cannot reuse approved root authority',
   async requestMode => {
@@ -278,7 +278,7 @@ test.each(nativeRequestModes)(
 );
 
 // Required peers shadow dependency edges; optional edges are retained:
-// https://github.com/pnpm/pnpm/blob/v12.21.0/pnpm/crates/resolving-deps-resolver/src/resolve_dependency_tree/catalogs.rs#L76-L92
+// https://github.com/pnpm/pnpm/blob/v12.30.1/pnpm/crates/resolving-deps-resolver/src/resolve_dependency_tree/catalogs.rs#L97-L113
 test('native required host peers reuse the root URL for exact/range dependencies through strict and frozen installs', async () => {
   const proof = await proveSupportInstallerMechanism(
     'rsbuild-plugin-dts@1.0.7',

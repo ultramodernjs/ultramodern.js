@@ -203,14 +203,15 @@
     "node": ">=26.13.1"
   },
   "dependencies": {
-    "@effect/tsgo": "0.74.2",
+    "@effect/tsgo": "0.78.0",
     "@modern-js/app-tools-extensions": "workspace:*",
     "@modern-js/renderer-core": "workspace:*",
-    "@volar/language-core": "2.4.33",
+    "@tanstack/history": "1.162.5",
+    "@volar/language-core": "2.4.34",
     "jsonc-parser": "3.3.1",
-    "seroval": "1.8.5",
-    "seroval-plugins": "1.8.1",
-    "tsrs": "7.1.0-rc.1"
+    "seroval": "1.9.4",
+    "seroval-plugins": "1.9.1",
+    "tsrs": "7.1.0-rc.3"
   },
   "peerDependencies": {
     "@modern-js/i18n-runtime-extensions": "workspace:^3.8.3",
@@ -219,7 +220,7 @@
     "@tanstack/router-core": "1.171.39",
     "octane": "0.20.0",
     "i18next": ">=25.7.4",
-    "@rsbuild/core": "2.3.8",
+    "@rsbuild/core": "2.3.10",
     "@tsrx/oxc": "0.24.0"
   },
   "peerDependenciesMeta": {
@@ -246,23 +247,23 @@
     }
   },
   "devDependencies": {
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "@modern-js/i18n-runtime-extensions": "workspace:*",
     "@octanejs/rspack-plugin": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-rspack-plugin-0.2.12.tgz",
     "@octanejs/tanstack-router": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-tanstack-router-0.3.6.tgz",
     "@tanstack/router-core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz",
     "@modern-js/tsconfig": "workspace:*",
-    "@rsbuild/core": "2.3.8",
-    "@rslib/core": "1.1.1",
+    "@rsbuild/core": "2.3.10",
+    "@rslib/core": "1.1.3",
     "@scripts/rstest-config": "workspace:*",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "happy-dom": "^21.0.4",
-    "i18next": "27.2.11",
+    "i18next": "27.2.15",
     "octane": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz",
     "@tsrx/oxc": "0.24.0",
-    "jsdom": "31.0.1",
+    "jsdom": "31.3.0",
     "@types/jsdom": "30.0.0",
-    "effect": "4.1.4"
+    "effect": "4.2.1"
   },
   "sideEffects": false,
   "publishConfig": {

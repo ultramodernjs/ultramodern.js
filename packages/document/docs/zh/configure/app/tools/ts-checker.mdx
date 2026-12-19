@@ -16,9 +16,6 @@ const defaultOptions = {
     memoryLimit: 8192,
     // use tsconfig of user project
     configFile: tsconfigPath,
-    // use TypeScript Go checker by default
-    tsgo: true,
-    // use TS-Go native preview of user project
     typescriptPath: require.resolve('typescript/package.json'),
   },
   issue: {
@@ -76,13 +73,13 @@ export default {
 
 > 更多详情请参考 [@rsbuild/plugin-type-check](https://github.com/rstackjs/rsbuild-plugin-type-check)。
 
-## TypeScript Go 默认开启
+## 原生类型检查
 
-类型检查默认使用 [TypeScript Go](https://github.com/microsoft/typescript-go)（`tsgo`）。该能力由 [`@rsbuild/plugin-type-check`](https://github.com/rstackjs/rsbuild-plugin-type-check) 底层集成的 [`ts-checker-rspack-plugin`](https://github.com/rstackjs/ts-checker-rspack-plugin) 提供，可以将类型检查耗时减少约 5-10 倍。
+UltraModern 使用 `@effect/tsgo` 提供的 Rust `tsrs` 可执行文件来检查 Effect 代码。标准 Modern.js 构建器使用以下 TypeScript 包。
 
-Modern.js 使用稳定版 `typescript@7.0.2` 提供的原生 Go 编译器，先解析项目内的包，再解析构建器声明的依赖，并拒绝不兼容的版本。可在项目中安装受支持的编译器：
+Modern.js 使用稳定版 `typescript@7.1.2` 提供的原生 Go 编译器，先解析项目内的包，再解析构建器声明的依赖，并拒绝不兼容的版本。可在项目中安装受支持的编译器：
 
-<PackageManagerTabs command="install typescript@7.0.2 -D" />
+<PackageManagerTabs command="install typescript@7.1.2 -D" />
 
 默认的 `typescript.typescriptPath` 会解析为该稳定版编译器的 `typescript/package.json` 绝对路径。
 

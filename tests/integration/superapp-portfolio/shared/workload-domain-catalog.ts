@@ -63,16 +63,10 @@ export type WorkloadPilotModuleId =
   | 'billing';
 
 export type WorkloadDataClass =
-  | 'public'
-  | 'internal'
-  | 'confidential'
-  | 'restricted';
+  'public' | 'internal' | 'confidential' | 'restricted';
 
 export type WorkloadConsistencyModel =
-  | 'strong'
-  | 'read-your-writes'
-  | 'eventual'
-  | 'append-only';
+  'strong' | 'read-your-writes' | 'eventual' | 'append-only';
 
 export type WorkloadRisk = 'low' | 'medium' | 'high';
 export type WorkloadHttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';

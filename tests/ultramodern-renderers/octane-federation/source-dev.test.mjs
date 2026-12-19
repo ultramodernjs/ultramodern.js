@@ -14,7 +14,7 @@ test('actual source dev context cannot install historical native candidates or o
       { metadata: { name, version } },
     ]),
   );
-  const tools = { '@tsrx/oxc': '0.24.0', typescript: '7.0.2' };
+  const tools = { '@tsrx/oxc': '0.24.0', typescript: '7.1.2' };
   assertSourceNativeArchives(archives, tools);
   archives.get('octane').metadata.version = '0.13.8';
   assert.throws(
@@ -40,7 +40,7 @@ const fixture = {
 const requests = () => ({
   '@modern-js/renderer-octane': 'file:/owned/renderer-octane.tgz',
   octane: 'file:/owned/octane.tgz',
-  typescript: '7.0.2',
+  typescript: '7.1.2',
   '@types/node': '26.6.5',
   '@module-federation/runtime': 'npm:@bleedingdev/mf-runtime@2.9.3',
 });

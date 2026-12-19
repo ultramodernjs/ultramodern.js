@@ -18,18 +18,18 @@
     "@modern-js/runtime": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "zephyr-modernjs-plugin": "1.10.0",
-    "zephyr-rspack-plugin": "1.10.0"
+    "zephyr-modernjs-plugin": "1.11.0",
+    "zephyr-rspack-plugin": "1.11.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
     "@types/jest": "~30.0.0",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "rimraf": "^6.1.4",
-    "typescript": "~7.0.2"
+    "rimraf": "^6.1.5",
+    "typescript": "~7.1.2"
   }
 }

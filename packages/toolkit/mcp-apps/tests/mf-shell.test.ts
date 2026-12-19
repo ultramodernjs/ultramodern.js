@@ -55,6 +55,8 @@ async function buildShellConfig(
     },
     _internalServerPlugins: noop,
     modifyRsbuildConfig: noop,
+    onAfterBuild: noop,
+    onDevCompileDone: noop,
     onAfterCreateCompiler: noop,
   } as never);
   await modifyEntrypoints({ entrypoints: [] });

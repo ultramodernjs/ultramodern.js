@@ -15,7 +15,7 @@ import tsgoInvocation from '../lib/tsgo-invocation.js';
 
 const { createTsgoInvocation, resolveTsgoBin } = tsgoInvocation;
 
-function createTypeScriptFixture(bin, version = '7.0.2') {
+function createTypeScriptFixture(bin, version = '7.1.2') {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), 'tsgo invocation ')),
   );
@@ -77,7 +77,7 @@ for (const version of ['5.9.3', '7.0.1', '7.0.0-dev.20260707.2']) {
     try {
       assert.throws(
         () => resolveTsgoBin({ requireFrom: fixture.requireFrom }),
-        /Native TypeScript 7\.0\.2 is required/,
+        /Native TypeScript 7\.1\.2 is required/,
       );
     } finally {
       rmSync(fixture.root, { recursive: true, force: true });

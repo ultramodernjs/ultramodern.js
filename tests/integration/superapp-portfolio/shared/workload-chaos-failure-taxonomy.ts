@@ -44,10 +44,7 @@ export type WorkloadChaosFailureKind =
   | 'duplicate-request';
 
 export type WorkloadChaosFailureSeverity =
-  | 'recoverable'
-  | 'degraded'
-  | 'blocked'
-  | 'security';
+  'recoverable' | 'degraded' | 'blocked' | 'security';
 
 export type WorkloadChaosFailureErrorCode =
   | 'DOWNSTREAM_TIMEOUT'

@@ -106,5 +106,11 @@ export const createIsolatedTsExample = async (
     },
   });
 
+  // The isolated app has no workspace ancestors from which to resolve extends.
+  await fs.copy(
+    path.resolve(__dirname, '../../../tsconfig'),
+    path.join(example, 'node_modules/@modern-js/tsconfig'),
+    { filter: source => path.basename(source) !== 'node_modules' },
+  );
   return { example, tempRoot };
 };

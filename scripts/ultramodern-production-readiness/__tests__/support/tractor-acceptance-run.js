@@ -225,7 +225,6 @@ async function runTractorAcceptanceFixture({
   resolveCreatePackage(release);
   const packedManifest = release.createPackage.packageJson;
   const descriptor = packedManifest.ultramodern.supportArtifacts;
-  const telemetry = descriptor.packages['@effect/opentelemetry'];
   const workspace = path.join(root, 'tractor');
   const outPath = path.join(root, 'tractor-downstream-acceptance.json');
   const pnpmExecutable = path.join(root, 'bin/pnpm');
@@ -244,8 +243,8 @@ async function runTractorAcceptanceFixture({
       fs.mkdirSync(generated, { recursive: true });
       writeJson(path.join(generated, 'package.json'), {
         devDependencies: {
-          effect: telemetry.version,
-          '@effect/opentelemetry': telemetry.request,
+          effect: '4.2.1',
+          '@effect/opentelemetry': '4.2.1',
           '@effect/tsgo': packedManifest.dependencies['@effect/tsgo'],
           'rsbuild-plugin-dts':
             descriptor.packages['rsbuild-plugin-dts'].request,

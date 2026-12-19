@@ -54,7 +54,7 @@ test.each(['workspace', 'install'] as const)(
         // This alias still supplies the native AST API to tooling, not tsrs.
         assert.equal(
           dependencies['@typescript/native'],
-          'npm:typescript@7.0.2',
+          'npm:typescript@7.1.2',
         );
       }
       assert.equal(
@@ -120,7 +120,7 @@ function writeExecutable(file: string, source: string) {
 }
 
 test.skipIf(process.platform === 'win32').each([0, 37])(
-  'postinstall checks the compiler before skills and preserves exit %s',
+  'postinstall only installs skills and preserves exit %s',
   status => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'um-tsrs-install-'));
     try {
@@ -128,7 +128,7 @@ test.skipIf(process.platform === 'win32').each([0, 37])(
       writeExecutable(
         path.join(root, 'ultramodern-create'),
         `require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');
-if (${status} !== 0) console.error('Effect compiler unavailable');
+if (${status} !== 0) console.error('Skills unavailable');
 process.exit(${status});
 `,
       );
@@ -149,15 +149,9 @@ process.exit(${status});
           .trim()
           .split('\n')
           .map(line => JSON.parse(line)),
-        [
-          ['ultramodern', 'compiler-prepare'],
-          ...(status === 0
-            ? [['ultramodern', 'skills', 'install', '--postinstall']]
-            : []),
-        ],
+        [['ultramodern', 'skills', 'install', '--postinstall']],
       );
-      if (status !== 0)
-        assert.match(result.stderr, /Effect compiler unavailable/u);
+      if (status !== 0) assert.match(result.stderr, /Skills unavailable/u);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

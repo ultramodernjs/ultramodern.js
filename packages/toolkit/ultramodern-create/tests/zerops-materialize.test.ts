@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { PNPM_VERSION } from '../src/ultramodern-workspace/versions';
 
 type CommandRecord = {
   argv: string[];
@@ -68,7 +69,7 @@ test('Zerops runtime materializer executes deploy, assembles runtime output, and
     writeJson(path.join(workspaceRoot, 'package.json'), {
       name: 'zerops-fixture',
       private: true,
-      packageManager: 'pnpm@9.15.0',
+      packageManager: `pnpm@${PNPM_VERSION}`,
     });
     const workspaceRealPath = fs.realpathSync(workspaceRoot);
     writeText(path.join(workspaceRoot, 'README.md'), 'original source\n');
@@ -326,7 +327,7 @@ test('Zerops finalization preserves a prepared worker and uses the installed coh
     writeText(
       path.join(workspaceRoot, 'pnpm-lock.yaml'),
       [
-        'packageManager: pnpm@12.11.2',
+        `packageManager: pnpm@${PNPM_VERSION}`,
         '---',
         'lockfileVersion: 9.0',
         'packages:',

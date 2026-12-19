@@ -21,8 +21,7 @@ export interface StandardSchemaProps<Input = unknown, Output = Input> {
 }
 
 export type StandardSchemaResult<Output> =
-  | StandardSchemaSuccessResult<Output>
-  | StandardSchemaFailureResult;
+  StandardSchemaSuccessResult<Output> | StandardSchemaFailureResult;
 
 export interface StandardSchemaSuccessResult<Output> {
   readonly value: Output;

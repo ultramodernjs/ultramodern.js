@@ -159,7 +159,7 @@ jobs:
           RECOVERY_RUN_ID: ${{ inputs.recovery_run_id }}
         run: node scripts/ci/assert-trunk-checks.mjs
 
-      # Reject a duplicate source before starting the compiler matrix and
+      # Reject a duplicate source before starting builds and
       # integration suites. Keep the bundle-time check to catch later changes.
       - name: Reject an already published source cohort before builds
         if: inputs.mode == 'cohort' && inputs.recovery_run_id == ''
@@ -191,29 +191,12 @@ jobs:
         if: inputs.mode == 'sidecars'
         run: node scripts/ultramodern-publish/publish-sidecars.mjs --mode sidecars --profile "$BLEEDINGDEV_SIDECAR_PROFILE" --check-registry
 
-  # Starts beside publish-security: it restores or builds the compiler payload
-  # for this exact commit and authorizes nothing. It is the only job that does
-  # not wait for publish-security: every job that consumes the payload also
-  # needs publish-security, so no other build, test or acceptance job starts
-  # before the dispatch inputs and registry preflights have passed. A rejected
-  # dispatch still finishes this job (a cache restore, or the compiler matrix
-  # on a miss, which then fills the cache) before its run ends.
-  effect-compiler-payload:
-    if: >-
-      inputs.mode == 'cohort' &&
-      github.actor == 'BleedingDev' &&
-      github.triggering_actor == 'BleedingDev' &&
-      github.ref == format('refs/heads/{0}', vars.BLEEDINGDEV_PUBLISH_BRANCH || 'main-ultramodern')
-    uses: ./.github/workflows/effect-compiler-payload.yml
-
   # Integration evidence for the release tree. The pull request that produced
   # this merge commit already ran integration-test.yml; when that run tested a
   # byte-identical tree (so the same workflow, scripts, lockfile and tests),
   # passed every job on its first attempt within 24 hours, with every other
   # run of that pull request on this tree also green on its first attempt,
-  # left no pull-request-scoped cache entry, and tested a compiler payload
-  # identical to this run's, the publish reuses it instead of running the
-  # suites again. The run
+  # and left no pull-request-scoped cache entry, reuse its result. The run
   # is found from the merge commit's own parent, never from an input, so a
   # dispatcher cannot choose it. Anything unproven decides `run`. The decision
   # and the reused run's link go to the job summary and the source
@@ -224,7 +207,6 @@ jobs:
     timeout-minutes: 5
     needs:
       - publish-security
-      - effect-compiler-payload
     if: >-
       inputs.mode == 'cohort' &&
       github.actor == 'BleedingDev' &&
@@ -237,7 +219,7 @@ jobs:
       tested_commit: ${{ steps.select.outputs.tested_commit }}
       tree: ${{ steps.select.outputs.tree }}
       url: ${{ steps.select.outputs.url }}
-      payload_sha256: ${{ steps.select.outputs.payload_sha256 }}
+      lockfile_sha256: ${{ steps.select.outputs.lockfile_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -260,12 +242,10 @@ jobs:
   # select-integration-evidence proved a pull request run on the identical
   # tree. A called workflow shares this run's github.sha. A recovery dispatch
   # qualifies HEAD the same way, because HEAD's tooling drives the registry.
-  # The compiler matrix supplies the same verified selection on both paths.
   integration:
     name: Integration suites on the release commit
     needs:
       - publish-security
-      - effect-compiler-payload
       - select-integration-evidence
     if: >-
       inputs.mode == 'cohort' &&
@@ -274,8 +254,6 @@ jobs:
       github.ref == format('refs/heads/{0}', vars.BLEEDINGDEV_PUBLISH_BRANCH || 'main-ultramodern') &&
       needs.select-integration-evidence.outputs.decision == 'run'
     uses: ./.github/workflows/integration-test.yml
-    with:
-      compiler_payload_provided: true
 
   # Run source and tooling qualification beside integration and bundle preparation.
   # This job has no recovery authority. Only qualify-source below can issue a
@@ -288,7 +266,6 @@ jobs:
     timeout-minutes: 90
     needs:
       - publish-security
-      - effect-compiler-payload
     if: >-
       inputs.mode == 'cohort' &&
       github.actor == 'BleedingDev' &&
@@ -344,12 +321,8 @@ jobs:
       # package bytes are built, so it costs an install plus a couple of minutes
       # of suites, and the recovery lane still drops the whole framework build,
       # the browser runtime, and the unit suites below.
-      - name: Test owned compiler payload contracts without native builds
-        shell: bash
-        run: |
-          compiler_contracts="$(mktemp -d "$RUNNER_TEMP/compiler-contracts-XXXXXX")"
-          trap 'rm -rf -- "$compiler_contracts"' EXIT
-          OWNED_TEMP_DIR="$compiler_contracts" node scripts/ultramodern-publish/test-effect-compiler-contracts.mjs
+      - name: Verify the official Effect tsrs binary and API pairing
+        run: node --test scripts/__tests__/effect-tsrs-provider.test.mjs
 
       # A separate push workflow is not a dependency of this release: it may
       # still be running or have failed when a maintainer dispatches publish.
@@ -397,19 +370,6 @@ jobs:
           node scripts/lib/browser-provisioning.js
           --install --runtime tests/integration/rstest/basic-app-rstest-browser
           --version ${{ steps.browser-runtime.outputs.version }}
-
-      - name: Download corrected Effect compiler payload
-        if: inputs.recovery_run_id == ''
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: effect-compiler-payload-${{ github.sha }}
-          path: .modern/effect-compiler-input
-
-      # Artifact transport strips executable modes; only the CI stager repairs
-      # owned generated output after validating the complete same-run receipt.
-      - name: Validate and restage corrected Effect compiler payload
-        if: inputs.recovery_run_id == ''
-        run: node scripts/ultramodern-publish/stage-effect-compiler-payload.mjs stage --input .modern/effect-compiler-input --complete-manifest
 
       - name: Qualify release source
         if: inputs.recovery_run_id == ''
@@ -512,7 +472,7 @@ jobs:
           INTEGRATION_TESTED_COMMIT: ${{ needs.select-integration-evidence.outputs.tested_commit }}
           INTEGRATION_TREE: ${{ needs.select-integration-evidence.outputs.tree }}
           INTEGRATION_URL: ${{ needs.select-integration-evidence.outputs.url }}
-          INTEGRATION_PAYLOAD_SHA256: ${{ needs.select-integration-evidence.outputs.payload_sha256 }}
+          INTEGRATION_LOCKFILE_SHA256: ${{ needs.select-integration-evidence.outputs.lockfile_sha256 }}
         run: |
           node scripts/ultramodern-publish/source-qualification.mjs create \
             --out "$BLEEDINGDEV_SOURCE_QUALIFICATION" \
@@ -527,7 +487,7 @@ jobs:
             --integration-tested-commit "$INTEGRATION_TESTED_COMMIT" \
             --integration-tree "$INTEGRATION_TREE" \
             --integration-url "$INTEGRATION_URL" \
-            --integration-payload-sha256 "$INTEGRATION_PAYLOAD_SHA256"
+            --integration-lockfile-sha256 "$INTEGRATION_LOCKFILE_SHA256"
 
       - name: Upload the source qualification receipt
         if: inputs.recovery_run_id == ''
@@ -579,7 +539,6 @@ jobs:
     timeout-minutes: 90
     needs:
       - publish-security
-      - effect-compiler-payload
     if: >-
       inputs.mode == 'cohort' &&
       github.actor == 'BleedingDev' &&
@@ -632,19 +591,6 @@ jobs:
           PUBLISH_VERSION: ${{ inputs.version }}
         run: |
           node scripts/ultramodern-publish/workflow.mjs reject-published-source
-
-      - name: Download corrected Effect compiler payload
-        if: inputs.recovery_run_id == ''
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: effect-compiler-payload-${{ github.sha }}
-          path: .modern/effect-compiler-input
-
-      # Artifact transport strips executable modes; only the CI stager repairs
-      # owned generated output after validating the complete same-run receipt.
-      - name: Validate and restage corrected Effect compiler payload
-        if: inputs.recovery_run_id == ''
-        run: node scripts/ultramodern-publish/stage-effect-compiler-payload.mjs stage --input .modern/effect-compiler-input --complete-manifest
 
       - name: Build Packages
         if: inputs.recovery_run_id == ''

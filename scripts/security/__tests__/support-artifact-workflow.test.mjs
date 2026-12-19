@@ -71,60 +71,14 @@ test('both security workflows execute the shared kernel and support controls', (
   }
 });
 
-const compilerDownload = job =>
-  job.steps.find(step =>
-    step.with?.name?.startsWith('effect-compiler-payload-'),
-  );
-const compilerStage = job =>
-  job.steps.find(step =>
-    step.run?.includes('stage-effect-compiler-payload.mjs'),
-  );
 const publisher = workflow =>
   workflow.jobs.publish.steps.find(step =>
     step.run?.includes('main.mjs publish'),
   );
 
 for (const [label, mutate] of Object.entries({
-  'untrusted compiler producer': workflow => {
-    workflow.jobs['effect-compiler-payload'].uses =
-      'owner/other/.github/workflows/effect-compiler-payload.yml@main';
-  },
-  'unrestricted compiler producer': workflow => {
-    delete workflow.jobs['effect-compiler-payload'].if;
-  },
-  'inherited producer secrets': workflow => {
-    workflow.jobs['effect-compiler-payload'].secrets = 'inherit';
-  },
-  'missing production compiler prerequisite': workflow => {
-    delete workflow.jobs.produce.needs;
-  },
-  'missing qualification compiler prerequisite': workflow => {
-    workflow.jobs.qualify.needs = ['produce'];
-  },
-  'compiler payload from another run': workflow => {
-    compilerDownload(workflow.jobs.qualify).with['run-id'] = '123';
-  },
-  'compiler payload not bound to the dispatch SHA': workflow => {
-    compilerDownload(workflow.jobs.produce).with.name =
-      'effect-compiler-payload';
-  },
-  'skipped compiler payload download': workflow => {
-    compilerDownload(workflow.jobs.produce).if = 'false';
-  },
-  'incomplete compiler manifest': workflow => {
-    const stage = compilerStage(workflow.jobs.qualify);
-    stage.run = stage.run.replace(' --complete-manifest', '');
-  },
-  'compiler payload staged after qualification': workflow => {
-    const { qualify } = workflow.jobs;
-    const [stage] = qualify.steps.splice(
-      qualify.steps.indexOf(compilerStage(qualify)),
-      1,
-    );
-    qualify.steps.push(stage);
-  },
-  'compiler stage failure ignored': workflow => {
-    compilerStage(workflow.jobs.produce)['continue-on-error'] = true;
+  'missing qualification prerequisite': workflow => {
+    delete workflow.jobs.qualify.needs;
   },
   'missing exact trunk check': workflow => {
     const step = publisher(workflow);

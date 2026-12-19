@@ -119,11 +119,11 @@ export async function qualifyPeerCorrections({
     });
     fs.writeFileSync(
       path.join(fixture, 'package.json'),
-      JSON.stringify({ private: true, packageManager: 'pnpm@12.21.0' }),
+      JSON.stringify({ private: true, packageManager: 'pnpm@12.30.1' }),
     );
     assert.equal(
       (await run(pnpm, ['--version'])).output.trim(),
-      '12.21.0',
+      '12.30.1',
       'pinned pnpm toolchain required',
     );
     const upstreams = [];
@@ -155,7 +155,7 @@ export async function qualifyPeerCorrections({
         JSON.stringify({
           private: true,
           type: 'module',
-          packageManager: 'pnpm@12.21.0',
+          packageManager: 'pnpm@12.30.1',
           dependencies,
         }),
       );

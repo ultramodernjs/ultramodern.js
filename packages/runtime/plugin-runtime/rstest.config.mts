@@ -29,6 +29,9 @@ export default {
         'tests/router/prefetch.test.tsx',
         'tests/router/prefetch-realm-isolation.test.tsx',
         'tests/router/useTransitions.test.tsx',
+        'tests/router/memoryRouter.node.test.tsx',
+        'tests/router/memoryRouter.test.tsx',
+        'tests/resources/scheduler.test.ts',
       ],
       extends: commonConfig,
       plugins: [
@@ -77,6 +80,31 @@ export default {
       },
     }),
     withTestPreset({
+      name: 'plugin-runtime-node-router',
+      testEnvironment: 'node',
+      output: {
+        bundleDependencies: ['@modern-js/render', 'react-server-dom-rspack'],
+      },
+      include: ['tests/router/memoryRouter.node.test.tsx'],
+      extends: commonConfig,
+      tools: {
+        rspack: config => {
+          config.resolve = config.resolve || {};
+          config.resolve.extensions = [
+            '.node.tsx',
+            '.node.ts',
+            ...(config.resolve.extensions || [
+              '.tsx',
+              '.ts',
+              '.jsx',
+              '.js',
+              '.json',
+            ]),
+          ];
+        },
+      },
+    }),
+    withTestPreset({
       name: 'plugin-runtime-client',
       testEnvironment: 'happy-dom',
       include: [
@@ -84,6 +112,8 @@ export default {
         'tests/router/prefetch.test.tsx',
         'tests/router/prefetch-realm-isolation.test.tsx',
         'tests/router/useTransitions.test.tsx',
+        'tests/router/memoryRouter.test.tsx',
+        'tests/resources/scheduler.test.ts',
       ],
       extends: commonConfig,
       plugins: [
@@ -116,6 +146,11 @@ export default {
       source: {
         define: {
           WEBPACK_CHUNK_LOAD: '__webpack_chunk_load_test__',
+          WEBPACK_SET_CHUNK_LOAD:
+            '(fn => { globalThis.__webpack_chunk_load_test__ = fn; })',
+          WEBPACK_GET_SCRIPT_FILENAME: '__webpack_get_script_filename_test__',
+          WEBPACK_PUBLIC_PATH: '__webpack_public_path_test__',
+          WEBPACK_NONCE: '__webpack_nonce_test__',
         },
       },
     }),

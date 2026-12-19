@@ -33,71 +33,12 @@ jobs:
 const docsWorkflowPath = '.github/workflows/docs-pages.yml';
 const readDocsWorkflow = () =>
   yaml.load(fs.readFileSync(path.join(repoRoot, docsWorkflowPath), 'utf8'));
-const docsCompilerStage = workflow =>
-  workflow.jobs.build.steps.find(step =>
-    step.run?.includes('stage-effect-compiler-payload.mjs'),
-  );
-const docsCompilerDownload = workflow =>
-  workflow.jobs.build.steps.find(step =>
-    step.with?.name?.startsWith('effect-compiler-payload-'),
-  );
-
-test('Docs Pages accepts the owned compiler handoff', () => {
+test('Docs Pages builds from installed dependencies', () => {
   assert.deepEqual(
     validateWorkflowContent(docsWorkflowPath, yaml.dump(readDocsWorkflow())),
     [],
   );
 });
-
-for (const [label, mutate] of Object.entries({
-  'missing compiler producer': workflow => {
-    delete workflow.jobs['effect-compiler-payload'];
-  },
-  'missing build prerequisite': workflow => {
-    delete workflow.jobs.build.needs;
-  },
-  'missing compiler staging': workflow => {
-    const steps = workflow.jobs.build.steps;
-    steps.splice(steps.indexOf(docsCompilerStage(workflow)), 1);
-  },
-  'incomplete compiler manifest': workflow => {
-    const stage = docsCompilerStage(workflow);
-    stage.run = stage.run.replace(' --complete-manifest', '');
-  },
-  'compiler staged after docs build': workflow => {
-    const steps = workflow.jobs.build.steps;
-    const [stage] = steps.splice(steps.indexOf(docsCompilerStage(workflow)), 1);
-    steps.push(stage);
-  },
-  'prepared cache restored before staging': workflow => {
-    workflow.jobs.build.steps.unshift({
-      uses: './.github/actions/restore-build-cache',
-    });
-  },
-  'compiler artifact from another run': workflow => {
-    docsCompilerDownload(workflow).with['run-id'] = '123';
-  },
-  'compiler artifact not bound to SHA': workflow => {
-    docsCompilerDownload(workflow).with.name = 'effect-compiler-payload';
-  },
-  'skipped compiler staging': workflow => {
-    docsCompilerStage(workflow).if = 'false';
-  },
-  'ignored compiler stage failure': workflow => {
-    docsCompilerStage(workflow)['continue-on-error'] = true;
-  },
-})) {
-  test(`Docs Pages rejects ${label}`, () => {
-    const workflow = readDocsWorkflow();
-    mutate(workflow);
-    assert(
-      validateWorkflowContent(docsWorkflowPath, yaml.dump(workflow)).some(
-        error => error.includes('Docs Pages compiler handoff'),
-      ),
-      'The workflow validator must reject an unsafe compiler handoff',
-    );
-  });
-}
 
 test('workflow validation needs only the installed YAML package, not build outputs', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-validator-'));
@@ -261,7 +202,6 @@ const readPublishWorkflow = () =>
   );
 const cohortJobs = [
   'accept-release',
-  'effect-compiler-payload',
   'integration',
   'prepare-release',
   'publish',
@@ -381,18 +321,10 @@ test('source-cohort reuse is rejected before compiler and integration work start
   );
   assert.equal(early['continue-on-error'], undefined);
   assert.equal(early.env.PUBLISH_VERSION, githubExpression('inputs.version'));
-  // The payload starts beside publish-security; every job that consumes it
-  // still waits for the validated dispatch.
-  assert.equal(workflow.jobs['effect-compiler-payload'].needs, undefined);
   for (const job of ['select-integration-evidence', 'prepare-release'])
-    assert.deepEqual(
-      workflow.jobs[job].needs,
-      ['publish-security', 'effect-compiler-payload'],
-      job,
-    );
+    assert.deepEqual(workflow.jobs[job].needs, ['publish-security'], job);
   assert.deepEqual(workflow.jobs.integration.needs, [
     'publish-security',
-    'effect-compiler-payload',
     'select-integration-evidence',
   ]);
   assert.ok(
@@ -855,7 +787,6 @@ test('release qualification overlaps integration and issues no receipt before bo
     });
   assert.deepEqual(workflow.jobs['qualify-source-compute'].needs, [
     'publish-security',
-    'effect-compiler-payload',
   ]);
   assert.deepEqual(workflow.jobs['qualify-source'].needs, [
     'integration',

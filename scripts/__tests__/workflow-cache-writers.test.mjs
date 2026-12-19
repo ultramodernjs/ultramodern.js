@@ -13,8 +13,7 @@
 // A save is therefore allowed under exactly one of the guards below, and no
 // other, so that reaching for a looser one is a test failure rather than a
 // review question. The guard may sit on the job or on the save step itself,
-// because a job that must also run on pull requests (the Effect compiler
-// build) can only guard the write at step level.
+// because a job that must also run on pull requests can only guard the write at step level.
 //
 // Note that `startsWith(github.ref, 'refs/heads/')` is NOT one of them: it
 // admits the merge-queue ref and is a named negative control below.

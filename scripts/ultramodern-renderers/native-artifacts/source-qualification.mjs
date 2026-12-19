@@ -32,7 +32,7 @@ export const qualificationToolchains = Object.freeze({
   }),
   runtime: Object.freeze({
     node: '26.13.1',
-    pnpm: '12.21.0',
+    pnpm: '12.30.1',
     binaryVariable: 'NATIVE_RUNTIME_PNPM',
   }),
 });

@@ -3,9 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import type { NodeRequest } from './server';
 
 export type ProxyFilter =
-  | string
-  | string[]
-  | ((pathname: string, req: IncomingMessage) => boolean);
+  string | string[] | ((pathname: string, req: IncomingMessage) => boolean);
 export type ProxyOptions = Record<string, any>;
 export interface Metrics {
   emitCounter: (

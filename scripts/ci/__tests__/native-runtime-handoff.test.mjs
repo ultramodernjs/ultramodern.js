@@ -138,7 +138,7 @@ test('the Octane candidate is a fixed choice that reaches shell only through env
  */
 function runQualifyStep(
   t,
-  { selected = candidate, pluginChanged = false, pnpmVersion = '12.21.0' } = {},
+  { selected = candidate, pluginChanged = false, pnpmVersion = '12.30.1' } = {},
 ) {
   const cwd = fs.mkdtempSync(
     path.join(
@@ -288,7 +288,7 @@ test('a changed generated plugin preserves the current Octane patch', t => {
 
 test('an unreviewed pnpm cannot start qualification or replace a patch', t => {
   const { result, cwd, call, files } = runQualifyStep(t, {
-    pnpmVersion: '12.20.0',
+    pnpmVersion: '12.21.0',
   });
   assert.notEqual(result.status, 0);
   assert.equal(call, undefined);
@@ -317,12 +317,12 @@ test('manual qualifier uses the reviewed pnpm without a separate install or buil
   assert.equal(qualify['continue-on-error'], undefined);
   assert.match(
     qualify.run,
-    /pnpm_binary="\$\(mise which pnpm --tool pnpm@12\.21\.0\)"/u,
+    /pnpm_binary="\$\(mise which pnpm --tool pnpm@12\.30\.1\)"/u,
   );
   assert.match(qualify.run, /\/\*\)/u);
   assert.match(
     qualify.run,
-    /if \[ "\$\("\$pnpm_binary" --version\)" != 12\.21\.0 \]/u,
+    /if \[ "\$\("\$pnpm_binary" --version\)" != 12\.30\.1 \]/u,
   );
   assert.match(
     qualify.run,
@@ -339,7 +339,7 @@ test('manual qualifier uses the reviewed pnpm without a separate install or buil
   );
   const pinned = /^pnpm\s*=\s*"([^"]+)"/mu;
   const mise = fs.readFileSync(new URL('.mise.toml', root), 'utf8');
-  assert.equal(pinned.exec(mise)?.[1], '12.21.0');
+  assert.equal(pinned.exec(mise)?.[1], '12.30.1');
 });
 
 test('receipt and upload run only after a successful opted-in manual qualifier', () => {
@@ -398,7 +398,7 @@ function runReceipt(t, selected = candidate, env = {}) {
       SOURCE_SHA: 'a'.repeat(40),
       RUN_ID: '42',
       RUN_ATTEMPT: '3',
-      PNPM_VERSION: '12.21.0',
+      PNPM_VERSION: '12.30.1',
       MISE_VERSION: '2026.11.8',
       ...env,
     },
@@ -418,7 +418,7 @@ test('receipt binds the checkout SHA, run identity, toolchain and every staged f
   assert.equal(receipt.env.SOURCE_SHA, expression('github.sha'));
   assert.equal(receipt.env.RUN_ID, expression('github.run_id'));
   assert.equal(receipt.env.RUN_ATTEMPT, expression('github.run_attempt'));
-  assert.equal(receipt.env.PNPM_VERSION, '12.21.0');
+  assert.equal(receipt.env.PNPM_VERSION, '12.30.1');
   assert.equal(receipt.env.MISE_VERSION, '2026.11.8');
   const { result, files, handoff } = runReceipt(t);
   assert.equal(result.status, 0, result.stderr);
@@ -436,7 +436,7 @@ test('receipt binds the checkout SHA, run identity, toolchain and every staged f
   assert.deepEqual(body.run, { id: '42', attempt: '3' });
   assert.deepEqual(body.toolchain, {
     node: process.versions.node,
-    pnpm: '12.21.0',
+    pnpm: '12.30.1',
     mise: '2026.11.8',
   });
   assert.deepEqual(body.patches, patches.map(describe));

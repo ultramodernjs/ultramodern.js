@@ -1,3 +1,4 @@
+import { renderMatchedRouteStages } from '../../resources/server';
 // @effect-diagnostics asyncFunction:off strictBooleanExpressions:off
 
 import {
@@ -134,6 +135,29 @@ export const renderString: RenderString = async (
     request.signal,
     lifecycle,
     loadableCollector.stylesheetInfo,
+    process.env.MODERN_RESOURCE_STAGES
+      ? template => {
+          // After the loadable chunks, so the files they load are not
+          // preloaded again.
+          const stages = renderMatchedRouteStages(
+            'string',
+            template,
+            { css: chunkSet.cssChunk, js: chunkSet.jsChunk },
+            {
+              entryName,
+              runtimeContext,
+              routeManifest,
+              nonce: config.nonce,
+              crossorigin: config.crossorigin,
+            },
+          );
+          if (!stages) {
+            return template;
+          }
+          chunkSet.cssChunk += stages.html;
+          return stages.template;
+        }
+      : undefined,
   );
 
   return html;
@@ -149,6 +173,7 @@ async function generateHtml(
   signal: AbortSignal,
   lifecycle: ReturnType<typeof createSSRRenderLifecycle>,
   stylesheetInfo: LoadableCollector['stylesheetInfo'],
+  afterCollect?: (template: string) => string,
 ): Promise<string> {
   let html = '';
   let helmetData;
@@ -180,6 +205,7 @@ async function generateHtml(
 
     // Existing effects remain concurrent and run on the fallback path too.
     await Promise.all(collectors.map(component => component.effect()));
+    if (afterCollect) htmlTemplate = afterCollect(htmlTemplate);
     signal.throwIfAborted();
 
     const { ssrScripts, cssChunk, jsChunk } = chunkSet;

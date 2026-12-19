@@ -11,10 +11,13 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "bin"
   ],
   "sideEffects": [
     "./src/ui/mf-entry.ts",
+    "./src/ui/app-entry.ts",
+    "./dist/esm/app-entry.mjs",
     "./dist/esm/mf-entry.mjs"
   ],
   "engines": {
@@ -52,14 +55,14 @@
     "typecheck": "node ../../../scripts/with-effect-tsrs.mjs --project tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@rsbuild/core": "2.3.8"
+    "@rsbuild/core": "2.3.10"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0",
     "react-dom": "^18.0.0 || ^19.0.0",
     "@module-federation/enhanced": "npm:@bleedingdev/mf-enhanced@2.9.5",
-    "@modelcontextprotocol/server": "^2.3.1",
-    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modern-js/server-runtime": "workspace:^3.11.3"
   },
   "peerDependenciesMeta": {
@@ -72,18 +75,18 @@
   },
   "devDependencies": {
     "@module-federation/enhanced": "npm:@bleedingdev/mf-enhanced@2.9.5",
-    "@rslib/core": "1.1.1",
+    "@rslib/core": "1.1.3",
     "@scripts/rstest-config": "workspace:*",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typescript": "7.0.2",
-    "@modelcontextprotocol/client": "2.4.0",
+    "typescript": "7.1.2",
+    "@modelcontextprotocol/client": "2.6.0",
     "zod": "^4.6.7",
-    "@modelcontextprotocol/server": "2.4.0",
-    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/server": "2.6.0",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
     "@modern-js/server-runtime": "workspace:*",
     "@modern-js/app-tools": "workspace:*"
   },
@@ -128,5 +131,8 @@
         "./dist/types/ui/react.d.ts"
       ]
     }
+  },
+  "bin": {
+    "modern-mcp-stdio": "./bin/modern-mcp-stdio.js"
   }
 }

@@ -63,8 +63,7 @@ function createVerdaccioConfig({
 }) {
   return [
     `storage: ${JSON.stringify(storageDir)}`,
-    // The five-platform compiler tarball is ~57 MB; npm PUT encodes it as
-    // ~76 MB of Base64 plus metadata. Keep a finite limit above that envelope.
+    // Bound npm PUT requests, including base64 tarball and metadata.
     'max_body_size: 100mb',
     'auth:',
     '  htpasswd:',

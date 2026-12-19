@@ -41,8 +41,7 @@ export type AllowCrossOriginEnvelopeOptions = {
 };
 
 export type AllowCrossOriginEnvelope =
-  | boolean
-  | ((options: AllowCrossOriginEnvelopeOptions) => boolean);
+  boolean | ((options: AllowCrossOriginEnvelopeOptions) => boolean);
 
 export type TransportTarget = 'server' | 'browser';
 
@@ -89,8 +88,7 @@ export type TransportResilienceOptions = {
 };
 
 export type IdentityBindingViolationReason =
-  | 'client_override_blocked'
-  | 'client_override_rejected';
+  'client_override_blocked' | 'client_override_rejected';
 
 export type IdentityBindingViolation = {
   requestId: string;
@@ -119,8 +117,7 @@ export type IdentityBindingOptions = {
 };
 
 export type OperationContractViolationReason =
-  | 'missing_schema_hash'
-  | 'missing_operation_version';
+  'missing_schema_hash' | 'missing_operation_version';
 
 export type OperationContractViolation = {
   requestId: string;

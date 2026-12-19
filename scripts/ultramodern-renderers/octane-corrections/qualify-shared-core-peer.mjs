@@ -108,11 +108,11 @@ export function qualifySharedCorePeer({
   const pinned = pinnedAdapterCandidate();
   assert(
     path.isAbsolute(pnpm ?? ''),
-    'NATIVE_RUNTIME_PNPM must name pnpm 12.21.0',
+    'NATIVE_RUNTIME_PNPM must name pnpm 12.30.1',
   );
   assert.equal(
     run(pnpm, ['--version'], work, { encoding: 'utf8', stdio: 'pipe' }).trim(),
-    '12.21.0',
+    '12.30.1',
   );
   const adapterPackage = inspectNpmTarball(adapterBytes).packageJson;
   assertSharedCoreManifest(adapterPackage);

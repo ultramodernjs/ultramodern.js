@@ -5,8 +5,7 @@ type CompressionPluginOptions = NonNullable<
 >;
 
 export type PrecompressCodecOptions =
-  | boolean
-  | Partial<CompressionPluginOptions>;
+  boolean | Partial<CompressionPluginOptions>;
 
 export interface PrecompressConfig {
   /**

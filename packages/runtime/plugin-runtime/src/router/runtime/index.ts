@@ -9,5 +9,19 @@ export const useRouteLoaderData: typeof useRouteData = (routeId: string) => {
   return useRouteData(realRouteId);
 };
 
+export type {
+  MemoryRouteEntry,
+  MemoryRouteProviderProps,
+  MemoryRouterConfig,
+  MemoryRouterOptions,
+  MemoryRouteState,
+  NormalizedMemoryRouterConfig,
+} from './memory';
+export {
+  MemoryRouteProvider,
+  normalizeMemoryRouterConfig,
+  useMemoryRoute,
+} from './memory';
+
 export type { LoaderFunction, LoaderFunctionArgs } from './types';
 export * from './withRouter';

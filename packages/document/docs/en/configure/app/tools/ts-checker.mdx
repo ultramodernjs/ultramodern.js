@@ -16,9 +16,6 @@ const defaultOptions = {
     memoryLimit: 8192,
     // use tsconfig of user project
     configFile: tsconfigPath,
-    // use TypeScript Go checker by default
-    tsgo: true,
-    // use TS-Go native preview of user project
     typescriptPath: require.resolve('typescript/package.json'),
   },
   issue: {
@@ -76,13 +73,13 @@ export default {
 
 > Please refer to [@rsbuild/plugin-type-check](https://github.com/rstackjs/rsbuild-plugin-type-check) for more details.
 
-## TypeScript Go by Default
+## Native type checking
 
-Type checking runs on [TypeScript Go](https://github.com/microsoft/typescript-go) (`tsgo`) by default in this fork. The capability is provided by [`ts-checker-rspack-plugin`](https://github.com/rstackjs/ts-checker-rspack-plugin), which is integrated by [`@rsbuild/plugin-type-check`](https://github.com/rstackjs/rsbuild-plugin-type-check), and reduces type-checking time by about 5-10x.
+UltraModern uses the Rust `tsrs` executable supplied by `@effect/tsgo` for Effect diagnostics. The standard Modern.js builder uses the TypeScript package selected below.
 
-Modern.js uses the native Go compiler from stable `typescript@7.0.2`. It resolves the project's package first, then the builder's declared dependency, and rejects incompatible versions. To install the supported compiler in your project:
+Modern.js uses the native Go compiler from stable `typescript@7.1.2`. It resolves the project's package first, then the builder's declared dependency, and rejects incompatible versions. To install the supported compiler in your project:
 
-<PackageManagerTabs command="install typescript@7.0.2 -D" />
+<PackageManagerTabs command="install typescript@7.1.2 -D" />
 
 The default `typescript.typescriptPath` resolves to the absolute path of `typescript/package.json` for that stable compiler.
 

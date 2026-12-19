@@ -1,6 +1,6 @@
 // @rstest-environment happy-dom
 
-import { createErrorHtml } from '../../src/utils';
+import { createErrorHtml, ErrorDigest, onError } from '../../src/utils';
 
 describe('test utils.error', () => {
   it.each([
@@ -38,3 +38,21 @@ describe('test utils.error', () => {
     },
   );
 });
+
+it.each([undefined, { redactHeaders: [] }])(
+  'omits default sensitive headers from the console fallback with logger %j',
+  logger => {
+    const consoleError = rstest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const request = new Request('http://localhost/', {
+      headers: { authorization: 'sample', 'x-request-id': 'request-1' },
+    });
+
+    onError(ErrorDigest.EINTER, 'test error', undefined, request, logger);
+
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining('req.headers = {"x-request-id":"request-1"}'),
+    );
+  },
+);

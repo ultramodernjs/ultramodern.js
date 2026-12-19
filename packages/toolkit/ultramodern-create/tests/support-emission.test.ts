@@ -38,6 +38,7 @@ import {
   assertRendererDependencies,
   assertWorkspaceRootToolingDependencies,
 } from '../src/ultramodern-workspace/validation/renderer';
+import { EFFECT_VERSION } from '../src/ultramodern-workspace/versions';
 
 // Generation consumes the already-admitted cohort, not the next producer cohort.
 function shippedDescriptor() {
@@ -130,7 +131,7 @@ test.each(['react', 'solid', 'octane', 'none'] as const)(
       assert.deepEqual(readSupportArtifacts(shared), supportArtifacts);
       assert.equal(
         shared.dependencies['@effect/opentelemetry'],
-        supportArtifacts.packages['@effect/opentelemetry'].request,
+        EFFECT_VERSION,
       );
       assert.equal(
         shared.devDependencies['rsbuild-plugin-dts'],
@@ -473,10 +474,7 @@ test.each(['react', 'solid'] as const)(
           supportArtifacts.packages['@tanstack/react-router'].request,
         );
       if (renderer === 'react')
-        assert.equal(
-          dependencies['@effect/opentelemetry'],
-          supportArtifacts.packages['@effect/opentelemetry'].request,
-        );
+        assert.equal(dependencies['@effect/opentelemetry'], EFFECT_VERSION);
     }
     // Installed tooling owns peers even when this app does not compile a BFF.
     const emitted = JSON.parse(JSON.stringify({ root, importer }));
@@ -484,7 +482,9 @@ test.each(['react', 'solid'] as const)(
       for (const manifest of [emitted.root, emitted.importer])
         assert.equal(
           { ...manifest.devDependencies, ...manifest.dependencies }[name],
-          supportArtifacts.packages[name].request,
+          name === '@effect/opentelemetry'
+            ? EFFECT_VERSION
+            : supportArtifacts.packages[name].request,
         );
     }
     // The generator requires the React tooling; its corrected runtime peer
@@ -565,7 +565,7 @@ test('API apps and roots emit the admitted declaration plugin archive', () => {
   );
 });
 
-test('shipped generator selects its admitted OTel correction for an Effect BFF', () => {
+test('shipped generator selects native OpenTelemetry for an Effect BFF', () => {
   // Reads the generator's own checked-in manifest, as generation does.
   const source = resolvePackageSource({
     targetDir: os.tmpdir(),
@@ -582,10 +582,7 @@ test('shipped generator selects its admitted OTel correction for an Effect BFF',
     source,
     createVerticalDescriptor('orders', 4101, { preset: 'api-only' }),
   );
-  assert.equal(
-    dependencies['@effect/opentelemetry'],
-    source.supportArtifacts.packages['@effect/opentelemetry'].request,
-  );
+  assert.equal(dependencies['@effect/opentelemetry'], EFFECT_VERSION);
 });
 
 test('closed support inputs reject missing, mismatched and inactive authority', () => {
@@ -657,8 +654,9 @@ test('Solid runtime peers stable registry Solid, never a support archive', () =>
   );
   const pins = solidProfile.dependencies;
   assert.match(pins['solid-js'], /^\d+\.\d+\.\d+$/u);
-  for (const name of ['@solidjs/web', '@solidjs/signals', '@solidjs/compiler'])
+  for (const name of ['@solidjs/web', '@solidjs/signals'])
     assert.equal(pins[name], pins['solid-js']);
+  assert.equal(pins['@solidjs/compiler'], solidProfile.compiler.version);
   assert.equal(manifest.dependencies['solid-js'], undefined);
   assert.equal(manifest.optionalDependencies?.['solid-js'], undefined);
   assert.equal(manifest.peerDependencies['solid-js'], pins['solid-js']);

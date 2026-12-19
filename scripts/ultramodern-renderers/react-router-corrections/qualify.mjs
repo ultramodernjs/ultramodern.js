@@ -87,7 +87,7 @@ export async function qualifyReactRouter({
       );
   };
   try {
-    assert.equal(run(pnpm, ['--version'], work).trim(), '12.21.0');
+    assert.equal(run(pnpm, ['--version'], work).trim(), '12.30.1');
     const prepared = await prepare({ work, run });
     const source = qualifySource({
       work,

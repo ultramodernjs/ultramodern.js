@@ -8,13 +8,7 @@ import type {
 type HttpMethod = 'GET' | 'POST';
 type OperationKind = 'query' | 'mutation';
 type ContractScope =
-  | 'client'
-  | 'server'
-  | 'workload'
-  | 'tenant'
-  | 'reset'
-  | 'erp'
-  | 'validation';
+  'client' | 'server' | 'workload' | 'tenant' | 'reset' | 'erp' | 'validation';
 
 type QueryKeyId =
   | 'portfolio.bootstrap'

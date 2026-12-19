@@ -9,6 +9,11 @@ trustPolicyIgnoreAfter: 1440
 {{compilerTrustExceptionsYaml}}blockExoticSubdeps: true
 engineStrict: true
 pmOnFail: error
+lockfile:
+  includeResolutionSettings: true
+# UltraModern's postinstall owns the workspace skill directories.
+skills:
+  dirs: []
 verifyDepsBeforeRun: error
 strictDepBuilds: true
 

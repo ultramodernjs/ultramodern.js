@@ -14,8 +14,8 @@ const createManifest = require('../../../packages/toolkit/ultramodern-create/pac
 const shippedSupport = createManifest.ultramodern.supportArtifacts;
 const telemetrySupport = shippedSupport.packages['@effect/opentelemetry'];
 const producerEffectDependencies = {
-  effect: telemetrySupport.version,
-  '@effect/opentelemetry': telemetrySupport.request,
+  effect: '4.2.1',
+  '@effect/opentelemetry': '4.2.1',
   '@effect/tsgo': '0.69.0',
 };
 const producerReactDependencies = {
@@ -995,8 +995,7 @@ test('cohort staging matches the supplied authenticated packed generator for eve
         '@modern-js/bff-effect': 'catalog:ultramodern',
         '@modern-js/runtime-extensions': 'catalog:ultramodern',
         '@modern-js/plugin-bff': 'catalog:ultramodern',
-        '@effect/opentelemetry':
-          support.packages['@effect/opentelemetry'].request,
+        '@effect/opentelemetry': '4.2.1',
       },
     },
   };
@@ -1019,7 +1018,7 @@ test('cohort staging matches the supplied authenticated packed generator for eve
   const options = toolingProducerOptions();
   options.producerEffectDependencies = {
     ...pins.bffEffectDependencies,
-    '@effect/opentelemetry': support.packages['@effect/opentelemetry'].request,
+    '@effect/opentelemetry': '4.2.1',
     '@effect/tsgo': pins.appDevDependencies['@effect/tsgo'],
   };
   options.producerReactDependencies = {
@@ -1059,8 +1058,7 @@ test('cohort staging matches the supplied authenticated packed generator for eve
     );
     const tooling = Object.fromEntries(
       Object.entries(expected).filter(
-        ([name]) =>
-          authored.dependencies?.[name] !== support.packages[name].request,
+        ([name]) => authored.dependencies?.[name] !== expected[name],
       ),
     );
     assert.deepEqual(selected, tooling, relative);
@@ -1308,7 +1306,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
       );
       fs.writeFileSync(
         path.join(workspace, 'pnpm-workspace.yaml'),
-        `minimumReleaseAge: 0\ntrustPolicy: no-downgrade\ntrustPolicyIgnoreAfter: 1440\ntrustPolicyExclude:\n  - tsrs@7.1.0-rc.1\noverrides:\n  'braces@>=3.0.0 <3.0.4': npm:@bleedingdev/braces@3.0.4\n  'sharp@>=0.35.0 <0.35.6': 0.35.6\npackageExtensions:\n  '@rslib/core@1.0.7':\n    peerDependencies:\n      rsbuild-plugin-dts: 1.0.7\n`,
+        `minimumReleaseAge: 0\ntrustPolicy: no-downgrade\ntrustPolicyIgnoreAfter: 1440\ntrustPolicyExclude:\n  - tsrs@7.1.0-rc.3\noverrides:\n  'braces@>=3.0.0 <3.0.4': npm:@bleedingdev/braces@3.0.4\n  'sharp@>=0.35.0 <0.35.6': 0.35.6\npackageExtensions:\n  '@rslib/core@1.0.7':\n    peerDependencies:\n      rsbuild-plugin-dts: 1.0.7\n`,
       );
     },
   });
@@ -1326,7 +1324,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
     },
     trustPolicy: 'no-downgrade',
     trustPolicyIgnoreAfter: 1440,
-    trustPolicyExclude: ['tsrs@7.1.0-rc.1'],
+    trustPolicyExclude: ['tsrs@7.1.0-rc.3'],
   });
   assert.deepEqual(fs.readdirSync(root), []);
   const { stringify: stringifyYaml } = await import('yaml');
@@ -1336,7 +1334,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
     { trustPolicyExclude: ['*'] },
     { trustPolicyExclude: ['tsrs@^0.21.0'] },
     {
-      trustPolicyExclude: ['tsrs@7.1.0-rc.1', 'tsrs@7.1.0-rc.1'],
+      trustPolicyExclude: ['tsrs@7.1.0-rc.3', 'tsrs@7.1.0-rc.3'],
     },
   ]) {
     assert.throws(
@@ -2098,7 +2096,7 @@ for (const needsCompilerTrust of [true, false]) {
       next.publishOrder = Object.values(next.aliases);
       await writeCandidateCreatePackage(root, next, {
         '@effect/tsgo': '0.69.0',
-        ...(needsCompilerTrust ? { tsrs: '7.1.0-rc.1' } : {}),
+        ...(needsCompilerTrust ? { tsrs: '7.1.0-rc.3' } : {}),
       });
       const manifestFile = path.join(root, 'package.json');
       const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
@@ -2111,13 +2109,13 @@ for (const needsCompilerTrust of [true, false]) {
         'unrelated-compiler@9.9.9',
       ];
       const oldCompiler = 'tsrs@0.18.0-ts7.1.0-dev.20260929';
-      const managedExclusions = [oldCompiler, 'tsrs@7.1.0-rc.1'].sort();
+      const managedExclusions = [oldCompiler, 'tsrs@7.1.0-rc.3'].sort();
       // Native pnpm permits unsorted input; the upgraded policy is canonical.
       policy.trustPolicyExclude = [...managedExclusions, ...appExclusions];
       writeCompilerTrustOwnership(root, managedExclusions);
       policy.preferWorkspacePackages = true;
       fs.writeFileSync(policyFile, stringify(policy));
-      const producerTrust = needsCompilerTrust ? ['tsrs@7.1.0-rc.1'] : [];
+      const producerTrust = needsCompilerTrust ? ['tsrs@7.1.0-rc.3'] : [];
       const options = {
         producerEffectDependencies,
         producerReactDependencies,
@@ -2262,7 +2260,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
     );
     const bootstrapCompilers = {
       '@effect/tsgo': '0.69.0',
-      tsrs: '7.1.0-rc.1',
+      tsrs: '7.1.0-rc.3',
       'unrelated-compiler': '9.9.9',
     };
     await writeCandidateCreatePackage(root, next, bootstrapCompilers);
@@ -2274,7 +2272,12 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
         '@effect/opentelemetry',
         '@tanstack/react-router',
         'rsbuild-plugin-dts',
-      ].map(name => [name, supportArtifacts.packages[name].request]),
+      ].map(name => [
+        name,
+        name === '@effect/opentelemetry'
+          ? '4.2.1'
+          : supportArtifacts.packages[name].request,
+      ]),
     );
     const uiFile = path.join(
       root,
@@ -2404,7 +2407,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       pnpmOverrides,
       trustPolicy: 'no-downgrade',
       trustPolicyIgnoreAfter: 1440,
-      trustPolicyExclude: ['tsrs@7.1.0-rc.1'],
+      trustPolicyExclude: ['tsrs@7.1.0-rc.3'],
     };
     const beforeShell = fs.readFileSync(shellManifestFile, 'utf8');
     const workspaceFile = path.join(root, 'pnpm-workspace.yaml');
@@ -2544,7 +2547,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
         react: '19.3.0',
         'react-dom': '19.3.0',
         effect: producerEffectDependencies.effect,
-        '@effect/opentelemetry': hostSupport['@effect/opentelemetry'],
+        '@effect/opentelemetry': 'catalog:',
         '@tanstack/react-router': hostSupport['@tanstack/react-router'],
         '@modern-js/backend-federation-contracts': 'catalog:ultramodern',
       },
@@ -2647,19 +2650,18 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       {},
       { ...producerEffectDependencies, effect: '4.0.0-rc.117' },
       { ...producerEffectDependencies, effect: '4.1.3' },
-      // The support artifact, never a registry version, is the admitted request.
+      // Reject both stale registry pins and the obsolete support archive.
       { ...producerEffectDependencies, '@effect/opentelemetry': '4.1.4' },
       {
         ...producerEffectDependencies,
-        '@effect/opentelemetry': producerEffectDependencies[
-          '@effect/opentelemetry'
-        ].replace('ultramodernjs/ultramodern.js', 'attacker/fork'),
+        '@effect/opentelemetry': telemetrySupport.request.replace(
+          'ultramodernjs/ultramodern.js',
+          'attacker/fork',
+        ),
       },
       {
         ...producerEffectDependencies,
-        '@effect/opentelemetry': producerEffectDependencies[
-          '@effect/opentelemetry'
-        ].replace(
+        '@effect/opentelemetry': telemetrySupport.request.replace(
           shippedSupport.producer.tag,
           `${shippedSupport.producer.tag}0`,
         ),
@@ -2722,10 +2724,10 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       ['tsrs@^0.21.0'],
       ['tsrs@0.18.0-ts7.1.0-dev.20260929'],
       ['unrelated-compiler@9.9.9'],
-      ['@tsrs/linux-x64-gnu@7.1.0-rc.1'],
+      ['@tsrs/linux-x64-gnu@7.1.0-rc.3'],
       ['@effect/tsgo@0.69.0'],
       ['effect@4.1.4'],
-      ['tsrs@7.1.0-rc.1', 'tsrs@7.1.0-rc.1'],
+      ['tsrs@7.1.0-rc.3', 'tsrs@7.1.0-rc.3'],
     ]) {
       assert.throws(
         () =>
@@ -2793,7 +2795,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       next,
       {
         '@effect/tsgo': '0.69.0',
-        tsrs: '7.1.0-rc.1',
+        tsrs: '7.1.0-rc.3',
         'unrelated-compiler': '9.9.9',
       },
       { supportArtifacts: false },

@@ -21,6 +21,6 @@
   },
   "devDependencies": {
     "@modern-js/app-tools": "workspace:*",
-    "@types/node": "^26.6.11"
+    "@types/node": "^26.6.12"
   }
 }

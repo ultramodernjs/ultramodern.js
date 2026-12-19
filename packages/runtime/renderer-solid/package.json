@@ -81,20 +81,20 @@
     "node": ">=26.13.1"
   },
   "dependencies": {
-    "@babel/core": "8.1.5",
+    "@babel/core": "8.1.9",
     "@jridgewell/remapping": "2.3.5",
     "@modern-js/renderer-core": "workspace:*",
-    "@solidjs/signals": "2.0.1",
-    "@solidjs/web": "2.0.1",
+    "@solidjs/signals": "2.0.5",
+    "@solidjs/web": "2.0.5",
     "@tanstack/history": "1.162.5",
     "@types/convert-source-map": "2.0.3",
-    "isbot": "5.2.5"
+    "isbot": "5.2.6"
   },
   "peerDependencies": {
-    "solid-js": "2.0.1",
+    "solid-js": "2.0.5",
     "@modern-js/i18n-runtime-extensions": "workspace:^3.8.3",
-    "@rsbuild/core": "2.3.8",
-    "@solidjs/compiler": "2.0.1",
+    "@rsbuild/core": "2.3.10",
+    "@solidjs/compiler": "2.0.4",
     "i18next": ">=25.7.4",
     "@tanstack/router-core": "1.171.39"
   },
@@ -113,14 +113,14 @@
     }
   },
   "devDependencies": {
-    "solid-js": "2.0.1",
+    "solid-js": "2.0.5",
     "@modern-js/i18n-runtime-extensions": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rsbuild/core": "2.3.8",
-    "@rslib/core": "1.1.1",
+    "@rsbuild/core": "2.3.10",
+    "@rslib/core": "1.1.3",
     "@scripts/rstest-config": "workspace:*",
-    "@solidjs/compiler": "2.0.1",
-    "@types/node": "^26.6.11",
+    "@solidjs/compiler": "2.0.4",
+    "@types/node": "^26.6.12",
     "@tanstack/router-core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz"
   },
   "sideEffects": false,

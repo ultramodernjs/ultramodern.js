@@ -26,7 +26,7 @@ import { createSolidConsumerObserver } from './generated-observer.mjs';
 import { createRequestDiagnostics } from './generated-request-diagnostics.mjs';
 import { createAdmissionProcessScope } from './processes.mjs';
 
-const target = '2.0.1';
+const target = name => (name === '@solidjs/compiler' ? '2.0.4' : '2.0.5');
 const sourceExtensions = /\.[cm]?tsx?$/u;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -184,7 +184,7 @@ async function installedTuple(appRoot, cohort) {
     ],
     packageIdentities: Object.fromEntries(
       ['solid-js', '@solidjs/web', '@solidjs/signals', '@solidjs/compiler'].map(
-        name => [name, { name, version: target }],
+        name => [name, { name, version: target(name) }],
       ),
     ),
   });
@@ -206,7 +206,7 @@ async function installedTuple(appRoot, cohort) {
       if (manifest?.name === name) {
         assert.equal(
           manifest.version,
-          target,
+          target(name),
           `Solid consumer tuple drift: ${name}`,
         );
         tuple[name] = manifest.version;
@@ -241,7 +241,16 @@ async function installedTuple(appRoot, cohort) {
   const typescript = JSON.parse(
     await fs.readFile(requireApp.resolve('typescript/package.json'), 'utf8'),
   );
-  assert.equal(typescript.version, '7.0.2', 'Native TypeScript host drift');
+  assert.equal(
+    typescript.version,
+    JSON.parse(
+      await fs.readFile(
+        new URL('../../../package.json', import.meta.url),
+        'utf8',
+      ),
+    ).devDependencies.typescript,
+    'Native TypeScript host drift',
+  );
   tuple.typescript = typescript.version;
   const solid = createRequire(requireApp.resolve('solid-js'));
   const web = createRequire(requireApp.resolve('@solidjs/web'));
@@ -281,7 +290,7 @@ async function installedTuple(appRoot, cohort) {
         if (manifest?.name === name.split('/')[0]) {
           assert.equal(
             manifest.version,
-            name === 'seroval' ? '1.8.5' : '1.8.1',
+            name === 'seroval' ? '1.9.4' : '1.9.1',
             `Solid native serializer drift: ${name}`,
           );
           tuple[manifest.name] = manifest.version;
@@ -539,12 +548,12 @@ export async function checkGeneratedSolidBrowser({
       'Solid hydration replaced exact server nodes',
     );
     traffic.phase('action');
-    await page.locator('input[name="name"]').fill('Solid 2.0.1 acceptance');
+    await page.locator('input[name="name"]').fill('Solid 2.0.5 acceptance');
     await page.locator('[data-testid="native-submit"]').click();
     await page.waitForFunction(() =>
       document
         .querySelector('[data-testid="native-action-value"]')
-        ?.textContent.includes('Solid 2.0.1 acceptance'),
+        ?.textContent.includes('Solid 2.0.5 acceptance'),
     );
     const requests = documentRequests.length;
     traffic.phase('about navigation');

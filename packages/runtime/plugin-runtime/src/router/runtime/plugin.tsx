@@ -12,6 +12,7 @@ import type { RouterSubscriber } from '@modern-js/runtime-utils/router';
 import {
   createBrowserRouter,
   createHashRouter,
+  createMemoryRouter,
   createRoutesFromElements,
   type RouteObject,
   RouterProvider,
@@ -28,11 +29,23 @@ import * as React from 'react';
 import { useContext, useEffect, useRef } from 'react';
 import type { RuntimePlugin } from '../../common';
 import type { TInternalRuntimeContext } from '../../core/context/runtime';
+import { setResourceStageRoutes } from '../../core/resources/bridge';
 import type { RouterExtendsHooks, RouterLifecycleContext } from './hooks';
 import { routerProviderRegistryHooks } from './hooks';
+import {
+  ActiveMemoryRouteContext,
+  MemoryRouteContext,
+  type MemoryRouteState,
+  normalizeMemoryRouterConfig,
+} from './memory';
 import { Link as PrefetchLink } from './PrefetchLink';
 import { createClientRouterFromPayload } from './rsc-router';
-import type { ModernRoute, RouterConfig, Routes } from './types';
+import type {
+  MemoryRouterConfig,
+  ModernRoute,
+  RouterConfig,
+  Routes,
+} from './types';
 import {
   createRouteObjectsFromConfig,
   deserializeErrors,
@@ -69,11 +82,13 @@ interface UseRouterCreationOptions {
   cache: WeakMap<TInternalRuntimeContext, RouterCreationResult>;
   createRoutes?: RouterConfig['createRoutes'];
   supportHtml5History: boolean;
+  memory?: MemoryRouterConfig;
   selectBasePath: (pathname: string) => string;
   basename: string;
 }
 
 type RouterCreationResult = {
+  memoryState: MemoryRouteState;
   router: RouterProviderProps['router'];
   routes: RouteObject[];
 };
@@ -94,7 +109,15 @@ export const routerPlugin = (
       api.onBeforeRender((context: TInternalRuntimeContext) => {
         // In some scenarios, the initial pathname and the current pathname do not match.
         // We add a configuration to support the page to reload.
-        if (window._SSR_DATA && userConfig.unstable_reloadOnURLMismatch) {
+        const merged = merge(
+          api.getRuntimeConfig().router || {},
+          userConfig,
+        ) as RouterConfig;
+        if (
+          !(context._internalMemoryRoute ?? merged.memory) &&
+          window._SSR_DATA &&
+          userConfig.unstable_reloadOnURLMismatch
+        ) {
           const { ssrContext } = context;
           const currentPathname = normalizePathname(window.location.pathname);
           const initialPathname =
@@ -137,6 +160,7 @@ export const routerPlugin = (
         const {
           serverBase = [],
           supportHtml5History = true,
+          memory,
           basename = '',
           routesConfig,
           createRoutes,
@@ -187,12 +211,22 @@ export const routerPlugin = (
               cache: routerCache,
               createRoutes,
               supportHtml5History,
+              memory,
               selectBasePath,
               basename,
             },
           );
 
-          const { router, routes } = routerResult;
+          const { router, routes, memoryState } = routerResult;
+          useEffect(() => {
+            if (!process.env.MODERN_RESOURCE_STAGES) return;
+            const update = () =>
+              setResourceStageRoutes(
+                router.state.matches.map(match => match.route.id),
+              );
+            update();
+            return router.subscribe(update);
+          }, [router]);
 
           routesContainer.current = routes;
 
@@ -202,11 +236,11 @@ export const routerPlugin = (
           // According to react [useId generation algorithm](https://github.com/facebook/react/pull/22644), `useId` will generate id with the react node react struct.
           // To void hydration failed, we must guarantee that the node tree when browser hydrate must have same struct with node tree when ssr render.
           const routerContent = (
-            <>
+            <ActiveMemoryRouteContext.Provider value={memoryState}>
               <RouterProvider router={router} useTransitions={useTransitions} />
               <EmptyComponent />
               <EmptyComponent />
-            </>
+            </ActiveMemoryRouteContext.Provider>
           );
 
           return App ? <App>{routerContent}</App> : routerContent;
@@ -246,19 +280,42 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
     cache,
     createRoutes,
     supportHtml5History,
+    memory,
     selectBasePath,
     basename,
   } = options;
   const runtimeContext = useContext(InternalRuntimeContext);
 
   const baseUrl = selectBasePath(location.pathname).replace(/^\/*/, '/');
-  const _basename =
+  const memoryRouteContext = useContext(MemoryRouteContext);
+  const memoryInput: MemoryRouterConfig | undefined =
+    props?.memoryRoute ??
+    memoryRouteContext ??
+    runtimeContext._internalMemoryRoute ??
+    memory;
+  const defaultBasename =
     baseUrl === '/'
       ? urlJoin(
           baseUrl,
           runtimeContext._internalRouterBaseName || basename || '',
         )
       : baseUrl;
+
+  const currentBrowserPath = `${location.pathname}${location.search}${location.hash}`;
+  const normalizedMemory = normalizeMemoryRouterConfig(
+    memoryInput,
+    currentBrowserPath,
+    defaultBasename,
+  );
+  const _basename = normalizedMemory?.basename ?? defaultBasename;
+  const memoryState: MemoryRouteState = normalizedMemory
+    ? {
+        enabled: true,
+        initialEntries: normalizedMemory.initialEntries,
+        initialIndex: normalizedMemory.initialIndex,
+        basename: _basename,
+      }
+    : { enabled: false };
 
   const { unstable_getBlockNavState: getBlockNavState } = runtimeContext;
   // Keep the compile-time flag inline at every RSC branch so Rspack can prune
@@ -282,7 +339,7 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
 
   // Creation and publication share the runtime provider's lifetime.
   const result = useRef<RouterCreationResult | null>(
-    cache.get(runtimeContext) ?? null,
+    normalizedMemory ? null : (cache.get(runtimeContext) ?? null),
   );
   if (result.current === null) {
     if (hydrationData?.errors) {
@@ -337,8 +394,9 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
         result.current = {
           router,
           routes: router.routes || [],
+          memoryState,
         };
-        cache.set(runtimeContext, result.current);
+        if (!normalizedMemory) cache.set(runtimeContext, result.current);
         return result.current;
       } catch (e) {
         console.error('Failed to create router from RSC payload:', e);
@@ -356,15 +414,22 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
     };
     hooks.onBeforeCreateRouter.call(routerLifecycleContext);
 
-    const router = supportHtml5History
-      ? createBrowserRouter(modifiedRoutes, {
+    const router = normalizedMemory
+      ? createMemoryRouter(modifiedRoutes, {
+          initialEntries: normalizedMemory.initialEntries,
+          initialIndex: normalizedMemory.initialIndex,
           basename: _basename,
           hydrationData,
         })
-      : createHashRouter(modifiedRoutes, {
-          basename: _basename,
-          hydrationData,
-        });
+      : supportHtml5History
+        ? createBrowserRouter(modifiedRoutes, {
+            basename: _basename,
+            hydrationData,
+          })
+        : createHashRouter(modifiedRoutes, {
+            basename: _basename,
+            hydrationData,
+          });
     hooks.onAfterCreateRouter.call({
       ...routerLifecycleContext,
       router,
@@ -401,8 +466,9 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
     result.current = {
       router,
       routes: modifiedRoutes,
+      memoryState,
     };
-    cache.set(runtimeContext, result.current);
+    if (!normalizedMemory) cache.set(runtimeContext, result.current);
   }
   return result.current;
 }

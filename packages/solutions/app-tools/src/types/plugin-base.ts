@@ -227,4 +227,6 @@ export interface AppToolsExtendContextBase<Extends extends CLIPluginExtends> {
    * @private
    */
   eagerRouteComponentFilesByEntry?: EagerRouteComponentFilesByEntry;
+  /** Structured-cloneable planning results, keyed by the contributing plugin. */
+  buildWorkerData?: Record<string, unknown>;
 }

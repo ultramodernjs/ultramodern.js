@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import type * as ts from '@typescript/native/unstable/ast';
-import type { API, Snapshot } from '@typescript/native/unstable/sync';
+import type * as ts from '@typescript/native/ast';
+import type { API, Snapshot } from '@typescript/native/sync';
 import { hasNativeAppGeneration } from '../renderer-generations';
 import {
   getRendererGenerationProfile,
@@ -31,13 +31,11 @@ export function assertCompilerArchitecture(
   // from its package root; npm invocation environment and repository paths cannot
   // silently substitute another compiler.
   const workspaceRequire = createRequire(path.join(root, 'package.json'));
-  let typescript!: typeof import('@typescript/native/unstable/ast');
-  let typescriptApi:
-    | typeof import('@typescript/native/unstable/sync')
-    | undefined;
+  let typescript!: typeof import('@typescript/native/ast');
+  let typescriptApi: typeof import('@typescript/native/sync') | undefined;
   try {
-    typescript = workspaceRequire('@typescript/native/unstable/ast');
-    typescriptApi = workspaceRequire('@typescript/native/unstable/sync');
+    typescript = workspaceRequire('@typescript/native/ast');
+    typescriptApi = workspaceRequire('@typescript/native/sync');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND')
       throw error;
@@ -101,7 +99,7 @@ export function assertCompilerArchitecture(
         return;
       }
       compiler = new typescriptApi.API({ cwd: root });
-      compilerSnapshot = compiler.updateSnapshot({
+      compilerSnapshot = compiler.createSnapshot({
         openFiles: [...absolutePaths],
       });
     };

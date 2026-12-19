@@ -551,10 +551,7 @@ const releaseArtifact = (
 });
 
 type ReleaseIdentityCarrierSurface =
-  | 'apiBackend'
-  | 'backendFederation'
-  | 'ssr'
-  | 'uiClient';
+  'apiBackend' | 'backendFederation' | 'ssr' | 'uiClient';
 
 type ReleaseIdentityCarrierPaths = Partial<
   Record<ReleaseIdentityCarrierSurface, string[]>

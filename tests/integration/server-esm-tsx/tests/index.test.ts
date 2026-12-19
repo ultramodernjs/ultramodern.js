@@ -19,7 +19,8 @@ const serverDistDir = path.join(appDir, 'dist', 'server');
 describe('custom server under native esm', () => {
   beforeAll(async () => {
     await fse.remove(path.join(appDir, 'dist'));
-    await modernBuild(appDir);
+    const result = await modernBuild(appDir);
+    expect(result.code, `${result.stdout}\n${result.stderr}`).toBe(0);
   });
 
   afterAll(async () => {

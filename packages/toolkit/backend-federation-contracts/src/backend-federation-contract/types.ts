@@ -43,8 +43,7 @@ export type UltramodernBuildApiSurface = UltramodernBuildDeliveryUnit & {
 };
 
 export type UltramodernBuildSurface =
-  | UltramodernBuildUiSurface
-  | UltramodernBuildApiSurface;
+  UltramodernBuildUiSurface | UltramodernBuildApiSurface;
 
 export type CreateUltramodernBuildArtifactOptions = {
   ui?: {

@@ -57,11 +57,11 @@ describe('getTsgoBinPath', () => {
     await fs.remove(tmpDir);
   });
 
-  it('prefers the app-local stable TypeScript 7.0.2 compiler', async () => {
+  it('prefers the app-local stable TypeScript 7.1.2 compiler', async () => {
     const pkgDir = path.join(tmpDir, 'node_modules/typescript');
     await fs.outputJSON(path.join(pkgDir, 'package.json'), {
       name: 'typescript',
-      version: '7.0.2',
+      version: '7.1.2',
       exports: { './package.json': './package.json' },
       bin: { tsc: './bin/tsc' },
     });
@@ -76,14 +76,14 @@ describe('getTsgoBinPath', () => {
       const pkgDir = path.join(tmpDir, 'node_modules', name);
       await fs.outputJSON(path.join(pkgDir, 'package.json'), {
         name: 'typescript',
-        version: '7.0.2',
+        version: '7.1.2',
         exports: { './package.json': './package.json' },
         bin: { tsc: './bin/tsc' },
       });
       await fs.outputFile(path.join(pkgDir, 'bin/tsc'), '// stub\n');
 
       expect(() => getTsgoBinPath(tmpDir, [tmpDir])).toThrow(
-        'Please install "typescript@7.0.2"',
+        'Please install "typescript@7.1.2"',
       );
     },
   );
@@ -110,7 +110,7 @@ describe('getTsgoBinPath', () => {
       await fs.outputFile(path.join(pkgDir, 'bin/tsc'), '// stub\n');
 
       expect(() => getTsgoBinPath(tmpDir)).toThrow(
-        `requires typescript@7.0.2; found typescript@${version}`,
+        `requires typescript@7.1.2; found typescript@${version}`,
       );
     },
   );
@@ -119,7 +119,7 @@ describe('getTsgoBinPath', () => {
     const pkgDir = path.join(tmpDir, 'node_modules/typescript');
     await fs.outputJSON(path.join(pkgDir, 'package.json'), {
       name: 'typescript',
-      version: '7.0.2',
+      version: '7.1.2',
       bin: { tsgo: './bin/tsgo.js' },
     });
     await fs.outputFile(path.join(pkgDir, 'bin/tsgo.js'), '// stub\n');
@@ -131,7 +131,7 @@ describe('getTsgoBinPath', () => {
     const pkgDir = path.join(tmpDir, 'node_modules/typescript');
     await fs.outputJSON(path.join(pkgDir, 'package.json'), {
       name: 'typescript',
-      version: '7.0.2',
+      version: '7.1.2',
       bin: { tsc: './bin/tsc' },
     });
 
@@ -142,7 +142,7 @@ describe('getTsgoBinPath', () => {
     const pkgDir = path.join(tmpDir, 'node_modules/typescript');
     await fs.outputJSON(path.join(pkgDir, 'package.json'), {
       name: 'typescript',
-      version: '7.0.2',
+      version: '7.1.2',
       bin: { tsc: '../../outside-tsc' },
     });
     await fs.outputFile(path.join(tmpDir, 'outside-tsc'), '// stub\n');
@@ -152,7 +152,7 @@ describe('getTsgoBinPath', () => {
 
   it('throws an actionable error when the stable compiler cannot be resolved', () => {
     expect(() => getTsgoBinPath(tmpDir, [tmpDir])).toThrow(
-      'Please install "typescript@7.0.2"',
+      'Please install "typescript@7.1.2"',
     );
   });
 });

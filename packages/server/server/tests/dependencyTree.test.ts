@@ -42,7 +42,7 @@ describe('DependencyTree', () => {
       'src/index.d.ts',
       'server.log',
     ].map(filename => path.join(root, filename));
-    const tree = new DependencyTree();
+    const tree = new DependencyTree(root, path.join(root, 'mock'));
     tree.update(
       Object.fromEntries(
         filenames.map(filename => [filename, createModule(filename)]),

@@ -99,6 +99,23 @@ export async function generateRoutesForEntry(
   return routes;
 }
 
+function warnStandaloneClientData(
+  routes: RouteLegacy[] | (NestedRouteForCli | PageRoute)[],
+) {
+  for (const route of routes) {
+    if ('type' in route && route.type === 'nested') {
+      if (route.clientData && !route.data && !route.loader) {
+        logger.warn(
+          `Route "${route.id ?? route.path ?? ''}" has client loader "${route.clientData}" without a matching ".data.*" or ".loader.*" file, so it will be ignored.`,
+        );
+      }
+      if (route.children) {
+        warnStandaloneClientData(route.children);
+      }
+    }
+  }
+}
+
 export const generateCode = async (
   appContext: AppToolsContext,
   config: AppNormalizedConfig,
@@ -219,6 +236,8 @@ export const generateCode = async (
           | PageRoute
         )[];
 
+        warnStandaloneClientData(routes);
+
         // Collect route component files from the FINAL routes (after every
         // `modifyFileSystemRoutes` consumer ran), so the SSR builder plugin can
         // force route component chunks eager under lazy compilation. Collecting
@@ -281,6 +300,7 @@ export const generateCode = async (
 
             const code = templates.routesForServer({
               routesForServerLoaderMatches,
+              ssg: isSSGEntry(config, entryName, entrypoints),
             });
 
             await fs.ensureFile(routesServerFile);

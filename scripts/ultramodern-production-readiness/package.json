@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "dependencies": {
-    "@babel/core": "8.1.5",
+    "@babel/core": "8.1.9",
     "happy-dom": "^21.0.4"
   }
 }

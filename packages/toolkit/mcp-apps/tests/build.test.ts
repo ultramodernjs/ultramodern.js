@@ -320,22 +320,10 @@ describe('findMfManifest', () => {
 });
 
 describe('view entry names', () => {
-  it('includes a readable label and stable name hash', () => {
-    expect(viewEntryName('local')).toBe('mcp-ui-local-25bf8e1a2393');
-    expect(viewEntryName('Order / Detail')).toMatch(
-      /^mcp-ui-order-detail-[a-f0-9]{12}$/,
-    );
-    expect(viewEntryName('Order / Detail')).not.toBe(
-      viewEntryName('order-detail'),
-    );
-  });
-  it('keeps filenames safe and bounded for arbitrary view names', () => {
-    expect(viewEntryName('../../订单 ?')).toMatch(/^mcp-ui-view-[a-f0-9]{12}$/);
-    expect(viewEntryName('A'.repeat(200))).toMatch(
-      /^mcp-ui-a{48}-[a-f0-9]{12}$/,
-    );
-    expect(viewEntryName('A'.repeat(200))).not.toBe(
-      viewEntryName('A'.repeat(201)),
-    );
+  it('produces readable, bounded entry names', () => {
+    expect(viewEntryName('local')).toBe('mcp-ui-local');
+    expect(viewEntryName('Order / Detail')).toBe('mcp-ui-order-detail');
+    expect(() => viewEntryName('../../订单 ?')).toThrow('must normalize');
+    expect(() => viewEntryName('A'.repeat(49))).toThrow('must normalize');
   });
 });

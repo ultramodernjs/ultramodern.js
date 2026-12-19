@@ -40,8 +40,8 @@ function fixture() {
   );
   packages.set('/octane-router:@tanstack/history', octaneHistory);
   for (const name of ['solid-js', '@solidjs/web', '@solidjs/signals'])
-    add('/solid-adapter', name, `/native/${name}`, '2.0.1');
-  add('/app', '@solidjs/compiler', '/compiler', '2.0.1');
+    add('/solid-adapter', name, `/native/${name}`, '2.0.5');
+  add('/app', '@solidjs/compiler', '/compiler', '2.0.4');
   packages.set(
     '/native/@solidjs/web:solid-js',
     packages.get('/solid-adapter:solid-js'),
@@ -55,7 +55,7 @@ function fixture() {
       '/native/solid-js',
       name,
       `/native/${name}`,
-      name === 'seroval' ? '1.8.5' : '1.8.1',
+      name === 'seroval' ? '1.9.4' : '1.9.1',
     );
     packages.set(`/native/@solidjs/web:${name}`, item);
   }
@@ -83,16 +83,16 @@ function fixture() {
   return { packages, expected, check };
 }
 
-test('accepts the exact stable Solid 2.0.1 native graph and separate Octane router graph', () => {
+test('accepts the exact stable Solid 2.0.5 native graph and separate Octane router graph', () => {
   const { check } = fixture();
-  assert.equal(check('solid').solid, '2.0.1');
-  assert.equal(check('solid').nativeSerializer, '1.8.5');
-  assert.equal(check('solid').nativeSerializerPlugins, '1.8.1');
+  assert.equal(check('solid').solid, '2.0.5');
+  assert.equal(check('solid').nativeSerializer, '1.9.4');
+  assert.equal(check('solid').nativeSerializerPlugins, '1.9.1');
   assert.equal(check('octane').routerCore.version, '1.171.34');
 });
 
 for (const version of ['1.9.17', '2.0.0-rc.13', '2.0.0-rc.15', '2.0.0-rc.22'])
-  test(`rejects Solid ${version} as stable 2.0.1 acceptance`, () => {
+  test(`rejects Solid ${version} as stable 2.0.5 acceptance`, () => {
     const { packages, check } = fixture();
     packages.get('/solid-adapter:solid-js').manifest.version = version;
     assert.throws(() => check('solid'), /solid-js package version/);
@@ -105,7 +105,7 @@ for (const name of ['@solidjs/web', '@solidjs/signals'])
     assert.throws(() => check('solid'), /package version/);
   });
 
-test('requires the generated app compiler to be stable 2.0.1', () => {
+test('requires the generated app compiler to be stable 2.0.4', () => {
   const { packages, check } = fixture();
   packages.get('/app:@solidjs/compiler').manifest.version = '2.0.0-rc.22';
   assert.throws(() => check('solid'), /@solidjs\/compiler package version/);
@@ -119,7 +119,7 @@ for (const name of ['seroval', 'seroval-plugins'])
   });
 
 for (const version of ['1.8.0', '1.8.2'])
-  test(`rejects native serializer plugins ${version} outside the accepted 1.8.1 tuple`, () => {
+  test(`rejects native serializer plugins ${version} outside the accepted 1.9.1 tuple`, () => {
     const { packages, check } = fixture();
     packages.get('/native/solid-js:seroval-plugins').manifest.version = version;
     assert.throws(() => check('solid'), /seroval-plugins package version/);
@@ -230,7 +230,7 @@ for (const variant of ['accepted', 'obsolete', 'drifted', 'split'])
         'package.json',
       );
       if (variant === 'accepted') {
-        assert.equal(check().nativeSerializerPlugins, '1.8.1');
+        assert.equal(check().nativeSerializerPlugins, '1.9.1');
         return;
       }
       if (variant === 'obsolete' || variant === 'drifted') {
@@ -246,7 +246,7 @@ for (const variant of ['accepted', 'obsolete', 'drifted', 'split'])
       }
       const accepted = JSON.stringify({
         name: 'seroval-plugins',
-        version: '1.8.1',
+        version: '1.9.1',
       });
       const duplicate = local('/duplicate-plugins');
       fs.mkdirSync(duplicate);

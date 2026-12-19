@@ -1,10 +1,12 @@
-import nodePath from 'node:path';
-import * as minimatch from 'minimatch';
+import path from 'node:path';
+import { Minimatch } from 'minimatch';
+
+const hiddenDirectory = '**/.*/**';
 
 export const defaultIgnores = [
   '**/coverage/**',
   '**/node_modules/**',
-  '**/.*/**',
+  hiddenDirectory,
   '**/*.d.ts',
   '**/*.log',
 ];
@@ -28,13 +30,27 @@ export interface TreeNode {
 export class DependencyTree {
   private readonly tree: Map<string, TreeNode>;
 
-  private readonly ignore: minimatch.Minimatch[];
+  // Compiled once. `update()` tests every path of `require.cache` against
+  // these rules, and compiling a glob costs far more than matching it.
+  private readonly ignore: Minimatch[];
 
-  constructor() {
+  private readonly mockPathFromCommonRoot: string;
+
+  private readonly appRoot: string;
+  private readonly mockRoot: string;
+  constructor(appRoot: string, mockRoot: string) {
+    this.appRoot = appRoot;
+    this.mockRoot = mockRoot;
     this.tree = new Map<string, TreeNode>();
     this.ignore = defaultIgnores.map(
-      rule => new minimatch.Minimatch(rule, { dot: true }),
+      rule => new Minimatch(rule, { dot: true }),
     );
+    // Only discard the climb out of the app: ../.private/mocks stays .private/mocks.
+    this.mockPathFromCommonRoot = path
+      .relative(appRoot, mockRoot)
+      .split(path.sep)
+      .filter(part => part !== '..')
+      .join(path.sep);
   }
 
   public getNode(path: string) {
@@ -66,33 +82,62 @@ export class DependencyTree {
       const { parent } = treeNode.module;
       const { children } = treeNode.module;
 
-      if (parent) {
-        const parentTreeNode = this.tree.get(parent.filename);
+      if (parent && !this.shouldIgnore(parent.filename)) {
+        const parentTreeNode = this.tree.get(parent.filename)!;
         if (parentTreeNode) {
           treeNode.parent.add(parentTreeNode);
         }
       }
 
       children?.forEach(child => {
-        const childTreeNode = this.tree.get(child.filename);
-        if (childTreeNode) {
-          treeNode.children.add(childTreeNode);
-          childTreeNode.parent.add(treeNode);
+        if (!this.shouldIgnore(child.filename)) {
+          const childTreeNode = this.tree.get(child.filename)!;
+          if (childTreeNode) {
+            treeNode.children.add(childTreeNode);
+            childTreeNode.parent.add(treeNode);
+          }
         }
       });
     }
   }
 
-  private shouldIgnore(path: string): boolean {
-    const relativePath =
-      path && nodePath.isAbsolute(path)
-        ? nodePath.relative(process.cwd(), path)
-        : path;
-    // Globstars cannot match ".." segments in paths outside the working directory.
-    const matchPath =
-      relativePath === '..' || relativePath.startsWith(`..${nodePath.sep}`)
-        ? path
-        : relativePath;
-    return !matchPath || this.ignore.some(rule => rule.match(matchPath));
+  private shouldIgnore(filename: string): boolean {
+    return (
+      !filename ||
+      this.ignore.some(rule => {
+        const candidate =
+          rule.pattern === hiddenDirectory
+            ? this.pathForHiddenDirectoryRule(filename)
+            : filename;
+        return rule.match(candidate);
+      })
+    );
+  }
+
+  private pathForHiddenDirectoryRule(filename: string): string {
+    if (isPathInsideDirectory(filename, this.appRoot)) {
+      return path.relative(this.appRoot, filename);
+    }
+    if (isPathInsideDirectory(filename, this.mockRoot)) {
+      return path.join(
+        this.mockPathFromCommonRoot,
+        path.relative(this.mockRoot, filename),
+      );
+    }
+    return filename;
   }
 }
+
+export const isPathInsideDirectory = (
+  filepath: string,
+  directory: string,
+): boolean => {
+  const relativePath = path.relative(directory, path.resolve(filepath));
+
+  return (
+    relativePath === '' ||
+    (relativePath !== '..' &&
+      !relativePath.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relativePath))
+  );
+};

@@ -336,8 +336,7 @@ export interface NativeComponentApplication {
 }
 
 export type NativeApplicationModule =
-  | NativeRoutedApplication
-  | NativeComponentApplication;
+  NativeRoutedApplication | NativeComponentApplication;
 
 export function isRoutedApplication(
   application: NativeApplicationModule,

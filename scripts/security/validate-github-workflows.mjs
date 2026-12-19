@@ -1140,7 +1140,6 @@ const bleedingdevGuardedPermissionScopes = Object.freeze([
 // cannot be smuggled between the acceptance, publish, outcome, and record gates.
 const bleedingdevPublishJobs = Object.freeze([
   'accept-release',
-  'effect-compiler-payload',
   'integration',
   'prepare-release',
   'prepare-sidecars',
@@ -1163,17 +1162,10 @@ const bleedingdevPublishJobs = Object.freeze([
 // validated dispatch; nothing reaches npm, and no dry run is green, without
 // the registry reconciliation and the Tractor rehearsal.
 const bleedingdevRequiredNeeds = Object.freeze({
-  'select-integration-evidence': [
-    'publish-security',
-    'effect-compiler-payload',
-  ],
-  integration: [
-    'publish-security',
-    'effect-compiler-payload',
-    'select-integration-evidence',
-  ],
-  'qualify-source-compute': ['publish-security', 'effect-compiler-payload'],
-  'prepare-release': ['publish-security', 'effect-compiler-payload'],
+  'select-integration-evidence': ['publish-security'],
+  integration: ['publish-security', 'select-integration-evidence'],
+  'qualify-source-compute': ['publish-security'],
+  'prepare-release': ['publish-security'],
   publish: [
     'publish-security',
     'select-integration-evidence',
@@ -1221,7 +1213,6 @@ const elevatedPermissionScopes = (permissions, scopes) =>
 // OIDC job has skipped prerequisites in either mode, so its status checks must
 // remain explicit instead of inheriting GitHub's implicit success().
 const bleedingdevCohortJobs = Object.freeze([
-  'effect-compiler-payload',
   'select-integration-evidence',
   'integration',
   'qualify-source-compute',
@@ -2066,12 +2057,11 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
     qualificationNeeds.length !== 3 ||
     !qualificationNeeds.includes('qualify-source-compute') ||
     !qualificationNeeds.includes('select-integration-evidence') ||
-    computeNeeds.length !== 2 ||
-    !computeNeeds.includes('effect-compiler-payload') ||
+    computeNeeds.length !== 1 ||
     !computeNeeds.includes('publish-security')
   ) {
     errors.push(
-      `${relativePath} qualify-source must join integration, its evidence selection and compiler-dependent qualify-source-compute before issuing a receipt`,
+      `${relativePath} qualify-source must join integration, its evidence selection and qualify-source-compute before issuing a receipt`,
     );
   }
   const selector = jobs['select-integration-evidence'];
@@ -2201,7 +2191,6 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
   };
   const qualificationResults = {
     'publish-security': 'success',
-    'effect-compiler-payload': 'success',
     'select-integration-evidence': integrationRunResult,
     integration: 'success',
     'qualify-source-compute': 'success',
@@ -3448,13 +3437,7 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
       fail('must select the exact active Octane cohort at dispatch');
   }
   const jobs = workflow.jobs ?? {};
-  const payloadId = 'effect-compiler-payload';
-  const expectedJobs = [
-    'produce',
-    'qualify',
-    writer,
-    ...(support ? [payloadId] : []),
-  ];
+  const expectedJobs = ['produce', 'qualify', writer];
   if (!sameKeys(jobs, expectedJobs))
     fail(
       support
@@ -3465,20 +3448,9 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
     "github.repository == 'ultramodernjs/ultramodern.js' && github.repository_id == '1151231350' && github.ref == 'refs/heads/main-ultramodern' && github.actor == 'BleedingDev' && github.triggering_actor == 'BleedingDev'";
   if (String(jobs.produce?.if).replace(/\s+/gu, ' ').trim() !== guard)
     fail('must restrict production to the canonical branch and release actor');
-  const payload = jobs[payloadId];
-  if (
-    support &&
-    (!sameKeys(payload, ['if', 'uses']) ||
-      String(payload.if).replace(/\s+/gu, ' ').trim() !== guard ||
-      payload.uses !== './.github/workflows/effect-compiler-payload.yml')
-  )
-    fail(
-      'must call only the local owned compiler producer under the release actor guard',
-    );
-  const payloadNeeds = support ? [payloadId] : [];
   for (const [id, expectedNeeds, phase] of [
-    ['produce', payloadNeeds, 'produce'],
-    ['qualify', [...payloadNeeds, 'produce'], 'qualify'],
+    ['produce', [], 'produce'],
+    ['qualify', ['produce'], 'qualify'],
     [writer, ['produce', 'qualify'], 'publish'],
   ]) {
     const job = jobs[id];
@@ -3521,13 +3493,13 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
                     'export SUPPORT_REACT_CORE_ARCHIVE',
                   ]
                 : []),
-              'SUPPORT_PNPM_BINARY="$(mise which pnpm --tool pnpm@12.21.0)"',
+              'SUPPORT_PNPM_BINARY="$(mise which pnpm --tool pnpm@12.30.1)"',
               'export SUPPORT_PNPM_BINARY',
               'mise exec node@26.13.1 -- ',
             ].join('\n')
           : [
               'NATIVE_ROUTER_PNPM="$(mise which pnpm --tool pnpm@11.21.0)"',
-              'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.21.0)"',
+              'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.30.1)"',
               'export NATIVE_ROUTER_PNPM NATIVE_RUNTIME_PNPM',
               'mise exec node@26.13.1 -- ',
             ].join('\n');
@@ -3565,36 +3537,6 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
           'publish must scope the GitHub token to the exact trunk gate and publisher step',
         );
     }
-    if (support && id !== writer) {
-      const inputPath = '.modern/effect-compiler-input';
-      const artifactName = 'effect-compiler-payload-${{ github.sha }}';
-      const download = (job.steps ?? []).filter(
-        step =>
-          actionMatches(step, 'actions/download-artifact') &&
-          (step.with?.name === artifactName || step.with?.path === inputPath),
-      );
-      const stageScript =
-        'scripts/ultramodern-publish/stage-effect-compiler-payload.mjs';
-      const stage = (job.steps ?? []).filter(step =>
-        String(step.run ?? '').includes(stageScript),
-      );
-      if (
-        download.length !== 1 ||
-        !sameKeys(download[0], ['name', 'uses', 'with']) ||
-        !sameKeys(download[0].with, ['name', 'path']) ||
-        download[0].with.name !== artifactName ||
-        download[0].with.path !== inputPath ||
-        stage.length !== 1 ||
-        !sameKeys(stage[0], ['name', 'run']) ||
-        String(stage[0].run).trim() !==
-          `node ${stageScript} stage --input ${inputPath} --complete-manifest` ||
-        job.steps.indexOf(download[0]) >= job.steps.indexOf(stage[0]) ||
-        job.steps.indexOf(stage[0]) >= job.steps.indexOf(steps[0])
-      )
-        fail(
-          `${id} must download the same-run owned compiler payload and validate its complete manifest before qualification`,
-        );
-    }
     if (
       support &&
       id === 'qualify' &&
@@ -3622,8 +3564,8 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
         installer.length !== 1 ||
         installer[0].with?.install_args !==
           (support
-            ? 'node@26.13.1 pnpm@12.21.0'
-            : 'node@26.13.1 pnpm@11.21.0 pnpm@12.21.0') ||
+            ? 'node@26.13.1 pnpm@12.30.1'
+            : 'node@26.13.1 pnpm@11.21.0 pnpm@12.30.1') ||
         installer[0].with?.version !== '2026.11.8' ||
         installer[0].with?.cache !== false ||
         installer[0].with?.cache_save !== false ||
@@ -3647,71 +3589,6 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
         `${id} must check out only the exact dispatch source without credentials`,
       );
   }
-  return errors;
-}
-
-function collectDocsCompilerHandoffErrors(workflow, relativePath) {
-  if (relativePath !== '.github/workflows/docs-pages.yml') return [];
-  const errors = [];
-  const fail = reason =>
-    errors.push(`${relativePath} Docs Pages compiler handoff ${reason}`);
-  const producer = workflow.jobs?.['effect-compiler-payload'];
-  if (
-    producer?.uses !== './.github/workflows/effect-compiler-payload.yml' ||
-    Object.keys(producer).some(key => key !== 'uses')
-  )
-    fail('must use the mandatory local owned compiler producer');
-  const build = workflow.jobs?.build;
-  if (
-    ![build?.needs].flat().includes('effect-compiler-payload') ||
-    build?.if !== undefined ||
-    build?.['continue-on-error'] !== undefined
-  )
-    fail('must require successful compiler production before the docs build');
-  const steps = build?.steps ?? [];
-  const input = '.modern/effect-compiler-input';
-  const script =
-    'scripts/ultramodern-publish/stage-effect-compiler-payload.mjs';
-  const downloads = steps.filter(
-    step =>
-      actionMatches(step, 'actions/download-artifact') &&
-      (step.with?.path === input ||
-        step.with?.name?.startsWith('effect-compiler-payload')),
-  );
-  const stages = steps.filter(step => String(step.run ?? '').includes(script));
-  const download = downloads[0];
-  const stage = stages[0];
-  const buildIndex = steps.findIndex(step =>
-    String(step.run ?? '').includes('pnpm run prebuild:main-doc-docs'),
-  );
-  if (
-    downloads.length !== 1 ||
-    Object.keys(download.with ?? {})
-      .sort()
-      .join(',') !== 'name,path' ||
-    download.with.name !== 'effect-compiler-payload-${{ github.sha }}' ||
-    download.with.path !== input ||
-    download.if !== undefined ||
-    download['continue-on-error'] !== undefined ||
-    stages.length !== 1 ||
-    String(stage.run).trim() !==
-      `node ${script} stage --input ${input} --complete-manifest` ||
-    stage.if !== undefined ||
-    stage['continue-on-error'] !== undefined ||
-    steps.indexOf(download) >= steps.indexOf(stage) ||
-    buildIndex < 0 ||
-    steps.indexOf(stage) >= buildIndex ||
-    steps.some(
-      (step, index) =>
-        index <= steps.indexOf(stage) &&
-        (step.uses === './.github/actions/restore-build-cache' ||
-          actionMatches(step, 'actions/cache/restore') ||
-          actionMatches(step, 'actions/cache')),
-    )
-  )
-    fail(
-      'must download the SHA-bound same-run artifact and stage its complete manifest before restoring caches or building docs',
-    );
   return errors;
 }
 
@@ -3892,13 +3769,6 @@ export function validateWorkflowContent(relativePath, content, options = {}) {
   )) {
     push('native-artifact-structure', message);
   }
-  for (const message of collectDocsCompilerHandoffErrors(
-    workflow,
-    relativePath,
-  )) {
-    push('docs-compiler-handoff', message);
-  }
-
   if (sensitive) {
     for (const finding of collectTestFilterFindings(workflow, content)) {
       push(

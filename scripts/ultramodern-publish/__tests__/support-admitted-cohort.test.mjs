@@ -36,7 +36,7 @@ test('the actual release source cohort admits its shipped owners before package 
 
 test('release consumers admit the shipped descriptor, not the next producer version', () => {
   assert.equal(supportProtocol.cohort[dts], '1.0.7');
-  assert.equal(nextProducer.cohort[dts], '1.1.1');
+  assert.equal(nextProducer.cohort[dts], '1.1.3');
   assert.deepEqual(
     admittedDescriptor,
     createManifest.ultramodern.supportArtifacts,
@@ -56,7 +56,7 @@ test('release consumers admit the shipped descriptor, not the next producer vers
       assertReleaseSupportOwners([
         {
           ...peer,
-          peerDependencies: { [dts]: '1.1.1' },
+          peerDependencies: { [dts]: '1.1.3' },
         },
       ]),
     /wrong framework peer/,
@@ -87,7 +87,7 @@ test('admitted reconstruction uses the exact owned shipped patch and provenance'
 
 for (const [label, mutate] of Object.entries({
   'next version': descriptor => {
-    descriptor.packages[dts].version = '1.1.1';
+    descriptor.packages[dts].version = '1.1.3';
   },
   'unknown package': descriptor => {
     descriptor.packages.unknown = descriptor.packages[dts];
@@ -137,5 +137,5 @@ test('consumer archive inspection rejects the next producer version', () => {
     inspectSupportTarball(bytes('1.0.7')).packageJson.version,
     '1.0.7',
   );
-  assert.throws(() => inspectSupportTarball(bytes('1.1.1')));
+  assert.throws(() => inspectSupportTarball(bytes('1.1.3')));
 });

@@ -176,9 +176,7 @@ function performanceArgs(mode, passthrough, settings) {
 
 const parsed = readArgs();
 const settings = resolveTypecheckSettings();
-// Effect-Go accepts --checkers and --builders and ignores TSRS_* variables,
-// so these settings stay valid on hosts without tsrs. The build type checker
-// uses the same profile, so it reuses the references this command prepares.
+// Match the build checker profile so it reuses the references prepared here.
 let compilerEnvironment;
 try {
   compilerEnvironment = resolveNativeCompilerEnvironment(workspaceRoot);

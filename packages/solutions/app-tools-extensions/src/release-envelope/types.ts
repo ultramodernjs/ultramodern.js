@@ -53,8 +53,7 @@ export type MicroVerticalReleaseSymbolicLinkArtifact =
   };
 
 export type MicroVerticalReleaseArtifact =
-  | MicroVerticalReleaseFileArtifact
-  | MicroVerticalReleaseSymbolicLinkArtifact;
+  MicroVerticalReleaseFileArtifact | MicroVerticalReleaseSymbolicLinkArtifact;
 
 export type MicroVerticalReleaseArtifactInputs = {
   artifacts: MicroVerticalReleaseArtifactInput[];
@@ -85,8 +84,7 @@ export type ShellReleaseSurfaces = {
 };
 
 export type ReleaseSurfaces =
-  | MicroVerticalReleaseSurfaces
-  | ShellReleaseSurfaces;
+  MicroVerticalReleaseSurfaces | ShellReleaseSurfaces;
 
 export type MicroVerticalReleaseEnvelopePayload = {
   schemaVersion: typeof MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION;
@@ -118,12 +116,10 @@ export type ShellReleaseEnvelope = ShellReleaseEnvelopePayload & {
 };
 
 export type ReleaseEnvelopePayload =
-  | MicroVerticalReleaseEnvelopePayload
-  | ShellReleaseEnvelopePayload;
+  MicroVerticalReleaseEnvelopePayload | ShellReleaseEnvelopePayload;
 
 export type ReleaseEnvelope =
-  | MicroVerticalReleaseEnvelope
-  | ShellReleaseEnvelope;
+  MicroVerticalReleaseEnvelope | ShellReleaseEnvelope;
 
 export type CreateMicroVerticalReleaseEnvelopeInput = {
   artifactRoot: string;

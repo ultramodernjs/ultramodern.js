@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { parse, parseAllDocuments } from 'yaml';
 import inventory from '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/patch-inventory.ts';
+import { EFFECT_VERSION } from '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
 
 const root = new URL('../../', import.meta.url);
 const read = file => fs.readFileSync(new URL(file, root));
@@ -100,14 +101,27 @@ test('repository router-core resolves only the native archive built from the can
   assert.equal(descriptor.version, patch.version);
 });
 
-test('repository Effect telemetry resolves only the support archive built from the canonical correction', () => {
+test('repository uses native Effect telemetry without reapplying the historical support correction', () => {
   const support = supportInputs['@effect/opentelemetry'];
   const patch = retiredPatch('@effect/opentelemetry', support.version);
   assert.equal(patch.path, support.patchPath);
   assert.equal(patch.sha256, support.patchSha256);
-  const descriptor = assertQualifiedArchiveOnly(
-    '@effect/opentelemetry',
-    support.patchSha256,
+  const name = '@effect/opentelemetry';
+  assert.deepEqual(
+    Object.keys(lock.packages).filter(key => key.startsWith(`${name}@`)),
+    [`${name}@${EFFECT_VERSION}`],
   );
-  assert.equal(descriptor.version, support.version);
+  for (const project of Object.values(lock.importers)) {
+    for (const block of [
+      'dependencies',
+      'devDependencies',
+      'optionalDependencies',
+    ]) {
+      const dependency = project[block]?.[name];
+      if (!dependency) continue;
+      assert.equal(dependency.specifier, EFFECT_VERSION);
+      assert.equal(dependency.version.split('(')[0], EFFECT_VERSION);
+      assert.doesNotMatch(dependency.version, /patch_hash=/u);
+    }
+  }
 });

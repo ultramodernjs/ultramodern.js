@@ -134,7 +134,7 @@ test('shared-core controls reject old adapters and wrong Core before installing'
   const calls = [];
   const run = (_command, args) => {
     calls.push(args);
-    if (args[0] === '--version') return '12.21.0\n';
+    if (args[0] === '--version') return '12.30.1\n';
     assert.fail('Install must not start for a rejected tuple');
   };
   const attempt = (value, coreBytes) =>
@@ -182,7 +182,7 @@ test('the 0.20.0 shared-core install enforces strict peers without dependency ov
         register: () => {},
         run: (command, args, root) => {
           assert.equal(command, '/nonexistent/pnpm');
-          if (args[0] === '--version') return '12.21.0\n';
+          if (args[0] === '--version') return '12.30.1\n';
           installs++;
           assert.equal(args[0], 'install');
           assert(args.includes('--strict-peer-dependencies'));

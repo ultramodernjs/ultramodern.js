@@ -489,7 +489,6 @@ if (prepareSourceHost) {
       );
       const checkerManifest = JSON.parse(fs.readFileSync(checkerManifestFile));
       assert.equal(checkerManifest.name, '@modern-js/renderer-octane');
-      assert.equal(checkerManifest.dependencies.typescript, '7.0.2');
       const checkerBin = checkerManifest.bin?.['octane-tsc'];
       assert.equal(typeof checkerBin, 'string');
       const checker = fs.realpathSync(path.resolve(checkerRoot, checkerBin));
@@ -505,7 +504,10 @@ if (prepareSourceHost) {
           typescriptEntry,
           'The checker and admission API must share the installed native TypeScript.',
         );
-      assert.equal(require('typescript').version, '7.0.2');
+      assert.equal(
+        require('typescript').version,
+        checkerManifest.dependencies.typescript,
+      );
       const [{ checkOctaneProject }, { API }, ts] = await Promise.all([
         import(pathToFileURL(checkerEntry)),
         import(pathToFileURL(require.resolve('typescript/unstable/sync'))),
@@ -535,7 +537,10 @@ if (prepareSourceHost) {
         fs.writeFileSync(checkedConfig, `${JSON.stringify(config, null, 2)}\n`);
         checkedConfigSha256 = digestFile(checkedConfig);
         checked = checkOctaneProject({ project: checkedConfig, cwd: root });
-        assert.equal(checked.compilerVersion, '7.0.2');
+        assert.equal(
+          checked.compilerVersion,
+          checkerManifest.dependencies.typescript,
+        );
         result = spawnSync(command.executable, command.args, {
           cwd: root,
           encoding: 'utf8',

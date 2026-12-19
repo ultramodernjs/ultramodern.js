@@ -74,8 +74,8 @@ test('the actual packed-consumer workspace plan includes bounded generator seria
           `file:${item.tarball}`,
         ]),
       ),
-      'seroval@>=1.0.0 <1.8.5': '1.8.5',
-      'seroval-plugins@>=1.0.0 <1.8.1': '1.8.1',
+      'seroval@>=1.0.0 <1.9.4': '1.9.4',
+      'seroval-plugins@>=1.0.0 <1.9.1': '1.9.1',
     },
   });
   await fs.appendFile(
@@ -137,7 +137,7 @@ test('native owner metadata retains the accepted artifact and rejects stale decl
       ].integrity = 'sha512-unreviewed';
     },
     value => {
-      value.dependencies.seroval = '1.8.1';
+      value.dependencies.seroval = '1.9.1';
     },
   ]) {
     const changed = structuredClone(manifest);
@@ -197,7 +197,7 @@ test('the verifier enforces the latest tuple and obsolete-runtime rejection in a
     path.join(routerPlugin, 'package.json'),
     JSON.stringify({
       name: 'seroval-plugins',
-      version: '1.8.1',
+      version: '1.9.1',
       main: './index.cjs',
     }),
   );

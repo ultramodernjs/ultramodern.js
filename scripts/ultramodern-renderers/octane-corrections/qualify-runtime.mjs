@@ -659,8 +659,8 @@ export async function qualifyRuntimePair({
     }).trim();
     assert.equal(
       pnpmVersion,
-      '12.21.0',
-      'Runtime lock requires independently qualified pnpm 12.21.0',
+      '12.30.1',
+      'Runtime lock requires independently qualified pnpm 12.30.1',
     );
     execute(
       pnpm,

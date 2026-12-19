@@ -10,6 +10,7 @@ import { readBytes } from '../ultramodern-artifacts/transport.mjs';
 import {
   githubReader,
   inspectSupportTarball,
+  nativeTelemetry,
   supportProtocol as protocol,
 } from '../ultramodern-support-artifacts/admitted-cohort.mjs';
 import { isDirectRun } from './lib/direct-run.mjs';
@@ -24,10 +25,12 @@ const directBlocks = [
 const has = (manifest, block, name) =>
   Object.hasOwn(manifest[block] ?? {}, name);
 const supportEdges = manifest =>
-  names.filter(name =>
-    [...directBlocks, 'peerDependencies', 'peerDependenciesMeta'].some(block =>
-      has(manifest, block, name),
-    ),
+  names.filter(
+    name =>
+      !nativeTelemetry(manifest, name) &&
+      [...directBlocks, 'peerDependencies', 'peerDependenciesMeta'].some(
+        block => has(manifest, block, name),
+      ),
   );
 const frameworkOwner = manifest =>
   [manifest.name, manifest.ultramodern?.sourceName].some(
@@ -418,8 +421,10 @@ export async function verifySupportConsumer({
     memberRoots.has(consumer.directory),
     'Consumer is not a workspace importer',
   );
-  const direct = names.filter(name =>
-    directBlocks.some(block => has(consumer.manifest, block, name)),
+  const direct = names.filter(
+    name =>
+      !nativeTelemetry(consumer.manifest, name) &&
+      directBlocks.some(block => has(consumer.manifest, block, name)),
   );
   const selected = selectedPackages === undefined ? direct : selectedPackages;
   assert(
@@ -617,7 +622,8 @@ export async function verifySupportConsumer({
     for (const name of new Set(
       blocks.flatMap(block => Object.keys(owner.manifest[block] ?? {})),
     )) {
-      if (names.includes(name)) continue;
+      if (names.includes(name) && !nativeTelemetry(owner.manifest, name))
+        continue;
       const resolved = resolveDependency(
         owner,
         name,
@@ -627,7 +633,11 @@ export async function verifySupportConsumer({
       );
       if (resolved) {
         assert(
-          !names.includes(resolved.manifest.name),
+          !names.includes(resolved.manifest.name) ||
+            (nativeTelemetry(owner.manifest, name) &&
+              resolved.manifest.name === name &&
+              resolved.manifest.version ===
+                effectiveRequest(owner, name, catalogs, policy)),
           `${name}: private support correction alias is forbidden`,
         );
         graphEdges.push({ owner, name, resolved });
@@ -708,7 +718,8 @@ export async function verifySupportConsumer({
       for (const name of new Set(
         blocks.flatMap(block => Object.keys(owner.manifest[block] ?? {})),
       )) {
-        if (names.includes(name)) continue;
+        if (names.includes(name) && !nativeTelemetry(owner.manifest, name))
+          continue;
         const resolved = resolveDependency(
           owner,
           name,
@@ -718,7 +729,11 @@ export async function verifySupportConsumer({
         );
         if (!resolved) continue;
         assert(
-          !names.includes(resolved.manifest.name),
+          !names.includes(resolved.manifest.name) ||
+            (nativeTelemetry(owner.manifest, name) &&
+              resolved.manifest.name === name &&
+              resolved.manifest.version ===
+                effectiveRequest(owner, name, catalogs, policy)),
           `${name}: private support correction alias is forbidden`,
         );
         graphEdges.push({ owner, name, resolved });

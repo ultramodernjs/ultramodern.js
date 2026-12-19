@@ -1,4 +1,3 @@
-import * as childProcess from 'node:child_process';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -29,7 +28,7 @@ async function verifyAppCohort(selection: 'automatic' | 'effect-go') {
     fs.mkdirSync(foreignDirectory, { recursive: true });
     fs.writeFileSync(
       path.join(foreignDirectory, 'package.json'),
-      JSON.stringify({ name: 'typescript', version: '7.0.2' }),
+      JSON.stringify({ name: 'typescript', version: '7.1.2' }),
     );
     const dependencies =
       selection === 'automatic'
@@ -96,32 +95,13 @@ async function verifyAppCohort(selection: 'automatic' | 'effect-go') {
     const appRequire = createRequire(path.join(appDirectory, 'package.json'));
     const tsrsPath = require.resolve('tsrs/package.json');
     const tsrsManifest = require(tsrsPath);
-    const nativeName: string = require(
-      path.join(path.dirname(tsrsPath), 'lib/platform.js'),
-    ).getPlatformPackageName({ fs, childProcess });
-    const target = nativeName.slice('@tsrs/'.length).replace(/-gnu$/u, '');
-    const carrier = require.resolve(
-      '@modern-js/app-tools-extensions/internal-effect-payload',
-    );
-    const payload = path.join(path.dirname(carrier), 'payload');
-    const manifest = path.join(payload, 'manifest.json');
-    const owned = fs.existsSync(manifest)
-      ? JSON.parse(fs.readFileSync(manifest, 'utf8')).targets[target]
-          ?.executable
-      : undefined;
     const configure = () =>
       tools.bundlerChain(
         { plugins: new Set(['checker']), plugin: () => checkerPlugin },
         { CHAIN_ID: { PLUGIN: { TS_CHECKER: 'checker' } } },
       );
-    if (owned && selection === 'effect-go') {
+    if (selection === 'effect-go') {
       expect(configure).toThrow(/Cannot find module 'tsrs\/package.json'/u);
-      return;
-    }
-    if (!owned && selection === 'automatic' && !nativeName.endsWith('-musl')) {
-      expect(configure).toThrow(
-        /Effect replacement metadata does not match tsrs/u,
-      );
       return;
     }
     configure();
@@ -130,19 +110,19 @@ async function verifyAppCohort(selection: 'automatic' | 'effect-go') {
     const effectPlatform = createRequire(effectManifest).resolve(
       `@effect/tsgo-${process.platform}-${process.arch}/package.json`,
     );
-    const expected = owned
-      ? path.join(payload, owned)
-      : path.join(
-          path.dirname(effectPlatform),
-          'lib',
-          process.platform === 'win32' ? 'tsc.exe' : 'tsc',
-        );
+    const expected = path.join(
+      path.dirname(effectPlatform),
+      'artifacts',
+      'tsrs',
+      tsrsManifest.version,
+      process.platform === 'win32' ? 'tsrs.exe' : 'tsrs',
+    );
     expect(command?.executable).toBe(fs.realpathSync(expected));
     const version = execFileSync(command!.executable, ['--version'], {
       encoding: 'utf8',
     });
     expect(version).toContain(`+effect-tsgo.${effect.version}`);
-    if (owned) expect(version).toContain(`tsrs ${tsrsManifest.version}`);
+    expect(version).toContain(`tsrs ${tsrsManifest.version}`);
     compiler = rspack({
       context: appDirectory,
       mode: 'development',

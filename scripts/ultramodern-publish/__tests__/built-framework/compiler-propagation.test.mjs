@@ -1,12 +1,11 @@
-// Consumer: Linux unit CI after validated same-run native payload staging.
+// Consumer: Linux unit CI after a frozen install.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import compilerOwner from '../../../../packages/solutions/app-tools-extensions/compiler/resolve.cjs';
+import compiler from '../../../tsrs-dts/compiler.cjs';
 
 test('release builds propagate the actual Effect tsrs compiler and DTS adapter', async t => {
   const { createReleaseBuildCommand } = await import(
@@ -22,17 +21,9 @@ test('release builds propagate the actual Effect tsrs compiler and DTS adapter',
     `console.log(JSON.stringify({
       args: process.argv.slice(2),
       compiler: process.env.EFFECT_TSGO_BIN,
-      assignment: process.env.TSRS_CHECKER_ASSIGNMENT,
+      fast: process.env.TSRS_FAST,
       adapter: process.env.ULTRAMODERN_DTS_COMPILER_MODULE
     }));\n`,
-  );
-  const owned = compilerOwner.resolveOwnedEffectCompiler({
-    from: fileURLToPath(import.meta.url),
-  });
-  assert.equal(
-    owned.kind,
-    'owned',
-    'native CI must stage the owned compiler first',
   );
   const command = createReleaseBuildCommand([
     '@modern-js/app-tools-extensions',
@@ -47,8 +38,8 @@ test('release builds propagate the actual Effect tsrs compiler and DTS adapter',
   });
   assert.equal(result.status, 0, result.stderr);
   const selected = JSON.parse(result.stdout);
-  assert.equal(selected.compiler, owned.executable);
-  assert.equal(selected.assignment, 'locality');
+  assert.equal(selected.compiler, compiler.getExePath());
+  assert.equal(selected.fast, '1');
   assert.equal(
     path.basename(selected.compiler),
     process.platform === 'win32' ? 'tsrs.exe' : 'tsrs',

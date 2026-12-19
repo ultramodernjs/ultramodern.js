@@ -13,9 +13,9 @@ function resolveTsgoBin({ requireFrom }) {
 
   const packageJsonPath = requireFrom.resolve(TYPESCRIPT_PACKAGE_JSON);
   const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
-  if (packageJson.version !== '7.0.2') {
+  if (packageJson.version !== '7.1.2') {
     throw new Error(
-      `Native TypeScript 7.0.2 is required; found ${packageJson.version}`,
+      `Native TypeScript 7.1.2 is required; found ${packageJson.version}`,
     );
   }
   const binEntry =

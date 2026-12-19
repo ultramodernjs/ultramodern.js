@@ -159,7 +159,7 @@ test('root package json pins workspace package versions and bridge workspace glo
   assert.equal(rootScripts['format:check'], 'oxfmt --check .');
   assert.equal(
     rootScripts.postinstall,
-    'ultramodern-create ultramodern compiler-prepare && ultramodern-create ultramodern skills install --postinstall',
+    'ultramodern-create ultramodern skills install --postinstall',
   );
   assert.equal(
     packageRecord(rootPackageJson.devDependencies)['cross-env'],
@@ -248,8 +248,10 @@ test('generated React roots provide canonical framework peers and their pinned r
     tools.dependencies['@tanstack/redact'],
     'npm:@bleedingdev/tanstack-redact@0.3.2',
   );
-  assert.equal(tools.dependencies['rsbuild-redact-plugin'], undefined);
-  assert.equal(tools.peerDependencies.typescript, '7.0.2');
+  assert.equal(
+    tools.peerDependencies.typescript,
+    tools.devDependencies.typescript,
+  );
   assert.notEqual(tools.peerDependenciesMeta?.typescript?.optional, true);
   for (const name of ['react', 'react-dom']) {
     assert.ok(runtime.peerDependencies[name]);

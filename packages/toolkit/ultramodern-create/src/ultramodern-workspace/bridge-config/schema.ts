@@ -82,5 +82,4 @@ export type UltramodernEnabledBridgeConfigInput = {
 };
 
 export type UltramodernBridgeConfigInput =
-  | UltramodernEnabledBridgeConfigInput
-  | { enabled: false };
+  UltramodernEnabledBridgeConfigInput | { enabled: false };

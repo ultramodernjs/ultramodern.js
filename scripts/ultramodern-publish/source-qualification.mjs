@@ -72,7 +72,7 @@ const sameKeys = (value, keys) =>
 const inRunKeys = ['mode', 'runAttempt', 'runId'];
 const reusedKeys = [
   'mode',
-  'payloadSha256',
+  'lockfileSha256',
   'repository',
   'runAttempt',
   'runId',
@@ -107,7 +107,7 @@ export function assertIntegrationEvidence(
     assertPattern(integration.runAttempt, runIdPattern, 'Run attempt');
     assertPattern(integration.testedCommit, commitPattern, 'Source commit');
     assertPattern(integration.tree, commitPattern, 'Source tree');
-    assertPattern(integration.payloadSha256, digestPattern, 'Digest');
+    assertPattern(integration.lockfileSha256, digestPattern, 'Digest');
   } catch {
     invalid();
   }
@@ -150,7 +150,7 @@ function integrationEvidenceOf({
       testedCommit: reused?.testedCommit,
       tree: reused?.tree,
       url: reused?.url,
-      payloadSha256: reused?.payloadSha256,
+      lockfileSha256: reused?.lockfileSha256,
     },
     {
       repository,
@@ -165,7 +165,7 @@ export function integrationEvidenceSummary(integration) {
   if (integration.mode === 'in-run') {
     return `Integration ran in this publish (run ${integration.runId} attempt ${integration.runAttempt}).`;
   }
-  return `Integration reused from [run ${integration.runId}](${integration.url}) attempt ${integration.runAttempt}, tested commit \`${integration.testedCommit}\`, tree \`${integration.tree}\` = this commit's tree, compiler payload sha256 \`${integration.payloadSha256}\`.`;
+  return `Integration reused from [run ${integration.runId}](${integration.url}) attempt ${integration.runAttempt}, tested commit \`${integration.testedCommit}\`, tree \`${integration.tree}\` = this commit's tree, lockfile sha256 \`${integration.lockfileSha256}\`.`;
 }
 
 export function sourceQualificationArtifactName({ runAttempt, runId }) {
@@ -315,7 +315,7 @@ export function runSourceQualificationCli(argv) {
             testedCommit: required(values, '--integration-tested-commit'),
             tree: required(values, '--integration-tree'),
             url: required(values, '--integration-url'),
-            payloadSha256: required(values, '--integration-payload-sha256'),
+            lockfileSha256: required(values, '--integration-lockfile-sha256'),
           }
         : undefined;
     const receipt = createSourceQualification({

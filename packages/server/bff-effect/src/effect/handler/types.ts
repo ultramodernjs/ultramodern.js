@@ -35,10 +35,7 @@ export const toEffectServiceContext = (context: unknown) =>
   isEffectServiceContext(context) ? context : emptyEffectServiceContext;
 
 export type EffectRpcSerialization =
-  | 'json'
-  | 'ndjson'
-  | 'jsonRpc'
-  | 'ndJsonRpc';
+  'json' | 'ndjson' | 'jsonRpc' | 'ndJsonRpc';
 
 export type EffectRpcRuntimeLayer<TRpcs extends Rpc.Any = Rpc.Any> =
   Layer.Layer<

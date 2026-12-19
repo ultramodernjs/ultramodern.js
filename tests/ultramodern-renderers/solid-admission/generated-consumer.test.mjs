@@ -110,7 +110,7 @@ test('executes the installed native compiler through its public bin metadata des
     [installedCompiler(root), '--version'],
     { env: cleanConsumerEnv(), timeout: 30_000 },
   );
-  assert.match(stdout, /Version 7\.0\.2\b/u);
+  assert.match(stdout, /Version 7\.1\.2\b/u);
 });
 
 test('the authored Solid build diagnostics compile under strict consumer types', async () => {

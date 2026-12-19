@@ -37,6 +37,8 @@ async function setupEntries(enableAsyncEntry: boolean) {
     },
     _internalServerPlugins: noop,
     modifyRsbuildConfig: noop,
+    onAfterBuild: noop,
+    onDevCompileDone: noop,
     onAfterCreateCompiler: noop,
   } as never);
   return modifyEntrypoints;

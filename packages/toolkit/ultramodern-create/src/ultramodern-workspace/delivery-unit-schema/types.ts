@@ -71,8 +71,7 @@ export type ExternalPublication = {
  * record. Default is `coordinated` (see {@link resolvePublicationZone}).
  */
 export type PublicationZone =
-  | { zone: 'coordinated' }
-  | { zone: 'external'; external: ExternalPublication };
+  { zone: 'coordinated' } | { zone: 'external'; external: ExternalPublication };
 
 /**
  * A concrete per-platform location for a surface. Discriminated on `platform`

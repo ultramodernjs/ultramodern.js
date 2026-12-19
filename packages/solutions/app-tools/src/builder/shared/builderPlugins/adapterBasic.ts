@@ -15,7 +15,7 @@ export const builderPluginAdapterBasic = <
   name: 'builder-plugin-adapter-modern-basic',
 
   setup(api) {
-    api.modifyBundlerChain((chain, { target, CHAIN_ID, environment }) => {
+    api.modifyBundlerChain((chain, { target, environment }) => {
       const isServiceWorker =
         environment.name === SERVICE_WORKER_ENVIRONMENT_NAME;
       const isWebTargetServiceWorker = isServiceWorker && target === 'web';
@@ -25,19 +25,6 @@ export const builderPluginAdapterBasic = <
         applyNodeCompat(isServiceWorker, chain, {
           includeNodeExtensions: !isWebTargetServiceWorker,
         });
-      }
-
-      if (target === 'web' && !isServiceWorker) {
-        const bareServerModuleReg = /\.(server|node)\.[tj]sx?$/;
-        const depExt = process.env.MODERN_LIB_FORMAT === 'esm' ? 'mjs' : 'js';
-        chain.module.rule(CHAIN_ID.RULE.JS).exclude.add(bareServerModuleReg);
-        chain.module
-          .rule('bare-server-module')
-          .test(bareServerModuleReg)
-          .use('server-module-loader')
-          .loader(
-            path.join(__dirname, `../loaders/serverModuleLoader.${depExt}`),
-          );
       }
 
       const { appContext } = options;

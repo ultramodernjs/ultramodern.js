@@ -552,6 +552,15 @@ const resolveWorkspaceConfig = (
       tempDir: `node_modules/.modern-js-${options.appId}-${buildTarget}`,
     },
     performance: {
+      // The React runtime consumes stage plans. Worker SSR already builds in
+      // a separate environment and cannot delegate a Node server compiler.
+      ...(!headless &&
+      (declaredRenderer ?? config.renderer ?? 'react') === 'react'
+        ? {
+            parallelBuild: !cloudflare,
+            resourceStages: { streamingRoutePreload: true },
+          }
+        : {}),
       buildCache: {
         cacheDigest: [options.appId, buildTarget],
         cacheDirectory: `node_modules/.cache/rspack-${options.appId}-${buildTarget}`,

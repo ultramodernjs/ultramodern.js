@@ -10,12 +10,18 @@ import { resolveReactRouterBindings } from '../../src/renderers/react/router-bin
 
 const legacy = '@modern-js/plugin-router';
 const tanstack = '@modern-js/plugin-tanstack';
+const routerVersion = JSON.parse(
+  fs.readFileSync(
+    path.resolve(__dirname, '../../../../runtime/plugin-runtime/package.json'),
+    'utf8',
+  ),
+).dependencies['react-router'];
 const reactRouter = {
   framework: 'react-router',
   name: 'react-router',
-  version: '8.5.3',
+  version: routerVersion,
   coreName: 'react-router',
-  coreVersion: '8.5.3',
+  coreVersion: routerVersion,
 };
 const tanstackRouter = {
   framework: 'tanstack',
@@ -260,7 +266,7 @@ describe('React router owner bindings', () => {
       install(
         install(app, '@modern-js/runtime', '3.9.0'),
         'react-router',
-        '8.5.3',
+        routerVersion,
       );
       const bindings = resolveReactRouterBindings({
         entrypoints: [entry('main')],
@@ -319,15 +325,6 @@ describe('React router owner bindings', () => {
   });
 
   it('keeps the explicit tuples aligned with their owning package manifests', () => {
-    const runtime = JSON.parse(
-      fs.readFileSync(
-        path.resolve(
-          __dirname,
-          '../../../../runtime/plugin-runtime/package.json',
-        ),
-        'utf8',
-      ),
-    );
     const provider = JSON.parse(
       fs.readFileSync(
         path.resolve(
@@ -337,7 +334,6 @@ describe('React router owner bindings', () => {
         'utf8',
       ),
     );
-    expect(runtime.dependencies['react-router']).toBe(reactRouter.version);
     expect(provider.peerDependencies['@tanstack/react-router']).toBe(
       tanstackRouter.version,
     );

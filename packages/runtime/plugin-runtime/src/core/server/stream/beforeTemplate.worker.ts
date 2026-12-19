@@ -1,6 +1,7 @@
 // @effect-diagnostics asyncFunction:off processEnv:off strictBooleanExpressions:off unnecessaryArrowBlock:off
 import type { SSRHeadData } from '@modern-js/plugin/runtime';
 import type { TInternalRuntimeContext } from '../../context';
+import { renderMatchedRouteStages } from '../../resources/server';
 import { CHUNK_CSS_PLACEHOLDER } from '../constants';
 import { createReplaceHelemt } from '../helmet';
 import type { HandleRequestConfig } from '../requestHandler';
@@ -10,7 +11,7 @@ import {
   type createSSRRenderLifecycle,
   replaceSSRTemplateChunk,
 } from '../shared';
-import { hasStylesheetLink } from '../utils';
+import { createStylesheetLinkChecker } from '../utils';
 
 const checkIsInline = (
   chunk: string,
@@ -74,6 +75,24 @@ export async function buildShellBeforeTemplate(
     if (styledComponentsStyleTags) {
       css += styledComponentsStyleTags;
     }
+    if (process.env.MODERN_RESOURCE_STAGES) {
+      const stages = renderMatchedRouteStages(
+        'stream',
+        template,
+        { css },
+        {
+          entryName,
+          runtimeContext,
+          routeManifest: runtimeContext.routeManifest,
+          nonce: config.nonce,
+          crossorigin: config.crossorigin,
+        },
+      );
+      if (stages) {
+        template = stages.template;
+        css += stages.html;
+      }
+    }
     return replaceSSRTemplateChunk(
       {
         name: 'styles',
@@ -119,12 +138,10 @@ export async function buildShellBeforeTemplate(
           template,
           createAsset,
         }) ?? groups.flatMap(group => group.assets);
+      const hasStylesheetLink = createStylesheetLinkChecker(template);
       const cssChunks = assets
         .map(asset => asset.url)
-        .filter(
-          asset =>
-            asset.endsWith('.css') && !hasStylesheetLink(template, asset),
-        );
+        .filter(asset => asset.endsWith('.css') && !hasStylesheetLink(asset));
 
       const { inlineStyles } = config;
 

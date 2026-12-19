@@ -9,9 +9,7 @@ import type { TelemetryQueueStats } from './registryTypes';
 
 export type TelemetryHealthState = 'pending' | 'healthy' | 'unhealthy';
 export type TelemetryHealthTransition =
-  | 'none'
-  | 'became_healthy'
-  | 'became_unhealthy';
+  'none' | 'became_healthy' | 'became_unhealthy';
 export type TelemetryHealthFailureReason =
   | 'queue_utilization'
   | 'queue_dropped'

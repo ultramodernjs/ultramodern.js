@@ -56,8 +56,7 @@ export type AddCommandFn = (params: { program: CliProgram }) => void;
 export type OnPrepareFn = () => Promise<void> | void;
 
 type WatchFilesReturnType =
-  | Array<string>
-  | { files: string[]; isPrivate: boolean };
+  Array<string> | { files: string[]; isPrivate: boolean };
 export type AddWatchFilesFn = () =>
   | WatchFilesReturnType
   | Promise<WatchFilesReturnType>;

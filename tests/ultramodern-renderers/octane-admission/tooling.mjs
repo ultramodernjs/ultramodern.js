@@ -52,12 +52,12 @@ const typescriptManifest = fs.realpathSync(
 );
 assert.equal(
   JSON.parse(fs.readFileSync(typescriptManifest, 'utf8')).version,
-  '7.0.2',
+  sdkManifest.dependencies.typescript,
 );
 assert.equal(
   fs.realpathSync(createRequire(checker).resolve('typescript/package.json')),
   typescriptManifest,
-  'The installed Octane checker and native API must share physical TypeScript 7.0.2',
+  'The installed Octane checker and native API must share the same TypeScript installation',
 );
 const sdkPublicApiFile = fs.realpathSync(
   require.resolve('@modern-js/renderer-octane/typecheck'),
@@ -570,7 +570,10 @@ try {
     project: checkedConfig,
     cwd: root,
   });
-  assert.equal(checkedProgram.compilerVersion, '7.0.2');
+  assert.equal(
+    checkedProgram.compilerVersion,
+    sdkManifest.dependencies.typescript,
+  );
   assert.deepEqual(
     checkedProgram.diagnostics,
     [],

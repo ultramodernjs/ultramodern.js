@@ -33,18 +33,10 @@ export type WorkloadScenarioProfileId =
   | 'tenant-boundary-probes';
 
 export type WorkloadScenarioConsumerTarget =
-  | 'k6'
-  | 'load'
-  | 'chaos'
-  | 'browser'
-  | 'contract';
+  'k6' | 'load' | 'chaos' | 'browser' | 'contract';
 
 export type WorkloadScenarioOperationKind =
-  | 'read'
-  | 'write'
-  | 'search-filter-sort'
-  | 'paginate'
-  | 'tenant-probe';
+  'read' | 'write' | 'search-filter-sort' | 'paginate' | 'tenant-probe';
 
 export type WorkloadScenarioOperationMix = {
   reads: number;

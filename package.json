@@ -14,8 +14,8 @@
   ],
   "scripts": {
     "preinstall": "node scripts/ultramodern-node-policy/check-node-version.mjs",
-    "setup": "npm run reset && pnpm install",
-    "reset": "npx rimraf --glob ./**/node_modules",
+    "setup": "pnpm ci",
+    "reset": "pnpm clean",
     "test:framework": "cd tests && pnpm run test:framework",
     "test:builder": "cd tests && pnpm run test:builder",
     "test:ut": "nx run @scripts/prebundle:bundle && rstest",
@@ -78,9 +78,9 @@
   },
   "engines": {
     "node": ">=26.13.1",
-    "pnpm": ">=12.21.0"
+    "pnpm": ">=12.30.1"
   },
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.30.1",
   "lint-staged": {
     "!(*.gen).{js,ts,cjs,mjs,d.cts,d.mts,jsx,tsx,json,jsonc}": [
       "biome check --files-ignore-unknown=true --no-errors-on-unmatched"
@@ -97,32 +97,32 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@babel/core": "8.1.5",
+    "@babel/core": "8.1.9",
     "@babel/plugin-transform-modules-commonjs": "^8.1.5",
-    "@biomejs/biome": "2.6.10",
-    "@changesets/cli": "^3.1.0",
+    "@biomejs/biome": "2.6.11",
+    "@changesets/cli": "^3.2.0",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
-    "@effect/tsgo": "0.74.2",
+    "@effect/tsgo": "0.78.0",
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/app-tools-extensions": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
     "@modern-js/ultramodern-create": "workspace:*",
     "@rstest/core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-bea0d22f405070b9beccba0cf6f1a7b3d5767784-44174451205-1/rstest-core-0.12.6.tgz",
     "@scripts/build": "workspace:*",
-    "@swc-next/core": "0.10.0",
-    "@types/react": "^19.3.3",
+    "@swc-next/core": "0.11.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "check-dependency-version-consistency": "6.0.1",
     "husky": "^9.1.7",
-    "js-yaml": "5.5.1",
+    "js-yaml": "5.6.0",
     "lint-staged": "~17.7.0",
     "nx": "^24.1.1",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
-    "rimraf": "^6.1.4",
-    "tsrs": "7.1.0-rc.1",
-    "typescript": "7.0.2"
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "rimraf": "^6.1.5",
+    "tsrs": "7.1.0-rc.3",
+    "typescript": "7.1.2"
   },
   "commitlint": {
     "extends": [
