@@ -26,6 +26,7 @@ import { pathToFileURL } from 'node:url';
 import { createNativeModuleCache } from ${JSON.stringify(owner)};
 
 const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'native-server-cache-')));
+const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'native-mocks-')));
 const write = (name, text) => fs.writeFileSync(path.join(directory, name), text);
 const require = createRequire(path.join(directory, 'package.json'));
 let hooks;
@@ -84,10 +85,31 @@ try {
   assert.strictEqual(await import(pathToFileURL(path.join(directory, 'other.ts'))), other);
   channel('modern-js:dev:invalidate').publish(path.join(directory, 'node_modules/vendor.mjs'));
   assert.strictEqual(await import(pathToFileURL(path.join(directory, 'node_modules/vendor.mjs'))), vendor);
+  const entry = path.join(outside, 'index.ts');
+  const leaf = path.join(outside, 'leaf.ts');
+  const sibling = path.join(outside, 'unrelated.ts');
+  const unrelated = path.join(outside, 'other-app.ts');
+  fs.writeFileSync(entry, 'export { value } from "./leaf.ts";');
+  fs.writeFileSync(leaf, 'export const value = 1;');
+  fs.writeFileSync(sibling, 'export const identity = {};');
+  fs.writeFileSync(unrelated, 'export const identity = {};');
+  const mocks = channel('modern-js:dev:mock-entry');
+  mocks.publish({ appDir: directory, directory: outside, entry });
+  mocks.publish({ appDir: outside, directory: outside, entry: unrelated });
+  const stable = [sibling, unrelated].map(file => require(file));
+  assert.equal(require(entry).value, 1);
+  fs.writeFileSync(leaf, 'export const value = 2;');
+  channel('modern-js:dev:invalidate').publish(leaf);
+  assert.equal(require(entry).value, 2);
+  for (const [index, file] of [sibling, unrelated].entries()) {
+    channel('modern-js:dev:invalidate').publish(file);
+    assert.strictEqual(require(file), stable[index]);
+  }
   console.log('native server cache: PASS');
 } finally {
   hooks?.deregister();
   cache?.dispose();
+  fs.rmSync(outside, { recursive: true, force: true });
   fs.rmSync(directory, { recursive: true, force: true });
 }
 `,

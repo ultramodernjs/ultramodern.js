@@ -1,4 +1,6 @@
-import path from 'path';
+import { once } from 'node:events';
+import { createServer, type ServerResponse } from 'node:http';
+import path from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
   getPort,
@@ -6,148 +8,109 @@ import {
   launchApp,
   launchOptions,
 } from '../../../utils/modernTestUtils';
-import { expectPageToMatchTextContent } from '../../../utils/rstestPuppeteer';
 
 const fixtureStreamDir = path.resolve(__dirname, '../fixtures/stream');
 const fixtureStringDir = path.resolve(__dirname, '../fixtures/string');
 
-async function expectStyledComponentBehavior(page: Page) {
-  const rendered = await page.evaluate(() => {
-    const element = [...document.querySelectorAll('div')].find(
-      candidate =>
-        candidate.textContent?.trim() === 'styled-components is working',
-    );
-
-    return element
-      ? {
-          color: getComputedStyle(element).color,
-          text: element.textContent?.trim(),
-        }
-      : null;
-  });
-
-  expect(rendered).toEqual({
-    color: 'rgb(255, 0, 0)',
-    text: 'styled-components is working',
-  });
-}
-
-async function expectStyledComponentBehaviorWithoutJavaScript(
-  browser: Browser,
-  url: string,
+async function withServerPage(
+  fixtureDir: string,
+  check: (page: Page, url: string) => Promise<void>,
+  env: Record<string, string> = {},
 ) {
-  const page = await browser.newPage();
-  await page.setJavaScriptEnabled(false);
+  const port = await getPort();
+  const app = await launchApp(fixtureDir, port, {}, env);
+  let browser: Browser | undefined;
   try {
-    await page.goto(url, {
-      waitUntil: ['domcontentloaded'],
-      timeout: 60000,
-    });
-    await expectStyledComponentBehavior(page);
+    browser = await puppeteer.launch({ ...launchOptions, headless: true });
+    const page = await browser.newPage();
+    await page.setJavaScriptEnabled(false);
+    await check(page, `http://127.0.0.1:${port}`);
   } finally {
-    await page.close();
+    try {
+      await browser?.close();
+    } finally {
+      await killApp(app);
+    }
   }
 }
 
-describe('Styled Components with Streaming SSR', () => {
-  let app: any;
-  let appPort: number;
-  let page: Page;
-  let browser: Browser;
-
-  beforeAll(async () => {
-    appPort = await getPort();
-    app = await launchApp(fixtureStreamDir, appPort, {});
-
-    browser = await puppeteer.launch(launchOptions as any);
-    page = await browser.newPage();
-
-    await page.goto(`http://localhost:${appPort}`, {
-      waitUntil: ['domcontentloaded'],
-      timeout: 60000,
-    });
+async function expectOnlyStyledMessageIsRed(page: Page) {
+  const message = await page.$eval('#styled-message', element => ({
+    text: element.textContent,
+    color: getComputedStyle(element).color,
+    visible: element.checkVisibility({
+      opacityProperty: true,
+      visibilityProperty: true,
+    }),
+  }));
+  expect(message).toEqual({
+    text: 'styled-components is working',
+    color: 'rgb(255, 0, 0)',
+    visible: true,
   });
+  const headingColor = await page.$eval(
+    'h1',
+    element => getComputedStyle(element).color,
+  );
+  expect(headingColor).not.toBe(message.color);
+}
 
-  afterAll(async () => {
-    if (browser) {
-      await browser.close();
+test('styles the streaming SSR shell while later content is pending', async () => {
+  // Keep the route's deferred data request open until the browser has styled the shell.
+  const dataServer = createServer();
+  const listening = once(dataServer, 'listening');
+  dataServer.listen(0, '127.0.0.1');
+  await listening;
+  try {
+    const address = dataServer.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('Expected a TCP address for the deferred data server');
     }
-    if (app) {
-      await killApp(app);
-    }
-  });
+    await withServerPage(
+      fixtureStreamDir,
+      async (page, url) => {
+        // Use a regular browser UA so this request is not served as a crawler.
+        const userAgent = await page.browser().userAgent();
+        await page.setUserAgent(
+          userAgent.replace('HeadlessChrome/', 'Chrome/'),
+        );
+        const dataRequest = once(dataServer, 'request', {
+          signal: AbortSignal.timeout(30_000),
+        });
+        const navigation = page.goto(url, { waitUntil: 'domcontentloaded' });
+        const [[, dataResponse]] = await Promise.race([
+          Promise.all([
+            dataRequest,
+            page.waitForSelector('[role="status"]', { visible: true }),
+          ]),
+          navigation.then(response => {
+            throw new Error(
+              `Navigation finished before the streaming shell was observed (HTTP ${response?.status()})`,
+            );
+          }),
+        ]);
+        expect(await page.evaluate(() => document.readyState)).toBe('loading');
+        await expectOnlyStyledMessageIsRed(page);
 
-  test('should render page content correctly', async () => {
-    await expectPageToMatchTextContent(page, 'Hello, world!');
-    await expectPageToMatchTextContent(page, 'styled-components is working');
-  });
-
-  test('should have correct mode and renderLevel in SSR_DATA', async () => {
-    const ssrData = await page.evaluate(() => window._SSR_DATA);
-    expect(ssrData.mode).toBe('stream');
-    expect(ssrData.renderLevel).toBe(2);
-  });
-
-  test('should inject style tags', async () => {
-    const styleTags = await page.$$('style');
-    expect(styleTags.length).toBeGreaterThan(0);
-  });
-
-  test('should apply correct styles to components in initial HTML', async () => {
-    await expectStyledComponentBehaviorWithoutJavaScript(
-      browser,
-      `http://localhost:${appPort}`,
+        (dataResponse as ServerResponse).end('Details loaded');
+        const response = await navigation;
+        expect(response?.status()).toBe(200);
+        expect(await response?.text()).toContain('Details loaded');
+      },
+      { STYLED_COMPONENTS_TEST_DATA_URL: `http://127.0.0.1:${address.port}` },
     );
-  });
+  } finally {
+    const closed = once(dataServer, 'close');
+    dataServer.close();
+    dataServer.closeAllConnections();
+    await closed;
+  }
 });
 
-describe('Styled Components with string SSR', () => {
-  let app: any;
-  let appPort: number;
-  let page: Page;
-  let browser: Browser;
-
-  beforeAll(async () => {
-    appPort = await getPort();
-    app = await launchApp(fixtureStringDir, appPort, {});
-
-    browser = await puppeteer.launch(launchOptions as any);
-    page = await browser.newPage();
-    await page.goto(`http://localhost:${appPort}`, {
-      waitUntil: ['networkidle0', 'load'],
-      timeout: 60000,
-    });
-  });
-
-  afterAll(async () => {
-    if (browser) {
-      await browser.close();
-    }
-    if (app) {
-      await killApp(app);
-    }
-  });
-
-  test('should render page content correctly', async () => {
-    await expectPageToMatchTextContent(page, 'Hello, world!');
-    await expectPageToMatchTextContent(page, 'styled-components is working');
-  });
-
-  test('should have correct mode and renderLevel in SSR_DATA', async () => {
-    const ssrData = await page.evaluate(() => window._SSR_DATA);
-    expect(ssrData.mode).toBe('string');
-    expect(ssrData.renderLevel).toBe(2);
-  });
-
-  test('should inject style tags', async () => {
-    const styleTags = await page.$$('style');
-    expect(styleTags.length).toBeGreaterThan(0);
-  });
-
-  test('should apply correct styles to components in initial HTML', async () => {
-    await expectStyledComponentBehaviorWithoutJavaScript(
-      browser,
-      `http://localhost:${appPort}`,
-    );
+test('styles the initial string SSR page without client JavaScript', async () => {
+  await withServerPage(fixtureStringDir, async (page, url) => {
+    const response = await page.goto(url, { waitUntil: 'load' });
+    expect(response?.status()).toBe(200);
+    await expectOnlyStyledMessageIsRed(page);
   });
 });

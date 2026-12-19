@@ -10,8 +10,6 @@ import { assign } from '@modern-js/utils/lodash';
 import path from 'path';
 import plugin from '../src/server';
 
-const noop = () => {};
-
 const pwd = path.resolve(__dirname, './fixtures/function');
 
 export async function serverInit({

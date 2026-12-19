@@ -5,13 +5,12 @@ import {
 } from '@modern-js/runtime-utils/router';
 import { Children, type ReactElement, type ReactNode } from 'react';
 import { toErrorInfo } from '../../src/core/server/stream/deferredScript';
-import { serializeErrors as serializeServerErrors } from '../../src/core/server/utils';
+import { serializeErrors } from '../../src/core/server/utils';
 import {
   createRouteObjectsFromConfig,
   deserializeErrors,
   getLocation,
   renderRoutes,
-  serializeErrors as serializeRouterErrors,
   standardSlash,
   urlJoin,
 } from '../../src/router/runtime/utils';
@@ -246,59 +245,49 @@ describe('test runtime router utils', () => {
       true,
     );
 
-    const routerSerialized = withNodeEnv('production', () =>
-      serializeRouterErrors({
-        root: secretError,
-        route: routeError,
-      } as any),
-    ) as Record<string, any>;
-    const serverSerialized = withNodeEnv('production', () =>
-      serializeServerErrors({
+    const serialized = withNodeEnv('production', () =>
+      serializeErrors({
         root: secretError,
         route: routeError,
       } as any),
     ) as Record<string, any>;
 
-    for (const serialized of [routerSerialized, serverSerialized]) {
-      expect(serialized.root).toMatchObject({
-        message: 'Unexpected Server Error',
-        stack: undefined,
-        __type: 'Error',
-      });
-      expect(serialized.route).toMatchObject({
-        status: 500,
-        statusText: 'Internal Server Error',
-        data: 'Unexpected Server Error',
-        internal: true,
-        __type: 'RouteErrorResponse',
-      });
-      expect(JSON.stringify(serialized)).not.toContain('database password');
-      expect(JSON.stringify(serialized)).not.toContain('secret stack');
-      expect(JSON.stringify(serialized)).not.toContain('secret response body');
-      expect(JSON.stringify(serialized)).not.toContain('secret status text');
-    }
+    expect(serialized.root).toMatchObject({
+      message: 'Unexpected Server Error',
+      stack: undefined,
+      __type: 'Error',
+    });
+    expect(serialized.route).toMatchObject({
+      status: 500,
+      statusText: 'Internal Server Error',
+      data: 'Unexpected Server Error',
+      internal: true,
+      __type: 'RouteErrorResponse',
+    });
+    expect(JSON.stringify(serialized)).not.toContain('database password');
+    expect(JSON.stringify(serialized)).not.toContain('secret stack');
+    expect(JSON.stringify(serialized)).not.toContain('secret response body');
+    expect(JSON.stringify(serialized)).not.toContain('secret status text');
   });
 
-  it('round-trips route error internal identity through both serializers', () => {
+  it('round-trips route error internal identity through SSR serialization', () => {
     const routeErrors = {
       internal: new ErrorResponseImpl(500, 'Internal', 'secret', true),
       external: new ErrorResponseImpl(404, 'Not Found', 'missing', false),
     };
 
-    for (const serialize of [serializeRouterErrors, serializeServerErrors]) {
-      const serialized = withNodeEnv('production', () =>
-        serialize(routeErrors as any),
-      );
-      const deserialized = deserializeErrors(serialized as any) as Record<
-        string,
-        ErrorResponseImpl
-      >;
+    const serialized = withNodeEnv('production', () =>
+      serializeErrors(routeErrors as any),
+    );
+    const deserialized = deserializeErrors(serialized as any) as Record<
+      string,
+      ErrorResponseImpl
+    >;
 
-      expect(deserialized.internal).toBeInstanceOf(ErrorResponseImpl);
-      expect(deserialized.internal.internal).toBe(true);
-      expect(deserialized.external).toBeInstanceOf(ErrorResponseImpl);
-      expect(deserialized.external.internal).toBe(false);
-    }
+    expect(deserialized.internal).toBeInstanceOf(ErrorResponseImpl);
+    expect(deserialized.internal.internal).toBe(true);
+    expect(deserialized.external).toBeInstanceOf(ErrorResponseImpl);
+    expect(deserialized.external.internal).toBe(false);
   });
 
   it('redacts production streaming deferred error messages and stacks', () => {
@@ -337,7 +326,7 @@ describe('test runtime router utils', () => {
     error.stack = 'development stack';
 
     const serialized = withNodeEnv('development', () =>
-      serializeRouterErrors({ root: error } as any),
+      serializeErrors({ root: error } as any),
     ) as Record<string, any>;
 
     expect(serialized.root).toMatchObject({

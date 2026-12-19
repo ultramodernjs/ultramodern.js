@@ -1,5 +1,59 @@
 # rsc-csr-app
 
+## 2.66.14
+
+### Patch Changes
+
+- Updated dependencies [b32320c]
+- Updated dependencies [2b3359b]
+- Updated dependencies [2b3359b]
+- Updated dependencies [2b3359b]
+- Updated dependencies [2b6943a]
+  - @modern-js/runtime@3.17.0
+
+## 2.66.13
+
+### Patch Changes
+
+- Updated dependencies [6b91e25]
+  - @modern-js/runtime@3.16.1
+
+## 2.66.12
+
+### Patch Changes
+
+- Updated dependencies [968d332]
+  - @modern-js/runtime@3.16.0
+
+## 2.66.11
+
+### Patch Changes
+
+- Updated dependencies [95e918f]
+- Updated dependencies [227399a]
+  - @modern-js/runtime@3.15.0
+
+## 2.66.10
+
+### Patch Changes
+
+- @modern-js/runtime@3.14.0
+
+## 2.66.9
+
+### Patch Changes
+
+- Updated dependencies [6644a30]
+  - @modern-js/runtime@3.13.0
+
+## 2.66.8
+
+### Patch Changes
+
+- Updated dependencies [28fb881]
+- Updated dependencies [d378801]
+  - @modern-js/runtime@3.12.0
+
 ## 2.66.7
 
 ### Patch Changes

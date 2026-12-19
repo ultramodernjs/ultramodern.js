@@ -86,7 +86,7 @@
     "magic-string": "1.5.1"
   },
   "peerDependencies": {
-    "@modern-js/app-tools": "workspace:^3.11.3",
+    "@modern-js/app-tools": "workspace:^3.17.0",
     "@effect/opentelemetry": "4.2.1",
     "effect": "4.2.1"
   },

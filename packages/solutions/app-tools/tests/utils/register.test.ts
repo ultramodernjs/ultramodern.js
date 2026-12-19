@@ -1,3 +1,4 @@
+import path from 'node:path';
 import * as utils from '@modern-js/utils' with { rstest: 'importActual' };
 
 const mockPathExists = rstest.fn();
@@ -86,6 +87,23 @@ describe('setupTsRuntime', () => {
   afterAll(() => {
     setNativeTypeScriptSupport(originalTypeScriptFeature);
   });
+
+  it.each([
+    ['convention', 'tsconfig.server.json'],
+    ['convention-array', 'tsconfig.server.json'],
+    ['fallback', 'tsconfig.json'],
+  ])(
+    'uses the shared server tsconfig selection for %s',
+    async (fixture, file) => {
+      const { setupTsRuntime } = await import('../../src/utils/register');
+      const appDir = path.resolve(__dirname, '../fixtures/tsconfig', fixture);
+      await setupTsRuntime(appDir, path.join(appDir, 'dist'), []);
+      expect(mockGetAliasConfig).toHaveBeenCalledWith([], {
+        appDirectory: appDir,
+        tsconfigPath: path.join(appDir, file),
+      });
+    },
+  );
 
   it('should use node loader when native capability is available', async () => {
     setNativeTypeScriptSupport(true);

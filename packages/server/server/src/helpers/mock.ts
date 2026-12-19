@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import path from 'node:path';
 import {
   AGGRED_DIR,
@@ -94,14 +95,15 @@ const getMockModule = async (
     return undefined;
   }
 
-  // Load through compatibleRequire (the same loader BFF API handlers use), not
-  // a raw `import()`:
-  // - it resolves `.ts` via the CJS require + ts-node/swc hook, so users can
-  //   author mocks in TypeScript (a native `import('*.ts')` throws
-  //   ERR_UNKNOWN_FILE_EXTENSION);
-  // - in dev the runtime reload re-reads the module fresh — the watcher busts
-  //   the require cache for the changed file, so `require()` returns the new
-  //   content (a raw `import()` would be served stale from the ESM URL cache).
+  // Register before require so the native cache can track external mock imports.
+  const mockEntry = channel('modern-js:dev:mock-entry');
+  if (mockEntry.hasSubscribers) {
+    mockEntry.publish({
+      appDir: await fs.realpath(pwd),
+      directory: await fs.realpath(mockDirectory),
+      entry: await fs.realpath(mockFilePath),
+    });
+  }
   const { default: mockHandlers, config } = (await compatibleRequire(
     mockFilePath,
     false,

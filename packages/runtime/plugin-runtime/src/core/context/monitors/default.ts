@@ -9,7 +9,7 @@ export type RuntimeMonitors = {
 };
 
 export const defaultMonitors: RuntimeMonitors = {
-  counter(name: string, ...args: any[]) {},
+  counter() {},
 
   info: console.info,
   debug: console.debug,
@@ -17,5 +17,5 @@ export const defaultMonitors: RuntimeMonitors = {
   warn: console.warn,
   error: console.error,
 
-  timing(name: string, dur: number, ...args: any[]) {},
+  timing() {},
 };

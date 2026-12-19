@@ -15,7 +15,7 @@
     "modern",
     "modern.js"
   ],
-  "version": "3.11.3",
+  "version": "3.17.0",
   "_comment": "Provide ESM and CJS exports, ESM is used by runtime package, for treeshaking",
   "exports": {
     "./router": {
@@ -89,11 +89,11 @@
     "./url": {
       "types": "./dist/types/url.d.ts",
       "modern:source": "./src/url.ts",
-      "default": "./dist/esm/url.mjs",
       "node": {
         "import": "./dist/esm-node/url.mjs",
         "require": "./dist/cjs/url.js"
-      }
+      },
+      "default": "./dist/esm/url.mjs"
     },
     "./merge": {
       "types": "./dist/types/merge.d.ts",

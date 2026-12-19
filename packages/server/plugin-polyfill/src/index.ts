@@ -2,7 +2,7 @@ import { getPolyfillString } from '@modern-js/polyfill-lib';
 import type { ServerPlugin } from '@modern-js/server-core';
 import { mime } from '@modern-js/utils';
 
-import UAParser = require('ua-parser-js');
+import { UAParser } from 'ua-parser-js';
 
 import { defaultPolyfill, getDefaultFeatures } from './const';
 import PolyfillCache, { generateCacheKey } from './libs/cache';
@@ -31,7 +31,7 @@ export default (): ServerPlugin => ({
           return next();
         }
 
-        const parsedUA = new UAParser.UAParser(
+        const parsedUA = new UAParser(
           context.req.header('user-agent'),
         ).getResult();
         const { name = '', version = '' } = parsedUA.browser;

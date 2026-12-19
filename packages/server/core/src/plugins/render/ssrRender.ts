@@ -1,4 +1,4 @@
-import type { Logger, Metrics, Reporter, ServerRoute } from '@modern-js/types';
+import type { Reporter, ServerRoute } from '@modern-js/types';
 import type {
   Monitors,
   NodeRequest,
@@ -7,7 +7,6 @@ import type {
   SSRManifest as RscSSRManifest,
 } from '@modern-js/types/server';
 import { MAIN_ENTRY_NAME } from '@modern-js/utils/universal/constants';
-import type { IncomingMessage } from 'http';
 import { X_MODERNJS_RENDER } from '../../constants';
 import type {
   CacheConfig,
@@ -19,7 +18,6 @@ import type {
   OnError,
   OnTiming,
   Params,
-  RequestHandlerConfig,
   RequestHandlerOptions,
 } from '../../types/requestHandler';
 import { getPathname } from '../../utils';

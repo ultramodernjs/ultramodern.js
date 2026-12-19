@@ -46,7 +46,7 @@ async function copyEnvFiles(
 }
 
 /**
- * Setup swc hooks and tsconfig paths for TypeScript runtime support.
+ * Set up native TypeScript hooks and tsconfig paths for TypeScript runtime support.
  * Compilation loads project code in the current process (the BFF loader
  * imports the API modules), so every process that compiles needs it.
  */

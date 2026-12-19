@@ -112,3 +112,6 @@ jobs:
 
       - name: Test build consumers
         run: pnpm run test:build-consumers
+
+      - name: Verify built SSR and Flight stylesheet entries
+        run: node --test packages/runtime/render/tests/build.test.mjs

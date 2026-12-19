@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from '@babel/parser';
 
 const invalidations = channel('modern-js:dev:invalidate');
+const mockEntries = channel('modern-js:dev:mock-entry');
 const revision = /\.__modern_dev_\d+(?=\.[^./]+$)/;
 
 interface ModuleEntry {
@@ -31,17 +32,52 @@ export function createNativeModuleCache(appDirectory: string) {
     return modules.has(original) ? original : value;
   };
 
-  const isAppModule = (url: string) => {
-    if (!url.startsWith('file:')) return false;
-    const relative = path.relative(appDir, fileURLToPath(url));
+  let mockDirectory: string | undefined;
+  const mockModules = new Set<string>();
+  const registerMock = (message: unknown) => {
+    if (
+      message &&
+      typeof message === 'object' &&
+      'appDir' in message &&
+      message.appDir === appDir &&
+      'directory' in message &&
+      typeof message.directory === 'string' &&
+      'entry' in message &&
+      typeof message.entry === 'string'
+    ) {
+      if (mockDirectory !== message.directory) mockModules.clear();
+      mockDirectory = message.directory;
+      mockModules.add(pathToFileURL(message.entry).href);
+    }
+  };
+  mockEntries.subscribe(registerMock);
+
+  const inside = (root: string, filename: string) => {
+    const relative = path.relative(root, filename);
     return (
       relative !== '' &&
       relative !== '..' &&
       !relative.startsWith(`..${path.sep}`) &&
       !path.isAbsolute(relative) &&
-      /\.(?:[cm]?[jt]s|json)$/.test(relative) &&
       !relative.split(path.sep).includes('node_modules')
     );
+  };
+
+  const shouldTrack = (url: string, parentURL?: string) => {
+    if (!url.startsWith('file:')) return false;
+    const filename = fileURLToPath(url);
+    if (!/\.(?:[cm]?[jt]s|json)$/.test(filename)) return false;
+    if (inside(appDir, filename)) return true;
+    if (
+      !mockDirectory ||
+      !inside(mockDirectory, filename) ||
+      filename.split(path.sep).includes('node_modules')
+    )
+      return false;
+    // A configured directory can be a workspace ancestor. Only follow the
+    // mock entry's imports, never every module under that ancestor.
+    if (parentURL && mockModules.has(parentURL)) mockModules.add(url);
+    return mockModules.has(url);
   };
 
   const entryFor = (url: string) => {
@@ -84,10 +120,10 @@ export function createNativeModuleCache(appDirectory: string) {
   const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
     const parentURL = context.parentURL && originalUrl(context.parentURL);
     const result = nextResolve(specifier, { ...context, parentURL });
-    if (!isAppModule(result.url)) return result;
     const url = originalUrl(result.url);
+    if (!shouldTrack(url, parentURL)) return result;
     const entry = entryFor(url);
-    if (parentURL && isAppModule(parentURL)) {
+    if (parentURL && modules.has(parentURL)) {
       entry.parents.add(parentURL);
       entryFor(parentURL).children.add(url);
     }
@@ -142,6 +178,8 @@ export function createNativeModuleCache(appDirectory: string) {
     load,
     dispose() {
       invalidations.unsubscribe(invalidate);
+      mockEntries.unsubscribe(registerMock);
+      mockModules.clear();
       modules.clear();
     },
   };

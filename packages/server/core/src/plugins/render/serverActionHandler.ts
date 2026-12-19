@@ -3,7 +3,7 @@ import type { SSRRenderOptions } from './ssrRender';
 
 export const serverActionHandler = async (
   req: Request,
-  { serverManifest, routeInfo, rscClientManifest }: SSRRenderOptions,
+  { serverManifest, routeInfo }: SSRRenderOptions,
 ) => {
   if (req.method !== 'POST') {
     return new Response('Method not allowed', {

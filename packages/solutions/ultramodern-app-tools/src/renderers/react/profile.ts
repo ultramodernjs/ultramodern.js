@@ -25,7 +25,7 @@ export const reactProfile: RendererBuildProfile<'react'> = {
   dependencies: {
     react: '19.3.1',
     'react-dom': '19.3.1',
-    '@modern-js/runtime': '3.11.3',
+    '@modern-js/runtime': '3.17.0',
     '@modern-js/i18n-integration': '3.8.3',
     '@modern-js/runtime-renderer-extensions': '3.8.3',
     '@rsbuild/plugin-react': '2.1.1',

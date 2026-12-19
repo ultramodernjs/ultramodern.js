@@ -5,7 +5,7 @@ type ReactI18nextModule = typeof import('react-i18next');
 async function tryImportReactI18next(): Promise<ReactI18nextModule | null> {
   try {
     return (await import('react-i18next')) as ReactI18nextModule;
-  } catch (error) {
+  } catch {
     return null;
   }
 }

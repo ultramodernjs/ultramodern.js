@@ -21,7 +21,7 @@
     "test:ut": "nx run @scripts/prebundle:bundle && rstest",
     "test:ut:prepared": "node scripts/ci/run-prepared-unit-tests.mjs",
     "test:ut:update": "nx run @scripts/prebundle:bundle && rstest -u",
-    "lint:package-json": "cd ./scripts/lint-package-json && pnpm start",
+    "lint:package-json": "cd ./scripts/check-dependencies && pnpm start",
     "prepare-build": "node ./scripts/with-effect-tsrs.mjs nx run-many -t build -p @modern-js/* --exclude=@modern-js/main-doc,@modern-js/module-tools-docs --maxParallel=4 --skipRemoteCache",
     "prepare-build:local": "node ./scripts/with-effect-tsrs.mjs nx run-many -t build -p @modern-js/* --exclude=@modern-js/main-doc,@modern-js/module-tools-docs --maxParallel=8",
     "prepare": "husky",
@@ -74,7 +74,12 @@
     "test:build-consumers:release": "pnpm run test:build-consumers && ULTRAMODERN_RELEASE_LANE=1 node scripts/prebundle/ultramodern/packed-runtime-consumer.test.mjs",
     "validate:supply": "node scripts/ultramodern-supply/sync-patches.mjs && node scripts/ultramodern-supply/verify-sidecars.mjs",
     "lint:oxlint": "oxlint packages/toolkit/code-tools/src --deny-warnings",
-    "test:swc-next": "node --test scripts/ultramodern-dependencies/swc-next-compat.test.mjs"
+    "test:swc-next": "node --test scripts/ultramodern-dependencies/swc-next-compat.test.mjs",
+    "check-source-dependencies": "node ./scripts/check-dependencies/check-source.mjs",
+    "check-package-exports": "node ./scripts/check-package-exports.mjs",
+    "check-test-governance": "node ./scripts/test-governance/check.mjs",
+    "verify:behavior": "node scripts/behavior-verifier/verify.mjs",
+    "preflight:behavior": "node scripts/behavior-verifier/preflight.mjs"
   },
   "engines": {
     "node": ">=26.13.1",

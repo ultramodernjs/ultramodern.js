@@ -10,6 +10,7 @@ import {
   type Alias,
   API_DIR,
   fs,
+  logger,
   upath as path,
   resolveServerTsconfig,
   SHARED_DIR,
@@ -85,7 +86,12 @@ export const createBffGenerator = (api: CLIPluginAPI<AppTools>) => {
         excludeFiles: api.getAppContext().serverCompileExcludedFiles,
         throwErrorInsteadOfExit: true,
       },
-    );
+    ).catch(error => {
+      if (mode === 'build') throw error;
+      logger.error(error);
+      return null;
+    });
+    if (result === null) return false;
     await hooks.onAfterBffCompile.call(context, result);
   };
 
@@ -181,7 +187,8 @@ export const createBffGenerator = (api: CLIPluginAPI<AppTools>) => {
 
   const handleCrossProjectInvocation = async (isBuild = false) => {
     if (api.getNormalizedConfig().bff?.crossProject !== true) return;
-    if (!isBuild) await compileApi('dev');
+    // Keep the last good client until the next save emits declarations.
+    if (!isBuild && (await compileApi('dev')) === false) return;
     await generate();
   };
   return { compileApi, generate, handleCrossProjectInvocation };

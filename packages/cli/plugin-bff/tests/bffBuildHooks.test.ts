@@ -3,7 +3,7 @@ import path from 'node:path';
 import * as actualServerUtils from '@modern-js/server-utils' with {
   rstest: 'importActual',
 };
-import { fs } from '@modern-js/utils';
+import { fs, logger } from '@modern-js/utils';
 import serverBuildPlugin from '../../../solutions/app-tools/src/plugins/serverBuild';
 import { bffPlugin } from '../src/cli';
 import { createBffGenerator } from '../src/cli/generator';
@@ -28,6 +28,7 @@ beforeEach(() => {
 async function fixture(
   source = 'export const value: number = 1;',
   sourceMap?: boolean,
+  crossProject = false,
 ) {
   const appDirectory = await fs.realpath(
     await fs.mkdtemp(path.join(os.tmpdir(), 'native-bff-hooks-')),
@@ -65,11 +66,35 @@ async function fixture(
       server: {},
       tools: {},
       output: { sourceMap },
-      bff: {},
+      bff: { crossProject },
     }),
   };
   return { appDirectory, context, hooks, ...createBffGenerator(api as never) };
 }
+
+test('logs a dev compile failure without replacing the last good client', async () => {
+  const { appDirectory, handleCrossProjectInvocation } = await fixture(
+    undefined,
+    undefined,
+    true,
+  );
+  const failure = new Error('TypeScript compilation failed');
+  compileImplementation = async () => {
+    throw failure;
+  };
+  const error = rstest.spyOn(logger, 'error').mockImplementation(() => {});
+  try {
+    const client = path.join(appDirectory, 'dist/client/index.js');
+    await fs.outputFile(client, 'last good client');
+    await handleCrossProjectInvocation();
+    expect(await fs.readFile(client, 'utf8')).toBe('last good client');
+    expect(error).toHaveBeenCalledWith(failure);
+    expect(compileCalls).toHaveLength(1);
+  } finally {
+    error.mockRestore();
+    await fs.remove(appDirectory);
+  }
+});
 
 test('forwards disabled source maps to the BFF compiler', async () => {
   const { appDirectory, compileApi } = await fixture(undefined, false);

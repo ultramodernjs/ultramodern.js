@@ -1,8 +1,8 @@
 // @effect-diagnostics asyncFunction:off globalFetch:off strictBooleanExpressions:off unnecessaryArrowBlock:off
-import {
-  createFromReadableStream,
-  ElementsContext,
-} from '@modern-js/render/client';
+
+import { CSSLinks } from '@modern-js/render/css-links';
+import { ElementsContext } from '@modern-js/render/elements';
+import { createFromReadableStream } from '@modern-js/render/flight-decoder';
 import {
   createBrowserRouter,
   createStaticHandler,
@@ -17,7 +17,6 @@ import {
 } from '@modern-js/runtime-utils/router';
 import React from 'react';
 import type { PayloadRoute, ServerPayload } from '../../core/context';
-import { CSSLinks } from './CSSLinks';
 import type {
   LazyComponentDescriptor,
   ModernRouteObject,

@@ -1,22 +1,10 @@
+import { ServerElementsProvider } from '@modern-js/render/elements';
 import type { ClientManifest } from '@modern-js/types/server';
 import { SSR_HYDRATION_ID_PREFIX } from '@modern-js/utils/universal/constants';
 import React, { type ReactNode } from 'react';
 import type { ReactDOMServerReadableStream } from 'react-dom/server';
 import { renderToReadableStream } from 'react-dom/server.edge';
-import { ServerElementsProvider } from '../../client/serverElements';
-
-function CSSLinks({ cssFiles }: { cssFiles: string[] }) {
-  if (cssFiles.length === 0) {
-    return null;
-  }
-  return (
-    <>
-      {cssFiles.map(css => (
-        <link key={css} href={css} rel="stylesheet" />
-      ))}
-    </>
-  );
-}
+import { CSSLinks } from '../CSSLinks';
 
 type Options = {
   request: Request;

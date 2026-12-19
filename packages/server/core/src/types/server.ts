@@ -11,7 +11,7 @@ import type {
   ServerManifest as RscServerManifest,
   SSRManifest as RscSSRManifest,
 } from '@modern-js/types/server';
-import type { SSRRenderOptions } from '../plugins/render/ssrRender';
+
 import type {
   RequestHandler as BundleRequestHandler,
   OnError,

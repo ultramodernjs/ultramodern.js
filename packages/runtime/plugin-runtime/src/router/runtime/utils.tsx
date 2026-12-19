@@ -1,17 +1,15 @@
-// @effect-diagnostics processEnv:off strictBooleanExpressions:off
+// @effect-diagnostics strictBooleanExpressions:off
 import { renderNestedRoute } from '@modern-js/runtime-utils/browser';
 import type { DataRouter } from '@modern-js/runtime-utils/router';
 import {
   UNSAFE_ErrorResponseImpl as ErrorResponseImpl,
   Route,
   type RouteObject,
-  type StaticHandlerContext,
 } from '@modern-js/runtime-utils/router';
 import type { NestedRoute, PageRoute, SSRMode } from '@modern-js/types';
 import React from 'react';
 import { DefaultNotFound } from './DefaultNotFound';
 import DeferredDataScripts from './DeferredDataScripts';
-import { isRouteErrorResponse } from './routerHelper';
 import type { ModernRouteObject, RouterConfig } from './types';
 
 export function getRouteComponents(
@@ -249,78 +247,6 @@ export function standardSlash(str: string) {
   }
 
   return addr;
-}
-
-/**
- * forked from https://github.com/remix-run/remix/blob/main/packages/remix-server-runtime/errors.ts
- * license at https://github.com/remix-run/remix/blob/main/LICENSE.md
- */
-export function serializeErrors(
-  errors: StaticHandlerContext['errors'],
-): StaticHandlerContext['errors'] {
-  if (!errors) {
-    return null;
-  }
-  const entries = Object.entries(errors);
-  const serialized: StaticHandlerContext['errors'] = {};
-  for (const [key, val] of entries) {
-    // Hey you!  If you change this, please change the corresponding logic in
-    // deserializeErrors
-    if (isRouteErrorResponse(val)) {
-      serialized[key] = serializeRouteErrorResponse(val);
-    } else if (val instanceof Error) {
-      serialized[key] = serializeError(val);
-    } else {
-      serialized[key] = val;
-    }
-  }
-  return serialized;
-}
-
-function shouldRedactServerError() {
-  return (
-    process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test'
-  );
-}
-
-function serializeError(error: Error) {
-  if (shouldRedactServerError()) {
-    return {
-      message: 'Unexpected Server Error',
-      stack: undefined,
-      __type: 'Error',
-    };
-  }
-
-  return {
-    message: error.message,
-    stack: error.stack,
-    __type: 'Error',
-  };
-}
-
-function serializeRouteErrorResponse(error: unknown) {
-  if (!isRouteErrorResponse(error)) {
-    return error;
-  }
-
-  if (error.status >= 500 && shouldRedactServerError()) {
-    return {
-      status: error.status,
-      statusText: 'Internal Server Error',
-      data: 'Unexpected Server Error',
-      internal: error.internal,
-      __type: 'RouteErrorResponse',
-    };
-  }
-
-  return {
-    status: error.status,
-    statusText: error.statusText,
-    data: error.data,
-    internal: error.internal,
-    __type: 'RouteErrorResponse',
-  };
 }
 
 /**

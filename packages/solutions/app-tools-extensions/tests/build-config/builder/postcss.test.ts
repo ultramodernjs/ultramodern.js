@@ -6,7 +6,7 @@ import postcss from 'postcss';
 import { createBuilder } from '../../../../../cli/builder/src';
 import { loadPostcssPlugin } from '../../../../../cli/builder/src/plugins/postcss';
 import {
-  matchRules,
+  findLoaderUses,
   unwrapConfig,
 } from '../../../../../cli/builder/tests/helper';
 
@@ -15,46 +15,6 @@ const getPluginName = (plugin: unknown): string | undefined => {
     return (plugin as { postcssPlugin?: string }).postcssPlugin;
   }
   return undefined;
-};
-
-/** Collect every PostCSS plugin array attached to a matched loader rule. */
-const collectPostcssPluginsArrays = (config: any): unknown[][] => {
-  const result: unknown[][] = [];
-  const seen = new WeakSet<object>();
-
-  const visitRule = (rule: any) => {
-    if (!rule || typeof rule !== 'object' || seen.has(rule)) {
-      return;
-    }
-    seen.add(rule);
-
-    const uses = Array.isArray(rule.use) ? rule.use : [rule.use];
-    for (const use of uses) {
-      if (
-        use &&
-        typeof use === 'object' &&
-        typeof use.loader === 'string' &&
-        use.loader.includes('postcss-loader') &&
-        Array.isArray(use.options?.postcssOptions?.plugins)
-      ) {
-        result.push(use.options.postcssOptions.plugins);
-      }
-    }
-
-    for (const children of [rule.oneOf, rule.rules]) {
-      if (!Array.isArray(children)) {
-        continue;
-      }
-      for (const child of children) {
-        visitRule(child);
-      }
-    }
-  };
-
-  for (const rule of matchRules({ config, testFile: 'a.css' })) {
-    visitRule(rule);
-  }
-  return result;
 };
 
 describe('plugin-postcss', () => {
@@ -89,7 +49,12 @@ module.exports = { plugins: [markerPlugin] };
         cwd: appRoot,
       });
       const config = await unwrapConfig(rsbuild);
-      const pluginsArrays = collectPostcssPluginsArrays(config);
+      const pluginsArrays = findLoaderUses(
+        config.module?.rules,
+        /postcss-loader/,
+      )
+        .map(use => use.options?.postcssOptions?.plugins)
+        .filter((plugins): plugins is unknown[] => Array.isArray(plugins));
 
       expect(pluginsArrays.length).toBeGreaterThan(0);
 

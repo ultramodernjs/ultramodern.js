@@ -107,6 +107,9 @@ export default {
     withTestPreset({
       name: 'plugin-runtime-client',
       testEnvironment: 'happy-dom',
+      output: {
+        bundleDependencies: ['@modern-js/render', 'react-server-dom-rspack'],
+      },
       include: [
         'tests/router/plugin.client.test.tsx',
         'tests/router/prefetch.test.tsx',
@@ -122,13 +125,7 @@ export default {
           setup: api => {
             api.transform(
               { test: /PrefetchLink\.tsx$/ },
-              ({
-                code,
-                resourcePath,
-              }: {
-                code: string;
-                resourcePath: string;
-              }) => {
+              ({ code }: { code: string; resourcePath: string }) => {
                 return code
                   .replace(
                     '__webpack_chunk_load__',

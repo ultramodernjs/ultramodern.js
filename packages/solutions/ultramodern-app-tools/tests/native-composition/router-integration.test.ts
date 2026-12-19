@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -260,6 +261,42 @@ async function evaluateRuntimeExport(source: string) {
 }
 
 describe('canonical router composition', () => {
+  test.each(['module', 'commonjs'])(
+    'the published %s entry registers the native router in plain Node',
+    mode => {
+      const load = mode === 'module' ? 'await import' : 'require';
+      const source = `
+        (async () => {
+          const assert = await import('node:assert/strict');
+          const { runtime } = await import('@modern-js/plugin/runtime');
+          const { getInitialContext, routerProviderRegistryHooks } =
+            await import('@modern-js/runtime/context');
+          const entry = ${load}('${integrationPath}');
+          assert.equal(entry.default, entry.routerPlugin);
+          const plugin = entry.routerPlugin({ framework: 'react-router' });
+          assert.equal(plugin.registryHooks, routerProviderRegistryHooks);
+          const { runtimeContext } = runtime.run({ config: {}, plugins: [plugin] });
+          const context = getInitialContext(true);
+          await runtimeContext.hooks.onBeforeRender.call(context);
+          assert.ok(context.router.Link);
+          assert.equal(typeof context.router.useLocation, 'function');
+          process.stdout.write('prepared');
+        })().catch(error => { console.error(error); process.exitCode = 1; });
+      `;
+      const output = execFileSync(
+        process.execPath,
+        [`--input-type=${mode}`, '-e', source],
+        {
+          encoding: 'utf8',
+          cwd: path.resolve(__dirname, '../..'),
+          env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
+          stdio: 'pipe',
+        },
+      );
+      expect(output).toBe('prepared');
+    },
+  );
+
   test.each([
     { label: 'pages', metadata: { pageRoutesEntry: '/app/pages' }, router: {} },
     {

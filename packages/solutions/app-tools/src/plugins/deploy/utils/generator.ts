@@ -1,11 +1,6 @@
 import path from 'node:path';
 import type { ProdServerOptions } from '@modern-js/prod-server';
-import {
-  fs as fse,
-  getMeta,
-  ROUTE_SPEC_FILE,
-  SERVER_DIR,
-} from '@modern-js/utils';
+import { getMeta, ROUTE_SPEC_FILE, SERVER_DIR } from '@modern-js/utils';
 import { merge } from '@modern-js/utils/lodash';
 import type { AppToolsNormalizedConfig } from '../../../types';
 import type { AppToolsContext } from '../../../types/plugin';
@@ -39,7 +34,7 @@ export type PluginItem = [string, Record<string, any> | undefined];
 
 export const genPluginImportsCode = (plugins: PluginItem[], isESM = false) => {
   return plugins
-    .map(([name, options], index) => {
+    .map(([name], index) => {
       const im = isESM
         ? `import * as plugin_${index}_ns from '${name}'`
         : `const plugin_${index}_ns = require('${name}')`;

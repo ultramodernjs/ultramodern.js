@@ -15,7 +15,7 @@ interface TsRuntimeSetupOptions {
   /**
    * User-configured `server.tsconfigPath`. Forwarded into the shared
    * resolveServerTsconfig helper. Resolved relative to appDir when not
-   * absolute. Falls back to `<appDir>/tsconfig.json` when unset.
+   * absolute. Otherwise uses the shared server tsconfig convention.
    */
   tsconfigPath?: string;
 }

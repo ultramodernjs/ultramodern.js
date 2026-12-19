@@ -1,4 +1,6 @@
 import dns from 'node:dns';
+import { createRequire } from 'node:module';
+import { resolveServerTsconfig } from '@modern-js/utils';
 import path from 'path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
@@ -197,12 +199,23 @@ describe('bff hono tests', () => {
     beforeAll(async () => {
       port = await getPort();
 
-      await modernBuild(appDir, [], {});
+      const build = await modernBuild(appDir, [], {});
+      expect(build.code, build.stderr || build.stdout).toBe(0);
 
       app = await modernServe(appDir, port, {});
 
       browser = await puppeteer.launch(launchOptions as any);
       page = await browser.newPage();
+    });
+
+    test('resolves the conventional server tsconfig and emits a loadable BFF handler', () => {
+      expect(resolveServerTsconfig(appDir)).toBe(
+        path.join(appDir, 'tsconfig.server.json'),
+      );
+      const requireFromApp = createRequire(path.join(appDir, 'package.json'));
+      const api = requireFromApp('./dist/api/lambda/index.js');
+      expect(api.default).toBeTypeOf('function');
+      expect(api.post).toBeTypeOf('function');
     });
 
     test('basic usage', async () => {

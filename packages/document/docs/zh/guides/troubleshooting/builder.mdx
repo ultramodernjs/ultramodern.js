@@ -132,3 +132,16 @@ export default {
   },
 };
 ```
+
+---
+
+### TS7016, TS2307, TS1202, TS1203
+
+`modern build` 可能报错：
+
+- `TS7016: Could not find a declaration file for module '<包名>'`
+- `TS2307: Cannot find module '<包名>/<子路径>' or its corresponding type declarations`
+- `TS1202: Import assignment cannot be used when targeting ECMAScript modules`
+- `TS1203: Export assignment cannot be used when targeting ECMAScript modules`
+
+检查模块语法与包导出，参见[常见类型错误](/guides/basic-features/typescript#常见类型错误)。

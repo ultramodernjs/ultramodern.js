@@ -6,13 +6,13 @@ import {
   setServerCallback,
 } from 'react-server-dom-rspack/client.browser';
 
-export { rscStream } from '../rsc-html-stream/client';
-export { callServer } from './callServer';
 export {
   ElementsContext,
   RSCServerSlot,
   ServerElementsProvider,
-} from './serverElements';
+} from '@modern-js/render/elements';
+export { rscStream } from '../rsc-html-stream/client';
+export { callServer } from './callServer';
 export { createFromFetch, createFromReadableStream, createServerReference };
 
 declare global {

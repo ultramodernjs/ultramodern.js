@@ -15,7 +15,7 @@
     "modern",
     "modern.js"
   ],
-  "version": "3.11.3",
+  "version": "3.17.0",
   "engines": {
     "node": ">=20"
   },
@@ -153,7 +153,7 @@
     "i18next-http-middleware": "^3.11.2"
   },
   "peerDependencies": {
-    "@modern-js/runtime": "workspace:^3.11.3",
+    "@modern-js/runtime": "workspace:^3.17.0",
     "i18next": ">=25.10.10",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

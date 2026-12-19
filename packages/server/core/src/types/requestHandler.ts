@@ -1,6 +1,4 @@
 import type {
-  Logger,
-  Metrics,
   OnError,
   OnTiming,
   Reporter,

@@ -15,7 +15,7 @@
     "modern",
     "modern.js"
   ],
-  "version": "3.11.3",
+  "version": "3.17.0",
   "types": "./dist/types/index.d.ts",
   "main": "./dist/cjs/index.js",
   "exports": {
@@ -68,6 +68,11 @@
     "./cli-config": {
       "types": "./dist/types/types/config/base.d.ts",
       "modern:source": "./src/types/config/base.ts"
+    },
+    "./storybook/preset": {
+      "types": "./dist/types/storybook/preset.d.ts",
+      "import": "./dist/esm-node/storybook/preset.mjs",
+      "require": "./dist/cjs/storybook/preset.js"
     }
   },
   "engines": {
@@ -178,7 +183,8 @@
   "peerDependencies": {
     "@loadable/component": "5.16.7",
     "react": "^19.3.1",
-    "@rsbuild/plugin-svgr": "2.0.7"
+    "@rsbuild/plugin-svgr": "2.0.7",
+    "storybook-builder-rsbuild": "~3.6.4 || ^4.0.0"
   },
   "peerDependenciesMeta": {
     "@loadable/component": {
@@ -188,6 +194,9 @@
       "optional": true
     },
     "@rsbuild/plugin-svgr": {
+      "optional": true
+    },
+    "storybook-builder-rsbuild": {
       "optional": true
     }
   },

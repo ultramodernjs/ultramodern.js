@@ -115,6 +115,7 @@ export const routerPlugin = (
         ) as RouterConfig;
         if (
           !(context._internalMemoryRoute ?? merged.memory) &&
+          typeof window !== 'undefined' &&
           window._SSR_DATA &&
           userConfig.unstable_reloadOnURLMismatch
         ) {

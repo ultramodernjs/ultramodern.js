@@ -1,4 +1,3 @@
-import { omit } from '@modern-js/utils/lodash';
 import React, { useContext } from 'react';
 import { DOCUMENT_SSR_PLACEHOLDER } from './constants';
 import { DocumentContext } from './DocumentContext';
@@ -6,8 +5,12 @@ import { DocumentContext } from './DocumentContext';
 export function Root(
   props: { rootId?: string } & React.DOMAttributes<HTMLDivElement>,
 ) {
-  const { rootId, children, ...rest } = props;
-  const legalProperties = omit(rest, 'id');
+  const {
+    rootId,
+    children,
+    id: _id,
+    ...legalProperties
+  }: typeof props & { id?: string } = props;
 
   const {
     templateParams: { mountId = 'root' },

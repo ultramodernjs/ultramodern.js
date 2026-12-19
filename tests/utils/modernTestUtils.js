@@ -886,12 +886,12 @@ function sleep(t) {
  */
 async function createIsolatedTestApp(sourceAppDir, options = {}) {
   const fse = require('fs-extra');
-  const { prefix = `.isolated-${path.basename(sourceAppDir)}-`, exclude = [] } =
-    options;
-
-  const appDir = await fse.mkdtemp(
-    path.join(path.dirname(sourceAppDir), prefix),
-  );
+  const {
+    parentDir = path.dirname(sourceAppDir),
+    prefix = `.isolated-${path.basename(sourceAppDir)}-`,
+    exclude = [],
+  } = options;
+  const appDir = await fse.mkdtemp(path.join(parentDir, prefix));
   const topLevelExcludes = [
     'node_modules',
     'dist',

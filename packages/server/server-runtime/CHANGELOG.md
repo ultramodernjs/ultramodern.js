@@ -1,5 +1,68 @@
 # @modern-js/server-runtime
 
+## 3.17.0
+
+### Patch Changes
+
+- Updated dependencies [d4aa1e0]
+- Updated dependencies [2b3359b]
+  - @modern-js/runtime-utils@3.17.0
+  - @modern-js/server-core@3.17.0
+  - @modern-js/types@3.17.0
+
+## 3.16.1
+
+### Patch Changes
+
+- Updated dependencies [da347ba]
+  - @modern-js/server-core@3.16.1
+  - @modern-js/runtime-utils@3.16.1
+  - @modern-js/types@3.16.1
+
+## 3.16.0
+
+### Patch Changes
+
+- @modern-js/server-core@3.16.0
+- @modern-js/runtime-utils@3.16.0
+- @modern-js/types@3.16.0
+
+## 3.15.0
+
+### Patch Changes
+
+- Updated dependencies [6b9a177]
+  - @modern-js/server-core@3.15.0
+  - @modern-js/runtime-utils@3.15.0
+  - @modern-js/types@3.15.0
+
+## 3.14.0
+
+### Patch Changes
+
+- Updated dependencies [6b8fe32]
+  - @modern-js/types@3.14.0
+  - @modern-js/server-core@3.14.0
+  - @modern-js/runtime-utils@3.14.0
+
+## 3.13.0
+
+### Patch Changes
+
+- @modern-js/server-core@3.13.0
+- @modern-js/runtime-utils@3.13.0
+- @modern-js/types@3.13.0
+
+## 3.12.0
+
+### Patch Changes
+
+- Updated dependencies [d378801]
+- Updated dependencies [8bb2f02]
+  - @modern-js/types@3.12.0
+  - @modern-js/server-core@3.12.0
+  - @modern-js/runtime-utils@3.12.0
+
 ## 3.11.3
 
 ### Patch Changes
