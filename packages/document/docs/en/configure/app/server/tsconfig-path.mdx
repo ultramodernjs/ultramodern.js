@@ -5,59 +5,76 @@ title: tsconfigPath
 # server.tsconfigPath
 
 - **Type:** `string`
-- **Default:** `<appDirectory>/tsconfig.json`
+- **Default:** `undefined` (resolved automatically, see the precedence below)
 
 Specifies the tsconfig file used by server-side TypeScript processes.
 
 This option affects:
 
-- BFF / API compilation (`@modern-js/plugin-bff`)
-- Custom server compilation (`*.ts` files under `server/`)
-- Runtime Node-native TypeScript registration, such as SSR, `modern.config.ts`, and `.ts` files under `config/`
+- BFF / API compilation (`@modern-js/plugin-bff`, the `api/` directory)
+- Custom server compilation (the `server/` directory, plus `shared/` compiled with it)
+- Running server source directly at dev time, such as SSR and `.ts` files under `config/`
 
-When this option is not set, `<appDirectory>/tsconfig.json` is used by default.
+UltraModern.js uses Node-native TypeScript with path alias resolution in development. At build time TS-Go checks the server sources by default and Rspack emits JavaScript.
 
-## When to use
+## Resolution precedence
 
-Use this option when frontend and server-side code need different TypeScript configurations.
+The server tsconfig is resolved in this order; the first hit wins:
 
-For example, the frontend can use `moduleResolution: "Bundler"`, while the server side uses `moduleResolution: "NodeNext"` for type resolution of conditional exports or subpath exports.
+1. **Explicit**: `server.tsconfigPath` (resolved relative to `appDirectory`; absolute paths are supported).
+2. **Convention**: `<appDirectory>/tsconfig.server.json`, used automatically when it extends `./tsconfig.json` and its `module` is `NodeNext` or `Node16`. A file with that name that does not meet both conditions (for example, one used by another tool) is ignored with a warning; set `server.tsconfigPath` to use it anyway.
+3. **Fallback**: `<appDirectory>/tsconfig.json`.
 
-## Example
+The server compiler emits `.mts` as `.mjs` and `.cts` as `.cjs`. For `.ts`, the application module type determines the `.js` format, not `compilerOptions.module`.
 
-The example below uses `tsconfig.server.json` as the file name. You can use another name in your project.
+## Recommended layout
 
-Add `<appDirectory>/tsconfig.server.json`:
+Keep one main `tsconfig.json` (editor, Rspack aliases, type-check) and add a `tsconfig.server.json` that only changes module options:
 
-```jsonc title="tsconfig.server.json"
+```json title="tsconfig.json"
+{
+  "extends": "@modern-js/tsconfig/base",
+  "compilerOptions": {
+    "noEmit": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmitOnError": true,
+    "types": ["@modern-js/app-tools/types"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@shared/*": ["./shared/*"],
+      "@api/*": ["./api/lambda/*"]
+    }
+  },
+  "include": ["src", "shared", "config", "api", "server", "modern.config.ts"]
+}
+```
+
+```json title="tsconfig.server.json"
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "target": "ES2022",
-    "lib": ["ESNext"],
-    "types": ["node"],
-    "esModuleInterop": true,
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true,
+    "noEmit": false,
+    "declaration": false
   },
-  "include": ["api", "shared", "server", "config", "modern.config.ts"],
+  "include": ["api", "server", "shared"]
 }
 ```
 
-Specify this file in `modern.config.ts`:
+With `tsconfig.server.json` in place, `server.tsconfigPath` is not needed. Set it only when the file has a different name or location:
 
 ```ts title="modern.config.ts"
 export default defineConfig({
   server: {
-    tsconfigPath: './tsconfig.server.json',
+    tsconfigPath: './config/tsconfig.node.json',
   },
 });
 ```
 
 ## Notes
 
-- `tsconfigPath` is resolved relative to `appDirectory`. Absolute paths are also supported.
-- It is recommended to inherit shared options such as `paths` from the root tsconfig through `extends`, instead of maintaining them in multiple files.
-- If the configured file does not exist, the runtime TypeScript setup will throw an error at startup.
+- **`paths` must stay in `tsconfig.json`.** TypeScript merges `compilerOptions` key by key across `extends` but replaces `paths` wholesale, so declaring `paths` in `tsconfig.server.json` drops every alias from the main config. The framework reads aliases through the whole `extends` chain, so the server config only needs to inherit them.
+- `include` in `tsconfig.server.json` only needs to list the server-side directories.
+- An explicit path takes precedence even if missing. If that file does not exist, development skips TypeScript path registration instead of falling back to the root config.

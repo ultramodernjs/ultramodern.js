@@ -23,7 +23,7 @@
     "build": "rspress build",
     "preview": "rspress preview"
   },
-  "version": "3.11.3",
+  "version": "3.17.0",
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public"

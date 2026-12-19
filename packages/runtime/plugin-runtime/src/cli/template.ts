@@ -22,7 +22,7 @@ const genRenderStatement = ({
                   <RscClientRoot rscPayload={data} />
                 </ModernRoot>, '${mountId || 'root'}');`;
     }
-    return `render(<ModernRoot rscPayload={data} />, '${mountId || 'root'}');`;
+    return `render(<ModernRoot rscPayload={data} decodeFlight={createFromReadableStream} />, '${mountId || 'root'}');`;
   }
 
   return `render(<ModernRoot />, '${mountId || 'root'}');`;
@@ -83,7 +83,6 @@ ${genRenderStatement({
 export const entryForCSRWithRSC = ({
   metaName,
   entryName,
-  urlPath = '/',
   mountId = 'root',
   isNestedRouter,
 }: {
@@ -149,7 +148,7 @@ export const entryForCSRWithRSC = ({
     isNestedRouter
       ? `
       render(
-        <ModernRoot rscPayload={data}>
+        <ModernRoot rscPayload={data} decodeFlight={createFromReadableStream}>
         </ModernRoot>,
         '${mountId}',
       );

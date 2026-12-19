@@ -1,11 +1,9 @@
 {
   "extends": "@modern-js/tsconfig/base",
   "compilerOptions": {
-    "declaration": false,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "jsx": "preserve",
-    "baseUrl": "./",
-    "isolatedModules": true,
-    "esModuleInterop": true,
-    "paths": {}
+    "esModuleInterop": true
   }
 }

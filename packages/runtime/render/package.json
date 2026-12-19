@@ -15,7 +15,7 @@
     "modern",
     "modern.js"
   ],
-  "version": "3.11.3",
+  "version": "3.17.0",
   "files": [
     "dist",
     "hook.d.ts"
@@ -24,7 +24,8 @@
     "prepublishOnly": "only-allow-pnpm",
     "dev": "rslib build --watch",
     "build": "rslib build",
-    "test": "node ../../../scripts/with-effect-tsrs.mjs --project tsconfig.json --noEmit && rstest"
+    "test": "node ../../../scripts/with-effect-tsrs.mjs --project tsconfig.json --noEmit && rstest",
+    "test:build": "pnpm run build && node --test tests/build.test.mjs"
   },
   "dependencies": {
     "@modern-js/types": "workspace:*",
@@ -69,6 +70,14 @@
     "./client": {
       "types": "./dist/types/client/index.d.ts",
       "default": "./dist/esm/client.mjs"
+    },
+    "./css-links": {
+      "types": "./dist/types/server/CSSLinks.d.ts",
+      "default": "./dist/esm/css-links.mjs"
+    },
+    "./elements": {
+      "types": "./dist/types/client/serverElements.d.ts",
+      "default": "./dist/esm/elements.mjs"
     }
   },
   "typesVersions": {
@@ -81,6 +90,12 @@
       ],
       "client": [
         "./dist/types/client/index.d.ts"
+      ],
+      "css-links": [
+        "./dist/types/server/CSSLinks.d.ts"
+      ],
+      "elements": [
+        "./dist/types/client/serverElements.d.ts"
       ]
     }
   },

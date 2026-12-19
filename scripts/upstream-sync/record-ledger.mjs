@@ -16,6 +16,7 @@ assert(
   'Usage: record-ledger.mjs <PR-base> <source-head> <upstream> [--write]',
 );
 assert(mode === undefined || mode === '--write');
+const date = new Date().toISOString().slice(0, 10);
 const file = 'FORK-DIVERGENCE.md';
 const original = fs.readFileSync(file, 'utf8');
 const pattern =
@@ -70,8 +71,8 @@ for (const change of changes) {
     blob(head, current) &&
     blob(head, current) === blob(upstream, current);
   const reason = exact
-    ? `2026-11-13: Adopt exact upstream ${upstream} source for this identity without introducing fork behavior.`
-    : `2026-11-13: Reconcile upstream ${upstream} while preserving ${retainedContract(current ?? change.file)}; remove superseded code rather than restoring upstream legacy paths.`;
+    ? `${date}: Adopt exact upstream ${upstream} source for this identity without introducing fork behavior.`
+    : `${date}: Reconcile upstream ${upstream} while preserving ${retainedContract(current ?? change.file)}; remove superseded code rather than restoring upstream legacy paths.`;
   const entry = {
     path: change.file,
     owner: 'bleedingdev',

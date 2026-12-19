@@ -4,6 +4,13 @@ import { findMatchedSourcePath, findSourceEntry } from '@modern-js/utils';
 import { createMatchPath as oCreateMatchPath } from '@modern-js/utils/tsconfig-paths';
 import { fileURLToPath, pathToFileURL } from 'url';
 
+const sourceExtensions = {
+  '.js': ['.ts', '.tsx'],
+  '.jsx': ['.tsx'],
+  '.mjs': ['.mts'],
+  '.cjs': ['.cts'],
+};
+
 let matchPath;
 let appDir;
 
@@ -63,6 +70,29 @@ export function resolve(specifier, context, defaultResolve) {
       (relativeFromApp &&
         !relativeFromApp.startsWith('..') &&
         !path.isAbsolute(relativeFromApp)));
+
+  // NodeNext sources name the emitted JS file. Prefer a real JS file and
+  // leave URL escapes, queries and fragments to the native resolver.
+  if (
+    isAppFile &&
+    (specifier.startsWith('./') || specifier.startsWith('../')) &&
+    !relativeFromApp.split(path.sep).includes('node_modules') &&
+    !/[?#%]/.test(specifier)
+  ) {
+    const ext = path.extname(specifier);
+    const candidates = sourceExtensions[ext];
+    if (candidates && !fs.existsSync(path.resolve(parentPath, specifier))) {
+      for (const extension of candidates) {
+        const file = path.resolve(
+          parentPath,
+          specifier.slice(0, -ext.length) + extension,
+        );
+        if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+          return resolveSourcePath(file, context, defaultResolve);
+        }
+      }
+    }
+  }
 
   if (
     (specifier.startsWith('./') || specifier.startsWith('../')) &&

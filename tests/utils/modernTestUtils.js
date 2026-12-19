@@ -886,12 +886,12 @@ function sleep(t) {
  */
 async function createIsolatedTestApp(sourceAppDir, options = {}) {
   const fse = require('fs-extra');
-  const { prefix = `.isolated-${path.basename(sourceAppDir)}-`, exclude = [] } =
-    options;
-
-  const appDir = await fse.mkdtemp(
-    path.join(path.dirname(sourceAppDir), prefix),
-  );
+  const {
+    parentDir = path.dirname(sourceAppDir),
+    prefix = `.isolated-${path.basename(sourceAppDir)}-`,
+    exclude = [],
+  } = options;
+  const appDir = await fse.mkdtemp(path.join(parentDir, prefix));
   const topLevelExcludes = [
     'node_modules',
     'dist',
@@ -921,20 +921,28 @@ async function createIsolatedTestApp(sourceAppDir, options = {}) {
       if (entry === '.cache' || entry === '.modern-js') {
         continue;
       }
-      const target = path.join(sourceNodeModules, entry);
-      // stat (not lstat): pnpm's top-level entries are themselves symlinks,
-      // and the link type must describe what they finally point to.
-      let isDirectory = true;
-      try {
-        isDirectory = (await fse.stat(target)).isDirectory();
-      } catch {
-        continue; // dangling link in the source tree
+      const link = async name => {
+        const target = path.join(sourceNodeModules, name);
+        const destination = path.join(appNodeModules, name);
+        try {
+          const resolved = await fse.realpath(target);
+          const type = (await fse.stat(resolved)).isDirectory()
+            ? 'junction'
+            : 'file';
+          await fse.ensureSymlink(resolved, destination, type);
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          if (await fse.pathExists(target)) throw error;
+        }
+      };
+      // A Windows junction for an entire scope can strand the relative pnpm
+      // links inside it when the copy lives at a different directory depth.
+      if (process.platform === 'win32' && entry.startsWith('@')) {
+        const packages = await fse.readdir(path.join(sourceNodeModules, entry));
+        for (const name of packages) await link(path.join(entry, name));
+      } else {
+        await link(entry);
       }
-      await fse.ensureSymlink(
-        target,
-        path.join(appNodeModules, entry),
-        isDirectory ? 'junction' : 'file',
-      );
     }
   }
 

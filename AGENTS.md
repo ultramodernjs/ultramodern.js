@@ -32,6 +32,8 @@
 - Framework integration tests: `pnpm test:framework`
 - Builder e2e tests: `pnpm test:builder`
 - Skill regressions: `node tests/skill/feature-enable.mjs`
+- For integration E2E changes, use `pnpm preflight:behavior --list --format md` to find the affected user-visible contracts. Run `pnpm preflight:behavior --behavior <id>` and `pnpm verify:behavior --behavior <id>` for affected bindings. Do not weaken an existing behavior contract to make a test pass.
+- Dependency checks: `pnpm check-dependencies`, `pnpm check-source-dependencies` (`--staged` for the Git index), and `pnpm lint:package-json`. After building, run `pnpm check-package-exports`.
 - Style: Biome via `biome.json`; run lint before submit.
 - Published changes need a changeset: `pnpm change`
 

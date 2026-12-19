@@ -726,7 +726,7 @@ export const mcpAppsPlugin = (
         await writeArtifact(
           launcher,
           `import { runStdioBridgeCli } from ${JSON.stringify(pathToFileURL(path.resolve(packageRoot(), 'dist/esm-node/stdio.mjs')).href)};\n` +
-            `import { fileURLToPath, pathToFileURL } from 'node:url';\n` +
+            `import { fileURLToPath } from 'node:url';\n` +
             `await runStdioBridgeCli(process.argv.slice(2), fileURLToPath(new URL('./dev-server.json', import.meta.url)));\n`,
         );
         const connector = {

@@ -1,9 +1,4 @@
-import {
-  getArgv,
-  getCommand,
-  JS_EXTENSIONS,
-  normalizeToPosixPath,
-} from '@modern-js/utils';
+import { getArgv, getCommand, JS_EXTENSIONS } from '@modern-js/utils';
 import { init, parse } from 'es-module-lexer';
 import { transform } from 'esbuild';
 import fs from 'fs';
@@ -27,20 +22,6 @@ export const walkDirectory = (dir: string): string[] => {
   };
   walk(dir);
   return files;
-};
-
-export const replaceWithAlias = (
-  base: string,
-  filePath: string,
-  alias: string,
-) => {
-  if (filePath.includes(base)) {
-    return normalizeToPosixPath(
-      path.join(alias, path.relative(base, filePath)),
-    );
-  } else {
-    return filePath;
-  }
 };
 
 export const parseModule = async ({
@@ -77,13 +58,6 @@ export const parseModule = async ({
 
   await init();
   return parse(content);
-};
-
-export const getServerCombinedModuleFile = (
-  internalDirectory: string,
-  entryName: string,
-) => {
-  return path.join(internalDirectory, entryName, 'server-loader-combined.js');
 };
 
 /**

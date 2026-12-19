@@ -18,17 +18,13 @@ import { PackageManagerTabs } from '@theme';
 
 Rsbuild provides [Storybook Rsbuild](https://storybook.rsbuild.rs/index.html), which allows any Rsbuild project to use this tool for building Storybook.
 
-Modern.js implements `storybook-addon-modernjs` based on this tool. This plugin loads the Modern.js configuration file and converts it into a configuration usable by **Storybook Rsbuild**.
-
-:::info
-This document only provides the simplest usage. For more information, please refer to [Storybook Rsbuild Modern.js Integration](https://storybook.rsbuild.rs/guide/integrations/modernjs.html).
-:::
+In Modern.js v3 projects, `@modern-js/app-tools/storybook/preset` uses the application config resolver and merges the shared and `client` configurations into the Storybook preview. Storybook Rsbuild manages the preview entry, output paths and HMR client.
 
 ## Installation
 
-<PackageManagerTabs command="install @rsbuild/core storybook-builder-rsbuild storybook-addon-modernjs -D" />
+<PackageManagerTabs command="install storybook@11.0.7 storybook-react-rsbuild@4.0.1 storybook-builder-rsbuild@4.0.1 @rsbuild/core@2.3.10 -D" />
 
-You need to install `@rsbuild/core` in your project, otherwise the plugin may not work properly.
+The preset ships with UltraModern.js app-tools 3.17.0. The example assumes the project installs `@bleedingdev/modern-js-app-tools` under the `@modern-js/app-tools` alias. If you use the published package name directly, register `@bleedingdev/modern-js-app-tools/storybook/preset` instead. Install the builder in the project that runs Storybook.
 
 ## Configure `.storybook/main.ts`
 
@@ -37,7 +33,7 @@ import type { StorybookConfig } from 'storybook-react-rsbuild';
 
 const config: StorybookConfig = {
   stories: ['../src/**/*.stories.@(js|jsx|mjs|ts|tsx)'],
-  addons: ['storybook-addon-modernjs'],
+  addons: ['@modern-js/app-tools/storybook/preset'],
   framework: 'storybook-react-rsbuild',
 };
 export default config;

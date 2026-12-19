@@ -10,6 +10,7 @@ import {
   findExists,
   fs,
   getEntryOptions,
+  isStreamSSRConfig,
   isUseRsc,
   logger,
   MAIN_ENTRY_NAME,
@@ -229,10 +230,7 @@ const isStreamingEntry = (
     config.server?.ssrByEntries,
     packageName,
   );
-  if (!ssr) {
-    return false;
-  }
-  return typeof ssr === 'boolean' ? ssr : ssr.mode !== 'string';
+  return isStreamSSRConfig(ssr);
 };
 
 export const getDocumentByEntryName = function (

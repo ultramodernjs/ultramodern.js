@@ -239,7 +239,7 @@ async function tryImportI18next(): Promise<I18nInstance | null> {
   try {
     const i18next = await import('i18next');
     return i18next.default;
-  } catch (error) {
+  } catch {
     return null;
   }
 }
@@ -255,7 +255,7 @@ async function createI18nextInstance(): Promise<I18nInstance | null> {
         initImmediate: false,
       }) ?? null
     );
-  } catch (error) {
+  } catch {
     return null;
   }
 }

@@ -43,7 +43,7 @@ export default function Mermaid({
       );
 
       setSvg(svg);
-    } catch (error) {
+    } catch {
       setRenderError(true);
     }
   }

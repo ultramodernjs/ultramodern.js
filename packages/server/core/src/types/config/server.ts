@@ -99,7 +99,8 @@ export interface ServerUserConfig {
    * BFF/api compile, custom server compile, runtime TypeScript register,
    * and downstream runtimes.
    *
-   * @default <appDirectory>/tsconfig.json
+   * By default, use tsconfig.server.json if it extends tsconfig.json with
+   * NodeNext or Node16 modules; otherwise use tsconfig.json.
    */
   tsconfigPath?: string;
 }

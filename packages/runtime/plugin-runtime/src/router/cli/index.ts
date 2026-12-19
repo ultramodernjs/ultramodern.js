@@ -84,8 +84,6 @@ export const routerPlugin = (): CliPlugin<AppTools> => ({
   setup: api => {
     const nestedRoutesForServer: Record<string, unknown> = {};
 
-    const { metaName } = api.getAppContext();
-
     api.addCommand(({ program }) => {
       program
         .command('routes')

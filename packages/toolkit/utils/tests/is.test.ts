@@ -2,6 +2,7 @@ import {
   isEmpty,
   isSSGEntry,
   isSSR,
+  isStreamSSRConfig,
   isTest,
   isUseRsc,
   isUseSSRBundle,
@@ -83,6 +84,15 @@ describe('validate', () => {
     expect(config.server.rsc).toBe(rsc);
     expect(config.server.rsc.environments).toBe(environments);
     expect(environments).toEqual({ server: 'workerSSR', client: 'client' });
+  });
+
+  it('should detect the stream ssr option correctly', () => {
+    expect(isStreamSSRConfig(undefined)).toBe(false);
+    expect(isStreamSSRConfig(false)).toBe(false);
+    expect(isStreamSSRConfig(true)).toBe(true);
+    expect(isStreamSSRConfig({})).toBe(true);
+    expect(isStreamSSRConfig({ mode: 'stream' })).toBe(true);
+    expect(isStreamSSRConfig({ mode: 'string' })).toBe(false);
   });
 
   it('should validate test env correctly', () => {

@@ -4,6 +4,7 @@
     "declaration": false,
     "jsx": "preserve",
     "baseUrl": "./",
+    "rootDir": "..",
     "outDir": "dist",
     "paths": {
       "@/*": ["./src/*"],

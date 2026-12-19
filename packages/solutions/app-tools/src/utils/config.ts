@@ -1,11 +1,4 @@
-import type { ServerConfig } from '@modern-js/server-core';
-import {
-  CONFIG_FILE_EXTENSIONS,
-  ensureAbsolutePath,
-  fs,
-  getServerConfig,
-  OUTPUT_CONFIG_FILE,
-} from '@modern-js/utils';
+import { ensureAbsolutePath, fs, OUTPUT_CONFIG_FILE } from '@modern-js/utils';
 import { stringify } from 'flatted';
 import * as path from 'path';
 import type { AppNormalizedConfig } from '../types';

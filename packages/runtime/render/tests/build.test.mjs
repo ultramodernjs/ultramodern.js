@@ -24,6 +24,19 @@ test('preserves every public JavaScript, conditional and declaration entry', () 
   for (const entry of Object.values(pkg.exports)) checkExportTargets(entry);
 });
 
+test('built router CSS entry renders stylesheets without a Flight manifest', async () => {
+  const { CSSLinks } = await import('@modern-js/render/css-links');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const render = cssFiles =>
+    renderToStaticMarkup(React.createElement(CSSLinks, { cssFiles }));
+
+  assert.equal(render([]), '');
+  assert.equal(
+    render(['/layout.css', '/page.css']),
+    '<link href="/layout.css" rel="stylesheet"/><link href="/page.css" rel="stylesheet"/>',
+  );
+});
+
 test('built SSR renders without a global application RSC manifest', async () => {
   const { renderSSRStream } = await import(
     pathToFileURL(resolve(root, pkg.exports['./ssr'].default)).href

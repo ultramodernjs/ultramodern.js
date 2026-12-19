@@ -1,47 +1,12 @@
 import { logger } from '@modern-js/utils';
 import { afterEach, beforeEach, describe, expect, it, rs } from '@rstest/core';
-import { join } from 'path';
-import { createBuilder } from '../src';
 import {
   normalizeLessOptions,
   normalizeSassOptions,
   resetPluginOptionsWarnings,
   resolveSvgrOptions,
 } from '../src/shared/pluginOptions';
-import type { BuilderConfig } from '../src/types';
-import { matchRules } from './helper';
-
-const cwd = join(__dirname, '..');
-
-type LoaderUse = { loader?: string; options?: any; parallel?: boolean };
-
-/**
- * Collect every loader `use` item whose loader path matches `pattern`.
- * Loader paths are built with `path.join`, so normalize the separators
- * before matching to keep the assertions valid on Windows.
- */
-function findLoaderUses(value: unknown, pattern: RegExp): LoaderUse[] {
-  const result: LoaderUse[] = [];
-  const walk = (node: unknown) => {
-    if (!node || typeof node !== 'object') {
-      return;
-    }
-    if (Array.isArray(node)) {
-      node.forEach(walk);
-      return;
-    }
-    const obj = node as Record<string, unknown>;
-    if (
-      typeof obj.loader === 'string' &&
-      pattern.test(obj.loader.replace(/\\/g, '/'))
-    ) {
-      result.push(obj as LoaderUse);
-    }
-    Object.values(obj).forEach(walk);
-  };
-  walk(value);
-  return result;
-}
+import { findLoaderUses, getRules } from './helper';
 
 /**
  * Rules contain per-instance closures (loader callbacks), so two builders can
@@ -62,14 +27,6 @@ function serializeRules(rules: unknown): string {
     },
     2,
   );
-}
-
-async function getRules(config: BuilderConfig, testFile: string) {
-  const builder = await createBuilder({ bundlerType: 'rspack', config, cwd });
-  const {
-    origin: { bundlerConfigs },
-  } = await builder.inspectConfig();
-  return matchRules({ config: bundlerConfigs[0], testFile });
 }
 
 describe('normalizeLessOptions / normalizeSassOptions', () => {
@@ -319,6 +276,78 @@ describe('tools.less / tools.sass / tools.svgr in the bundler config', () => {
 
   afterEach(() => {
     rs.unstubAllEnvs();
+  });
+
+  it('applies a legacy Less loader options function', async () => {
+    const uses = findLoaderUses(
+      await getRules(
+        {
+          tools: {
+            less: options => {
+              options.additionalData = '@color: red;';
+            },
+          },
+        },
+        'a.less',
+      ),
+      /less-loader/,
+    );
+    expect(uses.length).toBeGreaterThan(0);
+    expect(
+      uses.every(use => use.options.additionalData === '@color: red;'),
+    ).toBe(true);
+  });
+
+  it('applies a legacy array of Sass loader options', async () => {
+    const uses = findLoaderUses(
+      await getRules(
+        {
+          tools: {
+            sass: [
+              options => {
+                options.additionalData = '$color: red;';
+              },
+            ],
+          },
+        },
+        'a.scss',
+      ),
+      /sass-loader/,
+    );
+    expect(uses.length).toBeGreaterThan(0);
+    expect(
+      uses.every(use => use.options.additionalData === '$color: red;'),
+    ).toBe(true);
+  });
+
+  it('merges chained SVGR options with the legacy export type', async () => {
+    const uses = findLoaderUses(
+      await getRules(
+        {
+          output: { svgDefaultExport: 'component' },
+          tools: {
+            svgr: [
+              { svgrOptions: { icon: true } },
+              { svgrOptions: { svgo: false } },
+              options => {
+                options.svgrOptions!.ref = true;
+              },
+            ],
+          },
+        },
+        'a.svg',
+      ),
+      /plugin-svgr\/dist\/loader/,
+    );
+    expect(uses.length).toBeGreaterThan(0);
+    for (const use of uses) {
+      expect(use.options).toMatchObject({
+        exportType: 'default',
+        icon: true,
+        svgo: false,
+        ref: true,
+      });
+    }
   });
 
   it('should apply tools.less.parallel to every less-loader', async () => {

@@ -7,8 +7,8 @@ import { serializeJson, storage } from '@modern-js/runtime-utils/node';
 import type { StaticHandlerContext } from '@modern-js/runtime-utils/router';
 import { useEffect, useMemo, useRef } from 'react';
 import { ROUTER_DATA_JSON_ID } from '../../core/constants';
+import { serializeErrors } from '../../core/server/utils';
 import { modernInline, runWindowFnStr } from './constants';
-import { serializeErrors } from './utils';
 
 function toDeferredErrorInfo(error: unknown): {
   message: string;

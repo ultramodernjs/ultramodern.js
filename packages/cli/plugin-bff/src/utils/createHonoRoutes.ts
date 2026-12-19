@@ -86,8 +86,8 @@ const createHonoHandler = (handler: Handler, routePath: string) => {
           ? c.json(result)
           : c.body(result);
       } catch (error) {
-        if (error instanceof ValidationError) {
-          c.status((error as any).status);
+        if (ValidationError.is(error)) {
+          c.status(error.status as Parameters<typeof c.status>[0]);
 
           return c.json({
             message: error.message,
@@ -144,7 +144,7 @@ const getHonoInput = async (c: Context) => {
     } else {
       draft.body = await c.req.json();
     }
-  } catch (error) {
+  } catch {
     draft.body = null;
   }
   return draft;

@@ -5,7 +5,7 @@ sidebar_position: 6
 
 # Modern.js For AI
 
-Modern.js provides a toolkit for AI agents that makes your project agent-ready out of the box, helping you use AI to develop, upgrade, and migrate Modern.js applications more accurately and efficiently.
+Modern.js provides a toolkit for AI agents that makes your project agent-ready out of the box, helping you use AI to develop Modern.js applications more accurately and efficiently.
 
 ## Bundled docs
 
@@ -37,10 +37,10 @@ Skills are on-demand AI capabilities following the [Agent Skills open standard](
 
 | Skill           | Identifier                | Description                                                                                     |
 | --------------- | ------------------------- | ----------------------------------------------------------------------------------------------- |
-| Upgrade to v3   | `modernjs-migrate-to-v3`  | Migrate a v2 app to v3: safe rewrites + manual checklist + migration report                     |
+| Staged loading | `modernjs-resource-stages` | Compare the build manifest with runtime reports and tune `stagedImport` declarations |
 | Enable features | `modernjs-feature-enable` | Enable BFF / SSG / styled-components for v3 apps, and scaffold Tailwind CSS / custom Web Server |
 
-> Skills are not force-installed or implicitly installed — you install them explicitly. RSC and micro-frontend setups are configuration or architecture decisions, not one-click `modernjs-feature-enable` actions.
+> Skills are not force-installed or implicitly installed — you install them explicitly. RSC and micro-frontend setups are configuration or architecture decisions, not one-click `modernjs-feature-enable` actions. For UltraModern.js workspaces use the native workspace workflows instead of the feature-enable scripts.
 
 ## Installing Skills
 
@@ -48,10 +48,10 @@ Modern.js user-facing Skills live in the repo's root `skills/` directory and fol
 
 ```bash
 # List installable Skills
-npx skills add web-infra-dev/modern.js --list
+npx skills add ultramodernjs/ultramodern.js#main-ultramodern --list
 
 # Install a single Skill into your agent directory (--agent: claude-code / codex / cursor / ...)
-npx skills add web-infra-dev/modern.js --skill modernjs-migrate-to-v3 --agent codex -y
+npx skills add ultramodernjs/ultramodern.js#main-ultramodern --skill modernjs-resource-stages --agent codex -y
 ```
 
 It installs the entire Skill directory (`SKILL.md` + `scripts/` + `references/`) into the corresponding agent directory, ready to trigger there.
@@ -59,5 +59,5 @@ It installs the entire Skill directory (`SKILL.md` + `scripts/` + `references/`)
 > To pin a specific version, append `#<ref>` (a tag, branch, or commit) to the repo — it installs the Skill as of that ref (replace `<tag>` with a release tag that contains this Skill):
 >
 > ```bash
-> npx skills add web-infra-dev/modern.js#<tag> --skill modernjs-migrate-to-v3 --agent codex -y
+> npx skills add ultramodernjs/ultramodern.js#<tag> --skill modernjs-resource-stages --agent codex -y
 > ```

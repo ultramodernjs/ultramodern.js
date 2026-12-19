@@ -6,7 +6,6 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import path from 'path';
 import qs from 'querystring';
 import request from 'supertest';
-import { LOADER_ID_PARAM } from '../src/common/constants';
 import { handleRequest } from '../src/runtime';
 import {
   errorResponseToJson,
@@ -139,13 +138,13 @@ describe.sequential('handleRequest', () => {
       {},
     );
     const res = await request(handler).get(
-      `/three?${LOADER_ID_PARAM}=user/profile/layout`,
+      '/three?__loader=user/profile/layout',
     );
 
     expect(res.status).toBe(403);
   });
 
-  test('should return directly when routeId not exist', async () => {
+  test('falls through to the next handler when the loader query is absent', async () => {
     const handler = createHandler(
       [
         {
@@ -160,15 +159,15 @@ describe.sequential('handleRequest', () => {
     );
 
     const realHandler = async (req: IncomingMessage, res: ServerResponse) => {
-      res.statusCode = 404;
       await handler(req, res);
-      if (!res.writableEnded) {
-        res.end();
+      if (!res.headersSent) {
+        res.writeHead(404).end('fallback');
       }
     };
 
     const res = await request(realHandler).get('/three/user/profile');
     expect(res.status).toBe(404);
+    expect(res.text).toBe('fallback');
   });
 
   test('support return data directly', async () => {
@@ -186,7 +185,7 @@ describe.sequential('handleRequest', () => {
     );
 
     const res = await request(handler).get(
-      `/three/user/profile?${LOADER_ID_PARAM}=user/profile/layout`,
+      '/three/user/profile?__loader=user/profile/layout',
     );
     expect(res.status).toBe(200);
     expect(
@@ -209,9 +208,7 @@ describe.sequential('handleRequest', () => {
       {},
     );
 
-    const res = await request(handler).get(
-      `/three/user?${LOADER_ID_PARAM}=user/layout`,
-    );
+    const res = await request(handler).get('/three/user?__loader=user/layout');
     expect(res.status).toBe(404);
     expect(res.headers['content-type'].includes('text/plain')).toBeTruthy();
     expect(res.text).toBe('loader1');
@@ -234,7 +231,7 @@ describe.sequential('handleRequest', () => {
       },
     );
     const res = await request(handler).get(
-      `/three/user/${id}?${LOADER_ID_PARAM}=user/[id]/layout`,
+      `/three/user/${id}?__loader=user/[id]/layout`,
     );
 
     expect(res.status).toBe(200);
@@ -259,7 +256,7 @@ describe.sequential('handleRequest', () => {
     );
 
     const res = await request(handler).get(
-      `/three/user/profile/name?${LOADER_ID_PARAM}=user.profile.name/layout`,
+      '/three/user/profile/name?__loader=user.profile.name/layout',
     );
     expect(res.status).toBe(500);
     expect(

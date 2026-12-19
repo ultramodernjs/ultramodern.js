@@ -16,7 +16,8 @@
     "test:ut": "pnpm -w run test:ut",
     "pretest:rstest-adapter": "pnpm --dir integration/rstest/basic-app-rstest-browser exec playwright install chromium",
     "test:utils": "rstest run -c rstest.utils.config.mts",
-    "test:prepared": "pnpm test:utils && pnpm test:builder && pnpm test:framework && pnpm test:rstest-adapter"
+    "test:prepared": "pnpm test:utils && pnpm test:builder && pnpm test:framework && pnpm test:rstest-adapter",
+    "test:storybook": "rstest run integration/storybook"
   },
   "devDependencies": {
     "@modern-js/app-tools": "workspace:*",

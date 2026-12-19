@@ -28,6 +28,7 @@ export default defineConfig({
       output: {
         ...sharedConfig.output,
         externals: [
+          '@modern-js/render/elements',
           {
             '@modern-js/render/rsc': 'module-import @modern-js/render/rsc',
           },
@@ -37,6 +38,8 @@ export default defineConfig({
         entry: {
           ssr: './src/ssr.ts',
           client: './src/client.ts',
+          elements: './src/client/serverElements.tsx',
+          'css-links': './src/server/CSSLinks.tsx',
         },
       },
     },

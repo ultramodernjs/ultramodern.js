@@ -112,3 +112,16 @@ import type { DebouncedFunc } from 'lodash';
 :::tip
 In any case, it is recommended to use `import type` to import types, this will help the compiler to identify the type.
 :::
+
+---
+
+### TS7016, TS2307, TS1202, TS1203
+
+`modern build` may report:
+
+- `TS7016: Could not find a declaration file for module '<package>'`
+- `TS2307: Cannot find module '<package>/<subpath>' or its corresponding type declarations`
+- `TS1202: Import assignment cannot be used when targeting ECMAScript modules`
+- `TS1203: Export assignment cannot be used when targeting ECMAScript modules`
+
+Check module syntax and package exports. See [Common type errors](/guides/basic-features/typescript#common-type-errors).

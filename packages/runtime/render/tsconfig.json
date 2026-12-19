@@ -5,7 +5,8 @@
     "jsx": "preserve",
     "isolatedModules": true,
     "paths": {
-      "@modern-js/render/rsc": ["./src/rsc.ts"]
+      "@modern-js/render/rsc": ["./src/rsc.ts"],
+      "@modern-js/render/elements": ["./src/client/serverElements.tsx"]
     },
     "rootDir": "./src",
     "types": ["node"]

@@ -10,7 +10,7 @@ import {
   createSchemaValidator,
   type ValidationError,
   type Validator,
-} from 'farrow-schema/validator';
+} from 'farrow-schema/validator.js';
 import type {
   PureTypeOfRequestSchema,
   RequestSchema,

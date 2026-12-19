@@ -9,7 +9,7 @@ import provider from '../tsrs-dts/compiler.cjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const packages = [
   'check-changeset',
-  'lint-package-json',
+  'check-dependencies',
   'release-note',
   'release-version',
 ];

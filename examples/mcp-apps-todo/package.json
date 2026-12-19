@@ -1,7 +1,7 @@
 {
   "private": true,
   "name": "@examples/mcp-apps-todo",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "scripts": {
     "dev": "modern dev",
     "build": "modern build",
@@ -26,7 +26,6 @@
     "@types/react-dom": "^19.3.0",
     "@types/node": "^26.6.12",
     "typescript": "~7.1.2",
-    "ts-node": "^10.9.2",
-    "tsconfig-paths": "^4.2.0"
+    "@modern-js/tsconfig": "workspace:*"
   }
 }

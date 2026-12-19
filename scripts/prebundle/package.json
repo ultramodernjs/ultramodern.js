@@ -1,7 +1,7 @@
 {
   "name": "@scripts/prebundle",
   "private": true,
-  "version": "2.66.7",
+  "version": "2.66.14",
   "main": "./dist/index.js",
   "nx": {
     "targets": {

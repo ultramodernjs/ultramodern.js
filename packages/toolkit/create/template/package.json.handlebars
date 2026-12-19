@@ -18,7 +18,7 @@
     "@modern-js/runtime": "{{version}}",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"{{#if isMcp}},
-    "@modern-js/mcp-apps": "{{mcpAppsVersion}}",
+    "@modern-js/mcp-apps": "{{version}}",
     "@modern-js/plugin-bff": "{{version}}",
     "@modelcontextprotocol/server": "2.6.0",
     "@modelcontextprotocol/ext-apps": "2.2.0",
@@ -33,8 +33,7 @@
     "@types/node": "^26.6.12"{{#unless isSubproject}},
     "rstack": "0.9.1"{{/unless}},
     "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0"{{#if isMcp}},
-    "ts-node": "^10.9.2"{{/if}}{{#if mf}},
+    "@types/react-dom": "^19.3.0"{{#if mf}},
     "@module-federation/modern-js-v3": "2.9.3"{{/if}}
   }
 }

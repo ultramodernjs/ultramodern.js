@@ -1,0 +1,32 @@
+{
+  "name": "@examples/og-image",
+  "version": "0.1.1",
+  "private": true,
+  "scripts": {
+    "dev": "modern dev",
+    "build": "modern build",
+    "serve": "modern serve",
+    "deploy": "modern deploy",
+    "typecheck": "node ../../scripts/with-effect-tsrs.mjs --noEmit",
+    "verify": "node scripts/verify.mjs"
+  },
+  "engines": {
+    "node": ">=26.13.1"
+  },
+  "dependencies": {
+    "@modern-js/plugin-bff": "workspace:*",
+    "@modern-js/runtime": "workspace:*",
+    "@resvg/resvg-js": "2.6.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "satori": "0.67.1"
+  },
+  "devDependencies": {
+    "@modern-js/app-tools": "workspace:*",
+    "@modern-js/tsconfig": "workspace:*",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "7.1.2"
+  }
+}

@@ -33,8 +33,8 @@ const fixtureTypechecks = [
     tsconfig: 'tsconfig.json',
   },
   {
-    name: 'deploy-server',
-    cwd: 'integration/deploy-server',
+    name: 'deploy',
+    cwd: 'integration/deploy',
     tsconfig: 'tsconfig.typecheck.json',
   },
   {
@@ -52,23 +52,16 @@ function runFixtureTypecheck(fixture: (typeof fixtureTypechecks)[number]) {
       {
         cwd: path.join(testsRoot, fixture.cwd),
         stdio: 'pipe',
+        encoding: 'utf8',
       },
     );
   } catch (error: unknown) {
-    const maybeError = error as { stdout?: unknown; stderr?: unknown };
-    const stdout =
-      typeof maybeError.stdout === 'string'
-        ? maybeError.stdout
-        : maybeError.stdout
-          ? String(maybeError.stdout)
-          : '';
-    const stderr =
-      typeof maybeError.stderr === 'string'
-        ? maybeError.stderr
-        : maybeError.stderr
-          ? String(maybeError.stderr)
-          : '';
-    throw new Error(`${fixture.name} typecheck failed:\n${stdout}\n${stderr}`);
+    const { stdout, stderr } = error as { stdout?: string; stderr?: string };
+    const diagnostics = [stdout, stderr].filter(Boolean).join('\n');
+    throw new Error(
+      `${fixture.name} typecheck failed in ${fixture.cwd}:\n${diagnostics || String(error)}`,
+      { cause: error },
+    );
   }
 }
 

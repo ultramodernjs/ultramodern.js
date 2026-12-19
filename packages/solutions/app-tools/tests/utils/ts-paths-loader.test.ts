@@ -55,6 +55,26 @@ describe('ts-paths-loader', () => {
         };
         const nativeResult = { url: 'native-result', format: 'commonjs' };
         const nextResolve = rstest.fn(() => nativeResult);
+        const source = path.join(appDir, 'user.mts');
+        fs.writeFileSync(source, 'export const value = 1;');
+        expect(loader.resolve('./user.mjs', context, nextResolve)).toBe(
+          nativeResult,
+        );
+        expect(nextResolve).toHaveBeenLastCalledWith(
+          condition === 'require' ? source : pathToFileURL(source).href,
+          context,
+          nextResolve,
+        );
+        fs.writeFileSync(
+          path.join(appDir, 'user.mjs'),
+          'export const value = 2;',
+        );
+        loader.resolve('./user.mjs', context, nextResolve);
+        expect(nextResolve).toHaveBeenLastCalledWith(
+          './user.mjs',
+          context,
+          nextResolve,
+        );
         for (const specifier of ['./target #%', '@fixture/target #?']) {
           expect(loader.resolve(specifier, context, nextResolve)).toBe(
             nativeResult,

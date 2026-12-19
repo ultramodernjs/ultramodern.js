@@ -1,6 +1,7 @@
 {
   "extends": "@modern-js/tsconfig/base",
   "compilerOptions": {
+    "module": "preserve",
     "declaration": false,
     "isolatedModules": true,
     "skipLibCheck": false,

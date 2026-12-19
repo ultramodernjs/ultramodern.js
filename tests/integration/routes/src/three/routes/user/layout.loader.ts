@@ -1,15 +1,16 @@
 import type { LoaderFunction } from '@modern-js/runtime/router';
 import { readFile } from './utils.server';
 
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-const loader: LoaderFunction = async () => {
-  await wait(10);
-  // test for support .server.ts
+const loader: LoaderFunction = async ({ request }) => {
+  // Keep the loader dependent on a server-only module.
   await readFile(__filename);
-  return {
-    message: 'user',
-  };
+  const section = new URL(request.url).searchParams.get('section');
+  const message =
+    section === 'saved' || section === 'recent' ? section : 'user';
+  return Response.json(
+    { message },
+    { headers: { 'x-fixture-loader': 'user-layout' } },
+  );
 };
 
 export default loader;

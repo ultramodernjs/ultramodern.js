@@ -1,8 +1,7 @@
 // @effect-diagnostics asyncFunction:off globalFetch:off strictBooleanExpressions:off unnecessaryArrowBlock:off
-import {
-  createFromReadableStream,
-  ElementsContext,
-} from '@modern-js/render/client';
+
+import { CSSLinks } from '@modern-js/render/css-links';
+import { ElementsContext } from '@modern-js/render/elements';
 import {
   createBrowserRouter,
   createStaticHandler,
@@ -17,7 +16,6 @@ import {
 } from '@modern-js/runtime-utils/router';
 import React from 'react';
 import type { PayloadRoute, ServerPayload } from '../../core/context';
-import { CSSLinks } from './CSSLinks';
 import type {
   LazyComponentDescriptor,
   ModernRouteObject,
@@ -481,6 +479,8 @@ async function resolveClientOnlyNavigation(
 export const createClientRouterFromPayload = (
   payload: ServerPayload,
   originalRoutes: RouteObject[],
+  // Only the RSC entry owns the optional Flight client.
+  decodeFlight: (stream: ReadableStream<Uint8Array>) => Promise<unknown>,
   basename = '',
 ) => {
   const processedRoutes = payload.routes.reduceRight<PayloadRoute[]>(
@@ -551,7 +551,7 @@ export const createClientRouterFromPayload = (
         throw new Error('Response body is null');
       }
 
-      const payload = await createFromReadableStream(res.body);
+      const payload = await decodeFlight(res.body);
 
       if (
         typeof payload !== 'object' ||

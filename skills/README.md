@@ -2,6 +2,8 @@
 
 [`modernjs-feature-enable`](modernjs-feature-enable/SKILL.md) 为已有 Modern.js v3 应用启用 BFF、SSG、styled-components、Tailwind CSS 或自定义 Web Server。
 
+[`modernjs-resource-stages`](modernjs-resource-stages/SKILL.md) 分析按阶段加载的命中率和提前量，调整 `stagedImport` 声明。
+
 ```bash
 npx skills add web-infra-dev/modern.js --list
 npx skills add web-infra-dev/modern.js --skill modernjs-feature-enable

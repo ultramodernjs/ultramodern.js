@@ -9,6 +9,7 @@ async function main() {
   // This is an artifact provenance boundary, not a version preference.
   assertRendererRouterCore(workspace.getDependency('@tanstack/router-core'));
   console.log('Renderer Router Core provenance is consistent.');
+  await import('./check-dependencies/check-examples.mjs');
 }
 
 main().catch(error => {

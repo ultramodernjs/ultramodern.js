@@ -18,6 +18,10 @@ description: 分析并调整 Modern.js 应用的按阶段加载声明（stagedIm
 
 ### 1. 构建并取阶段清单
 
+先检查渲染器和最终配置。UltraModern.js 的非 headless React 工作区预设已启用 `performance.resourceStages: { streamingRoutePreload: true }`（包括 Cloudflare）。不要用 `true` 覆盖对象并丢失路由预加载。普通应用默认关闭；不要假定其他渲染器也支持 React 的调度器。清单路径以实际输出目录为准。
+
+UltraModern.js 工作区用 `pnpm build`（Node）或 `pnpm cloudflare:build`（Cloudflare），并在对应应用的输出目录查找清单。普通项目：
+
 ```bash
 npx modern build   # EdenX 应用用 npx edenx build
 ls dist/resource-stages.json
