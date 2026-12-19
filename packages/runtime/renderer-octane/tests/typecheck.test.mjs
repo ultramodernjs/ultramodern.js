@@ -93,11 +93,13 @@ test('batch checking does not open an additional authored language-server projec
   );
 });
 
-test('native API and Octane repeatedly check the installed router declarations', t => {
+test('native API and Octane repeatedly check the public router binding and its core declarations', t => {
   withProject(
     {
+      // Core's history fields are supplied by the framework binding. Exercise
+      // the public consumer graph, still checking the actual Core declarations.
       'main.ts':
-        "export type { AnyRouter, ResolveRoute } from '@tanstack/router-core';\n",
+        "export type { AnyRouter, ResolveRoute } from '@modern-js/renderer-octane/router';\n",
     },
     root => {
       const tsserverPath = resolveEffectTsrsCompiler({

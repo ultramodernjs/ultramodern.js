@@ -221,7 +221,7 @@
     "octane": "0.20.0",
     "i18next": ">=25.7.4",
     "@rsbuild/core": "2.3.10",
-    "@tsrx/oxc": "0.26.0"
+    "@tsrx/oxc": "0.24.0"
   },
   "peerDependenciesMeta": {
     "@modern-js/i18n-runtime-extensions": {
@@ -260,7 +260,7 @@
     "happy-dom": "^21.0.4",
     "i18next": "27.2.15",
     "octane": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz",
-    "@tsrx/oxc": "0.26.0",
+    "@tsrx/oxc": "0.24.0",
     "jsdom": "31.3.0",
     "@types/jsdom": "30.0.0",
     "effect": "4.2.1"

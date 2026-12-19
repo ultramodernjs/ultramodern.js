@@ -202,7 +202,7 @@
     "@modern-js/renderer-solid": "workspace:*",
     "@modern-js/renderer-octane": "workspace:*",
     "@rsbuild/plugin-svgr": "2.0.7",
-    "@tsrx/oxc": "0.26.0"
+    "@tsrx/oxc": "0.24.0"
   },
   "sideEffects": false,
   "publishConfig": {

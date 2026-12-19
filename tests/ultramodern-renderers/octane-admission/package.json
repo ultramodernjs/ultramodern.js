@@ -4,8 +4,8 @@
   "type": "module",
   "devDependencies": {
     "@modern-js/renderer-octane": "workspace:*",
-    "@rsbuild/core": "2.3.2",
-    "@tsrx/oxc": "0.26.0",
+    "@rsbuild/core": "2.3.10",
+    "@tsrx/oxc": "0.24.0",
     "@types/node": "^26.6.12",
     "playwright-core": "1.66.1"
   },
