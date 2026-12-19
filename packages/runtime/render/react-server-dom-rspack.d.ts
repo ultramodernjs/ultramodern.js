@@ -74,7 +74,3 @@ declare module 'react-server-dom-rspack/server.node' {
     renderToReadableStream,
   } from 'react-server-dom-rspack/server.edge';
 }
-
-declare module 'react-server-dom-rspack/client' {
-  export { createFromReadableStream } from 'react-server-dom-rspack/client.browser';
-}

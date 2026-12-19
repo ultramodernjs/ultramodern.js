@@ -2,7 +2,6 @@
 
 import { CSSLinks } from '@modern-js/render/css-links';
 import { ElementsContext } from '@modern-js/render/elements';
-import { createFromReadableStream } from '@modern-js/render/flight-decoder';
 import {
   createBrowserRouter,
   createStaticHandler,
@@ -480,6 +479,8 @@ async function resolveClientOnlyNavigation(
 export const createClientRouterFromPayload = (
   payload: ServerPayload,
   originalRoutes: RouteObject[],
+  // Only the RSC entry owns the optional Flight client.
+  decodeFlight: (stream: ReadableStream<Uint8Array>) => Promise<unknown>,
   basename = '',
 ) => {
   const processedRoutes = payload.routes.reduceRight<PayloadRoute[]>(
@@ -550,7 +551,7 @@ export const createClientRouterFromPayload = (
         throw new Error('Response body is null');
       }
 
-      const payload = await createFromReadableStream(res.body);
+      const payload = await decodeFlight(res.body);
 
       if (
         typeof payload !== 'object' ||

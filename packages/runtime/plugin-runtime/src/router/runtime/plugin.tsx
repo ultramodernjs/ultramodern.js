@@ -389,6 +389,7 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
         const router = createClientRouterFromPayload(
           rscPayload,
           routes,
+          props.decodeFlight,
           _basename,
         );
 

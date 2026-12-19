@@ -182,9 +182,7 @@ describe('manifest-based MCP Apps', () => {
   });
 
   it('connects through the generated short stdio launcher from another working directory and framework directory', async () => {
-    const isolated = await createIsolatedTestApp(appDir, {
-      parentDir: path.resolve(appDir, '../..'),
-    });
+    const isolated = await createIsolatedTestApp(appDir);
     const temporary = await mkdtemp(path.join(os.tmpdir(), 'mcp-stdio-'));
     try {
       const configPath = path.join(isolated.appDir, 'modern.config.ts');
@@ -249,9 +247,7 @@ describe('manifest-based MCP Apps', () => {
   });
 
   it('rejects an invalid mcp-views.json during build', async () => {
-    const isolated = await createIsolatedTestApp(appDir, {
-      parentDir: path.resolve(appDir, '../..'),
-    });
+    const isolated = await createIsolatedTestApp(appDir);
     try {
       await writeFile(
         path.join(isolated.appDir, 'mcp-views.json'),
@@ -298,9 +294,7 @@ describe('manifest-based MCP Apps', () => {
   ])(
     'rejects $name in normal and inline builds',
     async ({ name, names, error }) => {
-      const isolated = await createIsolatedTestApp(appDir, {
-        parentDir: path.resolve(appDir, '../..'),
-      });
+      const isolated = await createIsolatedTestApp(appDir);
       try {
         await writeFile(
           path.join(isolated.appDir, 'mcp-views.json'),
@@ -341,9 +335,7 @@ describe('manifest-based MCP Apps', () => {
   );
 
   it('uses server.routes with readable component entries and preserves resource URIs', async () => {
-    const isolated = await createIsolatedTestApp(appDir, {
-      parentDir: path.resolve(appDir, '../..'),
-    });
+    const isolated = await createIsolatedTestApp(appDir);
     try {
       const viewsPath = path.join(isolated.appDir, 'mcp-views.json');
       const views = JSON.parse(await readFile(viewsPath, 'utf8'));

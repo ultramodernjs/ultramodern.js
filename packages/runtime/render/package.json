@@ -78,10 +78,6 @@
     "./elements": {
       "types": "./dist/types/client/serverElements.d.ts",
       "default": "./dist/esm/elements.mjs"
-    },
-    "./flight-decoder": {
-      "types": "./dist/types/client/flightDecoder.d.ts",
-      "default": "./dist/esm/flight-decoder.mjs"
     }
   },
   "typesVersions": {
@@ -100,9 +96,6 @@
       ],
       "elements": [
         "./dist/types/client/serverElements.d.ts"
-      ],
-      "flight-decoder": [
-        "./dist/types/client/flightDecoder.d.ts"
       ]
     }
   },

@@ -39,7 +39,6 @@ export default defineConfig({
           ssr: './src/ssr.ts',
           client: './src/client.ts',
           elements: './src/client/serverElements.tsx',
-          'flight-decoder': './src/client/flightDecoder.ts',
           'css-links': './src/server/CSSLinks.tsx',
         },
       },
