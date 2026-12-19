@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import test from 'node:test';
+import semver from 'semver';
 import createManifest from '../../../packages/toolkit/ultramodern-create/package.json' with {
   type: 'json',
 };
+import { RSLIB_CORE_VERSION } from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
 import { packFiles } from '../../ultramodern-artifacts/reconstruct.mjs';
 import {
   admittedDescriptor,
@@ -23,10 +26,22 @@ test('the actual release source cohort admits its shipped owners before package 
     scope: 'bleedingdev',
     prefix: 'modern-js-',
   });
-  assert(
-    packages.some(
-      item => item.packageJson.name === '@modern-js/app-tools-extensions',
+  const owner = packages.find(
+    item => item.packageJson.name === '@modern-js/app-tools-extensions',
+  );
+  assert(owner);
+  // A correct direct peer is not enough. An incompatible Rslib dependency
+  // makes pnpm install a second, unauthenticated declaration plugin.
+  const require = createRequire(owner.packageJsonPath);
+  const host = require('@rslib/core/package.json');
+  assert.equal(host.version, owner.packageJson.dependencies['@rslib/core']);
+  assert.equal(host.version, RSLIB_CORE_VERSION);
+  assert.ok(
+    semver.satisfies(
+      admittedDescriptor.packages[dts].version,
+      host.dependencies[dts],
     ),
+    `Rslib ${host.version} requires ${dts}@${host.dependencies[dts]}`,
   );
   assert.deepEqual(
     assertReleaseSupportOwners(packages.map(item => item.packageJson)),

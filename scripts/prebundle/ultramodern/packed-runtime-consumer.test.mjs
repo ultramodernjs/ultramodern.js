@@ -194,6 +194,14 @@ test('packed runtime registry and TanStack runtime declarations resolve for a Ty
         `file:${relative(consumerDirectory, tarball)}`,
       ]),
     );
+    // The consumer opts out of implicit peers. Use the same authenticated
+    // router pair as the owning plugin rather than registry substitutes.
+    const tanstack = packages.get('@modern-js/plugin-tanstack').manifest;
+    for (const name of ['@tanstack/react-router', '@tanstack/router-core']) {
+      const request = tanstack.devDependencies[name];
+      assert.ok(request, `Missing router fixture dependency: ${name}`);
+      dependencies[name] = request;
+    }
     dependencies.react = installedVersion(
       'react',
       packages.get('@modern-js/plugin-tanstack').directory,
