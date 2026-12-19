@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1461,
-  "totalHunks": 4939,
-  "totalChangedLines": 105438,
+  "totalHunks": 4938,
+  "totalChangedLines": 105425,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -40,8 +40,8 @@
     },
     {
       "file": "packages/cli/builder/package.json",
-      "hunks": 13,
-      "changedLines": 80
+      "hunks": 12,
+      "changedLines": 82
     },
     {
       "file": "packages/cli/builder/rslib.config.mts",
@@ -111,7 +111,7 @@
     {
       "file": "packages/cli/builder/src/shared/tsgo.ts",
       "hunks": 1,
-      "changedLines": 376
+      "changedLines": 372
     },
     {
       "file": "packages/cli/builder/src/shared/utils.ts",
@@ -221,7 +221,7 @@
     {
       "file": "packages/cli/builder/tests/tsgo.test.ts",
       "hunks": 1,
-      "changedLines": 524
+      "changedLines": 512
     },
     {
       "file": "packages/cli/plugin-bff/.npmignore",
@@ -326,7 +326,7 @@
     {
       "file": "packages/cli/plugin-bff/src/utils/createHonoRoutes.ts",
       "hunks": 15,
-      "changedLines": 57
+      "changedLines": 64
     },
     {
       "file": "packages/cli/plugin-bff/src/utils/crossProjectApiPlugin.ts",
@@ -951,7 +951,7 @@
     {
       "file": "packages/document/docs/en/configure/app/tools/ts-checker.mdx",
       "hunks": 10,
-      "changedLines": 37
+      "changedLines": 34
     },
     {
       "file": "packages/document/docs/en/configure/app/usage.mdx",
@@ -1721,7 +1721,7 @@
     {
       "file": "packages/document/docs/zh/configure/app/tools/ts-checker.mdx",
       "hunks": 12,
-      "changedLines": 41
+      "changedLines": 38
     },
     {
       "file": "packages/document/docs/zh/configure/app/usage.mdx",
