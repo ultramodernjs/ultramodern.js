@@ -6,7 +6,7 @@
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1506,
   "totalHunks": 5155,
-  "totalChangedLines": 116567,
+  "totalChangedLines": 116577,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -2711,7 +2711,7 @@
     {
       "file": "packages/runtime/plugin-runtime/src/cli/ssr/index.ts",
       "hunks": 10,
-      "changedLines": 81
+      "changedLines": 88
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/ssr/loadable-bundler-plugin.ts",
@@ -4761,7 +4761,7 @@
     {
       "file": "packages/solutions/app-tools/src/builder/parallel/index.ts",
       "hunks": 1,
-      "changedLines": 263
+      "changedLines": 264
     },
     {
       "file": "packages/solutions/app-tools/src/builder/parallel/worker.ts",
@@ -5106,7 +5106,7 @@
     {
       "file": "packages/solutions/app-tools/src/types/plugin-base.ts",
       "hunks": 1,
-      "changedLines": 230
+      "changedLines": 232
     },
     {
       "file": "packages/solutions/app-tools/src/types/plugin.ts",

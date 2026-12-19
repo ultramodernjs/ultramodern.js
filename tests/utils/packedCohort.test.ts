@@ -55,6 +55,16 @@ test('the harness packs exactly the sidecars the release publishes', async () =>
     try {
       const consumer = path.join(outputDir, 'consumer');
       fs.mkdirSync(consumer);
+      const options = {
+        cwd: consumer,
+        stdio: 'pipe',
+        env: {
+          ...process.env,
+          CI: 'true',
+          PNPM_CONFIG_CACHE_DIR: path.join(outputDir, 'cache'),
+          PNPM_CONFIG_STORE_DIR: path.join(outputDir, 'store'),
+        },
+      };
       fs.writeFileSync(
         path.join(consumer, 'package.json'),
         JSON.stringify({
@@ -72,32 +82,31 @@ test('the harness packs exactly the sidecars the release publishes', async () =>
         braces.version +
         "'\n  'sharp@>=0.35.0 <0.35.6': '0.35.6'\n";
       fs.writeFileSync(path.join(consumer, 'pnpm-workspace.yaml'), policy);
-      await runPnpmAsync(['install', '--ignore-scripts'], {
-        cwd: consumer,
-        stdio: 'pipe',
-        env: { ...process.env, CI: 'true' },
-      });
-      const lock = parsePnpmLockfile(
-        fs.readFileSync(path.join(consumer, 'pnpm-lock.yaml'), 'utf8'),
-      );
+      await runPnpmAsync(['install', '--ignore-scripts'], options);
+      const lockPath = path.join(consumer, 'pnpm-lock.yaml');
+      const lockBytes = fs.readFileSync(lockPath, 'utf8');
+      const lock = parsePnpmLockfile(lockBytes);
       assertPackedRegistrySidecars(lock.packages, packed, registry.registryUrl);
       expect(
         fs.readFileSync(path.join(consumer, 'pnpm-workspace.yaml'), 'utf8'),
       ).toBe(policy);
-      const installedRoot = fs.realpathSync(
-        path.join(consumer, 'node_modules/braces'),
-      );
-      expect(
-        installedRoot.startsWith(fs.realpathSync(consumer) + path.sep),
-      ).toBe(true);
-      for (const [file, expected] of inspectNpmTarball(bytes).fileContents) {
-        const installed = path.join(installedRoot, file);
-        expect(fs.lstatSync(installed).isFile()).toBe(true);
-        expect(fs.readFileSync(installed).equals(expected)).toBe(true);
-      }
+      const assertInstalledBraces = () => {
+        const installedRoot = fs.realpathSync(
+          path.join(consumer, 'node_modules/braces'),
+        );
+        expect(
+          installedRoot.startsWith(fs.realpathSync(consumer) + path.sep),
+        ).toBe(true);
+        for (const [file, expected] of inspectNpmTarball(bytes).fileContents) {
+          const installed = path.join(installedRoot, file);
+          expect(fs.lstatSync(installed).isFile()).toBe(true);
+          expect(fs.readFileSync(installed).equals(expected)).toBe(true);
+        }
+      };
+      assertInstalledBraces();
       await runPnpmAsync(
         ['install', '--frozen-lockfile', '--ignore-scripts', '--offline'],
-        { cwd: consumer, stdio: 'pipe', env: { ...process.env, CI: 'true' } },
+        options,
       );
       for (const version of ['0.0.0', '99.0.0']) {
         fs.writeFileSync(
@@ -105,17 +114,24 @@ test('the harness packs exactly the sidecars the release publishes', async () =>
           policy.replace('braces@' + braces.version, 'braces@' + version),
         );
         await expect(
-          runPnpmAsync(['install', '--lockfile-only', '--ignore-scripts'], {
-            cwd: consumer,
-            stdio: 'pipe',
-            env: { ...process.env, CI: 'true' },
-          }),
+          runPnpmAsync(
+            ['install', '--lockfile-only', '--ignore-scripts'],
+            options,
+          ),
         ).rejects.toThrow();
       }
       fs.writeFileSync(path.join(consumer, 'pnpm-workspace.yaml'), policy);
-      fs.rmSync(path.join(consumer, '.npmrc'));
+      // pnpm keys cached metadata by registry URL. Keep the scoped route in
+      // this disposable consumer even after the registry stops serving it.
       await registry.stop();
       expect(registry.isClosed()).toBe(true);
+      fs.rmSync(path.join(consumer, 'node_modules'), { recursive: true });
+      await runPnpmAsync(
+        ['install', '--frozen-lockfile', '--ignore-scripts', '--offline'],
+        options,
+      );
+      expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes);
+      assertInstalledBraces();
       await runPnpmAsync(
         [
           '--offline',
@@ -127,11 +143,7 @@ test('the harness packs exactly the sidecars the release publishes', async () =>
             ['@bleedingdev/braces', ${JSON.stringify(braces.version)}]
           );`,
         ],
-        { cwd: consumer, stdio: 'pipe', env: { ...process.env, CI: 'true' } },
-      );
-      await runPnpmAsync(
-        ['install', '--frozen-lockfile', '--ignore-scripts', '--offline'],
-        { cwd: consumer, stdio: 'pipe', env: { ...process.env, CI: 'true' } },
+        options,
       );
     } finally {
       await registry.stop();
