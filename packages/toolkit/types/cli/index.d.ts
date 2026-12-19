@@ -13,6 +13,7 @@ export type {
   RouteLegacy,
   SSGConfig,
   SSGMultiEntryOptions,
+  SSGParams,
   SSGRouteOptions,
   SSGSingleEntryOptions,
   SSGSingleEntryOptionsFactory,

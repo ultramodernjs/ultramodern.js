@@ -12,6 +12,7 @@ import {
   getEntrypointRoutesOwner,
 } from '@modern-js/runtime/cli';
 import type { Entrypoint } from '@modern-js/types/cli/base';
+import { reactProfile } from './profile';
 
 const BUILT_IN_OWNER = '@modern-js/plugin-router';
 const TANSTACK_OWNER = '@modern-js/plugin-tanstack';
@@ -19,9 +20,9 @@ const TANSTACK_OWNER = '@modern-js/plugin-tanstack';
 const DECLARED_REACT_ROUTER = Object.freeze<RouterPackageBinding>({
   framework: 'react-router',
   name: 'react-router',
-  version: '8.5.3',
+  version: reactProfile.dependencies['react-router'],
   coreName: 'react-router',
-  coreVersion: '8.5.3',
+  coreVersion: reactProfile.dependencies['react-router'],
 });
 const DECLARED_TANSTACK_ROUTER = Object.freeze<RouterPackageBinding>({
   framework: 'tanstack',

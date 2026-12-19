@@ -378,7 +378,17 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
       octaneArtifacts['@tanstack/router-core'].version,
     );
     expect(installed['@tanstack/history']).toBe('1.162.5');
-    expect(installed.seroval).toBe('1.8.5');
+    expect(installed.seroval).toBe(
+      JSON.parse(
+        fs.readFileSync(
+          path.join(
+            root,
+            'node_modules/@modern-js/renderer-octane/package.json',
+          ),
+          'utf8',
+        ),
+      ).dependencies.seroval,
+    );
     const bindings = resolveNativeSharedBindings('octane', root, 'server');
     const selected = fs.realpathSync(
       path.resolve(

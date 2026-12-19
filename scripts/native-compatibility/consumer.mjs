@@ -450,7 +450,14 @@ export function createNativeConsumer(
           // from its native browser checker. The fork uses TypeScript 7.
           devDependencies:
             target === 'fork'
-              ? { typescript: '7.0.2' }
+              ? {
+                  typescript: JSON.parse(
+                    fs.readFileSync(
+                      path.join(repoRoot, 'package.json'),
+                      'utf8',
+                    ),
+                  ).devDependencies.typescript,
+                }
               : {
                   typescript: '5.9.3',
                   '@typescript/native-preview': '7.0.0-dev.20260707.2',

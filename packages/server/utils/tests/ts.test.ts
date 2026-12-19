@@ -679,6 +679,11 @@ describe('typescript', () => {
       'server-utils-native-collision-',
     );
     const serverDir = path.join(example, 'server');
+    // A glob selects .mts over .mjs. Explicitly include both compilation roots.
+    await fs.outputJSON(path.join(example, 'tsconfig.json'), {
+      compilerOptions: { allowJs: true, module: 'NodeNext' },
+      files: ['server/collision.mts', 'server/collision.mjs'],
+    });
 
     await Promise.all([
       fs.outputFile(

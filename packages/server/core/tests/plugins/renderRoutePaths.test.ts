@@ -1,4 +1,5 @@
 import type { ServerRoute } from '@modern-js/types';
+import { routePath } from 'hono/route';
 import path from 'path';
 import { injectResourcePlugin } from '../../src/adapters/node/plugins';
 import { createDefaultPlugins, renderPlugin } from '../../src/plugins';
@@ -30,7 +31,7 @@ async function createRouteServer(urlPath: string, isSSR = true) {
             name: 'capture-render-path',
             handler: async (c, next) => {
               renderedPaths.push(c.req.path);
-              c.header('x-render-route', c.req.routePath);
+              c.header('x-render-route', routePath(c));
               const id = c.req.param('id');
               if (id) {
                 c.header('x-render-id', id);

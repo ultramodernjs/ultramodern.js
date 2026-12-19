@@ -183,6 +183,8 @@ describe('superapp portfolio browser runtime coverage', () => {
       releaseBootstrap();
       await expectPortfolioHome(page);
 
+      // Finish the home page's background route prefetch before disconnecting.
+      await page.waitForLoadState('networkidle');
       await context.setOffline(true);
       const offlineFetch = await page.evaluate(async () => {
         try {

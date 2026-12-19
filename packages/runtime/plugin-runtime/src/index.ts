@@ -1,4 +1,9 @@
-import type { RouterConfig } from './router/runtime/types';
+import type {
+  MemoryRouteEntry,
+  MemoryRouterConfig,
+  MemoryRouterOptions,
+  RouterConfig,
+} from './router/runtime/types';
 
 export type { RuntimeConfig, RuntimePlugin } from './common';
 export { isBrowser } from './common';
@@ -12,4 +17,9 @@ export {
 export { getRequest } from './core/context/request';
 export { redirect, setHeaders, setStatus } from './core/context/response';
 
-export type { RouterConfig };
+export type {
+  MemoryRouteEntry,
+  MemoryRouterConfig,
+  MemoryRouterOptions,
+  RouterConfig,
+};

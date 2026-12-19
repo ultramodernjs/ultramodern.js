@@ -134,6 +134,10 @@
         "require": "./dist/cjs/exports/config-routes.js"
       },
       "default": "./dist/cjs/exports/config-routes.js"
+    },
+    "./resources": {
+      "types": "./dist/types/exports/resources.d.ts",
+      "default": "./dist/esm/exports/resources.mjs"
     }
   },
   "typesVersions": {
@@ -209,6 +213,9 @@
       ],
       "config-routes": [
         "./dist/types/exports/config-routes.d.ts"
+      ],
+      "resources": [
+        "./dist/types/exports/resources.d.ts"
       ]
     }
   },

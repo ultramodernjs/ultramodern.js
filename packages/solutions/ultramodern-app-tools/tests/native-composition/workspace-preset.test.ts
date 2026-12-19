@@ -142,6 +142,14 @@ describe('native workspace build policy', () => {
         ...workspace.options('catalog'),
         deployTarget: 'cloudflare',
       });
+      expect(node.performance).toMatchObject({
+        parallelBuild: true,
+        resourceStages: { streamingRoutePreload: true },
+      });
+      expect(cloudflare.performance).toMatchObject({
+        parallelBuild: false,
+        resourceStages: { streamingRoutePreload: true },
+      });
       expect(node.output?.distPath?.root).toBe('dist');
       expect(cloudflare.output?.assetPrefix).toBe('auto');
       expect(cloudflare.output?.distPath?.root).toBe('dist-cloudflare');

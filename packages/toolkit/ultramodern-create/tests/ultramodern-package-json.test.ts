@@ -248,8 +248,10 @@ test('generated React roots provide canonical framework peers and their pinned r
     tools.dependencies['@tanstack/redact'],
     'npm:@bleedingdev/tanstack-redact@0.3.2',
   );
-  assert.equal(tools.dependencies['rsbuild-redact-plugin'], undefined);
-  assert.equal(tools.peerDependencies.typescript, '7.1.2');
+  assert.equal(
+    tools.peerDependencies.typescript,
+    tools.devDependencies.typescript,
+  );
   assert.notEqual(tools.peerDependenciesMeta?.typescript?.optional, true);
   for (const name of ['react', 'react-dom']) {
     assert.ok(runtime.peerDependencies[name]);

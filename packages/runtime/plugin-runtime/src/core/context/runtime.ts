@@ -6,7 +6,11 @@ import type {
 import type { BaseSSRServerContext } from '@modern-js/types';
 import { createContext, useContext } from 'react';
 import type { LinkPrefetchPolicy } from '../../router/runtime/PrefetchLink';
-import type { RouteManifest } from '../../router/runtime/types';
+import type {
+  MemoryRouterConfig,
+  MemoryRouteState,
+  RouteManifest,
+} from '../../router/runtime/types';
 import type { RequestContext } from '../types';
 
 export type { RequestContext };
@@ -43,6 +47,8 @@ export interface TInternalRuntimeContext extends TRuntimeContext {
   ssrContext?: InternalSSRContext;
   _internalContext?: any;
   _internalRouterBaseName?: any;
+  _internalMemoryRoute?: MemoryRouterConfig;
+  _internalMemoryRouteState?: MemoryRouteState;
 }
 
 export const InternalRuntimeContext = createContext<TInternalRuntimeContext>(

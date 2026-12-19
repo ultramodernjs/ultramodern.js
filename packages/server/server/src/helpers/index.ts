@@ -11,6 +11,7 @@ import Watcher, {
 } from '../dev-tools/watcher';
 import { resolveMockDirectory } from './mock';
 
+export { isPathInsideDirectory } from '../dev-tools/watcher/dependencyTree';
 export * from './devOptions';
 export * from './fileReader';
 export * from './mock';
@@ -39,8 +40,9 @@ export function startWatcher({
   onChange: (filepath: string, event: WatchEvent) => void;
 }) {
   const loaderDirectory = path.resolve(pwd, distDir, SERVER_BUNDLE_DIRECTORY);
+  const mockRoot = resolveMockDirectory(pwd, mockDir);
   const defaultWatched = [
-    resolveMockDirectory(pwd, mockDir),
+    mockRoot,
     SERVER_DIR,
     apiDir,
     sharedDir,
@@ -62,7 +64,7 @@ export function startWatcher({
   });
 
   const watcher = new Watcher();
-  watcher.createDepTree();
+  watcher.createDepTree(pwd, mockRoot);
   watcher.listen(defaultWatchedPaths, mergedWatchOptions, (filepath, event) => {
     // Server loader bundles are re-read per request via the file reader; just
     // drop the stale require cache, no runtime reload needed.

@@ -180,12 +180,16 @@ export function validateSerializedData(
         declare(node.i, tag);
         return;
       case 7:
-        exactFields(node, ['t', 'i', 'a']);
+        exactFields(node, ['t', 'i', 'a', 'o']);
+        if (!integer(node.o, 3))
+          throw new TypeError('Malformed public data Set flags');
         declare(node.i, tag);
         for (const item of nodeArray(node.a)) visit(item, depth + 1);
         return;
       case 8: {
-        exactFields(node, ['t', 'i', 'e', 'f']);
+        exactFields(node, ['t', 'i', 'e', 'f', 'o']);
+        if (!integer(node.o, 3))
+          throw new TypeError('Malformed public data Map flags');
         declare(node.i, tag);
         const entries = pairs(node.e);
         // The native decoder visits each key then its value, not all keys first.

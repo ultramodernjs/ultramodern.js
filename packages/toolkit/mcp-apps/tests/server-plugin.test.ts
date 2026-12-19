@@ -32,6 +32,7 @@ it.each([
     let result: unknown;
     await middlewares[0].handler(
       {
+        req: { raw: new Request('http://localhost/api/mcp') },
         get: () => locals,
         set: (_key: string, value: unknown) => {
           result = value;

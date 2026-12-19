@@ -1,11 +1,38 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
-import { afterAll, beforeAll, expect, it } from '@rstest/core';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  rs,
+} from '@rstest/core';
+import {
+  type McpHttpServerConfig,
+  mcpAppsPlugin,
+  type PluginPackageOptions,
+} from '../src/cli';
 import { type UiManifest, validateUiManifest } from '../src/manifest';
-import { registerUiResources } from '../src/server/resources';
+import {
+  createUiViewHandler,
+  registerUiResources,
+  resolveUiViews,
+} from '../src/server/resources';
 
 let directory: string;
 beforeAll(async () => {
@@ -289,4 +316,530 @@ it('requires an explicit manifest instead of guessing from the working directory
   await expect(registerUiResources(server)).rejects.toThrow(
     'MCP UI manifest is required',
   );
+});
+
+describe('view page URLs', () => {
+  async function resolve(
+    value: UiManifest,
+    options: Parameters<typeof resolveUiViews>[0] = {},
+  ) {
+    const filename = path.join(directory, `url-${crypto.randomUUID()}.json`);
+    await writeFile(filename, JSON.stringify(value));
+    return resolveUiViews({ ...options, manifest: filename });
+  }
+
+  it('resolves entry routes and encoded card paths against the application rather than the CDN', async () => {
+    const value = manifest();
+    value.assetBase = 'https://cdn.example/assets/';
+    value.views.home = { entry: 'main', url: '/home?tab=todo#today', ui: {} };
+    value.views.local.http = true;
+    value.views.remote.http = true;
+    value.views['my tasks/一'] = value.views.local;
+    const views = await resolve(value, {
+      request: new Request('http://100.96.5.42:8080/api/mcp', {
+        headers: {
+          'x-forwarded-host': 'app.example',
+          'x-forwarded-proto': 'https',
+        },
+      }),
+    });
+    expect(views.home.url).toBe('https://app.example/home?tab=todo#today');
+    expect(views['my tasks/一'].url).toBe(
+      'https://app.example/mcp-views/my%20tasks%2F%E4%B8%80',
+    );
+    expect(views.remote.url).toBe('https://app.example/mcp-views/remote');
+    expect(await views.local.render()).toContain(
+      '<base href="https://cdn.example/assets/">',
+    );
+  });
+
+  it('uses the explicit application origin before the request origin', async () => {
+    const value = manifest();
+    value.views = { home: { entry: 'main', url: '/', ui: {} } };
+    const views = await resolve(value, {
+      request: new Request('http://internal.example/api/mcp'),
+      publicBaseUrl: 'https://public.example',
+    });
+    expect(views.home.url).toBe('https://public.example/');
+  });
+
+  it('supports absolute entry URLs without a request or application origin', async () => {
+    const value = manifest();
+    value.views = {
+      home: { entry: 'main', url: 'https://app.example/home', ui: {} },
+    };
+    expect((await resolve(value)).home.url).toBe('https://app.example/home');
+  });
+
+  it('keeps resource rendering available without an application origin and reports missing URL configuration on access', async () => {
+    const value = manifest();
+    value.assetBase = 'https://cdn.example/';
+    value.views.home = { entry: 'main', ui: {} };
+    value.views.local.http = true;
+    const views = await resolve(value);
+    expect(await views.local.render()).toContain('<body>Hello</body>');
+    expect(() => views.local.url).toThrow(
+      'View URLs require a request or publicBaseUrl',
+    );
+    expect(() => views.home.url).toThrow(
+      'Entry view home requires a configured URL',
+    );
+  });
+
+  it.each([
+    '//other.example/',
+    '/\\other.example/',
+    '/with space',
+    'javascript:alert(1)',
+    'https://user:pass@app.example/',
+  ])('rejects ambiguous or unsupported entry URL %s', async url => {
+    const value = manifest();
+    value.views = { home: { entry: 'main', url, ui: {} } };
+    await expect(resolve(value)).rejects.toThrow();
+  });
+
+  it.each([
+    'https://app.example/path',
+    'https://app.example/?query=1',
+    'https://app.example/#hash',
+  ])(
+    'rejects an application origin containing a path, query or fragment: %s',
+    async publicBaseUrl => {
+      const value = manifest();
+      value.views = { home: { entry: 'main', url: '/', ui: {} } };
+      const views = await resolve(value, { publicBaseUrl });
+      expect(() => views.home.url).toThrow(
+        'publicBaseUrl must be an application origin',
+      );
+    },
+  );
+});
+
+async function build(
+  servers: Record<string, McpHttpServerConfig>,
+  prefix?: string | string[],
+  prepare?: (appDirectory: string) => Promise<void>,
+  pluginOptions?: PluginPackageOptions,
+) {
+  const appDirectory = path.join(directory, crypto.randomUUID());
+  const distDirectory = path.join(appDirectory, 'dist');
+  await mkdir(path.join(appDirectory, 'plugin'), { recursive: true });
+  await writeFile(
+    path.join(appDirectory, 'plugin/plugin.json'),
+    JSON.stringify({ name: 'tasks', version: '1.0.0' }),
+  );
+  const hooks: Array<() => Promise<void>> = [];
+  await prepare?.(appDirectory);
+  const plugin = mcpAppsPlugin({
+    mcpServers: servers,
+    plugin: pluginOptions,
+  });
+  type PluginApi = Parameters<NonNullable<typeof plugin.setup>>[0];
+  await plugin.setup?.({
+    getAppContext: () => ({ appDirectory, distDirectory }),
+    getNormalizedConfig: () => ({ bff: { prefix } }),
+    onAfterBuild: (hook: () => Promise<void>) => hooks.push(hook),
+    _internalServerPlugins: () => {},
+    addWatchFiles: () => {},
+    modifyEntrypoints: () => {},
+    modifyRsbuildConfig: () => {},
+    onAfterCreateCompiler: () => {},
+    onDevCompileDone: () => {},
+  } as unknown as PluginApi);
+  for (const hook of hooks) await hook();
+  const result = JSON.parse(
+    await readFile(path.join(distDirectory, 'plugin/mcp.json'), 'utf8'),
+  ) as { mcpServers: Record<string, { type: string; url: string }> };
+  return { ...result, output: path.join(distDirectory, 'plugin') };
+}
+
+describe('plugin package MCP endpoints', () => {
+  it.each([
+    { prefix: undefined, route: '/api/mcp' },
+    { prefix: '/custom/', route: '/custom/mcp' },
+    { prefix: '/', route: '/mcp' },
+    { prefix: ['/first/', '/second'], route: '/first/mcp' },
+  ])(
+    'packages an origin using the conventional BFF route for prefix $prefix',
+    async ({ prefix, route }) => {
+      const result = await build(
+        {
+          tasks: {
+            type: 'streamable-http',
+            origin: 'https://todo.example.com',
+          },
+        },
+        prefix,
+      );
+      expect(result.mcpServers).toEqual({
+        tasks: {
+          type: 'streamable-http',
+          url: `https://todo.example.com${route}`,
+        },
+      });
+    },
+  );
+
+  it('preserves explicit URL overrides and existing URL-only configurations', async () => {
+    const result = await build(
+      {
+        tasks: {
+          type: 'streamable-http',
+          origin: 'https://todo.example.com',
+          url: 'https://gateway.example.com/custom?tenant=tasks',
+        },
+        existing: {
+          type: 'streamable-http',
+          url: 'https://existing.example.com/mcp',
+        },
+      },
+      '/ignored',
+    );
+    expect(result.mcpServers).toEqual({
+      tasks: {
+        type: 'streamable-http',
+        url: 'https://gateway.example.com/custom?tenant=tasks',
+      },
+      existing: {
+        type: 'streamable-http',
+        url: 'https://existing.example.com/mcp',
+      },
+    });
+  });
+
+  it.each([
+    'https://todo.example.com/path',
+    'https://todo.example.com/?tenant=tasks',
+    'https://todo.example.com/#home',
+    '//todo.example.com',
+    'https://user:pass@todo.example.com',
+    'https://todo.example.com/with space',
+  ])('rejects invalid deployment origin %s', async origin => {
+    await expect(
+      build({ tasks: { type: 'streamable-http', origin } }),
+    ).rejects.toThrow();
+  });
+});
+
+describe('optional card HTTP pages', () => {
+  it('serves only opted-in cards while retaining resource rendering for all cards', async () => {
+    const value = manifest();
+    value.views.enabled = { html: './ui/card.html', http: true, ui: {} };
+    value.views.disabled = { html: './ui/card.html', http: false, ui: {} };
+    value.views.home = { entry: 'main', url: '/', ui: {} };
+    const filename = path.join(directory, `http-${crypto.randomUUID()}.json`);
+    await writeFile(filename, JSON.stringify(value));
+    const handler = createUiViewHandler({ manifest: filename });
+    const request = (name: string, method = 'GET') =>
+      new Request(`https://app.example/mcp-views/${name}`, { method });
+    for (const name of ['local', 'remote', 'disabled', 'home', 'missing']) {
+      expect((await handler(request(name)))?.status).toBe(404);
+      expect((await handler(request(name, 'POST')))?.status).toBe(404);
+    }
+    const response = await handler(request('enabled'));
+    expect(response?.status).toBe(200);
+    expect(await response?.text()).toContain('modern-mcp-bootstrap');
+    const head = await handler(request('enabled', 'HEAD'));
+    expect(head?.status).toBe(200);
+    expect(await head?.text()).toBe('');
+    expect((await handler(request('enabled', 'POST')))?.status).toBe(405);
+    expect(
+      await handler(new Request('https://app.example/other')),
+    ).toBeUndefined();
+    const views = await resolveUiViews({
+      manifest: filename,
+      request: request('enabled'),
+    });
+    expect(views.enabled.url).toBe('https://app.example/mcp-views/enabled');
+    expect(() => views.local.url).toThrow('requires http: true');
+    expect(() => views.disabled.url).toThrow('requires http: true');
+    expect(await views.local.render()).toContain('<body>Hello</body>');
+    const session = await connect(filename, { request: request('enabled') });
+    try {
+      expect(Object.keys(session.uris)).toEqual([
+        'local',
+        'remote',
+        'enabled',
+        'disabled',
+      ]);
+      const result = await session.client.readResource({
+        uri: session.uris.local,
+      });
+      expect(String(result.contents[0].text)).toContain('<body>Hello</body>');
+    } finally {
+      await session.close();
+    }
+  });
+
+  it.each([undefined, ['skills'], ['skills/find/references']])(
+    'automatically packages skills and their supporting files with resources %j',
+    async resources => {
+      const files = {
+        'skills/find/SKILL.md':
+          '---\nname: find\ndescription: Find tasks\n---\nRead references/guide.md.',
+        'skills/find/references/guide.md': 'Use the task lookup tool.',
+        'skills/find/scripts/check.mjs': 'console.log("check");',
+        'skills/find/assets/icon.svg': '<svg></svg>',
+        'skills/check/SKILL.md':
+          '---\nname: check\ndescription: Check tasks\n---\nCheck task status.',
+      };
+      const result = await build(
+        {
+          tasks: {
+            type: 'streamable-http',
+            url: 'https://todo.example.com/mcp',
+          },
+        },
+        undefined,
+        async appDirectory => {
+          for (const [filename, content] of Object.entries(files)) {
+            const target = path.join(appDirectory, 'custom-plugin', filename);
+            await mkdir(path.dirname(target), { recursive: true });
+            await writeFile(target, content);
+          }
+          await rename(
+            path.join(appDirectory, 'plugin/plugin.json'),
+            path.join(appDirectory, 'custom-plugin/plugin.json'),
+          );
+          await writeFile(
+            path.join(appDirectory, 'custom-plugin/private.txt'),
+            'not a declared resource',
+          );
+        },
+        { directory: 'custom-plugin', resources },
+      );
+      expect(await readdir(result.output)).toEqual([
+        'mcp.json',
+        'plugin.json',
+        'skills',
+      ]);
+      for (const [filename, content] of Object.entries(files))
+        expect(await readFile(path.join(result.output, filename), 'utf8')).toBe(
+          content,
+        );
+      expect(result.mcpServers).toEqual({
+        tasks: { type: 'streamable-http', url: 'https://todo.example.com/mcp' },
+      });
+    },
+  );
+
+  it.each(['skills', 'skills/find/references'])(
+    'rejects symbolic links at %s in automatically packaged skills',
+    async link => {
+      await expect(
+        build(
+          {
+            tasks: {
+              type: 'streamable-http',
+              url: 'https://todo.example.com/mcp',
+            },
+          },
+          undefined,
+          async appDirectory => {
+            const target = path.join(appDirectory, 'external');
+            await mkdir(target);
+            await writeFile(
+              path.join(target, 'secret.txt'),
+              'outside the package',
+            );
+            const filename = path.join(appDirectory, 'plugin', link);
+            await mkdir(path.dirname(filename), { recursive: true });
+            await symlink(target, filename);
+          },
+        ),
+      ).rejects.toThrow('Plugin package does not support symbolic links');
+    },
+  );
+
+  it('rejects a skills file instead of a directory', async () => {
+    await expect(
+      build(
+        {
+          tasks: {
+            type: 'streamable-http',
+            url: 'https://todo.example.com/mcp',
+          },
+        },
+        undefined,
+        async appDirectory => {
+          await writeFile(
+            path.join(appDirectory, 'plugin/skills'),
+            'not a directory',
+          );
+        },
+      ),
+    ).rejects.toThrow('Plugin skills must be a directory');
+  });
+
+  it.each([
+    { html: './ui/card.html', http: 'true', ui: {} },
+    { entry: 'main', http: true, ui: {} },
+  ])('rejects invalid card HTTP declarations $http', async view => {
+    const filename = path.join(
+      directory,
+      `invalid-http-${crypto.randomUUID()}.json`,
+    );
+    await writeFile(
+      filename,
+      JSON.stringify({ ...manifest(), views: { card: view } }),
+    );
+    await expect(resolveUiViews({ manifest: filename })).rejects.toThrow();
+  });
+});
+
+it.each([
+  ['travel.example', 'https://travel.example'],
+  ['travel.example:8443, internal.example', 'https://travel.example:8443'],
+  ['[2001:db8::1]:8443', 'https://[2001:db8::1]:8443'],
+])(
+  'uses forwarded host %s for resource HTML, MF entry and CSP',
+  async (host, origin) => {
+    const session = await connect(manifest(), {
+      request: new Request('http://100.96.5.42:8080/api/mcp', {
+        headers: {
+          'x-forwarded-host': host,
+          'x-forwarded-proto': 'https, http',
+        },
+      }),
+    });
+    try {
+      const result = await session.client.readResource({
+        uri: session.uris.remote,
+      });
+      expect(result.contents[0].text).toContain(`<base href="${origin}/">`);
+      expect(result.contents[0].text).toContain(
+        `"entry":"${origin}/static/mf-manifest.json"`,
+      );
+      expect(result.contents[0]._meta).toMatchObject({
+        ui: {
+          csp: {
+            baseUriDomains: [origin],
+            connectDomains: [origin],
+            resourceDomains: [origin],
+          },
+        },
+      });
+    } finally {
+      await session.close();
+    }
+  },
+);
+
+it('keeps an explicit asset base ahead of forwarded hosts', async () => {
+  const session = await connect(manifest(), {
+    assetBase: 'https://cdn.example/assets/',
+    request: new Request('http://100.96.5.42:8080/api/mcp', {
+      headers: { 'x-forwarded-host': 'travel.example' },
+    }),
+  });
+  try {
+    const result = await session.client.readResource({
+      uri: session.uris.remote,
+    });
+    expect(result.contents[0].text).toContain(
+      '<base href="https://cdn.example/assets/">',
+    );
+    expect(result.contents[0].text).toContain(
+      '"entry":"https://cdn.example/assets/static/mf-manifest.json"',
+    );
+  } finally {
+    await session.close();
+  }
+});
+
+describe('MCP card tool failure rendering', () => {
+  beforeEach(() => {
+    rs.resetAllMocks();
+  });
+
+  it('shows all error text as escaped text and keeps successful cards unmounted', async () => {
+    const { createElement, useRef } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { useApp } = await import('@modelcontextprotocol/ext-apps/react');
+    const { createMcpView } = await import('../src/ui/react');
+    const result = {
+      isError: true,
+      content: [
+        { type: 'text' as const, text: '<script>permission denied</script>' },
+        { type: 'text' as const, text: 'Authorize Riff to continue.' },
+      ],
+      structuredContent: { code: 'FORBIDDEN', message: 'Permission denied' },
+    };
+    const app = {
+      getHostContext: () => ({}),
+    } as unknown as import('@modelcontextprotocol/ext-apps').App;
+    rs.mocked(useApp).mockImplementation(options => {
+      const delivered = useRef(false);
+      options.onAppCreated?.(app);
+      if (!delivered.current) {
+        delivered.current = true;
+        void app.ontoolresult?.(result, {} as never);
+      }
+      return { app, isConnected: true, error: null };
+    });
+    const Card = rs.fn(() => createElement('div', null, 'success'));
+    const View = createMcpView(Card, { name: 'test', version: '1' });
+    const html = renderToStaticMarkup(createElement(View));
+    expect(html).toContain('&lt;script&gt;permission denied&lt;/script&gt;');
+    expect(html).toContain('Authorize Riff to continue.');
+    expect(html).not.toContain('Tool execution failed');
+    expect(Card).not.toHaveBeenCalled();
+
+    const ErrorCard = rs.fn(
+      ({
+        result: failure,
+        mcpApp,
+      }: import('../src/ui/react').McpErrorViewProps) => {
+        expect(failure).toBe(result);
+        expect(mcpApp).toBe(app);
+        return createElement(
+          'div',
+          null,
+          String(failure.structuredContent?.message),
+        );
+      },
+    );
+    const CustomView = createMcpView(
+      Card,
+      { name: 'test', version: '1' },
+      {},
+      { errorView: ErrorCard },
+    );
+    expect(renderToStaticMarkup(createElement(CustomView))).toBe(
+      '<div>Permission denied</div>',
+    );
+    expect(ErrorCard).toHaveBeenCalled();
+
+    result.content = [{ type: 'text', text: '   ' }];
+    expect(renderToStaticMarkup(createElement(View))).toBe(
+      '<p role="alert">Tool execution failed</p>',
+    );
+    result.isError = false;
+    expect(renderToStaticMarkup(createElement(View))).toBe(
+      '<div>success</div>',
+    );
+  });
+});
+
+rs.mock('@modelcontextprotocol/ext-apps/react', () => ({
+  useApp: rs.fn(),
+  useHostStyles: rs.fn(),
+  useHostFonts: rs.fn(),
+  useDocumentTheme: rs.fn(),
+  useHostStyleVariables: rs.fn(),
+}));
+it.each([
+  'user@evil.example',
+  'app.example/path',
+  'app.example?query',
+  'app.example#hash',
+  'app.example\\evil',
+])('rejects a forwarded host containing URL syntax: %s', async host => {
+  await expect(
+    connect(manifest(), {
+      request: new Request('http://100.96.5.42:8080/api/mcp', {
+        headers: { 'x-forwarded-host': host },
+      }),
+    }),
+  ).rejects.toThrow('Invalid x-forwarded-host');
 });

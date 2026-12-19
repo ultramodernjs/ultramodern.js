@@ -241,7 +241,16 @@ async function installedTuple(appRoot, cohort) {
   const typescript = JSON.parse(
     await fs.readFile(requireApp.resolve('typescript/package.json'), 'utf8'),
   );
-  assert.equal(typescript.version, '7.1.2', 'Native TypeScript host drift');
+  assert.equal(
+    typescript.version,
+    JSON.parse(
+      await fs.readFile(
+        new URL('../../../package.json', import.meta.url),
+        'utf8',
+      ),
+    ).devDependencies.typescript,
+    'Native TypeScript host drift',
+  );
   tuple.typescript = typescript.version;
   const solid = createRequire(requireApp.resolve('solid-js'));
   const web = createRequire(requireApp.resolve('@solidjs/web'));

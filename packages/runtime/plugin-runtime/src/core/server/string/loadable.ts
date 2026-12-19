@@ -5,7 +5,7 @@ import type { createSSRRenderLifecycle } from '../shared';
 import {
   attributesToString,
   checkIsNode,
-  hasStylesheetLink,
+  createStylesheetLinkChecker,
   readAssetWithCache,
 } from '../utils';
 import type { ChunkSet, Collector } from './types';
@@ -242,10 +242,11 @@ export class LoadableCollector implements Collector {
 
     const atrributes = attributesToString(this.generateAttributes());
 
+    const hasStylesheetLink = createStylesheetLinkChecker(template);
     const emittedAssetUrls = new Set<string>();
     const emittedChunks = chunks.filter(chunk => {
       const shouldEmit =
-        !hasStylesheetLink(template, chunk.url) &&
+        !hasStylesheetLink(chunk.url) &&
         !this.existsAssets?.includes(chunk.path) &&
         !emittedAssetUrls.has(chunk.url);
       if (shouldEmit) emittedAssetUrls.add(chunk.url);

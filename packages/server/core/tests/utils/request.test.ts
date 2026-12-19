@@ -1,7 +1,7 @@
 import {
+  getHeadersForErrorLog,
   getHost,
   getPathname,
-  parseHeaders,
   parseQuery,
 } from '../../src/utils';
 
@@ -38,7 +38,7 @@ describe('test utils.request', () => {
   });
 
   it('should parse header correctly', () => {
-    const headers = parseHeaders({
+    const headers = getHeadersForErrorLog({
       headers: new Headers({
         foo: 'bar',
       }),

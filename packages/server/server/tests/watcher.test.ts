@@ -226,7 +226,7 @@ describe('test watcher', () => {
   it('should create watcher instance correctly', async () => {
     watcher = new Watcher();
     expect(watcher.dependencyTree).toBeNull();
-    watcher.createDepTree();
+    watcher.createDepTree(watchDir, path.join(watchDir, 'mock'));
     expect(watcher.dependencyTree).not.toBeNull();
 
     expect(watcher.watcher).toBeUndefined();
@@ -366,7 +366,7 @@ test('dependency tree preserves shared parents and cycles while excluding genera
       module,
     ]),
   );
-  const tree = new DependencyTree();
+  const tree = new DependencyTree(root, path.join(root, 'mock'));
   tree.update(cache);
   expect(
     [...tree.getNode(shared.filename)!.parent]

@@ -65,6 +65,7 @@ export interface NestedRoute<Component, Element> extends Route<Element> {
   parentId?: string;
   data?: string;
   clientData?: string;
+  ssgParams?: string;
   children?: NestedRoute<Component, Element>[];
   filename?: string;
   _component?: string;
@@ -129,3 +130,8 @@ export type SSGConfig =
   boolean | SSGSingleEntryOptions | SSGSingleEntryOptionsFactory;
 
 export type { Merge } from 'type-fest';
+
+/** Generate complete parameter combinations for one page during SSG. */
+export type SSGParams = () =>
+  | Record<string, string | undefined>[]
+  | Promise<Record<string, string | undefined>[]>;

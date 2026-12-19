@@ -13,6 +13,7 @@ import {
   getCommand,
 } from '@modern-js/utils';
 import path from 'path';
+import { getBuildWorkerPayload } from './builder/parallel';
 import {
   buildCommand,
   deployCommand,
@@ -25,6 +26,7 @@ import { compatPlugin } from './compat';
 import { DEFAULT_RUNTIME_CONFIG_FILE } from './constants';
 import { i18n } from './locale';
 import analyzePlugin from './plugins/analyze';
+import { isHelpOnlyCommand } from './plugins/analyze/utils';
 import deployPlugin from './plugins/deploy';
 import initializePlugin from './plugins/initialize';
 import serverBuildPlugin from './plugins/serverBuild';
@@ -111,6 +113,8 @@ export const appTools = (
           configTarget: api.getNormalizedConfig().deploy?.target,
         }),
       });
+      // The main process cleaned dist before starting the worker.
+      if (getBuildWorkerPayload()) return;
       const command = getCommand();
 
       // CLI `deploy --skip-build` reuses the previous build output, so it must
@@ -128,7 +132,10 @@ export const appTools = (
       // `onPrepare` (before the analyze plugin's `generateEntryCode`, which
       // writes `nestedRoutes.json` into dist), NOT in the `build`/`dev`
       // commands which run afterwards and would delete it.
-      if (['dev', 'start', 'build', 'deploy'].includes(command)) {
+      if (
+        ['dev', 'start', 'build', 'deploy'].includes(command) &&
+        !isHelpOnlyCommand()
+      ) {
         const resolvedConfig = api.getNormalizedConfig();
         if (resolvedConfig.output.cleanDistPath) {
           const appContext = api.getAppContext();

@@ -11,10 +11,13 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "bin"
   ],
   "sideEffects": [
     "./src/ui/mf-entry.ts",
+    "./src/ui/app-entry.ts",
+    "./dist/esm/app-entry.mjs",
     "./dist/esm/mf-entry.mjs"
   ],
   "engines": {
@@ -128,5 +131,8 @@
         "./dist/types/ui/react.d.ts"
       ]
     }
+  },
+  "bin": {
+    "modern-mcp-stdio": "./bin/modern-mcp-stdio.js"
   }
 }

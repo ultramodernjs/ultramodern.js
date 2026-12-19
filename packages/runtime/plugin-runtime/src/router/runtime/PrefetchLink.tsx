@@ -1,5 +1,8 @@
+import { asRoutePrefetch } from '../../core/resources/requestSource';
+
 // @effect-diagnostics asyncFunction:off globalConsole:off globalTimers:off strictBooleanExpressions:off unnecessaryArrowBlock:off
-'use client';
+('use client');
+
 import { InternalRuntimeContext } from '@modern-js/runtime/context';
 import {
   matchRoutes,
@@ -10,6 +13,7 @@ import {
   NavLink as RouterNavLink,
   type NavLinkProps as RouterNavLinkProps,
   useHref,
+  useLocation,
   useMatches,
   useResolvedPath,
 } from '@modern-js/runtime-utils/router';
@@ -235,7 +239,9 @@ async function loadRouteModule(
   try {
     await Promise.all(
       chunkIds.map(chunkId => {
-        return chunkLoader(chunkId);
+        return process.env.MODERN_RESOURCE_STAGES
+          ? asRoutePrefetch(() => chunkLoader(chunkId))
+          : chunkLoader(chunkId);
       }),
     );
   } catch (error) {
@@ -350,6 +356,7 @@ const PrefetchDataLinks: React.FC<{
   const { pathname, search, hash } = path;
   const policy = useContext(InternalRuntimeContext).linkPrefetchPolicy;
   const currentMatches = useMatches();
+  const currentLocation = useLocation();
   const basename = useHref('/');
   const dataHrefs = useMemo(() => {
     return matches
@@ -365,7 +372,9 @@ const PrefetchDataLinks: React.FC<{
 
         if (match.route.shouldRevalidate) {
           const currentUrl = new URL(
-            location.pathname + location.search + location.hash,
+            currentLocation.pathname +
+              currentLocation.search +
+              currentLocation.hash,
             window.origin,
           );
           const nextUrl = new URL(pathname + search + hash, window.origin);

@@ -280,7 +280,14 @@ test('consumer manifests preserve audited upstream compilers and select the supp
         typescript: '5.9.3',
         '@typescript/native-preview': '7.0.0-dev.20260707.2',
       });
-      assert.deepEqual(emitted.fork, { typescript: '7.0.2' });
+      assert.deepEqual(emitted.fork, {
+        typescript: JSON.parse(
+          fs.readFileSync(
+            new URL('../../package.json', import.meta.url),
+            'utf8',
+          ),
+        ).devDependencies.typescript,
+      });
       assert.deepEqual(fs.readdirSync(root), ['packed.json']);
     } finally {
       if (previous === undefined)
