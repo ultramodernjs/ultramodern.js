@@ -247,7 +247,7 @@ export const ULTRAMODERN_WORKSPACE_POLICY = {
     packageManager: {
       name: 'pnpm',
       version: PNPM_VERSION,
-      engineRange: '>=12',
+      engineRange: `>=${PNPM_VERSION}`,
     },
   },
   pnpm: {
@@ -284,6 +284,8 @@ export const ULTRAMODERN_WORKSPACE_POLICY = {
     blockExoticSubdeps: true,
     engineStrict: true,
     pmOnFail: 'error',
+    lockfile: { includeResolutionSettings: true },
+    skills: { dirs: [] },
     verifyDepsBeforeRun: 'error',
     strictDepBuilds: true,
     peerDependencyRules: {

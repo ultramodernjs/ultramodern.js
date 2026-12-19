@@ -35,7 +35,7 @@ test('both independent build jobs bind each owner to its exact installed pnpm', 
     );
     assert.equal(
       installer.with.install_args,
-      'node@26.13.1 pnpm@11.21.0 pnpm@12.21.0',
+      'node@26.13.1 pnpm@11.21.0 pnpm@12.30.1',
     );
     assert.equal(installer.with.cache_save, false);
     const run = job.steps.find(step =>
@@ -48,7 +48,7 @@ test('both independent build jobs bind each owner to its exact installed pnpm', 
     );
     assert(
       run.includes(
-        'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.21.0)"',
+        'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.30.1)"',
       ),
     );
     assert(run.includes('mise exec node@26.13.1 -- node'));
@@ -167,7 +167,7 @@ for (const [label, mutate] of Object.entries({
   'root pnpm instead of owning toolchain': workflow => {
     workflow.jobs.qualify.steps.find(step =>
       step.uses?.startsWith('jdx/mise-action@'),
-    ).with.install_args = 'node@26.13.1 pnpm@12.21.0';
+    ).with.install_args = 'node@26.13.1 pnpm@12.30.1';
   },
   'missing runtime toolchain': workflow => {
     workflow.jobs.produce.steps.find(step =>
@@ -179,7 +179,7 @@ for (const [label, mutate] of Object.entries({
       step.run?.includes('native-artifacts/main.mjs'),
     );
     step.run = step.run.replace(
-      'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.21.0)"',
+      'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.30.1)"',
       'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@11.21.0)"',
     );
   },

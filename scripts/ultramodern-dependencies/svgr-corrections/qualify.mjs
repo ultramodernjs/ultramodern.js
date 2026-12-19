@@ -10,7 +10,7 @@
 // from template on its declared @babel/core peer, exactly as the runtime builds
 // it, and strict TypeScript 7 passes on a normal and a frozen offline install.
 //
-// owned-temp-dir --run svgr-corrections -- env PNPM_BINARY=<pnpm 12.21.0> \
+// owned-temp-dir --run svgr-corrections -- env PNPM_BINARY=<pnpm 12.30.1> \
 //   node scripts/ultramodern-dependencies/svgr-corrections/qualify.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

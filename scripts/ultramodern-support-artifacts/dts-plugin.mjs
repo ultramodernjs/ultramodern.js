@@ -230,11 +230,11 @@ export async function qualifyDtsPlugin({
   };
   try {
     writeFiles(fixture, {
-      'package.json': { private: true, packageManager: 'pnpm@12.21.0' },
+      'package.json': { private: true, packageManager: 'pnpm@12.30.1' },
     });
     assert.equal(
       run(pnpm, ['--version'], fixture).output.trim(),
-      '12.21.0',
+      '12.30.1',
       'pinned pnpm toolchain required',
     );
     const sourceArchiveBytes = Buffer.from(
@@ -276,7 +276,7 @@ export async function qualifyDtsPlugin({
       'package.json': {
         private: true,
         type: 'module',
-        packageManager: 'pnpm@12.21.0',
+        packageManager: 'pnpm@12.30.1',
         dependencies: {
           ...fixtureDependencies,
           [name]: `file:${archivePath}`,

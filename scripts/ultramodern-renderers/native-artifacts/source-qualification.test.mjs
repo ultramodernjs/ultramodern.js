@@ -110,7 +110,7 @@ test('owning build toolchain is exact, independent of the root pnpm', () => {
   assertToolchain(qualificationToolchains.router);
   for (const bad of [
     { node: '26.13.0', pnpm: '11.21.0' },
-    { node: '26.13.1', pnpm: '12.21.0' },
+    { node: '26.13.1', pnpm: '12.30.1' },
     { node: '26.13.1', pnpm: '11.21.1' },
   ])
     assert.throws(() => assertToolchain(bad));
@@ -141,7 +141,7 @@ test('owning workspace is removed on toolchain mismatch and failed suite, withou
       directory,
       'bad-toolchain',
       () => assert.fail('must not qualify'),
-      { execute: () => '12.21.0\n' },
+      { execute: () => '12.30.1\n' },
     ),
     /pnpm 11.21.0/u,
   );
@@ -307,7 +307,7 @@ test('router source build lock is coupled to its reviewed actual build, not rege
 test('mixed owning toolchains accept only each owner’s exact Node/pnpm pair', () => {
   for (const [owner, expected] of Object.entries(qualificationToolchains)) {
     assertToolchain(expected, owner);
-    const other = expected.pnpm === '11.21.0' ? '12.21.0' : '11.21.0';
+    const other = expected.pnpm === '11.21.0' ? '12.30.1' : '11.21.0';
     assert.throws(
       () => assertToolchain({ ...expected, pnpm: other }, owner),
       /owning build needs pnpm/u,
@@ -318,7 +318,7 @@ test('mixed owning toolchains accept only each owner’s exact Node/pnpm pair', 
     );
   }
   assert.throws(
-    () => assertToolchain({ node: '26.13.1', pnpm: '12.21.0' }, 'unreviewed'),
+    () => assertToolchain({ node: '26.13.1', pnpm: '12.30.1' }, 'unreviewed'),
     /Unknown native owning toolchain/u,
   );
 });
@@ -358,7 +358,7 @@ test('mixed owner binary routing fails before an owning operation with the wrong
           owner,
           pnpmBinary: binary,
           execute: () =>
-            `${expected.pnpm === '11.21.0' ? '12.21.0' : '11.21.0'}\n`,
+            `${expected.pnpm === '11.21.0' ? '12.30.1' : '11.21.0'}\n`,
         },
       ),
       /owning build needs pnpm/u,
@@ -440,7 +440,7 @@ test('runtime pair adapter checks pnpm 12 before calling the owning runtime qual
         },
       },
     ),
-    /runtime: Native owning build needs pnpm 12.21.0/u,
+    /runtime: Native owning build needs pnpm 12\.30\.1/u,
   );
   assert.equal(calls, 0);
 });
@@ -454,8 +454,8 @@ for (const gate of ['real query regression', 'HMR 12 failures'])
       qualifyRuntimePairSource(
         { items: f.items, workDirectory: f.directory },
         {
-          pnpmBinary: '/unit/pnpm-12.21.0',
-          execute: () => '12.21.0\n',
+          pnpmBinary: '/unit/pnpm-12.30.1',
+          execute: () => '12.30.1\n',
           qualifier: async options => {
             calls++;
             assert.deepEqual(Object.keys(options).sort(), [
@@ -469,7 +469,7 @@ for (const gate of ['real query regression', 'HMR 12 failures'])
             assert.deepEqual(options.inputs, f.inputs);
             assert.equal(options.writePatch, false);
             assert.deepEqual(options.expectedPatches, f.patches);
-            assert.equal(options.pnpm, '/unit/pnpm-12.21.0');
+            assert.equal(options.pnpm, '/unit/pnpm-12.30.1');
             assert.equal(typeof options.runner.run, 'function');
             assert.equal(typeof options.runner.disk, 'function');
             assert.equal(typeof options.runner.register, 'function');
@@ -625,8 +625,8 @@ test('runtime pair receipt checks each package’s own bytes from the single own
       qualifyRuntimePairSource(
         { items: f.items, workDirectory: f.directory },
         {
-          pnpmBinary: '/unit/pnpm-12.21.0',
-          execute: () => '12.21.0\n',
+          pnpmBinary: '/unit/pnpm-12.30.1',
+          execute: () => '12.30.1\n',
           qualifier: async () => {
             calls++;
             return value();

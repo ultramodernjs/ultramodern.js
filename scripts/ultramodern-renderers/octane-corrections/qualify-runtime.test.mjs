@@ -252,7 +252,7 @@ function outputFixture(t, { failApi = false } = {}) {
       if (command === 'tar' || command === 'git')
         return execFileSync(command, args, { cwd, stdio: 'pipe' });
       if (command === 'pnpm') {
-        if (args[0] === '--version') return '12.21.0';
+        if (args[0] === '--version') return '12.30.1';
         assert.equal(args[0], 'install');
         fs.symlinkSync(npm, path.join(cwd, 'node_modules/octane'));
         return;

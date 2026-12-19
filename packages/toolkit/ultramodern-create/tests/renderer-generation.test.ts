@@ -195,6 +195,19 @@ for (const renderer of renderers) {
       const files = snapshotWorkspace(targetDir);
       const manifest = JSON.parse(files[`${appDirectory}/package.json`]!);
       const rootManifest = JSON.parse(files['package.json']!);
+      const repository = JSON.parse(
+        fs.readFileSync(
+          path.resolve(__dirname, '../../../../package.json'),
+          'utf8',
+        ),
+      );
+      assert.equal(rootManifest.packageManager, repository.packageManager);
+      assert.equal(rootManifest.engines.pnpm, repository.engines.pnpm);
+      assert.ok(
+        files['.mise.toml']!.includes(
+          `pnpm = "${repository.packageManager.slice('pnpm@'.length)}"`,
+        ),
+      );
       const support = readSupportArtifacts(
         JSON.parse(
           fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8'),

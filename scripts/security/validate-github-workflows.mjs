@@ -3493,13 +3493,13 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
                     'export SUPPORT_REACT_CORE_ARCHIVE',
                   ]
                 : []),
-              'SUPPORT_PNPM_BINARY="$(mise which pnpm --tool pnpm@12.21.0)"',
+              'SUPPORT_PNPM_BINARY="$(mise which pnpm --tool pnpm@12.30.1)"',
               'export SUPPORT_PNPM_BINARY',
               'mise exec node@26.13.1 -- ',
             ].join('\n')
           : [
               'NATIVE_ROUTER_PNPM="$(mise which pnpm --tool pnpm@11.21.0)"',
-              'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.21.0)"',
+              'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.30.1)"',
               'export NATIVE_ROUTER_PNPM NATIVE_RUNTIME_PNPM',
               'mise exec node@26.13.1 -- ',
             ].join('\n');
@@ -3564,8 +3564,8 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
         installer.length !== 1 ||
         installer[0].with?.install_args !==
           (support
-            ? 'node@26.13.1 pnpm@12.21.0'
-            : 'node@26.13.1 pnpm@11.21.0 pnpm@12.21.0') ||
+            ? 'node@26.13.1 pnpm@12.30.1'
+            : 'node@26.13.1 pnpm@11.21.0 pnpm@12.30.1') ||
         installer[0].with?.version !== '2026.11.8' ||
         installer[0].with?.cache !== false ||
         installer[0].with?.cache_save !== false ||

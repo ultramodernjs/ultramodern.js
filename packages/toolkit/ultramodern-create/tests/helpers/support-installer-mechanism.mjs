@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { PNPM_VERSION } from '../../src/ultramodern-workspace/versions.ts';
 
 // Tiny local archives prove pnpm resolution mechanics, NOT artifact authentication.
 export async function proveSupportInstallerMechanism(
@@ -131,10 +132,10 @@ export async function proveSupportInstallerMechanism(
         owner,
       ).dist.tarball;
     const install = promisify(execFile);
-    const env = { ...process.env, CI: 'true', MISE_PNPM_VERSION: '12.21.0' };
+    const env = { ...process.env, CI: 'true', MISE_PNPM_VERSION: PNPM_VERSION };
     assert.equal(
       (await install('pnpm', ['--version'], { cwd: root, env })).stdout.trim(),
-      '12.21.0',
+      PNPM_VERSION,
     );
     for (const corrected of [false, true]) {
       const catalog = requestMode.includes('catalog');

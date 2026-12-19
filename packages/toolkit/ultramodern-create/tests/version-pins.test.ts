@@ -62,6 +62,13 @@ test('local source generation uses native workspace requests without copied rele
     );
     assert.equal(policy.minimumReleaseAge, 0);
     assert.equal(Object.hasOwn(policy, 'minimumReleaseAgeExclude'), false);
+    assert.deepEqual(
+      policy.lockfile,
+      ULTRAMODERN_WORKSPACE_POLICY.pnpm.lockfile,
+    );
+    assert.deepEqual(policy.skills, ULTRAMODERN_WORKSPACE_POLICY.pnpm.skills);
+    assert.equal(policy.linkWorkspacePackages, true);
+    assert.equal(policy.injectWorkspacePackages, true);
     assert.equal(
       fs.existsSync(path.join(workspaceDir, '.modernjs/ultramodern.json')),
       false,
@@ -235,6 +242,10 @@ generateUltramodernWorkspace(JSON.parse(process.argv[2]));`,
     );
     assert.equal(policy.trustPolicy, 'no-downgrade');
     assert.equal(policy.trustPolicyIgnoreAfter, 1440);
+    assert.deepEqual(policy.lockfile, { includeResolutionSettings: true });
+    assert.deepEqual(policy.skills, { dirs: [] });
+    assert.equal(policy.linkWorkspacePackages, undefined);
+    assert.equal(policy.injectWorkspacePackages, undefined);
     assert.equal(
       policy.catalogs.ultramodern['@modern-js/runtime'],
       `npm:@bleedingdev/modern-js-runtime@${version}`,
@@ -348,6 +359,21 @@ generateUltramodernWorkspace(JSON.parse(process.argv[2]));`,
         env,
         maxBuffer: 1024 * 1024,
       });
+      const lockfile = path.join(consumer, 'pnpm-lock.yaml');
+      const locked = fs.readFileSync(lockfile, 'utf8');
+      const frozenArgs = [...installArgs, '--offline', '--frozen-lockfile'];
+      await promisify(execFile)(pnpm, frozenArgs, { cwd: consumer, env });
+      assert.equal(fs.readFileSync(lockfile, 'utf8'), locked);
+      const drift = spawnSync(
+        pnpm,
+        [...frozenArgs, '--config.linkWorkspacePackages=true'],
+        { cwd: consumer, env, encoding: 'utf8' },
+      );
+      assert.notEqual(drift.status, 0);
+      assert.match(
+        drift.stdout + drift.stderr,
+        /ERR_PNPM_LOCKFILE_CONFIG_MISMATCH[\s\S]*settings\.linkWorkspacePackages/u,
+      );
       assert.equal(
         JSON.parse(
           fs.readFileSync(

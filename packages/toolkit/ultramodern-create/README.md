@@ -101,11 +101,18 @@ pnpm --filter "./apps/shell-super-app" serve
 Run these as separate commands. Use the matching app directory in the filter
 to serve an added app.
 
-The generated toolchain pins Node `26.13.1`, pnpm `12.21.0`, and
+The generated toolchain pins Node `26.13.1`, pnpm `12.30.1`, and
 `@types/node@26.6.12`; the generator requires Node `>=26.13.1`, and generated
-workspaces declare an engine baseline of Node `>=26.13.1` with pnpm `>=12.21.0`.
+workspaces declare an engine baseline of Node `>=26.13.1` with pnpm `>=12.30.1`.
 `packageManager`, `.mise.toml`, generated validation, and CI should all agree
 on those values; do not reintroduce Corepack or older pnpm aliases.
+
+Generated workspaces enable `lockfile.includeResolutionSettings` so frozen
+installs in CI and Zerops check the same workspace linking and deduplication
+settings used to create `pnpm-lock.yaml`. This records the existing settings
+without enabling automatic deduplication or changing the lockfile format.
+For offline installs, the generated README explains how to seed the pnpm
+store with verified tarballs while retaining signed artifact URLs.
 
 The current React dependency cohort also pins `@effect/tsgo@0.78.0`,
 `@tanstack/react-router@1.170.46`, `@tanstack/router-core@1.171.39`,

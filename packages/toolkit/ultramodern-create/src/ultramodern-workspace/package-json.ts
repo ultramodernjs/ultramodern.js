@@ -298,7 +298,7 @@ export function createRootPackageJson(
       packageManager: `pnpm@${ULTRAMODERN_WORKSPACE_POLICY.toolchain.packageManager.version}`,
       engines: {
         node: `>=${resolveAppGenerationProfile(primaryShell)!.nodeVersion}`,
-        pnpm: '>=11',
+        pnpm: ULTRAMODERN_WORKSPACE_POLICY.toolchain.packageManager.engineRange,
       },
       scripts: {
         dev: `pnpm --parallel ${apps.map(app => `--filter ${packageName(scope, app.packageSuffix)}`).join(' ')} dev`,

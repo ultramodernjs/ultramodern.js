@@ -47,16 +47,22 @@ strictPeerDependencies: false
 # the shared dependency graph as a side effect.
 verifyDepsBeforeRun: error
 
+# sync:skills owns the workspace's agent directories.
+skills:
+  dirs: []
+
+strictDepBuilds: true
 allowBuilds:
   '@biomejs/biome': true
   '@parcel/watcher': true
   '@swc/core': true
   bufferutil: true
-  core-js: true
+  # These postinstalls only display messages.
+  core-js: false
+  es5-ext: false
   # Browser binaries are installed explicitly (examples/test-cypress and
   # scripts/lib/browser-provisioning.js), never as install side effects.
   cypress: false
-  es5-ext: true
   esbuild: true
   nx: true
   puppeteer: false
@@ -148,8 +154,13 @@ allowedDeprecatedVersions:
   uuid: 3.4.0
   trim: 0.0.1
 
+# Allow same-day releases while checking for weaker publisher evidence during
+# the first 24 hours, including on frozen installs.
 minimumReleaseAge: 0
+trustLockfile: false
+trustPolicy: no-downgrade
+trustPolicyIgnoreAfter: 1440
 
-# Reviewed exact compiler release; keep no-downgrade for every other release.
+# Remove this reviewed exception when the compiler leaves the lockfile.
 trustPolicyExclude:
   - 'tsrs@7.1.0-rc.3'
