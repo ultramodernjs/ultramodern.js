@@ -18,6 +18,14 @@ const producerEffectDependencies = {
   '@effect/opentelemetry': '4.2.1',
   '@effect/tsgo': '0.69.0',
 };
+const producerMetadataDependencies = {
+  typescript: '7.1.2',
+  '@typescript/native': 'npm:typescript@7.1.2',
+};
+const baselineMetadataDependencies = {
+  typescript: '7.0.2',
+  '@typescript/native': 'npm:typescript@7.0.2',
+};
 const producerReactDependencies = {
   react: '19.3.0',
   'react-dom': '19.3.0',
@@ -177,7 +185,7 @@ async function writeCandidateCreatePackage(
       name: '@bleedingdev/modern-js-ultramodern-create',
       version: next.release.version,
       publishConfig: { access: 'public' },
-      dependencies,
+      dependencies: { ...producerMetadataDependencies, ...dependencies },
       devDependencies: { '@rslib/core': '1.1.1' },
       ...(supportArtifacts || nativeArtifacts
         ? {
@@ -434,6 +442,8 @@ test('cohort staging projects packed tooling hosts per importer, including optio
       support.packages['rsbuild-plugin-dts'].request,
     ],
     ['@effect/opentelemetry@4.1.4', '4.1.4'],
+    ['typescript', '7.0.2'],
+    ['parent>@typescript/native@*', 'npm:typescript@7.0.2'],
   ]) {
     assert.throws(
       () =>
@@ -977,13 +987,15 @@ test('cohort staging matches the supplied authenticated packed generator for eve
     'package.json': {
       devDependencies: {
         '@modern-js/ultramodern-create': 'catalog:ultramodern',
+        '@typescript/native':
+          baselineMetadataDependencies['@typescript/native'],
       },
     },
     'apps/shell-super-app/package.json': {
       dependencies: {
         '@tanstack/react-router': 'https://wrong.invalid/router.tgz',
       },
-      devDependencies: appTools,
+      devDependencies: { ...appTools, ...baselineMetadataDependencies },
     },
     'apps/ui-only/package.json': { devDependencies: appTools },
     'apps/headless/package.json': {
@@ -1051,6 +1063,15 @@ test('cohort staging matches the supplied authenticated packed generator for eve
     const manifest = JSON.parse(
       fs.readFileSync(path.join(root, relative), 'utf8'),
     );
+    for (const name of Object.keys(baselineMetadataDependencies)) {
+      if (Object.hasOwn(authored.devDependencies ?? {}, name)) {
+        assert.equal(
+          manifest.devDependencies[name],
+          pins.appDevDependencies[name],
+          `${relative}: ${name}`,
+        );
+      }
+    }
     const selected = Object.fromEntries(
       Object.entries(manifest.devDependencies ?? {}).filter(([name]) =>
         Object.hasOwn(support.packages, name),
@@ -2230,6 +2251,35 @@ for (const needsCompilerTrust of [true, false]) {
   });
 }
 
+test('cohort staging rejects missing, ranged or mismatched packed metadata pins before writes', async t => {
+  const { prepareTractorCohortInstallation } = await cohortInstallPromise;
+  const root = fixture();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeAuthenticatedCohort(root);
+  const next = structuredClone(release);
+  next.publishOrder = Object.values(next.aliases);
+  const file = path.join(root, 'package.json');
+  const before = fs.readFileSync(file, 'utf8');
+  for (const invalid of [
+    { '@typescript/native': undefined },
+    { typescript: undefined },
+    { typescript: '^7.1.2', '@typescript/native': 'npm:typescript@^7.1.2' },
+    { '@typescript/native': 'npm:typescript@7.0.2' },
+    { '@typescript/native': 'npm:other@7.1.2' },
+  ]) {
+    await writeCandidateCreatePackage(root, next, {
+      '@effect/tsgo': '0.69.0',
+      ...invalid,
+    });
+    assert.throws(
+      () =>
+        prepareTractorCohortInstallation(root, next, toolingProducerOptions()),
+      /matching @typescript\/native alias/u,
+    );
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+  }
+});
+
 test('cohort installation adopts exact bundle and toolchain without changing authored Tractor UI', async () => {
   const { prepareTractorCohortInstallation } = await import(
     '../tractor-downstream/cohort-install.mjs'
@@ -2289,6 +2339,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
     rootManifest.devDependencies = {
       '@acme/private-build-tool': '7.8.9',
       'rsbuild-plugin-dts': '1.0.3',
+      ...baselineMetadataDependencies,
       tsrs: '7.1.0-beta.tsrs3',
       react: '19.2.8',
       'react-dom': '19.2.8',
@@ -2353,6 +2404,8 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
           devDependencies: {
             '@effect/tsgo': '0.41.0',
             tsrs: 'catalog:',
+            '@typescript/native': 'catalog:renderer',
+            typescript: 'catalog:',
             '@types/react': '^19.2.18',
             '@types/react-dom': '^19.2.7',
           },
@@ -2373,6 +2426,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       effect: '4.0.0-rc.117',
       '@effect/opentelemetry': '4.0.0-rc.117',
       '@effect/tsgo': '0.41.0',
+      ...baselineMetadataDependencies,
       tsrs: '7.1.0-beta.tsrs3',
       react: '19.2.8',
       'react-dom': '19.2.8',
@@ -2390,7 +2444,9 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       'parent>effect': 'npm:@bleedingdev/effect@4.0.0-rc.117',
       '@effect/opentelemetry': '4.0.0-rc.117',
       '@effect/tsgo': '0.41.0',
+      ...baselineMetadataDependencies,
       tsrs: '7.1.0-beta.tsrs3',
+      'parent>@typescript/native': 'npm:typescript@7.0.2',
       'parent>tsrs@^7': '7.1.0-beta.tsrs3',
     });
     fs.writeFileSync(
@@ -2487,6 +2543,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
     assert.deepEqual(parseYaml(policyText).catalog, {
       ipx: 'npm:@bleedingdev/ipx@3.2.2',
       ...producerEffectDependencies,
+      ...producerMetadataDependencies,
       tsrs: bootstrapCompilers.tsrs,
       ...producerReactDependencies,
     });
@@ -2557,6 +2614,8 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       {
         '@effect/tsgo': '0.69.0',
         tsrs: 'catalog:',
+        '@typescript/native': 'catalog:renderer',
+        typescript: 'catalog:',
         '@types/react': '19.3.0',
         '@types/react-dom': '19.3.0',
       },
@@ -2582,6 +2641,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
         devDependencies: {
           ...JSON.parse(beforeManifest).devDependencies,
           ...producerReactDependencies,
+          ...producerMetadataDependencies,
           tsrs: bootstrapCompilers.tsrs,
           'rsbuild-plugin-dts': hostSupport['rsbuild-plugin-dts'],
         },

@@ -98,6 +98,25 @@ function admitTractorEffectDependencies(
   return admitted;
 }
 
+// The metadata API (including ./ast) comes from stable TypeScript, not the
+// independently versioned tsrs executable or the consumer's previous cohort.
+function admitMetadataDependencies({ dependencies, optionalDependencies }) {
+  const typescript = dependencies?.typescript;
+  const native = dependencies?.['@typescript/native'];
+  if (
+    typeof typescript !== 'string' ||
+    !/^\d+\.\d+\.\d+$/u.test(typescript) ||
+    native !== `npm:typescript@${typescript}` ||
+    Object.hasOwn(optionalDependencies ?? {}, 'typescript') ||
+    Object.hasOwn(optionalDependencies ?? {}, '@typescript/native')
+  ) {
+    throw new Error(
+      'Packed producer must select exact stable TypeScript and its matching @typescript/native alias',
+    );
+  }
+  return { typescript, '@typescript/native': native };
+}
+
 // Match the packed generator's readBundledFrameworkManifests: only dependency
 // and optional-dependency edges establish the create bundle's peer context.
 // Read authenticated archives, never this checkout's sources or installed graph.
@@ -314,6 +333,7 @@ export function prepareTractorCohortInstallation(
       compilerSelectors,
       packed.packageJson,
     ),
+    ...admitMetadataDependencies(packed.packageJson),
     // Adopt the same compiler identities that the authenticated bootstrap
     // approves so tsrs/sync matches the official executable.
     ...Object.fromEntries(
@@ -610,7 +630,7 @@ export function prepareTractorCohortInstallation(
     );
   }
   const supportOverrideSelector = new RegExp(
-    `(?:^|>)\\s*(?:${[...Object.keys(admittedArtifacts), '@effect/opentelemetry'].map(RegExp.escape).join('|')})(?:@(?:[^>]|>(?=\\s*(?:=|\\d|v\\d)))*)?\\s*$`,
+    `(?:^|>)\\s*(?:${[...Object.keys(admittedArtifacts), '@effect/opentelemetry', 'typescript', '@typescript/native'].map(RegExp.escape).join('|')})(?:@(?:[^>]|>(?=\\s*(?:=|\\d|v\\d)))*)?\\s*$`,
     'u',
   );
   for (const [selector, specifier] of Object.entries(pnpmOverrides)) {

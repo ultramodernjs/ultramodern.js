@@ -256,7 +256,7 @@
     "@modern-js/surface-resolution": "workspace:*",
     "@modern-js/types": "workspace:*",
     "@modern-js/utils": "workspace:*",
-    "@rslib/core": "1.1.3",
+    "@rslib/core": "1.0.7",
     "@swc/helpers": "^0.5.24",
     "@vercel/nft": "^1.11.23",
     "compression-webpack-plugin": "^12.0.0",
