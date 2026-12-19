@@ -67,12 +67,6 @@ than GitHub-hosted compute, and `SELF_LINUX_LABELS` and
 `scripts/ci/__tests__/depot-runner-policy.test.mjs` fails on a GitHub-hosted
 label anywhere in a `runs-on` expression.
 
-The Effect compiler's Linux builds name their labels directly rather than
-reading `DEPOT_LINUX_RUNNER`, because the cache key and the shipped glibc
-baseline must not move when a repository variable does. Sixteen cores were
-measured and rejected: the build does not parallelise past 8, so run
-43876712655 was slower than run 43873444661 on every target.
-
 Two jobs, `publish` and `publish-sidecars`, still use GitHub's `ubuntu-24.04`.
 [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) explicitly
 rejects self-hosted runners, including Depot. These are an unmet all-Depot
@@ -98,11 +92,9 @@ Run **Workflow Security**, Linux, Windows, macOS, and integration tests after
 activation. Run **CI Cache** on `main-ultramodern` to seed the new runner caches.
 Deleting the three runner variables keeps the explicit Depot defaults.
 
-CI Cache seeds ordinary unit-test prerequisites on all three platforms and
-corrected-compiler integration prerequisites on Linux and Windows. Prepared
-build keys validate the compiler's actual file inventory and source identity,
-not its per-run producer metadata. Snapshots never replace the caller's staged
-compiler payload or current-run receipt. Cached package archives are test
+CI Cache seeds unit-test and integration prerequisites. The frozen lockfile
+pins the official Effect platform package and its matching tsrs client.
+Prepared build keys include that lockfile. Cached package archives are test
 prerequisites, not release bundles.
 
 The read-only boundary guard needs an Actions event policy scoped to
@@ -132,19 +124,9 @@ above. Trial availability does not establish that sponsored billing is disabled.
    warm. For warm runs, seed both providers at the frozen commit and verify hits
    in the logs for every cache used, including prepared-build validation. A fast
    run alone does not prove a hit. Which ref may write an entry differs by
-   cache, and the difference is deliberate: `ci-cache.yml`'s `seed` leg writes
-   only from `main-ultramodern`, because every key it owns already exists there
-   and a branch copy would park a duplicate ~1 GB per branch. The Effect
-   compiler payload also writes from a
-   branch ref, because a branch is where a new cache lever is introduced and
-   GitHub lets a run read only its own ref and the default branch — a lever
-   gated on the default branch alone cannot be measured until after it merges.
-   It never writes from a `pull_request` or `merge_group` ref, whose refs
-   are discarded after the run. A branch-ref warm run therefore models a
-   post-merge pull request faithfully, because in both cases the consuming run
-   restores the same key from a ref it is allowed to read; it is not the same
-   thing as pretending a feature branch is the default branch, and a
-   measurement that needs the default branch's own entries still waits for the
+   cache. The `ci-cache.yml` seed job writes from `main-ultramodern` or an
+   explicit dispatch on a durable branch. PR and merge-queue refs never write.
+   Measurements needing the default branch's own entries must wait for the
    merge. Use `mixed` or `unknown` when evidence is missing.
 3. Collect at least five successful pairs per workload and cache condition.
    Alternate launch order between GitHub first and Depot first, keeping each pair

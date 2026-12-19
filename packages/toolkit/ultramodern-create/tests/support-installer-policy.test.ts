@@ -56,8 +56,8 @@ test('descriptor policy declares only the exact compiler host peer and preserves
       ...policy,
       overrides: {
         ...security,
-        'rsbuild-plugin-dts@1.0.7>typescript': '7.0.2',
-        '@effect/opentelemetry@4.1.4>typescript': '7.0.2',
+        'rsbuild-plugin-dts@1.0.7>typescript': '7.1.2',
+        '@effect/opentelemetry@4.1.4>typescript': '7.1.2',
       },
     },
     rootManifest,

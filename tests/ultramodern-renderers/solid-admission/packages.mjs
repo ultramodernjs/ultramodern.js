@@ -21,24 +21,24 @@ const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const packageNames = ['@modern-js/renderer-core', '@modern-js/renderer-solid'];
 
 export const admissionTuple = Object.freeze({
-  'solid-js': '2.0.1',
-  '@solidjs/web': '2.0.1',
-  '@solidjs/signals': '2.0.1',
-  '@solidjs/compiler': '2.0.1',
+  'solid-js': '2.0.5',
+  '@solidjs/web': '2.0.5',
+  '@solidjs/signals': '2.0.5',
+  '@solidjs/compiler': '2.0.4',
   '@rsbuild/core': '2.3.2',
-  '@rspack/core': '2.3.6',
-  '@babel/core': '8.1.2',
-  playwright: '1.65.2',
-  typescript: '7.0.2',
-  seroval: '1.8.5',
-  'seroval-plugins': '1.8.1',
-  isbot: '5.2.3',
+  '@rspack/core': '2.3.7',
+  '@babel/core': '8.1.9',
+  playwright: '1.66.1',
+  typescript: '7.1.2',
+  seroval: '1.9.4',
+  'seroval-plugins': '1.9.1',
+  isbot: '5.2.6',
 });
 
 // Generated workspace corrections also cover the router HTTP codecs.
 const serializerSecurityFloors = Object.freeze({
-  seroval: '1.8.5',
-  'seroval-plugins': '1.8.1',
+  seroval: '1.9.4',
+  'seroval-plugins': '1.9.1',
 });
 
 // The authored owner's authenticated native descriptor is the only accepted
@@ -92,7 +92,7 @@ export function admissionSerializerOverrides(source) {
     'overrides',
   );
   return Object.fromEntries(
-    ['seroval@>=1.0.0 <1.8.5', 'seroval-plugins@>=1.0.0 <1.8.1'].map(
+    ['seroval@>=1.0.0 <1.9.4', 'seroval-plugins@>=1.0.0 <1.9.1'].map(
       selector => {
         const value = property(overrides, selector);
         assert.equal(

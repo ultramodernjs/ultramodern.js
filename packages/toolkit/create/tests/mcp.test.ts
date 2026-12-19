@@ -35,7 +35,7 @@ it.each(['mcp-apps', 'mcp-apps-mf'])(
     expect(pkg.dependencies['@modelcontextprotocol/server']).toBe('2.4.0');
     // createBffHandlers loads it by default to read the BFF request context.
     expect(pkg.dependencies['@modern-js/server-runtime']).toMatch(/^\d/);
-    expect(pkg.devDependencies.typescript).toBe('7.0.2');
+    expect(pkg.devDependencies.typescript).toBe('7.1.2');
     const route = fs.readFileSync(
       path.join(directory, 'api/lambda/mcp.ts'),
       'utf8',

@@ -9,9 +9,20 @@ import {
   useMatch,
   useRouter,
 } from '@octanejs/tanstack-router';
+import type { HistoryLocation } from '@tanstack/history';
 import { createSubSlot, useCallback, useLayoutEffect, useRef } from 'octane';
 import { assertOctaneIdentity } from './bootstrap';
 import { resolveRouteData } from './routes';
+
+// Router Core stores navigation metadata on HistoryState but its public entry
+// does not export the history augmentation. The framework binding owns it.
+declare module '@tanstack/history' {
+  interface HistoryState {
+    __tempLocation?: HistoryLocation;
+    __tempKey?: string;
+    __hashScrollIntoViewOptions?: boolean | ScrollIntoViewOptions;
+  }
+}
 
 /** These bindings own matching, preloading, navigation and route component lifetimes. */
 export * from '@octanejs/tanstack-router';

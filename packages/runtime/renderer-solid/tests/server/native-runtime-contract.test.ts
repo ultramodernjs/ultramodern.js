@@ -15,7 +15,7 @@ describe('Solid 2 native dependency ownership', () => {
     };
     expect(
       rendererAdapter.create?.dependencies(profile, {
-        typescriptVersion: '7.0.2',
+        typescriptVersion: '7.1.2',
       }).dependencies['solid-js'],
     ).toBe(request);
   });
@@ -39,7 +39,7 @@ describe('Solid 2 native dependency ownership', () => {
     expect(rendererAdapter.profile.router.coreVersion).toBe(core.version);
     expect(
       rendererAdapter.create?.dependencies(rendererAdapter.profile, {
-        typescriptVersion: '7.0.2',
+        typescriptVersion: '7.1.2',
       }).dependencies['@tanstack/router-core'],
     ).toBe(coreRequest);
     expect(rendererAdapter.profile.router.coreVersion).toBe(

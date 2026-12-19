@@ -75,7 +75,7 @@ export interface ServerCompileConfig {
 }
 
 export interface ServerCompileOptions {
-  /** Omit to use the stable TypeScript 7.0.2 compiler this package ships. */
+  /** Omit to use the stable TypeScript 7.1.2 compiler this package ships. */
   compiler?: ServerCompilerProvider;
   sourceDirs: string[];
   distDir: string;

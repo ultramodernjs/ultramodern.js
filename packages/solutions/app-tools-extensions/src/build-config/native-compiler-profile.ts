@@ -48,7 +48,6 @@ function declaredFast(from: string): boolean | undefined {
  * declarations. Precedence: `TSRS_FAST`, then `ultramodern.typecheck.fast`, then the
  * fast preset. An explicit `TSRS_CHECKER_ASSIGNMENT` is kept; otherwise the
  * fast preset uses its own work stealing and `fast: false` uses `locality`.
- * Effect-Go ignores these variables.
  */
 export function resolveNativeCompilerEnvironment(
   from: string,

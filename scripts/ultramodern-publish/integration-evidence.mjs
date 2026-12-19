@@ -20,7 +20,7 @@
 //    pull request head. The run is looked up by that head, never by an input:
 //    a dispatcher cannot point the publish at a run of their choice.
 //  - The tested commit is GitHub's own record of what the run checked out:
-//    the one `referenced_workflows` entry for the local payload workflow at
+//    the one `referenced_workflows` entry for the local toolchain workflow at
 //    refs/pull/N/merge. Its tree must equal the publish commit's tree.
 //  - Every Integration Test run of that pull request on this tree, under any
 //    of its heads, is a same-repository pull_request run of
@@ -32,8 +32,7 @@
 //  - The newest of them started at most 24 hours before this check runs, so a
 //    re-run of an old publish cannot reuse old evidence.
 //  - Every job ran and passed: the full integration matrix (counted from the
-//    checked-out integration-test.yml, identical by tree), with only the
-//    payload's cache-miss build jobs allowed to be skipped.
+//    checked-out integration-test.yml, identical by tree) and the official toolchain check.
 //  - The pull request ref holds no cache entry now. PR jobs only restore
 //    caches (ci-cache.yml is the one writer, on main-ultramodern). This is a
 //    listing at publish time: an entry written by an earlier head's modified
@@ -41,19 +40,13 @@
 //    could only make the reused run test other build output; the published
 //    bytes are built from the tree by prepare-release, never from a cache the
 //    integration run restored.
-//  - The compiler payload the run tested and the payload of this publish run
-//    carry byte-identical inventories ({source, targets}, every file digest),
-//    each bound to its own producer run, attempt and commit.
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 
 export const integrationWorkflowPath = '.github/workflows/integration-test.yml';
-export const payloadWorkflowFile = 'effect-compiler-payload.yml';
+export const toolchainWorkflowFile = 'verify-toolchain.yml';
 export const maxEvidenceAgeMs = 24 * 60 * 60 * 1000;
 // A pull request branch with more runs than this is not inspected: integration
 // runs instead.
@@ -63,7 +56,6 @@ const shaPattern = /^[0-9a-f]{40}$/u;
 const idPattern = /^[1-9][0-9]*$/u;
 const repositoryPattern = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u;
 const pullMergeRefPattern = /^refs\/pull\/([1-9][0-9]*)\/merge$/u;
-const payloadJobPrefix = 'effect-compiler-payload / ';
 const integrationJobPrefix = 'integration-';
 
 class Unproven extends Error {}
@@ -80,29 +72,6 @@ export function countIntegrationMatrixJobs(workflowText) {
     .length;
 }
 
-export function payloadInventoryDigest(manifest) {
-  return createHash('sha256')
-    .update(
-      JSON.stringify({ source: manifest.source, targets: manifest.targets }),
-    )
-    .digest('hex');
-}
-
-function assertProducer(manifest, producer, label) {
-  if (
-    manifest === null ||
-    typeof manifest !== 'object' ||
-    manifest.schemaVersion !== 1 ||
-    !isDeepStrictEqual(manifest.producer, producer) ||
-    manifest.targets === null ||
-    typeof manifest.targets !== 'object' ||
-    Array.isArray(manifest.targets) ||
-    Object.keys(manifest.targets).length === 0
-  ) {
-    unproven(`${label} compiler payload is not bound to its own producer run`);
-  }
-}
-
 function testedCommitOf(run, repository) {
   const references = Array.isArray(run.referenced_workflows)
     ? run.referenced_workflows
@@ -112,7 +81,7 @@ function testedCommitOf(run, repository) {
   if (
     !shaPattern.test(reference?.sha ?? '') ||
     reference.path !==
-      `${repository}/.github/workflows/${payloadWorkflowFile}@${reference.sha}` ||
+      `${repository}/.github/workflows/${toolchainWorkflowFile}@${reference.sha}` ||
     !pullMergeRefPattern.test(reference.ref ?? '')
   ) {
     return null;
@@ -155,12 +124,13 @@ export async function selectIntegrationEvidence({
   api,
   context,
   expectedIntegrationJobs,
-  readPayloadManifest,
+  lockfileSha256,
   now = Date.now(),
 }) {
   try {
     const { repository, runAttempt, runId, sha } = context;
     if (
+      !/^[0-9a-f]{64}$/u.test(lockfileSha256 ?? '') ||
       !repositoryPattern.test(repository ?? '') ||
       !shaPattern.test(sha ?? '') ||
       !idPattern.test(runId ?? '') ||
@@ -314,17 +284,16 @@ export async function selectIntegrationEvidence({
       );
     }
     let integrationJobs = 0;
-    let payloadJobs = 0;
+    let toolchainJobs = 0;
     for (const job of jobList) {
       const name = String(job?.name ?? '');
       if (job?.status !== 'completed' || job?.run_attempt !== 1) {
         unproven(`job ${name} of run ${run.id} did not complete on attempt 1`);
       }
-      if (name.startsWith(payloadJobPrefix)) {
-        if (job.conclusion === 'success') payloadJobs += 1;
-        else if (job.conclusion !== 'skipped') {
+      if (name === 'toolchain / Verify official Effect tsrs') {
+        if (job.conclusion !== 'success')
           unproven(`job ${name} of run ${run.id} is ${job.conclusion}`);
-        }
+        toolchainJobs += 1;
       } else if (name.startsWith(integrationJobPrefix)) {
         if (job.conclusion !== 'success') {
           unproven(`job ${name} of run ${run.id} is ${job.conclusion}`);
@@ -334,9 +303,9 @@ export async function selectIntegrationEvidence({
         unproven(`run ${run.id} has an unexpected job ${name}`);
       }
     }
-    if (payloadJobs === 0 || integrationJobs !== expectedIntegrationJobs) {
+    if (toolchainJobs !== 1 || integrationJobs !== expectedIntegrationJobs) {
       unproven(
-        `run ${run.id} ran ${integrationJobs} of ${expectedIntegrationJobs} integration jobs and ${payloadJobs} payload jobs`,
+        `run ${run.id} ran ${integrationJobs} of ${expectedIntegrationJobs} integration jobs and ${toolchainJobs} toolchain jobs`,
       );
     }
 
@@ -349,43 +318,6 @@ export async function selectIntegrationEvidence({
       );
     }
 
-    const testedPayload = await readPayloadManifest({
-      runId: String(run.id),
-      name: `effect-compiler-payload-${tested.sha}`,
-    });
-    assertProducer(
-      testedPayload,
-      {
-        repository,
-        workflow: payloadWorkflowFile,
-        runId: String(run.id),
-        runAttempt: '1',
-        sourceCommit: tested.sha,
-      },
-      'the tested',
-    );
-    const ownPayload = await readPayloadManifest({
-      runId,
-      name: `effect-compiler-payload-${sha}`,
-    });
-    assertProducer(
-      ownPayload,
-      {
-        repository,
-        workflow: payloadWorkflowFile,
-        runId,
-        runAttempt,
-        sourceCommit: sha,
-      },
-      "this run's",
-    );
-    const payloadSha256 = payloadInventoryDigest(testedPayload);
-    if (payloadInventoryDigest(ownPayload) !== payloadSha256) {
-      unproven(
-        'the compiler payload of this run differs from the payload the reused run tested',
-      );
-    }
-
     return {
       decision: 'reuse',
       reason: `pull request run ${run.id} attempt 1 tested this exact tree, and no run of ${pullRef} on it failed or was rerun`,
@@ -395,7 +327,7 @@ export async function selectIntegrationEvidence({
         testedCommit: tested.sha,
         tree,
         url: `${context.serverUrl}/${repository}/actions/runs/${run.id}`,
-        payloadSha256,
+        lockfileSha256,
       },
     };
   } catch (error) {
@@ -424,49 +356,7 @@ export function createGithubApi({ apiUrl, token, fetchImpl = fetch }) {
     }
     return response.json();
   };
-  // Artifact zips redirect to signed blob storage; the token is sent to the
-  // API only, never to the storage host.
-  api.download = async (pathname, destination) => {
-    const redirect = await fetchImpl(`${apiUrl}${pathname}`, {
-      headers,
-      redirect: 'manual',
-    });
-    const location = redirect.headers.get('location');
-    if (redirect.status !== 302 || !location) {
-      throw new Error(`GET ${pathname} returned ${redirect.status}`);
-    }
-    const response = await fetchImpl(location);
-    if (!response.ok) {
-      throw new Error(`artifact download returned ${response.status}`);
-    }
-    fs.writeFileSync(destination, Buffer.from(await response.arrayBuffer()));
-  };
   return api;
-}
-
-export function createPayloadManifestReader({ api, repository, workDir }) {
-  return async ({ name, runId }) => {
-    const listing = await api(
-      `/repos/${repository}/actions/runs/${runId}/artifacts?name=${encodeURIComponent(name)}&per_page=100`,
-    );
-    const artifacts = (listing?.artifacts ?? []).filter(
-      artifact => artifact?.name === name,
-    );
-    if (artifacts.length !== 1 || artifacts[0].expired !== false) {
-      unproven(`run ${runId} has ${artifacts.length} usable ${name} artifacts`);
-    }
-    const zip = path.join(workDir, `${runId}-${name}.zip`);
-    await api.download(
-      `/repos/${repository}/actions/artifacts/${artifacts[0].id}/zip`,
-      zip,
-    );
-    const manifest = execFileSync('unzip', ['-p', zip, 'manifest.json'], {
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-    });
-    fs.rmSync(zip, { force: true });
-    return JSON.parse(manifest);
-  };
 }
 
 export function renderOutputs(selection) {
@@ -480,7 +370,7 @@ export function renderOutputs(selection) {
     `tested_commit=${evidence.testedCommit ?? ''}`,
     `tree=${evidence.tree ?? ''}`,
     `url=${evidence.url ?? ''}`,
-    `payload_sha256=${evidence.payloadSha256 ?? ''}`,
+    `lockfile_sha256=${evidence.lockfileSha256 ?? ''}`,
   ].join('\n');
 }
 
@@ -490,7 +380,7 @@ export function renderSummary(selection) {
     return [
       '## Integration reused',
       '',
-      `Integration reused from [run ${evidence.runId}](${evidence.url}) attempt ${evidence.runAttempt}, tested commit \`${evidence.testedCommit}\`, tree \`${evidence.tree}\` = this commit's tree, compiler payload sha256 \`${evidence.payloadSha256}\`. This publish does not run the integration suites again.`,
+      `Integration reused from [run ${evidence.runId}](${evidence.url}) attempt ${evidence.runAttempt}, tested commit \`${evidence.testedCommit}\`, tree \`${evidence.tree}\` = this commit's tree, lockfile sha256 \`${evidence.lockfileSha256}\`. This publish does not run the integration suites again.`,
       '',
     ].join('\n');
   }
@@ -509,44 +399,35 @@ async function main(argv, env) {
   const token = env.GH_TOKEN || env.GITHUB_TOKEN;
   if (!token) throw new Error('GH_TOKEN is required');
   const repository = env.GITHUB_REPOSITORY;
-  const workDir = fs.mkdtempSync(
-    path.join(env.RUNNER_TEMP || os.tmpdir(), 'integration-evidence-'),
+  const api = createGithubApi({
+    apiUrl: env.GITHUB_API_URL || 'https://api.github.com',
+    token,
+  });
+  const repoRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '../..',
   );
-  try {
-    const api = createGithubApi({
-      apiUrl: env.GITHUB_API_URL || 'https://api.github.com',
-      token,
-    });
-    const repoRoot = path.resolve(
-      path.dirname(fileURLToPath(import.meta.url)),
-      '../..',
-    );
-    const selection = await selectIntegrationEvidence({
-      api,
-      context: {
-        repository,
-        runAttempt: env.GITHUB_RUN_ATTEMPT,
-        runId: env.GITHUB_RUN_ID,
-        serverUrl: env.GITHUB_SERVER_URL || 'https://github.com',
-        sha: env.GITHUB_SHA,
-      },
-      expectedIntegrationJobs: countIntegrationMatrixJobs(
-        fs.readFileSync(path.join(repoRoot, integrationWorkflowPath), 'utf8'),
-      ),
-      readPayloadManifest: createPayloadManifestReader({
-        api,
-        repository,
-        workDir,
-      }),
-    });
-    const outputs = renderOutputs(selection);
-    console.log(outputs);
-    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `${outputs}\n`);
-    if (env.GITHUB_STEP_SUMMARY) {
-      fs.appendFileSync(env.GITHUB_STEP_SUMMARY, renderSummary(selection));
-    }
-  } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
+  const selection = await selectIntegrationEvidence({
+    api,
+    context: {
+      repository,
+      runAttempt: env.GITHUB_RUN_ATTEMPT,
+      runId: env.GITHUB_RUN_ID,
+      serverUrl: env.GITHUB_SERVER_URL || 'https://github.com',
+      sha: env.GITHUB_SHA,
+    },
+    expectedIntegrationJobs: countIntegrationMatrixJobs(
+      fs.readFileSync(path.join(repoRoot, integrationWorkflowPath), 'utf8'),
+    ),
+    lockfileSha256: createHash('sha256')
+      .update(fs.readFileSync(path.join(repoRoot, 'pnpm-lock.yaml')))
+      .digest('hex'),
+  });
+  const outputs = renderOutputs(selection);
+  console.log(outputs);
+  if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `${outputs}\n`);
+  if (env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, renderSummary(selection));
   }
 }
 

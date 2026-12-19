@@ -20,7 +20,7 @@ test('DTS adapter reports the embedded TypeScript version and resolves Effect ts
   assert.ok(result.stdout.includes(`+effect-tsgo.${provider.effectVersion}`));
 });
 
-test('compiler launcher selects locality assignment and the supported Rslib adapter', () => {
+test('compiler launcher selects the fast preset and the supported Rslib adapter', () => {
   const result = spawnSync(
     process.execPath,
     [
@@ -28,21 +28,21 @@ test('compiler launcher selects locality assignment and the supported Rslib adap
       process.execPath,
       '--input-type=module',
       '-e',
-      'console.log(JSON.stringify({ assignment: process.env.TSRS_CHECKER_ASSIGNMENT, adapter: process.env.ULTRAMODERN_DTS_COMPILER_MODULE, compiler: process.env.EFFECT_TSGO_BIN }))',
+      'console.log(JSON.stringify({ fast: process.env.TSRS_FAST, adapter: process.env.ULTRAMODERN_DTS_COMPILER_MODULE, compiler: process.env.EFFECT_TSGO_BIN }))',
     ],
     { cwd: root, encoding: 'utf8' },
   );
   assert.equal(result.status, 0, result.stderr);
   const value = JSON.parse(result.stdout);
-  assert.equal(value.assignment, 'locality');
+  assert.equal(value.fast, '1');
   assert.equal(value.adapter, adapter);
   assert.equal(value.compiler, provider.getExePath());
 });
 
-test('compiler launcher preserves explicit assignment and defaults empty assignment', () => {
+test('compiler launcher preserves explicit assignment and leaves fast scheduling to tsrs', () => {
   for (const [assignment, expected] of [
     ['go', 'go'],
-    ['', 'locality'],
+    ['', ''],
   ]) {
     const result = spawnSync(
       process.execPath,
@@ -104,7 +104,7 @@ test('compiler launcher rejects an unpatched binary before executing the request
   assert.equal(result.status, 1);
   assert.match(
     result.stderr,
-    /Invalid owned Effect compiler payload: executable override differs from verified owned compiler:/,
+    /must select the official Effect tsrs executable/,
   );
   assert.ok(!result.stdout.includes(executionMarker));
 });

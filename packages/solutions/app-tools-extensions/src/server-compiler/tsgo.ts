@@ -183,7 +183,7 @@ const resolveTypeScriptPackage = (resolvePaths: string[]) => {
     return require.resolve('typescript/package.json', { paths: resolvePaths });
   } catch {
     throw new Error(
-      'TypeScript 7.0.2 could not be found! Please install "typescript@7.0.2" in your project to type-check BFF/server code.',
+      'TypeScript 7.1.2 could not be found! Please install "typescript@7.1.2" in your project to type-check BFF/server code.',
     );
   }
 };
@@ -195,13 +195,13 @@ export const getTsgoBinPath = (
   const pkgPath = resolveTypeScriptPackage(resolvePaths);
   const pkgDir = path.dirname(pkgPath);
   const pkg: TypeScriptPackageJson = require(pkgPath);
-  if (pkg.name !== 'typescript' || pkg.version !== '7.0.2') {
+  if (pkg.name !== 'typescript' || pkg.version !== '7.1.2') {
     throw new Error(
-      `Server compilation requires typescript@7.0.2; found ${pkg.name ?? 'unnamed package'}@${pkg.version ?? 'unknown version'} at ${pkgPath}.`,
+      `Server compilation requires typescript@7.1.2; found ${pkg.name ?? 'unnamed package'}@${pkg.version ?? 'unknown version'} at ${pkgPath}.`,
     );
   }
   if (typeof pkg.bin?.tsc !== 'string' || !pkg.bin.tsc) {
-    throw new Error(`typescript@7.0.2 declares no tsc executable: ${pkgPath}.`);
+    throw new Error(`typescript@7.1.2 declares no tsc executable: ${pkgPath}.`);
   }
   const binPath = path.resolve(pkgDir, pkg.bin.tsc);
   const relativeBinPath = path.relative(pkgDir, binPath);
@@ -212,7 +212,7 @@ export const getTsgoBinPath = (
     !fs.statSync(binPath).isFile()
   ) {
     throw new Error(
-      `typescript@7.0.2 declared tsc executable is missing or outside its package: ${binPath}.`,
+      `typescript@7.1.2 declared tsc executable is missing or outside its package: ${binPath}.`,
     );
   }
   return binPath;

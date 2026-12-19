@@ -66,16 +66,16 @@
     "@modern-js/polyfill-lib": "^1.0.2",
     "@modern-js/utils": "workspace:*",
     "@swc/helpers": "^0.5.24",
-    "lru-cache": "^11.5.4",
-    "ua-parser-js": "^2.0.10"
+    "lru-cache": "^11.6.2",
+    "ua-parser-js": "^2.0.11"
   },
   "devDependencies": {
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/rslib": "workspace:*",
     "@modern-js/server-core": "workspace:*",
     "@modern-js/types": "workspace:*",
-    "@rslib/core": "1.1.1",
-    "@types/node": "^26.6.11",
+    "@rslib/core": "1.1.3",
+    "@types/node": "^26.6.12",
     "@types/ua-parser-js": "^0.7.39"
   },
   "sideEffects": false,

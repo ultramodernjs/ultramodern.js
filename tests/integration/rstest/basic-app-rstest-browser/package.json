@@ -21,11 +21,11 @@
     "@rstest/browser": "0.12.6",
     "@rstest/browser-react": "0.12.6",
     "@rstest/core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-bea0d22f405070b9beccba0cf6f1a7b3d5767784-44174451205-1/rstest-core-0.12.6.tgz",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "playwright": "^1.65.2",
-    "typescript": "7.0.2"
+    "playwright": "^1.66.1",
+    "typescript": "7.1.2"
   },
   "ultramodern": {
     "supportArtifacts": {

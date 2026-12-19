@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -31,26 +31,10 @@ export function resolveNativeTypeCheckerCommand(
   from: string,
 ): NativeTypeCheckerCommand {
   const executable = resolveEffectTsgoCompiler({ from });
-  const version = execFileSync(executable, ['--version'], {
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      TSRS_CHECKER_ASSIGNMENT: process.env.TSRS_CHECKER_ASSIGNMENT || 'go',
-    },
-    timeout: 10_000,
-  });
-  if (version.includes('(tsrs ')) {
-    return {
-      executable,
-      args: [],
-      configApi: createRequire(from).resolve('tsrs/sync'),
-    };
-  }
-  // TypeScript-Go supports --showConfig, including project references. Its
-  // older native config API lacks tsrs's diagnostics and reference fields.
   return {
     executable,
     args: [],
+    configApi: createRequire(from).resolve('tsrs/sync'),
   };
 }
 
@@ -399,13 +383,11 @@ export function configureUltramodernTypeChecker(
         typescript?: {
           configFile?: string;
           build?: boolean;
-          tsgo?: boolean;
           configOverwrite?: TypeCheckerConfig;
         };
       }
     | undefined;
   const typescript = options?.typescript;
-  if (typescript?.tsgo === false) return;
   if (!typescript?.configFile) {
     throw new Error(`${name} requires the configured TypeScript project.`);
   }

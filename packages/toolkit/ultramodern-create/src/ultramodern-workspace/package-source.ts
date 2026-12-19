@@ -12,6 +12,7 @@ import type {
   ResolvedPackageSource,
   UltramodernWorkspaceOptions,
 } from './types';
+import { EFFECT_VERSION } from './versions';
 
 // Stable Solid is a raw registry dependency; support v4 carries no Solid archive.
 const supportVersions = {
@@ -282,6 +283,15 @@ export function selectSupportRequests(
   }
   return Object.fromEntries(
     Object.entries(dependencies).map(([name, request]) => {
+      // v4 authenticates a historical SDK 3 backport. Upstream now targets SDK 3.
+      if (name === '@effect/opentelemetry') {
+        assert.equal(
+          request,
+          EFFECT_VERSION,
+          'Expected native Effect telemetry',
+        );
+        return [name, request];
+      }
       if (!Object.hasOwn(supportVersions, name)) return [name, request];
       const pin = support.packages[name as keyof typeof supportVersions];
       assert(

@@ -48,7 +48,7 @@ const reusedIntegration = () => ({
   testedCommit: 'd'.repeat(40),
   tree: qualifiedTree,
   url: `https://github.com/${repository}/actions/runs/66`,
-  payloadSha256: 'e'.repeat(64),
+  lockfileSha256: 'e'.repeat(64),
 });
 const reusedReceipt = () => ({
   ...acceptedReceipt(),
@@ -67,7 +67,7 @@ const verifyArgs = {
   runId: '77',
 };
 
-test('source registry accepts the compiler cohort npm publish envelope with a finite limit', async () => {
+test('source registry keeps a finite npm publish request limit', async () => {
   const { createVerdaccioConfig } = await import(
     '../lib/source-create-proof/runtime-proof/registry.mjs'
   );
@@ -78,15 +78,7 @@ test('source registry accepts the compiler cohort npm publish envelope with a fi
   });
   const limit = /^max_body_size: (\d+)mb$/m.exec(config);
   assert.ok(limit, 'source registry must retain a finite request limit');
-  // Exact packed app-tools-extensions size from native run 43710636493.
-  // npm PUT carries the tarball as Base64 plus package metadata.
-  const compilerTarballBytes = 57_004_915;
-  const encodedTarballBytes = 4 * Math.ceil(compilerTarballBytes / 3);
-  const metadataHeadroom = 1024 * 1024;
-  assert.ok(
-    Number(limit[1]) * 1024 * 1024 >= encodedTarballBytes + metadataHeadroom,
-    'the accepted compiler tarball must fit its npm publish envelope',
-  );
+  assert.ok(Number(limit[1]) > 0 && Number(limit[1]) <= 100);
 });
 
 test('a qualification receipt binds the qualified commit to its own run', async () => {
@@ -243,7 +235,7 @@ test('a receipt records the reused integration run only for the identical tree',
       [{}, undefined],
       [{ runId: '77' }, qualifiedTree],
       [{ url: `https://github.com/other/repo/actions/runs/66` }, qualifiedTree],
-      [{ payloadSha256: 'short' }, qualifiedTree],
+      [{ lockfileSha256: 'short' }, qualifiedTree],
       [{ runAttempt: undefined }, qualifiedTree],
     ]) {
       assert.throws(() =>

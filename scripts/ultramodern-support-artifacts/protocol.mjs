@@ -20,7 +20,7 @@ const cohort = Object.freeze({
   'ioredis-mock': '8.13.1',
   '@types/ioredis-mock': '8.2.8',
   '@tanstack/react-router': '1.170.46',
-  'rsbuild-plugin-dts': '1.1.1',
+  'rsbuild-plugin-dts': '1.1.3',
 });
 assert.deepEqual(
   Object.keys(inputs).sort(),

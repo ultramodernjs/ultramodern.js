@@ -322,7 +322,7 @@ const nodeTargetOf = async (
 };
 
 /**
- * Compile server sources with the stable TypeScript 7.0.2 compiler or the
+ * Compile server sources with the stable TypeScript 7.1.2 compiler or the
  * supplied provider. One non-emitting Rspack pass discovers every app source
  * the roots reach, one program type-checks all of them (unless
  * `disableTsChecker` is set), and only then does one bundleless Rslib build

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import createManifest from '../../packages/toolkit/ultramodern-create/package.json' with {
   type: 'json',
 };
+import { EFFECT_VERSION } from '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
 import { sha256 } from '../ultramodern-artifacts/protocol.mjs';
 import {
   authenticateDescriptor as authenticate,
@@ -94,3 +95,20 @@ export const authenticateDescriptor = options =>
     protocol: supportProtocol,
     readGithub: options.readGithub ?? githubReader(options),
   });
+
+// The immutable v4 descriptor still authenticates the old SDK 3 backport.
+// Only the exact native release is a registry edge, never a URL or range.
+export function nativeTelemetry(manifest, name) {
+  if (name !== '@effect/opentelemetry') return false;
+  const requests = [
+    'dependencies',
+    'devDependencies',
+    'peerDependencies',
+    'optionalDependencies',
+  ]
+    .map(block => manifest[block]?.[name])
+    .filter(request => request !== undefined);
+  return (
+    requests.length > 0 && requests.every(request => request === EFFECT_VERSION)
+  );
+}

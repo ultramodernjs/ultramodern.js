@@ -80,16 +80,15 @@ const applyChain = (
 };
 
 describe('withTsgoDefaults', () => {
-  test('uses the owning stable TypeScript 7.0.2 provider when the app has none', () => {
+  test('uses the owning stable TypeScript 7.1.2 provider when the app has none', () => {
     const appDirectory = createVerticalApp({ strict: true });
     const config = applyChain(withTsgoDefaults(undefined, appDirectory));
     const packageJsonPath = config.typescript?.typescriptPath;
-    expect(config.typescript?.tsgo).toBe(true);
     expect(typeof packageJsonPath).toBe('string');
     if (!packageJsonPath) throw new Error('The compiler provider is absent');
     const provider = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
     expect(provider.name).toBe('typescript');
-    expect(provider.version).toBe('7.0.2');
+    expect(provider.version).toBe('7.1.2');
   });
 
   test('prefers the app canonical stable compiler package', () => {
@@ -101,7 +100,7 @@ describe('withTsgoDefaults', () => {
     mkdirSync(path.dirname(packageJsonPath), { recursive: true });
     writeFileSync(
       packageJsonPath,
-      JSON.stringify({ name: 'typescript', version: '7.0.2' }),
+      JSON.stringify({ name: 'typescript', version: '7.1.2' }),
     );
 
     const config = applyChain(withTsgoDefaults(undefined, appDirectory));
@@ -129,7 +128,7 @@ describe('withTsgoDefaults', () => {
     if (!packageJsonPath) throw new Error('The compiler provider is absent');
     expect(JSON.parse(readFileSync(packageJsonPath, 'utf8'))).toMatchObject({
       name: 'typescript',
-      version: '7.0.2',
+      version: '7.1.2',
     });
   });
 
@@ -137,7 +136,7 @@ describe('withTsgoDefaults', () => {
     '5.9.3',
     '6.0.2',
     '7.0.0-dev.20260707.2',
-    '7.0.2-rc.1',
+    '7.1.2-rc.1',
     '7.1.0',
     '8.0.0',
   ])(
@@ -155,7 +154,7 @@ describe('withTsgoDefaults', () => {
       );
 
       expect(() => withTsgoDefaults(undefined, appDirectory)).toThrow(
-        `requires typescript@7.0.2; found typescript@${version}`,
+        `requires typescript@7.1.2; found typescript@${version}`,
       );
       expect(readFileSync(packageJsonPath, 'utf8')).toBe(
         JSON.stringify({ name: 'typescript', version }),
@@ -172,11 +171,11 @@ describe('withTsgoDefaults', () => {
     mkdirSync(path.dirname(packageJsonPath), { recursive: true });
     writeFileSync(
       packageJsonPath,
-      JSON.stringify({ name: '@typescript/native-preview', version: '7.0.2' }),
+      JSON.stringify({ name: '@typescript/native-preview', version: '7.1.2' }),
     );
 
     expect(() => withTsgoDefaults(undefined, appDirectory)).toThrow(
-      'requires typescript@7.0.2; found @typescript/native-preview@7.0.2',
+      'requires typescript@7.1.2; found @typescript/native-preview@7.1.2',
     );
   });
 
@@ -503,17 +502,6 @@ describe('withTsgoDefaults', () => {
     const generated = readGeneratedCheckerConfig(appDirectory, config);
 
     expect('references' in generated).toBe(false);
-  });
-
-  test('preserves explicit tsgo opt-out and the selected stable provider', () => {
-    const config = applyChain(
-      withTsgoDefaults({ typescript: { tsgo: false } }, process.cwd()),
-    );
-
-    expect(config.typescript?.tsgo).toBe(false);
-    expect(config.typescript?.typescriptPath).toBeDefined();
-    // Native-only configuration overrides do not apply to the explicit opt-out.
-    expect(config.typescript?.configOverwrite).toBeUndefined();
   });
 
   afterEach(() => {

@@ -44,7 +44,6 @@ const successfulContext = {
 
 const resultsWithSkippedAncestor = {
   'accept-release': 'success',
-  'effect-compiler-payload': 'success',
   integration: 'success',
   'prepare-release': 'success',
   'prepare-sidecars': 'skipped',

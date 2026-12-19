@@ -21,13 +21,13 @@ export default [
   },
   {
     packageName: 'rsbuild-plugin-dts',
-    version: '1.1.1',
-    path: 'patches/rsbuild-plugin-dts@1.1.1.patch',
-    sha256: '058f27b78a71a08e3f84546ead063578e05238b6a85a82b176d61fcd163dfddf',
+    version: '1.1.3',
+    path: 'patches/rsbuild-plugin-dts@1.1.3.patch',
+    sha256: 'c9ff38ef418abe1f625723dd1d8ef200440c89a3c4a92a65d57e4c6f5550a825',
     repository: true,
     workspace: null,
     reason:
-      'Preserve explicit Effect-aware tsgo selection and project-root declaration discovery and alias rewriting with Rslib 1.1.1. The published support cohort remains independently qualified on 1.0.7.',
+      'Preserve explicit Effect-aware tsgo selection and project-root declaration discovery and alias rewriting with Rslib 1.1.3. The published support cohort remains independently qualified on 1.0.7.',
   },
   {
     packageName: '@tanstack/redact',

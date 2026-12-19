@@ -17,9 +17,9 @@
   "devDependencies": {
     "@modern-js/app-tools": "3.10.0",
     "@modern-js/tsconfig": "3.10.0",
-    "typescript": "7.0.2",
-    "@types/node": "^26.6.5",
-    "@types/react": "^19.3.0",
+    "typescript": "7.1.2",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0"
   }
 }

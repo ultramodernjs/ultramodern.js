@@ -13,7 +13,7 @@ export const admissionTuple = Object.freeze({
   '@octanejs/rspack-plugin': '0.2.12',
   '@tanstack/router-core': '1.171.39',
   '@tsrx/oxc': '0.24.0',
-  typescript: '7.0.2',
+  typescript: '7.1.2',
   '@types/react': '19.3.0',
   '@types/node': '26.6.6',
   '@tanstack/history': '1.162.5',

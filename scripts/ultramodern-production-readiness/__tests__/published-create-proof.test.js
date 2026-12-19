@@ -1313,7 +1313,7 @@ test('bootstrap accepts any fresh release without age selectors while retaining 
     '../published-create-proof/package-cohort.mjs'
   );
   const release = makeBootstrapRelease('3.99.0-ultramodern.999');
-  release.createPackage.packageJson.dependencies.tsrs = '7.1.0-rc.1';
+  release.createPackage.packageJson.dependencies.tsrs = '7.1.0-rc.3';
   const createPackage = resolveCreatePackage(release);
   const args = createPnpmDlxArgs(createPackage, ['new-app']);
   const { createAcceptanceWorkspaceEnv } = await import(
@@ -1334,7 +1334,7 @@ test('bootstrap accepts any fresh release without age selectors while retaining 
     createPnpmDlxArgs(createPackage, [], sourceEnv).filter(arg =>
       arg.startsWith('--config.trust-policy-exclude='),
     ),
-    [...cohort, 'tsrs@7.1.0-rc.1']
+    [...cohort, 'tsrs@7.1.0-rc.3']
       .sort()
       .map(selector => `--config.trust-policy-exclude=${selector}`),
   );
@@ -1347,7 +1347,7 @@ test('bootstrap accepts any fresh release without age selectors while retaining 
   assert.ok(args.includes('--config.trust-policy=no-downgrade'));
   assert.deepEqual(
     args.filter(arg => arg.startsWith('--config.trust-policy-exclude=')),
-    ['--config.trust-policy-exclude=tsrs@7.1.0-rc.1'],
+    ['--config.trust-policy-exclude=tsrs@7.1.0-rc.3'],
   );
   assert.throws(
     () =>

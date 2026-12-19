@@ -119,12 +119,23 @@ test('generated Worker widget passes the shipped strict compiler policy', () => 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
-// Resolve the owned compiler through the same provider as the launcher.
+// Resolve official Effect tsrs through the same provider as the launcher.
 // Also check the official Go backend as an independent comparison lane.
 // The pinned tsrs and Go CLIs reject these diagnostics with 2 and 1 respectively.
 const compilers = new Map<string, number>([
   [compilerProvider.getExePath(), 2],
-  [require('@effect/tsgo/lib/getExePath').default(), 1],
+  [
+    path.join(
+      path.dirname(
+        createRequire(require.resolve('@effect/tsgo/package.json')).resolve(
+          `@effect/tsgo-${process.platform}-${process.arch}/package.json`,
+        ),
+      ),
+      'lib',
+      process.platform === 'win32' ? 'tsc.exe' : 'tsc',
+    ),
+    1,
+  ],
 ]);
 const policy = JSON.parse(
   fs.readFileSync(

@@ -1,4 +1,3 @@
-import * as childProcess from 'node:child_process';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -16,20 +15,7 @@ import {
 } from '../src/native-type-checker';
 
 const require = createRequire(import.meta.url);
-const compilerManifestPath = require.resolve('typescript/package.json');
-const tsrsManifestPath = require.resolve('tsrs/package.json');
-const tsrsManifest = JSON.parse(fs.readFileSync(tsrsManifestPath, 'utf8'));
-const { getPlatformPackageName } = require(
-  path.join(path.dirname(tsrsManifestPath), 'lib/platform.js'),
-);
-const nativeName = getPlatformPackageName({ fs, childProcess });
-const target = nativeName.slice('@tsrs/'.length).replace(/-gnu$/u, '');
-const payloadRoot = path.join(import.meta.dirname, '../compiler/payload');
-const payloadManifest = path.join(payloadRoot, 'manifest.json');
-const ownedExecutable = fs.existsSync(payloadManifest)
-  ? JSON.parse(fs.readFileSync(payloadManifest, 'utf8')).targets[target]
-      ?.executable
-  : undefined;
+const tsrsManifest = require('tsrs/package.json');
 const effectManifest = require.resolve('@effect/tsgo/package.json');
 const effect = JSON.parse(fs.readFileSync(effectManifest, 'utf8'));
 const effectPlatform = createRequire(effectManifest).resolve(
@@ -43,34 +29,24 @@ const effectGo = fs.realpathSync(
   ),
 );
 
-function resolveChecker() {
-  if (ownedExecutable)
-    return resolveNativeTypeCheckerCommand(compilerManifestPath);
-  // The upstream provider does not publish an Effect-enabled RC artifact.
-  // Exercise the real Go checker explicitly when no owned RC is staged.
-  const previous = process.env.EFFECT_TSGO_BIN;
-  try {
-    process.env.EFFECT_TSGO_BIN = effectGo;
-    return resolveNativeTypeCheckerCommand(compilerManifestPath);
-  } finally {
-    if (previous === undefined) delete process.env.EFFECT_TSGO_BIN;
-    else process.env.EFFECT_TSGO_BIN = previous;
-  }
-}
-const compilerCommand = resolveChecker();
+const compilerCommand = resolveNativeTypeCheckerCommand(import.meta.filename);
 
-test('the native checker selects the staged owned compiler or the explicitly configured Effect-Go compiler', () => {
-  const selected = resolveChecker();
-  const expected = ownedExecutable
-    ? path.join(payloadRoot, ownedExecutable)
-    : effectGo;
+test('the native checker selects the official Effect tsrs binary and matching API', () => {
+  const selected = compilerCommand;
+  const expected = path.join(
+    path.dirname(effectPlatform),
+    'artifacts',
+    'tsrs',
+    tsrsManifest.version,
+    process.platform === 'win32' ? 'tsrs.exe' : 'tsrs',
+  );
+  expect(selected.configApi).toBe(require.resolve('tsrs/sync'));
   expect(selected.executable).toBe(fs.realpathSync(expected));
   const version = execFileSync(selected.executable, ['--version'], {
     encoding: 'utf8',
   });
   expect(version).toContain(`+effect-tsgo.${effect.version}`);
-  if (ownedExecutable)
-    expect(version).toContain(`tsrs ${tsrsManifest.version}`);
+  expect(version).toContain(`tsrs ${tsrsManifest.version}`);
   expect(selected.args).toEqual([]);
 });
 
@@ -106,7 +82,7 @@ test('the checker preserves real TypeScript and Effect failures and their exit c
         files: ['index.ts'],
       }),
     );
-    const selected = resolveChecker();
+    const selected = compilerCommand;
     const checker = new UltramodernNativeTypeChecker({
       compiler: () => selected,
       configFile,
@@ -259,7 +235,7 @@ test('watch rebuilds on checker-only inputs and removes projections after failur
       output: { path: path.join(root, 'dist') },
       plugins: [
         new UltramodernNativeTypeChecker({
-          compiler: () => resolveChecker(),
+          compiler: () => compilerCommand,
           configFile,
           build: false,
           configOverwrite: { compilerOptions: { strict: true } },
@@ -419,7 +395,7 @@ test('the resolved checker overwrite reaches native JSX and type inputs without 
                   configureUltramodernTypeChecker(
                     chain,
                     CHAIN_ID.PLUGIN.TS_CHECKER,
-                    () => resolveChecker(),
+                    () => compilerCommand,
                   );
                 },
               });

@@ -13,15 +13,15 @@ export const MODULE_FEDERATION_RUNTIME_FORK_VERSION = '2.9.5';
 // All three aliases share the corrected upstream 2.9.3 sidecar graph. Fork
 // versions advance independently because earlier published bytes are immutable.
 export const MODULE_FEDERATION_MODERN_JS_V3_FORK_VERSION = '2.9.6';
-// Rspack 2.3.6 restores Module Federation providers on legacy cache restart.
-export const RSPACK_VERSION = '2.3.6';
-export const RSBUILD_VERSION = '2.3.8';
-export const ZEPHYR_RSPACK_PLUGIN_VERSION = '1.10.0';
-export const ZEPHYR_AGENT_VERSION = '1.10.0';
-export const WRANGLER_VERSION = '4.162.0';
+// Keep the Module Federation cache-restart fix introduced in Rspack 2.3.6.
+export const RSPACK_VERSION = '2.3.7';
+export const RSBUILD_VERSION = '2.3.10';
+export const ZEPHYR_RSPACK_PLUGIN_VERSION = '1.11.0';
+export const ZEPHYR_AGENT_VERSION = '1.11.0';
+export const WRANGLER_VERSION = '4.176.0';
 export const CLOUDFLARE_COMPATIBILITY_DATE = '2026-06-02';
 export const TAILWIND_VERSION = '4.3.5';
-export const RSBUILD_PLUGIN_TAILWINDCSS_VERSION = '2.0.4';
+export const RSBUILD_PLUGIN_TAILWINDCSS_VERSION = '2.0.5';
 // FORK: upstream Modern.js has no Effect lane at all. `EFFECT_VERSION` is the
 // single source of truth for the fork's lockstep Effect cohort — moving it
 // requires moving the exact `effect` and `@effect/opentelemetry` peer and
@@ -29,37 +29,36 @@ export const RSBUILD_PLUGIN_TAILWINDCSS_VERSION = '2.0.4';
 // Effect 4 builds router params by assignment without string code generation.
 // The cohort consumes upstream Effect without a patch or sidecar.
 // See FORK-DIVERGENCE.md, packages/toolkit/ultramodern-create.
-export const EFFECT_VERSION = '4.1.4';
-export const EFFECT_TSGO_VERSION = '0.74.2';
-export const TSRS_VERSION = '7.1.0-rc.1';
+export const EFFECT_VERSION = '4.2.1';
+export const EFFECT_TSGO_VERSION = '0.78.0';
+export const TSRS_VERSION = '7.1.0-rc.3';
 export const COMPILER_TRUST_EXCEPTIONS = Object.freeze([
   `tsrs@${TSRS_VERSION}`,
 ]);
-// Stable TypeScript remains available to metadata/AST tooling. It is not the
-// TypeScript revision embedded in tsrs.
-export const TYPESCRIPT_STABLE_VERSION = '7.0.2';
+// Metadata tooling uses the stable TypeScript package, independently of tsrs.
+export const TYPESCRIPT_STABLE_VERSION = '7.1.2';
 export const TYPESCRIPT_VERSION = TYPESCRIPT_STABLE_VERSION;
-export const OXLINT_VERSION = '1.97.0';
-export const OXFMT_VERSION = '0.82.0';
+export const OXLINT_VERSION = '1.98.0';
+export const OXFMT_VERSION = '0.83.0';
 export const ULTRACITE_VERSION = '8.3.2';
 export const LEFTHOOK_VERSION = '2.2.2';
-export const I18NEXT_VERSION = '27.2.11';
+export const I18NEXT_VERSION = '27.2.15';
 export const MODULE_FEDERATION_NODE_VERSION = '2.7.53';
-// Wrangler owns this exact Miniflare release, not the older npm latest tag.
-export const MINIFLARE_VERSION = '5.20261113.0-beta';
+// Match Wrangler’s exact Miniflare dependency.
+export const MINIFLARE_VERSION = '5.20261216.0';
 // Metadata for Miniflare's exact nested dependency, not a generated direct
 // dependency or a binary override. Miniflare resolves its own workerd package.
-export const WORKERD_VERSION = '1.20261113.1';
-// Satisfies Wrangler's ^5.20261113.1 peer without replacing its runtime.
-export const CLOUDFLARE_WORKERS_TYPES_VERSION = '5.20261115.1';
+export const WORKERD_VERSION = '1.20261216.1';
+// Match the current Workers API types without replacing Wrangler’s runtime.
+export const CLOUDFLARE_WORKERS_TYPES_VERSION = '5.20261217.1';
 export const NODE_FETCH_VERSION = '3.3.2';
 // Platform Baseline producer pins are exact (CONTEXT.md: "pinned platform-wide";
 // baseline reclassification MV-G16-R). Composition-time singletons like React
 // never float; the cohort advances centrally as an exact bump.
 export const REACT_VERSION = '19.3.1';
 export const REACT_DOM_VERSION = '19.3.1';
-export const TYPES_NODE_VERSION = '26.6.11';
-export const TYPES_REACT_VERSION = '19.3.3';
+export const TYPES_NODE_VERSION = '26.6.12';
+export const TYPES_REACT_VERSION = '19.3.4';
 export const TYPES_REACT_DOM_VERSION = '19.3.0';
 export const NODE_VERSION = '26.13.1';
 export const PNPM_VERSION = '12.21.0';

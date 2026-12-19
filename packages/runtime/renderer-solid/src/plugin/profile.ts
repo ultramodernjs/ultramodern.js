@@ -12,8 +12,8 @@ export const solidProfile: RendererBuildProfile<'solid'> = {
     roots: 'single',
     cleanup: 'exactly-once',
   },
-  compiler: { name: '@solidjs/compiler', version: '2.0.1' },
-  hydration: { name: '@solidjs/web', version: '2.0.1' },
+  compiler: { name: '@solidjs/compiler', version: '2.0.4' },
+  hydration: { name: '@solidjs/web', version: '2.0.5' },
   router: {
     name: '@modern-js/renderer-solid',
     version: '3.8.3',
@@ -25,10 +25,10 @@ export const solidProfile: RendererBuildProfile<'solid'> = {
   dependencies: {
     '@tanstack/router-core':
       'https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz',
-    'solid-js': '2.0.1',
-    '@solidjs/web': '2.0.1',
-    '@solidjs/signals': '2.0.1',
-    '@solidjs/compiler': '2.0.1',
+    'solid-js': '2.0.5',
+    '@solidjs/web': '2.0.5',
+    '@solidjs/signals': '2.0.5',
+    '@solidjs/compiler': '2.0.4',
     '@modern-js/renderer-solid': '3.8.3',
   },
   capabilities: {

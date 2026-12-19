@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import {
-  readOwnedEffectCompilerSource,
-  resolveOwnedEffectCompiler,
-} from '../../packages/solutions/app-tools-extensions/compiler/resolve.cjs';
+  EFFECT_TSGO_VERSION,
+  TSRS_VERSION,
+} from '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
 import {
   applyExactPatch,
   packFiles,
@@ -28,12 +28,11 @@ const identity = JSON.parse(
   fs.readFileSync(new URL('./dts-plugin-registry.json', import.meta.url)),
 );
 // Exact consumer toolchain; Rslib and its own plugin dependency stay unpatched.
-const compilerSource = readOwnedEffectCompilerSource();
 const fixtureDependencies = Object.freeze({
-  '@rslib/core': '1.1.1',
-  '@rsbuild/core': '2.3.8',
-  tsrs: compilerSource.tsrs.version,
-  '@effect/tsgo': compilerSource.effect.baseVersion,
+  '@rslib/core': '1.1.3',
+  '@rsbuild/core': '2.3.10',
+  tsrs: TSRS_VERSION,
+  '@effect/tsgo': EFFECT_TSGO_VERSION,
 });
 const declaration =
   "export const greet = (name: string): string => 'hi ' + name;\n";
@@ -133,16 +132,12 @@ function reconstruct(original, patch, directory) {
   };
 }
 
-// The adapter only exposes the version and path of the validated owned compiler.
-function nativeAdapter({ fixture, directory, run, env }) {
-  const compiler = resolveOwnedEffectCompiler({
-    from: path.join(fixture, 'package.json'),
-  });
-  assert.equal(
-    compiler.kind,
-    'owned',
-    'DTS qualification requires the owned compiler payload',
+// The adapter only exposes the version and path of the official Effect tsrs compiler.
+async function nativeAdapter({ fixture, directory, run, env }) {
+  const { resolveOfficialTsrs } = await import(
+    '../../packages/solutions/app-tools-extensions/src/build-config/internal-effect-discovery.ts'
   );
+  const compiler = resolveOfficialTsrs(path.join(fixture, 'package.json'));
   const {
     executable,
     effectVersion,
@@ -166,9 +161,9 @@ function nativeAdapter({ fixture, directory, run, env }) {
 }
 
 /**
- * Closed rsbuild-plugin-dts@1.1.1 qualifier. Source mode authenticates the
+ * Closed rsbuild-plugin-dts@1.1.3 qualifier. Source mode authenticates the
  * npm source and reconstructs the corrected archive; packed mode installs the
- * actual transported archive. Both prove, with unchanged @rslib/core 1.1.1 and
+ * actual transported archive. Both prove, with unchanged @rslib/core 1.1.3 and
  * the real Effect tsrs TypeScript 7.1 adapter, that the registry plugin fails
  * on typescript/sync while the corrected plugin emits declarations and still
  * reports compiler and declaration-emit diagnostics.
@@ -340,7 +335,7 @@ export async function qualifyDtsPlugin({
       'installed corrected plugin differs from its archive',
     );
 
-    const adapter = nativeAdapter({
+    const adapter = await nativeAdapter({
       fixture,
       directory: path.join(temporary, 'adapter'),
       run,

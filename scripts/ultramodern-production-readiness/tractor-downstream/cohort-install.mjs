@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { stringify as dump, parse as load } from 'yaml';
-import { RSLIB_CORE_VERSION } from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
+import {
+  EFFECT_VERSION,
+  RSLIB_CORE_VERSION,
+} from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
 import {
   inspectNpmTarball,
   readVerifiedPackageArtifactBytes,
@@ -56,10 +59,7 @@ export function assertTractorReactDependencies(dependencies) {
   return dependencies;
 }
 
-// The authenticated packed producer owns these selections: its support
-// descriptor pins the OpenTelemetry artifact (and with it the paired Effect
-// release), and its exact bootstrap compiler selector pins @effect/tsgo. The
-// generated workspace must reproduce exactly that, never a value of its own.
+// Match the native Effect pair to the release source and the compiler to the packed producer.
 function admitTractorEffectDependencies(
   dependencies,
   compilerSelectors,
@@ -74,14 +74,13 @@ function admitTractorEffectDependencies(
       { cause },
     );
   }
-  const telemetry = descriptor.packages['@effect/opentelemetry'];
   const compilerPrefix = '@effect/tsgo@';
   const compiler = compilerSelectors.filter(selector =>
     selector.startsWith(compilerPrefix),
   );
   const admitted = {
-    effect: telemetry.version,
-    '@effect/opentelemetry': telemetry.request,
+    effect: EFFECT_VERSION,
+    '@effect/opentelemetry': EFFECT_VERSION,
     '@effect/tsgo':
       compiler.length === 1
         ? compiler[0].slice(compilerPrefix.length)
@@ -93,7 +92,7 @@ function admitTractorEffectDependencies(
     !isDeepStrictEqual(dependencies, admitted)
   ) {
     throw new Error(
-      'Exact producer Effect dependencies must select native stable Effect, the authenticated support-descriptor OpenTelemetry artifact and the packed producer compiler version',
+      'Exact producer Effect dependencies must select native stable Effect, the matching native OpenTelemetry version and the packed producer compiler version',
     );
   }
   return admitted;
@@ -163,6 +162,12 @@ function importerToolingSupport(manifest, manifests, support) {
     for (const [peer, request] of Object.entries(
       owner.peerDependencies ?? {},
     )) {
+      if (peer === '@effect/opentelemetry') {
+        if (request !== EFFECT_VERSION)
+          throw new Error('Packed telemetry peer differs from native Effect');
+        hosts[peer] = request;
+        continue;
+      }
       const pin = support.packages[peer];
       if (!pin) continue;
       if (request !== pin.version && request !== pin.request) {
@@ -310,7 +315,7 @@ export function prepareTractorCohortInstallation(
       packed.packageJson,
     ),
     // Adopt the same compiler identities that the authenticated bootstrap
-    // approves; retaining an app's old tsrs invalidates the owned payload.
+    // approves so tsrs/sync matches the official executable.
     ...Object.fromEntries(
       compilerSelectors.map(selector => {
         const separator = selector.lastIndexOf('@');
@@ -326,6 +331,7 @@ export function prepareTractorCohortInstallation(
       artifact.request,
     ]),
   );
+  delete supportRequests['@effect/opentelemetry'];
   Object.assign(nativeDependencies, supportRequests);
   const toolingManifests = readPackedToolingManifests(
     release,
@@ -342,6 +348,7 @@ export function prepareTractorCohortInstallation(
       ? { [nativeCore]: nativeArtifacts.packages[nativeCore] }
       : {}),
   };
+  delete admittedArtifacts['@effect/opentelemetry'];
   if (nativeArtifacts)
     nativeDependencies[nativeCore] = admittedArtifacts[nativeCore].request;
   const nativePackages = Object.keys(nativeDependencies);
@@ -603,7 +610,7 @@ export function prepareTractorCohortInstallation(
     );
   }
   const supportOverrideSelector = new RegExp(
-    `(?:^|>)\\s*(?:${Object.keys(admittedArtifacts).map(RegExp.escape).join('|')})(?:@(?:[^>]|>(?=\\s*(?:=|\\d|v\\d)))*)?\\s*$`,
+    `(?:^|>)\\s*(?:${[...Object.keys(admittedArtifacts), '@effect/opentelemetry'].map(RegExp.escape).join('|')})(?:@(?:[^>]|>(?=\\s*(?:=|\\d|v\\d)))*)?\\s*$`,
     'u',
   );
   for (const [selector, specifier] of Object.entries(pnpmOverrides)) {

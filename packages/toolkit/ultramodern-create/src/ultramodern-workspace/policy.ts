@@ -255,14 +255,14 @@ export const ULTRAMODERN_WORKSPACE_POLICY = {
     // Apply the fixes to every vulnerable edge in generated workspaces.
     overrides: {
       ...ULTRAMODERN_SIDECAR_OVERRIDES,
-      '@rspack/core@>=2.3.2 <2.3.6': RSPACK_VERSION,
-      '@rsbuild/core@>=2.3.2 <2.3.8': RSBUILD_VERSION,
+      '@rspack/core@>=2.3.2 <2.3.7': RSPACK_VERSION,
+      '@rsbuild/core@>=2.3.2 <2.3.10': RSBUILD_VERSION,
       'sharp@>=0.35.0 <0.35.6': SHARP_VERSION,
       'axios@>=1.0.0 <1.22.0': '1.22.0',
       'brace-expansion@>=5.0.0 <5.1.2': '5.1.2',
       'tar@>=7.0.0 <7.5.24': '7.5.24',
-      'seroval@>=1.0.0 <1.8.5': '1.8.5',
-      'seroval-plugins@>=1.0.0 <1.8.1': '1.8.1',
+      'seroval@>=1.0.0 <1.9.4': '1.9.4',
+      'seroval-plugins@>=1.0.0 <1.9.1': '1.9.1',
       'qs@>=6.0.0 <6.17.1': '6.17.1',
       'smol-toml@>=1.0.0 <1.9.1': '1.9.1',
       'serialize-javascript@>=7.0.0 <7.1.5': '7.1.5',

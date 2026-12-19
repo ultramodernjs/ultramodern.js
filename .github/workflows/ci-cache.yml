@@ -26,12 +26,7 @@ permissions:
   actions: read
 
 jobs:
-  effect-compiler-payload:
-    if: github.ref == 'refs/heads/main-ultramodern' || github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/effect-compiler-payload.yml
-
   seed:
-    needs: effect-compiler-payload
     # Explicit dispatch can warm a durable development branch for measurement.
     # PR and merge-queue refs never write caches.
     if: github.ref == 'refs/heads/main-ultramodern' || github.event_name == 'workflow_dispatch'
@@ -155,15 +150,6 @@ jobs:
         with:
           path: ${{ steps.browser-runtime.outputs.cache_path }}
           key: ${{ steps.browser-runtime.outputs.cache_key }}
-
-      - name: Download corrected Effect compiler payload
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: effect-compiler-payload-${{ github.sha }}
-          path: .modern/effect-compiler-input
-
-      - name: Validate and restage corrected Effect compiler payload
-        run: node scripts/ultramodern-publish/stage-effect-compiler-payload.mjs stage --input .modern/effect-compiler-input --complete-manifest
 
       # Nx 23's local database is machine-specific. Transfer validated build
       # outputs with exact source/toolchain identity instead of its local DB.

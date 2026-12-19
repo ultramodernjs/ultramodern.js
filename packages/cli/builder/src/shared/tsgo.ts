@@ -36,9 +36,9 @@ const resolveTsgoPackagePath = (rootPath: string): string => {
     name?: unknown;
     version?: unknown;
   };
-  if (packageJson.name !== 'typescript' || packageJson.version !== '7.0.2') {
+  if (packageJson.name !== 'typescript' || packageJson.version !== '7.1.2') {
     throw new Error(
-      `The native type checker requires typescript@7.0.2; found ${String(packageJson.name)}@${String(packageJson.version)} at ${packageJsonPath}.`,
+      `The native type checker requires typescript@7.1.2; found ${String(packageJson.name)}@${String(packageJson.version)} at ${packageJsonPath}.`,
     );
   }
   return packageJsonPath;
@@ -316,10 +316,6 @@ export const refreshTsgoCheckerConfig = (
 
 const normalizeTsgoConfig = (config: TsCheckerOptions, rootPath: string) => {
   const { typescript } = config;
-  if (typescript?.tsgo === false) {
-    return config;
-  }
-
   const compilerOptions = {
     ...(typescript?.configOverwrite?.compilerOptions ?? {}),
     // The checker worker receives this option through JSON serialization.
@@ -353,7 +349,7 @@ const normalizeTsgoConfig = (config: TsCheckerOptions, rootPath: string) => {
 };
 
 /**
- * Type checking uses the canonical stable TypeScript 7.0.2 package by default,
+ * Type checking uses the canonical stable TypeScript 7.1.2 package by default,
  * supplied by the project or the builder's declared production dependency.
  */
 export const withTsgoDefaults = (
@@ -368,7 +364,7 @@ export const withTsgoDefaults = (
     : [];
   return [
     {
-      typescript: { tsgo: true, typescriptPath: tsgoPath },
+      typescript: { typescriptPath: tsgoPath },
     },
     ...userChain,
     (config: TsCheckerOptions) => normalizeTsgoConfig(config, rootPath),

@@ -146,7 +146,7 @@ test('uses one app-bound Effect tsrs executable for native config, checks and re
     expect(selected.command.args).toEqual([]);
     expect(
       execFileSync(expected, ['--version'], { encoding: 'utf8' }),
-    ).toContain('+effect-tsgo.0.74.2');
+    ).toContain('+effect-tsgo.0.78.0');
     expect(require(path.join(adapter, 'compiler.cjs')).version).toBe(
       require('tsrs/package.json').tsrs.typescriptVersion,
     );
@@ -252,7 +252,7 @@ test('rejects a configured non-Effect provider rather than silently selecting st
   try {
     process.env.EFFECT_TSGO_BIN = process.execPath;
     await expect(nativeServerCompiler(appDirectory)).rejects.toThrow(
-      'Unable to resolve an executable Effect tsrs API provider',
+      'EFFECT_TSGO_BIN must select the official Effect tsrs executable',
     );
   } finally {
     if (previous === undefined) delete process.env.EFFECT_TSGO_BIN;

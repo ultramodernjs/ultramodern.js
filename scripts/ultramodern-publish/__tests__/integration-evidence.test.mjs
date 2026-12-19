@@ -6,9 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   countIntegrationMatrixJobs,
-  createGithubApi,
   integrationWorkflowPath,
-  payloadInventoryDigest,
   renderOutputs,
   renderSummary,
   selectIntegrationEvidence,
@@ -45,26 +43,7 @@ const context = {
   serverUrl: 'https://github.com',
   sha: publishSha,
 };
-const targets = {
-  'linux-x64': {
-    executable: 'linux-x64/tsrs',
-    files: [{ path: 'linux-x64/tsrs', sha256: 'f'.repeat(64) }],
-  },
-};
-const source = { distribution: 'pinned' };
-const manifestFor = (runId, runAttempt, sourceCommit, overrides = {}) => ({
-  schemaVersion: 1,
-  source,
-  producer: {
-    repository,
-    workflow: 'effect-compiler-payload.yml',
-    runId,
-    runAttempt,
-    sourceCommit,
-  },
-  targets,
-  ...overrides,
-});
+const lockfileSha256 = 'f'.repeat(64);
 const candidate = (overrides = {}) => ({
   id: 400,
   path: integrationWorkflowPath,
@@ -80,7 +59,7 @@ const candidate = (overrides = {}) => ({
   head_repository: { full_name: repository },
   referenced_workflows: [
     {
-      path: `${repository}/.github/workflows/effect-compiler-payload.yml@${testedSha}`,
+      path: `${repository}/.github/workflows/verify-toolchain.yml@${testedSha}`,
       sha: testedSha,
       ref: 'refs/pull/326/merge',
     },
@@ -94,7 +73,7 @@ const earlier = (id, sha, overrides = {}, ref = 'refs/pull/326/merge') =>
     head_sha: earlierHead,
     referenced_workflows: [
       {
-        path: `${repository}/.github/workflows/effect-compiler-payload.yml@${sha}`,
+        path: `${repository}/.github/workflows/verify-toolchain.yml@${sha}`,
         sha,
         ref,
       },
@@ -103,15 +82,9 @@ const earlier = (id, sha, overrides = {}, ref = 'refs/pull/326/merge') =>
   });
 const greenJobs = () => [
   {
-    name: 'effect-compiler-payload / Effect compiler (cached identity)',
+    name: 'toolchain / Verify official Effect tsrs',
     status: 'completed',
     conclusion: 'success',
-    run_attempt: 1,
-  },
-  {
-    name: 'effect-compiler-payload / aggregate',
-    status: 'completed',
-    conclusion: 'skipped',
     run_attempt: 1,
   },
   ...integrationNames.map(name => ({
@@ -145,7 +118,6 @@ function fixture({
   },
   parents = [mainParent, prHead],
   cacheCount = 0,
-  manifests = {},
   failing = null,
   reused = { runId: '400', sha: testedSha },
 } = {}) {
@@ -188,21 +160,7 @@ function fixture({
     }
     throw new Error(`unexpected ${pathname}`);
   };
-  const readPayloadManifest = async ({ name, runId }) => {
-    calls.push(`payload ${runId} ${name}`);
-    if (failing === 'payload')
-      throw new Error('artifact download returned 500');
-    const key = `${runId} ${name}`;
-    if (Object.hasOwn(manifests, key)) return manifests[key];
-    if (key === `${reused.runId} effect-compiler-payload-${reused.sha}`) {
-      return manifestFor(reused.runId, '1', reused.sha);
-    }
-    if (key === `500 effect-compiler-payload-${publishSha}`) {
-      return manifestFor('500', '1', publishSha);
-    }
-    throw new Error(`no artifact ${key}`);
-  };
-  return { api, calls, readPayloadManifest };
+  return { api, calls };
 }
 
 const select = (setup, now = Date.parse('2026-11-17T18:00:00Z')) =>
@@ -210,7 +168,7 @@ const select = (setup, now = Date.parse('2026-11-17T18:00:00Z')) =>
     api: setup.api,
     context,
     expectedIntegrationJobs: integrationNames.length,
-    readPayloadManifest: setup.readPayloadManifest,
+    lockfileSha256,
     now,
   });
 
@@ -249,7 +207,7 @@ test('reuses a first-attempt green same-repo run on the identical tree', async (
       testedCommit: testedSha,
       tree,
       url: `https://github.com/${repository}/actions/runs/400`,
-      payloadSha256: payloadInventoryDigest(manifestFor('400', '1', testedSha)),
+      lockfileSha256,
     },
   });
   assert.equal(
@@ -262,7 +220,7 @@ test('reuses a first-attempt green same-repo run on the identical tree', async (
       `tested_commit=${testedSha}`,
       `tree=${tree}`,
       `url=https://github.com/${repository}/actions/runs/400`,
-      `payload_sha256=${selection.evidence.payloadSha256}`,
+      `lockfile_sha256=${selection.evidence.lockfileSha256}`,
     ].join('\n'),
   );
   assert.match(
@@ -285,7 +243,7 @@ test('no run on the identical tree runs integration', async () => {
         candidate({
           referenced_workflows: [
             {
-              path: `${repository}/.github/workflows/effect-compiler-payload.yml@${otherTested}`,
+              path: `${repository}/.github/workflows/verify-toolchain.yml@${otherTested}`,
               sha: otherTested,
               ref: 'refs/pull/326/merge',
             },
@@ -306,14 +264,14 @@ test('a run that does not record its tested commit runs integration', async () =
     [],
     [
       {
-        path: `other/repo/.github/workflows/effect-compiler-payload.yml@${testedSha}`,
+        path: `other/repo/.github/workflows/verify-toolchain.yml@${testedSha}`,
         sha: testedSha,
         ref: 'refs/pull/326/merge',
       },
     ],
     [
       {
-        path: `${repository}/.github/workflows/effect-compiler-payload.yml@${testedSha}`,
+        path: `${repository}/.github/workflows/verify-toolchain.yml@${testedSha}`,
         sha: testedSha,
         ref: 'refs/heads/feature',
       },
@@ -525,13 +483,12 @@ test('a skipped, failed, missing or copied integration job runs integration', as
   await assertRun(
     fixture({
       jobs: jobs.map(job =>
-        job.name ===
-        'effect-compiler-payload / Effect compiler (cached identity)'
+        job.name === 'toolchain / Verify official Effect tsrs'
           ? { ...job, conclusion: 'skipped' }
           : job,
       ),
     }),
-    /and 0 payload jobs/u,
+    /toolchain .* is skipped/u,
   );
   await assertRun(
     fixture({
@@ -561,61 +518,13 @@ test('a pull-request-scoped cache entry runs integration', async () => {
   await assertRun(fixture({ cacheCount: 1 }), /holds 1 cache entries/u);
 });
 
-test('the payload of either run must be bound to its own producer and identical', async () => {
-  await assertRun(
-    fixture({
-      manifests: {
-        [`400 effect-compiler-payload-${testedSha}`]: manifestFor(
-          '400',
-          '2',
-          testedSha,
-        ),
-      },
-    }),
-    /the tested compiler payload is not bound/u,
-  );
-  await assertRun(
-    fixture({
-      manifests: {
-        [`500 effect-compiler-payload-${publishSha}`]: manifestFor(
-          '999',
-          '1',
-          publishSha,
-        ),
-      },
-    }),
-    /this run's compiler payload is not bound/u,
-  );
-  await assertRun(
-    fixture({
-      manifests: {
-        [`500 effect-compiler-payload-${publishSha}`]: manifestFor(
-          '500',
-          '1',
-          publishSha,
-          {
-            targets: {
-              'linux-x64': {
-                executable: 'linux-x64/tsrs',
-                files: [{ path: 'linux-x64/tsrs', sha256: '0'.repeat(64) }],
-              },
-            },
-          },
-        ),
-      },
-    }),
-    /differs from the payload the reused run tested/u,
-  );
-});
-
-test('an API or download error runs integration and never throws', async () => {
+test('an API error runs integration and never throws', async () => {
   for (const failing of [
     '/git/commits/',
     '/actions/workflows/',
     'branch=',
     '/attempts/1/jobs',
     '/actions/caches',
-    'payload',
   ]) {
     await assertRun(fixture({ failing }), /the evidence check failed/u);
   }
@@ -627,47 +536,8 @@ test('an incomplete run context runs integration before any API call', async () 
     api: setup.api,
     context: { ...context, sha: 'HEAD' },
     expectedIntegrationJobs: 19,
-    readPayloadManifest: setup.readPayloadManifest,
+    lockfileSha256,
   });
   assert.equal(selection.decision, 'run');
   assert.deepEqual(setup.calls, []);
-});
-
-test('the payload is downloaded only after every API check passed', async () => {
-  const setup = fixture({ cacheCount: 2 });
-  await select(setup);
-  assert.ok(!setup.calls.some(call => call.startsWith('payload ')));
-});
-
-test('artifact downloads never send the token to the storage host', async () => {
-  const requests = [];
-  const fetchImpl = async (url, init = {}) => {
-    requests.push({ url, authorization: init.headers?.authorization });
-    if (url.startsWith('https://api.github.com/')) {
-      return new Response(null, {
-        status: 302,
-        headers: { location: 'https://blob.example/zip' },
-      });
-    }
-    return new Response(new Uint8Array([1, 2, 3]));
-  };
-  const api = createGithubApi({
-    apiUrl: 'https://api.github.com',
-    token: 'secret',
-    fetchImpl,
-  });
-  const destination = path.join(
-    fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'evidence-')),
-    'a.zip',
-  );
-  await api.download('/repos/x/y/actions/artifacts/1/zip', destination);
-  assert.deepEqual(requests, [
-    {
-      url: 'https://api.github.com/repos/x/y/actions/artifacts/1/zip',
-      authorization: 'Bearer secret',
-    },
-    { url: 'https://blob.example/zip', authorization: undefined },
-  ]);
-  assert.deepEqual([...fs.readFileSync(destination)], [1, 2, 3]);
-  fs.rmSync(path.dirname(destination), { recursive: true, force: true });
 });

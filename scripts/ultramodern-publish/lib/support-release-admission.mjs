@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { supportProtocol as protocol } from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
+import { nativeTelemetry, supportProtocol as protocol } from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
 import {
   inspectNpmTarball,
   readVerifiedPackageArtifactBytes,
@@ -20,7 +20,7 @@ const blocks = [
 ];
 export const supportEdges = manifest =>
   Object.keys(protocol.cohort).filter(name =>
-    blocks.some(block => Object.hasOwn(manifest[block] ?? {}, name)),
+    !nativeTelemetry(manifest, name) && blocks.some(block => Object.hasOwn(manifest[block] ?? {}, name)),
   );
 
 // Release owners must provide the real descriptor. No generated URL, registry

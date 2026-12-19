@@ -11,16 +11,16 @@
     "new": "modern new"
   },
   "dependencies": {
-    "@effect/opentelemetry": "https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-bea0d22f405070b9beccba0cf6f1a7b3d5767784-44174451205-1/effect-opentelemetry-4.1.4.tgz",
+    "@effect/opentelemetry": "4.2.1",
     "@modern-js/bff-effect": "workspace:*",
     "@modern-js/plugin-bff": "workspace:*",
     "@modern-js/plugin-bff-build-extensions": "workspace:*",
     "@modern-js/plugin-bff-extensions": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/server-runtime": "workspace:*",
-    "effect": "4.1.4",
+    "effect": "4.2.1",
     "express": "^5.3.0",
-    "hono": "^4.13.23",
+    "hono": "^5.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsconfig-paths": "4.2.0",
@@ -31,10 +31,10 @@
     "@modern-js/plugin-bff-build-extensions": "workspace:*",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "exports": {
     "./effect-contract": "./shared/effect/api.ts",

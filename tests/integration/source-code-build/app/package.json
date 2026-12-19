@@ -11,15 +11,15 @@
   "dependencies": {
     "@modern-js/runtime": "workspace:*",
     "@source-code-build/components": "workspace:*",
-    "antd": "^6.7.3",
+    "antd": "^6.7.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@modern-js/app-tools": "workspace:*",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

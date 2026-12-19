@@ -312,7 +312,7 @@ test('public source overlays retain generated strict inputs and never author ren
       '@tsrx/oxc': '0.20.0',
       '@modern-js/renderer-core': 'catalog:ultramodern',
     },
-    devDependencies: { typescript: '7.0.2' },
+    devDependencies: { typescript: '7.1.2' },
   };
   fs.writeFileSync(
     path.join(appRoot, 'package.json'),

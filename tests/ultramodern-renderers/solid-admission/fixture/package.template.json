@@ -4,19 +4,19 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "solid-js": "2.0.1",
-    "@solidjs/web": "2.0.1",
-    "@solidjs/signals": "2.0.1",
-    "@solidjs/compiler": "2.0.1",
+    "solid-js": "2.0.5",
+    "@solidjs/web": "2.0.5",
+    "@solidjs/signals": "2.0.5",
+    "@solidjs/compiler": "2.0.4",
     "@modern-js/renderer-core": "3.8.3",
     "@modern-js/renderer-solid": "3.8.3",
     "@tanstack/router-core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-7d4e7415b69a93439451cbcfbcbb4cc15d09edde-44303834194-1/tanstack-router-core-1.171.39.tgz"
   },
   "devDependencies": {
     "@rsbuild/core": "2.3.2",
-    "@babel/core": "8.1.2",
-    "playwright": "1.65.1",
-    "typescript": "7.0.2"
+    "@babel/core": "8.1.9",
+    "playwright": "1.66.1",
+    "typescript": "7.1.2"
   },
   "packageManager": "pnpm@12.21.0",
   "engines": {
