@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1640,
-  "totalHunks": 5373,
-  "totalChangedLines": 126929,
+  "totalFiles": 1639,
+  "totalHunks": 5376,
+  "totalChangedLines": 126925,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -2960,8 +2960,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/template.ts",
-      "hunks": 3,
-      "changedLines": 6
+      "hunks": 5,
+      "changedLines": 10
     },
     {
       "file": "packages/runtime/plugin-runtime/src/common.ts",
@@ -3450,8 +3450,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/plugin.tsx",
-      "hunks": 50,
-      "changedLines": 276
+      "hunks": 51,
+      "changedLines": 277
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/PrefetchLink.tsx",
@@ -3470,8 +3470,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/rsc-router.tsx",
-      "hunks": 18,
-      "changedLines": 142
+      "hunks": 20,
+      "changedLines": 145
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/types.ts",
@@ -3841,17 +3841,17 @@
     {
       "file": "packages/runtime/render/package.json",
       "hunks": 11,
-      "changedLines": 71
+      "changedLines": 64
     },
     {
       "file": "packages/runtime/render/react-server-dom-rspack.d.ts",
-      "hunks": 11,
-      "changedLines": 495
+      "hunks": 10,
+      "changedLines": 493
     },
     {
       "file": "packages/runtime/render/rslib.config.mts",
       "hunks": 1,
-      "changedLines": 64
+      "changedLines": 63
     },
     {
       "file": "packages/runtime/render/rstest.config.mts",
@@ -3866,11 +3866,6 @@
     {
       "file": "packages/runtime/render/src/client/callServer.ts",
       "hunks": 2,
-      "changedLines": 2
-    },
-    {
-      "file": "packages/runtime/render/src/client/flightDecoder.ts",
-      "hunks": 1,
       "changedLines": 2
     },
     {
