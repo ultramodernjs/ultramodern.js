@@ -131,8 +131,9 @@ const ssrBuilderPlugin = (
             __MODERN_ENABLE_RSC__: JSON.stringify(
               Boolean(userConfig.server?.rsc),
             ),
-            'process.env.MODERN_RESOURCE_STAGES':
-              JSON.stringify(useResourceStages),
+            'process.env.MODERN_RESOURCE_STAGES': JSON.stringify(
+              useResourceStages ? 'true' : '',
+            ),
             'process.env.MODERN_RESOURCE_STAGES_ID': JSON.stringify(
               getResourceStagesBundleId(
                 appContext.packageName || appContext.appDirectory,

@@ -17,15 +17,19 @@ export const wrapChunkLoading = (
 ) => {
   let capturing: ChunkId[] | undefined;
   const original = bundler?.load;
-  if (bundler && original && !(original as { __rs?: true }).__rs) {
+  if (
+    bundler != null &&
+    original != null &&
+    (original as { __rs?: true }).__rs !== true
+  ) {
     const wrapped = ((chunkId, ...args) => {
-      if (capturing) {
+      if (capturing != null) {
         capturing.push(chunkId);
-        return new Promise(() => undefined);
+        return Promise.race([]);
       }
       const onLoaded = onRequest(chunkId, getChunkRequestSource() === 'link');
       const result = original(chunkId, ...args);
-      if (onLoaded) {
+      if (onLoaded != null) {
         result.then(onLoaded, () => undefined);
       }
       return result;

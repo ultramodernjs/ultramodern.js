@@ -23,10 +23,10 @@ export const loadExternalPayload = (
   script.src = src;
   script.async = true;
   const crossOrigin = getCrossOrigin(src, config);
-  if (crossOrigin) {
+  if (crossOrigin != null) {
     script.crossOrigin = crossOrigin;
   }
-  if (nonce) {
+  if (nonce != null && nonce !== '') {
     script.nonce = nonce;
   }
   (script as HTMLScriptElement & { fetchPriority?: string }).fetchPriority =
@@ -36,7 +36,7 @@ export const loadExternalPayload = (
     script.onload = script.onerror = null;
     onSettled();
   };
-  const timer = setTimeout(() => {
+  const timer = window.setTimeout(() => {
     script.setAttribute(DISCARDED_PAYLOAD_ATTRIBUTE, '');
     script.remove();
     finish();

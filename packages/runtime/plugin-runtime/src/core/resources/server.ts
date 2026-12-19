@@ -19,7 +19,8 @@ const getLinkUrls = (
     const attributes = getLinkAttributes(linkTag);
     const href = attributes.get('href');
     if (
-      href &&
+      href != null &&
+      href !== '' &&
       accept(attributes.get('rel'), attributes.get('as')?.toLowerCase())
     ) {
       urls.add(href);
@@ -44,7 +45,7 @@ const getLoadedScriptUrls = (html: string) => {
   for (const scriptTag of getTags(html, 'script')) {
     // The attribute parser of `<link>` tags reads any tag.
     const src = getLinkAttributes(scriptTag).get('src');
-    if (src) {
+    if (src != null && src !== '') {
       urls.add(src);
     }
   }
@@ -76,11 +77,12 @@ const getStylesheetUrls = (html: string) =>
  * same response.
  */
 const removeStylePreloads = (html: string, urls: ReadonlySet<string>) =>
-  urls.size
+  urls.size > 0
     ? html.replace(/<link\b[^>]*>/gi, linkTag => {
         const attributes = getLinkAttributes(linkTag);
         const href = attributes.get('href');
-        return href &&
+        return href != null &&
+          href !== '' &&
           urls.has(href) &&
           hasRelToken(attributes.get('rel'), 'preload') &&
           attributes.get('as')?.toLowerCase() === 'style'
@@ -98,7 +100,7 @@ const getMatchedRouteIds = (runtimeContext: {
   routerContext?: { location: unknown; basename?: string };
 }): string[] => {
   const { routes, routerContext } = runtimeContext;
-  if (!routes || !routerContext) {
+  if (routes == null || routerContext == null) {
     return [];
   }
   const matches = matchRoutes(
@@ -142,7 +144,7 @@ export const renderMatchedRouteStages = (
   const manifest = routeManifest?.resourceStages as
     | ResourceStagesManifest
     | undefined;
-  if (!manifest) {
+  if (manifest == null) {
     return undefined;
   }
   const routeAssets = routeManifest?.routeAssets ?? {};

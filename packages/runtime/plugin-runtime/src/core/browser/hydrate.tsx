@@ -50,7 +50,7 @@ export function hydrateRoot(
   const callback = () => {
     // won't cause component re-render because context's reference identity doesn't change
     delete hydrateContext._hydration;
-    if (process.env.MODERN_RESOURCE_STAGES) {
+    if (process.env.MODERN_RESOURCE_STAGES === 'true') {
       // Hydration is committed, the page is interactive.
       markInteractiveStage();
     }

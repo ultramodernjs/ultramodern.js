@@ -9,8 +9,8 @@ type CrossOriginConfig = Pick<RuntimeStageConfig, 'x' | 'z'>;
  * it sets `crossorigin` on every chunk.
  */
 export const getCrossOrigin = (url: string, { x, z }: CrossOriginConfig) =>
-  x &&
-  (z ||
+  x != null &&
+  (z === 1 ||
     x === 'use-credentials' ||
     new URL(url, location.href).origin !== location.origin)
     ? x
@@ -21,7 +21,9 @@ export const supportsPrefetch = () => {
   try {
     const { relList } = document.createElement('link');
     // Old browsers without `supports` do implement prefetch.
-    return !relList?.supports || relList.supports('prefetch');
+    return (
+      typeof relList?.supports !== 'function' || relList.supports('prefetch')
+    );
   } catch {
     return true;
   }
@@ -62,15 +64,15 @@ export const appendLink = (
   link.as = as;
   link.href = url;
   const crossOrigin = getCrossOrigin(url, config);
-  if (crossOrigin) {
+  if (crossOrigin != null) {
     link.crossOrigin = crossOrigin;
   }
-  if (integrity) {
+  if (integrity != null && integrity !== '') {
     link.setAttribute('integrity', integrity);
     // A request with `integrity` needs CORS, like the preloads in the HTML.
     link.crossOrigin ||= 'anonymous';
   }
-  if (nonce) {
+  if (nonce != null && nonce !== '') {
     link.nonce = nonce;
   }
   if (rel === 'prefetch') {

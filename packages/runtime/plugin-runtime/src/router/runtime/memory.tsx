@@ -64,20 +64,21 @@ export const ActiveMemoryRouteContext = createContext<MemoryRouteState>({
 });
 
 function normalizeBasename(basename?: string): string | undefined {
-  if (!basename) return undefined;
+  if (basename == null || basename === '') return undefined;
   const normalized = urlJoin('/', basename);
   return normalized === '/' ? '/' : normalized.replace(/\/+$/, '');
 }
 
 function hasBasenamePrefix(pathname: string, basename: string): boolean {
-  if (!basename || basename === '/') return true;
+  if (basename === '' || basename === '/') return true;
   return pathname === basename || pathname.startsWith(`${basename}/`);
 }
 
 function prefixPathname(pathname: string, basename?: string): string {
   const normalizedPath = pathname.startsWith('/') ? pathname : `/${pathname}`;
   const normalizedBase = normalizeBasename(basename);
-  if (!normalizedBase || normalizedBase === '/') return normalizedPath;
+  if (normalizedBase == null || normalizedBase === '' || normalizedBase === '/')
+    return normalizedPath;
   if (hasBasenamePrefix(normalizedPath, normalizedBase)) return normalizedPath;
   return normalizedPath === '/'
     ? normalizedBase
@@ -102,7 +103,8 @@ export function applyMemoryBasename(
   basename?: string,
 ): MemoryRouteEntry {
   const normalizedBase = normalizeBasename(basename);
-  if (!normalizedBase || normalizedBase === '/') return entry;
+  if (normalizedBase == null || normalizedBase === '' || normalizedBase === '/')
+    return entry;
   if (typeof entry === 'string') {
     const parsed = parsePathString(entry);
     return `${prefixPathname(parsed.pathname, normalizedBase)}${parsed.search}${parsed.hash}`;
@@ -122,16 +124,18 @@ export function memoryEntryToPath(entry: MemoryRouteEntry): string {
   const normalizedPathname = pathname.startsWith('/')
     ? pathname
     : `/${pathname}`;
-  const search = entry.search
-    ? entry.search.startsWith('?')
-      ? entry.search
-      : `?${entry.search}`
-    : '';
-  const hash = entry.hash
-    ? entry.hash.startsWith('#')
-      ? entry.hash
-      : `#${entry.hash}`
-    : '';
+  const search =
+    entry.search != null && entry.search !== ''
+      ? entry.search.startsWith('?')
+        ? entry.search
+        : `?${entry.search}`
+      : '';
+  const hash =
+    entry.hash != null && entry.hash !== ''
+      ? entry.hash.startsWith('#')
+        ? entry.hash
+        : `#${entry.hash}`
+      : '';
   return `${normalizedPathname}${search}${hash}`;
 }
 
@@ -145,7 +149,7 @@ export function normalizeMemoryRouterConfig(
   fallbackUrl = '/',
   fallbackBasename?: string,
 ): NormalizedMemoryRouterConfig | undefined {
-  if (!config) return undefined;
+  if (config == null || config === false || config === '') return undefined;
 
   const fallbackPath = memoryEntryToPath(fallbackUrl);
 

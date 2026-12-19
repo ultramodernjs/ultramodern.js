@@ -6,7 +6,7 @@ const packageJson = `${JSON.stringify(
     version: '0.1.0',
     private: true,
     type: 'module',
-    packageManager: 'pnpm@12.21.0',
+    packageManager: 'pnpm@12.30.1',
     scripts: {
       dev: 'modern dev',
       start: 'modern dev --host 0.0.0.0',
@@ -14,7 +14,7 @@ const packageJson = `${JSON.stringify(
     },
     engines: {
       node: '>=26.13.1',
-      pnpm: '>=12.21.0',
+      pnpm: '>=12.30.1',
     },
     dependencies: {
       '@modern-js/i18n-integration':

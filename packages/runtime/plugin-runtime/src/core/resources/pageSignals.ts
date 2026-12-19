@@ -20,7 +20,7 @@ export const watchFirstPaint = (onPaint: () => void) => {
   } catch {
     // No paint timing: treat the first frame after the DOM is ready as paint.
     const afterFrame = () =>
-      requestAnimationFrame(() => setTimeout(onPaint, 0));
+      requestAnimationFrame(() => window.setTimeout(onPaint, 0));
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', afterFrame, {
         once: true,
@@ -38,22 +38,22 @@ export const watchIdle = (
 ) => {
   const start = () => {
     const loadTime = now();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
     let observer: PerformanceObserver | undefined;
     const fire = () => {
       observer?.disconnect();
-      if (timer) clearTimeout(timer);
+      if (timer != null) clearTimeout(timer);
       onIdle();
     };
     const reset = () => {
-      if (timer) clearTimeout(timer);
+      if (timer != null) clearTimeout(timer);
       const left = loadTime + IDLE_MAX_WAIT_MS - now();
       if (left <= 0) {
         fire();
         return;
       }
       // Never later than the upper bound after `load`.
-      timer = setTimeout(fire, Math.min(quiet, left));
+      timer = window.setTimeout(fire, Math.min(quiet, left));
     };
     try {
       observer = new PerformanceObserver(list => {

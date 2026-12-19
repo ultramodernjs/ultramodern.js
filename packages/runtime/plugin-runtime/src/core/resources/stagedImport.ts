@@ -1,3 +1,5 @@
+import { getMonitors } from '../context/monitors';
+
 import { getBundleId } from './bridge';
 import { isSchedulerRuntime } from './bundler';
 import { getResourceStageScheduler } from './scheduler';
@@ -50,7 +52,7 @@ const isBrowser = () =>
  * scheduler and it is not bundled: a declaration is the `import()` it wraps.
  */
 const getScheduler = () =>
-  process.env.MODERN_RESOURCE_STAGES
+  process.env.MODERN_RESOURCE_STAGES === 'true'
     ? getResourceStageScheduler(getBundleId())
     : undefined;
 
@@ -58,7 +60,7 @@ let warned = false;
 const warnNotEnabled = () => {
   if (!warned && process.env.NODE_ENV === 'development') {
     warned = true;
-    console.warn(
+    getMonitors().warn(
       '[Modern.js] stagedImport is used without `performance.resourceStages`: the declarations are loaded like a plain import(). Set `performance: { resourceStages: true }` to load them by stage.',
     );
   }
@@ -114,9 +116,9 @@ const createTrigger = (stage: ElementStage, start: () => void) => {
     }
   };
   return (element: Element | null) => {
-    if (!element) {
+    if (element == null) {
       // The element is removed from the document after its ref is detached.
-      if (bound.size) {
+      if (bound.size > 0) {
         queueMicrotask(releaseDetached);
       }
       return undefined;
@@ -157,18 +159,19 @@ const createTrigger = (stage: ElementStage, start: () => void) => {
 
 const createStage = (stage: string): StageDeclaration => {
   const declare = <T>(loader: Loader<T>, key?: string): StagedLoader<T> => {
-    if (!process.env.MODERN_RESOURCE_STAGES) {
+    if (process.env.MODERN_RESOURCE_STAGES !== 'true') {
       warnNotEnabled();
     }
     // Loadable descriptors stay objects: loadable only renders an object on
     // the server, a function is loaded on the client only.
     const descriptor = isLoadableDescriptor(loader) ? loader : undefined;
-    const load = descriptor
-      ? () => (descriptor.importAsync ?? descriptor.requireAsync)()
-      : loader;
+    const load =
+      descriptor != null
+        ? () => (descriptor.importAsync ?? descriptor.requireAsync)()
+        : loader;
     const staged = (descriptor ?? (() => loader())) as StagedLoader<T>;
     staged.trigger =
-      process.env.MODERN_RESOURCE_STAGES &&
+      process.env.MODERN_RESOURCE_STAGES === 'true' &&
       ELEMENT_STAGES.includes(stage as ElementStage)
         ? createTrigger(stage as ElementStage, () => {
             const scheduler = getScheduler();
@@ -216,7 +219,7 @@ export const stagedImport = new Proxy({} as StagedImport, {
       return undefined;
     }
     let stage = stages.get(name);
-    if (!stage) {
+    if (stage == null) {
       stage = createStage(name);
       stages.set(name, stage);
     }

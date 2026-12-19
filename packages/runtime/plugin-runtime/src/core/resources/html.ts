@@ -19,7 +19,7 @@ export const getPreloadCrossOrigin = (
   href: string,
   crossorigin: CrossOrigin,
 ) => {
-  if (!crossorigin) {
+  if (crossorigin == null) {
     return undefined;
   }
   const value = crossorigin === true ? 'anonymous' : crossorigin;
@@ -54,14 +54,17 @@ export const renderPreloads = (
       return true;
     })
     .map(item => {
-      const cross = item.i
-        ? getIntegrityCrossOrigin(crossorigin)
-        : getPreloadCrossOrigin(item.h, crossorigin);
+      const cross =
+        item.i != null && item.i !== ''
+          ? getIntegrityCrossOrigin(crossorigin)
+          : getPreloadCrossOrigin(item.h, crossorigin);
       return `<link rel="preload" as="${item.a}" href="${escapeAttribute(item.h)}"${
-        cross ? ` crossorigin="${cross}"` : ''
-      }${item.i ? ` integrity="${escapeAttribute(item.i)}"` : ''}${
-        nonce ? ` nonce="${escapeAttribute(nonce)}"` : ''
-      }${item.l ? ' fetchpriority="low"' : ''} />`;
+        cross != null ? ` crossorigin="${cross}"` : ''
+      }${item.i != null && item.i !== '' ? ` integrity="${escapeAttribute(item.i)}"` : ''}${
+        nonce != null && nonce !== ''
+          ? ` nonce="${escapeAttribute(nonce)}"`
+          : ''
+      }${item.l != null ? ' fetchpriority="low"' : ''} />`;
     })
     .join('');
 };
@@ -74,7 +77,7 @@ const serialize = (value: unknown) =>
     .replace(/\u2029/g, '\\u2029');
 
 export const renderPayloadScript = (payload: StagePayload, nonce?: string) =>
-  `<script${nonce ? ` nonce="${escapeAttribute(nonce)}"` : ''}>(self.${RESOURCE_STAGES}=self.${RESOURCE_STAGES}||[]).push(${serialize(payload)})</script>`;
+  `<script${nonce != null && nonce !== '' ? ` nonce="${escapeAttribute(nonce)}"` : ''}>(self.${RESOURCE_STAGES}=self.${RESOURCE_STAGES}||[]).push(${serialize(payload)})</script>`;
 
 const mergeLists = (
   target: Record<string, ChunkId[]>,
@@ -102,7 +105,7 @@ export const renderRouteStages = (
     crossorigin?: CrossOrigin;
   },
 ) => {
-  if (!manifest || !routeIds.length) {
+  if (manifest == null || routeIds.length === 0) {
     return '';
   }
   const useRouteRule = manifest.routeRule && options.mode === 'stream';
@@ -119,11 +122,11 @@ export const renderRouteStages = (
   const externals: ExternalStagePayload[] = [];
   for (const routeId of routeIds) {
     const route = manifest.routes[routeId];
-    if (!route) {
+    if (route == null) {
       continue;
     }
     const external = useRouteRule ? (route.ur ?? route.u) : route.u;
-    if (external) {
+    if (external != null) {
       externals.push(external);
       continue;
     }
@@ -134,7 +137,7 @@ export const renderRouteStages = (
     Object.assign(cssFiles, route.k);
   }
 
-  if (overflow.length) {
+  if (overflow.length > 0) {
     lists.visible = [
       ...new Set([
         ...(lists.visible ?? []),
@@ -142,7 +145,7 @@ export const renderRouteStages = (
       ]),
     ];
     for (const group of overflow) {
-      if (group.css) {
+      if (group.css != null) {
         cssFiles[String(group.id)] = group.css;
       }
     }
@@ -153,10 +156,10 @@ export const renderRouteStages = (
     exclude: options.loadedUrls,
   });
   const payloads: StagePayload[] = externals.map(u => ({ u }));
-  if (Object.keys(lists).length) {
+  if (Object.keys(lists).length > 0) {
     payloads.push({
       s: lists,
-      ...(Object.keys(cssFiles).length ? { k: cssFiles } : {}),
+      ...(Object.keys(cssFiles).length > 0 ? { k: cssFiles } : {}),
     });
   }
   for (const payload of payloads) {

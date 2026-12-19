@@ -98,7 +98,7 @@ export class ResourceStageScheduler {
   /** Calls a loader without loading anything; the chunk ids it asked for. */
   private captureChunkIds: (loader: () => unknown) => ChunkId[];
 
-  private timers: ReturnType<typeof setTimeout>[] = [];
+  private timers: number[] = [];
 
   private afterVisible: (() => void)[] = [];
 
@@ -109,7 +109,7 @@ export class ResourceStageScheduler {
     this.bundler = getBundlerRuntime();
     const config = payloads.find(payload => payload.c)?.c;
     this.bundleId = config?.b ?? bundleId;
-    if (config) {
+    if (config != null) {
       this.add({ c: config });
     }
     for (const payload of payloads) {
@@ -129,20 +129,32 @@ export class ResourceStageScheduler {
 
   add(payload: StagePayload) {
     // Stages and routes pushed by the runtime of another application.
-    if (payload.b && this.bundleId && payload.b !== this.bundleId) {
+    if (
+      payload.b != null &&
+      payload.b !== '' &&
+      this.bundleId != null &&
+      this.bundleId !== '' &&
+      payload.b !== this.bundleId
+    ) {
       return;
     }
-    if (payload.c?.b && this.bundleId && payload.c.b !== this.bundleId) {
+    if (
+      payload.c?.b != null &&
+      payload.c?.b !== '' &&
+      this.bundleId != null &&
+      this.bundleId !== '' &&
+      payload.c.b !== this.bundleId
+    ) {
       return;
     }
-    if (payload.c && !this.hasConfig) {
+    if (payload.c != null && !this.hasConfig) {
       this.hasConfig = true;
       this.config = payload.c;
       for (const [stage, timeout] of Object.entries(payload.c.t ?? {})) {
         this.scheduleTimeout(stage, timeout);
       }
     }
-    if (payload.s) {
+    if (payload.s != null) {
       this.addLists(payload.s, payload.k, ENTRY_OWNER);
     }
     for (const [key, element] of Object.entries(payload.e ?? {})) {
@@ -151,10 +163,10 @@ export class ResourceStageScheduler {
         this.cssFiles.set(chunkId, files);
       }
     }
-    if (payload.r) {
+    if (payload.r != null) {
       this.routeLists = { ...this.routeLists, ...payload.r };
     }
-    if (payload.u) {
+    if (payload.u != null) {
       if (this.canPrefetch) {
         this.loadExternal(payload.u);
       } else {
@@ -165,12 +177,12 @@ export class ResourceStageScheduler {
     for (const chunkId of payload.d ?? []) {
       this.noScript.add(String(chunkId));
     }
-    if (payload.a) {
+    if (payload.a != null) {
       this.mark(payload.a[0], true, payload.a[1]);
     }
-    if (payload.q) {
+    if (payload.q != null) {
       this.setRoutes(payload.q);
-    } else if (payload.r && this.pendingRoutes) {
+    } else if (payload.r != null && this.pendingRoutes != null) {
       this.setRoutes(this.pendingRoutes);
     }
     this.pump();
@@ -182,7 +194,7 @@ export class ResourceStageScheduler {
    * lists of the matched routes from the server.
    */
   setRoutes(routeIds: string[]) {
-    if (!this.routeLists) {
+    if (this.routeLists == null) {
       this.pendingRoutes = routeIds;
       return;
     }
@@ -193,10 +205,10 @@ export class ResourceStageScheduler {
       }
       this.appliedRoutes.add(routeId);
       const list = this.routeLists[routeId];
-      if (list?.p) {
+      if (list?.p != null) {
         this.preloadCritical(list.p);
       }
-      if (list?.s) {
+      if (list?.s != null) {
         this.addLists(list.s, list.k, routeId);
       }
     }
@@ -219,7 +231,7 @@ export class ResourceStageScheduler {
     const lists = this.routeLists?.[routeId]?.s ?? {};
     for (const chunkId of Object.values(lists).flat()) {
       const owners = this.owners.get(chunkId);
-      if (!owners?.delete(routeId) || owners.size) {
+      if (owners?.delete(routeId) !== true || owners.size > 0) {
         continue;
       }
       this.owners.delete(chunkId);
@@ -259,7 +271,7 @@ export class ResourceStageScheduler {
    * stands for itself: earlier stages the application marks stay pending.
    */
   mark(stage: string, auto = false, time = now()) {
-    if (auto && this.config.m?.includes(stage)) {
+    if (auto === true && this.config.m?.includes(stage) === true) {
       return;
     }
     if (this.arrived.has(stage)) {
@@ -271,7 +283,11 @@ export class ResourceStageScheduler {
       if (this.arrived.has(order[i])) {
         continue;
       }
-      if (auto && i < index && this.config.m?.includes(order[i])) {
+      if (
+        auto === true &&
+        i < index &&
+        this.config.m?.includes(order[i]) === true
+      ) {
         if (stage === 'idle') {
           this.released.add(order[i]);
         }
@@ -327,9 +343,9 @@ export class ResourceStageScheduler {
     if (this.isDone(stage)) {
       return Promise.resolve();
     }
-    return new Promise(resolve => {
-      this.waiters.set(stage, [...(this.waiters.get(stage) ?? []), resolve]);
-    });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.waiters.set(stage, [...(this.waiters.get(stage) ?? []), resolve]);
+    return promise;
   }
 
   private isDone(stage: string) {
@@ -340,7 +356,7 @@ export class ResourceStageScheduler {
       // done once nothing of the stage is downloading. An unknown stage has
       // nothing to wait for.
       return (
-        !this.inFlight.get(stage) &&
+        (this.inFlight.get(stage) ?? 0) === 0 &&
         !this.urgent.some(item => item.stage === stage)
       );
     }
@@ -355,9 +371,9 @@ export class ResourceStageScheduler {
         (!this.arrived.has(item) &&
           this.released.has(item) &&
           this.shouldSkip('idle')) ||
-        (!this.lists.get(item)?.length &&
-          !this.inFlight.get(item) &&
-          !this.pendingExternal.get(item)),
+        ((this.lists.get(item)?.length ?? 0) === 0 &&
+          (this.inFlight.get(item) ?? 0) === 0 &&
+          (this.pendingExternal.get(item) ?? 0) === 0),
     );
   }
 
@@ -424,7 +440,7 @@ export class ResourceStageScheduler {
     }
     const order = this.config.o;
     const next = order[order.indexOf(stage) + 1];
-    if (next && this.config.t?.[next] !== undefined) {
+    if (next != null && next !== '' && this.config.t?.[next] !== undefined) {
       this.scheduleTimeout(next, this.config.t[next]);
     }
   }
@@ -438,16 +454,17 @@ export class ResourceStageScheduler {
     const order = this.config.o;
     const index = order.indexOf(stage);
     const previous = order[index - 1];
-    if (index > 0 && previous && !this.arrived.has(previous)) {
+    if (index > 0 && previous !== '' && !this.arrived.has(previous)) {
       return;
     }
     if (typeof setTimeout === 'undefined') {
       return;
     }
     // The first stage counts from navigation start.
-    const start = index > 0 && previous ? this.arrived.get(previous)! : 0;
+    const start =
+      index > 0 && previous !== '' ? this.arrived.get(previous)! : 0;
     const delay = Math.max(0, start + timeout - now());
-    this.timers.push(setTimeout(() => this.mark(stage), delay));
+    this.timers.push(window.setTimeout(() => this.mark(stage), delay));
   }
 
   private shouldSkip(stage: string) {
@@ -467,7 +484,7 @@ export class ResourceStageScheduler {
 
   /** The stage whose files are downloaded now: arrived, and earlier ones done. */
   private nextItem(): QueueItem | undefined {
-    if (this.urgent.length) {
+    if (this.urgent.length > 0) {
       return this.urgent.shift();
     }
     for (const stage of this.config.o) {
@@ -476,11 +493,11 @@ export class ResourceStageScheduler {
       const arrived = this.arrived.has(stage);
       if (
         (!arrived && !this.released.has(stage)) ||
-        this.pendingExternal.get(stage)
+        (this.pendingExternal.get(stage) ?? 0) > 0
       ) {
         return undefined;
       }
-      if (list?.length) {
+      if (list != null && list.length > 0) {
         // Downloaded because the page is idle: same rule as `idle`. The list
         // is kept for when the stage does arrive, and later stages go on.
         if (!arrived && this.shouldSkip('idle')) {
@@ -492,7 +509,7 @@ export class ResourceStageScheduler {
         }
         return { chunkId: list.shift()!, stage };
       }
-      if (pending) {
+      if (pending > 0) {
         return undefined;
       }
     }
@@ -507,7 +524,7 @@ export class ResourceStageScheduler {
     let total = [...this.inFlight.values()].reduce((a, b) => a + b, 0);
     while (total < limit) {
       const item = this.nextItem();
-      if (!item) {
+      if (item == null) {
         break;
       }
       if (this.prefetch(item)) {
@@ -519,7 +536,7 @@ export class ResourceStageScheduler {
 
   private prefetch({ chunkId, stage }: QueueItem) {
     const bundler = this.bundler;
-    if (!bundler) {
+    if (bundler == null) {
       return false;
     }
     const publicPath = bundler.publicPath();
@@ -559,7 +576,7 @@ export class ResourceStageScheduler {
       return false;
     }
     const urls = files.filter(([url]) => !isRequested(url));
-    if (!urls.length) {
+    if (urls.length === 0) {
       return false;
     }
     record.stage = stage;
@@ -580,7 +597,10 @@ export class ResourceStageScheduler {
     let status: NonNullable<ResourceStageRecord['prefetchStatus']> = 'ok';
     for (const file of urls) {
       let settled = false;
-      const timer = setTimeout(() => done('timeout'), PREFETCH_TIMEOUT_MS);
+      const timer = window.setTimeout(
+        () => done('timeout'),
+        PREFETCH_TIMEOUT_MS,
+      );
       const done = (result: 'ok' | 'error' | 'timeout') => {
         if (!settled) {
           settled = true;
@@ -600,7 +620,7 @@ export class ResourceStageScheduler {
 
   private getRecord(chunkId: ChunkId) {
     let record = this.records.get(chunkId);
-    if (!record) {
+    if (record == null) {
       record = { chunkId };
       this.records.set(chunkId, record);
     }
@@ -630,7 +650,7 @@ export class ResourceStageScheduler {
 
   private removeQueued(chunkId: ChunkId) {
     const stage = this.queued.get(chunkId);
-    if (!stage) {
+    if (stage == null || stage === '') {
       return;
     }
     const list = this.lists.get(stage);
@@ -648,7 +668,7 @@ export class ResourceStageScheduler {
     window.addEventListener(
       'pagehide',
       () => {
-        if (!this.reportCallbacks.length) {
+        if (this.reportCallbacks.length === 0) {
           return;
         }
         const report = this.getReport();
@@ -656,7 +676,7 @@ export class ResourceStageScheduler {
           try {
             callback(report);
           } catch (error) {
-            console.error(error);
+            window.reportError(error);
           }
         }
       },
@@ -685,7 +705,7 @@ export class ResourceStageScheduler {
         this.nonce,
         () => {
           const remaining = (this.pendingExternal.get(stage) ?? 1) - 1;
-          if (remaining) {
+          if (remaining > 0) {
             this.pendingExternal.set(stage, remaining);
           } else {
             this.pendingExternal.delete(stage);
@@ -730,17 +750,27 @@ export const getResourceStageScheduler = (
   }
   const global = window as unknown as Record<string, GlobalStages | undefined>;
   const current = global[RESOURCE_STAGES];
-  if (current && !Array.isArray(current)) {
+  if (current != null && !Array.isArray(current)) {
     // Another application's scheduler: its lists are not for this bundle.
     const owner = current.scheduler.bundleId;
-    return owner && bundleId && owner !== bundleId
+    return owner != null &&
+      owner !== '' &&
+      bundleId != null &&
+      bundleId !== '' &&
+      owner !== bundleId
       ? undefined
       : current.scheduler;
   }
   // The HTML lists were built for another application on the page; leave the
   // scheduler to that application.
   const owner = current?.find(payload => payload.c?.b)?.c?.b;
-  if (owner && bundleId && owner !== bundleId) {
+  if (
+    owner != null &&
+    owner !== '' &&
+    bundleId != null &&
+    bundleId !== '' &&
+    owner !== bundleId
+  ) {
     return undefined;
   }
   const scheduler = new ResourceStageScheduler(current ?? [], bundleId);

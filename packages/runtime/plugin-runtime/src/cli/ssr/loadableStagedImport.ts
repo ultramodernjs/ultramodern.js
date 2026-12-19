@@ -59,7 +59,7 @@ export const findLoadableStagedImports = (
       }
     }
   }
-  if (!loadableNames.size) {
+  if (loadableNames.size === 0) {
     return [];
   }
 
@@ -71,7 +71,7 @@ export const findLoadableStagedImports = (
 
   const positions: number[] = [];
   const visit = (node: unknown) => {
-    if (!node || typeof node !== 'object') {
+    if (node == null || typeof node !== 'object') {
       return;
     }
     if (Array.isArray(node)) {
@@ -94,7 +94,7 @@ export const findLoadableStagedImports = (
         isApi(declaration.callee.object) &&
         (fn?.type === 'ArrowFunctionExpression' ||
           fn?.type === 'FunctionExpression') &&
-        fn.span
+        fn.span != null
       ) {
         positions.push(fn.span.start - base);
       }
@@ -136,7 +136,7 @@ export default function loadableStagedImportLoader(
     // The compiler reports syntax errors; leave the file as it is.
     return source;
   }
-  if (!positions.length) {
+  if (positions.length === 0) {
     return source;
   }
   let bytes = Buffer.from(source);
