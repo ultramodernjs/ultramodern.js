@@ -172,7 +172,14 @@ const ssrBuilderPlugin = (
                       .end()
                       .enforce('pre')
                       .use('loadable-staged-import')
-                      .loader(require.resolve('./loadableStagedImport'))
+                      .loader(
+                        path.join(
+                          __dirname,
+                          process.env.MODERN_LIB_FORMAT === 'esm'
+                            ? 'loadableStagedImport.mjs'
+                            : 'loadableStagedImport.js',
+                        ),
+                      )
                       .options({
                         sources: ['@loadable/component', exportLoadablePath],
                       });

@@ -21,6 +21,7 @@ const SNAPSHOT_KEYS = [
   'port',
   'distDirectory',
   'internalDirectory',
+  'buildWorkerData',
 ] as const;
 
 export type AppContextSnapshot = Partial<

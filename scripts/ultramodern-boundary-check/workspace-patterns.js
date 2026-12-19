@@ -7,7 +7,7 @@ const parseWorkspacePatterns = source => {
   const trimSpaces = text => text.replace(/^ +| +$/g, '');
   const fail = line => {
     throw new Error(
-      `Unsupported or ambiguous measured workspace YAML at line ${line}. Use block mappings/sequences and single-line scalar values; aliases, anchors, tags, flow collections, directives and document markers are unsupported.`,
+      `Unsupported or ambiguous measured workspace YAML at line ${line}. Use block mappings/sequences and single-line scalar values; aliases, anchors, tags, nonempty flow collections, directives and document markers are unsupported.`,
     );
   };
   const lines = [];
@@ -127,7 +127,8 @@ const parseWorkspacePatterns = source => {
       cursor += 1;
       let item;
       if (rest) {
-        item = scalar(rest, line);
+        // An empty list has no nested values or selectors to interpret.
+        item = rest === '[]' ? [] : scalar(rest, line);
         if (cursor < lines.length && lines[cursor].indent > indent)
           fail(lines[cursor].line);
       } else if (cursor < lines.length && lines[cursor].indent > indent) {

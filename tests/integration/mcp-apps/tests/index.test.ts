@@ -125,11 +125,11 @@ describe('manifest-based MCP Apps', () => {
         'utf8',
       ),
     );
-    expect(manifest.views.local.html).toMatch(/^\.\/ui\/mcp-ui-local-/);
+    expect(manifest.views.local.html).toBe('./ui/mcp-ui-local.html');
     const htmlFiles = await readdir(path.join(appDir, 'dist/html'), {
       recursive: true,
     });
-    expect(htmlFiles.some(file => file.includes('mcp-ui-local-'))).toBe(true);
+    expect(htmlFiles.some(file => file.includes('mcp-ui-local/'))).toBe(true);
     expect(htmlFiles.some(file => file.includes('inspector'))).toBe(false);
     expect(manifest.views.local.html).not.toBe(manifest.views.localAlt.html);
     for (const name of ['local', 'localAlt']) {
@@ -255,9 +255,7 @@ describe('manifest-based MCP Apps', () => {
     const currentResource = await rpc(port, 'resources/read', {
       uri: 'ui://app/local',
     });
-    const currentPage = await fetch(
-      `http://localhost:${port}/mcp-ui-local-25bf8e1a2393`,
-    );
+    const currentPage = await fetch(`http://localhost:${port}/mcp-ui-local`);
     const scripts = (html: string) =>
       Array.from(
         html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g),
@@ -284,7 +282,7 @@ describe('manifest-based MCP Apps', () => {
         'utf8',
       ),
     );
-    expect(manifest.views.local.html).toMatch(/^\.\/ui\/mcp-ui-local-/);
+    expect(manifest.views.local.html).toBe('./ui/mcp-ui-local.html');
     const remote = await rpc(port, 'resources/read', { uri: 'ui://app/todos' });
     expect(remote.contents[0].text).toContain('modern-mcp-config');
     const mfFrame = await mountCard(page, remote.contents[0].text);

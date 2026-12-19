@@ -1119,6 +1119,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/solutions/app-tools/src/types/plugin-base.ts","owner":"bleedingdev","reason":"2026-12-19: Carry plugin planning results into the parallel compiler so federation manifests use one renderer identity.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/src/shared/parseCommonConfig.ts","owner":"bleedingdev","reason":"2026-12-19: Preserve Document HTML when the user configures the HTML plugin in parseCommonConfig.ts (Modern.js 82fb29d2da).","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-data-loader/src/cli/createRequest.ts","owner":"bleedingdev","reason":"2026-12-19: Resolve client loaders as separate modules and avoid lodash in route responses in createRequest.ts (Modern.js 227399a5f1).","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-data-loader/src/cli/loader.ts","owner":"bleedingdev","reason":"2026-12-19: Resolve client loaders as separate modules and avoid lodash in route responses in loader.ts (Modern.js 968d332cba).","dispositions":["inline-patch"]},
@@ -3415,6 +3416,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/solutions/app-tools/src/types/plugin-base.ts` | bleedingdev | 2026-12-19: Carry plugin planning results into the parallel compiler so federation manifests use one renderer identity. | `inline-patch` |
 | `packages/cli/builder/src/shared/parseCommonConfig.ts` | bleedingdev | 2026-12-19: Preserve Document HTML when the user configures the HTML plugin in parseCommonConfig.ts (Modern.js 82fb29d2da). | `inline-patch` |
 | `packages/cli/plugin-data-loader/src/cli/createRequest.ts` | bleedingdev | 2026-12-19: Resolve client loaders as separate modules and avoid lodash in route responses in createRequest.ts (Modern.js 227399a5f1). | `inline-patch` |
 | `packages/cli/plugin-data-loader/src/cli/loader.ts` | bleedingdev | 2026-12-19: Resolve client loaders as separate modules and avoid lodash in route responses in loader.ts (Modern.js 968d332cba). | `inline-patch` |
