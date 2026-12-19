@@ -18,12 +18,7 @@ import {
 } from './worker-federation-contexts';
 
 export type I18nSnapshotJson =
-  | null
-  | boolean
-  | number
-  | string
-  | I18nSnapshotJson[]
-  | I18nSnapshotOptions;
+  null | boolean | number | string | I18nSnapshotJson[] | I18nSnapshotOptions;
 
 export interface I18nSnapshotOptions {
   [key: string]: I18nSnapshotJson;

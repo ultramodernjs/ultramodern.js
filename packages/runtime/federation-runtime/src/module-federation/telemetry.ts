@@ -13,16 +13,10 @@ export const DEFAULT_RUNTIME_FALLBACK_SIGNAL_AUTH_HEADER =
   'x-modernjs-runtime-signal-token';
 
 export type ModuleFederationFallbackClassification =
-  | 'timeout'
-  | 'network'
-  | 'contract'
-  | 'version-skew'
-  | 'remote-unavailable';
+  'timeout' | 'network' | 'contract' | 'version-skew' | 'remote-unavailable';
 
 export type ModuleFederationFallbackStatus =
-  | 'degraded'
-  | 'failed'
-  | 'recovered';
+  'degraded' | 'failed' | 'recovered';
 
 export type ModuleFederationFallbackTelemetryInput = {
   appName: string;

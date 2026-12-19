@@ -56,8 +56,7 @@ type RequestLifetime = {
 };
 
 type RequestSettlement =
-  | { type: 'resolve'; value: unknown }
-  | { type: 'reject'; reason: unknown };
+  { type: 'resolve'; value: unknown } | { type: 'reject'; reason: unknown };
 
 type QueuedBatchRequest = {
   key: string;

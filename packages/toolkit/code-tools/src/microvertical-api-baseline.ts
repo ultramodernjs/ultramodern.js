@@ -18,9 +18,7 @@ type VariableDeclaration = t.VariableDeclarator;
 type PropertyAssignment = t.ObjectProperty;
 type ObjectLiteralExpression = t.ObjectExpression;
 type ObjectLiteralElementLike =
-  | t.ObjectMethod
-  | t.ObjectProperty
-  | t.SpreadElement;
+  t.ObjectMethod | t.ObjectProperty | t.SpreadElement;
 type CallExpression = t.CallExpression;
 /** The graph a contract validation reads, rooted at the contract module. */
 type ContractGraph = ModuleGraph & { readonly root: SourceModule };

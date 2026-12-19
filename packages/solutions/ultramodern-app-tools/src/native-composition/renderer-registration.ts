@@ -15,8 +15,7 @@ export type ComposedUltramodernRendererAdapter = ComposedRendererAdapter<
 >;
 
 export type UltramodernRendererAdapter =
-  | NativeRendererAdapter
-  | ComposedUltramodernRendererAdapter;
+  NativeRendererAdapter | ComposedUltramodernRendererAdapter;
 
 export type RegisteredRenderer = 'react' | 'solid' | 'octane';
 

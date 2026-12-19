@@ -39,8 +39,7 @@ type ExternalLinkTarget =
   | `//${string}`;
 
 type SuffixedCanonicalTarget =
-  | `${CanonicalRoutePath}?${string}`
-  | `${CanonicalRoutePath}#${string}`;
+  `${CanonicalRoutePath}?${string}` | `${CanonicalRoutePath}#${string}`;
 
 export type AllowedLinkTarget =
   | CanonicalRoutePath

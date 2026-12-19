@@ -53,16 +53,15 @@ test('source-map', async () => {
   expect(appContentIndex).toBeGreaterThanOrEqual(0);
   expect(indexContentIndex).toBeGreaterThanOrEqual(0);
 
+  // Source maps use one-based lines and zero-based UTF-16 columns.
+  const generatedPosition = (offset: number) => {
+    const lines = jsContent.slice(0, offset).split('\n');
+    return { line: lines.length, column: lines.at(-1)!.length };
+  };
   const originalPositions = (
     await validateSourceMap(jsMapContent, [
-      {
-        line: 1,
-        column: appContentIndex,
-      },
-      {
-        line: 1,
-        column: indexContentIndex,
-      },
+      generatedPosition(appContentIndex),
+      generatedPosition(indexContentIndex),
     ])
   ).map(o => ({
     ...o,

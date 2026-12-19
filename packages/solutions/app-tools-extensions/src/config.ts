@@ -13,12 +13,7 @@ export { resolveDeployTarget } from './deploy-output/target';
 export type CloudflareWorkerSecurityCspMode = 'enforce' | 'report-only' | 'off';
 
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 export interface CloudflareWorkerArtifactConfig {
   /**

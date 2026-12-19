@@ -47,8 +47,7 @@ function selectTreePath(tree: unknown, path: string[]) {
 }
 
 type RenderSelectedTreeSource =
-  | AnyRenderableServerComponent
-  | AnyCompositeComponent;
+  AnyRenderableServerComponent | AnyCompositeComponent;
 
 type RenderSelectedTreeOptions = {
   getTree?: (() => unknown) | undefined;

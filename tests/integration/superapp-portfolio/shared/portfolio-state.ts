@@ -116,9 +116,7 @@ export type PortfolioAppId =
   | 'failure-lab';
 
 export type PilotScenario =
-  | 'grab-marketplace'
-  | 'mega-erp-command-center'
-  | 'mobility-erp-chat';
+  'grab-marketplace' | 'mega-erp-command-center' | 'mobility-erp-chat';
 
 export type PilotModuleId =
   | 'rides'
@@ -183,11 +181,7 @@ export type WorkflowEvent = {
 };
 
 export type PortfolioErpModuleId =
-  | 'dispatch'
-  | 'finance'
-  | 'inventory'
-  | 'hr'
-  | 'chat';
+  'dispatch' | 'finance' | 'inventory' | 'hr' | 'chat';
 
 export type PortfolioErpModule = {
   id: PortfolioErpModuleId;

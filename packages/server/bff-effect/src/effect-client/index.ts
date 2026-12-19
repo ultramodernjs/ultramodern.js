@@ -110,10 +110,7 @@ export type EffectViewData<T, Selection> = Selection extends true
     : T;
 
 export type EffectRpcSerialization =
-  | 'json'
-  | 'ndjson'
-  | 'jsonRpc'
-  | 'ndJsonRpc';
+  'json' | 'ndjson' | 'jsonRpc' | 'ndJsonRpc';
 
 export class EffectRpcClientError extends Data.TaggedError(
   'EffectRpcClientError',

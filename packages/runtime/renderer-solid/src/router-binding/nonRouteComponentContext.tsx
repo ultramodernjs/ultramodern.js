@@ -2,9 +2,7 @@ import type { JSX } from '@solidjs/web';
 import * as Solid from 'solid-js';
 
 export type NonRouteComponent =
-  | 'pendingComponent'
-  | 'errorComponent'
-  | 'notFoundComponent';
+  'pendingComponent' | 'errorComponent' | 'notFoundComponent';
 
 // Solid 2's `useContext` throws for a default-less context with no mounted
 // provider, so default to `null` to keep the unset read falsy instead.

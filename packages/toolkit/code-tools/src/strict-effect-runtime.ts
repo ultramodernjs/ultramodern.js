@@ -499,9 +499,7 @@ export function strictEffectRuntimeTopologyViolation(
       (handlerCount(node, api) ?? 0) > 0;
     const effectSources = [edge, 'effect', 'effect/Effect'];
     type RouteFunction =
-      | t.ArrowFunctionExpression
-      | t.FunctionExpression
-      | t.FunctionDeclaration;
+      t.ArrowFunctionExpression | t.FunctionExpression | t.FunctionDeclaration;
     const routeFunctionNode = (node: t.Node): node is RouteFunction =>
       t.isArrowFunctionExpression(node) ||
       t.isFunctionExpression(node) ||

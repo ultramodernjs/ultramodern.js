@@ -181,7 +181,7 @@ jobs:
           git cat-file -e 'eded841256a7cffdaa622e3889fc83407debd3e4^{commit}'
 
       - name: Setup mise
-        uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.11.8
           cache_save: false
@@ -232,8 +232,6 @@ jobs:
         # running scripts. pnpm retains unchanged installed package files.
         run: pnpm install --frozen-lockfile
 
-      # The key validates the complete corrected compiler inventory but omits
-      # per-run receipt metadata. Snapshots never replace the staged payload.
       - name: Restore prepared build outputs
         id: build-cache
         uses: ./.github/actions/restore-build-cache

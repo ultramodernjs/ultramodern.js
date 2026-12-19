@@ -47,8 +47,7 @@ type UltramodernCodeSmithConfig = {
 };
 
 type UltramodernCodeSmithResult =
-  | UltramodernGenerationResult
-  | UltramodernVerticalPlan;
+  UltramodernGenerationResult | UltramodernVerticalPlan;
 
 type CodeSmithPromptQuestion = {
   type: 'input' | 'list';

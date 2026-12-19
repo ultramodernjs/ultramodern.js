@@ -62,8 +62,7 @@ export type AppToolsNormalizedConfig<Config = AppToolsUserConfig> =
 export interface CLIElementTypes {}
 export type CLIElement = CLIElementTypes[keyof CLIElementTypes];
 export type CLIFileSystemRoute<Element> =
-  | NestedRoute<string, Element>
-  | PageRoute<Element>;
+  NestedRoute<string, Element> | PageRoute<Element>;
 
 export type AppToolsBase<Routes> = Required<
   CLIPluginExtends<

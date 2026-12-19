@@ -67,7 +67,7 @@
     "sass-embedded": "1.109.0",
     "ts-deepmerge": "8.0.0",
     "typescript": "7.1.2",
-    "webpack": "5.114.1"
+    "webpack": "5.113.0"
   },
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",

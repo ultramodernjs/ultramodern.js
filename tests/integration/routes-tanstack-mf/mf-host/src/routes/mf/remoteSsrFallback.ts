@@ -1,11 +1,7 @@
 export type RemoteSsrFallbackStrategy = 'client-hydration';
 export type RemoteSsrFallbackContract = 'typed-ssr-fallback-client-hydration';
 export type RemoteSsrFallbackClassification =
-  | 'remote-unavailable'
-  | 'timeout'
-  | 'network'
-  | 'contract'
-  | 'version-skew';
+  'remote-unavailable' | 'timeout' | 'network' | 'contract' | 'version-skew';
 
 export type RemoteSsrFallbackDescriptor = {
   id: 'remote/Widget' | 'remote/Mutator' | 'remote2/Panel';

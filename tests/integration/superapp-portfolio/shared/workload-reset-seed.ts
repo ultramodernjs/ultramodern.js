@@ -21,10 +21,7 @@ import {
 } from './workload-scenario-profiles';
 
 export type WorkloadResetSeedTarget =
-  | 'stress'
-  | 'chaos'
-  | 'browser'
-  | 'contract';
+  'stress' | 'chaos' | 'browser' | 'contract';
 
 export type WorkloadResetSeedInput = {
   target?: WorkloadResetSeedTarget;

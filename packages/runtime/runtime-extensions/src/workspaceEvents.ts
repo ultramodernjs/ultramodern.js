@@ -9,9 +9,7 @@ export type UltramodernPerformanceReadinessSignalId =
 export type UltramodernWorkspaceLocale = 'en' | 'cs';
 
 export type UltramodernPerformanceReadinessSignalStatus =
-  | 'pass'
-  | 'warn'
-  | 'fail';
+  'pass' | 'warn' | 'fail';
 
 export const ultramodernWorkspaceEventNames = {
   navigate: 'ultramodern:navigate',

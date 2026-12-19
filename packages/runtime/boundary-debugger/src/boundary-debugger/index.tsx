@@ -19,9 +19,7 @@ export type BoundaryDebugMetadata = {
 };
 
 export type BoundaryDebuggerControlMode =
-  | 'visible'
-  | 'hidden-when-off'
-  | 'hidden';
+  'visible' | 'hidden-when-off' | 'hidden';
 
 export type BoundaryDebuggerPluginOptions = {
   controlMode?: BoundaryDebuggerControlMode;

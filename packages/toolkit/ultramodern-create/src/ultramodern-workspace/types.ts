@@ -238,9 +238,7 @@ export type SupportedWorkspaceLanguage =
   (typeof supportedWorkspaceLanguages)[number];
 
 type RoutePublicSurface =
-  | 'private-app-screen'
-  | 'generated-public-surface'
-  | 'explicit-public-input';
+  'private-app-screen' | 'generated-public-surface' | 'explicit-public-input';
 
 export type RouteOwnedI18nPath = {
   id: string;
@@ -269,13 +267,7 @@ export type PublicRouteMetadata = {
 };
 
 type PublicSitemapChangeFrequency =
-  | 'always'
-  | 'hourly'
-  | 'daily'
-  | 'weekly'
-  | 'monthly'
-  | 'yearly'
-  | 'never';
+  'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never';
 
 export type PublicSurfaceSitemapFields = {
   lastModified?: string;

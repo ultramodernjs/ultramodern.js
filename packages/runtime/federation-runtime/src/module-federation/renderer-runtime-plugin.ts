@@ -83,8 +83,7 @@ const assertManifestRemote = (remote: unknown): void => {
 
 type Shared = Record<string, unknown> & { version?: string };
 type ShareResolution =
-  | { shared: Shared; useTreesShaking?: boolean }
-  | undefined;
+  { shared: Shared; useTreesShaking?: boolean } | undefined;
 type ResolveShareArgs = {
   pkgName: string;
   shareScopeMap: Record<string, Record<string, Record<string, Shared>>>;
