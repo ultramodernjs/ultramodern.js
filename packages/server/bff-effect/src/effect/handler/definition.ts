@@ -39,6 +39,7 @@ export function defineEffectBff<
     return createHttpApiHandler<TApi, TRpcs>({
       api: definition.api,
       layer: definition.layer,
+      routerConfig: definition.routerConfig,
       openapi: options?.openapi,
       rpc: mergedRpcOptions,
       dataPlatform: mergeDataPlatformOptions(

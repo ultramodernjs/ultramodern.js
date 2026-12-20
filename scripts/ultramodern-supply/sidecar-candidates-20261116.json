@@ -9,13 +9,13 @@
     },
     "fork": {
       "name": "@bleedingdev/tanstack-redact",
-      "version": "0.3.2"
+      "version": "0.3.3"
     },
     "license": "MIT",
     "artifacts": ["*"],
     "patch": {
-      "path": "patches/@tanstack__redact@0.3.1.patch",
-      "sha256": "eb9fe1549ef0b71454b287bf57affb4f819e60ee5b26f7b8826a98bb915e9f61"
+      "path": "patches/@tanstack__redact@0.3.1-streamed-resources.patch",
+      "sha256": "66a6dc21e24d395b976b6fb5616517a5a738baad2a2905eacae894f7ff9e1d80"
     },
     "manifestChanges": {},
     "provenance": {

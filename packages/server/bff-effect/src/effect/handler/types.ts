@@ -1,7 +1,7 @@
 // @effect-diagnostics anyUnknownInErrorContext:off asyncFunction:off globalDate:off globalTimers:off newPromise:off strictBooleanExpressions:off
 import type { FileSystem, Path } from 'effect';
 import * as Context from 'effect/Context';
-import type { Etag, HttpPlatform, HttpRouter } from 'effect/http';
+import type { Etag, FindMyWay, HttpPlatform, HttpRouter } from 'effect/http';
 import type { HttpApi, HttpApiClient, HttpApiGroup } from 'effect/http-api';
 import type * as Layer from 'effect/Layer';
 import type { Rpc, RpcGroup } from 'effect/rpc';
@@ -86,6 +86,8 @@ export type EffectBffDefinition<
 > = {
   api: TApi;
   layer: TLayer;
+  /** Effect router limits, for example `maxParamLength` for long path parameters. */
+  routerConfig?: Partial<FindMyWay.RouterConfig>;
   rpc?: EffectRpcBffDefinition<TRpcs>;
   dataPlatform?: EffectDataPlatformValidationOptions;
   interceptRequest?: EffectRequestInterceptor;
