@@ -63,11 +63,12 @@ test('generated root typecheck follows references and includes Node types under 
       'lib',
       process.platform === 'win32' ? 'tsc.exe' : 'tsc',
     );
-    const compile = () =>
+    const compile = (...buildArgs: string[]) =>
       spawnSync(
         compiler,
         [
           ...createWorkspaceRootScriptPlan([]).typecheck.split(' ').slice(3),
+          ...buildArgs,
           '--pretty',
           'false',
         ],
@@ -77,7 +78,8 @@ test('generated root typecheck follows references and includes Node types under 
     expect(accepted.error).toBeUndefined();
     expect(accepted.status).toBe(0);
     fs.writeFileSync(input, 'export const bytes: Buffer = 123;\n');
-    const rejected = compile();
+    // The rewrite can share an mtime with the successful build's .tsbuildinfo.
+    const rejected = compile('--force');
     expect(rejected.status).not.toBe(0);
     expect(rejected.stdout + rejected.stderr).toContain('TS2322');
   } finally {
