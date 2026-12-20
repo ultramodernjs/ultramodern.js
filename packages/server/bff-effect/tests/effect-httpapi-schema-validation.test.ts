@@ -2,6 +2,7 @@ import * as Context from 'effect/Context';
 
 import {
   createHttpApiHandler,
+  defineEffectBff,
   Effect,
   HttpApi,
   HttpApiBuilder,
@@ -179,6 +180,36 @@ const createRequestScopedContextHandler = () => {
 };
 
 describe('Effect HttpApi schema and error handling', () => {
+  test('applies the configured path limit before HttpApi validation', async () => {
+    const api = HttpApi.make('LongIds').add(
+      HttpApiGroup.make('items').add(
+        HttpApiEndpoint.get('read', '/items/:id', {
+          params: { id: Schema.String.check(Schema.isMaxLength(120)) },
+          success: Schema.String,
+        }),
+      ),
+    );
+    const group = HttpApiBuilder.group(api, 'items', handlers =>
+      handlers.handle('read', ({ params }) => Effect.succeed(params.id)),
+    );
+    const { handler, dispose } = defineEffectBff({
+      api,
+      layer: HttpApiBuilder.layer(api).pipe(Layer.provide(group)),
+      routerConfig: { maxParamLength: 128 },
+    }).createHandler();
+    const read = (length: number) =>
+      handler(new Request(`http://localhost/items/${'a'.repeat(length)}`));
+    try {
+      const valid = await read(120);
+      expect(valid.status).toBe(200);
+      expect(await valid.json()).toBe('a'.repeat(120));
+      expect((await read(121)).status).toBe(400);
+      expect((await read(129)).status).toBe(404);
+    } finally {
+      await dispose();
+    }
+  });
+
   test.each([
     {
       expectedBody: '',

@@ -1,6 +1,6 @@
 // @effect-diagnostics anyUnknownInErrorContext:off asyncFunction:off globalDate:off globalTimers:off newPromise:off strictBooleanExpressions:off
 
-import { HttpRouter, HttpServer } from 'effect/http';
+import { type FindMyWay, HttpRouter, HttpServer } from 'effect/http';
 import type { HttpApi } from 'effect/http-api';
 import * as Layer from 'effect/Layer';
 import type { Rpc } from 'effect/rpc';
@@ -27,6 +27,7 @@ export function createHttpApiHandler<
 >(options: {
   api: TApi;
   layer: EffectRuntimeLayer;
+  routerConfig?: Partial<FindMyWay.RouterConfig>;
   openapi?: EffectBffOpenApiConfig;
   rpc?: EffectRpcBffDefinition<TRpcs>;
   dataPlatform?: EffectDataPlatformValidationOptions;
@@ -38,7 +39,9 @@ export function createHttpApiHandler<
   const mergedLayer = openApiLayer
     ? Layer.mergeAll(apiLayer, openApiLayer)
     : apiLayer;
-  const httpApiHandler = HttpRouter.toWebHandler(mergedLayer);
+  const httpApiHandler = HttpRouter.toWebHandler(mergedLayer, {
+    routerConfig: options.routerConfig,
+  });
 
   const dispatchHttpApiRequest = async (
     request: Request,
