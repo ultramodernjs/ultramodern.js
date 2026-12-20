@@ -180,18 +180,18 @@ function createTemporarySibling(root: string): string {
 
 function removeOwnedTemporaryDirectory(
   temporaryRoot: string,
-  identity: { dev: number; ino: number },
+  identity: DirectoryIdentity,
 ): void {
-  let current: fs.Stats;
+  let current: fs.BigIntStats;
   try {
-    current = fs.lstatSync(temporaryRoot);
+    current = fs.lstatSync(temporaryRoot, { bigint: true });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return;
     }
     throw error;
   }
-  if (current.dev !== identity.dev || current.ino !== identity.ino) {
+  if (!matchesDirectory(current, identity)) {
     throw new WorkspaceTransactionConflictError(
       `Owned staging path was replaced before cleanup: ${temporaryRoot}`,
     );
@@ -201,7 +201,7 @@ function removeOwnedTemporaryDirectory(
 
 function cleanOwnedTemporaryDirectory(
   temporaryRoot: string,
-  identity: { dev: number; ino: number },
+  identity: DirectoryIdentity,
 ): void {
   try {
     removeOwnedTemporaryDirectory(temporaryRoot, identity);
@@ -765,18 +765,42 @@ function publishChange(root: string, change: PreparedChange): void {
 
 const receiptSuffix = '.receipt.json';
 
-type FreshDirectory = {
+// NTFS file IDs can differ only in bits lost by a JavaScript number.
+// Keep safe IDs numeric and encode larger ones as decimal strings in JSON.
+type DirectoryIdentity = { dev: number | string; ino: number | string };
+
+function encodeId(value: bigint): number | string {
+  return Number.isSafeInteger(Number(value)) ? Number(value) : String(value);
+}
+
+function directoryIdentity(filePath: string): DirectoryIdentity {
+  const { dev, ino } = fs.lstatSync(filePath, { bigint: true });
+  return { dev: encodeId(dev), ino: encodeId(ino) };
+}
+
+function matchesDirectory(stat: fs.BigIntStats, identity: DirectoryIdentity) {
+  return (
+    encodeId(stat.dev) === identity.dev && encodeId(stat.ino) === identity.ino
+  );
+}
+
+function validId(value: unknown): boolean {
+  return (
+    Number.isSafeInteger(value) ||
+    (typeof value === 'string' && /^-?\d+$/u.test(value))
+  );
+}
+
+type FreshDirectory = DirectoryIdentity & {
   relativePath: string;
   temporaryPath: string;
-  dev: number;
-  ino: number;
 };
 
 type TransactionReceipt = {
   schema: 'ultramodern-workspace-transaction-v1';
   root: string;
-  rootIdentity: { dev: number; ino: number };
-  stagingIdentity: { dev: number; ino: number };
+  rootIdentity: DirectoryIdentity;
+  stagingIdentity: DirectoryIdentity;
   pid: number;
   state: 'publishing' | 'committed';
   purpose?: 'fresh-empty';
@@ -825,15 +849,11 @@ function encodedReceipt(
           content: file.content.toString('base64'),
         }
       : undefined;
-  const identity = (filePath: string) => {
-    const { dev, ino } = fs.lstatSync(filePath);
-    return { dev, ino };
-  };
   return {
     schema: 'ultramodern-workspace-transaction-v1',
     root,
-    rootIdentity: identity(root),
-    stagingIdentity: identity(stagingRoot),
+    rootIdentity: directoryIdentity(root),
+    stagingIdentity: directoryIdentity(stagingRoot),
     pid: process.pid,
     state: 'publishing',
     ...(directories ? { purpose: 'fresh-empty' as const, directories } : {}),
@@ -869,8 +889,14 @@ function decodeReceipt(
     !['publishing', 'committed'].includes(receipt.state) ||
     !Number.isSafeInteger(receipt.pid) ||
     receipt.pid <= 0 ||
-    !sameIdentity(fs.lstatSync(root), receipt.rootIdentity) ||
-    !sameIdentity(fs.lstatSync(stagingRoot), receipt.stagingIdentity) ||
+    !matchesDirectory(
+      fs.lstatSync(root, { bigint: true }),
+      receipt.rootIdentity,
+    ) ||
+    !matchesDirectory(
+      fs.lstatSync(stagingRoot, { bigint: true }),
+      receipt.stagingIdentity,
+    ) ||
     !Array.isArray(receipt.changes)
   ) {
     throw new WorkspaceTransactionConflictError(
@@ -959,8 +985,8 @@ function decodeReceipt(
           !/^\.ultramodern-directory-[\da-f-]+\.tmp$/u.test(
             path.basename(directory.temporaryPath),
           ) ||
-          !Number.isInteger(directory.dev) ||
-          !Number.isInteger(directory.ino),
+          !validId(directory.dev) ||
+          !validId(directory.ino),
       ) ||
       new Set(receipt.directories.map(directory => directory.temporaryPath))
         .size !== expected.length
@@ -1003,8 +1029,7 @@ function stageFreshDirectories(
     fs.mkdirSync(temporaryPath, {
       mode: fs.statSync(path.join(stagingRoot, relativePath)).mode & 0o777,
     });
-    const { dev, ino } = fs.lstatSync(temporaryPath);
-    return { relativePath, temporaryPath, dev, ino };
+    return { relativePath, temporaryPath, ...directoryIdentity(temporaryPath) };
   });
 }
 
@@ -1023,11 +1048,11 @@ function assertFreshDirectoryAncestors(
             directory => directory.relativePath === relative,
           )!;
     const candidate = path.join(root, relative);
-    const stat = fs.lstatSync(candidate);
+    const stat = fs.lstatSync(candidate, { bigint: true });
     if (
       !stat.isDirectory() ||
       stat.isSymbolicLink() ||
-      !sameIdentity(stat, expected)
+      !matchesDirectory(stat, expected)
     )
       throw new WorkspaceTransactionConflictError(
         `Fresh transaction parent changed; preserved at ${candidate}`,
@@ -1042,13 +1067,16 @@ function publishFreshDirectory(
 ): void {
   const target = path.join(root, directory.relativePath);
   assertFreshDirectoryAncestors(root, receipt, directory.relativePath);
-  const staged = fs.lstatSync(directory.temporaryPath);
+  const staged = fs.lstatSync(directory.temporaryPath, { bigint: true });
   const stagingRoot = path.dirname(directory.temporaryPath);
   if (
     !staged.isDirectory() ||
     staged.isSymbolicLink() ||
-    !sameIdentity(staged, directory) ||
-    !sameIdentity(fs.lstatSync(stagingRoot), receipt.stagingIdentity)
+    !matchesDirectory(staged, directory) ||
+    !matchesDirectory(
+      fs.lstatSync(stagingRoot, { bigint: true }),
+      receipt.stagingIdentity,
+    )
   )
     throw new WorkspaceTransactionConflictError(
       `Fresh transaction staged directory changed: ${directory.temporaryPath}`,
@@ -1060,11 +1088,11 @@ function publishFreshDirectory(
   fs.renameSync(directory.temporaryPath, target);
   try {
     assertFreshDirectoryAncestors(root, receipt, directory.relativePath);
-    const published = fs.lstatSync(target);
+    const published = fs.lstatSync(target, { bigint: true });
     if (
       !published.isDirectory() ||
       published.isSymbolicLink() ||
-      !sameIdentity(published, directory)
+      !matchesDirectory(published, directory)
     )
       throw new WorkspaceTransactionConflictError(
         `Fresh transaction directory changed; preserved at ${target}`,
@@ -1100,9 +1128,9 @@ function validateFreshDirectories(
       path.join(root, directory.relativePath),
       directory.temporaryPath,
     ]) {
-      let stat: fs.Stats;
+      let stat: fs.BigIntStats;
       try {
-        stat = fs.lstatSync(candidate);
+        stat = fs.lstatSync(candidate, { bigint: true });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
         throw error;
@@ -1110,7 +1138,7 @@ function validateFreshDirectories(
       if (
         !stat.isDirectory() ||
         stat.isSymbolicLink() ||
-        !sameIdentity(stat, directory)
+        !matchesDirectory(stat, directory)
       )
         throw new WorkspaceTransactionConflictError(
           `Fresh transaction directory changed; preserved at ${candidate}`,
@@ -1136,9 +1164,9 @@ function removeFreshDirectories(
 ): void {
   for (const directory of [...directories].reverse()) {
     const target = path.join(root, directory.relativePath);
-    let stat: fs.Stats;
+    let stat: fs.BigIntStats;
     try {
-      stat = fs.lstatSync(target);
+      stat = fs.lstatSync(target, { bigint: true });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
       throw error;
@@ -1146,7 +1174,7 @@ function removeFreshDirectories(
     if (
       !stat.isDirectory() ||
       stat.isSymbolicLink() ||
-      !sameIdentity(stat, directory)
+      !matchesDirectory(stat, directory)
     )
       throw new WorkspaceTransactionConflictError(
         `Fresh transaction directory changed; preserved at ${target}`,
@@ -1376,7 +1404,7 @@ export function runWorkspaceTransaction<T>(
   }
   if (options.mode !== 'preview') recoverWorkspaceTransactions(workspaceRoot);
   const stagingRoot = createTemporarySibling(workspaceRoot);
-  const stagingIdentity = fs.lstatSync(stagingRoot);
+  const stagingIdentity = directoryIdentity(stagingRoot);
   const cleanup = () => {
     // A failed rollback retains both the durable receipt and its owned stage.
     if (!fs.existsSync(`${stagingRoot}${receiptSuffix}`))
@@ -1565,7 +1593,7 @@ export function runFreshWorkspaceTransaction<T>(
   recoverFreshWorkspaceTransactions(workspaceRoot);
   const target = inspectFreshTarget(workspaceRoot);
   const stagingRoot = createTemporarySibling(workspaceRoot);
-  const stagingIdentity = fs.lstatSync(stagingRoot);
+  const stagingIdentity = directoryIdentity(stagingRoot);
   fs.chmodSync(stagingRoot, target.mode);
   const cleanup = () => {
     if (!fs.existsSync(`${stagingRoot}${receiptSuffix}`)) {
