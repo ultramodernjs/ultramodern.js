@@ -457,7 +457,7 @@ test('Redact reconstruction carries the reviewed marker and grandfathers only th
       fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8'),
     );
     assert.equal(manifest.name, '@bleedingdev/tanstack-redact');
-    assert.equal(manifest.version, '0.3.2');
+    assert.equal(manifest.version, '0.3.3');
     assert.equal(manifest.license, 'MIT');
     assert.equal(
       fs

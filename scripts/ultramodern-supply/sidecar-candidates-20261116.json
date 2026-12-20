@@ -14,7 +14,7 @@
     "license": "MIT",
     "artifacts": ["*"],
     "patch": {
-      "path": "patches/@tanstack__redact@0.3.1-streamed-resources.patch",
+      "path": "patches/@tanstack__redact@0.3.1.patch",
       "sha256": "66a6dc21e24d395b976b6fb5616517a5a738baad2a2905eacae894f7ff9e1d80"
     },
     "manifestChanges": {},
