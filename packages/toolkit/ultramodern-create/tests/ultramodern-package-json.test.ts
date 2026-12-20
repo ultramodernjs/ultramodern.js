@@ -244,9 +244,18 @@ test('generated React roots provide canonical framework peers and their pinned r
       'utf8',
     ),
   );
+  const redact = JSON.parse(
+    fs.readFileSync(
+      path.resolve(
+        __dirname,
+        '../../../../scripts/ultramodern-supply/sidecars.json',
+      ),
+      'utf8',
+    ),
+  ).find((recipe: { id: string }) => recipe.id === 'tanstack-redact');
   assert.equal(
     tools.dependencies['@tanstack/redact'],
-    'npm:@bleedingdev/tanstack-redact@0.3.3',
+    `npm:${redact.fork.name}@${redact.fork.version}`,
   );
   assert.equal(
     tools.peerDependencies.typescript,
