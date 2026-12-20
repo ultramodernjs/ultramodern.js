@@ -246,7 +246,7 @@ test('generated React roots provide canonical framework peers and their pinned r
   );
   assert.equal(
     tools.dependencies['@tanstack/redact'],
-    'npm:@bleedingdev/tanstack-redact@0.3.2',
+    'npm:@bleedingdev/tanstack-redact@0.3.3',
   );
   assert.equal(
     tools.peerDependencies.typescript,

@@ -258,7 +258,7 @@ describe('native Redact integration without the external wrapper', () => {
       manifest,
       JSON.stringify({
         name: '@bleedingdev/tanstack-redact',
-        version: '0.3.2',
+        version: '0.3.3',
         exports: './dist/index.js',
       }),
     );
@@ -277,7 +277,7 @@ describe('native Redact integration without the external wrapper', () => {
         manifest,
         JSON.stringify({
           name: '@bleedingdev/tanstack-redact',
-          version: '0.3.2',
+          version: '0.3.3',
           exports: './dist/dom/runtime.js',
         }),
       );
