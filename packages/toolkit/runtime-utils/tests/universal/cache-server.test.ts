@@ -162,6 +162,97 @@ describe('cache function', () => {
     consoleSpy.mockRestore();
   });
 
+  describe('concurrent callers of a missing entry', () => {
+    const createSource = () => {
+      const pending: Array<{
+        resolve: (value: unknown) => void;
+        reject: (error: Error) => void;
+      }> = [];
+      const source = rs.fn(
+        (_id: string) =>
+          new Promise<any>((resolve, reject) => {
+            pending.push({ resolve, reject });
+          }),
+      );
+      const waitForCalls = (count: number) =>
+        rs.waitFor(() => expect(source).toHaveBeenCalledTimes(count));
+      return { source, pending, waitForCalls };
+    };
+
+    beforeEach(() => {
+      rs.useRealTimers();
+    });
+
+    it('should share one execution per key', async () => {
+      const { source, pending, waitForCalls } = createSource();
+      const onCache = rs.fn();
+      const cachedFn = cache(source, { maxAge: CacheTime.MINUTE, onCache });
+
+      const callers = Array.from({ length: 100 }, () => cachedFn('a'));
+      const other = cachedFn('b');
+      await waitForCalls(2);
+      pending[0].resolve('data a');
+      pending[1].resolve('data b');
+
+      expect(new Set(await Promise.all(callers))).toEqual(new Set(['data a']));
+      expect(await other).toBe('data b');
+      expect(source).toHaveBeenCalledTimes(2);
+      expect(onCache).toHaveBeenCalledTimes(101);
+    });
+
+    it('should not share a result that must not be cached', async () => {
+      let calls = 0;
+      const source = rs.fn(async () => {
+        const id = ++calls;
+        await new Promise(resolve => setTimeout(resolve, 5));
+        return id;
+      });
+      const cachedFn = cache(source, { unstable_shouldCache: () => false });
+
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => cachedFn()),
+      );
+      expect(new Set(results).size).toBe(5);
+    });
+
+    it('should not join an execution that started before revalidateTag', async () => {
+      const { source, pending, waitForCalls } = createSource();
+      const cachedFn = cache(source, { tag: 'post' });
+
+      const before = cachedFn('a');
+      await waitForCalls(1);
+      await revalidateTag('post');
+      const after = cachedFn('a');
+      await waitForCalls(2);
+      pending[0].resolve('old');
+      pending[1].resolve('new');
+
+      expect(await before).toBe('old');
+      expect(await after).toBe('new');
+    });
+
+    it('should let waiting callers try themselves when the execution fails', async () => {
+      const consoleSpy = rs.spyOn(console, 'warn').mockImplementation(() => {});
+      let calls = 0;
+      const source = rs.fn(async () => {
+        const failed = ++calls === 1;
+        await new Promise(resolve => setTimeout(resolve, 5));
+        if (failed) {
+          throw new Error('timeout');
+        }
+        return 'data';
+      });
+      const cachedFn = cache(source, { maxAge: CacheTime.MINUTE });
+
+      expect(await Promise.all([cachedFn(), cachedFn()])).toEqual([
+        'data',
+        'data',
+      ]);
+      expect(await cachedFn()).toBe('data');
+      consoleSpy.mockRestore();
+    });
+  });
+
   describe('server-side caching', () => {
     it('should cache within request lifecycle when no options provided', async () => {
       const mockFn = rs.fn().mockResolvedValue('test data');

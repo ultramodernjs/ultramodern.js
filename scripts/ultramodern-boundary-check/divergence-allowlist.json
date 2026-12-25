@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1639,
-  "totalHunks": 5376,
-  "totalChangedLines": 126925,
+  "totalHunks": 5386,
+  "totalChangedLines": 127089,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -6435,8 +6435,8 @@
     },
     {
       "file": "packages/toolkit/runtime-utils/src/universal/cache.ts",
-      "hunks": 1,
-      "changedLines": 2
+      "hunks": 10,
+      "changedLines": 75
     },
     {
       "file": "packages/toolkit/runtime-utils/src/universal/request.ts",
@@ -6480,8 +6480,8 @@
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts",
-      "hunks": 16,
-      "changedLines": 32
+      "hunks": 17,
+      "changedLines": 123
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/request.test.ts",

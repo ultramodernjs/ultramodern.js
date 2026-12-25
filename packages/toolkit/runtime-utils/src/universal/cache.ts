@@ -164,6 +164,14 @@ const CACHE_PREFIX = 'modernjs_cache:';
 
 const ongoingRevalidations = new Map<string, Promise<any>>();
 
+interface PendingMiss {
+  tags: string[];
+  result: Promise<{ data: any; shouldCache: boolean }>;
+}
+
+// One execution per key that is missing or expired, however many callers wait.
+const pendingMisses = new Map<string, PendingMiss>();
+
 let storage: Container | undefined;
 let cacheConfig: CacheConfig = {
   maxSize: CacheSize.GB,
@@ -390,17 +398,43 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
           missReason = 1; // cache-disabled
         }
 
-        const data = await fn(...args);
+        const onMiss = (data: any) => {
+          onCache?.({
+            status: 'miss',
+            key: finalKey,
+            params: args,
+            result: data,
+            reason: missReason,
+          });
+          return data;
+        };
 
-        if (!shouldDisableCaching) {
-          let shouldCache = true;
-          if (unstable_shouldCache) {
-            shouldCache = await unstable_shouldCache({
-              params: args,
-              result: data,
-            });
+        if (shouldDisableCaching) {
+          return onMiss(await fn(...args));
+        }
+
+        const pending = pendingMisses.get(storageKey);
+        if (pending) {
+          const { data, shouldCache } = await pending.result;
+          // A result that must not be cached belongs to its own caller only.
+          if (shouldCache) {
+            return onMiss(data);
           }
+        }
 
+        const miss: PendingMiss = {
+          tags,
+          result: (async () => {
+            const data = await fn(...args);
+            const shouldCache = unstable_shouldCache
+              ? await unstable_shouldCache({ params: args, result: data })
+              : true;
+            return { data, shouldCache };
+          })(),
+        };
+        pendingMisses.set(storageKey, miss);
+        try {
+          const { data, shouldCache } = await miss.result;
           if (shouldCache) {
             await setCacheItem(
               currentStorage,
@@ -411,17 +445,12 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
               revalidate,
             );
           }
+          return onMiss(data);
+        } finally {
+          if (pendingMisses.get(storageKey) === miss) {
+            pendingMisses.delete(storageKey);
+          }
         }
-
-        onCache?.({
-          status: 'miss',
-          key: finalKey,
-          params: args,
-          result: data,
-          reason: missReason,
-        });
-
-        return data;
       } catch (error) {
         console.warn(
           'Cache operation failed, falling back to direct execution:',
@@ -530,6 +559,13 @@ export function withRequestCache<
 }
 
 export async function revalidateTag(tag: string): Promise<void> {
+  // Later callers must not get a result that was requested before this call.
+  for (const [storageKey, { tags }] of pendingMisses) {
+    if (tags.includes(tag)) {
+      pendingMisses.delete(storageKey);
+    }
+  }
+
   const currentStorage = getStorage();
   const tagStoreKey = `${TAG_PREFIX}${tag}`;
 
@@ -573,4 +609,5 @@ export async function clearStore(): Promise<void> {
   await currentStorage.clear();
   storage = undefined;
   ongoingRevalidations.clear();
+  pendingMisses.clear();
 }
