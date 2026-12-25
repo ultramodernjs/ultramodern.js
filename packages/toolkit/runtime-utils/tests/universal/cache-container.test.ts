@@ -211,11 +211,76 @@ describe('Custom Container Integration', () => {
       expect(mockFn1).toHaveBeenCalledTimes(3);
       expect(mockFn2).toHaveBeenCalledTimes(2);
 
-      const operations = redisContainer.getOperations();
-      expect(operations.some(op => op.startsWith('delete:tag:shared'))).toBe(
-        true,
+      // One write per revalidation, none per cached entry.
+      const tagWrites = redisContainer
+        .getOperations()
+        .filter(op => op.startsWith('set:tag:'));
+      expect(tagWrites).toHaveLength(2);
+    });
+
+    const createAsyncContainer = () => {
+      const values = new Map<string, any>();
+      const later = <T>(run: () => T) =>
+        new Promise<T>(resolve => setTimeout(() => resolve(run()), 1));
+      return {
+        get: (key: string) => later(() => values.get(key)),
+        set: (key: string, value: any) => later(() => values.set(key, value)),
+        has: (key: string) => later(() => values.has(key)),
+        delete: (key: string) => later(() => values.delete(key)),
+        clear: async () => values.clear(),
+      };
+    };
+
+    it('should revalidate entries that were written concurrently', async () => {
+      rs.useRealTimers();
+      configureCache({ container: createAsyncContainer() });
+      let version = 1;
+      const cachedFn = cache(async (id: number) => `${id}-v${version}`, {
+        tag: 'products',
+      });
+      const ids = Array.from({ length: 50 }, (_, id) => id);
+      await Promise.all(ids.map(id => cachedFn(id)));
+
+      version = 2;
+      await revalidateTag('products');
+
+      expect(await Promise.all(ids.map(id => cachedFn(id)))).toEqual(
+        ids.map(id => `${id}-v2`),
       );
-      expect(operations.some(op => op.startsWith('delete:tag:fn1'))).toBe(true);
+    });
+
+    it('should not keep a result that was requested before the revalidation', async () => {
+      rs.useRealTimers();
+      configureCache({ container: createAsyncContainer() });
+      let version = 1;
+      const cachedFn = cache(
+        async () => {
+          const data = `v${version}`;
+          await new Promise(resolve => setTimeout(resolve, 20));
+          return data;
+        },
+        { tag: 'products' },
+      );
+
+      const slow = cachedFn();
+      await new Promise(resolve => setTimeout(resolve, 10));
+      version = 2;
+      await revalidateTag('products');
+
+      expect(await slow).toBe('v1');
+      expect(await cachedFn()).toBe('v2');
+    });
+
+    it('should honour the tags of the function that wrote a shared key', async () => {
+      configureCache({ container: new RedisContainer() });
+      const customKey = () => 'shared-key';
+      const writer = cache(async () => 'written', { tag: 'writer', customKey });
+      const reader = cache(async () => 'read', { tag: 'reader', customKey });
+
+      await writer();
+      expect(await reader()).toBe('written');
+      await revalidateTag('writer');
+      expect(await reader()).toBe('read');
     });
   });
 

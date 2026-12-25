@@ -39,6 +39,7 @@ export default {
         'tests/router/ssrPreload.test.ts',
         'tests/router/tanstackTypes.test.ts',
         'tests/router/routeTree.test.ts',
+        'tests/router/serverRouteTree.test.ts',
       ],
     }),
     withTestPreset({

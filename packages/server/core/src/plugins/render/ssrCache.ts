@@ -36,15 +36,15 @@ const NO_SSR_CACHE = /<meta\s+[^>]*name=["']no-ssr-cache["'][^>]*>/i;
 
 export type CacheStatus = 'hit' | 'stale' | 'expired' | 'miss';
 
-async function processCache({
-  request,
-  key,
-  requestHandler,
-  requestHandlerOptions,
-  ttl,
-  container,
-  cacheStatus,
-}: {
+/**
+ * What a render left for the visitors waiting for it:
+ * - `stored`: the page is in the cache;
+ * - `private`: this page must not be shared, everybody renders their own;
+ * - `aborted`: its own visitor left, somebody else has to render.
+ */
+type RenderOutcome = 'stored' | 'private' | 'aborted';
+
+interface ProcessCacheOptions {
   request: Request;
   key: string;
   requestHandler: RequestHandler;
@@ -52,7 +52,20 @@ async function processCache({
   ttl: number;
   container: Container;
   cacheStatus?: CacheStatus;
-}) {
+}
+
+async function processCache(
+  {
+    request,
+    key,
+    requestHandler,
+    requestHandlerOptions,
+    ttl,
+    container,
+    cacheStatus,
+  }: ProcessCacheOptions,
+  onSettled: (outcome: RenderOutcome) => void,
+) {
   const response = await requestHandler(request, requestHandlerOptions);
   const { onError } = requestHandlerOptions;
   const deleteCache = async () => {
@@ -66,6 +79,7 @@ async function processCache({
   if (!isCacheableResponse(response) || !response.body) {
     // A refresh can change a previously public response into a private one.
     await deleteCache();
+    onSettled('private');
     return response;
   }
   const headers = Object.fromEntries(response.headers);
@@ -96,18 +110,20 @@ async function processCache({
     if (request.signal.aborted) onAbort();
 
     const pumping = (async () => {
+      let outcome: RenderOutcome = 'private';
       try {
         for (;;) {
           const { done, value } = await reader.read();
           if (cancelled) return;
           if (done) break;
           html += decoder.decode(value, { stream: true });
-          await writer.write(value);
+          // Other visitors wait for this page: do not render it at the speed of
+          // the first visitor's connection. `writer.closed` reports failures.
+          writer.write(value).catch(() => {});
         }
         html += decoder.decode();
         // Finish the response without waiting for the cache backend.
-        await writer.close();
-        if (cancelled) return;
+        writer.close().catch(() => {});
         if (ZERO_RENDER_LEVEL.test(html) || NO_SSR_CACHE.test(html)) {
           await deleteCache();
           return;
@@ -119,6 +135,7 @@ async function processCache({
         };
         try {
           await container.set(key, JSON.stringify(cache), { ttl });
+          outcome = 'stored';
         } catch (error) {
           (onError || console.error)('[render-cache] set cache failed');
         }
@@ -133,6 +150,7 @@ async function processCache({
         }
       } finally {
         request.signal.removeEventListener('abort', onAbort);
+        onSettled(cancelled ? 'aborted' : outcome);
       }
     })();
     void pumping.catch(() => {});
@@ -145,7 +163,72 @@ async function processCache({
     });
   }
 
+  onSettled('private');
   return response;
+}
+
+/** Waiting longer than this for another visitor's render is worse than rendering. */
+const MAX_RENDER_WAIT = 5_000;
+
+const pendingRenders = new WeakMap<
+  Container,
+  Map<string, Promise<RenderOutcome>>
+>();
+
+// Pages that turned out private: waiting for each other would only delay them.
+const privatePages = createMemoryStorage<number>('__ssr__private');
+
+const getPendingRenders = (container: Container) => {
+  let renders = pendingRenders.get(container);
+  if (!renders) {
+    renders = new Map();
+    pendingRenders.set(container, renders);
+  }
+  return renders;
+};
+
+/** Render a page and let `getCacheResult` find the render while it is running. */
+async function renderToCache(options: ProcessCacheOptions) {
+  const { container, key, request, ttl } = options;
+  const renders = getPendingRenders(container);
+  let settle!: (outcome: RenderOutcome) => void;
+  const render = new Promise<RenderOutcome>(resolve => {
+    settle = resolve;
+  });
+  renders.set(key, render);
+  const onSettled = (outcome: RenderOutcome) => {
+    if (renders.get(key) === render) {
+      renders.delete(key);
+    }
+    if (outcome === 'private') {
+      void privatePages.set(key, Date.now() + ttl);
+    }
+    settle(outcome);
+  };
+
+  try {
+    return await processCache(options, onSettled);
+  } catch (error) {
+    onSettled(request.signal.aborted ? 'aborted' : 'private');
+    throw error;
+  }
+}
+
+async function waitForRender(
+  render: Promise<RenderOutcome>,
+  timeout: number,
+): Promise<RenderOutcome | 'timeout'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      render,
+      new Promise<'timeout'>(resolve => {
+        timer = setTimeout(resolve, timeout, 'timeout');
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const CACHE_NAMESPACE = '__ssr__cache';
@@ -273,86 +356,93 @@ export async function getCacheResult(
   // Isolate entries written before response privacy checks, including custom stores.
   const key = `${CACHE_NAMESPACE}:v2:${computedKey(request, cacheControl)}`;
 
-  let value: string | undefined;
-  try {
-    value = await container.get(key);
-  } catch {
-    if (onError) {
-      onError('[render-cache] get cache failed');
-    } else {
-      console.error('[render-cache] get cache failed');
-    }
-    value = undefined;
-  }
   const { maxAge, staleWhileRevalidate } = cacheControl;
   const ttl = maxAge + staleWhileRevalidate;
+  const renders = getPendingRenders(container);
+  const renderOptions = {
+    key,
+    request,
+    requestHandler,
+    requestHandlerOptions,
+    ttl,
+    container,
+  };
+  const waitUntil = performance.now() + MAX_RENDER_WAIT;
 
-  if (value) {
-    // has cache
-    const cache: CacheStruct = JSON.parse(value);
-    const interval = Date.now() - cache.cursor;
-
-    if (interval <= maxAge) {
-      // the cache is validate
-      const cacheStatus: CacheStatus = 'hit';
-      return new Response(cache.val, {
-        headers: {
-          ...cache.headers,
-          [X_RENDER_CACHE]: cacheStatus,
-        },
-      });
-    } else if (interval <= staleWhileRevalidate + maxAge) {
-      // the cache is stale while revalidate
-
-      // we shouldn't await this promise.
-      void processCache({
-        key,
-        request,
-        requestHandler,
-        requestHandlerOptions,
-        ttl,
-        container,
-      })
-        .then(async response => {
-          // Consume the response so the cache can finish writing the stream.
-          await response.text();
-        })
-        .catch(error => {
-          try {
-            (onError || console.error)('[render-cache] revalidation failed');
-          } catch {
-            // Error reporting must not reject an unawaited background task.
-          }
-        });
-
-      const cacheStatus: CacheStatus = 'stale';
-      return new Response(cache.val, {
-        headers: {
-          ...cache.headers,
-          [X_RENDER_CACHE]: cacheStatus,
-        },
-      });
-    } else {
-      // the cache is invalidate
-      return processCache({
-        key,
-        request,
-        requestHandler,
-        requestHandlerOptions,
-        ttl,
-        container,
-        cacheStatus: 'expired',
-      });
+  for (;;) {
+    let value: string | undefined;
+    try {
+      value = await container.get(key);
+    } catch {
+      if (onError) {
+        onError('[render-cache] get cache failed');
+      } else {
+        console.error('[render-cache] get cache failed');
+      }
+      value = undefined;
     }
-  } else {
-    return processCache({
-      key,
-      request,
-      requestHandler,
-      requestHandlerOptions,
-      ttl,
-      container,
-      cacheStatus: 'miss',
+
+    if (value) {
+      // has cache
+      const cache: CacheStruct = JSON.parse(value);
+      const interval = Date.now() - cache.cursor;
+
+      if (interval <= maxAge) {
+        // the cache is validate
+        const cacheStatus: CacheStatus = 'hit';
+        return new Response(cache.val, {
+          headers: {
+            ...cache.headers,
+            [X_RENDER_CACHE]: cacheStatus,
+          },
+        });
+      } else if (interval <= staleWhileRevalidate + maxAge) {
+        // the cache is stale while revalidate, by one request at a time
+        if (!renders.has(key)) {
+          // we shouldn't await this promise.
+          void renderToCache(renderOptions)
+            .then(async response => {
+              // Consume the response so the cache can finish writing the stream.
+              await response.text();
+            })
+            .catch(error => {
+              try {
+                (onError || console.error)(
+                  '[render-cache] revalidation failed',
+                );
+              } catch {
+                // Error reporting must not reject an unawaited background task.
+              }
+            });
+        }
+
+        const cacheStatus: CacheStatus = 'stale';
+        return new Response(cache.val, {
+          headers: {
+            ...cache.headers,
+            [X_RENDER_CACHE]: cacheStatus,
+          },
+        });
+      }
+    }
+
+    // The cache is missing or invalid. Wait for a render that is already
+    // filling it, then look again.
+    const render = renders.get(key);
+    const timeout = waitUntil - performance.now();
+    if (render && timeout > 0) {
+      const privateUntil = (await privatePages.get(key)) ?? 0;
+      if (privateUntil <= Date.now()) {
+        const outcome = await waitForRender(render, timeout);
+        if (outcome === 'stored' || outcome === 'aborted') {
+          continue;
+        }
+      }
+    }
+
+    return renderToCache({
+      ...renderOptions,
+      cacheStatus: value ? 'expired' : 'miss',
     });
   }
 }

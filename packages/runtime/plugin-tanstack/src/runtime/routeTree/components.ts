@@ -76,7 +76,11 @@ function createServerLazyImportComponent(
       return createElement(resolvedComponent, props);
     }
 
-    pendingLoad ||= load();
+    // The component may be shared by all requests: let the next one try again.
+    pendingLoad ||= load().catch(error => {
+      pendingLoad = undefined;
+      throw error;
+    });
     throw pendingLoad;
   };
   Component.load = load;

@@ -153,8 +153,11 @@ interface CacheConfig {
 interface CacheItem<T> {
   data: T;
   timestamp: number;
-  tags?: string[];
+  /** The token of each tag when the data was requested. */
+  tags?: TagTokens;
 }
+
+type TagTokens = Record<string, string>;
 
 const isServer = typeof window === 'undefined';
 const requestCacheMap = new WeakMap<Request, Map<any, any>>();
@@ -319,8 +322,20 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
           }
         }
 
+        let tagTokens: TagTokens = {};
         if (!shouldDisableCaching) {
-          const cached = await currentStorage.get(storageKey);
+          // Tokens are read before the function runs, so that a tag which is
+          // revalidated meanwhile also invalidates its result.
+          const [stored, currentTokens] = await Promise.all([
+            currentStorage.get(storageKey),
+            getTagTokens(currentStorage, tags),
+          ]);
+          tagTokens = currentTokens;
+          const cached =
+            stored &&
+            (await hasCurrentTags(currentStorage, stored, currentTokens))
+              ? stored
+              : undefined;
           if (cached) {
             try {
               const cacheItem = cached as CacheItem<any>;
@@ -362,7 +377,7 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
                           currentStorage,
                           storageKey,
                           newData,
-                          tags,
+                          tagTokens,
                           maxAge,
                           revalidate,
                         );
@@ -440,7 +455,7 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
               currentStorage,
               storageKey,
               data,
-              tags,
+              tagTokens,
               maxAge,
               revalidate,
             );
@@ -487,62 +502,58 @@ async function setCacheItem(
   storage: Container,
   storageKey: string,
   data: any,
-  tags: string[],
+  tags: TagTokens,
   maxAge: number,
   revalidate: number,
 ): Promise<void> {
   const newItem: CacheItem<any> = {
     data,
     timestamp: Date.now(),
-    tags: tags.length > 0 ? tags : undefined,
+    tags: Object.keys(tags).length > 0 ? tags : undefined,
   };
 
   const ttl = (maxAge + revalidate) / 1000;
   await storage.set(storageKey, newItem, {
     ttl: ttl > 0 ? ttl : undefined,
   });
-
-  await updateTagRelationships(storage, storageKey, tags);
 }
 
-async function updateTagRelationships(
-  storage: Container,
-  storageKey: string,
-  tags: string[],
-): Promise<void> {
-  for (const tag of tags) {
-    const tagStoreKey = `${TAG_PREFIX}${tag}`;
-    const keyList = await storage.get(tagStoreKey);
-    const keyArray: string[] = keyList || [];
-    if (!keyArray.includes(storageKey)) {
-      keyArray.push(storageKey);
-    }
-    await storage.set(tagStoreKey, keyArray);
-  }
+// A tag is one small value, however many entries carry it. Keeping a list of
+// keys per tag instead made every write rewrite the list, and concurrent writes
+// to an asynchronous container lost keys, which then survived `revalidateTag`.
+const NEVER_REVALIDATED = '';
+
+async function getTagToken(storage: Container, tag: string): Promise<string> {
+  const token = await storage.get(`${TAG_PREFIX}${tag}`);
+  return typeof token === 'string' ? token : NEVER_REVALIDATED;
 }
 
-async function removeKeyFromTags(
+async function getTagTokens(
   storage: Container,
-  storageKey: string,
   tags: string[],
-): Promise<void> {
-  for (const tag of tags) {
-    const tagStoreKey = `${TAG_PREFIX}${tag}`;
-    const keyList = await storage.get(tagStoreKey);
-    if (keyList) {
-      try {
-        const keyArray: string[] = Array.isArray(keyList) ? keyList : [];
-        const updatedKeyList = keyArray.filter(key => key !== storageKey);
-        if (updatedKeyList.length > 0) {
-          await storage.set(tagStoreKey, updatedKeyList);
-        } else {
-          await storage.delete(tagStoreKey);
-        }
-      } catch (error) {
-        console.warn(`Failed to process tag key list for tag ${tag}:`, error);
-      }
+): Promise<TagTokens> {
+  return Object.fromEntries(
+    await Promise.all(
+      tags.map(async tag => [tag, await getTagToken(storage, tag)] as const),
+    ),
+  );
+}
+
+async function hasCurrentTags(
+  storage: Container,
+  item: CacheItem<any>,
+  currentTokens: TagTokens,
+): Promise<boolean> {
+  for (const [tag, token] of Object.entries(item.tags ?? {})) {
+    // Functions that share a custom key may have different tags.
+    const current = Object.hasOwn(currentTokens, tag)
+      ? currentTokens[tag]
+      : await getTagToken(storage, tag);
+    if (current !== token) {
+      return false;
     }
   }
+  return true;
 }
 
 export function withRequestCache<
@@ -566,42 +577,10 @@ export async function revalidateTag(tag: string): Promise<void> {
     }
   }
 
-  const currentStorage = getStorage();
-  const tagStoreKey = `${TAG_PREFIX}${tag}`;
-
-  const keyList = await currentStorage.get(tagStoreKey);
-  if (keyList) {
-    try {
-      const keyArray: string[] = Array.isArray(keyList) ? keyList : [];
-      // For each cache key, we need to:
-      // 1. Get the cache item to find its associated tags
-      // 2. Remove this key from all other tag relationships
-      // 3. Delete the cache item itself
-      for (const cacheKey of keyArray) {
-        const cached = await currentStorage.get(cacheKey);
-        if (cached) {
-          try {
-            const cacheItem = cached as CacheItem<any>;
-            if (cacheItem.tags) {
-              const otherTags = cacheItem.tags.filter(t => t !== tag);
-              await removeKeyFromTags(currentStorage, cacheKey, otherTags);
-            }
-          } catch (error) {
-            console.warn(
-              'Failed to parse cached data while revalidating:',
-              error,
-            );
-          }
-        }
-
-        await currentStorage.delete(cacheKey);
-      }
-
-      await currentStorage.delete(tagStoreKey);
-    } catch (error) {
-      console.warn('Failed to process tag key list:', error);
-    }
-  }
+  await getStorage().set(
+    `${TAG_PREFIX}${tag}`,
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+  );
 }
 
 export async function clearStore(): Promise<void> {

@@ -83,5 +83,7 @@ export type TanstackRootRouteOptions = Record<string, unknown>;
 export type ModernTanstackRootRoute = TanstackRootRoute;
 
 export type RouteTreeOptions = {
+  /** The tree serves many requests, so it must not remember any of them. */
+  shared?: boolean;
   rscPayloadRouter?: boolean;
 };

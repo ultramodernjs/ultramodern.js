@@ -67,6 +67,7 @@ export function createSyncHook<
 
   return {
     tap,
+    hasTaps: () => callbacks.length > 0,
     call,
   };
 }

@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1640,
-  "totalHunks": 5388,
-  "totalChangedLines": 127174,
+  "totalFiles": 1647,
+  "totalHunks": 5422,
+  "totalChangedLines": 128202,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -450,13 +450,18 @@
     },
     {
       "file": "packages/cli/plugin-data-loader/src/cli/createRequest.ts",
-      "hunks": 2,
-      "changedLines": 19
+      "hunks": 6,
+      "changedLines": 56
     },
     {
       "file": "packages/cli/plugin-data-loader/src/cli/loader.ts",
       "hunks": 9,
       "changedLines": 49
+    },
+    {
+      "file": "packages/cli/plugin-data-loader/src/common/constants.ts",
+      "hunks": 1,
+      "changedLines": 5
     },
     {
       "file": "packages/cli/plugin-data-loader/src/runtime/errors.ts",
@@ -465,8 +470,8 @@
     },
     {
       "file": "packages/cli/plugin-data-loader/src/runtime/index.ts",
-      "hunks": 13,
-      "changedLines": 105
+      "hunks": 15,
+      "changedLines": 133
     },
     {
       "file": "packages/cli/plugin-data-loader/src/runtime/response.ts",
@@ -487,6 +492,11 @@
       "file": "packages/cli/plugin-data-loader/tests/fixtures/loader/loader.ts",
       "hunks": 1,
       "changedLines": 1
+    },
+    {
+      "file": "packages/cli/plugin-data-loader/tests/prefetch.test.ts",
+      "hunks": 1,
+      "changedLines": 132
     },
     {
       "file": "packages/cli/plugin-data-loader/tests/routeIdResolver.test.ts",
@@ -1311,7 +1321,7 @@
     {
       "file": "packages/document/docs/en/guides/basic-features/routes/routes.mdx",
       "hunks": 13,
-      "changedLines": 58
+      "changedLines": 60
     },
     {
       "file": "packages/document/docs/en/guides/basic-features/static-assets/svg-assets.mdx",
@@ -2141,7 +2151,7 @@
     {
       "file": "packages/document/docs/zh/guides/basic-features/routes/routes.mdx",
       "hunks": 13,
-      "changedLines": 58
+      "changedLines": 60
     },
     {
       "file": "packages/document/docs/zh/guides/basic-features/static-assets/svg-assets.mdx",
@@ -3455,8 +3465,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/PrefetchLink.tsx",
-      "hunks": 40,
-      "changedLines": 252
+      "hunks": 43,
+      "changedLines": 260
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/redirect.ts",
@@ -3641,7 +3651,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/router/prefetch.test.tsx",
       "hunks": 25,
-      "changedLines": 640
+      "changedLines": 664
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/provider-realm-isolation.test.ts",
@@ -4236,12 +4246,17 @@
     {
       "file": "packages/server/core/src/adapters/node/plugins/static.ts",
       "hunks": 22,
-      "changedLines": 357
+      "changedLines": 370
     },
     {
       "file": "packages/server/core/src/adapters/node/plugins/staticCache.ts",
       "hunks": 1,
       "changedLines": 128
+    },
+    {
+      "file": "packages/server/core/src/adapters/node/plugins/staticRange.ts",
+      "hunks": 1,
+      "changedLines": 64
     },
     {
       "file": "packages/server/core/src/context.ts",
@@ -4320,8 +4335,8 @@
     },
     {
       "file": "packages/server/core/src/plugins/render/ssrCache.ts",
-      "hunks": 19,
-      "changedLines": 178
+      "hunks": 20,
+      "changedLines": 404
     },
     {
       "file": "packages/server/core/src/plugins/render/ssrRender.ts",
@@ -4459,6 +4474,11 @@
       "changedLines": 292
     },
     {
+      "file": "packages/server/core/tests/adapters/staticRange.test.ts",
+      "hunks": 1,
+      "changedLines": 107
+    },
+    {
       "file": "packages/server/core/tests/adapters/utils.test.ts",
       "hunks": 1,
       "changedLines": 103
@@ -4527,6 +4547,11 @@
       "file": "packages/server/core/tests/plugins/ssrCachePrivacy.test.ts",
       "hunks": 1,
       "changedLines": 294
+    },
+    {
+      "file": "packages/server/core/tests/plugins/ssrCacheSharing.test.ts",
+      "hunks": 1,
+      "changedLines": 177
     },
     {
       "file": "packages/server/core/tests/plugins/staticAssetResponder.test.ts",
@@ -6219,6 +6244,11 @@
       "changedLines": 2
     },
     {
+      "file": "packages/toolkit/plugin/src/hooks.ts",
+      "hunks": 1,
+      "changedLines": 1
+    },
+    {
       "file": "packages/toolkit/plugin/src/index.ts",
       "hunks": 11,
       "changedLines": 66
@@ -6287,6 +6317,11 @@
       "file": "packages/toolkit/plugin/src/types/cli/index.ts",
       "hunks": 2,
       "changedLines": 8
+    },
+    {
+      "file": "packages/toolkit/plugin/src/types/hooks.ts",
+      "hunks": 1,
+      "changedLines": 2
     },
     {
       "file": "packages/toolkit/plugin/src/types/index.ts",
@@ -6440,8 +6475,8 @@
     },
     {
       "file": "packages/toolkit/runtime-utils/src/universal/cache.ts",
-      "hunks": 10,
-      "changedLines": 75
+      "hunks": 25,
+      "changedLines": 202
     },
     {
       "file": "packages/toolkit/runtime-utils/src/universal/request.ts",
@@ -6480,8 +6515,8 @@
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts",
-      "hunks": 3,
-      "changedLines": 6
+      "hunks": 5,
+      "changedLines": 79
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts",

@@ -267,13 +267,15 @@ const createDataHref = (href: string) => {
 const getDataHref = (
   route: RouteObject,
   pathname: string,
+  search: string,
   basename: string,
 ) => {
   const { id } = route;
 
   const path = basename === '/' ? pathname : `${basename}${pathname}`;
 
-  const url = getRequestUrl(path, id!);
+  // The navigation requests exactly this URL.
+  const url = getRequestUrl(`${path}${search}`, id!);
   return createDataHref(url.toString());
 };
 
@@ -406,8 +408,8 @@ const PrefetchDataLinks: React.FC<{
         }
         return false;
       })
-      .map(match => getDataHref(match.route, pathname, basename));
-  }, [matches, pathname, routeManifest]);
+      .map(match => getDataHref(match.route, pathname, search, basename));
+  }, [matches, pathname, search, routeManifest]);
 
   return <>{dataHrefs}</>;
 };

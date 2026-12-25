@@ -66,12 +66,17 @@ function createRouteOptions(
       modernRouteLoader: modernRouteObject.loader,
       modernRouteShouldRevalidate: shouldRevalidate,
     }),
-    loader: wrapRouteObjectLoader(routeObject, revalidationState, options),
+    loader: wrapRouteObjectLoader(
+      routeObject,
+      options.shared ? undefined : revalidationState,
+      options,
+    ),
   };
   if (modernRouteObject.inValidSSRRoute) {
     base.ssr = false;
   }
-  if (shouldReload) {
+  // A server request loads its routes once and never asks for a reload.
+  if (shouldReload && !options.shared) {
     base.shouldReload = shouldReload;
   }
 

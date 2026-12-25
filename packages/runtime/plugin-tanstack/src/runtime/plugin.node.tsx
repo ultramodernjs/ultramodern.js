@@ -21,7 +21,6 @@ import {
 } from '@tanstack/react-router';
 import type React from 'react';
 import { useContext } from 'react';
-import { createModernBasepathRewrite } from './basepathRewrite';
 import { routerProviderRegistryHooks } from './hooks';
 import { wrapTanstackSsrHydrationBoundary } from './hydrationBoundary';
 import {
@@ -33,17 +32,13 @@ import {
 } from './lifecycle';
 import { createTanstackNavigation } from './navigation';
 import {
-  createTanstackRouteObjects,
   getTanstackRouteConfig,
   joinBasename,
   type TanstackRouterPluginAPI,
   type TanstackRouterRuntimePlugin,
 } from './pluginShared';
 import { Link } from './prefetchLink';
-import {
-  createRouteTreeFromRouteObjects,
-  getModernRouteIdsFromMatches,
-} from './routeTree';
+import { getModernRouteIdsFromMatches } from './routeTree';
 import {
   createTanstackRscServerPayload,
   handleTanstackRscRedirect,
@@ -53,6 +48,7 @@ import {
   setTanstackRscRouter,
   setTanstackRscServerPayload,
 } from './rsc/payloadStorage';
+import { getServerRouteTree } from './serverRouteTree';
 import {
   attachServerSsrUtils,
   collectRouterErrors,
@@ -99,10 +95,11 @@ export const tanstackRouterPlugin = (
         const hooks = api.getHooks();
         await hooks.onBeforeCreateRoutes.call(context);
 
-        const modifiedRouteObjects = createTanstackRouteObjects({
-          hooks,
-          routeConfig,
-        });
+        const {
+          routeObjects: modifiedRouteObjects,
+          routeTree,
+          getRewrite,
+        } = getServerRouteTree({ hooks, routeConfig });
 
         if (!modifiedRouteObjects.length) {
           return;
@@ -141,16 +138,11 @@ export const tanstackRouterPlugin = (
           requestContext,
         };
 
-        const routeTree = createRouteTreeFromRouteObjects(modifiedRouteObjects);
         const history = createMemoryHistory({
           initialEntries: [initialHref],
         });
 
-        const rewrite = createModernBasepathRewrite(
-          _basename,
-          false,
-          modifiedRouteObjects,
-        );
+        const rewrite = getRewrite(_basename);
         const routerLifecycleContext: RouterLifecycleContext = {
           framework: 'tanstack',
           phase: 'ssr-prepare',
