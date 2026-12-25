@@ -162,7 +162,10 @@ export function observeSSRStream(
           observer.promise,
           reader.cancel(reason),
         ]);
-        const rejected = results.find(result => result.status === 'rejected');
+        // The same signal may already have stopped the source with this reason.
+        const rejected = results.find(
+          result => result.status === 'rejected' && result.reason !== reason,
+        );
         if (rejected?.status === 'rejected') throw rejected.reason;
       } finally {
         cleanup();
