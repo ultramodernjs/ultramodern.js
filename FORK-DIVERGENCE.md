@@ -1140,6 +1140,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/document/docs/en/guides/get-started/ultramodern.mdx","owner":"bleedingdev","reason":"2026-12-25: Document that Cloudflare builds skip precompressed copies by default.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/zh/guides/get-started/ultramodern.mdx","owner":"bleedingdev","reason":"2026-12-25: Document in Chinese that Cloudflare builds skip precompressed copies by default.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/types/plugin-base.ts","owner":"bleedingdev","reason":"2026-12-19: Carry plugin planning results into the parallel compiler so federation manifests use one renderer identity.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/src/shared/parseCommonConfig.ts","owner":"bleedingdev","reason":"2026-12-19: Preserve Document HTML when the user configures the HTML plugin in parseCommonConfig.ts (Modern.js 82fb29d2da).","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-data-loader/src/cli/createRequest.ts","owner":"bleedingdev","reason":"2026-12-19: Resolve client loaders as separate modules and avoid lodash in route responses in createRequest.ts (Modern.js 227399a5f1).","dispositions":["inline-patch"]},
@@ -3758,6 +3760,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/document/docs/en/guides/get-started/ultramodern.mdx` | bleedingdev | 2026-12-25: Document that Cloudflare builds skip precompressed copies by default. | `inline-patch` |
+| `packages/document/docs/zh/guides/get-started/ultramodern.mdx` | bleedingdev | 2026-12-25: Document in Chinese that Cloudflare builds skip precompressed copies by default. | `inline-patch` |
 | `packages/solutions/app-tools/src/types/plugin-base.ts` | bleedingdev | 2026-12-19: Carry plugin planning results into the parallel compiler so federation manifests use one renderer identity. | `inline-patch` |
 | `packages/cli/builder/src/shared/parseCommonConfig.ts` | bleedingdev | 2026-12-19: Preserve Document HTML when the user configures the HTML plugin in parseCommonConfig.ts (Modern.js 82fb29d2da). | `inline-patch` |
 | `packages/cli/plugin-data-loader/src/cli/createRequest.ts` | bleedingdev | 2026-12-19: Resolve client loaders as separate modules and avoid lodash in route responses in createRequest.ts (Modern.js 227399a5f1). | `inline-patch` |
