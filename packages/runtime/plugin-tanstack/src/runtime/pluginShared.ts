@@ -49,7 +49,7 @@ export type TanstackRouterRuntimePlugin = {
   [key: string]: unknown;
 };
 
-type TanstackRouteConfig = {
+export type TanstackRouteConfig = {
   mergedConfig: RouterConfig;
   finalRouteConfig: RouterConfig['routesConfig'];
   hasConfiguredRoutes: boolean;

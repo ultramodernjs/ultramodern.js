@@ -49,12 +49,21 @@ function collectFullPaths(
  * any other route lives below its full path, including routes nested under
  * pathless layouts, because TanStack matches across those layouts.
  */
-const isPrefixIndex = (fullPath: string, fullPaths: string[]) =>
-  !fullPath.endsWith('/') &&
-  fullPaths.some(
-    other =>
-      other.startsWith(`${fullPath}/`) && other.length > fullPath.length + 1,
-  );
+const isPrefixIndex = (fullPath: string, prefixes: Set<string>) =>
+  !fullPath.endsWith('/') && prefixes.has(fullPath);
+
+/** Every path that another path continues with at least one more character. */
+function collectPrefixes(fullPaths: string[]) {
+  const prefixes = new Set<string>();
+  for (const fullPath of fullPaths) {
+    let end = fullPath.indexOf('/', 1);
+    while (end !== -1 && end < fullPath.length - 1) {
+      prefixes.add(fullPath.slice(0, end));
+      end = fullPath.indexOf('/', end + 1);
+    }
+  }
+  return prefixes;
+}
 
 export function describeRouteTree<T extends RouteShape>(routes: T[]) {
   const root = routes.find(
@@ -70,6 +79,7 @@ export function describeRouteTree<T extends RouteShape>(routes: T[]) {
       : routes;
   const fullPaths: string[] = [];
   collectFullPaths(topLevel, '', fullPaths);
+  const prefixes = collectPrefixes(fullPaths);
 
   const describe =
     (parentPath: string) =>
@@ -89,7 +99,7 @@ export function describeRouteTree<T extends RouteShape>(routes: T[]) {
         source: route,
         location: {
           path:
-            children.length === 0 && isPrefixIndex(fullPath, fullPaths)
+            children.length === 0 && isPrefixIndex(fullPath, prefixes)
               ? `${path}/`
               : path,
         },

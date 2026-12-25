@@ -3763,7 +3763,9 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/server/core/src/adapters/node/plugins/staticRange.ts","owner":"bleedingdev","reason":"2026-12-25: Range parsing and on-demand body chunks for the native static responder, kept beside staticCache.ts because the native responder creates the body.","dispositions":["fixed-in-fork","upstream-PR"]},
     {"path":"packages/server/core/tests/adapters/staticRange.test.ts","owner":"bleedingdev","reason":"2026-12-25: Cover the range contract of native static files.","dispositions":["fixed-in-fork","upstream-PR"]},
     {"path":"packages/server/core/src/plugins/render/ssrCache.ts","owner":"bleedingdev","reason":"2026-12-25: Share one in-flight render per cache key. Private pages are never shared, a leaving or slow visitor cannot fail or hold up the others, and waiting is bounded.","dispositions":["fixed-in-fork","upstream-PR"]},
-    {"path":"packages/server/core/tests/plugins/ssrCacheSharing.test.ts","owner":"bleedingdev","reason":"2026-12-25: Cover shared SSR cache renders and the cases that must not share.","dispositions":["fixed-in-fork","upstream-PR"]}
+    {"path":"packages/server/core/tests/plugins/ssrCacheSharing.test.ts","owner":"bleedingdev","reason":"2026-12-25: Cover shared SSR cache renders and the cases that must not share.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/toolkit/plugin/src/hooks.ts","owner":"bleedingdev","reason":"2026-12-25: Let synchronous hooks report whether anything is tapped, so a caller can reuse a result that no plugin can change.","dispositions":["inline-patch","upstream-PR"]},
+    {"path":"packages/toolkit/plugin/src/types/hooks.ts","owner":"bleedingdev","reason":"2026-12-25: Type hasTaps of synchronous hooks.","dispositions":["inline-patch","upstream-PR"]}
   ]
 }
 ```
@@ -6396,6 +6398,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/server/core/tests/adapters/staticRange.test.ts` | bleedingdev | 2026-12-25: Cover the range contract of native static files. | `fixed-in-fork` + `upstream-PR` |
 | `packages/server/core/src/plugins/render/ssrCache.ts` | bleedingdev | 2026-12-25: Share one in-flight render per cache key. Private pages are never shared, a leaving or slow visitor cannot fail or hold up the others, and waiting is bounded. | `fixed-in-fork` + `upstream-PR` |
 | `packages/server/core/tests/plugins/ssrCacheSharing.test.ts` | bleedingdev | 2026-12-25: Cover shared SSR cache renders and the cases that must not share. | `fixed-in-fork` + `upstream-PR` |
+| `packages/toolkit/plugin/src/hooks.ts` | bleedingdev | 2026-12-25: Let synchronous hooks report whether anything is tapped, so a caller can reuse a result that no plugin can change. | `inline-patch` + `upstream-PR` |
+| `packages/toolkit/plugin/src/types/hooks.ts` | bleedingdev | 2026-12-25: Type hasTaps of synchronous hooks. | `inline-patch` + `upstream-PR` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration

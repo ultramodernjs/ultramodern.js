@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1643,
-  "totalHunks": 5392,
-  "totalChangedLines": 127761,
+  "totalFiles": 1645,
+  "totalHunks": 5394,
+  "totalChangedLines": 127764,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -6234,6 +6234,11 @@
       "changedLines": 2
     },
     {
+      "file": "packages/toolkit/plugin/src/hooks.ts",
+      "hunks": 1,
+      "changedLines": 1
+    },
+    {
       "file": "packages/toolkit/plugin/src/index.ts",
       "hunks": 11,
       "changedLines": 66
@@ -6302,6 +6307,11 @@
       "file": "packages/toolkit/plugin/src/types/cli/index.ts",
       "hunks": 2,
       "changedLines": 8
+    },
+    {
+      "file": "packages/toolkit/plugin/src/types/hooks.ts",
+      "hunks": 1,
+      "changedLines": 2
     },
     {
       "file": "packages/toolkit/plugin/src/types/index.ts",

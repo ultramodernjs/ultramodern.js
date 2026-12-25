@@ -2,6 +2,8 @@ import type { Tail, UnwrapPromise } from './utils';
 
 export type SyncHook<Callback extends (...args: any[]) => any> = {
   tap: (cb: Callback) => void;
+  /** Whether a call can change its input. */
+  hasTaps: () => boolean;
   call: (...args: Parameters<Callback>) => ReturnType<Callback>;
 };
 
