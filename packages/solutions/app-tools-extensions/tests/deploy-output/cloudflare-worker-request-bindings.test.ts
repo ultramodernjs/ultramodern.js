@@ -47,8 +47,11 @@ function emittedWorker(module: Record<string, unknown>): Worker {
   const manifest = {
     routeSpec: { routes: [route] },
     resources: {
-      routeManifest: 'routes-manifest.json',
-      loadableStats: 'loadable-stats.json',
+      html: {
+        [route.entryPath]: '<html><head></head><body>embedded</body></html>',
+      },
+      routeManifest: JSON.stringify({ token: 'embedded', routeAssets: {} }),
+      loadableStats: JSON.stringify({ token: 'embedded' }),
     },
     rendererIdentities: {
       main: {
@@ -75,12 +78,7 @@ function bindings(token: string): Bindings {
     token,
     ASSETS: {
       async fetch(request) {
-        const pathname = new URL(request.url).pathname;
-        return new Response(
-          pathname.endsWith('.json')
-            ? JSON.stringify({ token, routeAssets: {} })
-            : `<html><head></head><body>${token}</body></html>`,
-        );
+        throw new Error(`Rendering read an asset: ${request.url}`);
       },
     },
   };
@@ -176,11 +174,14 @@ it.each(forms)(
           expect(options.params).toEqual({});
           expect(options.config).toEqual({});
           expect(options.resource.entryName).toBe('main');
-          expect(options.resource.routeManifest.token).toBe(fixture.token);
-          expect(options.resource.loadableStats.token).toBe(fixture.token);
+          const { routeManifest, loadableStats } = options.resource;
+          expect(routeManifest.token).toBe('embedded');
+          expect(loadableStats.token).toBe('embedded');
+          routeManifest.token = fixture.token;
+          loadableStats.token = fixture.token;
           if (form === 'flight')
             expect(options.resource).not.toHaveProperty('htmlTemplate');
-          else expect(options.resource.htmlTemplate).toContain(fixture.token);
+          else expect(options.resource.htmlTemplate).toContain('embedded');
           options.loaderContext.set('private-request', fixture.token);
         }
         fixture.entered.resolve();

@@ -110,8 +110,12 @@ function createManifest(renderer?: Renderer) {
       : {}),
     routeSpec: { routes: [route] },
     resources: {
-      routeManifest: 'routes-manifest.json',
-      loadableStats: 'loadable-stats.json',
+      html: {
+        [route.entryPath]:
+          '<html><head></head><body>native template</body></html>',
+      },
+      routeManifest: JSON.stringify({ routeAssets: { main: {} } }),
+      loadableStats: JSON.stringify({ chunks: ['client-slot'] }),
     },
     security: { cors: { allowedOrigins: ['https://client.example'] } },
     bff: {
@@ -134,6 +138,15 @@ function createManifest(renderer?: Renderer) {
     },
   };
 }
+
+// Rendering inputs are embedded in the worker manifest.
+const unreadAssets = {
+  ASSETS: {
+    fetch: async (request: Request) => {
+      throw new Error(`Rendering read an asset: ${request.url}`);
+    },
+  },
+};
 
 let templateSource: string;
 beforeAll(async () => {
@@ -581,16 +594,7 @@ it.each(moduleForms)(
     });
     const response = await runtime.worker.fetch(
       new Request('https://example.com/', { headers: { 'x-rsc-tree': '' } }),
-      {
-        ASSETS: {
-          fetch: async (request: Request) =>
-            new Response(
-              new URL(request.url).pathname.endsWith('.json')
-                ? '{}'
-                : '<html></html>',
-            ),
-        },
-      },
+      unreadAssets,
     );
     expect(response.status).toBe(200);
     await expect(response.text()).resolves.toBe('React fixture worker');
@@ -633,114 +637,54 @@ it('preserves headless Effect BFF dispatch despite its universal API identity', 
   expect(executions).toBe(1);
 });
 
-it.each(['direct', 'redirected'] as const)(
-  'loads %s rendering assets without changing the native React POST request',
-  async assetMode => {
-    const controller = new AbortController();
-    const request = new Request('https://example.com/?intent=submit', {
-      method: 'POST',
-      headers: {
-        'content-type': 'text/plain',
-        cookie: 'session=native-post',
-        origin: 'https://client.example',
-        'x-native-request': 'preserved',
+it('hands embedded rendering resources to the native React POST request', async () => {
+  const controller = new AbortController();
+  const request = new Request('https://example.com/?intent=submit', {
+    method: 'POST',
+    headers: {
+      'content-type': 'text/plain',
+      cookie: 'session=native-post',
+      origin: 'https://client.example',
+      'x-native-request': 'preserved',
+    },
+    body: 'native POST body',
+    redirect: 'manual',
+    signal: controller.signal,
+  });
+  let executions = 0;
+  const runtime = evaluateEntry(createManifest('react'), {
+    [route.worker]: async () => ({
+      requestHandler: async (
+        receivedRequest: Request,
+        options: Record<string, unknown>,
+      ) => {
+        executions += 1;
+        expect(receivedRequest).toBe(request);
+        expect(receivedRequest.method).toBe('POST');
+        expect(receivedRequest.bodyUsed).toBe(false);
+        expect(receivedRequest.headers.get('cookie')).toBe(
+          'session=native-post',
+        );
+        expect(receivedRequest.headers.get('x-native-request')).toBe(
+          'preserved',
+        );
+        expect(receivedRequest.signal).toBe(request.signal);
+        expect(options.resource).toMatchObject({
+          htmlTemplate: expect.stringContaining('<body>native template</body>'),
+          routeManifest: { routeAssets: { main: {} } },
+          loadableStats: { chunks: ['client-slot'] },
+        });
+        return new Response(await receivedRequest.text(), { status: 202 });
       },
-      body: 'native POST body',
-      redirect: 'manual',
-      signal: controller.signal,
-    });
-    const htmlTemplate =
-      '<html><head></head><body>native template</body></html>';
-    const routeManifest = { routeAssets: { main: {} } };
-    const loadableStats = { chunks: ['native-client-slot'] };
-    const assetRequests: Request[] = [];
-    let executions = 0;
-    const runtime = evaluateEntry(createManifest('react'), {
-      [route.worker]: async () => ({
-        requestHandler: async (
-          receivedRequest: Request,
-          options: Record<string, unknown>,
-        ) => {
-          executions += 1;
-          expect(receivedRequest).toBe(request);
-          expect(receivedRequest.method).toBe('POST');
-          expect(receivedRequest.bodyUsed).toBe(false);
-          expect(receivedRequest.headers.get('cookie')).toBe(
-            'session=native-post',
-          );
-          expect(receivedRequest.headers.get('x-native-request')).toBe(
-            'preserved',
-          );
-          expect(receivedRequest.signal).toBe(request.signal);
-          expect(options.resource).toMatchObject({
-            htmlTemplate: expect.stringContaining(
-              '<body>native template</body>',
-            ),
-            routeManifest,
-            loadableStats,
-          });
-          return new Response(await receivedRequest.text(), { status: 202 });
-        },
-      }),
-    });
-    const response = await runtime.worker.fetch(request, {
-      ASSETS: {
-        fetch: async (assetRequest: Request) => {
-          assetRequests.push(assetRequest);
-          expect(assetRequest.method).toBe('GET');
-          expect(assetRequest.redirect).toBe('manual');
-          expect(assetRequest.body).toBeNull();
-          await expect(assetRequest.text()).resolves.toBe('');
-          expect(assetRequest.headers.get('cookie')).toBe(
-            'session=native-post',
-          );
-          expect(assetRequest.headers.get('x-native-request')).toBe(
-            'preserved',
-          );
-          expect(assetRequest.signal.aborted).toBe(false);
-          expect(request.bodyUsed).toBe(false);
-          const url = new URL(assetRequest.url);
-          expect(url.origin).toBe('https://example.com');
-          expect(url.search).toBe('?intent=submit');
-          if (url.pathname === '/html/main/index.html') {
-            return assetMode === 'redirected'
-              ? new Response(null, {
-                  status: 302,
-                  headers: { location: '/html/main/resolved.html' },
-                })
-              : new Response(htmlTemplate);
-          }
-          if (url.pathname === '/html/main/resolved.html') {
-            return new Response(htmlTemplate);
-          }
-          if (url.pathname === '/routes-manifest.json') {
-            return Response.json(routeManifest);
-          }
-          if (url.pathname === '/loadable-stats.json') {
-            return Response.json(loadableStats);
-          }
-          throw new Error(`Unexpected rendering asset: ${url.pathname}`);
-        },
-      },
-    });
-    expect(response.status).toBe(202);
-    await expect(response.text()).resolves.toBe('native POST body');
-    expect(executions).toBe(1);
-    expect(
-      assetRequests.map(asset => new URL(asset.url).pathname).sort(),
-    ).toEqual(
-      [
-        '/html/main/index.html',
-        ...(assetMode === 'redirected' ? ['/html/main/resolved.html'] : []),
-        '/routes-manifest.json',
-        '/loadable-stats.json',
-      ].sort(),
-    );
-    controller.abort();
-    expect(request.signal.aborted).toBe(true);
-    expect(assetRequests.every(asset => asset.signal.aborted)).toBe(true);
-  },
-);
+    }),
+  });
+  const response = await runtime.worker.fetch(request, unreadAssets);
+  expect(response.status).toBe(202);
+  await expect(response.text()).resolves.toBe('native POST body');
+  expect(executions).toBe(1);
+  controller.abort();
+  expect(request.signal.aborted).toBe(true);
+});
 
 it('keeps rejecting external static asset POST requests without consuming their body', async () => {
   let assetReads = 0;
@@ -819,16 +763,7 @@ describe('React native RSC worker dispatch', () => {
           method: 'HEAD',
           headers: header === undefined ? {} : { 'x-rsc-tree': header },
         }),
-        {
-          ASSETS: {
-            fetch: async (request: Request) =>
-              new Response(
-                new URL(request.url).pathname.endsWith('.json')
-                  ? '{}'
-                  : '<html><head></head></html>',
-              ),
-          },
-        },
+        unreadAssets,
       );
       expect(response.status).toBe(200);
       expect(response.headers.get('x-html-head')).toBe('retained');
@@ -840,7 +775,6 @@ describe('React native RSC worker dispatch', () => {
     'awaits the %s Flight handler with request-local native resources',
     async form => {
       const received: Record<string, unknown>[] = [];
-      const resourceReads: string[] = [];
       const flightResponse = new Response('native Flight bytes', {
         status: 202,
         headers: { 'x-native-flight': 'preserved' },
@@ -865,27 +799,12 @@ describe('React native RSC worker dispatch', () => {
         [route.worker]: async () =>
           form === 'named' ? module : { default: { default: module } },
       });
-      const env = {
-        ASSETS: {
-          fetch: async (request: Request) => {
-            const pathname = new URL(request.url).pathname;
-            resourceReads.push(pathname);
-            if (pathname === '/routes-manifest.json') {
-              return Response.json({ routeAssets: { main: {} } });
-            }
-            if (pathname === '/loadable-stats.json') {
-              return Response.json({ chunks: ['client-slot'] });
-            }
-            throw new Error(`Flight requested an HTML resource: ${pathname}`);
-          },
-        },
-      };
       for (let index = 0; index < 2; index += 1) {
         const response = await runtime.worker.fetch(
           new Request('https://example.com/composite', {
             headers: { 'x-rsc-tree': '1', origin: 'https://client.example' },
           }),
-          env,
+          unreadAssets,
         );
         expect(response.status).toBe(202);
         expect(response.headers.get('x-native-flight')).toBe('preserved');
@@ -908,12 +827,6 @@ describe('React native RSC worker dispatch', () => {
       expect(resource).not.toHaveProperty('htmlTemplate');
       expect(received[0]?.loaderContext).toBeInstanceOf(Map);
       expect(received[0]?.loaderContext).not.toBe(received[1]?.loaderContext);
-      expect(resourceReads).toEqual([
-        '/routes-manifest.json',
-        '/loadable-stats.json',
-        '/routes-manifest.json',
-        '/loadable-stats.json',
-      ]);
     },
   );
 

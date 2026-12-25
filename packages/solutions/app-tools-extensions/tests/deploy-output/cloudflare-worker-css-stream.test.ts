@@ -9,7 +9,12 @@ type RouteManifest = {
   >;
 };
 type FetchBinding = { fetch(request: Request): Promise<Response> };
-type Bindings = { ASSETS: FetchBinding } & Record<string, FetchBinding>;
+type Bindings = Record<string, FetchBinding>;
+type Remote = {
+  alias: string;
+  federationContainerName?: string;
+  entry: string;
+};
 type Fragment = {
   remote: string;
   boundaryId: string;
@@ -45,7 +50,6 @@ type TemplateRuntime = {
     routeInfo: typeof route,
     routeManifest: RouteManifest,
     request: Request,
-    env?: Bindings,
     fragmentCss?: string[],
     fragments?: FragmentContext,
   ): Promise<Response>;
@@ -84,6 +88,7 @@ function emittedRuntime(
   options: {
     serviceBindings?: ServiceBinding[];
     workerModule?: Record<string, unknown>;
+    remotes?: Remote[];
     moduleFederation?: {
       name: string;
       exposes: { path: string; css: string[] }[];
@@ -105,8 +110,13 @@ function emittedRuntime(
     {
       routeSpec: { routes: [route] },
       resources: {
-        routeManifest: 'routes-manifest.json',
-        loadableStats: 'loadable-stats.json',
+        html: {
+          [route.entryPath]: '<html><head></head><body></body></html>',
+        },
+        routeManifest: JSON.stringify({
+          routeAssets: { main: { assets: ['static/main.css'] } },
+        }),
+        federationRemotes: JSON.stringify(options.remotes ?? []),
       },
       serviceBindings: options.serviceBindings,
       moduleFederation: options.moduleFederation,
@@ -122,7 +132,6 @@ function decorate(
   options: {
     runtime?: TemplateRuntime;
     assets?: string[];
-    env?: Bindings;
     fragmentCss?: string[];
     fragments?: FragmentContext;
   } = {},
@@ -134,7 +143,6 @@ function decorate(
       routeAssets: { main: { assets: options.assets ?? ['static/main.css'] } },
     },
     new Request('https://worker.example/'),
-    options.env,
     options.fragmentCss,
     options.fragments,
   );
@@ -429,19 +437,25 @@ it('preserves split raw text and comments without interpreting fake links or rem
     'area><p>real content</p></body></html>',
   ];
   const source = textChunks(chunks);
+  const remoteRequests: string[] = [];
   const response = await decorate(htmlResponse(source.body), {
-    env: {
-      ASSETS: {
-        async fetch(request) {
-          throw new Error(`Fake remote marker requested ${request.url}`);
-        },
+    runtime: emittedRuntime(
+      async input => {
+        remoteRequests.push(input);
+        return Response.json({});
       },
-    },
+      {
+        remotes: [
+          { alias: 'fake', entry: 'https://remote.example/mf-manifest.json' },
+        ],
+      },
+    ),
   });
   const input = chunks.join('');
   expect(new Uint8Array(await response.arrayBuffer())).toEqual(
     encoder.encode(input.replace(sentinel, routeLink)),
   );
+  expect(remoteRequests).toEqual([]);
 });
 
 it('keeps authored stylesheet integrity and crossorigin when its tag follows the sentinel', async () => {
@@ -504,33 +518,28 @@ it('discovers split rendered remote markers and inserts each missing React resou
     },
     'https://remote.example/billing/routes-manifest.json': { routeAssets: {} },
   };
-  const runtime = emittedRuntime(async input => {
-    remoteRequests.push(input);
-    if (!Object.hasOwn(jsonByUrl, input)) {
-      throw new Error(`Unexpected remote asset ${input}`);
-    }
-    return Response.json(jsonByUrl[input]);
-  });
-  const env: Bindings = {
-    ASSETS: {
-      async fetch(request) {
-        expect(new URL(request.url).pathname).toBe('/mf-manifest.json');
-        return Response.json({
-          remotes: [
-            {
-              alias: 'catalog',
-              federationContainerName: 'catalog_container',
-              entry: 'https://remote.example/catalog/mf-manifest.json',
-            },
-            {
-              alias: 'billing',
-              entry: 'https://remote.example/billing/mf-manifest.json',
-            },
-          ],
-        });
-      },
+  const runtime = emittedRuntime(
+    async input => {
+      remoteRequests.push(input);
+      if (!Object.hasOwn(jsonByUrl, input)) {
+        throw new Error(`Unexpected remote asset ${input}`);
+      }
+      return Response.json(jsonByUrl[input]);
     },
-  };
+    {
+      remotes: [
+        {
+          alias: 'catalog',
+          federationContainerName: 'catalog_container',
+          entry: 'https://remote.example/catalog/mf-manifest.json',
+        },
+        {
+          alias: 'billing',
+          entry: 'https://remote.example/billing/mf-manifest.json',
+        },
+      ],
+    },
+  );
   const authored =
     '<link rel="stylesheet" href="https://remote.example/catalog/static/catalog.css" integrity="sha384-catalog" crossorigin="anonymous">';
   const catalogMarker =
@@ -547,7 +556,7 @@ it('discovers split rendered remote markers and inserts each missing React resou
   ]);
   const resource = (href: string) =>
     `<link href="${href}" rel="stylesheet" type="text/css" data-precedence="default">`;
-  const response = await decorate(htmlResponse(source.body), { runtime, env });
+  const response = await decorate(htmlResponse(source.body), { runtime });
   expect(await response.text()).toBe(
     `<html><head>${routeLink}${authored}</head><body>shell` +
       resource('https://remote.example/catalog/static/shared.css') +
@@ -568,40 +577,33 @@ it('delivers the shell before delayed remote discovery when both arrive in one p
   const manifestUrl = 'https://remote.example/catalog/mf-manifest.json';
   const routesUrl = 'https://remote.example/catalog/routes-manifest.json';
   const remoteRequests: string[] = [];
-  const runtime = emittedRuntime(async input => {
-    remoteRequests.push(input);
-    if (input === manifestUrl) {
-      discoveryEntered.resolve();
-      await releaseManifest.promise;
-      discoveryFinished = true;
-      return Response.json({
-        exposes: [
-          {
-            path: './Catalog',
-            assets: { css: { sync: ['static/catalog.css'] } },
-          },
-        ],
-      });
-    }
-    if (input === routesUrl) return Response.json({ routeAssets: {} });
-    throw new Error(`Unexpected remote request ${input}`);
-  });
-  const env: Bindings = {
-    ASSETS: {
-      async fetch(request) {
-        expect(new URL(request.url).pathname).toBe('/mf-manifest.json');
+  const runtime = emittedRuntime(
+    async input => {
+      remoteRequests.push(input);
+      if (input === manifestUrl) {
+        discoveryEntered.resolve();
+        await releaseManifest.promise;
+        discoveryFinished = true;
         return Response.json({
-          remotes: [{ alias: 'catalog', entry: manifestUrl }],
+          exposes: [
+            {
+              path: './Catalog',
+              assets: { css: { sync: ['static/catalog.css'] } },
+            },
+          ],
         });
-      },
+      }
+      if (input === routesUrl) return Response.json({ routeAssets: {} });
+      throw new Error(`Unexpected remote request ${input}`);
     },
-  };
+    { remotes: [{ alias: 'catalog', entry: manifestUrl }] },
+  );
   const shell = `<html><head>${sentinel}</head><body><main>shell</main>`;
   const marker =
     '<section data-modern-boundary-id="catalog" data-modern-mf-expose="./Catalog">catalog</section>';
   const tail = '</body></html>';
   const source = textChunks([shell + marker + tail]);
-  const response = await decorate(htmlResponse(source.body), { runtime, env });
+  const response = await decorate(htmlResponse(source.body), { runtime });
   const reader = readerFor(response);
   try {
     const first = await reader.read();
@@ -658,6 +660,12 @@ it('returns the worker response and shell while its real fragment stylesheet dra
         fragments: [fragment],
       },
     ],
+    remotes: [
+      {
+        alias: 'catalog',
+        entry: 'https://remote.example/catalog/mf-manifest.json',
+      },
+    ],
     workerModule: {
       requestHandler(
         _request: Request,
@@ -679,31 +687,6 @@ it('returns the worker response and shell while its real fragment stylesheet dra
     },
   });
   const env: Bindings = {
-    ASSETS: {
-      async fetch(request) {
-        const pathname = new URL(request.url).pathname;
-        if (pathname === '/html/main/index.html') {
-          return htmlResponse('<html><head></head><body></body></html>');
-        }
-        if (pathname === '/routes-manifest.json') {
-          return Response.json({
-            routeAssets: { main: { assets: ['static/main.css'] } },
-          });
-        }
-        if (pathname === '/loadable-stats.json') return Response.json({});
-        if (pathname === '/mf-manifest.json') {
-          return Response.json({
-            remotes: [
-              {
-                alias: 'catalog',
-                entry: 'https://remote.example/catalog/mf-manifest.json',
-              },
-            ],
-          });
-        }
-        throw new Error(`Unexpected worker asset ${pathname}`);
-      },
-    },
     CATALOG: {
       async fetch() {
         serviceEntered.resolve();
@@ -782,20 +765,13 @@ it('reads fresh verified fragment CSS for later markers and repeated markers wit
           fragments: [billing],
         },
       ],
+      remotes: [catalog, billing].map(fragment => ({
+        alias: fragment.remote,
+        entry: `https://remote.example/${fragment.remote}/mf-manifest.json`,
+      })),
     },
   );
   const env: Bindings = {
-    ASSETS: {
-      async fetch(request) {
-        expect(new URL(request.url).pathname).toBe('/mf-manifest.json');
-        return Response.json({
-          remotes: [catalog, billing].map(fragment => ({
-            alias: fragment.remote,
-            entry: `https://remote.example/${fragment.remote}/mf-manifest.json`,
-          })),
-        });
-      },
-    },
     CATALOG: {
       async fetch(request) {
         const props = JSON.parse(
@@ -848,7 +824,6 @@ it('reads fresh verified fragment CSS for later markers and repeated markers wit
     `<link href="${href}" rel="stylesheet" type="text/css" data-precedence="default">`;
   const response = await decorate(htmlResponse(source.body), {
     runtime,
-    env,
     fragments: context,
   });
   const reader = readerFor(response);
@@ -960,20 +935,14 @@ describe('fragments whose components render the remote alias as their boundary i
           binding([header, recommendations]),
           binding([productPage]),
         ],
+        remotes: [header, productPage, namesake].map(fragment => ({
+          alias: fragment.remote,
+          federationContainerName: fragment.boundaryId,
+          entry: `https://${fragment.remote}.example/mf-manifest.json`,
+        })),
       },
     );
     const env: Bindings = {
-      ASSETS: {
-        async fetch() {
-          return Response.json({
-            remotes: [header, productPage, namesake].map(fragment => ({
-              alias: fragment.remote,
-              federationContainerName: fragment.boundaryId,
-              entry: `https://${fragment.remote}.example/mf-manifest.json`,
-            })),
-          });
-        },
-      },
       LEGACY: {
         async fetch() {
           return verifiedFragmentResponse(namesake, ['static/legacy.css']);
@@ -1009,7 +978,7 @@ describe('fragments whose components render the remote alias as their boundary i
           htmlResponse(
             `<html><head>${sentinel}</head><body>${body}</body></html>`,
           ),
-          { runtime, env, fragments: context },
+          { runtime, fragments: context },
         )
       ).text();
     return { context, publicRequests, render };
@@ -1068,6 +1037,9 @@ describe('fragments whose components render the remote alias as their boundary i
   it('reports the stylesheets of nested remotes with the fragment that composed them', async () => {
     const runtime = emittedRuntime(undefined, {
       serviceBindings: [binding([header])],
+      remotes: [
+        { alias: 'explore', entry: 'https://explore.example/mf-manifest.json' },
+      ],
       moduleFederation: {
         name: 'verticalDecide',
         exposes: [{ path: './ProductPage', css: [] }],
@@ -1076,18 +1048,6 @@ describe('fragments whose components render the remote alias as their boundary i
     });
     const request = localFragmentRequest('verticalDecide', './ProductPage');
     const env: Bindings = {
-      ASSETS: {
-        async fetch() {
-          return Response.json({
-            remotes: [
-              {
-                alias: 'explore',
-                entry: 'https://explore.example/mf-manifest.json',
-              },
-            ],
-          });
-        },
-      },
       EXPLORE: {
         async fetch() {
           return verifiedFragmentResponse(
@@ -1109,7 +1069,6 @@ describe('fragments whose components render the remote alias as their boundary i
       route,
       { routeAssets: {} },
       request,
-      env,
       undefined,
       context,
     );
@@ -1127,31 +1086,24 @@ it('preserves custom elements without treating their tag prefixes as raw text or
   const routesUrl = 'https://remote.example/catalog/routes-manifest.json';
   const cssHref = 'https://remote.example/catalog/static/catalog.css';
   const remoteRequests: string[] = [];
-  const runtime = emittedRuntime(async input => {
-    remoteRequests.push(input);
-    if (input === manifestUrl) {
-      return Response.json({
-        exposes: [
-          {
-            path: './Catalog',
-            assets: { css: { sync: ['static/catalog.css'] } },
-          },
-        ],
-      });
-    }
-    if (input === routesUrl) return Response.json({ routeAssets: {} });
-    throw new Error(`Unexpected remote request ${input}`);
-  });
-  const env: Bindings = {
-    ASSETS: {
-      async fetch(request) {
-        expect(new URL(request.url).pathname).toBe('/mf-manifest.json');
+  const runtime = emittedRuntime(
+    async input => {
+      remoteRequests.push(input);
+      if (input === manifestUrl) {
         return Response.json({
-          remotes: [{ alias: 'catalog', entry: manifestUrl }],
+          exposes: [
+            {
+              path: './Catalog',
+              assets: { css: { sync: ['static/catalog.css'] } },
+            },
+          ],
         });
-      },
+      }
+      if (input === routesUrl) return Response.json({ routeAssets: {} });
+      throw new Error(`Unexpected remote request ${input}`);
     },
-  };
+    { remotes: [{ alias: 'catalog', entry: manifestUrl }] },
+  );
   const shell = `<html><head>${sentinel}</head><body>`;
   const customElements =
     '<script-card><style-guide>custom content</style-guide></script-card>' +
@@ -1161,7 +1113,7 @@ it('preserves custom elements without treating their tag prefixes as raw text or
     '<section data-modern-boundary-id="catalog" data-modern-mf-expose="./Catalog">catalog</section>';
   const tail = '</body></html>';
   const source = textChunks([shell + customElements, marker + tail]);
-  const response = await decorate(htmlResponse(source.body), { runtime, env });
+  const response = await decorate(htmlResponse(source.body), { runtime });
   expect(new Uint8Array(await response.arrayBuffer())).toEqual(
     encoder.encode(
       shell.replace(sentinel, routeLink) +

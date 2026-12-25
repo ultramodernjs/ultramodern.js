@@ -463,17 +463,24 @@ function readFragmentStylesheetAssets(response) {
   }
 }
 
-async function resolveFragmentStylesheetHrefs(
+function parseEmbeddedJson(text, absent) {
+  return text === undefined ? absent : JSON.parse(text);
+}
+
+function readFederationRemotes() {
+  return parseEmbeddedJson(
+    MODERN_WORKER_MANIFEST.resources.federationRemotes,
+    [],
+  );
+}
+
+function resolveFragmentStylesheetHrefs(
   stylesheetAssets,
   fragment,
   fragmentUrl,
   request,
-  env,
 ) {
-  const hostManifest = await readAssetJson('mf-manifest.json', request, env);
-  const remote = (
-    Array.isArray(hostManifest?.remotes) ? hostManifest.remotes : []
-  ).find(
+  const remote = readFederationRemotes().find(
     candidate =>
       candidate?.alias === fragment.remote ||
       candidate?.federationContainerName === fragment.boundaryId,
@@ -659,12 +666,11 @@ async function fetchDistributedSsrFragment(
       emitFragmentFailure(binding, fragment, 'fragment-contract-mismatch');
       return createFragmentFailure(fragment, 'fragment-contract-mismatch');
     }
-    const stylesheetHrefs = await resolveFragmentStylesheetHrefs(
+    const stylesheetHrefs = resolveFragmentStylesheetHrefs(
       stylesheetAssets,
       fragment,
       fragmentUrl,
       request,
-      env,
     );
     const fragmentHtml = createHydratableFragmentHtml(
       stripStylesheetLinks(renderedBoundaryHtml),
@@ -1190,7 +1196,6 @@ function collectRouteManifestCssAssets(routeManifest) {
 async function collectRenderedRemoteCssHrefs(
   html,
   request,
-  env,
   exposes,
   pendingRemoteJsonFetches,
 ) {
@@ -1209,14 +1214,10 @@ async function collectRenderedRemoteCssHrefs(
     return [];
   }
 
-  const hostManifest = await readAssetJson('mf-manifest.json', request, env);
-  const remotes = Array.isArray(hostManifest?.remotes)
-    ? hostManifest.remotes
-    : [];
   const remoteByBoundary = new Map();
   const hrefs = new Set();
 
-  for (const remote of remotes) {
+  for (const remote of readFederationRemotes()) {
     if (typeof remote?.alias === 'string') {
       remoteByBoundary.set(remote.alias, remote);
     }
@@ -1286,7 +1287,6 @@ async function withRouteCssLinks(
   route,
   routeManifest,
   request,
-  env,
   distributedSsrFragmentCssHrefs,
   distributedSsrFragments,
 ) {
@@ -1357,7 +1357,6 @@ async function withRouteCssLinks(
       return collectRenderedRemoteCssHrefs(
         '',
         request,
-        env,
         [{ boundaryId, expose }],
         pendingRemoteJsonFetches,
       );
@@ -1430,7 +1429,6 @@ async function withRouteCssLinks(
       : await collectRenderedRemoteCssHrefs(
           html,
           request,
-          env,
           undefined,
           pendingRemoteJsonFetches,
         )
@@ -1495,20 +1493,15 @@ async function withRouteCssLinks(
   });
 }
 
-async function getRequestHandlerOptions(
+function getRequestHandlerOptions(
   route,
   request,
   env,
   executionContext,
   includeHtmlTemplate = true,
 ) {
-  const [htmlTemplate, routeManifest, loadableStats] = await Promise.all([
-    includeHtmlTemplate
-      ? readAssetText(route.entryPath, request, env)
-      : undefined,
-    readAssetJson(MODERN_WORKER_MANIFEST.resources.routeManifest, request, env),
-    readAssetJson(MODERN_WORKER_MANIFEST.resources.loadableStats, request, env),
-  ]);
+  const { html, loadableStats, routeManifest } =
+    MODERN_WORKER_MANIFEST.resources;
   const distributedSsrFragments = createDistributedSsrFragmentContext(
     request,
     env,
@@ -1518,9 +1511,9 @@ async function getRequestHandlerOptions(
 
   const options = createRequestHandlerOptions({
     route,
-    htmlTemplate: htmlTemplate || '',
-    routeManifest,
-    loadableStats,
+    htmlTemplate: html[route.entryPath] ?? '',
+    routeManifest: parseEmbeddedJson(routeManifest, {}),
+    loadableStats: parseEmbeddedJson(loadableStats, {}),
     env,
     executionContext,
     distributedSsrFragments,

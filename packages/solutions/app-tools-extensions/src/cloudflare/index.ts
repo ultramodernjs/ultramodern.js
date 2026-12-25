@@ -238,12 +238,13 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
 
       await fse.writeFile(
         workerEntryPath,
+        // The manifest embeds page HTML, so it goes in last, where no later
+        // replacement scans it, and literally, where `$&` has no meaning.
         template
-          .replace('p_workerManifest', JSON.stringify(manifest, null, 2))
-          .replace(
-            'p_workerModuleLoaders',
+          .replace('p_workerModuleLoaders', () =>
             createWorkerModuleLoaders(manifest),
-          ),
+          )
+          .replace('p_workerManifest', () => JSON.stringify(manifest, null, 2)),
       );
       const topologyDeliveryUnit = await resolveWorkerDeliveryUnitStamp(
         appDirectory,

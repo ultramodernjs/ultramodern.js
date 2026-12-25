@@ -73,10 +73,7 @@ function emittedWorker(
   )(
     {
       routeSpec: { routes: [route] },
-      resources: {
-        routeManifest: 'routes-manifest.json',
-        loadableStats: 'loadable-stats.json',
-      },
+      resources: { html: {} },
       // A native build's manifest names its native-document renderer.
       renderer: {
         name: Object.values(
