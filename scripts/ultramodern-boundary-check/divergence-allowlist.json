@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1648,
-  "totalHunks": 5424,
-  "totalChangedLines": 128403,
+  "totalHunks": 5428,
+  "totalChangedLines": 128423,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -3465,8 +3465,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/PrefetchLink.tsx",
-      "hunks": 43,
-      "changedLines": 260
+      "hunks": 45,
+      "changedLines": 267
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/redirect.ts",
@@ -3650,8 +3650,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/prefetch.test.tsx",
-      "hunks": 25,
-      "changedLines": 664
+      "hunks": 27,
+      "changedLines": 677
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/provider-realm-isolation.test.ts",

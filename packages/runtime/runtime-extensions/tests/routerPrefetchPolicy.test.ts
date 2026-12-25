@@ -6,11 +6,37 @@ const settle = async () => {
 
 afterEach(() => rstest.useRealTimers());
 
-test('implements render defaults and cancels delayed intent before dispatch', async () => {
+test('loads code on render and data on intent by default', async () => {
   rstest.useFakeTimers();
   const policy = createRouterPrefetchPolicy();
   const notify = rstest.fn();
-  const render = policy.observe({ element: null, notify });
+  const link = policy.observe({ element: null, notify });
+  expect(notify).toHaveBeenLastCalledWith({ code: true, data: false });
+  link.onIntent();
+  link.onCancel();
+  await rstest.advanceTimersByTimeAsync(100);
+  expect(notify).toHaveBeenLastCalledWith({ code: true, data: false });
+  link.onIntent();
+  await rstest.advanceTimersByTimeAsync(100);
+  expect(notify).toHaveBeenLastCalledWith({ code: true, data: true });
+  link.dispose();
+});
+
+test('leaves the data to the navigation when a tap is shorter than the delay', async () => {
+  rstest.useFakeTimers();
+  const notify = rstest.fn();
+  const link = createRouterPrefetchPolicy().observe({ element: null, notify });
+  link.onIntent();
+  link.onNavigate();
+  await rstest.advanceTimersByTimeAsync(100);
+  expect(notify).toHaveBeenLastCalledWith({ code: true, data: false });
+});
+
+test('keeps explicit render data and cancels delayed intent before dispatch', async () => {
+  rstest.useFakeTimers();
+  const policy = createRouterPrefetchPolicy();
+  const notify = rstest.fn();
+  const render = policy.observe({ element: null, prefetch: 'render', notify });
   expect(notify).toHaveBeenLastCalledWith({ code: true, data: true });
   render.dispose();
   const intent = policy.observe({

@@ -204,29 +204,34 @@ describe('prefetch', () => {
     });
   });
 
-  test('supports render by default with loader data prefetch', async () => {
-    const id = 'default-render';
+  test('loads code by default and loader data once the link is hovered', async () => {
+    const id = 'default-link';
     const routes = [
       {
         id: `root-${id}`,
         path: '/',
-        element: <Link to={id}>Default render</Link>,
+        element: <Link to={id}>Default</Link>,
       },
       createTargetRoute(id),
     ];
+    const getDataLink = () =>
+      document.head.querySelector('link[rel="prefetch"][as="fetch"]');
 
-    const { unmount } = renderRouter(routes);
-    rstest.useRealTimers();
-
-    await waitFor(() => {
-      expect(global.__webpack_chunk_load_test__).toBeCalledTimes(1);
-      const dataHref = document.head
-        .querySelector('link[rel="prefetch"][as="fetch"]')
-        ?.getAttribute('href');
-      expect(
-        dataHref?.includes(`${id}?__loader=${id}&__ssrDirect=true`),
-      ).toBeTruthy();
+    const { getByText, unmount } = renderRouter(routes);
+    act(() => {
+      rstest.runAllTimers();
     });
+    expect(global.__webpack_chunk_load_test__).toBeCalledTimes(1);
+    expect(getDataLink()).toBeNull();
+
+    fireEvent.mouseEnter(getByText('Default'));
+    act(() => {
+      rstest.runAllTimers();
+    });
+    expect(getDataLink()?.getAttribute('href')).toContain(
+      `${id}?__loader=${id}&__ssrDirect=true`,
+    );
+    expect(global.__webpack_chunk_load_test__).toBeCalledTimes(1);
 
     unmount();
   });
@@ -237,7 +242,11 @@ describe('prefetch', () => {
       {
         id: `root-${id}`,
         path: '/',
-        element: <Link to={`${id}?tab=2`}>With query</Link>,
+        element: (
+          <Link to={`${id}?tab=2`} prefetch="render">
+            With query
+          </Link>
+        ),
       },
       createTargetRoute(id),
     ];
@@ -265,7 +274,11 @@ describe('prefetch', () => {
       {
         id: `root-${id}`,
         path: '/',
-        element: <Link to={id}>No chunk loader</Link>,
+        element: (
+          <Link to={id} prefetch="render">
+            No chunk loader
+          </Link>
+        ),
       },
       createTargetRoute(id),
     ];
@@ -319,12 +332,16 @@ describe('prefetch', () => {
   });
 
   test('skips data prefetch when the route opts out', async () => {
-    const id = 'default-render-data-opt-out';
+    const id = 'render-data-opt-out';
     const routes = [
       {
         id: `root-${id}`,
         path: '/',
-        element: <Link to={id}>Default render</Link>,
+        element: (
+          <Link to={id} prefetch="render">
+            Opted out
+          </Link>
+        ),
       },
       createTargetRoute(id, {
         handle: {
