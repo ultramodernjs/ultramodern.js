@@ -69,7 +69,8 @@ export const renderPlugin = (): ServerPlugin => ({
 function getPageRoutes(routes: ServerRoute[]): ServerRoute[] {
   return (
     routes
-      .filter(route => !route.isApi)
+      // Files in `config/public` have no entryName and nothing to render.
+      .filter(route => route.entryName && !route.isApi)
       // ensure route.urlPath.length diminishing
       .sort(sortRoutes)
   );

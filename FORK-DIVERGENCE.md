@@ -3756,7 +3756,9 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts","owner":"bleedingdev","reason":"2026-12-25: Cover shared cache misses, their exclusions and failures.","dispositions":["fixed-in-fork","upstream-PR"]},
     {"path":"packages/runtime/plugin-runtime/src/core/server/shared.ts","owner":"bleedingdev","reason":"2026-12-25: Treat a stream source that the aborted request signal already stopped with the same reason as cancelled, so a visitor leaving a streaming TanStack page no longer causes an unhandled rejection that ends the server.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/core/server/stream/createReadableStream.ts","owner":"bleedingdev","reason":"2026-12-25: Report the original stream error even when tearing down the owned Node streams also fails, as the worker renderer already does, instead of leaving the rejection unhandled.","dispositions":["inline-patch"]},
-    {"path":"packages/runtime/plugin-runtime/tests/core/server/streamDisconnect.test.ts","owner":"bleedingdev","reason":"2026-12-25: Verify that a visitor disconnecting from a streaming page is a plain cancellation, while a source that fails to clean up is still reported.","dispositions":["inline-patch"]}
+    {"path":"packages/runtime/plugin-runtime/tests/core/server/streamDisconnect.test.ts","owner":"bleedingdev","reason":"2026-12-25: Verify that a visitor disconnecting from a streaming page is a plain cancellation, while a source that fails to clean up is still reported.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/src/plugins/render/index.ts","owner":"bleedingdev","reason":"2026-12-25: Register render routes only for routes with an entryName, as route.ts already does upstream since #6980, so public files no longer add quadratic work to the first request. Keep the isApi check, which bff.enableHandleWeb relies on.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/server/core/tests/plugins/renderRoutePaths.test.ts","owner":"bleedingdev","reason":"2026-12-25: Verify that public files and API-owned pages register no render route, while pages still render.","dispositions":["fixed-in-fork","upstream-PR"]}
   ]
 }
 ```
@@ -6382,6 +6384,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/runtime/plugin-runtime/src/core/server/shared.ts` | bleedingdev | 2026-12-25: Treat a stream source that the aborted request signal already stopped with the same reason as cancelled, so a visitor leaving a streaming TanStack page no longer causes an unhandled rejection that ends the server. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/core/server/stream/createReadableStream.ts` | bleedingdev | 2026-12-25: Report the original stream error even when tearing down the owned Node streams also fails, as the worker renderer already does, instead of leaving the rejection unhandled. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/core/server/streamDisconnect.test.ts` | bleedingdev | 2026-12-25: Verify that a visitor disconnecting from a streaming page is a plain cancellation, while a source that fails to clean up is still reported. | `inline-patch` |
+| `packages/server/core/src/plugins/render/index.ts` | bleedingdev | 2026-12-25: Register render routes only for routes with an entryName, as route.ts already does upstream since #6980, so public files no longer add quadratic work to the first request. Keep the isApi check, which bff.enableHandleWeb relies on. | `fixed-in-fork` + `upstream-PR` |
+| `packages/server/core/tests/plugins/renderRoutePaths.test.ts` | bleedingdev | 2026-12-25: Verify that public files and API-owned pages register no render route, while pages still render. | `fixed-in-fork` + `upstream-PR` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration

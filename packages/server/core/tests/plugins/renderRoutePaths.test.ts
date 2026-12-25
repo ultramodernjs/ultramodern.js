@@ -7,11 +7,15 @@ import { createRender } from '../../src/plugins/render/render';
 import { createServerBase } from '../../src/serverBase';
 import { getDefaultAppContext, getDefaultConfig } from '../helpers';
 
-async function createRouteServer(urlPath: string, isSSR = true) {
+async function createRouteServer(
+  urlPath: string,
+  isSSR = true,
+  extraRoutes: ServerRoute[] = [],
+) {
   const pwd = path.join(__dirname, '../fixtures/render', isSSR ? 'ssr' : 'csr');
   const fixtureRoutes: ServerRoute[] = require(path.join(pwd, 'route.json'));
   // A root route would hide an unmatched render middleware by rendering instead.
-  const routes = [{ ...fixtureRoutes[0]!, urlPath }];
+  const routes = [{ ...fixtureRoutes[0]!, urlPath }, ...extraRoutes];
   const renderedPaths: string[] = [];
   const config = getDefaultConfig();
   const server = createServerBase({
@@ -237,6 +241,28 @@ describe('render route paths', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('x-render-id')).toBe(expectedId);
     expect(await response.text()).toBe('SSR Render');
+  });
+
+  // Hono compares every wildcard route with every path, so a render route per
+  // public file blocks the first request for seconds on large sites.
+  it('registers render routes for pages only', async () => {
+    const { server, renderedPaths } = await createRouteServer('/page', true, [
+      { urlPath: '/logo.svg', entryPath: 'public/logo.svg' },
+      // `bff.enableHandleWeb` hands pages over to the API server this way.
+      {
+        urlPath: '/web',
+        entryName: 'web',
+        entryPath: 'html/web/index.html',
+        isApi: true,
+      },
+    ]);
+
+    for (const pathname of ['/logo.svg', '/logo.svg/child', '/web']) {
+      expect((await server.request(pathname, {}, {})).status).toBe(404);
+    }
+    expect(renderedPaths).toEqual([]);
+    expect((await server.request('/page', {}, {})).status).toBe(200);
+    expect(renderedPaths).toEqual(['/page']);
   });
 
   it('preserves the wildcard for routes ending in a slash', async () => {
