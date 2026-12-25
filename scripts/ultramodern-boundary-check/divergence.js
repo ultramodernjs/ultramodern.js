@@ -104,6 +104,7 @@ const runDivergenceOperation = operation => {
   activeDivergenceOperation ??= {
     ancestry: new Set(),
     postProvenanceHistory: new Map(),
+    postProvenanceAdditions: new Map(),
   };
   try {
     const result = operation();
@@ -334,6 +335,39 @@ const listTreePaths = ({ rootDir, baseRef, pathspec }) => {
   return output.split('\0').filter(Boolean);
 };
 
+// A file present at the target but absent from every boundary commit of
+// upstream..target must have been added inside that range, so its history is
+// proven without walking the range once per file. A file outside this set is
+// undecided, never rejected: callers must still query its exact history.
+const listPostProvenanceAdditions = ({
+  rootDir,
+  upstreamRef,
+  targetRef,
+  pathspec,
+}) => {
+  const evidence = activeDivergenceOperation;
+  const key = JSON.stringify([rootDir, upstreamRef, targetRef, pathspec]);
+  const known = evidence?.postProvenanceAdditions.get(key);
+  if (known) return known;
+  const additions = new Set(
+    listTreePaths({ rootDir, baseRef: targetRef, pathspec }),
+  );
+  const boundaryCommits = runGit({
+    rootDir,
+    args: ['rev-list', '--boundary', `${upstreamRef}..${targetRef}`],
+  })
+    .split('\n')
+    .filter(line => line.startsWith('-'))
+    .map(line => line.slice(1));
+  for (const commit of new Set([upstreamRef, ...boundaryCommits])) {
+    for (const file of listTreePaths({ rootDir, baseRef: commit, pathspec })) {
+      additions.delete(file);
+    }
+  }
+  evidence?.postProvenanceAdditions.set(key, additions);
+  return additions;
+};
+
 const assertExactKeys = ({ value, expected, label }) => {
   const actual = Object.keys(value).sort(lexicalCompare);
   const sortedExpected = [...expected].sort(lexicalCompare);
@@ -485,6 +519,16 @@ const validateDivergenceAllowlist = (
       descendantRef: resolvedIdentityRef,
       label: `${source} identity target does not incorporate reviewed provenance`,
     });
+    if (
+      listPostProvenanceAdditions({
+        rootDir: repositoryRoot,
+        upstreamRef: resolvedUpstream,
+        targetRef: resolvedIdentityRef,
+        pathspec,
+      }).has(file)
+    ) {
+      return true;
+    }
     // Even literal Git paths can select a directory: require the exact file,
     // retaining historical identities after deletion or rename.
     const evidence = activeDivergenceOperation;
