@@ -355,7 +355,7 @@ test('Redact profile admits only its exact package, canonical patch and placehol
   assert.equal(f.accepted.manifest.profile, 'tanstack-redact');
   assert.deepEqual(
     f.accepted.sidecars.packages.map(item => [item.name, item.version]),
-    [['@bleedingdev/tanstack-redact', '0.3.3']],
+    [['@bleedingdev/tanstack-redact', '0.3.4']],
   );
   assert.equal(
     f.accepted.sidecars.manifest.publishBefore,
@@ -363,7 +363,7 @@ test('Redact profile admits only its exact package, canonical patch and placehol
   );
   assert.equal(
     f.accepted.manifest.inputs[0].patch.sha256,
-    '66a6dc21e24d395b976b6fb5616517a5a738baad2a2905eacae894f7ff9e1d80',
+    'ecdb1041503219b58688bf046632cb1526ac67d50346df3f948de391a3bcef82',
   );
   assert.deepEqual(f.probes, {
     'packed-install': true,
