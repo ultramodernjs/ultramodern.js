@@ -480,12 +480,12 @@ Prefetched data is used by one navigation within 10 seconds. After that, after a
 
 :::
 
-By default, same-origin links prefetch the route module and matching loader data when the `<Link>` renders. Modern.js skips these automatic warmups on Save-Data or slow network connections.
+By default, same-origin links load the route module when the `<Link>` renders, and the matching loader data when the user focuses, hovers, or touches the link. A page with many links therefore does not run the loaders of pages that nobody opens. Modern.js skips these automatic warmups on Save-Data or slow network connections.
 
 The `prefetch` attribute has four optional values:
 
-- `render`: The default value. When the `<Link>` component is rendered, it begins warming the corresponding route module.
-- `intent`: When users focus, hover, or touch the link, it starts warming the corresponding route module. If the intent is canceled before warmup starts, the warmup is canceled.
+- `render`: When the `<Link>` component is rendered, it begins warming the corresponding route module and its loader data.
+- `intent`: When users focus, hover, or touch the link, it starts warming the corresponding route module and its loader data. If the intent is canceled before warmup starts, the warmup is canceled.
 - `viewport`: When the `<Link>` component enters the viewport, it begins warming the corresponding route module.
 - `none`: Disables automatic prefetching. It also disables implicit preload unless an explicit `preload` value is provided.
 

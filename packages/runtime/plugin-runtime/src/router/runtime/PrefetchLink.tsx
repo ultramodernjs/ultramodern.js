@@ -45,6 +45,7 @@ interface PrefetchHandlers {
   onMouseEnter?: MouseEventHandler<Element>;
   onMouseLeave?: MouseEventHandler<Element>;
   onTouchStart?: TouchEventHandler<Element>;
+  onClick?: MouseEventHandler<Element>;
 }
 
 function composeEventHandlers<EventType extends React.SyntheticEvent | Event>(
@@ -98,6 +99,7 @@ export interface LinkPrefetchPolicy {
   }): {
     onIntent: () => void;
     onCancel: () => void;
+    onNavigate: () => void;
     dispose: () => void;
   };
   schedule(options: {
@@ -153,7 +155,7 @@ function usePrefetchBehavior(
   const observerRef = React.useRef<
     ReturnType<LinkPrefetchPolicy['observe']> | undefined
   >(undefined);
-  const { onFocus, onBlur, onMouseEnter, onMouseLeave, onTouchStart } =
+  const { onFocus, onBlur, onMouseEnter, onMouseLeave, onTouchStart, onClick } =
     theirElementProps;
 
   React.useEffect(() => {
@@ -211,6 +213,9 @@ function usePrefetchBehavior(
       onMouseEnter: composeEventHandlers(onMouseEnter, setIntent),
       onMouseLeave: composeEventHandlers(onMouseLeave, cancelIntent),
       onTouchStart: composeEventHandlers(onTouchStart, setIntent),
+      onClick: composeEventHandlers(onClick, () =>
+        observerRef.current?.onNavigate(),
+      ),
     },
     setElement,
   ];

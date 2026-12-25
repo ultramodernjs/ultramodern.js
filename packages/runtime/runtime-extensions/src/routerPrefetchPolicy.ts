@@ -85,10 +85,14 @@ export function createRouterPrefetchPolicy() {
     }) {
       const prefetch = inputPrefetch ?? 'render';
       const preload = normalizePreloadBehavior(inputPreload, prefetch);
-      let state: PrefetchState = {
+      // Page code is a cached file. Data runs a loader on the server and expires
+      // within seconds, so by default only a link about to be used requests it.
+      const dataTiming = inputPrefetch ?? 'intent';
+      const initial: PrefetchState = {
         code: prefetch === 'render' || preload === 'render',
-        data: prefetch === 'render',
+        data: dataTiming === 'render',
       };
+      let state = initial;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let observer: IntersectionObserver | undefined;
       const update = (next: PrefetchState) => {
@@ -126,7 +130,7 @@ export function createRouterPrefetchPolicy() {
 
       return {
         onIntent() {
-          if (prefetch !== 'intent' && preload !== 'intent') {
+          if (dataTiming !== 'intent' && preload !== 'intent') {
             return;
           }
           if (timer !== undefined) {
@@ -134,15 +138,20 @@ export function createRouterPrefetchPolicy() {
           }
           timer = setTimeout(() => {
             timer = undefined;
-            update({ code: true, data: state.data || prefetch === 'intent' });
+            update({
+              code: true,
+              data: state.data || dataTiming === 'intent',
+            });
           }, INTENT_DELAY);
         },
         onCancel() {
-          if (prefetch === 'intent' || preload === 'intent') {
+          if (dataTiming === 'intent' || preload === 'intent') {
             cancelTimer();
-            update({ code: false, data: false });
+            update(initial);
           }
         },
+        // A tap navigates before the delay ends and loads the data itself.
+        onNavigate: cancelTimer,
         dispose() {
           cancelTimer();
           observer?.disconnect();
