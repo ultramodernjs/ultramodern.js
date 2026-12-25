@@ -27,8 +27,8 @@ export function assertCompiledReactRuntime(inputs, runtime) {
   if (runtime === 'redact') {
     assert(redact.length > 0, 'Default build did not compile TanStack Redact');
     assert(
-      redact.every(item => item.version === '0.3.4'),
-      'Default build must compile the pinned TanStack Redact sidecar 0.3.4',
+      redact.every(item => item.version === '0.3.5'),
+      'Default build must compile the pinned TanStack Redact sidecar 0.3.5',
     );
     assert.equal(reactDom.length, 0, 'Default build compiled native React DOM');
   } else {
