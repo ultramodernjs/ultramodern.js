@@ -7,6 +7,7 @@ import {
   type ServerPlugin,
 } from '@modern-js/server-core';
 import type { NestedRoute } from '@modern-js/types';
+import { expandLocalisedLoaderRoutes } from '../src/localisedLoader';
 import { injectLocalisedLoaderPlugin } from '../src/localisedLoaderPlugin';
 import { getDefaultAppContext, getDefaultConfig } from './helpers';
 
@@ -152,4 +153,20 @@ test('projects canonical routes for loader matching without rewriting the reques
   } finally {
     activeRoutes = previous;
   }
+});
+
+test('expands the static routes of a bundle once', () => {
+  const canonicalRoutes = applyLocalisedUrlsToRoutes(
+    [
+      { type: 'nested', id: 'search', path: ':lang/search' },
+    ] satisfies NestedRoute[],
+    ['en', 'cs'],
+    { '/search': { en: '/search', cs: '/hledat' } },
+    'canonical',
+  ) as NestedRoute[];
+
+  const expanded = expandLocalisedLoaderRoutes(canonicalRoutes);
+  expect(expanded).not.toBe(canonicalRoutes);
+  // The loader runtime caches its static handler by this identity.
+  expect(expandLocalisedLoaderRoutes(canonicalRoutes)).toBe(expanded);
 });
