@@ -19,6 +19,20 @@ Release compiler builds use Depot on Ubuntu 24.04, which is this repository's
 minimum. The Linux binaries therefore carry a glibc 2.39 baseline and do not
 run on Ubuntu 22.04 or any older Linux of equivalent vintage.
 
+## Source maps
+
+Production builds emit hidden JavaScript source maps: no served file points at
+them. Cloudflare output keeps those maps, and their `.gz`/`.br` copies, out of
+`.output/public`, so they are never uploaded as Worker Static Assets. To debug a
+release, use the maps in that build's `dist` directory; the build's release
+envelope records their digests. Archive `dist` if you need them after CI ends.
+
+To publish maps, set `output.sourceMap: true` or `{ js: 'source-map' }`. The
+served files then carry a `sourceMappingURL`, and referenced maps stay public.
+Files an app places in `config/public` or declares through
+`deploy.worker.publicAssets` are never filtered. The Node deploy output is
+unaffected.
+
 ## Private origins and module-scope bindings
 
 Private origins behind a Cloudflare Tunnel are first-class on

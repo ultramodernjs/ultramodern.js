@@ -22,6 +22,7 @@ import {
   copyCloudflarePublicAssets,
   getCloudflareArtifacts,
   getCloudflarePublicAssets,
+  removeHiddenSourceMaps,
 } from './artifacts';
 import {
   ROUTE_SPEC_FILE,
@@ -133,6 +134,8 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
           );
         },
       });
+      // App-owned public files are staged after this and are never filtered.
+      await removeHiddenSourceMaps(publicDirectory);
       const generatedPublicDirectory = path.join(distDirectory, 'public');
       if (await fse.pathExists(generatedPublicDirectory)) {
         await fse.copy(generatedPublicDirectory, publicDirectory, {
