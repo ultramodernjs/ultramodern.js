@@ -86,6 +86,43 @@ describe('Effect batch queue behavior', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  test('keeps batches within the size limit while others are in flight', async () => {
+    let executed = 0;
+    const handler = createDataPlatformBatchRequestHandler({
+      dataPlatform: { batch: { allowedMethods: ['POST'] } },
+      handleItem: async () => Response.json({ id: ++executed }),
+    });
+    const sizes: number[] = [];
+    const request = createDataBatchTransport({
+      allowedMethods: ['POST'],
+      flushIntervalMs: 5,
+      fetch: async (input, init) => {
+        sizes.push(parseBatchPayload(init).items.length);
+        // Every call is queued before the first batch returns.
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return handler.handle(new Request(input, init));
+      },
+    });
+
+    const pending = Promise.allSettled(
+      Array.from({ length: 40 }, (_, index) =>
+        request(`http://localhost/items/${index}`, {
+          method: 'POST',
+          body: '{}',
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    );
+    await advance(1_000);
+
+    const rejected = (await pending).filter(
+      ({ status }) => status === 'rejected',
+    );
+    expect(rejected).toEqual([]);
+    expect(executed).toBe(40);
+    expect(sizes).toEqual([16, 16, 8]);
+  });
+
   test('demultiplexes responses when time and randomness collide', async () => {
     const timestamp = 1_725_000_000_000;
     rs.spyOn(Date, 'now').mockReturnValue(timestamp);
