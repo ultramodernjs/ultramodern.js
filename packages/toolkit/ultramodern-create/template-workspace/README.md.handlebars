@@ -148,7 +148,9 @@ workspace also ships `.github/workflows/ultramodern-workspace-gates.yml` and
 `.github/renovate.json` with read-only workflow permissions, commit-pinned
 actions, frozen installs, StepSecurity audit-mode runner hardening, dependency
 dashboard review, grouped updates, and manual approval for
-major upgrades.
+major upgrades. The gates run for pull requests and for pushes to `main`; a
+branch without a pull request runs none. If you rename the default branch,
+update `on.push.branches` in the workflow.
 
 Published framework versions live in `catalogs.ultramodern` in
 `pnpm-workspace.yaml`, with `catalog:ultramodern` references in app manifests.
