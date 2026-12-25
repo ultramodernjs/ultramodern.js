@@ -1,11 +1,12 @@
 // Consumer: publish-bleedingdev.yml authenticated outcome handoff.
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { execFileSync, spawnSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { packFixture } = require('./support/pack-fixture');
 const {
   createOperationalAcceptanceReceiptFixture,
   fixtureClosureSha256,
@@ -141,7 +142,7 @@ async function createEvidenceFixture({
   });
   releaseArtifactsApi.createReleaseArtifacts({
     aliases,
-    command: execFileSync,
+    command: packFixture,
     outDir: releaseDir,
     packages,
     source,

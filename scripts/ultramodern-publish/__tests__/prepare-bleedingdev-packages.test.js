@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 const test = require('node:test');
+const { packFixture } = require('./support/pack-fixture');
 
 const repoRoot = path.resolve(__dirname, '../../..');
 
@@ -282,7 +282,7 @@ const createArtifactFixture = async (
     }
     releaseArtifacts = createReleaseArtifacts({
       aliases,
-      command: execFileSync,
+      command: packFixture,
       outDir: path.join(root, 'release'),
       packages,
       sidecars,
