@@ -377,16 +377,17 @@ describe('module federation css collector cache', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
-  it('does not cache errored collections and serves the last good list', async () => {
+  it('serves the last good list while a remote fails and retries in the background', async () => {
     const pwd = await writeHostManifest();
 
     let nowMs = 10_000;
     let failing = false;
+    let cssAsset = 'static/css/one.css';
     const fetcher = rs.fn(async () => {
       if (failing) {
         return new Response('boom', { status: 500 });
       }
-      return remoteManifestWithCss('static/css/one.css');
+      return remoteManifestWithCss(cssAsset);
     });
 
     const collector = createModuleFederationCssCollector(pwd, {
@@ -409,17 +410,73 @@ describe('module federation css collector cache', () => {
     ]);
     expect(fetcher).toHaveBeenCalledTimes(2);
 
-    // ...and do NOT cache the failure: the next request retries immediately.
+    // ...without asking the failing remote again for every request.
+    await collector.collect();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    // The remote recovers with a new stylesheet. The retry does not hold up the
+    // request that starts it; later requests get its result.
+    nowMs += 5_001;
+    failing = false;
+    cssAsset = 'static/css/two.css';
     expect(await collector.collect()).toEqual([
       'https://cdn.example.com/a/static/css/one.css',
     ]);
+    await rs.waitFor(async () =>
+      expect(await collector.collect()).toEqual([
+        'https://cdn.example.com/a/static/css/two.css',
+      ]),
+    );
     expect(fetcher).toHaveBeenCalledTimes(3);
+  });
 
+  it('makes only the first requests wait for a remote that never answers', async () => {
+    const pwd = await writeHostManifest();
+
+    let nowMs = 10_000;
+    const fetcher = rs.fn(() => new Promise<Response>(() => {}));
+    const collector = createModuleFederationCssCollector(pwd, {
+      fetcher,
+      ttlMs: 30_000,
+      timeout: 20,
+      now: () => nowMs,
+      monitors: { warn: rs.fn() } as any,
+    });
+
+    expect(await collector.collect()).toEqual([]);
+    nowMs += 5_001;
+    // The retry is pending: requests are answered without waiting for it.
+    const pending = Symbol('pending');
+    for (let request = 0; request < 3; request++) {
+      const settled = await Promise.race([
+        collector.collect(),
+        new Promise(resolve => setImmediate(resolve, pending)),
+      ]);
+      expect(settled).toEqual([]);
+    }
+    await rs.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  });
+
+  it('collects for every request without a cache, also after an error', async () => {
+    const pwd = await writeHostManifest();
+
+    let failing = true;
+    const fetcher = rs.fn(async () =>
+      failing
+        ? new Response('boom', { status: 500 })
+        : remoteManifestWithCss('static/css/one.css'),
+    );
+    const collector = createModuleFederationCssCollector(pwd, {
+      fetcher,
+      ttlMs: 0,
+      monitors: { warn: rs.fn() } as any,
+    });
+
+    expect(await collector.collect()).toEqual([]);
     failing = false;
     expect(await collector.collect()).toEqual([
       'https://cdn.example.com/a/static/css/one.css',
     ]);
-    expect(fetcher).toHaveBeenCalledTimes(4);
   });
 
   it('coalesces concurrent collections into a single in-flight fetch', async () => {
