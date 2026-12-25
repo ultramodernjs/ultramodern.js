@@ -177,6 +177,52 @@ test('one divergence operation reuses exact Git evidence, retaining deleted and 
   });
 });
 
+test('files added after provenance are proven in one batch, never one history walk per file', t => {
+  const repo = fixture(t);
+  repo.write('packages/native/src/index.ts', 'export const native = true;\n');
+  const base = repo.commit();
+  const files = ['a', 'b', 'c'].map(name => `packages/native/src/${name}.ts`);
+  for (const file of files) repo.write(file, 'export const value = 1;\n');
+  const head = repo.commit();
+  const api = observedDivergence();
+  api.validateDivergenceAllowlist(snapshotFor(api, { base, files }), {
+    rootDir: repo.root,
+    identityRef: head,
+  });
+  assert.equal(api.calls.filter(call => call.args[1] === 'rev-list').length, 1);
+  for (const file of files) {
+    assert.equal(historyCalls(api, file, repo.root).length, 0);
+  }
+});
+
+test('files the batch cannot prove are still decided by their exact history', t => {
+  const repo = fixture(t);
+  const inherited = 'packages/native/src/inherited.ts';
+  const unknown = 'packages/native/src/unknown.ts';
+  repo.write('packages/native/src/index.ts', 'export const native = true;\n');
+  repo.commit();
+  repo.write(inherited, 'export const value = 1;\n');
+  const older = repo.commit();
+  git(repo.root, 'rm', inherited);
+  const base = repo.commit();
+  // The target branched before provenance deleted the file and kept its copy.
+  git(repo.root, 'checkout', '--detach', older);
+  repo.write('packages/native/src/fork.ts', 'export const fork = 1;\n');
+  repo.commit();
+  git(repo.root, 'merge', '--no-commit', '--no-ff', '-s', 'ours', base);
+  const head = repo.commit();
+  const api = observedDivergence();
+  const validate = file =>
+    api.validateDivergenceAllowlist(snapshotFor(api, { base, files: [file] }), {
+      rootDir: repo.root,
+      identityRef: head,
+    });
+  assert.doesNotThrow(() => validate(inherited));
+  assert.equal(historyCalls(api, inherited, repo.root).length, 1);
+  assert.throws(() => validate(unknown), /neither a canonical/);
+  assert.equal(historyCalls(api, unknown, repo.root).length, 1);
+});
+
 test('divergence operations resolve moved refs freshly and discard evidence on every exit', t => {
   const repo = historyFixture(t);
   const api = observedDivergence();
