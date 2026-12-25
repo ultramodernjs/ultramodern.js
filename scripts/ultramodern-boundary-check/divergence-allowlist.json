@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1642,
-  "totalHunks": 5390,
-  "totalChangedLines": 127358,
+  "totalFiles": 1643,
+  "totalHunks": 5392,
+  "totalChangedLines": 127761,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -4325,8 +4325,8 @@
     },
     {
       "file": "packages/server/core/src/plugins/render/ssrCache.ts",
-      "hunks": 19,
-      "changedLines": 178
+      "hunks": 20,
+      "changedLines": 404
     },
     {
       "file": "packages/server/core/src/plugins/render/ssrRender.ts",
@@ -4537,6 +4537,11 @@
       "file": "packages/server/core/tests/plugins/ssrCachePrivacy.test.ts",
       "hunks": 1,
       "changedLines": 294
+    },
+    {
+      "file": "packages/server/core/tests/plugins/ssrCacheSharing.test.ts",
+      "hunks": 1,
+      "changedLines": 177
     },
     {
       "file": "packages/server/core/tests/plugins/staticAssetResponder.test.ts",
