@@ -3751,7 +3751,9 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/tsconfig/package.json","owner":"bleedingdev","reason":"2026-12-19: Reconcile upstream c96046f7e9 while preserving qualified dependency cohort, compiled exports, and native build scripts; remove superseded code rather than restoring upstream legacy paths.","dispositions":["inline-patch"]},
     {"path":"packages/tsconfig/react.json","owner":"bleedingdev","reason":"2026-12-19: Reconcile upstream c96046f7e9 while preserving direct Rslib builds and checked Effect-enabled TypeScript 7 declarations; remove superseded code rather than restoring upstream legacy paths.","dispositions":["inline-patch"]},
     {"path":"packages/tsconfig/README.md","owner":"bleedingdev","reason":"2026-12-19: Reconcile upstream c96046f7e9 while preserving direct Rslib builds and checked Effect-enabled TypeScript 7 declarations; remove superseded code rather than restoring upstream legacy paths.","dispositions":["inline-patch"]},
-    {"path":"packages/tsconfig/server.json","owner":"bleedingdev","reason":"2026-12-19: Adopt exact upstream c96046f7e9 source for this identity without introducing fork behavior.","dispositions":["upstream-PR"]}
+    {"path":"packages/tsconfig/server.json","owner":"bleedingdev","reason":"2026-12-19: Adopt exact upstream c96046f7e9 source for this identity without introducing fork behavior.","dispositions":["upstream-PR"]},
+    {"path":"packages/toolkit/runtime-utils/src/universal/cache.ts","owner":"bleedingdev","reason":"2026-12-25: Share one execution between concurrent callers of a missing or expired entry. Results rejected by unstable_shouldCache and executions older than a revalidateTag call are never shared.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts","owner":"bleedingdev","reason":"2026-12-25: Cover shared cache misses, their exclusions and failures.","dispositions":["fixed-in-fork","upstream-PR"]}
   ]
 }
 ```
@@ -6372,6 +6374,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/tsconfig/react.json` | bleedingdev | 2026-12-19: Reconcile upstream c96046f7e9 while preserving direct Rslib builds and checked Effect-enabled TypeScript 7 declarations; remove superseded code rather than restoring upstream legacy paths. | `inline-patch` |
 | `packages/tsconfig/README.md` | bleedingdev | 2026-12-19: Reconcile upstream c96046f7e9 while preserving direct Rslib builds and checked Effect-enabled TypeScript 7 declarations; remove superseded code rather than restoring upstream legacy paths. | `inline-patch` |
 | `packages/tsconfig/server.json` | bleedingdev | 2026-12-19: Adopt exact upstream c96046f7e9 source for this identity without introducing fork behavior. | `upstream-PR` |
+| `packages/toolkit/runtime-utils/src/universal/cache.ts` | bleedingdev | 2026-12-25: Share one execution between concurrent callers of a missing or expired entry. Results rejected by unstableshouldCache and executions older than a revalidateTag call are never shared. | `fixed-in-fork` + `upstream-PR` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts` | bleedingdev | 2026-12-25: Cover shared cache misses, their exclusions and failures. | `fixed-in-fork` + `upstream-PR` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration
