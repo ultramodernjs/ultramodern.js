@@ -253,19 +253,23 @@ describe('Custom Container Integration', () => {
       rs.useRealTimers();
       configureCache({ container: createAsyncContainer() });
       let version = 1;
+      const started = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
       const cachedFn = cache(
         async () => {
           const data = `v${version}`;
-          await new Promise(resolve => setTimeout(resolve, 20));
+          started.resolve();
+          await released.promise;
           return data;
         },
         { tag: 'products' },
       );
 
       const slow = cachedFn();
-      await new Promise(resolve => setTimeout(resolve, 10));
+      await started.promise;
       version = 2;
       await revalidateTag('products');
+      released.resolve();
 
       expect(await slow).toBe('v1');
       expect(await cachedFn()).toBe('v2');
