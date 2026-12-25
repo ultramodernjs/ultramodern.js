@@ -678,6 +678,7 @@ async function fetchDistributedSsrFragment(
       html: fragmentHtml,
       provenance,
       remote: fragment.remote,
+      renderedExposes: collectRenderedFederatedExposes(renderedBoundaryHtml),
       status: 'ready',
       stylesheetHrefs,
     };
@@ -702,8 +703,15 @@ function createDistributedSsrFragmentContext(request, env) {
   const cache = new Map();
   const pendingResolutions = new Set();
   const stylesheetHrefsByFragment = configuredFragments.map(() => new Set());
+  // Components choose their own boundary id (often the remote alias), so a
+  // rendered boundary is attributed to the verified fragment that contained it.
+  const stylesheetHrefsByRenderedExpose = new Map();
 
   const getCurrentStylesheetHrefs = (boundaryId, expose) => {
+    const renderedHrefs = stylesheetHrefsByRenderedExpose.get(
+      distributedSsrFragmentKey(boundaryId, expose),
+    );
+    if (renderedHrefs) return [...renderedHrefs];
     const hrefs = new Set();
     let configured = false;
     for (const [index, { fragment }] of configuredFragments.entries()) {
@@ -768,8 +776,25 @@ function createDistributedSsrFragmentContext(request, env) {
             for (const href of result.stylesheetHrefs) {
               stylesheetHrefsByFragment[configuredIndex].add(href);
             }
+            for (const rendered of result.renderedExposes) {
+              const renderedKey = distributedSsrFragmentKey(
+                rendered.boundaryId,
+                rendered.expose,
+              );
+              stylesheetHrefsByRenderedExpose.set(
+                renderedKey,
+                new Set([
+                  ...(stylesheetHrefsByRenderedExpose.get(renderedKey) ?? []),
+                  ...result.stylesheetHrefs,
+                ]),
+              );
+            }
           }
-          const { stylesheetHrefs: _stylesheetHrefs, ...publicResult } = result;
+          const {
+            renderedExposes: _renderedExposes,
+            stylesheetHrefs: _stylesheetHrefs,
+            ...publicResult
+          } = result;
           cache.set(key, publicResult);
           return publicResult;
         });
@@ -1373,7 +1398,14 @@ async function withRouteCssLinks(
   if (localFragmentCssAssets !== undefined) {
     headers.set(
       DISTRIBUTED_SSR_CSS_HEADER,
-      JSON.stringify(localFragmentCssAssets),
+      // The composing shell sees nested remotes only inside this fragment, so
+      // their verified stylesheets are part of what it must link.
+      JSON.stringify([
+        ...new Set([
+          ...localFragmentCssAssets,
+          ...resolvedDistributedSsrFragmentCssHrefs,
+        ]),
+      ]),
     );
   }
   if (localFragmentProvenance !== undefined) {

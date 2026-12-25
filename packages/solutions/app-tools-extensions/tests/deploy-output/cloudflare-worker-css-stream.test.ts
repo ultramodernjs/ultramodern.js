@@ -178,11 +178,19 @@ function readerFor(response: Response) {
 function verifiedFragmentResponse(
   fragment: Fragment,
   stylesheetAssets: string[],
+  content?: string,
 ) {
+  const marker = (position: 'start' | 'end') =>
+    `<template data-modern-boundary-id="${fragment.boundaryId}" ` +
+    `data-modern-distributed-ssr-marker="${position}" ` +
+    `data-modern-mf-expose="${fragment.expose}"></template>`;
   const html =
+    content ??
     `<section data-modern-boundary-id="${fragment.boundaryId}" ` +
-    `data-modern-mf-expose="${fragment.expose}">verified fragment</section>`;
-  return new Response(html, {
+      `data-modern-mf-expose="${fragment.expose}">verified fragment</section>`;
+  const page =
+    content === undefined ? html : marker('start') + html + marker('end');
+  return new Response(page, {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'x-modern-distributed-ssr-css': JSON.stringify(stylesheetAssets),
@@ -890,6 +898,228 @@ it('reads fresh verified fragment CSS for later markers and repeated markers wit
     reader.releaseLock();
     await pendingBilling;
   }
+});
+
+describe('fragments whose components render the remote alias as their boundary id', () => {
+  const header: Fragment = {
+    remote: 'explore',
+    boundaryId: 'verticalExplore',
+    expose: './Header',
+    path: '/fragments/header',
+  };
+  const recommendations: Fragment = {
+    remote: 'explore',
+    boundaryId: 'verticalExplore',
+    expose: './Recommendations',
+    path: '/fragments/recommendations',
+  };
+  const productPage: Fragment = {
+    remote: 'decide',
+    boundaryId: 'verticalDecide',
+    expose: './ProductPage',
+    path: '/fragments/product-page',
+  };
+  // Another remote whose container is named like the alias of `header`.
+  const namesake: Fragment = {
+    remote: 'legacy',
+    boundaryId: 'explore',
+    expose: './Header',
+    path: '/fragments/legacy-header',
+  };
+  const element = (boundaryId: string, expose: string, content = '') =>
+    `<div data-modern-boundary-id="${boundaryId}" data-modern-mf-expose="${expose}">${content}</div>`;
+  const headerHtml = element('explore', './Header');
+  const productPageHtml = element(
+    'decide',
+    './ProductPage',
+    element('explore', './Recommendations'),
+  );
+  const exploreCss = 'https://explore.example/static/explore.css';
+  const legacyCss = 'https://legacy.example/static/legacy.css';
+  const decideCss = 'https://decide.example/static/decide.css';
+  const binding = (fragments: Fragment[]): ServiceBinding => ({
+    binding: fragments[0].remote.toUpperCase(),
+    prefix: `/services/${fragments[0].remote}`,
+    fragments,
+  });
+
+  function aliasedShell() {
+    const publicRequests: string[] = [];
+    const runtime = emittedRuntime(
+      async input => {
+        publicRequests.push(input);
+        return input.endsWith('/routes-manifest.json')
+          ? Response.json({
+              routeAssets: { main: { assets: ['static/decide.css'] } },
+            })
+          : Response.json({ exposes: [] });
+      },
+      {
+        serviceBindings: [
+          binding([namesake]),
+          binding([header, recommendations]),
+          binding([productPage]),
+        ],
+      },
+    );
+    const env: Bindings = {
+      ASSETS: {
+        async fetch() {
+          return Response.json({
+            remotes: [header, productPage, namesake].map(fragment => ({
+              alias: fragment.remote,
+              federationContainerName: fragment.boundaryId,
+              entry: `https://${fragment.remote}.example/mf-manifest.json`,
+            })),
+          });
+        },
+      },
+      LEGACY: {
+        async fetch() {
+          return verifiedFragmentResponse(namesake, ['static/legacy.css']);
+        },
+      },
+      EXPLORE: {
+        async fetch() {
+          return verifiedFragmentResponse(
+            header,
+            ['static/explore.css'],
+            headerHtml,
+          );
+        },
+      },
+      DECIDE: {
+        async fetch() {
+          return verifiedFragmentResponse(
+            productPage,
+            ['static/decide.css', exploreCss],
+            productPageHtml,
+          );
+        },
+      },
+    };
+    const context = runtime.createDistributedSsrFragmentContext(
+      new Request('https://worker.example/'),
+      env,
+    );
+    if (!context) throw new Error('Configured fragment context is absent');
+    const render = async (body: string) =>
+      (
+        await decorate(
+          htmlResponse(
+            `<html><head>${sentinel}</head><body>${body}</body></html>`,
+          ),
+          { runtime, env, fragments: context },
+        )
+      ).text();
+    return { context, publicRequests, render };
+  }
+  const stylesheets = (html: string) =>
+    [...html.matchAll(/<link [^>]*href="([^"]+)"/gu)].map(([, href]) => href);
+
+  it('links the verified stylesheets of a fragment and its nested remotes without public discovery', async () => {
+    const { context, publicRequests, render } = aliasedShell();
+    await expect(
+      Promise.resolve(context.resolve('explore', './Header', {})),
+    ).resolves.toMatchObject({ status: 'ready' });
+    await expect(
+      Promise.resolve(context.resolve('decide', './ProductPage', {})),
+    ).resolves.toMatchObject({ status: 'ready' });
+
+    const html = await render(headerHtml + productPageHtml);
+
+    expect(publicRequests).toEqual([]);
+    expect(stylesheets(html)).toEqual([
+      '/static/main.css',
+      exploreCss,
+      decideCss,
+    ]);
+  });
+
+  it('attributes a boundary id shared by two remotes to the fragment that rendered it', async () => {
+    const { context } = aliasedShell();
+    await context.resolve('explore', './Header', {});
+    expect(context.getCurrentStylesheetHrefs('explore', './Header')).toEqual([
+      exploreCss,
+    ]);
+
+    await context.resolve('legacy', './Header', {});
+    expect(context.getCurrentStylesheetHrefs('legacy', './Header')).toBe(
+      undefined,
+    );
+    expect(context.getCurrentStylesheetHrefs('explore', './Header')).toEqual([
+      exploreCss,
+      legacyCss,
+    ]);
+  });
+
+  it('still discovers the stylesheets of a configured remote that no verified fragment rendered', async () => {
+    const { publicRequests, render } = aliasedShell();
+
+    const html = await render(element('decide', './ProductPage'));
+
+    expect(publicRequests).toEqual([
+      'https://decide.example/mf-manifest.json',
+      'https://decide.example/routes-manifest.json',
+    ]);
+    expect(stylesheets(html)).toEqual(['/static/main.css', decideCss]);
+  });
+
+  it('reports the stylesheets of nested remotes with the fragment that composed them', async () => {
+    const runtime = emittedRuntime(undefined, {
+      serviceBindings: [binding([header])],
+      moduleFederation: {
+        name: 'verticalDecide',
+        exposes: [{ path: './ProductPage', css: [] }],
+        routeCss: ['/static/decide.css'],
+      },
+    });
+    const request = localFragmentRequest('verticalDecide', './ProductPage');
+    const env: Bindings = {
+      ASSETS: {
+        async fetch() {
+          return Response.json({
+            remotes: [
+              {
+                alias: 'explore',
+                entry: 'https://explore.example/mf-manifest.json',
+              },
+            ],
+          });
+        },
+      },
+      EXPLORE: {
+        async fetch() {
+          return verifiedFragmentResponse(
+            header,
+            ['static/explore.css'],
+            headerHtml,
+          );
+        },
+      },
+    };
+    const context = runtime.createDistributedSsrFragmentContext(request, env);
+    if (!context) throw new Error('Configured fragment context is absent');
+    await context.resolve('explore', './Header', {});
+
+    const response = await runtime.withRouteCssLinks(
+      htmlResponse(
+        `<html><head></head><body>${element('decide', './ProductPage', headerHtml)}</body></html>`,
+      ),
+      route,
+      { routeAssets: {} },
+      request,
+      env,
+      undefined,
+      context,
+    );
+
+    expect(
+      JSON.parse(
+        response.headers.get('x-modern-distributed-ssr-css') ?? 'null',
+      ),
+    ).toEqual(['/static/decide.css', exploreCss]);
+  });
 });
 
 it('preserves custom elements without treating their tag prefixes as raw text or stylesheet links', async () => {
