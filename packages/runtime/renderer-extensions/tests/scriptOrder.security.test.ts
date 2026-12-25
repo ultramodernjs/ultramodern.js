@@ -36,7 +36,7 @@ describe('route hydration script serialization', () => {
         nonce: 'nonce"&<value>',
       }),
     ).toBe(
-      '<script src="/route&quot; onload=&quot;alert(1)&amp;x=&lt;tag&gt;.js" nonce="nonce&quot;&amp;&lt;value&gt;"></script>',
+      '<script async src="/route&quot; onload=&quot;alert(1)&amp;x=&lt;tag&gt;.js" nonce="nonce&quot;&amp;&lt;value&gt;"></script>',
     );
   });
 });

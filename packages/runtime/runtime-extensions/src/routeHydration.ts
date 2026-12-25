@@ -200,7 +200,9 @@ export function createRouteHydrationScriptTags(
     .filter(asset => !existingScriptSrcs.has(asset))
     .map(
       asset =>
-        `<script src="${escapeHtmlAttribute(asset)}"${
+        // `async`: these tags precede HTML that is already on its way, and a slow
+        // chunk must not hold it back. Chunks register in any order.
+        `<script async src="${escapeHtmlAttribute(asset)}"${
           nonce ? ` nonce="${escapeHtmlAttribute(nonce)}"` : ''
         }></script>`,
     )

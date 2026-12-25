@@ -216,7 +216,7 @@ describe('createRouteHydrationScriptTags', () => {
         '<html><head><link href="/static/js/route-a.js.map" rel="prefetch" /></head></html>',
     });
 
-    expect(scripts).toBe('<script src="/static/js/route-a.js"></script>');
+    expect(scripts).toBe('<script async src="/static/js/route-a.js"></script>');
   });
 });
 
