@@ -6,6 +6,8 @@ import {
   CONTENT_TYPE_DEFERRED,
   DIRECT_PARAM,
   LOADER_ID_PARAM,
+  PREFETCH_HEADER,
+  PREFETCH_MAX_AGE,
 } from '../common/constants';
 import { parseDeferredReadableStream } from './data';
 
@@ -41,6 +43,32 @@ export const getRequestUrl = ({
   url.searchParams.append(LOADER_ID_PARAM, routeId);
   url.searchParams.append(DIRECT_PARAM, 'true');
   return url;
+};
+
+// Prefetched data is for one navigation. Loading the same URL again, for example
+// to revalidate it, or loading anything after an action must reach the server.
+const usedPrefetches = new Map<string, number>();
+let lastActionAt = Number.NEGATIVE_INFINITY;
+
+const getExpiry = (since: number) => since + PREFETCH_MAX_AGE * 1000;
+
+const getCacheMode = (href: string): RequestCache => {
+  const now = performance.now();
+  const usedAt = usedPrefetches.get(href) ?? Number.NEGATIVE_INFINITY;
+  return now < getExpiry(Math.max(usedAt, lastActionAt)) ? 'reload' : 'default';
+};
+
+const rememberUsedPrefetch = (href: string, res: Response) => {
+  if (!res.headers.has(PREFETCH_HEADER)) {
+    return;
+  }
+  const now = performance.now();
+  for (const [usedHref, usedAt] of usedPrefetches) {
+    if (now >= getExpiry(usedAt)) {
+      usedPrefetches.delete(usedHref);
+    }
+  }
+  usedPrefetches.set(href, now);
 };
 
 const handleRedirectResponse = (res: Response) => {
@@ -106,9 +134,11 @@ export const createRequest = (routeId: string, method = 'get') => {
     res = await fetch(url, {
       method,
       signal: request.signal,
+      cache: getCacheMode(url.href),
     }).catch(error => {
       throw error;
     });
+    rememberUsedPrefetch(url.href, res);
 
     if (isRedirectResponse(res)) {
       return handleRedirectResponse(res);
@@ -169,7 +199,12 @@ export const createActionRequest = (routeId: string) => {
       }
     }
 
-    const res: Response = await fetch(url, init);
+    let res: Response;
+    try {
+      res = await fetch(url, init);
+    } finally {
+      lastActionAt = performance.now();
+    }
     if (isRedirectResponse(res)) {
       return handleRedirectResponse(res);
     }

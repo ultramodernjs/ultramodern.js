@@ -3765,7 +3765,15 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/server/core/src/plugins/render/ssrCache.ts","owner":"bleedingdev","reason":"2026-12-25: Share one in-flight render per cache key. Private pages are never shared, a leaving or slow visitor cannot fail or hold up the others, and waiting is bounded.","dispositions":["fixed-in-fork","upstream-PR"]},
     {"path":"packages/server/core/tests/plugins/ssrCacheSharing.test.ts","owner":"bleedingdev","reason":"2026-12-25: Cover shared SSR cache renders and the cases that must not share.","dispositions":["fixed-in-fork","upstream-PR"]},
     {"path":"packages/toolkit/plugin/src/hooks.ts","owner":"bleedingdev","reason":"2026-12-25: Let synchronous hooks report whether anything is tapped, so a caller can reuse a result that no plugin can change.","dispositions":["inline-patch","upstream-PR"]},
-    {"path":"packages/toolkit/plugin/src/types/hooks.ts","owner":"bleedingdev","reason":"2026-12-25: Type hasTaps of synchronous hooks.","dispositions":["inline-patch","upstream-PR"]}
+    {"path":"packages/toolkit/plugin/src/types/hooks.ts","owner":"bleedingdev","reason":"2026-12-25: Type hasTaps of synchronous hooks.","dispositions":["inline-patch","upstream-PR"]},
+    {"path":"packages/cli/plugin-data-loader/src/common/constants.ts","owner":"bleedingdev","reason":"2026-12-25: Name the header and lifetime of prefetched loader data.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/cli/plugin-data-loader/src/runtime/index.ts","owner":"bleedingdev","reason":"2026-12-25: Let a browser keep loader data it prefetched for a few seconds, unless the loader chose its own caching.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/cli/plugin-data-loader/src/cli/createRequest.ts","owner":"bleedingdev","reason":"2026-12-25: Use prefetched loader data for one navigation only and never after an action.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/cli/plugin-data-loader/tests/prefetch.test.ts","owner":"bleedingdev","reason":"2026-12-25: Cover reuse of prefetched loader data and its limits.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/runtime/plugin-runtime/src/router/runtime/PrefetchLink.tsx","owner":"bleedingdev","reason":"2026-12-25: Prefetch loader data from the URL the navigation requests, including its query.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/runtime/plugin-runtime/tests/router/prefetch.test.tsx","owner":"bleedingdev","reason":"2026-12-25: Cover the query of prefetched loader data.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/document/docs/en/guides/basic-features/routes/routes.mdx","owner":"bleedingdev","reason":"2026-12-25: Document how long prefetched loader data is used.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/document/docs/zh/guides/basic-features/routes/routes.mdx","owner":"bleedingdev","reason":"2026-12-25: Document how long prefetched loader data is used.","dispositions":["fixed-in-fork","upstream-PR"]}
   ]
 }
 ```
@@ -6400,6 +6408,14 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/server/core/tests/plugins/ssrCacheSharing.test.ts` | bleedingdev | 2026-12-25: Cover shared SSR cache renders and the cases that must not share. | `fixed-in-fork` + `upstream-PR` |
 | `packages/toolkit/plugin/src/hooks.ts` | bleedingdev | 2026-12-25: Let synchronous hooks report whether anything is tapped, so a caller can reuse a result that no plugin can change. | `inline-patch` + `upstream-PR` |
 | `packages/toolkit/plugin/src/types/hooks.ts` | bleedingdev | 2026-12-25: Type hasTaps of synchronous hooks. | `inline-patch` + `upstream-PR` |
+| `packages/cli/plugin-data-loader/src/common/constants.ts` | bleedingdev | 2026-12-25: Name the header and lifetime of prefetched loader data. | `fixed-in-fork` + `upstream-PR` |
+| `packages/cli/plugin-data-loader/src/runtime/index.ts` | bleedingdev | 2026-12-25: Let a browser keep loader data it prefetched for a few seconds, unless the loader chose its own caching. | `fixed-in-fork` + `upstream-PR` |
+| `packages/cli/plugin-data-loader/src/cli/createRequest.ts` | bleedingdev | 2026-12-25: Use prefetched loader data for one navigation only and never after an action. | `fixed-in-fork` + `upstream-PR` |
+| `packages/cli/plugin-data-loader/tests/prefetch.test.ts` | bleedingdev | 2026-12-25: Cover reuse of prefetched loader data and its limits. | `fixed-in-fork` + `upstream-PR` |
+| `packages/runtime/plugin-runtime/src/router/runtime/PrefetchLink.tsx` | bleedingdev | 2026-12-25: Prefetch loader data from the URL the navigation requests, including its query. | `fixed-in-fork` + `upstream-PR` |
+| `packages/runtime/plugin-runtime/tests/router/prefetch.test.tsx` | bleedingdev | 2026-12-25: Cover the query of prefetched loader data. | `fixed-in-fork` + `upstream-PR` |
+| `packages/document/docs/en/guides/basic-features/routes/routes.mdx` | bleedingdev | 2026-12-25: Document how long prefetched loader data is used. | `fixed-in-fork` + `upstream-PR` |
+| `packages/document/docs/zh/guides/basic-features/routes/routes.mdx` | bleedingdev | 2026-12-25: Document how long prefetched loader data is used. | `fixed-in-fork` + `upstream-PR` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration

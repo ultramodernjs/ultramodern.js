@@ -231,6 +231,30 @@ describe('prefetch', () => {
     unmount();
   });
 
+  test('prefetches loader data with the query of the link', async () => {
+    const id = 'with-query';
+    const routes = [
+      {
+        id: `root-${id}`,
+        path: '/',
+        element: <Link to={`${id}?tab=2`}>With query</Link>,
+      },
+      createTargetRoute(id),
+    ];
+
+    const { unmount } = renderRouter(routes);
+    rstest.useRealTimers();
+
+    await waitFor(() => {
+      const dataHref = document.head
+        .querySelector('link[rel="prefetch"][as="fetch"]')
+        ?.getAttribute('href');
+      expect(dataHref).toContain(`${id}?tab=2&__loader=${id}&__ssrDirect=true`);
+    });
+
+    unmount();
+  });
+
   test('keeps data prefetch working without webpack runtime globals', async () => {
     const id = 'missing-chunk-loader';
     delete (global as { __webpack_chunk_load_test__?: unknown })

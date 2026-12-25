@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1645,
-  "totalHunks": 5394,
-  "totalChangedLines": 127764,
+  "totalFiles": 1647,
+  "totalHunks": 5405,
+  "totalChangedLines": 128002,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -450,13 +450,18 @@
     },
     {
       "file": "packages/cli/plugin-data-loader/src/cli/createRequest.ts",
-      "hunks": 2,
-      "changedLines": 19
+      "hunks": 6,
+      "changedLines": 56
     },
     {
       "file": "packages/cli/plugin-data-loader/src/cli/loader.ts",
       "hunks": 9,
       "changedLines": 49
+    },
+    {
+      "file": "packages/cli/plugin-data-loader/src/common/constants.ts",
+      "hunks": 1,
+      "changedLines": 5
     },
     {
       "file": "packages/cli/plugin-data-loader/src/runtime/errors.ts",
@@ -465,8 +470,8 @@
     },
     {
       "file": "packages/cli/plugin-data-loader/src/runtime/index.ts",
-      "hunks": 13,
-      "changedLines": 105
+      "hunks": 15,
+      "changedLines": 133
     },
     {
       "file": "packages/cli/plugin-data-loader/src/runtime/response.ts",
@@ -487,6 +492,11 @@
       "file": "packages/cli/plugin-data-loader/tests/fixtures/loader/loader.ts",
       "hunks": 1,
       "changedLines": 1
+    },
+    {
+      "file": "packages/cli/plugin-data-loader/tests/prefetch.test.ts",
+      "hunks": 1,
+      "changedLines": 132
     },
     {
       "file": "packages/cli/plugin-data-loader/tests/routeIdResolver.test.ts",
@@ -1311,7 +1321,7 @@
     {
       "file": "packages/document/docs/en/guides/basic-features/routes/routes.mdx",
       "hunks": 13,
-      "changedLines": 58
+      "changedLines": 60
     },
     {
       "file": "packages/document/docs/en/guides/basic-features/static-assets/svg-assets.mdx",
@@ -2141,7 +2151,7 @@
     {
       "file": "packages/document/docs/zh/guides/basic-features/routes/routes.mdx",
       "hunks": 13,
-      "changedLines": 58
+      "changedLines": 60
     },
     {
       "file": "packages/document/docs/zh/guides/basic-features/static-assets/svg-assets.mdx",
@@ -3455,8 +3465,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/PrefetchLink.tsx",
-      "hunks": 40,
-      "changedLines": 252
+      "hunks": 43,
+      "changedLines": 260
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/redirect.ts",
@@ -3641,7 +3651,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/router/prefetch.test.tsx",
       "hunks": 25,
-      "changedLines": 640
+      "changedLines": 664
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/provider-realm-isolation.test.ts",

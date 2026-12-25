@@ -19,7 +19,12 @@ import { time } from '@modern-js/runtime-utils/time';
 import { parseHeaders } from '@modern-js/runtime-utils/universal/request';
 import type { ServerLoaderBundle } from '@modern-js/server-core';
 import { LOADER_REPORTER_NAME } from '@modern-js/utils/universal/constants';
-import { CONTENT_TYPE_DEFERRED, LOADER_ID_PARAM } from '../common/constants';
+import {
+  CONTENT_TYPE_DEFERRED,
+  LOADER_ID_PARAM,
+  PREFETCH_HEADER,
+  PREFETCH_MAX_AGE,
+} from '../common/constants';
 import { errorResponseToJson, serializeError } from './errors';
 import { createDeferredReadableStream } from './response';
 
@@ -90,6 +95,26 @@ export function hasFileExtension(pathname: string): boolean {
 
   const extension = lastSegment.substring(dotIndex).toLowerCase();
   return extension !== '.html';
+}
+
+/**
+ * A browser reuses the response of `<link rel="prefetch">` only when it may be
+ * cached. Without that, prefetching a link runs its loaders for nothing.
+ */
+function allowPrefetchReuse(request: Request, response: Response) {
+  const { headers } = response;
+  if (
+    request.method !== 'GET' ||
+    !request.headers.get('Sec-Purpose')?.includes('prefetch') ||
+    response.status !== 200 ||
+    headers.has('Cache-Control')
+  ) {
+    return;
+  }
+  headers.set('Cache-Control', `private, max-age=${PREFETCH_MAX_AGE}`);
+  // Signing in or out must not show the data of the previous session.
+  headers.append('Vary', 'Cookie');
+  headers.set(PREFETCH_HEADER, '1');
 }
 
 type StaticHandler = ReturnType<typeof createStaticHandler>;
@@ -252,6 +277,7 @@ export const handleRequest: ServerLoaderBundle['handleRequest'] = async ({
         const cost = end();
         // add response header for client know if the response is from modern server
         response.headers.set('X-Modernjs-Response', 'yes');
+        allowPrefetchReuse(request, response);
         onTiming?.(`${LOADER_REPORTER_NAME}-navigation`, cost);
       } catch (error) {
         if (isResponse(error)) {
