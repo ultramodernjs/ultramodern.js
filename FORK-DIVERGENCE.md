@@ -3773,7 +3773,9 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/runtime/plugin-runtime/src/router/runtime/PrefetchLink.tsx","owner":"bleedingdev","reason":"2026-12-25: Prefetch loader data from the URL the navigation requests, including its query.","dispositions":["fixed-in-fork","upstream-PR"]},
     {"path":"packages/runtime/plugin-runtime/tests/router/prefetch.test.tsx","owner":"bleedingdev","reason":"2026-12-25: Cover the query of prefetched loader data.","dispositions":["fixed-in-fork","upstream-PR"]},
     {"path":"packages/document/docs/en/guides/basic-features/routes/routes.mdx","owner":"bleedingdev","reason":"2026-12-25: Document how long prefetched loader data is used.","dispositions":["fixed-in-fork","upstream-PR"]},
-    {"path":"packages/document/docs/zh/guides/basic-features/routes/routes.mdx","owner":"bleedingdev","reason":"2026-12-25: Document how long prefetched loader data is used.","dispositions":["fixed-in-fork","upstream-PR"]}
+    {"path":"packages/document/docs/zh/guides/basic-features/routes/routes.mdx","owner":"bleedingdev","reason":"2026-12-25: Document how long prefetched loader data is used.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/toolkit/runtime-utils/src/universal/cache.ts","owner":"bleedingdev","reason":"2026-12-25: Give each cache tag one token that entries are compared with, replacing key lists that were rewritten on every write and lost keys under concurrent writes.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts","owner":"bleedingdev","reason":"2026-12-25: Verify tag revalidation by its results and write count, including concurrent writes, results requested before a revalidation and shared keys.","dispositions":["fixed-in-fork","upstream-PR"]}
   ]
 }
 ```
@@ -6416,6 +6418,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/runtime/plugin-runtime/tests/router/prefetch.test.tsx` | bleedingdev | 2026-12-25: Cover the query of prefetched loader data. | `fixed-in-fork` + `upstream-PR` |
 | `packages/document/docs/en/guides/basic-features/routes/routes.mdx` | bleedingdev | 2026-12-25: Document how long prefetched loader data is used. | `fixed-in-fork` + `upstream-PR` |
 | `packages/document/docs/zh/guides/basic-features/routes/routes.mdx` | bleedingdev | 2026-12-25: Document how long prefetched loader data is used. | `fixed-in-fork` + `upstream-PR` |
+| `packages/toolkit/runtime-utils/src/universal/cache.ts` | bleedingdev | 2026-12-25: Give each cache tag one token that entries are compared with, replacing key lists that were rewritten on every write and lost keys under concurrent writes. | `fixed-in-fork` + `upstream-PR` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts` | bleedingdev | 2026-12-25: Verify tag revalidation by its results and write count, including concurrent writes, results requested before a revalidation and shared keys. | `fixed-in-fork` + `upstream-PR` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration
