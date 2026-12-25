@@ -21,10 +21,13 @@ export type ModuleFederationCssCollectorOptions =
  * collection must expire: a boot-time-forever cache serves stale or broken
  * CSS links after any remote redeploy.
  *
- * Error handling: a collection where any remote fetch failed is never cached.
- * The last known-good asset list is served instead (stale-on-error) and the
- * next request retries the collection.
+ * Error handling: after a collection where any remote fetch failed, the last
+ * known-good asset list is served (stale-on-error), or what the other remotes
+ * answered. A few seconds later a request retries in the background: a hung
+ * remote takes the whole timeout to fail, and no request may wait for it again.
  */
+const ERROR_RETRY_MS = 5_000;
+
 export const createModuleFederationCssCollector = (
   pwd: string,
   options: ModuleFederationCssCollectorOptions = {},
@@ -32,7 +35,12 @@ export const createModuleFederationCssCollector = (
   const { ttlMs = 0, now = Date.now, ...collectOptions } = options;
   const normalizedTtlMs = Math.max(0, ttlMs);
 
-  let cached: { assets: string[]; expiresAt: number } | undefined;
+  // Without a cache every request collects anew, also after an error.
+  const errorRetryMs = Math.min(normalizedTtlMs, ERROR_RETRY_MS);
+
+  let cached:
+    | { assets: string[]; expiresAt: number; errored: boolean }
+    | undefined;
   let lastGoodAssets: string[] | undefined;
   let inflight: Promise<string[]> | undefined;
 
@@ -47,14 +55,16 @@ export const createModuleFederationCssCollector = (
           cached = {
             assets: result.assets,
             expiresAt: now() + normalizedTtlMs,
+            errored: false,
           };
           return result.assets;
         }
 
-        // Error path: invalidate so the next request retries, and serve the
-        // last known-good list when one exists.
-        cached = undefined;
-        return lastGoodAssets ?? result.assets;
+        const assets = lastGoodAssets ?? result.assets;
+        cached = errorRetryMs
+          ? { assets, expiresAt: now() + errorRetryMs, errored: true }
+          : undefined;
+        return assets;
       })
       .finally(() => {
         if (inflight === promise) {
@@ -71,10 +81,12 @@ export const createModuleFederationCssCollector = (
       if (cached && now() < cached.expiresAt) {
         return Promise.resolve(cached.assets);
       }
-      if (inflight) {
-        return inflight;
+      const pending = inflight ?? refresh(monitors);
+      if (cached?.errored) {
+        pending.catch(() => {});
+        return Promise.resolve(cached.assets);
       }
-      return refresh(monitors);
+      return pending;
     },
   };
 };
