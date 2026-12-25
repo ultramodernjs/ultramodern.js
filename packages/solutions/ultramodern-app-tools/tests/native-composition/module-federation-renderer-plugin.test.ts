@@ -266,8 +266,8 @@ describe('renderer authority at the actual native MF publication boundary', () =
       );
       const redact = (request: string) => ({
         import: frameworkRequire.resolve(request),
-        version: '0.3.4',
-        requiredVersion: '0.3.4',
+        version: '0.3.5',
+        requiredVersion: '0.3.5',
         strictVersion: true,
         singleton: true,
       });

@@ -3394,8 +3394,8 @@ importers:
         specifier: 2.3.10
         version: 2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0)
       '@tanstack/redact':
-        specifier: npm:@bleedingdev/tanstack-redact@0.3.4
-        version: '@bleedingdev/tanstack-redact@0.3.4(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))'
+        specifier: npm:@bleedingdev/tanstack-redact@0.3.5
+        version: '@bleedingdev/tanstack-redact@0.3.5(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))'
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -8395,8 +8395,8 @@ packages:
   '@bleedingdev/mf-webpack-bundler-runtime@2.9.5':
     resolution: {integrity: sha512-7Ylf/71PPxSZcXp3r2Db6EPEvNRX78SqoHPpY91CtBr/nAz9jcmH1J78isPeFmkbWHGyKwUvgWBRQCTsRFrXIw==}
 
-  '@bleedingdev/tanstack-redact@0.3.4':
-    resolution: {integrity: sha512-9uQNNzPmpfa7RE5fhBczjOazMX1pf0wYhJZcFtwmYhToX+LDVgC5tiYh0jv1z6eo2yFupr6DH7qytNWSCcjN+g==}
+  '@bleedingdev/tanstack-redact@0.3.5':
+    resolution: {integrity: sha512-91JWx1OyLvJKzeTjcSyoVkClPkEnYLhECfra9vWsls2DRmdk/F8rNCJGwSOGHL6ewxp/bVHP6aqNqlLmWinOHA==}
     peerDependencies:
       '@cloudflare/vite-plugin': 1.65.0
       next: ~15.5.0 || ~16.0.0 || ~16.1.0 || ~16.2.0 || ~16.3.0 || ~16.4.0
@@ -20383,7 +20383,7 @@ snapshots:
       '@module-federation/runtime': '@bleedingdev/mf-runtime@2.9.5'
       '@module-federation/sdk': '@bleedingdev/mf-sdk@2.9.5'
 
-  '@bleedingdev/tanstack-redact@0.3.4(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))':
+  '@bleedingdev/tanstack-redact@0.3.5(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/remapping': 2.3.5
       acorn: 8.19.0
