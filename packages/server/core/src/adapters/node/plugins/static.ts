@@ -19,6 +19,7 @@ import {
   resolveStaticCacheControl,
   setStaticFileHeaders,
 } from './staticCache';
+import { createStaticBody, parseByteRange } from './staticRange';
 
 /** File metadata for a contained path; null when it cannot be read. */
 export type StaticAssetStat = (
@@ -38,7 +39,7 @@ export type StaticAsset = {
   /** Controls whether to include the served byte length. */
   contentLength?: boolean;
   cacheControl?: string;
-  /** Disable conditional responses when an extension will rewrite the body. */
+  /** Disable conditional and range responses when an extension will rewrite the body. */
   revalidate?: boolean;
   /** Optional lexical containment boundary. Use real paths to contain symlinks. */
   root?: string;
@@ -157,16 +158,28 @@ export async function serveStaticAsset(
   if (notModified && asset.revalidate !== false) {
     return context.body(null, 304);
   }
+  if (asset.revalidate !== false) {
+    context.header('Accept-Ranges', 'bytes');
+    const range = parseByteRange(context.req, data.byteLength);
+    if (range === 'unsatisfiable') {
+      context.header('Content-Range', `bytes */${data.byteLength}`);
+      context.header('Cache-Control', 'no-store');
+      return context.body(null, 416);
+    }
+    if (range) {
+      const { start, end } = range;
+      context.header(
+        'Content-Range',
+        `bytes ${start}-${end - 1}/${data.byteLength}`,
+      );
+      context.header('Content-Length', String(end - start));
+      return context.body(createStaticBody(data.subarray(start, end)), 206);
+    }
+  }
   if (asset.contentLength ?? kind === 'static') {
     context.header('Content-Length', String(data.byteLength));
   }
-  // Hono does not accept Buffer<ArrayBufferLike>; retain native view conversion.
-  const body = new Uint8Array(
-    data.buffer as ArrayBuffer,
-    data.byteOffset,
-    data.byteLength,
-  );
-  return context.body(body, 200);
+  return context.body(createStaticBody(data), 200);
 }
 
 export type ServerStaticPluginOptions = {

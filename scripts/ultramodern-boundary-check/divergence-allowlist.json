@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1640,
-  "totalHunks": 5388,
-  "totalChangedLines": 127174,
+  "totalFiles": 1642,
+  "totalHunks": 5390,
+  "totalChangedLines": 127358,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -4236,12 +4236,17 @@
     {
       "file": "packages/server/core/src/adapters/node/plugins/static.ts",
       "hunks": 22,
-      "changedLines": 357
+      "changedLines": 370
     },
     {
       "file": "packages/server/core/src/adapters/node/plugins/staticCache.ts",
       "hunks": 1,
       "changedLines": 128
+    },
+    {
+      "file": "packages/server/core/src/adapters/node/plugins/staticRange.ts",
+      "hunks": 1,
+      "changedLines": 64
     },
     {
       "file": "packages/server/core/src/context.ts",
@@ -4457,6 +4462,11 @@
       "file": "packages/server/core/tests/adapters/staticCache.test.ts",
       "hunks": 1,
       "changedLines": 292
+    },
+    {
+      "file": "packages/server/core/tests/adapters/staticRange.test.ts",
+      "hunks": 1,
+      "changedLines": 107
     },
     {
       "file": "packages/server/core/tests/adapters/utils.test.ts",

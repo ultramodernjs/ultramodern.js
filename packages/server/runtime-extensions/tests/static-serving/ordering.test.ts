@@ -113,10 +113,18 @@ it('patches frontend manifests and native-static remote entries while bypassing 
   await writeFile(path.join(root, 'static/remote.js.br'), 'must not be served');
   const server = await serverFor(root, [], 'https://cdn.example/assets/');
   const manifestResponse = await server.request('/assets/mf-manifest.json', {
-    headers: { 'accept-encoding': 'br', 'if-none-match': '*' },
+    headers: {
+      'accept-encoding': 'br',
+      'if-none-match': '*',
+      range: 'bytes=0-1',
+    },
   });
   const remoteResponse = await server.request('/assets/static/remote.js', {
-    headers: { 'accept-encoding': 'br', 'if-none-match': '*' },
+    headers: {
+      'accept-encoding': 'br',
+      'if-none-match': '*',
+      range: 'bytes=0-1',
+    },
   });
   for (const response of [manifestResponse, remoteResponse]) {
     expect(response.headers.get('content-length')).toBe(
