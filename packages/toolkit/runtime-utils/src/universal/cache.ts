@@ -169,6 +169,7 @@ const ongoingRevalidations = new Map<string, Promise<any>>();
 
 interface PendingMiss {
   tags: string[];
+  /** Settles once a result that may be cached is in the container. */
   result: Promise<{ data: any; shouldCache: boolean }>;
 }
 
@@ -328,7 +329,7 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
           // revalidated meanwhile also invalidates its result.
           const [stored, currentTokens] = await Promise.all([
             currentStorage.get(storageKey),
-            getTagTokens(currentStorage, tags),
+            getTagTokens(currentStorage, tags, maxAge + revalidate),
           ]);
           tagTokens = currentTokens;
           const cached =
@@ -430,10 +431,13 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
 
         const pending = pendingMisses.get(storageKey);
         if (pending) {
-          const { data, shouldCache } = await pending.result;
-          // A result that must not be cached belongs to its own caller only.
-          if (shouldCache) {
-            return onMiss(data);
+          const { shouldCache } = await pending.result;
+          // Read the entry like any later caller. A container that serializes
+          // gives everyone their own copy, which one request cannot change for
+          // another. A result that must not be cached belongs to its own caller.
+          const stored = shouldCache && (await currentStorage.get(storageKey));
+          if (stored) {
+            return onMiss(stored.data);
           }
         }
 
@@ -444,23 +448,22 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
             const shouldCache = unstable_shouldCache
               ? await unstable_shouldCache({ params: args, result: data })
               : true;
+            if (shouldCache) {
+              await setCacheItem(
+                currentStorage,
+                storageKey,
+                data,
+                tagTokens,
+                maxAge,
+                revalidate,
+              );
+            }
             return { data, shouldCache };
           })(),
         };
         pendingMisses.set(storageKey, miss);
         try {
-          const { data, shouldCache } = await miss.result;
-          if (shouldCache) {
-            await setCacheItem(
-              currentStorage,
-              storageKey,
-              data,
-              tagTokens,
-              maxAge,
-              revalidate,
-            );
-          }
-          return onMiss(data);
+          return onMiss((await miss.result).data);
         } finally {
           if (pendingMisses.get(storageKey) === miss) {
             pendingMisses.delete(storageKey);
@@ -521,20 +524,62 @@ async function setCacheItem(
 // A tag is one small value, however many entries carry it. Keeping a list of
 // keys per tag instead made every write rewrite the list, and concurrent writes
 // to an asynchronous container lost keys, which then survived `revalidateTag`.
-const NEVER_REVALIDATED = '';
+//
+// Every tag in use has a token. If the container drops one, entries that carry
+// it no longer match and are requested again. Treating a missing token as
+// "never revalidated" would bring back entries from before a revalidation.
+const MIN_TAG_LIFETIME = CacheTime.MONTH;
 
-async function getTagToken(storage: Container, tag: string): Promise<string> {
-  const token = await storage.get(`${TAG_PREFIX}${tag}`);
-  return typeof token === 'string' ? token : NEVER_REVALIDATED;
+// Entries requested together must agree on the token of a new tag.
+const pendingTags = new Map<string, Promise<string>>();
+
+const readTagToken = (storage: Container, tag: string): Promise<unknown> =>
+  storage.get(`${TAG_PREFIX}${tag}`);
+
+async function writeTagToken(
+  storage: Container,
+  tag: string,
+  entryLifetime = 0,
+): Promise<string> {
+  const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  await storage.set(`${TAG_PREFIX}${tag}`, token, {
+    ttl: Math.max(entryLifetime, MIN_TAG_LIFETIME) / 1000,
+  });
+  return token;
+}
+
+async function getTagToken(
+  storage: Container,
+  tag: string,
+  entryLifetime: number,
+): Promise<string> {
+  const token = await readTagToken(storage, tag);
+  if (typeof token === 'string') {
+    return token;
+  }
+  let pending = pendingTags.get(tag);
+  if (!pending) {
+    pending = writeTagToken(storage, tag, entryLifetime).finally(() => {
+      if (pendingTags.get(tag) === pending) {
+        pendingTags.delete(tag);
+      }
+    });
+    pendingTags.set(tag, pending);
+  }
+  return pending;
 }
 
 async function getTagTokens(
   storage: Container,
   tags: string[],
+  entryLifetime: number,
 ): Promise<TagTokens> {
   return Object.fromEntries(
     await Promise.all(
-      tags.map(async tag => [tag, await getTagToken(storage, tag)] as const),
+      tags.map(
+        async tag =>
+          [tag, await getTagToken(storage, tag, entryLifetime)] as const,
+      ),
     ),
   );
 }
@@ -548,7 +593,7 @@ async function hasCurrentTags(
     // Functions that share a custom key may have different tags.
     const current = Object.hasOwn(currentTokens, tag)
       ? currentTokens[tag]
-      : await getTagToken(storage, tag);
+      : await readTagToken(storage, tag);
     if (current !== token) {
       return false;
     }
@@ -577,10 +622,8 @@ export async function revalidateTag(tag: string): Promise<void> {
     }
   }
 
-  await getStorage().set(
-    `${TAG_PREFIX}${tag}`,
-    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
-  );
+  pendingTags.delete(tag);
+  await writeTagToken(getStorage(), tag);
 }
 
 export async function clearStore(): Promise<void> {
@@ -589,4 +632,5 @@ export async function clearStore(): Promise<void> {
   storage = undefined;
   ongoingRevalidations.clear();
   pendingMisses.clear();
+  pendingTags.clear();
 }

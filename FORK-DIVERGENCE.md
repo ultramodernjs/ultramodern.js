@@ -3780,7 +3780,9 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/server/core/tests/adapters/lazyTemplates.test.ts","owner":"bleedingdev","reason":"2026-12-25: Cover on-demand templates of prerendered pages.","dispositions":["fixed-in-fork","upstream-PR"]},
     {"path":"packages/cli/builder/src/types.ts","owner":"bleedingdev","reason":"2026-12-25: Accept output.assetsRetry: false, so an application can turn off the retry that the UltraModern preset enables by default.","dispositions":["inline-patch"]},
     {"path":"packages/document/docs/en/guides/get-started/ultramodern.mdx","owner":"bleedingdev","reason":"2026-12-25: Document that the preset retries dropped asset requests by default, its cost per page and how to turn it off.","dispositions":["inline-patch"]},
-    {"path":"packages/document/docs/zh/guides/get-started/ultramodern.mdx","owner":"bleedingdev","reason":"2026-12-25: Document in Chinese that the preset retries dropped asset requests by default, its cost per page and how to turn it off.","dispositions":["inline-patch"]}
+    {"path":"packages/document/docs/zh/guides/get-started/ultramodern.mdx","owner":"bleedingdev","reason":"2026-12-25: Document in Chinese that the preset retries dropped asset requests by default, its cost per page and how to turn it off.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/src/universal/cache.ts","owner":"bleedingdev","reason":"2026-12-25: Give every used cache tag an expiring token and treat a missing one as revalidated, so an evicted token cannot restore old entries. Callers that waited for a shared execution read the stored entry instead of sharing one object.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts","owner":"bleedingdev","reason":"2026-12-25: Verify evicted tag values, concurrent entries of a new tag and separate copies for waiting callers.","dispositions":["fixed-in-fork","upstream-PR"]}
   ]
 }
 ```
@@ -6430,6 +6432,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/cli/builder/src/types.ts` | bleedingdev | 2026-12-25: Accept output.assetsRetry: false, so an application can turn off the retry that the UltraModern preset enables by default. | `inline-patch` |
 | `packages/document/docs/en/guides/get-started/ultramodern.mdx` | bleedingdev | 2026-12-25: Document that the preset retries dropped asset requests by default, its cost per page and how to turn it off. | `inline-patch` |
 | `packages/document/docs/zh/guides/get-started/ultramodern.mdx` | bleedingdev | 2026-12-25: Document in Chinese that the preset retries dropped asset requests by default, its cost per page and how to turn it off. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/universal/cache.ts` | bleedingdev | 2026-12-25: Give every used cache tag an expiring token and treat a missing one as revalidated, so an evicted token cannot restore old entries. Callers that waited for a shared execution read the stored entry instead of sharing one object. | `fixed-in-fork` + `upstream-PR` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts` | bleedingdev | 2026-12-25: Verify evicted tag values, concurrent entries of a new tag and separate copies for waiting callers. | `fixed-in-fork` + `upstream-PR` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration
