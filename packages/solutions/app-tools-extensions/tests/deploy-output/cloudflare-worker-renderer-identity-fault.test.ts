@@ -59,10 +59,7 @@ function emittedWorker(
   )(
     {
       routeSpec: { routes: [route] },
-      resources: {
-        routeManifest: 'routes-manifest.json',
-        loadableStats: 'loadable-stats.json',
-      },
+      resources: { html: {} },
       ...manifest,
     },
     loaders,

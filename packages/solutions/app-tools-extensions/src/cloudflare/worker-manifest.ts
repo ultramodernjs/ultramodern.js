@@ -15,6 +15,7 @@ import {
   DEFAULT_SERVER_ONLY_PUBLIC_ASSET_EXCLUDES,
   EFFECT_BFF_CLOUDFLARE_IMPORT_GUIDANCE,
   LOADABLE_STATS_FILE,
+  MODULE_FEDERATION_MANIFEST_FILE,
   PUBLIC_ASSETS_DIRECTORY,
   ROUTE_MANIFEST_FILE,
   ROUTE_SPEC_FILE,
@@ -85,20 +86,72 @@ const createEffectBffWorkerManifest = (
   };
 };
 
+const readPublicJson = async (
+  outputDirectory: string,
+  filename: string,
+): Promise<unknown> => {
+  const filePath = path.join(
+    outputDirectory,
+    PUBLIC_ASSETS_DIRECTORY,
+    filename,
+  );
+  return (await fse.pathExists(filePath)) ? fse.readJson(filePath) : undefined;
+};
+
+// Rendering inputs are fixed at deploy time, so the worker carries them instead
+// of reading them back through ASSETS on every render. They stay strings: each
+// request parses its own copy and never shares a mutable object with another.
+const createWorkerResources = async (
+  outputDirectory: string,
+  routes: { entryPath?: unknown; workerExists: boolean }[],
+) => {
+  const html: Record<string, string> = {};
+  for (const { entryPath, workerExists } of routes) {
+    if (!workerExists || typeof entryPath !== 'string') continue;
+    const htmlPath = path.join(
+      outputDirectory,
+      PUBLIC_ASSETS_DIRECTORY,
+      entryPath,
+    );
+    if (await fse.pathExists(htmlPath)) {
+      html[entryPath] = await fse.readFile(htmlPath, 'utf8');
+    }
+  }
+  const routeManifest = await readPublicJson(
+    outputDirectory,
+    ROUTE_MANIFEST_FILE,
+  );
+  const loadableStats = await readPublicJson(
+    outputDirectory,
+    LOADABLE_STATS_FILE,
+  );
+  const federationManifest = await readPublicJson(
+    outputDirectory,
+    MODULE_FEDERATION_MANIFEST_FILE,
+  );
+
+  return {
+    html,
+    ...(routeManifest === undefined
+      ? {}
+      : { routeManifest: JSON.stringify(routeManifest) }),
+    ...(loadableStats === undefined
+      ? {}
+      : { loadableStats: JSON.stringify(loadableStats) }),
+    ...(isRecord(federationManifest) &&
+    Array.isArray(federationManifest.remotes)
+      ? { federationRemotes: JSON.stringify(federationManifest.remotes) }
+      : {}),
+  };
+};
+
 const createModuleFederationWorkerManifest = async (
   outputDirectory: string,
 ) => {
-  const manifestPath = path.join(
+  const manifest = await readPublicJson(
     outputDirectory,
-    PUBLIC_ASSETS_DIRECTORY,
-    'mf-manifest.json',
+    MODULE_FEDERATION_MANIFEST_FILE,
   );
-
-  if (!(await fse.pathExists(manifestPath))) {
-    return undefined;
-  }
-
-  const manifest = (await fse.readJson(manifestPath)) as unknown;
   const name =
     isRecord(manifest) && typeof manifest.name === 'string'
       ? manifest.name
@@ -133,14 +186,10 @@ const createModuleFederationWorkerManifest = async (
   // route stylesheets too (for example a global Tailwind sheet no exposed
   // component imports). Bundle them so the worker reports them to the
   // composing shell without reading assets at request time.
-  const routeManifestPath = path.join(
+  const routeManifest = await readPublicJson(
     outputDirectory,
-    PUBLIC_ASSETS_DIRECTORY,
     ROUTE_MANIFEST_FILE,
   );
-  const routeManifest = (await fse.pathExists(routeManifestPath))
-    ? ((await fse.readJson(routeManifestPath)) as unknown)
-    : undefined;
   const routeAssets =
     isRecord(routeManifest) && isRecord(routeManifest.routeAssets)
       ? Object.values(routeManifest.routeAssets).filter(isRecord)
@@ -285,10 +334,7 @@ export const createWorkerManifest = async (
       importableFromModuleWorker: true,
       requestHandlerExport: 'requestHandler',
     },
-    resources: {
-      loadableStats: LOADABLE_STATS_FILE,
-      routeManifest: ROUTE_MANIFEST_FILE,
-    },
+    resources: await createWorkerResources(outputDirectory, routes),
     security: createCloudflareWorkerSecurityPolicy(modernConfig),
     ...(moduleFederation === undefined ? {} : { moduleFederation }),
     ...(deliveryUnitStamp ? { deliveryUnit: deliveryUnitStamp } : {}),

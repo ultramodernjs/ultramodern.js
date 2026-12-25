@@ -463,14 +463,14 @@ async function invokeRouteWorker(route, request, env, ctx) {
     }
     return rscPayloadHandler(
       request,
-      await getRequestHandlerOptions(route, request, env, ctx, false),
+      getRequestHandlerOptions(route, request, env, ctx, false),
     );
   }
 
   const requestHandler = await getRequestHandler(workerModule);
 
   if (typeof requestHandler === 'function') {
-    const requestHandlerOptions = await getRequestHandlerOptions(
+    const requestHandlerOptions = getRequestHandlerOptions(
       route,
       request,
       env,
@@ -482,7 +482,6 @@ async function invokeRouteWorker(route, request, env, ctx) {
       route,
       requestHandlerOptions.resource.routeManifest,
       request,
-      env,
       undefined,
       requestHandlerOptions.locals[DISTRIBUTED_SSR_FRAGMENTS_LOCALS_KEY],
     );
