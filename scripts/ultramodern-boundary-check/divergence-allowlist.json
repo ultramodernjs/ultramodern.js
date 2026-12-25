@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1648,
-  "totalHunks": 5425,
-  "totalChangedLines": 128290,
+  "totalHunks": 5427,
+  "totalChangedLines": 128296,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -120,8 +120,8 @@
     },
     {
       "file": "packages/cli/builder/src/types.ts",
-      "hunks": 14,
-      "changedLines": 63
+      "hunks": 16,
+      "changedLines": 67
     },
     {
       "file": "packages/cli/builder/tests/__snapshots__/cache.test.ts.snap",
@@ -1381,7 +1381,7 @@
     {
       "file": "packages/document/docs/en/guides/get-started/ultramodern.mdx",
       "hunks": 1,
-      "changedLines": 523
+      "changedLines": 524
     },
     {
       "file": "packages/document/docs/en/guides/get-started/upgrade.mdx",
@@ -2211,7 +2211,7 @@
     {
       "file": "packages/document/docs/zh/guides/get-started/ultramodern.mdx",
       "hunks": 1,
-      "changedLines": 476
+      "changedLines": 477
     },
     {
       "file": "packages/document/docs/zh/guides/get-started/upgrade.mdx",

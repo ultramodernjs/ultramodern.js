@@ -401,6 +401,13 @@ export default defineConfig({
     }
   });
 
+  it('retries dropped assets unless the application turns it off', () => {
+    expect(presetUltramodern({}).output?.assetsRetry).toEqual({});
+    expect(
+      presetUltramodern({ output: { assetsRetry: false } }).output?.assetsRetry,
+    ).toBe(false);
+  });
+
   it('evaluates telemetry endpoint environment variables for every call', () => {
     const previousOtlp = process.env.MODERN_TELEMETRY_OTLP_ENDPOINT;
     const previousVictoria = process.env.MODERN_TELEMETRY_VICTORIA_ENDPOINT;

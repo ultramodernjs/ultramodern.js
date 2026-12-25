@@ -228,9 +228,9 @@ export type BuilderExtraConfig = {
      */
     enableAssetManifest?: boolean;
     /**
-     * Configure the retry of assets.
+     * Configure the retry of assets. `false` turns off a preset's default.
      */
-    assetsRetry?: PluginAssetsRetryOptions;
+    assetsRetry?: PluginAssetsRetryOptions | false;
     /**
      * Controls whether to the inline the runtime chunk to HTML.
      */

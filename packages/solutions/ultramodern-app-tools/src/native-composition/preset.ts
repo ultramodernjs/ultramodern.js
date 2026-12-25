@@ -301,6 +301,9 @@ const createRendererPreset = (
           configTarget,
           env: environment.MODERNJS_DEPLOY ?? '',
         }).target !== 'cloudflare',
+      // Without a retry, one dropped script request leaves the page without
+      // interactivity until the bundler gives up on that chunk after 120 s.
+      assetsRetry: {},
     },
     // React's Module Federation shares its JSX runtimes and framework
     // contexts; native renderers own their federation shares.
