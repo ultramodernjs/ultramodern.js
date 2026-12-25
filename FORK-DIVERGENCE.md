@@ -3786,7 +3786,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/runtime/plugin-runtime/src/router/runtime/PrefetchLink.tsx","owner":"bleedingdev","reason":"2026-12-25: Tell the prefetch policy that a click navigates, so a tap shorter than the intent delay does not request loader data twice.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/router/prefetch.test.tsx","owner":"bleedingdev","reason":"2026-12-25: Expect page code on render and loader data on intent by default, and keep explicit render prefetch covered.","dispositions":["inline-patch"]},
     {"path":"packages/document/docs/en/guides/basic-features/routes/routes.mdx","owner":"bleedingdev","reason":"2026-12-25: Document that loader data is prefetched on intent by default.","dispositions":["inline-patch"]},
-    {"path":"packages/document/docs/zh/guides/basic-features/routes/routes.mdx","owner":"bleedingdev","reason":"2026-12-25: Document in Chinese that loader data is prefetched on intent by default.","dispositions":["inline-patch"]}
+    {"path":"packages/document/docs/zh/guides/basic-features/routes/routes.mdx","owner":"bleedingdev","reason":"2026-12-25: Document in Chinese that loader data is prefetched on intent by default.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts","owner":"bleedingdev","reason":"2026-12-25: Wait for the cached function to start instead of 10 ms, so the revalidation test does not depend on timer speed.","dispositions":["fixed-in-fork","upstream-PR"]}
   ]
 }
 ```
@@ -6442,6 +6443,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/runtime/plugin-runtime/tests/router/prefetch.test.tsx` | bleedingdev | 2026-12-25: Expect page code on render and loader data on intent by default, and keep explicit render prefetch covered. | `inline-patch` |
 | `packages/document/docs/en/guides/basic-features/routes/routes.mdx` | bleedingdev | 2026-12-25: Document that loader data is prefetched on intent by default. | `inline-patch` |
 | `packages/document/docs/zh/guides/basic-features/routes/routes.mdx` | bleedingdev | 2026-12-25: Document in Chinese that loader data is prefetched on intent by default. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts` | bleedingdev | 2026-12-25: Wait for the cached function to start instead of 10 ms, so the revalidation test does not depend on timer speed. | `fixed-in-fork` + `upstream-PR` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration
