@@ -28,6 +28,7 @@ UltraModern.js uses Effect HttpApi, TanStack Router, SSR, and independently depl
 | --- | --- | --- |
 | Build diagnostics | RsDoctor is generally opt-in | Adds a first-class `performance.rsdoctor` config surface (opt-in; the earlier default-on behavior and diagnostics contract artifact were reverted) |
 | Output and static serving | Precompression behavior is app-defined | Enables `output.precompress` by default and serves `.br` / `.gz` variants via `Accept-Encoding` negotiation; off for the `cloudflare` deploy target, where the edge compresses the original files |
+| Dropped asset requests | `output.assetsRetry` is opt-in | Enables `output.assetsRetry` by default, so a page recovers when a script, stylesheet or image request is dropped; adds about 8 KB of uncompressed inline code to each HTML page, and `output.assetsRetry: false` turns it off |
 | BFF runtime and contracts | Standard BFF runtime/client generation | Adds `requestId`-aware producer isolation, fail-fast initialization checks, and operation/trace correlation headers |
 | BFF runtime choices | Standard request-handler oriented BFF paths | Uses Effect `HttpApi` as the only generated HTTP API path (`api/index.ts`, `shared/api.ts`, `src/api/*`) and rejects raw handlers, manual parsing, manual `Response` construction, and Hono server imports in generated workspaces |
 | Telemetry standardization | Observability wiring is often app-specific | Adds framework-level telemetry pipeline with OTLP/VictoriaMetrics exporters, redaction, batching, and backpressure controls |

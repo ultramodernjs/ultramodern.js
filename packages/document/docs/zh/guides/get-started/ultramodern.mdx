@@ -28,6 +28,7 @@ CLI 按当前契约创建、扩展和验证 workspace。
 | --- | --- | --- |
 | 构建诊断能力 | RsDoctor 多为显式开启 | 新增一等的 `performance.rsdoctor` 配置项（按需开启；早期的默认开启行为与诊断契约产物已回退） |
 | 输出与静态资源回源 | 预压缩策略通常由业务自定义 | 默认开启 `output.precompress`，并按 `Accept-Encoding` 协商 `.br` / `.gz` 回源；部署目标为 `cloudflare` 时默认关闭，由边缘节点压缩原始文件 |
+| 静态资源请求中断 | `output.assetsRetry` 需显式开启 | 默认开启 `output.assetsRetry`，脚本、样式或图片请求中断后页面可以自动恢复；每个 HTML 页面会增加约 8 KB 未压缩的内联代码，设置 `output.assetsRetry: false` 可关闭 |
 | BFF 运行时与契约 | 提供标准 BFF 运行时与客户端生成能力 | 增加 `requestId` 维度隔离、初始化 fail-fast 校验与操作/追踪关联 Header |
 | BFF 运行时选型 | 标准 request-handler BFF 路径 | 生成的 HTTP API 只走 Effect `HttpApi`，入口固定为 `api/index.ts`，共享契约固定为 `shared/api.ts`，并通过 `strictEffectApproach`、Oxlint 与生成检查拒绝原始 request handler、手写解析、手写 `Response` 和 Hono server import |
 | Telemetry 标准化 | 可观测链路通常由业务侧自行拼装 | 增加框架级 telemetry 管线，内置 OTLP/VictoriaMetrics，支持脱敏、批处理与背压 |
