@@ -12,8 +12,14 @@ import {
   validateRenovateConfigObject,
   validateRepository,
   validateTractorBaselinePin,
-  validateWorkflowContent,
+  validateWorkflowContent as validateWorkflow,
 } from '../validate-github-workflows.mjs';
+
+// These tests mutate workflow YAML, never repository membership, so every
+// validation shares one tracked-file snapshot.
+const trackedFiles = listTrackedFiles(repoRoot);
+const validateWorkflowContent = (relativePath, content, options) =>
+  validateWorkflow(relativePath, content, { trackedFiles, ...options });
 
 const compliantWorkflow = `name: Example
 on:
@@ -2408,12 +2414,6 @@ test('integration gates pull requests with one job per suite', () => {
   );
 });
 
-// These cases mutate YAML, not repository membership. Reuse the tracked-file
-// snapshot while checking the eager import closure on every mutated workflow.
-const integrationValidationOptions = {
-  trackedFiles: listTrackedFiles(repoRoot),
-};
-
 const integrationPartitionErrors = mutate => {
   const workflowPath = '.github/workflows/integration-test.yml';
   const content = fs.readFileSync(
@@ -2422,11 +2422,7 @@ const integrationPartitionErrors = mutate => {
   );
   const workflow = yaml.load(content);
   mutate?.(workflow);
-  return validateWorkflowContent(
-    workflowPath,
-    yaml.dump(workflow),
-    integrationValidationOptions,
-  ).filter(
+  return validateWorkflowContent(workflowPath, yaml.dump(workflow)).filter(
     error =>
       error.includes('integration must schedule six core shards') ||
       error.includes('integration must schedule exactly 19 jobs') ||
@@ -2859,10 +2855,6 @@ test('a later fixed test file cannot load an eager dependency before install', (
   const first = 'scripts/ci/__tests__/required-build-cache.test.mjs';
   const later = 'scripts/security/__tests__/github-job-condition.test.mjs';
   const command = 'node --test ' + first;
-  const options = {
-    rootDir: repoRoot,
-    trackedFiles: listTrackedFiles(repoRoot),
-  };
   const validate = run =>
     validateWorkflowContent(
       '.github/workflows/later-test.yml',
@@ -2870,7 +2862,6 @@ test('a later fixed test file cannot load an eager dependency before install', (
         'run: echo ok',
         () => 'run: |\n          ' + run,
       ),
-      options,
     );
   assert.deepEqual(validate(command), []);
   const errors = validate(command + ' \\\n          ' + later);

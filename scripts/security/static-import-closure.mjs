@@ -287,6 +287,34 @@ const resolveRelative = (rootDir, fromFile, { kind, specifier }) => {
   }
 };
 
+// Eager edges of each file, per tracked-file snapshot. A snapshot describes one
+// state of the checkout, so its files are read and tokenized once however many
+// workflows, jobs and entrypoints reach them. Take a new snapshot after a change.
+const edgesBySnapshot = new WeakMap();
+
+const eagerEdges = (realRoot, file, trackedFiles) => {
+  let edgesByFile = edgesBySnapshot.get(trackedFiles);
+  if (edgesByFile === undefined) {
+    edgesByFile = new Map();
+    edgesBySnapshot.set(trackedFiles, edgesByFile);
+  }
+  const absolutePath = path.join(realRoot, file);
+  let edges = edgesByFile.get(absolutePath);
+  if (edges === undefined) {
+    edges = collectStaticSpecifiers(fs.readFileSync(absolutePath, 'utf-8'))
+      .filter(({ specifier }) => !isBuiltin(specifier))
+      .map(edge => ({
+        specifier: edge.specifier,
+        target:
+          edge.specifier.startsWith('./') || edge.specifier.startsWith('../')
+            ? resolveRelative(realRoot, file, edge)
+            : undefined,
+      }));
+    edgesByFile.set(absolutePath, edges);
+  }
+  return edges;
+};
+
 /**
  * Walks the static import closure of `entry` (repository-relative) and
  * returns every edge that a bare checkout cannot load: a package specifier
@@ -306,17 +334,11 @@ export function findUnloadableImports(rootDir, entry, trackedFiles) {
   while (queue.length > 0) {
     const file = queue.shift();
     const chain = chains.get(file);
-    const source = fs.readFileSync(path.join(realRoot, file), 'utf-8');
-    for (const edge of collectStaticSpecifiers(source)) {
-      const { specifier } = edge;
-      if (isBuiltin(specifier)) {
-        continue;
-      }
-      const relative =
-        specifier.startsWith('./') || specifier.startsWith('../');
-      const target = relative
-        ? resolveRelative(realRoot, file, edge)
-        : undefined;
+    for (const { specifier, target } of eagerEdges(
+      realRoot,
+      file,
+      trackedFiles,
+    )) {
       if (target === undefined || !trackedFiles.has(target)) {
         failures.push({ chain, specifier });
       } else if (!chains.has(target)) {
