@@ -3753,7 +3753,10 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/tsconfig/README.md","owner":"bleedingdev","reason":"2026-12-19: Reconcile upstream c96046f7e9 while preserving direct Rslib builds and checked Effect-enabled TypeScript 7 declarations; remove superseded code rather than restoring upstream legacy paths.","dispositions":["inline-patch"]},
     {"path":"packages/tsconfig/server.json","owner":"bleedingdev","reason":"2026-12-19: Adopt exact upstream c96046f7e9 source for this identity without introducing fork behavior.","dispositions":["upstream-PR"]},
     {"path":"packages/toolkit/runtime-utils/src/universal/cache.ts","owner":"bleedingdev","reason":"2026-12-25: Share one execution between concurrent callers of a missing or expired entry. Results rejected by unstable_shouldCache and executions older than a revalidateTag call are never shared.","dispositions":["fixed-in-fork","upstream-PR"]},
-    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts","owner":"bleedingdev","reason":"2026-12-25: Cover shared cache misses, their exclusions and failures.","dispositions":["fixed-in-fork","upstream-PR"]}
+    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts","owner":"bleedingdev","reason":"2026-12-25: Cover shared cache misses, their exclusions and failures.","dispositions":["fixed-in-fork","upstream-PR"]},
+    {"path":"packages/runtime/plugin-runtime/src/core/server/shared.ts","owner":"bleedingdev","reason":"2026-12-25: Treat a stream source that the aborted request signal already stopped with the same reason as cancelled, so a visitor leaving a streaming TanStack page no longer causes an unhandled rejection that ends the server.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/src/core/server/stream/createReadableStream.ts","owner":"bleedingdev","reason":"2026-12-25: Report the original stream error even when tearing down the owned Node streams also fails, as the worker renderer already does, instead of leaving the rejection unhandled.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/tests/core/server/streamDisconnect.test.ts","owner":"bleedingdev","reason":"2026-12-25: Verify that a visitor disconnecting from a streaming page is a plain cancellation, while a source that fails to clean up is still reported.","dispositions":["inline-patch"]}
   ]
 }
 ```
@@ -6376,6 +6379,9 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/tsconfig/server.json` | bleedingdev | 2026-12-19: Adopt exact upstream c96046f7e9 source for this identity without introducing fork behavior. | `upstream-PR` |
 | `packages/toolkit/runtime-utils/src/universal/cache.ts` | bleedingdev | 2026-12-25: Share one execution between concurrent callers of a missing or expired entry. Results rejected by unstableshouldCache and executions older than a revalidateTag call are never shared. | `fixed-in-fork` + `upstream-PR` |
 | `packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts` | bleedingdev | 2026-12-25: Cover shared cache misses, their exclusions and failures. | `fixed-in-fork` + `upstream-PR` |
+| `packages/runtime/plugin-runtime/src/core/server/shared.ts` | bleedingdev | 2026-12-25: Treat a stream source that the aborted request signal already stopped with the same reason as cancelled, so a visitor leaving a streaming TanStack page no longer causes an unhandled rejection that ends the server. | `inline-patch` |
+| `packages/runtime/plugin-runtime/src/core/server/stream/createReadableStream.ts` | bleedingdev | 2026-12-25: Report the original stream error even when tearing down the owned Node streams also fails, as the worker renderer already does, instead of leaving the rejection unhandled. | `inline-patch` |
+| `packages/runtime/plugin-runtime/tests/core/server/streamDisconnect.test.ts` | bleedingdev | 2026-12-25: Verify that a visitor disconnecting from a streaming page is a plain cancellation, while a source that fails to clean up is still reported. | `inline-patch` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration

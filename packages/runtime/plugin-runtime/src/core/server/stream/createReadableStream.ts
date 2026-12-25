@@ -140,7 +140,7 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
           async onError(error) {
             failed = true;
             abortReact(error);
-            await destroyOwnedStreams(error);
+            await destroyOwnedStreams(error).catch(() => {});
             reportError(error);
           },
           onCancel(reason) {
