@@ -5,17 +5,7 @@ import type { ServerLoaderBundle } from '@modern-js/server-core';
 
 type LoaderRoutes = ServerLoaderBundle['routes'];
 
-/**
- * Project canonical-only localized routes so loader matching sees every
- * localized URL. Routes already emitted as physical localized aliases are
- * returned unchanged.
- *
- * Runtime-neutral: shared by the Node server plugin and the Cloudflare worker
- * route data handler.
- */
-export function expandLocalisedLoaderRoutes(
-  routes: LoaderRoutes,
-): LoaderRoutes {
+function expandRoutes(routes: LoaderRoutes): LoaderRoutes {
   const languages = new Set<string>();
   const localisedUrls: Record<string, Record<string, string>> = {};
   let physical = false;
@@ -41,6 +31,33 @@ export function expandLocalisedLoaderRoutes(
         [...languages],
         localisedUrls,
       ) as LoaderRoutes);
+}
+
+// Routes are static per server bundle. Expanding and validating them for every
+// data request also defeats the static handler cache, which is keyed by them.
+const expandedRoutes = new WeakMap<LoaderRoutes, LoaderRoutes>();
+
+/**
+ * Project canonical-only localized routes so loader matching sees every
+ * localized URL. Routes already emitted as physical localized aliases are
+ * returned unchanged.
+ *
+ * Runtime-neutral: shared by the Node server plugin and the Cloudflare worker
+ * route data handler.
+ */
+export function expandLocalisedLoaderRoutes(
+  routes: LoaderRoutes,
+): LoaderRoutes {
+  // The dev server keeps replaced bundles reachable: do not grow them.
+  if (process.env.NODE_ENV === 'development') {
+    return expandRoutes(routes);
+  }
+  let expanded = expandedRoutes.get(routes);
+  if (!expanded) {
+    expanded = expandRoutes(routes);
+    expandedRoutes.set(routes, expanded);
+  }
+  return expanded;
 }
 
 /** Resolve a canonical loader route ID to the localized alias matched by the URL. */
