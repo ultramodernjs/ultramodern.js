@@ -211,11 +211,11 @@ describe('Custom Container Integration', () => {
       expect(mockFn1).toHaveBeenCalledTimes(3);
       expect(mockFn2).toHaveBeenCalledTimes(2);
 
-      // One write per revalidation, none per cached entry.
+      // One write per new tag and per revalidation, none per cached entry.
       const tagWrites = redisContainer
         .getOperations()
         .filter(op => op.startsWith('set:tag:'));
-      expect(tagWrites).toHaveLength(2);
+      expect(tagWrites).toHaveLength(5);
     });
 
     const createAsyncContainer = () => {
@@ -269,6 +269,51 @@ describe('Custom Container Integration', () => {
 
       expect(await slow).toBe('v1');
       expect(await cachedFn()).toBe('v2');
+    });
+
+    it('should not bring back old entries when a tag value is evicted', async () => {
+      const container = new RedisContainer();
+      configureCache({ container });
+      let version = 1;
+      const cachedFn = cache(async () => `v${version}`, { tag: 'products' });
+      expect(await cachedFn()).toBe('v1');
+
+      version = 2;
+      await revalidateTag('products');
+      await container.delete('tag:products');
+
+      expect(await cachedFn()).toBe('v2');
+      version = 3;
+      expect(await cachedFn()).toBe('v2');
+    });
+
+    it('should let entries of a new tag share its value', async () => {
+      rs.useRealTimers();
+      configureCache({ container: createAsyncContainer() });
+      const mockFn = rs.fn(async (id: number) => id);
+      const cachedFn = cache(mockFn, { tag: ['products', 'all'] });
+      const ids = Array.from({ length: 50 }, (_, id) => id);
+
+      await Promise.all(ids.map(id => cachedFn(id)));
+      await Promise.all(ids.map(id => cachedFn(id)));
+
+      expect(mockFn).toHaveBeenCalledTimes(50);
+    });
+
+    it('should give every waiting caller its own copy', async () => {
+      configureCache({ container: new RedisContainer() });
+      const mockFn = rs.fn(async () => ({ items: ['shared'] }));
+      const cachedFn = cache(mockFn, { maxAge: CacheTime.MINUTE });
+
+      const [first, ...waiting] = await Promise.all(
+        Array.from({ length: 5 }, () => cachedFn()),
+      );
+      first.items.push('private');
+
+      expect(mockFn).toHaveBeenCalledTimes(1);
+      expect(waiting).toEqual(Array(4).fill({ items: ['shared'] }));
+      waiting[0].items.push('private');
+      expect(waiting[1]).toEqual({ items: ['shared'] });
     });
 
     it('should honour the tags of the function that wrote a shared key', async () => {
