@@ -17,6 +17,7 @@ const manifest = {
 };
 
 const tag = (src: string) => `<script src="${src}"></script>`;
+const routeTag = (src: string) => `<script async src="${src}"></script>`;
 
 describe('route hydration policy', () => {
   it('maps matched assets in route order without deduplicating or filtering', () => {
@@ -84,9 +85,9 @@ describe('route hydration policy', () => {
       createRouteHydrationScriptTags(manifest, ['layout', 'page'], 'main', {
         template: `${tag('/page.js.map')}${tag('/shared.js')}`,
       }),
-    ).toBe(`${tag('/page.js')} ${tag('/async-main.hash.js')}`);
+    ).toBe(`${routeTag('/page.js')} ${routeTag('/async-main.hash.js')}`);
     expect(createRouteHydrationScriptTags(manifest, [], 'main')).toBe(
-      `${tag('/shared.js')} ${tag('/async-main.hash.js')}`,
+      `${routeTag('/shared.js')} ${routeTag('/async-main.hash.js')}`,
     );
   });
 
@@ -101,13 +102,13 @@ describe('route hydration policy', () => {
         nonce: 'nonce"&<value>',
       }),
     ).toBe(
-      '<script src="/route&quot; onload=&quot;alert(1)&amp;x=&lt;tag&gt;.js" nonce="nonce&quot;&amp;&lt;value&gt;"></script>',
+      '<script async src="/route&quot; onload=&quot;alert(1)&amp;x=&lt;tag&gt;.js" nonce="nonce&quot;&amp;&lt;value&gt;"></script>',
     );
     expect(
       createRouteHydrationScriptTags(manifest, ['page'], 'other', {
         nonce: '',
       }),
-    ).toBe(`${tag('/page.js')} ${tag('/shared.js')}`);
+    ).toBe(`${routeTag('/page.js')} ${routeTag('/shared.js')}`);
   });
 
   it('prefers the main entry even when an async entry appears earlier', () => {
