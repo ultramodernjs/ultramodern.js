@@ -49,10 +49,47 @@ type ResourceInjection = Pick<ServerRenderResourceOptions, 'onBundleLoad'> & {
   lazy?: boolean;
 };
 
+/**
+ * Middleware reads and replaces templates as plain strings, so the file is read
+ * on access and its content takes the place of the accessor.
+ */
+function defineLazyTemplate(
+  templates: Record<string, string | undefined>,
+  key: string,
+  htmlPath: string,
+) {
+  const setValue = (value: string | undefined) => {
+    Object.defineProperty(templates, key, {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value,
+    });
+    return value;
+  };
+  Object.defineProperty(templates, key, {
+    configurable: true,
+    enumerable: true,
+    get() {
+      try {
+        return setValue(fs.readFileSync(htmlPath, 'utf-8'));
+      } catch {
+        // A missing page has no template, like other missing files.
+        return setValue(undefined);
+      }
+    },
+    set: setValue,
+  });
+}
+
 export async function getHtmlTemplates(pwd: string, routes: ServerRoute[]) {
   // Only process routes with entryName, which are HTML template routes.
   // Public static file routes don't have entryName and shouldn't be processed here.
-  const htmlRoutes = routes.filter(route => route.entryName);
+  const pageRoutes = routes.filter(route => route.entryName);
+  // A static site has one file per page. In production they are read when their
+  // page is requested; reading all of them first holds up the first response.
+  const isLazy = (route: ServerRoute) => isProd() && route.isSSG;
+  const htmlRoutes = pageRoutes.filter(route => !isLazy(route));
 
   const htmls = await Promise.all(
     htmlRoutes.map(async route => {
@@ -68,6 +105,13 @@ export async function getHtmlTemplates(pwd: string, routes: ServerRoute[]) {
   );
 
   const templates: Record<string, string> = Object.fromEntries(htmls);
+  for (const route of pageRoutes.filter(isLazy)) {
+    defineLazyTemplate(
+      templates,
+      uniqueKeyByRoute(route),
+      path.join(pwd, route.entryPath),
+    );
+  }
 
   return templates;
 }
