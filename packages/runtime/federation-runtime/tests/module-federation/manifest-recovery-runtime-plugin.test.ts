@@ -247,4 +247,55 @@ describe('Module Federation manifest recovery runtime plugin', () => {
       })(args()),
     ).resolves.toEqual(invalidManifest);
   });
+
+  describe('requests of the federation runtime', () => {
+    type Listener = (url: string, init?: RequestInit) => unknown;
+
+    const register = (
+      options: ModuleFederationManifestRecoveryPluginOptions,
+    ) => {
+      const listeners = new Set<Listener>();
+      createModuleFederationManifestRecoveryPlugin(options).apply({
+        loaderHook: {
+          lifecycle: {
+            fetch: { listeners, on: listener => listeners.add(listener) },
+          },
+        },
+      });
+      return listeners;
+    };
+
+    test('gives up on a remote that never answers', async () => {
+      const [listener] = register({
+        remoteTimeoutMs: 5,
+        fetchImpl: (_input, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(init.signal?.reason),
+            );
+          }),
+      });
+
+      await expect(
+        listener('http://127.0.0.1:3999/remoteEntry.js', {}),
+      ).rejects.toMatchObject({ name: 'TimeoutError' });
+    });
+
+    test('leaves requests to the fetch hook of an application', () => {
+      const requested: string[] = [];
+      const listeners = register({
+        fetchImpl: async input => {
+          requested.push(String(input));
+          return Response.json(manifest);
+        },
+      });
+      const [listener] = listeners;
+      listeners.add(() => Response.json(manifest));
+
+      expect(listener('http://127.0.0.1:3999/mf-manifest.json')).toBe(
+        undefined,
+      );
+      expect(requested).toEqual([]);
+    });
+  });
 });

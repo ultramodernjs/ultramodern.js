@@ -1,9 +1,11 @@
 const DEFAULT_ATTEMPTS = 3;
 const DEFAULT_RETRY_DELAY_MS = 100;
 const DEFAULT_TIMEOUT_MS = 1_000;
+const DEFAULT_REMOTE_TIMEOUT_MS = 5_000;
 const MAX_ATTEMPTS = 5;
 const MAX_RETRY_DELAY_MS = 1_000;
 const MAX_TIMEOUT_MS = 5_000;
+const MAX_REMOTE_TIMEOUT_MS = 60_000;
 
 const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
@@ -20,10 +22,28 @@ type ErrorLoadRemoteArgs = {
   lifecycle?: string;
 };
 
+type FetchListener = (
+  url: string,
+  init?: RequestInit,
+) => Promise<Response> | undefined;
+
+type FederationInstance = {
+  loaderHook: {
+    lifecycle: {
+      fetch: {
+        listeners: Set<unknown>;
+        on: (listener: FetchListener) => void;
+      };
+    };
+  };
+};
+
 export type ModuleFederationManifestRecoveryPluginOptions = {
   attempts?: number;
   retryDelayMs?: number;
   timeoutMs?: number;
+  /** Limit for the runtime's own manifest, remote entry and chunk requests. */
+  remoteTimeoutMs?: number;
   fetchImpl?: typeof fetch;
   waitImpl?: (milliseconds: number) => Promise<void>;
 };
@@ -122,13 +142,16 @@ const fetchWithTimeout = (
   fetchImpl: typeof fetch,
   url: string,
   timeoutMs: number,
+  init?: RequestInit,
 ) =>
   fetchImpl(url, {
+    ...init,
     signal: AbortSignal.timeout(timeoutMs),
   });
 
 /**
- * Gives server-side manifest loading a small, bounded recovery window.
+ * Gives server-side manifest loading a small, bounded recovery window, and
+ * bounds the first request for every remote file.
  *
  * Returning `undefined` deliberately hands control back to Module Federation:
  * its runtime preserves the original typed RUNTIME-003 error and invalidates
@@ -155,6 +178,12 @@ export const createModuleFederationManifestRecoveryPlugin = (
     DEFAULT_TIMEOUT_MS,
     1,
     MAX_TIMEOUT_MS,
+  );
+  const remoteTimeoutMs = clampInteger(
+    options.remoteTimeoutMs,
+    DEFAULT_REMOTE_TIMEOUT_MS,
+    1,
+    MAX_REMOTE_TIMEOUT_MS,
   );
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const waitImpl = options.waitImpl ?? defaultWait;
@@ -201,6 +230,18 @@ export const createModuleFederationManifestRecoveryPlugin = (
 
   return {
     name: 'modern-js-manifest-recovery-plugin',
+    // Module Federation shares one pending request between all visitors and
+    // never times it out, so a remote that hangs once stays broken until the
+    // socket dies, long after the remote is healthy again.
+    apply({ loaderHook }: FederationInstance) {
+      const { fetch: fetchHook } = loaderHook.lifecycle;
+      fetchHook.on((url, init) =>
+        // An application's own fetch hook owns the request and its limits.
+        typeof fetchImpl !== 'function' || fetchHook.listeners.size > 1
+          ? undefined
+          : fetchWithTimeout(fetchImpl, url, remoteTimeoutMs, init),
+      );
+    },
     errorLoadRemote(args: ErrorLoadRemoteArgs) {
       if (
         args.lifecycle !== 'afterResolve' ||
