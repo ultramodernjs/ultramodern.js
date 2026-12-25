@@ -84,7 +84,7 @@ export const sidecarProfiles = Object.freeze({
   }),
   'tanstack-redact': Object.freeze({
     recipeIds: Object.freeze(['tanstack-redact']),
-    dependencies: Object.freeze({ '@bleedingdev/tanstack-redact': '0.3.4' }),
+    dependencies: Object.freeze({ '@bleedingdev/tanstack-redact': '0.3.5' }),
     probeKeys: Object.freeze([
       'packed-install',
       'redact-patch-marker',

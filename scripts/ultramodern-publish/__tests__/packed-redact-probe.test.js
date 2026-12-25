@@ -42,7 +42,7 @@ function packageFixture(
     path.join(directory, 'package.json'),
     JSON.stringify({
       name: '@bleedingdev/tanstack-redact',
-      version: '0.3.4',
+      version: '0.3.5',
       type: 'module',
       exports: {
         '.': './index.js',

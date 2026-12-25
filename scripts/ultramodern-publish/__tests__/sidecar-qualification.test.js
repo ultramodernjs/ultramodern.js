@@ -29,7 +29,7 @@ async function fixture(
   const definitions = sdk
     ? [{ name: '@bleedingdev/mf-sdk', version: '2.9.5' }]
     : redact
-      ? [{ name: '@bleedingdev/tanstack-redact', version: '0.3.4' }]
+      ? [{ name: '@bleedingdev/tanstack-redact', version: '0.3.5' }]
       : [
           { name: '@bleedingdev/braces', version: '3.0.4' },
           ...(aliasConsumer
@@ -517,7 +517,7 @@ test('Redact profile installs only its closed dependency and runs the Redact pro
             fs.readFileSync(path.join(options.cwd, 'package.json')),
           );
           assert.deepEqual(manifest.dependencies, {
-            '@bleedingdev/tanstack-redact': '0.3.4',
+            '@bleedingdev/tanstack-redact': '0.3.5',
           });
           f.install(options.cwd);
         }
