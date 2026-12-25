@@ -14,7 +14,7 @@
     "license": "MIT",
     "artifacts": ["*"],
     "patch": {
-      "path": "patches/@tanstack__redact@0.3.1-parallel-siblings.patch",
+      "path": "patches/@tanstack__redact@0.3.1.patch",
       "sha256": "ecdb1041503219b58688bf046632cb1526ac67d50346df3f948de391a3bcef82"
     },
     "manifestChanges": {},

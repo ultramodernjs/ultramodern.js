@@ -408,7 +408,7 @@ test('every staging and publication path requires the signed Redact sidecar alia
   );
   assert.equal(
     appTools.dependencies['@tanstack/redact'],
-    'npm:@bleedingdev/tanstack-redact@0.3.3',
+    'npm:@bleedingdev/tanstack-redact@0.3.4',
   );
   const upstream = published.map(manifest =>
     manifest === appTools
@@ -423,7 +423,7 @@ test('every staging and publication path requires the signed Redact sidecar alia
   );
   assert.throws(
     () => assertRepositoryRecipeConsumers(upstream),
-    /dependencies\.@tanstack\/redact is 0\.3\.1; declare npm:@bleedingdev\/tanstack-redact@0\.3\.3 in source/u,
+    /dependencies\.@tanstack\/redact is 0\.3\.1; declare npm:@bleedingdev\/tanstack-redact@0\.3\.4 in source/u,
   );
   const source = fs.readFileSync(
     path.join(__dirname, '../lib/prepare-bleedingdev-packages/workflow.mjs'),
@@ -469,7 +469,7 @@ test('the staged Redact sidecar packs the reviewed stream marker', async () => {
       fs.readFileSync(path.join(directory, packed.artifact.tarballPath)),
     );
     assert.equal(inspection.packageJson.name, '@bleedingdev/tanstack-redact');
-    assert.equal(inspection.packageJson.version, '0.3.3');
+    assert.equal(inspection.packageJson.version, '0.3.4');
     assert.equal(
       inspection.fileContents
         .get('dist/server/stream.js')

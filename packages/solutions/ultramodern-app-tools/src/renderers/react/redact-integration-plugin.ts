@@ -86,7 +86,7 @@ export function assertRedactPatch(
   );
   if (read(stream, 'utf8').split(/\r?\n/, 1)[0] !== REDACT_PATCH_MARKER) {
     throw new Error(
-      `[ultramodern] ${redactRuntimeIdentity(require)} requires the UltraModern reviewed SSR patch (${REDACT_PATCH_MARKER}) in ${stream}. Install the framework's npm:@bleedingdev/tanstack-redact@0.3.3 dependency; unpatched Redact must not ship. Set redact: false to use real React instead.`,
+      `[ultramodern] ${redactRuntimeIdentity(require)} requires the UltraModern reviewed SSR patch (${REDACT_PATCH_MARKER}) in ${stream}. Install the framework's npm:@bleedingdev/tanstack-redact@0.3.4 dependency; unpatched Redact must not ship. Set redact: false to use real React instead.`,
     );
   }
 }
