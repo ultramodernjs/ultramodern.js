@@ -509,6 +509,66 @@ describe('localisedUrls', () => {
   });
 });
 
+describe('localised path lookup', () => {
+  const map = {
+    '/shop/new': { en: '/shop/new', cs: '/obchod/novy' },
+    '/shop/:id': { en: '/shop/:id', cs: '/obchod/:id' },
+    '/shop/:id?/reviews': {
+      en: '/shop/:id?/reviews',
+      cs: '/obchod/:id?/recenze',
+    },
+    '/files/*': { en: '/files/*', cs: '/soubory/*' },
+  };
+
+  test.each([
+    ['/shop/new', '/obchod/novy'],
+    ['/shop/42', '/obchod/42'],
+    ['/shop/reviews', '/obchod/recenze'],
+    ['/shop/42/reviews', '/obchod/42/recenze'],
+    ['/files', '/soubory'],
+    ['/files/a/b', '/soubory/a/b'],
+    ['/shop/42/other', '/shop/42/other'],
+  ])('picks the most specific pattern for %s', (canonical, localised) => {
+    const languages = ['en', 'cs'];
+    expect(resolveLocalisedPath(canonical, 'cs', languages, map)).toBe(
+      localised,
+    );
+    expect(resolveCanonicalLocalisedPath(localised, languages, map)).toBe(
+      canonical,
+    );
+  });
+
+  // Links resolve several paths each, with a copied language list every time.
+  test('reads the map once however many paths are resolved', () => {
+    let reads = 0;
+    const counted = new Proxy(map, {
+      ownKeys(target) {
+        reads++;
+        return Reflect.ownKeys(target);
+      },
+    });
+    for (let id = 0; id < 50; id++) {
+      const languages = ['en', 'cs'];
+      expect(
+        resolveLocalisedPath(`/shop/${id}`, 'cs', languages, counted),
+      ).toBe(`/obchod/${id}`);
+      expect(
+        resolveCanonicalLocalisedPath(`/obchod/${id}`, languages, counted),
+      ).toBe(`/shop/${id}`);
+    }
+    expect(reads).toBe(1);
+  });
+
+  test('matches only the languages it is given', () => {
+    expect(resolveCanonicalLocalisedPath('/obchod/1', ['en', 'cs'], map)).toBe(
+      '/shop/1',
+    );
+    expect(resolveCanonicalLocalisedPath('/obchod/1', ['en'], map)).toBe(
+      '/obchod/1',
+    );
+  });
+});
+
 describe('matchPathPattern decoding', () => {
   test('keeps prototype-named params as ordinary own values', () => {
     const params = matchPathPattern('/products/red', '/products/:__proto__');
