@@ -82,7 +82,6 @@ type BatchBucket = {
   batchId: string;
   sentAt: number;
   timer: ReturnType<typeof setTimeout> | null;
-  flushing: boolean;
 };
 
 const SAFE_REPLAY_METHODS = new Set(['GET', 'HEAD']);
@@ -190,7 +189,6 @@ export class BatchBucketRegistry {
       batchId: createBatchId(),
       sentAt: Date.now(),
       timer: null,
-      flushing: false,
     };
     this.buckets.set(bucketKey, next);
     return next;
@@ -199,7 +197,6 @@ export class BatchBucketRegistry {
   releaseIfIdle(bucketKey: string, bucket: BatchBucket) {
     if (
       this.buckets.get(bucketKey) !== bucket ||
-      bucket.flushing ||
       bucket.timer !== null ||
       bucket.items.length > 0
     ) {
@@ -341,15 +338,11 @@ export function createBatchTransportQueue({
     return runSingle(request);
   };
 
-  const finishFlush = (bucketKey: string, bucket: BatchBucket) => {
-    bucket.flushing = false;
-    if (bucket.items.length > 0 && !bucket.timer) void flushBucket(bucketKey);
-    buckets.releaseIfIdle(bucketKey, bucket);
-  };
-
+  // Batches of one bucket may be in flight at the same time. Holding calls back
+  // until the previous batch returns piles them up past the server's limits.
   const flushBucket = async (bucketKey: string) => {
     const bucket = buckets.get(bucketKey);
-    if (!bucket || bucket.flushing) {
+    if (!bucket) {
       return;
     }
 
@@ -363,7 +356,6 @@ export function createBatchTransportQueue({
       return;
     }
 
-    bucket.flushing = true;
     const items = bucket.items;
     for (const item of items) {
       item.phase = 'flushing';
@@ -376,7 +368,6 @@ export function createBatchTransportQueue({
     rotatePayloadIdentity(bucket);
     const firstItem = items[0];
     if (!firstItem) {
-      bucket.flushing = false;
       buckets.releaseIfIdle(bucketKey, bucket);
       return;
     }
@@ -392,7 +383,7 @@ export function createBatchTransportQueue({
       try {
         await settleRequests(items, runSingle);
       } finally {
-        finishFlush(bucketKey, bucket);
+        buckets.releaseIfIdle(bucketKey, bucket);
       }
       return;
     }
@@ -545,7 +536,7 @@ export function createBatchTransportQueue({
       for (const item of items) {
         item.abortBatchIfUnused = undefined;
       }
-      finishFlush(bucketKey, bucket);
+      buckets.releaseIfIdle(bucketKey, bucket);
     }
   };
 
@@ -767,17 +758,6 @@ export function createBatchTransportQueue({
     const candidateItems = [...bucket.items, queued];
     const candidateBytes = measurePayload(bucket, candidateItems);
     if (bucket.items.length > 0 && candidateBytes > maxBatchBytes) {
-      if (bucket.flushing) {
-        emitDataBatchTransportEvent(onEvent, {
-          type: 'fallback',
-          endpoint: request.endpoint,
-          size: 1,
-          reason: 'batch-capacity-during-flush',
-        });
-        queued.phase = 'flushing';
-        void settleRequests([queued], runSingle);
-        return queued.promise;
-      }
       void flushBucket(bucketKey);
       if (measurePayload(bucket, [queued]) > maxBatchBytes) {
         emitDataBatchTransportEvent(onEvent, {
