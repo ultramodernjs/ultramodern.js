@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { builderPluginAdapterPrecompress } from '@modern-js/app-tools-extensions/build-config/precompress/plugin';
+import { resolveDeployTarget } from '@modern-js/app-tools-extensions/deploy-output/target';
 import { resolveUltramodernReleaseIdentity } from '@modern-js/app-tools-extensions/release-identity';
 import { findHostingModuleDirectory } from '@modern-js/app-tools-extensions/runtime-package-resolution';
 import { mergeConfig } from '@modern-js/plugin/cli';
@@ -214,6 +215,7 @@ const setReactRouterBridgeSafeAliases = (
 const createRendererPreset = (
   options: PresetUltramodernOptions = {},
   renderer: Renderer = 'react',
+  configTarget?: string,
 ): AppUserConfig => {
   const {
     environment = process.env,
@@ -292,8 +294,13 @@ const createRendererPreset = (
 
   const presetConfig: AppUserConfig = {
     output: {
-      // Keep build artifacts predictable across apps.
-      precompress: true,
+      // The Node server serves the `.br`/`.gz` copies. Cloudflare Static Assets
+      // never reads them: it compresses the original file at the edge.
+      precompress:
+        resolveDeployTarget({
+          configTarget,
+          env: environment.MODERNJS_DEPLOY ?? '',
+        }).target !== 'cloudflare',
     },
     // React's Module Federation shares its JSX runtimes and framework
     // contexts; native renderers own their federation shares.
@@ -363,7 +370,11 @@ export const presetUltramodern = (
   options: PresetUltramodernOptions = {},
 ): AppUserConfig => {
   const merged = mergeConfig<AppUserConfig, AppUserConfig>([
-    createRendererPreset(options, resolveRenderer(config.renderer)),
+    createRendererPreset(
+      options,
+      resolveRenderer(config.renderer),
+      config.deploy?.target,
+    ),
     config,
   ]);
   merged.builderPlugins = [
