@@ -46,6 +46,10 @@ const originalAdapter = path.join(
   'packages/runtime/renderer-octane',
 );
 const originalCore = path.join(workspace, 'packages/runtime/renderer-core');
+const requiresDeclaredSeroval = JSON.parse(
+  fs.readFileSync(path.join(originalCore, 'package.json')),
+).dependencies.seroval;
+assert.match(requiresDeclaredSeroval, /^\d+\.\d+\.\d+$/u);
 const originalSource = path.join(root, 'router-fragment-fixture');
 assert.ok(
   sourceHostArgument && path.isAbsolute(sourceHostArgument),
@@ -201,7 +205,7 @@ if (prepareSourceHost) {
         ],
         owningManifestBytesCopied: true,
         authoredSourceBytesCopied: true,
-        requiresDeclaredSeroval: '1.6.2',
+        requiresDeclaredSeroval,
         existingNativeDependencyGraphUntouched: true,
         sourceHostRetainedCallerOwned: true,
         resourcesClosed: true,
@@ -292,7 +296,7 @@ if (prepareSourceHost) {
     fs.readFileSync(path.join(serovalRoot, 'package.json')),
   );
   assert.equal(serovalManifest.name, 'seroval');
-  assert.equal(serovalManifest.version, '1.9.11');
+  assert.equal(serovalManifest.version, requiresDeclaredSeroval);
   assert.ok(
     serovalRoot.startsWith(`${sourceHost}${path.sep}node_modules${path.sep}`),
   );

@@ -91,6 +91,14 @@ for (const [label, mutate] of Object.entries({
     const step = publisher(workflow);
     step.run = step.run.replace('set -euo pipefail\n', '');
   },
+  'publication token exposed to the source build': workflow => {
+    workflow.jobs.produce.env = structuredClone(publisher(workflow).env);
+  },
+  'publication token exposed to packed qualification': workflow => {
+    workflow.jobs.qualify.steps.find(step =>
+      step.uses?.startsWith('actions/download-artifact@'),
+    ).env = structuredClone(publisher(workflow).env);
+  },
   'publication token also exposed to the job': workflow => {
     workflow.jobs.publish.env = structuredClone(publisher(workflow).env);
   },

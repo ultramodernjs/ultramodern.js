@@ -3520,12 +3520,13 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
       fail(
         `${id} must execute its mandatory exact qualification or publication command`,
       );
-    if (support && id === writer) {
-      const publication = steps[0];
+    if (support) {
+      const publication = id === writer ? steps[0] : undefined;
       if (
-        !sameKeys(publication, ['name', 'run', 'env']) ||
-        !sameKeys(publication.env, ['GH_TOKEN']) ||
-        publication.env.GH_TOKEN !== '${{ github.token }}' ||
+        (id === writer &&
+          (!sameKeys(publication, ['name', 'run', 'env']) ||
+            !sameKeys(publication.env, ['GH_TOKEN']) ||
+            publication.env.GH_TOKEN !== '${{ github.token }}')) ||
         Object.hasOwn(workflow.env ?? {}, 'GH_TOKEN') ||
         Object.hasOwn(job.env ?? {}, 'GH_TOKEN') ||
         job.steps.some(
