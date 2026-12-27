@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import semver from 'semver';
@@ -10,16 +9,15 @@ import { RSLIB_CORE_VERSION } from '../../../packages/toolkit/ultramodern-create
 import { packFiles } from '../../ultramodern-artifacts/reconstruct.mjs';
 import {
   admittedDescriptor,
-  admittedSupportPackages,
   inspectSupportTarball,
-  supportProtocol,
 } from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
-import { supportProtocol as nextProducer } from '../../ultramodern-support-artifacts/protocol.mjs';
 import { collectModernPackages } from '../lib/prepare-bleedingdev-packages/rewrite.mjs';
 import { authSupportDescriptor } from '../lib/support-artifact-inputs.mjs';
 import { assertReleaseSupportOwners } from '../lib/support-release-admission.mjs';
 
 const dts = 'rsbuild-plugin-dts';
+const shippedVersion = admittedDescriptor.packages[dts].version;
+const foreignVersion = semver.inc(shippedVersion, 'patch');
 
 test('the actual release source cohort admits its shipped owners before package preparation', () => {
   const { packages } = collectModernPackages({
@@ -49,20 +47,14 @@ test('the actual release source cohort admits its shipped owners before package 
   );
 });
 
-test('release consumers admit the shipped descriptor, not the next producer version', () => {
-  assert.equal(supportProtocol.cohort[dts], '1.0.7');
-  assert.equal(nextProducer.cohort[dts], '1.1.3');
-  assert.deepEqual(
-    admittedDescriptor,
-    createManifest.ultramodern.supportArtifacts,
-  );
+test('release owners must require the shipped DTS peer', () => {
   assert.deepEqual(
     assertReleaseSupportOwners([createManifest]),
     admittedDescriptor,
   );
   const peer = {
     name: '@modern-js/unit-dts-owner',
-    peerDependencies: { [dts]: '1.0.7' },
+    peerDependencies: { [dts]: shippedVersion },
     ultramodern: { supportArtifacts: admittedDescriptor },
   };
   assert.deepEqual(assertReleaseSupportOwners([peer]), admittedDescriptor);
@@ -71,44 +63,42 @@ test('release consumers admit the shipped descriptor, not the next producer vers
       assertReleaseSupportOwners([
         {
           ...peer,
-          peerDependencies: { [dts]: '1.1.3' },
+          peerDependencies: { [dts]: foreignVersion },
         },
       ]),
     /wrong framework peer/,
   );
-  assert.throws(
-    () => nextProducer.validateDescriptor(admittedDescriptor),
-    /version/,
-  );
-});
-
-test('admitted reconstruction uses the exact owned shipped patch and provenance', () => {
-  const packages = admittedSupportPackages();
-  for (const [name, artifact] of Object.entries(admittedDescriptor.packages)) {
-    assert.deepEqual(packages[name].upstream, artifact.upstream);
-    assert.equal(
-      supportProtocol.sha256(fs.readFileSync(packages[name].patchPath)),
-      artifact.patchSha256,
-    );
-  }
-  assert(
-    packages[dts].patchPath.endsWith('/patches/rsbuild-plugin-dts@1.0.7.patch'),
-  );
-  assert.equal(
-    packages[dts].upstream.request,
-    admittedDescriptor.packages[dts].upstream.request,
-  );
 });
 
 for (const [label, mutate] of Object.entries({
-  'next version': descriptor => {
-    descriptor.packages[dts].version = '1.1.3';
+  'foreign version': descriptor => {
+    descriptor.packages[dts].version = foreignVersion;
+  },
+  'missing protocol': descriptor => {
+    delete descriptor.protocol;
+  },
+  'foreign protocol': descriptor => {
+    descriptor.protocol = 'ultramodern.native-artifacts.v1';
+  },
+  'incomplete cohort': descriptor => {
+    delete descriptor.packages['@rstest/core'];
+  },
+  'unknown descriptor field': descriptor => {
+    descriptor.skip = true;
+  },
+  'unknown package field': descriptor => {
+    descriptor.packages[dts].bypass = true;
   },
   'unknown package': descriptor => {
     descriptor.packages.unknown = descriptor.packages[dts];
   },
   'foreign provenance': descriptor => {
     descriptor.packages[dts].upstream.request = 'https://evil.invalid/dts.tgz';
+  },
+  'foreign source commit': descriptor => {
+    descriptor.packages['@tanstack/react-router'].upstream.commit = 'b'.repeat(
+      40,
+    );
   },
   'unreviewed patch': descriptor => {
     descriptor.packages[dts].patchSha256 = 'f'.repeat(64);
@@ -117,25 +107,21 @@ for (const [label, mutate] of Object.entries({
   test(`admitted consumer rejects ${label} before external authentication`, async () => {
     const descriptor = structuredClone(admittedDescriptor);
     mutate(descriptor);
-    let contacted = false;
+    const externalRead = () => {
+      throw new Error('Unexpected external read');
+    };
     await assert.rejects(
       authSupportDescriptor({
         descriptor,
-        readGithub() {
-          contacted = true;
-          throw new Error('must not reach transport');
-        },
-        fetchArtifact() {
-          contacted = true;
-          throw new Error('must not reach transport');
-        },
+        readGithub: externalRead,
+        fetchArtifact: externalRead,
       }),
+      { code: 'ERR_ASSERTION' },
     );
-    assert.equal(contacted, false);
   });
 }
 
-test('consumer archive inspection rejects the next producer version', () => {
+test('consumer archive inspection rejects a foreign DTS version', () => {
   const bytes = version =>
     packFiles(
       new Map([
@@ -149,8 +135,8 @@ test('consumer archive inspection rejects the next producer version', () => {
       ]),
     );
   assert.equal(
-    inspectSupportTarball(bytes('1.0.7')).packageJson.version,
-    '1.0.7',
+    inspectSupportTarball(bytes(shippedVersion)).packageJson.version,
+    shippedVersion,
   );
-  assert.throws(() => inspectSupportTarball(bytes('1.1.3')));
+  assert.throws(() => inspectSupportTarball(bytes(foreignVersion)));
 });

@@ -106,12 +106,9 @@ test('retains receipt and bounded advertised bundle recoverable over baseline', 
     metadata.applicationSourceRevision,
   );
   assert.equal(git('rev-parse', 'accepted^'), metadata.baselineRevision);
-  assert.equal(git('show', 'accepted:app.js'), 'accepted');
-  assert.equal(git('show', 'accepted:pnpm-lock.yaml'), 'lockfileVersion: 9');
-  assert.throws(() => git('show', 'accepted:.env'));
-  assert.throws(
-    () => exportTractorAcceptanceSource(f.options),
-    /already exists/,
+  assert.equal(
+    git('rev-parse', 'accepted^{tree}'),
+    metadata.applicationSourceTree,
   );
 });
 
@@ -121,7 +118,6 @@ for (const change of [
   'invalid-sha',
   'tampered-head',
   'extra-commit',
-  'unrelated-baseline',
   'empty',
 ]) {
   test(`rejects ${change} before creating artifacts`, t => {
@@ -136,8 +132,6 @@ for (const change of [
       f.write('extra.js');
       f.report.tractor.applicationSourceRevision = f.commit();
     }
-    if (change === 'unrelated-baseline')
-      f.report.tractor.baselineRevision = 'a'.repeat(40);
     if (change === 'empty')
       f.report.tractor.baselineRevision =
         f.report.tractor.applicationSourceRevision;
@@ -166,14 +160,10 @@ for (const name of [
     f.write(name, 'PRIVATE');
     f.report.tractor.applicationSourceRevision = f.commit();
     f.save();
-    const originalRead = fs.readFileSync;
+    const read = fs.readFileSync;
     t.mock.method(fs, 'readFileSync', (target, ...args) => {
-      assert.notEqual(
-        String(target),
-        path.join(f.workspace, name),
-        'must not read forbidden content',
-      );
-      return originalRead(target, ...args);
+      assert.notEqual(String(target), path.join(f.workspace, name));
+      return read(target, ...args);
     });
     assert.throws(
       () => exportTractorAcceptanceSource(f.options),

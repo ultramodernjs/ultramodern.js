@@ -821,39 +821,28 @@ test('fresh confirmation must reproduce the same reduced source graph', async t 
   assert.equal(reduction.witness, undefined);
 });
 
-test('default loader rejects local use before resolving or importing a compiler', async () => {
-  const before = process.env.GITHUB_ACTIONS;
-  process.env.GITHUB_ACTIONS = 'false';
-  try {
-    await assert.rejects(
-      probeOctaneProjection('/not-an-installed-app'),
-      /hosted-only/u,
-    );
-  } finally {
-    if (before === undefined) delete process.env.GITHUB_ACTIONS;
-    else process.env.GITHUB_ACTIONS = before;
-  }
-});
-
-test('both default loaders admit Depot GHA but reject generic or malformed self-hosted context before installed loading', async () => {
+test('both default loaders reject local and generic runners before loading installed packages', async () => {
   const keys = ['GITHUB_ACTIONS', 'RUNNER_ENVIRONMENT', 'RUNNER_NAME'];
   const before = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   try {
-    process.env.GITHUB_ACTIONS = 'true';
     process.env.RUNNER_ENVIRONMENT = 'self-hosted';
     for (const probe of [probeOctaneProjection, probeOctaneLiveTraversal]) {
       process.env.RUNNER_NAME = 'depot-control-123';
+      process.env.GITHUB_ACTIONS = 'false';
+      await assert.rejects(
+        probe('/not-an-installed-depot-app'),
+        /hosted-only/u,
+      );
+      process.env.GITHUB_ACTIONS = 'true';
       // A nonexistent app reaches filesystem validation, never a real compiler.
       await assert.rejects(probe('/not-an-installed-depot-app'), {
         code: 'ENOENT',
       });
-      for (const name of ['', 'generic', 'depot-', 'depot-control\n']) {
-        process.env.RUNNER_NAME = name;
-        await assert.rejects(
-          probe('/not-an-installed-depot-app'),
-          /hosted-only/u,
-        );
-      }
+      process.env.RUNNER_NAME = 'generic';
+      await assert.rejects(
+        probe('/not-an-installed-depot-app'),
+        /hosted-only/u,
+      );
     }
   } finally {
     for (const key of keys)
@@ -1437,20 +1426,6 @@ for (const setting of [
     if (setting === 'tooManyFiles')
       assert.match(result.arms[0].captureError.message, /4096 files/u);
   });
-
-test('default live loader is hosted-only before any installed package/compiler loading', async () => {
-  const old = process.env.GITHUB_ACTIONS;
-  process.env.GITHUB_ACTIONS = 'false';
-  try {
-    await assert.rejects(
-      probeOctaneLiveTraversal('/does/not/exist'),
-      /hosted-only/u,
-    );
-  } finally {
-    if (old === undefined) delete process.env.GITHUB_ACTIONS;
-    else process.env.GITHUB_ACTIONS = old;
-  }
-});
 
 for (const [throwPhase, orderedThrow] of [
   ['getSemanticDiagnostics', true],

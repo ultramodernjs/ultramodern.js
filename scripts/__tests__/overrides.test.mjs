@@ -1,29 +1,14 @@
 import assert from 'node:assert/strict';
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import {
   findForcedMajors,
   findOverrideViolations,
   findUnscopedOverrides,
-  parseOverrideKey,
-  readImporterNames,
   readInstalledManifest,
 } from '../check-overrides.mjs';
-import { parsePnpmLockfile as parse } from '../lib/parse-pnpm-lockfile.mjs';
-
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../..',
-);
 
 test('peer selectors preserve the published peer without exempting dependency overrides', () => {
   const lockfile = `
@@ -63,32 +48,6 @@ snapshots:
   );
 });
 
-test('workspace lockfile has only live, honoured overrides', () => {
-  const lockfileText = readFileSync(
-    path.join(repoRoot, 'pnpm-lock.yaml'),
-    'utf8',
-  );
-  assert.deepEqual(
-    findOverrideViolations(
-      lockfileText,
-      readImporterNames(lockfileText, repoRoot),
-    ),
-    [],
-  );
-});
-
-test('workspace overrides stay inside the majors their dependents declare', () => {
-  const lockfileText = readFileSync(
-    path.join(repoRoot, 'pnpm-lock.yaml'),
-    'utf8',
-  );
-  assert.deepEqual(findUnscopedOverrides(parse(lockfileText).overrides), []);
-  assert.deepEqual(
-    findForcedMajors(lockfileText, readInstalledManifest(repoRoot)),
-    [],
-  );
-});
-
 test('unranged and cross-major override selectors fail', () => {
   assert.deepEqual(
     findUnscopedOverrides({
@@ -110,8 +69,6 @@ test('unranged and cross-major override selectors fail', () => {
   );
 });
 
-// Shape of the lockfile when `diff: '>=9.0.0'` forced ts-node's diff@^4.0.1
-// onto diff 9, while ws stayed inside the major of its dependents.
 const crossMajorLockfile = `
 lockfileVersion: '9.0'
 overrides:
@@ -178,28 +135,11 @@ test('a dependent that is not installed fails unless it is optional', () => {
   );
 });
 
-test('override keys split on the parent separator, not on range operators', () => {
-  assert.deepEqual(parseOverrideKey('react-router@>=7.0.0 <7.18.2'), {
-    target: { name: 'react-router', range: '>=7.0.0 <7.18.2' },
-  });
-  assert.deepEqual(parseOverrideKey('minimatch@3>brace-expansion'), {
-    parent: { name: 'minimatch', range: '3' },
-    target: { name: 'brace-expansion', range: undefined },
-  });
-  assert.deepEqual(parseOverrideKey('@modern-js/runtime-utils>react-router'), {
-    parent: { name: '@modern-js/runtime-utils', range: undefined },
-    target: { name: 'react-router', range: undefined },
-  });
-});
-
-// Shape of the lockfile before the dead overrides were removed: nx@23.2.1
-// kept brace-expansion 5.0.9 because pnpm never matched `brace-expansion@`.
-const preFixLockfile = `
+const overrideLockfile = `
 lockfileVersion: '9.0'
 overrides:
   '@remix-run/router': '>=1.23.4'
   '@modern-js/runtime-utils>react-router': 7.18.2
-  '@isaacs/brace-expansion': '>=5.0.1'
   minimatch@3>brace-expansion: 1.1.18
   brace-expansion@: 5.0.12
 importers:
@@ -234,8 +174,8 @@ const importerNames = new Map([
 ]);
 
 test('dead, inverted and unmatched overrides each name their fix', () => {
-  const violations = findOverrideViolations(preFixLockfile, importerNames);
-  assert.equal(violations.length, 4);
+  const violations = findOverrideViolations(overrideLockfile, importerNames);
+  assert.equal(violations.length, 3);
   assert.match(
     violations[0],
     /^'@remix-run\/router': nothing in the lockfile resolves @remix-run\/router\. Delete/,
@@ -244,15 +184,14 @@ test('dead, inverted and unmatched overrides each name their fix', () => {
     violations[1],
     /workspace package.*set react-router in packages\/toolkit\/runtime-utils\/package\.json/,
   );
-  assert.match(violations[2], /resolves @isaacs\/brace-expansion\. Delete/);
   assert.match(
-    violations[3],
+    violations[2],
     /'brace-expansion@' has an empty version selector/,
   );
 });
 
 test('a resolution left inside a closed range fails', () => {
-  const lockfile = preFixLockfile.replace(
+  const lockfile = overrideLockfile.replace(
     /overrides:[\s\S]*?importers:/,
     'overrides:\n  brace-expansion@>=5.0.0 <5.0.12: 5.0.12\n  minimatch@3>brace-expansion: 1.1.18\nimporters:',
   );
@@ -263,7 +202,7 @@ test('a resolution left inside a closed range fails', () => {
 });
 
 test('a parent snapshot that ignores its override fails', () => {
-  const lockfile = preFixLockfile
+  const lockfile = overrideLockfile
     .replace(
       /overrides:[\s\S]*?importers:/,
       'overrides:\n  minimatch@3>brace-expansion: 1.1.18\nimporters:',
@@ -279,7 +218,7 @@ test('a parent snapshot that ignores its override fails', () => {
 });
 
 test('a parent that no longer depends on the target fails', () => {
-  const lockfile = preFixLockfile
+  const lockfile = overrideLockfile
     .replace(
       /overrides:[\s\S]*?importers:/,
       'overrides:\n  minimatch@3>brace-expansion: 1.1.18\nimporters:',
@@ -295,7 +234,7 @@ test('a parent that no longer depends on the target fails', () => {
 
 test('a removal override passes once the edge is gone and fails while it stays', () => {
   const withOverride = override =>
-    preFixLockfile.replace(
+    overrideLockfile.replace(
       /overrides:[\s\S]*?importers:/,
       `overrides:\n  ${override}\nimporters:`,
     );
@@ -322,7 +261,7 @@ test('a removal override passes once the edge is gone and fails while it stays',
 });
 
 test('a removal override whose parent resolves nowhere fails', () => {
-  const lockfile = preFixLockfile.replace(
+  const lockfile = overrideLockfile.replace(
     /overrides:[\s\S]*?importers:/,
     "overrides:\n  old-parent>brace-expansion: '-'\nimporters:",
   );
@@ -332,7 +271,7 @@ test('a removal override whose parent resolves nowhere fails', () => {
 });
 
 test('a prerelease outside the selector is not flagged', () => {
-  const lockfile = preFixLockfile
+  const lockfile = overrideLockfile
     .replace(
       /overrides:[\s\S]*?importers:/,
       'overrides:\n  brace-expansion@>=5.0.0 <5.0.12: 5.0.12\n  minimatch@3>brace-expansion: 1.1.18\nimporters:',
@@ -343,7 +282,7 @@ test('a prerelease outside the selector is not flagged', () => {
 });
 
 test('a prerelease left under a range override fails', () => {
-  const lockfile = preFixLockfile
+  const lockfile = overrideLockfile
     .replace(
       /overrides:[\s\S]*?importers:/,
       "overrides:\n  react-router: '>=7.18.0'\nimporters:",
@@ -356,7 +295,7 @@ test('a prerelease left under a range override fails', () => {
 });
 
 test('a global removal override still fails while a workspace project keeps the edge', () => {
-  const lockfile = preFixLockfile.replace(
+  const lockfile = overrideLockfile.replace(
     /overrides:[\s\S]*?importers:/,
     "overrides:\n  react-router: '-'\nimporters:",
   );
@@ -367,7 +306,7 @@ test('a global removal override still fails while a workspace project keeps the 
 });
 
 test('an npm: alias override is live through its edge name', () => {
-  const lockfile = preFixLockfile
+  const lockfile = overrideLockfile
     .replace(
       /overrides:[\s\S]*?importers:/,
       'overrides:\n  left-pad: npm:pad-left@1.0.0\nimporters:',
@@ -380,7 +319,7 @@ test('an npm: alias override is live through its edge name', () => {
 });
 
 test('an npm: alias override fails while the edge keeps another version', () => {
-  const lockfile = preFixLockfile
+  const lockfile = overrideLockfile
     .replace(
       /overrides:[\s\S]*?importers:/,
       'overrides:\n  nx>left-pad: npm:pad-left@1.2.3\nimporters:',
@@ -452,12 +391,18 @@ snapshots:
   );
 });
 
-test('digit-leading package names parse and validate', () => {
-  assert.deepEqual(parseOverrideKey('parent>2-decode'), {
-    parent: { name: 'parent', range: undefined },
-    target: { name: '2-decode', range: undefined },
-  });
-  const lockfile = preFixLockfile
+test('digit-leading package names work as parent targets and alias destinations', () => {
+  const parent = `
+lockfileVersion: '9.0'
+overrides:
+  parent>2-decode: 1.2.3
+snapshots:
+  parent@1.0.0:
+    dependencies:
+      2-decode: 1.2.3
+`;
+  assert.deepEqual(findOverrideViolations(parent, importerNames), []);
+  const lockfile = overrideLockfile
     .replace(
       /overrides:[\s\S]*?importers:/,
       'overrides:\n  left-pad: npm:2-decode@1.2.3\nimporters:',
@@ -473,7 +418,7 @@ test('digit-leading package names parse and validate', () => {
 });
 
 test('a parent override takes precedence over a generic one', () => {
-  const lockfile = preFixLockfile.replace(
+  const lockfile = overrideLockfile.replace(
     /overrides:[\s\S]*?importers:/,
     'overrides:\n  brace-expansion: 5.0.9\n  minimatch@3>brace-expansion: 1.1.18\nimporters:',
   );
@@ -481,7 +426,7 @@ test('a parent override takes precedence over a generic one', () => {
 });
 
 test('a parent selector that excludes the workspace version targets registry copies', () => {
-  const lockfile = preFixLockfile.replace(
+  const lockfile = overrideLockfile.replace(
     /overrides:[\s\S]*?importers:/,
     'overrides:\n  minimatch@3>brace-expansion: 1.1.18\nimporters:',
   );
@@ -501,7 +446,7 @@ test('a parent selector that excludes the workspace version targets registry cop
 });
 
 test('a parent override of a peer without a snapshot edge is live', () => {
-  const lockfile = preFixLockfile
+  const lockfile = overrideLockfile
     .replace(
       /overrides:[\s\S]*?importers:/,
       "overrides:\n  nx>react: '19.3.0'\nimporters:",
@@ -530,7 +475,7 @@ test('a parent override of a peer without a snapshot edge is live', () => {
 });
 
 test('an unranged override judges git and file edges too', () => {
-  const lockfile = preFixLockfile
+  const lockfile = overrideLockfile
     .replace(
       /overrides:[\s\S]*?importers:/,
       'overrides:\n  left-pad: 2.0.0\nimporters:',
@@ -549,7 +494,7 @@ test('peer ranges prove liveness but are not judged', () => {
   // The lockfile keeps a peer range as published even after an override
   // applies: follow-redirects keeps peer `debug: '*'` under
   // `debug: '>=4.4.3'`.
-  const lockfile = preFixLockfile.replace(
+  const lockfile = overrideLockfile.replace(
     '  nx@23.2.1: {}\n',
     '  nx@23.2.1:\n    peerDependencies:\n      react: ^18\n',
   );

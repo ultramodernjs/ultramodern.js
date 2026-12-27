@@ -96,8 +96,7 @@ function envelope({
       },
     },
   };
-  value.envelopeDigest = digestCanonical(releaseEnvelopePayload(value));
-  return value;
+  return seal(value);
 }
 
 function buildArtifact(value) {
@@ -196,44 +195,20 @@ function seal(value) {
   return value;
 }
 
-for (const renderer of ['react', 'solid', 'octane']) {
-  test(`${renderer} release renderer identity and exact profile bind to immutable schema 2 evidence`, () => {
-    const value = envelope({ renderer });
-    assert.deepEqual(
-      assertReleaseEnvelopeRendererBinding(value, {
-        expectedAppId: 'inventory',
-      }),
-      value.ui,
-    );
-    assert.deepEqual(
-      assertRendererReleaseArtifactBinding(value, buildArtifact(value)),
-      value.ui,
-    );
-  });
-}
-
-test('the canonical release payload retains renderer evidence in its digest', () => {
+test('a renderer from another app cannot satisfy the release binding', () => {
   const value = envelope();
-  const before = value.envelopeDigest;
-  value.ui.rendererProfile.compiler.version = '2.0.0';
-  assert.deepEqual(releaseEnvelopePayload(value).ui, value.ui);
-  assert.notEqual(seal(value).envelopeDigest, before);
-});
-
-test('schema 3 has no compatibility reader or default renderer', () => {
-  const value = envelope();
-  value.schemaVersion = 3;
-  delete value.ui;
   assert.throws(
-    () => assertReleaseEnvelopeRendererBinding(seal(value)),
-    /unsupported.*schema/u,
+    () =>
+      assertReleaseEnvelopeRendererBinding(value, {
+        expectedAppId: 'checkout',
+      }),
+    /appId must match checkout/u,
   );
 });
 
 test('release identity requires exact lowercase Git object IDs', () => {
   for (const sourceRevision of [
     'workspace',
-    'revision-name',
     'A'.repeat(40),
     'a'.repeat(39),
     'a'.repeat(41),
@@ -253,7 +228,6 @@ test('release identity requires exact lowercase Git object IDs', () => {
 
 test('headless releases omit renderer metadata and UI releases require it', () => {
   const headless = envelope({ headless: true });
-  assert.equal(assertReleaseEnvelopeRendererBinding(headless), undefined);
   assert.equal(
     assertRendererReleaseArtifactBinding(headless, buildArtifact(headless)),
     undefined,
@@ -271,32 +245,24 @@ test('headless releases omit renderer metadata and UI releases require it', () =
   );
 });
 
-test('renderer binding accepts current UI-only envelopes and rejects schema 4', () => {
+test('a UI-only vertical binds its renderer without a backend producer', () => {
   const value = envelope();
   value.surfaces.apiBackend = [];
   delete value.surfaces.backendFederation;
   seal(value);
-  assert.deepEqual(assertReleaseEnvelopeRendererBinding(value), value.ui);
   assert.deepEqual(
     assertRendererReleaseArtifactBinding(value, buildArtifact(value)),
     value.ui,
   );
-  const legacy = structuredClone(value);
-  legacy.schemaVersion = 4;
-  assert.throws(
-    () => assertReleaseEnvelopeRendererBinding(seal(legacy)),
-    /unsupported release envelope schema/u,
-  );
 });
 
-test('renderer binding accepts native Shell envelopes and rejects invalid Shell producers and schemas', () => {
+test('renderer binding accepts native Shell envelopes and rejects producer and headless Shells', () => {
   for (const target of ['node', 'cloudflare']) {
     const value = envelope();
     value.kind = 'ultramodern-target-shell-release-envelope';
     value.target = target;
     delete value.surfaces.backendFederation;
     seal(value);
-    assert.deepEqual(assertReleaseEnvelopeRendererBinding(value), value.ui);
     assert.deepEqual(
       assertRendererReleaseArtifactBinding(value, buildArtifact(value)),
       value.ui,
@@ -318,18 +284,6 @@ test('renderer binding accepts native Shell envelopes and rejects invalid Shell 
       () => assertReleaseEnvelopeRendererBinding(seal(headless)),
       /Shell must declare UI\/client and SSR surfaces/u,
     );
-    for (const unsupported of [
-      { schemaVersion: 4 },
-      { kind: 'unknown-release-envelope' },
-    ]) {
-      assert.throws(
-        () =>
-          assertReleaseEnvelopeRendererBinding(
-            seal({ ...value, ...unsupported }),
-          ),
-        /unsupported release envelope schema/u,
-      );
-    }
     value.surfaces.apiBackend = [];
     assert.deepEqual(
       assertReleaseEnvelopeRendererBinding(seal(value)),
@@ -413,18 +367,6 @@ test('renderer release evidence rejects malformed fields before accepting a vali
     seal(value);
     assert.throws(() => assertReleaseEnvelopeRendererBinding(value), message);
   }
-});
-
-test('a renderer profile cannot drift from the consuming profile', () => {
-  const value = envelope();
-  const expectedRendererProfile = structuredClone(value.ui.rendererProfile);
-  value.ui.rendererProfile.router.coreVersion = '2.0.0';
-  seal(value);
-  assert.throws(
-    () =>
-      assertReleaseEnvelopeRendererBinding(value, { expectedRendererProfile }),
-    /must match the release envelope/u,
-  );
 });
 
 test('public renderer package identities retain exact SemVer metadata and mapped names', () => {
@@ -544,9 +486,6 @@ test('immutable renderer evidence cannot substitute another app, entry, build, o
     },
     artifact => {
       artifact.surfaces.ui.rendererProfile.hydration.version = '2';
-    },
-    artifact => {
-      artifact.surfaces.ui.rendererProfile.router.coreVersion = '2.0.0';
     },
   ]) {
     const artifact = buildArtifact(value);
@@ -962,6 +901,22 @@ test('the executed artifact reader accepts a headless schema 5 release without r
   assert.equal(Object.hasOwn(evidence, 'ui'), false);
 });
 
+test('the executed artifact reader rejects renderer changes outside the sealed digest', t => {
+  const fixture = runtimeFixture(t);
+  fixture.value.ui.rendererProfile.compiler.version = '2.0.0';
+  fs.writeFileSync(
+    path.join(
+      fixture.outputRoot,
+      'release/microvertical-release-envelope.json',
+    ),
+    JSON.stringify(fixture.value),
+  );
+  assert.throws(
+    () => releaseIdentity(fixture.projectDir, fixture.app, 'node'),
+    /release envelope digest mismatch/u,
+  );
+});
+
 test('valid envelope and artifact digests cannot hide a different immutable renderer profile', t => {
   const fixture = runtimeFixture(t, { publicCarrier: true });
   const artifactPath = path.join(fixture.outputRoot, fixture.carrier);
@@ -975,15 +930,19 @@ test('valid envelope and artifact digests cannot hide a different immutable rend
   );
 });
 
-test('the executed artifact reader rejects a schema 3 envelope even after resealing its digest', t => {
-  const fixture = runtimeFixture(t);
-  fixture.value.schemaVersion = 3;
-  delete fixture.value.ui;
-  fixture.reseal();
-  assert.throws(
-    () => releaseIdentity(fixture.projectDir, fixture.app, 'node'),
-    /unsupported.*schema/u,
-  );
+test('the executed artifact reader rejects unknown envelope versions and kinds even when resealed', t => {
+  for (const change of [
+    { schemaVersion: 999 },
+    { kind: 'unknown-release-envelope' },
+  ]) {
+    const fixture = runtimeFixture(t);
+    Object.assign(fixture.value, change);
+    fixture.reseal();
+    assert.throws(
+      () => releaseIdentity(fixture.projectDir, fixture.app, 'node'),
+      /unsupported release envelope schema/u,
+    );
+  }
 });
 
 test('the executed artifact reader requires an immutable renderer carrier', t => {

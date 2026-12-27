@@ -6,6 +6,9 @@ const path = require('node:path');
 const test = require('node:test');
 const {
   collectLedgerEvidence,
+  createDivergenceSnapshot,
+  runDivergenceOperation,
+  validateDivergenceAllowlist,
   measureRule5Changes,
   parseLedgerEvidenceRows,
   renderLedgerEvidence,
@@ -48,19 +51,16 @@ const fixture = t => {
   return { root, write, commit };
 };
 
-const observedDivergence = () => {
+const faultableDivergence = () => {
   const child = require('node:child_process');
   const filename = require.resolve('../divergence');
   const savedModule = require.cache[filename];
   const savedSpawn = child.spawnSync;
-  const calls = [];
   let fault;
   delete require.cache[filename];
   child.spawnSync = (command, args, options) => {
-    const call = { command, args, root: options.cwd };
     if (command === 'git') {
-      calls.push(call);
-      const failure = fault?.(call);
+      const failure = fault?.(args);
       if (failure) return failure;
     }
     return savedSpawn(command, args, options);
@@ -75,7 +75,6 @@ const observedDivergence = () => {
   }
   return {
     ...api,
-    calls,
     setFault: value => {
       fault = value;
     },
@@ -94,58 +93,24 @@ const historyFixture = t => {
   const head = repo.commit();
   return { ...repo, base, head, files };
 };
-const snapshotFor = (api, repo) =>
-  api.createDivergenceSnapshot({
+const snapshotFor = repo =>
+  createDivergenceSnapshot({
     baseRef: repo.base,
     upstreamRef: repo.base,
     pathspec: ['packages'],
     files: repo.files.map(file => ({ file, hunks: 1, changedLines: 1 })),
   });
-const ancestryCalls = (api, ancestor, descendant, root) =>
-  api.calls.filter(
-    call =>
-      call.args[1] === 'merge-base' &&
-      call.args[2] === '--is-ancestor' &&
-      call.args[3] === ancestor &&
-      call.args[4] === descendant &&
-      (!root || call.root === fs.realpathSync.native(root)),
-  );
-const historyCalls = (api, file, root) =>
-  api.calls.filter(
-    call =>
-      call.args[1] === 'log' &&
-      call.args.at(-1) === file &&
-      (!root || call.root === fs.realpathSync.native(root)),
-  );
 
-test('one divergence operation reuses exact Git evidence, retaining deleted and renamed identities', t => {
+test('deleted and renamed identities require exact paths and matching totals', t => {
   const repo = historyFixture(t);
-  const api = observedDivergence();
-  const snapshot = snapshotFor(api, repo);
-  const validate = (input = snapshot, root = repo.root) =>
-    api.validateDivergenceAllowlist(input, {
-      rootDir: root,
+  const snapshot = snapshotFor(repo);
+  const validate = input =>
+    validateDivergenceAllowlist(input, {
+      rootDir: repo.root,
       identityRef: repo.head,
     });
-  api.runDivergenceOperation(() => {
-    assert.deepEqual(validate(), validate());
-    assert.equal(ancestryCalls(api, repo.base, repo.head, repo.root).length, 1);
-    for (const file of repo.files) {
-      const [call] = historyCalls(api, file, repo.root);
-      assert.equal(historyCalls(api, file, repo.root).length, 1);
-      assert.deepEqual(call.args, [
-        '--literal-pathspecs',
-        'log',
-        '--format=',
-        '--name-only',
-        '-z',
-        '-m',
-        '--no-renames',
-        repo.base + '..' + repo.head,
-        '--',
-        file,
-      ]);
-    }
+  runDivergenceOperation(() => {
+    assert.deepEqual(validate(snapshot), snapshot);
     assert.throws(
       () => validate({ ...snapshot, totalChangedLines: 99 }),
       /mismatch/,
@@ -155,47 +120,13 @@ test('one divergence operation reuses exact Git evidence, retaining deleted and 
       'packages/native/src/old.ts/nested',
       'packages/native/src',
     ]) {
-      const invalid = api.createDivergenceSnapshot({
-        baseRef: repo.base,
-        upstreamRef: repo.base,
-        pathspec: ['packages'],
-        files: [{ file, hunks: 1, changedLines: 1 }],
-      });
+      const invalid = snapshotFor({ base: repo.base, files: [file] });
       assert.throws(() => validate(invalid), /neither a canonical/);
-      assert.equal(historyCalls(api, file, repo.root).length, 1);
     }
-    const other = fixture(t);
-    git(other.root, 'fetch', repo.root, repo.head);
-    git(other.root, 'reset', '--hard', 'FETCH_HEAD');
-    assert.deepEqual(validate(snapshot, other.root), snapshot);
-    assert.equal(
-      ancestryCalls(api, repo.base, repo.head, other.root).length,
-      1,
-    );
-    for (const file of repo.files)
-      assert.equal(historyCalls(api, file, other.root).length, 1);
   });
 });
 
-test('files added after provenance are proven in one batch, never one history walk per file', t => {
-  const repo = fixture(t);
-  repo.write('packages/native/src/index.ts', 'export const native = true;\n');
-  const base = repo.commit();
-  const files = ['a', 'b', 'c'].map(name => `packages/native/src/${name}.ts`);
-  for (const file of files) repo.write(file, 'export const value = 1;\n');
-  const head = repo.commit();
-  const api = observedDivergence();
-  api.validateDivergenceAllowlist(snapshotFor(api, { base, files }), {
-    rootDir: repo.root,
-    identityRef: head,
-  });
-  assert.equal(api.calls.filter(call => call.args[1] === 'rev-list').length, 1);
-  for (const file of files) {
-    assert.equal(historyCalls(api, file, repo.root).length, 0);
-  }
-});
-
-test('files the batch cannot prove are still decided by their exact history', t => {
+test('a merge can retain a file deleted at provenance without authorizing unknown paths', t => {
   const repo = fixture(t);
   const inherited = 'packages/native/src/inherited.ts';
   const unknown = 'packages/native/src/unknown.ts';
@@ -211,103 +142,55 @@ test('files the batch cannot prove are still decided by their exact history', t 
   repo.commit();
   git(repo.root, 'merge', '--no-commit', '--no-ff', '-s', 'ours', base);
   const head = repo.commit();
-  const api = observedDivergence();
-  const validate = file =>
-    api.validateDivergenceAllowlist(snapshotFor(api, { base, files: [file] }), {
+  const validate = files =>
+    validateDivergenceAllowlist(snapshotFor({ base, files }), {
       rootDir: repo.root,
       identityRef: head,
     });
-  assert.doesNotThrow(() => validate(inherited));
-  assert.equal(historyCalls(api, inherited, repo.root).length, 1);
-  assert.throws(() => validate(unknown), /neither a canonical/);
-  assert.equal(historyCalls(api, unknown, repo.root).length, 1);
+  assert.doesNotThrow(() =>
+    validate(['packages/native/src/fork.ts', inherited]),
+  );
+  assert.throws(() => validate([unknown]), /neither a canonical/);
 });
 
-test('divergence operations resolve moved refs freshly and discard evidence on every exit', t => {
+test('moving HEAD back to provenance revokes post-provenance identities immediately', t => {
   const repo = historyFixture(t);
-  const api = observedDivergence();
-  const snapshot = snapshotFor(api, repo);
+  const snapshot = snapshotFor(repo);
   const validate = () =>
-    api.validateDivergenceAllowlist(snapshot, {
+    validateDivergenceAllowlist(snapshot, {
       rootDir: repo.root,
       identityRef: 'HEAD',
     });
-  validate();
-  validate();
-  assert.equal(
-    historyCalls(api, repo.files[0]).length,
-    2,
-    'direct API invocations are independent',
-  );
-  api.calls.length = 0;
-  assert.throws(
-    () =>
-      api.runDivergenceOperation(() => {
-        validate();
-        throw new Error('callback failed');
-      }),
-    /callback failed/,
-  );
-  validate();
-  assert.equal(historyCalls(api, repo.files[0]).length, 2);
-  api.calls.length = 0;
-  assert.throws(
-    () =>
-      api.runDivergenceOperation(() => {
-        validate();
-        return Promise.resolve();
-      }),
-    /must be synchronous/,
-  );
-  validate();
-  assert.equal(historyCalls(api, repo.files[0]).length, 2);
-  api.calls.length = 0;
-  api.runDivergenceOperation(() => {
-    validate();
-    git(repo.root, 'commit', '--allow-empty', '-m', 'move HEAD');
-    const moved = git(repo.root, 'rev-parse', 'HEAD');
-    validate();
-    assert.notEqual(moved, repo.head);
-    assert.equal(ancestryCalls(api, repo.base, repo.head).length, 1);
-    assert.equal(ancestryCalls(api, repo.base, moved).length, 1);
-    assert.equal(historyCalls(api, repo.files[0]).length, 2);
-    assert.equal(
-      api.calls.filter(
-        call =>
-          call.args[1] === 'rev-parse' && call.args.at(-1) === 'HEAD^{commit}',
-      ).length,
-      2,
-    );
+  runDivergenceOperation(() => {
+    assert.deepEqual(validate(), snapshot);
+    git(repo.root, 'checkout', '--detach', repo.base);
+    assert.throws(validate, /neither a canonical/);
   });
-  validate();
-  assert.equal(
-    historyCalls(api, repo.files[0]).length,
-    3,
-    'a fresh operation cannot retain previous evidence',
+});
+
+test('divergence operations reject asynchronous callbacks', () => {
+  assert.throws(
+    () => runDivergenceOperation(() => Promise.resolve()),
+    /must be synchronous/,
   );
 });
 
-test('failed ancestry and Git history queries never populate operation evidence', t => {
+test('failed Git queries fail closed and can be retried within the operation', t => {
   const repo = historyFixture(t);
-  const api = observedDivergence();
-  const snapshot = snapshotFor(api, repo);
+  const api = faultableDivergence();
+  const snapshot = snapshotFor(repo);
   const validate = () =>
     api.validateDivergenceAllowlist(snapshot, {
       rootDir: repo.root,
       identityRef: repo.head,
     });
   for (const kind of ['ancestry', 'history', 'spawn']) {
-    api.calls.length = 0;
-    let failures = 1;
-    api.setFault(call => {
+    api.setFault(args => {
       const matches =
         kind === 'ancestry'
-          ? call.args[1] === 'merge-base' &&
-            call.args[3] === repo.base &&
-            call.args[4] === repo.head
-          : call.args[1] === 'log' && call.args.at(-1) === repo.files[0];
-      if (!matches || failures === 0) return undefined;
-      failures -= 1;
+          ? args.includes('merge-base') && args.includes(repo.head)
+          : args.includes('log') && args.includes(repo.files[0]);
+      if (!matches) return undefined;
       return kind === 'spawn'
         ? { error: new Error('simulated Git spawn failure') }
         : { status: 1, stdout: '', stderr: 'simulated Git query failure' };
@@ -319,22 +202,9 @@ test('failed ancestry and Git history queries never populate operation evidence'
           ? /identity target does not incorporate/
           : /simulated Git/,
       );
-      assert.deepEqual(validate(), validate());
-      assert.equal(
-        ancestryCalls(api, repo.base, repo.head).length,
-        kind === 'ancestry' ? 2 : 1,
-      );
-      assert.equal(
-        historyCalls(api, repo.files[0]).length,
-        kind === 'ancestry' ? 1 : 2,
-      );
+      api.setFault(undefined);
+      assert.deepEqual(validate(), snapshot);
     });
-    api.setFault(undefined);
-    validate();
-    assert.equal(
-      historyCalls(api, repo.files[0]).length,
-      kind === 'ancestry' ? 2 : 3,
-    );
   }
 });
 

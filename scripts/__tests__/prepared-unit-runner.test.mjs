@@ -82,39 +82,31 @@ if (process.env.RUNNER_TEST_HOLD === 'true') {
   };
 }
 
-test('verified restored outputs run the same Rstest with exact forwarded arguments', async t => {
-  const { run, invocations } = fixture(t);
+test('restored outputs forward arguments and preserve failure without rerunning', async t => {
+  const f = fixture(t);
+  assert.equal(await f.run([]), 0);
   const args = [
     '--shard=2/4',
     '--reporter=default',
     '--testNamePattern=spaces & "quotes"',
   ];
-  assert.equal(await run(args), 0);
-  assert.deepEqual(invocations(), [['exec', 'rstest', ...args]]);
-});
-
-test('a trailing separator in the repository path retains valid warm preparation', async t => {
-  const f = fixture(t);
   assert.equal(
-    await runPreparedUnitTests(`${f.root}${path.sep}`, ['--shard=2/3'], {
-      environment: f.environment,
+    await runPreparedUnitTests(`${f.root}${path.sep}`, args, {
+      environment: { ...f.environment, RUNNER_TEST_EXIT_CODE: '37' },
       toolchain: f.toolchain,
     }),
-    0,
+    37,
   );
-  assert.deepEqual(f.invocations(), [['exec', 'rstest', '--shard=2/3']]);
+  assert.deepEqual(f.invocations(), [
+    ['exec', 'rstest'],
+    ['exec', 'rstest', ...args],
+  ]);
 });
 
 test('a cold checkout performs the original unit preparation and preserves its failure', async t => {
   const { run, invocations } = fixture(t, { prepared: false });
   assert.equal(await run(['--shard=1/4'], { RUNNER_TEST_EXIT_CODE: '23' }), 23);
   assert.deepEqual(invocations(), [['run', 'test:ut', '--shard=1/4']]);
-});
-
-test('a failing prepared test remains failed without a fallback rerun', async t => {
-  const { run, invocations } = fixture(t);
-  assert.equal(await run(['--shard=3/4'], { RUNNER_TEST_EXIT_CODE: '37' }), 37);
-  assert.deepEqual(invocations(), [['exec', 'rstest', '--shard=3/4']]);
 });
 
 test('the installed pnpm executable runs the genuine cold script with forwarded options', async t => {
@@ -138,31 +130,19 @@ test('the installed pnpm executable runs the genuine cold script with forwarded 
   assert.deepEqual(f.invocations(), [['--shard=2/4', '--reporter=default']]);
 });
 
-test('fresh cached outputs retain unit script changes and their failures', async t => {
-  const f = fixture(t, {
-    unitScripts: {
-      'test:ut': 'nx run @scripts/prebundle:bundle && rstest --reporter=blob',
-    },
-  });
-  assert.equal(
-    await f.run(['--shard=2/4'], { RUNNER_TEST_EXIT_CODE: '19' }),
-    19,
-  );
-  assert.deepEqual(f.invocations(), [['run', 'test:ut', '--shard=2/4']]);
-});
-
-test('fresh cached outputs retain unit lifecycle hooks and their failures', async t => {
-  const f = fixture(t, {
-    unitScripts: {
-      'pretest:ut': 'node before-unit-tests.cjs',
-      'posttest:ut': 'node after-unit-tests.cjs',
-    },
-  });
-  assert.equal(
-    await f.run(['--shard=3/4'], { RUNNER_TEST_EXIT_CODE: '29' }),
-    29,
-  );
-  assert.deepEqual(f.invocations(), [['run', 'test:ut', '--shard=3/4']]);
+test('restored outputs cannot bypass custom unit flags or lifecycle hooks', async t => {
+  for (const unitScripts of [
+    { 'test:ut': 'nx run @scripts/prebundle:bundle && rstest --reporter=blob' },
+    { 'pretest:ut': 'node before-unit-tests.cjs' },
+    { 'posttest:ut': 'node after-unit-tests.cjs' },
+  ]) {
+    const f = fixture(t, { unitScripts });
+    assert.equal(
+      await f.run(['--shard=2/4'], { RUNNER_TEST_EXIT_CODE: '19' }),
+      19,
+    );
+    assert.deepEqual(f.invocations(), [['run', 'test:ut', '--shard=2/4']]);
+  }
 });
 
 test('stale, incomplete or corrupt preparation always uses the original unit path', async t => {

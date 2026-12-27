@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import { resolveOfficialTsrs } from '../../packages/solutions/app-tools-extensions/src/build-config/internal-effect-discovery.ts';
+import { resolveOfficialTsrs } from '../../../packages/solutions/app-tools-extensions/src/build-config/internal-effect-discovery.ts';
 import {
   EFFECT_TSGO_VERSION,
   TSRS_VERSION,
-} from '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
+} from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
 
 const require = createRequire(import.meta.url);
 test('official Effect tsrs matches the generator, installed client and executable stamp', () => {

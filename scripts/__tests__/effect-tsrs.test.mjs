@@ -1,53 +1,50 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import provider from '../tsrs-dts/compiler.cjs';
 
-const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const adapter = fileURLToPath(
-  new URL('../tsrs-dts/version.cjs', import.meta.url),
-);
-const provider = require('../tsrs-dts/compiler.cjs');
+const launcher = 'scripts/with-effect-tsrs.mjs';
 
-test('DTS adapter reports the embedded TypeScript version and resolves Effect tsrs', async () => {
-  assert.equal(require(adapter).version, provider.typescriptVersion);
-  assert.match(require(adapter).version, /^7\./);
-  const { default: getExePath } = await import('../tsrs-dts/getExePath.js');
-  const result = spawnSync(getExePath(), ['--version'], { encoding: 'utf8' });
-  assert.equal(result.status, 0);
-  assert.ok(result.stdout.includes(`+effect-tsgo.${provider.effectVersion}`));
-});
-
-test('compiler launcher selects the fast preset and the supported Rslib adapter', () => {
+test('launcher supplies a working DTS adapter for the selected fast compiler', () => {
   const result = spawnSync(
     process.execPath,
     [
-      'scripts/with-effect-tsrs.mjs',
+      launcher,
       process.execPath,
       '--input-type=module',
       '-e',
-      'console.log(JSON.stringify({ fast: process.env.TSRS_FAST, adapter: process.env.ULTRAMODERN_DTS_COMPILER_MODULE, compiler: process.env.EFFECT_TSGO_BIN }))',
+      `import { pathToFileURL } from 'node:url';
+       import { execFileSync } from 'node:child_process';
+       const adapter = pathToFileURL(process.env.ULTRAMODERN_DTS_COMPILER_MODULE);
+       const { default: { version } } = await import(adapter);
+       const { default: getExePath } = await import(new URL('./getExePath.js', adapter));
+       const executable = getExePath();
+       console.log(JSON.stringify({
+         fast: process.env.TSRS_FAST,
+         selected: executable === process.env.EFFECT_TSGO_BIN,
+         version,
+         stamp: execFileSync(executable, ['--version'], { encoding: 'utf8' }),
+       }));`,
     ],
-    { cwd: root, encoding: 'utf8' },
+    { cwd: root, encoding: 'utf8', env: { ...process.env, TSRS_FAST: '' } },
   );
   assert.equal(result.status, 0, result.stderr);
-  const value = JSON.parse(result.stdout);
-  assert.equal(value.fast, '1');
-  assert.equal(value.adapter, adapter);
-  assert.equal(value.compiler, provider.getExePath());
+  const { fast, selected, version, stamp } = JSON.parse(result.stdout);
+  assert.equal(fast, '1');
+  assert.equal(selected, true);
+  assert.ok(
+    stamp.includes(`Version ${version}+effect-tsgo.${provider.effectVersion}`),
+  );
 });
 
 test('compiler launcher preserves explicit assignment and leaves fast scheduling to tsrs', () => {
-  for (const [assignment, expected] of [
-    ['go', 'go'],
-    ['', ''],
-  ]) {
+  for (const assignment of ['go', '']) {
     const result = spawnSync(
       process.execPath,
       [
-        'scripts/with-effect-tsrs.mjs',
+        launcher,
         process.execPath,
         '-e',
         'console.log(process.env.TSRS_CHECKER_ASSIGNMENT)',
@@ -59,28 +56,21 @@ test('compiler launcher preserves explicit assignment and leaves fast scheduling
       },
     );
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), expected);
+    assert.equal(result.stdout.trim(), assignment);
   }
 });
 
-test('compiler launcher reuses the calling package manager', () => {
+test('launcher propagates the calling package manager’s failure', () => {
   const result = spawnSync(
     process.execPath,
-    [
-      'scripts/with-effect-tsrs.mjs',
-      'pnpm',
-      '--input-type=module',
-      '-e',
-      'console.log(process.execPath)',
-    ],
+    [launcher, 'pnpm', '-e', 'process.exit(42)'],
     {
       cwd: root,
       env: { ...process.env, npm_execpath: process.execPath },
       encoding: 'utf8',
     },
   );
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trim(), process.execPath);
+  assert.equal(result.status, 42, result.stderr);
 });
 
 test('compiler launcher rejects an unpatched binary before executing the requested command', () => {
@@ -88,7 +78,7 @@ test('compiler launcher rejects an unpatched binary before executing the request
   const result = spawnSync(
     process.execPath,
     [
-      'scripts/with-effect-tsrs.mjs',
+      launcher,
       process.execPath,
       '-e',
       `console.log(${JSON.stringify(executionMarker)})`,

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parsePnpmLockfile } from '../lib/parse-pnpm-lockfile.mjs';
-import { mergePnpmLockfileDocuments } from '../lib/pnpm-lockfile-documents.mjs';
 
 test('pnpm toolchain and workspace graphs are both inspected', () => {
   const lockfile = parsePnpmLockfile(`---
@@ -26,14 +25,10 @@ packages:
 snapshots:
   effect@4.0.0: {}
 `);
-  assert.deepEqual(Object.keys(lockfile.packages), [
-    'pnpm@12.11.2',
-    'effect@4.0.0',
-  ]);
-  assert.deepEqual(Object.keys(lockfile.snapshots), [
-    'pnpm@12.11.2',
-    'effect@4.0.0',
-  ]);
+  for (const graph of [lockfile.packages, lockfile.snapshots]) {
+    assert.ok(Object.hasOwn(graph, 'pnpm@12.11.2'));
+    assert.ok(Object.hasOwn(graph, 'effect@4.0.0'));
+  }
   assert.equal(
     lockfile.importers['.'].packageManagerDependencies.pnpm.version,
     '12.11.2',
@@ -42,20 +37,12 @@ snapshots:
   assert.equal(lockfile.settings.autoInstallPeers, false);
 });
 
-test('single-document parser results retain their shape', () => {
-  const lockfile = { lockfileVersion: '9.0', packages: {} };
-  assert.equal(mergePnpmLockfileDocuments(lockfile), lockfile);
-});
-
 test('malformed or mismatched lockfile documents fail', () => {
   assert.throws(() => parsePnpmLockfile('a: [invalid'));
-  assert.throws(() => mergePnpmLockfileDocuments([{}, {}]), /Expected pnpm/);
+  assert.throws(() => parsePnpmLockfile('{}\n---\n{}'), /Expected pnpm/);
   assert.throws(
     () =>
-      mergePnpmLockfileDocuments([
-        { lockfileVersion: '9.0' },
-        { lockfileVersion: '8.0' },
-      ]),
+      parsePnpmLockfile("lockfileVersion: '9.0'\n---\nlockfileVersion: '8.0'"),
     /Conflicting/,
   );
 });

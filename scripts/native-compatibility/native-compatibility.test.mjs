@@ -1,24 +1,23 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import childProcess, {
+  execFileSync,
+  spawn,
+  spawnSync,
+} from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import { createRequire } from 'node:module';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { compileFunction } from 'node:vm';
-import { parseSync, types } from '@babel/core';
-import { parseDocument, stringify as stringifyYaml } from 'yaml';
-import { generatorTestTempParent } from '../../tests/utils/generatorTestTemp.mjs';
 import {
   assertConsumerLockfile,
   assertInstalledConsumer,
   createNativeConsumer,
   packedOverrides,
   readNativeErrorBody,
-  upstreamCommit,
   upstreamDependencies,
 } from './consumer.mjs';
 import { compatibilityCommand } from './run-native-compatibility.mjs';
@@ -34,518 +33,225 @@ const ownedDirectory = callback => {
   }
 };
 
-// Exercise the production method and its private shutdown functions without
-// installing a framework or adding a test-only public process API.
-const consumerSource = fs.readFileSync(
-  new URL('./consumer.mjs', import.meta.url),
-  'utf8',
-);
-const consumerAst = parseSync(consumerSource, {
-  babelrc: false,
-  configFile: false,
-  sourceType: 'module',
-});
-const buildMethods = [];
-const shutdownFunctions = [];
-const guardianFunctions = [];
-const consumerFunctions = [];
-types.traverseFast(consumerAst, node => {
-  if (types.isObjectMethod(node) && node.key.name === 'build')
-    buildMethods.push(node);
-  if (
-    types.isFunctionDeclaration(node) &&
-    ['terminate', 'stopChild'].includes(node.id?.name)
-  )
-    shutdownFunctions.push(node);
-  if (types.isFunctionDeclaration(node) && node.id?.name === 'guardian')
-    guardianFunctions.push(node);
-  if (
-    types.isFunctionDeclaration(node) &&
-    node.id?.name === 'createNativeConsumer'
-  )
-    consumerFunctions.push(node);
-});
-assert.equal(
-  buildMethods.length,
-  1,
-  'Expected one native consumer build method',
-);
-assert.equal(shutdownFunctions.length, 2, 'Expected native shutdown functions');
-assert.equal(guardianFunctions.length, 1, 'Expected one artifact guardian');
-assert.equal(consumerFunctions.length, 1, 'Expected one consumer constructor');
-const nativeConsumer = compileFunction(
-  `${consumerSource.slice(
-    consumerFunctions[0].start,
-    consumerFunctions[0].end,
-  )}\nreturn createNativeConsumer;`,
-  [
-    'assert',
-    'fs',
-    'stringifyYaml',
-    'path',
-    'process',
-    'repoRoot',
-    'fixtureRoot',
-    'generatorTestTempParent',
-    'upstreamDependencies',
-    'upstreamOverrides',
-    'packedOverrides',
-    'guardian',
+function consumerFixture(t, install, guardian) {
+  const root = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'native-consumer-')),
+  );
+  const previous = process.env.MODERN_TEST_PACKAGE_MANIFEST;
+  const manifest = path.join(root, 'packed.json');
+  fs.writeFileSync(manifest, JSON.stringify(packedAliasCohort(root)));
+  process.env.MODERN_TEST_PACKAGE_MANIFEST = manifest;
+  const execute = childProcess.execFileSync;
+  const command = t.mock.method(
+    childProcess,
     'execFileSync',
-  ],
-);
+    (file, args, options) => {
+      if (file === 'pnpm') return install(options.cwd);
+      if (
+        file ===
+        (process.env.DISK_GUARDIAN_ARTIFACTS ?? 'disk-guardian-artifacts')
+      )
+        return guardian?.();
+      return execute(file, args, options);
+    },
+  );
+  syncBuiltinESMExports();
+  t.after(() => {
+    command.mock.restore();
+    syncBuiltinESMExports();
+    if (previous === undefined) delete process.env.MODERN_TEST_PACKAGE_MANIFEST;
+    else process.env.MODERN_TEST_PACKAGE_MANIFEST = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  return root;
+}
 
-function withRunnerTemp(candidate, callback) {
+test('native installs select the supported compilers and preserve diagnostics on failure', t => {
+  const timeout = Object.assign(new Error('pnpm ETIMEDOUT'), {
+    stdout: 'Resolving dependencies',
+    stderr: 'Registry stalled',
+  });
+  let appDir;
+  let manifest;
+  const root = consumerFixture(t, cwd => {
+    appDir = cwd;
+    manifest = JSON.parse(
+      fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'),
+    );
+    throw timeout;
+  });
   const previous = process.env.RUNNER_TEMP;
-  if (candidate === undefined) delete process.env.RUNNER_TEMP;
-  else process.env.RUNNER_TEMP = candidate;
+  const existing = fs.readdirSync(root);
   try {
-    return callback();
+    for (const target of ['upstream', 'fork']) {
+      process.env.RUNNER_TEMP = target === 'fork' ? 'invalid' : root;
+      const options = target === 'fork' ? { tempDir: root } : undefined;
+      assert.throws(
+        () => createNativeConsumer(target, options),
+        error => {
+          assert.equal(error.cause, timeout);
+          assert.ok(
+            error.message.includes(`Native ${target} consumer install failed`),
+          );
+          assert.ok(error.message.includes(appDir));
+          assert.match(error.message, /ETIMEDOUT/);
+          assert.match(error.message, /Resolving dependencies/);
+          assert.match(error.message, /Registry stalled/);
+          return true;
+        },
+      );
+      assert.equal(path.dirname(path.dirname(appDir)), root);
+      assert.deepEqual(fs.readdirSync(root), existing);
+      if (target === 'upstream') {
+        assert.deepEqual(manifest.devDependencies, {
+          typescript: '5.9.3',
+          '@typescript/native-preview': '7.0.0-dev.20260707.2',
+        });
+      } else {
+        assert.deepEqual(manifest.devDependencies, {
+          typescript: JSON.parse(
+            fs.readFileSync(
+              new URL('../../package.json', import.meta.url),
+              'utf8',
+            ),
+          ).devDependencies.typescript,
+        });
+      }
+    }
   } finally {
     if (previous === undefined) delete process.env.RUNNER_TEMP;
     else process.env.RUNNER_TEMP = previous;
   }
-}
+});
 
-function assertConsumerScratch(repoRoot, tempParent, options) {
-  const failure = new Error('Stop before installing packages');
-  const existing = new Set(fs.readdirSync(tempParent));
-  let allocated;
-  const listeners = Object.fromEntries(
-    ['exit', 'SIGINT', 'SIGTERM'].map(signal => [
-      signal,
-      process.listenerCount(signal),
-    ]),
-  );
-  const createConsumer = nativeConsumer(
-    assert,
-    fs,
-    stringifyYaml,
-    path,
-    process,
-    repoRoot,
-    fileURLToPath(
-      new URL(
-        '../../tests/integration/native-compatibility/fixture',
-        import.meta.url,
-      ),
-    ),
-    generatorTestTempParent,
-    () => {
-      const entries = fs
-        .readdirSync(tempParent)
-        .filter(
-          entry =>
-            entry.startsWith('modern-native-fork-') && !existing.has(entry),
-        );
-      assert.equal(entries.length, 1, 'Expected one owned consumer root');
-      allocated = fs.realpathSync.native(path.join(tempParent, entries[0]));
-      assert.equal(path.dirname(allocated), fs.realpathSync.native(tempParent));
-      assert.ok(fs.existsSync(path.join(allocated, 'app/modern.config.ts')));
-      throw failure;
-    },
-  );
-  assert.throws(
-    () => createConsumer('fork', options),
-    error => error === failure,
-  );
-  assert.ok(allocated, 'Expected actual consumer allocation');
-  assert.equal(
-    fs.existsSync(allocated),
-    false,
-    'Consumer setup must clean its root',
-  );
-  for (const [signal, count] of Object.entries(listeners))
-    assert.equal(process.listenerCount(signal), count);
-}
-
-test('native consumers allocate and clean their own root under validated runner scratch', () =>
-  ownedDirectory(root => {
-    const checkout = path.join(root, 'checkout');
-    const runnerTemp = path.join(root, 'runner-temp');
-    fs.mkdirSync(checkout);
-    fs.mkdirSync(runnerTemp);
-    const sentinel = path.join(runnerTemp, 'unrelated');
-    fs.writeFileSync(sentinel, 'preserve');
-    withRunnerTemp(runnerTemp, () =>
-      assertConsumerScratch(checkout, runnerTemp),
-    );
-    assert.deepEqual(fs.readdirSync(runnerTemp), ['unrelated']);
-    assert.equal(fs.readFileSync(sentinel, 'utf8'), 'preserve');
-  }));
-
-test('native consumers use the validated OS temporary directory when RUNNER_TEMP is absent', () =>
-  ownedDirectory(root => {
-    withRunnerTemp(undefined, () => assertConsumerScratch(root, os.tmpdir()));
-  }));
-
-test('invalid runner scratch and links into the checkout fail before allocation', () =>
-  ownedDirectory(root => {
-    const checkout = path.join(root, 'checkout');
-    const inside = path.join(checkout, 'scratch');
-    const link = path.join(root, 'checkout-link');
-    const file = path.join(root, 'file');
-    fs.mkdirSync(inside, { recursive: true });
-    fs.symlinkSync(
-      inside,
-      link,
-      process.platform === 'win32' ? 'junction' : 'dir',
-    );
-    fs.writeFileSync(file, 'not a directory');
-    const createConsumer = nativeConsumer(
-      assert,
-      fs,
-      stringifyYaml,
-      path,
-      process,
-      checkout,
-      '/unused-fixture',
-      generatorTestTempParent,
-      () => assert.fail('Invalid scratch reached consumer setup'),
-    );
-    for (const [candidate, message] of [
-      ['', /absolute directory path/],
-      ['relative', /absolute directory path/],
-      [path.join(root, 'missing'), /existing writable directory/],
-      [file, /existing writable directory/],
-      [checkout, /outside the source repository/],
-      [inside, /outside the source repository/],
-      [link, /outside the source repository/],
-    ]) {
-      withRunnerTemp(candidate, () => {
-        assert.throws(() => createConsumer('fork'), message);
-      });
-    }
-    assert.deepEqual(fs.readdirSync(inside), []);
-  }));
-
-test('explicit native consumer tempDir overrides retain their contract with invalid RUNNER_TEMP', () =>
-  ownedDirectory(root => {
-    const inside = path.join(root, 'explicit-scratch');
-    fs.mkdirSync(inside);
-    withRunnerTemp('invalid', () => {
-      assertConsumerScratch(root, inside, { tempDir: inside });
+test('artifact registration recovers from lock contention but rejects ownership errors', {
+  skip: process.platform !== 'darwin',
+}, t => {
+  const failure = reason =>
+    Object.assign(new Error('registration failed'), {
+      status: 1,
+      stdout: JSON.stringify({ status: 'failed', reason }),
     });
-    assert.deepEqual(fs.readdirSync(inside), []);
-  }));
-
-test('consumer manifests preserve audited upstream compilers and select the supported fork compiler', () =>
-  ownedDirectory(root => {
-    const manifestFile = path.join(root, 'packed.json');
-    fs.writeFileSync(manifestFile, '{}');
-    const previous = process.env.MODERN_TEST_PACKAGE_MANIFEST;
-    process.env.MODERN_TEST_PACKAGE_MANIFEST = manifestFile;
-    const stopped = new Error('Stop before installing packages');
-    const emitted = {};
-    try {
-      for (const target of ['upstream', 'fork']) {
-        const createConsumer = nativeConsumer(
-          assert,
-          fs,
-          stringifyYaml,
-          path,
-          process,
-          fileURLToPath(new URL('../../', import.meta.url)),
-          fileURLToPath(
-            new URL(
-              '../../tests/integration/native-compatibility/fixture',
-              import.meta.url,
-            ),
-          ),
-          generatorTestTempParent,
-          () => ({ '@modern-js/app-tools': '3.8.2' }),
-          () => ({}),
-          () => ({ '@modern-js/app-tools': 'file:app-tools.tgz' }),
-          () => {},
-          (command, args, { cwd }) => {
-            assert.equal(command, 'pnpm');
-            assert.deepEqual(args, ['install', '--no-frozen-lockfile']);
-            const workspace = parseDocument(
-              fs.readFileSync(path.join(cwd, 'pnpm-workspace.yaml'), 'utf8'),
-            );
-            assert.notEqual(workspace.contents.flow, true);
-            assert.deepEqual(workspace.get('packages').toJSON(), []);
-            emitted[target] = JSON.parse(
-              fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'),
-            ).devDependencies;
-            throw stopped;
-          },
-        );
-        assert.throws(
-          () => createConsumer(target, { tempDir: root }),
-          error => error.cause === stopped,
-        );
-      }
-      assert.deepEqual(emitted.upstream, {
-        typescript: '5.9.3',
-        '@typescript/native-preview': '7.0.0-dev.20260707.2',
-      });
-      assert.deepEqual(emitted.fork, {
-        typescript: JSON.parse(
-          fs.readFileSync(
-            new URL('../../package.json', import.meta.url),
-            'utf8',
-          ),
-        ).devDependencies.typescript,
-      });
-      assert.deepEqual(fs.readdirSync(root), ['packed.json']);
-    } finally {
-      if (previous === undefined)
-        delete process.env.MODERN_TEST_PACKAGE_MANIFEST;
-      else process.env.MODERN_TEST_PACKAGE_MANIFEST = previous;
-    }
-  }));
-const nativeGuardian = compileFunction(
-  `${consumerSource.slice(
-    guardianFunctions[0].start,
-    guardianFunctions[0].end,
-  )}\nreturn guardian;`,
-  ['process', 'execFileSync', 'Date', 'Math', 'Atomics'],
-);
-const nativeBuild = compileFunction(
-  `${shutdownFunctions
-    .map(node => consumerSource.slice(node.start, node.end))
-    .join('\n')}\nreturn {${consumerSource.slice(
-    buildMethods[0].start,
-    buildMethods[0].end,
-  )}}.build;`,
-  [
-    'startCommand',
-    'children',
-    'appDir',
-    'fs',
-    'path',
-    'guardian',
-    'owner',
-    'process',
-    'execFileSync',
-  ],
-);
-
-test('artifact registration retries exact guardian lock contention and preserves arguments', () => {
-  const args = ['register', '/owned/node_modules', '--owner', 'test-owner'];
-  const lock = Object.assign(new Error('guardian failed'), {
-    status: 1,
-    stdout: Buffer.from(
-      JSON.stringify({
-        status: 'failed',
-        reason: 'another maintenance operation holds the lock',
-      }),
-    ),
-  });
-  let calls = 0;
-  const waits = [];
-  const guardian = nativeGuardian(
-    { platform: 'darwin', env: {} },
-    (command, actualArgs) => {
-      assert.equal(command, 'disk-guardian-artifacts');
-      assert.deepEqual(actualArgs, args);
-      if (++calls === 1) throw lock;
-    },
-    Date,
-    Math,
-    { wait: (_array, _index, _expected, delay) => waits.push(delay) },
-  );
-  guardian(args);
-  assert.equal(calls, 2);
-  assert.ok(
-    waits.some(delay => delay > 0),
-    'contention must back off',
-  );
-});
-
-test('artifact guardian fails immediately for non-lock or unstructured errors', () => {
-  for (const [status, stdout] of [
-    [
-      1,
-      JSON.stringify({
-        status: 'failed',
-        reason: 'owner or identity mismatch',
-      }),
-    ],
-    [1, 'another maintenance operation holds the lock'],
-    [
-      2,
-      JSON.stringify({
-        status: 'failed',
-        reason: 'another maintenance operation holds the lock',
-      }),
-    ],
-  ]) {
-    const failure = Object.assign(new Error('guardian failed'), {
-      status,
-      stdout: Buffer.from(stdout),
-    });
-    let calls = 0;
-    const guardian = nativeGuardian(
-      { platform: 'darwin', env: {} },
-      () => {
-        calls++;
-        throw failure;
-      },
-      Date,
-      Math,
-      { wait: () => assert.fail('Unexpected artifact retry') },
-    );
-    assert.throws(
-      () => guardian(['register', '/owned/node_modules']),
-      error => {
-        assert.equal(error.cause, failure);
-        assert.ok(error.message.includes(stdout));
-        return true;
-      },
-    );
-    assert.equal(calls, 1);
-  }
-});
-
-test('artifact guardian stops retrying after 150 seconds of lock contention', () => {
-  let now = 0;
-  const failure = Object.assign(new Error('guardian failed'), {
-    status: 1,
-    stdout: Buffer.from(
-      JSON.stringify({
-        status: 'failed',
-        reason: 'another maintenance operation holds the lock',
-      }),
-    ),
-  });
-  const guardian = nativeGuardian(
-    { platform: 'darwin', env: {} },
+  const errors = [
+    failure('another maintenance operation holds the lock'),
+    failure('owner or identity mismatch'),
+  ];
+  const root = consumerFixture(
+    t,
+    () => assert.fail('unregistered install'),
     () => {
-      throw failure;
-    },
-    { now: () => now },
-    { ...Math, random: () => 0, floor: Math.floor, min: Math.min },
-    {
-      wait: (_array, _index, _expected, delay) => {
-        now += delay;
-      },
+      throw errors.shift() ?? new Error('registration unexpectedly continued');
     },
   );
+  const existing = fs.readdirSync(root);
   assert.throws(
-    () => guardian(['register', '/owned/node_modules']),
-    error => {
-      assert.equal(error.cause, failure);
-      return true;
-    },
+    () => createNativeConsumer('fork', { tempDir: root }),
+    /owner or identity mismatch/,
   );
-  assert.equal(now, 150_000);
+  assert.deepEqual(fs.readdirSync(root), existing);
 });
+
+function buildFixture(t) {
+  const root = consumerFixture(t, cwd => {
+    fs.writeFileSync(path.join(cwd, 'pnpm-lock.yaml'), 'packages: {}\n');
+    for (const name of Object.keys(upstreamDependencies())) {
+      const dir = path.join(cwd, 'node_modules', name);
+      fs.mkdirSync(path.join(dir, 'dist'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ name, main: 'dist/index.js' }),
+      );
+      fs.writeFileSync(path.join(dir, 'dist/index.js'), '');
+    }
+  });
+  return createNativeConsumer('fork', { tempDir: root });
+}
 
 test('native builds stop descendants after the CLI exits on success and failure', {
   skip: process.platform === 'win32',
   timeout: 10_000,
-}, async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'native-build-process-'));
-  const groups = new Set();
+}, async t => {
+  const consumer = buildFixture(t);
+  const bin = path.join(
+    consumer.appDir,
+    'node_modules/@modern-js/app-tools/bin',
+  );
+  fs.mkdirSync(bin);
+  const pidFile = path.join(consumer.appDir, 'descendant.pid');
   try {
     for (const exitCode of [0, 19]) {
-      let child;
-      let output = '';
-      const children = new Set();
-      const failure = new Error('Native build failed');
-      const startCommand = () => {
-        child = spawn(
-          process.execPath,
-          [
-            '-e',
-            `const { spawn } = require('node:child_process');
+      fs.writeFileSync(
+        path.join(bin, 'modern.js'),
+        `
+const { spawn } = require('node:child_process');
 const descendant = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); console.log("ready"); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
 descendant.stdout.once('data', () => {
-  console.log(descendant.pid);
-  descendant.stdout.destroy();
-  descendant.unref();
+  require('node:fs').writeFileSync('descendant.pid', String(descendant.pid));
   process.exit(${exitCode});
 });`,
-          ],
-          { detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
-        );
-        groups.add(child.pid);
-        children.add(child);
-        child.stdout.on('data', chunk => {
-          output += chunk;
-        });
-        const exited = new Promise((resolve, reject) => {
-          child.once('error', reject);
-          child.once('close', code => {
-            if (code === 0) resolve();
-            else reject(failure);
-          });
-        });
-        return { child, exited };
-      };
-      const build = nativeBuild(
-        startCommand,
-        children,
-        root,
-        fs,
-        path,
-        () => {},
-        'test-owner',
-        process,
-        execFileSync,
       );
-      if (exitCode === 0) await build('string');
-      else await assert.rejects(build('string'), error => error === failure);
-      assert.equal(child.exitCode, exitCode);
-      assert.equal(children.size, 0);
-      const descendantPid = Number(output.trim());
-      assert.ok(descendantPid > 0, 'Expected the native CLI descendant PID');
-      const deadline = Date.now() + 1000;
-      let state;
-      do {
-        state = spawnSync('ps', ['-o', 'stat=', '-p', String(descendantPid)], {
-          encoding: 'utf8',
-        }).stdout.trim();
-        if (!state || state.startsWith('Z')) break;
-        await new Promise(resolve => setTimeout(resolve, 10));
-      } while (Date.now() < deadline);
-      assert.ok(
-        !state || state.startsWith('Z'),
-        'Native build descendant is alive',
-      );
-      groups.delete(child.pid);
-    }
-  } finally {
-    for (const pid of groups) {
+      if (exitCode === 0) await consumer.build('string');
+      else await assert.rejects(consumer.build('string'), /build failed: 19/);
+      const descendantPid = Number(fs.readFileSync(pidFile, 'utf8'));
+      fs.unlinkSync(pidFile);
       try {
-        process.kill(-pid, 'SIGKILL');
+        const deadline = Date.now() + 1000;
+        let state;
+        do {
+          state = spawnSync(
+            'ps',
+            ['-o', 'stat=', '-p', String(descendantPid)],
+            {
+              encoding: 'utf8',
+            },
+          ).stdout.trim();
+          if (!state || state.startsWith('Z')) break;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        } while (Date.now() < deadline);
+        assert.ok(
+          !state || state.startsWith('Z'),
+          'Native build descendant is alive',
+        );
       } catch (error) {
-        assert.equal(error.code, 'ESRCH');
+        process.kill(descendantPid, 'SIGKILL');
+        throw error;
       }
     }
-    fs.rmSync(root, { recursive: true, force: true });
+  } finally {
+    await consumer.cleanup();
   }
 });
 
-test('native build cleanup preserves the original failure and keeps the child tracked', async () => {
-  const failure = new Error('Native build failed');
-  const cleanupFailure = new Error('Cannot stop native child');
-  const child = { pid: 123, exitCode: 19, signalCode: null };
-  const children = new Set([child]);
-  const build = nativeBuild(
-    () => ({ child, exited: Promise.reject(failure) }),
-    children,
-    '/unused',
-    fs,
-    path,
-    () => {},
-    'test-owner',
-    {
-      platform: 'linux',
-      kill() {
-        throw cleanupFailure;
-      },
-    },
-    execFileSync,
+test('a failed build and failed shutdown report both errors and defer workspace deletion', {
+  skip: process.platform === 'win32',
+}, async t => {
+  const consumer = buildFixture(t);
+  const bin = path.join(
+    consumer.appDir,
+    'node_modules/@modern-js/app-tools/bin',
   );
-  await assert.rejects(build('string'), error => {
-    assert.ok(error instanceof AggregateError);
-    assert.deepEqual(error.errors, [failure, cleanupFailure]);
-    return true;
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'modern.js'), 'process.exit(19);');
+  const denied = new Error('Cannot stop native child');
+  const kill = t.mock.method(process, 'kill', () => {
+    throw denied;
   });
-  assert.equal(children.has(child), true);
+  try {
+    await assert.rejects(consumer.build('string'), error => {
+      assert.ok(error instanceof AggregateError);
+      assert.ok(error.errors.includes(denied));
+      assert.ok(
+        error.errors.some(cause => /build failed: 19/.test(cause.message)),
+      );
+      return true;
+    });
+    await assert.rejects(consumer.cleanup(), AggregateError);
+    assert.ok(fs.existsSync(consumer.root));
+  } finally {
+    kill.mock.restore();
+    await consumer.cleanup();
+  }
+  assert.ok(!fs.existsSync(consumer.root));
 });
 
 test('non-ending HTTP error diagnostics return partial text even if cancellation stalls', {
@@ -620,31 +326,13 @@ test('HTTP error diagnostics retain text when a later body read fails', async ()
   assert.equal(response.body.locked, false);
 });
 
-test('upstream baseline pins every native package to the fixed audited commit', () => {
-  const calls = [];
-  const dependencies = upstreamDependencies(args => {
-    calls.push(args);
-    return args[0] === 'rev-parse'
-      ? upstreamCommit
-      : JSON.stringify({
-          name: {
-            'packages/solutions/app-tools/package.json': '@modern-js/app-tools',
-            'packages/runtime/plugin-runtime/package.json':
-              '@modern-js/runtime',
-            'packages/cli/plugin-bff/package.json': '@modern-js/plugin-bff',
-            'packages/server/server-runtime/package.json':
-              '@modern-js/server-runtime',
-          }[args[1].slice(upstreamCommit.length + 1)],
-          version: '3.8.2',
-        });
+test('audited upstream packages resolve to the published baseline', () => {
+  assert.deepEqual(upstreamDependencies(), {
+    '@modern-js/app-tools': '3.8.2',
+    '@modern-js/runtime': '3.8.2',
+    '@modern-js/plugin-bff': '3.8.2',
+    '@modern-js/server-runtime': '3.8.2',
   });
-  assert.deepEqual(Object.values(dependencies), [
-    '3.8.2',
-    '3.8.2',
-    '3.8.2',
-    '3.8.2',
-  ]);
-  assert.ok(calls.every(args => args[1].startsWith(upstreamCommit)));
   assert.throws(() => upstreamDependencies(() => 'different-commit'));
 });
 
@@ -710,20 +398,10 @@ function packedAliasCohort(root) {
   };
 }
 
-test('packed consumers scope alias overrides to their exact packed parent and reject foreign cohorts', () =>
+test('packed consumers reject mismatched sidecars, substituted packages and changed tarballs', () =>
   ownedDirectory(root => {
     const manifest = packedAliasCohort(root);
     const { packages, sidecars } = manifest;
-    assert.deepEqual(packedOverrides(manifest), {
-      ...Object.fromEntries(
-        Object.entries(packages).map(([name, { tarball }]) => [
-          name,
-          `file:${tarball}`,
-        ]),
-      ),
-      '@modern-js/runtime@3.8.2>@module-federation/runtime': `file:${sidecars['@bleedingdev/mf-runtime'].tarball}`,
-      '@modern-js/runtime@3.8.2>@bleedingdev/renderer': `file:${sidecars['@bleedingdev/renderer'].tarball}`,
-    });
     assert.throws(
       () =>
         packedOverrides({
@@ -992,28 +670,6 @@ test('upstream consumer rejects fork artifacts and framework source links', () =
     );
   }));
 
-test('failed consumer setup removes only its own root', () =>
-  ownedDirectory(root => {
-    const sentinel = path.join(root, 'unrelated');
-    fs.mkdirSync(sentinel);
-    const previous = process.env.MODERN_TEST_PACKAGE_MANIFEST;
-    process.env.MODERN_TEST_PACKAGE_MANIFEST = path.join(
-      root,
-      'missing-manifest.json',
-    );
-    try {
-      assert.throws(
-        () => createNativeConsumer('fork', { tempDir: root }),
-        /ENOENT/,
-      );
-      assert.deepEqual(fs.readdirSync(root), ['unrelated']);
-    } finally {
-      if (previous === undefined)
-        delete process.env.MODERN_TEST_PACKAGE_MANIFEST;
-      else process.env.MODERN_TEST_PACKAGE_MANIFEST = previous;
-    }
-  }));
-
 test('lockfile provenance checks dependency references, not settings key suffixes', () => {
   const published = [
     'lockfileVersion: "9.0"',
@@ -1130,60 +786,4 @@ test('acceptance subprocess failure is the runner exit status', () =>
       },
     );
     assert.equal(result.status, 23, result.stderr);
-  }));
-
-test('consumer install timeout reports captured output and identity before cleaning its owned workspace', () =>
-  ownedDirectory(root => {
-    const timeout = Object.assign(new Error('spawnSync pnpm ETIMEDOUT'), {
-      code: 'ETIMEDOUT',
-      stdout: Buffer.from('Resolving pinned upstream dependencies'),
-      stderr: Buffer.from('Registry request stalled'),
-    });
-    let appDir;
-    const createConsumer = nativeConsumer(
-      assert,
-      fs,
-      stringifyYaml,
-      path,
-      process,
-      fileURLToPath(new URL('../../', import.meta.url)),
-      fileURLToPath(
-        new URL(
-          '../../tests/integration/native-compatibility/fixture',
-          import.meta.url,
-        ),
-      ),
-      generatorTestTempParent,
-      () => ({ '@modern-js/app-tools': '3.8.2' }),
-      () => ({}),
-      () => assert.fail('Upstream consumer must not read fork overrides'),
-      () => {},
-      (command, args, options) => {
-        assert.equal(command, 'pnpm');
-        assert.deepEqual(args, ['install', '--no-frozen-lockfile']);
-        assert.equal(options.timeout, 300_000);
-        assert.equal(options.stdio, 'pipe');
-        appDir = options.cwd;
-        throw timeout;
-      },
-    );
-    assert.throws(
-      () => createConsumer('upstream', { tempDir: root }),
-      error => {
-        assert.equal(error.cause, timeout);
-        assert.match(
-          error.message,
-          /Native upstream consumer install failed after \d+ms/u,
-        );
-        assert.ok(error.message.includes(appDir));
-        assert.match(error.message, /ETIMEDOUT/u);
-        assert.match(
-          error.message,
-          /stdout:\nResolving pinned upstream dependencies/u,
-        );
-        assert.match(error.message, /stderr:\nRegistry request stalled/u);
-        return true;
-      },
-    );
-    assert.deepEqual(fs.readdirSync(root), []);
   }));

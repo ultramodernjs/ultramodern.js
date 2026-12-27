@@ -16,13 +16,12 @@ test('serialized MF cohort probe rejects missing, linked and stale physical iden
     ),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(root, 'package.json'), '{}');
   const directory = path.join(
     root,
     'node_modules/@bleedingdev/mf-bridge-react',
   );
-  const run = () =>
-    spawnSync(
+  const rejects = pattern => {
+    const result = spawnSync(
       process.execPath,
       [
         '--experimental-vm-modules',
@@ -36,25 +35,9 @@ test('serialized MF cohort probe rejects missing, linked and stale physical iden
         env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' },
       },
     );
-  let result = run();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /ENOENT/u);
-  fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(
-    path.join(directory, 'package.json'),
-    JSON.stringify({ name: '@bleedingdev/mf-bridge-react', version: '2.9.3' }),
-  );
-  result = run();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /cohort drift/u);
-  fs.rmSync(directory, { recursive: true });
-  const linked = path.join(root, 'linked');
-  fs.mkdirSync(linked);
-  fs.symlinkSync(linked, directory, 'dir');
-  result = run();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /physically installed/u);
-  fs.rmSync(directory);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, pattern);
+  };
   const { sidecarProfile } = await import('../sidecar-profiles.mjs');
   for (const [name, version] of Object.entries(
     sidecarProfile('mf-cohort').dependencies,
@@ -80,21 +63,32 @@ test('serialized MF cohort probe rejects missing, linked and stale physical iden
   fs.mkdirSync(webpack);
   const webpackEntry = path.join(webpack, 'index.js');
   fs.writeFileSync(webpackEntry, 'exports.version = "5.112.2";');
-  result = run();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Webpack qualification/u);
+  rejects(/Webpack qualification/u);
   fs.writeFileSync(webpackEntry, 'exports.version = "5.113.0";');
-  result = run();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /mf-runtime-core[/\\]dist[/\\]index\.cjs/u);
+  rejects(/MODULE_NOT_FOUND/u);
+
   const modern = path.join(
     root,
     'node_modules/@bleedingdev/mf-modern-js-v3/package.json',
   );
-  const manifest = JSON.parse(fs.readFileSync(modern, 'utf8'));
-  assert.equal(manifest.version, '2.9.6');
-  fs.writeFileSync(modern, JSON.stringify({ ...manifest, version: '2.9.5' }));
-  result = run();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /mf-modern-js-v3 cohort drift/u);
+  const manifest = fs.readFileSync(modern, 'utf8');
+  fs.writeFileSync(
+    modern,
+    JSON.stringify({ ...JSON.parse(manifest), version: '2.9.5' }),
+  );
+  rejects(/mf-modern-js-v3 cohort drift/u);
+  fs.writeFileSync(modern, manifest);
+
+  const linked = path.join(root, 'linked');
+  fs.renameSync(directory, linked);
+  rejects(/ENOENT.*mf-bridge-react/u);
+  fs.symlinkSync(linked, directory, 'dir');
+  rejects(/mf-bridge-react must be physically installed/u);
+  fs.unlinkSync(directory);
+  fs.renameSync(linked, directory);
+  fs.writeFileSync(
+    path.join(directory, 'package.json'),
+    JSON.stringify({ name: '@bleedingdev/mf-bridge-react', version: '2.9.3' }),
+  );
+  rejects(/mf-bridge-react cohort drift/u);
 });

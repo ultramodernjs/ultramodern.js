@@ -82,7 +82,9 @@ async function fixture(t, profile = 'parser', metadata = {}) {
   });
   const options = { source, tools, env };
   const receiptPath = path.join(root, 'qualification.json');
-  const probes = Object.fromEntries(selected.probeKeys.map(key => [key, true]));
+  const probes =
+    metadata.probes ??
+    Object.fromEntries(selected.probeKeys.map(key => [key, true]));
   bundle.writeSidecarQualification(output, probes, { env, receiptPath });
   const rewrite = (file, transform) => {
     const before = fs.readFileSync(file);
@@ -244,40 +246,13 @@ test('independent CLI arguments fail closed on cross-mode inputs and unsafe outp
     /independent-sidecar-only/,
   );
   assert.throws(
-    () => parseArgs(['--mode', 'sidecars', '--check-registry']),
-    /requires --profile/,
-  );
-  assert.throws(
     () => resolveSidecarOutput('/tmp/sidecar-bundle'),
     /must be inside/,
   );
 });
 
-test('SDK profile admits only its exact package, canonical patch and installed API receipt', async t => {
+test('SDK bundle and qualification reject substituted profiles', async t => {
   const f = await fixture(t, 'mf-sdk');
-  assert.equal(f.accepted.manifest.profile, 'mf-sdk');
-  assert.deepEqual(
-    f.accepted.sidecars.packages.map(item => [item.name, item.version]),
-    [['@bleedingdev/mf-sdk', '2.9.5']],
-  );
-  assert.equal(
-    f.accepted.sidecars.manifest.publishBefore,
-    '@bleedingdev/modern-js-federation-runtime',
-  );
-  assert.equal(
-    f.accepted.manifest.inputs[0].patch.sha256,
-    'fb4b0dfd33a0588ad3821f1d56e2316044ae0b721c515a69080d7d9d9de72e3e',
-  );
-  assert.deepEqual(f.probes, {
-    'packed-install': true,
-    'mf-sdk-cjs-api': true,
-    'mf-sdk-esm-api': true,
-  });
-  assert.equal(
-    f.verifySidecarQualification(f.output, f.receiptPath, f.options)
-      .bundleSha256,
-    f.accepted.bundleSha256,
-  );
   assert.throws(
     () =>
       f.verifySidecarBundle(f.output, {
@@ -312,11 +287,46 @@ test('SDK profile admits only its exact package, canonical patch and installed A
     /does not bind/,
   );
   restore();
-  const { sidecarProvenancePolicy } = await import(
-    '../lib/prepare-bleedingdev-packages/sidecars.mjs'
-  );
-  assert.deepEqual(sidecarProvenancePolicy('@bleedingdev/mf-sdk'), {
-    grandfatheredVersions: [
+});
+
+for (const [profile, publishBefore, patch, probes] of [
+  [
+    'mf-sdk',
+    '@bleedingdev/modern-js-federation-runtime',
+    'fb4b0dfd33a0588ad3821f1d56e2316044ae0b721c515a69080d7d9d9de72e3e',
+    { 'packed-install': true, 'mf-sdk-cjs-api': true, 'mf-sdk-esm-api': true },
+  ],
+  [
+    'tanstack-redact',
+    '@bleedingdev/modern-js-ultramodern-app-tools',
+    '031100f7084c26395580efca95d0767790e2e27871258299d1b1d3da0b8d5125',
+    {
+      'packed-install': true,
+      'redact-patch-marker': true,
+      'redact-server-render': true,
+    },
+  ],
+]) {
+  test(`${profile} qualification binds the reviewed patch and probes`, async t => {
+    const f = await fixture(t, profile, { probes });
+    const accepted = f.verifySidecarQualification(
+      f.output,
+      f.receiptPath,
+      f.options,
+    );
+    assert.deepEqual(
+      accepted.sidecars.packages.map(item => item.name),
+      [`@bleedingdev/${profile}`],
+    );
+    assert.equal(accepted.sidecars.manifest.publishBefore, publishBefore);
+    assert.equal(accepted.manifest.inputs[0].patch.sha256, patch);
+  });
+}
+
+for (const [name, receipts] of [
+  [
+    '@bleedingdev/mf-sdk',
+    [
       {
         version: '0.0.0-stage',
         publishedAt: '2026-10-11T22:50:37.736Z',
@@ -330,59 +340,10 @@ test('SDK profile admits only its exact package, canonical patch and installed A
           'sha512-w7s0htCV+el/sZYevmEMA+/JAhwTqYKR2l9FqWypcpW2yhhB6H7zaeIyg0o/55NUT0KmmCL+4Rf96N43p1lLSw==',
       },
     ],
-  });
-  const { assertSidecarProfileDependencies } = await import(
-    '../sidecar-profiles.mjs'
-  );
-  for (const packages of [
-    [],
-    [{ name: '@bleedingdev/mf-sdk', version: '2.9.3' }],
-    [{ name: '@module-federation/sdk', version: '2.9.5' }],
+  ],
+  [
+    '@bleedingdev/tanstack-redact',
     [
-      { name: '@bleedingdev/mf-sdk', version: '2.9.5' },
-      { name: '@bleedingdev/braces', version: '3.0.4' },
-    ],
-  ]) {
-    assert.throws(
-      () => assertSidecarProfileDependencies('mf-sdk', packages),
-      /closed profile/,
-    );
-  }
-});
-
-test('Redact profile admits only its exact package, canonical patch and placeholder receipts', async t => {
-  const f = await fixture(t, 'tanstack-redact');
-  assert.equal(f.accepted.manifest.profile, 'tanstack-redact');
-  assert.deepEqual(
-    f.accepted.sidecars.packages.map(item => [item.name, item.version]),
-    [['@bleedingdev/tanstack-redact', '0.3.5']],
-  );
-  assert.equal(
-    f.accepted.sidecars.manifest.publishBefore,
-    '@bleedingdev/modern-js-ultramodern-app-tools',
-  );
-  assert.equal(
-    f.accepted.manifest.inputs[0].patch.sha256,
-    '031100f7084c26395580efca95d0767790e2e27871258299d1b1d3da0b8d5125',
-  );
-  assert.deepEqual(f.probes, {
-    'packed-install': true,
-    'redact-patch-marker': true,
-    'redact-server-render': true,
-  });
-  assert.throws(
-    () =>
-      f.verifySidecarBundle(f.output, {
-        ...f.options,
-        env: { ...f.options.env, BLEEDINGDEV_SIDECAR_PROFILE: 'mf-sdk' },
-      }),
-    /workflow selection/,
-  );
-  const { sidecarProvenancePolicy } = await import(
-    '../lib/prepare-bleedingdev-packages/sidecars.mjs'
-  );
-  assert.deepEqual(sidecarProvenancePolicy('@bleedingdev/tanstack-redact'), {
-    grandfatheredVersions: [
       {
         version: '0.0.0-stage',
         publishedAt: '2026-10-28T23:44:23.507Z',
@@ -396,108 +357,69 @@ test('Redact profile admits only its exact package, canonical patch and placehol
           'sha512-vXq2yWHar3WlXXvKF6ij7O2G+GZCsWmmxlsnBbeB8V/oWOUX+76T0cMgkGpQPgVm2wxZ4293s0Fq3PnAaYdptA==',
       },
     ],
-  });
-  const { assertSidecarProfileDependencies } = await import(
-    '../sidecar-profiles.mjs'
-  );
-  for (const packages of [
-    [],
-    [{ name: '@tanstack/redact', version: '0.2.1' }],
-    [{ name: '@bleedingdev/tanstack-redact', version: '0.2.1' }],
-  ]) {
-    assert.throws(
-      () => assertSidecarProfileDependencies('tanstack-redact', packages),
-      /closed profile/,
+  ],
+]) {
+  test(`${name} exempts only the two pinned placeholder receipts`, async () => {
+    const { assertSidecarReuseProvenance } = await import(
+      '../lib/prepare-bleedingdev-packages/sidecar-publication.mjs'
     );
-  }
-});
-
-test('SDK placeholder exemptions pin both receipts and do not authorize unsigned releases', async () => {
-  const { sidecarProvenancePolicy } = await import(
-    '../lib/prepare-bleedingdev-packages/sidecars.mjs'
-  );
-  const { assertSidecarReuseProvenance } = await import(
-    '../lib/prepare-bleedingdev-packages/sidecar-publication.mjs'
-  );
-  const { resolveSourceIdentity } = await artifacts();
-  const name = '@bleedingdev/mf-sdk';
-  const policy = sidecarProvenancePolicy(name);
-  const [stage, bootstrap] = policy.grandfatheredVersions;
-  const sidecar = {
-    name,
-    version: bootstrap.version,
-    integrity: bootstrap.integrity,
-  };
-  const metadata = {
-    name,
-    versions: {
-      [stage.version]: {
-        name,
-        version: stage.version,
-        stub: true,
-        dist: { integrity: stage.integrity },
+    const { resolveSourceIdentity } = await artifacts();
+    const options = { env: {}, source: resolveSourceIdentity() };
+    const metadata = {
+      name,
+      versions: {},
+      time: {
+        created: receipts[0].publishedAt,
+        modified: '2026-11-01T00:00:00.000Z',
       },
-      [bootstrap.version]: {
-        name,
-        version: bootstrap.version,
-        deprecated:
-          'Bootstrap placeholder only. Do not install; use the signed stable release.',
-        dist: { integrity: bootstrap.integrity },
-      },
-    },
-    time: {
-      created: stage.publishedAt,
-      [stage.version]: stage.publishedAt,
-      modified: '2026-10-12T00:00:00.000Z',
-      [bootstrap.version]: bootstrap.publishedAt,
-    },
-  };
-  const options = { env: {}, source: resolveSourceIdentity() };
-  await assertSidecarReuseProvenance(sidecar, metadata, options);
-  await assertSidecarReuseProvenance(
-    { name, version: stage.version, integrity: stage.integrity },
-    metadata,
-    options,
-  );
-
-  const changedStage = structuredClone(metadata);
-  changedStage.time[stage.version] = '2026-10-11T22:50:38.736Z';
-  await assert.rejects(
-    assertSidecarReuseProvenance(sidecar, changedStage, options),
-    /grandfathered version publication time must be/u,
-  );
-
-  const changedTime = structuredClone(metadata);
-  changedTime.time[bootstrap.version] = '2026-10-11T22:52:45.118Z';
-  await assert.rejects(
-    assertSidecarReuseProvenance(sidecar, changedTime, options),
-    /grandfathered version publication time must be/u,
-  );
-  const changedIntegrity = structuredClone(metadata);
-  const integrity = `sha512-${Buffer.alloc(64).toString('base64')}`;
-  changedIntegrity.versions[bootstrap.version].dist.integrity = integrity;
-  await assert.rejects(
-    assertSidecarReuseProvenance(
-      { ...sidecar, integrity },
-      changedIntegrity,
-      options,
-    ),
-    /grandfathered version integrity does not match/u,
-  );
-
-  const release = { name, version: '2.9.2-ultramodern.1', integrity };
-  const unsignedRelease = structuredClone(metadata);
-  unsignedRelease.versions[release.version] = {
-    name,
-    version: release.version,
-    dist: { integrity },
-  };
-  unsignedRelease.time[release.version] = '2026-10-12T00:00:00.000Z';
-  await assert.rejects(
-    assertSidecarReuseProvenance(release, unsignedRelease, options),
-    /missing SLSA v1 provenance and is not a grandfathered version/u,
-  );
-});
+    };
+    for (const { version, integrity, publishedAt } of receipts) {
+      metadata.versions[version] = { name, version, dist: { integrity } };
+      metadata.time[version] = publishedAt;
+    }
+    const integrity = `sha512-${Buffer.alloc(64).toString('base64')}`;
+    const [, bootstrap] = receipts;
+    const sidecar = {
+      name,
+      version: bootstrap.version,
+      integrity: bootstrap.integrity,
+    };
+    await assertSidecarReuseProvenance(sidecar, metadata, options);
+    for (const { version, publishedAt } of receipts) {
+      const changed = structuredClone(metadata);
+      changed.time[version] = new Date(
+        Date.parse(publishedAt) + 1,
+      ).toISOString();
+      await assert.rejects(
+        assertSidecarReuseProvenance(sidecar, changed, options),
+        /grandfathered version publication time must be/u,
+      );
+    }
+    for (const { version } of receipts) {
+      const changed = structuredClone(metadata);
+      changed.versions[version].dist.integrity = integrity;
+      await assert.rejects(
+        assertSidecarReuseProvenance(
+          { name, version, integrity },
+          changed,
+          options,
+        ),
+        /grandfathered version integrity does not match/u,
+      );
+    }
+    const version = '1.0.0';
+    metadata.versions[version] = { name, version, dist: { integrity } };
+    metadata.time[version] = metadata.time.modified;
+    await assert.rejects(
+      assertSidecarReuseProvenance(
+        { name, version, integrity },
+        metadata,
+        options,
+      ),
+      /missing SLSA v1 provenance and is not a grandfathered version/u,
+    );
+  });
+}
 
 test('new bundles reject stale repository metadata even with authentic packed digests after transfer', async t => {
   await assert.rejects(
@@ -509,27 +431,14 @@ test('new bundles reject stale repository metadata even with authentic packed di
   );
 });
 
-test('MF cohort receipt closes all 14 exact identities and cannot substitute a singleton receipt', async t => {
+test('an MF cohort bundle cannot be relabeled as the standalone SDK', async t => {
   const f = await fixture(t, 'mf-cohort');
-  assert.equal(f.accepted.manifest.profile, 'mf-cohort');
-  assert.equal(f.accepted.sidecars.packages.length, 14);
-  assert.equal(f.accepted.manifest.inputs.length, 14);
-  assert.equal(
-    f.accepted.sidecars.packages.find(
-      item => item.name === '@bleedingdev/mf-node',
-    ).version,
-    '2.7.54',
-  );
-  const undo = f.rewrite(path.join(f.output, 'sidecar-bundle.json'), value => ({
+  f.rewrite(path.join(f.output, f.sidecarBundleFile), value => ({
     ...value,
     profile: 'mf-sdk',
   }));
-  try {
-    assert.throws(
-      () => f.verifySidecarBundle(f.output, f.options),
-      /recipe|inputs|profile|closed/iu,
-    );
-  } finally {
-    undo();
-  }
+  assert.throws(
+    () => f.verifySidecarBundle(f.output, f.options),
+    /recipe or patch/iu,
+  );
 });

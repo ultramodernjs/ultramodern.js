@@ -17,4 +17,4 @@ jobs:
           version: 2026.11.8
           cache_save: false
       - run: mise exec -- pnpm install --frozen-lockfile --ignore-scripts --filter .
-      - run: mise exec -- node --test scripts/__tests__/effect-tsrs-provider.test.mjs
+      - run: mise exec -- node --test scripts/ultramodern-publish/__tests__/effect-tsrs-provider.test.mjs

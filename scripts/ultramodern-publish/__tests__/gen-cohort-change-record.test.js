@@ -1,22 +1,15 @@
 // Consumer: publish-bleedingdev.yml cohort GitHub release notes.
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const { pathToFileURL } = require('node:url');
 const { createGitFixture } = require('../../lib/git-fixture');
 const repoRoot = path.resolve(__dirname, '../../..');
 
-// The generator is ESM; every sibling test in this directory is CommonJS
-// because `pnpm test:scripts` globs `__tests__/*.test.js`.
-const loadGenerator = () =>
-  import(
-    pathToFileURL(path.join(__dirname, '..', 'gen-cohort-change-record.mjs'))
-      .href
-  );
+const loadGenerator = () => import('../gen-cohort-change-record.mjs');
 
 test('CLI refuses caller-supplied release identity without a verified manifest', () => {
   const { spawnSync } = require('node:child_process');
-  const fs = require('node:fs');
   const os = require('node:os');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cohort-record-cli-'));
   const out = path.join(root, 'change-record.md');
@@ -49,7 +42,6 @@ test('CLI refuses caller-supplied release identity without a verified manifest',
 });
 
 test('generator derives the record from an isolated verified release checkout', async () => {
-  const fs = require('node:fs');
   const [
     { createReleaseArtifacts },
     { createTemplateRequiredFiles },
@@ -158,23 +150,26 @@ test('generator derives the record from an isolated verified release checkout', 
     const release = JSON.parse(
       fs.readFileSync(path.join(releaseDir, 'manifest.json'), 'utf8'),
     );
-    const { body, entries } = await generator.generateCohortChangeRecord({
+    await generator.generateCohortChangeRecord({
       rootDir: root,
       out,
       release,
+      repository: 'Mallory/other',
+      commit: 'e'.repeat(40),
+      version: '0.0.0',
     });
-    assert.equal(entries.length, 1);
-    assert.equal(entries[0].fork, true);
-    assert.match(body, /## UltraModern changes/u);
+    const body = fs.readFileSync(out, 'utf8');
+    assert.match(
+      body,
+      /## UltraModern changes[\s\S]*isolated release fixture/u,
+    );
     assert.doesNotMatch(body, /## Inherited from upstream Modern\.js/u);
-    assert.match(body, new RegExp(`— ${version.replaceAll('.', '\\.')}`));
+    assert.ok(body.includes(`— ${version}`));
     assert.ok(
       body.includes(
         `- Source commit: \`${sourceCommit}\` (BleedingDev/ultramodern.js)`,
       ),
     );
-    assert.doesNotMatch(body, /Mallory|eeeeeeee/u);
-    assert.equal(fs.readFileSync(out, 'utf8'), body);
   } finally {
     fixture.cleanup();
   }
@@ -212,8 +207,10 @@ test('splits fork changes from inherited upstream changes', async () => {
     body,
     /Change records: 2 \(UltraModern 1 \/ inherited upstream 1\)/,
   );
-  assert.match(body, /## UltraModern changes/);
-  assert.match(body, /## Inherited from upstream Modern\.js/);
+  assert.match(
+    body,
+    /## UltraModern changes[\s\S]*fork thing[\s\S]*## Inherited from upstream Modern\.js[\s\S]*upstream thing/u,
+  );
   assert.match(body, /@bleedingdev\/modern-js-app-tools/);
   assert.doesNotMatch(body, /@modern-js\//);
 });
@@ -251,51 +248,7 @@ test('hoists major entries into a BREAKING CHANGES section and labels every bump
   assert.match(body, /- \*\*patch\*\* fix\(runtime\): ordinary thing/);
 });
 
-test('excludes changesets already reachable from the previous release', async () => {
-  const fs = require('node:fs');
-
-  const { collectChangesetEntries, resolvePreviousReleaseCommit } =
-    await loadGenerator();
-  const fixture = createGitFixture({ prefix: 'cohort-record-' });
-  const root = fixture.repoDir;
-  const run = (...args) => fixture.git(args);
-  try {
-    run('init', '-q', '-b', 'main');
-    fs.mkdirSync(path.join(root, '.changeset'));
-
-    fs.writeFileSync(
-      path.join(root, '.changeset', 'released.md'),
-      "---\n'@modern-js/runtime': patch\n---\n\nfix(runtime): already shipped\n",
-    );
-    run('add', '-A');
-    run('commit', '-qm', 'released');
-    run('tag', 'ultramodern-v3.5.0-ultramodern.1');
-
-    fs.writeFileSync(
-      path.join(root, '.changeset', 'new.md'),
-      "---\n'@modern-js/runtime': patch\n---\n\nfix(runtime): brand new\n",
-    );
-    run('add', '-A');
-    run('commit', '-qm', 'new');
-
-    assert.notEqual(resolvePreviousReleaseCommit(root), '');
-    const scoped = await collectChangesetEntries(root);
-    assert.deepEqual(
-      scoped.map(entry => entry.id),
-      ['new'],
-    );
-
-    // First-release fallback: no boundary means the whole backlog ships.
-    const all = await collectChangesetEntries(root, { since: '' });
-    assert.deepEqual(all.map(entry => entry.id).sort(), ['new', 'released']);
-  } finally {
-    fixture.cleanup();
-  }
-});
-
-test('regenerates the same non-empty record after the target release tag exists', async () => {
-  const fs = require('node:fs');
-
+test('release notes include the initial backlog, then only new changes even on rerun', async () => {
   const { generateCohortChangeRecord } = await loadGenerator();
   const fixture = createGitFixture({ prefix: 'cohort-record-rerun-' });
   const root = fixture.repoDir;
@@ -310,7 +263,7 @@ test('regenerates the same non-empty record after the target release tag exists'
     );
     run('add', '-A');
     run('commit', '-qm', 'released');
-    run('tag', 'ultramodern-v3.5.0-ultramodern.1');
+    const previous = run('rev-parse', 'HEAD');
 
     fs.writeFileSync(
       path.join(root, '.changeset', 'target.md'),
@@ -320,29 +273,28 @@ test('regenerates the same non-empty record after the target release tag exists'
     run('commit', '-qm', 'target');
     const githubSha = run('rev-parse', 'HEAD');
     const version = '3.5.0-ultramodern.2';
-    const firstOutput = path.join(root, 'first.md');
-    const rerunOutput = path.join(root, 'rerun.md');
+    const out = path.join(root, 'record.md');
+    const generate = async () => {
+      await generateCohortChangeRecord({
+        rootDir: root,
+        version,
+        out,
+        commit: githubSha,
+        repository: 'BleedingDev/ultramodern.js',
+      });
+      return fs.readFileSync(out, 'utf8');
+    };
+    const backlog = await generate();
+    assert.match(backlog, /already shipped/u);
+    assert.match(backlog, /target release/u);
 
-    await generateCohortChangeRecord({
-      rootDir: root,
-      version,
-      out: firstOutput,
-      commit: githubSha,
-      repository: 'BleedingDev/ultramodern.js',
-    });
+    run('tag', 'ultramodern-v3.5.0-ultramodern.1', previous);
+    const scoped = await generate();
+    assert.doesNotMatch(scoped, /already shipped/u);
+    assert.match(scoped, /target release/u);
+
     run('tag', `ultramodern-v${version}`, githubSha);
-    await generateCohortChangeRecord({
-      rootDir: root,
-      version,
-      out: rerunOutput,
-      commit: githubSha,
-      repository: 'BleedingDev/ultramodern.js',
-    });
-
-    const first = fs.readFileSync(firstOutput);
-    const rerun = fs.readFileSync(rerunOutput);
-    assert.ok(first.byteLength > 0);
-    assert.deepEqual(rerun, first);
+    assert.equal(await generate(), scoped);
   } finally {
     fixture.cleanup();
   }

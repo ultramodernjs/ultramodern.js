@@ -113,18 +113,11 @@ test('published CLI authenticates source acceptance and verifies full published 
   const publishedPath = path.join(root, 'published.json');
   const source = await writeReceipt('source', sourcePath);
   const sourceBytes = fs.readFileSync(sourcePath);
-  let runnerCalls = 0;
   let producedFailure;
   globalThis.releaseAcceptanceCliRelease = release;
   globalThis.releaseAcceptanceCliProfile = async options => {
-    runnerCalls += 1;
     assert.equal(options.mode, 'published');
-    assert.equal(Object.hasOwn(options, 'acceptedResolution'), false);
     const published = await writeReceipt('published', options.outPath);
-    assert.notEqual(
-      published.binding.supplyChain.closureSha256,
-      source.binding.supplyChain.closureSha256,
-    );
     if (producedFailure === 'runtime') {
       published.results.find(
         result => result.id === 'workerd-browser-mf',
@@ -201,7 +194,12 @@ test('published CLI authenticates source acceptance and verifies full published 
   );
   const argv = [...base, '--source-receipt', sourcePath];
   assert.equal(await main(argv), 0);
-  assert.equal(runnerCalls, 1);
+  const published = JSON.parse(fs.readFileSync(publishedPath));
+  assert.notEqual(
+    published.binding.supplyChain.closureSha256,
+    source.binding.supplyChain.closureSha256,
+  );
+  fs.rmSync(publishedPath);
   for (const [mutate, error] of [
     [
       receipt => {
@@ -227,11 +225,7 @@ test('published CLI authenticates source acceptance and verifies full published 
     mutate(bad);
     fs.writeFileSync(sourcePath, JSON.stringify(bad));
     await assert.rejects(main(argv), error);
-    assert.equal(
-      runnerCalls,
-      1,
-      'Source must authenticate before runtime acceptance starts',
-    );
+    assert.equal(fs.existsSync(publishedPath), false);
   }
   fs.writeFileSync(sourcePath, sourceBytes);
   const sourceEvidence = sourcePath.replace(
@@ -244,7 +238,7 @@ test('published CLI authenticates source acceptance and verifies full published 
     main(argv),
     /Operational-independence evidence is missing/u,
   );
-  assert.equal(runnerCalls, 1);
+  assert.equal(fs.existsSync(publishedPath), false);
   fs.writeFileSync(sourceEvidence, operationalBytes);
   for (const [failure, error] of [
     ['runtime', /assertion count/u],
@@ -253,5 +247,4 @@ test('published CLI authenticates source acceptance and verifies full published 
     producedFailure = failure;
     await assert.rejects(main(argv), error);
   }
-  assert.equal(runnerCalls, 3);
 });

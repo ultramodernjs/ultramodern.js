@@ -1150,7 +1150,6 @@ export {
   acceptanceContinuationSchema,
   assertAcceptanceContinuation,
   assertNodeOutputSnapshots,
-  continuationResultIds,
   createRuntimeArtifactBinding,
   readInstalledPolicyEnvironment,
   reportValue,

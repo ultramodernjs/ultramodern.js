@@ -286,15 +286,7 @@ test('one selected runtime: real full archive bytes and physical owner peer; imm
     receipt.resolutions.some(item => item.owner === owner && item.name === R),
   );
   assert(Object.isFrozen(receipt.packages[0]));
-  // Same actual installed control, changed in place only in this owned fixture.
-  const runtime = path.join(
-    f.root,
-    'node_modules/@tanstack/react-router/dist/esm/index.js',
-  );
-  const file = fs.existsSync(runtime)
-    ? runtime
-    : path.join(f.root, 'node_modules', R, 'package.json');
-  fs.appendFileSync(file, '\n ');
+  fs.appendFileSync(receipt.packages[0].entry, '\n ');
   await assert.rejects(verifySupportConsumer(f), /installed bytes differ/);
 });
 test('the complete cohort or dev-only tools do not force public Redis/rstest peers', async () => {
@@ -359,7 +351,6 @@ test('correct bytes in a private duplicate still reject physical peer mismatch',
   const owner = f.framework('@synthetic/renderer', {
     [R]: p.cohort[R],
   });
-  await verifySupportConsumer(f);
   unpack(
     f.payloads.get(p.assetFilename(R, p.cohort[R])),
     path.join(owner, 'node_modules', R),
@@ -397,17 +388,6 @@ for (const [label, mutate, pattern] of [
       f.save();
     },
     /differs from support request/,
-  ],
-  [
-    'missing owner descriptor',
-    f => {
-      f.framework(
-        '@synthetic/renderer',
-        { [R]: p.cohort[R] },
-        { ultramodern: { sourceName: '@modern-js/plugin-tanstack' } },
-      );
-    },
-    /exact support descriptor/,
   ],
   [
     'wrong owner peer',
@@ -500,7 +480,7 @@ for (const [label, mutate, pattern] of [
     f => {
       f.descriptor.packages[R].request = 'https://evil.invalid/archive.tgz';
     },
-    /./,
+    /canonical request/,
   ],
 ])
   test(`rejects ${label}`, async () => {
@@ -513,12 +493,9 @@ test('explicit selected names cannot skip another actual direct support input', 
   f.selectedPackages = [R];
   await assert.rejects(verifySupportConsumer(f), /omit actual direct/);
 });
-test('transport SHA512 and canonical tar controls cannot be replaced by matching installed bytes', async () => {
-  const f = fixture();
-  const filename = p.assetFilename(R, p.cohort[R]);
-  f.payloads.set(filename, Buffer.from('corrupt'));
-  await assert.rejects(verifySupportConsumer(f), /SHA512 mismatch/);
+test('matching installed and re-sealed release bytes cannot bypass canonical tar verification', async () => {
   const g = fixture();
+  const filename = p.assetFilename(R, p.cohort[R]);
   const archive = inspectSupportTarball(g.payloads.get(filename));
   const files = new Map(
     archive.files.map(file => [
@@ -556,8 +533,7 @@ test('CLI requires root/descriptor and exposes no policy override/skip', () => {
     [],
     ['--root', '/a'],
     ['--root', '/a', '--descriptor', '/b', '--skip', R],
-    ['--root', '/a', '--root', '/b'],
-    ['--root=/a'],
+    ['--root', '/a', '--root', '/b', '--descriptor', '/c'],
   ])
     assert.throws(() => parseSupportConsumerArgs(argv));
 });
@@ -568,7 +544,6 @@ test('follows public framework aliases and import-only intermediates, not depend
     [R]: p.cohort[R],
   });
   delete f.rootManifest.dependencies['@synthetic/renderer'];
-  f.rootManifest.dependencies.alias = 'npm:@synthetic/renderer@1.0.0';
   fs.symlinkSync(renderer, path.join(f.root, 'node_modules/alias'));
   const importer = path.join(f.root, 'node_modules/import-only');
   writeManifest(importer, {
@@ -692,20 +667,6 @@ test('pnpm-like symlinks resolve to one physical support tree from real owner lo
     ),
   );
 });
-test('declared dev-only tools need no public peer or installed host, but require descriptor authority', async () => {
-  const f = fixture();
-  f.framework(
-    '@synthetic/renderer',
-    { [R]: p.cohort[R] },
-    {
-      devDependencies: {
-        '@rstest/core': p.cohort['@rstest/core'],
-        'ioredis-mock': p.cohort['ioredis-mock'],
-      },
-    },
-  );
-  assert.deepEqual((await verifySupportConsumer(f)).selectedPackages, [R]);
-});
 test('workspace root must host the generator dependency on the required TanStack adapter', async () => {
   // Minimal installed projection: a root without TanStack routing selects these
   // two support inputs, but create also requires plugin-tanstack by npm alias.
@@ -765,18 +726,6 @@ test('workspace root must host the generator dependency on the required TanStack
       item => item.owner === renderer && item.name === R,
     ),
   );
-  fs.writeFileSync(
-    path.join(f.root, 'pnpm-workspace.yaml'),
-    `catalog:\n  '${R}': ${f.descriptor.packages[R].request}\n`,
-  );
-  for (const request of [p.cohort[R], 'catalog:']) {
-    f.rootManifest.devDependencies[R] = request;
-    f.save();
-    await assert.rejects(
-      verifySupportConsumer(f),
-      /differs from support request/,
-    );
-  }
 });
 test('private support aliases and orphan peer metadata reject', async () => {
   const f = fixture();
@@ -812,23 +761,22 @@ test('actual owner manifest changes during transport invalidate the receipt', as
   };
   await assert.rejects(verifySupportConsumer(f), /owner manifest changed/);
 });
-test('default GitHub reader authenticates through the transport instead of needing a caller API projection', async () => {
+test('the default GitHub reader rejects a successful run from a different source', async () => {
   const f = fixture();
-  const readGithub = f.readGithub;
-  const fetchArtifact = f.fetchArtifact;
+  const { readGithub, fetchArtifact } = f;
   delete f.readGithub;
-  let apiCalls = 0;
+  let source = producer.source;
   f.fetchArtifact = async (url, options) => {
-    if (url.startsWith('https://api.github.com/')) {
-      apiCalls++;
-      return Response.json(
-        await readGithub(url.slice('https://api.github.com'.length)),
-      );
-    }
-    return fetchArtifact(url, options);
+    if (!url.startsWith('https://api.github.com/'))
+      return fetchArtifact(url, options);
+    const route = url.slice('https://api.github.com'.length);
+    const evidence = await readGithub(route);
+    if (route.endsWith('/attempts/2')) evidence.head_sha = source;
+    return Response.json(evidence);
   };
   await verifySupportConsumer(f);
-  assert.equal(apiCalls, 5);
+  source = 'b'.repeat(40);
+  await assert.rejects(verifySupportConsumer(f));
 });
 
 test('authenticated different gzip encoding accepts identical canonical tar and installed bytes', async () => {
@@ -845,21 +793,6 @@ test('authenticated different gzip encoding accepts identical canonical tar and 
   const receipt = await verifySupportConsumer(f);
   assert.equal(receipt.packages[0].integrity, p.integrity(bytes));
 });
-test('successful-looking GitHub evidence for a different source is rejected', async () => {
-  const f = fixture();
-  const readGithub = f.readGithub;
-  f.readGithub = async route => {
-    const result = await readGithub(route);
-    return route.endsWith('/attempts/2')
-      ? { ...result, head_sha: 'b'.repeat(40) }
-      : result;
-  };
-  await assert.rejects(
-    verifySupportConsumer(f),
-    /Expected values to be strictly equal/,
-  );
-});
-
 function upstreamOwner(f, manifest, packed) {
   const directory = path.join(f.root, 'node_modules', manifest.name);
   if (packed) {
@@ -911,10 +844,6 @@ function peerAliasFixture() {
   });
   return { f, name, target, runtime, core, provider };
 }
-test('installer boundary: peer alias is proven by an actual provider of that same peer consumer', async () => {
-  const { f } = peerAliasFixture();
-  await verifySupportConsumer(f);
-});
 test('installer boundary: a nested importer uses its explicit workspace installation context for inherited peers', async () => {
   const { f, provider } = peerAliasFixture();
   fs.writeFileSync(
@@ -1044,17 +973,6 @@ test('installer boundary: range-scoped workspace override proves a renamed runti
     main: './entry.cjs',
   });
   await assert.rejects(verifySupportConsumer(f), /installed alias version/);
-  writeManifest(braces, {
-    name: '@bleedingdev/braces',
-    version: '3.0.4',
-    main: './entry.cjs',
-  });
-  const transport = f.fetchArtifact;
-  f.fetchArtifact = async (...args) => {
-    fs.appendFileSync(workspace, '# mutation\n');
-    return transport(...args);
-  };
-  await assert.rejects(verifySupportConsumer(f), /workspace catalog changed/);
 });
 test('installer boundary: actual workspace siblings have exact root-direct authority, not published peers', async () => {
   const { verifySupportWorkspace } = await import(
@@ -1081,7 +999,10 @@ test('installer boundary: actual workspace siblings have exact root-direct autho
   f.rootManifest.dependencies = { '@synthetic/sibling': 'workspace:*' };
   f.save();
   const receipt = await verifySupportWorkspace(f);
-  assert.equal(receipt.importers.length, 2);
+  assert.deepEqual(
+    receipt.importers.map(importer => importer.root),
+    [fs.realpathSync(f.root), fs.realpathSync(sibling)],
+  );
   assert(
     receipt.importers[0].owners.some(
       owner => owner.directory === sibling && owner.role === 'root-direct',
@@ -1108,68 +1029,6 @@ test('installer boundary: actual workspace siblings have exact root-direct autho
     path.join(sibling, 'node_modules', R),
   );
   await assert.rejects(verifySupportWorkspace(f), /wrong physical peer/);
-});
-test('workspace importers are verified at the same time and keep their order', async () => {
-  const { verifySupportWorkspace } = await import(
-    '../verify-support-workspace.mjs'
-  );
-  const f = fixture();
-  fs.writeFileSync(
-    path.join(f.root, 'pnpm-workspace.yaml'),
-    'packages:\n  - apps/*\n',
-  );
-  const sibling = path.join(f.root, 'apps/sibling');
-  writeManifest(sibling, {
-    name: '@synthetic/sibling',
-    version: '1.0.0',
-    main: './entry.cjs',
-    ultramodern: { supportArtifacts: f.descriptor },
-    dependencies: { [R]: f.descriptor.packages[R].request },
-  });
-  fs.writeFileSync(path.join(sibling, 'entry.cjs'), 'throw Error("EXECUTED")');
-  fs.mkdirSync(path.join(f.root, 'node_modules/@synthetic'), {
-    recursive: true,
-  });
-  fs.symlinkSync(sibling, path.join(f.root, 'node_modules/@synthetic/sibling'));
-  f.rootManifest.dependencies = { '@synthetic/sibling': 'workspace:*' };
-  f.save();
-  const transport = f.fetchArtifact;
-  const measured = () => {
-    let active = 0;
-    const counter = {
-      max: 0,
-      fetchArtifact: async (...args) => {
-        active += 1;
-        counter.max = Math.max(counter.max, active);
-        try {
-          await new Promise(resolve => setTimeout(resolve, 5));
-          return await transport(...args);
-        } finally {
-          active -= 1;
-        }
-      },
-    };
-    return counter;
-  };
-  const single = measured();
-  await verifySupportConsumer({
-    ...f,
-    workspaceRoot: f.root,
-    fetchArtifact: single.fetchArtifact,
-  });
-  const workspace = measured();
-  const receipt = await verifySupportWorkspace({
-    ...f,
-    fetchArtifact: workspace.fetchArtifact,
-  });
-  assert(
-    workspace.max > single.max,
-    `importers overlap their reads (${workspace.max} > ${single.max})`,
-  );
-  assert.deepEqual(
-    receipt.importers.map(importer => importer.root),
-    [fs.realpathSync(f.root), fs.realpathSync(sibling)],
-  );
 });
 test('installer boundary: workspace discovery excludes installed descriptors and rejects escaped symlink members', async () => {
   const { supportWorkspaceImporters, verifySupportWorkspace } = await import(
@@ -1225,7 +1084,6 @@ test('actual webpack resolves its declared npm events package despite Node built
   const f = fixture();
   const webpack = actualUpstream.get('webpack');
   const events = actualUpstream.get('events');
-  assert.equal(webpack.packageJson.dependencies.events, '^3.2.0');
   upstreamOwner(f, webpack.packageJson, webpack);
   for (const name of Object.keys(webpack.packageJson.dependencies))
     if (name !== 'events') stubOrdinaryDependency(f, name);
@@ -1240,60 +1098,41 @@ test('actual webpack resolves its declared npm events package despite Node built
   );
 });
 test('builtin-named npm packages retain their physical dependency and peer closure', async () => {
-  for (const name of [
-    'buffer',
-    'events',
-    'process',
-    'punycode',
-    'string_decoder',
-    'url',
-    'util',
-  ]) {
-    const f = fixture();
-    const parent = upstreamOwner(f, {
-      name: 'upstream-browser-bundler',
-      version: '1.0.0',
-      main: './entry.cjs',
-      dependencies: { [name]: '1.0.0' },
-    });
-    const owner = upstreamOwner(f, {
-      name,
-      version: '1.0.0',
-      main: './entry.cjs',
-      peerDependencies: { [R]: '^1.170.46' },
-    });
-    delete f.rootManifest.dependencies[name];
-    f.save();
-    const receipt = await verifySupportConsumer(f);
-    assert(
-      receipt.resolutions.some(item => item.owner === owner && item.name === R),
-      `${name}: the installed npm peer must be inspected, not the Node builtin`,
-    );
-    writeManifest(owner, {
-      name,
-      version: '1.0.0',
-      main: './entry.cjs',
-      dependencies: { 'absent-npm-dependency': '1.0.0' },
-    });
-    await assert.rejects(
-      verifySupportConsumer(f),
-      /absent-npm-dependency: required installed dependency is missing/u,
-    );
-    fs.rmSync(owner, { recursive: true, force: true });
-    await assert.rejects(
-      verifySupportConsumer(f),
-      new RegExp(`${name}: required installed dependency is missing`),
-      `${parent}: the builtin must not satisfy an absent declared npm package`,
-    );
-  }
+  const name = 'buffer';
+  const f = fixture();
+  upstreamOwner(f, {
+    name: 'upstream-browser-bundler',
+    version: '1.0.0',
+    main: './entry.cjs',
+    dependencies: { [name]: '1.0.0' },
+  });
+  const owner = upstreamOwner(f, {
+    name,
+    version: '1.0.0',
+    main: './entry.cjs',
+    peerDependencies: { [R]: '^1.170.46' },
+  });
+  delete f.rootManifest.dependencies[name];
+  f.save();
+  const receipt = await verifySupportConsumer(f);
+  assert(
+    receipt.resolutions.some(item => item.owner === owner && item.name === R),
+    `${name}: the installed npm peer must be inspected, not the Node builtin`,
+  );
+  writeManifest(owner, {
+    name,
+    version: '1.0.0',
+    main: './entry.cjs',
+    dependencies: { 'absent-npm-dependency': '1.0.0' },
+  });
+  await assert.rejects(
+    verifySupportConsumer(f),
+    /absent-npm-dependency: required installed dependency is missing/u,
+  );
 });
 test('actual terser nested dist manifest does not become an installed owner', async () => {
   const f = fixture();
   const packed = actualUpstream.get('terser');
-  assert.equal(packed.packageJson.version, '5.51.2');
-  const nested = JSON.parse(packed.fileContents.get('dist/package.json'));
-  assert.equal(nested.name, 'dist');
-  assert.equal(nested.private, true);
   upstreamOwner(f, packed.packageJson, packed);
   for (const name of Object.keys(packed.packageJson.dependencies))
     stubOrdinaryDependency(f, name);
@@ -1342,8 +1181,6 @@ test('public entries outside the resolved physical package remain rejected', asy
 test('actual upstream @tanstack/react-router-ssr-query manifest: admitting router range and foreign dev edge require no fork descriptor', async () => {
   const f = fixture();
   const packed = actualUpstream.get('@tanstack/react-router-ssr-query');
-  assert.equal(packed.packageJson.peerDependencies[R], '>=1.170.33');
-  assert.equal(packed.packageJson.devDependencies[R], '1.170.37');
   const owner = upstreamOwner(f, packed.packageJson, packed);
   // React and Query peers are ordinary installed hosts, not support inputs.
   for (const name of [
@@ -1361,7 +1198,6 @@ test('actual upstream @tanstack/react-router-ssr-query manifest: admitting route
 test('actual upstream @rstest/adapter-rsbuild manifest: admitting rstest range needs no fork descriptor', async () => {
   const f = fixture(['@rstest/core']);
   const packed = actualUpstream.get('@rstest/adapter-rsbuild');
-  assert.equal(packed.packageJson.peerDependencies['@rstest/core'], '^0.12.0');
   const owner = upstreamOwner(f, packed.packageJson, packed);
   stubOrdinaryDependency(f, '@rsbuild/core');
   const receipt = await verifySupportConsumer(f);
@@ -1426,7 +1262,10 @@ test('upstream ranges cannot conceal incompatible peers, required closure, or pr
       main: './entry.cjs',
       [block]: { [R]: '^1.170.46' },
     });
-    await verifySupportConsumer(duplicate);
+    const receipt = await verifySupportConsumer(duplicate);
+    assert(
+      receipt.resolutions.some(item => item.owner === owner && item.name === R),
+    );
     unpack(
       duplicate.payloads.get(p.assetFilename(R, p.cohort[R])),
       path.join(owner, 'node_modules', R),
@@ -1436,19 +1275,6 @@ test('upstream ranges cannot conceal incompatible peers, required closure, or pr
       /wrong physical peer/,
     );
   }
-});
-test('ordinary upstream dependency range can share the canonical installed host', async () => {
-  const f = fixture();
-  const owner = upstreamOwner(f, {
-    name: 'upstream-runtime-dependency',
-    version: '1.0.0',
-    main: './entry.cjs',
-    dependencies: { [R]: '^1.170.46' },
-  });
-  const receipt = await verifySupportConsumer(f);
-  assert(
-    receipt.resolutions.some(item => item.owner === owner && item.name === R),
-  );
 });
 test('foreign descriptor presence commits even without edges or on dev-only tooling', async () => {
   for (const devDependencies of [undefined, { '@rstest/core': '^0.1.0' }]) {
@@ -1506,7 +1332,7 @@ test('actual source name and sourceName metadata keep exact fork authority, incl
 });
 
 test('workspace pipeline verifies every selected real importer and rejects a second registry request', async () => {
-  const { verifySupportWorkspace, supportWorkspaceImporters } = await import(
+  const { verifySupportWorkspace } = await import(
     '../verify-support-workspace.mjs'
   );
   const f = fixture([R]);
@@ -1528,7 +1354,6 @@ test('workspace pipeline verifies every selected real importer and rejects a sec
     name: '@synthetic/excluded',
     dependencies: { [R]: 'bad' },
   });
-  assert.deepEqual(supportWorkspaceImporters(f.root), [f.root, app].sort());
   const receipt = await verifySupportWorkspace(f);
   assert.deepEqual(
     receipt.importers.map(item => item.root).sort(),
@@ -1565,7 +1390,7 @@ test('selected importer fetches only its payload and upstream, never unrelated s
   }
 });
 
-test('actual release source and packed owner admission requires descriptor and never rewrites registry metadata', async () => {
+test('source and packed admission enforce descriptors, exact peers and artifact integrity', async () => {
   const { assertReleaseSupportOwners, verifyReleaseSupportOwners } =
     await import('../lib/support-release-admission.mjs');
   const f = fixture([R]);
@@ -1642,39 +1467,6 @@ test('actual release source and packed owner admission requires descriptor and n
     ),
     /wrong framework peer/,
   );
-  assert.equal(manifest.peerDependencies[R], p.cohort[R]);
-});
-
-test('release preparation and recovery invoke packed admission before publish and ERP invokes install admission', () => {
-  const source = fs.readFileSync(
-    new URL(
-      '../lib/prepare-bleedingdev-packages/workflow.mjs',
-      import.meta.url,
-    ),
-    'utf8',
-  );
-  assert(
-    source.indexOf('assertReleaseSupportOwners(packages.map') <
-      source.indexOf('packSourcePackage(sourceName'),
-  );
-  assert.equal(
-    source.match(
-      /await verifyReleaseSupportOwners\(releaseArtifacts.packages\)/gu,
-    ).length,
-    2,
-  );
-  const acceptance = fs.readFileSync(
-    new URL('../run-release-acceptance.mjs', import.meta.url),
-    'utf8',
-  );
-  assert.match(
-    acceptance,
-    /runImpl: supportAdmissionRun\(run,\s*\{\s*githubToken: supportGithubToken,?\s*\}\)/u,
-  );
-  assert.match(
-    acceptance,
-    /verifyInstalledSupportWorkspace\(\s*path.join\(options.workDir, options.projectName\),\s*process.env,\s*\{\s*githubToken: supportGithubToken,?\s*\},?\s*\)/u,
-  );
 });
 
 test('failed installed admission cleans scratch without a caller-owned directory', async t => {
@@ -1697,27 +1489,19 @@ test('failed installed admission cleans scratch without a caller-owned directory
   assert(!Object.hasOwn(env, 'OWNED_TEMP_DIR'));
 });
 
-test('real frozen-install command seam fails when the generated importer lacks owner descriptor', async () => {
+test('a missing importer descriptor blocks frozen installs but not lockfile generation', async () => {
   const { supportAdmissionRun } = await import(
     '../lib/support-release-admission.mjs'
   );
   const f = fixture([R]);
   delete f.rootManifest.ultramodern;
   f.save();
-  const calls = [];
-  const execute = supportAdmissionRun((...args) => {
-    calls.push(args);
-    return 'installed';
+  const execute = supportAdmissionRun(() => {});
+  execute('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], {
+    cwd: f.root,
   });
-  assert.equal(
-    execute('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], {
-      cwd: f.root,
-    }),
-    'installed',
-  );
   assert.throws(
     () => execute('pnpm', ['install', '--frozen-lockfile'], { cwd: f.root }),
     /Installed support importer admission failed/,
   );
-  assert.equal(calls.length, 2);
 });

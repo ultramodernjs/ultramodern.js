@@ -273,13 +273,7 @@ jobs:
       github.ref == format('refs/heads/{0}', vars.BLEEDINGDEV_PUBLISH_BRANCH || 'main-ultramodern')
     steps:
       - name: Checkout
-        # Full history: "Qualify release source" runs pnpm test:scripts, whose
-        # divergence gate derives ownership at eded841256 and diffs from the
-        # reviewed upstream provenance 2f4d9c4559. Those commits are unreachable
-        # in a shallow clone, so a depth-1 checkout fails release qualification.
-        # Matches ultramodern-nightly.yml and
-        # boundary-anti-patterns.yml, which check out at fetch-depth: 0 for the
-        # same reason.
+        # The after-build divergence checks need the audited upstream commits.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -312,32 +306,15 @@ jobs:
       - name: Install Dependencies
         run: mise exec -- pnpm install --frozen-lockfile
 
-      # Both lanes, including recovery. A recovery dispatch reuses the recovered
-      # run's tarballs, but every line of code that moves them — this workflow
-      # file, the two OIDC publish CLIs, the receipt verifiers they call, and
-      # the outcome/record tooling — is checked out from *this* dispatch's HEAD.
-      # Skipping this in recovery would let an unqualified HEAD drive the
-      # registry with id-token: write. It is deliberately proportionate: no
-      # package bytes are built, so it costs an install plus a couple of minutes
-      # of suites, and the recovery lane still drops the whole framework build,
-      # the browser runtime, and the unit suites below.
-      - name: Verify the official Effect tsrs binary and API pairing
-        run: node --test scripts/__tests__/effect-tsrs-provider.test.mjs
-
-      # A separate push workflow is not a dependency of this release: it may
-      # still be running or have failed when a maintainer dispatches publish.
-      # Qualify the publication tooling here before authorizing registry writes.
+      # Recovery reuses the original tarballs, but this dispatch's compiler,
+      # publication tools and receipt verifiers still control registry writes.
       - name: Qualify the release publication tooling
         run: |
           mise exec -- pnpm lint
           mise exec -- pnpm run test:publish-tooling
 
-      # The source suites below are
-      # skipped in the recovery lane: that dispatch publishes the recovered
-      # run's bytes, never this run's HEAD, so qualifying HEAD's *source* would
-      # qualify a commit nothing publishes. The recovered run's own
-      # qualification receipt is verified instead, in qualify-source and
-      # again against the recovered manifest in prepare-release.
+      # Only fresh releases build source. Recovery verifies the original
+      # producer's qualification receipt in qualify-source and prepare-release.
       #
       # plugin-runtime's boundary-debugger suite drives a real chromium through
       # the playwright the rstest browser fixture resolved from the frozen
@@ -374,19 +351,8 @@ jobs:
       - name: Qualify release source
         if: inputs.recovery_run_id == ''
         run: |
-          # Script qualification imports public package entry points, and these
-          # suites do not run from source alone: bff-core's fixtures import its
-          # own dist/esm-node/index.mjs by absolute path, and the plugin-i18n
-          # and plugin-bff type fixtures resolve @modern-js/runtime and
-          # @modern-js/create-request through their exports maps, which point at
-          # dist/types. The create CLI fixture also loads plugin-i18n and
-          # plugin-tanstack from their built public entries. Generated API checks
-          # also import code-tools/strict-effect-runtime; its ESM, CJS and type
-          # entries must be built, not substituted with source-only fixture stubs.
-          # A clean checkout has none of it, so build every tested package and dependency
-          # closure before tests. One invocation with every closure so nx plans
-          # a single graph; each closure still completes before its first
-          # consumer below.
+          # Build the tested packages and their dependencies once. Script,
+          # generator and runtime tests all resolve their published dist entries.
           mise exec -- pnpm \
             --filter "@modern-js/ultramodern-create..." \
             --filter "@modern-js/code-tools..." \
@@ -400,15 +366,8 @@ jobs:
             --filter "@modern-js/bff-core..." \
             build
           mise exec -- pnpm run test:scripts:after-build
-          # Source tooling already passed above in both release lanes.
-          # This suite adds the remaining script contracts and real image bytes.
           mise exec -- pnpm run check-changeset
-          # @modern-js/ultramodern-create's own test script rebuilds only itself; every
-          # installed framework boundary it exercises is already built above.
-          mise exec -- pnpm --filter @modern-js/ultramodern-create test
-          # The behavioural surface of the published runtime packages. Without
-          # these, a dispatch on a commit whose ut-* workflows are red would
-          # still publish to npm at dist-tag latest.
+          mise exec -- pnpm --filter @modern-js/ultramodern-create exec rstest
           mise exec -- pnpm test:ut \
             --project plugin-runtime-node \
             --project plugin-runtime-client \

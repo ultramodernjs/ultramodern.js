@@ -15,142 +15,92 @@ const scriptPath = path.join(
 const makeTempDir = () =>
   fs.mkdtempSync(path.join(os.tmpdir(), 'superapp-readiness-'));
 
-test('readiness report preserves artifact dimensions and warning status', () => {
-  const tempDir = makeTempDir();
-  try {
-    const inputDir = path.join(tempDir, 'input');
-    const outDir = path.join(tempDir, 'out');
-    const summaryDir = path.join(inputDir, 'custom');
-    fs.mkdirSync(summaryDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(summaryDir, 'summary.json'),
-      `${JSON.stringify(
-        {
-          schemaVersion: 1,
-          suite: 'custom-artifact',
-          status: 'warning',
-          dimensions: [...SUPERAPP_READINESS_DIMENSIONS, 'not-a-dimension'],
-        },
-        null,
-        2,
-      )}\n`,
-    );
+function generateReport(t, summary) {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const inputDir = path.join(root, 'input');
+  const outDir = path.join(root, 'out');
+  const summaryDir = path.join(inputDir, 'artifact');
+  const summaryPath = path.join(summaryDir, 'summary.json');
+  fs.mkdirSync(summaryDir, { recursive: true });
+  fs.writeFileSync(
+    summaryPath,
+    JSON.stringify({ schemaVersion: 1, ...summary }),
+  );
 
-    const result = spawnSync(
-      process.execPath,
-      [scriptPath, '--input-dir', inputDir, '--out-dir', outDir],
-      {
-        cwd: repoRoot,
-        encoding: 'utf8',
-      },
-    );
+  const result = spawnSync(
+    process.execPath,
+    [scriptPath, '--input-dir', inputDir, '--out-dir', outDir],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(
+    fs.readFileSync(path.join(outDir, 'latest.json'), 'utf8'),
+  );
+  return { report, summaryPath };
+}
 
-    assert.equal(result.status, 0, result.stderr);
-    const report = JSON.parse(
-      fs.readFileSync(path.join(outDir, 'latest.json'), 'utf8'),
-    );
-    assert.equal(report.readiness.overallStatus, 'provisional');
-    assert.deepEqual(
-      Object.fromEntries(
-        SUPERAPP_READINESS_DIMENSIONS.map(dimension => [
-          dimension,
-          report.readiness.dimensions[dimension].status,
-        ]),
-      ),
-      Object.fromEntries(
-        SUPERAPP_READINESS_DIMENSIONS.map(dimension => [dimension, 'warning']),
-      ),
-    );
-    assert.equal(report.evidence[0].status, 'warning');
-    assert.deepEqual(
-      report.evidence[0].dimensions,
-      SUPERAPP_READINESS_DIMENSIONS,
-    );
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
+test('warnings across all dimensions give provisional readiness', t => {
+  const { report } = generateReport(t, {
+    suite: 'custom-artifact',
+    status: 'warning',
+    dimensions: [...SUPERAPP_READINESS_DIMENSIONS, 'not-a-dimension'],
+  });
+  assert.equal(report.readiness.overallStatus, 'provisional');
+  for (const dimension of SUPERAPP_READINESS_DIMENSIONS) {
+    assert.equal(report.readiness.dimensions[dimension].status, 'warning');
   }
+  const artifact = report.evidence.find(item => item.id === 'custom-artifact');
+  assert.equal(artifact.status, 'warning');
+  assert.deepEqual(artifact.dimensions, SUPERAPP_READINESS_DIMENSIONS);
 });
 
-test('readiness report exposes nested skipped artifact evidence', () => {
-  const tempDir = makeTempDir();
-  try {
-    const inputDir = path.join(tempDir, 'input');
-    const outDir = path.join(tempDir, 'out');
-    const summaryDir = path.join(inputDir, 'published-create');
-    const summaryPath = path.join(summaryDir, 'summary.json');
-    const skippedReason =
-      'Cloudflare deploy proof skipped because --deploy-cloudflare was not provided.';
-    fs.mkdirSync(summaryDir, { recursive: true });
-    fs.writeFileSync(
-      summaryPath,
-      `${JSON.stringify(
-        {
-          schemaVersion: 1,
-          suite: 'ultramodern-published-create-proof',
-          dimensions: ['integration', 'browser', 'module-federation'],
-          status: 'warning',
-          evidence: [
-            {
-              id: 'cloudflare-deploy-proof',
-              dimensions: ['integration', 'browser'],
-              status: 'skipped',
-              reason: skippedReason,
-              detail: {
-                deployCloudflare: false,
-                requiredFlag: '--deploy-cloudflare',
-              },
-            },
-          ],
-        },
-        null,
-        2,
-      )}\n`,
-    );
-
-    const result = spawnSync(
-      process.execPath,
-      [scriptPath, '--input-dir', inputDir, '--out-dir', outDir],
+test('nested skips override warnings only for affected dimensions', t => {
+  const skippedReason =
+    'Cloudflare deploy proof skipped because --deploy-cloudflare was not provided.';
+  const { report, summaryPath } = generateReport(t, {
+    suite: 'ultramodern-published-create-proof',
+    dimensions: ['integration', 'browser', 'module-federation'],
+    status: 'warning',
+    evidence: [
       {
-        cwd: repoRoot,
-        encoding: 'utf8',
+        id: 'cloudflare-deploy-proof',
+        dimensions: ['integration', 'browser'],
+        status: 'skipped',
+        reason: skippedReason,
+        detail: {
+          deployCloudflare: false,
+          requiredFlag: '--deploy-cloudflare',
+        },
       },
-    );
-
-    assert.equal(result.status, 0, result.stderr);
-    const report = JSON.parse(
-      fs.readFileSync(path.join(outDir, 'latest.json'), 'utf8'),
-    );
-    const nested = report.evidence.find(
-      item => item.id === 'cloudflare-deploy-proof',
-    );
-    assert.ok(nested);
-    assert.equal(nested.status, 'skipped');
-    assert.equal(nested.reason, skippedReason);
-    assert.equal(nested.parentId, 'ultramodern-published-create-proof');
-    assert.equal(nested.source, path.relative(repoRoot, summaryPath));
-    assert.deepEqual(nested.dimensions, ['integration', 'browser']);
-    assert.deepEqual(nested.detail, {
-      deployCloudflare: false,
-      requiredFlag: '--deploy-cloudflare',
-    });
-    assert.equal(report.readiness.dimensions.integration.status, 'skipped');
-    assert.equal(report.readiness.dimensions.browser.status, 'skipped');
-    assert.equal(
-      report.readiness.dimensions['module-federation'].status,
-      'warning',
-    );
-    assert.ok(
-      report.readiness.dimensions.integration.evidence.includes(
-        'cloudflare-deploy-proof',
-      ),
-    );
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
+    ],
+  });
+  const nested = report.evidence.find(
+    item => item.id === 'cloudflare-deploy-proof',
+  );
+  assert.ok(nested);
+  assert.equal(nested.status, 'skipped');
+  assert.equal(nested.reason, skippedReason);
+  assert.equal(nested.parentId, 'ultramodern-published-create-proof');
+  assert.equal(nested.source, path.relative(repoRoot, summaryPath));
+  assert.deepEqual(nested.dimensions, ['integration', 'browser']);
+  assert.deepEqual(nested.detail, {
+    deployCloudflare: false,
+    requiredFlag: '--deploy-cloudflare',
+  });
+  assert.equal(report.readiness.dimensions.integration.status, 'skipped');
+  assert.equal(report.readiness.dimensions.browser.status, 'skipped');
+  assert.equal(
+    report.readiness.dimensions['module-federation'].status,
+    'warning',
+  );
+  assert.ok(
+    report.readiness.dimensions.integration.evidence.includes(
+      'cloudflare-deploy-proof',
+    ),
+  );
 });
 
-// Restored from the deleted certification-runner.test.js: the runner must never
-// report a green, qualified certification when a command fails.
 test('certification runner fails loudly when a certification command fails', () => {
   const root = makeTempDir();
   const binDir = path.join(root, 'bin');
@@ -184,7 +134,10 @@ test('certification runner fails loudly when a certification command fails', () 
     );
     assert.equal(summary.status, 'failed');
     assert.equal(summary.qualified, false);
-    assert.equal(summary.commands[0].exitCode, 23);
+    assert.ok(summary.commands.some(command => command.exitCode === 23));
+    assert.ok(
+      summary.qualification.reasons.includes('certification-command-failed'),
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

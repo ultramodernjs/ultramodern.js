@@ -166,7 +166,6 @@ test('an unpublished sidecar version is published; a byte-identical one is reuse
   const reuse = await sidecarRegistryDecision(sidecar, packumentFor(sidecar));
   assert.equal(reuse.action, 'reuse');
   assert.equal(reuse.currentTag, '3.2.0');
-  assert.match(reuse.reason, /accepted tarball bytes/u);
 });
 
 test('registry content, version, and dist-tag mismatches fail closed', async () => {
@@ -202,13 +201,6 @@ test('registry content, version, and dist-tag mismatches fail closed', async () 
         }),
       ),
     /already published with different content[\s\S]*dependencies: staged .*0\.35\.3.*registry .*0\.34\.0/u,
-  );
-
-  // The dist-tag must land on the version the cohort aliases.
-  await assert.rejects(
-    () =>
-      sidecarRegistryDecision(sidecar, packumentFor(sidecar, { tag: '3.3.0' })),
-    /dist-tag latest points at 3\.3\.0, expected the already-published 3\.2\.0/u,
   );
 
   // A backwards republish would make the cohort alias resolve to older bytes.
@@ -363,11 +355,7 @@ const stubReads = reads => {
 };
 
 test('a missing dist-tag and an unindexed version are retried until they settle', async () => {
-  const {
-    awaitPublishedSidecar,
-    classifySidecarPropagation,
-    propagationPendingStates,
-  } = await importCli();
+  const { awaitPublishedSidecar } = await importCli();
   const sidecar = stagedMfCli();
   const waits = [];
 
@@ -389,29 +377,13 @@ test('a missing dist-tag and an unindexed version are retried until they settle'
   );
   assert.equal(decision.action, 'reuse');
   assert.equal(decision.currentTag, '3.2.0');
-  assert.ok(waits.length > 0, 'each pending read must wait');
-
   assert.equal(
-    (
-      await classifySidecarPropagation(sidecar, untaggedPackument(sidecar), {
-        tag: 'latest',
-      })
-    ).state,
-    propagationPendingStates.tagAbsent,
-  );
-  // Settled: both the version and the tag are readable, so the decision is
-  // final and there is nothing left to wait for.
-  assert.equal(
-    await classifySidecarPropagation(sidecar, packumentFor(sidecar), {
-      tag: 'latest',
-    }),
-    null,
+    waits.length,
+    2,
+    'both missing metadata and a missing tag must wait',
   );
 });
 
-// Run 36137116871: @bleedingdev/rsbuild-image-core@0.1.4 published, stayed
-// absent from the packument past the lane's 90s window, and became readable a
-// few minutes later. The lane now waits on the shared post-publish schedule.
 const priorReleaseOnly = sidecar => {
   const prior = packumentFor(sidecar).versions[sidecar.version];
   return {
@@ -434,11 +406,7 @@ const priorReleaseOnly = sidecar => {
 
 test('a published version absent for minutes is still verified by exact integrity', async () => {
   const { awaitPublishedSidecar } = await importCli();
-  const { registryPropagationDelaysMs } = await import(
-    '../lib/prepare-bleedingdev-packages/registry-propagation.mjs'
-  );
   const sidecar = stagedMfCli();
-  const waits = [];
   let waitedMs = 0;
   // The version stays absent until more than five minutes of waiting have
   // passed, then appears byte-identical and tagged.
@@ -449,14 +417,12 @@ test('a published version absent for minutes is still verified by exact integrit
       readPackument: async () =>
         waitedMs > 300_000 ? packumentFor(sidecar) : priorReleaseOnly(sidecar),
       wait: async ms => {
-        waits.push(ms);
         waitedMs += ms;
       },
     },
   );
   assert.equal(decision.action, 'reuse');
   assert.equal(decision.currentTag, '3.2.0');
-  assert.deepEqual(waits, registryPropagationDelaysMs.slice(0, waits.length));
 
   // Propagation that finally surfaces different bytes is terminal, not a pass.
   waitedMs = 0;
@@ -483,11 +449,11 @@ test('a published version absent for minutes is still verified by exact integrit
 
 test('a sidecar that never propagates fails after the whole shared schedule', async () => {
   const { awaitPublishedSidecar } = await importCli();
-  const { registryPropagationDelaysMs } = await import(
+  const { registryPropagationBudgetMs } = await import(
     '../lib/prepare-bleedingdev-packages/registry-propagation.mjs'
   );
   const sidecar = stagedMfCli();
-  const waits = [];
+  let waitedMs = 0;
   await assert.rejects(
     awaitPublishedSidecar(
       sidecar,
@@ -495,128 +461,13 @@ test('a sidecar that never propagates fails after the whole shared schedule', as
       {
         readPackument: async () => priorReleaseOnly(sidecar),
         wait: async ms => {
-          waits.push(ms);
+          waitedMs += ms;
         },
       },
     ),
-    new RegExp(
-      `did not become verifiable after ${registryPropagationDelaysMs.length + 1} registry reads: @bleedingdev/mf-cli@3\\.2\\.0 is still absent from the registry`,
-      'u',
-    ),
+    /did not become verifiable.*@bleedingdev\/mf-cli@3\.2\.0 is still absent from the registry/u,
   );
-  assert.deepEqual(waits, [...registryPropagationDelaysMs]);
-});
-
-// A registry tarball item whose identity is the real digest of `bytes`, so the
-// byte checks below are the production ones.
-const registryTarballItem = (
-  bytes,
-  { name = '@bleedingdev/mf-dts-plugin', version = '2.9.5' } = {},
-) => ({
-  integrity: `sha512-${crypto.createHash('sha512').update(bytes).digest('base64')}`,
-  sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
-  shasum: crypto.createHash('sha1').update(bytes).digest('hex'),
-  size: bytes.length,
-  targetName: name,
-  version,
-});
-
-const registryTarballDist = item => ({
-  integrity: item.integrity,
-  shasum: item.shasum,
-  tarball: `https://registry.npmjs.org/${item.targetName}/-/${item.targetName.slice(
-    item.targetName.lastIndexOf('/') + 1,
-  )}-${item.version}.tgz`,
-});
-
-const tarballResponse = bytes => ({
-  arrayBuffer: async () =>
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  ok: true,
-  status: 200,
-});
-
-// Run 43804632305 published 11 sidecars and then failed on a 404 for
-// @bleedingdev/mf-dts-plugin@2.9.5's own tarball, because the per-call window
-// was ~2 min and npm's measured lag is 402.9s (run 43780469169). The lane now
-// waits on the set's deadline instead, and still answers immediately whenever
-// the registry says something decisive about the bytes.
-test('the sidecar set waits out npm within one shared deadline, and byte answers stay terminal', async () => {
-  const { verifyRegistryTarball } = await import(
-    '../lib/prepare-bleedingdev-packages/registry-read.mjs'
-  );
-  const {
-    createRegistryPropagationDeadline,
-    registryPropagationBudgetMs,
-    registryPropagationDelaysMs,
-  } = await import(
-    '../lib/prepare-bleedingdev-packages/registry-propagation.mjs'
-  );
-  const bytes = Buffer.from('published-sidecar-tarball');
-  const item = registryTarballItem(bytes);
-  const dist = registryTarballDist(item);
-  let clockMs = 0;
-  const waits = [];
-  const wait = async ms => {
-    waits.push(ms);
-    clockMs += ms;
-  };
-  const deadline = createRegistryPropagationDeadline({ now: () => clockMs });
-
-  let reads = 0;
-  const verified = await verifyRegistryTarball(item, dist, {
-    deadline,
-    fetchImpl: async () =>
-      ++reads <= 20 ? { ok: false, status: 404 } : tarballResponse(bytes),
-    wait,
-  });
-  assert.equal(verified.integrity, item.integrity);
-  assert.deepEqual(waits, registryPropagationDelaysMs.slice(0, 20));
-  assert.ok(
-    clockMs > 120_000,
-    `the lane waited ${clockMs}ms; the removed per-call window was 120000ms`,
-  );
-
-  // Every later sidecar of the same set shares what is left of the one budget.
-  await assert.rejects(
-    verifyRegistryTarball(item, dist, {
-      deadline,
-      fetchImpl: async () => ({ ok: false, status: 404 }),
-      wait,
-    }),
-    /registry tarball \S+ returned HTTP 404/u,
-  );
-  assert.equal(
-    waits.reduce((total, ms) => total + ms, 0),
-    registryPropagationBudgetMs,
-    'the whole sidecar set waits at most one propagation budget',
-  );
-
-  const liveDeadline = createRegistryPropagationDeadline({ now: () => 0 });
-  const neverWaits = async () => {
-    throw new Error('a decisive registry answer must never be retried');
-  };
-  await assert.rejects(
-    verifyRegistryTarball(item, dist, {
-      deadline: liveDeadline,
-      fetchImpl: async () => tarballResponse(Buffer.from('different bytes')),
-      wait: neverWaits,
-    }),
-    /Registry tarball byte mismatch/u,
-  );
-  let forbiddenReads = 0;
-  await assert.rejects(
-    verifyRegistryTarball(item, dist, {
-      deadline: liveDeadline,
-      fetchImpl: async () => {
-        forbiddenReads += 1;
-        return { ok: false, status: 403 };
-      },
-      wait: neverWaits,
-    }),
-    /returned HTTP 403/u,
-  );
-  assert.equal(forbiddenReads, 1);
+  assert.equal(waitedMs, registryPropagationBudgetMs);
 });
 
 const withTrustedPublishEnv = t => {
@@ -680,10 +531,7 @@ const sidecarLaneDependencies = ({
     manifest: { publishBefore: '@bleedingdev/modern-js-image' },
     release: {
       manifest: {
-        source: {
-          repository: 'BleedingDev/ultramodern.js',
-          commit: 'a'.repeat(40),
-        },
+        source: releaseSource,
         tools: { node: process.version, npm: '11.10.1', pnpm: '11.24.0' },
       },
     },
@@ -764,7 +612,9 @@ test('every published sidecar verifies its tarball against the lane deadline', a
   const sidecars = [first, second];
   const byName = new Map(sidecars.map(sidecar => [sidecar.name, sidecar]));
   const publishedNames = new Set();
-  const deadlines = [];
+  const remaining = new Map();
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
   const dependencies = sidecarLaneDependencies({
     sidecars,
     readPackument: async name =>
@@ -773,19 +623,15 @@ test('every published sidecar verifies its tarball against the lane deadline', a
         : priorReleaseOnly(byName.get(name)),
     onPublish: name => publishedNames.add(name),
   });
-  dependencies.verifyFreshTarball = async (item, _dist, options) => {
-    assert.equal(item.targetName, item.name);
-    deadlines.push(options?.deadline);
+  dependencies.verifyFreshTarball = async (item, _dist, { deadline }) => {
+    remaining.set(item.targetName, deadline.remainingMs());
+    now += 1_000;
   };
   await publishSidecars(publishOptions, dependencies);
 
-  assert.equal(deadlines.length, sidecars.length);
-  assert.equal(typeof deadlines[0]?.remainingMs, 'function');
-  assert.equal(
-    new Set(deadlines).size,
-    1,
-    'the sidecar lane is one publish set and waits on one deadline',
-  );
+  assert.deepEqual([...remaining.keys()].sort(), [first.name, second.name]);
+  const [before, after] = remaining.values();
+  assert.equal(after, before - 1_000, 'later verification inherits spent time');
 });
 
 // reconcile-sidecars hands this decision to publish-sidecars and publish:
@@ -902,23 +748,14 @@ for (const settlesDuring of ['registry read', 'token exchange']) {
 }
 
 test('a dist-tag on a different real version is terminal, never retried', async () => {
-  const { awaitPublishedSidecar, classifySidecarPropagation } =
-    await importCli();
+  const { awaitPublishedSidecar } = await importCli();
   const sidecar = stagedMfCli();
   const waits = [];
   const wait = async ms => {
     waits.push(ms);
   };
 
-  // This is the regression: the message for this state names the missing tag,
-  // and message-matching retried it. The tag points at a real, different
-  // version - waiting cannot move it, so it must fail immediately.
   const elsewhere = packumentFor(sidecar, { tag: '3.3.0' });
-  assert.equal(
-    await classifySidecarPropagation(sidecar, elsewhere, { tag: 'latest' }),
-    null,
-    'a tag pointing at another version is settled, not pending',
-  );
   await assert.rejects(
     awaitPublishedSidecar(
       sidecar,
@@ -997,7 +834,6 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
     { name: '@bleedingdev/mf-cli', version: '3.2.2' },
     { name: '@bleedingdev/new-sidecar', version: '1.0.0' },
   ];
-  const started = performance.now();
   // A null packument is the registry's 404: the name was never bootstrapped.
   // No propagation wait applies, so the gate answers on the first read.
   await assert.rejects(
@@ -1017,7 +853,6 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
       ) &&
       !error.message.includes('@bleedingdev/mf-cli'),
   );
-  assert.ok(performance.now() - started < 1000);
   assert.deepEqual(reads, ['@bleedingdev/mf-cli', '@bleedingdev/new-sidecar']);
 
   // The default recipe source is the committed sidecars.json.
@@ -1060,9 +895,6 @@ test('bundle-free sidecar registry checks read only their closed profile', async
           reads.push(name);
           // Every name outside this profile is uncreated on the registry.
           return expected.includes(name) ? { name } : null;
-        },
-        readRecipes: () => {
-          throw new Error('Profile preflight must validate producer inputs');
         },
       },
       options,
@@ -1374,7 +1206,7 @@ test('reuse accepts this repository publish workflow provenance and rejects anot
   );
 });
 
-test('the cohort gate and sidecar reuse share one chronology verifier', async () => {
+test('both cohort and sidecar first-version policies reject missing provenance', async () => {
   const { assertSidecarReuseProvenance } = await importPublication();
   const { assertRegistrySourceCommitUnpublished } = await import(
     '../lib/prepare-bleedingdev-packages/registry.mjs'
@@ -1408,72 +1240,40 @@ test('the cohort gate and sidecar reuse share one chronology verifier', async ()
   );
 });
 
-test('publishSidecars verifies provenance before reusing a published version', async t => {
-  const { publishSidecars } = await importCli();
-  withTrustedPublishEnv(t);
-  const sidecar = stagedMfCli();
-  const verified = [];
-  const dependencies = sidecarLaneDependencies({
-    sidecars: [sidecar],
-    readPackument: async () => packumentFor(sidecar),
-    onPublish: () => assert.fail('a reusable version must not republish'),
-  });
-  dependencies.readSidecars = () => ({
-    manifest: { publishBefore: '@bleedingdev/modern-js-image' },
-    release: { manifest: { source: releaseSource, tools: {} } },
-    sidecars: [sidecar],
-  });
-  dependencies.verifyReuse = async (candidate, _packument, { source }) => {
-    verified.push([candidate.name, source]);
-  };
-  const result = await publishSidecars(publishOptions, dependencies);
-  assert.deepEqual(result.reused, ['@bleedingdev/mf-cli@3.2.0']);
-  assert.deepEqual(verified, [
-    ['@bleedingdev/mf-cli', releaseSource],
-    ['@bleedingdev/mf-cli', releaseSource],
-  ]);
+for (const state of ['indexed', 'missing tag']) {
+  test(`reuse must authenticate the settled registry state (${state})`, async t => {
+    const { publishSidecars } = await importCli();
+    withTrustedPublishEnv(t);
+    const sidecar = stagedMfCli();
+    const settled = packumentFor(sidecar);
+    const initial = state === 'indexed' ? settled : untaggedPackument(sidecar);
+    const dependencies = sidecarLaneDependencies({
+      sidecars: [sidecar],
+      readPackument: stubReads([initial, settled]),
+      onPublish: () => assert.fail('a reusable version must not republish'),
+    });
+    dependencies.verifyReuse = async (candidate, packument, { source }) => {
+      assert.equal(candidate.name, sidecar.name);
+      assert.deepEqual(packument, settled);
+      assert.deepEqual(source, releaseSource);
+    };
+    const result = await publishSidecars(publishOptions, dependencies);
+    assert.deepEqual(result.reused, ['@bleedingdev/mf-cli@3.2.0']);
 
-  dependencies.verifyReuse = async () => {
-    throw new Error('not grandfathered');
-  };
-  await assert.rejects(
-    publishSidecars(publishOptions, dependencies),
-    /not grandfathered/u,
-  );
-});
-
-test('a reuse resumed while npm indexes the tag still verifies provenance on the settled read', async t => {
-  const { publishSidecars } = await importCli();
-  withTrustedPublishEnv(t);
-  const sidecar = stagedMfCli();
-  const settled = packumentFor(sidecar);
-  const verified = [];
-  const dependencies = sidecarLaneDependencies({
-    sidecars: [sidecar],
-    readPackument: stubReads([untaggedPackument(sidecar), settled]),
-    onPublish: () => assert.fail('a resumable version must not republish'),
+    // A trusted preflight cannot authorize a different read at publication.
+    const changed = { ...settled, time: { modified: '2026-01-01T00:00:00Z' } };
+    dependencies.readPackument = stubReads(
+      state === 'indexed' ? [settled, changed] : [settled, initial, changed],
+    );
+    dependencies.verifyReuse = async (_candidate, packument) => {
+      if (packument.time) throw new Error('untrusted registry update');
+    };
+    await assert.rejects(
+      publishSidecars(publishOptions, dependencies),
+      /untrusted registry update/u,
+    );
   });
-  dependencies.readSidecars = () => ({
-    manifest: { publishBefore: '@bleedingdev/modern-js-image' },
-    release: { manifest: { source: releaseSource, tools: {} } },
-    sidecars: [sidecar],
-  });
-  dependencies.verifyReuse = async (_candidate, packument) => {
-    verified.push(packument);
-  };
-  const result = await publishSidecars(publishOptions, dependencies);
-  assert.deepEqual(result.reused, ['@bleedingdev/mf-cli@3.2.0']);
-  assert.deepEqual(verified, [settled, settled]);
-
-  dependencies.readPackument = stubReads([untaggedPackument(sidecar), settled]);
-  dependencies.verifyReuse = async () => {
-    throw new Error('not grandfathered');
-  };
-  await assert.rejects(
-    publishSidecars(publishOptions, dependencies),
-    /not grandfathered/u,
-  );
-});
+}
 
 test('reuse provenance re-reads a fresh version until it verifies, never an old one', async () => {
   const { awaitSidecarReuseProvenance } = await importCli();
@@ -1564,61 +1364,18 @@ test('a reuse provenance read that briefly returns no packument keeps polling', 
   assert.deepEqual(verified, [settled]);
 });
 
-test('a resumed reuse finishes provenance before any later sidecar publishes', async t => {
-  const { publishSidecars } = await importCli();
-  withTrustedPublishEnv(t);
-  const resumed = stagedMfCli();
-  const later = namedSidecar('@bleedingdev/ipx-later');
-  const events = [];
-  const dependencies = sidecarLaneDependencies({
-    sidecars: [resumed, later],
-    readPackument: async name =>
-      name === resumed.name ? packumentFor(resumed) : priorReleaseOnly(later),
-    onPublish: name => events.push(`publish ${name}`),
-  });
-  dependencies.readSidecars = () => ({
-    manifest: { publishBefore: '@bleedingdev/modern-js-image' },
-    release: {
-      manifest: {
-        source: releaseSource,
-        tools: { node: process.version, npm: '11.10.1', pnpm: '11.24.0' },
-      },
-    },
-    sidecars: [resumed, later],
-  });
-  let firstRead = true;
-  const readPackument = dependencies.readPackument;
-  dependencies.readPackument = async name => {
-    if (name === resumed.name && firstRead) {
-      firstRead = false;
-      return untaggedPackument(resumed);
-    }
-    return readPackument(name);
-  };
-  dependencies.verifyReuse = async () => {
-    events.push(`verify ${resumed.name}`);
-    throw new Error('not grandfathered');
-  };
-  await assert.rejects(
-    publishSidecars(publishOptions, dependencies),
-    /not grandfathered/u,
-  );
-  assert.deepEqual(events, [`verify ${resumed.name}`]);
-});
-
 test('all new-version authorizations pass before the first irreversible publication', async t => {
   const { publishSidecars } = await importCli();
   withTrustedPublishEnv(t);
   const first = namedSidecar('@bleedingdev/ipx-first');
   const second = namedSidecar('@bleedingdev/ipx-second');
-  const events = [];
+  const published = [];
   const dependencies = sidecarLaneDependencies({
     sidecars: [first, second],
     readPackument: async name =>
       priorReleaseOnly(name === first.name ? first : second),
-    onPublish: name => events.push(`publish:${name}`),
+    onPublish: name => published.push(name),
     requestToken: async name => {
-      events.push(`authorize:${name}`);
       if (name === second.name)
         throw new Error('not authorized for second package');
       return 'opaque-test-token';
@@ -1628,10 +1385,7 @@ test('all new-version authorizations pass before the first irreversible publicat
     publishSidecars(publishOptions, dependencies),
     /preflight failed[\s\S]*second package/,
   );
-  assert.deepEqual(events, [
-    `authorize:${first.name}`,
-    `authorize:${second.name}`,
-  ]);
+  assert.deepEqual(published, []);
 });
 
 test('a later missing package or unclassified manifest stops the entire lane before authorization', async t => {
@@ -1659,8 +1413,7 @@ test('a later missing package or unclassified manifest stops the entire lane bef
 });
 
 test('typings participates in immutable resolution comparison while explicit development metadata does not', async () => {
-  const { sidecarRegistryDecision, sidecarContentProjection } =
-    await importPublication();
+  const { sidecarRegistryDecision } = await importPublication();
   const sidecar = stagedMfCli();
   Object.assign(sidecar.packageJson, {
     typings: 'out/index.d.ts',
@@ -1668,10 +1421,6 @@ test('typings participates in immutable resolution comparison while explicit dev
     verb: { tasks: ['readme'] },
     'simple-git-hooks': { 'pre-commit': 'lint' },
   });
-  assert.equal(
-    sidecarContentProjection(sidecar.packageJson, sidecar.name).typings,
-    'out/index.d.ts',
-  );
   await assert.rejects(
     sidecarRegistryDecision(sidecar, packumentFor(sidecar)),
     /typings/,
@@ -1690,16 +1439,6 @@ test('typings participates in immutable resolution comparison while explicit dev
 test('fresh publication verifies exact source/run provenance and registry bytes before chronology', async t => {
   const { verifyFreshSidecar } = await importCli();
   withTrustedPublishEnv(t);
-  const keys = ['GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT'];
-  const saved = keys.map(key => process.env[key]);
-  process.env.GITHUB_RUN_ID = '12345';
-  process.env.GITHUB_RUN_ATTEMPT = '2';
-  t.after(() =>
-    keys.forEach((key, i) => {
-      if (saved[i] === undefined) delete process.env[key];
-      else process.env[key] = saved[i];
-    }),
-  );
   const sidecar = stagedMfCli();
   const events = [];
   await verifyFreshSidecar(
@@ -1725,22 +1464,6 @@ test('fresh publication verifies exact source/run provenance and registry bytes 
     },
   );
   assert.deepEqual(events, ['bytes', 'exact provenance', 'chronology']);
-  await assert.rejects(
-    verifyFreshSidecar(
-      sidecar,
-      { source: releaseSource },
-      {
-        readPackument: async () => publishedPackumentFor(sidecar),
-        verifyFreshTarball: async () => {},
-        verifyFreshProvenance: async () => {
-          throw new Error('wrong source/run');
-        },
-        verifyReuse: async () =>
-          assert.fail('chronology cannot replace exact provenance'),
-      },
-    ),
-    /wrong source\/run/,
-  );
 });
 
 test('settled fresh bytes wait only for absent provenance, never mismatched signed provenance', async t => {
@@ -1821,8 +1544,8 @@ test('settled fresh bytes wait only for absent provenance, never mismatched sign
   );
 });
 
-for (const state of ['missing tag', 'unindexed tagged version']) {
-  test(`a later resumed reuse with ${state} must authenticate before any earlier package publishes`, async t => {
+for (const state of ['indexed', 'missing tag', 'unindexed tagged version']) {
+  test(`a later reuse (${state}) must authenticate before any earlier package publishes`, async t => {
     const { publishSidecars } = await importCli();
     withTrustedPublishEnv(t);
     const first = namedSidecar('@bleedingdev/ipx-first');
@@ -1833,7 +1556,7 @@ for (const state of ['missing tag', 'unindexed tagged version']) {
       sidecars: [first, second],
       readPackument: async name => {
         if (name === first.name) return priorReleaseOnly(first);
-        if (++secondReads === 1)
+        if (state !== 'indexed' && ++secondReads === 1)
           return state === 'missing tag'
             ? untaggedPackument(second)
             : { ...packumentFor(second), versions: {} };

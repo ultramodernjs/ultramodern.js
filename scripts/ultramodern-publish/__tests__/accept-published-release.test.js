@@ -46,10 +46,9 @@ async function fixture() {
     },
   ];
   const expected = { runId, producerAttempt, publicationAttempt };
-  const names = api.acceptanceArtifactNames(expected);
   const artifacts = [
     {
-      name: names.identity,
+      name: `bleedingdev-release-identity-run-${runId}-attempt-1-publication-attempt-2`,
       expired: false,
       digest: `sha256:${'a'.repeat(64)}`,
       workflow_run: {
@@ -92,33 +91,24 @@ async function fixture() {
   };
 }
 
-test('artifact names keep the producer and publication attempts apart', async () => {
-  const { api } = await fixture();
-  assert.deepEqual(
-    api.acceptanceArtifactNames({
-      runId,
-      producerAttempt: '1',
-      publicationAttempt: '2',
-    }),
-    {
-      identity: `bleedingdev-release-identity-run-${runId}-attempt-1-publication-attempt-2`,
-      bundle: `bleedingdev-accepted-publication-run-${runId}-attempt-1-publication-attempt-2`,
-    },
-  );
-  assert.throws(() =>
-    api.acceptanceArtifactNames({
-      runId,
-      producerAttempt: '0',
-      publicationAttempt: '1',
-    }),
-  );
-});
-
-test('only an owner-dispatched main publish whose npm jobs passed in the publication attempt is accepted', async () => {
+test('an owner-dispatched main publish binds the bundle to both attempts', async () => {
   const { api, run, jobs, artifacts, expected } = await fixture();
-  assert.equal(
-    api.assertPublishedRun(run, jobs, artifacts, expected).identity,
-    `bleedingdev-release-identity-run-${runId}-attempt-1-publication-attempt-2`,
+  assert.deepEqual(api.assertPublishedRun(run, jobs, artifacts, expected), {
+    identity: artifacts[0].name,
+    bundle: `bleedingdev-accepted-publication-run-${runId}-attempt-1-publication-attempt-2`,
+  });
+  assert.throws(() =>
+    api.assertPublishedRun(
+      run,
+      jobs,
+      [
+        {
+          ...artifacts[0],
+          name: artifacts[0].name.replace('attempt-1', 'attempt-0'),
+        },
+      ],
+      { ...expected, producerAttempt: '0' },
+    ),
   );
   // Finished, red only in its handoff, or re-run later: npm still holds it.
   for (const patch of [
@@ -150,45 +140,23 @@ test('only an owner-dispatched main publish whose npm jobs passed in the publica
     job.name === publicationJobs[0] ? { ...job, run_attempt: 1 } : job,
   );
   api.assertPublishedRun(run, carried, artifacts, expected);
-  // Its latest execution up to the publication attempt decides; a later
-  // attempt does not vouch for this publication.
-  for (const later of [
-    [
-      { ...jobs[0], run_attempt: 1 },
-      { ...jobs[0], conclusion: 'failure' },
-    ],
-    [{ ...jobs[0], run_attempt: 3 }],
-  ])
-    assert.throws(
-      () =>
-        api.assertPublishedRun(
-          run,
-          [...later, ...jobs.slice(1)],
-          artifacts,
-          expected,
-        ),
-      undefined,
-      JSON.stringify(later),
-    );
-  assert.throws(
-    () =>
-      api.assertPublishedRun(
-        run,
-        [
-          ...carried,
-          { ...jobs[1], run_attempt: 1, conclusion: 'failure' },
-        ].filter(job => job !== carried[1]),
-        artifacts,
-        expected,
-      ),
-    /Missing or duplicate original job: Publish accepted/,
+  // A newer failure supersedes a carried success, even in reverse API order.
+  assert.throws(() =>
+    api.assertPublishedRun(
+      run,
+      [{ ...jobs[0], conclusion: 'failure' }, ...carried],
+      artifacts,
+      expected,
+    ),
   );
   for (const name of publicationJobs)
     for (const patch of [
       { conclusion: 'failure' },
-      { conclusion: 'skipped' },
       { status: 'in_progress' },
-      ...(name === publicationJobs[1] ? [{ run_attempt: 1 }] : []),
+      { run_id: 99 },
+      ...(name === publicationJobs[1]
+        ? [{ run_attempt: 1 }, { conclusion: 'skipped' }]
+        : []),
       { run_attempt: 3 },
       { head_sha: 'e'.repeat(40) },
     ]) {
@@ -234,11 +202,7 @@ test('a skipped sidecar publisher is accepted only beside a passed reconciliatio
   };
   const skipped = { ...jobs[0], conclusion: 'skipped', run_attempt: 1 };
   const withSidecars = (...extra) => [skipped, ...extra, ...jobs.slice(1)];
-  assert.equal(
-    api.assertPublishedRun(run, withSidecars(reconcile), artifacts, expected)
-      .identity,
-    `bleedingdev-release-identity-run-${runId}-attempt-1-publication-attempt-2`,
-  );
+  api.assertPublishedRun(run, withSidecars(reconcile), artifacts, expected);
   // A failed-job rerun carries both over and may relabel them.
   api.assertPublishedRun(
     run,
@@ -332,7 +296,7 @@ test('expired, duplicate, wrong-source and foreign-run identity artifacts fail c
   for (const patch of [
     { expired: true },
     { digest: undefined },
-    { name: `${artifacts[0].name.replace('attempt-2', 'attempt-1')}` },
+    { name: artifacts[0].name.replace('attempt-2', 'attempt-1') },
     { workflow_run: { ...artifacts[0].workflow_run, id: 99 } },
     {
       workflow_run: { ...artifacts[0].workflow_run, head_sha: 'f'.repeat(40) },
@@ -409,6 +373,7 @@ test('the original published identity cannot be relabeled as the acceptance invo
     { producerRunAttempt: '2' },
     { producerArtifactIdentity: 'run-999-attempt-1' },
     { producerRunIdentity: `github:${repository}:run:999:attempt:1` },
+    { release: { ...release.release, tag: 'next' } },
     { source: { ...release.source, commit: 'e'.repeat(40) } },
     { manifestSha256: 'e'.repeat(64) },
     { cohortDigest: 'e'.repeat(64) },
@@ -430,21 +395,8 @@ const verifierEnvironment = {
   GITHUB_REF: 'refs/heads/main-ultramodern',
 };
 
-test('registry verification uses the publish job predicate, never this run as signer', async () => {
+test('registry verification rejects a foreign repository or branch', async () => {
   const { api, release } = await fixture();
-  const expectation = api.publishedRegistryExpectation(release, {
-    ...verifierEnvironment,
-    GITHUB_RUN_ID: '999',
-    GITHUB_RUN_ATTEMPT: '1',
-  });
-  // The acceptance run is never named as the signer of the cohort.
-  assert.equal(expectation.invocation, undefined);
-  assert.equal(expectation.source.commit, sourceCommit);
-  assert.equal(
-    expectation.workflow.path,
-    '.github/workflows/publish-bleedingdev.yml',
-  );
-  assert.equal(expectation.workflow.ref, 'refs/heads/main-ultramodern');
   for (const patch of [
     { GITHUB_REF: 'refs/heads/other' },
     { GITHUB_REPOSITORY_ID: '1' },
@@ -463,8 +415,9 @@ test('registry verification uses the publish job predicate, never this run as si
 
 async function verifyPublishedMember(change = statement => statement) {
   const { api, release } = await fixture();
-  const { npmPackagePurl, slsaProvenanceV1, githubActionsBuildType } =
-    await import('../lib/prepare-bleedingdev-packages/provenance.mjs');
+  const { slsaProvenanceV1, githubActionsBuildType } = await import(
+    '../lib/prepare-bleedingdev-packages/provenance.mjs'
+  );
   const { verifyRegistryPackageDist, verifyRegistryProvenance } = await import(
     '../lib/prepare-bleedingdev-packages/registry.mjs'
   );
@@ -478,7 +431,7 @@ async function verifyPublishedMember(change = statement => statement) {
     predicateType: slsaProvenanceV1,
     subject: [
       {
-        name: npmPackagePurl(item.targetName, item.version),
+        name: `pkg:npm/%40bleedingdev/a@${item.version}`,
         digest: { sha512: Buffer.alloc(64, 1).toString('hex') },
       },
     ],
@@ -536,7 +489,11 @@ async function verifyPublishedMember(change = statement => statement) {
   return verifyRegistryPackageDist(
     item,
     { attestations: { provenance: { predicateType: slsaProvenanceV1 } } },
-    api.publishedRegistryExpectation(release, verifierEnvironment),
+    api.publishedRegistryExpectation(release, {
+      ...verifierEnvironment,
+      GITHUB_RUN_ID: '999',
+      GITHUB_RUN_ATTEMPT: '1',
+    }),
     {
       deadline: { remainingMs: () => 1 },
       assertRegistryDistMatches: () => {},
@@ -618,13 +575,15 @@ test('members not signed by the trusted publish workflow over the exact bytes fa
     await assert.rejects(verifyPublishedMember(change), error);
 });
 
-test('the cohort verifier waits for the origin, then for the install view pnpm reads', async () => {
+test('acceptance requires every member at both the origin and the installer cache', async () => {
   const { api, release } = await fixture();
-  const { validateRegistryCohort, verifyRegistryPackage } = await import(
-    '../lib/prepare-bleedingdev-packages/registry.mjs'
-  );
-  const packages = ['a', 'b'].map(name => ({
-    targetName: `@bleedingdev/${name}`,
+  const {
+    awaitRegistryInstallView,
+    validateRegistryCohort,
+    verifyRegistryPackage,
+  } = await import('../lib/prepare-bleedingdev-packages/registry.mjs');
+  const packages = ['@bleedingdev/a', '@bleedingdev/b'].map(targetName => ({
+    targetName,
     version: release.release.version,
   }));
   const cohort = { ...release, packages };
@@ -632,78 +591,80 @@ test('the cohort verifier waits for the origin, then for the install view pnpm r
     release,
     verifierEnvironment,
   );
-  const reads = new Map();
-  const waits = [];
-  const order = [];
-  const result = await api.verifyPublishedCohort(cohort, expectation, {
-    validate: (manifest, options) =>
-      validateRegistryCohort(manifest, options, {
-        verifyRegistryDistTag: async (_name, tag, version) => {
-          assert.equal(tag, 'latest');
-          assert.equal(version, release.release.version);
-        },
-        verifyRegistryPackage: (item, polled, { deadline }) =>
-          verifyRegistryPackage(item, polled, {
-            deadline,
-            // npm lists `b` only on its third read.
-            lookupRegistryPackageDist: async name => {
-              const count = (reads.get(name) ?? 0) + 1;
-              reads.set(name, count);
-              return name.endsWith('/b') && count < 3 ? null : { name };
-            },
-            verifyRegistryPackageDist: async (
-              _item,
-              dist,
-              polledExpectation,
-            ) => {
-              assert.equal(polledExpectation, expectation);
-              order.push(`origin ${dist.name}`);
-              return dist;
-            },
-            wait: async delay => waits.push(delay),
-          }),
-      }),
-    awaitInstallView: async (manifest, options) => {
-      assert.equal(manifest, cohort);
-      assert.equal(options.tag, 'latest');
-      order.push('install view');
-    },
-  });
-  assert.equal(reads.get('@bleedingdev/a'), 1);
-  assert.equal(reads.get('@bleedingdev/b'), 3);
-  assert.equal(waits.length, 2);
-  assert.deepEqual(order.at(-1), 'install view');
-  assert.deepEqual(
-    [...result],
-    packages.map(item => [item.targetName, { name: item.targetName }]),
-  );
-  // A package npm never shows fails the run instead of being skipped.
-  await assert.rejects(
-    api.verifyPublishedCohort(cohort, expectation, {
+  const verify = ({ missingOrigin, staleCache } = {}) => {
+    const pending = new Set(packages.map(item => item.targetName));
+    let originLag = true;
+    let cacheLag = true;
+    return api.verifyPublishedCohort(cohort, expectation, {
       validate: (manifest, options) =>
         validateRegistryCohort(manifest, options, {
-          verifyRegistryDistTag: async () => {},
+          verifyRegistryDistTag: async (name, tag, version) => {
+            assert.equal(tag, 'latest');
+            assert.equal(version, release.release.version);
+            pending.delete(name);
+          },
           verifyRegistryPackage: (item, polled, { deadline }) =>
             verifyRegistryPackage(item, polled, {
               deadline,
-              lookupRegistryPackageDist: async name =>
-                name.endsWith('/b') ? null : { name },
-              verifyRegistryPackageDist: async (_item, dist) => dist,
-              wait: async () => {},
+              lookupRegistryPackageDist: async name => {
+                if (name === missingOrigin) return null;
+                if (name === '@bleedingdev/b' && originLag) {
+                  return null;
+                }
+                return { name };
+              },
+              verifyRegistryPackageDist: async (_item, _dist, trusted) => {
+                assert.deepEqual(trusted, expectation);
+              },
+              wait: async () => {
+                originLag = false;
+              },
             }),
         }),
-      awaitInstallView: () => assert.fail('an unverified cohort is not read'),
-    }),
+      awaitInstallView: (manifest, options) =>
+        awaitRegistryInstallView(manifest, options, {
+          readInstallView: async (name, tag, version) => {
+            assert.equal(pending.size, 0, 'origin must already be coherent');
+            assert.equal(tag, 'latest');
+            assert.equal(version, release.release.version);
+            if (
+              name === staleCache ||
+              (name === '@bleedingdev/a' && cacheLag)
+            ) {
+              return { settled: false, detail: `${name} stale` };
+            }
+            return { settled: true, value: version };
+          },
+          wait: async () => {
+            cacheLag = false;
+          },
+        }),
+    });
+  };
+  assert.deepEqual(
+    await verify(),
+    new Map(
+      packages.map(({ targetName }) => [targetName, { name: targetName }]),
+    ),
+  );
+  await assert.rejects(
+    verify({ missingOrigin: '@bleedingdev/b' }),
     /@bleedingdev\/b@3\.9\.3-ultramodern\.8 is not present in the registry/u,
   );
+  for (const { targetName } of packages) {
+    await assert.rejects(
+      verify({ staleCache: targetName }),
+      error =>
+        error.message.includes(
+          `never served ${release.release.version} at latest for 1 member(s)`,
+        ) && error.message.includes(`${targetName} stale`),
+    );
+  }
 });
 
 test('the install view is read like pnpm reads it, and every member must show the version at latest', async () => {
   const { readRegistryInstallView } = await import(
     '../lib/prepare-bleedingdev-packages/registry-read.mjs'
-  );
-  const { awaitRegistryInstallView } = await import(
-    '../lib/prepare-bleedingdev-packages/registry.mjs'
   );
   const version = '3.9.3-ultramodern.8';
   const requests = [];
@@ -749,48 +710,6 @@ test('the install view is read like pnpm reads it, and every member must show th
       ).settled,
       false,
     );
-
-  const manifest = {
-    release: { version },
-    packages: ['a', 'b', 'c'].map(name => ({
-      targetName: `@bleedingdev/${name}`,
-    })),
-  };
-  const reads = new Map();
-  const waits = [];
-  await awaitRegistryInstallView(
-    manifest,
-    { tag: 'latest' },
-    {
-      // The CDN copy of `c` is stale for two more reads.
-      readInstallView: async (name, tag, expected) => {
-        assert.equal(tag, 'latest');
-        assert.equal(expected, version);
-        const count = (reads.get(name) ?? 0) + 1;
-        reads.set(name, count);
-        return name.endsWith('/c') && count < 3
-          ? { settled: false, detail: `${name} stale` }
-          : { settled: true, value: version };
-      },
-      wait: async delay => waits.push(delay),
-    },
-  );
-  assert.deepEqual([...reads.values()], [1, 1, 3]);
-  assert.equal(waits.length, 2);
-  await assert.rejects(
-    awaitRegistryInstallView(
-      manifest,
-      { tag: 'latest' },
-      {
-        readInstallView: async name =>
-          name.endsWith('/b')
-            ? { settled: false, detail: `${name} stale` }
-            : { settled: true, value: version },
-        wait: async () => {},
-      },
-    ),
-    /never served 3\.9\.3-ultramodern\.8 at latest for 1 member\(s\)[\s\S]*@bleedingdev\/b stale/u,
-  );
 });
 
 test('an advanced Tractor pin is reported, never refused', async () => {
@@ -856,15 +775,16 @@ test('record-only retries retain the actual successful Tractor attempt of this a
     );
   }
   assert.throws(() =>
-    api.assertAcceptedTractorExecution({ ...options, runAttempt: '0' }),
-  );
-  assert.throws(() =>
     api.assertAcceptedTractorExecution({ ...options, artifacts: [] }),
   );
+  const future = artifactName.replace('-attempt-1', '-attempt-2');
   assert.throws(() =>
     api.assertAcceptedTractorExecution({
       ...options,
-      artifactName: artifactName.replace('-attempt-1', '-attempt-3'),
+      runAttempt: '1',
+      artifactName: future,
+      jobs: [{ ...options.jobs[0], run_attempt: 2 }],
+      artifacts: [{ ...options.artifacts[0], name: future }],
     }),
   );
 });

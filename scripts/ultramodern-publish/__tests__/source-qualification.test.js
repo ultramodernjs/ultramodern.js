@@ -6,11 +6,10 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { pathToFileURL } = require('node:url');
+const { parse } = require('yaml');
 
 const scriptPath = path.join(__dirname, '..', 'source-qualification.mjs');
 
-// The helper is ESM; every sibling test in this directory is CommonJS because
-// `pnpm test:scripts` globs `__tests__/*.test.js`.
 const loadHelper = () => import(pathToFileURL(scriptPath).href);
 
 const repository = 'BleedingDev/ultramodern.js';
@@ -76,13 +75,13 @@ test('source registry keeps a finite npm publish request limit', async () => {
     htpasswdPath: '/fixture/htpasswd',
     scope: 'bleedingdev',
   });
-  const limit = /^max_body_size: (\d+)mb$/m.exec(config);
+  const limit = /^(\d+)mb$/u.exec(parse(config).max_body_size);
   assert.ok(limit, 'source registry must retain a finite request limit');
   assert.ok(Number(limit[1]) > 0 && Number(limit[1]) <= 100);
 });
 
 test('a qualification receipt binds the qualified commit to its own run', async () => {
-  const { createSourceQualification, sourceQualificationArtifactName } =
+  const { createSourceQualification, verifySourceQualification } =
     await loadHelper();
   await withTempDir(async root => {
     const outPath = path.join(root, 'nested', 'source-qualification.json');
@@ -95,18 +94,10 @@ test('a qualification receipt binds the qualified commit to its own run', async 
       runId: '77',
     });
 
-    assert.deepEqual(JSON.parse(fs.readFileSync(outPath, 'utf8')), receipt);
-    assert.deepEqual(receipt.source, {
-      repository,
-      commit: qualifiedCommit,
-    });
-    assert.equal(
-      receipt.runIdentity,
-      'github:BleedingDev/ultramodern.js:run:77:attempt:2',
-    );
-    assert.equal(
-      sourceQualificationArtifactName({ runAttempt: '2', runId: '77' }),
-      'bleedingdev-source-qualification-run-77-attempt-2',
+    assert.deepEqual(receipt, acceptedReceipt());
+    assert.deepEqual(
+      verifySourceQualification({ ...verifyArgs, receiptPath: outPath }),
+      acceptedReceipt(),
     );
   });
 });
@@ -137,19 +128,6 @@ test('a qualification receipt cannot be minted for an unresolved source', async 
       );
     }
     assert.equal(fs.existsSync(outPath), false);
-  });
-});
-
-test('verification accepts only the recovered run own passing receipt', async () => {
-  const { verifySourceQualification } = await loadHelper();
-  await withTempDir(async root => {
-    const receiptPath = path.join(root, 'source-qualification.json');
-    writeReceipt(receiptPath, acceptedReceipt());
-
-    assert.deepEqual(
-      verifySourceQualification({ ...verifyArgs, receiptPath }),
-      acceptedReceipt(),
-    );
   });
 });
 
@@ -233,7 +211,13 @@ test('a receipt records the reused integration run only for the identical tree',
     for (const [overrides, sourceTree] of [
       [{}, 'f'.repeat(40)],
       [{}, undefined],
-      [{ runId: '77' }, qualifiedTree],
+      [
+        {
+          runId: '77',
+          url: `https://github.com/${repository}/actions/runs/77`,
+        },
+        qualifiedTree,
+      ],
       [{ url: `https://github.com/other/repo/actions/runs/66` }, qualifiedTree],
       [{ lockfileSha256: 'short' }, qualifiedTree],
       [{ runAttempt: undefined }, qualifiedTree],
@@ -267,12 +251,12 @@ test('a receipt records the reused integration run only for the identical tree',
   });
 });
 
-test('verification rejects version 1 receipts and malformed integration evidence', async () => {
+test('verification rejects missing integration, unknown schemas, and forged evidence', async () => {
   const { verifySourceQualification } = await loadHelper();
   await withTempDir(async root => {
     const receiptPath = path.join(root, 'source-qualification.json');
-    const { integration, ...versionOne } = acceptedReceipt();
-    writeReceipt(receiptPath, { ...versionOne, schemaVersion: 1 });
+    const { integration, ...withoutEvidence } = acceptedReceipt();
+    writeReceipt(receiptPath, withoutEvidence);
     assert.throws(
       () => verifySourceQualification({ ...verifyArgs, receiptPath }),
       /strict receipt shape/u,
@@ -283,7 +267,8 @@ test('verification rejects version 1 receipts and malformed integration evidence
       /Unknown source qualification schema/u,
     );
     for (const forged of [
-      { mode: 'in-run', runId: '78', runAttempt: '2' },
+      { ...integration, runId: '78' },
+      { ...integration, runAttempt: '1' },
       { mode: 'in-run', runId: '77', runAttempt: '2', extra: true },
       { mode: 'skipped', runId: '77', runAttempt: '2' },
       {
@@ -302,17 +287,12 @@ test('verification rejects version 1 receipts and malformed integration evidence
   });
 });
 
-test('the CLI fails closed on an unknown command', async () => {
-  await withTempDir(async root => {
-    const receiptPath = path.join(root, 'source-qualification.json');
-    writeReceipt(receiptPath, acceptedReceipt());
-
-    const unknown = spawnSync(process.execPath, [scriptPath, 'promote'], {
-      encoding: 'utf8',
-    });
-    assert.notEqual(unknown.status, 0);
-    assert.match(unknown.stderr, /Unknown source qualification command/u);
+test('the CLI fails closed on an unknown command', () => {
+  const unknown = spawnSync(process.execPath, [scriptPath, 'promote'], {
+    encoding: 'utf8',
   });
+  assert.notEqual(unknown.status, 0);
+  assert.match(unknown.stderr, /Unknown source qualification command/u);
 });
 
 // Consumer: `pnpm ultramodern:source-create-proof` root release gate.
@@ -322,17 +302,26 @@ test('source-create-proof gate runs erp-10 source acceptance and refuses weaker 
       path.join(__dirname, '..', 'validate-source-create-proof.mjs'),
     ).href
   );
+  const { parseArgs } = await import('../run-release-acceptance.mjs');
+  const release = path.resolve(
+    __dirname,
+    '../../../.modern/bleedingdev-publish',
+  );
   const calls = [];
   const exitCode = await entrypoint.main([], {}, async argv => {
-    calls.push(argv);
-    return 0;
+    calls.push(parseArgs(argv));
+    return 1;
   });
-
-  assert.equal(exitCode, 0);
+  assert.equal(exitCode, 1);
   assert.equal(calls.length, 1);
-  assert.match(calls[0].join(' '), /--scale-profile erp-10/u);
-  assert.ok(calls[0].includes(entrypoint.defaultManifestPath));
-  assert.ok(calls[0].includes(entrypoint.defaultReceiptPath));
+  const [options] = calls;
+  assert.equal(options.mode, 'prepublish');
+  assert.equal(options.scaleProfile, 'erp-10');
+  assert.equal(options.manifestPath, path.join(release, 'manifest.json'));
+  assert.equal(
+    options.receiptPath,
+    path.join(release, 'acceptance-receipt.json'),
+  );
 
   for (const weaker of [['--verify-receipt'], ['--mode', 'published']]) {
     assert.throws(
@@ -384,41 +373,6 @@ test('an optional acceptance store preserves release bindings in every mode', as
   }
 });
 
-test('acceptance rejects relative, empty, duplicate, and invalid store arguments', async () => {
-  const { parseArgs } = await import(
-    pathToFileURL(path.join(__dirname, '..', 'run-release-acceptance.mjs')).href
-  );
-  const base = [
-    '--manifest',
-    path.resolve('release', 'manifest.json'),
-    '--receipt',
-    path.resolve('release', 'acceptance-receipt.json'),
-  ];
-  for (const store of [
-    'store',
-    '../store',
-    ' ',
-    `${path.parse(process.cwd()).root}bad\0store`,
-  ]) {
-    assert.throws(
-      () => parseArgs([...base, '--store-dir', store]),
-      /must be an absolute path/u,
-    );
-  }
-  for (const suffix of [
-    ['--store-dir'],
-    ['--store-dir', ''],
-    ['--store-dir', '--mode'],
-  ]) {
-    assert.throws(() => parseArgs([...base, ...suffix]), /requires a value/u);
-  }
-  const store = path.resolve('store');
-  assert.throws(
-    () => parseArgs([...base, '--store-dir', store, '--store-dir', store]),
-    /Duplicate argument/u,
-  );
-});
-
 test('an optional prepublish work directory preserves release, run, scale, and store bindings', async () => {
   const { parseArgs } = await import(
     pathToFileURL(path.join(__dirname, '..', 'run-release-acceptance.mjs')).href
@@ -463,40 +417,39 @@ test('an optional prepublish work directory preserves release, run, scale, and s
   }
 });
 
-test('prepublish rejects relative, empty, duplicate, and invalid work directories', async () => {
-  const { parseArgs } = await import(
-    pathToFileURL(path.join(__dirname, '..', 'run-release-acceptance.mjs')).href
-  );
-  const base = [
-    '--manifest',
-    path.resolve('release', 'manifest.json'),
-    '--receipt',
-    path.resolve('release', 'acceptance-receipt.json'),
-  ];
-  for (const workDir of [
-    'retained',
-    '../retained',
-    ' ',
-    `${path.parse(process.cwd()).root}bad\0work-dir`,
-  ]) {
+for (const option of ['--store-dir', '--work-dir']) {
+  test(`acceptance rejects relative, empty, duplicate, and invalid ${option} arguments`, async () => {
+    const { parseArgs } = await import('../run-release-acceptance.mjs');
+    const base = [
+      '--manifest',
+      path.resolve('release', 'manifest.json'),
+      '--receipt',
+      path.resolve('release', 'acceptance-receipt.json'),
+    ];
+    for (const value of [
+      'relative',
+      '../outside',
+      ' ',
+      path.resolve('bad\0dir'),
+    ]) {
+      assert.throws(
+        () => parseArgs([...base, option, value]),
+        /must be an absolute path/u,
+      );
+    }
+    for (const suffix of [[], [''], ['--mode']]) {
+      assert.throws(
+        () => parseArgs([...base, option, ...suffix]),
+        /requires a value/u,
+      );
+    }
+    const dir = path.resolve('retained');
     assert.throws(
-      () => parseArgs([...base, '--work-dir', workDir]),
-      /must be an absolute path/u,
+      () => parseArgs([...base, option, dir, option, dir]),
+      /Duplicate argument/u,
     );
-  }
-  for (const suffix of [
-    ['--work-dir'],
-    ['--work-dir', ''],
-    ['--work-dir', '--mode'],
-  ]) {
-    assert.throws(() => parseArgs([...base, ...suffix]), /requires a value/u);
-  }
-  const workDir = path.resolve('retained');
-  assert.throws(
-    () => parseArgs([...base, '--work-dir', workDir, '--work-dir', workDir]),
-    /Duplicate argument/u,
-  );
-});
+  });
+}
 
 test('a caller-owned work directory is rejected for published and verify modes', async () => {
   const { parseArgs } = await import(
@@ -651,27 +604,27 @@ function registryPhaseFixture(
   { failSeed = false, failRestart = false } = {},
 ) {
   const { EventEmitter } = require('node:events');
-  const events = [];
   const configs = [];
   const children = [];
   let seedVerified = false;
   const spawnImpl = () => {
     const phase = children.length;
-    configs.push(fs.readFileSync(path.join(rootDir, 'verdaccio.yaml'), 'utf8'));
+    configs.push(
+      parse(fs.readFileSync(path.join(rootDir, 'verdaccio.yaml'), 'utf8')),
+    );
     const child = new EventEmitter();
     child.exitCode = null;
     child.signalCode = null;
     child.kill = signal => {
-      events.push(`stop:${phase}`);
       queueMicrotask(() => {
         child.signalCode = signal;
         child.emit('exit', null, signal);
       });
     };
     children.push(child);
-    events.push(`start:${phase}`);
     if (phase === 1) {
       assert.equal(seedVerified, true);
+      assert.equal(children[0].signalCode, 'SIGTERM');
       if (failRestart)
         queueMicrotask(() => child.emit('error', new Error('restart failed')));
     }
@@ -679,7 +632,6 @@ function registryPhaseFixture(
   };
   const fetchImpl = async url => {
     if (String(url).includes('/-/user/')) {
-      events.push('authenticate');
       return {
         ok: true,
         text: async () => JSON.stringify({ token: 'fixture-token' }),
@@ -688,26 +640,24 @@ function registryPhaseFixture(
     return { ok: true };
   };
   const publishReleaseTarballsImpl = async (release, registry, token) => {
-    events.push('verify-seed');
     assert.equal(token, 'fixture-token');
     assert.equal(registry.registryUrl, 'http://127.0.0.1:12345/');
-    const config = configs[0];
-    const exactRule = config
-      .split('"@bleedingdev/cohort":')[1]
-      .split('"@bleedingdev/*":')[0];
-    // Simulate npm already holding this exact version: a proxy during PUT conflicts.
-    assert.equal(exactRule.includes('proxy:'), false);
+    const rules = configs[0].packages;
+    const firstMatch = Object.keys(rules).find(name =>
+      ['@bleedingdev/cohort', '@bleedingdev/*', '**'].includes(name),
+    );
+    assert.equal(firstMatch, '@bleedingdev/cohort');
+    assert.equal(rules[firstMatch].proxy, undefined);
     if (failSeed) throw new Error('seed integrity mismatch');
     seedVerified = true;
-    fs.mkdirSync(path.join(rootDir, 'storage'), { recursive: true });
+    fs.mkdirSync(configs[0].storage, { recursive: true });
     fs.writeFileSync(
-      path.join(rootDir, 'storage', 'accepted'),
+      path.join(configs[0].storage, 'accepted'),
       'verified artifact',
     );
     return [{ targetName: release.packages[0].targetName }];
   };
   return {
-    events,
     configs,
     children,
     spawnImpl,
@@ -746,34 +696,21 @@ for (const failure of [undefined, 'seed', 'restart']) {
         );
       } else {
         const registry = await operation;
-        assert.deepEqual(fixture.events, [
-          'start:0',
-          'authenticate',
-          'verify-seed',
-          'stop:0',
-          'start:1',
-        ]);
+        const [seed, consumer] = fixture.configs;
         assert.equal(
-          fs.readFileSync(path.join(rootDir, 'storage', 'accepted'), 'utf8'),
+          fs.readFileSync(path.join(consumer.storage, 'accepted'), 'utf8'),
           'verified artifact',
         );
-        assert.equal(
-          fixture.configs[1].includes('"@bleedingdev/cohort":'),
-          false,
-        );
-        assert.match(
-          fixture.configs[1],
-          /"@bleedingdev\/\*":\n {4}access: \$all\n {4}publish: \$authenticated\n {4}unpublish: \$authenticated\n {4}proxy: npmjs/,
-        );
-        const paths = config =>
-          config
-            .split('\n')
-            .filter(
-              line =>
-                line.startsWith('storage:') || line.trim().startsWith('file:'),
-            );
-        assert.deepEqual(paths(fixture.configs[0]), paths(fixture.configs[1]));
-        assert.equal(fixture.children[0].listenerCount('exit'), 0);
+        assert.ok(seed.auth.htpasswd.file);
+        assert.equal(consumer.auth.htpasswd.file, seed.auth.htpasswd.file);
+        assert.equal(consumer.packages['@bleedingdev/cohort'], undefined);
+        assert.deepEqual(consumer.packages['@bleedingdev/*'], {
+          access: '$all',
+          publish: '$authenticated',
+          unpublish: '$authenticated',
+          proxy: 'npmjs',
+        });
+        assert.equal(fixture.children[1].signalCode, null);
         await registry.stop();
       }
       assert.ok(

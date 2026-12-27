@@ -11,8 +11,8 @@
 import { execFileSync } from 'node:child_process';
 
 // The cohort member reject-published-source also anchors on.
-export const anchorPackage = '@bleedingdev/modern-js-ultramodern-create';
-export const acceptanceWorkflowPath =
+const anchorPackage = '@bleedingdev/modern-js-ultramodern-create';
+const acceptanceWorkflowPath =
   '.github/workflows/accept-bleedingdev-release.yml';
 export const releaseTag = version => `ultramodern-v${version}`;
 

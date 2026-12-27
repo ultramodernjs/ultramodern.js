@@ -38,8 +38,6 @@ import { fileURLToPath } from 'node:url';
 export const sourceQualificationSchema =
   'bleedingdev.ultramodern.source-qualification';
 export const sourceQualificationSchemaVersion = 2;
-export const sourceQualificationArtifactPrefix =
-  'bleedingdev-source-qualification';
 export const integrationWorkflowPath = '.github/workflows/integration-test.yml';
 
 const repositoryPattern = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u;
@@ -166,14 +164,6 @@ export function integrationEvidenceSummary(integration) {
     return `Integration ran in this publish (run ${integration.runId} attempt ${integration.runAttempt}).`;
   }
   return `Integration reused from [run ${integration.runId}](${integration.url}) attempt ${integration.runAttempt}, tested commit \`${integration.testedCommit}\`, tree \`${integration.tree}\` = this commit's tree, lockfile sha256 \`${integration.lockfileSha256}\`.`;
-}
-
-export function sourceQualificationArtifactName({ runAttempt, runId }) {
-  return `${sourceQualificationArtifactPrefix}-run-${assertPattern(
-    runId,
-    runIdPattern,
-    'Run id',
-  )}-attempt-${assertPattern(runAttempt, runIdPattern, 'Run attempt')}`;
 }
 
 export function createSourceQualification({

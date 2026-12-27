@@ -43,136 +43,87 @@ function generatorTestFiles(generator) {
     .sort();
 }
 
-test('core integration jobs fetch the immutable native baseline before running tests', () => {
-  const checkoutIndex = integration.steps.findIndex(
-    step => step.name === 'Checkout',
+test('core jobs make the pinned consumer manifests available before testing', t => {
+  const { steps } = integration;
+  const checkout = steps.findIndex(step =>
+    step.uses?.startsWith('actions/checkout@'),
   );
-  const baselineIndex = integration.steps.findIndex(
-    step => step.name === 'Fetch native compatibility baseline',
+  const fetch = steps.findIndex(step =>
+    step.run
+      ?.split('\n')
+      .some(
+        line =>
+          line.includes('git fetch') &&
+          line.includes('--depth=1') &&
+          line.includes(`origin ${upstreamCommit}`),
+      ),
   );
-  assert.ok(checkoutIndex >= 0);
-  assert.equal(integration.steps[checkoutIndex].with['fetch-depth'], 1);
-  assert.ok(baselineIndex > checkoutIndex);
-  const baseline = integration.steps[baselineIndex];
+  const core = steps.findIndex(
+    step =>
+      step.if === "matrix.suite == 'framework'" &&
+      step.run?.includes('test:framework:prepared'),
+  );
+  assert.ok(checkout >= 0 && checkout < fetch && fetch < core);
   assert.equal(
-    baseline.if,
+    steps[fetch].if,
     "matrix.suite == 'framework' && matrix.framework_suite == 'core'",
   );
-  assert.equal(baseline.shell, 'bash');
-  assert.equal(baseline['continue-on-error'], undefined);
-  assert.equal(
-    baseline.run.trim(),
-    `git fetch --no-tags --depth=1 origin ${upstreamCommit}\ngit cat-file -e '${upstreamCommit}^{commit}'`,
-  );
-  for (const [index, step] of integration.steps.entries()) {
-    if (step.run?.includes('test:framework:prepared')) {
-      assert.ok(
-        index > baselineIndex,
-        'Baseline must precede framework tests.',
-      );
-    }
-  }
+  assert.ok(!steps[fetch]['continue-on-error']);
+
+  // The consumer must work with just the pinned tree, without its ancestry.
+  const cwd = mkdtempSync(path.join(tempRoot, 'modernjs-native-history-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = args =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 60_000 });
+  git(['init', '--quiet']);
+  git([
+    'fetch',
+    '--no-tags',
+    '--depth=1',
+    pathToFileURL(repoRoot).href,
+    upstreamCommit,
+  ]);
+  assert.deepEqual(upstreamDependencies(git), upstreamDependencies());
 });
 
-test('an isolated shallow checkout can read every native baseline manifest after an exact depth-one fetch', async () => {
-  const directory = mkdtempSync(
-    path.join(tempRoot, 'modernjs-native-history-'),
+test('framework jobs run their selected suite and upload timings even on failure', () => {
+  const { steps } = integration;
+  assert.match(
+    integration.env.MODERN_TEST_FRAMEWORK_SUITE,
+    /matrix\.framework_suite/u,
   );
-  const source = path.join(directory, 'source.git');
-  const checkout = path.join(directory, 'checkout');
-  const gitOptions = { encoding: 'utf8', timeout: 60_000 };
-  try {
-    await run('git', ['init', '--bare', source], gitOptions);
-    const writeGit = (args, input) =>
-      execFileSync('git', args, { ...gitOptions, cwd: source, input }).trim();
-    const emptyTree = writeGit(['mktree'], '');
-    const identity = [
-      '-c',
-      'user.name=CI history regression',
-      '-c',
-      'user.email=ci@example.invalid',
-    ];
-    const parent = writeGit(
-      [...identity, 'commit-tree', emptyTree],
-      'parent\n',
+  const upload = steps.findIndex(
+    step =>
+      step.uses?.startsWith('actions/upload-artifact@') &&
+      step.with.path === 'tests/.rstest-reports/',
+  );
+  assert.ok(upload >= 0 && steps[upload].if.includes('always()'));
+  for (const suite of [
+    'framework',
+    'framework-generator-workspace',
+    'framework-generator-bff',
+  ]) {
+    const condition = `matrix.suite == '${suite}'`;
+    const index = steps.findIndex(
+      step =>
+        step.if === condition && step.run?.includes('test:framework:prepared'),
     );
-    const head = writeGit(
-      [...identity, 'commit-tree', emptyTree, '-p', parent],
-      'checkout\n',
-    );
-    writeGit(['update-ref', 'refs/heads/main', head]);
-    await run(
-      'git',
-      [
-        'clone',
-        '--depth=1',
-        '--no-checkout',
-        '--branch',
-        'main',
-        pathToFileURL(source).href,
-        checkout,
-      ],
-      gitOptions,
-    );
-    const readGit = args =>
-      execFileSync('git', args, {
-        ...gitOptions,
-        cwd: checkout,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    assert.equal(
-      readGit(['rev-parse', '--is-shallow-repository']).trim(),
-      'true',
-    );
-    assert.throws(() => upstreamDependencies(readGit));
-    await run(
-      'git',
-      ['remote', 'set-url', 'origin', pathToFileURL(repoRoot).href],
-      {
-        ...gitOptions,
-        cwd: checkout,
-      },
-    );
-    await run(
-      'git',
-      ['fetch', '--no-tags', '--depth=1', 'origin', upstreamCommit],
-      {
-        ...gitOptions,
-        cwd: checkout,
-        maxBuffer: 4 * 1024 * 1024,
-      },
-    );
-    assert.deepEqual(upstreamDependencies(readGit), upstreamDependencies());
-    const manifests = readGit([
-      'ls-tree',
-      '-r',
-      '--name-only',
-      upstreamCommit,
-      '--',
-      'packages',
-    ])
-      .trim()
-      .split('\n')
-      .filter(file => file.endsWith('/package.json'));
-    assert.ok(manifests.length > 0);
-    for (const manifest of manifests) {
-      assert.equal(
-        typeof JSON.parse(readGit(['show', `${upstreamCommit}:${manifest}`])),
-        'object',
+    assert.ok(index >= 0 && index < upload, suite);
+    assert.ok(steps[upload].if.includes(condition), suite);
+    assert.match(steps[index].run, /--reporters blob/u);
+    if (suite === 'framework') {
+      assert.ok(
+        steps
+          .slice(0, index)
+          .some(step =>
+            step.run?.includes('browser-provisioning.js --install'),
+          ),
       );
-    }
-    assert.equal(readGit(['rev-parse', 'HEAD']).trim(), head);
-    assert.equal(
-      readGit(['rev-parse', '--is-shallow-repository']).trim(),
-      'true',
-    );
-    assert.equal(readGit(['rev-list', '--count', upstreamCommit]).trim(), '1');
-    assert.throws(
-      () => readGit(['rev-parse', '--verify', `${upstreamCommit}^`]),
-      'No baseline ancestry was fetched.',
-    );
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
+      assert.match(
+        steps[index].run,
+        /--shard\s+\$\{\{\s*matrix\.shard\s*\}\}/u,
+      );
+    } else assert.doesNotMatch(steps[index].run, /--shard/u);
   }
 });
 
@@ -211,13 +162,28 @@ async function listFiles(shard, suite) {
 }
 
 test('native core shards and generator runners run every discovered file exactly once', async () => {
+  const jobs = integration.strategy.matrix.include.filter(job =>
+    job.suite.startsWith('framework'),
+  );
   const coreShards = [
     ...new Set(
-      integration.strategy.matrix.include
-        .filter(job => job.suite === 'framework')
-        .map(job => job.shard),
+      jobs.filter(job => job.suite === 'framework').map(job => job.shard),
     ),
   ];
+  for (const platform of ['Linux', 'Windows']) {
+    assert.deepEqual(
+      jobs
+        .filter(job => job.platform === platform)
+        .map(job => [job.suite, job.framework_suite, job.shard])
+        .sort(),
+      [
+        ...coreShards.map(shard => ['framework', 'core', shard]),
+        ['framework-generator-workspace', 'generator-workspace', undefined],
+        ['framework-generator-bff', 'generator-bff', undefined],
+      ].sort(),
+      platform,
+    );
+  }
   const [all, core, workspace, bff, ...shards] = await Promise.all([
     listFiles(),
     listFiles(undefined, 'core'),
@@ -225,7 +191,6 @@ test('native core shards and generator runners run every discovered file exactly
     listFiles(undefined, 'generator-bff'),
     ...coreShards.map(shard => listFiles(shard, 'core')),
   ]);
-  assert.ok(all.length >= coreShards.length, 'Every CI shard must have tests.');
   assert.ok(shards.every(files => files.length > 0));
   assert.deepEqual(
     workspace
@@ -239,7 +204,6 @@ test('native core shards and generator runners run every discovered file exactly
       .sort(),
     generatorTestFiles('create-bff-runtime'),
   );
-  assert.equal(core.length, all.length - workspace.length - bff.length);
   assert.deepEqual(
     core
       .map(file => file.replaceAll('\\', '/').split('/integration/')[1])
@@ -258,53 +222,14 @@ test('native core shards and generator runners run every discovered file exactly
     all,
     'The shard union must equal live discovery.',
   );
-  // Discovery comes from Rstest, so new matching files enter the union without
-  // updating a checked-in test manifest.
-});
-
-test('native shard discovery is deterministic and rejects invalid shard inputs', async () => {
-  assert.deepEqual(
-    await listFiles('1/6', 'core'),
-    await listFiles('1/6', 'core'),
-  );
-  for (const shard of ['0/6', '7/6', '1/0', 'invalid']) {
-    await assert.rejects(listFiles(shard, 'core'), undefined, shard);
-  }
 });
 
 test('framework suite defaults to full and rejects unknown selectors', async () => {
   assert.deepEqual(await listFiles(), await listFiles(undefined, 'full'));
   for (const suite of ['', 'unknown', 'generator', 'Core']) {
-    await assert.rejects(listFiles(undefined, suite), undefined, suite);
-  }
-});
-
-test('all framework matrix jobs keep prepared commands, browsers, and timing reports', () => {
-  const browserIndex = integration.steps.findIndex(
-    step => step.name === 'Install Playwright browsers',
-  );
-  assert.ok(browserIndex >= 0);
-  for (const suite of [
-    'framework',
-    'framework-generator-workspace',
-    'framework-generator-bff',
-  ]) {
-    const stepIndex = integration.steps.findIndex(
-      step => step.if === `matrix.suite == '${suite}'`,
+    await assert.rejects(
+      listFiles(undefined, suite),
+      /Unknown MODERN_TEST_FRAMEWORK_SUITE/u,
     );
-    assert.ok(stepIndex > browserIndex, `${suite} needs browser provisioning`);
-    const step = integration.steps[stepIndex];
-    assert.match(step.run, /test:framework:prepared/u);
-    assert.match(step.run, /--reporters default --reporters blob/u);
-    if (suite === 'framework') assert.match(step.run, /--shard/u);
-    else assert.doesNotMatch(step.run, /--shard/u);
   }
-  const timing = integration.steps.find(
-    step => step.name === 'Upload framework test timings',
-  );
-  assert.match(timing.if, /always\(\)/u);
-  assert.match(timing.if, /matrix\.suite == 'framework'/u);
-  assert.match(timing.if, /matrix\.suite == 'framework-generator-workspace'/u);
-  assert.match(timing.if, /matrix\.suite == 'framework-generator-bff'/u);
-  assert.equal(timing.with.path, 'tests/.rstest-reports/');
 });

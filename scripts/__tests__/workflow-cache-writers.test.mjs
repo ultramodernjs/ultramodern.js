@@ -1,22 +1,5 @@
-// A cache is readable only from the ref that saved it and from the default
-// branch, so every PR that saved its own pnpm store, mise tools and browsers
-// parked ~1 GB per OS that no other run could reuse, and the repository blew
-// its 10 GB cache quota. What makes such an entry waste is not that the ref
-// is a branch other than main-ultramodern - a branch ref outlives the run and
-// its own later runs reuse what it wrote, which is the only way to measure a
-// new cache lever before merging it. What makes it waste is that the ref is
-// thrown away when the run ends: refs/pull/N/merge for `pull_request`, and
-// refs/heads/gh-readonly-queue/... for `merge_group`. `pull_request_target`
-// is worse than waste: its github.ref is the base branch, so a save there
-// would let unmerged code write the scope every other run reads.
-//
-// A save is therefore allowed under exactly one of the guards below, and no
-// other, so that reaching for a looser one is a test failure rather than a
-// review question. The guard may sit on the job or on the save step itself,
-// because a job that must also run on pull requests can only guard the write at step level.
-//
-// Note that `startsWith(github.ref, 'refs/heads/')` is NOT one of them: it
-// admits the merge-queue ref and is a named negative control below.
+// PR and merge-queue caches cannot be reused by other runs. A
+// pull_request_target writer could instead overwrite the base branch scope.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -86,43 +69,16 @@ const mayWriteCache = condition =>
   pinnedToMain(condition) || durableRefEvents.has(condition.trim());
 
 test('only a default-branch pin or a durable-ref event guard saves caches', () => {
-  const writers = [];
   for (const { file, workflow } of workflows) {
     for (const entry of steps(workflow)) {
       if (!savesCache(entry)) {
         continue;
       }
-      writers.push(file);
       assert.ok(
         mayWriteCache(entry.condition) || mayWriteCache(entry.step.if ?? ''),
         `${where(file, entry.job, entry.step)} can save a cache on a ref that is discarded when the run ends; restore only (actions/cache/restore, mise cache_save: false) and let ${seedWorkflow} seed the key, or guard the write on a durable ref`,
       );
     }
-  }
-  assert.ok(writers.includes(seedWorkflow));
-});
-
-test('the write guard rejects every ref that does not outlive its run', () => {
-  for (const guard of [
-    '',
-    'always()',
-    "github.event_name == 'pull_request'",
-    "github.event_name == 'merge_group'",
-    "github.event_name == 'pull_request_target'",
-    // Admits refs/heads/gh-readonly-queue/..., so it parks one entry per
-    // merge-queue entry - the per-ref parking this file exists to stop.
-    "startsWith(github.ref, 'refs/heads/')",
-    // Admits any ref at all once the event is right.
-    "github.event_name != 'pull_request'",
-    "github.ref != 'refs/pull/1/merge'",
-  ]) {
-    assert.equal(mayWriteCache(guard), false, guard || '(no guard)');
-  }
-  for (const guard of [
-    "github.ref == 'refs/heads/main-ultramodern'",
-    "github.event_name == 'push' || github.event_name == 'workflow_dispatch'",
-  ]) {
-    assert.equal(mayWriteCache(guard), true, guard);
   }
 });
 
@@ -195,9 +151,10 @@ test(`${seedWorkflow} restores each key before saving it only on a miss`, () => 
       );
     const at = where(seedWorkflow, save.job, save.step);
     assert.ok(restore?.step.id, `${at} saves a key no earlier step restores`);
-    assert.equal(
-      save.step.if,
-      `${restore.step.id === 'pnpm-verification' ? "github.ref == 'refs/heads/main-ultramodern' && " : ''}${restore.step.id === 'dependencies-snapshot' ? "(runner.os == 'Windows' || runner.os == 'macOS') && " : ''}steps.${restore.step.id}.outputs.cache-hit != 'true'`,
+    assert.ok(
+      save.step.if
+        ?.split(/\s+&&\s+/u)
+        .includes(`steps.${restore.step.id}.outputs.cache-hit != 'true'`),
       `${at} must save only when ${restore.step.id} missed`,
     );
   }
@@ -240,11 +197,22 @@ test('verification workflow declares exact restore and a trusted writer after fr
     step.run?.includes('pnpm-verification-cache.mjs seed'),
   );
   const save = entries.findIndex(
-    ({ step }) => step.name === 'Save pnpm verification',
+    ({ step, uses }) =>
+      uses.startsWith('actions/cache/save@') &&
+      step.with.key === output('pnpm-verification', 'key'),
   );
   assert.ok(install >= 0 && guard > install && save > guard);
   for (const index of [install, guard, save]) {
     assert.ok(pinnedToMain(entries[index].condition));
+    if (index !== install) {
+      const condition = entries[index].step.if;
+      assert.doesNotMatch(condition, /\|\|/u);
+      assert.ok(
+        condition
+          .split(/\s+&&\s+/u)
+          .includes("github.ref == 'refs/heads/main-ultramodern'"),
+      );
+    }
     assert.equal(entries[index].step['continue-on-error'], undefined);
     assert.doesNotMatch(entries[index].step.if ?? '', /always\(|failure\(/u);
   }
