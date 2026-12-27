@@ -3475,7 +3475,7 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
     if (
       nodeSetup.length !== 1 ||
       !sameKeys(nodeSetup[0].with, ['node-version']) ||
-      nodeSetup[0].with['node-version'] !== '26.13.1' ||
+      nodeSetup[0].with['node-version'] !== '26.15.1' ||
       nodeSetup[0].if !== undefined ||
       nodeSetup[0]['continue-on-error'] !== undefined
     )
@@ -3489,19 +3489,19 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
           ? [
               ...(id === 'qualify'
                 ? [
-                    'SUPPORT_REACT_CORE_ARCHIVE="$(mise exec node@26.13.1 -- node scripts/ultramodern-support-artifacts/prepare-react-core.mjs "$NATIVE_MANIFEST_URL")"',
+                    'SUPPORT_REACT_CORE_ARCHIVE="$(mise exec node@26.15.1 -- node scripts/ultramodern-support-artifacts/prepare-react-core.mjs "$NATIVE_MANIFEST_URL")"',
                     'export SUPPORT_REACT_CORE_ARCHIVE',
                   ]
                 : []),
-              'SUPPORT_PNPM_BINARY="$(mise which pnpm --tool pnpm@12.30.1)"',
+              'SUPPORT_PNPM_BINARY="$(mise which pnpm --tool pnpm@12.31.0)"',
               'export SUPPORT_PNPM_BINARY',
-              'mise exec node@26.13.1 -- ',
+              'mise exec node@26.15.1 -- ',
             ].join('\n')
           : [
               'NATIVE_ROUTER_PNPM="$(mise which pnpm --tool pnpm@11.21.0)"',
-              'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.30.1)"',
+              'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.31.0)"',
               'export NATIVE_ROUTER_PNPM NATIVE_RUNTIME_PNPM',
-              'mise exec node@26.13.1 -- ',
+              'mise exec node@26.15.1 -- ',
             ].join('\n');
     const entry = support
       ? 'scripts/ultramodern-support-artifacts/main.mjs'
@@ -3564,8 +3564,8 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
         installer.length !== 1 ||
         installer[0].with?.install_args !==
           (support
-            ? 'node@26.13.1 pnpm@12.30.1'
-            : 'node@26.13.1 pnpm@11.21.0 pnpm@12.30.1') ||
+            ? 'node@26.15.1 pnpm@12.31.0'
+            : 'node@26.15.1 pnpm@11.21.0 pnpm@12.31.0') ||
         installer[0].with?.version !== '2026.11.8' ||
         installer[0].with?.cache !== false ||
         installer[0].with?.cache_save !== false ||

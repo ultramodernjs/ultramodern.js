@@ -16,6 +16,7 @@ import {
   ULTRAMODERN_WORKSPACE_POLICY,
   workspaceSupportPackageExtensions,
 } from '../policy';
+import { nativeRegistryVersion } from '../versions';
 import { assertCompilerArchitecture } from './architecture';
 import { sameJson } from './assertions';
 import {
@@ -333,7 +334,9 @@ export function assertSupportDependencyPolicies(
           typeof request === 'string' && request.startsWith(`npm:${name}@`);
         if (!targetsName && !wildcard && !alias) continue;
         assert(
-          !override && key === name && request === pin.request,
+          !override &&
+            key === name &&
+            request === (nativeRegistryVersion(name) ?? pin.request),
           `${prefix}.${key} conflicts with the exact support policy`,
         );
       }

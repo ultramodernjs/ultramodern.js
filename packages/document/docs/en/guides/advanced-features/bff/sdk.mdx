@@ -1,6 +1,6 @@
 # Extend Request SDK
 
-The unified invocation of BFF functions is isomorphic in both CSR and SSR. The request SDK encapsulated by Modern.js relies on the [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch) on the browser side, and on [node-fetch](https://www.npmjs.com/package/node-fetch) on the server side. However, in actual business scenarios, additional processing may be required for requests or responses, such as:
+Modern.js uses the native [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch) for BFF requests in both the browser and Node.js. You can customize requests and responses to handle tasks such as:
 
 - Writing authentication information in the request headers
 - Uniform handling of response data or errors
@@ -70,18 +70,13 @@ configure({
 If configuring interceptors alone cannot meet your needs and you want to customize the request function, you can also configure it using `configure`:
 
 ```tsx
-import nodeFetch from 'node-fetch';
+import { configure } from '@modern-js/plugin-bff/client';
 
-const customFetch = (input: RequestInfo | URL, init: RequestInit) => {
-  const curFetch =
-    process.env.MODERN_TARGET !== 'node'
-      ? fetch
-      : (nodeFetch as unknown as typeof fetch);
-  return curFetch(input, init).then(async res => {
-    const data = await res.json();
-    data.hello = 'hello custom sdk';
-    return data;
-  });
+const customFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const response = await fetch(input, init);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json();
+  return { ...data, hello: 'hello custom sdk' };
 };
 
 configure({
@@ -91,8 +86,8 @@ configure({
 
 There are some conventions when configuring custom request functions:
 
-- The function's parameters should align with the Fetch API or node-fetch in the browser. All unified invocations of BFF functions will send requests via this function.
-- The function's output must be the actual data returned by the API, not a Promise, otherwise, the BFF function will not return data correctly.
+- Accept the same parameters as `fetch`. All BFF calls use this function.
+- Return the parsed API data, not the `Response` object.
 - If it's an SSR project, the function must support sending requests on both the browser and server sides.
 
 Below is an example of using axios to customize a request function:

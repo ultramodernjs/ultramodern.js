@@ -20,6 +20,7 @@ import {
   assertWorkspaceDependencyOverrides,
   validateWorkspace,
 } from '../src/ultramodern-workspace/validation/workspace';
+import { nativeRegistryVersion } from '../src/ultramodern-workspace/versions';
 import { createWorkspaceValidationContract } from '../src/ultramodern-workspace/workspace-validation-contract';
 import { proveSupportInstallerMechanism } from './helpers/support-installer-mechanism.mjs';
 
@@ -213,11 +214,16 @@ test.each(Object.entries(support.packages))(
     assertWorkspaceDependencyOverrides(
       {
         ...policy,
-        catalogs: { support: { [name]: pin.request } },
+        catalogs: {
+          support: { [name]: nativeRegistryVersion(name) ?? pin.request },
+        },
       },
       rootManifest,
     );
     for (const alternate of [
+      ...(nativeRegistryVersion(name)
+        ? [{ catalog: { [name]: pin.request } }]
+        : []),
       { catalog: { [name]: pin.version } },
       { catalogs: { alternate: { [name]: 'https://example.com/forged.tgz' } } },
       { pnpm: { overrides: { [name]: pin.request } } },
@@ -246,9 +252,9 @@ const nativeRequestModes = [
 ];
 
 // pnpm resolves references to the root request string:
-// https://github.com/pnpm/pnpm/blob/v12.30.1/pnpm/crates/config/src/override_version_references.rs#L54-L67
+// https://github.com/pnpm/pnpm/blob/v12.31.0/pnpm/crates/config/src/override_version_references.rs#L54-L67
 // Its transitive guard has no exact-direct-request exemption:
-// https://github.com/pnpm/pnpm/blob/v12.30.1/pnpm/crates/resolving-deps-resolver/src/resolve_dependency_tree/walk/edge_resolution.rs#L539-L560
+// https://github.com/pnpm/pnpm/blob/v12.31.0/pnpm/crates/resolving-deps-resolver/src/resolve_dependency_tree/walk/edge_resolution.rs#L539-L560
 test.each(nativeRequestModes)(
   'pnpm URL override using %s cannot reuse approved root authority',
   async requestMode => {
@@ -278,7 +284,7 @@ test.each(nativeRequestModes)(
 );
 
 // Required peers shadow dependency edges; optional edges are retained:
-// https://github.com/pnpm/pnpm/blob/v12.30.1/pnpm/crates/resolving-deps-resolver/src/resolve_dependency_tree/catalogs.rs#L97-L113
+// https://github.com/pnpm/pnpm/blob/v12.31.0/pnpm/crates/resolving-deps-resolver/src/resolve_dependency_tree/catalogs.rs#L97-L113
 test('native required host peers reuse the root URL for exact/range dependencies through strict and frozen installs', async () => {
   const proof = await proveSupportInstallerMechanism(
     'rsbuild-plugin-dts@1.0.7',
@@ -330,11 +336,11 @@ test.each([true, false])(
         ),
       );
       assert.deepEqual(workspace.overrides, security);
+      assert.equal(workspace.peerDependencyRules, undefined);
       for (const key of [
         'blockExoticSubdeps',
         'trustPolicy',
         'minimumReleaseAge',
-        'peerDependencyRules',
       ] as const)
         assert.deepEqual(
           workspace[key],

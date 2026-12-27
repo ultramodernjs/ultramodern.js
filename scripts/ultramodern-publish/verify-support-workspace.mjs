@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  nativeTelemetry,
+  isNativeRegistryRequest,
   supportProtocol as protocol,
 } from '../ultramodern-support-artifacts/admitted-cohort.mjs';
 import { isDirectRun } from './lib/direct-run.mjs';
@@ -28,7 +28,7 @@ export async function verifySupportWorkspace({
     );
     const selected = Object.keys(protocol.cohort).filter(
       name =>
-        !nativeTelemetry(manifest, name) &&
+        !isNativeRegistryRequest(manifest, name) &&
         ['dependencies', 'devDependencies', 'optionalDependencies'].some(
           block => Object.hasOwn(manifest[block] ?? {}, name),
         ),

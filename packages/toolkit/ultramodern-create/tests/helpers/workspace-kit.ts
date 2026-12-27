@@ -32,10 +32,7 @@ export function linkInstalledCompilerPolicy(workspaceDir: string) {
 }
 
 export function linkInstalledCompiler(workspaceDir: string) {
-  const compilerPath = path.join(
-    workspaceDir,
-    'node_modules/@typescript/native',
-  );
+  const compilerPath = path.join(workspaceDir, 'node_modules/typescript');
   if (!fs.existsSync(compilerPath)) {
     fs.mkdirSync(path.dirname(compilerPath), { recursive: true });
     fs.symlinkSync(
@@ -48,7 +45,8 @@ export function linkInstalledCompiler(workspaceDir: string) {
 
 export function linkInstalledEffectCompiler(workspaceDir: string) {
   linkInstalledCompilerPolicy(workspaceDir);
-  for (const name of ['typescript', 'tsrs', '@effect/tsgo']) {
+  linkInstalledCompiler(workspaceDir);
+  for (const name of ['tsrs', '@effect/tsgo']) {
     const compilerPath = path.join(workspaceDir, 'node_modules', name);
     if (!fs.existsSync(compilerPath)) {
       fs.mkdirSync(path.dirname(compilerPath), { recursive: true });

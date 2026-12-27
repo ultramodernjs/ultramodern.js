@@ -34,7 +34,7 @@ function fixture(renderer: 'react' | 'solid' | 'octane' = 'solid') {
     JSON.stringify({ compilerOptions: { allowJs: true, jsx: 'preserve' } }),
   );
   write(`${appPath}/src/index.ts`, 'export const authored = true;');
-  const compilerPath = path.join(root, 'node_modules/@typescript/native');
+  const compilerPath = path.join(root, 'node_modules/typescript');
   fs.mkdirSync(path.dirname(compilerPath), { recursive: true });
   fs.symlinkSync(
     path.dirname(require.resolve('typescript/package.json')),

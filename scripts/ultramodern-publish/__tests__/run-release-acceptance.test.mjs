@@ -65,7 +65,7 @@ test('published CLI authenticates source acceptance and verifies full published 
       },
       runtime: {
         arch: 'x64',
-        node: '26.13.1',
+        node: '26.15.1',
         npm: '11.0.0',
         pnpm: '12.11.2',
         platform: 'linux',

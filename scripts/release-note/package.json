@@ -9,8 +9,7 @@
   },
   "dependencies": {
     "@changesets/read": "^1.1.0",
-    "@modern-js/utils": "workspace:*",
-    "axios": "^1.22.0"
+    "@modern-js/utils": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

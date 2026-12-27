@@ -76,7 +76,7 @@
     }
   },
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.15.1"
   },
   "typesVersions": {
     "*": {
@@ -156,9 +156,8 @@
     "@modern-js/types": "workspace:*",
     "@modern-js/utils": "workspace:*",
     "@rsbuild/core": "2.3.10",
-    "@swc/core": "1.16.31",
+    "@swc/core": "1.16.32",
     "@swc/helpers": "^0.5.24",
-    "compression-webpack-plugin": "^12.0.0",
     "es-module-lexer": "^3.0.6",
     "esbuild": "^0.28.2",
     "flatted": "^3.6.1",
@@ -170,9 +169,8 @@
   },
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
-    "@rslib/core": "1.1.3",
+    "@rslib/core": "1.1.4",
     "@scripts/rstest-config": "workspace:*",
-    "@types/babel__traverse": "7.28.0",
     "@types/node": "^26.6.12",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -184,7 +182,7 @@
     "@loadable/component": "5.16.7",
     "react": "^19.3.1",
     "@rsbuild/plugin-svgr": "2.0.7",
-    "storybook-builder-rsbuild": "~3.6.4 || ^4.0.0"
+    "storybook-builder-rsbuild": "^4.1.0"
   },
   "peerDependenciesMeta": {
     "@loadable/component": {

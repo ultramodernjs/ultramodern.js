@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { SOLID_RENDERER_PROFILE } from '../../src';
+import { SOLID_COMPILER_VERSION } from '../../src/manifest';
 import { rendererAdapter } from '../../src/plugin';
 
 describe('Solid 2 native dependency ownership', () => {
@@ -18,6 +19,18 @@ describe('Solid 2 native dependency ownership', () => {
         typescriptVersion: '7.1.2',
       }).dependencies['solid-js'],
     ).toBe(request);
+  });
+
+  test('keeps generated runtime and compiler versions aligned with the renderer', () => {
+    const { dependencies, compiler, hydration } = rendererAdapter.profile;
+    const { solid, web, nativePromiseMetadata } = SOLID_RENDERER_PROFILE;
+    expect(dependencies['solid-js']).toBe(solid);
+    expect(dependencies['@solidjs/web']).toBe(web);
+    expect(dependencies['@solidjs/signals']).toBe(solid);
+    expect(hydration.version).toBe(web);
+    expect(nativePromiseMetadata.runtime).toBe(web);
+    expect(compiler.version).toBe(SOLID_COMPILER_VERSION);
+    expect(dependencies['@solidjs/compiler']).toBe(SOLID_COMPILER_VERSION);
   });
 
   test('generates the same accepted router core that the renderer installs', () => {

@@ -1,7 +1,5 @@
-import { globSync } from 'node:fs';
-import logger from 'consola';
-import fs from 'fs-extra';
-import { join } from 'path';
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { lintExportsField } from './rules/lintExportsField';
 import { lintWorkspaceProtocol } from './rules/lintWorkspaceProtocol';
 import { noCyclicWorkspaceDependencies } from './rules/noCyclicWorkspaceDependencies';
@@ -17,22 +15,27 @@ export type PackageJSON = {
   };
 };
 
-async function getAllPackageJson(): Promise<PackageJSON[]> {
+function getAllPackageJson(): PackageJSON[] {
   const files = globSync('packages/**/package.json', {
     cwd: ROOT,
     exclude: ['**/node_modules/**'],
   }).map(file => join(ROOT, file));
 
-  const contents = await Promise.all(files.map(file => fs.readJsonSync(file)));
-
-  return files.map((file, index) => ({
-    path: file,
-    content: contents[index],
-  }));
+  return files.map(path => {
+    const json = readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
+    try {
+      return { path, content: JSON.parse(json) };
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        error.message = `${path}: ${error.message}`;
+      }
+      throw error;
+    }
+  });
 }
 
-async function run() {
-  const packageJSONs = await getAllPackageJson();
+function run() {
+  const packageJSONs = getAllPackageJson();
   const result = [
     lintExportsField(packageJSONs),
     lintWorkspaceProtocol(packageJSONs),
@@ -40,10 +43,10 @@ async function run() {
   ];
 
   if (result.some(Boolean)) {
-    logger.fatal('Lint package.json failed, please fix the errors.');
+    console.error('Lint package.json failed, please fix the errors.');
     process.exit(1);
   } else {
-    logger.success('Lint package.json passed.');
+    console.log('Lint package.json passed.');
   }
 }
 

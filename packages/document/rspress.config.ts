@@ -1,7 +1,6 @@
 import { pluginSass } from '@rsbuild/plugin-sass';
 import { transformerNotationHighlight } from '@shikijs/transformers';
 import path from 'path';
-import { pluginOpenGraph } from 'rsbuild-plugin-open-graph';
 import { defineUltraModernConfig as defineConfig } from './ultramodern-preset/src/index.ts';
 
 const docPath = path.join(__dirname, 'docs');
@@ -10,8 +9,6 @@ const siteDescription =
   'The Modern.js framework is a progressive web framework based on React. At ByteDance, we use Modern.js to build upper-level frameworks that have supported the development of thousands of web applications.';
 const socialDescription =
   'A Progressive React Framework for modern web development.';
-const socialImage =
-  'https://lf3-static.bytednsdoc.com/obj/eden-cn/nuvjhpqnuvr/modern-website/banner.jpeg';
 
 export default defineConfig({
   root: docPath,
@@ -105,22 +102,6 @@ export default defineConfig({
         '@site': require('path').resolve(__dirname),
       },
     },
-    plugins: [
-      pluginSass(),
-      pluginOpenGraph({
-        // Note, title is page-specific
-        title: 'Modern.js Home Page',
-        // While site name is site wide
-        siteName: siteTitle,
-        type: 'website',
-        url: 'https://modernjs.dev/',
-        image: socialImage,
-        description: socialDescription,
-        twitter: {
-          site: '@_Modern_JS',
-          card: 'summary_large_image',
-        },
-      }),
-    ],
+    plugins: [pluginSass()],
   },
 });

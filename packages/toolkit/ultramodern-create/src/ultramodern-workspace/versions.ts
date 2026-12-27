@@ -16,9 +16,9 @@ export const MODULE_FEDERATION_MODERN_JS_V3_FORK_VERSION = '2.9.6';
 // Keep the Module Federation cache-restart fix introduced in Rspack 2.3.6.
 export const RSPACK_VERSION = '2.3.7';
 export const RSBUILD_VERSION = '2.3.10';
-export const ZEPHYR_RSPACK_PLUGIN_VERSION = '1.11.0';
-export const ZEPHYR_AGENT_VERSION = '1.11.0';
-export const WRANGLER_VERSION = '4.176.0';
+export const ZEPHYR_RSPACK_PLUGIN_VERSION = '1.11.1';
+export const ZEPHYR_AGENT_VERSION = '1.11.1';
+export const WRANGLER_VERSION = '4.177.0';
 export const CLOUDFLARE_COMPATIBILITY_DATE = '2026-06-02';
 export const TAILWIND_VERSION = '4.3.5';
 export const RSBUILD_PLUGIN_TAILWINDCSS_VERSION = '2.0.5';
@@ -29,29 +29,38 @@ export const RSBUILD_PLUGIN_TAILWINDCSS_VERSION = '2.0.5';
 // Effect 4 builds router params by assignment without string code generation.
 // The cohort consumes upstream Effect without a patch or sidecar.
 // See FORK-DIVERGENCE.md, packages/toolkit/ultramodern-create.
-export const EFFECT_VERSION = '4.2.1';
-export const EFFECT_TSGO_VERSION = '0.78.0';
-export const TSRS_VERSION = '7.1.0-rc.3';
-export const COMPILER_TRUST_EXCEPTIONS = Object.freeze([
-  `tsrs@${TSRS_VERSION}`,
-]);
+export const EFFECT_VERSION = '4.2.2';
+// These exact registry releases supersede corrections retained in the signed
+// support v4 descriptor. Historical archives are not current install requests.
+export const NATIVE_REGISTRY_RELEASES = Object.freeze({
+  '@effect/opentelemetry': EFFECT_VERSION,
+  '@rstest/core': '1.0.0',
+  'ioredis-mock': '9.0.0',
+  '@types/ioredis-mock': '8.2.9',
+});
+export function nativeRegistryVersion(name: string): string | undefined {
+  return Object.hasOwn(NATIVE_REGISTRY_RELEASES, name)
+    ? NATIVE_REGISTRY_RELEASES[name as keyof typeof NATIVE_REGISTRY_RELEASES]
+    : undefined;
+}
+export const EFFECT_TSGO_VERSION = '0.80.0';
+export const TSRS_VERSION = '7.1.0';
+export const COMPILER_TRUST_EXCEPTIONS = Object.freeze([]);
 // Metadata tooling uses the stable TypeScript package, independently of tsrs.
-export const TYPESCRIPT_STABLE_VERSION = '7.1.2';
-export const TYPESCRIPT_VERSION = TYPESCRIPT_STABLE_VERSION;
-export const OXLINT_VERSION = '1.98.0';
-export const OXFMT_VERSION = '0.83.0';
-export const ULTRACITE_VERSION = '8.3.2';
-export const LEFTHOOK_VERSION = '2.2.2';
-export const I18NEXT_VERSION = '27.2.15';
+export const TYPESCRIPT_VERSION = '7.1.2';
+export const OXLINT_VERSION = '1.99.0';
+export const OXFMT_VERSION = '0.84.0';
+export const ULTRACITE_VERSION = '8.4.2';
+export const LEFTHOOK_VERSION = '2.3.3';
+export const I18NEXT_VERSION = '27.2.17';
 export const MODULE_FEDERATION_NODE_VERSION = '2.7.53';
 // Match Wrangler’s exact Miniflare dependency.
-export const MINIFLARE_VERSION = '5.20261216.0';
+export const MINIFLARE_VERSION = '5.20261217.1';
 // Metadata for Miniflare's exact nested dependency, not a generated direct
 // dependency or a binary override. Miniflare resolves its own workerd package.
-export const WORKERD_VERSION = '1.20261216.1';
+export const WORKERD_VERSION = '1.20261217.1';
 // Match the current Workers API types without replacing Wrangler’s runtime.
-export const CLOUDFLARE_WORKERS_TYPES_VERSION = '5.20261217.1';
-export const NODE_FETCH_VERSION = '3.3.2';
+export const CLOUDFLARE_WORKERS_TYPES_VERSION = '5.20261223.1';
 // Platform Baseline producer pins are exact (CONTEXT.md: "pinned platform-wide";
 // baseline reclassification MV-G16-R). Composition-time singletons like React
 // never float; the cohort advances centrally as an exact bump.
@@ -60,8 +69,8 @@ export const REACT_DOM_VERSION = '19.3.1';
 export const TYPES_NODE_VERSION = '26.6.12';
 export const TYPES_REACT_VERSION = '19.3.4';
 export const TYPES_REACT_DOM_VERSION = '19.3.0';
-export const NODE_VERSION = '26.13.1';
-export const PNPM_VERSION = '12.30.1';
+export const NODE_VERSION = '26.15.1';
+export const PNPM_VERSION = '12.31.0';
 // Braces has no upstream depth-guard release; this reviewed sidecar
 // carries the reviewed parser and AST walker fix. Sharp uses its native fix.
 export const BRACES_FORK_VERSION = '3.0.4';
@@ -88,7 +97,6 @@ export const ULTRAMODERN_PACKAGE_PINS = {
     '@module-federation/runtime': `npm:@bleedingdev/mf-runtime@${MODULE_FEDERATION_RUNTIME_FORK_VERSION}`,
     '@tanstack/react-router': TANSTACK_ROUTER_VERSION,
     i18next: I18NEXT_VERSION,
-    'node-fetch': NODE_FETCH_VERSION,
     react: REACT_VERSION,
     'react-dom': REACT_DOM_VERSION,
   },
@@ -100,7 +108,6 @@ export const ULTRAMODERN_PACKAGE_PINS = {
   appDevDependencies: {
     '@effect/tsgo': EFFECT_TSGO_VERSION,
     '@rsbuild/plugin-tailwindcss': `^${RSBUILD_PLUGIN_TAILWINDCSS_VERSION}`,
-    '@typescript/native': `npm:typescript@${TYPESCRIPT_VERSION}`,
     '@types/node': TYPES_NODE_VERSION,
     '@types/react': TYPES_REACT_VERSION,
     '@types/react-dom': TYPES_REACT_DOM_VERSION,
@@ -117,7 +124,6 @@ export const ULTRAMODERN_PACKAGE_PINS = {
   },
   rootDevDependencies: {
     '@effect/tsgo': EFFECT_TSGO_VERSION,
-    '@typescript/native': `npm:typescript@${TYPESCRIPT_VERSION}`,
     '@types/node': TYPES_NODE_VERSION,
     lefthook: LEFTHOOK_VERSION,
     miniflare: MINIFLARE_VERSION,

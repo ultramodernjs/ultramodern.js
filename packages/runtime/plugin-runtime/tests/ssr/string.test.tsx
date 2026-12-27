@@ -1,11 +1,13 @@
+import { createHeadRuntime } from '@modern-js/runtime-extensions/head-runtime';
+import { ensureHelmetContext } from '@modern-js/runtime-extensions/helmet-context';
 import type React from 'react';
-import { Helmet } from 'react-helmet';
 import {
   getGlobalInternalRuntimeContext,
   setGlobalInternalRuntimeContext,
 } from '../../src/core/context';
 import { renderString } from '../../src/core/server/server';
 
+const { Head: Helmet, wrapServerRoot } = createHeadRuntime();
 const HTML_PLACEHOLDER = '<!--<?- html ?>-->';
 const CHUNK_JS_PLACEHOLDER = '<!--<?- chunksMap.js ?>-->';
 const CHUNK_CSS_PLACEHOLDER = '<!--<?- chunksMap.css ?>-->';
@@ -206,17 +208,24 @@ describe('renderString html building', () => {
         extendStringSSRCollectors: {
           call: ({
             chunkSet,
+            render: { runtimeContext },
           }: {
             chunkSet: { jsChunk: string; cssChunk: string };
-          }) => [
-            {
-              getHeadData: () => Helmet.renderStatic(),
-              effect() {
-                chunkSet.jsChunk += jsChunk;
-                chunkSet.cssChunk += cssChunk;
+            render: { runtimeContext: object };
+          }) => {
+            const helmetContext = ensureHelmetContext(runtimeContext);
+            return [
+              {
+                collect: (root: React.ReactNode) =>
+                  wrapServerRoot(root, { runtimeContext, helmetContext }),
+                getHeadData: () => helmetContext.helmet ?? undefined,
+                effect() {
+                  chunkSet.jsChunk += jsChunk;
+                  chunkSet.cssChunk += cssChunk;
+                },
               },
-            },
-          ],
+            ];
+          },
         },
       },
     } as any);
@@ -257,7 +266,7 @@ describe('renderString html building', () => {
           templateName === 'titleTemplate' ||
           templateName === 'headChunksTemplate'
             ? '<title>Close</title>'
-            : '<title data-react-helmet="true">Page Title</title>';
+            : '<title data-rh="true">Page Title</title>';
         expect(html).toContain(`<svg>${expectedTitle}</svg>`);
         expect(html.match(/<title[^>]*>Page Title<\/title>/g)).toHaveLength(1);
       }
@@ -270,21 +279,19 @@ describe('renderString html building', () => {
         );
       }
       if (appName === 'helmetTitle' || appName === 'helmetAttributes') {
-        expect(html).toContain(
-          '<title data-react-helmet="true">Page Title</title>',
-        );
+        expect(html).toContain('<title data-rh="true">Page Title</title>');
         expect(html).not.toContain('<title>Default Title</title>');
       }
       if (appName === 'helmetTitle') {
         expect(html).toContain(
-          '<meta data-react-helmet="true" name="description" content="page description"/>',
+          '<meta data-rh="true" name="description" content="page description">',
         );
       }
       if (appName === 'helmetAttributes') {
         expect(html).toContain('<html lang="en">');
         expect(html).toContain('<body class="dark">');
         expect(html).toContain(
-          '<link data-react-helmet="true" rel="canonical" href="https://modernjs.dev/"/>',
+          '<link data-rh="true" rel="canonical" href="https://modernjs.dev/">',
         );
         expect(html).toContain('body { margin: 0; }');
         expect(html).toContain('window.__helmet = true;');
@@ -296,7 +303,7 @@ describe('renderString html building', () => {
     const html = await render(defaultTemplate, <apps.reactTitle />);
 
     expect(html).toContain('<div id="root"><title>React Title</title><main>');
-    expect(html).not.toContain('<title data-react-helmet="true">');
+    expect(html).not.toContain('<title data-rh="true">');
   });
 
   it('should only replace the placeholders of the template', async () => {

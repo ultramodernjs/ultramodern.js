@@ -31,7 +31,7 @@ import {
   TAILWIND_VERSION,
   TANSTACK_ROUTER_CORE_VERSION,
   TANSTACK_ROUTER_VERSION,
-  ULTRAMODERN_PACKAGE_PINS,
+  TYPESCRIPT_VERSION,
 } from './versions';
 
 /**
@@ -161,7 +161,6 @@ const DEPENDENCY_SECTIONS = [
 ] as const;
 
 type DependencyEntry = {
-  section: string;
   name: string;
   value: string;
 };
@@ -191,7 +190,7 @@ function dependencyEntries(
     if (!isRecord(group)) continue;
     for (const [name, value] of Object.entries(group)) {
       if (typeof value === 'string') {
-        entries.push({ section, name, value });
+        entries.push({ name, value });
       }
     }
   }
@@ -439,10 +438,6 @@ function rendererBaselinePins(
     ...common,
     ...generation.dependencies,
     ...generation.devDependencies,
-    // The architecture validator uses this named tool's unstable AST API;
-    // native application typechecking retains its selected TypeScript pin.
-    '@typescript/native':
-      ULTRAMODERN_PACKAGE_PINS.rootDevDependencies['@typescript/native'],
   };
 }
 
@@ -497,9 +492,10 @@ export function captureOverlayBaselineSnapshot(
       .filter(renderer => renderer !== 'none'),
   );
   const workspaceRenderer = renderers.size === 1 ? [...renderers][0] : 'react';
-  const baselineDependencyPins = supportPins(
-    rendererBaselinePins(workspaceRenderer),
-  );
+  const baselineDependencyPins = supportPins({
+    ...rendererBaselinePins(workspaceRenderer),
+    typescript: TYPESCRIPT_VERSION,
+  });
   const baselineDependencyPinsByManifest = Object.fromEntries(
     Object.entries(rendererProjectionsByManifest).map(
       ([manifest, projection]) => [
@@ -669,13 +665,6 @@ function collectVersionViolations(
     for (const entry of dependencyEntries(parsed)) {
       const alias = parseNpmAlias(entry.value);
       if (alias === undefined) continue;
-      if (
-        entry.section === 'devDependencies' &&
-        entry.name === '@typescript/native' &&
-        entry.value === baseline[entry.name]
-      ) {
-        continue;
-      }
       const expected = baseline[alias.name];
       if (expected === undefined || alias.range === expected) continue;
       violations.push({

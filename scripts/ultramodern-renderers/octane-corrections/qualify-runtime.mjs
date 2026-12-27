@@ -650,7 +650,7 @@ export async function qualifyRuntimePair({
     register(path.join(deps, 'node_modules'), 'dependencies');
     assert.equal(
       process.versions.node,
-      '26.13.1',
+      '26.15.1',
       'Owning runtime build Node version',
     );
     const pnpmVersion = execute(pnpm, ['--version'], deps, {
@@ -659,8 +659,8 @@ export async function qualifyRuntimePair({
     }).trim();
     assert.equal(
       pnpmVersion,
-      '12.30.1',
-      'Runtime lock requires independently qualified pnpm 12.30.1',
+      '12.31.0',
+      'Runtime lock requires independently qualified pnpm 12.31.0',
     );
     execute(
       pnpm,

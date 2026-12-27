@@ -9,7 +9,7 @@ import {
   authenticateDescriptor,
   inputs,
   inspectSupportTarball,
-  nativeTelemetry, supportProtocol as protocol,
+  isNativeRegistryRequest, supportProtocol as protocol,
 } from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
 import { inspectNpmTarball } from './prepare-bleedingdev-packages/release-artifacts.mjs';
 
@@ -165,7 +165,7 @@ export async function verifyPackedSupportInputs({
     }
     for (const name of Object.keys(protocol.cohort))
       if (
-        !nativeTelemetry(manifest, name) && [...blocks, 'peerDependencies', 'peerDependenciesMeta'].some(block =>
+        !isNativeRegistryRequest(manifest, name) && [...blocks, 'peerDependencies', 'peerDependenciesMeta'].some(block =>
           Object.hasOwn(manifest[block] ?? {}, name),
         )
       )

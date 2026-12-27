@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "reset": "npx rimraf ./**/node_modules",
+    "reset": "node -e \"require('node:fs').rmSync('node_modules', { recursive: true, force: true })\"",
     "dev": "modern dev",
     "build": "modern build",
     "start": "modern start",
@@ -12,7 +12,7 @@
     "test": "npx playwright test"
   },
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.15.1"
   },
   "eslintIgnore": [
     "node_modules/",
@@ -29,11 +29,9 @@
     "@modern-js/tsconfig": "workspace:*",
     "@modern-js/ultramodern-app-tools": "workspace:*",
     "@playwright/test": "^1.66.1",
-    "@types/jest": "~30.0.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "rimraf": "~6.1.5",
     "typescript": "~7.1.2"
   }
 }

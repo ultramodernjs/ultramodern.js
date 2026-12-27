@@ -69,7 +69,6 @@ export const windowsUnitTimings = {
   'packages/toolkit/ultramodern-create/tests/validate-command.test.ts': 6.1,
   'packages/solutions/ultramodern-app-tools/tests/native-composition/serverRuntimeComposition.test.ts': 6.0,
   'packages/toolkit/utils/tests/compatRequire.test.ts': 5.8,
-  'packages/toolkit/utils/tests/lazySignale.test.ts': 5.2,
   'packages/server/utils/tests/ts.test.ts': 5.1,
   'packages/toolkit/ultramodern-create/tests/native-bridge-ssr-loader.test.tsx': 4.9,
   'packages/runtime/renderer-solid/tests/client/hydration-route-completion.test.tsx': 4.9,

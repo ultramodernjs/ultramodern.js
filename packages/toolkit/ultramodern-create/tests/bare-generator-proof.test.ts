@@ -181,7 +181,7 @@ test('bare consumer starts with only the exact released generator direct depende
   });
   assert.equal(Object.hasOwn(manifest, 'devDependencies'), false);
   assert.equal(Object.hasOwn(manifest, 'optionalDependencies'), false);
-  assert.equal(manifest.engines.node, '>=26.13.1');
+  assert.equal(manifest.engines.node, '>=26.15.1');
   assert.equal(manifest.packageManager, `pnpm@${PNPM_VERSION}`);
 });
 

@@ -651,7 +651,6 @@ export async function qualifyPackedSidecars(
             Object.fromEntries(
               verified.sidecars.packages.map(item => [item.name, item.version]),
             )),
-          ...(profile === 'parser' ? { typescript: '7.0.2' } : {}),
           ...selected.qualificationDependencies,
         },
         ...(profile === 'parser'

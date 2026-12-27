@@ -164,8 +164,6 @@ test('packed utils contains generated bundles and works without workspace source
           assert.equal(new commander.Command().name('packed').name(), 'packed');
           const semver = await load('@modern-js/utils/semver');
           assert.equal((semver.default ?? semver).satisfies('26.12.0', '>=26'), true);
-          const ansi = await load('@modern-js/utils/strip-ansi');
-          assert.equal(ansi.default('\\u001b[31mpacked\\u001b[39m'), 'packed');
           const lodash = await load('@modern-js/utils/lodash');
           assert.deepEqual(lodash.map([{ value: 1 }], item => item.value), [1]);
           const utils = await load('@modern-js/utils');

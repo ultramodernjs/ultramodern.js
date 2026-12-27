@@ -38,7 +38,10 @@ import {
   assertRendererDependencies,
   assertWorkspaceRootToolingDependencies,
 } from '../src/ultramodern-workspace/validation/renderer';
-import { EFFECT_VERSION } from '../src/ultramodern-workspace/versions';
+import {
+  EFFECT_VERSION,
+  NATIVE_REGISTRY_RELEASES,
+} from '../src/ultramodern-workspace/versions';
 
 // Generation consumes the already-admitted cohort, not the next producer cohort.
 function shippedDescriptor() {
@@ -79,6 +82,7 @@ test.each(['react', 'solid', 'octane', 'none'] as const)(
           ),
         )
         .sort();
+    assert.equal(manifest.dependencies['node-fetch'], undefined);
     assert.deepEqual(selectedSupport(root), [
       '@effect/opentelemetry',
       '@tanstack/react-router',
@@ -252,7 +256,7 @@ test('installed optional peers require direct physical hosts; development owners
     });
     write('node_modules/@modern-js/test-tools', {
       name: '@modern-js/test-tools',
-      peerDependencies: { '@rstest/core': '0.12.6' },
+      peerDependencies: { '@rstest/core': '1.0.0' },
     });
     const direct = { '@modern-js/fixture-tools': 'workspace:*' };
     const manifests = readBundledFrameworkManifests(directory);
@@ -642,6 +646,23 @@ test('closed support inputs reject missing, mismatched and inactive authority', 
         'solid-js': '2.0.0',
       },
     );
+});
+
+test('registry releases cannot revert to superseded support archives', () => {
+  const support = parseSupportArtifacts(shippedDescriptor());
+  for (const [name, version] of Object.entries(NATIVE_REGISTRY_RELEASES)) {
+    const old = support.packages[name as keyof typeof NATIVE_REGISTRY_RELEASES];
+    for (const authority of [support, undefined]) {
+      assert.deepEqual(selectSupportRequests({ [name]: version }, authority), {
+        [name]: version,
+      });
+      for (const request of [old.request, old.version, `^${version}`])
+        assert.throws(
+          () => selectSupportRequests({ [name]: request }, authority),
+          /expected native release/u,
+        );
+    }
+  }
 });
 
 test('Solid runtime peers stable registry Solid, never a support archive', () => {

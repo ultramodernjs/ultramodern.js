@@ -62,7 +62,7 @@ test('active v4 has six support identities and seven release assets', () => {
   ]);
   assert.deepEqual(Object.keys(inputs).sort(), Object.keys(m.packages).sort());
   assert.equal(Object.keys(m.packages).length + 1, 7);
-  assert.equal(p.cohort['rsbuild-plugin-dts'], '1.1.3');
+  assert.equal(p.cohort['rsbuild-plugin-dts'], '1.1.4');
   assert.equal(p.manifestFilename, 'support-artifacts.json');
   assert.equal(
     p.descriptorFor(m).manifest.request,
@@ -213,7 +213,7 @@ test('workflow only publish writes; no token reaches source/packed builds', () =
   assert.equal((text.match(/GH_TOKEN:/g) || []).length, 1);
   assert.equal((text.match(/cache_save: false/g) || []).length, 2);
   assert(!text.includes('pnpm@11.'));
-  assert(text.includes("node-version: '26.13.1'"));
+  assert(text.includes("node-version: '26.15.1'"));
   assert(text.includes('  publish:'));
   assert(text.indexOf('GH_TOKEN:') > text.indexOf('  publish:'));
   assert(!text.includes('persist-credentials: true'));

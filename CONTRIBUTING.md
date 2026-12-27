@@ -5,7 +5,7 @@
 
 ## UltraModern root workspace
 
-The root workspace uses Node.js 26.13.1 and [pnpm 12.30.1](https://github.com/pnpm/pnpm/releases/tag/v12.30.1).
+The root workspace uses Node.js 26.15.1 and [pnpm 12.31.0](https://github.com/pnpm/pnpm/releases/tag/v12.31.0).
 From the repository root, run `mise install` to provision the versions in
 [`.mise.toml`](./.mise.toml), then `mise exec -- pnpm install --frozen-lockfile`.
 Repeat installs reuse pnpm's workspace state and cached lockfile verification.

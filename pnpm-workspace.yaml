@@ -56,34 +56,27 @@ allowBuilds:
   '@biomejs/biome': true
   '@parcel/watcher': true
   '@swc/core': true
-  bufferutil: true
   # These postinstalls only display messages.
   core-js: false
   es5-ext: false
-  # Browser binaries are installed explicitly (examples/test-cypress and
-  # scripts/lib/browser-provisioning.js), never as install side effects.
-  cypress: false
   esbuild: true
   nx: true
   puppeteer: false
   sharp: true
-  unrs-resolver: true
-  utf-8-validate: true
   workerd: true
 
 patchedDependencies:
   'rsbuild-plugin-dts@1.0.7': patches/rsbuild-plugin-dts@1.0.7.patch
-  'rsbuild-plugin-dts@1.1.3': patches/rsbuild-plugin-dts@1.1.3.patch
+  'rsbuild-plugin-dts@1.1.4': patches/rsbuild-plugin-dts@1.1.4.patch
   '@svgr/babel-plugin-transform-svg-component@8.0.0': patches/@svgr__babel-plugin-transform-svg-component@8.0.0.patch
   'braces@3.0.3': patches/braces@3.0.3.patch
   '@module-federation/sdk@2.9.3': patches/@module-federation__sdk@2.9.3.patch
 overrides:
   # Minimum versions that contain the October 2026 advisory fixes.
   'source-map-js@>=1.0.0 <1.2.2': 1.2.2
-  'proxy-addr@>=2.0.0 <2.0.8': 2.0.8
   # Keep Miniflare and image plugins on one compatible Sharp native patch.
   'sharp@>=0.35.0 <0.35.6': 0.35.6
-  'axios@>=1.0.0 <1.22.0': 1.22.0
+  'axios@>=1.0.0 <1.23.0': 1.23.0
   'engine.io@>=6.0.0 <6.6.13': 6.6.13
   # Each key closes an advisory range inside one major and pins the fix from
   # that major, so no dependent is forced onto a major it never declared.
@@ -106,37 +99,26 @@ overrides:
   'brace-expansion@>=5.0.0 <5.1.2': 5.1.2
   'undici@>=7.0.0 <7.30.5': 7.30.5
   'undici@>=8.0.0 <8.14.1': 8.14.1
-  'body-parser@>=2.0.0 <2.4.0': 2.4.0
   'yaml@>=1.0.0 <1.10.3': 1.10.3
   # Admit the native serializer releases together.
-  'seroval@>=1.0.0 <1.9.4': 1.9.4
-  'seroval-plugins@>=1.0.0 <1.9.1': 1.9.1
+  'seroval@>=1.0.0 <1.9.11': 1.9.11
+  'seroval-plugins@>=1.0.0 <1.9.4': 1.9.4
   'yaml@>=2.0.0 <2.9.1': 2.9.1
   'qs@>=6.0.0 <6.16.0': 6.17.1
   'smol-toml@>=1.0.0 <1.9.0': 1.9.1
   'serialize-javascript@>=7.0.0 <7.1.5': 7.1.5
   'ws@>=7.0.0 <7.5.14': 7.5.14
-  'ws@>=8.0.0 <8.23.1': 8.23.1
+  'ws@>=8.0.0 <8.23.4': 8.23.4
   # Keep the published wildcard peer; security overrides still cover runtime edges.
   'isomorphic-ws@5.0.0>ws:peer': '*'
   'fast-uri@>=3.0.0 <3.1.9': 3.1.9
   'follow-redirects@>=1.0.0 <1.16.2': 1.16.3
-  'handlebars@>=4.0.0 <4.7.10': 4.7.10
   'postcss-selector-parser@>=7.0.0 <7.1.6': 7.2.1
   'picomatch@>=2.0.0 <2.3.2': 2.3.2
   'picomatch@>=4.0.0 <4.0.4': 4.0.7
   'socket.io@4.8.1>socket.io-parser': 4.2.7
   'svgo@>=3.0.0 <3.3.5': 3.3.5
   'svgo@>=4.0.0 <4.1.0': 4.1.0
-
-peerDependencyRules:
-  ignoreMissing:
-    - ioredis
-    - webpack
-  allowedVersions:
-    '@module-federation/sdk>node-fetch': 3.3.0
-    'fdir@6.5.0>picomatch': 4.0.5
-    'react-side-effect@2.1.2>react': '19'
 
 allowedDeprecatedVersions:
   '@babel/plugin-proposal-object-rest-spread': 7.12.1 || 7.20.7
@@ -160,7 +142,3 @@ minimumReleaseAge: 0
 trustLockfile: false
 trustPolicy: no-downgrade
 trustPolicyIgnoreAfter: 1440
-
-# Remove this reviewed exception when the compiler leaves the lockfile.
-trustPolicyExclude:
-  - 'tsrs@7.1.0-rc.3'

@@ -4,7 +4,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { stringify as dump, parse as load } from 'yaml';
 import {
   EFFECT_VERSION,
+  nativeRegistryVersion,
   RSLIB_CORE_VERSION,
+  TYPESCRIPT_VERSION,
 } from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
 import {
   inspectNpmTarball,
@@ -102,19 +104,17 @@ function admitTractorEffectDependencies(
 // independently versioned tsrs executable or the consumer's previous cohort.
 function admitMetadataDependencies({ dependencies, optionalDependencies }) {
   const typescript = dependencies?.typescript;
-  const native = dependencies?.['@typescript/native'];
   if (
-    typeof typescript !== 'string' ||
-    !/^\d+\.\d+\.\d+$/u.test(typescript) ||
-    native !== `npm:typescript@${typescript}` ||
+    typescript !== TYPESCRIPT_VERSION ||
+    Object.hasOwn(dependencies, '@typescript/native') ||
     Object.hasOwn(optionalDependencies ?? {}, 'typescript') ||
     Object.hasOwn(optionalDependencies ?? {}, '@typescript/native')
   ) {
     throw new Error(
-      'Packed producer must select exact stable TypeScript and its matching @typescript/native alias',
+      `Packed producer must select TypeScript ${TYPESCRIPT_VERSION} without an @typescript/native alias`,
     );
   }
-  return { typescript, '@typescript/native': native };
+  return { typescript };
 }
 
 // Match the packed generator's readBundledFrameworkManifests: only dependency
@@ -181,9 +181,12 @@ function importerToolingSupport(manifest, manifests, support) {
     for (const [peer, request] of Object.entries(
       owner.peerDependencies ?? {},
     )) {
-      if (peer === '@effect/opentelemetry') {
-        if (request !== EFFECT_VERSION)
-          throw new Error('Packed telemetry peer differs from native Effect');
+      const version = nativeRegistryVersion(peer);
+      if (version) {
+        if (request !== version)
+          throw new Error(
+            `Packed tooling peer ${name} -> ${peer} differs from native release ${version}`,
+          );
         hosts[peer] = request;
         continue;
       }
@@ -345,14 +348,12 @@ export function prepareTractorCohortInstallation(
     ...reactDependencies,
   };
   const supportArtifacts = packed.packageJson.ultramodern.supportArtifacts;
-  const supportRequests = Object.fromEntries(
-    Object.entries(supportArtifacts.packages).map(([name, artifact]) => [
-      name,
-      artifact.request,
-    ]),
-  );
-  delete supportRequests['@effect/opentelemetry'];
-  Object.assign(nativeDependencies, supportRequests);
+  const admittedArtifacts = {};
+  for (const [name, artifact] of Object.entries(supportArtifacts.packages)) {
+    const version = nativeRegistryVersion(name);
+    if (!version) admittedArtifacts[name] = artifact;
+    nativeDependencies[name] = version ?? artifact.request;
+  }
   const toolingManifests = readPackedToolingManifests(
     release,
     packed.packageJson,
@@ -361,16 +362,10 @@ export function prepareTractorCohortInstallation(
     packed.packageJson,
     toolingManifests,
   );
-  // Descriptor-backed archives: exact requests for hosts, exact versions for peers.
-  const admittedArtifacts = {
-    ...supportArtifacts.packages,
-    ...(nativeArtifacts
-      ? { [nativeCore]: nativeArtifacts.packages[nativeCore] }
-      : {}),
-  };
-  delete admittedArtifacts['@effect/opentelemetry'];
-  if (nativeArtifacts)
+  if (nativeArtifacts) {
+    admittedArtifacts[nativeCore] = nativeArtifacts.packages[nativeCore];
     nativeDependencies[nativeCore] = admittedArtifacts[nativeCore].request;
+  }
   const nativePackages = Object.keys(nativeDependencies);
   if (trustPolicy !== 'no-downgrade' || trustPolicyIgnoreAfter !== 1440) {
     throw new Error(
@@ -483,6 +478,7 @@ export function prepareTractorCohortInstallation(
     ...Object.values(policy.catalogs),
     policy.overrides,
   ]) {
+    delete selections?.['@typescript/native'];
     selectBundleSidecars(selections, sidecars);
     if (selections)
       for (const name of nativePackages) {
@@ -512,6 +508,11 @@ export function prepareTractorCohortInstallation(
       manifest.dependencies[dependency] = 'catalog:ultramodern';
     }
     for (const block of dependencyBlocks) {
+      if (Object.hasOwn(manifest[block] ?? {}, '@typescript/native')) {
+        manifest[block].typescript ??= nativeDependencies.typescript;
+        delete manifest[block]['@typescript/native'];
+        changed = true;
+      }
       changed = selectBundleSidecars(manifest[block], sidecars) || changed;
       for (const name of nativePackages) {
         if (
@@ -545,11 +546,17 @@ export function prepareTractorCohortInstallation(
         manifest.dependencies?.[name] !== request
       ) {
         manifest.devDependencies ??= {};
+        changed ||=
+          manifest.devDependencies[name] !== request ||
+          Object.hasOwn(manifest.dependencies ?? {}, name);
         manifest.devDependencies[name] = request;
         if (manifest.dependencies) delete manifest.dependencies[name];
       }
-      if (manifest.peerDependencies) delete manifest.peerDependencies[name];
-      ownsSupport = true;
+      if (Object.hasOwn(manifest.peerDependencies ?? {}, name)) {
+        delete manifest.peerDependencies[name];
+        changed = true;
+      }
+      ownsSupport ||= Object.hasOwn(admittedArtifacts, name);
     }
     if (
       nativeArtifacts &&
@@ -630,7 +637,7 @@ export function prepareTractorCohortInstallation(
     );
   }
   const supportOverrideSelector = new RegExp(
-    `(?:^|>)\\s*(?:${[...Object.keys(admittedArtifacts), '@effect/opentelemetry', 'typescript', '@typescript/native'].map(RegExp.escape).join('|')})(?:@(?:[^>]|>(?=\\s*(?:=|\\d|v\\d)))*)?\\s*$`,
+    `(?:^|>)\\s*(?:${[...Object.keys(supportArtifacts.packages), nativeCore, 'typescript', '@typescript/native'].map(RegExp.escape).join('|')})(?:@(?:[^>]|>(?=\\s*(?:=|\\d|v\\d)))*)?\\s*$`,
     'u',
   );
   for (const [selector, specifier] of Object.entries(pnpmOverrides)) {
@@ -655,6 +662,7 @@ export function prepareTractorCohortInstallation(
   }
   const managedPackages = [
     ...nativePackages,
+    '@typescript/native',
     ...Object.keys(pnpmOverrides).map(selector => {
       const versionSeparator = selector.indexOf('@', 1);
       return versionSeparator === -1
@@ -685,7 +693,7 @@ export function prepareTractorCohortInstallation(
           if (
             [...dependencyBlocks, 'peerDependenciesMeta'].some(block =>
               Object.keys(extension[block] ?? {}).some(name =>
-                Object.hasOwn(supportRequests, name),
+                Object.hasOwn(supportArtifacts.packages, name),
               ),
             )
           )

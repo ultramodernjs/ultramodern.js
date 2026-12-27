@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import { createRequire } from 'module';
 import path from 'path';
-import recursive from 'recursive-readdir';
 
 const require = createRequire(import.meta.url);
 
@@ -97,27 +96,33 @@ export async function handleTemplate(
   },
 ) {
   const files: Record<string, string> = {};
-  const templateFiles = await recursive(templatePath);
-  templateFiles.forEach(filePath => {
-    const file = filePath.replace(`${templatePath}/`, '');
-    if (IgnoreFiles.includes(file)) {
-      return;
-    }
-    if (fs.statSync(filePath).isFile()) {
-      if (file.endsWith('.handlebars')) {
-        files[
-          `${routerPrefix}${file
-            .replace('.handlebars', fileExtra)
-            .replace('npmrc', '.npmrc')}`.replace('language', 'ts')
-        ] = renderTemplate(fs.readFileSync(filePath, 'utf-8'), data);
-      } else {
-        files[`${routerPrefix}${file}`] = `${fs.readFileSync(
-          filePath,
-          'utf-8',
-        )}`;
-      }
-    }
+  const entries = await fs.promises.readdir(templatePath, {
+    recursive: true,
+    withFileTypes: true,
   });
+  for (const entry of entries) {
+    if (!entry.isFile()) {
+      continue;
+    }
+    const filePath = path.join(entry.parentPath, entry.name);
+    const file = path
+      .relative(templatePath, filePath)
+      .split(path.sep)
+      .join('/');
+    if (IgnoreFiles.includes(file)) {
+      continue;
+    }
+    const content = fs.readFileSync(filePath, 'utf-8');
+    if (file.endsWith('.handlebars')) {
+      files[
+        `${routerPrefix}${file
+          .replace('.handlebars', fileExtra)
+          .replace('npmrc', '.npmrc')}`.replace('language', 'ts')
+      ] = renderTemplate(content, data);
+    } else {
+      files[`${routerPrefix}${file}`] = content;
+    }
+  }
   return files;
 }
 

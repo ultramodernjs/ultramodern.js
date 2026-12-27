@@ -47,7 +47,7 @@
     "prebundleConstant": "scripts/prebundle/src/constant.ts",
     "controls": [
       ".github/workflows/**",
-      ".github/renovate.json5",
+      ".github/renovate.json",
       ".release/**",
       "packages/*/**/compiled/**",
       "pnpm-workspace.yaml",

@@ -17,9 +17,10 @@ export const sidecarProfiles = Object.freeze({
       'fast-glob': '3.3.3',
       'find-workspaces': '0.3.1',
       micromatch: '4.0.8',
-      oxfmt: '0.82.0',
-      oxlint: '1.97.0',
-      ultracite: '8.3.2',
+      oxfmt: '0.84.0',
+      oxlint: '1.99.0',
+      typescript: '7.1.2',
+      ultracite: '8.4.2',
     }),
     recipeIds: sidecarRecipeIds,
     probeKeys: sidecarQualificationProbeKeys,
@@ -29,7 +30,7 @@ export const sidecarProfiles = Object.freeze({
     // Qualify the framework's reviewed compiler, not npm's floating peer choice.
     qualificationDependencies: Object.freeze({
       '@rspack/core': '2.3.7',
-      webpack: '5.113.0',
+      webpack: '5.114.4',
     }),
     recipeIds: Object.freeze([
       'mf-bridge-react',

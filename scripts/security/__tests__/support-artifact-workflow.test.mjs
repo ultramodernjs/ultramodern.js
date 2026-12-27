@@ -65,7 +65,7 @@ test('both security workflows execute the shared kernel and support controls', (
       [
         'work="$(mktemp -d "$RUNNER_TEMP/support-controls.XXXXXX")"',
         'trap \'rm -rf "$work"\' EXIT',
-        'OWNED_TEMP_DIR="$work" mise exec node@26.13.1 -- node --test scripts/ultramodern-artifacts/*.test.mjs scripts/ultramodern-support-artifacts/*.test.mjs',
+        'OWNED_TEMP_DIR="$work" mise exec node@26.15.1 -- node --test scripts/ultramodern-artifacts/*.test.mjs scripts/ultramodern-support-artifacts/*.test.mjs',
       ].join('\n'),
     );
   }
@@ -162,7 +162,7 @@ for (const [label, mutate] of Object.entries({
   'wrong pnpm toolchain': workflow => {
     workflow.jobs.produce.steps.find(step =>
       step.uses?.startsWith('jdx/mise-action@'),
-    ).with.install_args = 'node@26.13.1 pnpm@11.21.0';
+    ).with.install_args = 'node@26.15.1 pnpm@11.21.0';
   },
   'toolchain cache writer': workflow => {
     delete workflow.jobs.qualify.steps.find(step =>

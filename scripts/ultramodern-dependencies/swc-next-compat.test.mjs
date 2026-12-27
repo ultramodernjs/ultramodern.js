@@ -31,12 +31,6 @@ const requireRuntime = createRequire(
       ),
 );
 
-function compile(source, options) {
-  const result = transformSync(source, options);
-  assert.deepEqual(result.diagnostics, []);
-  return result;
-}
-
 function evaluateCommonJs(code, globals = {}) {
   const exports = {};
   runInNewContext(code, { exports, ...globals });
@@ -47,7 +41,7 @@ const component =
   'export function Panel(props: { name: string }) { return <p>{props.name}</p>; }';
 
 test('erases TypeScript syntax and keeps ESM exports for BFF consumers', async () => {
-  const { code, map } = compile(
+  const { code, map } = transformSync(
     'type Value = { count: number }; export const value: Value = { count: 7 };',
     { filename: 'handler.ts' },
   );
@@ -60,7 +54,7 @@ test('erases TypeScript syntax and keeps ESM exports for BFF consumers', async (
 
 test('lowers TSX and registers the exported component only in refresh builds', () => {
   for (const development of [false, true]) {
-    const { code } = compile(component, {
+    const { code } = transformSync(component, {
       filename: 'Panel.tsx',
       transformer: {
         module: 'commonjs',
@@ -88,7 +82,7 @@ test('lowers TSX and registers the exported component only in refresh builds', (
 });
 
 test('applies legacy decorators using real SWC helpers in CommonJS output', () => {
-  const { code } = compile(
+  const { code } = transformSync(
     'function mark(target: any) { target.marked = 7; } @mark export class Subject {}',
     {
       filename: 'subject.ts',
@@ -103,12 +97,12 @@ test('lowers nullish syntax for Chrome 70 and returns a usable structured source
   const source =
     '\nexport const read = (input?: { value: number }) => input?.value ?? 4;';
   const options = { filename: 'input.ts', sourceMap: true };
-  const { code, map } = compile(source, {
+  const { code, map } = transformSync(source, {
     ...options,
     transformer: { target: { chrome: '70' }, module: 'commonjs' },
   });
   assert.doesNotMatch(code, /\?\.|\?\?/);
-  assert.match(compile(source, options).code, /\?\..*\?\?/);
+  assert.match(transformSync(source, options).code, /\?\..*\?\?/);
   const { read } = evaluateCommonJs(code);
   assert.equal(read(undefined), 4);
   assert.equal(read({ value: 0 }), 0);
@@ -124,15 +118,20 @@ test('lowers nullish syntax for Chrome 70 and returns a usable structured source
   assert.equal(origin.originalLine, 1);
 });
 
-test('returns syntax errors as diagnostics and does not emit code', () => {
-  const { code, diagnostics } = transformSync('export const broken: = ;', {
-    filename: 'bad.ts',
-  });
-  assert.equal(code, '');
-  assert.ok(
-    diagnostics.some(
-      ({ severity, start, end }) => severity === 'error' && end > start,
-    ),
+test('rejects invalid TypeScript with the filename and diagnostic span', () => {
+  assert.throws(
+    () => transformSync('export const broken: = ;', { filename: 'bad.ts' }),
+    error => {
+      assert(error instanceof SyntaxError);
+      assert.match(error.message, /bad\.ts:1:22/u);
+      assert.ok(
+        error.diagnostics.some(
+          ({ severity, start, end }) =>
+            severity === 'error' && start === 21 && end === 22,
+        ),
+      );
+      return true;
+    },
   );
 });
 
@@ -148,7 +147,7 @@ test('does not accept the existing loadable-components WASM plugin configuration
       },
     ],
   ];
-  assert.ok(compile(source, options).code);
+  assert.ok(transformSync(source, options).code);
   assert.throws(
     () =>
       transformSync(source, {
@@ -169,7 +168,7 @@ test('does not accept the existing loadable-components WASM plugin configuration
 
 test('does not accept the existing Rspack React Compiler configuration', () => {
   const options = { filename: 'Panel.tsx' };
-  assert.ok(compile(component, options).code);
+  assert.ok(transformSync(component, options).code);
   assert.throws(
     () =>
       transformSync(component, {

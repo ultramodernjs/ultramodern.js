@@ -94,7 +94,7 @@ function provisionApiDependencies(workspaceDir: string, scope: string) {
   for (const [name, target] of [
     ['effect', path.dirname(ultraciteRequire.resolve('effect/package.json'))],
     [
-      '@typescript/native',
+      'typescript',
       fs.realpathSync(path.join(packageRoot, 'node_modules/typescript')),
     ],
     ['@modern-js/code-tools', path.resolve(packageRoot, '../code-tools')],

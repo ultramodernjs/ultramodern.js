@@ -50,7 +50,7 @@ function context(workDirectory) {
     path.relative(workDirectory, toolchain.storeDirectory).startsWith('..'),
     'Package store must be outside qualification scratch',
   );
-  assert.equal(process.versions.node, '26.13.1');
+  assert.equal(process.versions.node, '26.15.1');
   return { toolchain, workDirectory };
 }
 function peerEvidence(result) {

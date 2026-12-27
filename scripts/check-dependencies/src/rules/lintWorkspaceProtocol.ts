@@ -1,5 +1,4 @@
-import chalk from 'chalk';
-import logger from 'consola';
+import { styleText } from 'node:util';
 import type { PackageJSON } from '..';
 import { formatPath } from '../utils';
 
@@ -48,8 +47,8 @@ export function lintWorkspaceProtocol(packageJSONs: PackageJSON[]) {
 
       if (incorrectKeys.length) {
         failed = true;
-        const name = chalk.yellow('Lint "devDependencies" failed.');
-        logger.error(`${name}  ${formatPath(path)}
+        const name = styleText('yellow', 'Lint "devDependencies" failed.');
+        console.error(`${name}  ${formatPath(path)}
 The following dependencies should using "workspace:*" rather than "workspace:^a.b.c":
  - ${incorrectKeys.join('\n - ')}`);
       }

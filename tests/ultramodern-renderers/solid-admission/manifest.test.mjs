@@ -14,7 +14,7 @@ function currentManifest() {
   return {
     schemaVersion: 1,
     renderer: 'solid',
-    compilerVersion: '2.0.4',
+    compilerVersion: '2.0.5',
     rendererIdentity: { ...identity },
     modules: {
       _base: '/',

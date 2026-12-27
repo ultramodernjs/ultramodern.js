@@ -15,7 +15,6 @@
     "@modern-js/plugin-bff": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/server-runtime": "workspace:*",
-    "koa": "3.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsconfig-paths": "4.2.0",
@@ -23,8 +22,6 @@
   },
   "devDependencies": {
     "@modern-js/app-tools": "workspace:*",
-    "@types/jest": "^30.0.0",
-    "@types/koa": "3.0.6",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

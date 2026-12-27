@@ -11,14 +11,14 @@ const nativePackages = [
   '@solidjs/signals',
   '@solidjs/compiler',
 ];
-const solidVersion = '2.0.5';
+const solidVersion = '2.0.6';
 const installedTuple = Object.freeze({
   ...Object.fromEntries(nativePackages.map(name => [name, solidVersion])),
-  '@solidjs/compiler': '2.0.4',
+  '@solidjs/compiler': '2.0.5',
   '@babel/core': '8.1.9',
   typescript: '7.1.2',
-  seroval: '1.9.4',
-  'seroval-plugins': '1.9.1',
+  seroval: '1.9.11',
+  'seroval-plugins': '1.9.4',
 });
 
 /** Only the completed original strict-build/browser proof may supply this row. */
@@ -33,7 +33,7 @@ export function verifyGeneratedSolidResult(result, binding) {
   assert.deepEqual(
     result.tuple,
     installedTuple,
-    'The generated consumer must use the actual stable Solid 2.0.5 tuple',
+    'The generated consumer must use the actual stable Solid 2.0.6 tuple',
   );
   const types = result.types;
   assert(Array.isArray(types?.entries) && types.entries.length > 0);

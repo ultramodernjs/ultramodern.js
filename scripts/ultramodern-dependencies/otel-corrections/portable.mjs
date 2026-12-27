@@ -38,7 +38,7 @@ export async function qualifyOtel({
     path.isAbsolute(workDirectory) && !fs.existsSync(workDirectory),
     'fresh absolute owning workspace required',
   );
-  assert.equal(process.versions.node, '26.13.1');
+  assert.equal(process.versions.node, '26.15.1');
   fs.mkdirSync(workDirectory);
   const env = {
     ...buildEnvironment(),

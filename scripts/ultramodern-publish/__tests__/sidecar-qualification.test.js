@@ -381,10 +381,10 @@ test('parser npm installation protects stock transitive Braces with the generato
               'fast-glob': '3.3.3',
               'find-workspaces': '0.3.1',
               '@rsbuild/plugin-source-build': '1.0.7',
-              ultracite: '8.3.2',
-              oxlint: '1.97.0',
-              oxfmt: '0.82.0',
-              typescript: '7.0.2',
+              ultracite: '8.4.2',
+              oxlint: '1.99.0',
+              oxfmt: '0.84.0',
+              typescript: '7.1.2',
             });
             throw inspected;
           },

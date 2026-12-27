@@ -6,7 +6,10 @@ import semver from 'semver';
 import createManifest from '../../../packages/toolkit/ultramodern-create/package.json' with {
   type: 'json',
 };
-import { RSLIB_CORE_VERSION } from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
+import {
+  EFFECT_VERSION,
+  RSLIB_CORE_VERSION,
+} from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
 import { packFiles } from '../../ultramodern-artifacts/reconstruct.mjs';
 import {
   admittedDescriptor,
@@ -20,6 +23,39 @@ import { authSupportDescriptor } from '../lib/support-artifact-inputs.mjs';
 import { assertReleaseSupportOwners } from '../lib/support-release-admission.mjs';
 
 const dts = 'rsbuild-plugin-dts';
+
+test('only exact native registry releases leave the shipped support cohort', () => {
+  for (const [name, version] of Object.entries({
+    '@effect/opentelemetry': EFFECT_VERSION,
+    '@rstest/core': '1.0.0',
+    'ioredis-mock': '9.0.0',
+    '@types/ioredis-mock': '8.2.9',
+  })) {
+    const owner = {
+      name: '@modern-js/native-owner',
+      devDependencies: { [name]: version },
+      peerDependencies: { [name]: version },
+    };
+    assert.equal(assertReleaseSupportOwners([owner]), undefined);
+    const shipped = admittedDescriptor.packages[name];
+    assert(Object.isFrozen(shipped));
+    assert.notEqual(shipped.version, version);
+    for (const request of [
+      '99.0.0',
+      `^${version}`,
+      `npm:${name}@${version}`,
+      shipped.request,
+    ]) {
+      assert.throws(
+        () =>
+          assertReleaseSupportOwners([
+            { ...owner, peerDependencies: { [name]: request } },
+          ]),
+        /support descriptor required/,
+      );
+    }
+  }
+});
 
 test('the actual release source cohort admits its shipped owners before package preparation', () => {
   const { packages } = collectModernPackages({
@@ -51,7 +87,7 @@ test('the actual release source cohort admits its shipped owners before package 
 
 test('release consumers admit the shipped descriptor, not the next producer version', () => {
   assert.equal(supportProtocol.cohort[dts], '1.0.7');
-  assert.equal(nextProducer.cohort[dts], '1.1.3');
+  assert.equal(nextProducer.cohort[dts], '1.1.4');
   assert.deepEqual(
     admittedDescriptor,
     createManifest.ultramodern.supportArtifacts,
@@ -71,7 +107,7 @@ test('release consumers admit the shipped descriptor, not the next producer vers
       assertReleaseSupportOwners([
         {
           ...peer,
-          peerDependencies: { [dts]: '1.1.3' },
+          peerDependencies: { [dts]: nextProducer.cohort[dts] },
         },
       ]),
     /wrong framework peer/,
@@ -102,7 +138,7 @@ test('admitted reconstruction uses the exact owned shipped patch and provenance'
 
 for (const [label, mutate] of Object.entries({
   'next version': descriptor => {
-    descriptor.packages[dts].version = '1.1.3';
+    descriptor.packages[dts].version = nextProducer.cohort[dts];
   },
   'unknown package': descriptor => {
     descriptor.packages.unknown = descriptor.packages[dts];
@@ -152,5 +188,5 @@ test('consumer archive inspection rejects the next producer version', () => {
     inspectSupportTarball(bytes('1.0.7')).packageJson.version,
     '1.0.7',
   );
-  assert.throws(() => inspectSupportTarball(bytes('1.1.3')));
+  assert.throws(() => inspectSupportTarball(bytes(nextProducer.cohort[dts])));
 });

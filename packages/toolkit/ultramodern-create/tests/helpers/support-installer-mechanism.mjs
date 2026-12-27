@@ -27,7 +27,7 @@ export async function proveSupportInstallerMechanism(
       'peer-host',
     ].includes(requestMode),
   );
-  assert.equal(process.versions.node, '26.13.1');
+  assert.equal(process.versions.node, '26.15.1');
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), 'support-installer-mechanism-'),
   );

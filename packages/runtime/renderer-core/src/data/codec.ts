@@ -1,7 +1,7 @@
 import { fromJSON, toJSON } from 'seroval';
 import { validateSerializedData } from './tree';
 
-export const DATA_CODEC = 'seroval-json@1.9.4' as const;
+export const DATA_CODEC = 'seroval-json@1.9.11' as const;
 export const MAX_DATA_BYTES = 1024 * 1024;
 const MAX_DEPTH = 100;
 const MAX_NODES = 20_000;
@@ -74,8 +74,8 @@ export function assertPublicData(
         );
       }
       // Serialization enumerates a plain object's own keys, so a hidden
-      // property would vanish on the client. Arrays are written by index, and
-      // native containers reject own properties below.
+      // property would vanish on the client. The public protocol allows only
+      // array indices and rejects custom properties on native containers.
       if (
         !descriptor.enumerable &&
         (prototype === Object.prototype || prototype === null)

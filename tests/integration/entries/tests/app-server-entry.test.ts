@@ -1,5 +1,4 @@
 import dns from 'node:dns';
-import axios from 'axios';
 import path from 'path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
@@ -52,15 +51,15 @@ describe('app-server', () => {
     expect(targetText?.trim()).toEqual('About');
   });
   test('main ssr', async () => {
-    const response = await axios.get(`http://localhost:${appPort}`);
-
-    const body = response.data;
+    const response = await fetch(`http://localhost:${appPort}`);
+    const body = await response.text();
+    expect(response.ok).toBe(true);
     expect(body).toMatch(/Index/);
   });
   test('about ssr', async () => {
-    const response = await axios.get(`http://localhost:${appPort}/about`);
-
-    const body = response.data;
+    const response = await fetch(`http://localhost:${appPort}/about`);
+    const body = await response.text();
+    expect(response.ok).toBe(true);
     expect(body).toMatch(/About/);
   });
 });

@@ -82,21 +82,17 @@
     "@modern-js/runtime-utils": "workspace:*",
     "@modern-js/utils": "workspace:*",
     "@swc/helpers": "^0.5.24",
-    "@web-std/fetch": "^4.2.1",
-    "@web-std/file": "^3.0.3",
-    "@web-std/stream": "^1.0.3",
     "cloneable-readable": "^3.0.0",
     "flatted": "^3.6.1",
-    "hono": "^5.0.3",
+    "hono": "^5.0.6",
     "ts-deepmerge": "8.0.0"
   },
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
     "@modern-js/types": "workspace:*",
-    "@rslib/core": "1.1.3",
+    "@rslib/core": "1.1.4",
     "@scripts/rstest-config": "workspace:*",
     "@types/cloneable-readable": "^2.0.3",
-    "@types/merge-deep": "^3.0.3",
     "@types/node": "^26.6.12",
     "http-proxy-middleware": "^4.2.2",
     "typescript": "7.1.2"

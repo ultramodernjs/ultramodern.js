@@ -26,7 +26,7 @@ import { createSolidConsumerObserver } from './generated-observer.mjs';
 import { createRequestDiagnostics } from './generated-request-diagnostics.mjs';
 import { createAdmissionProcessScope } from './processes.mjs';
 
-const target = name => (name === '@solidjs/compiler' ? '2.0.4' : '2.0.5');
+const target = name => (name === '@solidjs/compiler' ? '2.0.5' : '2.0.6');
 const sourceExtensions = /\.[cm]?tsx?$/u;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -290,7 +290,7 @@ async function installedTuple(appRoot, cohort) {
         if (manifest?.name === name.split('/')[0]) {
           assert.equal(
             manifest.version,
-            name === 'seroval' ? '1.9.4' : '1.9.1',
+            name === 'seroval' ? '1.9.11' : '1.9.4',
             `Solid native serializer drift: ${name}`,
           );
           tuple[manifest.name] = manifest.version;
@@ -548,12 +548,12 @@ export async function checkGeneratedSolidBrowser({
       'Solid hydration replaced exact server nodes',
     );
     traffic.phase('action');
-    await page.locator('input[name="name"]').fill('Solid 2.0.5 acceptance');
+    await page.locator('input[name="name"]').fill('Solid 2.0.6 acceptance');
     await page.locator('[data-testid="native-submit"]').click();
     await page.waitForFunction(() =>
       document
         .querySelector('[data-testid="native-action-value"]')
-        ?.textContent.includes('Solid 2.0.5 acceptance'),
+        ?.textContent.includes('Solid 2.0.6 acceptance'),
     );
     const requests = documentRequests.length;
     traffic.phase('about navigation');

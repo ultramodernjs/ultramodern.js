@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -107,23 +106,11 @@ test('repository MF source pins, installed identities and patch selectors use th
   }
 });
 
-test('pnpm preserves the corrected generator dependency identity', () => {
-  const { hooks } = createRequire(import.meta.url)(
-    path.join(repoRoot, '.pnpmfile.cjs'),
+test('the generator pins the corrected federation integration directly', () => {
+  assert.equal(
+    ULTRAMODERN_PACKAGE_PINS.appDependencies['@module-federation/modern-js-v3'],
+    'npm:@bleedingdev/mf-modern-js-v3@2.9.6',
   );
-  const alias =
-    ULTRAMODERN_PACKAGE_PINS.appDependencies['@module-federation/modern-js-v3'];
-  assert.equal(alias, 'npm:@bleedingdev/mf-modern-js-v3@2.9.6');
-  for (const name of ['@modern-js/ultramodern-create', '@fixture/consumer']) {
-    const resolved = hooks.readPackage({
-      name,
-      dependencies: { '@module-federation/modern-js-v3': alias },
-    });
-    assert.equal(
-      resolved.dependencies['@module-federation/modern-js-v3'],
-      alias,
-    );
-  }
 });
 
 // Framework packages ship their source edges unchanged, so the graph the

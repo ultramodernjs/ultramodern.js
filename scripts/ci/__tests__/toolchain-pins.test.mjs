@@ -9,9 +9,17 @@ const root = new URL('../../../', import.meta.url);
 const miseVersion = '2026.11.8';
 const mise = fs.readFileSync(new URL('.mise.toml', root), 'utf8');
 const node = /^node\s*=\s*"(\d+\.\d+\.\d+)"$/mu.exec(mise)?.[1];
+const pnpm = /^pnpm\s*=\s*"(\d+\.\d+\.\d+)"$/mu.exec(mise)?.[1];
+assert(pnpm, 'Root mise configuration must pin an exact stable pnpm version');
 assert(node, 'Root mise configuration must pin an exact stable Node version');
 
-test('local Node selectors and the runtime boundary agree', () => {
+test('local tool selectors, package manager and engine floors agree', () => {
+  const manifest = JSON.parse(
+    fs.readFileSync(new URL('package.json', root), 'utf8'),
+  );
+  assert.equal(manifest.packageManager, `pnpm@${pnpm}`);
+  assert.equal(manifest.engines.pnpm, `>=${pnpm}`);
+  assert.equal(manifest.engines.node, `>=${node}`);
   assert.equal(fs.readFileSync(new URL('.nvmrc', root), 'utf8').trim(), node);
   assert.equal(MINIMUM_NODE_VERSION, node);
 });

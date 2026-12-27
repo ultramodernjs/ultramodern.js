@@ -9,6 +9,12 @@ const manifest = JSON.parse(
 );
 const nativeArtifacts = manifest.ultramodern.nativeArtifacts.packages;
 
+test('generated applications use the renderer serialization dependencies', () => {
+  for (const name of ['seroval', 'seroval-plugins']) {
+    assert.equal(octaneProfile.dependencies[name], manifest.dependencies[name]);
+  }
+});
+
 test('generated applications install the native archives the renderer admits', () => {
   const { compiler, hydration, router } = octaneProfile;
   for (const [name, version] of [

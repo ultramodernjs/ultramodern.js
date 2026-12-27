@@ -35,8 +35,8 @@ test('rejects legacy and malformed Node runtimes with an actionable error', () =
 });
 
 test('supports the exact current Node pin and newer stable runtimes', () => {
-  assert.equal(MINIMUM_NODE_VERSION, '26.13.1');
-  for (const version of ['26.13.1', '26.13.2', '26.14.0', '27.0.0'])
+  assert.equal(MINIMUM_NODE_VERSION, '26.15.1');
+  for (const version of ['26.15.1', '26.15.2', '26.16.0', '27.0.0'])
     assert.equal(assertSupportedNodeVersion(version), version);
 });
 

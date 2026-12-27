@@ -1,5 +1,4 @@
-import chalk from 'chalk';
-import logger from 'consola';
+import { styleText } from 'node:util';
 import type { PackageJSON } from '..';
 
 function getWorkspaceDeps(content: PackageJSON['content']) {
@@ -69,10 +68,11 @@ export function noCyclicWorkspaceDependencies(packageJSONs: PackageJSON[]) {
 
   if (cyclicPackages.length) {
     failed = true;
-    const name = chalk.yellow(
+    const name = styleText(
+      'yellow',
       'Lint "no-cyclic-workspace-dependencies" failed.',
     );
-    logger.error(`${name}
+    console.error(`${name}
 Find cyclic workspace dependencies in following packages:
  - ${cyclicPackages.join('\n - ')}`);
   }

@@ -3,8 +3,6 @@
   "name": "entries-integration",
   "version": "2.66.0",
   "dependencies": {
-    "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.12",
-    "axios": "^1.22.0"
+    "@types/node": "^26.6.12"
   }
 }
