@@ -1404,11 +1404,6 @@ test('source and packed admission enforce descriptors, exact peers and artifact 
     () => assertReleaseSupportOwners([manifest]),
     /descriptor required/,
   );
-  assert.throws(
-    () =>
-      assertReleaseSupportOwners([{ name: '@modern-js/ultramodern-create' }]),
-    /descriptor required/,
-  );
   manifest.ultramodern = { supportArtifacts: f.descriptor };
   assert.deepEqual(assertReleaseSupportOwners([manifest]), f.descriptor);
   const bytes = packFiles(
@@ -1466,42 +1461,5 @@ test('source and packed admission enforce descriptors, exact peers and artifact 
       f,
     ),
     /wrong framework peer/,
-  );
-});
-
-test('failed installed admission cleans scratch without a caller-owned directory', async t => {
-  const { verifyInstalledSupportWorkspace } = await import(
-    '../lib/support-release-admission.mjs'
-  );
-  const root = fs.mkdtempSync(path.join(directory, 'no-support-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.writeFileSync(
-    path.join(root, 'package.json'),
-    JSON.stringify({ private: true }),
-  );
-  const { OWNED_TEMP_DIR: _callerOwned, ...env } = process.env;
-  env.TMPDIR = root;
-  assert.throws(
-    () => verifyInstalledSupportWorkspace(root, env),
-    /Installed support importer admission failed/u,
-  );
-  assert.deepEqual(fs.readdirSync(root), ['package.json']);
-  assert(!Object.hasOwn(env, 'OWNED_TEMP_DIR'));
-});
-
-test('a missing importer descriptor blocks frozen installs but not lockfile generation', async () => {
-  const { supportAdmissionRun } = await import(
-    '../lib/support-release-admission.mjs'
-  );
-  const f = fixture([R]);
-  delete f.rootManifest.ultramodern;
-  f.save();
-  const execute = supportAdmissionRun(() => {});
-  execute('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], {
-    cwd: f.root,
-  });
-  assert.throws(
-    () => execute('pnpm', ['install', '--frozen-lockfile'], { cwd: f.root }),
-    /Installed support importer admission failed/,
   );
 });

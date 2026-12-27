@@ -533,23 +533,39 @@ export async function packedMfCohortProbeMain(sdkProbe) {
       `(${broker.slice(start, broker.indexOf('\n}\n', start) + 2)})`,
     );
     const rpc = fs.readFileSync(file('expose-rpc-'), 'utf8');
+    const executables = [
+      String.raw`C:\Program Files\Effect & TypeScript\tsc.exe`,
+      String.raw`\\compiler-server\Effect TS\tsc.exe`,
+    ];
+    const existsSync = filename => executables.includes(filename);
     const resolveCompilerCommand = vm.runInNewContext(
       `${rpc.slice(rpc.indexOf('const getPMFromUserAgent ='), rpc.indexOf('const compileTs ='))}\nresolveCompilerCommand;`,
       {
         path: path.win32,
         isAbsolute: path.win32.isAbsolute,
-        fs: { existsSync: () => true },
-        existsSync: () => true,
+        fs: { existsSync },
+        existsSync,
         process: { platform: 'win32', env: {} },
       },
     );
-    const compilerPath = String.raw`C:\Program Files\Effect & TypeScript\tsc.exe`;
-    const command = resolveCompilerCommand(
-      { compilerInstance: compilerPath },
-      String.raw`C:\App Root\tsconfig.json`,
+    const tsconfig = String.raw`C:\App Root\tsconfig.json`;
+    for (const compilerInstance of executables) {
+      const command = resolveCompilerCommand({ compilerInstance }, tsconfig);
+      assert.equal(command.executable, compilerInstance);
+      assert.equal(command.shell, false);
+      assert.deepEqual(Array.from(command.args), ['--project', tsconfig]);
+    }
+    const packageCommand = resolveCompilerCommand(
+      { compilerInstance: 'vue-tsc --emitDeclarationOnly' },
+      tsconfig,
     );
-    assert.equal(command.executable, compilerPath);
-    assert.equal(command.shell, false);
+    assert.equal(packageCommand.executable, 'npx');
+    assert.deepEqual(Array.from(packageCommand.args), [
+      'vue-tsc',
+      '--emitDeclarationOnly',
+      '--project',
+      tsconfig,
+    ]);
 
     const begin = rpc.indexOf('//#region src/server/createHttpServer.ts');
     const createHttpServer = vm.runInNewContext(
