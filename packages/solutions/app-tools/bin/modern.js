@@ -1,16 +1,5 @@
 #!/usr/bin/env node
-const nodeVersion = /^(\d+)\.(\d+)\.(\d+)$/.exec(process.versions.node);
-if (
-  !nodeVersion ||
-  +nodeVersion[1] < 26 ||
-  (+nodeVersion[1] === 26 &&
-    (+nodeVersion[2] < 13 || (+nodeVersion[2] === 13 && +nodeVersion[3] < 1)))
-) {
-  console.error(
-    `UltraModern.js requires Node.js >=26.15.1; detected v${process.versions.node}. Legacy Node runtimes and transpiler fallbacks are unsupported.`,
-  );
-  process.exit(1);
-}
+require('./check-node-version');
 const { INTERNAL_RUNTIME_PLUGINS } = require('@modern-js/utils');
 
 const { version } = require('../package.json');

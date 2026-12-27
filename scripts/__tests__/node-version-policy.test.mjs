@@ -20,7 +20,8 @@ test('rejects legacy and malformed Node runtimes with an actionable error', () =
     '22.23.2',
     '26.6.99',
     '26.12.0',
-    '26.13.0',
+    '26.13.1',
+    '26.15.0',
     'unknown',
   ]) {
     assert.throws(
@@ -47,7 +48,7 @@ test('app-tools rejects unsupported Node before loading dependencies', () => {
       'packages/solutions/app-tools/bin',
       bin,
     );
-    for (const version of ['22.23.2', '26.12.0', '26.13.0', 'bogus']) {
+    for (const version of ['22.23.2', '26.13.1', '26.15.0', 'bogus']) {
       const result = spawnSync(
         process.execPath,
         [

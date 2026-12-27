@@ -22,6 +22,13 @@ test('local tool selectors, package manager and engine floors agree', () => {
   assert.equal(manifest.engines.node, `>=${node}`);
   assert.equal(fs.readFileSync(new URL('.nvmrc', root), 'utf8').trim(), node);
   assert.equal(MINIMUM_NODE_VERSION, node);
+  const cli = JSON.parse(
+    fs.readFileSync(
+      new URL('packages/solutions/app-tools/package.json', root),
+      'utf8',
+    ),
+  );
+  assert.equal(cli.engines.node, manifest.engines.node);
 });
 
 for (const directory of ['.github/workflows', '.depot/workflows'])
