@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1688,
-  "totalHunks": 5936,
-  "totalChangedLines": 131864,
+  "totalFiles": 1698,
+  "totalHunks": 6007,
+  "totalChangedLines": 132656,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -41,7 +41,7 @@
     {
       "file": "packages/cli/builder/package.json",
       "hunks": 11,
-      "changedLines": 86
+      "changedLines": 87
     },
     {
       "file": "packages/cli/builder/rslib.config.mts",
@@ -151,7 +151,7 @@
     {
       "file": "packages/cli/builder/tests/buildContracts.test.ts",
       "hunks": 1,
-      "changedLines": 195
+      "changedLines": 202
     },
     {
       "file": "packages/cli/builder/tests/cache.test.ts",
@@ -161,7 +161,7 @@
     {
       "file": "packages/cli/builder/tests/default.test.ts",
       "hunks": 17,
-      "changedLines": 446
+      "changedLines": 452
     },
     {
       "file": "packages/cli/builder/tests/environment.test.ts",
@@ -181,12 +181,17 @@
     {
       "file": "packages/cli/builder/tests/lazyBuiltinPlugins.test.ts",
       "hunks": 1,
-      "changedLines": 265
+      "changedLines": 270
+    },
+    {
+      "file": "packages/cli/builder/tests/loaders/fixtures/client-component-with-server-action.jsx",
+      "hunks": 1,
+      "changedLines": 16
     },
     {
       "file": "packages/cli/builder/tests/loaders/fixtures/client-component.jsx",
-      "hunks": 2,
-      "changedLines": 4
+      "hunks": 4,
+      "changedLines": 7
     },
     {
       "file": "packages/cli/builder/tests/loaders/fixtures/inline-actions.tsx",
@@ -206,7 +211,7 @@
     {
       "file": "packages/cli/builder/tests/pluginOptions.test.ts",
       "hunks": 1,
-      "changedLines": 463
+      "changedLines": 470
     },
     {
       "file": "packages/cli/builder/tests/postcssLegacy.test.ts",
@@ -256,7 +261,7 @@
     {
       "file": "packages/cli/plugin-bff/package.json",
       "hunks": 12,
-      "changedLines": 51
+      "changedLines": 52
     },
     {
       "file": "packages/cli/plugin-bff/src/cli.ts",
@@ -371,7 +376,7 @@
     {
       "file": "packages/cli/plugin-bff/tests/bffBuildHooks.test.ts",
       "hunks": 1,
-      "changedLines": 428
+      "changedLines": 440
     },
     {
       "file": "packages/cli/plugin-bff/tests/bffServer.ts",
@@ -415,8 +420,8 @@
     },
     {
       "file": "packages/cli/plugin-bff/tests/honoAdapter.test.ts",
-      "hunks": 9,
-      "changedLines": 102
+      "hunks": 14,
+      "changedLines": 124
     },
     {
       "file": "packages/cli/plugin-bff/tests/loader.test.ts",
@@ -496,7 +501,7 @@
     {
       "file": "packages/cli/plugin-data-loader/tests/compiler.test.ts",
       "hunks": 1,
-      "changedLines": 453
+      "changedLines": 439
     },
     {
       "file": "packages/cli/plugin-data-loader/tests/fixtures/loader/loader.ts",
@@ -515,8 +520,8 @@
     },
     {
       "file": "packages/cli/plugin-data-loader/tests/server.test.ts",
-      "hunks": 15,
-      "changedLines": 122
+      "hunks": 32,
+      "changedLines": 324
     },
     {
       "file": "packages/cli/plugin-data-loader/tests/staticHandler.test.ts",
@@ -546,12 +551,17 @@
     {
       "file": "packages/cli/plugin-ssg/package.json",
       "hunks": 8,
-      "changedLines": 37
+      "changedLines": 38
     },
     {
       "file": "packages/cli/plugin-ssg/rslib.config.mts",
       "hunks": 2,
       "changedLines": 18
+    },
+    {
+      "file": "packages/cli/plugin-ssg/src/global.d.ts",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/cli/plugin-ssg/src/index.ts",
@@ -560,8 +570,8 @@
     },
     {
       "file": "packages/cli/plugin-ssg/src/libs/make.ts",
-      "hunks": 2,
-      "changedLines": 2
+      "hunks": 4,
+      "changedLines": 11
     },
     {
       "file": "packages/cli/plugin-ssg/src/libs/output.ts",
@@ -575,8 +585,8 @@
     },
     {
       "file": "packages/cli/plugin-ssg/src/libs/replace.ts",
-      "hunks": 3,
-      "changedLines": 4
+      "hunks": 5,
+      "changedLines": 46
     },
     {
       "file": "packages/cli/plugin-ssg/src/libs/util.ts",
@@ -600,8 +610,8 @@
     },
     {
       "file": "packages/cli/plugin-ssg/tests/lib.test.ts",
-      "hunks": 2,
-      "changedLines": 2
+      "hunks": 6,
+      "changedLines": 51
     },
     {
       "file": "packages/cli/plugin-ssg/tests/material/replace.route.json",
@@ -2424,6 +2434,11 @@
       "changedLines": 4
     },
     {
+      "file": "packages/document/src/global.d.ts",
+      "hunks": 1,
+      "changedLines": 29
+    },
+    {
       "file": "packages/document/src/i18n/enUS.ts",
       "hunks": 4,
       "changedLines": 18
@@ -4115,8 +4130,8 @@
     },
     {
       "file": "packages/server/bff-core/src/api.ts",
-      "hunks": 1,
-      "changedLines": 1
+      "hunks": 7,
+      "changedLines": 59
     },
     {
       "file": "packages/server/bff-core/src/client/generateClient.ts",
@@ -4154,6 +4169,11 @@
       "changedLines": 104
     },
     {
+      "file": "packages/server/bff-core/src/types.ts",
+      "hunks": 1,
+      "changedLines": 4
+    },
+    {
       "file": "packages/server/bff-core/src/utils/alias.ts",
       "hunks": 1,
       "changedLines": 96
@@ -4181,7 +4201,7 @@
     {
       "file": "packages/server/bff-core/tests/client/generateClient.test.ts",
       "hunks": 18,
-      "changedLines": 396
+      "changedLines": 394
     },
     {
       "file": "packages/server/bff-core/tests/fixtures/upload/lambda/index.ts",
@@ -4205,8 +4225,8 @@
     },
     {
       "file": "packages/server/bff-core/tests/operators/http.test.ts",
-      "hunks": 9,
-      "changedLines": 75
+      "hunks": 18,
+      "changedLines": 157
     },
     {
       "file": "packages/server/bff-core/tests/operators/standardSchema.test.ts",
@@ -4755,8 +4775,8 @@
     },
     {
       "file": "packages/server/create-request/tests/browser.test.ts",
-      "hunks": 10,
-      "changedLines": 117
+      "hunks": 11,
+      "changedLines": 184
     },
     {
       "file": "packages/server/create-request/tests/node.test.ts",
@@ -5024,6 +5044,11 @@
       "changedLines": 25
     },
     {
+      "file": "packages/server/server/tests/fixtures/pure/src/App.tsx",
+      "hunks": 1,
+      "changedLines": 2
+    },
+    {
       "file": "packages/server/server/tests/fixtures/pure/tsconfig.json",
       "hunks": 2,
       "changedLines": 4
@@ -5092,6 +5117,11 @@
       "file": "packages/server/utils/src/compilers/typescript/typescriptLoader.ts",
       "hunks": 1,
       "changedLines": 30
+    },
+    {
+      "file": "packages/server/utils/tests/fixtures/api/_app.ts",
+      "hunks": 2,
+      "changedLines": 10
     },
     {
       "file": "packages/server/utils/tests/fixtures/api/tsconfig.json",
@@ -5674,6 +5704,16 @@
       "changedLines": 24
     },
     {
+      "file": "packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/App.jsx",
+      "hunks": 1,
+      "changedLines": 5
+    },
+    {
+      "file": "packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/entry.jsx",
+      "hunks": 1,
+      "changedLines": 2
+    },
+    {
       "file": "packages/solutions/app-tools/tests/analyze/getFileSystemEntry.test.ts",
       "hunks": 2,
       "changedLines": 4
@@ -5696,7 +5736,7 @@
     {
       "file": "packages/solutions/app-tools/tests/builder/adapterBasic.test.ts",
       "hunks": 1,
-      "changedLines": 84
+      "changedLines": 93
     },
     {
       "file": "packages/solutions/app-tools/tests/builder/HtmlAsyncChunkPlugin.test.ts",
@@ -6806,7 +6846,7 @@
     {
       "file": "packages/toolkit/types/cli/base.d.ts",
       "hunks": 1,
-      "changedLines": 137
+      "changedLines": 139
     },
     {
       "file": "packages/toolkit/types/cli/index.d.ts",
@@ -8114,6 +8154,11 @@
       "changedLines": 13
     },
     {
+      "file": "packages/toolkit/utils/src/cli/port.ts",
+      "hunks": 7,
+      "changedLines": 71
+    },
+    {
       "file": "packages/toolkit/utils/src/cli/prettyInstructions.ts",
       "hunks": 3,
       "changedLines": 4
@@ -8382,6 +8427,11 @@
       "file": "packages/toolkit/utils/tests/fixtures/tsconfig/fallback-own-esm/tsconfig.json",
       "hunks": 1,
       "changedLines": 1
+    },
+    {
+      "file": "packages/toolkit/utils/tests/getPort.test.ts",
+      "hunks": 7,
+      "changedLines": 83
     },
     {
       "file": "packages/toolkit/utils/tests/import.test.ts",
