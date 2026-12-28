@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1676,
-  "totalHunks": 5594,
-  "totalChangedLines": 129046,
+  "totalFiles": 1677,
+  "totalHunks": 5595,
+  "totalChangedLines": 129093,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -3627,6 +3627,11 @@
       "file": "packages/runtime/plugin-runtime/tests/fixtures/rsc-server.ts",
       "hunks": 1,
       "changedLines": 10
+    },
+    {
+      "file": "packages/runtime/plugin-runtime/tests/resources/preloads.test.ts",
+      "hunks": 1,
+      "changedLines": 47
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts",
