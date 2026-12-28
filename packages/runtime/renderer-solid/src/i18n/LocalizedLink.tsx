@@ -42,9 +42,11 @@ export function LocalizedLink(props: LocalizedLinkProps): JSX.Element {
     props.to.startsWith('//') || URL.canParse(props.to);
   const canonicalTarget = () => ({
     to: props.to,
-    from: props.from,
+    ...(props.from === undefined ? {} : { from: props.from }),
     params: props.params,
-    unsafeRelative: props.unsafeRelative,
+    ...(props.unsafeRelative === undefined
+      ? {}
+      : { unsafeRelative: props.unsafeRelative }),
   });
   const pathname = Solid.createMemo(() => {
     if (externalTarget()) return props.to;
@@ -54,24 +56,26 @@ export function LocalizedLink(props: LocalizedLinkProps): JSX.Element {
     });
     return localizePath(target.pathname, targetLanguage(), {
       languages: [...context.languages],
-      localisedUrls: context.localisedUrls,
+      ...(context.localisedUrls === undefined
+        ? {}
+        : { localisedUrls: context.localisedUrls }),
     });
   });
 
   return (
     <Link<AnyRouter, string, string, string, string>
       {...options}
-      to={router.options.rewrite ? props.to : pathname()}
-      mask={
-        router.options.rewrite && !externalTarget()
-          ? {
+      to={router.options.rewrite !== undefined ? props.to : pathname()}
+      {...(router.options.rewrite !== undefined && !externalTarget()
+        ? {
+            mask: {
               to: pathname(),
               inheritSearch: true,
-              hash: props.hash,
-              state: props.state,
-            }
-          : undefined
-      }
+              ...(props.hash === undefined ? {} : { hash: props.hash }),
+              ...(props.state === undefined ? {} : { state: props.state }),
+            },
+          }
+        : {})}
       hreflang={
         targetLanguage() === context.language() ? undefined : targetLanguage()
       }

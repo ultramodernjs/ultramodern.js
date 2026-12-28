@@ -1,13 +1,19 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Http2ServerRequest, Http2ServerResponse } from 'node:http2';
 import path from 'node:path';
-import type { AppTools, CliPlugin, Rspack } from '@modern-js/app-tools';
+import { promisify } from 'node:util';
+import type {
+  AppTools,
+  AppToolsUserConfig,
+  CliPlugin,
+  Rspack,
+} from '@modern-js/app-tools';
 import {
   type PluginImageOptions as BuilderPluginImageOptions,
   pluginImage as builderPluginImage,
   type ExtendedIPXOptions,
 } from '@rsbuild-image/core';
-import type { createIPXNodeHandler } from 'ipx';
+import type { createIPXNodeHandler, IPXStorage } from 'ipx';
 
 export interface ImagePluginOptions
   extends Omit<BuilderPluginImageOptions, 'ipx'> {
@@ -29,38 +35,49 @@ export const imagePlugin = (
       const all = 'compilers' in compiler ? compiler.compilers : [compiler];
       web = all.find(item => item.name === 'web') ?? all[0];
     });
-    const output = <T>(method: 'stat' | 'readFile', id: string) =>
-      new Promise<T>((resolve, reject) => {
-        const outputFileSystem = web?.outputFileSystem;
-        const read = outputFileSystem?.[method] as
-          | ((file: string, done: (error?: unknown, value?: T) => void) => void)
-          | undefined;
-        if (!web || !read) return reject(new Error('No web compiler output'));
-        const file = path.resolve(web.outputPath, `.${path.sep}${id}`);
-        const inside = path.relative(web.outputPath, file);
-        if (
-          inside === '..' ||
-          inside.startsWith(`..${path.sep}`) ||
-          path.isAbsolute(inside)
-        ) {
-          return reject(new Error(`IPX source outside the dev output: ${id}`));
-        }
-        read.call(outputFileSystem, file, (error, value) =>
-          error ? reject(error) : resolve(value as T),
-        );
-      });
+    const output = (method: 'stat' | 'readFile', id: string) => {
+      const fs = web?.outputFileSystem;
+      if (web === undefined || typeof fs?.[method] !== 'function') {
+        throw new Error('No web compiler output');
+      }
+      const file = path.resolve(web.outputPath, `.${path.sep}${id}`);
+      const inside = path.relative(web.outputPath, file);
+      if (
+        inside === '..' ||
+        inside.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(inside)
+      ) {
+        throw new Error(`IPX source outside the dev output: ${id}`);
+      }
+      return { fs, file };
+    };
+    const storage: IPXStorage = {
+      name: '@modern-js/image:dev-output',
+      getMeta: id =>
+        Promise.resolve()
+          .then(() => {
+            const { fs, file } = output('stat', id);
+            return promisify(fs.stat.bind(fs))(file);
+          })
+          .then(stats => {
+            if (stats === undefined)
+              throw new Error(`Missing output stats: ${id}`);
+            return { mtime: stats.mtime };
+          }),
+      getData: id =>
+        Promise.resolve()
+          .then(() => {
+            const { fs, file } = output('readFile', id);
+            return promisify(fs.readFile.bind(fs))(file);
+          })
+          .then(data => (typeof data === 'string' ? Buffer.from(data) : data)),
+    };
     let handler: Promise<ReturnType<typeof createIPXNodeHandler>> | undefined;
     const serveIPX = () =>
       (handler ??= import('ipx').then(({ createIPX, createIPXNodeHandler }) =>
         createIPXNodeHandler(
           createIPX({
-            storage: {
-              name: '@modern-js/image:dev-output',
-              getMeta: async id => ({
-                mtime: (await output<{ mtime: Date }>('stat', id)).mtime,
-              }),
-              getData: id => output<Buffer>('readFile', id),
-            },
+            storage,
             ...ipxOptions,
           }),
         ),
@@ -76,7 +93,7 @@ export const imagePlugin = (
         setupMiddlewares: [
           middlewares => {
             middlewares.push((req, res, next) => {
-              if (!req.url?.startsWith(route)) return next();
+              if (req.url?.startsWith(route) !== true) return next();
               req.url = req.url.slice(route.length - 1);
               // srvx types an HTTP/1 or HTTP/2 handler; it serves either.
               serveIPX()
@@ -89,19 +106,18 @@ export const imagePlugin = (
                 .catch(next);
             });
           },
-        ],
+        ] satisfies NonNullable<AppToolsUserConfig['dev']>['setupMiddlewares'],
       },
       builderPlugins: [
         builderPluginImage({
           ...builderPluginOptions,
           // rsbuild-image would mount IPX with ipx 3; the dev server serves
           // ipx 4 itself. Builds still require a custom loader.
-          loader:
-            builderPluginOptions.loader ??
-            (api.getAppContext().command === 'dev'
-              ? require.resolve('@rsbuild-image/core/image-loader')
-              : undefined),
-        }) as any,
+          ...(builderPluginOptions.loader === undefined &&
+          api.getAppContext().command === 'dev'
+            ? { loader: require.resolve('@rsbuild-image/core/image-loader') }
+            : {}),
+        }),
       ],
     }));
   },

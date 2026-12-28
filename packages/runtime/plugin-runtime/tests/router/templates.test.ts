@@ -138,7 +138,7 @@ describe('fileSystemRoutes', () => {
       },
     ];
 
-    const generatedModule = await executeGeneratedModule(
+    const { routes: generatedRoutes } = await executeGeneratedModule(
       await fileSystemRoutes({
         metaName: 'modern-js',
         routes,
@@ -147,7 +147,7 @@ describe('fileSystemRoutes', () => {
       }),
     );
 
-    const [userRoute] = generatedModule.routes;
+    const [userRoute] = generatedRoutes;
     expect(userRoute).toMatchObject({
       path: '/user',
       exact: true,
@@ -161,12 +161,13 @@ describe('fileSystemRoutes', () => {
   });
 
   test('executes nested components, errors, loadings, and loaders', async () => {
-    const routes = [
+    const routes: NestedRouteForCli[] = [
       {
         path: '/',
         _component: '@_modern_js_src/routes/layout.tsx',
         id: 'layout',
-        type: 'nested' as const,
+        type: 'nested',
+        origin: 'file-system',
         children: [
           {
             path: 'user',
@@ -174,20 +175,23 @@ describe('fileSystemRoutes', () => {
             _component: '@_modern_js_src/routes/user/layout.tsx',
             loading: '@_modern_js_src/routes/loading.tsx',
             id: 'user/layout',
-            type: 'nested' as const,
+            type: 'nested',
+            origin: 'file-system',
             loader: '@_modern_js_src/routes/layout.loader.ts',
             children: [
               {
                 path: ':id',
                 id: 'user/[id]/layout',
-                type: 'nested' as const,
+                type: 'nested',
+                origin: 'file-system',
                 children: [
                   {
                     _component: '@_modern_js_src/routes/user/[id]/page.tsx',
                     index: true,
                     id: 'user/[id]/page',
                     loader: '@_modern_js_src/routes/user/[id]/page.tsx',
-                    type: 'nested' as const,
+                    type: 'nested',
+                    origin: 'file-system',
                   },
                 ],
               },
@@ -197,7 +201,7 @@ describe('fileSystemRoutes', () => {
       },
     ];
 
-    const generatedModule = await executeGeneratedModule(
+    const { routes: generatedRoutes } = await executeGeneratedModule(
       await fileSystemRoutes({
         metaName: 'modern-js',
         entryName: 'main',
@@ -206,7 +210,7 @@ describe('fileSystemRoutes', () => {
       }),
     );
 
-    const [rootRoute] = generatedModule.routes;
+    const [rootRoute] = generatedRoutes;
     const [userLayout] = rootRoute.children;
     const [userParamLayout] = userLayout.children;
     const [userPage] = userParamLayout.children;
@@ -232,7 +236,7 @@ describe('fileSystemRoutes', () => {
   });
 
   test('routes isolated server data through a generated RSC boundary', async () => {
-    const generatedModule = await executeGeneratedModule(
+    const { routes: generatedRoutes } = await executeGeneratedModule(
       await fileSystemRoutes({
         metaName: 'modern-js',
         entryName: 'main',
@@ -243,13 +247,15 @@ describe('fileSystemRoutes', () => {
           {
             path: '/',
             id: 'layout',
-            type: 'nested' as const,
+            type: 'nested',
+            origin: 'file-system',
             children: [
               {
                 data: '@_modern_js_src/routes/inventory/page.data.ts',
                 id: 'inventory/page',
                 path: 'inventory',
-                type: 'nested' as const,
+                type: 'nested',
+                origin: 'file-system',
               },
             ],
           },
@@ -258,31 +264,33 @@ describe('fileSystemRoutes', () => {
       }),
     );
 
-    const [rootRoute] = generatedModule.routes;
+    const [rootRoute] = generatedRoutes;
     const [inventoryRoute] = rootRoute.children;
     const resolvedLoader = inventoryRoute.loader();
     expect(resolvedLoader.moduleId).toBe('./__rsc_route_data__/loader_0.js');
   });
 
   test('executes synchronous route components for stream SSR when route chunks are disabled', async () => {
-    const routes = [
+    const routes: NestedRouteForCli[] = [
       {
         path: '/',
         _component: '@_modern_js_src/routes/layout.tsx',
         id: 'layout',
-        type: 'nested' as const,
+        type: 'nested',
+        origin: 'file-system',
         children: [
           {
             path: 'tractors',
             _component: '@_modern_js_src/routes/tractors/page.tsx',
             id: 'tractors/page',
-            type: 'nested' as const,
+            type: 'nested',
+            origin: 'file-system',
           },
         ],
       },
     ];
 
-    const generatedModule = await executeGeneratedModule(
+    const { routes: generatedRoutes } = await executeGeneratedModule(
       await fileSystemRoutes({
         metaName: 'modern-js',
         entryName: 'main',
@@ -293,7 +301,7 @@ describe('fileSystemRoutes', () => {
       }),
     );
 
-    const [rootRoute] = generatedModule.routes;
+    const [rootRoute] = generatedRoutes;
     const [tractorsRoute] = rootRoute.children;
     expect(tractorsRoute.component).toEqual({
       moduleId: '@_modern_js_src/routes/tractors/page.tsx',
@@ -302,24 +310,26 @@ describe('fileSystemRoutes', () => {
   });
 
   test('loads string-SSR route components through the loadable contract', async () => {
-    const routes = [
+    const routes: NestedRouteForCli[] = [
       {
         path: '/',
         _component: '@_modern_js_src/routes/layout.tsx',
         id: 'layout',
-        type: 'nested' as const,
+        type: 'nested',
+        origin: 'file-system',
         children: [
           {
             path: 'about',
             _component: '@_modern_js_src/routes/about/page.tsx',
             id: 'about/page',
-            type: 'nested' as const,
+            type: 'nested',
+            origin: 'file-system',
           },
         ],
       },
     ];
 
-    const generatedModule = await executeGeneratedModule(
+    const { routes: generatedRoutes } = await executeGeneratedModule(
       await fileSystemRoutes({
         metaName: 'modern-js',
         entryName: 'main',
@@ -330,7 +340,7 @@ describe('fileSystemRoutes', () => {
       }),
     );
 
-    const [rootRoute] = generatedModule.routes;
+    const [rootRoute] = generatedRoutes;
     const [aboutRoute] = rootRoute.children;
     expect(aboutRoute.component.kind).toBe('loadable');
     const aboutModule = await aboutRoute.component.loader();
@@ -365,7 +375,7 @@ describe('fileSystemRoutes', () => {
         "'use client'; export default function ClientPage() { return null; }",
       );
 
-      const generatedModule = await executeGeneratedModule(
+      const { routes: generatedRoutes } = await executeGeneratedModule(
         await fileSystemRoutes({
           metaName: 'modern-js',
           entryName: 'main',
@@ -379,19 +389,22 @@ describe('fileSystemRoutes', () => {
               _component: `${internalSrcAlias}/routes/layout`,
               id: 'layout',
               isRoot: true,
-              type: 'nested' as const,
+              type: 'nested',
+              origin: 'file-system',
               children: [
                 {
                   path: 'server',
                   _component: `${internalSrcAlias}/routes/server/page`,
                   id: 'server/page',
-                  type: 'nested' as const,
+                  type: 'nested',
+                  origin: 'file-system',
                 },
                 {
                   path: 'client',
                   _component: `${internalSrcAlias}/routes/client/page`,
                   id: 'client/page',
-                  type: 'nested' as const,
+                  type: 'nested',
+                  origin: 'file-system',
                 },
               ],
             },
@@ -399,7 +412,7 @@ describe('fileSystemRoutes', () => {
         }),
       );
 
-      const [rootRoute] = generatedModule.routes;
+      const [rootRoute] = generatedRoutes;
       const [serverRoute, clientRoute] = rootRoute.children;
       expect(rootRoute.component).toBeUndefined();
       expect(serverRoute.component).toBeUndefined();
@@ -427,7 +440,7 @@ describe('fileSystemRoutes', () => {
         path.join(srcDirectory, 'routes/layout.tsx'),
         "'use client'; export default function Layout() { return null; }",
       );
-      const generatedModule = await executeGeneratedModule(
+      const { routes: generatedRoutes } = await executeGeneratedModule(
         await fileSystemRoutes({
           metaName: 'modern-js',
           entryName: 'main',
@@ -441,13 +454,14 @@ describe('fileSystemRoutes', () => {
               _component: `${internalSrcAlias}/routes/layout`,
               id: 'layout',
               isRoot: true,
-              type: 'nested' as const,
+              type: 'nested',
+              origin: 'file-system',
             },
           ],
         }),
       );
 
-      const [rootRoute] = generatedModule.routes;
+      const [rootRoute] = generatedRoutes;
       expect(rootRoute.component).toEqual({
         moduleId: `${internalSrcAlias}/routes/layout`,
       });
@@ -513,7 +527,7 @@ describe('fileSystemRoutes', () => {
             metaName: 'modern-js',
             entryName: 'main',
             internalDirectory: '',
-            ssrMode,
+            ...(ssrMode === undefined ? {} : { ssrMode }),
             splitRouteChunks,
           };
           const code = await fileSystemRoutes({ ...options, routes });
@@ -540,29 +554,33 @@ describe('fileSystemRoutes', () => {
 
 describe('routesForServer', () => {
   test('executes generated nested server loader bindings', async () => {
-    const routesForServerLoaderMatches = [
+    const routesForServerLoaderMatches: NestedRouteForCli[] = [
       {
         path: '/',
         _component: '@_modern_js_src/routes/layout.tsx',
         id: 'layout',
-        type: 'nested' as const,
+        type: 'nested',
+        origin: 'file-system',
         children: [
           {
             path: 'user',
             id: 'user/layout',
-            type: 'nested' as const,
+            type: 'nested',
+            origin: 'file-system',
             loader: '@_modern_js_src/routes/layout.loader.ts',
             children: [
               {
                 path: ':id',
                 id: 'user/[id]/layout',
-                type: 'nested' as const,
+                type: 'nested',
+                origin: 'file-system',
                 children: [
                   {
                     id: 'user/[id]/page',
                     index: true,
                     loader: '@_modern_js_src/routes/user/[id]/page.loader.ts',
-                    type: 'nested' as const,
+                    type: 'nested',
+                    origin: 'file-system',
                   },
                 ],
               },
@@ -572,10 +590,10 @@ describe('routesForServer', () => {
       },
     ];
 
-    const generatedModule = await executeGeneratedModule(
+    const { routes: generatedRoutes } = await executeGeneratedModule(
       routesForServer({ routesForServerLoaderMatches }),
     );
-    const [rootRoute] = generatedModule.routes;
+    const [rootRoute] = generatedRoutes;
     const [userLayout] = rootRoute.children;
     const [userParamLayout] = userLayout.children;
     const [userPage] = userParamLayout.children;
@@ -617,9 +635,10 @@ describe('ssrLoaderCombinedModule', () => {
       throw new Error('expected an SSR loader module');
     }
 
-    const generatedModule = await executeGeneratedModule(code);
-    expect(generatedModule.runtimeLoader()).toBe('runtime-loader');
-    expect(generatedModule.routeServerLoader()).toBe('route-server');
+    const { runtimeLoader, routeServerLoader } =
+      await executeGeneratedModule(code);
+    expect(runtimeLoader()).toBe('runtime-loader');
+    expect(routeServerLoader()).toBe('route-server');
   });
 
   test('loads asynchronous runtime and route-server loader exports', async () => {
@@ -637,8 +656,8 @@ describe('ssrLoaderCombinedModule', () => {
       throw new Error('expected an async SSR loader module');
     }
 
-    const generatedModule = await executeGeneratedModule(code);
-    const loadedModules = await generatedModule.loadModules();
+    const { loadModules } = await executeGeneratedModule(code);
+    const loadedModules = await loadModules();
     expect(loadedModules.runtimeLoader()).toBe('runtime-loader');
     expect(loadedModules.routeServerLoader()).toBe('route-server');
   });
@@ -659,9 +678,10 @@ describe('ssrLoaderCombinedModule', () => {
       throw new Error('expected an SSR loader module');
     }
 
-    const generatedModule = await executeGeneratedModule(code);
-    expect(generatedModule.runtimeLoader()).toBe('runtime-loader');
-    expect(generatedModule.routeServerLoader).toBeUndefined();
+    const { runtimeLoader, routeServerLoader } =
+      await executeGeneratedModule(code);
+    expect(runtimeLoader()).toBe('runtime-loader');
+    expect(routeServerLoader).toBeUndefined();
   });
 
   test('loads only the asynchronous runtime loader for plugin-owned RSC routes', async () => {
@@ -680,8 +700,8 @@ describe('ssrLoaderCombinedModule', () => {
       throw new Error('expected an async SSR loader module');
     }
 
-    const generatedModule = await executeGeneratedModule(code);
-    const loadedModules = await generatedModule.loadModules();
+    const { loadModules } = await executeGeneratedModule(code);
+    const loadedModules = await loadModules();
     expect(loadedModules.runtimeLoader()).toBe('runtime-loader');
     expect(loadedModules.routeServerLoader).toBeUndefined();
   });

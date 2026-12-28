@@ -65,8 +65,8 @@ export const useLatestLanguageSync = <TTarget extends object>({
       binding.updateCallbacks({
         changeLanguage,
         commitLanguage,
-        readLanguage,
-        reportFailure,
+        ...(readLanguage === undefined ? {} : { readLanguage }),
+        ...(reportFailure === undefined ? {} : { reportFailure }),
       });
     },
     undefined,
@@ -75,7 +75,7 @@ export const useLatestLanguageSync = <TTarget extends object>({
 
   useEffect(
     () => {
-      if (!enabled || !target) {
+      if (!enabled || target === undefined) {
         return;
       }
       binding.activate(target);
@@ -87,7 +87,12 @@ export const useLatestLanguageSync = <TTarget extends object>({
 
   useEffect(
     () => {
-      if (!enabled || !target || !desiredLanguage) {
+      if (
+        !enabled ||
+        target === undefined ||
+        desiredLanguage === undefined ||
+        desiredLanguage === ''
+      ) {
         binding.clearRequest();
         return;
       }
@@ -101,8 +106,9 @@ export const useLatestLanguageSync = <TTarget extends object>({
     () => {
       if (
         !enabled ||
-        !target ||
-        !desiredLanguage ||
+        target === undefined ||
+        desiredLanguage === undefined ||
+        desiredLanguage === '' ||
         typeof window === 'undefined'
       ) {
         return;

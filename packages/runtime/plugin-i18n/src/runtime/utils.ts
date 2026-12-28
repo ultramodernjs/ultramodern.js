@@ -20,7 +20,7 @@ export const getPathname = (context: {
 
 export const getEntryPath = (): string => {
   const basename = getGlobalBasename();
-  if (basename) {
+  if (basename != null && basename !== '') {
     return basename === '/' ? '' : basename;
   }
   return '';
@@ -40,7 +40,7 @@ export const getLanguageFromPath = (
   const segments = pathname.split('/').filter(Boolean);
   const firstSegment = segments[0];
 
-  if (languages.includes(firstSegment)) {
+  if (firstSegment !== undefined && languages.includes(firstSegment)) {
     return firstSegment;
   }
 
@@ -62,13 +62,13 @@ export const buildLocalizedUrl = (
 ): string => {
   const { pathname, search, hash } = splitUrlTarget(target);
   const strategy = asI18nUrlStrategy(urlStrategy);
-  if (strategy) {
+  if (strategy != null) {
     return `${strategy.localizePathname(pathname, language, languages)}${search}${hash}`;
   }
   const segments = pathname.split('/').filter(Boolean);
   if (
-    segments[0] &&
-    languages.some(item => item.toLowerCase() === segments[0].toLowerCase())
+    segments[0] !== undefined &&
+    languages.some(item => item.toLowerCase() === segments[0]?.toLowerCase())
   ) {
     segments[0] = language;
   } else {
@@ -98,16 +98,16 @@ export const detectLanguageFromPath = (
   // If entryPath is empty and first segment is not a language,
   // it might be an entry path (e.g., /lang/en -> lang is entry, en is language)
   const segmentsToCheck =
-    !entryPath &&
+    entryPath === '' &&
     segments.length > 1 &&
-    segments[0] &&
+    segments[0] !== undefined &&
     !languages.includes(segments[0])
       ? segments.slice(1) // Skip the first segment (entry path) and check the second segment
       : segments;
 
   const firstSegment = segmentsToCheck[0];
 
-  if (firstSegment && languages.includes(firstSegment)) {
+  if (firstSegment != null && languages.includes(firstSegment)) {
     return { detected: true, language: firstSegment };
   }
 
@@ -129,17 +129,20 @@ export const shouldIgnoreRedirect = (
     return true;
   }
   if (
-    asI18nUrlStrategy(urlStrategy)?.shouldSkipRedirect?.(pathname, languages)
+    asI18nUrlStrategy(urlStrategy)?.shouldSkipRedirect?.(
+      pathname,
+      languages,
+    ) === true
   ) {
     return true;
   }
-  if (!ignoreRedirectRoutes) {
+  if (ignoreRedirectRoutes == null) {
     return false;
   }
   const segments = pathname.split('/').filter(Boolean);
   if (
-    segments[0] &&
-    languages.some(item => item.toLowerCase() === segments[0].toLowerCase())
+    segments[0] !== undefined &&
+    languages.some(item => item.toLowerCase() === segments[0]?.toLowerCase())
   ) {
     segments.shift();
   }

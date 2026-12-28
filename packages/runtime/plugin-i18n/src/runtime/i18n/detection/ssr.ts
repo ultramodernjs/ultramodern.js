@@ -2,17 +2,13 @@ import { isBrowser, type TRuntimeContext } from '@modern-js/runtime';
 import { getSupportedLanguage } from './language';
 
 export function exportServerLngToWindow(context: TRuntimeContext, lng: string) {
-  context.__i18nData__ = { lng };
+  context['__i18nData__'] = { lng };
 }
 
 export const getLanguageFromSSRData = (window: Window): string | undefined => {
   try {
     const ssrData = (window as any)._SSR_DATA;
-    // Check if SSR data exists and has valid structure
-    if (!ssrData || !ssrData.data || !ssrData.data.i18nData) {
-      return undefined;
-    }
-    const lng = ssrData.data.i18nData.lng;
+    const lng = ssrData?.data?.i18nData?.lng;
     // Return language only if it's a non-empty string
     return typeof lng === 'string' && lng.trim() !== '' ? lng : undefined;
   } catch (error) {
@@ -36,7 +32,7 @@ export const detectLanguageFromSSR = (
   try {
     const ssrLanguage = getLanguageFromSSRData(window);
     const supportedLanguage = getSupportedLanguage(ssrLanguage, languages);
-    if (supportedLanguage) {
+    if (supportedLanguage != null && supportedLanguage !== '') {
       return supportedLanguage;
     }
   } catch (error) {

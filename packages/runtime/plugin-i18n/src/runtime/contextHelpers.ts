@@ -28,7 +28,7 @@ export function getPathLanguage(
   languages: string[] | undefined,
   localePathRedirect: boolean | undefined,
 ): string | undefined {
-  if (!localePathRedirect || !pathname) {
+  if (localePathRedirect !== true || pathname == null || pathname === '') {
     return undefined;
   }
 
@@ -54,7 +54,7 @@ export async function changeI18nInstanceLanguage(
   i18nInstance: I18nRuntimeInstance,
   language: string,
 ): Promise<void> {
-  if (i18nInstance.setLang) {
+  if (i18nInstance.setLang != null) {
     await i18nInstance.setLang(language);
   } else {
     await i18nInstance.changeLanguage?.(language);
@@ -90,7 +90,7 @@ export async function changeModernI18nLanguage(
   } = options;
 
   try {
-    if (!newLang || typeof newLang !== 'string') {
+    if (typeof newLang !== 'string' || newLang === '') {
       throw new Error('Language must be non-empty string');
     }
 
@@ -98,11 +98,11 @@ export async function changeModernI18nLanguage(
     cacheI18nLanguage(i18nInstance, newLang);
 
     if (
-      localePathRedirect &&
+      localePathRedirect === true &&
       isBrowser() &&
       hasRouter &&
-      navigate &&
-      location
+      navigate != null &&
+      location != null
     ) {
       const currentPath = location.pathname;
       const entryPath = getEntryPath();
@@ -136,7 +136,7 @@ export async function changeModernI18nLanguage(
 
         await navigate(newUrl, { replace: true });
       }
-    } else if (localePathRedirect && isBrowser() && !hasRouter) {
+    } else if (localePathRedirect === true && isBrowser() && !hasRouter) {
       const currentPath = window.location.pathname;
       const entryPath = getEntryPath();
       const relativePath = currentPath.replace(entryPath, '');
@@ -172,7 +172,7 @@ export async function changeModernI18nLanguage(
       }
     }
 
-    if (updateLanguage) {
+    if (updateLanguage != null) {
       updateLanguage(newLang);
     }
   } catch (error) {
@@ -192,12 +192,12 @@ export function isI18nResourcesReady(
   i18nInstance: I18nRuntimeInstance,
   currentLanguage: string,
 ): boolean {
-  if (!i18nInstance?.isInitialized) {
+  if (i18nInstance?.isInitialized !== true) {
     return false;
   }
 
   const backend = i18nInstance?.services?.backend as SdkBackend | undefined;
-  if (backend && typeof backend.isLoading === 'function') {
+  if (backend != null && typeof backend.isLoading === 'function') {
     const loadingResources = backend.getLoadingResources();
     const isCurrentLanguageLoading = loadingResources.some(
       ({ language }) => language === currentLanguage,
@@ -208,12 +208,12 @@ export function isI18nResourcesReady(
   }
 
   const store = i18nInstance.store;
-  if (!store?.data) {
+  if (store?.data == null) {
     return false;
   }
 
   const langData = store.data[currentLanguage];
-  if (!langData || typeof langData !== 'object') {
+  if (langData == null || typeof langData !== 'object') {
     return false;
   }
 

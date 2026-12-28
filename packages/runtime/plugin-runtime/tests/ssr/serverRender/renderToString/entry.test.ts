@@ -1,5 +1,7 @@
 import vm from 'node:vm';
 import { RenderLevel } from '../../../../src/core/constants';
+import { getInitialContext } from '../../../../src/core/context';
+import { getMonitors } from '../../../../src/core/context/monitors';
 import { SSRDataCollector } from '../../../../src/core/server/string/ssrData';
 
 const createScripts = (options?: {
@@ -14,17 +16,27 @@ const createScripts = (options?: {
     cssChunk: '',
   };
 
+  const request = new Request('http://localhost/');
+  const monitors = getMonitors();
   const runtimeContext = {
+    ...getInitialContext(false),
     initialData: { name: 'modern.js' },
     __i18nData__: {},
-  } as any;
+  };
 
   const collector = new SSRDataCollector({
     runtimeContext,
-    request: new Request('http://localhost/'),
+    request,
     chunkSet,
     ssrContext: {
+      baseUrl: '/',
+      response: runtimeContext.requestContext.response,
+      loaderContext: new Map(),
+      htmlModifiers: [],
+      onError: rstest.fn(),
+      onTiming: monitors.timing,
       request: {
+        raw: request,
         params: {},
         query: {},
         pathname: '/',
@@ -37,13 +49,23 @@ const createScripts = (options?: {
           'x-internal-secret': 'hidden',
         },
       },
-      reporter: { sessionId: 'session-1' },
-    } as any,
-    ssrConfig: {
-      unsafeHeaders: options?.unsafeHeaders,
-    } as any,
-    nonce: options?.nonce,
-    useJsonScript: options?.useJsonScript,
+      reporter: {
+        sessionId: 'session-1',
+        init: rstest.fn(),
+        reportError: monitors.error,
+        reportInfo: monitors.info,
+        reportWarn: monitors.warn,
+        reportTiming: monitors.timing,
+      },
+    },
+    ssrConfig:
+      options?.unsafeHeaders === undefined
+        ? {}
+        : { unsafeHeaders: options.unsafeHeaders },
+    ...(options?.nonce === undefined ? {} : { nonce: options.nonce }),
+    ...(options?.useJsonScript === undefined
+      ? {}
+      : { useJsonScript: options.useJsonScript }),
   });
 
   collector.effect();
@@ -51,26 +73,26 @@ const createScripts = (options?: {
 };
 
 const parseScripts = (html: string) =>
-  [
-    ...html.matchAll(
-      /<script(?<attributes>[^>]*)>(?<body>[\s\S]*?)<\/script>/gu,
-    ),
-  ].map(match => ({
-    attributes: Object.fromEntries(
-      [
-        ...(match.groups?.attributes ?? '').matchAll(/([\w-]+)="([^"]*)"/gu),
-      ].map(attribute => [attribute[1], attribute[2]]),
-    ),
-    body: match.groups?.body ?? '',
-  }));
+  [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gu)].map(
+    ([, attributes = '', body = '']) => ({
+      attributes: Object.fromEntries(
+        [...attributes.matchAll(/([\w-]+)="([^"]*)"/gu)].map(
+          ([, key, value]) => [key, value],
+        ),
+      ),
+      body,
+    }),
+  );
 
 const executeScripts = (html: string) => {
-  const browser = {} as Record<string, any>;
+  const browser: Pick<Window, '_SSR_DATA'> = {};
   const context = vm.createContext({ window: browser });
   for (const script of parseScripts(html)) {
     vm.runInContext(script.body, context);
   }
-  return browser;
+  if (browser._SSR_DATA?.context === undefined)
+    throw new Error('Missing SSR data context');
+  return browser._SSR_DATA;
 };
 
 describe('SSR data script generation', () => {
@@ -99,7 +121,7 @@ describe('SSR data script generation', () => {
   ])('should inject an executable inline script $name', entry => {
     const html = createScripts(entry.options);
     expect(parseScripts(html)[0]?.attributes).toEqual(entry.attributes);
-    expect(executeScripts(html)._SSR_DATA).toMatchObject({
+    expect(executeScripts(html)).toMatchObject({
       data: { initialData: { name: 'modern.js' }, i18nData: {} },
       context: {
         request: {
@@ -119,8 +141,8 @@ describe('SSR data script generation', () => {
   it('should strip denylisted headers from serialized SSR payload', () => {
     const payload = executeScripts(
       createScripts({ unsafeHeaders: ['x-request-id'] }),
-    )._SSR_DATA;
-    expect(payload.context.request.headers).toEqual({
+    );
+    expect(payload.context?.request.headers).toEqual({
       'x-request-id': 'req-1',
     });
   });

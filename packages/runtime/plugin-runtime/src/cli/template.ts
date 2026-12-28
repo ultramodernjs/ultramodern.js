@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off processEnv:off strictBooleanExpressions:off unnecessaryArrowBlock:off
+// @effect-diagnostics nodeBuiltinImport:off processEnv:off unnecessaryArrowBlock:off
 import type { RuntimePluginConfig } from '@modern-js/app-tools';
 import { findExists, formatImportPath, JS_EXTENSIONS } from '@modern-js/utils';
 import path from 'path';
@@ -12,9 +12,9 @@ const genRenderStatement = ({
   mountId,
   isNestedRouter,
 }: {
-  enableRsc?: boolean;
-  mountId?: string;
-  isNestedRouter?: boolean;
+  enableRsc: boolean;
+  mountId: string;
+  isNestedRouter: boolean;
 }) => {
   if (enableRsc) {
     if (!isNestedRouter) {
@@ -42,10 +42,10 @@ const genRenderCode = ({
   internalSrcAlias: string;
   metaName: string;
   entry: string;
-  customEntry?: boolean;
-  mountId?: string;
-  enableRsc?: boolean;
-  isNestedRouter?: boolean;
+  customEntry: boolean;
+  mountId: string;
+  enableRsc: boolean;
+  isNestedRouter: boolean;
 }) => {
   if (customEntry) {
     return `import '${formatImportPath(
@@ -92,6 +92,7 @@ export const entryForCSRWithRSC = ({
   mountId?: string;
   isNestedRouter?: string;
 }) => {
+  const hasNestedRouter = Boolean(isNestedRouter);
   return `
   import '@${metaName}/runtime/registry/${entryName}';
   import { render } from '@${metaName}/runtime/browser';
@@ -125,7 +126,7 @@ export const entryForCSRWithRSC = ({
   };
 
   ${
-    process.env.MODERN_DISABLE_INJECT_RSC_DATA
+    (process.env['MODERN_DISABLE_INJECT_RSC_DATA'] ?? '') !== ''
       ? `
       const data = createFromFetch(
         fetch(location.pathname, {
@@ -145,7 +146,7 @@ export const entryForCSRWithRSC = ({
   const ModernRoot = createRoot();
 
   ${
-    isNestedRouter
+    hasNestedRouter
       ? `
       render(
         <ModernRoot rscPayload={data} decodeFlight={createFromReadableStream}>
@@ -171,10 +172,10 @@ export const index = ({
   metaName,
   entry,
   entryName,
-  customEntry,
-  mountId,
-  enableRsc,
-  isNestedRouter,
+  customEntry = false,
+  mountId = 'root',
+  enableRsc = false,
+  isNestedRouter = false,
 }: {
   srcDirectory: string;
   internalSrcAlias: string;
@@ -210,12 +211,13 @@ const getImportRuntimeConfigCode = (
   runtimeConfigFile: string | false,
 ) => {
   if (
-    runtimeConfigFile &&
+    runtimeConfigFile !== false &&
+    runtimeConfigFile !== '' &&
     findExists(
       JS_EXTENSIONS.map(ext =>
         path.resolve(srcDirectory, `${runtimeConfigFile}${ext}`),
       ),
-    )
+    ) !== false
   ) {
     return `import modernRuntime from '${internalSrcAlias}/${runtimeConfigFile}';
 const runtimeConfig = typeof modernRuntime === 'function' ? modernRuntime(getCurrentEntryName()) : modernRuntime`;
@@ -223,18 +225,13 @@ const runtimeConfig = typeof modernRuntime === 'function' ? modernRuntime(getCur
   return `let runtimeConfig;`;
 };
 
-const getRegisterRuntimePluginCode = (
-  entryName: string,
-  configName: string,
-  config: Record<string, any>,
-) => {
+const getRegisterRuntimePluginCode = (configName: string, config: unknown) => {
   return `plugins.push(${configName}Plugin(mergeConfig(${JSON.stringify(
     config,
   )}, (runtimeConfig || {})['${configName}'])));`;
 };
 
 export const runtimeRegister = ({
-  entryName,
   srcDirectory,
   internalSrcAlias,
   metaName,
@@ -258,7 +255,7 @@ ${runtimePlugins
   .map(
     ({ name, path, config }) => `import { ${name}Plugin } from '${path}';
 
-${getRegisterRuntimePluginCode(entryName, name, config)}
+${getRegisterRuntimePluginCode(name, config)}
 `,
   )
   .join('\n')}
@@ -271,7 +268,7 @@ export const runtimeGlobalContext = ({
   internalSrcAlias,
   metaName,
   entry,
-  customEntry,
+  customEntry = false,
   basename,
 }: {
   entryName: string;
@@ -326,7 +323,7 @@ export const runtimeGlobalContextForRSCServer = ({
 
 export const runtimeGlobalContextForRSCClient = ({
   metaName,
-  customEntry,
+  customEntry = false,
 }: {
   metaName: string;
   customEntry?: boolean;
@@ -368,7 +365,7 @@ export const runtimeGlobalContextForRSCClient = ({
    };
 
    const data = ${
-     process.env.MODERN_DISABLE_INJECT_RSC_DATA
+     (process.env['MODERN_DISABLE_INJECT_RSC_DATA'] ?? '') !== ''
        ? `createFromFetch(
      fetch(location.pathname, {
        headers: {
@@ -401,7 +398,7 @@ export const AppProxyForRSC = ({
   srcDirectory,
   internalSrcAlias,
   entry,
-  customEntry,
+  customEntry = false,
 }: {
   srcDirectory: string;
   internalSrcAlias: string;

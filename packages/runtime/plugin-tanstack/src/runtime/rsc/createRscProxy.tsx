@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off processEnv:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off processEnv:off
 'use client';
 
 import { createElement } from 'react';
@@ -94,7 +94,7 @@ function createRscProxyInternal(options: CreateProxyOptions): any {
 
       if (options.renderable) {
         if (prop === 'props') {
-          return proxyTarget.props;
+          return proxyTarget[prop];
         }
         if (prop === 'data') {
           return dataProxy;
@@ -147,25 +147,25 @@ export function createRscProxy(
   } = {},
 ) {
   const slotUsages =
-    process.env.NODE_ENV === 'development' && options.slotUsagesStream
+    process.env['NODE_ENV'] === 'development' &&
+    options.slotUsagesStream !== undefined
       ? (options.slotUsages ?? [])
       : options.slotUsages;
 
   if (
-    process.env.NODE_ENV === 'development' &&
-    options.slotUsagesStream &&
-    slotUsages
+    process.env['NODE_ENV'] === 'development' &&
+    options.slotUsagesStream !== undefined &&
+    slotUsages !== undefined
   ) {
     void consumeSlotUsages(options.slotUsagesStream, slotUsages);
   }
 
   return createRscProxyInternal({
+    ...options,
     getTree,
     path: [],
     renderable: options.renderable === true,
-    slotUsages,
-    slotUsagesStream: options.slotUsagesStream,
-    stream: options.stream,
+    ...(slotUsages === undefined ? {} : { slotUsages }),
   });
 }
 
@@ -180,7 +180,7 @@ async function consumeSlotUsages(
       if (done) {
         break;
       }
-      if (value?.slot) {
+      if (typeof value?.slot === 'string' && value.slot !== '') {
         slotUsages.push(value);
       }
     }

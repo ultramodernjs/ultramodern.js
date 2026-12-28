@@ -71,8 +71,9 @@ async function runTsgo(projectDirectory: string) {
       stdout?: string;
       stderr?: string;
     };
-    if (stdout || stderr) {
-      throw new Error([stdout, stderr].filter(Boolean).join('\n'), {
+    const diagnostics = [stdout, stderr].filter(Boolean).join('\n');
+    if (diagnostics.length > 0) {
+      throw new Error(diagnostics, {
         cause: error,
       });
     }
@@ -256,7 +257,7 @@ describe('tanstack router type generation', () => {
   let tempDir: string | undefined;
 
   afterEach(async () => {
-    if (tempDir) {
+    if (tempDir !== undefined && tempDir.length > 0) {
       await rm(tempDir, { recursive: true, force: true });
       tempDir = undefined;
     }
@@ -347,12 +348,14 @@ describe('tanstack router type generation', () => {
     const routeObjects = createTanstackRouteObjectsFromConfig({
       routesConfig: { routes },
     })!;
+    const rewrite = createModernBasepathRewrite('/base', false, routeObjects);
+    if (rewrite === undefined) throw new Error('Expected a basepath rewrite');
     const runtime = createRouter({
       routeTree: createRouteTreeFromRouteObjects(routeObjects),
       history: createMemoryHistory({
         initialEntries: ['/base/cs/produkty/a/b?q=tractor#files'],
       }),
-      rewrite: createModernBasepathRewrite('/base', false, routeObjects),
+      rewrite,
     });
     await runtime.load();
     expect(JSON.parse(stdout)).toEqual({

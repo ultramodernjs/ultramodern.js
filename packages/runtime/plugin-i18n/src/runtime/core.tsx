@@ -115,12 +115,12 @@ export const createI18nPlugin =
       api.onBeforeRender(async (context: RuntimeContextWithI18n) => {
         latestI18nInstance = await setupI18nBeforeRender(context, {
           api,
-          userI18nInstance,
-          initOptions,
-          backend,
+          ...(userI18nInstance === undefined ? {} : { userI18nInstance }),
+          ...(initOptions === undefined ? {} : { initOptions }),
+          ...(backend === undefined ? {} : { backend }),
           backendEnabled,
           i18nextDetector,
-          detection,
+          ...(detection === undefined ? {} : { detection }),
           localePathRedirect,
           languages,
           fallbackLanguage,
@@ -137,13 +137,17 @@ export const createI18nPlugin =
 
       api.wrapRoot(
         createI18nRootWrapper({
-          entryName,
+          ...(entryName === undefined ? {} : { entryName }),
           htmlLangAttr,
           localePathRedirect,
           languages,
           fallbackLanguage,
-          ignoreRedirectRoutes,
-          urlStrategy: resolvedUrlStrategy,
+          ...(ignoreRedirectRoutes === undefined
+            ? {}
+            : { ignoreRedirectRoutes }),
+          ...(resolvedUrlStrategy === undefined
+            ? {}
+            : { urlStrategy: resolvedUrlStrategy }),
           // The selected router, not react-router, is what a localized `<Link>`
           // has to navigate through, and the i18n language has to follow a
           // client-side navigation to a mapped URL. Both need the actual router
@@ -151,7 +155,9 @@ export const createI18nPlugin =
           // adapter by default; a composing runtime plugin can still replace it.
           NavigationProvider:
             NavigationProvider ?? I18nRouterNavigationProvider,
-          LanguageSynchronization,
+          ...(LanguageSynchronization === undefined
+            ? {}
+            : { LanguageSynchronization }),
           getLatestI18nInstance: () => latestI18nInstance,
           getI18nextProvider: () => I18nextProvider,
         }),

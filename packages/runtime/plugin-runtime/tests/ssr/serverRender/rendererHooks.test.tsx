@@ -61,9 +61,7 @@ test('string lifecycle receives original context and completes body before head/
   const hooks = installHooks();
   const options = createOptions();
   const request = new Request('http://localhost/');
-  const App = () => {
-    return <main>body</main>;
-  };
+  const App = () => <main>body</main>;
   hooks.extendStringSSRCollectors.tap(({ render }) => {
     expect(render.runtimeContext).toBe(options.runtimeContext);
     expect(render.request).toBe(request);
@@ -120,8 +118,8 @@ test('string template observers retain the complete app and prior chunk edits', 
   expect(seen.map(chunk => chunk.name)).toEqual(['scripts', 'styles', 'data']);
   for (const chunk of seen)
     expect(chunk.template).toContain('<main>body</main>');
-  expect(seen[1].template).toContain('<span>scripts</span>');
-  expect(seen[2].template).toContain('<span>styles</span>');
+  expect(seen[1]?.template).toContain('<span>scripts</span>');
+  expect(seen[2]?.template).toContain('<span>styles</span>');
   expect(html).toContain('<span>data</span>');
 });
 

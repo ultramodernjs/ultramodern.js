@@ -18,7 +18,7 @@ function createComponentI18n(): I18nInstanceLike {
     language: 'en',
     t: () => (instance.language === 'cs' ? 'Ahoj' : 'Hello'),
     changeLanguage: async language => {
-      if (!language) return;
+      if (language === undefined || language === '') return;
       instance.language = language;
       for (const listener of listeners) listener(language);
     },
@@ -73,7 +73,7 @@ describe('Solid component-only localization', () => {
             eventNames: [],
           });
           const script = nativeBootstrap.querySelector('script');
-          if (!script?.textContent)
+          if (script === null || script.textContent === '')
             throw new Error('The native hydration script is missing');
           const addListener = rstest.spyOn(document, 'addEventListener');
           try {
@@ -121,7 +121,7 @@ describe('Solid component-only localization', () => {
         flush();
         container.remove();
         releaseNativeEvents?.();
-        if (previousHydration)
+        if (previousHydration !== undefined)
           Object.defineProperty(globalThis, '_$HY', previousHydration);
         else Reflect.deleteProperty(globalThis, '_$HY');
       }

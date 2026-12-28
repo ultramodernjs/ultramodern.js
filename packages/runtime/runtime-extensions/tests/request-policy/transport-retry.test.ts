@@ -1,8 +1,12 @@
 import { executeWithResilience } from '../../src/request-policy/transport';
 
 const requestUrl = 'https://modern.test/api';
-const retryableStatusCodes = [408, 425, 429, 500, 502, 503, 504];
-const nonRetryableStatusCodes = [400, 401, 404, 418, 501];
+const retryableStatusCodes: [number, ...number[]] = [
+  408, 425, 429, 500, 502, 503, 504,
+];
+const nonRetryableStatusCodes: [number, ...number[]] = [
+  400, 401, 404, 418, 501,
+];
 
 const flushMicrotasks = async () => {
   await Promise.resolve();
@@ -42,12 +46,40 @@ const executeRetryRequest = ({
     init,
     fetcher,
     transport: {
-      retry,
-      onDegraded,
+      ...(retry && { retry }),
+      ...(onDegraded && { onDegraded }),
     },
   });
 
 describe('transport retry behavior', () => {
+  test('keeps the original body and pre-aborted signal with a deadline', () => {
+    const controller = new AbortController();
+    controller.abort();
+    const body = new Uint8Array([0, 255]);
+    const abort = createNamedError('AbortError');
+    const fetcher = rs
+      .fn<(url: string, init: RequestInit) => Promise<Response>>()
+      .mockRejectedValue(abort);
+    return expect(
+      executeWithResilience({
+        requestId: 'pre-aborted',
+        target: 'browser',
+        method: 'PUT',
+        url: requestUrl,
+        init: { body, signal: controller.signal },
+        fetcher,
+        transport: { timeoutMs: 1000, retry: { retries: 1 } },
+      }),
+    )
+      .rejects.toBe(abort)
+      .then(() => {
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        const init = fetcher.mock.calls[0]?.[1];
+        expect(init?.signal).toBe(controller.signal);
+        expect(init?.body).toBe(body);
+      });
+  });
+
   test.each(['FetchError'])(
     'retries %s up to the configured max then rejects',
     async errorName => {
@@ -105,10 +137,9 @@ describe('transport retry behavior', () => {
     const abortController = new AbortController();
     abortController.abort();
     const abortError = createNamedError('AbortError');
-    const fetcher = rs.fn(async (_url: string, init: RequestInit) => {
-      expect(init.signal).toBe(abortController.signal);
-      throw abortError;
-    });
+    const fetcher = rs
+      .fn<(url: string, init: RequestInit) => Promise<Response>>()
+      .mockRejectedValue(abortError);
 
     const pending = executeRetryRequest({
       fetcher,
@@ -129,6 +160,7 @@ describe('transport retry behavior', () => {
     try {
       await flushMicrotasks();
       expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher.mock.calls[0]?.[1].signal).toBe(abortController.signal);
       expect(onDegraded).not.toHaveBeenCalledWith(
         expect.objectContaining({ reason: 'retry' }),
       );

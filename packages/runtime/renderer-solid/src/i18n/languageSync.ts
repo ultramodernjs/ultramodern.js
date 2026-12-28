@@ -49,8 +49,12 @@ export function createLatestLanguageSync<TTarget extends object>(
       binding.updateCallbacks({
         changeLanguage: options.changeLanguage,
         commitLanguage: options.commitLanguage,
-        readLanguage: options.readLanguage,
-        reportFailure: options.reportFailure,
+        ...(options.readLanguage === undefined
+          ? {}
+          : { readLanguage: options.readLanguage }),
+        ...(options.reportFailure === undefined
+          ? {}
+          : { reportFailure: options.reportFailure }),
       });
     },
   );
@@ -58,7 +62,7 @@ export function createLatestLanguageSync<TTarget extends object>(
   Solid.createEffect(
     () => (enabled() ? options.target() : undefined),
     target => {
-      if (!target) {
+      if (target === undefined) {
         return;
       }
       binding.activate(target);
@@ -77,7 +81,11 @@ export function createLatestLanguageSync<TTarget extends object>(
         ? [options.target(), options.desiredLanguage()]
         : [undefined, undefined],
     ([target, desiredLanguage]) => {
-      if (!target || !desiredLanguage) {
+      if (
+        target === undefined ||
+        desiredLanguage === undefined ||
+        desiredLanguage === ''
+      ) {
         binding.clearRequest();
         return;
       }
@@ -91,7 +99,11 @@ export function createLatestLanguageSync<TTarget extends object>(
         ? [options.target(), options.desiredLanguage()]
         : [undefined, undefined],
     ([target, desiredLanguage]) => {
-      if (!target || !desiredLanguage) {
+      if (
+        target === undefined ||
+        desiredLanguage === undefined ||
+        desiredLanguage === ''
+      ) {
         return;
       }
       const retryCurrentIntent = () => binding.request(desiredLanguage);

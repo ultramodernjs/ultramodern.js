@@ -266,18 +266,17 @@ describe('native Octane server application', () => {
     const cancelled = deferred<void>();
     const unsubscribed = deferred<void>();
     const serialization = deferred<void>();
-    const values = Array.from({ length: 3 }, () =>
-      deferred<{ default: () => string }>(),
-    );
-    const encoded = values.map(() => deferred<void>());
-    const produced = values.map(() => deferred<void>());
-    const production = rstest.fn((index: number) => {
-      produced[index].resolve();
+    const segment = (index: number) => ({
+      index,
+      value: deferred<{ default: () => string }>(),
+      encoded: deferred<void>(),
+      produced: deferred<void>(),
+      payload: `octane-pressure-${index}:${'x'.repeat(32_768)}`,
     });
-    const payloads = values.map(
-      (_, index) => `octane-pressure-${index}:${'x'.repeat(32_768)}`,
-    );
-    const children = values.map((value, index) => {
+    const segments = [segment(0), segment(1), segment(2)] as const;
+    const [first, second, third] = segments;
+    const production = rstest.fn<(index: number) => void>();
+    const children = segments.map(({ value, index }) => {
       const Late = lazy(() => value.promise);
       return createElement(
         Suspense,
@@ -292,10 +291,10 @@ describe('native Octane server application', () => {
       .spyOn(TextEncoder.prototype, 'encode')
       .mockImplementation(function (this: TextEncoder, input?: string) {
         const bytes = originalEncode.call(this, input);
-        payloads.forEach((payload, index) => {
-          if (input?.includes(payload)) encoded[index].resolve();
+        segments.forEach(({ payload, encoded }) => {
+          if (input?.includes(payload) === true) encoded.resolve();
         });
-        if (input?.includes('octane-pressure-')) {
+        if (input?.includes('octane-pressure-') === true) {
           payloadBytes += bytes.byteLength;
         }
         return bytes;
@@ -335,35 +334,41 @@ describe('native Octane server application', () => {
         '__ULTRAMODERN_RENDERER__',
       );
 
-      const resolve = (index: number) => {
-        values[index].resolve({
+      const resolve = ({
+        index,
+        value,
+        produced,
+        payload,
+      }: ReturnType<typeof segment>) => {
+        value.resolve({
           default: () => {
             production(index);
-            return ssrHtml(`<b>${payloads[index]}</b>`);
+            produced.resolve();
+            return ssrHtml(`<b>${payload}</b>`);
           },
         });
       };
-      resolve(0);
-      await encoded[0].promise;
-      resolve(1);
-      await encoded[1].promise;
-      resolve(2);
-      await values[2].promise;
+      resolve(first);
+      await first.encoded.promise;
+      resolve(second);
+      await second.encoded.promise;
+      resolve(third);
+      await third.value.promise;
       // Let ready native promise continuations run without creating body demand.
       await new Promise<void>(done => setImmediate(done));
       expect(production).not.toHaveBeenCalledWith(2);
       // One queued native write and one blocked write are allowed ahead of demand.
       // This measures real byte encoding, not arbitrary deferred tree memory.
       expect(payloadBytes).toBeLessThan(
-        Buffer.byteLength(payloads[0]) * 2 + 16_384,
+        Buffer.byteLength(first.payload) * 2 + 16_384,
       );
       expect(session.state).toBe('committed');
       expect(cleanup).not.toHaveBeenCalled();
 
       const resumed = await reader.read();
       expect(resumed.done).toBe(false);
-      expect(decode(resumed.value)).toContain(payloads[0]);
-      await produced[2].promise;
+      expect(decode(resumed.value)).toContain(first.payload);
+      await third.produced.promise;
       await reader.cancel('paused consumer disconnected');
       await session.abort('repeated cancellation');
       await Promise.all([cancelled.promise, unsubscribed.promise]);

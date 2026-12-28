@@ -16,6 +16,7 @@ export {
 } from './core/context/public';
 export { getRequest } from './core/context/request';
 export { redirect, setHeaders, setStatus } from './core/context/response';
+export type { RuntimeExtends } from './core/plugin/types';
 
 export type {
   MemoryRouteEntry,

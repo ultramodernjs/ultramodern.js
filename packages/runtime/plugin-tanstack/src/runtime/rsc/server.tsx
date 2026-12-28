@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off processEnv:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off processEnv:off
 import { renderRsc } from '@modern-js/runtime/rsc/server';
 import { createSerializationAdapter, RawStream } from '@tanstack/router-core';
 import React, { createElement } from 'react';
@@ -30,9 +30,7 @@ type SlotEmitter<T> = {
   stream: ReadableStream<T>;
 };
 
-function createSlotProxy(options?: {
-  onSlotCall?: (slot: string, args: unknown[]) => void;
-}) {
+function createSlotProxy(onSlotCall?: (slot: string, args: unknown[]) => void) {
   const cache = new Map<string, (...args: unknown[]) => React.ReactNode>();
   return new Proxy({} as Record<string, unknown>, {
     get(_target, prop) {
@@ -41,13 +39,13 @@ function createSlotProxy(options?: {
       }
 
       if (prop === 'children') {
-        options?.onSlotCall?.('children', []);
+        onSlotCall?.('children', []);
         return createElement(ClientSlot, { args: [], slot: 'children' });
       }
 
       if (!cache.has(prop)) {
         cache.set(prop, (...args: unknown[]) => {
-          options?.onSlotCall?.(prop, args);
+          onSlotCall?.(prop, args);
           return createElement(ClientSlot, { args, slot: prop });
         });
       }
@@ -64,7 +62,7 @@ function createServerRscValue(options: {
   return {
     [SERVER_COMPONENT_STREAM]: options.stream,
     ...(options.renderable ? { [RENDERABLE_RSC]: true } : {}),
-    ...(options.slotUsagesStream
+    ...(options.slotUsagesStream !== undefined
       ? { [RSC_SLOT_USAGES_STREAM]: options.slotUsagesStream }
       : {}),
   };
@@ -82,7 +80,9 @@ function toReplayableFlightStream(
     element: node,
   }) as ReadableStream<Uint8Array>;
   return new ReplayableStream(
-    handlers ? wrapReadableStream(flightStream, handlers) : flightStream,
+    handlers !== undefined
+      ? wrapReadableStream(flightStream, handlers)
+      : flightStream,
   );
 }
 
@@ -107,21 +107,21 @@ export async function createCompositeComponent<
   component: (props: TProps) => React.ReactNode | Promise<React.ReactNode>,
 ): Promise<AnyCompositeComponent<TProps, TReturn>> {
   const slotUsagesEmitter =
-    process.env.NODE_ENV === 'development'
+    process.env['NODE_ENV'] === 'development'
       ? createReadableStreamEmitter<RscSlotUsageEvent>()
       : undefined;
 
-  const slotProxy = createSlotProxy({
-    onSlotCall: slotUsagesEmitter
+  const slotProxy = createSlotProxy(
+    slotUsagesEmitter !== undefined
       ? (slot, args) => {
           const sanitizedArgs = sanitizeSlotArgs(args);
           slotUsagesEmitter.emit({
             slot,
-            ...(sanitizedArgs.length ? { args: sanitizedArgs } : {}),
+            ...(sanitizedArgs.length > 0 ? { args: sanitizedArgs } : {}),
           });
         }
       : undefined,
-  }) as TProps;
+  ) as TProps;
 
   async function ServerComponentWrapper() {
     return component(slotProxy);
@@ -129,7 +129,7 @@ export async function createCompositeComponent<
 
   const flightStream = toReplayableFlightStream(
     createElement(ServerComponentWrapper as React.FC),
-    slotUsagesEmitter
+    slotUsagesEmitter !== undefined
       ? {
           onCancel: slotUsagesEmitter.close,
           onDone: slotUsagesEmitter.close,
@@ -143,7 +143,9 @@ export async function createCompositeComponent<
 
   return createServerRscValue({
     renderable: false,
-    slotUsagesStream: slotUsagesEmitter?.stream,
+    ...(slotUsagesEmitter === undefined
+      ? {}
+      : { slotUsagesStream: slotUsagesEmitter.stream }),
     stream: streamWrapper,
   }) as AnyCompositeComponent<TProps, TReturn>;
 }
@@ -159,7 +161,7 @@ const adapter = createSerializationAdapter({
   test: isServerComponent,
   toSerializable: (component): SerializedRsc => {
     const streamWrapper = component[SERVER_COMPONENT_STREAM];
-    if (!streamWrapper) {
+    if (streamWrapper === undefined) {
       throw new Error('Cannot serialize TanStack RSC without a Flight stream.');
     }
 
@@ -167,7 +169,7 @@ const adapter = createSerializationAdapter({
       ? 'renderable'
       : 'composite';
     const slotUsagesStream =
-      process.env.NODE_ENV === 'development' && kind === 'composite'
+      process.env['NODE_ENV'] === 'development' && kind === 'composite'
         ? component[RSC_SLOT_USAGES_STREAM]
         : undefined;
 
@@ -176,7 +178,7 @@ const adapter = createSerializationAdapter({
       stream: new RawStream(streamWrapper.createReplayStream(), {
         hint: 'text',
       }),
-      ...(slotUsagesStream ? { slotUsagesStream } : {}),
+      ...(slotUsagesStream !== undefined ? { slotUsagesStream } : {}),
     };
   },
   fromSerializable: (): never => {
@@ -215,7 +217,7 @@ function createReadableStreamEmitter<T>(): SlotEmitter<T> {
     if (closed) {
       return;
     }
-    if (!controller) {
+    if (controller === null) {
       queue.push(value);
       return;
     }

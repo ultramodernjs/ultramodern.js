@@ -1,3 +1,4 @@
+import { env } from 'node:process';
 import { describe, expect, it, rstest } from '@rstest/core';
 import type { DataOutcome } from '../../src/data';
 import {
@@ -6,6 +7,7 @@ import {
   type NativeI18nView,
   type NativeServerAdapter,
   type NativeServerDocument,
+  type NativeServerRoutesInput,
 } from '../../src/entry-server';
 import type { RendererIdentity } from '../../src/identity';
 import {
@@ -62,14 +64,38 @@ function html(context: NativeRequestContext, text: string): Response {
 
 type Document = NativeServerDocument & { manifest: unknown };
 
+type RenderCall =
+  | { kind: 'csr'; document: Document }
+  | {
+      kind: 'component';
+      document: Document;
+      value: unknown;
+      i18n: NativeI18nView<I18nInstance, never> | undefined;
+    }
+  | {
+      kind: 'routes';
+      value: NativeServerRoutesInput<Router, Document, I18nInstance, never>;
+    };
+
+function renderCall<K extends RenderCall['kind']>(
+  calls: readonly RenderCall[],
+  index: number,
+  kind: K,
+): Extract<RenderCall, { kind: K }>;
+function renderCall(
+  calls: readonly RenderCall[],
+  index: number,
+  kind: RenderCall['kind'],
+) {
+  const call = calls.at(index);
+  if (call?.kind !== kind)
+    throw new Error(`Expected ${kind} render at ${index}`);
+  return call;
+}
+
 /** A recording renderer whose router matches `/items` to the `page` route. */
 function adapter() {
-  const calls: {
-    kind: string;
-    document?: Document;
-    value?: unknown;
-    i18n?: NativeI18nView<I18nInstance, never>;
-  }[] = [];
+  const calls: RenderCall[] = [];
   const routers: Router[] = [];
   const recording: NativeServerAdapter<Router, Document, I18nInstance, never> =
     {
@@ -82,7 +108,7 @@ function adapter() {
       createRouter(application, options) {
         const router = createNativeRouter(application, options, {
           routeTree: () => ({}),
-          router: () => ({
+          router: (): Router => ({
             options,
             routesById: {
               layout: {
@@ -117,7 +143,7 @@ function adapter() {
         return html(requestContext, 'component');
       },
       async renderRoutes(input) {
-        calls.push({ kind: 'routes', document: input.document, value: input });
+        calls.push({ kind: 'routes', value: input });
         input.context.session.resolveResponse({
           kind: 'document',
           status: 200,
@@ -206,7 +232,9 @@ describe('generated native server entry', () => {
     );
     const request = new Request('https://example.test/');
     await entry.nativeRequestHandler(request, context(request));
-    expect(calls[0].document).toMatchObject({ rootId: 'application' });
+    expect(renderCall(calls, 0, 'component').document).toMatchObject({
+      rootId: 'application',
+    });
   });
 
   it('renders a component application into a renderer document', async () => {
@@ -221,13 +249,14 @@ describe('generated native server entry', () => {
       context(request),
     );
     expect(await response.text()).toBe('component');
-    expect(calls[0].value).toBe(component);
-    expect(calls[0].document).toMatchObject({
+    const rendered = renderCall(calls, 0, 'component');
+    expect(rendered.value).toBe(component);
+    expect(rendered.document).toMatchObject({
       rootId: 'root',
       nonce: 'document-nonce',
       manifest: { modules: 'manifest' },
     });
-    expect(calls[0].document?.documentId).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(rendered.document.documentId).toMatch(/^[0-9a-f-]{36}$/u);
     await expect(
       entry.nativeMatchRouteIds(request, context(request)),
     ).rejects.toThrow('ssrByRouteIds requires native route matching');
@@ -263,25 +292,26 @@ describe('generated native server entry', () => {
       context(request),
     );
     expect(await response.text()).toBe('component');
+    const rendered = renderCall(calls, 0, 'component');
     expect(create).toHaveBeenCalledExactlyOnceWith('cs');
     expect(handoff).toHaveBeenCalledExactlyOnceWith('cs', instance);
-    expect(calls[0].document).toMatchObject({
+    expect(rendered.document).toMatchObject({
       lang: 'cs',
       inlineData: [
         adapterBootstrap,
         { id: 'handoff', payload: '{"language":"cs","bundles":true}' },
       ],
     });
-    expect(calls[0].i18n).toEqual({
+    expect(rendered.i18n).toEqual({
       instance,
       languages: ['en', 'cs'],
     });
-    expect(calls[0].i18n?.instance).toBe(instance);
+    expect(rendered.i18n?.instance).toBe(instance);
     expect(routers).toEqual([]);
 
     await entry.nativeCSRRequestHandler(request, context(request));
     expect(create).toHaveBeenCalledTimes(1);
-    expect(calls[1].document).toMatchObject({
+    expect(renderCall(calls, 1, 'csr').document).toMatchObject({
       lang: 'cs',
       inlineData: [
         { id: 'handoff', payload: '{"language":"cs","bundles":false}' },
@@ -365,19 +395,15 @@ describe('generated native server entry', () => {
     const requestContext = context(request);
     const response = await entry.nativeRequestHandler(request, requestContext);
     expect(await response.text()).toBe('routes');
-    const input = calls[0].value as {
-      router: Router;
-      outcomes: DataOutcome[];
-      forbiddenValues: readonly unknown[];
-      request: Request;
-    };
-    expect(input.router).toBe(routers[1]);
-    expect(routers[1].options).toMatchObject({
+    const input = renderCall(calls, 0, 'routes').value;
+    const router = routers[1];
+    expect(input.router).toBe(router);
+    expect(input.router.options).toMatchObject({
       context: { binding: 'private' },
       nonce: 'document-nonce',
       session: requestContext.session,
     });
-    expect(routers[1].options.request?.signal).not.toBe(request.signal);
+    expect(input.router.options.request?.signal).not.toBe(request.signal);
     expect(input.forbiddenValues).toEqual([
       requestContext,
       requestContext.session,
@@ -420,7 +446,8 @@ describe('generated native server entry', () => {
         },
       },
     };
-    const previous = process.env.NODE_ENV;
+    const key = 'NODE_ENV';
+    const previous = env[key];
     try {
       for (const [mode, kept] of [
         ['development', true],
@@ -428,7 +455,7 @@ describe('generated native server entry', () => {
         // Any other mode stays private.
         ['test', false],
       ] as const) {
-        process.env.NODE_ENV = mode;
+        env[key] = mode;
         const { adapter: recording, routers } = adapter();
         const entry = createNativeServerEntry(
           { identity, app: async () => failing },
@@ -441,16 +468,17 @@ describe('generated native server entry', () => {
         expect(body.includes('loader detail')).toBe(kept);
         const request = new Request('https://example.test/items');
         await entry.nativeRequestHandler(request, context(request));
-        const outcome = await routers
-          .at(-1)!
-          .options.loadRoute(
-            { id: 'page' } as never,
-            { request, params: {}, context: {} } as never,
-          );
+        const router = routers.at(-1);
+        if (router === undefined) throw new Error('Expected a document router');
+        const outcome = await router.options.loadRoute(
+          { id: 'page', children: [] },
+          { request, routeId: 'page', params: {}, context: {} },
+        );
         expect(JSON.stringify(outcome).includes('loader detail')).toBe(kept);
       }
     } finally {
-      process.env.NODE_ENV = previous;
+      if (previous === undefined) Reflect.deleteProperty(env, key);
+      else env[key] = previous;
     }
   });
 
@@ -472,7 +500,7 @@ describe('generated native server entry', () => {
       {
         ...recording,
         async renderRoutes(input) {
-          const { onOutcome } = (input.router as Router).options;
+          const { onOutcome } = input.router.options;
           onOutcome?.('page', outcome('page'));
           onOutcome?.('layout', outcome('layout'));
           collected = [...input.outcomes];
@@ -572,7 +600,7 @@ describe('generated native server entry', () => {
     );
     const request = new Request('https://example.test/items');
     await entry.nativeRequestHandler(request, context(request));
-    const { outcomes } = calls[0].value as { outcomes: DataOutcome[] };
+    const { outcomes } = renderCall(calls, 0, 'routes').value;
     expect(
       outcomes.map(outcome =>
         new Headers(outcome.response.headers).get('vary'),
@@ -599,19 +627,20 @@ describe('generated native server entry', () => {
     await entry.nativeCSRRequestHandler(czech, context(czech));
     await entry.nativeRequestHandler(czech, context(czech));
     expect(calls.map(call => call.kind)).toEqual(['csr', 'routes']);
-    expect(calls[0].document).toMatchObject({
+    expect(renderCall(calls, 0, 'csr').document).toMatchObject({
       lang: 'cs',
       inlineData: [
         { id: 'handoff', payload: '{"language":"cs","bundles":false}' },
       ],
     });
-    expect(calls[1].document).toMatchObject({
+    const input = renderCall(calls, 1, 'routes').value;
+    expect(input.document).toMatchObject({
       lang: 'cs',
       inlineData: [
         { id: 'handoff', payload: '{"language":"cs","bundles":true}' },
       ],
     });
-    expect((calls[1].value as { i18n: unknown }).i18n).toEqual({
+    expect(input.i18n).toEqual({
       instance: { language: 'cs' },
       languages: ['en', 'cs'],
     });

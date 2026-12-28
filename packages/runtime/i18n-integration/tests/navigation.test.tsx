@@ -6,6 +6,7 @@ import {
 } from '@modern-js/plugin-i18n/runtime/consumer';
 import type { I18nInstance } from '@modern-js/plugin-i18n/runtime/no-react-i18next';
 import { I18nRouterNavigationProvider } from '@modern-js/plugin-i18n/runtime/no-react-i18next';
+import type { RuntimeExtends } from '@modern-js/runtime';
 import {
   InternalRuntimeContext,
   type RouterLifecycleContext,
@@ -51,19 +52,18 @@ const TanstackLink = ({ to, children, ...props }: any) => {
   );
 };
 
-function createI18nInstance(language = 'en'): I18nInstance {
-  return {
-    language,
-    isInitialized: true,
-    init: () => Promise.resolve(undefined),
-    use: () => {},
-    t: (key: string | string[]) => (Array.isArray(key) ? key[0] : key),
-    createInstance: () => createI18nInstance(language),
-    setLang: rstest.fn(async () => undefined),
-    changeLanguage: rstest.fn(async () => undefined),
-    services: {},
-    options: {},
-  };
+function createI18nInstance(language = 'en') {
+  const instance = i18next.createInstance();
+  return instance
+    .init({
+      lng: language,
+      fallbackLng: 'en',
+      resources: {
+        en: { translation: { languageSwitcher: 'Language' } },
+        cs: { translation: { languageSwitcher: 'Jazyk' } },
+      },
+    })
+    .then(() => instance);
 }
 
 function createRuntimeContext(
@@ -95,11 +95,10 @@ function createRuntimeContext(
   } else {
     const onAfterCreateRouter =
       createSyncHook<(event: RouterLifecycleContext) => void>();
-    runtime.run({
+    const registryHooks = { onAfterCreateRouter };
+    runtime.run<RuntimeExtends & { extendHooks: typeof registryHooks }>({
       config: {},
-      plugins: [
-        createRouterStatePlugin({ registryHooks: { onAfterCreateRouter } }),
-      ],
+      plugins: [createRouterStatePlugin({ registryHooks })],
     });
     onAfterCreateRouter.call({
       framework,
@@ -148,7 +147,7 @@ async function collectI18nRuntime(
     },
   } as any);
 
-  if (!onBeforeRender || !wrapRoot) {
+  if (onBeforeRender === undefined || wrapRoot === undefined) {
     throw new Error('Expected i18n runtime plugin lifecycle registrations');
   }
   return { onBeforeRender, wrapRoot };
@@ -188,33 +187,30 @@ function createMutableTanstackRouter(pathname = '/en') {
   };
 }
 
-const DEFERRED_COPY: Record<string, string> = { en: 'Language', cs: 'Jazyk' };
-
-/** i18n instance whose changeLanguage stays pending until the test resolves it. */
-function createDeferredI18nInstance() {
-  const pending: Array<{
-    language: string;
-    promise: Promise<void>;
+/** Delay each real language change until the test releases it. */
+function deferLanguageChanges(instance: typeof i18next) {
+  const changeLanguage = instance.changeLanguage.bind(instance);
+  const changes: Array<{
+    promise: ReturnType<typeof changeLanguage>;
     resolve: () => void;
     reject: (error: Error) => void;
   }> = [];
-  const instance = createI18nInstance('en');
-  delete instance.setLang;
-  instance.t = () => DEFERRED_COPY[instance.language];
-  instance.changeLanguage = rstest.fn((language = 'en') => {
-    let resolve!: () => void;
-    let reject!: (error: Error) => void;
-    const promise = new Promise<void>((res, rej) => {
-      resolve = () => {
-        instance.language = language;
-        res();
-      };
-      reject = rej;
+  rstest
+    .spyOn(instance, 'changeLanguage')
+    .mockImplementation((language, callback) => {
+      const { promise: gate, resolve, reject } = Promise.withResolvers<void>();
+      const promise = gate.then(() => changeLanguage(language, callback));
+      changes.push({ promise, resolve, reject });
+      return promise;
     });
-    pending.push({ language, promise, resolve, reject });
-    return promise;
-  });
 
+  function pending(index: number) {
+    const change = changes[index];
+    if (change === undefined) {
+      throw new Error(`Missing language change ${index}`);
+    }
+    return change;
+  }
   return { instance, pending };
 }
 
@@ -255,7 +251,7 @@ async function changeLanguageThroughConsumer(runtimeContext: any) {
     <ModernI18nProvider
       value={{
         language: 'en',
-        i18nInstance: createI18nInstance('en'),
+        i18nInstance: await createI18nInstance(),
         languages: ['en', 'cs'],
         localePathRedirect: true,
         urlStrategy: createI18nUrlStrategy(localisedUrls),
@@ -294,7 +290,9 @@ async function mountLanguageLifecycle(App: ComponentType<any> = LanguageCopy) {
   window.history.replaceState(null, '', '/en');
   const router = createMutableTanstackRouter();
   const runtimeContext = createTanstackRuntimeContext(router);
-  const { instance, pending } = createDeferredI18nInstance();
+  const { instance, pending } = deferLanguageChanges(
+    await createI18nInstance(),
+  );
   const { onBeforeRender, wrapRoot } = await collectI18nRuntime(instance);
   await onBeforeRender(runtimeContext);
   const I18nRoot = wrapRoot(App);
@@ -303,7 +301,7 @@ async function mountLanguageLifecycle(App: ComponentType<any> = LanguageCopy) {
 }
 
 function cleanup(rendered?: { container: HTMLElement; root: Root }) {
-  if (!rendered) {
+  if (rendered === undefined) {
     return;
   }
   act(() => {
@@ -336,8 +334,8 @@ describe('integrated route language lifecycle', () => {
     expect(rendered.container.textContent).toBe('en:Language');
 
     await act(async () => {
-      pending[0].resolve();
-      await pending[0].promise;
+      pending(0).resolve();
+      await pending(0).promise;
     });
     expect(rendered.container.textContent).toBe('cs:Jazyk');
   });
@@ -354,14 +352,14 @@ describe('integrated route language lifecycle', () => {
       router.publishPathname('/en');
     });
     await act(async () => {
-      pending[0].resolve();
-      await pending[0].promise;
+      pending(0).resolve();
+      await pending(0).promise;
     });
     expect(rendered.container.textContent).toBe('en:Language');
 
     await act(async () => {
-      pending[1].resolve();
-      await pending[1].promise;
+      pending(1).resolve();
+      await pending(1).promise;
     });
     expect(rendered.container.textContent).toBe('en:Language');
     expect(instance.language).toBe('en');
@@ -394,8 +392,8 @@ describe('integrated route language lifecycle', () => {
       router.publishPathname('/cs');
     });
     await act(async () => {
-      pending[0].reject(new Error('failed to load Czech resources'));
-      await pending[0].promise.catch(() => undefined);
+      pending(0).reject(new Error('failed to load Czech resources'));
+      await pending(0).promise.catch(() => undefined);
     });
     expect(rendered.container.textContent).toContain('en:Language');
 
@@ -403,8 +401,8 @@ describe('integrated route language lifecycle', () => {
       await rstest.advanceTimersByTimeAsync(50);
     });
     await act(async () => {
-      pending[1].resolve();
-      await pending[1].promise;
+      pending(1).resolve();
+      await pending(1).promise;
     });
     expect(rendered.container.textContent).toContain('cs:Jazyk');
     expect(instance.language).toBe('cs');
@@ -456,15 +454,7 @@ describe('i18n router adapter', () => {
 
   test('tracks React Router link and history navigation without Modern i18n consumers', async () => {
     window.history.replaceState(null, '', '/en');
-    const i18nInstance = i18next.createInstance();
-    await i18nInstance.init({
-      lng: 'en',
-      fallbackLng: 'en',
-      resources: {
-        en: { translation: { languageSwitcher: 'Language' } },
-        cs: { translation: { languageSwitcher: 'Jazyk' } },
-      },
-    });
+    const i18nInstance = await createI18nInstance();
 
     const RouteContent = () => {
       const { t } = useTranslation();
@@ -508,23 +498,23 @@ describe('i18n router adapter', () => {
 });
 
 test('canonicalizes successive prefixed routes in one mounted provider', async () => {
-  const previousTarget = process.env.MODERN_TARGET;
-  process.env.MODERN_TARGET = 'browser';
-  const instance = createI18nInstance('cs');
+  const instance = await createI18nInstance('cs');
   const router = createMutableTanstackRouter('/cs/about');
   router.stores.location.get().searchStr = '?from=test';
   router.stores.location.get().hash = '#section';
   const runtimeContext = createTanstackRuntimeContext(router);
   runtimeContext.i18nInstance = instance;
-  const { wrapRoot } = await collectI18nRuntime(instance, false, {
-    localisedUrls: {
-      '/about': { en: '/about', cs: '/o-nas' },
-      ...localisedUrls,
-    },
-  });
-  const Root = wrapRoot(() => <main>CSR content</main>);
   let rendered: { container: HTMLElement; root: Root } | undefined;
+  const previousTarget = process.env['MODERN_TARGET'];
   try {
+    process.env['MODERN_TARGET'] = 'browser';
+    const { wrapRoot } = await collectI18nRuntime(instance, false, {
+      localisedUrls: {
+        '/about': { en: '/about', cs: '/o-nas' },
+        ...localisedUrls,
+      },
+    });
+    const Root = wrapRoot(() => <main>CSR content</main>);
     window.history.replaceState(null, '', '/cs/about?from=test#section');
     rendered = await renderWithRuntime(<Root />, runtimeContext);
     expect(router.navigate).toHaveBeenLastCalledWith({
@@ -542,7 +532,7 @@ test('canonicalizes successive prefixed routes in one mounted provider', async (
   } finally {
     cleanup(rendered);
     window.history.replaceState(null, '', '/');
-    if (previousTarget === undefined) delete process.env.MODERN_TARGET;
-    else process.env.MODERN_TARGET = previousTarget;
+    if (previousTarget === undefined) delete process.env['MODERN_TARGET'];
+    else process.env['MODERN_TARGET'] = previousTarget;
   }
 });

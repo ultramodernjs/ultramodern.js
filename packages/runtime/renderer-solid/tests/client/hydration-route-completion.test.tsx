@@ -217,7 +217,8 @@ async function assertHydrationCompletion(nativeEntry: boolean) {
   container.innerHTML = html;
   document.body.appendChild(container);
   const root = container.querySelector<HTMLElement>('#root');
-  if (!root) throw new Error('The public server document emitted no root');
+  if (root === null)
+    throw new Error('The public server document emitted no root');
   const originalLayout = root.querySelector('[data-testid="layout"]');
   const originalCritical = root.querySelector('[data-testid="critical"]');
   const nativeListeners: Parameters<Document['addEventListener']>[] = [];
@@ -264,7 +265,8 @@ async function assertHydrationCompletion(nativeEntry: boolean) {
           operation: 'action',
         });
       }
-      loaderSignals.push(init?.signal ?? request.signal);
+      const signal = init?.signal ?? request.signal;
+      loaderSignals.push(signal);
       if (loaderSignals.length === 1) return invalidation;
       expect(new URL(request.url).searchParams.get('case')).toBe('deferred');
       deferredStartedAt = performance.now();
@@ -283,7 +285,7 @@ async function assertHydrationCompletion(nativeEntry: boolean) {
       const source = createDataResponse(outcome, identity, {
         routeId: 'index_page',
         operation: 'loader',
-        signal: loaderSignals.at(-1),
+        signal,
       });
       // Preserve every real producer byte. Only its HTTP EOF is delayed, so a
       // rendered late value cannot stand in for terminal transport completion.
@@ -312,7 +314,11 @@ async function assertHydrationCompletion(nativeEntry: boolean) {
     const listeners = rstest.spyOn(document, 'addEventListener');
     try {
       for (const script of container.querySelectorAll('script')) {
-        if (script.textContent && !script.type)
+        if (
+          script.textContent !== null &&
+          script.textContent.length > 0 &&
+          script.type === ''
+        )
           new Function(script.textContent)();
       }
       nativeListeners.push(...listeners.mock.calls);
@@ -370,7 +376,8 @@ async function assertHydrationCompletion(nativeEntry: boolean) {
         },
       );
     }
-    if (!router) throw new Error('The public application created no router');
+    if (router === undefined)
+      throw new Error('The public application created no router');
     expect(router.options.defaultPendingMs).toBe(1000);
     expect(router.options.defaultPendingMinMs).toBe(500);
     expect(router.state.matches.at(-1)?.loaderData).toEqual({
@@ -498,7 +505,7 @@ async function assertHydrationCompletion(nativeEntry: boolean) {
     for (const [event, listener, options] of nativeListeners)
       document.removeEventListener(event, listener, options);
     container.remove();
-    if (previousHydration)
+    if (previousHydration !== undefined)
       Object.defineProperty(globalThis, '_$HY', previousHydration);
     else Reflect.deleteProperty(globalThis, '_$HY');
   }

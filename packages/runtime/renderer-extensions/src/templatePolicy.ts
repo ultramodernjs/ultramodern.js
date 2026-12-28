@@ -35,8 +35,12 @@ export function createTemplatePolicy(
               resource?.moduleFederationCssAssets,
               {
                 template: chunk.template,
-                attributes: chunk.attributes,
-                existingAssets: chunk.emittedAssets,
+                ...(chunk.attributes !== undefined
+                  ? { attributes: chunk.attributes }
+                  : {}),
+                ...(chunk.emittedAssets !== undefined
+                  ? { existingAssets: chunk.emittedAssets }
+                  : {}),
               },
               formatting,
             ),
@@ -48,7 +52,10 @@ export function createTemplatePolicy(
           routeManifest,
           getRouterMatchedRouteIds(render.runtimeContext) ?? [],
           entryName,
-          { nonce: config?.nonce, template: chunk.template },
+          {
+            ...(config?.nonce !== undefined ? { nonce: config.nonce } : {}),
+            template: chunk.template,
+          },
         );
       } else if (chunk.name === 'data') {
         const scripts = getRouterHydrationScripts(render.runtimeContext);

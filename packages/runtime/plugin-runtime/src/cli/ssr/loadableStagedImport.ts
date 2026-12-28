@@ -1,10 +1,7 @@
-import { parseSync } from '@swc/core';
+import { type CallExpression, type Expression, parseSync } from '@swc/core';
 
-type Node = {
-  type?: string;
-  span?: { start: number; end: number };
-  [key: string]: any;
-};
+const isCall = (node: object): node is CallExpression =>
+  'type' in node && node.type === 'CallExpression';
 
 export interface LoadableStagedImportOptions {
   /** Modules whose default or `lazy` export is loadable. */
@@ -30,18 +27,20 @@ export const findLoadableStagedImports = (
     jsx: /\.jsx?$|\.mjs$|\.cjs$/.test(filename),
     decorators: true,
     target: 'esnext',
-  }) as unknown as Node;
+  });
   // The leading `;` is a node at the first byte of the parsed text.
-  const base = (program.body as Node[])[0].span!.start + 1;
+  const first = program.body[0];
+  if (first?.type !== 'EmptyStatement') return [];
+  const base = first.span.start + 1;
 
   const loadableNames = new Set<string>();
   const apiNames = new Set([API_NAME]);
-  for (const item of program.body as Node[]) {
+  for (const item of program.body) {
     if (item.type !== 'ImportDeclaration') {
       continue;
     }
     const from: string = item.source.value;
-    for (const specifier of item.specifiers as Node[]) {
+    for (const specifier of item.specifiers) {
       const imported =
         specifier.type === 'ImportDefaultSpecifier'
           ? 'default'
@@ -63,7 +62,7 @@ export const findLoadableStagedImports = (
     return [];
   }
 
-  const isApi = (node: Node | undefined) =>
+  const isApi = (node: Expression) =>
     (node?.type === 'Identifier' && apiNames.has(node.value)) ||
     (node?.type === 'MemberExpression' &&
       node.property?.type === 'Identifier' &&
@@ -78,31 +77,29 @@ export const findLoadableStagedImports = (
       node.forEach(visit);
       return;
     }
-    const current = node as Node;
+    const current = node;
     if (
-      current.type === 'CallExpression' &&
+      isCall(current) &&
       current.callee?.type === 'Identifier' &&
       loadableNames.has(current.callee.value)
     ) {
-      const declaration = current.arguments?.[0]?.expression as
-        | Node
-        | undefined;
-      const fn = declaration?.arguments?.[0]?.expression as Node | undefined;
+      const declaration = current.arguments[0]?.expression;
       if (
         declaration?.type === 'CallExpression' &&
-        declaration.callee?.type === 'MemberExpression' &&
-        isApi(declaration.callee.object) &&
-        (fn?.type === 'ArrowFunctionExpression' ||
-          fn?.type === 'FunctionExpression') &&
-        fn.span != null
+        declaration.callee.type === 'MemberExpression' &&
+        isApi(declaration.callee.object)
       ) {
-        positions.push(fn.span.start - base);
+        const fn = declaration.arguments[0]?.expression;
+        if (
+          fn?.type === 'ArrowFunctionExpression' ||
+          fn?.type === 'FunctionExpression'
+        ) {
+          positions.push(fn.span.start - base);
+        }
       }
     }
-    for (const key of Object.keys(current)) {
-      if (key !== 'span') {
-        visit(current[key]);
-      }
+    for (const [key, child] of Object.entries(current)) {
+      if (key !== 'span') visit(child);
     }
   };
   visit(program.body);

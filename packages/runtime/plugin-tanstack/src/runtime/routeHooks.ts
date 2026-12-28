@@ -8,7 +8,7 @@ import {
 
 type WholeObjectStructuralSharingOptions = {
   readonly select?: unknown;
-  readonly structuralSharing?: boolean;
+  readonly structuralSharing?: boolean | undefined;
 };
 
 const withWholeObjectStructuralSharingGuard = <

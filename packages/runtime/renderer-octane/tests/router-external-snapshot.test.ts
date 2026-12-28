@@ -13,6 +13,8 @@ import {
   type AnyRouter,
   associateRouterRenderProfile,
   createRouterRenderRouteTree,
+  defaultParseSearch,
+  defaultStringifySearch,
   disposeRouterRenderSnapshot,
   getRouterRenderProfile,
   matchContext,
@@ -27,8 +29,8 @@ import * as actualHistory from '@octanejs/tanstack-router/history' with {
   rstest: 'importActual',
 };
 import { afterEach, describe, expect, rs, test } from '@rstest/core';
+import { createElement, type OctaneNode, useContext } from 'octane';
 import {
-  createElement,
   type ExternalSnapshotRequest,
   externalSnapshotBoundary,
   prepareExternalSnapshotRequest,
@@ -37,7 +39,6 @@ import {
   renderToStaticMarkup,
   Suspense,
   serializeExternalSnapshotRequest,
-  useContext,
 } from 'octane/server';
 import { prerender } from 'octane/static';
 import { octaneRouterFactory } from '../src/entry-application';
@@ -63,19 +64,17 @@ const { historyDisposals } = rs.hoisted(() => ({
 
 // Mock the public module itself: replacing a re-export's namespace property
 // does not intercept the native snapshot producer's direct history import.
-rs.mock('@octanejs/tanstack-router/history', () => {
-  return {
-    ...actualHistory,
-    createMemoryHistory(
-      options: Parameters<typeof actualHistory.createMemoryHistory>[0],
-    ) {
-      const history = actualHistory.createMemoryHistory(options);
-      const destroy = rs.spyOn(history, 'destroy');
-      historyDisposals.push(() => destroy.mock.calls.length);
-      return history;
-    },
-  };
-});
+rs.mock('@octanejs/tanstack-router/history', () => ({
+  ...actualHistory,
+  createMemoryHistory(
+    options: Parameters<typeof actualHistory.createMemoryHistory>[0],
+  ) {
+    const history = actualHistory.createMemoryHistory(options);
+    const destroy = rs.spyOn(history, 'destroy');
+    historyDisposals.push(() => destroy.mock.calls.length);
+    return history;
+  },
+}));
 
 const identity = {
   renderer: 'octane',
@@ -134,11 +133,11 @@ function fixture(
     ],
     routeModules: {
       product: {
-        ...(options.head ? { head: { head: options.head } } : {}),
-        ...(options.validateSearch
+        ...(options.head !== undefined ? { head: { head: options.head } } : {}),
+        ...(options.validateSearch !== undefined
           ? { search: { validateSearch: options.validateSearch } }
           : {}),
-        ...(options.component
+        ...(options.component !== undefined
           ? { component: { default: options.component } }
           : {}),
       },
@@ -153,7 +152,7 @@ function fixture(
         `https://catalog.test${options.path ?? '/app/products/7?sort=price#details'}`,
       ),
       context: privateContext,
-      ...(options.rewrite ? { rewrite: options.rewrite } : {}),
+      ...(options.rewrite !== undefined ? { rewrite: options.rewrite } : {}),
       async loadRoute(route, input) {
         loaderInputs.push({
           routeId: route.id,
@@ -162,7 +161,7 @@ function fixture(
         });
         return {
           kind: 'success',
-          value: { id: input.params.id, title: 'Actual host loader data' },
+          value: { id: input.params['id'], title: 'Actual host loader data' },
           response: {
             status: 200,
             statusText: 'OK',
@@ -198,7 +197,8 @@ function matches(router: AnyRouter) {
 
 function provideRouter(router: AnyRouter, child: unknown, nearest = false) {
   const match = router.state.matches.at(-1);
-  if (!match) throw new Error('Expected a genuinely loaded native route');
+  if (match === undefined)
+    throw new Error('Expected a genuinely loaded native route');
   return createElement(routerContext, {
     value: router,
     children: nearest
@@ -226,9 +226,10 @@ function selectedKeys(
   }
   const child = createElement(Consumer);
   renderToStaticMarkup(() =>
-    router ? provideRouter(router, child, nearest) : child,
+    router !== undefined ? provideRouter(router, child, nearest) : child,
   );
-  if (!result) throw new Error('The native consumer did not render');
+  if (result === undefined)
+    throw new Error('The native consumer did not render');
   return result;
 }
 
@@ -315,7 +316,7 @@ describe('generated Octane router Worker snapshots', () => {
       const route = Object.values(host.router.routesById).find(
         route => route.options.staticData?.ultramodernRouteId === 'product',
       );
-      if (!route) throw new Error('Missing product route');
+      if (route === undefined) throw new Error('Missing product route');
       route.update({
         head: operation === 'remove' ? undefined : () => ({ meta: [] }),
       });
@@ -371,7 +372,7 @@ describe('generated Octane router Worker snapshots', () => {
       const logical = useApplicationIdentity();
       const router = useContext(routerContext);
       const matchId = useContext(matchContext);
-      if (!router || !matchId)
+      if (router === undefined || matchId === undefined || matchId === '')
         throw new Error('Missing actual native contexts');
       observed.push({
         appId: logical.appId,
@@ -396,7 +397,7 @@ describe('generated Octane router Worker snapshots', () => {
         sent.push(request);
         return renderExternalSnapshot(RemoteConsumer, request, {
           authority,
-          signal,
+          ...(signal === undefined ? {} : { signal }),
         });
       },
     });
@@ -466,7 +467,7 @@ describe('generated Octane router Worker snapshots', () => {
   test('requires a named profile for authored search validation after ordinary construction and load', async () => {
     const host = fixture({
       path: '/app/products/7?page=3',
-      validateSearch: search => ({ page: Number(search.page ?? 1) }),
+      validateSearch: search => ({ page: Number(search['page'] ?? 1) }),
     });
     await host.router.load();
     expect(host.router.state.matches.at(-1)?.search).toEqual({ page: 3 });
@@ -504,7 +505,11 @@ describe('generated Octane router Worker snapshots', () => {
         },
         createRoutingTree: snapshot =>
           createRouterRenderRouteTree(snapshot.routes),
-        routingOptions: () => ({ rewrite }),
+        routingOptions: () => ({
+          rewrite,
+          parseSearch: defaultParseSearch,
+          stringifySearch: defaultStringifySearch,
+        }),
       }),
     );
     associateRouterRenderProfile(host.router, { id: profile, publicContext });
@@ -637,7 +642,7 @@ describe('native selected match admission before expose loading', () => {
         try {
           const prepared = await prepareExternalSnapshotRequest(
             serializeExternalSnapshotRequest(request),
-            { authority, signal },
+            { authority, ...(signal === undefined ? {} : { signal }) },
           );
           try {
             return await renderExternalSnapshot(Exposed, prepared);
@@ -657,7 +662,8 @@ describe('native selected match admission before expose loading', () => {
     const host = fixture({ component: Product });
     await host.router.load();
     const actualMatch = host.router.state.matches.at(-1);
-    if (!actualMatch) throw new Error('Missing genuinely loaded product route');
+    if (actualMatch === undefined)
+      throw new Error('Missing genuinely loaded product route');
     expect(actualMatch.routeId).not.toBe(actualMatch.id);
     const result = await prerender(
       () => createElement(RouterProvider, { router: host.router }),
@@ -712,8 +718,10 @@ describe('native selected match admission before expose loading', () => {
     const host = fixture();
     await host.router.load();
     const hostMatch = host.router.state.matches.at(-1);
-    if (!hostMatch) throw new Error('Expected a genuinely loaded native match');
-    let matchId = hostMatch.routeId;
+    if (hostMatch === undefined)
+      throw new Error('Expected a genuinely loaded native match');
+    const hostRouteId = hostMatch.routeId;
+    let matchId = hostRouteId;
     if (scenario.kind === 'unknown selected match') {
       matchId = 'UNKNOWN_NATIVE_MATCH';
     } else if (scenario.kind === 'match identity instead of native route key') {
@@ -723,14 +731,14 @@ describe('native selected match admission before expose loading', () => {
       host.router.history.replace('/app/about');
       await host.router.load();
       const nextMatch = host.router.state.matches.at(-1);
-      if (!nextMatch)
+      if (nextMatch === undefined)
         throw new Error('Expected the genuinely loaded next route');
       expect(nextMatch.routeId).not.toBe(matchId);
     } else if (scenario.kind === 'foreign actual router route') {
       const foreign = fixture({ path: '/app/about' });
       await foreign.router.load();
       const foreignMatch = foreign.router.state.matches.at(-1);
-      if (!foreignMatch)
+      if (foreignMatch === undefined)
         throw new Error('Expected the genuinely loaded foreign route');
       matchId = foreignMatch.routeId;
       expect(
@@ -752,11 +760,10 @@ describe('native selected match admission before expose loading', () => {
     historyDisposals.length = 0;
     function Exposed() {
       const router = useContext(routerContext);
-      if (!router)
+      if (router === undefined)
         throw new Error('Missing actual reconstructed native router');
       expect(matches(router)).toEqual(matches(host.router));
-      if (scenario.match)
-        expect(useContext(matchContext)).toBe(hostMatch.routeId);
+      if (scenario.match) expect(useContext(matchContext)).toBe(hostRouteId);
       return createElement(IdentityConsumer);
     }
     const expose = {
@@ -776,7 +783,7 @@ describe('native selected match admission before expose loading', () => {
         try {
           const prepared = await prepareExternalSnapshotRequest(
             serializeExternalSnapshotRequest(request),
-            { authority, signal },
+            { authority, ...(signal === undefined ? {} : { signal }) },
           );
           try {
             const module = await expose.load();
@@ -792,7 +799,7 @@ describe('native selected match admission before expose loading', () => {
     });
     const result = await prerender(
       () => {
-        let child = createElement(Suspense, {
+        let child: OctaneNode = createElement(Suspense, {
           fallback: createElement('p', {
             children: 'native admission rejected',
           }),
@@ -894,13 +901,15 @@ describe('optional owning native i18n rewrite bridge', () => {
       rewrite: native.rewrite(() => language),
     });
     await host.router.load();
-    expect(captureOctaneRouterSnapshot(host.router).i18n?.language).toBe('cs');
+    expect(captureOctaneRouterSnapshot(host.router).i18n?.['language']).toBe(
+      'cs',
+    );
     expect(host.loaderInputs).toHaveLength(1);
     language = 'en';
     host.router.history.replace('/app/en/products/7');
     await host.router.load();
     const snapshot = captureOctaneRouterSnapshot(host.router);
-    expect(snapshot.i18n?.language).toBe('en');
+    expect(snapshot.i18n?.['language']).toBe('en');
     expect(snapshot.routing.publicHref).toBe('/app/en/products/7');
     const restored = await restore(snapshot);
     expect(

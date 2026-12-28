@@ -1,7 +1,7 @@
 const warnedTargets = new Set<string>();
 
 export const warnOnce = (key: string, message: string) => {
-  if (process.env.NODE_ENV !== 'development' || warnedTargets.has(key)) {
+  if (process.env['NODE_ENV'] !== 'development' || warnedTargets.has(key)) {
     return;
   }
   warnedTargets.add(key);
@@ -32,7 +32,7 @@ export const interpolateRouteParams = (
   const segments = pathname
     .split('/')
     .map(segment => {
-      if (!segment) {
+      if (segment == null || segment === '') {
         return segment;
       }
 
@@ -91,7 +91,7 @@ export const normalizeSearch = (
   searchString: string;
   searchObject: Record<string, NormalizedSearchValue> | undefined;
 } => {
-  if (search && typeof search === 'object') {
+  if (search != null && typeof search === 'object') {
     const searchObject: Record<string, NormalizedSearchValue> = {};
     const params = new URLSearchParams();
 
@@ -121,14 +121,14 @@ export const normalizeSearch = (
 
     const serialized = params.toString();
     return {
-      searchString: serialized ? `?${serialized}` : '',
+      searchString: serialized !== '' ? `?${serialized}` : '',
       searchObject:
         Object.keys(searchObject).length > 0 ? searchObject : undefined,
     };
   }
 
   const raw = typeof search === 'string' ? search : searchFromTo;
-  if (!raw) {
+  if (raw == null || raw === '') {
     return { searchString: '', searchObject: undefined };
   }
 
@@ -158,7 +158,7 @@ export const splitActiveProps = <TActiveProps extends Record<string, unknown>>(
   active: boolean,
   activeProps?: TActiveProps,
 ): ActivePropsResult<TActiveProps> => {
-  if (!active || !activeProps) {
+  if (!active || activeProps == null) {
     return {};
   }
   return activeProps;

@@ -1,4 +1,9 @@
-import { getGlobalInternalRuntimeContext } from '../../plugin-runtime/src/core/context';
+import type { SSRRenderInfo } from '@modern-js/plugin/runtime';
+import {
+  getGlobalInternalRuntimeContext,
+  getInitialContext,
+  type TInternalRuntimeContext,
+} from '../../plugin-runtime/src/core/context';
 import { registerPlugin } from '../../plugin-runtime/src/core/plugin';
 import {
   createSSRRenderLifecycle,
@@ -6,41 +11,46 @@ import {
 } from '../../plugin-runtime/src/core/server/shared';
 import { rendererHeadPlugin } from '../src/node';
 
-const lifecycleFor = (options: any, mode: 'string' | 'stream' = 'stream') => {
+const lifecycleFor = (
+  options: BuildShellAfterTemplateOptions | SSRDataCreatorOptions,
+) => {
   registerPlugin([rendererHeadPlugin()]);
   const hooks = getGlobalInternalRuntimeContext().hooks;
-  const render = {
+  const render: SSRRenderInfo = {
     runtimeContext: options.runtimeContext,
-    request: options.request ?? new Request('http://localhost/'),
-    resource: options.resource ?? {
-      entryName: options.entryName,
-      routeManifest: options.routeManifest,
-      moduleFederationCssAssets: options.moduleFederationCssAssets,
-    },
-    config: options.config ?? {},
-    platform: 'node' as const,
-    mode,
+    request: options.request,
+    resource: 'entryName' in options ? { entryName: options.entryName } : {},
+    config: 'config' in options ? options.config : {},
+    platform: 'node',
+    mode: 'chunkSet' in options ? 'string' : 'stream',
     isRsc: false,
     monitors: console,
   };
+  if ('chunkSet' in options) {
+    const hook = hooks['extendStringSSRCollectors'];
+    if (hook === undefined)
+      throw new Error('Missing extendStringSSRCollectors hook');
+    return createSSRRenderLifecycle(
+      hook.call({ chunkSet: options.chunkSet, render }).filter(Boolean),
+    );
+  }
+  const hook = hooks['extendStreamSSR'];
+  if (hook === undefined) throw new Error('Missing extendStreamSSR hook');
   return createSSRRenderLifecycle(
-    mode === 'string'
-      ? (hooks.extendStringSSRCollectors
-          .call({ chunkSet: options.chunkSet, render })
-          .filter(Boolean) as any)
-      : (hooks.extendStreamSSR
-          .call({ ...render, terminalMarker: '<!--end-->' })
-          .filter(Boolean) as any),
+    hook.call({ ...render, terminalMarker: '<!--end-->' }).filter(Boolean),
   );
 };
 
-const buildShellAfterTemplate = (template: string, options: any) =>
+const buildShellAfterTemplate = (
+  template: string,
+  options: BuildShellAfterTemplateOptions,
+) =>
   nativeBuildShellAfterTemplate(template, {
     ...options,
     lifecycle: lifecycleFor(options),
   });
-const createDataCollector = (options: any) => {
-  const lifecycle = lifecycleFor(options, 'string');
+const createDataCollector = (options: SSRDataCreatorOptions) => {
+  const lifecycle = lifecycleFor(options);
   const collector = new SSRDataCollector({ ...options, lifecycle });
   return {
     effect() {
@@ -61,14 +71,20 @@ const createDataCollector = (options: any) => {
 import { applyRouterServerPrepareResult } from '@modern-js/runtime-extensions/router-state';
 import { RenderLevel } from '../../plugin-runtime/src/core/constants';
 import { SSR_DATA_PLACEHOLDER } from '../../plugin-runtime/src/core/server/constants';
-import { buildShellAfterTemplate as nativeBuildShellAfterTemplate } from '../../plugin-runtime/src/core/server/stream/afterTemplate';
-import { SSRDataCollector } from '../../plugin-runtime/src/core/server/string/ssrData';
+import {
+  type BuildShellAfterTemplateOptions,
+  buildShellAfterTemplate as nativeBuildShellAfterTemplate,
+} from '../../plugin-runtime/src/core/server/stream/afterTemplate';
+import {
+  SSRDataCollector,
+  type SSRDataCreatorOptions,
+} from '../../plugin-runtime/src/core/server/string/ssrData';
 
 const withRouterSnapshot = (
-  runtimeContext: Record<string, unknown>,
+  runtimeContext: TInternalRuntimeContext,
   serverSnapshot: Record<string, unknown>,
 ) => {
-  applyRouterServerPrepareResult(runtimeContext as any, {
+  applyRouterServerPrepareResult(runtimeContext, {
     state: { framework: 'react-router' },
     snapshot: serverSnapshot,
   });
@@ -90,6 +106,7 @@ describe('SSRDataCollector (stream parity)', () => {
         request: new Request('http://localhost/products/shoe'),
         runtimeContext: withRouterSnapshot(
           {
+            ...getInitialContext(false),
             routeManifest: {
               routeAssets: {
                 'products/$slug': {
@@ -106,6 +123,7 @@ describe('SSRDataCollector (stream parity)', () => {
             initialData: {},
             __i18nData__: {},
             ssrContext: {
+              response: { setHeader() {}, status() {}, locals: {} },
               request: {
                 params: {},
                 query: {},
@@ -120,9 +138,9 @@ describe('SSRDataCollector (stream parity)', () => {
           {
             matchedRouteIds: ['products/$slug'],
           },
-        ) as any,
-        ssrConfig: {} as any,
-        config: {} as any,
+        ),
+        ssrConfig: {},
+        config: {},
       },
     );
 
@@ -136,18 +154,36 @@ describe('SSRDataCollector (stream parity)', () => {
 });
 
 import React from 'react';
+import { getMonitors } from '../../plugin-runtime/src/core/context/monitors';
 import { renderString } from '../../plugin-runtime/src/core/server/string';
+
+const renderOptions = (entryName: string, htmlTemplate: string) => ({
+  params: {},
+  loaderContext: new Map<string, unknown>(),
+  monitors: { ...getMonitors(), push() {} },
+  resource: {
+    entryName,
+    htmlTemplate,
+    routeManifest: {},
+    route: { urlPath: '/', entryPath: 'index.html' },
+    loadableStats: {
+      publicPath: '/',
+      outputPath: '/',
+      namedChunkGroups: { [entryName]: { assets: [], chunks: [] } },
+      chunks: [],
+    },
+  },
+});
 
 const TSR_BOOTSTRAP = '<script>window.$_TSR = { router: "hydrated" };</script>';
 
 const createRuntimeContext = (options: { withRouterBootstrap: boolean }) => {
   const runtimeContext = {
-    isBrowser: false,
-    requestContext: {},
-    context: {},
+    ...getInitialContext(false),
     initialData: {},
     __i18nData__: {},
     ssrContext: {
+      response: { setHeader() {}, status() {}, locals: {} },
       request: {
         params: {},
         query: {},
@@ -161,7 +197,7 @@ const createRuntimeContext = (options: { withRouterBootstrap: boolean }) => {
   };
 
   if (options.withRouterBootstrap) {
-    applyRouterServerPrepareResult(runtimeContext as any, {
+    applyRouterServerPrepareResult(runtimeContext, {
       state: { framework: 'react-router' },
       snapshot: {
         hydrationScripts: [TSR_BOOTSTRAP],
@@ -182,18 +218,14 @@ const render = async (
     new Request('http://localhost/'),
     React.createElement('main', null, 'server markup'),
     {
-      resource: {
-        entryName: options.entryName ?? 'index',
-        htmlTemplate,
-        routeManifest: {},
-      },
+      ...renderOptions(options.entryName ?? 'index', htmlTemplate),
       runtimeContext: createRuntimeContext({
         withRouterBootstrap: options.withRouterBootstrap ?? true,
       }),
       config: {},
       onError: () => {},
       onTiming: () => {},
-    } as any,
+    },
   );
 };
 
@@ -237,11 +269,7 @@ describe('renderString template assembly (string-mode script ordering)', () => {
       new Request('http://localhost/'),
       React.createElement('main', null, 'server markup'),
       {
-        resource: {
-          entryName: 'index',
-          htmlTemplate: template,
-          routeManifest: {},
-        },
+        ...renderOptions('index', template),
         runtimeContext,
         config: {
           ssr: {
@@ -250,7 +278,7 @@ describe('renderString template assembly (string-mode script ordering)', () => {
         },
         onError: () => {},
         onTiming: () => {},
-      } as any,
+      },
     );
 
     expect(html).toBe(template);
@@ -279,27 +307,36 @@ const createScripts = (options?: {
   };
 
   const runtimeContext = {
+    ...getInitialContext(false),
     initialData: { name: 'modern.js' },
     __i18nData__: {},
-  } as any;
-  if (options?.routerServerSnapshot) {
+  };
+  if (options?.routerServerSnapshot !== undefined) {
     applyRouterServerPrepareResult(runtimeContext, {
       state: { framework: 'react-router' },
       snapshot: options.routerServerSnapshot,
     });
   }
 
+  const request = new Request('http://localhost/');
   const collector = createDataCollector({
     runtimeContext,
-    request: new Request('http://localhost/'),
+    request,
     chunkSet,
     ssrContext: {
+      baseUrl: request.url,
+      mode: 'string',
+      htmlModifiers: [],
+      onError() {},
+      onTiming() {},
+      response: { setHeader() {}, status() {}, locals: {} },
       request: {
+        raw: request,
         params: {},
         query: {},
         pathname: '/',
         host: 'localhost',
-        url: 'http://localhost/',
+        url: request.url,
         headers: {
           authorization: 'Bearer secret',
           cookie: 'sid=abc',
@@ -307,13 +344,23 @@ const createScripts = (options?: {
           'x-internal-secret': 'hidden',
         },
       },
-      reporter: { sessionId: 'session-1' },
-    } as any,
+      loaderContext: new Map(),
+      reporter: {
+        sessionId: 'session-1',
+        init() {},
+        reportError() {},
+        reportTiming() {},
+        reportInfo() {},
+        reportWarn() {},
+      },
+    },
     ssrConfig: {
-      unsafeHeaders: options?.unsafeHeaders,
-    } as any,
-    nonce: options?.nonce,
-    useJsonScript: options?.useJsonScript,
+      unsafeHeaders: options?.unsafeHeaders ?? [],
+    },
+    ...(options?.nonce === undefined ? {} : { nonce: options.nonce }),
+    ...(options?.useJsonScript === undefined
+      ? {}
+      : { useJsonScript: options.useJsonScript }),
   });
 
   collector.effect();
@@ -328,14 +375,16 @@ const parseScripts = (html: string) =>
   ].map(match => ({
     attributes: Object.fromEntries(
       [
-        ...(match.groups?.attributes ?? '').matchAll(/([\w-]+)="([^"]*)"/gu),
+        ...(match.groups?.['attributes'] ?? '').matchAll(
+          /([\w-]+)="([^"]*)"/gu,
+        ),
       ].map(attribute => [attribute[1], attribute[2]]),
     ),
-    body: match.groups?.body ?? '',
+    body: match.groups?.['body'] ?? '',
   }));
 
 const executeScripts = (html: string) => {
-  const browser = {} as Record<string, any>;
+  const browser: Record<string, unknown> = {};
   const context = vm.createContext({ window: browser });
   for (const script of parseScripts(html)) {
     vm.runInContext(script.body, context);
@@ -357,8 +406,8 @@ describe('SSR data script generation', () => {
       }),
     );
 
-    expect(browser.__ROUTER_SSR__).toBe(true);
-    expect(browser._ROUTER_DATA).toEqual({
+    expect(browser['__ROUTER_SSR__']).toBe(true);
+    expect(browser['_ROUTER_DATA']).toEqual({
       errors: {},
       loaderData: { route: { ok: true } },
     });

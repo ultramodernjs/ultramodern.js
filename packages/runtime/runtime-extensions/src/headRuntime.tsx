@@ -39,6 +39,7 @@ export function createHeadRuntime() {
       helmetContext,
       createRecord(),
     ) as HelmetServerState;
+    return undefined;
   };
 
   const Head = (props: React.PropsWithChildren<HelmetProps>) => {

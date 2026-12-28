@@ -56,14 +56,14 @@ function workerManifest<Bindings extends object>(
   identity: RendererIdentity,
 ): NativeServerManifest<Bindings> {
   const candidate =
-    bundle &&
+    bundle !== null &&
     typeof bundle === 'object' &&
     !('rendererIdentity' in bundle) &&
     'default' in bundle
       ? bundle.default
       : bundle;
   if (
-    !candidate ||
+    candidate === null ||
     (typeof candidate !== 'object' && typeof candidate !== 'function') ||
     !('rendererIdentity' in candidate) ||
     !('nativeRequestHandler' in candidate) ||
@@ -86,7 +86,7 @@ export function dispatchNativeWorkerRequest<Bindings extends object>(
   options: NativeWorkerDispatchOptions<Bindings>,
 ): Promise<Response> {
   const rejection = rejectNativeRscRequest(request);
-  if (rejection) return Promise.resolve(rejection);
+  if (rejection !== undefined) return Promise.resolve(rejection);
   const { resources } = options;
   const query = new URL(request.url).searchParams;
   const forceCSR = Boolean(
@@ -101,8 +101,12 @@ export function dispatchNativeWorkerRequest<Bindings extends object>(
   return dispatchNativeRequest<Bindings>(request, {
     identity: options.identity,
     platform: 'worker',
-    executionContext: options.executionContext,
-    hydrationBuildId: resources.hydrationBuildId,
+    ...(options.executionContext !== undefined
+      ? { executionContext: options.executionContext }
+      : {}),
+    ...(resources.hydrationBuildId !== undefined
+      ? { hydrationBuildId: resources.hydrationBuildId }
+      : {}),
     loadManifest: () =>
       workerManifest<Bindings>(options.bundle, options.identity),
     context: {
@@ -110,8 +114,10 @@ export function dispatchNativeWorkerRequest<Bindings extends object>(
       nativeManifest: resources.nativeManifest,
       bindings,
       serverConfig: { ...resources.serverConfig, forceCSR },
-      nonce: resources.nonce,
-      workerFederation: options.workerFederation,
+      ...(resources.nonce !== undefined ? { nonce: resources.nonce } : {}),
+      ...(options.workerFederation !== undefined
+        ? { workerFederation: options.workerFederation }
+        : {}),
     },
   });
 }

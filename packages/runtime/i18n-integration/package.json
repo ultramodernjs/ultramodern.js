@@ -118,9 +118,12 @@
   "peerDependenciesMeta": {},
   "devDependencies": {
     "@modern-js/app-tools": "workspace:*",
+    "@modern-js/plugin-tanstack": "workspace:*",
     "@modern-js/rslib": "workspace:*",
     "@modern-js/runtime": "workspace:*",
+    "@modern-js/server-core": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
+    "@modern-js/types": "workspace:*",
     "@rslib/core": "1.1.4",
     "@rstest/core": "1.0.0",
     "@scripts/rstest-config": "workspace:*",
@@ -132,8 +135,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "18.0.5",
-    "typescript": "7.1.2",
-    "@modern-js/types": "workspace:*"
+    "typescript": "7.1.2"
   },
   "sideEffects": false,
   "publishConfig": {

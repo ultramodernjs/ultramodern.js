@@ -129,14 +129,21 @@ describe('LoadableBundlerPlugin stats', () => {
       'https://cdn.example/app/',
       'https://cdn.example/app/static/js/async/page.js',
     ],
-  ])('lets @loadable/server resolve %s chunk URLs', async (publicPath, url) => {
-    const { ChunkExtractor } = await import('@loadable/server');
-    const extractor = new ChunkExtractor({
-      stats: emitStats(publicPath),
-      entrypoints: [],
-    });
-    extractor.addChunk('page');
+  ])('lets @loadable/server resolve %s chunk URLs', (publicPath, url) =>
+    import('@loadable/server').then(({ ChunkExtractor }) => {
+      const extractor = new ChunkExtractor({
+        stats: emitStats(publicPath),
+        entrypoints: [],
+      });
+      if (
+        !('addChunk' in extractor) ||
+        typeof extractor.addChunk !== 'function'
+      ) {
+        throw new Error('Expected @loadable/server to support addChunk');
+      }
+      extractor.addChunk('page');
 
-    expect(extractor.getScriptTags()).toContain(`src="${url}"`);
-  });
+      expect(extractor.getScriptTags()).toContain(`src="${url}"`);
+    }),
+  );
 });

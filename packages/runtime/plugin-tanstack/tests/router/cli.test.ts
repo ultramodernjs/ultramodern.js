@@ -4,8 +4,15 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import type { AppTools } from '@modern-js/app-tools';
+import {
+  createAsyncHook,
+  initAppContext,
+  initHooks,
+  initPluginAPI,
+} from '@modern-js/plugin/cli';
 import { compile } from '@modern-js/server-utils';
-import type { Entrypoint } from '@modern-js/types';
+import type { Entrypoint, NestedRouteForCli } from '@modern-js/types';
 import { fs } from '@modern-js/utils';
 import { tanstackRouterPlugin, writeTanstackRegisterFile } from '../../src/cli';
 
@@ -15,14 +22,53 @@ const strictestTsconfigPath = path.resolve(
   '../../node_modules/@tsconfig/strictest/tsconfig.json',
 );
 
-function createAppContextApi<T extends object>(initial: T) {
-  let context: T & { serverCompileExcludedFiles?: string[] } = { ...initial };
-  return {
-    getAppContext: () => context,
-    updateAppContext: (update: Partial<typeof context>) => {
-      context = { ...context, ...update };
-    },
+function createRouterApi(
+  appDirectory: string,
+  plugins: Array<{ name: string }> = [],
+) {
+  const extendsHooks: AppTools['extendHooks'] = {
+    onBeforeBffCompile: createAsyncHook(),
+    onAfterBffCompile: createAsyncHook(),
+    modifyBffClientArtifacts: createAsyncHook(),
+    modifyBffGeneratedEntries: createAsyncHook(),
+    onAfterPrepare: createAsyncHook(),
+    deploy: createAsyncHook(),
+    checkEntryPoint: createAsyncHook(),
+    modifyEntrypoints: createAsyncHook(),
+    modifyBuilderEnvironments: createAsyncHook(),
+    modifyFileSystemRoutes: createAsyncHook(),
+    generateEntryCode: createAsyncHook(),
+    onBeforeGenerateRoutes: createAsyncHook(),
+    onBeforePrintInstructions: createAsyncHook(),
   };
+  const hooks = {
+    ...initHooks<
+      AppTools['config'],
+      AppTools['normalizedConfig'],
+      AppTools['extendBuildUtils'],
+      AppTools['extendConfigUtils']
+    >(),
+    ...extendsHooks,
+  };
+  const api = initPluginAPI<AppTools>({
+    context: {
+      ...initAppContext<AppTools>({
+        appDirectory,
+        packageName: 'test',
+        command: 'build',
+        configFile: false,
+        metaName: 'modern-js',
+        plugins,
+      }),
+      hooks,
+      extendsHooks,
+      config: {},
+    },
+    pluginManager: {
+      isPluginExists: name => plugins.some(plugin => plugin.name === name),
+    },
+  });
+  return { api, hooks };
 }
 
 /**
@@ -72,7 +118,7 @@ async function typecheckGeneratedRegistration(options: {
     '  export function modernLoaderToTanstack<TLoader extends (...args: never[]) => unknown>(options: { hasSplat: boolean }, loader: TLoader): (context: unknown) => Promise<Awaited<ReturnType<TLoader>>>;',
     '  export const modernTanstackRouterFastDefaults: Record<string, unknown>;',
     '}',
-    ...(i18nRuntimeModule
+    ...(i18nRuntimeModule !== undefined && i18nRuntimeModule !== ''
       ? [
           `declare module '${i18nRuntimeModule}' { export interface UltramodernCanonicalRoutes {} }`,
         ]
@@ -123,11 +169,17 @@ async function typecheckGeneratedRegistration(options: {
       [compilerPath, '-p', 'tsconfig.json'],
       { cwd: projectDirectory },
     );
-  } catch (error: any) {
-    const output = error?.stderr || error?.stdout;
-    throw typeof output === 'string'
-      ? new Error(output, { cause: error })
-      : error;
+  } catch (error) {
+    if (error instanceof Error) {
+      for (const output of [
+        'stderr' in error && error.stderr,
+        'stdout' in error && error.stdout,
+      ]) {
+        if (typeof output === 'string' && output !== '')
+          throw new Error(output, { cause: error });
+      }
+    }
+    throw error;
   }
 }
 
@@ -136,24 +188,15 @@ const runtimeCliMocks = {
 };
 
 rstest.mock('@modern-js/runtime/cli', () => {
-  const routesDirMetaKey = '__modernRoutesDir';
-  // The codegen helpers are pure — forward to the real implementations.
-  const actualCli = rstest.requireActual('@modern-js/runtime/cli') as {
-    getPathWithoutExt: (filename: string) => string;
-    makeLegalIdentifier: (value: string) => string;
-  };
-
+  const actualCli = rstest.requireActual<
+    typeof import('@modern-js/runtime/cli')
+  >('@modern-js/runtime/cli');
   return {
     __esModule: true,
     getPathWithoutExt: actualCli.getPathWithoutExt,
     makeLegalIdentifier: actualCli.makeLegalIdentifier,
-    getEntrypointRoutesDir: (entrypoint: any) =>
-      entrypoint[routesDirMetaKey] ||
-      (entrypoint.nestedRoutesEntry
-        ? path.basename(entrypoint.nestedRoutesEntry)
-        : null),
-    getEntrypointRoutesOwner: (entrypoint: any) =>
-      entrypoint.__modernRoutesOwner || null,
+    getEntrypointRoutesDir: actualCli.getEntrypointRoutesDir,
+    getEntrypointRoutesOwner: actualCli.getEntrypointRoutesOwner,
     // Forward through an arrow: the mock factory is hoisted above the
     // `runtimeCliMocks` initializer, so it must not dereference it eagerly.
     handleGeneratorEntryCode: (...args: unknown[]) =>
@@ -170,7 +213,7 @@ describe('tanstack router cli plugin', () => {
 
   afterEach(async () => {
     runtimeCliMocks.handleGeneratorEntryCode.mockReset();
-    if (tempDir) {
+    if (tempDir !== undefined) {
       await rm(tempDir, { recursive: true, force: true });
       tempDir = undefined;
     }
@@ -222,22 +265,11 @@ describe('tanstack router cli plugin', () => {
     );
 
     const previousExclusions = [path.join(tempDir, 'other-client.d.ts')];
-    const api = {
-      ...createAppContextApi({
-        srcDirectory,
-        serverCompileExcludedFiles: previousExclusions,
-      }),
-      _internalRuntimePlugins: () => {},
-      checkEntryPoint: () => {},
-      config: () => {},
-      modifyEntrypoints: () => {},
-      generateEntryCode: () => {},
-      onFileChanged: () => {},
-      modifyFileSystemRoutes: () => {},
-      onBeforeGenerateRoutes: () => {},
-    };
-    tanstackRouterPlugin().setup!(api as never);
-    const excludeFiles = api.getAppContext().serverCompileExcludedFiles;
+    const { api } = createRouterApi(tempDir);
+    api.updateAppContext({ serverCompileExcludedFiles: previousExclusions });
+    tanstackRouterPlugin().setup!(api);
+    const { serverCompileExcludedFiles: excludeFiles = [] } =
+      api.getAppContext();
     expect(excludeFiles).toEqual([...previousExclusions, declaration]);
     await compile(tempDir, {}, { ...compileOptions, excludeFiles });
     expect(
@@ -249,108 +281,92 @@ describe('tanstack router cli plugin', () => {
   });
 
   test('installs the TanStack router only for entrypoints it owns', () => {
-    const taps: Record<string, any> = {};
-    const api = {
-      ...createAppContextApi({
-        srcDirectory: '/tmp/app/src',
-        metaName: 'modern-js',
-        serverRoutes: [
-          { entryName: 'custom', urlPath: '/' },
-          { entryName: 'home', urlPath: '/' },
-        ],
-      }),
-      _internalRuntimePlugins: (tap: any) => {
-        taps.internalRuntimePlugins = tap;
-      },
-      checkEntryPoint: () => {},
-      config: () => {},
-      modifyEntrypoints: () => {},
-      generateEntryCode: () => {},
-      onFileChanged: () => {},
-      modifyFileSystemRoutes: () => {},
-      onBeforeGenerateRoutes: () => {},
-    };
+    const { api, hooks } = createRouterApi('/tmp/app');
+    api.updateAppContext({
+      serverRoutes: ['custom', 'home'].map(entryName => ({
+        entryName,
+        urlPath: '/',
+        entryPath: entryName,
+      })),
+    });
+    const { setup } = tanstackRouterPlugin({ routesDir: 'ts-routes' });
+    if (setup === undefined) throw new Error('Missing TanStack setup');
+    setup(api);
 
-    tanstackRouterPlugin({ routesDir: 'ts-routes' }).setup!(api as any);
-
-    // Custom entry without a routes dir (e.g. `createRoutes` in
-    // modern.runtime.ts): installing the plugin is the explicit opt-in, so
-    // the wrapper plus the provider registration is injected through the
-    // package's own runtime/router module.
-    const customEntrypoint = {
+    const custom = {
       entryName: 'custom',
+      entry: 'custom',
+      isMainEntry: false,
       isAutoMount: true,
-    } as Entrypoint;
-    const tanstackRouterEntry = {
-      name: 'router',
-      path: '@modern-js/plugin-tanstack/runtime/router',
-      config: { serverBase: ['/'] },
     };
-    expect(
-      taps.internalRuntimePlugins({ entrypoint: customEntrypoint, plugins: [] })
-        .plugins,
-    ).toEqual([tanstackRouterEntry]);
-
-    // If the built-in router CLI already installed the internal router for
-    // this custom entry (explicit `runtime.router` config), only the module
-    // path is redirected — pushing a second entry installs two routers.
-    const builtInPlugin = {
+    const classic = {
+      entryName: 'home',
+      entry: 'home',
+      isMainEntry: false,
+      isAutoMount: true,
+      nestedRoutesEntry: '/tmp/app/src/home/routes',
+      __modernRoutesDir: 'routes',
+    };
+    const foreign = {
+      ...classic,
+      nestedRoutesEntry: '/tmp/app/src/home/acme-routes',
+      __modernRoutesDir: 'acme-routes',
+      __modernRoutesOwner: '@acme/plugin-file-router',
+    };
+    const builtIn = {
       name: 'router',
       path: '@modern-js/runtime/router/internal',
       config: { serverBase: ['/'] },
     };
-    expect(
-      taps.internalRuntimePlugins({
-        entrypoint: customEntrypoint,
-        plugins: [builtInPlugin],
-      }).plugins,
-    ).toEqual([tanstackRouterEntry]);
+    const tanstack = {
+      ...builtIn,
+      path: '@modern-js/plugin-tanstack/runtime/router',
+    };
 
-    // A classic react-router file-route entry (src/<entry>/routes) living
-    // next to the TanStack entries: its internal router plugin must be left
-    // untouched — redirecting it would pull @tanstack/react-router into a
-    // pure react-router bundle.
-    expect(
-      taps.internalRuntimePlugins({
-        entrypoint: {
-          entryName: 'home',
-          isAutoMount: true,
-          nestedRoutesEntry: '/tmp/app/src/home/routes',
-          __modernRoutesDir: 'routes',
-        } as Entrypoint,
-        plugins: [builtInPlugin],
-      }).plugins,
-    ).toEqual([builtInPlugin]);
-
-    // An entry tagged by another routes-owner plugin: nothing is pushed.
-    expect(
-      taps.internalRuntimePlugins({
-        entrypoint: {
-          entryName: 'home',
-          isAutoMount: true,
-          nestedRoutesEntry: '/tmp/app/src/home/acme-routes',
-          __modernRoutesDir: 'acme-routes',
-          __modernRoutesOwner: '@acme/plugin-file-router',
-        } as Entrypoint,
-        plugins: [],
-      }).plugins,
-    ).toEqual([]);
+    // The hook can redirect an existing plugin in place. Give each invocation
+    // a separate input, never the object being used as its expected result.
+    const cases = [
+      { entrypoint: custom, plugins: [], expected: [tanstack] },
+      {
+        entrypoint: custom,
+        plugins: [structuredClone(builtIn)],
+        expected: [tanstack],
+      },
+      {
+        entrypoint: classic,
+        plugins: [structuredClone(builtIn)],
+        expected: [builtIn],
+      },
+      { entrypoint: foreign, plugins: [], expected: [] },
+    ];
+    return Promise.all(
+      cases.map(({ entrypoint, plugins, expected }) =>
+        hooks._internalRuntimePlugins
+          .call({ entrypoint, plugins })
+          .then(result => {
+            expect(result.plugins).toEqual(expected);
+          }),
+      ),
+    ).then(() => undefined);
   });
 
   test('emits the plugin-i18n augmentation only when plugin-i18n is registered', async () => {
-    const langRoutes = [
+    const langRoutes: NestedRouteForCli[] = [
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'layout',
         isRoot: true,
         children: [
           {
             type: 'nested',
+            origin: 'file-system',
             id: '(lang)/layout',
             path: ':lang',
             children: [
               {
                 type: 'nested',
+                origin: 'file-system',
                 id: '(lang)/about/page',
                 path: 'about',
               },
@@ -365,37 +381,23 @@ describe('tanstack router cli plugin', () => {
       const srcDirectory = path.join(dir, 'src');
       const entrypoint = {
         entryName: 'main',
+        entry: path.join(srcDirectory, 'index.tsx'),
         isAutoMount: true,
         isMainEntry: true,
         nestedRoutesEntry: path.join(srcDirectory, 'routes'),
         __modernRoutesDir: 'routes',
-      } as Entrypoint;
+      };
       runtimeCliMocks.handleGeneratorEntryCode.mockResolvedValueOnce({
         main: langRoutes,
       });
 
-      const taps: Record<string, any> = {};
-      const api = {
-        ...createAppContextApi({
-          srcDirectory,
-          internalSrcAlias: '@/_',
-          entrypoints: [entrypoint],
-          plugins: registeredPlugins,
-        }),
-        _internalRuntimePlugins: () => {},
-        checkEntryPoint: () => {},
-        config: () => {},
-        modifyEntrypoints: () => {},
-        generateEntryCode: (tap: any) => {
-          taps.generateEntryCode = tap;
-        },
-        onFileChanged: () => {},
-        modifyFileSystemRoutes: () => {},
-        onBeforeGenerateRoutes: () => {},
-      };
-
-      tanstackRouterPlugin().setup!(api as any);
-      await taps.generateEntryCode({ entrypoints: [entrypoint] });
+      const { api, hooks } = createRouterApi(dir, registeredPlugins);
+      api.updateAppContext({
+        internalSrcAlias: '@/_',
+        entrypoints: [entrypoint],
+      });
+      tanstackRouterPlugin().setup!(api);
+      await hooks.generateEntryCode.call({ entrypoints: [entrypoint] });
 
       const hasI18n = registeredPlugins.some(
         plugin => plugin.name === '@modern-js/plugin-i18n',

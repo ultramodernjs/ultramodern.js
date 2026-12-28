@@ -8,14 +8,17 @@ import {
   getInitialContext,
   InternalRuntimeContext,
 } from '../../src/core/context';
+import type { RuntimeExtends } from '../../src/core/plugin/types';
+import type { RouterExtendsHooks } from '../../src/router/runtime/hooks';
 import { routerPlugin } from '../../src/router/runtime/plugin';
 import type { RouterConfig } from '../../src/router/runtime/types';
 
-const routerProviderProps: Array<Record<string, unknown>> = [];
+type ProviderProps = { useTransitions?: boolean };
+const routerProviderProps: ProviderProps[] = [];
 
 rstest.mock('@modern-js/runtime-utils/router', () => ({
   ...actualRouter,
-  RouterProvider: (props: Record<string, unknown>) => {
+  RouterProvider: (props: ProviderProps) => {
     routerProviderProps.push(props);
     return null;
   },
@@ -28,7 +31,9 @@ rstest.mock('../../src/router/runtime/rsc-router', () => ({
 const renderWithRouterConfig = (
   runtimeRouterConfig: Partial<RouterConfig> | undefined,
 ) => {
-  const { runtimeContext: manager } = runtime.run({
+  const { runtimeContext: manager } = runtime.run<
+    RuntimeExtends & { extendHooks: RouterExtendsHooks }
+  >({
     config: { router: runtimeRouterConfig },
     plugins: [
       routerPlugin({
@@ -38,13 +43,18 @@ const renderWithRouterConfig = (
   });
   const Shell = ({ children }: React.PropsWithChildren) => <>{children}</>;
   const RouterWrapper = manager.hooks.wrapRoot.call(Shell);
+  const previousCalls = routerProviderProps.length;
   render(
     <InternalRuntimeContext.Provider value={getInitialContext()}>
       <RouterWrapper />
     </InternalRuntimeContext.Provider>,
   );
 
-  return routerProviderProps[routerProviderProps.length - 1];
+  const props = routerProviderProps.at(-1);
+  if (props === undefined || routerProviderProps.length === previousCalls) {
+    throw new Error('Expected RouterProvider to render');
+  }
+  return props;
 };
 
 describe('router useTransitions', () => {
@@ -53,7 +63,9 @@ describe('router useTransitions', () => {
   });
 
   it('does not pass useTransitions by default', () => {
-    expect(renderWithRouterConfig(undefined).useTransitions).toBeUndefined();
+    expect(renderWithRouterConfig(undefined)).not.toHaveProperty(
+      'useTransitions',
+    );
   });
 
   it('passes useTransitions to RouterProvider', () => {
@@ -69,6 +81,12 @@ describe('router useTransitions', () => {
     expect(
       renderWithRouterConfig({ future: { v7_startTransition: false } })
         .useTransitions,
+    ).toBe(false);
+    expect(
+      renderWithRouterConfig({
+        useTransitions: false,
+        future: { v7_startTransition: true },
+      }).useTransitions,
     ).toBe(false);
     expect(
       renderWithRouterConfig({

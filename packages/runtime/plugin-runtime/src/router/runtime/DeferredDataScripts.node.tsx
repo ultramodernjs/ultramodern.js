@@ -1,36 +1,17 @@
-// @effect-diagnostics processEnv:off strictBooleanExpressions:off
-import type {
-  DeferredData,
-  TrackedPromise,
-} from '@modern-js/runtime-utils/browser';
 import { serializeJson, storage } from '@modern-js/runtime-utils/node';
 import type { StaticHandlerContext } from '@modern-js/runtime-utils/router';
 import { useEffect, useMemo, useRef } from 'react';
 import { ROUTER_DATA_JSON_ID } from '../../core/constants';
+import {
+  isDeferredDataLike,
+  isDeferredKeys,
+  isRecord,
+  toErrorInfo,
+} from '../../core/server/stream/deferredScript';
 import { serializeErrors } from '../../core/server/utils';
-import { modernInline, runWindowFnStr } from './constants';
+import { createModernInline, runWindowFnStr } from './constants';
 
-function toDeferredErrorInfo(error: unknown): {
-  message: string;
-  stack?: string;
-} {
-  if (process.env.NODE_ENV === 'production') {
-    return { message: 'Unexpected Server Error' };
-  }
-
-  if (error && typeof error === 'object') {
-    const maybeMessage = (error as { message?: unknown }).message;
-    return {
-      message:
-        typeof maybeMessage === 'string'
-          ? maybeMessage
-          : String(maybeMessage ?? error),
-      stack: (error as { stack?: string }).stack,
-    };
-  }
-
-  return { message: String(error) };
-}
+const modernInline = createModernInline(ROUTER_DATA_JSON_ID);
 
 /**
  * DeferredDataScripts only renders in server side,
@@ -42,55 +23,35 @@ const DeferredDataScripts = (props?: {
   context: StaticHandlerContext;
 }) => {
   const staticContext = props?.context;
-  const useJsonScript = props?.useJsonScript;
+  const useJsonScript = props?.useJsonScript === true;
   const hydratedRef = useRef(false);
 
   useEffect(() => {
     hydratedRef.current = true;
   }, []);
-  // No need to memo since DeferredDataScripts only renders in server side,
-  // here we memo it in case DeferredDataScripts renders in client side one day.
-  const deferredScripts:
-    | [
-        string,
-        string,
-        {
-          fnName: string;
-          fnArgs: any[];
-          fnRun: string;
-          fnScriptSrc: string;
-        }[],
-        React.ReactElement[],
-      ]
-    | null = useMemo(() => {
-    if (!staticContext) {
-      return null;
-    }
+  const deferredScripts = useMemo(() => {
+    if (staticContext == null) return null;
 
     const requestStorage = storage.useContext();
-    const activeDeferreds = requestStorage.activeDeferreds as Map<
-      string,
-      DeferredData
-    >;
+    const { activeDeferreds } = requestStorage;
+    if (activeDeferreds === undefined) {
+      throw new Error('Missing active deferreds in request storage');
+    }
 
-    const _ROUTER_DATA = {
+    const payload = serializeJson({
       loaderData: staticContext.loaderData,
       errors: serializeErrors(staticContext.errors),
-    };
-
-    const initialScript0 = useJsonScript
-      ? `${serializeJson(_ROUTER_DATA)}`
-      : '';
-    const initialScript1 = useJsonScript
-      ? modernInline
-      : [`_ROUTER_DATA = ${serializeJson(_ROUTER_DATA)};`, modernInline].join(
-          '\n',
-        );
-
-    const deferredDataScripts: React.ReactElement[] = [];
+    });
 
     const initialScripts = Array.from(activeDeferreds.entries()).map(
       ([routeId, deferredData]) => {
+        if (
+          !isDeferredDataLike(deferredData) ||
+          !('deferredKeys' in deferredData) ||
+          !isDeferredKeys(deferredData.deferredKeys)
+        ) {
+          throw new Error(`Invalid deferred data for route ${routeId}`);
+        }
         const pendingKeys = new Set(deferredData.pendingKeys);
         requestStorage.deferredScriptKeys?.set(
           routeId,
@@ -105,9 +66,13 @@ const DeferredDataScripts = (props?: {
               routerDataFnArgs: [serializeJson(routeId), serializeJson(key)],
             };
           } else {
-            const trackedPromise = deferredData.data[key] as TrackedPromise;
-            if (typeof trackedPromise._error !== 'undefined') {
-              const error = toDeferredErrorInfo(trackedPromise._error);
+            const trackedPromise = deferredData.data[key];
+            if (!isRecord(trackedPromise)) {
+              throw new Error(`Invalid deferred promise for ${key}`);
+            }
+            const { _error } = trackedPromise;
+            if (typeof _error !== 'undefined') {
+              const error = toErrorInfo(_error);
 
               return {
                 key,
@@ -118,7 +83,8 @@ const DeferredDataScripts = (props?: {
                 ],
               };
             } else {
-              if (typeof trackedPromise._data === 'undefined') {
+              const { _data } = trackedPromise;
+              if (typeof _data === 'undefined') {
                 throw new Error(
                   `The deferred data for ${key} was not resolved, did you forget to return data from a deferred promise`,
                 );
@@ -127,70 +93,60 @@ const DeferredDataScripts = (props?: {
               return {
                 key,
                 routerDataFnName: 'p',
-                routerDataFnArgs: [serializeJson(trackedPromise._data)],
+                routerDataFnArgs: [serializeJson(_data)],
               };
             }
           }
         });
 
         return {
-          fnName: `mergeLoaderData`,
-          fnRun: runWindowFnStr,
-          fnArgs: [routeId, deferredKeyPromiseManifests],
-          fnScriptSrc: 'modern-run-window-fn',
+          routeId,
+          args: JSON.stringify([routeId, deferredKeyPromiseManifests]),
         };
       },
     );
 
-    return [
-      initialScript0,
-      initialScript1,
+    return {
+      json: useJsonScript ? payload : null,
+      inline: useJsonScript
+        ? modernInline
+        : `window._ROUTER_DATA = ${payload};\n${modernInline}`,
       initialScripts,
-      deferredDataScripts,
-    ];
+    };
   }, []);
 
-  if (!deferredScripts) {
-    return null;
-  }
+  if (deferredScripts === null || hydratedRef.current) return null;
 
   return (
     <>
-      {!hydratedRef.current && (
-        <>
-          {/* json or empty string */}
-          {deferredScripts[0].length !== 0 && (
-            <script
-              type="application/json"
-              id={ROUTER_DATA_JSON_ID}
-              nonce={props?.nonce}
-              suppressHydrationWarning
-              dangerouslySetInnerHTML={{ __html: deferredScripts[0] }}
-            />
-          )}
-          <script
-            async
-            nonce={props?.nonce}
-            data-script-src="modern-inline"
-            suppressHydrationWarning
-            dangerouslySetInnerHTML={{ __html: deferredScripts[1] }}
-          />
-          {deferredScripts[2].map(({ fnName, fnArgs, fnRun, fnScriptSrc }) => (
-            <script
-              async
-              key={fnName}
-              data-script-src={fnScriptSrc}
-              data-fn-name={fnName}
-              data-fn-args={JSON.stringify(fnArgs)}
-              nonce={props?.nonce}
-              suppressHydrationWarning
-              dangerouslySetInnerHTML={{
-                __html: fnRun,
-              }}
-            />
-          ))}
-        </>
+      {deferredScripts.json !== null && (
+        <script
+          type="application/json"
+          id={ROUTER_DATA_JSON_ID}
+          nonce={props?.nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: deferredScripts.json }}
+        />
       )}
+      <script
+        async
+        nonce={props?.nonce}
+        data-script-src="modern-inline"
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: deferredScripts.inline }}
+      />
+      {deferredScripts.initialScripts.map(({ routeId, args }) => (
+        <script
+          async
+          key={routeId}
+          data-script-src="modern-run-window-fn"
+          data-fn-name="mergeLoaderData"
+          data-fn-args={args}
+          nonce={props?.nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: runWindowFnStr }}
+        />
+      ))}
     </>
   );
 };

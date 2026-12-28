@@ -1,5 +1,10 @@
+import { ok } from 'node:assert/strict';
 import { describe, expect, it } from '@rstest/core';
-import type { DataOutcome, FileSystemRouteIR } from '../../src/data';
+import type {
+  DataOutcome,
+  DataResponseMetadata,
+  FileSystemRouteIR,
+} from '../../src/data';
 import { DataProtocolError } from '../../src/data';
 import {
   loadFileSystemRoute,
@@ -13,12 +18,12 @@ import {
   splitFileSystemRoutes,
 } from '../../src/router';
 
-const metadata = {
+const metadata: DataResponseMetadata = {
   status: 200,
   statusText: 'OK',
   headers: [],
   cachePolicy: 'no-store',
-} as const;
+};
 
 const signals = {
   redirect: (options: object) => ({ redirect: options }),
@@ -67,12 +72,12 @@ function fakeRouter(basepath = '') {
     },
     parseLocation(location: NativeHistoryLocation) {
       parsed.push(location);
-      return location.pathname.startsWith(basepath)
-        ? location.pathname.slice(basepath.length) || '/'
-        : undefined;
+      if (!location.pathname.startsWith(basepath)) return undefined;
+      const path = location.pathname.slice(basepath.length);
+      return path === '' ? '/' : path;
     },
     matchRoutes(pathname: string | undefined) {
-      return (pathname && table[pathname]) || [];
+      return pathname === undefined ? [] : (table[pathname] ?? []);
     },
   };
 }
@@ -152,15 +157,22 @@ describe('native router glue', () => {
   });
 
   it('delivers deferred data on a copy that keeps critical-record identity', () => {
-    const critical = Object.create(null) as Record<string, unknown>;
-    critical.name = 'tractor';
+    const critical: { name: string; self?: unknown } = { name: 'tractor' };
+    Object.setPrototypeOf(critical, null);
     critical.self = critical;
     const late = Promise.resolve('later');
     const value = resolveRouteData(signals, 'item', {
       kind: 'deferred',
       critical,
       deferred: { late },
-    } as never) as Record<string, unknown>;
+      response: metadata,
+    });
+    ok(
+      typeof value === 'object' &&
+        value !== null &&
+        'self' in value &&
+        'late' in value,
+    );
     expect(value.self).toBe(value);
     expect(Object.getPrototypeOf(value)).toBeNull();
     expect(value.late).toBe(late);
@@ -208,7 +220,7 @@ describe('native router glue', () => {
 
   it('not-found and errors enter the native boundaries through the projection', () => {
     const project = (value: unknown) =>
-      value && typeof value === 'object'
+      value !== null && typeof value === 'object'
         ? { ...value, projected: true }
         : value;
     expect(
@@ -274,10 +286,14 @@ describe('native router glue', () => {
       deferred: { later: deferred },
       response: metadata,
     };
-    const value = resolveRouteData(signals, 'item', outcome) as {
-      now: string;
-      later: Promise<string>;
-    };
+    const value = resolveRouteData(signals, 'item', outcome);
+    ok(
+      typeof value === 'object' &&
+        value !== null &&
+        'now' in value &&
+        'later' in value,
+    );
+    ok(value.later instanceof Promise);
     expect(value.now).toBe('ready');
     expect(value.later).toBe(deferred);
     await expect(value.later).resolves.toBe('later');

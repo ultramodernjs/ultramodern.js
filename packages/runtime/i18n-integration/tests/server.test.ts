@@ -1,23 +1,77 @@
 import type { I18nUrlStrategy } from '@modern-js/plugin-i18n/runtime/no-react-i18next';
 import { i18nServerPlugin } from '@modern-js/plugin-i18n/server';
+import {
+  createServerBase,
+  Hono,
+  type MiddlewareObj,
+} from '@modern-js/server-core';
+import type { ServerRoute } from '@modern-js/types/server';
 import { describe, expect, test } from '@rstest/core';
 
 function middlewareHarness(
   options: Parameters<typeof i18nServerPlugin>[0],
-  routes: any[] = [{ entryName: 'main', entryPath: '', urlPath: '/' }],
-  serverConfig: any = {},
+  routes: ServerRoute[] = [{ entryName: 'main', entryPath: '', urlPath: '/' }],
 ) {
-  const middlewares: any[] = [];
-  let prepare: (() => void) | undefined;
-  i18nServerPlugin(options).setup?.({
-    getServerConfig: () => serverConfig,
-    getServerContext: () => ({ middlewares, routes }),
-    onPrepare: (fn: () => void) => {
-      prepare = fn;
+  const server = createServerBase({
+    pwd: process.cwd(),
+    appContext: {},
+    routes,
+    config: {
+      output: {},
+      source: {},
+      tools: {},
+      server: {},
+      html: {},
+      bff: {},
+      dev: {},
+      security: {},
     },
-  } as any);
-  prepare?.();
-  return middlewares;
+  });
+  const middlewares: MiddlewareObj[] = [];
+  server.addPlugins([
+    i18nServerPlugin(options),
+    {
+      name: 'test-middleware-observer',
+      setup(api) {
+        api.onPrepare(() => {
+          middlewares.push(...api.getServerContext().middlewares);
+        });
+      },
+    },
+  ]);
+  return server.init().then(() => {
+    expect(middlewares.map(middleware => middleware.name)).toContain(
+      'i18n-server-middleware',
+    );
+    return middlewares;
+  });
+}
+
+function invoke(
+  middleware: MiddlewareObj | undefined,
+  pathname: string,
+  next: () => Promise<void> = () => Promise.resolve(),
+) {
+  if (middleware === undefined || Array.isArray(middleware.handler))
+    throw new Error('Expected registered i18n middleware');
+  const { handler } = middleware;
+  const app = new Hono();
+  const results: (Response | void)[] = [];
+  app.get('*', context =>
+    handler(context, next).then(result => {
+      results.push(result);
+      return result ?? context.body(null, 204);
+    }),
+  );
+  app.onError(error => {
+    throw error;
+  });
+  return Promise.resolve(app.request(`http://localhost${pathname}`)).then(
+    () => {
+      expect(results).toHaveLength(1);
+      return results[0];
+    },
+  );
 }
 const options = {
   localeDetection: {
@@ -27,14 +81,6 @@ const options = {
   },
   staticRoutePrefixes: [],
 };
-const createContext = (pathname: string) =>
-  ({
-    req: {
-      url: `http://localhost${pathname}`,
-      header: () => ({ host: 'localhost' }),
-    },
-    get: () => null,
-  }) as any;
 const skipped = [
   '/backend-mf-manifest.json',
   '/backendRemoteEntry.cjs',
@@ -49,11 +95,7 @@ const skipped = [
 
 describe('combined i18n server policy', () => {
   test('canonical redirect survives malformed percent-encoding', async () => {
-    const middlewares: any[] = [];
-    const routes = [{ entryName: 'main', entryPath: '', urlPath: '/' }];
-    let prepare: (() => void) | undefined;
-
-    i18nServerPlugin({
+    const middlewares = await middlewareHarness({
       localeDetection: {
         fallbackLanguage: 'en',
         languages: ['en', 'cs'],
@@ -66,42 +108,22 @@ describe('combined i18n server policy', () => {
         },
       },
       staticRoutePrefixes: [],
-    }).setup({
-      getServerConfig: () => ({}),
-      getServerContext: () => ({ middlewares, routes }),
-      onPrepare: fn => {
-        prepare = fn;
-      },
-    } as any);
-
-    prepare?.();
-
+    });
     const redirectMiddleware = middlewares.find(
       middleware => middleware.name === 'i18n-server-middleware',
     );
-    const createContext = (pathname: string) =>
-      ({
-        req: {
-          url: `http://localhost${pathname}`,
-          header: () => ({ host: 'localhost' }),
-        },
-        get: () => null,
-      }) as any;
-
     // Sanity: well-formed non-canonical slugs still redirect.
-    const redirected = await redirectMiddleware.handler(
-      createContext('/cs/products/bota'),
-      async () => {},
-    );
-    expect(redirected.status).toBe(302);
-    expect(redirected.headers.get('location')).toBe('/cs/produkty/bota');
-    expect(redirected.headers.get('cache-control')).toBe('private, no-store');
-    expect(redirected.headers.get('vary')).toBe('Accept-Language, Cookie');
+    const redirected = await invoke(redirectMiddleware, '/cs/products/bota');
+    expect(redirected?.status).toBe(302);
+    expect(redirected?.headers.get('location')).toBe('/cs/produkty/bota');
+    expect(redirected?.headers.get('cache-control')).toBe('private, no-store');
+    expect(redirected?.headers.get('vary')).toBe('Accept-Language, Cookie');
 
     // Malformed encoding must fall through to next() instead of throwing.
     let nextCalls = 0;
-    const response = await redirectMiddleware.handler(
-      createContext('/cs/produkty/%E0%A4%A'),
+    const response = await invoke(
+      redirectMiddleware,
+      '/cs/produkty/%E0%A4%A',
       async () => {
         nextCalls++;
       },
@@ -111,13 +133,11 @@ describe('combined i18n server policy', () => {
   });
 
   test('skips ADR-0002 Module Federation and static endpoints on the server', async () => {
-    const middlewares = middlewareHarness(options);
+    const middlewares = await middlewareHarness(options);
     for (const pathname of skipped) {
       for (const middleware of middlewares) {
         const next = rstest.fn(async () => {});
-        expect(
-          await middleware.handler(createContext(pathname), next),
-        ).toBeUndefined();
+        expect(await invoke(middleware, pathname, next)).toBeUndefined();
         expect(next).toHaveBeenCalledTimes(1);
       }
     }
@@ -128,7 +148,7 @@ describe('combined i18n server policy', () => {
       canonicalPathname: path => path,
       shouldSkipRedirect: () => false,
     };
-    const middlewares = middlewareHarness(
+    const middlewares = await middlewareHarness(
       {
         ...options,
         staticRoutePrefixes: ['/assets'],
@@ -136,7 +156,7 @@ describe('combined i18n server policy', () => {
       },
       [
         { entryName: 'main', entryPath: '', urlPath: '/' },
-        { isApi: true, urlPath: '/api' },
+        { isApi: true, entryPath: '', urlPath: '/api' },
       ],
     );
     for (const pathname of [
@@ -146,15 +166,13 @@ describe('combined i18n server policy', () => {
     ]) {
       for (const middleware of middlewares) {
         const next = rstest.fn(async () => {});
-        expect(
-          await middleware.handler(createContext(pathname), next),
-        ).toBeUndefined();
+        expect(await invoke(middleware, pathname, next)).toBeUndefined();
         expect(next).toHaveBeenCalledTimes(1);
       }
     }
   });
   test('selects an independent strategy per entry and keeps basename/query/fragment', async () => {
-    const middlewares = middlewareHarness(
+    const middlewares = await middlewareHarness(
       {
         ...options,
         localeDetection: {
@@ -179,17 +197,10 @@ describe('combined i18n server policy', () => {
       m => m.name === 'i18n-server-middleware' && m.path === '/admin/*',
     );
     expect(
-      (
-        await main.handler(createContext('/cs/about?q=1#x'), async () => {})
-      ).headers.get('location'),
+      (await invoke(main, '/cs/about?q=1#x'))?.headers.get('location'),
     ).toBe('/cs/o-nas?q=1#x');
     expect(
-      (
-        await admin.handler(
-          createContext('/admin/cs/about?q=1#x'),
-          async () => {},
-        )
-      ).headers.get('location'),
+      (await invoke(admin, '/admin/cs/about?q=1#x'))?.headers.get('location'),
     ).toBe('/admin/cs/sprava?q=1#x');
   });
 });

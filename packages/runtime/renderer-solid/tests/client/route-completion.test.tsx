@@ -122,9 +122,10 @@ function fixture(
   const errors: unknown[] = [];
   let resetBoundary: (() => void) | undefined;
   let currentAction: RouteAction | undefined;
-  const routeId = options.indexRoute ? 'index_page' : 'item';
-  const doneId = options.indexRoute ? 'about' : 'done';
-  const routeIR: FileSystemRouteIR[] = options.indexRoute
+  const indexRoute = options.indexRoute === true;
+  const routeId = indexRoute ? 'index_page' : 'item';
+  const doneId = indexRoute ? 'about' : 'done';
+  const routeIR: FileSystemRouteIR[] = indexRoute
     ? [
         {
           id: 'layout',
@@ -147,7 +148,7 @@ function fixture(
       const signal = init?.signal ?? request.signal;
       requests.push(request);
       signals.push(signal);
-      if (response) return response(requests.length, signal);
+      if (response !== undefined) return response(requests.length, signal);
       const stream = byteResponse({
         critical: `generation-${requests.length}`,
       });
@@ -163,17 +164,25 @@ function fixture(
         [routeId]: {
           component: () => {
             const data = useLoaderData({ strict: false });
-            const action = options.actionFetch
-              ? createRouteAction({
-                  router,
-                  routeId,
-                  rendererIdentity: identity,
-                  fetch: options.actionFetch,
-                  url: 'http://localhost/',
-                })
-              : undefined;
+            const action =
+              options.actionFetch !== undefined
+                ? createRouteAction({
+                    router,
+                    routeId,
+                    rendererIdentity: identity,
+                    fetch: options.actionFetch,
+                    url: 'http://localhost/',
+                  })
+                : undefined;
             currentAction = action;
-            const later = () => {
+            const critical = () => {
+              const value: unknown = data();
+              if (value === null || typeof value !== 'object') {
+                throw new Error('Expected route loader data');
+              }
+              return 'critical' in value ? value.critical : undefined;
+            };
+            const later = (): Promise<unknown> | undefined => {
               const value: unknown = data();
               if (
                 value !== null &&
@@ -186,12 +195,8 @@ function fixture(
             };
             return (
               <>
-                <p data-testid="critical">
-                  {String(
-                    (data() as Record<string, unknown>).critical ?? 'empty',
-                  )}
-                </p>
-                {options.awaitDeferred && later() ? (
+                <p data-testid="critical">{String(critical() ?? 'empty')}</p>
+                {options.awaitDeferred === true && later() !== undefined ? (
                   <Await
                     promise={later()!}
                     fallback={<p data-testid="pending">pending</p>}
@@ -199,7 +204,7 @@ function fixture(
                     {value => <p data-testid="late">{String(value)}</p>}
                   </Await>
                 ) : null}
-                {action ? (
+                {action !== undefined ? (
                   <p data-testid="action-outcome">
                     {JSON.stringify(action.outcome())}
                   </p>
@@ -232,7 +237,7 @@ function fixture(
     origin: 'http://localhost',
     context: { ultramodern: { rendererIdentity: identity } },
     defaultStaleTime: options.staleTime ?? Number.POSITIVE_INFINITY,
-    ...(options.pendingComponent
+    ...(options.pendingComponent === true
       ? {
           defaultPendingComponent: () => (
             <p data-testid="route-pending">loading route</p>
@@ -246,7 +251,7 @@ function fixture(
     const dispose = mountApplication(
       () => <ApplicationRouter router={router} />,
       element,
-      { hot },
+      hot === undefined ? {} : { hot },
     );
     disposers.push(dispose);
     return dispose;
@@ -276,7 +281,7 @@ async function waitFor(
   }
   throw new Error(
     `The native route completion did not settle${
-      details ? `: ${JSON.stringify(details())}` : ''
+      details !== undefined ? `: ${JSON.stringify(details())}` : ''
     }`,
   );
 }
@@ -341,7 +346,8 @@ describe('native Solid progressive route completion', () => {
         'initial-index',
     );
     const action = app.action();
-    if (!action) throw new Error('The route did not create its native action');
+    if (action === undefined)
+      throw new Error('The route did not create its native action');
     let submissionSettled = false;
     const submission = action
       .submit(

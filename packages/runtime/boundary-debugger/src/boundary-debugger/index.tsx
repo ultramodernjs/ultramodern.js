@@ -1,6 +1,5 @@
 import type { RuntimePlugin } from '@modern-js/runtime';
-import type { ComponentType } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { type ComponentType, useEffect, useMemo, useState } from 'react';
 
 export type BoundaryDebugEntry = {
   appId: string;
@@ -44,11 +43,19 @@ type BoundaryBox = {
 const defaultStorageKey = 'modernjs:boundary-debugger:enabled';
 const queryParamName = 'modern-boundaries';
 const boundarySelector = '[data-modern-boundary-id]';
-const defaultLabels: Record<string, { toggle: string }> = {
+const defaultLabels = {
   cs: { toggle: 'zobrazit hranice týmů' },
   en: { toggle: 'show team boundaries' },
 };
-const palette = ['#ff5a5f', '#30e27a', '#f6cf45', '#7c8cff', '#29b6f6'];
+const palette: readonly [string, ...string[]] = [
+  '#ff5a5f',
+  '#30e27a',
+  '#f6cf45',
+  '#7c8cff',
+  '#29b6f6',
+];
+const boundaryColor = (index: number) =>
+  palette[index % palette.length] ?? palette[0];
 
 const readStoredEnabled = (storageKey: string, fallback: boolean) => {
   if (typeof window === 'undefined') {
@@ -112,14 +119,17 @@ const detectLanguage = () => {
 
   const htmlLanguage = document.documentElement.lang;
   if (htmlLanguage !== '') {
-    return htmlLanguage.split('-')[0] || 'en';
+    const [language] = htmlLanguage.split('-');
+    return language === undefined || language === '' ? 'en' : language;
   }
 
   if (typeof window === 'undefined') {
     return 'en';
   }
 
-  return window.location.pathname.split('/').filter(Boolean)[0] || 'en';
+  return (
+    window.location.pathname.split('/').find(segment => segment !== '') ?? 'en'
+  );
 };
 
 const hashBoundaryId = (id: string) => {
@@ -138,11 +148,15 @@ const formatRectKey = (rect: DOMRect) =>
     Math.round(rect.height * 100) / 100,
   ].join(':');
 
-const getBoundaryId = (element: HTMLElement) =>
-  element.dataset.modernBoundaryId ??
-  element.dataset.mfRemote ??
-  element.getAttribute('data-mf-remote') ??
-  undefined;
+const getBoundaryId = (element: HTMLElement) => {
+  const { modernBoundaryId, mfRemote } = element.dataset;
+  return (
+    modernBoundaryId ??
+    mfRemote ??
+    element.getAttribute('data-mf-remote') ??
+    undefined
+  );
+};
 
 const collectBoundaryElements = (legacySelector?: string) => {
   const elements = new Set<HTMLElement>();
@@ -187,7 +201,7 @@ function BoundaryDebugger({
           entry.mfName,
           {
             ...entry,
-            color: entry.color ?? palette[index % palette.length],
+            color: entry.color ?? boundaryColor(index),
             label: entry.label ?? entry.appId,
           },
         ]),
@@ -195,11 +209,9 @@ function BoundaryDebugger({
     [metadata],
   );
   const language = mounted ? detectLanguage() : 'en';
+  const { en } = labels;
   const toggleLabel =
-    labels[language]?.toggle ??
-    labels.en?.toggle ??
-    defaultLabels.en?.toggle ??
-    'show team boundaries';
+    labels[language]?.toggle ?? en?.toggle ?? defaultLabels.en.toggle;
 
   useEffect(() => {
     setMounted(true);
@@ -259,10 +271,9 @@ function BoundaryDebugger({
           seenBoxes.add(boxKey);
           const boundary = boundaries.get(boundaryId);
           const color =
-            boundary?.color ??
-            palette[hashBoundaryId(boundaryId) % palette.length];
+            boundary?.color ?? boundaryColor(hashBoundaryId(boundaryId));
           const label = boundary?.label ?? boundary?.appId ?? boundaryId;
-          const expose = element.dataset.modernMfExpose;
+          const { modernMfExpose: expose } = element.dataset;
           const detail =
             expose !== undefined &&
             expose !== '' &&
@@ -408,18 +419,27 @@ function BoundaryDebugger({
   );
 }
 
+type BoundaryPluginApi = Pick<
+  Parameters<NonNullable<RuntimePlugin['setup']>>[0],
+  'wrapRoot'
+>;
+
 export const ultramodernBoundaryDebuggerPlugin = (
   options: BoundaryDebuggerPluginOptions,
-): RuntimePlugin => ({
-  name: '@modern-js/runtime/boundary-debugger',
-  setup: api => {
-    api.wrapRoot((App: ComponentType<any>) => (props: any) => (
-      <>
-        <App {...props} />
-        <BoundaryDebugger {...options} />
-      </>
-    ));
-  },
-});
+) =>
+  ({
+    name: '@modern-js/runtime/boundary-debugger',
+    setup: (api: BoundaryPluginApi) => {
+      api.wrapRoot(
+        <Props extends object>(App: ComponentType<Props>) =>
+          (props: Props) => (
+            <>
+              <App {...props} />
+              <BoundaryDebugger {...options} />
+            </>
+          ),
+      );
+    },
+  }) satisfies RuntimePlugin;
 
 export default ultramodernBoundaryDebuggerPlugin;

@@ -17,7 +17,7 @@ type HttpDetectorDetect = (
 type DetectionRequest = Parameters<typeof detectLanguageFromRequest>[0];
 
 const isDetectionRequest = (request: unknown): request is DetectionRequest => {
-  if (!request || typeof request !== 'object') {
+  if (request == null || typeof request !== 'object') {
     return false;
   }
 
@@ -25,7 +25,9 @@ const isDetectionRequest = (request: unknown): request is DetectionRequest => {
     url?: unknown;
     headers?: unknown;
   };
-  return typeof url === 'string' && !!headers && typeof headers === 'object';
+  return (
+    typeof url === 'string' && headers != null && typeof headers === 'object'
+  );
 };
 
 export const cacheUserLanguage = (
@@ -56,7 +58,7 @@ export const readLanguageFromStorage = (
 export const useI18nextLanguageDetector = (
   i18nInstance: I18nRuntimeInstance,
 ) => {
-  if (!i18nInstance.isInitialized) {
+  if (i18nInstance.isInitialized !== true) {
     return i18nInstance.use(LanguageDetector);
   }
   return i18nInstance;
@@ -71,13 +73,14 @@ export const detectLanguage = (
   request?: unknown,
   detectionOptions?: LanguageDetectorOptions,
 ): string | undefined => {
-  if (!request) {
+  const hasRequest = Boolean(request);
+  if (!hasRequest) {
     return undefined;
   }
 
   try {
     const detector = i18nInstance.services?.languageDetector;
-    if (detector && typeof detector.detect === 'function') {
+    if (detector != null && typeof detector.detect === 'function') {
       const result = detector.detect(request, {});
       if (typeof result === 'string') {
         return result;
@@ -89,14 +92,15 @@ export const detectLanguage = (
     }
 
     if (
-      i18nInstance.isInitialized &&
-      i18nInstance.services &&
-      i18nInstance.options
+      i18nInstance.isInitialized === true &&
+      i18nInstance.services != null &&
+      i18nInstance.options != null
     ) {
       const manualDetector = new LanguageDetector();
-      const optionsToUse = detectionOptions
-        ? { ...i18nInstance.options, detection: detectionOptions }
-        : i18nInstance.options;
+      const optionsToUse =
+        detectionOptions != null
+          ? { ...i18nInstance.options, detection: detectionOptions }
+          : i18nInstance.options;
       (manualDetector.init as unknown as HttpDetectorInit)(
         i18nInstance.services,
         optionsToUse,

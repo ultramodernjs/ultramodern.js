@@ -23,7 +23,7 @@ describe('cli modifyFileSystemRoutes', () => {
         }
       | undefined;
 
-    i18nCliPlugin({ reactI18next: false }).setup({
+    i18nCliPlugin({ reactI18next: false }).setup?.({
       config: (getConfig: () => unknown) => configs.push(getConfig()),
       _internalRuntimePlugins: (fn: any) => {
         const plugins: Array<{
@@ -48,7 +48,7 @@ describe('cli modifyFileSystemRoutes', () => {
     expect(runtimePlugin?.path).toBe(
       '@modern-js/plugin-i18n/runtime/no-react-i18next',
     );
-    expect(runtimePlugin?.config.reactI18next).toBe(false);
+    expect(runtimePlugin?.config['reactI18next']).toBe(false);
     expect(configs).toEqual([
       { tools: { bundlerChain: expect.any(Function) } },
     ]);
@@ -67,7 +67,7 @@ describe('cli modifyFileSystemRoutes', () => {
 
     i18nCliPlugin({
       localeDetection: { localePathRedirect: true, languages: ['en', 'cs'] },
-    }).setup({
+    }).setup?.({
       config: (getConfig: () => unknown) => configs.push(getConfig()),
       _internalRuntimePlugins: () => {},
       _internalServerPlugins: () => {},
@@ -91,10 +91,11 @@ describe('cli modifyFileSystemRoutes', () => {
 
 describe('i18n server API prefix skips', () => {
   test('collects API route prefixes and normalized BFF config prefixes', () => {
+    const pageRoute = { entryName: 'main', isApi: false, urlPath: '/' };
     expect(
       collectApiPrefixes(
         [
-          { entryName: 'main', isApi: false, urlPath: '/' },
+          pageRoute,
           { isApi: true, urlPath: '/bff-api' },
           { isApi: true, urlPath: '/rpc/*' },
           { isApi: true, urlPath: '/' },
@@ -129,10 +130,10 @@ describe('i18n server API prefix skips', () => {
         localePathRedirect: true,
       },
       staticRoutePrefixes: [],
-    }).setup({
+    }).setup?.({
       getServerConfig: () => ({}),
       getServerContext: () => ({ middlewares, routes }),
-      onPrepare: fn => {
+      onPrepare: (fn: () => void) => {
         prepare = fn;
       },
     } as any);
@@ -175,10 +176,10 @@ describe('i18n server API prefix skips', () => {
         localePathRedirect: true,
       },
       staticRoutePrefixes: [],
-    }).setup({
+    }).setup?.({
       getServerConfig: () => ({ bff: {} }),
       getServerContext: () => ({ middlewares, routes }),
-      onPrepare: fn => {
+      onPrepare: (fn: () => void) => {
         prepare = fn;
       },
     } as any);

@@ -82,14 +82,14 @@ function claimModuleResources(
   application: OctaneApplicationModule,
 ): () => void {
   const dispose = application.dispose;
-  if (!dispose) return () => {};
+  if (dispose === undefined) return () => {};
   let resources = moduleResources.get(dispose);
-  if (resources?.retired) {
+  if (resources?.retired === true) {
     throw new Error(
       'A retired Octane application requires a fresh module resource instance.',
     );
   }
-  if (!resources) {
+  if (resources === undefined) {
     resources = { users: 0, retired: false };
     moduleResources.set(dispose, resources);
   }
@@ -107,9 +107,9 @@ function claimModuleResources(
 }
 
 function retireAbandonedModule(application: OctaneApplicationModule): void {
-  if (application.dispose && moduleResources.get(application.dispose)?.users)
-    return;
-  if (application.dispose && moduleResources.get(application.dispose)?.retired)
+  if (application.dispose === undefined) return;
+  const resources = moduleResources.get(application.dispose);
+  if (resources !== undefined && (resources.users > 0 || resources.retired))
     return;
   claimModuleResources(application)();
 }
@@ -125,7 +125,7 @@ function observeRootErrors(options: OctaneApplicationOptions['options']) {
         if (failed) return;
         failed = true;
         failure = error;
-        if (handle) {
+        if (handle !== undefined) {
           // Native reporting can occur inside a flush. Retire the application
           // after that flush so unmount does not reenter the native renderer.
           const failedHandle = handle;
@@ -138,7 +138,8 @@ function observeRootErrors(options: OctaneApplicationOptions['options']) {
                 'Octane rendering and cleanup failed.',
               );
             }
-            if (options?.onUncaughtError) options.onUncaughtError(failure);
+            if (options?.onUncaughtError !== undefined)
+              options.onUncaughtError(failure);
             else throw failure;
           });
         }
@@ -181,7 +182,7 @@ function cleanupResources(cleanups: (() => void)[]): void {
       errors.push(error);
     }
   }
-  if (errors.length) {
+  if (errors.length > 0) {
     throw new AggregateError(errors, 'Octane application cleanup failed.');
   }
 }
@@ -190,7 +191,8 @@ function reportCleanupError(
   input: OctaneApplicationOptions,
   error: unknown,
 ): void {
-  if (input.options?.onUncaughtError) input.options.onUncaughtError(error);
+  if (input.options?.onUncaughtError !== undefined)
+    input.options.onUncaughtError(error);
   else
     queueMicrotask(() => {
       throw error;
@@ -209,14 +211,14 @@ function loadApplication(
     try {
       validateModule(application);
     } catch (error) {
-      if (application && typeof application.dispose === 'function')
+      if (typeof application?.dispose === 'function')
         retireAbandonedModule(application);
       throw error;
     }
     return { application, releaseModule: claimModuleResources(application) };
   };
   const { signal } = input;
-  if (!signal) return input.load().then(acquire);
+  if (signal === undefined) return input.load().then(acquire);
   return new Promise((resolve, reject) => {
     let settled = false;
     let abandoned = false;
@@ -284,7 +286,7 @@ function loadApplication(
 }
 
 function validateModule(application: OctaneApplicationModule): void {
-  if (!application || typeof application.default !== 'function') {
+  if (typeof application?.default !== 'function') {
     throw new TypeError(
       'An Octane application module must default-export a native component.',
     );
@@ -302,11 +304,11 @@ function createHandle(input: {
   identity: RendererIdentity;
   releaseModule: () => void;
   release: () => void;
-  bridge?: StreamedSignalHydration;
+  bridge: StreamedSignalHydration | undefined;
   signal?: AbortSignal;
   onCleanupError?: (error: unknown) => void;
-  federation?: OctaneFederationScope;
-  workerFederation?: OctaneWorkerFederationScope;
+  federation: OctaneFederationScope | undefined;
+  workerFederation: OctaneWorkerFederationScope | undefined;
   retireWorkerFederation?: () => void;
 }): OctaneApplicationHandle {
   let releaseModule = input.releaseModule;
@@ -322,13 +324,13 @@ function createHandle(input: {
       const nextRelease = claimModuleResources(next);
       releaseModule = nextRelease;
       try {
-        input.workerFederation
+        input.workerFederation !== undefined
           ? input.root.render(WorkerFederationApplication, {
               scope: input.workerFederation,
               federation: input.federation,
               application: next,
             })
-          : input.federation
+          : input.federation !== undefined
             ? input.root.render(FederationApplication, {
                 scope: input.federation,
                 application: next,
@@ -375,9 +377,8 @@ async function startApplication(
   hydration?: { document: Document; documentId: string },
 ): Promise<OctaneApplicationHandle> {
   const errors = observeRootErrors(input.options);
-  const workerController = input.workerFederation
-    ? new AbortController()
-    : undefined;
+  const workerController =
+    input.workerFederation !== undefined ? new AbortController() : undefined;
   let workerFederation: OctaneWorkerFederationScope | undefined;
   const retireWorkerFederation = () =>
     cleanupResources([
@@ -396,7 +397,7 @@ async function startApplication(
   let handle: OctaneApplicationHandle | undefined;
   let cleaned = false;
   const cleanup = () => {
-    if (handle) {
+    if (handle !== undefined) {
       handle.dispose();
       return;
     }
@@ -411,10 +412,13 @@ async function startApplication(
     ]);
   };
   try {
-    if (input.workerFederation && workerController) {
+    if (
+      input.workerFederation !== undefined &&
+      workerController !== undefined
+    ) {
       const signal = AbortSignal.any([
         workerController.signal,
-        ...(input.signal ? [input.signal] : []),
+        ...(input.signal !== undefined ? [input.signal] : []),
       ]);
       const scope =
         typeof input.workerFederation === 'function'
@@ -422,20 +426,27 @@ async function startApplication(
           : input.workerFederation;
       workerFederation = {
         ...scope,
-        signal: scope.signal ? AbortSignal.any([signal, scope.signal]) : signal,
+        signal:
+          scope.signal !== undefined
+            ? AbortSignal.any([signal, scope.signal])
+            : signal,
       };
     }
-    if (workerFederation && !hydration && !input.documentId)
+    if (
+      workerFederation !== undefined &&
+      hydration === undefined &&
+      (input.documentId === undefined || input.documentId === '')
+    )
       throw new Error(
         'Worker federation requires the trusted document identity before application loading',
       );
     // Capture the host before imports and retain Worker SSR's provider ranges
     // even when no regular Module Federation binding is configured.
     const federation =
-      input.federation || workerFederation
+      input.federation !== undefined || workerFederation !== undefined
         ? createFederationScope(input.federation, false)
         : undefined;
-    if (hydration) {
+    if (hydration !== undefined) {
       const { document, documentId } = hydration;
       bridge = bootstrapStreamedSignalHydration({
         buildId: input.nativeHydrationBuildId,
@@ -454,39 +465,39 @@ async function startApplication(
     const application = loaded.application;
     releaseModule = loaded.releaseModule;
     input.signal?.throwIfAborted();
-    if (bridge) {
+    if (bridge !== undefined && hydration !== undefined) {
       root = hydrateRoot(
         input.container,
-        workerFederation
+        workerFederation !== undefined
           ? WorkerFederationApplication
-          : federation
+          : federation !== undefined
             ? FederationApplication
             : application.default,
-        workerFederation
+        workerFederation !== undefined
           ? { scope: workerFederation, federation, application }
-          : federation
+          : federation !== undefined
             ? { scope: federation, application }
             : application.props,
         {
           ...errors.options,
           signalOwner: bridge.signalOwner,
-          externalSnapshots: { documentId: hydration!.documentId },
+          externalSnapshots: { documentId: hydration.documentId },
         },
       );
     } else {
       root = createRoot(input.container, {
         ...errors.options,
-        ...(input.documentId
+        ...(input.documentId !== undefined && input.documentId !== ''
           ? { externalSnapshots: { documentId: input.documentId } }
           : {}),
       });
-      workerFederation
+      workerFederation !== undefined
         ? root.render(WorkerFederationApplication, {
             scope: workerFederation,
             federation,
             application,
           })
-        : federation
+        : federation !== undefined
           ? root.render(FederationApplication, {
               scope: federation,
               application,
@@ -544,7 +555,7 @@ export async function hydrateOctaneApplication(
     throw new Error('Octane hydration requires a nonempty document identity.');
   }
   const document = input.container.ownerDocument;
-  if (!document)
+  if (document === null)
     throw new Error('An Octane hydration root requires a document.');
   if (document !== globalThis.document) {
     throw new Error(

@@ -56,16 +56,22 @@ export function startNativeClient(options: OctaneClientEntryOptions): void {
         container: root,
         identity,
         nativeHydrationBuildId,
-        federation: options.federation,
-        workerFederation: options.workerFederation,
-        documentId: bootstrap?.documentId,
+        ...(options.federation === undefined
+          ? {}
+          : { federation: options.federation }),
+        ...(options.workerFederation === undefined
+          ? {}
+          : { workerFederation: options.workerFederation }),
+        ...(bootstrap?.documentId === undefined
+          ? {}
+          : { documentId: bootstrap.documentId }),
         signal,
         // Hydration installs the native signal bridge before this importer runs.
         load: async (): Promise<OctaneApplicationModule> => {
           const view = await load();
           if (view.kind === 'component')
             return { default: componentView(view.component, view.i18n) };
-          return view.i18n
+          return view.i18n !== undefined
             ? {
                 default: LocalizedRouterRoot as ComponentBody,
                 props: { router: view.router, i18n: view.i18n },
@@ -76,14 +82,15 @@ export function startNativeClient(options: OctaneClientEntryOptions): void {
               };
         },
       };
-      const handle = bootstrap?.hydrating
-        ? await hydrateOctaneApplication({
-            ...application,
-            documentIdentity: bootstrap.identity,
-            documentId: bootstrap.documentId,
-            documentNativeHydrationBuildId: bootstrap.nativeHydrationBuildId,
-          })
-        : await mountOctaneApplication(application);
+      const handle =
+        bootstrap?.hydrating === true
+          ? await hydrateOctaneApplication({
+              ...application,
+              documentIdentity: bootstrap.identity,
+              documentId: bootstrap.documentId,
+              documentNativeHydrationBuildId: bootstrap.nativeHydrationBuildId,
+            })
+          : await mountOctaneApplication(application);
       return () => handle.dispose();
     },
   });

@@ -118,7 +118,7 @@ export function resolveRouteData(
     case 'error': {
       const error = project(outcome.error);
       if (
-        !error ||
+        error === null ||
         typeof error !== 'object' ||
         !('name' in error) ||
         typeof error.name !== 'string' ||
@@ -148,7 +148,7 @@ export function splitFileSystemRoutes(routes: readonly FileSystemRouteIR[]): {
   const root = roots[0];
   const ids = new Set<string>();
   const visit = (route: FileSystemRouteIR, nested: boolean) => {
-    if (nested && route.isRoot)
+    if (nested && route.isRoot === true)
       throw new Error('An application root cannot be a child route');
     if (ids.has(route.id))
       throw new Error(`Duplicate filesystem route id: ${route.id}`);
@@ -158,9 +158,10 @@ export function splitFileSystemRoutes(routes: readonly FileSystemRouteIR[]): {
   for (const route of routes) visit(route, false);
   return {
     root,
-    children: root
-      ? [...root.children, ...routes.filter(route => route !== root)]
-      : routes,
+    children:
+      root !== undefined
+        ? [...root.children, ...routes.filter(route => route !== root)]
+        : routes,
   };
 }
 
@@ -168,8 +169,10 @@ export function splitFileSystemRoutes(routes: readonly FileSystemRouteIR[]): {
 export function nativeRoutePath(
   route: FileSystemRouteIR,
 ): { path: string } | { id: string } {
-  const path = route.index ? '/' : route.path;
-  return path ? { path: toTanstackPath(path) } : { id: route.id };
+  const path = route.index === true ? '/' : route.path;
+  return path !== undefined && path !== ''
+    ? { path: toTanstackPath(path) }
+    : { id: route.id };
 }
 
 export interface NativeLoaderMatch {
@@ -191,16 +194,19 @@ export async function loadFileSystemRoute<Context>(
   const base =
     options.request?.url ??
     (typeof window === 'undefined' ? undefined : window.location.href);
-  if (!base) throw new Error('A server route loader requires its request');
+  if (base === undefined || base === '')
+    throw new Error('A server route loader requires its request');
   const owners = [
     abortController.signal,
-    ...(options.request ? [options.request.signal] : []),
-    ...(options.signal ? [options.signal] : []),
+    ...(options.request !== undefined ? [options.request.signal] : []),
+    ...(options.signal !== undefined ? [options.signal] : []),
   ];
   const signal = owners.length > 1 ? AbortSignal.any(owners) : owners[0]!;
   signal.throwIfAborted();
   const request = new Request(new URL(location.publicHref, base), {
-    headers: options.request?.headers,
+    ...(options.request !== undefined
+      ? { headers: options.request.headers }
+      : {}),
     signal,
   });
   // A custom loader that ignores its signal must not hold an aborted
@@ -268,7 +274,7 @@ function applicationRouteId(
 ): string | undefined {
   const staticData = router.routesById[nativeRouteId]?.options.staticData;
   const id =
-    staticData && typeof staticData === 'object'
+    staticData !== null && typeof staticData === 'object'
       ? Reflect.get(staticData, 'ultramodernRouteId')
       : undefined;
   return typeof id === 'string' ? id : undefined;
@@ -302,7 +308,7 @@ export function selectApplicationDataRoute<
       applicationRouteId(router, candidate.routeId) === requestedRouteId,
   );
   const handler = handlers[requestedRouteId]?.[operation];
-  if (!match || typeof handler !== 'function') return undefined;
+  if (match === undefined || typeof handler !== 'function') return undefined;
   return { routeId: requestedRouteId, params: match.params, handler };
 }
 
@@ -405,17 +411,18 @@ function resolveRouteSources(
   const module: Record<string, unknown> = {};
   for (const field of viewFields) {
     const source = sources[field];
-    if (source) module[field] = source.default;
+    if (source !== undefined) module[field] = source.default;
   }
-  if (sources.head) module.head = sources.head.head ?? sources.head.default;
-  if (sources.search) {
+  if (sources.head !== undefined)
+    module['head'] = sources.head.head ?? sources.head.default;
+  if (sources.search !== undefined) {
     const validateSearch =
       sources.search.validateSearch ?? sources.search.default;
     if (typeof validateSearch !== 'function')
       throw new Error(
         'A native search module must export validateSearch or a default validator',
       );
-    module.validateSearch = validateSearch;
+    module['validateSearch'] = validateSearch;
   }
   return module;
 }
@@ -437,18 +444,22 @@ export function createNativeRouter<Route, Router>(
   );
   let router: Router | undefined;
   const routeTree = factory.routeTree(application.routeIR, modules, {
-    ...(options.request ? { request: options.request } : {}),
-    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.request !== undefined ? { request: options.request } : {}),
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
     context,
-    ...(options.onOutcome ? { onOutcome: options.onOutcome } : {}),
-    ...(options.session ? { session: options.session } : {}),
+    ...(options.onOutcome !== undefined
+      ? { onOutcome: options.onOutcome }
+      : {}),
+    ...(options.session !== undefined ? { session: options.session } : {}),
     getRouter: () => {
-      if (!router) throw new Error('The native router is not created yet');
+      if (router === undefined)
+        throw new Error('The native router is not created yet');
       return router;
     },
     loadRoute: options.loadRoute,
   });
-  const url = options.request ? new URL(options.request.url) : undefined;
+  const url =
+    options.request !== undefined ? new URL(options.request.url) : undefined;
   router = factory.router({
     routeTree,
     basepath: application.basePath,
@@ -458,10 +469,10 @@ export function createNativeRouter<Route, Router>(
       }),
     },
     // Matching stays on canonical paths; public URLs carry the language.
-    ...(options.rewrite ? { rewrite: options.rewrite } : {}),
+    ...(options.rewrite !== undefined ? { rewrite: options.rewrite } : {}),
     // Router-emitted scripts carry the document's CSP nonce.
     ...(options.nonce === undefined ? {} : { ssr: { nonce: options.nonce } }),
-    ...(url
+    ...(url !== undefined
       ? {
           location: {
             origin: url.origin,

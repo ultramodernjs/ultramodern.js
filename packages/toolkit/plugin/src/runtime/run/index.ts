@@ -1,3 +1,3 @@
-import { createRuntime } from './create';
+import { run } from './create';
 
-export const runtime = createRuntime();
+export const runtime = { run };

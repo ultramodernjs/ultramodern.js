@@ -76,17 +76,17 @@ class FlightErrorBoundary extends React.Component<
   { children: React.ReactNode; onError: (error: unknown) => void },
   { error: unknown }
 > {
-  state = { error: undefined };
+  override state = { error: undefined };
 
   static getDerivedStateFromError(error: unknown) {
     return { error };
   }
 
-  componentDidCatch(error: unknown) {
+  override componentDidCatch(error: unknown) {
     this.props.onError(error);
   }
 
-  render() {
+  override render() {
     if (this.state.error !== undefined) {
       return <div data-testid="flight-error">failed</div>;
     }

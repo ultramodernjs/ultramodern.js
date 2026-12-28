@@ -145,7 +145,10 @@ export const createPolicyClient = <F>(
         incomingHeaders: isServerTarget ? { ...incomingHeaders } : {},
         protectedHeaders: [...protectedIdentityHeaders],
       });
-      if (customDerivedHeaders && typeof customDerivedHeaders === 'object') {
+      if (
+        customDerivedHeaders !== null &&
+        typeof customDerivedHeaders === 'object'
+      ) {
         for (const header of protectedIdentityHeaders) {
           const customValue = readHeader(customDerivedHeaders, header);
           if (typeof customValue !== 'undefined') {
@@ -188,13 +191,13 @@ export const createPolicyClient = <F>(
 
     if (isServerTarget) {
       const resolveHeaders = realResolveHeaders.get(requestId);
-      if (resolveHeaders) {
+      if (resolveHeaders !== undefined) {
         const resolvedHeaders = resolveHeaders({
           requestId,
           allowedHeaders: targetAllowedHeaders,
           incomingHeaders: { ...forwardedHeaders },
         });
-        if (resolvedHeaders && typeof resolvedHeaders === 'object') {
+        if (resolvedHeaders !== null && typeof resolvedHeaders === 'object') {
           for (const key of targetAllowedHeaders) {
             const resolvedValue = readHeader(resolvedHeaders, key);
             if (typeof resolvedValue !== 'undefined') {
@@ -231,25 +234,31 @@ export const createPolicyClient = <F>(
     } = options;
 
     const hasExistingDomain = domainMap.has(requestId);
-    if (requestId !== 'default' && !setDomain && !hasExistingDomain) {
+    if (
+      requestId !== 'default' &&
+      setDomain === undefined &&
+      !hasExistingDomain
+    ) {
       throw new ProducerDomainNotConfiguredError(requestId);
     }
 
     let resolvedDomain: string | undefined;
     nativeClient.configure({
-      request,
-      interceptor,
-      allowedHeaders,
+      ...(request !== undefined ? { request } : {}),
+      ...(interceptor !== undefined ? { interceptor } : {}),
+      ...(allowedHeaders !== undefined ? { allowedHeaders } : {}),
       requestId,
-      setDomain: setDomain
-        ? options => {
-            resolvedDomain = setDomain(options);
-            if (requestId !== 'default' && isEmptyDomain(resolvedDomain)) {
-              throw new ProducerDomainNotConfiguredError(requestId);
-            }
-            return resolvedDomain;
+      ...(setDomain !== undefined
+        ? {
+            setDomain: options => {
+              resolvedDomain = setDomain(options);
+              if (requestId !== 'default' && isEmptyDomain(resolvedDomain)) {
+                throw new ProducerDomainNotConfiguredError(requestId);
+              }
+              return resolvedDomain;
+            },
           }
-        : undefined,
+        : {}),
     });
 
     realResolveHeaders.delete(requestId);
@@ -262,13 +271,13 @@ export const createPolicyClient = <F>(
     if (isServerTarget && typeof resolveHeaders === 'function') {
       realResolveHeaders.set(requestId, resolveHeaders);
     }
-    if (transport && typeof transport === 'object') {
+    if (transport !== null && typeof transport === 'object') {
       realTransportResilience.set(requestId, transport);
     }
-    if (identityBinding && typeof identityBinding === 'object') {
+    if (identityBinding !== null && typeof identityBinding === 'object') {
       realIdentityBinding.set(requestId, identityBinding);
     }
-    if (operationContract && typeof operationContract === 'object') {
+    if (operationContract !== null && typeof operationContract === 'object') {
       realOperationContract.set(requestId, operationContract);
     }
     if (typeof requireEnvelope === 'boolean') {
@@ -321,7 +330,8 @@ export const createPolicyClient = <F>(
         }
         if (
           typeof readHeader(headers, TRACEPARENT_HEADER) === 'undefined' &&
-          operationContext?.traceparent
+          operationContext?.traceparent !== undefined &&
+          operationContext.traceparent !== ''
         ) {
           writeHeader(
             headers,
@@ -361,10 +371,10 @@ export const createPolicyClient = <F>(
             path: args[0],
             method: args[1],
             port: args[2],
-            httpMethodDecider: args[3],
-            fetch: args[4],
-            requestId: args[5],
-            operationContext: args[6],
+            ...(args[3] !== undefined ? { httpMethodDecider: args[3] } : {}),
+            ...(args[4] !== undefined ? { fetch: args[4] } : {}),
+            ...(args[5] !== undefined ? { requestId: args[5] } : {}),
+            ...(args[6] !== undefined ? { operationContext: args[6] } : {}),
           };
     const {
       operationContext,

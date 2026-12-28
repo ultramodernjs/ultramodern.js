@@ -14,7 +14,9 @@ import {
 } from './worker-federation.fixture';
 import { deferred, useDeadlineClock } from './worker-federation-clock.fixture';
 
-afterEach(() => rstest.useRealTimers());
+afterEach(() => {
+  rstest.useRealTimers();
+});
 
 const manifest = manifestFixture();
 const admitted = admitWorkerFederationExpose({
@@ -56,7 +58,7 @@ function handlerFixture(
     exposes: {
       './Widget': () => {
         calls.push('import');
-        if (options.load) return options.load();
+        if (options.load !== undefined) return options.load();
         return Promise.resolve({ default: 'static native component' });
       },
     },
@@ -70,8 +72,9 @@ function handlerFixture(
       expect(execution.admitted.identity.buildId).toBe('built-remote');
       expect(payload).toBe(nativeRequest);
       executions.push(execution);
-      if (options.rejectNative) throw new Error('native authority rejected');
-      return options.prepare ? options.prepare() : nativeRequest;
+      if (options.rejectNative === true)
+        throw new Error('native authority rejected');
+      return options.prepare !== undefined ? options.prepare() : nativeRequest;
     },
     releaseNativeRequest(payload) {
       calls.push('release');
@@ -83,9 +86,11 @@ function handlerFixture(
       expect(module).toEqual({ default: 'static native component' });
       expect(payload).toBe(nativeRequest);
       executions.push(execution);
-      return options.render ? options.render() : nativeSnapshot;
+      return options.render !== undefined ? options.render() : nativeSnapshot;
     },
-    requestTimeout: options.requestTimeout,
+    ...(options.requestTimeout === undefined
+      ? {}
+      : { requestTimeout: options.requestTimeout }),
   });
   return { handler, calls, executions };
 }

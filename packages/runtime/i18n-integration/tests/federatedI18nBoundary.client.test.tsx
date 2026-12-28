@@ -4,6 +4,7 @@ import {
   ModernI18nProvider,
   useModernI18n,
 } from '@modern-js/plugin-i18n/runtime/consumer';
+import type { RuntimeExtends } from '@modern-js/runtime';
 import { RuntimeComponentResolverContext } from '@modern-js/runtime/context';
 import { expect, test } from '@rstest/core';
 import i18next, { type i18n } from 'i18next';
@@ -13,7 +14,7 @@ import { renderToString } from 'react-dom/server';
 import { I18nextProvider, useTranslation } from 'react-i18next';
 import { i18nPlugin } from '../src/runtime';
 
-const { runtimeContext } = runtime.run({
+const { runtimeContext } = runtime.run<RuntimeExtends>({
   config: {},
   plugins: [i18nPlugin({})],
 });

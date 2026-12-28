@@ -12,6 +12,7 @@ import {
   transformReadableStreamWithRouter,
 } from '@octanejs/tanstack-router/ssr/server';
 import { rs } from '@rstest/core';
+import type { TsrSsrGlobal } from '@tanstack/router-core/ssr/client';
 import { prepareOctaneRouterSerialization } from '../src/router-server-snapshot';
 import { octaneRouterSnapshotAdapter } from '../src/router-snapshot';
 import { RouteDataError } from '../src/routes';
@@ -46,12 +47,18 @@ async function flush() {
   for (let count = 0; count < 12; count++) await Promise.resolve();
 }
 
+type SharedValue = { label: string; self?: SharedValue };
+type HookData = {
+  extra?: SharedValue;
+  privateContext?: { tenantSecret: string };
+  public?: boolean;
+};
 async function nativeFixture(
   input: {
     data?: unknown;
     error?: unknown;
-    beforeLoad?: unknown;
-    dehydrate?: () => unknown | Promise<unknown>;
+    beforeLoad?: Record<string, unknown>;
+    dehydrate?: () => HookData | Promise<HookData>;
     owner?: RequestSession;
     forbiddenValues?: readonly object[];
     production?: boolean;
@@ -59,7 +66,7 @@ async function nativeFixture(
 ) {
   const owner = input.owner ?? session();
   const route = createRootRoute({
-    beforeLoad: () => input.beforeLoad as Record<string, unknown> | undefined,
+    beforeLoad: () => input.beforeLoad,
     loader: () => {
       if ('error' in input) throw input.error;
       return input.data;
@@ -70,24 +77,31 @@ async function nativeFixture(
     routeTree: route,
     isServer: true,
     history: createMemoryHistory({ initialEntries: ['/'] }),
-    dehydrate: input.dehydrate,
+    ...(input.dehydrate === undefined ? {} : { dehydrate: input.dehydrate }),
   });
   attachRouterServerSsrUtils({ router, manifest: undefined });
   const nativeSsr = router.serverSsr!;
   const guard = prepareOctaneRouterSerialization(router, owner, {
-    forbiddenValues: input.forbiddenValues,
-    production: input.production,
+    ...(input.forbiddenValues === undefined
+      ? {}
+      : { forbiddenValues: input.forbiddenValues }),
+    ...(input.production === undefined ? {} : { production: input.production }),
   });
   await router.load();
   guard.assertMatches();
   let output = '';
   let reading: Promise<void> | undefined;
   const startCapture = () => {
-    if (reading || !router.serverSsr || owner.signal.aborted) return;
+    if (
+      reading !== undefined ||
+      router.serverSsr === undefined ||
+      owner.signal.aborted
+    )
+      return;
     const tags = nativeSsr.takeInitialHydrationScriptTags();
     const html =
       '<html><head></head><body>' +
-      [...(tags?.before ?? []), ...(tags ? [tags.boundary] : [])]
+      [...(tags?.before ?? []), ...(tags !== undefined ? [tags.boundary] : [])]
         .map(tag => '<script>' + (tag.children ?? '') + '</script>')
         .join('') +
       '</body></html>';
@@ -134,11 +148,7 @@ async function nativeFixture(
       guard.assertActive();
     },
     async snapshot() {
-      return replayNativeScripts(await scripts()) as {
-        manifest: unknown;
-        matches: Array<Record<string, any>>;
-        dehydratedData?: unknown;
-      };
+      return replayNativeScripts(await scripts());
     },
     scripts,
     async output() {
@@ -155,12 +165,13 @@ async function nativeFixture(
 // Replay exactly the released native serializer's emitted bootstrap and queued
 // closures in this realm, with the same decoder Map installed by native hydrate.
 function replayNativeScripts(script: string) {
-  const scope: Record<string, any> = {};
+  const scope: { $_TSR?: TsrSsrGlobal } = {};
   const document = {
     currentScript: { remove() {} },
     querySelectorAll: () => [],
   };
   new Function('self', 'document', `with(self) { ${script} }`)(scope, document);
+  if (scope.$_TSR === undefined) throw new Error('Missing native bootstrap');
   scope.$_TSR.t = new Map([
     [
       octaneRouterSnapshotAdapter.key,
@@ -170,7 +181,9 @@ function replayNativeScripts(script: string) {
   scope.$_TSR.initialized = true;
   for (const queued of scope.$_TSR.buffer) queued();
   scope.$_TSR.buffer = [];
-  return scope.$_TSR.router as { matches: Array<Record<string, any>> };
+  if (scope.$_TSR.router === undefined)
+    throw new Error('Missing native router');
+  return scope.$_TSR.router;
 }
 
 beforeEach(() => rs.spyOn(console, 'error').mockImplementation(() => {}));
@@ -184,7 +197,7 @@ afterEach(async () => {
 
 describe('native Octane public router snapshots', () => {
   it('projects the fresh native outer record without mutating route values and preserves rich aliases and cycles', async () => {
-    const shared: Record<string, unknown> = { label: 'visible' };
+    const shared: SharedValue = { label: 'visible' };
     shared.self = shared;
     const date = new Date('2026-10-02T12:00:00Z');
     const regex = /tractor/giu;
@@ -213,10 +226,15 @@ describe('native Octane public router snapshots', () => {
     expect(projected.map.get(projected.shared)).toBe(projected.date);
     expect(projected.set.has(projected.shared)).toBe(true);
     expect(snapshot.dehydratedData).toEqual({ extra: projected.shared });
-    expect((snapshot.dehydratedData as { extra: unknown }).extra).toBe(
-      projected.shared,
-    );
-    expect(snapshot.matches[0]!.b).toEqual({ tenant: 'public' });
+    const extraData: unknown = snapshot.dehydratedData;
+    if (
+      typeof extraData !== 'object' ||
+      extraData === null ||
+      !('extra' in extraData)
+    )
+      throw new Error('Missing dehydrated extra');
+    expect(extraData.extra).toBe(projected.shared);
+    expect(snapshot.matches[0]!).toHaveProperty('b', { tenant: 'public' });
     const scripts = await fixture.scripts();
     expect(scripts).toContain('$_TSR.p');
     expect(scripts).toContain(octaneRouterSnapshotAdapter.key);
@@ -228,7 +246,7 @@ describe('native Octane public router snapshots', () => {
 
   it('stops waiting for a custom dehydrate hook after the request aborts', async () => {
     const owner = session();
-    const late = deferred<unknown>();
+    const late = deferred<HookData>();
     let started!: () => void;
     const begun = new Promise<void>(resolve => {
       started = resolve;
@@ -240,9 +258,9 @@ describe('native Octane public router snapshots', () => {
         return late.promise;
       },
     });
-    const pending = (
-      fixture.router.options.dehydrate as () => Promise<unknown>
-    )();
+    const { dehydrate } = fixture.router.options;
+    if (dehydrate === undefined) throw new Error('Missing dehydrate hook');
+    const pending = dehydrate();
     await begun;
     const reason = new Error('request cancelled while dehydrating');
     owner.abort(reason);
@@ -268,19 +286,22 @@ describe('native Octane public router snapshots', () => {
                 throw new Error('PRIVATE_CONSTRUCTOR');
               },
             });
+            return {};
           }),
       });
       await expect(fixture.dehydrate()).rejects.toThrow(
         /accessors|without own fields/,
       );
       expect(getters).toBe(0);
-      expect(
-        (
-          fixture.router.stores.matches.get()[0]!.loaderData as {
-            slot: unknown;
-          }
-        ).slot,
-      ).toBe(original);
+      const originalData: unknown =
+        fixture.router.stores.matches.get()[0]!.loaderData;
+      if (
+        typeof originalData !== 'object' ||
+        originalData === null ||
+        !('slot' in originalData)
+      )
+        throw new Error('Missing original loader slot');
+      expect(originalData.slot).toBe(original);
       expect(fixture.owner.signal.aborted).toBe(true);
       expect((await fixture.owner.completion).cacheEligible).toBe(false);
       expect(await fixture.output()).not.toContain('PRIVATE_CONSTRUCTOR');
@@ -442,6 +463,8 @@ describe('native Octane public router snapshots', () => {
     expect(fixture.router.stores.matches.get()[0]!.error).toBe(error);
     const decoded = replayNativeScripts(await fixture.scripts()).matches[0]!.e;
     expect(decoded).toBeInstanceOf(RouteDataError);
+    if (!(decoded instanceof RouteDataError))
+      throw new Error('Expected reconstructed RouteDataError');
     expect(decoded.routeId).toBe('item');
     expect(decoded.status).toBe(422);
     expect(decoded.data).toEqual({ field: 'quantity' });
@@ -470,9 +493,10 @@ describe('native Octane public router snapshots', () => {
       const privateContext = { tenantSecret: 'PRIVATE_CONTEXT' };
       const fixture = await nativeFixture({
         data: slot === 'loader' ? { privateContext } : { public: true },
-        beforeLoad: slot === 'beforeLoad' ? privateContext : undefined,
-        dehydrate:
-          slot === 'dehydrate' ? () => ({ privateContext }) : undefined,
+        ...(slot === 'beforeLoad' ? { beforeLoad: privateContext } : {}),
+        ...(slot === 'dehydrate'
+          ? { dehydrate: () => ({ privateContext }) }
+          : {}),
         forbiddenValues: [privateContext],
       });
       await expect(fixture.dehydrate()).rejects.toThrow(
@@ -579,13 +603,15 @@ describe('native Octane public router snapshots', () => {
       await flush();
       expect(fixture.owner.signal.aborted).toBe(true);
       expect((await fixture.owner.completion).cacheEligible).toBe(false);
-      expect(
-        (
-          fixture.router.stores.matches.get()[0]!.loaderData as {
-            late: unknown;
-          }
-        ).late,
-      ).toBe(late.promise);
+      const originalData: unknown =
+        fixture.router.stores.matches.get()[0]!.loaderData;
+      if (
+        typeof originalData !== 'object' ||
+        originalData === null ||
+        !('late' in originalData)
+      )
+        throw new Error('Missing original loader late');
+      expect(originalData.late).toBe(late.promise);
     },
   );
 
@@ -697,7 +723,7 @@ describe('native Octane public router snapshots', () => {
           serializationAdapters: [
             {
               ...octaneRouterSnapshotAdapter,
-              test: (_value: unknown): _value is any => true,
+              test: (_value: unknown): _value is unknown => true,
               toSerializable: (value: unknown) => {
                 unsafeCalls++;
                 return value;
@@ -706,6 +732,7 @@ describe('native Octane public router snapshots', () => {
           ],
         };
         fixture.router.update(options);
+        return {};
       },
     });
     await expect(fixture.dehydrate()).rejects.toThrow(
@@ -802,6 +829,8 @@ describe('native Octane public router snapshots', () => {
     const publicError = replayNativeScripts(await publicFixture.scripts())
       .matches[0]!.e;
     expect(publicError).toBeInstanceOf(RouteDataError);
+    if (!(publicError instanceof RouteDataError))
+      throw new Error('Expected reconstructed RouteDataError');
     expect(publicError.message).toBe('Public validation failure');
     expect(publicError.status).toBe(422);
   });

@@ -12,8 +12,8 @@ const deepMerge = <T extends PlainObject>(
     const sourceValue = source[key];
     const targetValue = result[key];
     const shouldDeepMerge =
-      sourceValue &&
-      targetValue &&
+      sourceValue !== null &&
+      targetValue !== null &&
       typeof sourceValue === 'object' &&
       typeof targetValue === 'object' &&
       !Array.isArray(sourceValue) &&
@@ -43,6 +43,9 @@ const createEnvironmentConfigTransformer = ({
   let configFactory: (() => any) | undefined;
   const plugin = ssrPlugin();
 
+  if (plugin.setup === undefined) {
+    throw new Error('Expected SSR plugin setup.');
+  }
   plugin.setup({
     getAppContext: () => ({
       moduleType: outputModule ? 'module' : 'commonjs',
@@ -67,7 +70,7 @@ const createEnvironmentConfigTransformer = ({
   });
 
   return (environmentConfig: any, name = 'server') => {
-    if (!transformer) {
+    if (transformer === undefined) {
       throw new Error('Expected environment transformer to be registered.');
     }
 

@@ -1,8 +1,6 @@
 import { runtime } from '@modern-js/plugin/runtime';
 import {
-  applyRouterRuntimeState,
   applyRouterServerPrepareResult,
-  cleanupRouterRuntimeState,
   createRouterServerSnapshot,
   getRouterHydrationScripts,
   getRouterMatchedRouteIds,
@@ -12,7 +10,11 @@ import {
 import { createRouterStatePlugin } from '@modern-js/runtime-extensions/router-state-plugin';
 import * as contextAPI from '../../src/core/context';
 import { getInitialContext, setGlobalContext } from '../../src/core/context';
-import { routerProviderRegistryHooks } from '../../src/router/runtime/hooks';
+import type { RuntimeExtends } from '../../src/core/plugin/types';
+import {
+  type RouterExtendsHooks,
+  routerProviderRegistryHooks,
+} from '../../src/router/runtime/hooks';
 
 describe('router lifecycle seams', () => {
   it('keeps native hooks public and fork state helpers at their owning package', () => {
@@ -32,15 +34,15 @@ describe('router lifecycle seams', () => {
 
   it('projects real native SSR events before later taps and excludes redirected or failed requests', async () => {
     setGlobalContext({ enableRsc: false });
-    (globalThis as any).__webpack_require__ = {
-      u: (id: unknown) => String(id),
-    };
+    Object.assign(globalThis, { __webpack_require__: { u: String } });
     const { routerPlugin } = await import(
       '../../src/router/runtime/plugin.node'
     );
     let outcome: 'success' | 'redirect' | 'failure' = 'success';
     const observed: unknown[] = [];
-    const { runtimeContext: manager } = runtime.run({
+    const { runtimeContext: manager } = runtime.run<
+      RuntimeExtends & { extendHooks: RouterExtendsHooks }
+    >({
       config: {},
       plugins: [
         createRouterStatePlugin({ registryHooks: routerProviderRegistryHooks }),
@@ -63,13 +65,13 @@ describe('router lifecycle seams', () => {
         }),
         {
           name: 'observe-native-router',
-          setup(api: any) {
-            api.onAfterCreateRouter((event: any) =>
+          setup(api) {
+            api.onAfterCreateRouter(event =>
               observed.push(getRouterRuntimeState(event.runtimeContext)),
             );
           },
         },
-      ] as any,
+      ],
     });
     const createContext = () =>
       Object.assign(getInitialContext(false), {
@@ -109,7 +111,7 @@ describe('router lifecycle seams', () => {
   });
 
   it('should expose generic router runtime state helpers', () => {
-    const context = getInitialContext(true) as any;
+    const context = getInitialContext(true);
     applyRouterServerPrepareResult(context, {
       state: {
         framework: 'custom-router',
@@ -143,7 +145,7 @@ describe('router lifecycle seams', () => {
   });
 
   it('should normalize and apply generic server prepare results', () => {
-    const context = getInitialContext(false) as any;
+    const context = getInitialContext(false);
     let cleaned = false;
     const snapshot = createRouterServerSnapshot({
       framework: 'plugin-router',

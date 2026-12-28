@@ -194,7 +194,9 @@ describe('tanstack data mutation fetcher', () => {
     });
 
     expect(action).toHaveBeenCalledTimes(1);
-    const actionArgs = action.mock.calls[0][0];
+    const call = action.mock.calls[0];
+    if (call === undefined) throw new Error('Expected an action call');
+    const [actionArgs] = call;
     const expectedRequestUrl = `${window.location.origin}/users/42?tab=edit#details`;
     expect(actionArgs.params).toEqual({ userId: '42' });
     expect(actionArgs.request.url).toBe(expectedRequestUrl);
@@ -422,19 +424,25 @@ describe('tanstack data mutation fetcher', () => {
     const actionResults = [
       createDeferred<Response>(),
       createDeferred<Response>(),
-    ];
-    const invalidateResults = [createDeferred<void>(), createDeferred<void>()];
+    ] as const;
+    const invalidateResults = [
+      createDeferred<void>(),
+      createDeferred<void>(),
+    ] as const;
     let actionCallIndex = 0;
     let invalidateCallIndex = 0;
 
     currentRouter = createRouter({
       action: async () => {
         const current = actionResults[actionCallIndex];
+        if (current === undefined) throw new Error('Unexpected action call');
         actionCallIndex += 1;
         return current.promise;
       },
       invalidate: async () => {
         const current = invalidateResults[invalidateCallIndex];
+        if (current === undefined)
+          throw new Error('Unexpected invalidate call');
         invalidateCallIndex += 1;
         return current.promise;
       },
@@ -508,7 +516,7 @@ describe('tanstack data mutation fetcher', () => {
 
     class SingleArgumentFormData extends NativeFormData {
       constructor(form?: HTMLFormElement, submitter?: HTMLElement) {
-        if (submitter) {
+        if (submitter !== undefined) {
           throw new TypeError('FormData submitter overload unavailable');
         }
         super(form);

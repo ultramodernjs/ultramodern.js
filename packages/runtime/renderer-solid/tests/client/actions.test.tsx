@@ -84,7 +84,7 @@ function fixture(
       loads++;
       return { itemId: params.itemId, loads };
     },
-    component,
+    ...(component === undefined ? {} : { component }),
   });
   const done = createRoute({
     getParentRoute: () => root,
@@ -96,7 +96,7 @@ function fixture(
     history: createMemoryHistory({
       initialEntries: [`${basepath ?? ''}/items/42`],
     }),
-    ...(basepath ? { basepath } : {}),
+    ...(basepath !== undefined && basepath !== '' ? { basepath } : {}),
     origin: 'http://localhost',
     context: { ultramodern: { rendererIdentity: identity } },
     isServer: false,
@@ -390,14 +390,15 @@ describe('native Solid route actions', () => {
       expect(await action.submit(request())).toBeUndefined();
       flush();
       const failure = action.error();
-      if (!failure) throw new Error('Missing public transport diagnostic');
+      if (failure === undefined)
+        throw new Error('Missing public transport diagnostic');
       expect(failure).not.toBe(original);
       expect(failure.message).not.toContain('PRIVATE_TRANSPORT');
       expect(Reflect.set(failure, 'message', 'mutated')).toBe(false);
       expect(Reflect.set(failure, 'cause', original.cause)).toBe(false);
       expect(getters).toBe(0);
       expect(Object.isFrozen(original)).toBe(false);
-      if (failure.cause && typeof failure.cause === 'object') {
+      if (failure.cause !== null && typeof failure.cause === 'object') {
         expect(failure.cause).not.toBe(original.cause);
         expect(Object.isFrozen(failure.cause)).toBe(true);
       }
@@ -791,7 +792,8 @@ describe('native Solid route actions', () => {
     );
     const form = element.querySelector('form');
     const button = element.querySelector('button');
-    if (!form || !button) throw new Error('Missing native form controls');
+    if (form === null || button === null)
+      throw new Error('Missing native form controls');
     expect(form.method).toBe('post');
     expect(form.className).toBe('native-form');
     const event = new SubmitEvent('submit', {
@@ -827,7 +829,7 @@ describe('native Solid route actions', () => {
         element,
       ),
     );
-    await waitFor(() => !!action);
+    await waitFor(() => action !== undefined);
     expect(action.routeId).toBe('item');
     expect(new URL(action.url()).pathname).toBe('/items/42');
     expect(element.querySelector('form')?.method).toBe('post');
@@ -861,7 +863,7 @@ describe('native Solid route actions', () => {
       ),
     );
     const form = element.querySelector('form');
-    if (!form) throw new Error('Missing native form');
+    if (form === null) throw new Error('Missing native form');
     await action.submitForm(form);
     flush();
     expect(action.error()).toBeUndefined();
@@ -895,7 +897,8 @@ describe('native Solid route actions', () => {
     );
     const form = element.querySelector('form');
     const button = element.querySelector('button');
-    if (!form || !button) throw new Error('Missing native form controls');
+    if (form === null || button === null)
+      throw new Error('Missing native form controls');
     await action.submitForm(form, button);
     flush();
     expect(action.error()).toBeUndefined();

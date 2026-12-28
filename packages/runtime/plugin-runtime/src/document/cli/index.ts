@@ -1,4 +1,5 @@
-// @effect-diagnostics asyncFunction:off newPromise:off nodeBuiltinImport:off strictBooleanExpressions:off unnecessaryArrowBlock:off
+// @effect-diagnostics asyncFunction:off newPromise:off nodeBuiltinImport:off unnecessaryArrowBlock:off
+
 import type {
   AppTools,
   CliPlugin,
@@ -15,7 +16,12 @@ import {
   logger,
   MAIN_ENTRY_NAME,
 } from '@modern-js/utils';
-import type { Rspack, RspackChain } from '@rsbuild/core';
+import { HTML_CHUNKSMAP_SEPARATOR } from '@modern-js/utils/universal/constants';
+import type {
+  ModifyBundlerChainUtils,
+  Rspack,
+  RspackChain,
+} from '@rsbuild/core';
 import { decodeHTML } from 'entities';
 import Module, { builtinModules } from 'module';
 import path from 'path';
@@ -41,7 +47,7 @@ import {
   DOCUMENT_TITLE_PLACEHOLDER,
   HEAD_PARTICALS_SEPARATOR,
   HTML_SEPARATOR,
-  PLACEHOLDER_REPLACER_MAP,
+  HTML_SSRDATASCRIPT_SEPARATOR,
   TOP_PARTICALS_SEPARATOR,
 } from '../constants';
 
@@ -117,7 +123,7 @@ const getGlobalDocRenderers = () => {
 // clear cached renderer to support HMR for Document.tsx
 const clearGlobalDocRenderer = (entryName: string): void => {
   const renderers = getGlobalDocRenderers();
-  if (renderers[entryName]) {
+  if (renderers[entryName] !== undefined) {
     delete renderers[entryName];
   }
 };
@@ -143,7 +149,7 @@ export const processScriptPlaceholders = (
     return html;
   }
 
-  const nonceAttr = nonce ? `nonce="${nonce}"` : '';
+  const nonceAttr = (nonce ?? '') !== '' ? `nonce="${nonce}"` : '';
   return html.replace(
     new RegExp(
       `${DOCUMENT_SCRIPT_PLACEHOLDER_START}${DOCUMENT_SCRIPT_ATTRIBUTES_START}([\\s\\S]*?)${DOCUMENT_SCRIPT_ATTRIBUTES_END}([\\s\\S]*?)${DOCUMENT_SCRIPT_PLACEHOLDER_END}`,
@@ -194,7 +200,7 @@ const processCommentPlaceholders = (html: string): string => {
 const requireFromString = (code: string, filename: string) => {
   const m = new Module.Module(
     filename,
-    process.env.MODERN_LIB_FORMAT === 'esm'
+    process.env['MODERN_LIB_FORMAT'] === 'esm'
       ? undefined
       : (module.parent as Module),
   );
@@ -245,11 +251,12 @@ export const getDocumentByEntryName = function (
   const entryDirs = DOC_EXT.map(
     item => `${entryDir}${path.sep}${DOCUMENT_FILE_NAME}.${item}`,
   );
-  const fallbackDirs = fallbackDir
-    ? DOC_EXT.map(item =>
-        [fallbackDir, 'src', `${DOCUMENT_FILE_NAME}.${item}`].join(path.sep),
-      )
-    : [];
+  const fallbackDirs =
+    fallbackDir !== undefined && fallbackDir !== ''
+      ? DOC_EXT.map(item =>
+          [fallbackDir, 'src', `${DOCUMENT_FILE_NAME}.${item}`].join(path.sep),
+        )
+      : [];
 
   const docFile = findExists([...entryDirs, ...fallbackDirs]);
   return docFile || undefined;
@@ -276,7 +283,11 @@ const configureChildCompiler = (
   compiler: Compiler,
   appDirectory: string,
 ) => {
-  child.options.mode = compiler.options.mode;
+  if (compiler.options.mode === undefined) {
+    delete child.options.mode;
+  } else {
+    child.options.mode = compiler.options.mode;
+  }
   child.options.target = 'node';
   child.options.context = compiler.options.context || appDirectory;
   child.options.resolve = {
@@ -287,7 +298,7 @@ const configureChildCompiler = (
   child.options.externalsPresets = { node: true };
   child.options.devtool = false;
   if (
-    child.options.optimization &&
+    child.options.optimization !== null &&
     typeof child.options.optimization === 'object'
   ) {
     child.options.optimization.minimize = false;
@@ -303,7 +314,7 @@ export const applyExternalsPlugin = (child: Compiler, compiler: Compiler) => {
   const names = Array.isArray(aliases)
     ? aliases.map(
         alias =>
-          `${alias.name}${alias.onlyModule && !alias.name.endsWith('$') ? '$' : ''}`,
+          `${alias.name}${alias.onlyModule === true && alias.name.endsWith('$') === false ? '$' : ''}`,
       )
     : Object.keys(aliases);
   const mappings = Object.fromEntries(
@@ -317,7 +328,7 @@ export const applyExternalsPlugin = (child: Compiler, compiler: Compiler) => {
     ),
   );
   const ExternalsPlugin = compiler.rspack?.ExternalsPlugin;
-  if (ExternalsPlugin) {
+  if (typeof ExternalsPlugin === 'function') {
     new ExternalsPlugin('commonjs', [createExternalHandler(), mappings]).apply(
       child,
     );
@@ -401,7 +412,7 @@ const processChildCompilation = async (
     const finalize = () => {
       try {
         const EntryPlugin = compiler.rspack?.EntryPlugin;
-        if (!EntryPlugin) {
+        if (typeof EntryPlugin !== 'function') {
           throw new Error('EntryPlugin not available');
         }
 
@@ -415,14 +426,14 @@ const processChildCompilation = async (
             _entries?: any,
             childCompilation?: Compilation,
           ) => {
-            if (err) {
+            if (err !== undefined && err !== null) {
               logger.error(
                 `Document child compiler failed for entry "${entryName}": ${err.message}`,
               );
               return reject(err);
             }
             try {
-              if (!childCompilation) {
+              if (childCompilation === undefined) {
                 throw new Error('Child compilation is undefined');
               }
               const asset =
@@ -433,9 +444,9 @@ const processChildCompilation = async (
                   ? asset.source().toString()
                   : typeof asset === 'string'
                     ? asset
-                    : asset?.buffer?.().toString?.() || '';
+                    : (asset?.buffer?.().toString?.() ?? '');
 
-              if (!code) {
+              if (code === '') {
                 const errorMsg = `Document child compiler produced empty output for entry "${entryName}". Please check your Document component for syntax errors.`;
                 logger.error(errorMsg);
                 reject(new Error(errorMsg));
@@ -519,7 +530,7 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
                   entryName,
                   appDirectory,
                 );
-                if (!docPath) continue;
+                if (docPath === undefined) continue;
 
                 // ensure host compiler watches Document file for HMR
                 compilation.fileDependencies?.add?.(docPath);
@@ -554,7 +565,10 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
       return {
         tools: {
           // Only environments that emit HTML render the Document.
-          bundlerChain: (chain: RspackChain, { environment, target }) => {
+          bundlerChain: (
+            chain: RspackChain,
+            { environment, target }: ModifyBundlerChainUtils,
+          ) => {
             if (target !== 'web') return;
             const htmlEntryNames = new Set(Object.keys(environment.htmlPaths));
             if (htmlEntryNames.size === 0) return;
@@ -588,12 +602,12 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
     ): Promise<{ renderer: (p: DocumentParams) => string }> => {
       const renderers = getGlobalDocRenderers();
       const globalRenderer = renderers[entryName];
-      if (globalRenderer) {
+      if (globalRenderer !== undefined) {
         return { renderer: globalRenderer };
       }
 
       const cached = entryName2DocCode.get(entryName);
-      if (!cached) {
+      if (cached === undefined || cached === '') {
         throw new Error(
           `Document bundle not found for entry "${entryName}". The Document component compilation may have failed.`,
         );
@@ -607,7 +621,7 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
       requireFromString(cached, filename);
 
       const renderer = renderers[entryName];
-      if (!renderer) {
+      if (renderer === undefined) {
         throw new Error(
           `Document renderer not found for entry "${entryName}". Please ensure your Document component exports a valid default component.`,
         );
@@ -630,7 +644,7 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
         partialsBody: '',
       };
 
-      if (partialsByEntrypoint?.[entryName]) {
+      if (partialsByEntrypoint?.[entryName] !== undefined) {
         partialsContent.partialsTop =
           partialsByEntrypoint[entryName].top.join('\n');
         partialsContent.partialsHead =
@@ -665,7 +679,7 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
         .join('');
 
       const metas = [
-        templateParameters.meta,
+        templateParameters['meta'],
         htmlPlugin.tags.headTags
           .filter(
             item =>
@@ -705,14 +719,10 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
         .replace(DOCUMENT_SSR_PLACEHOLDER, () => HTML_SEPARATOR)
         .replace(DOCUMENT_SCRIPTS_PLACEHOLDER, () => scripts)
         .replace(DOCUMENT_LINKS_PLACEHOLDER, () => links)
-        .replace(
-          DOCUMENT_CHUNKSMAP_PLACEHOLDER,
-          () => PLACEHOLDER_REPLACER_MAP[DOCUMENT_CHUNKSMAP_PLACEHOLDER],
-        )
+        .replace(DOCUMENT_CHUNKSMAP_PLACEHOLDER, () => HTML_CHUNKSMAP_SEPARATOR)
         .replace(
           DOCUMENT_SSRDATASCRIPT_PLACEHOLDER,
-          () =>
-            `${PLACEHOLDER_REPLACER_MAP[DOCUMENT_SSRDATASCRIPT_PLACEHOLDER]}${bodyTags}`,
+          () => `${HTML_SSRDATASCRIPT_SEPARATOR}${bodyTags}`,
         )
         .replace(DOCUMENT_TITLE_PLACEHOLDER, () => titles);
     };
@@ -727,7 +737,7 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
         appDirectory,
       );
 
-      if (!documentFilePath) {
+      if (documentFilePath === undefined) {
         return null;
       }
       return async (templateData: HtmlTemplateData) => {
@@ -760,7 +770,7 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
 
         const { partialsByEntrypoint } = api.getAppContext();
         html = processPartials(html, entryName, partialsByEntrypoint || {});
-        if (!htmlPlugin) {
+        if (htmlPlugin === undefined) {
           throw new Error(
             'Failed to get HTML plugin tags from template parameters.',
           );
@@ -790,7 +800,7 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
     api.config(() => {
       const userConfig = api.getConfig();
 
-      if (userConfig.tools?.htmlPlugin === false) {
+      if (userConfig.tools?.['htmlPlugin'] === false) {
         return {};
       }
 
@@ -799,12 +809,13 @@ export const documentPlugin = (): CliPlugin<AppTools> => ({
           htmlPlugin: (options: any, entry: any) => {
             const templateContent = documentEntry(entry.entryName);
 
-            const documentHtmlOptions = templateContent
-              ? {
-                  templateContent,
-                  inject: false,
-                }
-              : {};
+            const documentHtmlOptions =
+              templateContent !== null
+                ? {
+                    templateContent,
+                    inject: false,
+                  }
+                : {};
 
             return {
               ...options,

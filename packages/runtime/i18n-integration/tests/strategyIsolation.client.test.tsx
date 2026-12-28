@@ -1,21 +1,29 @@
 import { ModernI18nProvider } from '@modern-js/plugin-i18n/runtime/consumer';
-import type { I18nInstance } from '@modern-js/plugin-i18n/runtime/no-react-i18next';
 import {
   I18nRouterNavigationProvider,
   Link,
   useLocalizedLocation,
 } from '@modern-js/plugin-i18n/runtime/no-react-i18next';
-import { InternalRuntimeContext } from '@modern-js/runtime/context';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@modern-js/plugin-tanstack/runtime';
+import {
+  getInitialContext,
+  InternalRuntimeContext,
+  type TInternalRuntimeContext,
+} from '@modern-js/runtime/context';
 import { applyRouterRuntimeState } from '@modern-js/runtime-extensions/router-state';
+import i18next from 'i18next';
 import type React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createTanstackNavigation } from '../../plugin-tanstack/src/runtime/navigation';
 import { createI18nUrlStrategy } from '../src/urlStrategy';
 
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const localisedUrls = {
   '/terms-of-service': {
@@ -39,18 +47,22 @@ const localisedUrls = {
 
 const languages = ['en', 'cs'];
 
-const requestContext = {
-  request: {},
-  response: {},
+type LinkProps = {
+  to: string;
+  search?: unknown;
+  hash?: unknown;
+  preload?: unknown;
+  prefetch?: unknown;
+  children?: React.ReactNode;
+  [key: string]: unknown;
 };
-
-const capturedLinkProps: any[] = [];
+const capturedLinkProps: LinkProps[] = [];
 
 // Mirrors the real TanStack Link contract: it consumes its own props
 // (`preload`, `search`, `hash`, ...) and spreads everything else onto the
 // anchor. Deliberately does NOT strip `prefetch` — TanStack has no such prop,
 // so a forwarded `prefetch` would leak into the DOM and fail assertions.
-const TanstackLink = ({ to, children, ...props }: any) => {
+const TanstackLink = ({ to, children, ...props }: LinkProps) => {
   capturedLinkProps.push({ to, ...props });
   const {
     preload: _preload,
@@ -68,53 +80,37 @@ const TanstackLink = ({ to, children, ...props }: any) => {
   );
 };
 
-function createI18nInstance(language = 'en'): I18nInstance {
-  return {
-    language,
-    isInitialized: true,
-    init: () => Promise.resolve(undefined),
-    use: () => {},
-    t: (key: string | string[]) => (Array.isArray(key) ? key[0] : key),
-    createInstance: () => createI18nInstance(language),
-    services: {},
-    options: {},
-  };
+function createI18nInstance(language: string) {
+  const instance = i18next.createInstance();
+  void instance.init({ lng: language, resources: {}, initAsync: false });
+  return instance;
 }
 
-function createTanstackRouter(target = '/en/terms-of-service', lang = 'en') {
-  const url = new URL(target, 'https://modernjs.test');
-
-  return {
-    navigate: rstest.fn(async () => undefined),
-    subscribe: () => () => {},
-    state: {
-      location: {
-        pathname: url.pathname,
-        searchStr: url.search,
-        hash: url.hash,
-      },
-      matches: [{ params: { lang } }],
-    },
-  };
+function createTanstackRouter(target: string) {
+  const root = createRootRoute();
+  const route = createRoute({ getParentRoute: () => root, path: '$lang/$' });
+  const router = createRouter({
+    routeTree: root.addChildren([route]),
+    history: createMemoryHistory({ initialEntries: [target] }),
+  });
+  return router.load().then(() => router);
 }
 
-function createTanstackRuntimeContext(router: unknown) {
+function createTanstackRuntimeContext(
+  router: Awaited<ReturnType<typeof createTanstackRouter>>,
+) {
   const context = {
-    isBrowser: true,
-    requestContext,
-    context: requestContext,
+    ...getInitialContext(),
     router: {
       Link: TanstackLink,
       useRouter: () => router,
     },
-  } as any;
+  };
   applyRouterRuntimeState(context, {
     framework: 'tanstack',
     instance: router,
     navigation: {
-      ...createTanstackNavigation(
-        router as Parameters<typeof createTanstackNavigation>[0],
-      ),
+      ...createTanstackNavigation(router),
       Link: TanstackLink,
     },
   });
@@ -131,24 +127,27 @@ function providerValue(language: string) {
   };
 }
 
-async function renderWithRuntime(node: React.ReactNode, runtimeContext: any) {
+function renderWithRuntime(
+  node: React.ReactNode,
+  runtimeContext: TInternalRuntimeContext,
+) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
 
-  await act(async () => {
-    root.render(
-      <InternalRuntimeContext.Provider value={runtimeContext}>
-        <I18nRouterNavigationProvider>{node}</I18nRouterNavigationProvider>
-      </InternalRuntimeContext.Provider>,
-    );
-  });
-
-  return { container, root };
+  return Promise.resolve(
+    act(() => {
+      root.render(
+        <InternalRuntimeContext.Provider value={runtimeContext}>
+          <I18nRouterNavigationProvider>{node}</I18nRouterNavigationProvider>
+        </InternalRuntimeContext.Provider>,
+      );
+    }),
+  ).then(() => ({ container, root }));
 }
 
 function cleanup(rendered?: { container: HTMLElement; root: Root }) {
-  if (!rendered) {
+  if (rendered === undefined) {
     return;
   }
   act(() => {
@@ -167,7 +166,7 @@ describe('framework Link', () => {
   });
 
   test('localizes canonical paths through the TanStack Link', async () => {
-    const router = createTanstackRouter('/cs/podminky-pouzivani', 'cs');
+    const router = await createTanstackRouter('/cs/podminky-pouzivani');
     rendered = await renderWithRuntime(
       <ModernI18nProvider value={providerValue('cs')}>
         <Link to="/products/$slug" params={{ slug: 'bota' }} data-testid="p">
@@ -183,7 +182,7 @@ describe('framework Link', () => {
   });
 
   test('passes query and hash from the target natively', async () => {
-    const router = createTanstackRouter('/en/products', 'en');
+    const router = await createTanstackRouter('/en/products');
     rendered = await renderWithRuntime(
       <ModernI18nProvider value={providerValue('en')}>
         <Link to="/products?tag=x#list" data-testid="q">
@@ -194,12 +193,12 @@ describe('framework Link', () => {
     );
 
     const props = capturedLinkProps.at(-1);
-    expect(props.to).toBe('/en/products');
-    expect(props.search).toEqual({ tag: 'x' });
-    expect(props.hash).toBe('list');
+    expect(props?.to).toBe('/en/products');
+    expect(props?.search).toEqual({ tag: 'x' });
+    expect(props?.hash).toBe('list');
 
     // A hash-only target (no query) also passes natively for cross-page hashes.
-    const hashRouter = createTanstackRouter('/cs/podminky-pouzivani', 'cs');
+    const hashRouter = await createTanstackRouter('/cs/podminky-pouzivani');
     rendered = await renderWithRuntime(
       <ModernI18nProvider value={providerValue('cs')}>
         <Link to="/#work-with-me" data-testid="cta">
@@ -209,12 +208,12 @@ describe('framework Link', () => {
       createTanstackRuntimeContext(hashRouter),
     );
     const hashProps = capturedLinkProps.at(-1);
-    expect(hashProps.to).toBe('/cs');
-    expect(hashProps.hash).toBe('work-with-me');
+    expect(hashProps?.to).toBe('/cs');
+    expect(hashProps?.hash).toBe('work-with-me');
   });
 
   test('renders a plain anchor for external targets', async () => {
-    const router = createTanstackRouter('/en', 'en');
+    const router = await createTanstackRouter('/en');
     rendered = await renderWithRuntime(
       <ModernI18nProvider value={providerValue('en')}>
         <Link to="https://ai.bleeding.dev" data-testid="ext" prefetch="none">
@@ -242,7 +241,7 @@ describe('framework Link', () => {
           Product
         </Link>
       </ModernI18nProvider>,
-      { isBrowser: true, requestContext, context: requestContext } as any,
+      getInitialContext(),
     );
 
     const link = rendered.container.querySelector('[data-testid="f"]');
@@ -251,7 +250,7 @@ describe('framework Link', () => {
   });
 
   test('maps prefetch="none" to preload={false}; explicit preload wins', async () => {
-    const router = createTanstackRouter('/en/products', 'en');
+    const router = await createTanstackRouter('/en/products');
     rendered = await renderWithRuntime(
       <ModernI18nProvider value={providerValue('en')}>
         <Link to="/products" data-testid="pf" prefetch="intent">
@@ -273,22 +272,22 @@ describe('framework Link', () => {
     );
 
     const intentProps = capturedLinkProps[capturedLinkProps.length - 3];
-    expect(intentProps.preload).toBe('intent');
-    expect(intentProps.prefetch).toBeUndefined();
+    expect(intentProps?.preload).toBe('intent');
+    expect(intentProps?.prefetch).toBeUndefined();
     const intentLink = rendered.container.querySelector('[data-testid="pf"]');
     expect(intentLink?.hasAttribute('prefetch')).toBe(false);
 
     const noneProps = capturedLinkProps[capturedLinkProps.length - 2];
-    expect(noneProps.preload).toBe(false);
-    expect(noneProps.prefetch).toBeUndefined();
+    expect(noneProps?.preload).toBe(false);
+    expect(noneProps?.prefetch).toBeUndefined();
 
     const explicitProps = capturedLinkProps.at(-1);
-    expect(explicitProps.preload).toBe('viewport');
-    expect(explicitProps.prefetch).toBeUndefined();
+    expect(explicitProps?.preload).toBe('viewport');
+    expect(explicitProps?.prefetch).toBeUndefined();
   });
 
   test('marks the canonical target active on any localized variant', async () => {
-    const router = createTanstackRouter('/cs/podminky-pouzivani', 'cs');
+    const router = await createTanstackRouter('/cs/podminky-pouzivani');
     rendered = await renderWithRuntime(
       <ModernI18nProvider value={providerValue('cs')}>
         <Link
@@ -321,7 +320,7 @@ describe('framework Link', () => {
   });
 
   test('prefix-matches nested locations unless exact is requested', async () => {
-    const router = createTanstackRouter('/en/products/shoe', 'en');
+    const router = await createTanstackRouter('/en/products/shoe');
     rendered = await renderWithRuntime(
       <ModernI18nProvider value={providerValue('en')}>
         <Link to="/products" data-testid="prefix">
@@ -359,7 +358,7 @@ describe('framework Link', () => {
   });
 
   test('useLocalizedLocation exposes per-language alternates', async () => {
-    const router = createTanstackRouter('/cs/podminky-pouzivani?q=1#top', 'cs');
+    const router = await createTanstackRouter('/cs/podminky-pouzivani?q=1#top');
     let snapshot: ReturnType<typeof useLocalizedLocation> | undefined;
 
     const Probe = () => {
@@ -409,7 +408,7 @@ describe('provider-owned URL strategies', () => {
           After
         </Link>
       </ModernI18nProvider>,
-      { isBrowser: true, requestContext, context: requestContext },
+      getInitialContext(),
     );
     const secondTree = await renderWithRuntime(
       <ModernI18nProvider
@@ -419,7 +418,7 @@ describe('provider-owned URL strategies', () => {
           Separate
         </Link>
       </ModernI18nProvider>,
-      { isBrowser: true, requestContext, context: requestContext },
+      getInitialContext(),
     );
     try {
       expect(

@@ -30,7 +30,7 @@ export const solidRouterFactory: NativeRouterFactory<AnyRoute, AnyRouter> = {
   router: ({ location, ...options }) =>
     createApplicationRouter({
       ...options,
-      ...(location
+      ...(location !== undefined
         ? {
             origin: location.origin,
             history: createMemoryHistory({ initialEntries: [location.href] }),
@@ -44,12 +44,14 @@ export function componentView(
   i18n?: SolidI18nView,
 ): () => JSX.Element {
   const App = component as Component;
-  if (!i18n) return () => <App />;
+  if (i18n === undefined) return () => <App />;
   return () => (
     <I18nProvider
       instance={i18n.instance as I18nInstanceLike}
       languages={i18n.languages}
-      localisedUrls={i18n.localisedUrls}
+      {...(i18n.localisedUrls === undefined
+        ? {}
+        : { localisedUrls: i18n.localisedUrls })}
     >
       <App />
     </I18nProvider>
@@ -60,12 +62,14 @@ export function routerView(
   router: AnyRouter,
   i18n?: SolidI18nView,
 ): () => JSX.Element {
-  if (!i18n) return () => <ApplicationRouter router={router} />;
+  if (i18n === undefined) return () => <ApplicationRouter router={router} />;
   return () => (
     <I18nProvider
       instance={i18n.instance as I18nInstanceLike}
       languages={i18n.languages}
-      localisedUrls={i18n.localisedUrls}
+      {...(i18n.localisedUrls === undefined
+        ? {}
+        : { localisedUrls: i18n.localisedUrls })}
     >
       <ApplicationRouter router={router} />
     </I18nProvider>

@@ -39,7 +39,9 @@ export function I18nProvider(props: I18nProviderProps) {
   const value: I18nContextValue = {
     instance: props.instance,
     languages: props.languages,
-    localisedUrls: props.localisedUrls,
+    ...(props.localisedUrls === undefined
+      ? {}
+      : { localisedUrls: props.localisedUrls }),
     language,
   };
 

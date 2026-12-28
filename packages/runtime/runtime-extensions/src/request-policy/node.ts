@@ -3,18 +3,19 @@ import { createPolicyClient } from './client';
 import { firstHeaderValue, toOrigin } from './policyCore';
 
 const resolveSourceOrigin = (headers: Record<string, any>) => {
-  const origin = toOrigin(firstHeaderValue(headers.origin) as string);
-  if (origin) {
+  const { origin: rawOrigin, referer: rawReferer, host: rawHost } = headers;
+  const origin = toOrigin(firstHeaderValue(rawOrigin));
+  if (origin !== undefined) {
     return origin;
   }
 
-  const referer = toOrigin(firstHeaderValue(headers.referer) as string);
-  if (referer) {
+  const referer = toOrigin(firstHeaderValue(rawReferer));
+  if (referer !== undefined) {
     return referer;
   }
 
-  const host = firstHeaderValue(headers.host);
-  if (!host) {
+  const host = firstHeaderValue(rawHost);
+  if (Boolean(host) === false) {
     return undefined;
   }
   const proto = firstHeaderValue(headers['x-forwarded-proto']) || 'http';

@@ -1,6 +1,7 @@
 import { runtime } from '@modern-js/plugin/runtime';
 import { useModernI18n } from '@modern-js/plugin-i18n/runtime/consumer';
-import { RuntimeContext } from '@modern-js/runtime/context';
+import type { RuntimeExtends } from '@modern-js/runtime';
+import { getInitialContext, RuntimeContext } from '@modern-js/runtime/context';
 import { describe, expect, test } from '@rstest/core';
 import i18next from 'i18next';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -16,7 +17,7 @@ describe('native lifecycle in the combined runtime', () => {
     async (_, factory) => {
       const instance = i18next.createInstance();
       const clone = rstest.spyOn(instance, 'cloneInstance');
-      const { runtimeContext } = runtime.run({
+      const { runtimeContext } = runtime.run<RuntimeExtends>({
         config: {},
         plugins: [
           factory({
@@ -32,7 +33,8 @@ describe('native lifecycle in the combined runtime', () => {
           }),
         ],
       });
-      await runtimeContext.hooks.onBeforeRender.call(runtimeContext);
+      const context = Object.assign(runtimeContext, getInitialContext(false));
+      await runtimeContext.hooks.onBeforeRender.call(context);
       expect(clone).toHaveBeenCalledTimes(1);
       function App({ label }: { label: string }) {
         const { t } = useModernI18n();
@@ -44,7 +46,7 @@ describe('native lifecycle in the combined runtime', () => {
       }
       const Wrapped = runtimeContext.hooks.wrapRoot.call(App);
       const html = renderToStaticMarkup(
-        <RuntimeContext.Provider value={runtimeContext as any}>
+        <RuntimeContext.Provider value={context}>
           <Wrapped label="preserved" />
         </RuntimeContext.Provider>,
       );

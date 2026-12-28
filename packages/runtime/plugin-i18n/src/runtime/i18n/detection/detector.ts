@@ -74,7 +74,7 @@ const initializeI18nForDetector = async (
   // Ensure the detector instance has the language detection plugin loaded
   useI18nextLanguageDetector(instance);
 
-  if (!instance.isInitialized) {
+  if (instance.isInitialized !== true) {
     await instance.init(initOptions);
   } else if (isTemporary) {
     await instance.init(initOptions);
@@ -111,7 +111,8 @@ export const detectLanguageFromI18nextDetector = async (
 
   try {
     const request = options.ssrContext?.request;
-    if (!isBrowser() && !request) {
+    const hasRequest = Boolean(request);
+    if (!isBrowser() && !hasRequest) {
       return undefined;
     }
 
@@ -123,20 +124,24 @@ export const detectLanguageFromI18nextDetector = async (
 
     // Use getSupportedLanguage to get the matching supported language
     // This handles both exact match and base language code match (e.g., 'zh-CN' -> 'zh')
-    if (detectorLang) {
+    if (detectorLang != null && detectorLang !== '') {
       const supportedLang = getSupportedLanguage(
         detectorLang,
         options.languages,
       );
-      if (supportedLang) {
+      if (supportedLang != null && supportedLang !== '') {
         return supportedLang;
       }
     }
 
     // Fallback to instance's current language if detector didn't detect
-    if (detectorInstance.isInitialized && detectorInstance.language) {
+    if (
+      detectorInstance.isInitialized === true &&
+      detectorInstance.language != null &&
+      detectorInstance.language !== ''
+    ) {
       const currentLang = detectorInstance.language;
-      if (getSupportedLanguage(currentLang, options.languages)) {
+      if (getSupportedLanguage(currentLang, options.languages) !== undefined) {
         return currentLang;
       }
     }

@@ -79,6 +79,8 @@ test('projects nested filesystem structure and module references without rendere
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(projected)), projected);
   assert.notEqual(projected[0], source[0]);
+  assert.ok(projected[0]);
+  assert.ok(source[0]);
   assert.notEqual(projected[0].children, source[0].children);
 });
 
@@ -202,7 +204,7 @@ test('maps only conventional parameter syntax to native TanStack paths', () => {
     ['files/*', 'files/$'],
     ['/files/*/', '/files/$/'],
     ['asset.name/file.png', 'asset.name/file.png'],
-  ]) {
+  ] as const) {
     assert.equal(toTanstackPath(source), expected);
   }
   for (const path of [':', ':?', ':id??']) {

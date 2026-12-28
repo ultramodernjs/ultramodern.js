@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from '@rstest/core';
-import { createContext, createElement, createRoot, flushSync } from 'octane';
+import {
+  createContext,
+  createElement,
+  createRoot,
+  type ElementDescriptor,
+  flushSync,
+} from 'octane';
 import {
   OCTANE_WORKER_CONTEXT_KEYS,
   type OctaneWorkerContextCodec,
@@ -41,8 +47,7 @@ function mount() {
     element.remove();
   });
   return {
-    render: (node: Parameters<typeof root.render>[0]) =>
-      flushSync(() => root.render(node)),
+    render: (node: ElementDescriptor) => flushSync(() => root.render(node)),
     keys: () => JSON.parse(element.textContent ?? 'null'),
   };
 }

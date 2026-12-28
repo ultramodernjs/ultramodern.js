@@ -37,18 +37,18 @@ export function I18nProvider(props: I18nProviderProps): JSX.Element {
     },
   );
 
-  const value: I18nContextValue = {
+  const value = Solid.createMemo<I18nContextValue>(() => ({
     get instance() {
       return props.instance;
     },
     get languages() {
       return props.languages;
     },
-    get localisedUrls() {
-      return props.localisedUrls;
-    },
+    ...(props.localisedUrls === undefined
+      ? {}
+      : { localisedUrls: props.localisedUrls }),
     language,
-  };
+  }));
 
-  return <I18nContext value={value}>{props.children}</I18nContext>;
+  return <I18nContext value={value()}>{props.children}</I18nContext>;
 }

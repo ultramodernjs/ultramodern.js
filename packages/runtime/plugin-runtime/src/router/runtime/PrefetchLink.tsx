@@ -1,6 +1,6 @@
 import { asRoutePrefetch } from '../../core/resources/requestSource';
 
-// @effect-diagnostics asyncFunction:off globalConsole:off globalTimers:off strictBooleanExpressions:off unnecessaryArrowBlock:off
+// @effect-diagnostics asyncFunction:off globalConsole:off globalTimers:off unnecessaryArrowBlock:off
 ('use client');
 
 import { InternalRuntimeContext } from '@modern-js/runtime/context';
@@ -17,15 +17,11 @@ import {
   useMatches,
   useResolvedPath,
 } from '@modern-js/runtime-utils/router';
-import type {
-  FocusEventHandler,
-  MouseEventHandler,
-  Ref,
-  TouchEventHandler,
-} from 'react';
+import type { Ref } from 'react';
 import React, { useContext, useMemo } from 'react';
 import type { RouteAssets, RouteManifest } from './types';
 
+declare const __webpack_public_path__: string | undefined;
 declare const WEBPACK_CHUNK_LOAD:
   | ((chunkId: string | number) => Promise<unknown>)
   | undefined;
@@ -33,25 +29,26 @@ const getWebpackChunkLoader = (): typeof WEBPACK_CHUNK_LOAD =>
   typeof WEBPACK_CHUNK_LOAD === 'function' ? WEBPACK_CHUNK_LOAD : undefined;
 const getWebpackPublicPath = () => {
   try {
-    return __webpack_public_path__ || '';
+    return __webpack_public_path__ ?? '';
   } catch {
     return '';
   }
 };
 
-interface PrefetchHandlers {
-  onFocus?: FocusEventHandler<Element>;
-  onBlur?: FocusEventHandler<Element>;
-  onMouseEnter?: MouseEventHandler<Element>;
-  onMouseLeave?: MouseEventHandler<Element>;
-  onTouchStart?: TouchEventHandler<Element>;
-  onClick?: MouseEventHandler<Element>;
-}
+type PrefetchHandlers = Pick<
+  RouterLinkProps,
+  | 'onFocus'
+  | 'onBlur'
+  | 'onMouseEnter'
+  | 'onMouseLeave'
+  | 'onTouchStart'
+  | 'onClick'
+>;
 
 function composeEventHandlers<EventType extends React.SyntheticEvent | Event>(
-  theirHandler: ((event: EventType) => any) | undefined,
-  ourHandler: (event: EventType) => any,
-): (event: EventType) => any {
+  theirHandler: ((event: EventType) => void) | undefined,
+  ourHandler: (event: EventType) => void,
+): (event: EventType) => void {
   return event => {
     theirHandler?.(event);
     if (!event.defaultPrevented) {
@@ -114,7 +111,7 @@ export interface LinkPrefetchPolicy {
 }
 
 const setRef = <T,>(ref: Ref<T> | undefined, value: T | null) => {
-  if (!ref) {
+  if (ref == null) {
     return;
   }
 
@@ -124,7 +121,7 @@ const setRef = <T,>(ref: Ref<T> | undefined, value: T | null) => {
   }
 
   try {
-    (ref as React.MutableRefObject<T | null>).current = value;
+    ref.current = value;
   } catch {
     // React will report invalid ref usage; warmup should not make it worse.
   }
@@ -159,14 +156,14 @@ function usePrefetchBehavior(
     theirElementProps;
 
   React.useEffect(() => {
-    if (!policy) {
+    if (policy === undefined) {
       setState({ code: prefetch === 'render', data: prefetch === 'render' });
       return;
     }
     const observer = policy.observe({
       element,
-      prefetch,
-      preload,
+      ...(prefetch !== undefined && { prefetch }),
+      ...(preload !== undefined && { preload }),
       notify: next =>
         setState(previous =>
           previous.code === next.code && previous.data === next.data
@@ -182,7 +179,7 @@ function usePrefetchBehavior(
   }, [policy, prefetch, preload, element]);
 
   React.useEffect(() => {
-    if (policy || !maybePrefetch) {
+    if (policy !== undefined || !maybePrefetch) {
       return;
     }
     const timer = setTimeout(() => setState({ code: true, data: true }), 100);
@@ -190,14 +187,14 @@ function usePrefetchBehavior(
   }, [policy, maybePrefetch]);
 
   const setIntent = () => {
-    if (policy) {
+    if (policy !== undefined) {
       observerRef.current?.onIntent();
     } else if (prefetch === 'intent') {
       setMaybePrefetch(true);
     }
   };
   const cancelIntent = () => {
-    if (policy) {
+    if (policy !== undefined) {
       observerRef.current?.onCancel();
     } else if (prefetch === 'intent') {
       setMaybePrefetch(false);
@@ -227,24 +224,19 @@ async function loadRouteModule(
   chunkLoader: NonNullable<typeof WEBPACK_CHUNK_LOAD>,
 ): Promise<string[] | void> {
   const routeId = route.id;
-  if (!routeId) {
+  if (routeId === undefined || routeId === '') {
     return;
   }
 
-  if (!routeAssets[routeId]) {
-    return;
-  }
-
-  const { chunkIds } = routeAssets[routeId];
-
-  if (!chunkIds) {
+  const chunkIds = routeAssets[routeId]?.chunkIds;
+  if (chunkIds === undefined) {
     return;
   }
 
   try {
     await Promise.all(
       chunkIds.map(chunkId => {
-        return process.env.MODERN_RESOURCE_STAGES
+        return process.env['MODERN_RESOURCE_STAGES'] === 'true'
           ? asRoutePrefetch(() => chunkLoader(chunkId))
           : chunkLoader(chunkId);
       }),
@@ -308,23 +300,23 @@ const PrefetchPageLinks: React.FC<{ path: Path; includeData: boolean }> = ({
     if (
       !allowNetworkWarmup ||
       !Array.isArray(matches) ||
-      !routeAssets ||
-      !chunkLoader
+      routeAssets === undefined ||
+      chunkLoader === undefined
     ) {
       return;
     }
 
     const cancellations = matches.map(match => {
       const routeId = match.route.id;
-      const routeAsset = routeId ? routeAssets[routeId] : undefined;
-      const chunkIds = routeAsset?.chunkIds;
+      if (routeId === undefined || routeId === '') return () => {};
+      const chunkIds = routeAssets[routeId]?.chunkIds;
 
-      if (!routeId || !Array.isArray(chunkIds) || chunkIds.length === 0) {
+      if (!Array.isArray(chunkIds) || chunkIds.length === 0) {
         return () => {};
       }
 
       const run = () => loadRouteModule(match.route, routeAssets, chunkLoader);
-      if (policy) {
+      if (policy !== undefined) {
         return policy.schedule({
           runtimeContext: context,
           chunkLoader,
@@ -342,7 +334,7 @@ const PrefetchPageLinks: React.FC<{ path: Path; includeData: boolean }> = ({
     };
   }, [allowNetworkWarmup, chunkLoader, context, policy, routeAssetGeneration]);
 
-  if (!allowNetworkWarmup || !includeData || !window._SSR_DATA) {
+  if (!allowNetworkWarmup || !includeData || window._SSR_DATA == null) {
     return null;
   }
 
@@ -370,14 +362,13 @@ const PrefetchDataLinks: React.FC<{
       ?.filter((match, index) => {
         if (
           policy?.allowData(match.route) === false ||
-          !match.route.loader ||
           typeof match.route.loader !== 'function' ||
           match.route.loader.length === 0
         ) {
           return false;
         }
 
-        if (match.route.shouldRevalidate) {
+        if (match.route.shouldRevalidate !== undefined) {
           const currentUrl = new URL(
             currentLocation.pathname +
               currentLocation.search +
@@ -399,7 +390,7 @@ const PrefetchDataLinks: React.FC<{
         }
 
         const currentMatch = currentMatches[index];
-        if (!currentMatch || currentMatch.id !== match.route.id) {
+        if (currentMatch === undefined || currentMatch.id !== match.route.id) {
           return true;
         }
         if (currentMatch.pathname !== match.pathname) {
@@ -419,58 +410,54 @@ const PrefetchDataLinks: React.FC<{
   return <>{dataHrefs}</>;
 };
 
-type InputLinkProps<T> = T extends typeof RouterNavLink
-  ? NavLinkProps
-  : T extends typeof RouterLink
-    ? LinkProps
-    : never;
-
-const createPrefetchLink = <T extends typeof RouterLink | typeof RouterNavLink>(
-  Link: T,
-) => {
-  return React.forwardRef<HTMLAnchorElement, InputLinkProps<T>>(
-    ({ to, prefetch, preload, ...props }, forwardedRef) => {
-      const isAbsolute = typeof to === 'string' && ABSOLUTE_URL_REGEX.test(to);
-      const policy = useContext(InternalRuntimeContext).linkPrefetchPolicy;
-      const [
-        shouldPrefetch,
-        shouldPreload,
-        prefetchHandlers,
-        setViewportElement,
-      ] = usePrefetchBehavior(prefetch, preload, props, policy);
-      const setAnchorRef = React.useCallback(
-        (element: HTMLAnchorElement | null) => {
-          setViewportElement(element);
-          setRef(forwardedRef, element);
-        },
-        [forwardedRef, setViewportElement],
-      );
-
-      const resolvedPath = useResolvedPath(to);
-      return (
-        <>
-          <Link
-            ref={setAnchorRef}
-            to={to}
-            {...(props as any)}
-            {...prefetchHandlers}
-          />
-          {(shouldPrefetch || shouldPreload) && !isAbsolute ? (
-            <PrefetchPageLinks
-              path={resolvedPath}
-              includeData={shouldPrefetch}
-            />
-          ) : null}
-        </>
-      );
+function useLinkPrefetch<T extends LinkProps | NavLinkProps>(
+  { to, prefetch, preload, ...props }: T,
+  forwardedRef: React.ForwardedRef<HTMLAnchorElement>,
+) {
+  const isAbsolute = typeof to === 'string' && ABSOLUTE_URL_REGEX.test(to);
+  const policy = useContext(InternalRuntimeContext).linkPrefetchPolicy;
+  const [shouldPrefetch, shouldPreload, prefetchHandlers, setViewportElement] =
+    usePrefetchBehavior(prefetch, preload, props, policy);
+  const setAnchorRef = React.useCallback(
+    (element: HTMLAnchorElement | null) => {
+      setViewportElement(element);
+      setRef(forwardedRef, element);
     },
+    [forwardedRef, setViewportElement],
   );
-};
 
-const Link = createPrefetchLink<typeof RouterLink>(RouterLink);
+  const resolvedPath = useResolvedPath(to);
+  return {
+    linkProps: { ...props, to, ...prefetchHandlers, ref: setAnchorRef },
+    links:
+      (shouldPrefetch || shouldPreload) && !isAbsolute ? (
+        <PrefetchPageLinks path={resolvedPath} includeData={shouldPrefetch} />
+      ) : null,
+  };
+}
+
+const Link = React.forwardRef<HTMLAnchorElement, LinkProps>((input, ref) => {
+  const { linkProps, links } = useLinkPrefetch(input, ref);
+  return (
+    <>
+      <RouterLink {...linkProps} />
+      {links}
+    </>
+  );
+});
 Link.displayName = 'Link';
 
-const NavLink = createPrefetchLink<typeof RouterNavLink>(RouterNavLink);
+const NavLink = React.forwardRef<HTMLAnchorElement, NavLinkProps>(
+  (input, ref) => {
+    const { linkProps, links } = useLinkPrefetch(input, ref);
+    return (
+      <>
+        <RouterNavLink {...linkProps} />
+        {links}
+      </>
+    );
+  },
+);
 NavLink.displayName = 'NavLink';
 
 export { Link, NavLink };

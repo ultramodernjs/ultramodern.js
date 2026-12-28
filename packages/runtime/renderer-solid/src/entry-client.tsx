@@ -34,14 +34,20 @@ export function startNativeClient(options: SolidClientEntryOptions): void {
     },
     async start({ root, bootstrap, load }) {
       const view = await load();
-      return (bootstrap?.hydrating ? hydrateApplication : mountApplication)(
+      return (
+        bootstrap?.hydrating === true ? hydrateApplication : mountApplication
+      )(
         view.kind === 'component'
           ? componentView(view.component, view.i18n)
           : routerView(view.router, view.i18n),
         root,
         {
-          ...(bootstrap ? { renderId: bootstrap.documentId } : {}),
-          federation: options.federation,
+          ...(bootstrap !== undefined
+            ? { renderId: bootstrap.documentId }
+            : {}),
+          ...(options.federation === undefined
+            ? {}
+            : { federation: options.federation }),
         },
       );
     },

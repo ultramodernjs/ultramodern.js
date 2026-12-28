@@ -47,7 +47,7 @@ export function withOctaneDocumentFields(
   const fields = collectDataHeaders(responseHeaders).filter(([name]) =>
     OCTANE_DOCUMENT_FIELDS.has(name.toLowerCase()),
   );
-  return fields.length
+  return fields.length > 0
     ? { ...policy, headers: [...policy.headers, ...fields] }
     : policy;
 }
@@ -89,9 +89,13 @@ export function createNativeServerEntry(
         session,
         App: componentView(component, i18n) as ServerRenderNode,
         document,
-        federation: options.federation,
-        workerFederation,
-        workerFederationLocale: options.workerFederationLocale,
+        ...(options.federation === undefined
+          ? {}
+          : { federation: options.federation }),
+        ...(workerFederation === undefined ? {} : { workerFederation }),
+        ...(options.workerFederationLocale === undefined
+          ? {}
+          : { workerFederationLocale: options.workerFederationLocale }),
       }),
     async renderRoutes({
       request,
@@ -125,7 +129,7 @@ export function createNativeServerEntry(
         );
         const rendered = await renderOctaneApplication({
           session,
-          ...(i18n
+          ...(i18n !== undefined
             ? {
                 App: LocalizedRouterServer as ServerRenderNode,
                 props: { router, i18n },
@@ -135,14 +139,18 @@ export function createNativeServerEntry(
                 props: { router },
               }),
           document,
-          federation: options.federation,
-          workerFederation,
-          workerFederationLocale: options.workerFederationLocale,
+          ...(options.federation === undefined
+            ? {}
+            : { federation: options.federation }),
+          ...(workerFederation === undefined ? {} : { workerFederation }),
+          ...(options.workerFederationLocale === undefined
+            ? {}
+            : { workerFederationLocale: options.workerFederationLocale }),
           router,
         });
         return createSsrStreamResponse(router, rendered);
       });
-      return session.committedPolicy
+      return session.committedPolicy !== undefined
         ? response
         : mergeDataResponseIntoResponse(
             response,

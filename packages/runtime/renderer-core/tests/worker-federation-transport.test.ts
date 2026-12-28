@@ -23,11 +23,19 @@ import {
 } from './worker-federation.fixture';
 import { deferred, useDeadlineClock } from './worker-federation-clock.fixture';
 
-afterEach(() => rstest.useRealTimers());
+afterEach(() => {
+  rstest.useRealTimers();
+});
 
 const coordinate = { remote: 'tractor', expose: './Widget', locale: 'en' };
 const nativePayload =
   '{"nativeCodec":"opaque","html":"<span>native & bytes</span>"}';
+
+function widgetAssets(manifest: ReturnType<typeof manifestFixture>) {
+  const widget = manifest.exposes[0];
+  if (widget === undefined) throw new Error('Missing fixture expose');
+  return widget.assets;
+}
 
 function responseFor(
   request: Record<string, unknown>,
@@ -63,18 +71,21 @@ function fixture(
     ],
     async fetch(request) {
       renderRequests++;
-      if (options.render) return options.render(request);
+      if (options.render !== undefined) return options.render(request);
       return responseFor((await request.json()) as Record<string, unknown>);
     },
   };
   const transport = createWorkerFederationTransport({
     services: [service],
     admitRendererContract,
-    requestTimeout: options.requestTimeout,
-    signal: options.signal,
+    ...(options.requestTimeout === undefined
+      ? {}
+      : { requestTimeout: options.requestTimeout }),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
     async fetchManifest(request) {
       manifestRequests++;
-      if (options.fetchManifest) return options.fetchManifest(request);
+      if (options.fetchManifest !== undefined)
+        return options.fetchManifest(request);
       return Response.json(options.manifest ?? manifestFixture());
     },
   });
@@ -94,7 +105,8 @@ test('admits publication before POST and returns the native codec string unchang
       expect(request.method).toBe('POST');
       expect(request.redirect).toBe('manual');
       const envelope = (await request.json()) as Record<string, unknown>;
-      expect(envelope.payload).toBe(nativePayload);
+      const { payload } = envelope;
+      expect(payload).toBe(nativePayload);
       return responseFor(envelope);
     },
   });
@@ -422,7 +434,10 @@ test.each([undefined, '1'])(
             },
           }),
           {
-            headers: contentLength ? { 'content-length': contentLength } : {},
+            headers:
+              contentLength !== undefined
+                ? { 'content-length': contentLength }
+                : {},
           },
         );
       },
@@ -606,7 +621,14 @@ test('rejects changed response publication and retries without a failed snapshot
     async render(request) {
       const envelope = (await request.json()) as Record<string, unknown>;
       if (++requests === 1) {
-        const authority = envelope.authority as { origin: string };
+        const { authority } = envelope;
+        if (
+          typeof authority !== 'object' ||
+          authority === null ||
+          !('origin' in authority)
+        ) {
+          throw new Error('Missing request authority origin');
+        }
         authority.origin = 'https://foreign.example';
       }
       return responseFor(envelope);
@@ -1019,7 +1041,7 @@ test.each(['auto', undefined])(
       publicPath,
       getPublicPath: 'function () { throw new Error("must not execute"); }',
     });
-    Object.assign(manifest.exposes[0].assets.css, { sync: ['widget.css'] });
+    Object.assign(widgetAssets(manifest).css, { sync: ['widget.css'] });
     const { transport } = fixture({ manifest });
     try {
       await expect(transport.admit(coordinate)).rejects.toThrow(
@@ -1039,7 +1061,7 @@ test.each(['auto', undefined])(
       publicPath,
       getPublicPath: 'function () { throw new Error("must not execute"); }',
     });
-    Object.assign(manifest.exposes[0].assets, { css: undefined });
+    Object.assign(widgetAssets(manifest), { css: undefined });
     const { transport } = fixture({ manifest });
     try {
       expect((await transport.admit(coordinate)).styles).toEqual([]);
@@ -1125,7 +1147,7 @@ test.each([
   async publicPath => {
     const manifest = manifestFixture();
     Object.assign(manifest.metaData, { publicPath });
-    Object.assign(manifest.exposes[0].assets.css, { sync: ['widget.css'] });
+    Object.assign(widgetAssets(manifest).css, { sync: ['widget.css'] });
     const { transport } = fixture({ manifest });
     try {
       await expect(transport.admit(coordinate)).rejects.toThrow();

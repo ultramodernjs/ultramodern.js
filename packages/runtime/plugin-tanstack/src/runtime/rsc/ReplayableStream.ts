@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off newPromise:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off newPromise:off
 interface ReplayableStreamOptions {
   signal?: AbortSignal;
 }
@@ -15,9 +15,9 @@ const REPLAYABLE_STREAM_MARKER = Symbol.for(
 export class ReplayableStream<T = Uint8Array> {
   readonly [REPLAYABLE_STREAM_MARKER] = true;
 
-  private chunks: T[] = [];
+  private chunks: { value: T }[] = [];
   private done = false;
-  private error: unknown;
+  private failure: { error: unknown } | undefined;
   private waiter: Waiter | null = null;
   private released = false;
   private reader: ReadableStreamDefaultReader<T> | null = null;
@@ -32,7 +32,7 @@ export class ReplayableStream<T = Uint8Array> {
 
   private start() {
     const signal = this.options.signal;
-    if (signal?.aborted) {
+    if (signal?.aborted === true) {
       this.release();
       return;
     }
@@ -50,12 +50,12 @@ export class ReplayableStream<T = Uint8Array> {
           if (done) {
             break;
           }
-          this.chunks.push(value);
+          this.chunks.push({ value });
           this.notify();
         }
       } catch (err) {
         if (!this.released) {
-          this.error = err;
+          this.failure = { error: err };
         }
       } finally {
         this.done = true;
@@ -75,7 +75,7 @@ export class ReplayableStream<T = Uint8Array> {
 
   private detachAbortListener() {
     const signal = this.options.signal;
-    if (signal && this.abortListener) {
+    if (signal !== undefined && this.abortListener !== null) {
       signal.removeEventListener('abort', this.abortListener);
     }
     this.abortListener = null;
@@ -90,7 +90,7 @@ export class ReplayableStream<T = Uint8Array> {
     if (this.done || this.released) {
       return Promise.resolve();
     }
-    if (!this.waiter) {
+    if (this.waiter === null) {
       let resolve!: () => void;
       const promise = new Promise<void>(res => {
         resolve = res;
@@ -130,13 +130,15 @@ export class ReplayableStream<T = Uint8Array> {
     return new ReadableStream<T>({
       pull: async controller => {
         while (true) {
-          if (index < this.chunks.length) {
-            controller.enqueue(this.chunks[index++]);
+          const chunk = this.chunks[index];
+          if (chunk !== undefined) {
+            index++;
+            controller.enqueue(chunk.value);
             return;
           }
 
-          if (this.error) {
-            controller.error(this.error);
+          if (this.failure !== undefined) {
+            controller.error(this.failure.error);
             return;
           }
 

@@ -49,7 +49,7 @@ export function createTanstackNavigation(
     navigate(href, options) {
       return router.navigate({
         to: href,
-        replace: options?.replace,
+        ...(options?.replace === undefined ? {} : { replace: options.replace }),
         ...(options?.state === undefined
           ? {}
           : { state: options.state as never }),

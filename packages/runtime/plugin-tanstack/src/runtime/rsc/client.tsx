@@ -33,7 +33,9 @@ function createFromFlightStream(
 
   return createRscProxy(createTreeGetterFromFlightStream(serialized.stream), {
     renderable: serialized.kind === 'renderable',
-    slotUsagesStream: serialized.slotUsagesStream,
+    ...(serialized.slotUsagesStream === undefined
+      ? {}
+      : { slotUsagesStream: serialized.slotUsagesStream }),
     stream: streamWrapper,
   });
 }

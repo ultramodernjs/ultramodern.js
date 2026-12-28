@@ -64,7 +64,7 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
       process.env['MODERN_JS_STREAM_TO_STRING'],
     );
     const { onReady } = resolveStreamingMode(request, forceStream2String);
-    let renderLevel = RenderLevel.SERVER_RENDER;
+    let renderLevel: RenderLevel = RenderLevel.SERVER_RENDER;
     let hasStartedPipe = false;
     let failed = false;
     let reactStream: ReturnType<typeof renderToPipeableStream> | undefined;

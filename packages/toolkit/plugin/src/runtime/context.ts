@@ -1,4 +1,3 @@
-import type { PluginHook } from '../types/hooks';
 import type {
   InternalRuntimeContext,
   RuntimeContext,
@@ -26,12 +25,10 @@ export function createRuntimeContext<Extends extends RuntimePluginExtends>({
   config: Extends['config'];
   plugins: RuntimePlugin<Extends>[];
 }): InternalRuntimeContext<Extends> {
-  const extendsHooks: Record<string, PluginHook<(...args: any[]) => any>> = {};
+  const extendsHooks: NonNullable<RuntimePlugin<Extends>['registryHooks']> = {};
   plugins.forEach(plugin => {
     const { registryHooks = {} } = plugin;
-    Object.keys(registryHooks).forEach(hookName => {
-      extendsHooks[hookName] = registryHooks[hookName];
-    });
+    Object.assign(extendsHooks, registryHooks);
   });
   return {
     ...runtimeContext,

@@ -2,6 +2,7 @@ import { createNativeI18n } from '@modern-js/i18n-runtime-extensions/native';
 import { createI18nUrlRewrite } from '@modern-js/i18n-runtime-extensions/urlRewrite';
 import { createSignal, Errored, flush } from 'solid-js';
 import { mountApplication } from '../../src/client';
+import { componentView } from '../../src/entry-application';
 import { I18nProvider } from '../../src/i18n/I18nProvider';
 import {
   LocalizedLink,
@@ -11,6 +12,7 @@ import { createLatestLanguageSync } from '../../src/i18n/languageSync';
 import type { I18nInstanceLike } from '../../src/i18n/types';
 import { useI18n } from '../../src/i18n/useI18n';
 import {
+  type AnyRouter,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -18,6 +20,12 @@ import {
   RouterContextProvider,
   RouterProvider,
 } from '../../src/router-binding/index';
+
+declare module '@tanstack/history' {
+  interface HistoryState {
+    cart?: number | string;
+  }
+}
 
 function createFakeI18nInstance(language: string): I18nInstanceLike & {
   emit: (lng: string) => void;
@@ -35,7 +43,7 @@ function createFakeI18nInstance(language: string): I18nInstanceLike & {
     language,
     t: key => translations[instance.language]?.[key as string] ?? String(key),
     changeLanguage: async (lng?: string) => {
-      if (!lng) return;
+      if (lng === undefined || lng === '') return;
       instance.language = lng;
       for (const listener of listeners) listener(lng);
     },
@@ -299,8 +307,8 @@ describe('Solid i18n binding', () => {
       flush();
       const anchors = root.querySelectorAll('a');
       expect(anchors).toHaveLength(1);
-      expect(anchors[0].getAttribute('href')).toBe('/cs/products');
-      expect(anchors[0].getAttribute('hreflang')).toBe('cs');
+      expect(anchors[0]?.getAttribute('href')).toBe('/cs/products');
+      expect(anchors[0]?.getAttribute('hreflang')).toBe('cs');
       // An unconfigured language never becomes a locale prefix.
       expect(
         root.querySelector('[data-testid="link-error"]')?.textContent,
@@ -605,7 +613,7 @@ describe('Solid i18n binding', () => {
 
 /** The entry's router language synchronization, as `entry-client` wires it. */
 function syncLanguage(
-  router: ReturnType<typeof createRouter>,
+  router: AnyRouter,
   instance: I18nInstanceLike,
   basePath = '/',
 ) {
@@ -784,14 +792,10 @@ async function mountNative(
     },
   );
   const instance = await localization.create('en');
-  const loader = rstest.fn(() => 'products');
+  const loader = rstest.fn((_context: unknown) => 'products');
   const rootRoute = createRootRoute({
-    component: () => (
-      <I18nProvider
-        instance={instance}
-        languages={localization.languages}
-        localisedUrls={localization.localisedUrls}
-      >
+    component: componentView(
+      () => (
         <LocalizedLink
           to="/products/$slug"
           language="cs"
@@ -800,7 +804,14 @@ async function mountNative(
         >
           {link.children ?? 'Česky'}
         </LocalizedLink>
-      </I18nProvider>
+      ),
+      {
+        instance,
+        languages: localization.languages,
+        ...(localization.localisedUrls === undefined
+          ? {}
+          : { localisedUrls: localization.localisedUrls }),
+      },
     ),
     ...(rootMiddleware
       ? {
@@ -808,7 +819,10 @@ async function mountNative(
             middlewares: [
               ({ search, next }) => {
                 const resolved = next(search);
-                return { ...resolved, chain: `${resolved.chain ?? ''}root` };
+                return {
+                  ...resolved,
+                  chain: `${'chain' in resolved ? (resolved.chain ?? '') : ''}root`,
+                };
               },
             ],
           },
@@ -827,9 +841,9 @@ async function mountNative(
       loader,
       ...(middleware
         ? {
-            validateSearch: search => ({
+            validateSearch: ({ mode, ...search }) => ({
               ...search,
-              mode: search.mode ?? 'listing',
+              mode: mode ?? 'listing',
             }),
             loaderDeps: ({ search }) => search,
             search: {
@@ -955,10 +969,12 @@ describe('native localized Link semantics', () => {
   test('native callbacks use current search, hash and history state and retain canonical search middleware', async () => {
     const { instance, router, history, root, dispose } = await mountNative(
       {
-        search: previous => ({ revision: Number(previous.revision ?? 0) + 1 }),
+        search: (previous: { revision?: unknown }) => ({
+          revision: Number(previous.revision ?? 0) + 1,
+        }),
         hash: previous => `${previous}-details`,
         state: previous => ({
-          cart: Number(Reflect.get(previous, 'cart') ?? 0) + 1,
+          cart: Number(previous.cart ?? 0) + 1,
         }),
       },
       '/store/en/dashboard?revision=1#first',

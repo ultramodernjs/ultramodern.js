@@ -53,7 +53,7 @@ export type RetryDecisionContext = {
   attempt: number;
   maxAttempts: number;
   error: unknown;
-  statusCode?: number;
+  statusCode?: number | undefined;
 };
 
 export type RetryBackoffOptions = {
@@ -75,9 +75,9 @@ export type DegradedModeEvent = {
   reason: DegradedModeReason;
   attempt: number;
   maxAttempts: number;
-  timeoutMs?: number;
+  timeoutMs?: number | undefined;
   backoffMs?: number;
-  statusCode?: number;
+  statusCode?: number | undefined;
   error?: unknown;
 };
 
@@ -126,8 +126,8 @@ export type OperationContractViolation = {
   reason: OperationContractViolationReason;
   routePath?: string;
   method?: string;
-  schemaHash?: string;
-  operationVersion?: number;
+  schemaHash?: string | undefined;
+  operationVersion?: number | undefined;
 };
 
 export type CrossProjectOperationContract = {

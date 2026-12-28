@@ -2,7 +2,9 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type RslibConfig } from '@rslib/core';
 import { getDtsCompilerOptions } from '../../../scripts/tsrs-dts/rslib-options.mjs';
 
-function nativeBindingTools(server: boolean): RslibConfig['tools'] {
+function nativeBindingTools(
+  server: boolean,
+): NonNullable<RslibConfig['tools']> {
   return {
     rspack(config) {
       config.module ??= { rules: [] };

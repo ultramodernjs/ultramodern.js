@@ -173,7 +173,7 @@ export const finishHeadRender = (context: object): void => {
     if (!state.transaction.sealed) {
       publish(context);
     }
-    state.transaction = undefined;
+    delete state.transaction;
   }
 };
 
@@ -189,7 +189,7 @@ export const abortHeadRender = (context: object): void => {
   if (transaction !== undefined) {
     state.publishedRecords = transaction.previousRecords;
     state.publish?.(transaction.previousRecords);
-    state.transaction = undefined;
+    delete state.transaction;
   }
 };
 
@@ -239,13 +239,13 @@ export const createWebHeadMarkerStripper = (
   return new TransformStream({
     transform(chunk, controller) {
       const output = processor.push(decoder.decode(chunk, { stream: true }));
-      if (output) {
+      if (output.length > 0) {
         controller.enqueue(encoder.encode(output));
       }
     },
     flush(controller) {
       const output = processor.finish(decoder.decode());
-      if (output) {
+      if (output.length > 0) {
         controller.enqueue(encoder.encode(output));
       }
     },

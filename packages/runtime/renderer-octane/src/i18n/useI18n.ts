@@ -40,7 +40,7 @@ const languageSwitches = new WeakMap<
  */
 export function useI18n(): UseI18nReturn {
   const context = useContext(I18nContext);
-  if (!context) {
+  if (context === null) {
     throw new Error(
       '[renderer-octane] useI18n() was called outside of an I18nProvider.',
     );
@@ -75,7 +75,7 @@ export function useI18n(): UseI18nReturn {
       // The public URL carries the locale. Under the i18n URL rewrite the
       // router's own location is canonical and has none.
       const publicLanguage = () =>
-        router
+        router !== undefined
           ? languageFromPathname(
               new URL(router.state.location.publicHref, 'http://localhost')
                 .pathname,
@@ -97,11 +97,11 @@ export function useI18n(): UseI18nReturn {
         await reconcile();
         throw error;
       }
-      if (!router) return;
+      if (router === undefined) return;
       // The full href keeps the query and fragment across the language switch.
       const href = localizePath(router.state.location.href, nextLanguage, {
         languages: [...languages],
-        localisedUrls,
+        ...(localisedUrls === undefined ? {} : { localisedUrls }),
       });
       try {
         await router.navigate({ to: '.', href, replace: true });

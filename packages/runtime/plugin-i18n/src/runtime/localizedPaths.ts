@@ -31,14 +31,14 @@ export const canonicalPath = (
   config: LocalizedPathsConfig,
 ): string => {
   const { pathname, search, hash } = splitUrlTarget(target);
-  if (config.urlStrategy) {
+  if (config.urlStrategy != null) {
     return `${config.urlStrategy.canonicalPathname(pathname, config.languages)}${search}${hash}`;
   }
   const segments = pathname.split('/').filter(Boolean);
   if (
-    segments[0] &&
+    segments[0] !== undefined &&
     config.languages.some(
-      language => language.toLowerCase() === segments[0].toLowerCase(),
+      language => language.toLowerCase() === segments[0]?.toLowerCase(),
     )
   ) {
     segments.shift();
@@ -64,7 +64,7 @@ export const useLocalizedPaths = (): UseLocalizedPathsReturn => {
   return useMemo(() => {
     const config: LocalizedPathsConfig = {
       languages: supportedLanguages,
-      urlStrategy,
+      ...(urlStrategy === undefined ? {} : { urlStrategy }),
     };
 
     return {
@@ -97,7 +97,7 @@ export const useLocalizedLocation = (): UseLocalizedLocationReturn => {
   return useMemo(() => {
     const config: LocalizedPathsConfig = {
       languages: supportedLanguages,
-      urlStrategy,
+      ...(urlStrategy === undefined ? {} : { urlStrategy }),
     };
     const alternates: Record<string, string> = {};
     for (const supportedLanguage of supportedLanguages) {

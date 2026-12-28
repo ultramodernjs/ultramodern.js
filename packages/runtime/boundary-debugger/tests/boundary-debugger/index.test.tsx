@@ -1,5 +1,5 @@
 import { ultramodernBoundaryDebuggerPlugin as exportedPlugin } from '@modern-js/boundary-debugger';
-import React from 'react';
+import { initHooks, runtime } from '@modern-js/plugin/runtime';
 import ReactDomServer from 'react-dom/server';
 import ultramodernBoundaryDebuggerPlugin from '../../src/boundary-debugger';
 
@@ -20,16 +20,16 @@ describe('ultramodern boundary debugger', () => {
         }),
       ],
     });
-    const App = runtimeContext.hooks.wrapRoot.call(() => (
-      <main>native app</main>
-    ));
+    expect(runtimeContext.hooks.wrapRoot.hasTaps()).toBe(true);
+    const OriginalApp = () => <main>native app</main>;
+    const App = runtimeContext.hooks.wrapRoot.call(OriginalApp);
+    expect(App).not.toBe(OriginalApp);
     expect(ReactDomServer.renderToString(<App />)).toBe(
       '<main>native app</main>',
     );
   });
 
   it('does not render debug controls during SSR', () => {
-    let WrappedApp: React.ComponentType | undefined;
     const plugin = ultramodernBoundaryDebuggerPlugin({
       controlMode: 'visible',
       enabledByDefault: true,
@@ -46,18 +46,9 @@ describe('ultramodern boundary debugger', () => {
       },
     });
 
-    plugin.setup?.({
-      wrapRoot: (
-        factory: (App: React.ComponentType) => React.ComponentType,
-      ) => {
-        WrappedApp = factory(() => <main>app</main>);
-      },
-    } as any);
-
-    expect(WrappedApp).toBeDefined();
-    const App = WrappedApp!;
+    const hooks = initHooks();
+    plugin.setup({ wrapRoot: hooks.wrapRoot.tap });
+    const App = hooks.wrapRoot.call(() => <main>app</main>);
     expect(ReactDomServer.renderToString(<App />)).toBe('<main>app</main>');
   });
 });
-
-import { runtime } from '@modern-js/plugin/runtime';

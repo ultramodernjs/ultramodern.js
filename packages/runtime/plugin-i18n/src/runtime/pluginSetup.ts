@@ -109,7 +109,7 @@ export async function setupI18nBeforeRender(
   const reactI18nextIntegration = await resolveReactI18nextIntegration();
   setI18nextProvider(reactI18nextIntegration?.I18nextProvider ?? null);
   if (
-    reactI18nextIntegration?.initReactI18next &&
+    reactI18nextIntegration?.initReactI18next != null &&
     !reactI18nextInstances.has(i18nInstance)
   ) {
     i18nInstance.use(reactI18nextIntegration.initReactI18next);
@@ -132,8 +132,8 @@ export async function setupI18nBeforeRender(
   // Register Backend BEFORE detectLanguageWithPriority because detection may init.
   const hasSdkConfig =
     typeof userInitOptions?.backend?.sdk === 'function' ||
-    (mergedBackend?.sdk && typeof mergedBackend.sdk === 'function');
-  if (mergedBackend && (backendEnabled || hasSdkConfig)) {
+    typeof mergedBackend?.sdk === 'function';
+  if (mergedBackend != null && (backendEnabled || hasSdkConfig)) {
     useI18nextBackend(i18nInstance, mergedBackend);
   }
 
@@ -142,10 +142,12 @@ export async function setupI18nBeforeRender(
     fallbackLanguage,
     localePathRedirect,
     i18nextDetector,
-    detection,
-    userInitOptions,
+    ...(detection === undefined ? {} : { detection }),
+    ...(userInitOptions === undefined ? {} : { userInitOptions }),
     pathname,
-    ssrContext: context.ssrContext,
+    ...(context.ssrContext === undefined
+      ? {}
+      : { ssrContext: context.ssrContext }),
   });
 
   await initializeI18nInstance(
@@ -158,7 +160,7 @@ export async function setupI18nBeforeRender(
     userInitOptions,
   );
 
-  if (!isBrowser() && i18nInstance.cloneInstance) {
+  if (!isBrowser() && i18nInstance.cloneInstance != null) {
     i18nInstance = i18nInstance.cloneInstance();
     await setupClonedInstance(
       i18nInstance,

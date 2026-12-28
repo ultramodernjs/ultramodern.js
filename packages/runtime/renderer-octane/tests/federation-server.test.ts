@@ -1,6 +1,8 @@
+import type { FederationInstance } from '@modern-js/renderer-core/federation';
 import type { RendererIdentity } from '@modern-js/renderer-core/identity';
 import { createRequestSession } from '@modern-js/renderer-core/session';
 import { Window } from 'happy-dom';
+import { createElement as createWidgetElement } from 'octane';
 import {
   createContext,
   createElement,
@@ -10,6 +12,11 @@ import {
 import { decodeOctaneSSRDocument } from '../../../../tests/ultramodern-renderers/octane-federation/fixtures.mjs';
 import { federatedComponent } from '../src/federation';
 import { renderOctaneApplication } from '../src/server';
+
+const remoteLoader = (load: (id: string) => Promise<unknown>) =>
+  rstest
+    .mocked<FederationInstance['loadRemote']>(rstest.fn<() => Promise<null>>())
+    .mockImplementation(load);
 
 const identity: RendererIdentity = {
   renderer: 'octane',
@@ -29,7 +36,7 @@ const host = (
   loadRemote: (id: string) => Promise<unknown>,
   label = 'remote',
 ) => ({
-  loadRemote,
+  loadRemote: remoteLoader(loadRemote),
   remoteHandler: {
     idToRemoteMap: { 'remote/Widget': { name: 'remote', expose: './Widget' } },
   },
@@ -74,7 +81,7 @@ test('streams native remote HTML, props and provider context with styles before 
     App: () =>
       createElement(Theme, {
         value: 'host theme',
-        children: createElement(Widget, { label: 'host props' }),
+        children: createWidgetElement(Widget, { label: 'host props' }),
       }),
     federation: { instance: () => instance },
     document: { ...document, nonce: 'mf-nonce' },
@@ -97,8 +104,12 @@ test('same remote siblings receive native publisher descriptors for this documen
   const response = await renderOctaneApplication({
     session: createSession(),
     App: () => [
-      createElement(Widget, { key: 'first', label: 'first', initial: 3 }),
-      createElement(Widget, { key: 'second', label: 'second', initial: 9 }),
+      createWidgetElement(Widget, { key: 'first', label: 'first', initial: 3 }),
+      createWidgetElement(Widget, {
+        key: 'second',
+        label: 'second',
+        initial: 9,
+      }),
     ],
     federation: { instance: () => host(loadRemote) },
     document,
@@ -111,7 +122,10 @@ test('same remote siblings receive native publisher descriptors for this documen
     markup.matchAll(
       /<script\b(?=[^>]*\bdata-octane-publisher\b)[^>]*>([\s\S]*?)<\/script>/gu,
     ),
-    ([, payload]) => JSON.parse(payload),
+    ([, payload]) => {
+      if (payload === undefined) throw new Error('Missing publisher payload');
+      return JSON.parse(payload);
+    },
   );
   expect(descriptors).toHaveLength(2);
   for (const descriptor of descriptors) {
@@ -155,7 +169,7 @@ test('concurrent requests using one component retain their own host and asset sn
     return (
       await renderOctaneApplication({
         session,
-        App: () => createElement(Widget),
+        App: () => createWidgetElement(Widget),
         federation: { instance: () => instance },
         document: { ...document, documentId: label },
       })
@@ -198,7 +212,7 @@ test('streams the assets captured with its module after the native snapshot adva
   const Widget = federatedComponent('remote/Widget', { fallback });
   const response = await renderOctaneApplication({
     session: createSession(),
-    App: () => createElement(Widget),
+    App: () => createWidgetElement(Widget),
     federation: { instance: () => instance },
     document,
   });
@@ -218,7 +232,7 @@ test('the native server applies a remote component default prop', async () => {
   );
   const response = await renderOctaneApplication({
     session: createSession(),
-    App: () => createElement(Widget),
+    App: () => createWidgetElement(Widget),
     federation: { instance: () => host(async () => ({ default: Remote })) },
     document,
   });
@@ -240,7 +254,7 @@ test('a failed or timed-out remote renders the native fallback and makes the doc
       });
       const response = await renderOctaneApplication({
         session,
-        App: () => createElement(Widget),
+        App: () => createWidgetElement(Widget),
         federation: { instance: () => instance },
         document,
         responsePolicy: {
@@ -271,7 +285,7 @@ test('browser loader functions never run on the server', async () => {
   try {
     const response = await renderOctaneApplication({
       session: createSession(),
-      App: () => createElement(Widget),
+      App: () => createWidgetElement(Widget),
       document,
     });
     expect(await response.text()).toContain('Waiting for remote');
@@ -292,7 +306,7 @@ test('canceling a pending remote retires native rendering without leaking its la
   session.registerCleanup(cleanup);
   const response = await renderOctaneApplication({
     session,
-    App: () => createElement(Widget),
+    App: () => createWidgetElement(Widget),
     federation: { instance: () => host(() => pending, 'abandoned') },
     document,
   });
@@ -305,7 +319,7 @@ test('canceling a pending remote retires native rendering without leaking its la
   resolve({ default: () => createElement('b', null, 'abandoned') });
   const replacement = await renderOctaneApplication({
     session: createSession(),
-    App: () => createElement(Widget),
+    App: () => createWidgetElement(Widget),
     federation: {
       instance: () =>
         host(
@@ -329,12 +343,14 @@ test('missing browser asset metadata fails the native boundary rather than sendi
   try {
     const response = await renderOctaneApplication({
       session: createSession(),
-      App: () => createElement(Widget),
+      App: () => createWidgetElement(Widget),
       federation: {
         instance: () => ({
-          loadRemote: async () => ({
-            default: () => createElement('b', null, 'unstyled'),
-          }),
+          loadRemote: remoteLoader(() =>
+            Promise.resolve({
+              default: () => createElement('b', null, 'unstyled'),
+            }),
+          ),
         }),
       },
       document,

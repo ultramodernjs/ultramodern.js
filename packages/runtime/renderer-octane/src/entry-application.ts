@@ -24,12 +24,14 @@ export function componentView(
   i18n?: OctaneI18nView,
 ): ComponentBody {
   const App = component as ComponentBody;
-  if (!i18n) return App;
+  if (i18n === undefined) return App;
   return () =>
     createElement(I18nProvider, {
       instance: i18n.instance as I18nInstanceLike,
       languages: i18n.languages,
-      localisedUrls: i18n.localisedUrls,
+      ...(i18n.localisedUrls === undefined
+        ? {}
+        : { localisedUrls: i18n.localisedUrls }),
       children: createElement(App),
     });
 }
@@ -45,7 +47,7 @@ export const octaneRouterFactory: NativeRouterFactory<AnyRoute, AnyRouter> = {
   router: ({ location, ...options }) => {
     const router = createRouter({
       ...options,
-      ...(location
+      ...(location !== undefined
         ? {
             origin: location.origin,
             history: createMemoryHistory({ initialEntries: [location.href] }),
@@ -70,7 +72,9 @@ export function localizedRouterRoot(
     createElement(I18nProvider, {
       instance: i18n.instance as I18nInstanceLike,
       languages: i18n.languages,
-      localisedUrls: i18n.localisedUrls,
+      ...(i18n.localisedUrls === undefined
+        ? {}
+        : { localisedUrls: i18n.localisedUrls }),
       children: createElement(Root, { router }),
     });
 }

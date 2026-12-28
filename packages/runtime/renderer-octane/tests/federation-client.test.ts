@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
+import type { FederationInstance } from '@modern-js/renderer-core/federation';
 import { loadFederatedModule } from '@modern-js/renderer-core/federation';
 import type { RendererIdentity } from '@modern-js/renderer-core/identity';
 import * as native from 'octane';
@@ -23,6 +24,11 @@ import { FederationContext } from '../src/federation-context';
 import { I18nContext } from '../src/i18n/context';
 import { WorkerFederationContext } from '../src/worker-federation-context';
 import { useOctaneWorkerContextKeys } from '../src/worker-federation-contexts';
+
+const remoteLoader = (load: (id: string) => Promise<unknown>) =>
+  rstest
+    .mocked<FederationInstance['loadRemote']>(rstest.fn<() => Promise<null>>())
+    .mockImplementation(load);
 
 const identity: RendererIdentity = {
   renderer: 'octane',
@@ -133,7 +139,7 @@ test('the uncompiled library wrapper registers and retires each mounted publishe
   const Remote = (props: { label: string }) =>
     createElement('button', null, props.label);
   const instance = {
-    loadRemote: rstest.fn(async () => ({ default: Remote })),
+    loadRemote: remoteLoader(() => Promise.resolve({ default: Remote })),
     [Symbol.for('ultramodern.federation.browser-dev-boundary.v1')]: register,
   };
   const Widget = libraryFederatedComponent<{ label: string }>('remote/Widget');
@@ -196,24 +202,26 @@ test('the uncompiled library wrapper registers and retires each mounted publishe
 
 test('two host bindings cannot share the same remote load cache', async () => {
   const Widget = federatedComponent('remote/Widget');
-  const containers = ['first', 'second'].map(() =>
-    document.createElement('div'),
-  );
+  const containers: HTMLDivElement[] = [];
   const loads = ['first host', 'second host'].map(label =>
-    rstest.fn(async () => ({
-      default: () => createElement('button', null, label),
-    })),
+    remoteLoader(() =>
+      Promise.resolve({
+        default: () => createElement('button', null, label),
+      }),
+    ),
   );
   const handles = await Promise.all(
-    containers.map((container, index) =>
-      mountOctaneApplication({
+    loads.map((loadRemote, index) => {
+      const container = document.createElement('div');
+      containers.push(container);
+      return mountOctaneApplication({
         container,
         identity: { ...identity, appId: `host-${index}` },
         nativeHydrationBuildId: 'native-build',
-        federation: { instance: () => ({ loadRemote: loads[index] }) },
+        federation: { instance: () => ({ loadRemote }) },
         load: async () => ({ default: () => createElement(Widget) }),
-      }),
-    ),
+      });
+    }),
   );
   try {
     await waitFor(() =>
@@ -231,16 +239,18 @@ test('two host bindings cannot share the same remote load cache', async () => {
 
 test('application updates preserve the loaded remote and its native state while changing props', async () => {
   const stateSlot = Symbol(hookSlots(1));
-  const loadRemote = rstest.fn(async () => ({
-    default: (props: { label: string }) => {
-      const [count, update] = useState(0, stateSlot);
-      return createElement(
-        'button',
-        { onClick: () => update(count + 1) },
-        `${props.label}: ${count}`,
-      );
-    },
-  }));
+  const loadRemote = remoteLoader(() =>
+    Promise.resolve({
+      default: (props: { label: string }) => {
+        const [count, update] = useState(0, stateSlot);
+        return createElement(
+          'button',
+          { onClick: () => update(count + 1) },
+          `${props.label}: ${count}`,
+        );
+      },
+    }),
+  );
   const Widget = federatedComponent<{ label: string }>('remote/Widget');
   const App = (props: { label: string }) => createElement(Widget, props);
   const container = document.createElement('div');
@@ -268,7 +278,9 @@ test('native publisher instances keep signal state and retire independently', as
   const lifecycle = (event: 'mount' | 'cleanup', id: string) => {
     events.push([event, id]);
   };
-  const loadRemote = rstest.fn(() => import('./fixtures/federation-publisher'));
+  const loadRemote = remoteLoader(
+    () => import('./fixtures/federation-publisher'),
+  );
   const Widget = federatedComponent<{
     label: string;
     initial: number;
@@ -343,21 +355,28 @@ test('native publisher instances keep signal state and retire independently', as
 
 test('remote defaults and memo comparisons match an ordinary native publisher', async () => {
   const run = async (federated: boolean) => {
-    const render = rstest.fn((props: { label?: string; memoKey: number }) =>
-      createElement('button', null, props.label),
+    const render = rstest.fn(
+      (props: { label?: string | undefined; memoKey: number }) =>
+        createElement('button', null, props.label),
     );
     const Remote = memo(
       Object.assign(render, { defaultProps: { label: 'native default' } }),
       (previous, incoming) => previous.memoKey === incoming.memoKey,
     );
     const Widget = federated
-      ? federatedComponent<{ label?: string; memoKey: number }>('remote/Widget')
+      ? federatedComponent<{ label?: string | undefined; memoKey: number }>(
+          'remote/Widget',
+        )
       : lazy(async () => ({
           // Compare the same native ownership boundary, not naked lazy: the
           // adapter must retain the publisher's own memo/default semantics.
           default: publisherBoundary(Remote, { publisherKey: 'remote/Widget' }),
         }));
-    const App = (props: { label?: string; tick?: number; memoKey: number }) => {
+    const App = (props: {
+      label?: string | undefined;
+      tick?: number;
+      memoKey: number;
+    }) => {
       const widget = createElement(Widget, {
         label: props.label,
         memoKey: props.memoKey,
@@ -373,7 +392,9 @@ test('remote defaults and memo comparisons match an ordinary native publisher', 
         ? {
             federation: {
               instance: () => ({
-                loadRemote: async () => ({ default: Remote }),
+                loadRemote: remoteLoader(() =>
+                  Promise.resolve({ default: Remote }),
+                ),
               }),
             },
           }
@@ -423,7 +444,7 @@ test('a browser rejection reaches the native ErrorBoundary and a new application
       load: async () => ({
         default: () =>
           createElement(ErrorBoundary, {
-            fallback: caught => {
+            fallback: (caught: unknown) => {
               failures.push(caught);
               return createElement('p', { 'data-error': '' }, String(caught));
             },
@@ -461,7 +482,8 @@ test('an invalid module and a missing host runtime reach the native ErrorBoundar
       load: async () => ({
         default: () =>
           createElement(ErrorBoundary, {
-            fallback: error => createElement('p', null, String(error)),
+            fallback: (error: unknown) =>
+              createElement('p', null, String(error)),
             children: createElement(Widget),
           }),
       }),
@@ -487,20 +509,26 @@ test('aborting a pending remote releases its root and cannot render into its rep
     identity,
     nativeHydrationBuildId: 'native-build',
     signal: abort.signal,
-    federation: { instance: () => ({ loadRemote: () => pending }) },
+    federation: {
+      instance: () => ({ loadRemote: remoteLoader(() => pending) }),
+    },
     load: async () => ({ default: () => createElement(Widget) }),
   });
   abort.abort(new Error('application stopped'));
-  await new Promise(resolve => queueMicrotask(resolve));
+  const afterAbort = Promise.withResolvers<void>();
+  queueMicrotask(afterAbort.resolve);
+  await afterAbort.promise;
   const replacement = await mountOctaneApplication({
     container,
     identity,
     nativeHydrationBuildId: 'native-build',
     federation: {
       instance: () => ({
-        loadRemote: async () => ({
-          default: () => createElement('b', null, 'replacement'),
-        }),
+        loadRemote: remoteLoader(() =>
+          Promise.resolve({
+            default: () => createElement('b', null, 'replacement'),
+          }),
+        ),
       }),
     },
     load: async () => ({ default: () => createElement(Widget) }),
@@ -519,9 +547,11 @@ test('captures the native host before an asynchronous application importer chang
   const Widget = federatedComponent('remote/Widget');
   const container = document.createElement('div');
   let current = {
-    loadRemote: async () => ({
-      default: () => createElement('b', null, 'selected host'),
-    }),
+    loadRemote: remoteLoader(() =>
+      Promise.resolve({
+        default: () => createElement('b', null, 'selected host'),
+      }),
+    ),
   };
   const application = await mountOctaneApplication({
     container,
@@ -531,9 +561,11 @@ test('captures the native host before an asynchronous application importer chang
     load: async () => {
       await Promise.resolve();
       current = {
-        loadRemote: async () => ({
-          default: () => createElement('b', null, 'other host'),
-        }),
+        loadRemote: remoteLoader(() =>
+          Promise.resolve({
+            default: () => createElement('b', null, 'other host'),
+          }),
+        ),
       };
       return { default: () => createElement(Widget) };
     },

@@ -1,4 +1,5 @@
-import { Errored, flush } from 'solid-js';
+import type { FederationInstance } from '@modern-js/renderer-core/federation';
+import { type Component, Errored, flush } from 'solid-js';
 import { mountApplication } from '../../src/client';
 import { federatedComponent } from '../../src/federation';
 
@@ -46,7 +47,7 @@ describe('federated Solid components', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  const captureFailure = async (Widget: () => unknown) => {
+  const captureFailure = (Widget: Component<Record<string, never>>) => {
     const element = document.createElement('div');
     const failures: unknown[] = [];
     const dispose = mountApplication(
@@ -62,14 +63,16 @@ describe('federated Solid components', () => {
       ),
       element,
     );
-    await settle();
-    // The boundary must render its fallback, not merely observe the error.
-    if (failures.length)
-      expect(element.querySelector('[data-failed]')?.textContent).toBe(
-        String(failures.at(-1)),
-      );
-    dispose();
-    return failures;
+    return settle()
+      .then(() => {
+        // The boundary must render its fallback, not merely observe the error.
+        if (failures.length > 0)
+          expect(element.querySelector('[data-failed]')?.textContent).toBe(
+            String(failures.at(-1)),
+          );
+        return failures;
+      })
+      .finally(dispose);
   };
 
   test('a load failure reaches the nearest Errored boundary and is retried', async () => {
@@ -102,15 +105,18 @@ describe('federated Solid components', () => {
   });
 
   test('co-located applications load a remote through their own hosts', async () => {
-    const [first, second] = ['first', 'second'].map(name => {
-      const instance = {
+    function createHost(name: string) {
+      const instance: FederationInstance = {
         name,
-        loadRemote: rstest.fn(async () => ({
-          default: () => <b data-remote="">{name}</b>,
-        })),
+        loadRemote: () => Promise.resolve(null),
       };
+      rstest.spyOn(instance, 'loadRemote').mockResolvedValue({
+        default: () => <b data-remote="">{name}</b>,
+      });
       return { instance, binding: { instance: () => instance } };
-    });
+    }
+    const first = createHost('first');
+    const second = createHost('second');
     // One component definition, mounted by two applications in one realm.
     const Widget = federatedComponent('remote/Widget');
     const elements = [first, second].map(host => {

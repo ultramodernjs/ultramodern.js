@@ -1,6 +1,7 @@
 import type {
   Collector,
   RuntimePlugin,
+  RuntimePluginAPI,
   SSRRenderInfo,
   SSRRenderLifecycle,
   StreamSSRExtender,
@@ -27,12 +28,22 @@ export type RendererHeadPluginOptions = {
   ) => NodeJS.ReadWriteStream;
 };
 
+type ProjectionContext = Parameters<typeof projectRuntimeContext>[1]['context'];
+type HeadPluginAPI<Context extends ProjectionContext> = Pick<
+  RuntimePluginAPI<{ extendContext: Context }>,
+  | 'resolveComponent'
+  | 'transformRuntimeContext'
+  | 'wrapRoot'
+  | 'extendStringSSRCollectors'
+  | 'extendStreamSSR'
+>;
+
 export function createRendererHeadPlugin(
   options: RendererHeadPluginOptions = {},
-): RuntimePlugin<{}> {
+) {
   return {
     name: '@modern-js/runtime-renderer-extensions',
-    setup(api) {
+    setup<Context extends ProjectionContext>(api: HeadPluginAPI<Context>) {
       const head = createHeadRuntime();
       api.resolveComponent((component, { name }) =>
         name === 'head.Helmet' ? head.Head : component,
@@ -45,7 +56,7 @@ export function createRendererHeadPlugin(
           // working when it is registered before that one: it then wraps the
           // children the later plugin hands it instead of a missing root.
           head.wrapClientRoot(
-            Root
+            Root != null
               ? React.createElement(Root, props)
               : ((props as { children?: React.ReactNode })?.children ?? null),
           );
@@ -55,7 +66,7 @@ export function createRendererHeadPlugin(
       const createState = ({ runtimeContext, monitors }: SSRRenderInfo) => {
         const helmetContext = ensureHelmetContext(runtimeContext);
         const reportLateHead =
-          process.env.NODE_ENV === 'production'
+          process.env['NODE_ENV'] === 'production'
             ? (message: string) => monitors.warn(message)
             : (message: string) => monitors.error(message);
         const lifecycle: SSRRenderLifecycle = {
@@ -109,11 +120,12 @@ export function createRendererHeadPlugin(
           ...createTemplatePolicy(info),
           modifyRootElement: state.wrap,
           streamPhase: 'body',
-          processStream:
-            processNodeStream === undefined
-              ? undefined
-              : source =>
+          ...(processNodeStream !== undefined
+            ? {
+                processStream: source =>
                   processNodeStream(source, runtimeContext, terminalMarker),
+              }
+            : {}),
           processReadableStream: source =>
             createConservingWebShellStream(
               source,
@@ -123,7 +135,7 @@ export function createRendererHeadPlugin(
         };
       });
     },
-  };
+  } satisfies RuntimePlugin<{}>;
 }
 
 /**
@@ -138,7 +150,7 @@ export const RENDERER_HEAD_PRE_PLUGINS = [
   '@modern-js/plugin-i18n',
 ];
 
-export const rendererHeadPlugin = (): RuntimePlugin<{}> => ({
+export const rendererHeadPlugin = () => ({
   ...createRendererHeadPlugin(),
   pre: RENDERER_HEAD_PRE_PLUGINS,
 });

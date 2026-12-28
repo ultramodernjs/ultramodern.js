@@ -8,11 +8,14 @@ interface LocaleRedirectRequest {
 
 const stripUrlPathPrefix = (pathname: string, urlPath: string): string => {
   const basePath = urlPath.replace('/*', '');
-  if (!basePath || basePath === '/') {
+  if (basePath === '' || basePath === '/') {
     return pathname;
   }
-  return pathname === basePath || pathname.startsWith(`${basePath}/`)
-    ? pathname.slice(basePath.length) || '/'
+  if (pathname === basePath) {
+    return '/';
+  }
+  return pathname.startsWith(`${basePath}/`)
+    ? pathname.slice(basePath.length)
     : pathname;
 };
 
@@ -36,18 +39,18 @@ export const shouldIgnoreRedirect = (
     asI18nUrlStrategy(urlStrategy)?.shouldSkipRedirect?.(
       remainingPath,
       languages,
-    )
+    ) === true
   ) {
     return true;
   }
-  if (!ignoreRedirectRoutes) {
+  if (ignoreRedirectRoutes == null) {
     return false;
   }
   const segments = remainingPath.split('/').filter(Boolean);
   if (
-    segments[0] &&
+    segments[0] !== undefined &&
     languages.some(
-      language => language.toLowerCase() === segments[0].toLowerCase(),
+      language => language.toLowerCase() === segments[0]?.toLowerCase(),
     )
   ) {
     segments.shift();
@@ -78,9 +81,9 @@ export const isStaticResourceRequest = (
   }
   const segments = pathname.split('/').filter(Boolean);
   if (
-    segments[0] &&
+    segments[0] !== undefined &&
     languages.some(
-      language => language.toLowerCase() === segments[0].toLowerCase(),
+      language => language.toLowerCase() === segments[0]?.toLowerCase(),
     )
   ) {
     return matches(`/${segments.slice(1).join('/')}`);
@@ -94,7 +97,10 @@ export const getLanguageFromPath = (
   languages: string[],
 ): string | null => {
   const host = req.header?.().host;
-  const url = new URL(req.url, host ? `http://${host}` : undefined);
+  const url = new URL(
+    req.url,
+    host != null && host !== '' ? `http://${host}` : undefined,
+  );
   const firstSegment = stripUrlPathPrefix(url.pathname, urlPath)
     .split('/')
     .filter(Boolean)[0];
@@ -117,17 +123,18 @@ export const buildLocalizedUrl = (
   const remainingPath = stripUrlPathPrefix(url.pathname, urlPath);
   const segments = remainingPath.split('/').filter(Boolean);
   if (
-    segments[0] &&
-    languages.some(item => item.toLowerCase() === segments[0].toLowerCase())
+    segments[0] !== undefined &&
+    languages.some(item => item.toLowerCase() === segments[0]?.toLowerCase())
   ) {
     segments[0] = language;
   } else {
     segments.unshift(language);
   }
   const strategy = asI18nUrlStrategy(urlStrategy);
-  const pathname = strategy
-    ? strategy.localizePathname(remainingPath, language, languages)
-    : `/${segments.join('/')}`;
+  const pathname =
+    strategy != null
+      ? strategy.localizePathname(remainingPath, language, languages)
+      : `/${segments.join('/')}`;
   return `${basePath === '/' ? '' : basePath}${pathname}${url.search}${url.hash}`;
 };
 

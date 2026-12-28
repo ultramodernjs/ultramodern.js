@@ -7,45 +7,21 @@ import {
 import { render, waitFor } from '@testing-library/react';
 import React, { act } from 'react';
 import {
+  getInitialContext,
   InternalRuntimeContext,
   type TInternalRuntimeContext,
 } from '../../src/core/context';
 import { Link } from '../../src/router';
+import type { RouteAssets } from '../../src/router/runtime/types';
 
-declare global {
-  var __webpack_chunk_load_test__:
-    | ((chunkId: string) => Promise<void>)
-    | undefined;
-  var __webpack_public_path_test__: string | undefined;
-}
+declare let __webpack_public_path__: string;
+const originalPublicPath = __webpack_public_path__;
 
-let runtimeContext = {} as TInternalRuntimeContext;
-
-rstest.mock('react', () => {
-  const originalModule = rstest.requireActual('react');
-  const originContext = originalModule.useContext;
-  const mockedUseContext = (context: unknown) =>
-    context === InternalRuntimeContext
-      ? runtimeContext
-      : originContext(context);
-
-  return {
-    ...originalModule,
-    useContext: mockedUseContext,
-    default: { ...originalModule, useContext: mockedUseContext },
-  };
-});
-
-const createRoutes = (id: string, duplicateLink = false): RouteObject[] => [
+const createRoutes = (id: string): RouteObject[] => [
   {
     id: `root-${id}`,
     path: '/',
-    element: (
-      <>
-        <Link to={id}>Warm route</Link>
-        {duplicateLink ? <Link to={id}>Warm route again</Link> : null}
-      </>
-    ),
+    element: <Link to={id}>Warm route</Link>,
   },
   { id, path: id, element: <h1>{id}</h1> },
 ];
@@ -56,45 +32,35 @@ const renderRealm = (
   chunkLoader: (chunkId: string) => Promise<void>,
   publicPath: string,
 ) => {
-  runtimeContext = realm;
-  global.__webpack_chunk_load_test__ = chunkLoader;
-  global.__webpack_public_path_test__ = publicPath;
-
-  let router;
-  act(() => {
-    router = createMemoryRouter(routes);
-  });
-  return render(<RouterProvider router={router as any} />);
+  rstest.stubGlobal('__webpack_chunk_load_test__', chunkLoader);
+  __webpack_public_path__ = publicPath;
+  const router = createMemoryRouter(routes);
+  return render(
+    <InternalRuntimeContext.Provider value={realm}>
+      <RouterProvider router={router} />
+    </InternalRuntimeContext.Provider>,
+  );
 };
 
-const createRealm = (
-  routes: RouteObject[],
-  chunkId: string,
-): TInternalRuntimeContext => ({
-  isBrowser: true,
+const createRealm = (routes: RouteObject[], routeAssets: RouteAssets) => ({
+  ...getInitialContext(true, { routeAssets }),
   linkPrefetchPolicy: createRouterPrefetchPolicy(),
   routes,
-  routeManifest: {
-    routeAssets: {
-      [routes[1].id!]: { assets: [], chunkIds: [chunkId] },
-    },
-  },
-  requestContext: { request: {}, response: {} },
-  context: { request: {}, response: {} },
 });
 
 describe('route prefetch cache realms', () => {
   afterEach(() => {
-    delete global.__webpack_chunk_load_test__;
-    delete global.__webpack_public_path_test__;
+    __webpack_public_path__ = originalPublicPath;
+    rstest.unstubAllGlobals();
   });
 
   test('does not share identical route chunks across app runtime realms', async () => {
-    const routes = createRoutes('realm-route');
+    const routeId = 'realm-route';
+    const routes = createRoutes(routeId);
     const loader = rstest.fn(() => Promise.resolve());
     const first = renderRealm(
       routes,
-      createRealm(routes, 'shared'),
+      createRealm(routes, { [routeId]: { assets: [], chunkIds: ['shared'] } }),
       loader,
       '/',
     );
@@ -103,7 +69,7 @@ describe('route prefetch cache realms', () => {
 
     const second = renderRealm(
       routes,
-      createRealm(routes, 'shared'),
+      createRealm(routes, { [routeId]: { assets: [], chunkIds: ['shared'] } }),
       loader,
       '/',
     );
@@ -120,8 +86,13 @@ describe('route prefetch cache realms', () => {
       return <Link to={routeId}>Warm route</Link>;
     };
     const routes = createRoutes(routeId);
-    routes[0].element = <WarmupLink />;
-    const realm = createRealm(routes, 'chunk-v1');
+    const root = routes[0];
+    if (root === undefined) throw new Error('Missing root route');
+    root.element = <WarmupLink />;
+    const routeAssets: RouteAssets = {
+      [routeId]: { assets: [], chunkIds: ['chunk-v1'] },
+    };
+    const realm = createRealm(routes, routeAssets);
     const loader = rstest.fn(() => Promise.resolve());
     const rendered = renderRealm(routes, realm, loader, '/same/');
 
@@ -130,7 +101,7 @@ describe('route prefetch cache realms', () => {
       expect(loader).toHaveBeenNthCalledWith(1, 'chunk-v1');
     });
 
-    realm.routeManifest!.routeAssets![routeId] = {
+    routeAssets[routeId] = {
       assets: [],
       chunkIds: ['chunk-v2'],
     };
@@ -142,7 +113,7 @@ describe('route prefetch cache realms', () => {
     });
 
     const nextLoader = rstest.fn(() => Promise.resolve());
-    global.__webpack_chunk_load_test__ = nextLoader;
+    rstest.stubGlobal('__webpack_chunk_load_test__', nextLoader);
     act(() => rerenderLink());
 
     await waitFor(() => {
@@ -150,7 +121,7 @@ describe('route prefetch cache realms', () => {
       expect(nextLoader).toHaveBeenCalledWith('chunk-v2');
     });
 
-    global.__webpack_public_path_test__ = '/next/';
+    __webpack_public_path__ = '/next/';
     act(() => rerenderLink());
 
     await waitFor(() => {
@@ -190,11 +161,11 @@ describe('route prefetch cache realms', () => {
       ...blockerIds.map(id => ({ id, path: id, element: <h1>{id}</h1> })),
       { id: routeId, path: routeId, element: <h1>{routeId}</h1> },
     ];
-    const realm = createRealm(routes, 'unused');
-    realm.routeManifest!.routeAssets = Object.fromEntries([
+    const routeAssets: RouteAssets = Object.fromEntries([
       ...blockerIds.map(id => [id, { assets: [], chunkIds: [`${id}-chunk`] }]),
       [routeId, { assets: [], chunkIds: ['stale-target-chunk'] }],
     ]);
+    const realm = createRealm(routes, routeAssets);
     const resolvers: Array<() => void> = [];
     const loader = rstest.fn(
       () =>
@@ -207,7 +178,7 @@ describe('route prefetch cache realms', () => {
     await waitFor(() => expect(loader).toHaveBeenCalledTimes(4));
     expect(loader).not.toHaveBeenCalledWith('stale-target-chunk');
 
-    realm.routeManifest!.routeAssets![routeId] = {
+    routeAssets[routeId] = {
       assets: [],
       chunkIds: ['fresh-target-chunk'],
     };

@@ -27,7 +27,6 @@ describe('configure', () => {
     storage.run(
       {
         headers,
-        monitors: {} as any,
       },
       callback,
     );
@@ -260,8 +259,8 @@ describe('configure', () => {
 
   test('should require envelope and block cross-origin producer calls in production by default', async () => {
     const producer = 'producer-envelope-default';
-    const previousEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
+    const previousEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
 
     await run(
       {
@@ -288,7 +287,7 @@ describe('configure', () => {
 
           expect(() => request()).toThrow(CrossOriginEnvelopePolicyError);
         } finally {
-          process.env.NODE_ENV = previousEnv;
+          process.env['NODE_ENV'] = previousEnv;
         }
       },
     );
@@ -297,8 +296,8 @@ describe('configure', () => {
   test('should allow explicit cross-origin envelope policy and attach envelope header', async () => {
     const producer = 'producer-envelope-policy';
     const producerUrl = 'https://producer.internal';
-    const previousEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
+    const previousEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
 
     await run(
       {
@@ -307,12 +306,10 @@ describe('configure', () => {
       async () => {
         try {
           nock(producerUrl).get(path).reply(200, response);
-          const customRequest = rs.fn((requestPath: any, init: any) =>
-            fetch(requestPath, init),
-          );
+          const customRequest = rs.fn(fetch);
 
           configure({
-            request: customRequest as unknown as typeof fetch,
+            request: customRequest,
             requestId: producer,
             operationContract: {
               enabled: false,
@@ -339,13 +336,17 @@ describe('configure', () => {
           const res = await request();
           const data = await res.json();
 
-          const headers = customRequest.mock.calls[0]?.[1]?.headers;
-          const envelope = JSON.parse(headers['x-modernjs-bff-envelope']);
+          const headers = new Headers(
+            customRequest.mock.calls[0]?.[1]?.headers,
+          );
+          const raw = headers.get('x-modernjs-bff-envelope');
+          if (raw === null) throw new Error('Missing envelope');
+          const envelope = JSON.parse(raw);
           expect(envelope.requestId).toBe(producer);
           expect(envelope.target).toBe('server');
           expect(data).toStrictEqual(response);
         } finally {
-          process.env.NODE_ENV = previousEnv;
+          process.env['NODE_ENV'] = previousEnv;
         }
       },
     );
@@ -359,12 +360,10 @@ describe('configure', () => {
 
     await run({ traceparent }, async () => {
       nock(producerUrl).get(path).reply(200, response);
-      const customRequest = rs.fn((requestPath: any, init: any) =>
-        fetch(requestPath, init),
-      );
+      const customRequest = rs.fn(fetch);
 
       configure({
-        request: customRequest as unknown as typeof fetch,
+        request: customRequest,
         requestId: producer,
         setDomain: () => producerUrl,
       });
@@ -387,12 +386,12 @@ describe('configure', () => {
       );
       await request();
 
-      const headers = customRequest.mock.calls[0]?.[1]?.headers;
-      expect(headers['x-operation-id']).toBe(`${producer}:GET:${path}`);
-      expect(headers.traceparent).toBe(traceparent);
-      const operationContext = JSON.parse(
-        headers['x-modernjs-bff-operation-context'],
-      );
+      const headers = new Headers(customRequest.mock.calls[0]?.[1]?.headers);
+      expect(headers.get('x-operation-id')).toBe(`${producer}:GET:${path}`);
+      expect(headers.get('traceparent')).toBe(traceparent);
+      const raw = headers.get('x-modernjs-bff-operation-context');
+      if (raw === null) throw new Error('Missing operation context');
+      const operationContext = JSON.parse(raw);
       expect(operationContext.requestId).toBe(producer);
       expect(operationContext.operationId).toBe(`${producer}:GET:${path}`);
       expect(operationContext.traceparent).toBe(traceparent);
@@ -422,7 +421,7 @@ describe('configure', () => {
   });
 
   test('should enforce operation contract metadata for default requestId when strict-default mode is enabled', () => {
-    process.env.MODERN_BFF_STRICT_DEFAULT_REQUEST_ID = 'true';
+    process.env['MODERN_BFF_STRICT_DEFAULT_REQUEST_ID'] = 'true';
     try {
       configure({
         operationContract: {
@@ -441,7 +440,7 @@ describe('configure', () => {
           enabled: false,
         },
       });
-      delete process.env.MODERN_BFF_STRICT_DEFAULT_REQUEST_ID;
+      delete process.env['MODERN_BFF_STRICT_DEFAULT_REQUEST_ID'];
     }
   });
 });

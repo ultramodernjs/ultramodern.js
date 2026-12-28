@@ -1,48 +1,29 @@
 import React from 'react';
 import { getInitialContext } from '../../src/core/context/runtime';
-import { type Plugin, runtime } from '../../src/core/plugin';
+import { type RuntimePlugin, registerPlugin } from '../../src/core/plugin';
+import type { RuntimeConfig } from '../../src/core/plugin/types';
 import { wrapRuntimeContextProvider } from '../../src/core/react/wrapper';
 
-export type WrapOptions = Record<string, unknown>;
+export type WrapOptions = RuntimeConfig;
 
-export const initialWrapper = (plugins: Plugin[], manager = runtime) => {
-  manager.usePlugin(...plugins);
+export const initialWrapper =
+  (plugins: RuntimePlugin[]) =>
+  <P extends object>(App: React.ComponentType<P>, config: WrapOptions) =>
+    wrap(App, config, plugins);
 
-  return <P = Record<string, unknown>>(
-    App: React.ComponentType<P>,
-    config: WrapOptions,
-  ) => wrap(App, config, manager);
-};
-
-export const wrapRuntimeProvider = (
-  App: React.ComponentType<any>,
-  manager = runtime,
-) => {
-  return (props: any) =>
+export const wrapRuntimeProvider =
+  <P extends object>(App: React.ComponentType<P>) =>
+  (props: P) =>
     wrapRuntimeContextProvider(
       React.createElement(App, props),
-      getInitialContext(manager.init()),
+      getInitialContext(),
     );
-};
 
-export const wrap = <P = Record<string, unknown>>(
-  App: React.ComponentType<any>,
-  {}: WrapOptions,
-  manager = runtime,
+export const wrap = <P extends object>(
+  App: React.ComponentType<P>,
+  config: WrapOptions,
+  plugins: RuntimePlugin[] = [],
 ) => {
-  const runner = manager.init();
-
-  const WrapperComponent: React.ComponentType<P> = props => {
-    const element = React.createElement(
-      App,
-      { ...props },
-      (props as any).children,
-    );
-    return element;
-  };
-
-  const WrapperRoot = runner.wrapRoot(WrapperComponent);
-
-  return (props: any) =>
-    React.createElement(wrapRuntimeProvider(WrapperRoot, runtime), props);
+  const { hooks } = registerPlugin(plugins, config);
+  return wrapRuntimeProvider<P>(hooks.wrapRoot.call(App));
 };

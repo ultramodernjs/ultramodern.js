@@ -20,11 +20,11 @@ const assets: Record<string, string> = {
 const getContent = (filepath: string) => assets[path.basename(filepath)];
 
 describe('inline assets', () => {
-  const nodeEnv = process.env.NODE_ENV;
+  const nodeEnv = process.env['NODE_ENV'];
   const mockReadFile = rstest.mocked(readFile);
 
   beforeEach(() => {
-    process.env.NODE_ENV = 'production';
+    process.env['NODE_ENV'] = 'production';
     mockReadFile.mockReset();
     mockReadFile.mockImplementation((async (filepath: string) => {
       const content = getContent(filepath);
@@ -36,7 +36,7 @@ describe('inline assets', () => {
   });
 
   afterEach(() => {
-    process.env.NODE_ENV = nodeEnv;
+    process.env['NODE_ENV'] = nodeEnv;
   });
 
   const readCount = (name: string) =>
@@ -130,7 +130,7 @@ describe('inline assets', () => {
   });
 
   it('should not read or inline assets outside production', async () => {
-    process.env.NODE_ENV = 'development';
+    process.env['NODE_ENV'] = 'development';
     const html = await buildShellBeforeTemplate(
       '<html><head><!--<?- chunksMap.css ?>--></head><body>',
       {

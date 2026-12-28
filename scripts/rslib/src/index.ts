@@ -1,6 +1,8 @@
 import { pluginReact } from '@rsbuild/plugin-react';
 import type { Dts, RslibConfig } from '@rslib/core';
 
+const compilerModule = process.env['ULTRAMODERN_DTS_COMPILER_MODULE'];
+
 /** Rslib owns checked TypeScript 7 declaration emit, rewriting, and watch. */
 export const ts7DtsConfig: Exclude<Dts, boolean> = {
   abortOnError: true,
@@ -8,14 +10,15 @@ export const ts7DtsConfig: Exclude<Dts, boolean> = {
   distPath: './dist/types',
   tsgo: true,
   typescriptPath:
-    process.env.ULTRAMODERN_DTS_COMPILER_MODULE ||
-    require.resolve('@scripts/effect-tsrs-dts/version.cjs'),
+    compilerModule !== undefined && compilerModule !== ''
+      ? compilerModule
+      : require.resolve('@scripts/effect-tsrs-dts/version.cjs'),
 };
 
 export const RSLIB_CODE_ENTRY_GLOB =
   './src/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts}';
 
-export const rslibConfig: RslibConfig = {
+export const rslibConfig: RslibConfig & Required<Pick<RslibConfig, 'lib'>> = {
   plugins: [pluginReact()],
   lib: [
     {

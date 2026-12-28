@@ -102,14 +102,16 @@ export function createRouterStatePlugin<Hooks extends Record<string, unknown>>({
       });
       api.onRenderPrepared(info => {
         const snapshot = getRouterServerSnapshot(info.runtimeContext);
-        if (!snapshot) {
+        if (snapshot === undefined) {
           return info;
         }
+        const statusCode = snapshot.statusCode ?? info.routerResult?.statusCode;
+        const errors = snapshot.errors ?? info.routerResult?.errors;
         return {
           ...info,
           routerResult: {
-            statusCode: snapshot.statusCode ?? info.routerResult?.statusCode,
-            errors: snapshot.errors ?? info.routerResult?.errors,
+            ...(statusCode !== undefined ? { statusCode } : {}),
+            ...(errors !== undefined ? { errors } : {}),
           },
         };
       });
@@ -122,7 +124,7 @@ export function createRouterStatePlugin<Hooks extends Record<string, unknown>>({
               onError: (error: unknown, message: string) => void;
             };
           };
-          if (!ssrContext) {
+          if (ssrContext === undefined) {
             throw error;
           }
           ssrContext.onError(error, ROUTER_CLEANUP_ERROR);
@@ -132,21 +134,27 @@ export function createRouterStatePlugin<Hooks extends Record<string, unknown>>({
         if (event.framework !== 'react-router') {
           return;
         }
+        const basename =
+          event.basename === undefined ? {} : { basename: event.basename };
         if (event.phase === 'ssr-prepare') {
           const { routerContext } = event.runtimeContext as {
             routerContext?: ReactRouterServerContext;
           };
-          if (!routerContext) {
+          if (routerContext === undefined) {
             return;
           }
+          const errors =
+            routerContext.errors == null
+              ? {}
+              : { errors: routerContext.errors };
           const snapshot = {
             framework: event.framework,
-            basename: event.basename,
+            ...basename,
             statusCode: routerContext.statusCode,
-            errors: routerContext.errors ?? undefined,
+            ...errors,
             routerData: {
               loaderData: routerContext.loaderData,
-              errors: routerContext.errors ?? undefined,
+              ...errors,
             },
             matches: routerContext.matches.flatMap(match =>
               typeof match.route.id === 'string'
@@ -158,7 +166,7 @@ export function createRouterStatePlugin<Hooks extends Record<string, unknown>>({
             snapshot,
             state: {
               framework: event.framework,
-              basename: event.basename,
+              ...basename,
               instance: event.router,
             },
           });
@@ -169,9 +177,9 @@ export function createRouterStatePlugin<Hooks extends Record<string, unknown>>({
           };
           applyRouterRuntimeState(event.runtimeContext, {
             framework: event.framework,
-            basename: event.basename,
+            ...basename,
             instance: router,
-            ...(api?.Link
+            ...(api?.Link !== undefined
               ? { navigation: createReactRouterNavigation(router, api.Link) }
               : {}),
           });

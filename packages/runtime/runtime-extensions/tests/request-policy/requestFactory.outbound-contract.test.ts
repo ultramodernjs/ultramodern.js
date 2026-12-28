@@ -1,5 +1,5 @@
+import { createClient as createServerClient } from '@modern-js/runtime-extensions/request-policy';
 import { createClient as createBrowserClient } from '@modern-js/runtime-extensions/request-policy/client';
-import { createClient as createServerClient } from '@modern-js/runtime-extensions/request-policy/server';
 import { storage } from '@modern-js/runtime-utils/node';
 import {
   BFF_ENVELOPE_HEADER,
@@ -19,7 +19,12 @@ const INCOMING_TRACEPARENT =
 const OPERATION_TRACEPARENT =
   '00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01';
 
-type HeaderMap = Record<string, any>;
+type HeaderMap = Record<string, string>;
+
+const parseHeader = (value: string | undefined) => {
+  if (value === undefined) throw new Error('Missing JSON header');
+  return JSON.parse(value);
+};
 
 const createHarness = (
   target: TransportTarget,
@@ -34,15 +39,28 @@ const createHarness = (
   const requestFactory =
     target === 'server' ? createServerClient() : createBrowserClient();
 
-  return { request, requestFactory };
+  const outbound = () => {
+    expect(request).toHaveBeenCalledTimes(1);
+    const call = request.mock.calls[0];
+    const init = call?.[1];
+    if (
+      call === undefined ||
+      init?.headers === undefined ||
+      Array.isArray(init.headers) ||
+      init.headers instanceof Headers
+    )
+      throw new Error('Expected outbound header record');
+    return { url: call[0], init, headers: init.headers };
+  };
+  return { request, requestFactory, outbound };
 };
 
 describe('requestFactory outbound request contract', () => {
   test('browser GET drops the caller body, canonicalizes accept and withholds the incoming traceparent', async () => {
-    const { request, requestFactory } = createHarness('browser', {
+    const { request, requestFactory, outbound } = createHarness('browser', {
       traceparent: INCOMING_TRACEPARENT,
     });
-    requestFactory.configure({ request: request as unknown as typeof fetch });
+    requestFactory.configure({ request });
 
     const send = requestFactory.createRequest({
       path: REQUEST_PATH,
@@ -54,23 +72,22 @@ describe('requestFactory outbound request contract', () => {
       headers: { Accept: 'application/problem+json' },
     });
 
-    const [url, init] = request.mock.calls[0];
+    const { url, init, headers } = outbound();
     expect(String(url)).toBe(REQUEST_PATH);
     expect(init.method).toBe('GET');
     expect(init.body).toBeUndefined();
-    const headers = init.headers as HeaderMap;
-    expect(headers.accept).toBe(ACCEPT_HEADER);
+    expect(headers['accept']).toBe(ACCEPT_HEADER);
     expect(
       Object.keys(headers).filter(key => key.toLowerCase() === 'accept'),
     ).toEqual(['accept']);
-    expect(headers.traceparent).toBeUndefined();
+    expect(headers['traceparent']).toBeUndefined();
   });
 
   test('server POST keeps the caller body and propagates the incoming traceparent', async () => {
-    const { request, requestFactory } = createHarness('server', {
+    const { request, requestFactory, outbound } = createHarness('server', {
       traceparent: INCOMING_TRACEPARENT,
     });
-    requestFactory.configure({ request: request as unknown as typeof fetch });
+    requestFactory.configure({ request });
 
     const send = requestFactory.createRequest({
       path: REQUEST_PATH,
@@ -79,21 +96,21 @@ describe('requestFactory outbound request contract', () => {
     });
     await send({ body: 'keep-me' });
 
-    const [url, init] = request.mock.calls[0];
+    const { url, init, headers } = outbound();
     expect(String(url)).toBe(SERVER_URL);
     expect(init.method).toBe('POST');
     expect(init.body).toBe('keep-me');
-    expect((init.headers as HeaderMap).traceparent).toBe(INCOMING_TRACEPARENT);
+    expect(headers['traceparent']).toBe(INCOMING_TRACEPARENT);
   });
 
   test('secured producer request emits the cross-origin envelope and operation context', async () => {
     const requestId = 'producer-checkout';
-    const { request, requestFactory } = createHarness('server', {
+    const { request, requestFactory, outbound } = createHarness('server', {
       origin: CONSUMER_ORIGIN,
     });
 
     requestFactory.configure({
-      request: request as unknown as typeof fetch,
+      request,
       requestId,
       setDomain: () => 'https://producer.example',
       requireEnvelope: true,
@@ -121,14 +138,13 @@ describe('requestFactory outbound request contract', () => {
     });
     await send({ body: 'keep-me' });
 
-    const [url, init] = request.mock.calls[0];
+    const { url, headers } = outbound();
     expect(String(url)).toBe(PRODUCER_URL);
-    const headers = init.headers as HeaderMap;
-    expect(headers.traceparent).toBe(OPERATION_TRACEPARENT);
+    expect(headers['traceparent']).toBe(OPERATION_TRACEPARENT);
     expect(headers[BFF_OPERATION_CONTEXT_HEADER]).toBe(
       'producer-checkout:create-widget',
     );
-    expect(JSON.parse(headers[BFF_ENVELOPE_HEADER])).toMatchObject({
+    expect(parseHeader(headers[BFF_ENVELOPE_HEADER])).toMatchObject({
       requestId,
       target: 'server',
       sourceOrigin: CONSUMER_ORIGIN,
@@ -137,7 +153,7 @@ describe('requestFactory outbound request contract', () => {
       spanId: 'bbbbbbbbbbbbbbbb',
     });
     expect(
-      JSON.parse(headers[BFF_OPERATION_CONTEXT_DETAIL_HEADER]),
+      parseHeader(headers[BFF_OPERATION_CONTEXT_DETAIL_HEADER]),
     ).toMatchObject({
       operationId: 'producer-checkout:create-widget',
       schemaHash: 'sha256:create-widget',
@@ -147,7 +163,7 @@ describe('requestFactory outbound request contract', () => {
 
   test('forwards only allowlisted and server-derived identity headers', async () => {
     const requestId = 'producer-input-params-identity';
-    const { request, requestFactory } = createHarness('server', {
+    const { request, requestFactory, outbound } = createHarness('server', {
       'x-tenant-id': 'tenant-server',
       'x-subject-id': 'subject-server',
       'x-forwarded-feature': 'feature-server',
@@ -155,7 +171,7 @@ describe('requestFactory outbound request contract', () => {
     });
 
     requestFactory.configure({
-      request: request as unknown as typeof fetch,
+      request,
       requestId,
       allowedHeaders: ['x-forwarded-feature'],
       operationContract: { enabled: false },
@@ -172,7 +188,7 @@ describe('requestFactory outbound request contract', () => {
     });
     await send('widget');
 
-    const headers = request.mock.calls[0][1]?.headers as HeaderMap;
+    const headers = outbound().headers;
     expect(headers).toMatchObject({
       'x-tenant-id': 'tenant-server',
       'x-subject-id': 'subject-server',
@@ -183,14 +199,14 @@ describe('requestFactory outbound request contract', () => {
 
   test('uploader sends the file as form data under the same header policy', async () => {
     const requestId = 'producer-uploader-identity';
-    const { request, requestFactory } = createHarness('server', {
+    const { request, requestFactory, outbound } = createHarness('server', {
       origin: CONSUMER_ORIGIN,
       'x-tenant-id': 'tenant-server',
       'x-private-incoming': 'must-not-forward',
     });
 
     requestFactory.configure({
-      request: request as unknown as typeof fetch,
+      request,
       requestId,
       operationContract: { enabled: false },
       requireEnvelope: false,
@@ -207,13 +223,14 @@ describe('requestFactory outbound request contract', () => {
       },
     });
 
-    const [, init] = request.mock.calls[0];
+    const { init, headers } = outbound();
     expect(init.method).toBe('POST');
     expect(init.body).toBeInstanceOf(FormData);
-    const uploaded = (init.body as FormData).get('file') as File;
+    if (!(init.body instanceof FormData)) throw new Error('Expected form data');
+    const uploaded = init.body.get('file');
+    if (!(uploaded instanceof File)) throw new Error('Expected uploaded file');
     expect(uploaded.name).toBe('widget.txt');
     expect(await uploaded.text()).toBe('widget');
-    const headers = init.headers as HeaderMap;
     expect(headers['x-tenant-id']).toBe('tenant-server');
     expect(headers['x-private-incoming']).toBeUndefined();
   });
@@ -223,12 +240,12 @@ describe('requestFactory outbound request contract', () => {
       AUTHORIZATION: 'Bearer resolved',
       'x-injected': 'must-not-forward',
     }));
-    const { request, requestFactory } = createHarness('server', {
+    const { request, requestFactory, outbound } = createHarness('server', {
       Authorization: 'Bearer incoming',
     });
 
     requestFactory.configure({
-      request: request as unknown as typeof fetch,
+      request,
       allowedHeaders: ['authorization'],
       resolveHeaders,
     });
@@ -245,8 +262,8 @@ describe('requestFactory outbound request contract', () => {
         incomingHeaders: { authorization: 'Bearer incoming' },
       }),
     );
-    const headers = request.mock.calls[0][1]?.headers as HeaderMap;
-    expect(headers.authorization).toBe('Bearer resolved');
+    const headers = outbound().headers;
+    expect(headers['authorization']).toBe('Bearer resolved');
     expect(headers['x-injected']).toBeUndefined();
     expect(
       Object.keys(headers).filter(key => key.toLowerCase() === 'authorization'),
@@ -255,12 +272,12 @@ describe('requestFactory outbound request contract', () => {
 
   test('reconfiguration drops an omitted header and envelope policy', async () => {
     const resolveHeaders = rs.fn(() => ({ authorization: 'Bearer stale' }));
-    const { request, requestFactory } = createHarness('server', {
+    const { request, requestFactory, outbound } = createHarness('server', {
       authorization: 'Bearer incoming',
     });
 
     requestFactory.configure({
-      request: request as unknown as typeof fetch,
+      request,
       allowedHeaders: ['authorization'],
       resolveHeaders,
       requireEnvelope: true,
@@ -272,7 +289,7 @@ describe('requestFactory outbound request contract', () => {
       },
     });
     requestFactory.configure({
-      request: request as unknown as typeof fetch,
+      request,
     });
 
     const send = requestFactory.createRequest({
@@ -283,7 +300,7 @@ describe('requestFactory outbound request contract', () => {
     await send();
 
     expect(resolveHeaders).not.toHaveBeenCalled();
-    expect(request.mock.calls[0][1]?.headers).toEqual({
+    expect(outbound().headers).toEqual({
       accept: ACCEPT_HEADER,
     });
   });

@@ -20,7 +20,7 @@ export const I18nLink: React.FC<I18nLinkProps> = ({
   children,
   ...props
 }) => {
-  if (process.env.NODE_ENV === 'development' && !warnedDeprecation) {
+  if (process.env['NODE_ENV'] === 'development' && !warnedDeprecation) {
     warnedDeprecation = true;
     console.warn(
       '[plugin-i18n] I18nLink is deprecated. Import { Link } from ' +

@@ -126,7 +126,7 @@ export function useModernI18n<
 >(): UseModernI18nReturn<TInstance>;
 export function useModernI18n(): UseModernI18nReturn<I18nRuntimeInstance> {
   const context = useContext(ModernI18nContext);
-  if (!context) {
+  if (context == null) {
     throw new Error('useModernI18n must be used within ModernI18nProvider');
   }
 
@@ -149,7 +149,7 @@ export function useModernI18n(): UseModernI18nReturn<I18nRuntimeInstance> {
   );
 
   useEffect(() => {
-    if (pathLanguage) {
+    if (pathLanguage != null && pathLanguage !== '') {
       synchronizeLanguage?.(pathLanguage);
     }
   }, [pathLanguage, synchronizeLanguage]);
@@ -170,11 +170,11 @@ export function useModernI18n(): UseModernI18nReturn<I18nRuntimeInstance> {
     (newLang: string) =>
       changeModernI18nLanguage(newLang, {
         i18nInstance,
-        updateLanguage,
-        localePathRedirect,
-        ignoreRedirectRoutes,
-        urlStrategy,
-        languages,
+        ...(updateLanguage === undefined ? {} : { updateLanguage }),
+        ...(localePathRedirect === undefined ? {} : { localePathRedirect }),
+        ...(ignoreRedirectRoutes === undefined ? {} : { ignoreRedirectRoutes }),
+        ...(urlStrategy === undefined ? {} : { urlStrategy }),
+        ...(languages === undefined ? {} : { languages }),
         hasRouter,
         navigate,
         location,
@@ -219,7 +219,7 @@ export function useModernI18n(): UseModernI18nReturn<I18nRuntimeInstance> {
     t,
     i18nInstance,
     supportedLanguages: languages || [],
-    urlStrategy,
+    ...(urlStrategy === undefined ? {} : { urlStrategy }),
     isLanguageSupported,
     isResourcesReady,
   };

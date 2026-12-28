@@ -34,7 +34,7 @@ export interface LocalizedLinkProps
  */
 export function LocalizedLink(props: LocalizedLinkProps): OctaneNode {
   const context = useContext(I18nContext);
-  if (!context) {
+  if (context === null) {
     throw new Error(
       '[renderer-octane] LocalizedLink was used outside of an I18nProvider.',
     );
@@ -52,15 +52,19 @@ export function LocalizedLink(props: LocalizedLinkProps): OctaneNode {
     : localizePath(
         router.buildLocation({
           to,
-          from: options.from,
+          ...(options.from === undefined ? {} : { from: options.from }),
           params: options.params,
-          unsafeRelative: options.unsafeRelative,
+          ...(options.unsafeRelative === undefined
+            ? {}
+            : { unsafeRelative: options.unsafeRelative }),
           _fromLocation: location,
         }).pathname,
         language,
         {
           languages: [...context.languages],
-          localisedUrls: context.localisedUrls,
+          ...(context.localisedUrls === undefined
+            ? {}
+            : { localisedUrls: context.localisedUrls }),
         },
       );
 
@@ -68,14 +72,14 @@ export function LocalizedLink(props: LocalizedLinkProps): OctaneNode {
     Link<AnyRouter, string, string, string, string>,
     {
       ...options,
-      to: router.options.rewrite ? to : pathname,
-      ...(router.options.rewrite && !externalTarget
+      to: router.options.rewrite !== undefined ? to : pathname,
+      ...(router.options.rewrite !== undefined && !externalTarget
         ? {
             mask: {
               to: pathname,
               inheritSearch: true,
-              hash: options.hash,
-              state: options.state,
+              ...(options.hash === undefined ? {} : { hash: options.hash }),
+              ...(options.state === undefined ? {} : { state: options.state }),
             },
           }
         : {}),

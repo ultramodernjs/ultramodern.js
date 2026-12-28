@@ -1,20 +1,19 @@
 import { runtime } from '@modern-js/plugin/runtime';
+import type { RuntimeExtends } from '@modern-js/runtime';
 import type { TInternalRuntimeContext } from '@modern-js/runtime/context';
 import * as runtimeContext from '@modern-js/runtime/context';
 import {
+  getInitialContext,
   routerProviderRegistryHooks,
   setGlobalContext,
   setGlobalInternalRuntimeContext,
 } from '@modern-js/runtime/context';
 import { storage } from '@modern-js/runtime-utils/node';
-import {
-  type AnyRouter,
-  RouterProvider,
-  redirect,
-} from '@tanstack/react-router';
+import { Router, RouterProvider, redirect } from '@tanstack/react-router';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { routerStatePlugin } from '../../../../solutions/ultramodern-app-tools/src/renderers/react/router-state-runtime';
+import { getMonitors } from '../../../plugin-runtime/src/core/context/monitors';
 import type { ResponseProxy } from '../../../plugin-runtime/src/core/server/requestHandler';
 import { SSRErrors } from '../../../plugin-runtime/src/core/server/tracer';
 import {
@@ -23,6 +22,7 @@ import {
 } from '../../src/runtime/lifecycle';
 import { tanstackRouterPlugin } from '../../src/runtime/plugin.node';
 import type { TanstackRouterPluginAPI } from '../../src/runtime/pluginShared';
+import { Link as NativeLink } from '../../src/runtime/prefetchLink';
 import * as ssrUtils from '../../src/runtime/ssrManagedTags';
 import * as ssrPreload from '../../src/runtime/ssrPreload';
 import { createTanstackSsrStreamExtender } from '../../src/runtime/ssrStream';
@@ -42,22 +42,44 @@ rstest.mock('react-server-dom-rspack/server.node', () => ({
   },
 }));
 
+type RouterRuntimeExtends = RuntimeExtends & {
+  extendHooks: typeof routerProviderRegistryHooks;
+};
+
 type BeforeRenderListener = Parameters<
   TanstackRouterPluginAPI['onBeforeRender']
 >[0];
 
-(
-  globalThis as typeof globalThis & {
-    __webpack_require__?: { u: (chunkId: unknown) => string };
+Object.assign(globalThis, { __webpack_require__: { u: String } });
+
+function required<T>(value: T | null | undefined, name: string): T {
+  if (value === undefined || value === null) throw new Error(`Missing ${name}`);
+  return value;
+}
+
+function serverRouter(context: TInternalRuntimeContext) {
+  const router = getRouterRuntimeState(context)?.instance;
+  if (!(router instanceof Router)) throw new Error('Missing TanStack router');
+  return router;
+}
+
+function serverLink(context: TInternalRuntimeContext) {
+  const { router: api } = context;
+  if (
+    typeof api !== 'object' ||
+    api === null ||
+    !('Link' in api) ||
+    api.Link !== NativeLink
+  ) {
+    throw new Error('SSR router did not provide its native Link');
   }
-).__webpack_require__ = {
-  u: chunkId => String(chunkId),
-};
+  return NativeLink;
+}
 
 function collectBeforeRender(
   createRoutes: NonNullable<RouterConfig['createRoutes']>,
 ): BeforeRenderListener {
-  const { runtimeContext } = runtime.run({
+  const { runtimeContext } = runtime.run<RouterRuntimeExtends>({
     config: {},
     plugins: [tanstackRouterPlugin({ createRoutes })],
   });
@@ -67,6 +89,7 @@ function collectBeforeRender(
       interrupt(result);
       return result;
     }
+    return undefined;
   };
 }
 
@@ -81,17 +104,25 @@ function createServerContext(
   const setHeader = rstest.fn((key: string, value: string) => {
     responseProxy.headers[key] = value;
   });
-  const context = {
+  const initial = getInitialContext(false);
+  const context: TInternalRuntimeContext & {
+    ssrContext: NonNullable<TInternalRuntimeContext['ssrContext']> & {
+      mode: 'string' | 'stream';
+      loaderFailureMode?: 'clientRender';
+    };
+  } = {
+    ...initial,
     ssrContext: {
       baseUrl: '/',
-      loaderContext: {},
+      loaderContext: new Map(),
       mode: 'string',
       request: {
+        ...initial.requestContext.request,
         raw: new Request(`http://localhost${pathname}`, requestOptions),
       },
       response: { status, setHeader, locals: {} },
     },
-  } as unknown as TInternalRuntimeContext;
+  };
 
   return { context, status, setHeader, responseProxy };
 }
@@ -110,20 +141,17 @@ describe('tanstack server plugin router results', () => {
           id: 'login',
           path: '/:lang/login',
           Component: () => {
-            const Link = context.router?.Link;
-            if (!Link) {
-              throw new Error('SSR router did not provide its native Link');
-            }
+            const Link = serverLink(context);
             return createElement(Link, { to: '/cs' }, 'Home');
           },
         },
       ]);
       await beforeRender(context, value => value);
 
-      expect(context.router?.Link).toBeTypeOf('function');
+      expect(serverLink(context)).toBeTypeOf('function');
       const html = renderToString(
         createElement(RouterProvider, {
-          router: getRouterRuntimeState(context)?.instance as AnyRouter,
+          router: serverRouter(context),
         }),
       );
       expect(html).toContain('href="/cs"');
@@ -199,8 +227,9 @@ describe('tanstack server plugin router results', () => {
     const response = await beforeRender(context, interrupt);
 
     expect(response).toBeInstanceOf(Response);
-    expect((response as Response).status).toBe(307);
-    expect((response as Response).headers.get('Location')).toBe('/target');
+    if (!(response instanceof Response)) throw new Error('Missing redirect');
+    expect(response.status).toBe(307);
+    expect(response.headers.get('Location')).toBe('/target');
     expect(interrupt).toHaveBeenCalledWith(response);
     expect(status).not.toHaveBeenCalled();
   });
@@ -285,12 +314,11 @@ describe('TanStack Flight response protocol', () => {
     );
 
     expect(response).toBeInstanceOf(Response);
-    expect((response as Response).status).toBe(307);
-    expect((response as Response).headers.get('X-Modernjs-Redirect')).toBe(
-      '/target',
-    );
-    expect((response as Response).headers.get('X-Route-Header')).toBe('kept');
-    expect((response as Response).headers.has('Content-Type')).toBe(false);
+    if (!(response instanceof Response)) throw new Error('Missing redirect');
+    expect(response.status).toBe(307);
+    expect(response.headers.get('X-Modernjs-Redirect')).toBe('/target');
+    expect(response.headers.get('X-Route-Header')).toBe('kept');
+    expect(response.headers.has('Content-Type')).toBe(false);
     expect(setHeader).not.toHaveBeenCalled();
     await getRouterRuntimeState(context)?.cleanup?.();
   });
@@ -308,8 +336,11 @@ describe('TanStack Flight response protocol', () => {
       await storage.run({ responseProxy }, () =>
         beforeRender(context, value => value),
       );
-      const router = getRouterRuntimeState(context)!.instance as AnyRouter;
-      const cleanup = rstest.spyOn(router.serverSsr!, 'cleanup');
+      const router = serverRouter(context);
+      const cleanup = rstest.spyOn(
+        required(router.serverSsr, 'server SSR hooks'),
+        'cleanup',
+      );
       const onError = rstest.fn();
       const cancel = rstest.fn();
       let controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -319,8 +350,8 @@ describe('TanStack Flight response protocol', () => {
         },
         cancel,
       });
-      context.ssrContext!.response.setHeader('X-Consumer-Header', 'kept');
-      context.ssrContext!.response.status(202);
+      context.ssrContext.response.setHeader('X-Consumer-Header', 'kept');
+      context.ssrContext.response.status(202);
       const { createRequestLifecycle, finalizeRenderResponse } = await import(
         '../../../plugin-runtime/src/core/server/requestHandler'
       );
@@ -343,7 +374,7 @@ describe('TanStack Flight response protocol', () => {
       expect(response.headers.get('Cache-Control')).toBe('private, no-store');
       expect(response.bodyUsed).toBe(false);
       expect(cleanup).not.toHaveBeenCalled();
-      const reader = response.body!.getReader();
+      const reader = required(response.body, 'response body').getReader();
       const first = new TextEncoder().encode('0:{"type":"render"}\n');
       controller.enqueue(first);
       await expect(reader.read()).resolves.toEqual({
@@ -391,7 +422,7 @@ describe('TanStack preparation resource lifetime', () => {
     const cleanup = rstest.fn();
     const controller = new AbortController();
     const { context } = createServerContext('/');
-    context.ssrContext!.request.raw = new Request('http://localhost/', {
+    context.ssrContext.request.raw = new Request('http://localhost/', {
       signal: controller.signal,
     });
     const attach = ssrUtils.attachServerSsrUtils;
@@ -399,7 +430,9 @@ describe('TanStack preparation resource lifetime', () => {
       .spyOn(ssrUtils, 'attachServerSsrUtils')
       .mockImplementation(async router => {
         await attach(router);
-        rstest.spyOn(router.serverSsr!, 'cleanup').mockImplementation(cleanup);
+        rstest
+          .spyOn(required(router.serverSsr, 'server SSR hooks'), 'cleanup')
+          .mockImplementation(cleanup);
         if (stage === 'attach') throw failure;
         if (stage === 'load')
           rstest.spyOn(router, 'load').mockRejectedValue(failure);
@@ -407,12 +440,12 @@ describe('TanStack preparation resource lifetime', () => {
           rstest.spyOn(router, 'load').mockResolvedValue(undefined);
         if (stage === 'dehydrate')
           rstest
-            .spyOn(router.serverSsr!, 'dehydrate')
+            .spyOn(required(router.serverSsr, 'server SSR hooks'), 'dehydrate')
             .mockRejectedValue(failure);
         if (stage === 'abort') controller.abort(failure);
       });
     if (stage === 'clientRender') {
-      context.ssrContext!.loaderFailureMode = 'clientRender';
+      context.ssrContext.loaderFailureMode = 'clientRender';
       rstest
         .spyOn(ssrUtils, 'collectRouterErrors')
         .mockReturnValue({ root: failure });
@@ -442,15 +475,18 @@ describe('TanStack preparation resource lifetime', () => {
     'retains %s router resources for response termination',
     async mode => {
       const { context } = createServerContext('/products/shoe?q=1#detail');
-      context.ssrContext!.mode = mode;
+      context.ssrContext.mode = mode;
       const beforeRender = collectBeforeRender(() => [
         { id: 'product', path: '/products/:id', Component: () => null },
       ]);
       await beforeRender(context, value => value);
-      const state = getRouterRuntimeState(context)!;
-      const router = state.instance as AnyRouter;
-      const cleanup = rstest.spyOn(router.serverSsr!, 'cleanup');
-      const navigation = state.navigation!;
+      const state = required(getRouterRuntimeState(context), 'router state');
+      const router = serverRouter(context);
+      const cleanup = rstest.spyOn(
+        required(router.serverSsr, 'server SSR hooks'),
+        'cleanup',
+      );
+      const navigation = required(state.navigation, 'navigation');
       expect(navigation.getSnapshot()).toMatchObject({
         location: {
           pathname: '/products/shoe',
@@ -460,9 +496,12 @@ describe('TanStack preparation resource lifetime', () => {
         params: { id: 'shoe' },
       });
       expect(navigation.getSnapshot()).toBe(navigation.getSnapshot());
-      expect(navigation.Link).toBe(context.router?.Link);
+      expect(navigation.Link).toBe(serverLink(context));
       expect(
-        navigation.createLinkProps!({
+        required(
+          navigation.createLinkProps,
+          'createLinkProps',
+        )({
           pathname: '/products/shoe',
           href: '/products/shoe?q=2#detail',
           search: { q: '2' },
@@ -492,7 +531,7 @@ test('incoming abort reaches an active Modern loader and disposes its router', a
     started = resolve;
   });
   const { context } = createServerContext('/');
-  context.ssrContext!.request.raw = new Request('http://localhost/', {
+  context.ssrContext.request.raw = new Request('http://localhost/', {
     signal: incoming.signal,
   });
   const failure = new Error('client disconnected during loader');
@@ -514,8 +553,11 @@ test('incoming abort reaches an active Modern loader and disposes its router', a
   ]);
   const pending = beforeRender(context, value => value);
   await loading;
-  const router = getRouterRuntimeState(context)!.instance as AnyRouter;
-  const cleanup = rstest.spyOn(router.serverSsr!, 'cleanup');
+  const router = serverRouter(context);
+  const cleanup = rstest.spyOn(
+    required(router.serverSsr, 'server SSR hooks'),
+    'cleanup',
+  );
   incoming.abort(failure);
   await expect(pending).rejects.toBe(failure);
   expect(cleanup).toHaveBeenCalledTimes(1);
@@ -570,7 +612,7 @@ describe('TanStack provider with the native request handler', () => {
           },
         ],
       });
-      const { runtimeContext } = runtime.run({
+      const { runtimeContext } = runtime.run<RouterRuntimeExtends>({
         config: { router: { framework: 'tanstack' } },
         plugins: ultraPolicy ? [routerStatePlugin(), provider] : [provider],
       });
@@ -579,7 +621,7 @@ describe('TanStack provider with the native request handler', () => {
         App: () => null,
         enableRsc: false,
       });
-      setGlobalInternalRuntimeContext(runtimeContext as any);
+      setGlobalInternalRuntimeContext(runtimeContext);
       const request = new Request('http://localhost/error');
       const removeAbortListener = rstest.spyOn(
         request.signal,
@@ -602,12 +644,15 @@ describe('TanStack provider with the native request handler', () => {
       const handler = await createRequestHandler(
         async (_request, _Root, options) => {
           state = getRouterRuntimeState(options.runtimeContext);
-          if (!state?.cleanup)
+          if (state?.cleanup === undefined)
             throw new Error('TanStack did not register request resources');
           cleanup = rstest.fn(state.cleanup);
           state.cleanup = cleanup;
-          const router = state.instance as AnyRouter;
-          serverCleanup = rstest.spyOn(router.serverSsr!, 'cleanup');
+          const router = serverRouter(options.runtimeContext);
+          serverCleanup = rstest.spyOn(
+            required(router.serverSsr, 'server SSR hooks'),
+            'cleanup',
+          );
           const snapshot = getRouterServerSnapshot(options.runtimeContext);
           expect(snapshot).toMatchObject({
             framework: 'tanstack',
@@ -630,20 +675,25 @@ describe('TanStack provider with the native request handler', () => {
         },
       );
 
+      const registerMonitor = rstest.fn();
       const response = await handler(request, {
+        monitors: { ...getMonitors(), push: registerMonitor },
         resource: {
+          loadableStats: {},
+          routeManifest: {},
           entryName: 'main',
-          route: { urlPath: '/' },
+          route: { urlPath: '/', entryPath: 'main' },
           htmlTemplate: '<html><head></head><body></body></html>',
         },
         config: { ssr: { mode: 'stream' } },
         params: {},
         locals: {},
-        loaderContext: {},
+        loaderContext: new Map(),
         onTiming: () => {},
         onError,
-      } as any);
+      });
 
+      expect(registerMonitor).not.toHaveBeenCalled();
       expect(response.status).toBe(500);
       expect(onError).toHaveBeenCalledTimes(1);
       expect(onError).toHaveBeenCalledWith(failure, SSRErrors.LOADER_ERROR);
@@ -654,7 +704,7 @@ describe('TanStack provider with the native request handler', () => {
       expect(removeAbortListener).not.toHaveBeenCalled();
       expect(loaderRequest?.signal.aborted).toBe(false);
 
-      const reader = response.body!.getReader();
+      const reader = required(response.body, 'response body').getReader();
       expect(new TextDecoder().decode((await reader.read()).value)).toBe(
         '<shell>',
       );
@@ -678,7 +728,9 @@ describe('TanStack provider with the native request handler', () => {
       );
       expect(loaderRequest?.signal.aborted).toBe(true);
       expect(observer).toHaveBeenCalledTimes(1);
-      expect(observer.mock.calls[0]?.[0]).toMatchObject({
+      expect(
+        required(observer.mock.calls[0], 'request end call')[0],
+      ).toMatchObject({
         terminal:
           terminal === 'complete'
             ? { status: 'complete' }
@@ -707,20 +759,27 @@ describe('native TanStack response serialization', () => {
       },
     ]);
     const { context } = createServerContext('/');
-    context.ssrContext!.mode = 'stream';
+    context.ssrContext.mode = 'stream';
     await beforeRender(context, value => value);
-    const router = getRouterRuntimeState(context)?.instance as AnyRouter;
-    const request = context.ssrContext!.request.raw as Request;
+    const router = serverRouter(context);
+    const request = context.ssrContext.request.raw;
+    if (request === undefined) throw new Error('Missing SSR request');
     return { context, router, request, release };
   }
 
   test('streams native promise settlements after the body boundary and complete renderer scripts', async () => {
     const { context, router, request, release } = await prepare();
     const extension = createTanstackSsrStreamExtender(router, request);
-    const head = getRouterServerSnapshot(context)!.hydrationScripts!.join('');
-    const shell = extension.completedBody!('<main>pending</main>', {
-      phase: 'shell',
-    });
+    const head = required(
+      getRouterServerSnapshot(context)?.hydrationScripts,
+      'hydration scripts',
+    ).join('');
+    const shell = required(extension.completedBody, 'completedBody')(
+      '<main>pending</main>',
+      {
+        phase: 'shell',
+      },
+    );
     expect(head).not.toContain('$tsr-stream-boundary');
     expect(shell).toContain('$tsr-stream-boundary');
     let controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -730,7 +789,10 @@ describe('native TanStack response serialization', () => {
         controller = value;
       },
     });
-    const output = extension.processResponseStream!(source);
+    const output = required(
+      extension.processResponseStream,
+      'processResponseStream',
+    )(source);
     const result = new Response(output).text();
     controller.enqueue(
       encoder.encode(
@@ -753,19 +815,28 @@ describe('native TanStack response serialization', () => {
 
   test('cancels the document producer and native serialization owner together', async () => {
     const { router, request } = await prepare();
-    const cleanup = rstest.spyOn(router.serverSsr!, 'cleanup');
+    const cleanup = rstest.spyOn(
+      required(router.serverSsr, 'server SSR hooks'),
+      'cleanup',
+    );
     const cancel = rstest.fn();
     const extension = createTanstackSsrStreamExtender(router, request);
-    const shell = extension.completedBody!('<main>pending</main>', {
-      phase: 'shell',
-    });
+    const shell = required(extension.completedBody, 'completedBody')(
+      '<main>pending</main>',
+      {
+        phase: 'shell',
+      },
+    );
     const source = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(new TextEncoder().encode(`<body>${shell}`));
       },
       cancel,
     });
-    const reader = extension.processResponseStream!(source).getReader();
+    const reader = required(
+      extension.processResponseStream,
+      'processResponseStream',
+    )(source).getReader();
     await reader.read();
     await reader.cancel('client left');
     expect(cancel).toHaveBeenCalledWith('client left');

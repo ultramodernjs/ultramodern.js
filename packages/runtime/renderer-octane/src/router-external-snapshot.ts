@@ -53,9 +53,9 @@ function record(
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (
       typeof key !== 'string' ||
-      (fields && !fields.includes(key)) ||
-      !descriptor ||
-      !descriptor.enumerable ||
+      (fields !== undefined && !fields.includes(key)) ||
+      descriptor === undefined ||
+      descriptor.enumerable !== true ||
       !('value' in descriptor)
     )
       throw new TypeError('Unknown Worker router context field or accessor');
@@ -64,32 +64,29 @@ function record(
 }
 
 function nonempty(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > 1024)
+  if (typeof value !== 'string' || value.trim() === '' || value.length > 1024)
     throw new TypeError('Invalid Worker router identity');
   return value;
 }
 
 /** Only the host entry's public logical identity crosses the Worker boundary. */
 function publicContext(value: unknown): RouterRenderJsonRecord {
-  const context = record(value, ['ultramodern']);
-  const metadata = record(context.ultramodern, ['rendererIdentity']);
-  const identity = record(metadata.rendererIdentity, [
-    'renderer',
-    'appId',
-    'entryName',
-    'protocolVersion',
-    'buildId',
-  ]);
-  if (identity.renderer !== 'octane' || identity.protocolVersion !== 1)
+  const { ultramodern } = record(value, ['ultramodern']);
+  const { rendererIdentity } = record(ultramodern, ['rendererIdentity']);
+  const { renderer, appId, entryName, protocolVersion, buildId } = record(
+    rendererIdentity,
+    ['renderer', 'appId', 'entryName', 'protocolVersion', 'buildId'],
+  );
+  if (renderer !== 'octane' || protocolVersion !== 1)
     throw new TypeError('Unsupported Worker router identity');
   return Object.freeze({
     ultramodern: Object.freeze({
       rendererIdentity: Object.freeze({
         renderer: 'octane',
-        appId: nonempty(identity.appId),
-        entryName: nonempty(identity.entryName),
+        appId: nonempty(appId),
+        entryName: nonempty(entryName),
         protocolVersion: 1,
-        buildId: nonempty(identity.buildId),
+        buildId: nonempty(buildId),
       }),
     }),
   });
@@ -116,21 +113,25 @@ function rewriteDescriptor(value: unknown):
     }
   | undefined {
   if (value === undefined) return undefined;
-  const input = record(value, ['language', 'languages', 'localisedUrls']);
+  const {
+    language: rawLanguage,
+    languages: rawLanguages,
+    localisedUrls,
+  } = record(value, ['language', 'languages', 'localisedUrls']);
   if (
-    !Array.isArray(input.languages) ||
-    !input.languages.length ||
-    input.languages.length > 64
+    !Array.isArray(rawLanguages) ||
+    rawLanguages.length === 0 ||
+    rawLanguages.length > 64
   )
     throw new TypeError('Invalid Worker router i18n languages');
-  const languages = input.languages.map(nonempty);
-  const language = nonempty(input.language);
+  const languages = rawLanguages.map(nonempty);
+  const language = nonempty(rawLanguage);
   if (
     new Set(languages).size !== languages.length ||
     !languages.includes(language)
   )
     throw new TypeError('Invalid Worker router i18n language');
-  const urls = localizedUrls(input.localisedUrls);
+  const urls = localizedUrls(localisedUrls);
   return {
     language,
     languages,
@@ -141,14 +142,14 @@ function rewriteDescriptor(value: unknown):
 function nativeRewriteDescriptor(
   router: AnyRouter,
 ): RouterRenderJsonRecord | undefined {
-  if (!router.options.rewrite) return undefined;
+  if (router.options.rewrite === undefined) return undefined;
   const known = getOctaneWorkerRouterRewrite()?.capture(router.options.rewrite);
-  if (!known)
+  if (known === undefined)
     throw new TypeError(
       'Custom router rewrite requires an exact Worker profile',
     );
   const descriptor = rewriteDescriptor(known);
-  if (!descriptor)
+  if (descriptor === undefined)
     throw new TypeError('Missing native router rewrite provenance');
   return {
     language: descriptor.language,
@@ -172,8 +173,8 @@ function assertFileRouteRenderHost(
   if (
     router.options.parseSearch !== defaultParseSearch ||
     router.options.stringifySearch !== defaultStringifySearch ||
-    (!allowRewrite && router.options.rewrite) ||
-    router.options.routeMasks?.length
+    (!allowRewrite && router.options.rewrite !== undefined) ||
+    (router.options.routeMasks?.length ?? 0) > 0
   )
     throw new TypeError(
       'Router render snapshot: authored router behavior requires an exact local profile',
@@ -205,10 +206,10 @@ function assertFileRouteRenderHost(
       authoredRouting.some(
         key => Reflect.get(route.options, key) !== undefined,
       ) ||
-      route.options.params?.parse ||
-      route.options.params?.stringify ||
-      route.options.search?.middlewares?.length ||
-      route.lazyFn ||
+      route.options.params?.parse !== undefined ||
+      route.options.params?.stringify !== undefined ||
+      (route.options.search?.middlewares?.length ?? 0) > 0 ||
+      route.lazyFn !== undefined ||
       ('path' in route.options && 'id' in route.options) ||
       !hasUnchangedOctaneFileRouteHead(route)
     )
@@ -227,7 +228,7 @@ function ensureDefaultProfile(): void {
     assertHost: (router, snapshot) => {
       const origin = origins.get(router);
       if (
-        !origin ||
+        origin === undefined ||
         origin.rewrite !== router.options.rewrite ||
         JSON.stringify(publicContext(router.options.context)) !==
           JSON.stringify(origin.publicContext)
@@ -253,9 +254,9 @@ function ensureDefaultProfile(): void {
         stringifySearch: defaultStringifySearch,
       };
       const i18n = rewriteDescriptor(snapshot.i18n);
-      if (!i18n) return defaults;
+      if (i18n === undefined) return defaults;
       const codec = getOctaneWorkerRouterRewrite();
-      if (!codec)
+      if (codec === undefined)
         throw new TypeError('Missing owning Worker router i18n codec');
       return { ...defaults, rewrite: codec.restore(i18n) };
     },
@@ -278,8 +279,8 @@ export function captureOctaneRouterSnapshot(
   const origin = origins.get(router);
   const declared = getRouterRenderProfile(router);
   if (
-    origin &&
-    (!declared ||
+    origin !== undefined &&
+    (declared === undefined ||
       (declared.key === OCTANE_FILE_ROUTE_SNAPSHOT_PROFILE.key &&
         declared.version === OCTANE_FILE_ROUTE_SNAPSHOT_PROFILE.version))
   ) {
@@ -301,16 +302,21 @@ let releaseContexts: (() => void) | undefined;
 /** Startup registration uses the actual physical native router/match Contexts. */
 export function registerOctaneRouterWorkerContexts(): () => void {
   ensureDefaultProfile();
-  if (!releaseContexts) {
+  if (releaseContexts === undefined) {
     const releaseRouter = registerOctaneWorkerContext(routerContext, {
       key: OCTANE_WORKER_CONTEXT_KEYS.router,
       encode: value => {
-        if (!value) throw new TypeError('Missing native router provider');
+        if (value === undefined)
+          throw new TypeError('Missing native router provider');
         return captureOctaneRouterSnapshot(value);
       },
-      decode: (value, signal) => restoreRouterRenderSnapshot(value, { signal }),
+      decode: (value, signal) =>
+        restoreRouterRenderSnapshot(
+          value,
+          signal === undefined ? {} : { signal },
+        ),
       dispose: value => {
-        if (value) disposeRouterRenderSnapshot(value);
+        if (value !== undefined) disposeRouterRenderSnapshot(value);
       },
       isProvided: value => value !== undefined,
     });
@@ -328,8 +334,8 @@ export function registerOctaneRouterWorkerContexts(): () => void {
             match => match.routeId === value,
           );
           if (
-            !router ||
-            !current ||
+            router === undefined ||
+            current === undefined ||
             typeof value !== 'string' ||
             router.stores.getMatchStore(value).get() !== current
           )

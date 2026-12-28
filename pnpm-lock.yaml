@@ -1637,6 +1637,9 @@ importers:
         specifier: workspace:*
         version: link:../plugin-runtime
     devDependencies:
+      '@modern-js/plugin':
+        specifier: workspace:*
+        version: link:../../toolkit/plugin
       '@modern-js/rslib':
         specifier: workspace:*
         version: link:../../../scripts/rslib
@@ -1784,12 +1787,18 @@ importers:
       '@modern-js/app-tools':
         specifier: workspace:*
         version: link:../../solutions/app-tools
+      '@modern-js/plugin-tanstack':
+        specifier: workspace:*
+        version: link:../plugin-tanstack
       '@modern-js/rslib':
         specifier: workspace:*
         version: link:../../../scripts/rslib
       '@modern-js/runtime':
         specifier: workspace:*
         version: link:../plugin-runtime
+      '@modern-js/server-core':
+        specifier: workspace:*
+        version: link:../../server/core
       '@modern-js/tsconfig':
         specifier: workspace:*
         version: link:../../tsconfig
