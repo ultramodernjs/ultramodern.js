@@ -16,12 +16,12 @@ describe('configure', () => {
   test('should allow explicit cross-origin policy and attach envelope header', async () => {
     const producer = 'producer-browser-policy';
     const producerUrl = 'https://producer.internal';
-    const previousEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
+    const previousEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
 
     try {
       const customRequest = rs.fn(
-        (_requestPath: RequestInfo, _init?: RequestInit) =>
+        (_requestPath: RequestInfo | URL, _init?: RequestInit) =>
           Promise.resolve(new Response(JSON.stringify(response))),
       );
 
@@ -44,19 +44,18 @@ describe('configure', () => {
         producer,
       );
       const res = await request();
-      expect(customRequest.mock.calls[0][0]).toBe(`${producerUrl}${path}`);
+      expect(customRequest.mock.calls[0]?.[0]).toBe(`${producerUrl}${path}`);
 
-      const headers = customRequest.mock.calls[0][1].headers as Record<
-        string,
-        string
-      >;
-      const envelope = JSON.parse(headers['x-modernjs-bff-envelope']);
+      const headers = new Headers(customRequest.mock.calls[0]?.[1]?.headers);
+      const raw = headers.get('x-modernjs-bff-envelope');
+      if (raw === null) throw new Error('Missing envelope');
+      const envelope = JSON.parse(raw);
       expect(envelope.requestId).toBe(producer);
       expect(envelope.target).toBe('browser');
       expect(res instanceof Response).toBe(true);
       await expect(res.json()).resolves.toEqual(response);
     } finally {
-      process.env.NODE_ENV = previousEnv;
+      process.env['NODE_ENV'] = previousEnv;
     }
   });
 

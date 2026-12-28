@@ -14,12 +14,12 @@ export const detectLanguageFromPathPriority = (
   }
 
   // If no languages are configured, cannot detect from path
-  if (!languages || languages.length === 0) {
+  if (languages == null || languages.length === 0) {
     return undefined;
   }
 
   // If pathname is empty or invalid, no language in path
-  if (!pathname || pathname.trim() === '') {
+  if (pathname == null || pathname.trim() === '') {
     return undefined;
   }
 
@@ -30,7 +30,11 @@ export const detectLanguageFromPathPriority = (
       localePathRedirect,
     );
     // Only return language if explicitly detected in path
-    if (pathDetection.detected === true && pathDetection.language) {
+    if (
+      pathDetection.detected === true &&
+      pathDetection.language != null &&
+      pathDetection.language !== ''
+    ) {
       return pathDetection.language;
     }
   } catch (error) {

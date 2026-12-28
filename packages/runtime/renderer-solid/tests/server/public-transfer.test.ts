@@ -96,7 +96,7 @@ function createDataRouter(
     routes,
     {
       layout: { beforeLoad, context },
-      item: { component },
+      item: component === undefined ? {} : { component },
     },
     {
       request: session.request,
@@ -149,7 +149,6 @@ async function consume(
   prefix = '',
 ) {
   let html = prefix;
-  let error: unknown;
   try {
     for (;;) {
       const chunk = await reader.read();
@@ -157,9 +156,9 @@ async function consume(
       html += new TextDecoder().decode(chunk.value);
     }
   } catch (cause) {
-    error = cause;
+    return { html, failed: true, error: cause };
   }
-  return { html, error };
+  return { html, failed: false, error: undefined };
 }
 
 const forbidden: Array<readonly [string, () => unknown]> = [
@@ -688,7 +687,7 @@ describe('native public match transfer', () => {
     });
     expect(prepared).toMatchObject({ ready: publicMarker });
     expect(prepared).not.toBe(original);
-    if (!prepared || typeof prepared !== 'object')
+    if (prepared === null || typeof prepared !== 'object')
       throw new Error('Expected a prepared loader record.');
     const slot = Object.getOwnPropertyDescriptor(prepared, 'later')?.value;
     expect(slot).toBeInstanceOf(Promise);
@@ -731,7 +730,7 @@ describe('native public match transfer', () => {
     const match = router.state.matches.at(-1);
     expect(match?.status).toBe('success');
     const data = match?.loaderData;
-    if (!data || typeof data !== 'object')
+    if (data === null || typeof data !== 'object')
       throw new Error('Expected managed alias data.');
     const left = Object.getOwnPropertyDescriptor(data, 'left')?.value;
     const right = Object.getOwnPropertyDescriptor(data, 'right')?.value;
@@ -986,7 +985,7 @@ describe('native public match transfer', () => {
       view: () => {
         preparePublicLoaderData(original);
         void source.promise.then(value => {
-          if (!value || typeof value !== 'object') return;
+          if (value === null || typeof value !== 'object') return;
           Object.defineProperty(value, 'token', {
             enumerable: true,
             get() {
@@ -1038,7 +1037,8 @@ describe('native public match transfer', () => {
       ).body!.getReader();
       const prefix = new TextDecoder().decode((await reader.read()).value);
       expect(prefix).toContain('native-state shell');
-      if (!handle) throw new Error('Expected a managed native Promise handle.');
+      if (handle === undefined)
+        throw new Error('Expected a managed native Promise handle.');
       expect(Object.isSealed(handle)).toBe(true);
       Reflect.set(handle, 's', 1);
       expect(() => Reflect.set(handle!, 'v', createValue())).toThrow();
@@ -1081,7 +1081,8 @@ describe('native public match transfer', () => {
       })
     ).body!.getReader();
     const prefix = new TextDecoder().decode((await reader.read()).value);
-    if (!handle) throw new Error('Expected a managed native Promise handle.');
+    if (handle === undefined)
+      throw new Error('Expected a managed native Promise handle.');
     expect(
       Reflect.defineProperty(handle, 'v', {
         get() {
@@ -1290,7 +1291,7 @@ describe('native public match transfer', () => {
           item: {
             component: () => {
               const data = useLoaderData({ strict: false })();
-              if (!data || typeof data !== 'object')
+              if (data === null || typeof data !== 'object')
                 throw new Error('Expected managed native loader data.');
               expect(Object.isFrozen(data)).toBe(true);
               const details = Object.getOwnPropertyDescriptor(
@@ -1322,7 +1323,7 @@ describe('native public match transfer', () => {
                 mutationTarget === 'authored' ? source.promise : promise;
               void mutationPromise
                 .then((value: unknown) => {
-                  if (!value || typeof value !== 'object') return;
+                  if (value === null || typeof value !== 'object') return;
                   Object.defineProperty(value, 'privateToken', {
                     enumerable: true,
                     get() {
@@ -1392,11 +1393,11 @@ describe('native public match transfer', () => {
         expect(
           Object.getOwnPropertyDescriptor(authored, 'privateToken'),
         ).toBeUndefined();
-        if (result.error)
+        if (result.failed)
           expect((await session.completion).cacheEligible).toBe(false);
         else expect(result.html).toContain('public-native-view');
       }
-      expect(outcome.deferred.later).toBe(source.promise);
+      expect(outcome.deferred['later']).toBe(source.promise);
     },
   );
 

@@ -1,4 +1,6 @@
+import type { RuntimePluginAPI } from '@modern-js/plugin/runtime';
 import type React from 'react';
+import type { RuntimeExtends } from '../plugin/types';
 import type { ServerPayload } from './serverPayload/index';
 
 export type RuntimeRoute = {
@@ -14,14 +16,12 @@ type RuntimeHookCaller = {
 
 type RuntimeHooks = Record<string, RuntimeHookCaller>;
 
-type RuntimePluginAPI = {
-  updateRuntimeContext?: (context: unknown) => unknown;
-  [key: string]: any;
-};
-
 type InternalRuntimeContextLike = {
   hooks: RuntimeHooks;
-  pluginAPI?: RuntimePluginAPI;
+  pluginAPI?: Pick<
+    RuntimePluginAPI<RuntimeExtends>,
+    'updateRuntimeContext' | 'transformRuntimeContext'
+  >;
   [key: string]: any;
 };
 

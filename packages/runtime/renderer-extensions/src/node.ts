@@ -6,7 +6,9 @@ export {
   type RendererHeadPluginOptions,
 } from './runtimePlugin';
 
-export const rendererHeadPlugin = () =>
+export const rendererHeadPlugin = (): ReturnType<
+  typeof createRendererHeadPlugin
+> =>
   createRendererHeadPlugin({
     processNodeStream(source, context, terminalMarker) {
       return source.pipe(createNodeHeadMarkerStripper(context, terminalMarker));

@@ -1,7 +1,4 @@
-import {
-  InternalRuntimeContext,
-  RuntimeContext,
-} from '@modern-js/runtime/context';
+import { getInitialContext, RuntimeContext } from '@modern-js/runtime/context';
 import type React from 'react';
 import type { PropsWithChildren } from 'react';
 import { act, useEffect } from 'react';
@@ -23,10 +20,7 @@ import { createI18nInstance } from './helpers/i18nInstance';
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const requestContext = {
-  request: {},
-  response: {},
-};
+const { requestContext } = getInitialContext();
 
 async function renderI18nRoot(node: React.ReactNode) {
   const container = document.createElement('div');
@@ -54,7 +48,7 @@ async function renderI18nRoot(node: React.ReactNode) {
 }
 
 function cleanup(rendered?: { container: HTMLElement; root: Root }) {
-  if (!rendered) {
+  if (rendered === undefined) {
     return;
   }
   act(() => {
@@ -106,7 +100,10 @@ describe('i18n runtime wrapRoot', () => {
 describe('native navigation extension contract', () => {
   test('renders the supplied router primitive and exposes provider-scoped navigation', async () => {
     const navigate = rstest.fn();
-    const RouterLink = ({ to, children }: any) => (
+    const RouterLink = ({
+      to,
+      children,
+    }: PropsWithChildren<{ to: string }>) => (
       <a href={to} data-native="yes">
         {children}
       </a>

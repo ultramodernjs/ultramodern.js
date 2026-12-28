@@ -1,12 +1,5 @@
 import { merge } from '@modern-js/runtime-utils/merge';
-import type { PluginHook } from '../types';
-import type { PluginManager } from '../types/plugin';
-import type {
-  AllKeysForRuntimePluginExtendsAPI,
-  AllValueForRuntimePluginExtendsAPI,
-  RuntimePluginAPI,
-  RuntimePluginExtendsAPI,
-} from '../types/runtime/api';
+import type { RuntimePluginAPI } from '../types/runtime/api';
 import type {
   InternalRuntimeContext,
   RuntimeContext,
@@ -22,24 +15,20 @@ export function initPluginAPI<Extends extends RuntimePluginExtends>({
   plugins,
 }: {
   context: InternalRuntimeContext<Extends>;
-  pluginManager: PluginManager;
   plugins: RuntimePlugin<Extends>[];
 }): RuntimePluginAPI<Extends> {
   const { hooks, extendsHooks } = context;
 
   function getRuntimeContext() {
-    if (context) {
-      const {
-        hooks: _hooks,
-        extendsHooks: _extendsHooks,
-        config: _config,
-        pluginAPI: _pluginAPI,
-        ...runtimeContext
-      } = context;
-      runtimeContext._internalContext = context;
-      return runtimeContext as RuntimeContext & Extends['extendContext'];
-    }
-    throw new Error('Cannot access context');
+    const {
+      hooks: _hooks,
+      extendsHooks: _extendsHooks,
+      config: _config,
+      pluginAPI: _pluginAPI,
+      ...runtimeContext
+    } = context;
+    runtimeContext._internalContext = context;
+    return runtimeContext as RuntimeContext & Extends['extendContext'];
   }
 
   function updateRuntimeContext(
@@ -56,34 +45,28 @@ export function initPluginAPI<Extends extends RuntimePluginExtends>({
   }
 
   function getRuntimeConfig() {
-    if (context.config) {
+    if (context.config !== undefined) {
       return context.config;
     }
     throw new Error('Cannot access config');
   }
 
-  const extendsPluginApi: Partial<RuntimePluginExtendsAPI<Extends>> = {};
-
-  plugins.forEach(plugin => {
-    const { _registryApi } = plugin;
-    if (_registryApi) {
-      const apis = _registryApi(getRuntimeContext, updateRuntimeContext);
-      Object.keys(apis).forEach(apiName => {
-        extendsPluginApi[apiName as keyof RuntimePluginExtendsAPI<Extends>] =
-          apis[
-            apiName
-          ] as RuntimePluginExtendsAPI<Extends>[keyof RuntimePluginExtendsAPI<Extends>];
-      });
+  const extendsPluginApi: ReturnType<
+    NonNullable<RuntimePlugin<Extends>['_registryApi']>
+  > = {};
+  for (const { _registryApi } of plugins) {
+    if (_registryApi !== undefined) {
+      Object.assign(
+        extendsPluginApi,
+        _registryApi(getRuntimeContext, updateRuntimeContext),
+      );
     }
-  });
+  }
 
-  if (extendsHooks) {
-    Object.keys(extendsHooks!).forEach(hookName => {
-      extendsPluginApi[hookName as AllKeysForRuntimePluginExtendsAPI<Extends>] =
-        (extendsHooks as Record<string, PluginHook<(...args: any[]) => any>>)[
-          hookName
-        ].tap as AllValueForRuntimePluginExtendsAPI<Extends>;
-    });
+  const registeredHooks: NonNullable<RuntimePlugin<Extends>['registryHooks']> =
+    extendsHooks ?? {};
+  for (const [hookName, hook] of Object.entries(registeredHooks)) {
+    extendsPluginApi[hookName] = hook.tap;
   }
 
   const pluginAPI = {

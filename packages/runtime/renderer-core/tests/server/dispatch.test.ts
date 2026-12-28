@@ -43,7 +43,7 @@ function publicDocument(
   context.session.resolveResponse({
     kind: 'document',
     status: 200,
-    statusText,
+    ...(statusText === undefined ? {} : { statusText }),
     headers: [['content-type', 'text/html; charset=utf-8']],
     cache: { mode: 'public', maxAgeSeconds: 60 },
   });
@@ -582,9 +582,9 @@ describe('production native Node Fetch dispatch', () => {
       const response = await dispatchNativeNodeRequest(request, selected);
       expect(await response.text()).toBe('render 2');
       expect(handler).toHaveBeenCalledTimes(2);
-      expect([...handler.mock.calls[1][0].headers]).toEqual([
-        ...request.headers,
-      ]);
+      const second = handler.mock.calls[1];
+      if (second === undefined) throw new Error('Missing second request');
+      expect([...second[0].headers]).toEqual([...request.headers]);
       expect(cache.get).not.toHaveBeenCalled();
       expect(cache.set).not.toHaveBeenCalled();
     },
@@ -779,7 +779,12 @@ describe('production native Node Fetch dispatch', () => {
     expect(match).toHaveBeenCalledTimes(1);
     expect(ssr).not.toHaveBeenCalled();
     expect(csr).toHaveBeenCalledTimes(1);
-    expect(match.mock.calls[0][1]).toBe(csr.mock.calls[0][1]);
+    const [matched] = match.mock.calls;
+    const [rendered] = csr.mock.calls;
+    if (matched === undefined || rendered === undefined) {
+      throw new Error('Missing match or CSR call');
+    }
+    expect(matched[1]).toBe(rendered[1]);
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(cache.get).not.toHaveBeenCalled();
     expect(cache.set).not.toHaveBeenCalled();
@@ -953,6 +958,7 @@ describe('production native Node Fetch dispatch', () => {
     await Promise.resolve();
     expect(cache.set).toHaveBeenCalledTimes(1);
     const [stored] = cache.documents.values();
+    if (stored === undefined) throw new Error('Missing cached document');
     expect(stored.headers).toContainEqual([
       'content-type',
       'text/html; charset=utf-8',
@@ -1037,6 +1043,7 @@ describe('production native Node Fetch dispatch', () => {
         const [stored] = cache.documents.values();
         if (remaining === undefined) expect(stored).toBeUndefined();
         else {
+          if (stored === undefined) throw new Error('Missing cached document');
           expect(stored.expiresAt - checkedAt).toBe(remaining);
         }
       } finally {
@@ -1234,7 +1241,7 @@ describe('production native Node Fetch dispatch', () => {
       ['hash-a', '/main.a.js'],
       ['hash-b', '/main.a.js'],
       ['hash-b', '/main.b.js'],
-    ]) {
+    ] as const) {
       const response = await dispatchNativeNodeRequest(
         new Request('https://example.test/'),
         options(handler, {

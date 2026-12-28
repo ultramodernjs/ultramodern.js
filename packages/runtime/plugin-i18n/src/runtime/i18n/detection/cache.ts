@@ -80,18 +80,17 @@ export const buildDetectorConfigKey = (
   languages: string[],
   fallbackLanguage: string,
   mergedDetection: LanguageDetectorOptions,
-): string => {
-  return stableStringify({
+): string =>
+  stableStringify({
     languages,
     fallbackLanguage,
     detection: mergedDetection,
   });
-};
 
 export const pickSafeDetectionOptions = (
   userInitOptions?: I18nInitOptions,
 ): Partial<I18nInitOptions> & Record<string, unknown> => {
-  if (!userInitOptions) {
+  if (userInitOptions == null) {
     return {};
   }
   const safeOptions: Partial<I18nInitOptions> & Record<string, unknown> = {};
@@ -101,14 +100,14 @@ export const pickSafeDetectionOptions = (
       safeOptions[key] = value;
     }
   }
-  if (userInitOptions.interpolation) {
+  if (userInitOptions.interpolation != null) {
     safeOptions.interpolation = { ...userInitOptions.interpolation };
   }
   return safeOptions;
 };
 
 const cleanupDetectorCacheEntry = (entry?: DetectorCacheEntry) => {
-  if (!entry || !entry.isTemporary) {
+  if (entry == null || !entry.isTemporary) {
     return;
   }
   const instance = entry.instance as DetectorCleanupInstance;
@@ -139,11 +138,11 @@ export const createDetectorInstance = (
   configKey: string,
 ): { instance: I18nRuntimeInstance; isTemporary: boolean } => {
   const cached = detectorInstanceCache.get(baseInstance);
-  if (cached && cached.configKey === configKey) {
+  if (cached != null && cached.configKey === configKey) {
     return { instance: cached.instance, isTemporary: cached.isTemporary };
   }
 
-  if (cached) {
+  if (cached != null) {
     cleanupDetectorCacheEntry(cached);
     detectorInstanceCache.delete(baseInstance);
   }
@@ -155,7 +154,7 @@ export const createDetectorInstance = (
     if (typeof baseInstance.createInstance === 'function') {
       try {
         const created = baseInstance.createInstance();
-        if (created) {
+        if (created != null) {
           return { instance: created, isTemporary: true };
         }
       } catch (error) {
@@ -166,7 +165,7 @@ export const createDetectorInstance = (
     if (typeof baseInstance.cloneInstance === 'function') {
       try {
         const cloned = baseInstance.cloneInstance();
-        if (cloned) {
+        if (cloned != null) {
           return { instance: cloned, isTemporary: true };
         }
       } catch (error) {

@@ -45,12 +45,15 @@ export const detectLanguageWithPriority = async (
   );
 
   // Priority 2: Try SSR data when the current path has no explicit locale.
-  if (!detectedLanguage) {
+  if (detectedLanguage == null || detectedLanguage === '') {
     detectedLanguage = detectLanguageFromSSR(languages);
   }
 
   // Priority 3: i18next detector (reads from cookie/localStorage)
-  if (!detectedLanguage && i18nextDetector) {
+  if (
+    (detectedLanguage == null || detectedLanguage === '') &&
+    i18nextDetector
+  ) {
     if (isI18nWrapperInstance(i18nInstance)) {
       detectedLanguage = readLanguageFromStorage(
         mergeDetectionOptions(
@@ -63,15 +66,10 @@ export const detectLanguageWithPriority = async (
         languages,
       );
     } else {
-      detectedLanguage = await detectLanguageFromI18nextDetector(i18nInstance, {
-        languages,
-        fallbackLanguage,
-        localePathRedirect,
-        i18nextDetector,
-        detection,
-        userInitOptions,
-        ssrContext,
-      });
+      detectedLanguage = await detectLanguageFromI18nextDetector(
+        i18nInstance,
+        options,
+      );
     }
   }
 
@@ -79,5 +77,8 @@ export const detectLanguageWithPriority = async (
   const finalLanguage =
     detectedLanguage || userInitOptions?.lng || fallbackLanguage;
 
-  return { detectedLanguage, finalLanguage };
+  return {
+    ...(detectedLanguage === undefined ? {} : { detectedLanguage }),
+    finalLanguage,
+  };
 };

@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1677,
-  "totalHunks": 5679,
-  "totalChangedLines": 129762,
+  "totalFiles": 1688,
+  "totalHunks": 5936,
+  "totalChangedLines": 131864,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -2516,7 +2516,7 @@
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/context.tsx",
       "hunks": 33,
-      "changedLines": 317
+      "changedLines": 319
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/contextHelpers.ts",
@@ -2531,52 +2531,62 @@
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/core.tsx",
       "hunks": 1,
-      "changedLines": 188
+      "changedLines": 194
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/hooks.ts",
-      "hunks": 38,
-      "changedLines": 176
+      "hunks": 53,
+      "changedLines": 240
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/backend/defaults.node.ts",
-      "hunks": 2,
-      "changedLines": 42
+      "hunks": 14,
+      "changedLines": 88
+    },
+    {
+      "file": "packages/runtime/plugin-i18n/src/runtime/i18n/backend/defaults.ts",
+      "hunks": 3,
+      "changedLines": 13
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/backend/index.ts",
-      "hunks": 2,
-      "changedLines": 2
+      "hunks": 13,
+      "changedLines": 62
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/backend/middleware.common.ts",
-      "hunks": 6,
-      "changedLines": 15
+      "hunks": 14,
+      "changedLines": 33
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/backend/middleware.node.ts",
-      "hunks": 4,
-      "changedLines": 36
+      "hunks": 5,
+      "changedLines": 45
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/backend/middleware.ts",
-      "hunks": 2,
-      "changedLines": 4
+      "hunks": 3,
+      "changedLines": 14
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/backend/sdk-backend.ts",
-      "hunks": 3,
+      "hunks": 13,
+      "changedLines": 38
+    },
+    {
+      "file": "packages/runtime/plugin-i18n/src/runtime/i18n/backend/sdk-event.ts",
+      "hunks": 2,
       "changedLines": 4
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/detection/cache.ts",
       "hunks": 1,
-      "changedLines": 189
+      "changedLines": 188
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/detection/detector.ts",
       "hunks": 1,
-      "changedLines": 166
+      "changedLines": 171
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/detection/index.ts",
@@ -2595,28 +2605,28 @@
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/detection/middleware.node.ts",
-      "hunks": 11,
-      "changedLines": 73
+      "hunks": 14,
+      "changedLines": 95
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/detection/middleware.ts",
-      "hunks": 11,
-      "changedLines": 36
+      "hunks": 28,
+      "changedLines": 88
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/detection/path.ts",
       "hunks": 1,
-      "changedLines": 41
+      "changedLines": 45
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/detection/priority.ts",
       "hunks": 1,
-      "changedLines": 83
+      "changedLines": 84
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/detection/ssr.ts",
       "hunks": 1,
-      "changedLines": 47
+      "changedLines": 43
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/detection/types.ts",
@@ -2630,8 +2640,8 @@
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/instance.ts",
-      "hunks": 33,
-      "changedLines": 287
+      "hunks": 34,
+      "changedLines": 305
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/react-i18next.ts",
@@ -2640,8 +2650,8 @@
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/i18n/utils.ts",
-      "hunks": 18,
-      "changedLines": 109
+      "hunks": 36,
+      "changedLines": 179
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/I18nLink.tsx",
@@ -2656,7 +2666,7 @@
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/Link.tsx",
       "hunks": 1,
-      "changedLines": 283
+      "changedLines": 285
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/linkHelpers.ts",
@@ -2681,12 +2691,12 @@
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/pluginSetup.ts",
       "hunks": 1,
-      "changedLines": 194
+      "changedLines": 196
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/providerComposition.tsx",
       "hunks": 1,
-      "changedLines": 210
+      "changedLines": 209
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/reactI18next.ts",
@@ -2710,8 +2720,8 @@
     },
     {
       "file": "packages/runtime/plugin-i18n/src/runtime/utils.ts",
-      "hunks": 16,
-      "changedLines": 111
+      "hunks": 21,
+      "changedLines": 126
     },
     {
       "file": "packages/runtime/plugin-i18n/src/server/apiPrefix.ts",
@@ -2741,7 +2751,7 @@
     {
       "file": "packages/runtime/plugin-i18n/src/server/redirectPolicy.ts",
       "hunks": 1,
-      "changedLines": 142
+      "changedLines": 149
     },
     {
       "file": "packages/runtime/plugin-i18n/src/shared/deepMerge.ts",
@@ -2776,7 +2786,7 @@
     {
       "file": "packages/runtime/plugin-i18n/tests/backendDefaults.test.ts",
       "hunks": 1,
-      "changedLines": 30
+      "changedLines": 48
     },
     {
       "file": "packages/runtime/plugin-i18n/tests/defaultUrlStrategy.test.ts",
@@ -2821,12 +2831,12 @@
     {
       "file": "packages/runtime/plugin-i18n/tests/localisedRouteGeneration.test.ts",
       "hunks": 1,
-      "changedLines": 200
+      "changedLines": 220
     },
     {
       "file": "packages/runtime/plugin-i18n/tests/localisedUrls.test.ts",
       "hunks": 1,
-      "changedLines": 203
+      "changedLines": 204
     },
     {
       "file": "packages/runtime/plugin-i18n/tests/mappedUrlStrategyDerivation.test.ts",
@@ -2836,7 +2846,7 @@
     {
       "file": "packages/runtime/plugin-i18n/tests/navigation.test.tsx",
       "hunks": 1,
-      "changedLines": 534
+      "changedLines": 537
     },
     {
       "file": "packages/runtime/plugin-i18n/tests/reactI18nextRegistration.test.ts",
@@ -2856,7 +2866,7 @@
     {
       "file": "packages/runtime/plugin-i18n/tests/routerAdapter.test.tsx",
       "hunks": 1,
-      "changedLines": 207
+      "changedLines": 204
     },
     {
       "file": "packages/runtime/plugin-i18n/tests/typeContracts.test.ts",
@@ -2916,7 +2926,7 @@
     {
       "file": "packages/runtime/plugin-image/src/cli.ts",
       "hunks": 6,
-      "changedLines": 98
+      "changedLines": 114
     },
     {
       "file": "packages/runtime/plugin-image/src/index.ts",
@@ -2954,9 +2964,14 @@
       "changedLines": 98
     },
     {
+      "file": "packages/runtime/plugin-runtime/scripts/gen-static.mts",
+      "hunks": 1,
+      "changedLines": 18
+    },
+    {
       "file": "packages/runtime/plugin-runtime/scripts/gen-static.ts",
-      "hunks": 4,
-      "changedLines": 11
+      "hunks": 1,
+      "changedLines": 26
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/alias.ts",
@@ -2985,23 +3000,23 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/ssr/index.ts",
-      "hunks": 10,
-      "changedLines": 88
+      "hunks": 17,
+      "changedLines": 177
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/ssr/loadable-bundler-plugin.ts",
-      "hunks": 9,
-      "changedLines": 51
+      "hunks": 21,
+      "changedLines": 127
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/ssr/loadableStagedImport.ts",
       "hunks": 1,
-      "changedLines": 151
+      "changedLines": 148
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/ssr/mode.ts",
-      "hunks": 2,
-      "changedLines": 9
+      "hunks": 5,
+      "changedLines": 56
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/template.server.ts",
@@ -3010,8 +3025,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/template.ts",
-      "hunks": 5,
-      "changedLines": 10
+      "hunks": 20,
+      "changedLines": 59
     },
     {
       "file": "packages/runtime/plugin-runtime/src/common.ts",
@@ -3020,13 +3035,13 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/browser/hydrate.tsx",
-      "hunks": 12,
-      "changedLines": 64
+      "hunks": 15,
+      "changedLines": 75
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/browser/index.tsx",
-      "hunks": 15,
-      "changedLines": 110
+      "hunks": 22,
+      "changedLines": 178
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/compat/hooks.ts",
@@ -3044,9 +3059,14 @@
       "changedLines": 5
     },
     {
+      "file": "packages/runtime/plugin-runtime/src/core/constants.ts",
+      "hunks": 1,
+      "changedLines": 11
+    },
+    {
       "file": "packages/runtime/plugin-runtime/src/core/context/index.ts",
-      "hunks": 20,
-      "changedLines": 104
+      "hunks": 19,
+      "changedLines": 102
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/context/monitors/default.ts",
@@ -3105,23 +3125,23 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/plugin/index.ts",
-      "hunks": 8,
+      "hunks": 7,
       "changedLines": 22
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/react/index.tsx",
-      "hunks": 2,
-      "changedLines": 5
+      "hunks": 6,
+      "changedLines": 18
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/react/wrapper.tsx",
-      "hunks": 8,
-      "changedLines": 54
+      "hunks": 11,
+      "changedLines": 68
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/resources/bridge.ts",
       "hunks": 1,
-      "changedLines": 51
+      "changedLines": 58
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/resources/bundler.ts",
@@ -3250,8 +3270,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/server/stream/deferredScript.ts",
-      "hunks": 12,
-      "changedLines": 87
+      "hunks": 14,
+      "changedLines": 119
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/server/stream/deferredScriptOutputCoordinator.ts",
@@ -3315,8 +3335,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/document/cli/index.ts",
-      "hunks": 29,
-      "changedLines": 155
+      "hunks": 51,
+      "changedLines": 238
     },
     {
       "file": "packages/runtime/plugin-runtime/src/document/Head.tsx",
@@ -3371,7 +3391,7 @@
     {
       "file": "packages/runtime/plugin-runtime/src/index.ts",
       "hunks": 7,
-      "changedLines": 30
+      "changedLines": 31
     },
     {
       "file": "packages/runtime/plugin-runtime/src/internal.ts",
@@ -3430,8 +3450,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/cli/config-routes/parseRouteConfig.ts",
-      "hunks": 1,
-      "changedLines": 1
+      "hunks": 11,
+      "changedLines": 21
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/cli/constants.ts",
@@ -3445,8 +3465,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/cli/handler.ts",
-      "hunks": 18,
-      "changedLines": 119
+      "hunks": 25,
+      "changedLines": 159
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/cli/index.ts",
@@ -3460,8 +3480,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/constants.ts",
-      "hunks": 1,
-      "changedLines": 2
+      "hunks": 8,
+      "changedLines": 251
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/CSSLinks.tsx",
@@ -3470,8 +3490,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/DeferredDataScripts.node.tsx",
-      "hunks": 6,
-      "changedLines": 40
+      "hunks": 17,
+      "changedLines": 176
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/DeferredDataScripts.tsx",
@@ -3510,8 +3530,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/PrefetchLink.tsx",
-      "hunks": 45,
-      "changedLines": 267
+      "hunks": 49,
+      "changedLines": 358
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/redirect.ts",
@@ -3551,7 +3571,17 @@
     {
       "file": "packages/runtime/plugin-runtime/static/modern-inline.js",
       "hunks": 1,
-      "changedLines": 2
+      "changedLines": 100
+    },
+    {
+      "file": "packages/runtime/plugin-runtime/static/modern-run-router-data-fn.js",
+      "hunks": 1,
+      "changedLines": 3
+    },
+    {
+      "file": "packages/runtime/plugin-runtime/static/modern-run-window-fn.js",
+      "hunks": 1,
+      "changedLines": 3
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/cli/ssr-bootstrap-rejection.test.ts",
@@ -3561,7 +3591,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/cli/ssr/loadable-bundler-plugin.test.ts",
       "hunks": 1,
-      "changedLines": 142
+      "changedLines": 149
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/core/browser/hydrate.test.tsx",
@@ -3581,7 +3611,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/core/react/wrapper.test.tsx",
       "hunks": 1,
-      "changedLines": 223
+      "changedLines": 231
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/core/server/loadable.test.ts",
@@ -3596,7 +3626,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts",
       "hunks": 1,
-      "changedLines": 696
+      "changedLines": 698
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/core/server/streamDisconnect.test.ts",
@@ -3651,12 +3681,17 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/router/cliExtension.test.ts",
       "hunks": 1,
-      "changedLines": 351
+      "changedLines": 309
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/data.test.ts",
       "hunks": 3,
       "changedLines": 65
+    },
+    {
+      "file": "packages/runtime/plugin-runtime/tests/router/deferredBootstrap.test.ts",
+      "hunks": 1,
+      "changedLines": 127
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/fixtures/nested-routes/user/$.data.ts",
@@ -3671,7 +3706,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/router/lifecycle.test.tsx",
       "hunks": 1,
-      "changedLines": 184
+      "changedLines": 186
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/makeLegalIdentifier.test.ts",
@@ -3696,17 +3731,17 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/router/plugin.client.test.tsx",
       "hunks": 1,
-      "changedLines": 298
+      "changedLines": 250
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/prefetch-realm-isolation.test.tsx",
       "hunks": 1,
-      "changedLines": 234
+      "changedLines": 205
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/prefetch.test.tsx",
-      "hunks": 27,
-      "changedLines": 677
+      "hunks": 29,
+      "changedLines": 735
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/provider-realm-isolation.test.ts",
@@ -3740,13 +3775,13 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/templates.test.ts",
-      "hunks": 19,
-      "changedLines": 609
+      "hunks": 25,
+      "changedLines": 657
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/useTransitions.test.tsx",
       "hunks": 1,
-      "changedLines": 80
+      "changedLines": 98
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/utils.test.ts",
@@ -3766,7 +3801,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/createReadableStream.test.tsx",
       "hunks": 1,
-      "changedLines": 208
+      "changedLines": 225
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/deferredScriptOutputCoordinator.test.ts",
@@ -3816,7 +3851,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/moduleFederation.test.ts",
       "hunks": 1,
-      "changedLines": 136
+      "changedLines": 139
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/serverRender/rendererAssets.test.tsx",
@@ -3826,7 +3861,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/serverRender/rendererHooks.test.tsx",
       "hunks": 1,
-      "changedLines": 422
+      "changedLines": 420
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/serverRender/renderToStream/buildTemplate.after.test.ts",
@@ -3846,7 +3881,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/serverRender/renderToString/entry.test.ts",
       "hunks": 1,
-      "changedLines": 127
+      "changedLines": 149
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/serverRender/requestHandler.test.tsx",
@@ -3861,7 +3896,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/string.test.tsx",
       "hunks": 1,
-      "changedLines": 354
+      "changedLines": 373
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/utils.test.ts",
@@ -3875,8 +3910,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/utils/wrap.ts",
-      "hunks": 1,
-      "changedLines": 1
+      "hunks": 8,
+      "changedLines": 54
     },
     {
       "file": "packages/runtime/plugin-runtime/tsconfig.json",
@@ -4051,7 +4086,7 @@
     {
       "file": "packages/runtime/render/tests/ssr/htmlRoot.test.tsx",
       "hunks": 1,
-      "changedLines": 33
+      "changedLines": 34
     },
     {
       "file": "packages/runtime/render/tests/tsconfig.json",
@@ -6395,8 +6430,13 @@
     },
     {
       "file": "packages/toolkit/plugin/src/runtime/api.ts",
-      "hunks": 4,
-      "changedLines": 13
+      "hunks": 10,
+      "changedLines": 66
+    },
+    {
+      "file": "packages/toolkit/plugin/src/runtime/context.ts",
+      "hunks": 3,
+      "changedLines": 7
     },
     {
       "file": "packages/toolkit/plugin/src/runtime/hooks.ts",
@@ -6407,6 +6447,21 @@
       "file": "packages/toolkit/plugin/src/runtime/index.tsx",
       "hunks": 3,
       "changedLines": 45
+    },
+    {
+      "file": "packages/toolkit/plugin/src/runtime/run/create.ts",
+      "hunks": 4,
+      "changedLines": 86
+    },
+    {
+      "file": "packages/toolkit/plugin/src/runtime/run/index.ts",
+      "hunks": 2,
+      "changedLines": 4
+    },
+    {
+      "file": "packages/toolkit/plugin/src/runtime/run/types.ts",
+      "hunks": 3,
+      "changedLines": 6
     },
     {
       "file": "packages/toolkit/plugin/src/server/api.ts",

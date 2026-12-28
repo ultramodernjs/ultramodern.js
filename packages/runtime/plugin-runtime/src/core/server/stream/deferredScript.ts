@@ -2,10 +2,7 @@ import type { DeferredData } from '@modern-js/runtime-utils/browser';
 import { runRouterDataFnStr } from '../../../router/runtime/constants';
 import { shouldRedactServerError } from '../utils';
 
-export type DeferredDataLike = Pick<DeferredData, 'data' | 'pendingKeys'> & {
-  data?: Record<string, unknown>;
-  pendingKeys?: string[];
-};
+export type DeferredDataLike = Pick<DeferredData, 'data' | 'pendingKeys'>;
 
 const HTML_ESCAPE_MAP: Record<string, string> = {
   '&': '&amp;',
@@ -23,17 +20,22 @@ export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
 }
 
-export function isDeferredDataLike(v: unknown): v is DeferredDataLike {
-  if (!isRecord(v)) return false;
-  const hasPending =
-    'pendingKeys' in v && Array.isArray((v as any).pendingKeys);
-  const hasData = 'data' in v && isRecord((v as any).data);
-  return hasPending && hasData;
+export function isDeferredKeys(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(key => typeof key === 'string');
 }
 
-export function isPromiseLike(value: unknown): value is Promise<unknown> {
+export function isDeferredDataLike(v: unknown): v is DeferredDataLike {
+  if (!isRecord(v)) return false;
+  const { pendingKeys, data } = v;
+  return isDeferredKeys(pendingKeys) && isRecord(data);
+}
+
+export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return (
-    Boolean(value) && typeof (value as { then?: unknown }).then === 'function'
+    (typeof value === 'function' ||
+      (typeof value === 'object' && value !== null)) &&
+    'then' in value &&
+    typeof value.then === 'function'
   );
 }
 
@@ -45,13 +47,11 @@ export function toErrorInfo(error: unknown): {
     return { message: 'Unexpected Server Error' };
   }
 
-  if (error !== null && typeof error === 'object') {
-    const maybeMsg = (error as { message?: unknown }).message;
-    const maybeStack = (error as { stack?: string }).stack;
+  if (isRecord(error)) {
+    const { message, stack } = error;
     return {
-      message:
-        typeof maybeMsg === 'string' ? maybeMsg : String(maybeMsg ?? error),
-      ...(maybeStack === undefined ? {} : { stack: maybeStack }),
+      message: String(message ?? error),
+      ...(typeof stack === 'string' ? { stack } : {}),
     };
   }
   return { message: String(error) };
@@ -75,7 +75,7 @@ function getSerializedKeys(
 ): string[] {
   return deferredScriptKeys !== undefined
     ? (deferredScriptKeys.get(routeId) ?? [])
-    : (value.pendingKeys ?? []);
+    : value.pendingKeys;
 }
 
 /**
@@ -89,7 +89,7 @@ export function hasDeferredResolvers(
     ([routeId, value]) =>
       isDeferredDataLike(value) &&
       getSerializedKeys(routeId, value, deferredScriptKeys).some(key =>
-        isPromiseLike(value.data?.[key]),
+        isPromiseLike(value.data[key]),
       ),
   );
 }
@@ -110,7 +110,7 @@ export function enqueueFromEntries(
       deferredScriptKeys,
     );
     serializedKeys.forEach((key: string) => {
-      const tracked = value.data?.[key];
+      const tracked = value.data[key];
       if (isPromiseLike(tracked)) {
         pendingResolvers.push(
           Promise.resolve(tracked).then(

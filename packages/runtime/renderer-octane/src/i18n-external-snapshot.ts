@@ -147,14 +147,14 @@ function copyJson(value: unknown, maxBytes = MAX_BYTES): I18nSnapshotJson {
         key === '__proto__' ||
         key === 'prototype' ||
         key === 'constructor' ||
-        !descriptor ||
-        !descriptor.enumerable ||
+        descriptor === undefined ||
+        descriptor.enumerable !== true ||
         !('value' in descriptor)
       )
         throw new Error(
           'i18n snapshots cannot contain special properties or accessors',
         );
-      if (entries++) charge(',', false);
+      if (entries++ > 0) charge(',', false);
       if (!Array.isArray(input)) {
         charge(key);
         charge(':', false);
@@ -182,8 +182,10 @@ function canonicalJson(value: I18nSnapshotJson): I18nSnapshotJson {
   if (Array.isArray(value)) return value.map(canonicalJson);
   if (value !== null && typeof value === 'object') {
     const result: I18nSnapshotOptions = {};
-    for (const key of Object.keys(value).sort())
-      result[key] = canonicalJson(value[key]);
+    for (const [key, child] of Object.entries(value).sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    ))
+      result[key] = canonicalJson(child);
     return result;
   }
   return value;
@@ -199,7 +201,7 @@ function exactKeys(value: object, allowed: readonly string[]) {
 }
 
 function language(value: unknown): string {
-  if (typeof value !== 'string' || !value || value.length > 128)
+  if (typeof value !== 'string' || value.length === 0 || value.length > 128)
     throw new Error('Invalid i18n snapshot language');
   return value;
 }
@@ -207,9 +209,8 @@ function language(value: unknown): string {
 function profileId(value: unknown): OctaneI18nProfileId {
   if (!record(value)) throw new Error('Invalid i18n snapshot profile');
   exactKeys(value, ['key', 'version']);
-  const key = language(value.key);
-  const version = language(value.version);
-  return { key, version };
+  const { key, version } = value;
+  return { key: language(key), version: language(version) };
 }
 
 function profileKey(profile: OctaneI18nProfileId): string {
@@ -220,18 +221,18 @@ function genuineInstance(value: unknown): value is I18nInstance {
   if (typeof value !== 'object' || value === null) return false;
   for (const key of ['options', 'services', 'store', 'language']) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (!descriptor || !('value' in descriptor)) return false;
+    if (descriptor === undefined || !('value' in descriptor)) return false;
   }
   const services: unknown = Object.getOwnPropertyDescriptor(
     value,
     'services',
   )?.value;
   const connector: unknown =
-    services && typeof services === 'object'
+    services !== null && typeof services === 'object'
       ? Object.getOwnPropertyDescriptor(services, 'backendConnector')?.value
       : undefined;
   const state: unknown =
-    connector && typeof connector === 'object'
+    connector !== null && typeof connector === 'object'
       ? Object.getOwnPropertyDescriptor(connector, 'state')?.value
       : undefined;
   const pending =
@@ -243,7 +244,9 @@ function genuineInstance(value: unknown): value is I18nInstance {
     Object.getPrototypeOf(value) === Object.getPrototypeOf(i18next) &&
     Object.getOwnPropertyDescriptor(value, 'isInitialized')?.value === true &&
     Object.getOwnPropertyDescriptor(value, 'isInitializing')?.value !== true &&
-    !Object.getOwnPropertyDescriptor(value, 'isLanguageChangingTo')?.value &&
+    Boolean(
+      Object.getOwnPropertyDescriptor(value, 'isLanguageChangingTo')?.value,
+    ) === false &&
     typeof Object.getOwnPropertyDescriptor(value, 'language')?.value ===
       'string' &&
     !pending
@@ -371,7 +374,7 @@ function resources(value: unknown): Resource {
 function loadedResources(instance: I18nInstance): Resource {
   const result: Resource = {};
   const descriptor = Object.getOwnPropertyDescriptor(instance.store, 'data');
-  if (!descriptor || !('value' in descriptor))
+  if (descriptor === undefined || !('value' in descriptor))
     throw new Error('Loaded i18n resources cannot use accessors');
   const loaded = jsonRecord(descriptor.value);
   // Enumerate all loaded languages, including configured preloads and fallbacks.
@@ -411,17 +414,18 @@ function localizedUrls(value: unknown): LocalisedUrlsOption | undefined {
 function rewriteSnapshot(value: unknown): NativeI18nRewriteSnapshot {
   const input = jsonRecord(value, MAX_OPTIONS_BYTES);
   exactKeys(input, ['language', 'languages', 'localisedUrls']);
-  const lng = language(input.language);
+  const { language: selected, languages: supported, localisedUrls } = input;
+  const lng = language(selected);
   if (
-    !Array.isArray(input.languages) ||
-    !input.languages.length ||
-    input.languages.length > 64
+    !Array.isArray(supported) ||
+    supported.length === 0 ||
+    supported.length > 64
   )
     throw new Error('Invalid i18n rewrite languages');
-  const languages = input.languages.map(language);
+  const languages = supported.map(language);
   if (new Set(languages).size !== languages.length || !languages.includes(lng))
     throw new Error('Invalid i18n rewrite language selection');
-  const urls = localizedUrls(input.localisedUrls);
+  const urls = localizedUrls(localisedUrls);
   return {
     language: lng,
     languages,
@@ -433,7 +437,7 @@ export function captureOctaneI18nRewriteSnapshot(
   rewrite: NativeLocationRewrite,
 ): NativeI18nRewriteSnapshot {
   const snapshot = getNativeI18nRewriteSnapshot(rewrite);
-  if (!snapshot)
+  if (snapshot === undefined)
     throw new Error('Unknown i18n router rewrite requires a named profile');
   return rewriteSnapshot(snapshot);
 }
@@ -446,7 +450,9 @@ export function restoreOctaneI18nRewriteSnapshot(
     {
       languages: snapshot.languages,
       fallbackLanguage: snapshot.language,
-      localisedUrls: snapshot.localisedUrls,
+      ...(snapshot.localisedUrls === undefined
+        ? {}
+        : { localisedUrls: snapshot.localisedUrls }),
     },
     {},
   ).rewrite(() => snapshot.language);
@@ -471,7 +477,7 @@ export function registerOctaneI18nSnapshotProfile(
     captureOptions: profile.captureOptions,
     validateOptions: profile.validateOptions,
     create: profile.create,
-    ...(profile.dispose ? { dispose: profile.dispose } : {}),
+    ...(profile.dispose !== undefined ? { dispose: profile.dispose } : {}),
   });
   profiles.set(key, captured);
   return () => {
@@ -487,7 +493,7 @@ export function associateOctaneI18nSnapshotProfile(
   const profile = profiles.get(profileKey(copied));
   if (!genuineInstance(instance) || retiredInstances.has(instance))
     throw new Error('Profiles require a live genuine i18n instance');
-  if (!profile)
+  if (profile === undefined)
     throw new Error('The exact i18n Worker profile must be registered locally');
   if (restored.has(instance)) {
     const association = associations.get(instance);
@@ -525,7 +531,7 @@ export function captureOctaneI18nSnapshot(
     validatePortableOptions(options);
   } else {
     const profile = profiles.get(profileKey(selected));
-    if (!profile || association?.profile !== profile)
+    if (profile === undefined || association?.profile !== profile)
       throw new Error('Missing or changed exact i18n Worker profile');
     options = jsonRecord(profile.captureOptions(instance), MAX_OPTIONS_BYTES);
     profile.validateOptions(options);
@@ -554,27 +560,34 @@ function parseSnapshot(value: unknown): OctaneI18nSnapshot {
     'options',
     'resources',
   ]);
-  if (input.version !== 1) throw new Error('Unsupported i18n snapshot version');
-  const lng = language(input.language);
+  const {
+    version,
+    profile,
+    options: rawOptions,
+    resources: rawResources,
+  } = input;
+  if (version !== 1) throw new Error('Unsupported i18n snapshot version');
+  const { language: selected, languages: supported, localisedUrls } = input;
+  const lng = language(selected);
   if (
-    !Array.isArray(input.languages) ||
-    !input.languages.length ||
-    input.languages.length > 64
+    !Array.isArray(supported) ||
+    supported.length === 0 ||
+    supported.length > 64
   )
     throw new Error('Invalid i18n snapshot supported languages');
-  const languages = input.languages.map(language);
+  const languages = supported.map(language);
   if (new Set(languages).size !== languages.length || !languages.includes(lng))
     throw new Error('Invalid i18n snapshot language selection');
-  const options = jsonRecord(input.options, MAX_OPTIONS_BYTES);
-  const urls = localizedUrls(input.localisedUrls);
+  const options = jsonRecord(rawOptions, MAX_OPTIONS_BYTES);
+  const urls = localizedUrls(localisedUrls);
   return {
     version: 1,
-    profile: profileId(input.profile),
+    profile: profileId(profile),
     language: lng,
     languages,
     ...(urls === undefined ? {} : { localisedUrls: urls }),
     options,
-    resources: resources(input.resources),
+    resources: resources(rawResources),
   };
 }
 
@@ -632,7 +645,7 @@ function createProfileInstance(
       reject(signal?.reason ?? new Error('i18n restoration aborted'));
     };
     signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) abort();
+    if (signal?.aborted === true) abort();
     Promise.resolve()
       .then(() => {
         if (finished)
@@ -641,7 +654,7 @@ function createProfileInstance(
           language: snapshot.language,
           options: snapshot.options,
           resources: resources(snapshot.resources),
-          ...(signal ? { signal } : {}),
+          ...(signal !== undefined ? { signal } : {}),
         });
       })
       .then(
@@ -689,16 +702,18 @@ export async function restoreOctaneI18nSnapshot(
     });
   } else {
     const profile = profiles.get(profileKey(snapshot.profile));
-    if (!profile) throw new Error('Missing exact i18n Worker profile');
+    if (profile === undefined)
+      throw new Error('Missing exact i18n Worker profile');
     restoredProfile = profile;
     profile.validateOptions(snapshot.options);
     instance = await createProfileInstance(profile, snapshot, signal);
-    if (profile.dispose) dispose = () => profile.dispose?.(instance);
+    if (profile.dispose !== undefined)
+      dispose = () => profile.dispose?.(instance);
   }
   try {
     throwIfAborted(signal);
     if (
-      restoredProfile &&
+      restoredProfile !== undefined &&
       profiles.get(profileKey(snapshot.profile)) !== restoredProfile
     )
       throw new Error('The i18n Worker profile changed during restoration');
@@ -716,7 +731,7 @@ export async function restoreOctaneI18nSnapshot(
         'An i18n Worker profile must restore every loaded resource',
       );
     restored.add(instance);
-    if (restoredProfile)
+    if (restoredProfile !== undefined)
       associations.set(instance, {
         id: { ...snapshot.profile },
         profile: restoredProfile,
@@ -755,7 +770,7 @@ let registrations = 0;
 let releaseContext: (() => void) | undefined;
 
 export function registerOctaneI18nWorkerContexts(): () => void {
-  if (!releaseContext) {
+  if (releaseContext === undefined) {
     const releaseRewrite = registerOctaneWorkerRouterRewrite({
       capture: captureOctaneI18nRewriteSnapshot,
       restore: restoreOctaneI18nRewriteSnapshot,

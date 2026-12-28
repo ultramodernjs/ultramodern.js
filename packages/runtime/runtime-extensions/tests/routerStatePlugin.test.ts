@@ -188,3 +188,32 @@ test('reports router disposal failures through the request reporter', async () =
     ROUTER_CLEANUP_ERROR,
   );
 });
+
+test('keeps zero status and empty route fields without inventing snapshot errors', () => {
+  const { afterCreate, prepared } = install();
+  const runtimeContext = {
+    routerContext: {
+      statusCode: 0,
+      loaderData: { '': 0 },
+      errors: null,
+      matches: [{ route: { id: '' } }],
+    },
+  };
+  afterCreate({
+    framework: 'react-router',
+    phase: 'ssr-prepare',
+    basename: '',
+    runtimeContext,
+  });
+  expect(getRouterRuntimeState(runtimeContext)?.basename).toBe('');
+  const snapshot = getRouterServerSnapshot(runtimeContext);
+  expect(snapshot?.matchedRouteIds).toEqual(['']);
+  expect(snapshot?.routerData).toStrictEqual({ loaderData: { '': 0 } });
+  expect(snapshot).not.toHaveProperty('errors');
+  expect(
+    prepared({
+      runtimeContext,
+      routerResult: { statusCode: 500, errors: null },
+    }).routerResult,
+  ).toStrictEqual({ statusCode: 0, errors: null });
+});

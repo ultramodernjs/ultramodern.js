@@ -7,6 +7,7 @@ import {
 } from '@modern-js/renderer-core/data';
 import { createRequestSession } from '@modern-js/renderer-core/session';
 import {
+  type AnyRouter,
   createMemoryHistory,
   createRouter,
   type ErrorRouteComponent,
@@ -21,13 +22,13 @@ import {
   createRequestHandler,
   createSsrStreamResponse,
   getSsrStatus,
-  RouterServer,
 } from '@octanejs/tanstack-router/ssr/server';
 import { rs } from '@rstest/core';
 import { createElement, flushSync } from 'octane';
 import { ssrHtml } from 'octane/server';
 import { mountOctaneApplication } from '../../src/client';
 import { createOctaneRouteAction } from '../../src/router';
+import { OctaneRouterServer } from '../../src/router-server';
 import {
   createFileSystemRouteTree,
   matchApplicationRoutes,
@@ -90,22 +91,29 @@ async function waitForNativeRouter(assertion: () => void) {
   }
 }
 
-async function mountNativeRouter(router: ReturnType<typeof createRouter>) {
+function fileRouteId(router: AnyRouter, id: string) {
+  const data = router.routesById[id]?.options.staticData;
+  assert.ok(data !== undefined && 'ultramodernRouteId' in data);
+  return data.ultramodernRouteId;
+}
+
+function mountNativeRouter(router: AnyRouter) {
   const container = document.createElement('div');
   document.body.append(container);
-  try {
-    const handle = await mountOctaneApplication({
-      container,
-      identity,
-      nativeHydrationBuildId: 'native-router-fixture-client',
-      load: async () => ({ default: RouterProvider, props: { router } }),
+  return mountOctaneApplication({
+    container,
+    identity,
+    nativeHydrationBuildId: 'native-router-fixture-client',
+    load: () => Promise.resolve({ default: RouterProvider, props: { router } }),
+  })
+    .then(handle => {
+      flushSync(() => {});
+      return { container, handle };
+    })
+    .catch((error: unknown) => {
+      container.remove();
+      throw error;
     });
-    flushSync(() => {});
-    return { container, handle };
-  } catch (error) {
-    container.remove();
-    throw error;
-  }
 }
 
 export async function nativeRouterPreloadAndInvalidationCounts() {
@@ -256,13 +264,15 @@ export async function nativeRouterActionRedirect(
       router,
       routeId: 'product',
       identity,
-      url,
+      ...(url === undefined ? {} : { url }),
       fetch: async (input, init) => {
         const request = input as Request;
         const target = new URL(request.url);
         assert.equal(
           target.pathname,
-          url ? '/account/actions/save' : '/products/42',
+          url !== undefined && url !== ''
+            ? '/account/actions/save'
+            : '/products/42',
         );
         assert.equal(target.searchParams.get('__loader'), 'product');
         assert.equal(target.searchParams.get('__ssrDirect'), 'true');
@@ -360,8 +370,8 @@ export async function nativeRouterActionOwnerDisposal() {
     await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(router.stores.location.get().pathname, '/other');
   } finally {
-    routeActionOwner.fetch = undefined;
-    routeActionOwner.submit = undefined;
+    delete routeActionOwner.fetch;
+    delete routeActionOwner.submit;
     handle.dispose();
     container.remove();
     router.history.destroy();
@@ -386,7 +396,7 @@ export async function nativeRouterReversedPendingNavigation() {
     { home: { component: () => null }, item: { component: () => null } },
     {
       loadRoute: async (_route, input) => {
-        const id = input.params.id!;
+        const id = input.params['id']!;
         calls.push({ id, request: input.request });
         return pending.get(id)!.promise;
       },
@@ -512,9 +522,7 @@ export async function nativeRouterRouteChainHydration() {
     .get()
     .map(match => match.routeId);
   assert.deepEqual(
-    serverChain.map(
-      id => serverRouter.routesById[id]?.options.staticData?.ultramodernRouteId,
-    ),
+    serverChain.map(id => fileRouteId(serverRouter, id)),
     ['application', 'layout', 'product'],
   );
   assert.deepEqual(serverLoads, ['application', 'product']);
@@ -526,7 +534,8 @@ export async function nativeRouterRouteChainHydration() {
   assert.match(serialized, /\$_TSR\.router=/);
   serverRouter.serverSsr!.cleanup();
 
-  const previousBootstrap = window.$_TSR;
+  const windowBootstrap = () => window.$_TSR;
+  const previousBootstrap = windowBootstrap();
   const serializationScript = document.createElement('script');
   document.head.append(serializationScript);
   const clientRouter = createRouter({
@@ -563,18 +572,14 @@ export async function nativeRouterRouteChainHydration() {
     });
 
     mounted = await mountNativeRouter(clientRouter);
-    window.$_TSR?.h();
+    windowBootstrap()?.h();
     await clientRouter.navigate({ to: '/about' });
     await waitForNativeRouter(() => {
       assert.equal(clientRouter.stores.location.get().pathname, '/about');
       assert.deepEqual(
         clientRouter.stores.matches
           .get()
-          .map(
-            match =>
-              clientRouter.routesById[match.routeId]?.options.staticData
-                ?.ultramodernRouteId,
-          ),
+          .map(match => fileRouteId(clientRouter, match.routeId)),
         ['application', 'layout', 'about'],
       );
       assert.deepEqual(clientLoads, ['about']);
@@ -599,7 +604,8 @@ export async function nativeRouterRouteChainHydration() {
     serializationScript.remove();
     clientRouter.history.destroy();
     serverRouter.history.destroy();
-    window.$_TSR = previousBootstrap;
+    if (previousBootstrap === undefined) delete window.$_TSR;
+    else window.$_TSR = previousBootstrap;
   }
 }
 
@@ -619,7 +625,7 @@ async function checkNativeDataCompletionFailure(
       hooks.push('preload');
     },
   });
-  let router!: ReturnType<typeof createRouter>;
+  let router!: AnyRouter;
   const tree = createFileSystemRouteTree(
     [
       descriptor('item', {
@@ -672,7 +678,7 @@ async function checkNativeDataCompletionFailure(
         const failed = router.stores.matches
           .get()
           .find(match => match.status === 'error');
-        if (failed) throw failed.error;
+        if (failed !== undefined) throw failed.error;
         throw new Error(
           'Native router finished before publishing critical data',
         );
@@ -765,7 +771,7 @@ export async function nativeFileSystemRoutes() {
       product: {
         pendingComponent: pending,
         errorComponent: error,
-        validateSearch: search => ({ sort: search.sort ?? 'name' }),
+        validateSearch: search => ({ sort: search['sort'] ?? 'name' }),
       },
     },
     {
@@ -784,9 +790,7 @@ export async function nativeFileSystemRoutes() {
       },
     },
   );
-  tree.update({
-    beforeLoad: () => ({ authorization: 'native-route-context' }),
-  });
+  tree.options.beforeLoad = () => ({ authorization: 'native-route-context' });
   const router = createRouter({
     routeTree: tree,
     context: { ultramodern: { rendererIdentity: identity } },
@@ -800,15 +804,11 @@ export async function nativeFileSystemRoutes() {
     calls.map(call => call.id),
     ['app-root', 'product'],
   );
-  assert.equal(calls[1]?.params.productId, '42');
+  assert.equal(calls[1]?.params['productId'], '42');
   assert.equal(calls[1]?.url, request.url);
   const matches = router.stores.matches.get();
   assert.deepEqual(
-    matches.map(
-      match =>
-        router.routesById[match.routeId]?.options.staticData
-          ?.ultramodernRouteId,
-    ),
+    matches.map(match => fileRouteId(router, match.routeId)),
     ['app-root', 'layout', 'product'],
   );
   assert.deepEqual(matches.at(-1)?.loaderData, { loaded: 'product' });
@@ -835,10 +835,7 @@ export async function nativeFileSystemRoutes() {
     ['/feed.xml', 'feed'],
   ] as const) {
     const match = router.matchRoutes(pathname).at(-1)!;
-    assert.equal(
-      router.routesById[match.routeId]?.options.staticData?.ultramodernRouteId,
-      expectedId,
-    );
+    assert.equal(fileRouteId(router, match.routeId), expectedId);
     if (expectedId === 'files') assert.equal(match.params._splat, 'a/b');
   }
   const loader = () => ({ authorized: true });
@@ -850,7 +847,7 @@ export async function nativeFileSystemRoutes() {
   );
   assert.equal(
     selectApplicationDataRoute(router, request, 'product', 'loader', handlers)
-      ?.params.productId,
+      ?.params['productId'],
     '42',
   );
   assert.equal(
@@ -915,10 +912,8 @@ export async function nativeBasepathRoutes() {
     'https://native.test/app/products/42?sort=price',
   ]);
   const ids = (url: string) =>
-    matchApplicationRoutes(router, new URL(url)).map(
-      match =>
-        router.routesById[match.routeId]?.options.staticData
-          ?.ultramodernRouteId,
+    matchApplicationRoutes(router, new URL(url)).map(match =>
+      fileRouteId(router, match.routeId),
     );
   assert.deepEqual(ids('https://native.test/app/products/42'), [
     'app-root',
@@ -934,7 +929,7 @@ export async function nativeBasepathRoutes() {
     { product: { loader } },
   );
   assert.equal(selected?.handler, loader);
-  assert.equal(selected?.params.productId, '42');
+  assert.equal(selected?.params['productId'], '42');
 
   const requests: Request[] = [];
   const action = createOctaneRouteAction({
@@ -992,7 +987,11 @@ export async function nativeLoaderCancellation() {
     });
     const nativeController = new AbortController();
     const loading = router.load({ _signal: nativeController.signal });
-    for (let attempts = 0; !loaderRequest && attempts < 1000; attempts++) {
+    for (
+      let attempts = 0;
+      loaderRequest === undefined && attempts < 1000;
+      attempts++
+    ) {
       await new Promise(resolve => setTimeout(resolve, 1));
     }
     assert.ok(
@@ -1092,22 +1091,24 @@ async function serializingRouter(late: Promise<unknown>) {
     isServer: true,
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
-  attachRouterServerSsrUtils({ router });
+  attachRouterServerSsrUtils({ router, manifest: undefined });
   await router.load();
   await router.serverSsr!.dehydrate();
   return { router, session: requestSession(request) };
 }
 
 async function renderSerializingRouter(
-  router: Parameters<typeof renderOctaneApplication>[0]['router'],
+  router: AnyRouter,
   session: ReturnType<typeof requestSession>,
   timeoutMs?: number,
 ) {
   return renderOctaneApplication({
     session,
     router,
-    routerSerializationTimeoutMs: timeoutMs,
-    App: RouterServer,
+    ...(timeoutMs === undefined
+      ? {}
+      : { routerSerializationTimeoutMs: timeoutMs }),
+    App: OctaneRouterServer,
     props: { router },
     document: {
       documentId: 'native-router-stream',
@@ -1248,7 +1249,7 @@ export async function nativeRouterDocumentStream() {
     });
     const response = await renderOctaneApplication({
       session,
-      App: RouterServer,
+      App: OctaneRouterServer,
       props: { router },
       router,
       document: {
@@ -1305,7 +1306,7 @@ async function renderRouteErrorDocument(
     {
       ...modules,
       layout: {
-        ...modules.layout,
+        ...modules['layout'],
         component: () =>
           createElement('main', { 'data-layout': 'native' }, [
             createElement('nav', null, 'Native layout'),
@@ -1318,6 +1319,7 @@ async function renderRouteErrorDocument(
       loadRoute: async () => ({
         kind: 'error',
         error: { name: 'Error', message: 'Native loader failure' },
+        thrown: true,
         response: metadata(500),
       }),
     },
@@ -1333,7 +1335,7 @@ async function renderRouteErrorDocument(
       router,
       await renderOctaneApplication({
         session,
-        App: RouterServer,
+        App: OctaneRouterServer,
         props: { router },
         router,
         document: {
@@ -1357,8 +1359,14 @@ export async function nativeRouteErrorDocument() {
   assert.match(fallback.html, /Something went wrong!/);
   assert.match(fallback.html, /Native loader failure/);
 
-  const authoredError: ErrorRouteComponent = ({ error }) =>
-    createElement('section', { 'data-route-error': 'authored' }, error.message);
+  const authoredError: ErrorRouteComponent = ({ error }) => {
+    assert.ok(error instanceof Error);
+    return createElement(
+      'section',
+      { 'data-route-error': 'authored' },
+      error.message,
+    );
+  };
   const authored = await renderRouteErrorDocument({
     home: { errorComponent: authoredError },
   });
@@ -1494,7 +1502,7 @@ export async function nativeRouterDocumentCancellation() {
     });
     const response = await renderOctaneApplication({
       session,
-      App: RouterServer,
+      App: OctaneRouterServer,
       props: { router },
       router,
       document: {

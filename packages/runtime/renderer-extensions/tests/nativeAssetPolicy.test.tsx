@@ -1,4 +1,9 @@
-import { getGlobalInternalRuntimeContext } from '../../plugin-runtime/src/core/context';
+import type { SSRRenderInfo } from '@modern-js/plugin/runtime';
+import {
+  getGlobalInternalRuntimeContext,
+  getInitialContext,
+  type TInternalRuntimeContext,
+} from '../../plugin-runtime/src/core/context';
 import { registerPlugin } from '../../plugin-runtime/src/core/plugin';
 import {
   createSSRRenderLifecycle,
@@ -6,40 +11,55 @@ import {
 } from '../../plugin-runtime/src/core/server/shared';
 import { rendererHeadPlugin } from '../src/node';
 
-const lifecycleFor = (options: any, mode: 'string' | 'stream' = 'stream') => {
+type ShellOptions = BuildShellBeforeTemplateOptions & {
+  moduleFederationCssAssets?: string[];
+};
+type LoadableOptions = LoadableCollectorOptions & {
+  runtimeContext: TInternalRuntimeContext;
+  moduleFederationCssAssets?: string[];
+};
+const lifecycleFor = (options: ShellOptions | LoadableOptions) => {
   registerPlugin([rendererHeadPlugin()]);
   const hooks = getGlobalInternalRuntimeContext().hooks;
-  const render = {
+  const render: SSRRenderInfo = {
     runtimeContext: options.runtimeContext,
-    request: options.request ?? new Request('http://localhost/'),
-    resource: options.resource ?? {
+    request: new Request('http://localhost/'),
+    resource: {
       entryName: options.entryName,
-      routeManifest: options.routeManifest,
+      routeManifest:
+        'routeManifest' in options ? options.routeManifest : undefined,
       moduleFederationCssAssets: options.moduleFederationCssAssets,
     },
-    config: options.config ?? {},
-    platform: 'node' as const,
-    mode,
+    config: options.config,
+    platform: 'node',
+    mode: 'chunkSet' in options ? 'string' : 'stream',
     isRsc: false,
     monitors: console,
   };
+  if ('chunkSet' in options) {
+    const hook = hooks['extendStringSSRCollectors'];
+    if (hook === undefined)
+      throw new Error('Missing extendStringSSRCollectors hook');
+    return createSSRRenderLifecycle(
+      hook.call({ chunkSet: options.chunkSet, render }).filter(Boolean),
+    );
+  }
+  const hook = hooks['extendStreamSSR'];
+  if (hook === undefined) throw new Error('Missing extendStreamSSR hook');
   return createSSRRenderLifecycle(
-    mode === 'string'
-      ? (hooks.extendStringSSRCollectors
-          .call({ chunkSet: options.chunkSet, render })
-          .filter(Boolean) as any)
-      : (hooks.extendStreamSSR
-          .call({ ...render, terminalMarker: '<!--end-->' })
-          .filter(Boolean) as any),
+    hook.call({ ...render, terminalMarker: '<!--end-->' }).filter(Boolean),
   );
 };
 
-const buildShellBeforeTemplate = (template: string, options: any) =>
+const buildShellBeforeTemplate = (template: string, options: ShellOptions) =>
   nativeBuildShellBeforeTemplate(template, {
     ...options,
     lifecycle: lifecycleFor(options),
   });
-const buildWorkerShellBeforeTemplate = (template: string, options: any) =>
+const buildWorkerShellBeforeTemplate = (
+  template: string,
+  options: ShellOptions,
+) =>
   nativeBuildWorkerShellBeforeTemplate(template, {
     ...options,
     lifecycle: lifecycleFor(options),
@@ -47,14 +67,17 @@ const buildWorkerShellBeforeTemplate = (template: string, options: any) =>
 
 import { applyRouterServerPrepareResult } from '@modern-js/runtime-extensions/router-state';
 import { CHUNK_CSS_PLACEHOLDER } from '../../plugin-runtime/src/core/server/constants';
-import { buildShellBeforeTemplate as nativeBuildShellBeforeTemplate } from '../../plugin-runtime/src/core/server/stream/beforeTemplate';
+import {
+  type BuildShellBeforeTemplateOptions,
+  buildShellBeforeTemplate as nativeBuildShellBeforeTemplate,
+} from '../../plugin-runtime/src/core/server/stream/beforeTemplate';
 import { buildShellBeforeTemplate as nativeBuildWorkerShellBeforeTemplate } from '../../plugin-runtime/src/core/server/stream/beforeTemplate.worker';
 
 const withRouterSnapshot = (
-  runtimeContext: Record<string, unknown>,
+  runtimeContext: TInternalRuntimeContext,
   serverSnapshot: Record<string, unknown>,
 ) => {
-  applyRouterServerPrepareResult(runtimeContext as any, {
+  applyRouterServerPrepareResult(runtimeContext, {
     state: { framework: 'react-router' },
     snapshot: serverSnapshot,
   });
@@ -70,6 +93,7 @@ describe('buildShellBeforeTemplate', () => {
     async (_runtime, buildTemplate) => {
       const runtimeContext = withRouterSnapshot(
         {
+          ...getInitialContext(false),
           routeManifest: {
             routeAssets: {
               'route-a': {
@@ -104,7 +128,7 @@ describe('buildShellBeforeTemplate', () => {
         script: '',
         style: '',
         title: '',
-      } as any;
+      };
 
       const styledComponentsStyleTags =
         '<style data-styled="true">.styled{color:red}</style>';
@@ -124,8 +148,8 @@ describe('buildShellBeforeTemplate', () => {
         `<html><head>${CHUNK_CSS_PLACEHOLDER}</head><body></body></html>`,
         {
           entryName: 'main',
-          runtimeContext: runtimeContext as any,
-          config: {} as any,
+          runtimeContext,
+          config: {},
           styledComponentsStyleTags,
           helmetData,
           moduleFederationCssAssets: [
@@ -141,14 +165,14 @@ describe('buildShellBeforeTemplate', () => {
 });
 
 const createRouteHydrationScriptTags = (
-  runtimeContext: any,
+  runtimeContext: TInternalRuntimeContext,
   entryName: string,
-  options: any = {},
+  options: { template?: string } = {},
 ) => {
   const lifecycle = lifecycleFor({
     runtimeContext,
     entryName,
-    config: options,
+    config: {},
   });
   return replaceSSRTemplateChunk(
     {
@@ -160,8 +184,8 @@ const createRouteHydrationScriptTags = (
     lifecycle,
   ).replace(options.template ?? '', '');
 };
-const createLoadableCollector = (options: any) => {
-  const lifecycle = lifecycleFor(options, 'string');
+const createLoadableCollector = (options: LoadableOptions) => {
+  const lifecycle = lifecycleFor(options);
   const collector = new NativeLoadableCollector({ ...options, lifecycle });
   const effect = collector.effect.bind(collector);
   collector.effect = async () => {
@@ -183,10 +207,13 @@ const createLoadableCollector = (options: any) => {
 import { orderHydrationScriptChunks } from '@modern-js/runtime-extensions';
 import React from 'react';
 import { RenderLevel } from '../../plugin-runtime/src/core/constants';
-import { LoadableCollector as NativeLoadableCollector } from '../../plugin-runtime/src/core/server/string/loadable';
+import {
+  type LoadableCollectorOptions,
+  LoadableCollector as NativeLoadableCollector,
+} from '../../plugin-runtime/src/core/server/string/loadable';
 
 const createRuntimeContextWithMatchedRoutes = (matchedRouteIds: string[]) => {
-  const runtimeContext = {} as any;
+  const runtimeContext = getInitialContext(false);
   applyRouterServerPrepareResult(runtimeContext, {
     state: { framework: 'react-router' },
     snapshot: { matchedRouteIds },
@@ -251,14 +278,16 @@ describe('LoadableCollector federated css', () => {
       ],
     });
 
-    (collector as any).extractor = {
-      chunks: ['local'],
-      getChunkAssets: () => [
-        chunk('/static/css/local.css'),
-        chunk('/static/css/shared.css'),
-      ],
-      getScriptTags: () => '',
-    };
+    Object.assign(collector, {
+      extractor: {
+        chunks: ['local'],
+        getChunkAssets: () => [
+          chunk('/static/css/local.css'),
+          chunk('/static/css/shared.css'),
+        ],
+        getScriptTags: () => '',
+      },
+    });
     await collector.effect();
 
     expect(chunkSet.cssChunk).toBe(
@@ -312,14 +341,16 @@ test('registered asset policy orders native loadable output before the async ent
     config: { enableAsyncEntry: true },
     routeManifest: { routeAssets: { 'route-a': { assets: ['/route-a.js'] } } },
   });
-  (collector as any).extractor = {
-    chunks: ['child'],
-    getScriptTags: () => '',
-    getChunkAssets: (ids: string[]) =>
-      ids.includes('async-index')
-        ? [chunk('/vendor.js'), chunk('/async-index.js')]
-        : [chunk('/child.js')],
-  };
+  Object.assign(collector, {
+    extractor: {
+      chunks: ['child'],
+      getScriptTags: () => '',
+      getChunkAssets: (ids: string[]) =>
+        ids.includes('async-index')
+          ? [chunk('/vendor.js'), chunk('/async-index.js')]
+          : [chunk('/child.js')],
+    },
+  });
   await collector.effect();
   expect(
     Array.from(chunkSet.jsChunk.matchAll(/src="([^"]+)"/g), match => match[1]),

@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off nodeBuiltinImport:off strictBooleanExpressions:off processEnv:off processEnvInEffect:off
+// @effect-diagnostics asyncFunction:off nodeBuiltinImport:off processEnv:off processEnvInEffect:off
 
 import path from 'node:path';
 import type { AppTools } from '@modern-js/app-tools/cli-config';
@@ -37,8 +37,8 @@ async function writeFileIfChanged(filePath: string, content: string) {
 function createRegisterDtsContent(opts: {
   entries: string[];
   runtimeModule: string;
-  canonicalRoutes?: Record<string, string> | null;
-  i18nRuntimeModule?: string;
+  canonicalRoutes: Record<string, string> | null | undefined;
+  i18nRuntimeModule: string | undefined;
 }) {
   const importStatements = opts.entries
     .map(
@@ -136,15 +136,15 @@ export async function writeTanstackRouterTypesForEntries(opts: {
     i18nPluginInstalled = false,
   } = opts;
 
-  const entryNames = Object.keys(routesByEntry);
+  const entries = Object.entries(routesByEntry);
 
   await Promise.all(
-    entryNames.map(async entryName => {
+    entries.map(async ([entryName, routes]) => {
       const { routerGenTs } = await generateTanstackRouterTypesSourceForEntry({
         appContext,
         entryName,
         generatedDirName,
-        routes: routesByEntry[entryName],
+        routes,
       });
 
       await writeFileIfChanged(
@@ -162,12 +162,20 @@ export async function writeTanstackRouterTypesForEntries(opts: {
   const mainEntryName = appContext.entrypoints?.find(
     entrypoint => entrypoint.isMainEntry,
   )?.entryName;
-  const registerEntries = entryNames.sort((a, b) => {
-    if (mainEntryName && a === mainEntryName) {
+  const registerEntries = entries.sort(([a], [b]) => {
+    if (
+      mainEntryName !== undefined &&
+      mainEntryName !== '' &&
+      a === mainEntryName
+    ) {
       return -1;
     }
 
-    if (mainEntryName && b === mainEntryName) {
+    if (
+      mainEntryName !== undefined &&
+      mainEntryName !== '' &&
+      b === mainEntryName
+    ) {
       return 1;
     }
 
@@ -180,12 +188,11 @@ export async function writeTanstackRouterTypesForEntries(opts: {
   // augmentation would reference an unresolvable module.
   let canonicalRoutes: Record<string, string> | null = null;
   if (i18nPluginInstalled) {
-    for (const entryName of registerEntries) {
-      const entryCanonicalRoutes = collectCanonicalRoutesForEntry(
-        routesByEntry[entryName],
-        { localeParamHeuristic: true },
-      );
-      if (entryCanonicalRoutes) {
+    for (const [, routes] of registerEntries) {
+      const entryCanonicalRoutes = collectCanonicalRoutesForEntry(routes, {
+        localeParamHeuristic: true,
+      });
+      if (entryCanonicalRoutes !== null) {
         canonicalRoutes = {
           ...entryCanonicalRoutes,
           ...(canonicalRoutes ?? {}),
@@ -195,7 +202,7 @@ export async function writeTanstackRouterTypesForEntries(opts: {
   }
 
   await writeTanstackRegisterFile({
-    entries: registerEntries,
+    entries: registerEntries.map(([name]) => name),
     generatedDirName,
     srcDirectory: appContext.srcDirectory,
     canonicalRoutes,
@@ -226,7 +233,7 @@ export async function writeRouteMetadataManifest(opts: {
     : null;
   // No valid manifest exists without routes (its namespace comes from them),
   // and the app config imports it, so the app cannot load in this state.
-  if (previous?.startsWith(`${ROUTE_METADATA_MANIFEST_HEADER}\n`)) {
+  if (previous?.startsWith(`${ROUTE_METADATA_MANIFEST_HEADER}\n`) === true) {
     throw new Error(
       `[plugin-tanstack] ${manifestPath} is generated from route.meta.ts files, but none remain below ${routesDirectory}. ` +
         'Restore at least one route.meta.ts that exports routeMeta, or delete the manifest together with its imports.',
@@ -259,8 +266,8 @@ export async function generateTanstackRouteArtifacts(opts: {
   // checkIsBuildCommands() is true, and getCommand() resolves the command
   // from MODERN_ARGV before process.argv — cli.init's `command` option does
   // not feed that check.
-  process.env.MODERN_ARGV = 'node modern build';
-  process.env.NODE_ENV = process.env.NODE_ENV || 'production';
+  process.env['MODERN_ARGV'] = 'node modern build';
+  process.env['NODE_ENV'] = process.env['NODE_ENV'] || 'production';
 
   // Resolve the app's Modern.js config file ourselves and pass it as an
   // absolute base path. `createRunOptions` otherwise defaults its config lookup
@@ -272,15 +279,12 @@ export async function generateTanstackRouteArtifacts(opts: {
   // `The "path" argument must be of type string. Received type boolean (false)`.
   // Passing an absolute base is resolution-based: cwd no longer matters, and the
   // downstream `getConfigFile` still appends the correct extension.
-  const { findExists, CONFIG_FILE_EXTENSIONS } = utils as {
-    findExists: (paths: string[]) => string | false;
-    CONFIG_FILE_EXTENSIONS: string[];
-  };
+  const { findExists, CONFIG_FILE_EXTENSIONS } = utils;
   const configFileBase = path.resolve(opts.appDirectory, 'modern.config');
   const resolvedConfigFile = findExists(
     CONFIG_FILE_EXTENSIONS.map(extension => `${configFileBase}${extension}`),
   );
-  if (!resolvedConfigFile) {
+  if (resolvedConfigFile === false || resolvedConfigFile === '') {
     throw new Error(
       `[plugin-tanstack] Unable to locate a Modern.js config file (modern.config.{${CONFIG_FILE_EXTENSIONS.map(
         extension => extension.slice(1),
@@ -293,11 +297,16 @@ export async function generateTanstackRouteArtifacts(opts: {
     cwd: opts.appDirectory,
     configFile: configFileBase,
     version:
-      opts.version || process.env.MODERN_JS_VERSION || '0.0.0-routes-generate',
-    internalPlugins: (utils as { INTERNAL_RUNTIME_PLUGINS: unknown })
-      .INTERNAL_RUNTIME_PLUGINS as never,
+      opts.version ||
+      process.env['MODERN_JS_VERSION'] ||
+      '0.0.0-routes-generate',
+    internalPlugins: utils.INTERNAL_RUNTIME_PLUGINS,
   });
-  const { appContext } = await cli.init({ ...runOptions, command: 'build' });
+  const { appContext } = await cli.init({
+    ...runOptions,
+    cwd: opts.appDirectory,
+    command: 'build',
+  });
   // Preparation owns the artifact writes; there is no dev server or bundler
   // phase after it. Release plugin resources before the headless caller exits.
   // Failed initialization propagates unchanged: it has not returned a context

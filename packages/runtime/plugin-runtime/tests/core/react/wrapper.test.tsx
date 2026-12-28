@@ -1,4 +1,3 @@
-import { createPluginManager } from '@modern-js/plugin';
 import {
   createRuntimeContext,
   initPluginAPI,
@@ -38,14 +37,15 @@ describe('wrapRuntimeContextProvider', () => {
       setGlobalContext({ enableRsc: false });
       api = initPluginAPI<RuntimeExtends>({
         context: runtime,
-        pluginManager: createPluginManager(),
         plugins: [],
       });
     });
 
     afterEach(() => {
       setGlobalInternalRuntimeContext(previousRuntime);
-      setGlobalContext({ enableRsc: previousRsc });
+      setGlobalContext(
+        previousRsc === undefined ? {} : { enableRsc: previousRsc },
+      );
     });
 
     it('preserves default values and the single provider pair without callbacks', () => {
@@ -91,8 +91,10 @@ describe('wrapRuntimeContextProvider', () => {
         order.push('second');
         expect(options.context).toBe(context);
         expect(projection.internalContext).not.toBe(context);
-        expect(projection.internalContext.step).toBe('first');
-        expect(projection.publicContext.label).toBe('first');
+        const { step } = projection.internalContext;
+        expect(step).toBe('first');
+        const { label } = projection.publicContext;
+        expect(label).toBe('first');
         return {
           ...projection,
           publicContext: { ...projection.publicContext, label: 'second' },
@@ -100,16 +102,19 @@ describe('wrapRuntimeContextProvider', () => {
       });
       const Probe = () => {
         order.push('render');
-        expect(useContext(InternalRuntimeContext).step).toBe('first');
-        expect(useContext(RuntimeContext).label).toBe('second');
+        const { step } = useContext(InternalRuntimeContext);
+        expect(step).toBe('first');
+        const { label } = useContext(RuntimeContext);
+        expect(label).toBe('second');
         return null;
       };
 
       renderToString(wrapRuntimeContextProvider(<Probe />, context));
 
       expect(order).toEqual(['first', 'second', 'render']);
-      expect(context.step).toBeUndefined();
-      expect(context.label).toBeUndefined();
+      const { step, label } = context;
+      expect(step).toBeUndefined();
+      expect(label).toBeUndefined();
       expect(context[privateKey]).toBe(privateValue);
     });
 
@@ -163,33 +168,35 @@ describe('wrapRuntimeContextProvider', () => {
       );
       expect(afterFailure).not.toHaveBeenCalled();
       expect(render).not.toHaveBeenCalled();
-      expect(context.label).toBeUndefined();
+      const { label } = context;
+      expect(label).toBeUndefined();
     });
 
     it('keeps projected values isolated across concurrent suspended renders', async () => {
-      api.transformRuntimeContext((projection, options) => ({
+      api.transformRuntimeContext((projection, { context: { requestId } }) => ({
         ...projection,
         publicContext: {
           ...projection.publicContext,
-          label: `projected:${String(options.context.requestId)}`,
+          label: `projected:${String(requestId)}`,
         },
       }));
       const Probe = ({ ready }: { ready: Promise<void> }) => {
         React.use(ready);
-        const internal = useContext(InternalRuntimeContext);
-        const publicValue = useContext(RuntimeContext);
-        return (
-          <p>{`${String(internal.requestId)}:${String(publicValue.label)}`}</p>
-        );
+        const { requestId } = useContext(InternalRuntimeContext);
+        const { label } = useContext(RuntimeContext);
+        return <p>{`${String(requestId)}:${String(label)}`}</p>;
       };
-      const requests = ['first', 'second'].map(requestId => {
+      const createRequest = (requestId: string) => {
         let release = () => {};
         const ready = new Promise<void>(resolve => {
           release = resolve;
         });
         const context = Object.assign(getInitialContext(false), { requestId });
         return { context, ready, release };
-      });
+      };
+      const first = createRequest('first');
+      const second = createRequest('second');
+      const requests = [first, second];
       const streams = await Promise.all(
         requests.map(({ context, ready }) =>
           renderToReadableStream(
@@ -202,8 +209,8 @@ describe('wrapRuntimeContextProvider', () => {
           ),
         ),
       );
-      requests[1].release();
-      requests[0].release();
+      second.release();
+      first.release();
       const html = await Promise.all(
         streams.map(async stream => {
           await stream.allReady;
@@ -216,7 +223,8 @@ describe('wrapRuntimeContextProvider', () => {
       expect(html[1]).toContain('<p>second:projected:second</p>');
       expect(html[1]).not.toContain('projected:first');
       for (const { context } of requests) {
-        expect(context.label).toBeUndefined();
+        const { label } = context;
+        expect(label).toBeUndefined();
       }
     });
   });

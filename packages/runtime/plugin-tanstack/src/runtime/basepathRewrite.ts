@@ -1,10 +1,9 @@
-// @effect-diagnostics strictBooleanExpressions:off
 import { createLocalisedRouteRewrite } from '@modern-js/i18n-runtime-extensions';
 import type { RouteObject } from '@modern-js/runtime-utils/router';
 import { composeRewrites } from '@tanstack/react-router';
 
 function normalizeBasepath(basepath: string): string {
-  if (!basepath) {
+  if (basepath.length === 0) {
     return '/';
   }
 
@@ -13,7 +12,17 @@ function normalizeBasepath(basepath: string): string {
     normalized = normalized.slice(0, -1);
   }
 
-  return normalized || '/';
+  return normalized;
+}
+
+function rewriteNodes(
+  routes: RouteObject[],
+): Parameters<typeof createLocalisedRouteRewrite>[0] {
+  return routes.map(({ children, ...route }) =>
+    children === undefined
+      ? route
+      : { ...route, children: rewriteNodes(children) },
+  );
 }
 
 export function createModernBasepathRewrite(
@@ -21,7 +30,7 @@ export function createModernBasepathRewrite(
   caseSensitive = false,
   routes: RouteObject[] = [],
 ) {
-  const localisedRewrite = createLocalisedRouteRewrite(routes);
+  const localisedRewrite = createLocalisedRouteRewrite(rewriteNodes(routes));
   const normalizedBasepath = normalizeBasepath(basepath);
   if (normalizedBasepath === '/') {
     return localisedRewrite;
@@ -44,13 +53,13 @@ export function createModernBasepathRewrite(
       if (pathname === checkBasepath) {
         url.pathname = '/';
       } else if (pathname.startsWith(checkBasepathWithSlash)) {
-        url.pathname = url.pathname.slice(normalizedBasepath.length) || '/';
+        url.pathname = url.pathname.slice(normalizedBasepath.length);
       }
 
       return url;
     },
     output: ({ url }: { url: URL }) => {
-      const pathname = url.pathname || '/';
+      const pathname = url.pathname === '' ? '/' : url.pathname;
 
       // Unlike TanStack Router's built-in `basepath` rewrite, avoid adding an
       // extra trailing slash for the base-path root.
@@ -63,7 +72,7 @@ export function createModernBasepathRewrite(
       return url;
     },
   };
-  return localisedRewrite
+  return localisedRewrite !== undefined
     ? composeRewrites([basepathRewrite, localisedRewrite])
     : basepathRewrite;
 }

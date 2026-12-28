@@ -114,18 +114,21 @@ export function federatedComponent<P extends object = Record<string, never>>(
   return props => {
     const context = useContext(FederationContext) ?? standalone;
     const worker = useContext(WorkerFederationContext);
-    const language = worker
-      ? (useContext(I18nContext)?.language ?? worker.locale)
-      : undefined;
-    const contextKeys = worker
-      ? useOctaneWorkerContextKeys(options.contextKeys)
-      : undefined;
+    const language =
+      worker !== null
+        ? (useContext(I18nContext)?.language ?? worker.locale)
+        : undefined;
+    const contextKeys =
+      worker !== null
+        ? useOctaneWorkerContextKeys(options.contextKeys)
+        : undefined;
     let owner: object = context;
-    if (worker) {
+    if (worker !== null) {
       let scopes = workerOwners.get(context);
-      if (!scopes) workerOwners.set(context, (scopes = new WeakMap()));
+      if (scopes === undefined)
+        workerOwners.set(context, (scopes = new WeakMap()));
       let variants = scopes.get(worker);
-      if (!variants) scopes.set(worker, (variants = new Map()));
+      if (variants === undefined) scopes.set(worker, (variants = new Map()));
       // Server snapshots are locale-specific. The hydrated browser publisher
       // keeps its native owner and receives language changes through context.
       const key = JSON.stringify([
@@ -133,20 +136,25 @@ export function federatedComponent<P extends object = Record<string, never>>(
         contextKeys,
       ]);
       let variant = variants.get(key);
-      if (!variant) variants.set(key, (variant = {}));
+      if (variant === undefined) variants.set(key, (variant = {}));
       owner = variant;
     }
     let Remote = components.get(owner);
-    if (!Remote) {
+    if (Remote === undefined) {
       Remote = lazy(async () => {
         try {
-          if (context.server && !id) {
+          if (context.server && (id === undefined || id.length === 0)) {
             throw new Error(
               'A federatedComponent loader renders in the browser only; use a remote id to server-render it',
             );
           }
-          if (worker) {
-            if (!id || !language) {
+          if (worker !== null) {
+            if (
+              id === undefined ||
+              id.length === 0 ||
+              language === undefined ||
+              language.length === 0
+            ) {
               throw new Error(
                 'Worker federation requires a remote id and the owning entry locale',
               );
@@ -155,9 +163,10 @@ export function federatedComponent<P extends object = Record<string, never>>(
             const remoteName = id.slice(0, separator);
             const expose = `./${id.slice(separator + 1)}`;
             const controller = new AbortController();
-            const signal = worker.signal
-              ? AbortSignal.any([worker.signal, controller.signal])
-              : controller.signal;
+            const signal =
+              worker.signal !== undefined
+                ? AbortSignal.any([worker.signal, controller.signal])
+                : controller.signal;
             const timeout =
               options.timeout ?? (context.server ? 3000 : undefined);
             let admitted;
@@ -203,15 +212,15 @@ export function federatedComponent<P extends object = Record<string, never>>(
             const boundary = externalSnapshotBoundary({
               authority: admitted.coordinate.native,
               component: BrowserRemote,
-              contextKeys,
-              timeoutMs: timeout,
+              ...(contextKeys === undefined ? {} : { contextKeys }),
+              ...(timeout === undefined ? {} : { timeoutMs: timeout }),
               async snapshot(request, signal) {
                 const response = await worker.transport.request({
                   remote: remoteName,
                   expose,
                   locale: language,
                   payload: serializeExternalSnapshotRequest(request),
-                  signal,
+                  ...(signal === undefined ? {} : { signal }),
                 });
                 return decodeExternalSnapshot(response.payload);
               },
@@ -235,7 +244,7 @@ export function federatedComponent<P extends object = Record<string, never>>(
           }
           const { module, assets } = await withTimeout(
             Promise.resolve().then(() =>
-              id
+              id !== undefined && id.length > 0
                 ? loadFederatedModule<FederatedModule<P>>(context.instance, id)
                 : (remote as () => Promise<FederatedModule<P>>)().then(
                     module => ({ module, assets: undefined }),
@@ -249,7 +258,7 @@ export function federatedComponent<P extends object = Record<string, never>>(
               'A federated Octane module must default-export a native component',
             );
           }
-          if (context.server && !assets) {
+          if (context.server && assets === undefined) {
             throw new Error(
               `Cannot server-render ${id}: the host has no browser assets for this remote`,
             );
@@ -266,7 +275,13 @@ export function federatedComponent<P extends object = Record<string, never>>(
             // alone grants no replacement authority to a remote name.
             useEffect(
               () => {
-                if (context.server || !id || !context.instance) return;
+                if (
+                  context.server ||
+                  id === undefined ||
+                  id.length === 0 ||
+                  context.instance === undefined
+                )
+                  return;
                 const register = Reflect.get(
                   context.instance,
                   Symbol.for('ultramodern.federation.browser-dev-boundary.v1'),

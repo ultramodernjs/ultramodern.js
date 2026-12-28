@@ -29,34 +29,24 @@ export function wrapRuntimeContextProvider(
   App: React.ReactElement,
   contextValue: TRuntimeContext,
 ) {
+  const internalContext: TInternalRuntimeContext = contextValue;
   const {
-    isBrowser,
-    initialData,
-    routes,
-    context,
     routeManifest: _routeManifest,
     routerContext: _routerContext,
     unstable_getBlockNavState: _unstable_getBlockNavState,
     ssrContext: _ssrContext,
     _internalContext,
     _internalRouterBaseName,
-    ...rest
-  } = contextValue as TInternalRuntimeContext;
+    ...runtimeContextValue
+  } = internalContext;
 
-  const runtimeContextValue: TRuntimeContext = {
-    isBrowser,
-    initialData,
-    routes,
-    context,
-    ...rest,
-  };
   const isRsc = getGlobalEnableRsc() === true;
   const projection = {
-    internalContext: contextValue as TInternalRuntimeContext,
+    internalContext,
     publicContext: runtimeContextValue,
   };
   const values =
-    getGlobalInternalRuntimeContext()?.hooks.transformRuntimeContext?.call(
+    getGlobalInternalRuntimeContext()?.hooks['transformRuntimeContext']?.call(
       projection,
       { context: contextValue, isRsc },
     ) ?? projection;
@@ -70,7 +60,7 @@ export function wrapRuntimeContextProvider(
   );
   // RSC server callers install the resolver only at their HTML renderer;
   // its callback must never become part of the tree passed to Flight.
-  return isRsc && isBrowser === false
+  return isRsc && runtimeContextValue.isBrowser === false
     ? root
     : wrapRuntimeComponentResolver(root);
 }

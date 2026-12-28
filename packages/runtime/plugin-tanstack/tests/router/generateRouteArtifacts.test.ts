@@ -45,7 +45,7 @@ describe('generateTanstackRouteArtifacts (headless routes-generate)', () => {
   });
 
   it('writes a real route artifact through the prepare-only CLI drive', async () => {
-    const previousArgv = process.env.MODERN_ARGV;
+    const previousArgv = process.env['MODERN_ARGV'];
     const appDirectory = makeAppDir(true);
     const srcDirectory = path.join(appDirectory, 'src');
     const componentPath = path.join(srcDirectory, 'routes', 'page.tsx');
@@ -77,24 +77,28 @@ describe('generateTanstackRouteArtifacts (headless routes-generate)', () => {
         appContext: {
           srcDirectory,
           internalSrcAlias: '@/_',
-          entrypoints: [{ entryName: 'main', isMainEntry: true }],
-        } as any,
+          entrypoints: [
+            { entryName: 'main', entry: componentPath, isMainEntry: true },
+          ],
+        },
         routesByEntry: {
           main: [
             {
               type: 'nested',
+              origin: 'file-system',
               id: 'layout',
               isRoot: true,
               children: [
                 {
                   type: 'nested',
+                  origin: 'file-system',
                   id: 'page',
                   index: true,
                   _component: '@/_/routes/page',
                 },
               ],
             },
-          ] as any,
+          ],
         },
       });
       return { appContext: { hooks: { onBeforeExit } } };
@@ -107,15 +111,13 @@ describe('generateTanstackRouteArtifacts (headless routes-generate)', () => {
       });
 
       expect(createRunOptionsMock).toHaveBeenCalledTimes(1);
-      const runOptionsArg = createRunOptionsMock.mock.calls[0][0] as Record<
-        string,
-        unknown
-      >;
       // The headless entry must resolve cwd/configFile from the target app
       // directory, not the process's own cwd — that was the actual bug.
-      expect(runOptionsArg.cwd).toBe(appDirectory);
-      expect(runOptionsArg.configFile).toBe(
-        path.resolve(appDirectory, 'modern.config'),
+      expect(createRunOptionsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cwd: appDirectory,
+          configFile: path.resolve(appDirectory, 'modern.config'),
+        }),
       );
 
       expect(cliInitMock).toHaveBeenCalledTimes(1);
@@ -134,9 +136,9 @@ describe('generateTanstackRouteArtifacts (headless routes-generate)', () => {
     } finally {
       fs.rmSync(appDirectory, { force: true, recursive: true });
       if (previousArgv === undefined) {
-        delete process.env.MODERN_ARGV;
+        delete process.env['MODERN_ARGV'];
       } else {
-        process.env.MODERN_ARGV = previousArgv;
+        process.env['MODERN_ARGV'] = previousArgv;
       }
     }
   });

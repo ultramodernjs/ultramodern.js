@@ -64,7 +64,7 @@ export function collectDocumentAssets(
     validateAsset(asset);
     const key = JSON.stringify([asset.kind, asset.href]);
     const existing = collected.get(key);
-    if (existing) {
+    if (existing !== undefined) {
       if (
         existing.integrity !== asset.integrity ||
         existing.crossOrigin !== asset.crossOrigin ||
@@ -128,12 +128,13 @@ export function serializeDocumentAsset(
   if (asset.kind === 'script') {
     const scriptType = asset.scriptType ?? 'module';
     const type = scriptType === 'module' ? ' type="module"' : '';
-    const scheduling = options.async
-      ? ' async'
-      : options.defer === true ||
-          (scriptType === 'classic' && options.defer !== false)
-        ? ' defer'
-        : '';
+    const scheduling =
+      options.async === true
+        ? ' async'
+        : options.defer === true ||
+            (scriptType === 'classic' && options.defer !== false)
+          ? ' defer'
+          : '';
     return `<script${type}${scheduling} src="${url}"${attributes}></script>`;
   }
   return `<link rel="${asset.kind}" href="${url}"${attributes}>`;
@@ -202,7 +203,7 @@ export interface DocumentParts {
 }
 
 function documentAttribute(value: unknown, name: string): string {
-  if (typeof value !== 'string' || !value.trim()) {
+  if (typeof value !== 'string' || value.trim() === '') {
     throw new TypeError(`A native document requires a nonempty ${name}.`);
   }
   return escapeAttribute(value);
@@ -219,7 +220,7 @@ export function prepareDocument(
 ): DocumentParts {
   if (
     typeof bootstrap.documentId !== 'string' ||
-    !bootstrap.documentId.trim()
+    bootstrap.documentId.trim() === ''
   ) {
     throw new TypeError('A native document requires a nonempty document id.');
   }
@@ -236,6 +237,7 @@ export function prepareDocument(
     throw new TypeError('A document root cannot reuse the bootstrap id.');
   }
   const { script, style } = options.nonce ?? {};
+  const scriptNonce = script === undefined ? {} : { nonce: script };
   const inlineIds = new Set<string>();
   const inlineData = (options.inlineData ?? []).map(item => {
     if (item.id === RENDERER_BOOTSTRAP_ID || item.id === rootId) {
@@ -247,7 +249,11 @@ export function prepareDocument(
     if (inlineIds.has(item.id))
       throw new TypeError(`Document inline data id ${item.id} is repeated.`);
     inlineIds.add(item.id);
-    return serializeInlineData({ ...item, nonce: script });
+    return serializeInlineData({
+      id: item.id,
+      payload: item.payload,
+      ...scriptNonce,
+    });
   });
   const assets = collectDocumentAssets(options.assets ?? []);
   return {
@@ -266,7 +272,7 @@ export function prepareDocument(
       serializeInlineData({
         id: RENDERER_BOOTSTRAP_ID,
         payload: JSON.stringify(bootstrap),
-        nonce: script,
+        ...scriptNonce,
       }) + inlineData.join(''),
     entryScripts: assets
       .filter(asset => asset.kind === 'script')
@@ -305,7 +311,7 @@ export function readDocumentBootstrap(
   }
   const element = elements.item(0);
   if (
-    !element ||
+    element === null ||
     element.tagName !== 'SCRIPT' ||
     element.getAttribute('type') !== 'application/json'
   ) {
@@ -313,7 +319,7 @@ export function readDocumentBootstrap(
   }
   const payload: unknown = JSON.parse(element.textContent ?? '');
   if (
-    !payload ||
+    payload === null ||
     typeof payload !== 'object' ||
     Array.isArray(payload) ||
     Object.keys(payload).some(
@@ -324,11 +330,14 @@ export function readDocumentBootstrap(
     throw new Error('The native renderer bootstrap is malformed.');
   }
   const fields = payload as Record<string, unknown>;
-  const identity = readRendererIdentity(fields.identity, expectedIdentity);
-  if (typeof fields.documentId !== 'string' || !fields.documentId.trim()) {
+  const identity = readRendererIdentity(fields['identity'], expectedIdentity);
+  if (
+    typeof fields['documentId'] !== 'string' ||
+    fields['documentId'].trim() === ''
+  ) {
     throw new Error('The native renderer bootstrap requires a document id.');
   }
-  if (typeof fields.hydrating !== 'boolean') {
+  if (typeof fields['hydrating'] !== 'boolean') {
     throw new Error(
       'The native renderer bootstrap must say whether its root hydrates.',
     );

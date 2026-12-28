@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off strictBooleanExpressions:off
+// @effect-diagnostics globalConsole:off
 import {
   getGlobalEnableRsc,
   InternalRuntimeContext,
@@ -84,17 +84,17 @@ export const tanstackRouterPlugin = (
       };
 
       const getRouteTree = () => {
-        if (cachedRouteTree) {
+        if (cachedRouteTree !== null) {
           return cachedRouteTree;
         }
 
         const routeObjects = getRouteObjects();
-        if (!routeObjects.length) {
+        if (routeObjects.length === 0) {
           return null;
         }
 
         cachedRouteTree = createRouteTreeFromRouteObjects(routeObjects, {
-          rscPayloadRouter: getGlobalEnableRsc(),
+          rscPayloadRouter: getGlobalEnableRsc() === true,
         });
         return cachedRouteTree;
       };
@@ -123,7 +123,7 @@ export const tanstackRouterPlugin = (
         _basename: string,
       ) => {
         const routeTree = getRouteTree();
-        if (!routeTree) {
+        if (routeTree === null) {
           return null;
         }
 
@@ -136,7 +136,7 @@ export const tanstackRouterPlugin = (
         };
         hooks.onBeforeCreateRouter.call(lifecycleContext);
 
-        if (cachedRouter && cachedRouterBasepath === _basename) {
+        if (cachedRouter !== null && cachedRouterBasepath === _basename) {
           wrapRouterSubscribeWithBlockState(
             cachedRouter,
             runtimeContext.unstable_getBlockNavState,
@@ -159,21 +159,26 @@ export const tanstackRouterPlugin = (
           false,
           getRouteObjects(),
         );
-        const serializationAdapters = getGlobalEnableRsc()
-          ? getTanstackRscSerializationAdapters()
-          : undefined;
+        const serializationAdapters =
+          getGlobalEnableRsc() === true
+            ? getTanstackRscSerializationAdapters()
+            : undefined;
         const routerFastDefaults =
           getModernTanstackRouterFastDefaults(mergedConfig);
 
         cachedRouter = createRouter({
           ...routerFastDefaults,
-          ...(serializationAdapters ? { defaultStructuralSharing: false } : {}),
+          ...(serializationAdapters !== undefined
+            ? { defaultStructuralSharing: false }
+            : {}),
           routeTree,
           basepath: '/',
-          rewrite,
+          ...(rewrite === undefined ? {} : { rewrite }),
           history,
           context: {},
-          ...(serializationAdapters ? { serializationAdapters } : {}),
+          ...(serializationAdapters !== undefined
+            ? { serializationAdapters }
+            : {}),
         });
         cachedRouterBasepath = _basename;
         wrapRouterSubscribeWithBlockState(
@@ -194,7 +199,7 @@ export const tanstackRouterPlugin = (
         if (
           typeof window !== 'undefined' &&
           (window as { _SSR_DATA?: unknown })._SSR_DATA !== undefined &&
-          mergedConfig.unstable_reloadOnURLMismatch
+          mergedConfig.unstable_reloadOnURLMismatch === true
         ) {
           const { ssrContext } = context;
           const currentPathname = normalizePathname(window.location.pathname);
@@ -214,7 +219,7 @@ export const tanstackRouterPlugin = (
           }
         }
 
-        context.router = {
+        context['router'] = {
           Link,
           useMatches,
           useLocation,
@@ -231,7 +236,7 @@ export const tanstackRouterPlugin = (
             runtimeContext,
             getClientBasename(runtimeContext),
           );
-          if (router) {
+          if (router !== null) {
             return getTanstackSsrHydrationPromise(router).then(() => undefined);
           }
         }
@@ -253,16 +258,16 @@ export const tanstackRouterPlugin = (
 
           const routeTree = useMemo(() => getRouteTree(), []);
 
-          if (!routeTree) {
-            return App ? <App /> : null;
+          if (routeTree === null) {
+            return App != null ? <App /> : null;
           }
 
           const router = useMemo(
             () => getRouter(runtimeContext, _basename),
             [_basename, routeTree, runtimeContext],
           );
-          if (!router) {
-            return App ? <App /> : null;
+          if (router == null) {
+            return App != null ? <App /> : null;
           }
           const navigation = useMemo(
             () => createTanstackNavigation(router),
@@ -314,7 +319,7 @@ export const tanstackRouterPlugin = (
             });
           }
 
-          return App ? (
+          return App != null ? (
             <App>{HydratableRouterContent}</App>
           ) : (
             HydratableRouterContent

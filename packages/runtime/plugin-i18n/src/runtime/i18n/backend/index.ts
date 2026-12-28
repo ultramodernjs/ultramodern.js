@@ -15,7 +15,7 @@ function hasSdkFunction(
 ): boolean {
   return (
     typeof userInitOptions?.backend?.sdk === 'function' ||
-    (!!backend?.enabled && !!backend?.sdk && typeof backend.sdk === 'function')
+    (backend?.enabled === true && typeof backend.sdk === 'function')
   );
 }
 
@@ -29,9 +29,9 @@ function hasLoadPath(
   userInitOptions?: I18nInitOptions,
 ): { hasPath: boolean; isExplicit: boolean } {
   const userLoadPath = userInitOptions?.backend?.loadPath ?? backend?.loadPath;
-  const isExplicit: boolean = !!userLoadPath && userLoadPath !== '';
+  const isExplicit: boolean = userLoadPath !== undefined && userLoadPath !== '';
   const hasPath =
-    isExplicit || (!!backend?.enabled && userLoadPath === undefined);
+    isExplicit || (backend?.enabled === true && userLoadPath === undefined);
 
   return { hasPath, isExplicit };
 }
@@ -41,7 +41,11 @@ function ensureDefaultLoadPath(
   backend?: BaseBackendOptions,
   isExplicitLoadPath = false,
 ): void {
-  if (backend?.enabled && !isExplicitLoadPath && !merged.loadPath) {
+  if (
+    backend?.enabled === true &&
+    !isExplicitLoadPath &&
+    (merged.loadPath == null || merged.loadPath === '')
+  ) {
     merged.loadPath = DEFAULT_I18NEXT_BACKEND_OPTIONS.loadPath;
     merged.addPath = DEFAULT_I18NEXT_BACKEND_OPTIONS.addPath;
   }
@@ -55,7 +59,9 @@ function getFinalLoadPath(
   return (
     mergedOptions?.loadPath ||
     userInitOptions?.backend?.loadPath ||
-    (backend?.enabled ? DEFAULT_I18NEXT_BACKEND_OPTIONS.loadPath : undefined)
+    (backend?.enabled === true
+      ? DEFAULT_I18NEXT_BACKEND_OPTIONS.loadPath
+      : undefined)
   );
 }
 
@@ -67,9 +73,7 @@ function getFinalSdk(
   return (
     mergedOptions?.sdk ||
     userInitOptions?.backend?.sdk ||
-    (backend?.sdk && typeof backend.sdk === 'function'
-      ? backend.sdk
-      : undefined)
+    (typeof backend?.sdk === 'function' ? backend.sdk : undefined)
   );
 }
 
@@ -96,7 +100,7 @@ function buildChainedBackendConfig(
 
   const chainedBackendOptions = [
     {
-      loadPath: finalLoadPath,
+      ...(finalLoadPath === undefined ? {} : { loadPath: finalLoadPath }),
       addPath:
         mergedOptions?.addPath || DEFAULT_I18NEXT_BACKEND_OPTIONS.addPath,
     },
@@ -107,7 +111,7 @@ function buildChainedBackendConfig(
 
   return {
     ...mergedOptions,
-    loadPath: finalLoadPath,
+    ...(finalLoadPath === undefined ? {} : { loadPath: finalLoadPath }),
     sdk: finalSdk,
     cacheHitMode:
       mergedOptions?.cacheHitMode ||
@@ -130,36 +134,28 @@ function buildSdkOnlyBackendConfig(
     backend as BackendOptions,
     userInitOptions?.backend,
   );
-  return convertBackendOptions(merged) || ({} as BackendOptions);
+  return convertBackendOptions(merged);
 }
 
 function buildHttpFsBackendConfig(
   backend?: BaseBackendOptions,
   userInitOptions?: I18nInitOptions,
 ): BackendOptions | undefined {
-  // If backend.enabled is false and no userInitOptions.backend, return undefined
-  // to avoid registering backend plugin unnecessarily
-  if (!backend?.enabled && !userInitOptions?.backend) {
+  const mergedBackend =
+    backend?.enabled === true
+      ? baseMergeBackendOptions(
+          DEFAULT_I18NEXT_BACKEND_OPTIONS,
+          backend as BackendOptions,
+          userInitOptions?.backend,
+        )
+      : userInitOptions?.backend;
+
+  if (mergedBackend == null) {
     return undefined;
   }
-
-  const mergedBackend = backend?.enabled
-    ? baseMergeBackendOptions(
-        DEFAULT_I18NEXT_BACKEND_OPTIONS,
-        backend as BackendOptions,
-        userInitOptions?.backend,
-      )
-    : userInitOptions?.backend;
-
-  if (mergedBackend) {
-    const { isExplicit } = hasLoadPath(backend, userInitOptions);
-    ensureDefaultLoadPath(mergedBackend, backend, isExplicit);
-  }
-
-  return (
-    convertBackendOptions(mergedBackend as BackendOptions) ||
-    ({} as BackendOptions)
-  );
+  const { isExplicit } = hasLoadPath(backend, userInitOptions);
+  ensureDefaultLoadPath(mergedBackend, backend, isExplicit);
+  return convertBackendOptions(mergedBackend);
 }
 
 export const mergeBackendOptions = (

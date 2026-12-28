@@ -60,7 +60,8 @@ function resolveDocument(session: RequestSession) {
 
 function requestEvent() {
   const event = getRequestEvent();
-  if (!event) throw new Error('Expected the native Solid request event.');
+  if (event === undefined)
+    throw new Error('Expected the native Solid request event.');
   return event;
 }
 
@@ -105,9 +106,9 @@ describe('native Solid application request event', () => {
       initialEvent = event;
       expect(session.state).toBe('matching');
       expect(event.request).toBe(session.request);
-      expect(event.locals.session).toBe(session);
-      expect(event.locals.bindings).toBe(bindings);
-      event.locals.middleware = middleware;
+      expect(event.locals['session']).toBe(session);
+      expect(event.locals['bindings']).toBe(bindings);
+      event.locals['middleware'] = middleware;
       const stub = Object.getOwnPropertyDescriptor(event, 'response')?.value;
       expect(stub).toMatchObject({ committed: false });
       expect(stub.headers).toBeInstanceOf(Headers);
@@ -115,7 +116,7 @@ describe('native Solid application request event', () => {
 
       await Promise.resolve();
       expect(requestEvent()).toBe(event);
-      expect(requestEvent().locals.middleware).toBe(middleware);
+      expect(requestEvent().locals['middleware']).toBe(middleware);
 
       createRoot(dispose => {
         httpStatus(202, 'Accepted');
@@ -136,7 +137,7 @@ describe('native Solid application request event', () => {
       session,
       view: () => {
         expect(requestEvent()).toBe(initialEvent);
-        expect(requestEvent().locals.middleware).toBe(middleware);
+        expect(requestEvent().locals['middleware']).toBe(middleware);
         return ssr('<main>prepared handler</main>');
       },
     });
@@ -175,14 +176,14 @@ describe('native Solid application request event', () => {
     const response = await runApplicationRequest(session, async () => {
       const event = requestEvent();
       const locals = event.locals;
-      locals.middleware = middleware;
+      locals['middleware'] = middleware;
 
       await runApplicationRequest(session, async () => {
         expect(requestEvent()).toBe(event);
         expect(requestEvent().locals).toBe(locals);
         await Promise.resolve();
         expect(requestEvent()).toBe(event);
-        expect(requestEvent().locals.middleware).toBe(middleware);
+        expect(requestEvent().locals['middleware']).toBe(middleware);
       });
 
       expect(requestEvent()).toBe(event);
@@ -192,7 +193,7 @@ describe('native Solid application request event', () => {
         view: () => {
           expect(requestEvent()).toBe(event);
           expect(requestEvent().locals).toBe(locals);
-          expect(requestEvent().locals.middleware).toBe(middleware);
+          expect(requestEvent().locals['middleware']).toBe(middleware);
           return ssr('<main>one native event</main>');
         },
       });
@@ -208,7 +209,7 @@ describe('native Solid application request event', () => {
       const event = requestEvent();
       const locals = event.locals;
       const stub = Object.getOwnPropertyDescriptor(event, 'response')?.value;
-      locals.middleware = { token: privateMarker };
+      locals['middleware'] = { token: privateMarker };
       await Promise.resolve();
       resolveDocument(session);
       const document = renderCSRDocument({ session });
@@ -247,7 +248,7 @@ describe('native Solid application request event', () => {
       };
       const response = await runApplicationRequest(session, async () => {
         initialEvent = requestEvent();
-        initialEvent.locals.middleware = { requestId: name };
+        initialEvent.locals['middleware'] = { requestId: name };
         observe('handler');
         await Promise.resolve();
         observe('handler-after-await');
@@ -418,9 +419,9 @@ describe('native Solid application request event', () => {
         for (const { event } of stream.observations) {
           expect(event).toBe(stream.event);
           expect(event?.request).toBe(session.request);
-          expect(event?.locals.session).toBe(session);
-          expect(event?.locals.bindings).toBe(session.platform.bindings);
-          expect(event?.locals.middleware).toEqual({ requestId: name });
+          expect(event?.locals['session']).toBe(session);
+          expect(event?.locals['bindings']).toBe(session.platform.bindings);
+          expect(event?.locals['middleware']).toEqual({ requestId: name });
         }
       }
       expect(warningSpy).not.toHaveBeenCalled();
@@ -452,7 +453,7 @@ describe('native Solid application request event', () => {
       const callback =
         kind === 'synchronous'
           ? () => {
-              expect(registerCleanup().locals.session).toBe(session);
+              expect(registerCleanup().locals['session']).toBe(session);
               throw error;
             }
           : async () => {
@@ -473,8 +474,8 @@ describe('native Solid application request event', () => {
       expect(cleanup).toHaveBeenCalledTimes(1);
       expect(cleanupEvent).toBe(initialEvent);
       expect(cleanupEvent?.request).toBe(session.request);
-      expect(cleanupEvent?.locals.session).toBe(session);
-      expect(cleanupEvent?.locals.bindings).toBe(session.platform.bindings);
+      expect(cleanupEvent?.locals['session']).toBe(session);
+      expect(cleanupEvent?.locals['bindings']).toBe(session.platform.bindings);
     },
   );
 
@@ -486,7 +487,7 @@ describe('native Solid application request event', () => {
     let initialEvent: ReturnType<typeof getRequestEvent>;
     const response = await runApplicationRequest(first, async () => {
       initialEvent = requestEvent();
-      initialEvent.locals.middleware = { token: privateMarker };
+      initialEvent.locals['middleware'] = { token: privateMarker };
       await Promise.resolve();
       resolveDocument(first);
       return renderApplication({
@@ -512,7 +513,7 @@ describe('native Solid application request event', () => {
         await Promise.resolve();
         await reader.cancel('client disconnected');
         expect(requestEvent()).toBe(event);
-        expect(requestEvent().locals.session).toBe(second);
+        expect(requestEvent().locals['session']).toBe(second);
         resolveDocument(second);
         return renderApplication({
           session: second,
@@ -524,8 +525,10 @@ describe('native Solid application request event', () => {
       expect((await second.completion).state).toBe('completed');
       expect(cleanup).toHaveBeenCalledTimes(1);
       expect(cleanup).toHaveBeenCalledWith(initialEvent);
-      expect(initialEvent?.locals.session).toBe(first);
-      expect(initialEvent?.locals.middleware).toEqual({ token: privateMarker });
+      expect(initialEvent?.locals['session']).toBe(first);
+      expect(initialEvent?.locals['middleware']).toEqual({
+        token: privateMarker,
+      });
     } finally {
       value.resolve('late cancelled value');
       if (first.state !== 'aborted') first.abort('test finished');
@@ -549,16 +552,16 @@ describe('native Solid application request event', () => {
       const session = createSession('item', bindings);
       const rejection = runApplicationRequest(session, async () => {
         const event = requestEvent();
-        event.locals.authenticatedRequest = new Request(
+        event.locals['authenticatedRequest'] = new Request(
           'https://internal.test/',
           {
             headers: { authorization: privateMarker },
           },
         );
-        event.locals.authenticationHeaders = new Headers({
+        event.locals['authenticationHeaders'] = new Headers({
           authorization: privateMarker,
         });
-        event.locals.privateRoot = Object.defineProperty(
+        event.locals['privateRoot'] = Object.defineProperty(
           { nestedAlias: { authorization: privateMarker } },
           'authorization',
           {
@@ -579,12 +582,12 @@ describe('native Solid application request event', () => {
         await Promise.resolve();
         expect(requestEvent()).toBe(event);
         const privateValues = {
-          Request: event.locals.authenticatedRequest,
-          Headers: event.locals.authenticationHeaders,
-          session: event.locals.session,
-          bindings: event.locals.bindings,
-          'getter-bearing object': event.locals.privateRoot,
-          'nested plain alias': event.locals.privateRoot.nestedAlias,
+          Request: event.locals['authenticatedRequest'],
+          Headers: event.locals['authenticationHeaders'],
+          session: event.locals['session'],
+          bindings: event.locals['bindings'],
+          'getter-bearing object': event.locals['privateRoot'],
+          'nested plain alias': event.locals['privateRoot'].nestedAlias,
           'locals bag': event.locals,
         };
         const routeTree = createFileSystemRouteTree(

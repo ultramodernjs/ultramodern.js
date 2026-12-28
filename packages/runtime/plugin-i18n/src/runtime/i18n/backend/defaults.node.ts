@@ -41,10 +41,7 @@ export const DEFAULT_I18NEXT_BACKEND_OPTIONS = {
   },
 };
 
-function convertPath(path: string | undefined): string | undefined {
-  if (!path) {
-    return path;
-  }
+function convertPath(path: string): string {
   // If it's an absolute path (starts with /), convert to relative path
   if (path.startsWith('/')) {
     return `.${path}`;
@@ -67,7 +64,9 @@ function shouldUseServerPath(
   currentPath: string | undefined,
   detectedPath: string | undefined,
 ): boolean {
-  return !detectedPath || currentPath === detectedPath;
+  return (
+    detectedPath == null || detectedPath === '' || currentPath === detectedPath
+  );
 }
 
 function getResourceBasePath(resourcePath: string): string {
@@ -91,39 +90,52 @@ function getServerPath(
   fallbackPath: string | undefined,
 ): string | undefined {
   const candidates = Array.from(
-    new Set([...(pathCandidates || []), fallbackPath].filter(Boolean)),
-  ) as string[];
+    new Set(
+      [...(pathCandidates ?? []), fallbackPath].filter(
+        (path): path is string => path !== undefined && path !== '',
+      ),
+    ),
+  );
 
-  return candidates.find(pathExists) || candidates[0];
+  return candidates.find(pathExists) ?? candidates[0];
 }
 
 export function convertBackendOptions<T extends InternalBackendPathOptions>(
   options: T,
 ): T {
-  if (!options) {
-    return options;
-  }
   const converted = { ...options };
   if (
-    (converted.serverLoadPath || converted.serverLoadPaths) &&
+    ((converted.serverLoadPath ?? '') !== '' ||
+      converted.serverLoadPaths !== undefined) &&
     shouldUseServerPath(converted.loadPath, converted._detectedLoadPath)
   ) {
-    converted.loadPath = getServerPath(
+    const serverPath = getServerPath(
       converted.serverLoadPaths,
       converted.serverLoadPath,
     );
-  } else if (converted.loadPath) {
+    if (serverPath === undefined) {
+      delete converted.loadPath;
+    } else {
+      converted.loadPath = serverPath;
+    }
+  } else if (converted.loadPath != null && converted.loadPath !== '') {
     converted.loadPath = convertPath(converted.loadPath);
   }
   if (
-    (converted.serverAddPath || converted.serverAddPaths) &&
+    ((converted.serverAddPath ?? '') !== '' ||
+      converted.serverAddPaths !== undefined) &&
     shouldUseServerPath(converted.addPath, converted._detectedAddPath)
   ) {
-    converted.addPath = getServerPath(
+    const serverPath = getServerPath(
       converted.serverAddPaths,
       converted.serverAddPath,
     );
-  } else if (converted.addPath) {
+    if (serverPath === undefined) {
+      delete converted.addPath;
+    } else {
+      converted.addPath = serverPath;
+    }
+  } else if (converted.addPath != null && converted.addPath !== '') {
     converted.addPath = convertPath(converted.addPath);
   }
   delete converted.serverLoadPath;

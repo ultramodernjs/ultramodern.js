@@ -1,11 +1,19 @@
 import type { AppTools, CliPlugin } from '@modern-js/app-tools';
-import { createAsyncHook, createPluginManager } from '@modern-js/plugin';
+import {
+  type CLIPluginAPI,
+  createAsyncHook,
+  createPluginManager,
+} from '@modern-js/plugin';
 import {
   createContext,
   initAppContext,
   initPluginAPI,
 } from '@modern-js/plugin/cli';
-import type { NestedRouteForCli } from '@modern-js/types';
+import type {
+  NestedRouteForCli,
+  PageRoute,
+  RouteLegacy,
+} from '@modern-js/types';
 import { describe, expect, test } from '@rstest/core';
 import { type I18nPluginOptions, i18nPlugin } from '../src/cli';
 
@@ -28,23 +36,23 @@ const createRoute = (
   path,
   type: 'nested',
   origin: 'file-system',
-  routeType: children ? 'layout' : 'page',
+  routeType: children !== undefined ? 'layout' : 'page',
   _component: `${path}.tsx`,
-  children,
+  ...(children === undefined ? {} : { children }),
 });
 
 async function createNativeOnlyHarness(options: I18nPluginOptions = {}) {
-  const manager = createPluginManager();
+  const manager = createPluginManager<CLIPluginAPI<AppTools>>();
   const routeHost: CliPlugin<AppTools> = {
     name: 'test-route-host',
-    registryHooks: { modifyFileSystemRoutes: createAsyncHook<any>() },
+    registryHooks: { modifyFileSystemRoutes: createAsyncHook() },
     setup() {
       // Only supplies the hook registry the app-tools router owns.
     },
   };
 
   manager.addPlugins([i18nPlugin(options), routeHost]);
-  const plugins = manager.getPlugins() as CliPlugin<AppTools>[];
+  const plugins = manager.getPlugins();
   const context = await createContext<AppTools>({
     appContext: initAppContext({
       packageName: 'plugin-i18n-native-only-test',
@@ -64,7 +72,30 @@ async function createNativeOnlyHarness(options: I18nPluginOptions = {}) {
   return api.getHooks().modifyFileSystemRoutes.call;
 }
 
-const entrypoint = { entryName: 'main' } as any;
+const entrypoint = {
+  entryName: 'main',
+  entry: 'src/index.tsx',
+  isMainEntry: true,
+};
+const tanstackEntry = {
+  ...entrypoint,
+  __modernRoutesOwner: '@modern-js/plugin-tanstack',
+};
+function nestedChildren({
+  routes,
+}: {
+  routes: (NestedRouteForCli | PageRoute | RouteLegacy)[];
+}) {
+  const [root] = routes;
+  if (
+    root === undefined ||
+    !('type' in root) ||
+    root.type !== 'nested' ||
+    root.children === undefined
+  )
+    throw new Error('Expected nested locale routes');
+  return root.children;
+}
 
 const localisedUrls = {
   '/about': { en: '/about', cs: '/o-nas' },
@@ -91,9 +122,7 @@ describe('native localised route generation', () => {
       ],
     });
 
-    const paths = result.routes[0].children?.map(
-      (route: NestedRouteForCli) => route.path,
-    );
+    const paths = nestedChildren(result).map(route => route.path);
     expect(paths).toContain('about');
     expect(paths).toContain('o-nas');
     expect(paths).toContain('products/:slug');
@@ -109,10 +138,7 @@ describe('native localised route generation', () => {
       },
     });
     const result = await modifyRoutes({
-      entrypoint: {
-        ...entrypoint,
-        __modernRoutesOwner: '@modern-js/plugin-tanstack',
-      },
+      entrypoint: tanstackEntry,
       routes: [
         createRoute(':lang', [
           createRoute('about'),
@@ -120,7 +146,7 @@ describe('native localised route generation', () => {
         ]),
       ],
     });
-    expect(result.routes[0].children).toMatchObject([
+    expect(nestedChildren(result)).toMatchObject([
       {
         id: 'about',
         path: 'about',
@@ -138,7 +164,7 @@ describe('native localised route generation', () => {
         },
       },
     ]);
-    expect(result.routes[0].children).toHaveLength(2);
+    expect(nestedChildren(result)).toHaveLength(2);
   });
 
   test('leaves routes untouched when no map is declared', async () => {
@@ -152,9 +178,7 @@ describe('native localised route generation', () => {
     const input = [createRoute(':lang', [createRoute('about')])];
     const result = await modifyRoutes({ entrypoint, routes: input });
 
-    expect(
-      result.routes[0].children?.map((r: NestedRouteForCli) => r.path),
-    ).toEqual(['about']);
+    expect(nestedChildren(result).map(r => r.path)).toEqual(['about']);
   });
 
   test('leaves routes untouched without localePathRedirect', async () => {
@@ -168,9 +192,7 @@ describe('native localised route generation', () => {
     const input = [createRoute(':lang', [createRoute('about')])];
     const result = await modifyRoutes({ entrypoint, routes: input });
 
-    expect(
-      result.routes[0].children?.map((r: NestedRouteForCli) => r.path),
-    ).toEqual(['about']);
+    expect(nestedChildren(result).map(r => r.path)).toEqual(['about']);
   });
 
   test('resolves the map from a per-entry locale detection override', async () => {
@@ -193,8 +215,6 @@ describe('native localised route generation', () => {
       routes: [createRoute(':lang', [createRoute('about')])],
     });
 
-    expect(
-      result.routes[0].children?.map((r: NestedRouteForCli) => r.path),
-    ).toContain('o-nas');
+    expect(nestedChildren(result).map(r => r.path)).toContain('o-nas');
   });
 });

@@ -9,7 +9,6 @@ import {
   useMatch,
   useRouter,
 } from '@octanejs/tanstack-router';
-import type { HistoryLocation } from '@tanstack/history';
 import { createSubSlot, useCallback, useLayoutEffect, useRef } from 'octane';
 import { assertOctaneIdentity } from './bootstrap';
 import { resolveRouteData } from './routes';
@@ -47,7 +46,11 @@ export {
 /** Read the identity selected by this application's framework composition. */
 export function useApplicationIdentity(): Readonly<RendererIdentity> {
   const identity = useRouter().options.context?.ultramodern?.rendererIdentity;
-  if (!identity || typeof identity !== 'object' || Array.isArray(identity)) {
+  if (
+    identity === null ||
+    typeof identity !== 'object' ||
+    Array.isArray(identity)
+  ) {
     throw new Error(
       'The Octane application router is missing its renderer identity',
     );
@@ -103,7 +106,7 @@ export interface OctaneRouteActionOptions {
 /** Native useActionState owns submission state and the HTML form action. */
 export function createOctaneRouteAction(input: OctaneRouteActionOptions) {
   const data = createDataClient(input.routeId, input.identity, {
-    fetch: input.fetch,
+    ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
   });
   return async (
     _previous: PublicDataOutcome | undefined,
@@ -118,7 +121,7 @@ export function createOctaneRouteAction(input: OctaneRouteActionOptions) {
     const request = new Request(new URL(target, origin), {
       method: input.method ?? 'POST',
       body: formData,
-      signal: input.signal,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     const outcome = await data.action({ request });
     await outcome.completion;
@@ -132,7 +135,11 @@ export function createOctaneRouteAction(input: OctaneRouteActionOptions) {
         }),
       );
       // Native navigation chooses document loading from the normalized href.
-      await input.router.navigate({ href: resolved.options.href });
+      await input.router.navigate(
+        resolved.options.href === undefined
+          ? {}
+          : { href: resolved.options.href },
+      );
     } else if (
       (outcome.kind === 'error' || outcome.kind === 'not-found') &&
       outcome.thrown
@@ -191,10 +198,10 @@ export function useOctaneRouteAction(...args: unknown[]) {
         router,
         routeId,
         identity,
-        url,
-        method,
-        fetch,
-        signal: owner.current?.signal,
+        ...(url === undefined ? {} : { url }),
+        ...(method === undefined ? {} : { method }),
+        ...(fetch === undefined ? {} : { fetch }),
+        ...(owner.current === null ? {} : { signal: owner.current.signal }),
       })(previous, formData),
     // The identity is read from the router, so the router stands for it.
     [router, routeId, url, method, fetch],

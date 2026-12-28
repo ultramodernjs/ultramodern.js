@@ -7,6 +7,7 @@ import {
 } from '@modern-js/runtime-utils/router';
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import React, { act } from 'react';
+import { RenderLevel } from '../../src/core/constants';
 import { InternalRuntimeContext } from '../../src/core/context';
 import { Link, NavLink } from '../../src/router';
 
@@ -15,17 +16,18 @@ declare global {
     | ((chunkId: string) => Promise<void>)
     | undefined;
   var __webpack_public_path_test__: string | undefined;
-  var _SSR_DATA: unknown;
 }
 
 let mockRoutes: RouteObject[] = [];
-let mockRouteManifest = {
-  routeAssets: {} as Record<string, { chunkIds: string[]; assets: string[] }>,
+let mockRouteManifest: ReturnType<typeof createRouteAssets> = {
+  routeAssets: {},
 };
-const mockRuntimeContext = {
-  linkPrefetchPolicy: undefined as
-    | ReturnType<typeof createRouterPrefetchPolicy>
-    | undefined,
+const mockRuntimeContext: {
+  linkPrefetchPolicy: ReturnType<typeof createRouterPrefetchPolicy> | undefined;
+  routes: RouteObject[];
+  routeManifest: typeof mockRouteManifest;
+} = {
+  linkPrefetchPolicy: undefined,
   get routes() {
     return mockRoutes;
   },
@@ -34,12 +36,16 @@ const mockRuntimeContext = {
   },
 };
 
+type IntersectionCallback = (
+  entries: Pick<IntersectionObserverEntry, 'isIntersecting'>[],
+) => void;
+
 class MockIntersectionObserver {
   static instances: MockIntersectionObserver[] = [];
 
-  private callback: IntersectionObserverCallback;
+  private callback: IntersectionCallback;
 
-  constructor(callback: IntersectionObserverCallback) {
+  constructor(callback: IntersectionCallback) {
     this.callback = callback;
     MockIntersectionObserver.instances.push(this);
   }
@@ -50,21 +56,14 @@ class MockIntersectionObserver {
   takeRecords = () => [];
 
   trigger(isIntersecting = true) {
-    this.callback(
-      [
-        {
-          isIntersecting,
-        } as IntersectionObserverEntry,
-      ],
-      this as unknown as IntersectionObserver,
-    );
+    this.callback([{ isIntersecting }]);
   }
 }
 
 rstest.mock('react', () => {
-  const originalModule = rstest.requireActual('react');
+  const originalModule = rstest.requireActual<typeof React>('react');
   const originContext = originalModule.useContext;
-  const mockedUseContext = (context: unknown) => {
+  const mockedUseContext = (context: React.Context<unknown>) => {
     if (context === InternalRuntimeContext) {
       return mockRuntimeContext;
     }
@@ -86,7 +85,7 @@ const createRouteAssets = (routes: RouteObject[]) => {
     {};
 
   for (const route of routes) {
-    if (route.id) {
+    if (route.id !== undefined && route.id !== '') {
       routeAssets[route.id] = {
         chunkIds: [route.id],
         assets: [route.id],
@@ -107,12 +106,8 @@ const setRoutes = (routes: RouteObject[]) => {
 const renderRouter = (routes: RouteObject[]) => {
   setRoutes(routes);
 
-  let router;
-  act(() => {
-    router = createMemoryRouter(routes);
-  });
-
-  return render(<RouterProvider router={router as any} />);
+  const router = createMemoryRouter(routes);
+  return render(<RouterProvider router={router} />);
 };
 
 const createTargetRoute = (
@@ -121,7 +116,7 @@ const createTargetRoute = (
 ): RouteObject => ({
   id,
   path: id,
-  loader: ({ request }: LoaderFunctionArgs) => null,
+  loader: (_args: LoaderFunctionArgs) => null,
   element: <h1>{id}</h1>,
   ...options,
 });
@@ -140,8 +135,31 @@ const setConnection = (connection: unknown) => {
 };
 
 describe('prefetch', () => {
-  const intentEvents = ['focus', 'mouseEnter', 'touchStart'] as const;
+  const intentEvents: Array<'focus' | 'mouseEnter' | 'touchStart'> = [
+    'focus',
+    'mouseEnter',
+    'touchStart',
+  ];
+  const preserve = (target: object, key: string) => {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key);
+    return () => {
+      if (descriptor === undefined) {
+        Reflect.deleteProperty(target, key);
+      } else {
+        Object.defineProperty(target, key, descriptor);
+      }
+      expect(Object.getOwnPropertyDescriptor(target, key)).toEqual(descriptor);
+    };
+  };
+  let restore: Array<() => void>;
   beforeEach(() => {
+    restore = [
+      preserve(window, '_SSR_DATA'),
+      preserve(global, '__webpack_chunk_load_test__'),
+      preserve(global, '__webpack_public_path_test__'),
+      preserve(global, 'IntersectionObserver'),
+      preserve(navigator, 'connection'),
+    ];
     mockRuntimeContext.linkPrefetchPolicy = createRouterPrefetchPolicy();
     rstest.useFakeTimers();
     rstest.resetModules();
@@ -155,19 +173,20 @@ describe('prefetch', () => {
     setConnection(undefined);
     global.__webpack_chunk_load_test__ = rstest.fn(() => Promise.resolve());
     global.__webpack_public_path_test__ = '';
-    global._SSR_DATA = {};
+    window._SSR_DATA = {
+      renderLevel: RenderLevel.SERVER_RENDER,
+      mode: 'string',
+    };
   });
 
   afterEach(() => {
     removePrefetchLinks();
-    setConnection(undefined);
-    delete global.__webpack_public_path_test__;
-    delete (global as { IntersectionObserver?: unknown }).IntersectionObserver;
+    for (const reset of restore) reset();
     rstest.useRealTimers();
   });
 
   intentEvents.forEach(event => {
-    test(`support intent on ${event}`, async () => {
+    test(`support intent on ${event}`, () => {
       const id = `intent-${event}`;
       const routes = [
         {
@@ -186,7 +205,9 @@ describe('prefetch', () => {
 
       const { container, unmount } = renderRouter(routes);
 
-      fireEvent[event](container.firstChild!);
+      const anchor = container.querySelector('a');
+      if (anchor === null) throw new Error('Missing intent link');
+      fireEvent[event](anchor);
 
       act(() => {
         rstest.runAllTimers();
@@ -204,7 +225,7 @@ describe('prefetch', () => {
     });
   });
 
-  test('loads code by default and loader data once the link is hovered', async () => {
+  test('loads code by default and loader data once the link is hovered', () => {
     const id = 'default-link';
     const routes = [
       {
@@ -236,6 +257,30 @@ describe('prefetch', () => {
     unmount();
   });
 
+  test.each(['client-only', 'client-loader'])(
+    'warms only code for %s',
+    scenario => {
+      if (scenario === 'client-only') delete window._SSR_DATA;
+      const { unmount } = renderRouter([
+        {
+          id: 'root',
+          path: '/',
+          element: <Link to={scenario} prefetch="render" />,
+        },
+        createTargetRoute(
+          scenario,
+          scenario === 'client-loader' ? { loader: () => null } : {},
+        ),
+      ]);
+      act(() => rstest.runAllTimers());
+      expect(global.__webpack_chunk_load_test__).toHaveBeenCalledWith(scenario);
+      expect(
+        document.head.querySelector('link[rel="prefetch"][as="fetch"]'),
+      ).toBeNull();
+      unmount();
+    },
+  );
+
   test('prefetches loader data with the query of the link', async () => {
     const id = 'with-query';
     const routes = [
@@ -266,10 +311,8 @@ describe('prefetch', () => {
 
   test('keeps data prefetch working without webpack runtime globals', async () => {
     const id = 'missing-chunk-loader';
-    delete (global as { __webpack_chunk_load_test__?: unknown })
-      .__webpack_chunk_load_test__;
-    delete (global as { __webpack_public_path_test__?: unknown })
-      .__webpack_public_path_test__;
+    Reflect.deleteProperty(global, '__webpack_chunk_load_test__');
+    Reflect.deleteProperty(global, '__webpack_public_path_test__');
     const routes = [
       {
         id: `root-${id}`,
@@ -429,7 +472,9 @@ describe('prefetch', () => {
     expect(MockIntersectionObserver.instances).toHaveLength(1);
 
     act(() => {
-      MockIntersectionObserver.instances[0].trigger();
+      const [observer] = MockIntersectionObserver.instances;
+      if (observer === undefined) throw new Error('Missing viewport observer');
+      observer.trigger();
     });
     rstest.useRealTimers();
 
@@ -468,7 +513,7 @@ describe('prefetch', () => {
     unmount();
   });
 
-  test('skips warmup for external absolute URLs', async () => {
+  test('skips warmup for external absolute URLs', () => {
     const id = 'external-link';
     const routes = [
       {
@@ -491,7 +536,7 @@ describe('prefetch', () => {
     unmount();
   });
 
-  test('skips warmup when Save-Data is enabled', async () => {
+  test('skips warmup when Save-Data is enabled', () => {
     const id = 'save-data';
     setConnection({
       saveData: true,
@@ -516,7 +561,7 @@ describe('prefetch', () => {
     unmount();
   });
 
-  test('skips warmup on slow effective connection types', async () => {
+  test('skips warmup on slow effective connection types', () => {
     const id = 'slow-network';
     setConnection({
       effectiveType: '2g',
@@ -625,7 +670,7 @@ describe('prefetch', () => {
     });
     unmount();
   });
-  test('keeps the native no-policy default and supports explicit native render prefetch', async () => {
+  test('keeps the native no-policy default and supports explicit native render prefetch', () => {
     mockRuntimeContext.linkPrefetchPolicy = undefined;
     const id = 'native-default';
     const initial = renderRouter([
@@ -673,7 +718,8 @@ describe('prefetch', () => {
       createTargetRoute(id),
     ]);
     expect(ref.current).toBe(view.container.querySelector('a'));
-    fireEvent.mouseEnter(ref.current!);
+    if (ref.current === null) throw new Error('Missing anchor ref');
+    fireEvent.mouseEnter(ref.current);
     act(() => rstest.runAllTimers());
     expect(global.__webpack_chunk_load_test__).not.toHaveBeenCalled();
     view.unmount();
@@ -694,7 +740,7 @@ describe('prefetch', () => {
       },
       createTargetRoute(id),
     ]);
-    const anchor = view.container.querySelector('a')!;
+    const anchor = view.getByRole('link', { name: 'Navigate' });
     fireEvent.click(anchor, { ctrlKey: true });
     expect(view.container.textContent).toBe('Navigate');
     await act(async () => {

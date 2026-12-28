@@ -18,11 +18,5 @@ export class HttpBackendWithSave extends Backend {
 export const useI18nextBackend = (
   i18nInstance: I18nRuntimeInstance,
   backend?: ExtendedBackendOptions,
-) => {
-  return useI18nextBackendCommon(
-    i18nInstance,
-    HttpBackendWithSave,
-    Backend,
-    backend,
-  );
-};
+) =>
+  useI18nextBackendCommon(i18nInstance, HttpBackendWithSave, Backend, backend);

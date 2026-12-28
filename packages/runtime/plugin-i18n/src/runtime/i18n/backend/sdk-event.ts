@@ -16,7 +16,7 @@ export function createI18nSdkBackendId(): string {
 }
 
 export function setI18nSdkBackendId(target: unknown, backendId: string): void {
-  if (!target || typeof target !== 'object') {
+  if (target == null || typeof target !== 'object') {
     return;
   }
 
@@ -29,7 +29,7 @@ export function setI18nSdkBackendId(target: unknown, backendId: string): void {
 }
 
 export function getI18nSdkBackendId(target: unknown): string | undefined {
-  if (!target || typeof target !== 'object') {
+  if (target == null || typeof target !== 'object') {
     return undefined;
   }
 

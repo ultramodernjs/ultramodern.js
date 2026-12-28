@@ -1,5 +1,9 @@
 import type { AppTools, CliPlugin } from '@modern-js/app-tools';
-import { createAsyncHook, createPluginManager } from '@modern-js/plugin';
+import {
+  type CLIPluginAPI,
+  createAsyncHook,
+  createPluginManager,
+} from '@modern-js/plugin';
 import {
   createContext,
   initAppContext,
@@ -9,7 +13,11 @@ import {
   type I18nPluginOptions as NativeCliOptions,
   i18nPlugin as nativeI18nPlugin,
 } from '@modern-js/plugin-i18n/cli';
-import type { NestedRouteForCli } from '@modern-js/types';
+import type {
+  NestedRouteForCli,
+  PageRoute,
+  RouteLegacy,
+} from '@modern-js/types';
 import { describe, expect, test } from '@rstest/core';
 import { ultramodernI18nIntegrationPlugin } from '../src/cli';
 import type { IntegratedLocaleDetectionOptions } from '../src/options';
@@ -26,18 +34,38 @@ const createRoute = (
   path,
   type: 'nested',
   origin: 'file-system',
-  routeType: children ? 'layout' : 'page',
+  routeType: children !== undefined ? 'layout' : 'page',
   _component: `${path}.tsx`,
-  children,
+  ...(children === undefined ? {} : { children }),
 });
 
+const entrypoint = {
+  entryName: 'main',
+  entry: 'src/index.tsx',
+  isMainEntry: true,
+};
+function nestedChildren([root]: (
+  | NestedRouteForCli
+  | PageRoute
+  | RouteLegacy
+)[]) {
+  if (
+    root === undefined ||
+    !('type' in root) ||
+    root.type !== 'nested' ||
+    root.children === undefined
+  )
+    throw new Error('Expected nested locale routes');
+  return root.children;
+}
+
 async function createCliHarness(options: I18nPluginOptions = {}) {
-  const manager = createPluginManager();
+  const manager = createPluginManager<CLIPluginAPI<AppTools>>();
   const emitted: unknown[][] = [];
   let routeCalls = 0;
   const routeHost: CliPlugin<AppTools> = {
     name: 'test-route-host',
-    registryHooks: { modifyFileSystemRoutes: createAsyncHook<any>() },
+    registryHooks: { modifyFileSystemRoutes: createAsyncHook() },
     setup(api) {
       api.modifyFileSystemRoutes(args => {
         routeCalls++;
@@ -62,7 +90,7 @@ async function createCliHarness(options: I18nPluginOptions = {}) {
     routeHost,
     observer,
   ]);
-  const plugins = manager.getPlugins() as CliPlugin<AppTools>[];
+  const plugins = manager.getPlugins();
   const context = await createContext<AppTools>({
     appContext: initAppContext({
       packageName: 'i18n-integration-test',
@@ -73,7 +101,25 @@ async function createCliHarness(options: I18nPluginOptions = {}) {
       plugins,
     }),
     config: {},
-    normalizedConfig: {} as any,
+    normalizedConfig: {
+      _raw: {},
+      plugins,
+      resolve: {},
+      server: {},
+      source: {},
+      output: {},
+      experiments: {},
+      bff: {},
+      dev: {},
+      deploy: {},
+      html: {},
+      tools: {},
+      security: {},
+      builderPlugins: [],
+      performance: {},
+      environments: {},
+      splitChunks: {},
+    },
   });
   const api = initPluginAPI<AppTools>({ context, pluginManager: manager });
   for (const plugin of plugins) {
@@ -83,7 +129,7 @@ async function createCliHarness(options: I18nPluginOptions = {}) {
 }
 
 const setupModifyRoutes = async (
-  localeDetection: I18nPluginOptions['localeDetection'],
+  localeDetection: NonNullable<I18nPluginOptions['localeDetection']>,
 ) => {
   const { api } = await createCliHarness({ localeDetection });
   return api.getHooks().modifyFileSystemRoutes.call;
@@ -131,7 +177,7 @@ describe('combined i18n CLI route policy', () => {
     ];
 
     const result = await modifyRoutes({
-      entrypoint: { entryName: 'main' },
+      entrypoint,
       routes,
     });
 
@@ -142,8 +188,8 @@ describe('combined i18n CLI route policy', () => {
     const localisedRoutes = await generateLocalisedRoutes();
     expect(await generateLocalisedRoutes()).toEqual(localisedRoutes);
 
-    const [localeLayout] = localisedRoutes;
-    expect(localeLayout.children?.map(route => route.path)).toEqual([
+    const children = nestedChildren(localisedRoutes);
+    expect(children.map(route => route.path)).toEqual([
       'about',
       'o-nas',
       'ueber-uns',
@@ -154,7 +200,7 @@ describe('combined i18n CLI route policy', () => {
       'dokumenty',
       'dokumente',
     ]);
-    expect(localeLayout.children?.slice(0, 3)).toMatchObject([
+    expect(children.slice(0, 3)).toMatchObject([
       {
         _component: 'about.tsx',
         modernCanonicalPath: '/about',
@@ -171,7 +217,7 @@ describe('combined i18n CLI route policy', () => {
         path: 'ueber-uns',
       },
     ]);
-    for (const productRoute of localeLayout.children?.slice(3, 6) ?? []) {
+    for (const productRoute of children.slice(3, 6)) {
       expect(productRoute).toMatchObject({
         _component: 'products.tsx',
         modernCanonicalPath: '/products',
@@ -199,15 +245,14 @@ describe('combined i18n CLI route policy', () => {
         plugin => plugin.name === '@modern-js/i18n-integration',
       ),
     );
-    const entrypoint = { entryName: 'main' } as any;
+
     const input = [createRoute(':lang', [createRoute('about')])];
     const routeResult = await api
       .getHooks()
       .modifyFileSystemRoutes.call({ entrypoint, routes: input });
-    expect(routeResult.routes[0].children?.map(route => route.path)).toEqual([
-      'about',
-      'o-nas',
-    ]);
+    expect(nestedChildren(routeResult.routes).map(route => route.path)).toEqual(
+      ['about', 'o-nas'],
+    );
     const generated = await api
       .getHooks()
       ._internalRuntimePlugins.call({ entrypoint, plugins: [] });
@@ -239,12 +284,16 @@ describe('combined i18n CLI route policy', () => {
     for (const [entryName, alias] of [
       ['main', 'o-nas'],
       ['admin', 'sprava'],
-    ]) {
+    ] as const) {
       const result = await api.getHooks().modifyFileSystemRoutes.call({
-        entrypoint: { entryName } as any,
+        entrypoint: {
+          entryName,
+          entry: `src/${entryName}.tsx`,
+          isMainEntry: entryName === 'main',
+        },
         routes: [createRoute(':lang', [createRoute('about')])],
       });
-      expect(result.routes[0].children?.map(route => route.path)).toEqual([
+      expect(nestedChildren(result.routes).map(route => route.path)).toEqual([
         'about',
         alias,
       ]);
@@ -256,7 +305,7 @@ describe('combined i18n CLI route policy', () => {
       },
     });
     const runtime = await custom.api.getHooks()._internalRuntimePlugins.call({
-      entrypoint: { entryName: 'main' } as any,
+      entrypoint,
       plugins: [],
     });
     expect(runtime.plugins[0]).toMatchObject({
@@ -265,7 +314,7 @@ describe('combined i18n CLI route policy', () => {
     });
     expect(
       (await custom.api.getHooks()._internalServerPlugins.call({ plugins: [] }))
-        .plugins[0].name,
+        .plugins[0]?.name,
     ).toBe('custom/server');
   });
 
@@ -275,9 +324,6 @@ describe('combined i18n CLI route policy', () => {
       localePathRedirect: true,
     });
     const routes = [createRoute(':lang', [createRoute('about')])];
-    expect(
-      (await modifyRoutes({ entrypoint: { entryName: 'main' } as any, routes }))
-        .routes,
-    ).toBe(routes);
+    expect((await modifyRoutes({ entrypoint, routes })).routes).toBe(routes);
   });
 });

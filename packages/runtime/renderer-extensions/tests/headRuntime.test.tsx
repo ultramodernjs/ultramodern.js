@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   setGlobalInternalRuntimeContext(previousRuntime);
-  setGlobalContext({ enableRsc: previousRsc });
+  setGlobalContext(previousRsc === undefined ? {} : { enableRsc: previousRsc });
 });
 
 // Exercise the unchanged native provider/head entry points through registered
@@ -35,12 +35,16 @@ function wrapRuntimeContextProvider(
   context: ReturnType<typeof getInitialContext>,
 ) {
   const hooks = getGlobalInternalRuntimeContext().hooks;
-  const App = hooks.wrapRoot.call(() => app);
+  const wrapRoot = hooks['wrapRoot'];
+  const extendCollectors = hooks['extendStringSSRCollectors'];
+  if (wrapRoot === undefined || extendCollectors === undefined)
+    throw new Error('Missing head rendering hooks');
+  const App = wrapRoot.call(() => app);
   let root = nativeWrapRuntimeContextProvider(<App />, context);
-  if (getGlobalEnableRsc() && !context.isBrowser) {
+  if (getGlobalEnableRsc() === true && context.isBrowser === false) {
     root = wrapRuntimeComponentResolver(root);
   }
-  const collectors = hooks.extendStringSSRCollectors.call({
+  const collectors = extendCollectors.call({
     chunkSet: { renderLevel: 0, ssrScripts: '', jsChunk: '', cssChunk: '' },
     render: {
       runtimeContext: context,
@@ -59,11 +63,12 @@ describe('registered native runtime/head compatibility', () => {
   it('keeps overlapping requests on their original head contexts after projection', async () => {
     const projectedContexts: object[] = [];
     getGlobalInternalRuntimeContext().pluginAPI?.transformRuntimeContext(
-      (projection: any) => {
+      projection => {
         const internalContext = { ...projection.internalContext };
-        delete internalContext[
-          Symbol.for('@modern-js/runtime:context-extensions')
-        ];
+        Reflect.deleteProperty(
+          internalContext,
+          Symbol.for('@modern-js/runtime:context-extensions'),
+        );
         projectedContexts.push(internalContext);
         return { ...projection, internalContext };
       },
@@ -102,8 +107,7 @@ describe('registered native runtime/head compatibility', () => {
         ),
       ),
     );
-    requests[1].release();
-    requests[0].release();
+    for (const request of requests.toReversed()) request.release();
     await Promise.all(
       streams.map(async stream => {
         await stream.allReady;

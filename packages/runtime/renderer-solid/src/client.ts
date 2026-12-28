@@ -66,8 +66,8 @@ function createApplication(
 
   try {
     const nativeOptions = {
-      renderId: options.renderId,
-      onError: options.onError,
+      ...(options.renderId === undefined ? {} : { renderId: options.renderId }),
+      ...(options.onError === undefined ? {} : { onError: options.onError }),
     };
     // Its federated components load through this application's own host.
     const root = provideFederation(

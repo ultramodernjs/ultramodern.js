@@ -6,60 +6,40 @@ import {
   initRuntimeContext,
 } from '../../runtime/context';
 import type {
-  RuntimePlugin,
+  RuntimeContext,
+  RuntimePluginAPI,
   RuntimePluginExtends,
-} from '../../types/runtime/plugin';
+} from '../../types/runtime';
 import type { RuntimeRunOptions } from './types';
 
-export const createRuntime = <Extends extends RuntimePluginExtends>() => {
-  let initOptions: RuntimeRunOptions;
-  const pluginManager = createPluginManager();
-
-  function init(options: RuntimeRunOptions) {
-    pluginManager.clear();
-    initOptions = options;
-
-    const { plugins: allPlugins, handleSetupResult } = options;
-
-    pluginManager.addPlugins(allPlugins);
-
-    const plugins = pluginManager.getPlugins() as RuntimePlugin<Extends>[];
-
-    const context = createRuntimeContext<Extends>({
-      runtimeContext: initRuntimeContext(),
-      config: initOptions.config,
-      plugins,
-    });
-
-    const pluginAPI = initPluginAPI<Extends>({
-      context,
-      pluginManager,
-      plugins,
-    });
-
-    context.pluginAPI = pluginAPI;
-
-    for (const plugin of plugins) {
-      const setupResult = plugin.setup?.(pluginAPI);
-      if (handleSetupResult) {
-        handleSetupResult(setupResult, pluginAPI);
-      }
-    }
-    return { runtimeContext: context };
+export function run<Extends extends RuntimePluginExtends>({
+  config,
+  plugins: allPlugins,
+  handleSetupResult,
+}: RuntimeRunOptions<Extends>) {
+  const pluginManager = createPluginManager<
+    RuntimePluginAPI<Extends> & Extends['extendApi'],
+    RuntimeContext & Extends['extendContext']
+  >();
+  pluginManager.addPlugins(allPlugins);
+  const plugins = pluginManager.getPlugins();
+  const runtimeContext = createRuntimeContext<Extends>({
+    runtimeContext: initRuntimeContext(),
+    config,
+    plugins,
+  });
+  const pluginAPI = initPluginAPI<Extends>({
+    context: runtimeContext,
+    plugins,
+  });
+  runtimeContext.pluginAPI = pluginAPI;
+  for (const plugin of plugins) {
+    const setupResult = plugin.setup?.(pluginAPI);
+    handleSetupResult?.(setupResult, pluginAPI);
   }
-
-  function run(options: RuntimeRunOptions) {
-    const { runtimeContext } = init(options);
-    const configs = runtimeContext.hooks.config
-      .call()
-      .filter((config): config is NonNullable<typeof config> =>
-        Boolean(config),
-      );
-    runtimeContext.config = merge({}, ...configs, runtimeContext.config || {});
-    return { runtimeContext };
-  }
-
-  return {
-    run,
-  };
-};
+  const configs = runtimeContext.hooks.config
+    .call()
+    .filter((entry): entry is NonNullable<typeof entry> => entry != null);
+  runtimeContext.config = merge({}, ...configs, runtimeContext.config ?? {});
+  return { runtimeContext };
+}

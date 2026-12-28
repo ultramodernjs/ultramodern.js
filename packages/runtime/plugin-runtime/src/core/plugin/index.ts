@@ -1,8 +1,4 @@
-import type {
-  RuntimePlugin as BaseRuntimePlugin,
-  Plugin,
-  RuntimePluginExtends,
-} from '@modern-js/plugin';
+import type { RuntimePluginExtends } from '@modern-js/plugin';
 import type { InternalRuntimeContext } from '@modern-js/plugin/runtime';
 import { runtime } from '@modern-js/plugin/runtime';
 import { setGlobalInternalRuntimeContext } from '@modern-js/runtime/context';
@@ -15,28 +11,22 @@ import type { RuntimeConfig, RuntimeExtends, RuntimePlugin } from './types';
 export type { RuntimePlugin };
 
 export function registerPlugin<Extension extends RuntimePluginExtends = {}>(
-  internalPlugins: (BaseRuntimePlugin<{}> | RuntimePlugin<Extension>)[],
+  internalPlugins: RuntimePlugin<Extension>[],
   runtimeConfig?: RuntimeConfig,
 ): InternalRuntimeContext<RuntimeExtends> {
-  const { plugins = [] } = runtimeConfig || {};
-  const { runtimeContext } = runtime.run({
+  const { plugins = [] } = runtimeConfig ?? {};
+  const { runtimeContext } = runtime.run<RuntimeExtends & Extension>({
     plugins: [
       compatPlugin(),
       requestContextPlugin(),
       ...internalPlugins,
       ...plugins,
-    ] as Plugin[],
-    config: runtimeConfig || {},
+    ],
+    config: runtimeConfig ?? {},
     handleSetupResult,
   });
-  const internalRuntimeContext =
-    runtimeContext as unknown as InternalRuntimeContext<RuntimeExtends>;
-  setGlobalInternalRuntimeContext(
-    internalRuntimeContext as unknown as Parameters<
-      typeof setGlobalInternalRuntimeContext
-    >[0],
-  );
-  return internalRuntimeContext;
+  setGlobalInternalRuntimeContext(runtimeContext);
+  return runtimeContext;
 }
 
 export function mergeConfig(

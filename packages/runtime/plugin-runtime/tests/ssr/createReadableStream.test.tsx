@@ -1,7 +1,10 @@
 import { storage } from '@modern-js/runtime-utils/node';
 import { Readable } from 'stream';
 import { ESCAPED_SHELL_STREAM_END_MARK } from '../../src/common';
-import { setGlobalInternalRuntimeContext } from '../../src/core/context';
+import {
+  getInitialContext,
+  setGlobalInternalRuntimeContext,
+} from '../../src/core/context';
 import { createReadableStreamFromElement } from '../../src/core/server/stream/createReadableStream';
 import { createShellEndMarkSplitter } from '../../src/core/server/stream/shared';
 
@@ -39,10 +42,17 @@ function getChunkings(buffer: Buffer): Buffer[][] {
   return chunkings;
 }
 
+const context = getInitialContext(false);
 const options = {
   runtimeContext: {
+    ...context,
     ssrContext: {
-      request: { pathname: '/', url: 'http://localhost/' },
+      response: context.requestContext.response,
+      request: {
+        ...context.requestContext.request,
+        pathname: '/',
+        url: 'http://localhost/',
+      },
     },
   },
   config: {},
@@ -50,7 +60,7 @@ const options = {
   htmlTemplate: HTML_TEMPLATE,
   entryName: 'main',
   onError: () => {},
-} as any;
+};
 
 /**
  * Streams `chunks` through `createReadableStreamFromElement`. The React output
@@ -71,7 +81,7 @@ async function renderChunks(chunks: Buffer[]) {
         ],
       },
     },
-  } as any);
+  });
 
   const stream = await storage.run(
     { activeDeferreds: new Map(), deferredScriptKeys: new Map() },
@@ -103,11 +113,18 @@ async function recordMarkerSearchLengths(fn: () => Promise<unknown>) {
     }
     return originalIndexOf.call(this, searchString, position);
   };
-  Buffer.prototype.indexOf = function (value, byteOffset, encoding) {
+  Buffer.prototype.indexOf = function (
+    this: Buffer,
+    value: string | number | Uint8Array,
+    ...args:
+      | [number?, number?, BufferEncoding?]
+      | [number, BufferEncoding]
+      | [BufferEncoding]
+  ) {
     if (Buffer.isBuffer(value) && value.equals(markerBytes)) {
       searchLengths.push(this.length);
     }
-    return originalBufferIndexOf.call(this, value, byteOffset, encoding);
+    return Reflect.apply(originalBufferIndexOf, this, [value, ...args]);
   };
   try {
     await fn();
@@ -121,9 +138,9 @@ async function recordMarkerSearchLengths(fn: () => Promise<unknown>) {
 describe('createShellEndMarkSplitter', () => {
   function split(chunks: string[]) {
     const splitAtShellEndMark = createShellEndMarkSplitter();
-    for (let index = 0; index < chunks.length; index++) {
-      const shell = splitAtShellEndMark(chunks[index]);
-      if (shell) {
+    for (const [index, chunk] of chunks.entries()) {
+      const shell = splitAtShellEndMark(chunk);
+      if (shell !== undefined) {
         return {
           beforeMark: shell.beforeMark,
           afterMark: shell.afterMark + chunks.slice(index + 1).join(''),

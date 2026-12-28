@@ -26,16 +26,24 @@ describe('public data codec', () => {
       set: new Set([shared]),
       array,
     };
-    data.self = data;
-    const result = parsePublicData(serializePublicData(data)) as typeof data;
+    data['self'] = data;
+    const result = parsePublicData(serializePublicData(data));
     expect(result).toEqual(data);
+    if (
+      result === null ||
+      typeof result !== 'object' ||
+      !('self' in result) ||
+      !('array' in result) ||
+      !Array.isArray(result.array) ||
+      !('map' in result) ||
+      !(result.map instanceof Map)
+    ) {
+      throw new Error('Expected the decoded cyclic record, array and map');
+    }
     expect(result.self).toBe(result);
-    const decodedArray = result.array as unknown[];
-    expect(decodedArray[0]).toBe(decodedArray[2]);
-    expect(1 in decodedArray).toBe(false);
-    expect((result.map as Map<string, unknown>).get('shared')).toBe(
-      decodedArray[0],
-    );
+    expect(result.array[0]).toBe(result.array[2]);
+    expect(1 in result.array).toBe(false);
+    expect(result.map.get('shared')).toBe(result.array[0]);
   });
 
   it('escapes JSON text so it stays inert inside a script element', () => {
@@ -282,7 +290,9 @@ describe('public data codec', () => {
     value[1] = undefined;
     Object.defineProperty(value, '2', { value: shared });
     value[4] = shared;
-    const result = parsePublicData(serializePublicData(value)) as unknown[];
+    const result = parsePublicData(serializePublicData(value));
+    if (!Array.isArray(result))
+      throw new Error('Expected a decoded sparse array');
     expect(result.length).toBe(5);
     expect(Object.hasOwn(result, '0')).toBe(false);
     expect(Object.hasOwn(result, '1')).toBe(true);

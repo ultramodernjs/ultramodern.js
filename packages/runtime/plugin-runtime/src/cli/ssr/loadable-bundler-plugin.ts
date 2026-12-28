@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off strictBooleanExpressions:off unnecessaryArrowBlock:off
+// @effect-diagnostics nodeBuiltinImport:off unnecessaryArrowBlock:off
 /**
  * The following code is modified based on
  * https://github.com/gregberge/loadable-components
@@ -19,7 +19,7 @@ import path from 'path';
 interface LoadablePluginOptions {
   filename: string;
   path?: string;
-  writeToDisk?: any;
+  writeToDisk?: boolean;
   outputAsset?: boolean;
   chunkLoadingGlobal?: string;
 }
@@ -49,12 +49,15 @@ const normalizeChunkId = (id: string | number | null | undefined) => {
 const normalizeStatsPublicPath = (publicPath: string | undefined) =>
   publicPath === 'auto' || publicPath === 'auto/' ? '/' : publicPath;
 
-const normalizeChunkGroup = (
-  group: Record<string, any>,
-): Record<string, any> => ({
-  ...group,
-  chunks: (group.chunks || []).map(normalizeChunkId),
-});
+const normalizeChunkGroups = (
+  groups: Record<string, { chunks?: (string | number | null)[] }> | undefined,
+) =>
+  Object.fromEntries(
+    Object.entries(groups ?? {}).map(([name, group]) => [
+      name,
+      { ...group, chunks: (group.chunks ?? []).map(normalizeChunkId) },
+    ]),
+  );
 
 class LoadablePlugin {
   opts: LoadablePluginOptions;
@@ -64,30 +67,21 @@ class LoadablePlugin {
   constructor(
     {
       filename = 'loadable-stats.json',
-      path,
-      writeToDisk,
       outputAsset = true,
-      chunkLoadingGlobal,
-    }: LoadablePluginOptions = {
-      filename: 'loadable-stats.json',
-      outputAsset: true,
-    },
+      ...options
+    }: LoadablePluginOptions = { filename: 'loadable-stats.json' },
   ) {
-    this.opts = {
-      filename,
-      path,
-      writeToDisk,
-      outputAsset,
-      chunkLoadingGlobal,
-    };
-
+    this.opts = { filename, outputAsset, ...options };
     this.compiler = null;
   }
 
   apply(compiler: Compiler) {
     this.compiler = compiler;
 
-    if (this.opts.chunkLoadingGlobal) {
+    if (
+      this.opts.chunkLoadingGlobal !== undefined &&
+      this.opts.chunkLoadingGlobal !== ''
+    ) {
       compiler.options.output.chunkLoadingGlobal = this.opts.chunkLoadingGlobal;
     }
 
@@ -99,9 +93,11 @@ class LoadablePlugin {
         stage: Number.POSITIVE_INFINITY,
       },
       () => {
+        const configured = compiler.options.output.chunkLoadingGlobal;
         const chunkLoadingGlobal =
-          compiler.options.output.chunkLoadingGlobal ||
-          DEFAULT_CHUNK_LOADING_GLOBAL;
+          configured === '' || configured === undefined
+            ? DEFAULT_CHUNK_LOADING_GLOBAL
+            : configured;
 
         new compiler.webpack.DefinePlugin({
           __MODERN_CHUNK_LOADING_GLOBAL__: JSON.stringify(chunkLoadingGlobal),
@@ -109,7 +105,7 @@ class LoadablePlugin {
       },
     );
 
-    if (this.opts.outputAsset || this.opts.writeToDisk) {
+    if (this.opts.outputAsset === true || this.opts.writeToDisk === true) {
       compiler.hooks.make.tap(
         LoadablePlugin.name,
         (compilation: Compilation) => {
@@ -120,8 +116,11 @@ class LoadablePlugin {
             },
             () => {
               const asset = this.handleEmit(compilation);
-              if (asset) {
-                compilation.emitAsset(this.opts.filename, asset as any);
+              if (asset !== null) {
+                compilation.emitAsset(
+                  this.opts.filename,
+                  new compiler.webpack.sources.RawSource(asset.source()),
+                );
               }
             },
           );
@@ -131,7 +130,7 @@ class LoadablePlugin {
   }
 
   handleEmit(compilation: Compilation) {
-    const stats = compilation.getStats().toJson({
+    const options = {
       all: false,
       assets: true,
       // rspack not support cachedAssets,
@@ -145,19 +144,10 @@ class LoadablePlugin {
       ids: true,
       outputPath: true,
       publicPath: true,
-    } as any);
-
-    const namedChunkGroups: Record<string, any> = {};
-    for (const [name, group] of Object.entries(
-      (stats as any).namedChunkGroups || {},
-    )) {
-      namedChunkGroups[name] = normalizeChunkGroup(group as any);
-    }
-
-    const entrypoints: Record<string, any> = {};
-    for (const [name, ep] of Object.entries((stats as any).entrypoints || {})) {
-      entrypoints[name] = normalizeChunkGroup(ep as any);
-    }
+    };
+    const stats = compilation.getStats().toJson(options);
+    const namedChunkGroups = normalizeChunkGroups(stats.namedChunkGroups);
+    const entrypoints = normalizeChunkGroups(stats.entrypoints);
 
     const output = {
       ...stats,
@@ -165,20 +155,20 @@ class LoadablePlugin {
       namedChunkGroups,
       entrypoints,
       generator: 'loadable-components',
-      chunks: [...(stats.chunks || [])].map(chunk => {
+      chunks: [...(stats.chunks ?? [])].map(chunk => {
         return {
           id: normalizeChunkId(chunk.id),
-          files: [...(chunk.files || [])],
+          files: [...(chunk.files ?? [])],
         };
       }),
     };
 
     const result = JSON.stringify(output, null, 2);
 
-    if (this.opts.writeToDisk) {
+    if (this.opts.writeToDisk === true) {
       this.writeAssetsFile(result);
     }
-    if (this.opts.outputAsset) {
+    if (this.opts.outputAsset === true) {
       return {
         source() {
           return result;
@@ -194,7 +184,7 @@ class LoadablePlugin {
 
   writeAssetsFile(manifest: string) {
     const outputFolder = this.compiler?.options.output.path;
-    const outputFile = path.resolve(outputFolder || '', this.opts.filename);
+    const outputFile = path.resolve(outputFolder ?? '', this.opts.filename);
 
     fs.outputFileSync(outputFile, manifest);
   }

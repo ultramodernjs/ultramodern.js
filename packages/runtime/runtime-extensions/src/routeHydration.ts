@@ -24,13 +24,14 @@ function getScriptTags(template: string): ScriptTagMatch[] {
   return Array.from(template.matchAll(scriptRegExp)).map(match => ({
     index: match.index ?? 0,
     tag: match[0],
-    src: match[2],
+    src: match[2] ?? '',
   }));
 }
 
 function getAssetBasename(src: string) {
-  const withoutQuery = src.split(/[?#]/)[0];
-  return withoutQuery.split('/').pop() || withoutQuery;
+  const [withoutQuery = ''] = src.split(/[?#]/, 1);
+  const basename = withoutQuery.slice(withoutQuery.lastIndexOf('/') + 1);
+  return basename === '' ? withoutQuery : basename;
 }
 
 function isEntryScript(src: string, entryName: string, asyncEntry: boolean) {
@@ -203,7 +204,9 @@ export function createRouteHydrationScriptTags(
         // `async`: these tags precede HTML that is already on its way, and a slow
         // chunk must not hold it back. Chunks register in any order.
         `<script async src="${escapeHtmlAttribute(asset)}"${
-          nonce ? ` nonce="${escapeHtmlAttribute(nonce)}"` : ''
+          nonce !== undefined && nonce !== ''
+            ? ` nonce="${escapeHtmlAttribute(nonce)}"`
+            : ''
         }></script>`,
     )
     .join(' ');

@@ -190,18 +190,20 @@ describe('request-private data identities', () => {
 
   it('seeds private Map/Set subclass entries with intrinsic iteration', async () => {
     let reads = 0;
-    class PrivateMap extends Map {
-      override get [Symbol.iterator]() {
+    class PrivateMap extends Map<unknown, unknown> {}
+    class PrivateSet extends Set<unknown> {}
+    Object.defineProperty(PrivateMap.prototype, Symbol.iterator, {
+      get() {
         reads++;
         throw new Error('subclass map iterator read');
-      }
-    }
-    class PrivateSet extends Set {
-      override get [Symbol.iterator]() {
+      },
+    });
+    Object.defineProperty(PrivateSet.prototype, Symbol.iterator, {
+      get() {
         reads++;
         throw new Error('subclass set iterator read');
-      }
-    }
+      },
+    });
     const key = { secret: 'subclass-key-private' };
     const value = { secret: 'subclass-value-private' };
     const member = { secret: 'subclass-member-private' };
@@ -244,7 +246,7 @@ describe('request-private data identities', () => {
       requestInput(context),
     );
     expect(authored.critical).toBe(critical);
-    expect(authored.deferred.later).toBe(work.promise);
+    expect(authored.deferred['later']).toBe(work.promise);
     const response = createDataResponse(outcome, identity, expected);
     const wire = response.clone().text();
     const decoded = await readDataResponse(response, expected);

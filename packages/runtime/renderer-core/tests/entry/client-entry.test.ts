@@ -139,10 +139,12 @@ describe('generated native client entry', () => {
       adapter,
     );
     await ready;
-    expect(routers[0].application).toBe(routed);
-    expect(routers[0].options).toMatchObject({ identity, rewrite });
-    expect(Object.isFrozen(routers[0].options.identity)).toBe(true);
-    expect(prepared[0].hydrating).toBe(true);
+    const [router] = routers;
+    if (router === undefined) throw new Error('Router was not created');
+    expect(router.application).toBe(routed);
+    expect(router.options).toMatchObject({ identity, rewrite });
+    expect(Object.isFrozen(router.options.identity)).toBe(true);
+    expect(prepared[0]?.hydrating).toBe(true);
     expect(synced).toEqual([
       expect.objectContaining({ subscribe: expect.any(Function) }),
       { language: 'cs' },
@@ -152,7 +154,7 @@ describe('generated native client entry', () => {
       i18n: { instance: { language: 'cs' }, languages: ['en', 'cs'] },
     });
     // Client loaders run in the browser; server-only data has no loader here.
-    const { loadRoute } = routers[0].options;
+    const { loadRoute } = router.options;
     const input = {
       request: new Request('https://example.test/'),
       routeId: 'page',
@@ -200,7 +202,7 @@ describe('generated native client entry', () => {
         component,
         i18n: { instance, languages: ['en', 'cs'] },
       });
-      expect(views[0].i18n?.instance).toBe(instance);
+      expect(views[0]?.i18n?.instance).toBe(instance);
       expect(routers).toEqual([]);
       expect(prepared).toEqual([]);
       expect(rewrite).not.toHaveBeenCalled();

@@ -80,7 +80,7 @@ function prepareOctaneDocument<Bindings extends object>(
     );
   }
   assertNativeHydrationBuildId(document.nativeHydrationBuildId);
-  const nonce = document.nonce;
+  const { nonce, rootId, lang, assets, inlineData } = document;
   return prepareDocument(
     {
       identity: session.identity,
@@ -89,11 +89,13 @@ function prepareOctaneDocument<Bindings extends object>(
       nativeHydrationBuildId: document.nativeHydrationBuildId,
     },
     {
-      rootId: document.rootId,
-      lang: document.lang,
-      nonce: { script: nonce, style: nonce },
-      assets: document.assets,
-      inlineData: document.inlineData,
+      ...(rootId === undefined ? {} : { rootId }),
+      ...(lang === undefined ? {} : { lang }),
+      ...(nonce === undefined
+        ? {}
+        : { nonce: { script: nonce, style: nonce } }),
+      ...(assets === undefined ? {} : { assets }),
+      ...(inlineData === undefined ? {} : { inlineData }),
     },
   );
 }
@@ -102,17 +104,20 @@ async function resolveDocumentResponse<Bindings extends object>(
   input: OctaneDocumentResponseOptions<Bindings>,
 ): Promise<void> {
   const { session } = input;
-  if (input.responsePolicy && input.resolveResponse) {
+  if (
+    input.responsePolicy !== undefined &&
+    input.resolveResponse !== undefined
+  ) {
     throw new Error('Choose one blocking Octane response policy resolver.');
   }
-  if (input.resolveResponse) {
+  if (input.resolveResponse !== undefined) {
     // A resolver that ignores cancellation must not hold the request.
     session.resolveResponse(
       await untilAborted(input.resolveResponse(session), session.signal),
     );
-  } else if (input.responsePolicy) {
+  } else if (input.responsePolicy !== undefined) {
     session.resolveResponse(input.responsePolicy);
-  } else if (!session.responsePolicy) {
+  } else if (session.responsePolicy === undefined) {
     session.resolveResponse({
       kind: 'document',
       status: 200,
@@ -177,36 +182,41 @@ export async function renderOctaneApplication<Bindings extends object>(
     // Worker SSR and browser activation must own the same provider ranges,
     // even when only the browser needs a Module Federation loader.
     const federation =
-      input.federation || input.workerFederation
+      input.federation !== undefined || input.workerFederation !== undefined
         ? createFederationScope(input.federation, true, document.nonce)
         : undefined;
-    const App = federation
-      ? () =>
-          createElement(FederationRoot, {
-            scope: federation,
-            children:
-              typeof input.App === 'function'
-                ? createElement(input.App, input.props)
-                : input.App,
-          })
-      : input.App;
+    const App =
+      federation !== undefined
+        ? () =>
+            createElement(FederationRoot, {
+              scope: federation,
+              children:
+                typeof input.App === 'function'
+                  ? createElement(input.App, input.props)
+                  : input.App,
+            })
+        : input.App;
     // Native SSR retries the application while lazy boundaries settle. Keep
     // their request-owned context identity stable across those render passes.
-    const workerFederation = input.workerFederation
-      ? {
-          transport: input.workerFederation,
-          locale: input.workerFederationLocale ?? 'default',
-          signal: session.signal,
-        }
-      : undefined;
-    const NativeApp = workerFederation
-      ? () =>
-          createElement(WorkerFederationRoot, {
-            scope: workerFederation,
-            children:
-              typeof App === 'function' ? createElement(App, input.props) : App,
-          })
-      : App;
+    const workerFederation =
+      input.workerFederation !== undefined
+        ? {
+            transport: input.workerFederation,
+            locale: input.workerFederationLocale ?? 'default',
+            signal: session.signal,
+          }
+        : undefined;
+    const NativeApp =
+      workerFederation !== undefined
+        ? () =>
+            createElement(WorkerFederationRoot, {
+              scope: workerFederation,
+              children:
+                typeof App === 'function'
+                  ? createElement(App, input.props)
+                  : App,
+            })
+        : App;
     const nativeStream = await renderToReadableStream(NativeApp, input.props, {
       signal: session.signal,
       ...(document.nonce === undefined ? {} : { nonce: document.nonce }),
@@ -254,7 +264,7 @@ export async function renderOctaneApplication<Bindings extends object>(
     };
     let cancellation: Promise<void> | undefined;
     const cancelNative = (reason: unknown): Promise<void> => {
-      if (cancellation) return cancellation;
+      if (cancellation !== undefined) return cancellation;
       if (released) return Promise.resolve();
       cancellation = reader.cancel(reason).finally(release);
       return cancellation;
@@ -322,11 +332,13 @@ export async function renderOctaneApplication<Bindings extends object>(
       { highWaterMark: 0 },
     );
     return session.respond(
-      input.router
+      input.router !== undefined
         ? transformReadableStreamWithRouter(input.router, body, {
             signal: session.signal,
             rendererSafePoint: 'script-close',
-            timeoutMs: input.routerSerializationTimeoutMs,
+            ...(input.routerSerializationTimeoutMs === undefined
+              ? {}
+              : { timeoutMs: input.routerSerializationTimeoutMs }),
             onAbort: reason => {
               void session.fail(reason);
             },

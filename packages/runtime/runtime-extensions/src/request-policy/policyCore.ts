@@ -87,7 +87,7 @@ export const deleteHeader = (headers: Record<string, any>, header: string) => {
 };
 
 export const toOrigin = (value?: string) => {
-  if (!value) {
+  if (value === undefined || value === '') {
     return undefined;
   }
   try {
@@ -130,7 +130,10 @@ export const buildOperationContext = ({
       ? String(firstHeaderValue(traceparent))
       : undefined);
   const parsedTraceContext =
-    operationContext?.traceId && operationContext?.spanId
+    operationContext?.traceId !== undefined &&
+    operationContext.traceId !== '' &&
+    operationContext.spanId !== undefined &&
+    operationContext.spanId !== ''
       ? {
           traceId: operationContext.traceId,
           spanId: operationContext.spanId,
@@ -142,14 +145,17 @@ export const buildOperationContext = ({
     operationId,
     routePath,
     method: operationMethod,
-    ...(operationContext?.schemaHash
+    ...(operationContext?.schemaHash !== undefined &&
+    operationContext.schemaHash !== ''
       ? { schemaHash: operationContext.schemaHash }
       : {}),
     ...(typeof operationContext?.operationVersion === 'number'
       ? { operationVersion: operationContext.operationVersion }
       : {}),
-    ...(traceparentValue ? { traceparent: traceparentValue } : {}),
-    ...(parsedTraceContext
+    ...(traceparentValue !== undefined && traceparentValue !== ''
+      ? { traceparent: traceparentValue }
+      : {}),
+    ...(parsedTraceContext !== undefined
       ? {
           traceId: parsedTraceContext.traceId,
           spanId: parsedTraceContext.spanId,
@@ -287,7 +293,7 @@ export const resolveConfiguredRequest = <F>(
   fallback: F,
 ): F => {
   const configuredRequest = configuredRequests.get(requestId);
-  if (configuredRequest) {
+  if (configuredRequest !== undefined && Boolean(configuredRequest) === true) {
     return configuredRequest;
   }
 
@@ -327,8 +333,10 @@ export const buildEnvelopeHeaderValue = ({
     | undefined;
 }) => {
   const isCrossOrigin =
-    Boolean(sourceOrigin) &&
-    Boolean(targetOrigin) &&
+    sourceOrigin !== undefined &&
+    sourceOrigin !== '' &&
+    targetOrigin !== undefined &&
+    targetOrigin !== '' &&
     sourceOrigin !== targetOrigin;
   if (isCrossOrigin) {
     const isAllowed =
@@ -355,7 +363,7 @@ export const buildEnvelopeHeaderValue = ({
     timestamp: Date.now(),
     sourceOrigin,
     targetOrigin,
-    ...(traceContext
+    ...(traceContext != null
       ? {
           traceId: traceContext.traceId,
           spanId: traceContext.spanId,
@@ -393,7 +401,8 @@ export const attachOperationContextHeaders = ({
 }) => {
   if (
     typeof readHeader(headers, TRACEPARENT_HEADER) === 'undefined' &&
-    operationContext?.traceparent
+    operationContext?.traceparent !== undefined &&
+    operationContext.traceparent !== ''
   ) {
     writeHeader(headers, TRACEPARENT_HEADER, operationContext.traceparent);
   }

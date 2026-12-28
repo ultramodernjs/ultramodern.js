@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off newPromise:off strictBooleanExpressions:off unnecessaryArrowBlock:off
+// @effect-diagnostics asyncFunction:off newPromise:off unnecessaryArrowBlock:off
 import type { StreamSSRInfo } from '@modern-js/plugin/runtime';
 import {
   getGlobalEnableRsc,
@@ -81,7 +81,7 @@ export const tanstackRouterPlugin = (
       api.onBeforeRender(async (context, interrupt) => {
         const routeConfig = getTanstackRouteConfig(api, userConfig);
         const { mergedConfig } = routeConfig;
-        const enableRsc = getGlobalEnableRsc();
+        const enableRsc = getGlobalEnableRsc() === true;
         const serializationAdapters = enableRsc
           ? (await import('./rsc/server')).getTanstackRscSerializationAdapters()
           : undefined;
@@ -101,11 +101,11 @@ export const tanstackRouterPlugin = (
           getRewrite,
         } = getServerRouteTree({ hooks, routeConfig });
 
-        if (!modifiedRouteObjects.length) {
+        if (modifiedRouteObjects.length === 0) {
           return;
         }
 
-        context.router = { Link };
+        context['router'] = { Link };
 
         const {
           request,
@@ -123,7 +123,7 @@ export const tanstackRouterPlugin = (
           enableRsc && rawRequest.headers.get('x-rsc-tree') === 'true';
 
         const requestContext = createRequestContext(
-          context.ssrContext?.loaderContext,
+          context.ssrContext?.['loaderContext'],
         ) as RequestContext<Record<string, unknown>>;
 
         const controller = new AbortController();
@@ -157,11 +157,13 @@ export const tanstackRouterPlugin = (
           routeTree,
           history,
           basepath: '/',
-          rewrite,
+          ...(rewrite === undefined ? {} : { rewrite }),
           origin: new URL(rawRequest.url).origin,
           ssr: { nonce },
           context: routerContext as never,
-          ...(serializationAdapters ? { serializationAdapters } : {}),
+          ...(serializationAdapters !== undefined
+            ? { serializationAdapters }
+            : {}),
         });
         const serverRouter =
           tanstackRouter as unknown as TanstackRouterWithServerSsr;
@@ -200,12 +202,12 @@ export const tanstackRouterPlugin = (
             await tanstackRouter.load({ sync: true });
           } finally {
             const cost = end();
-            context.ssrContext?.onTiming?.(LOADER_REPORTER_NAME, cost);
+            context.ssrContext?.['onTiming']?.(LOADER_REPORTER_NAME, cost);
           }
 
           rawRequest.signal.throwIfAborted();
           const serverLoadResult = serverRouter._serverResult;
-          if (!serverLoadResult) {
+          if (serverLoadResult === undefined) {
             throw new Error(
               'TanStack Router completed an SSR load without a server result.',
             );
@@ -226,7 +228,10 @@ export const tanstackRouterPlugin = (
           }
 
           const routerErrors = collectRouterErrors(tanstackRouter);
-          if (routerErrors && loaderFailureMode === 'clientRender') {
+          if (
+            routerErrors !== undefined &&
+            loaderFailureMode === 'clientRender'
+          ) {
             (
               context.ssrContext?.response as
                 | { status: (code: number) => void }
@@ -261,14 +266,14 @@ export const tanstackRouterPlugin = (
 
           const hydrationScripts = takeRouterHydrationScripts(
             serverRouter,
-            context.ssrContext?.mode === 'stream',
+            context.ssrContext?.['mode'] === 'stream',
           );
           const matchedRouteIds = getModernRouteIdsFromMatches(serverRouter);
           const routerServerSnapshot: InternalRouterServerSnapshot = {
             framework: 'tanstack',
             basename: _basename,
             statusCode: serverLoadResult.status,
-            errors: routerErrors,
+            ...(routerErrors === undefined ? {} : { errors: routerErrors }),
             matchedRouteIds,
             hydrationScripts,
           };
@@ -293,6 +298,7 @@ export const tanstackRouterPlugin = (
             runtimeContext,
           });
           prepared = true;
+          return undefined;
         } finally {
           if (!prepared) {
             try {
@@ -302,7 +308,7 @@ export const tanstackRouterPlugin = (
         }
       });
 
-      api.extendStreamSSR((info: StreamSSRInfo<TInternalRuntimeContext>) =>
+      api['extendStreamSSR']((info: StreamSSRInfo<TInternalRuntimeContext>) =>
         createTanstackSsrStreamExtender(
           getRouterRuntimeState(info.runtimeContext)?.instance as
             | AnyRouter
@@ -313,11 +319,11 @@ export const tanstackRouterPlugin = (
 
       api.wrapRoot(App => {
         const getRouteApp = () => {
-          if (getGlobalEnableRsc()) {
+          if (getGlobalEnableRsc() === true) {
             return (props => {
               const router = getTanstackRscRouter();
-              if (!router) {
-                return App ? <App {...props} /> : null;
+              if (router == null) {
+                return App != null ? <App {...props} /> : null;
               }
 
               const routerWrapper = wrapTanstackSsrHydrationBoundary(
@@ -325,7 +331,7 @@ export const tanstackRouterPlugin = (
                 true,
               );
 
-              return App ? <App>{routerWrapper}</App> : routerWrapper;
+              return App != null ? <App>{routerWrapper}</App> : routerWrapper;
             }) as React.FC<Record<string, unknown>>;
           }
 
@@ -334,8 +340,8 @@ export const tanstackRouterPlugin = (
               InternalRuntimeContext,
             ) as unknown as TInternalRuntimeContext;
             const router = getRouterRuntimeState(context)?.instance;
-            if (!router) {
-              return App ? <App {...props} /> : null;
+            if (router == null) {
+              return App != null ? <App {...props} /> : null;
             }
 
             const routerWrapper = wrapTanstackSsrHydrationBoundary(
@@ -343,7 +349,7 @@ export const tanstackRouterPlugin = (
               true,
             );
 
-            return App ? <App>{routerWrapper}</App> : routerWrapper;
+            return App != null ? <App>{routerWrapper}</App> : routerWrapper;
           }) as React.FC<Record<string, unknown>>;
         };
 

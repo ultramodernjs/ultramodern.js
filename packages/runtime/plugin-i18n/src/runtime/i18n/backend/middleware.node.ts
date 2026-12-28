@@ -22,7 +22,7 @@ export const resolveFsBackendConstructor = (
   ];
   const Backend = candidates.find(candidate => typeof candidate === 'function');
 
-  if (!Backend) {
+  if (Backend == null) {
     throw new Error(
       'Failed to resolve i18next-fs-backend constructor for the i18n Node backend.',
     );
@@ -52,11 +52,4 @@ export const HttpBackendWithSave = FsBackendWithSave;
 export const useI18nextBackend = (
   i18nInstance: I18nRuntimeInstance,
   backend?: ExtendedBackendOptions,
-) => {
-  return useI18nextBackendCommon(
-    i18nInstance,
-    FsBackendWithSave,
-    Backend,
-    backend,
-  );
-};
+) => useI18nextBackendCommon(i18nInstance, FsBackendWithSave, Backend, backend);

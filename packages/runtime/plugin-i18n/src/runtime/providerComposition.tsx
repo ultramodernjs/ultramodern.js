@@ -93,9 +93,9 @@ export const createI18nRootWrapper =
       const { location } = useI18nRouterAdapter();
 
       useEffect(() => {
-        if (i18nInstance?.language) {
+        if (i18nInstance?.language != null && i18nInstance?.language !== '') {
           const translator = (i18nInstance as any).translator;
-          if (translator) {
+          if (translator != null && typeof translator === 'object') {
             translator.language = i18nInstance.language;
           }
         }
@@ -122,7 +122,7 @@ export const createI18nRootWrapper =
       // of handing out a placeholder that has no translator.
       const contextValue = useMemo(
         () =>
-          i18nInstance
+          i18nInstance != null
             ? createContextValue(
                 lang,
                 i18nInstance,
@@ -148,20 +148,17 @@ export const createI18nRootWrapper =
       const I18nextProvider = getI18nextProvider();
       const i18nextInstanceForProvider = useMemo(
         () =>
-          i18nInstance
+          i18nInstance != null
             ? getI18nextInstanceForProvider(i18nInstance, lang)
             : undefined,
         [i18nInstance, lang],
       );
 
       const children = (props as React.PropsWithChildren).children;
-      let appContent: React.ReactNode = App ? (
-        <App {...props}>{children}</App>
-      ) : (
-        children
-      );
+      let appContent: React.ReactNode =
+        App != null ? <App {...props}>{children}</App> : children;
 
-      if (I18nextProvider && i18nextInstanceForProvider) {
+      if (I18nextProvider != null && i18nextInstanceForProvider != null) {
         appContent = (
           <I18nextProvider i18n={i18nextInstanceForProvider}>
             {appContent}
@@ -181,9 +178,11 @@ export const createI18nRootWrapper =
             setLang={setLang}
           >
             {synchronizeLanguage =>
-              contextValue ? (
+              contextValue != null ? (
                 <ModernI18nProvider
-                  i18nextProvider={I18nextProvider}
+                  {...(I18nextProvider === undefined
+                    ? {}
+                    : { i18nextProvider: I18nextProvider })}
                   value={{ ...contextValue, synchronizeLanguage }}
                 >
                   {appContent}
@@ -197,7 +196,7 @@ export const createI18nRootWrapper =
       );
     };
     const { NavigationProvider } = options;
-    if (!NavigationProvider) {
+    if (NavigationProvider == null) {
       return I18nRoot;
     }
     return function I18nRootWithNavigation(props: Record<string, unknown>) {

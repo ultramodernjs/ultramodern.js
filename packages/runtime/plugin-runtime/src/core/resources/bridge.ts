@@ -8,7 +8,8 @@ import type { StagePayload } from './types';
  */
 export const getBundleId = (): string | undefined => {
   try {
-    return process.env.MODERN_RESOURCE_STAGES_ID || undefined;
+    const id = process.env['MODERN_RESOURCE_STAGES_ID'];
+    return id === '' ? undefined : id;
   } catch {
     return undefined;
   }
@@ -22,12 +23,19 @@ export const getBundleId = (): string | undefined => {
  */
 const push = (payload: StagePayload) => {
   if (typeof window !== 'undefined') {
-    (
-      window as unknown as Record<
-        string,
-        { push: (payload: StagePayload) => void } | undefined
-      >
-    )[RESOURCE_STAGES]?.push(payload);
+    const bundleId = getBundleId();
+    if (bundleId !== undefined) payload.b = bundleId;
+    if (RESOURCE_STAGES in window) {
+      const stages = window[RESOURCE_STAGES];
+      if (
+        typeof stages === 'object' &&
+        stages !== null &&
+        'push' in stages &&
+        typeof stages.push === 'function'
+      ) {
+        stages.push(payload);
+      }
+    }
   }
 };
 
@@ -38,7 +46,6 @@ export const markInteractiveStage = () => {
       'interactive',
       typeof performance !== 'undefined' ? Math.round(performance.now()) : 0,
     ],
-    b: getBundleId(),
   });
 };
 
@@ -47,5 +54,5 @@ export const markInteractiveStage = () => {
  * Client rendered entries pick the stage lists of these routes.
  */
 export const setResourceStageRoutes = (routeIds: string[]) => {
-  push({ q: routeIds, b: getBundleId() });
+  push({ q: routeIds });
 };

@@ -13,11 +13,11 @@ type BrowserDetectorInitOptions = Parameters<LanguageDetector['init']>[1];
 export const useI18nextLanguageDetector = (
   i18nInstance: I18nRuntimeInstance,
 ) => {
-  if (!i18nInstance.isInitialized) {
+  if (i18nInstance.isInitialized !== true) {
     // For wrapper instances, also register on the underlying instance
     if (isI18nWrapperInstance(i18nInstance)) {
       const actualInstance = getActualI18nextInstance(i18nInstance);
-      if (actualInstance && !actualInstance.isInitialized) {
+      if (actualInstance != null && actualInstance.isInitialized !== true) {
         actualInstance.use(LanguageDetector);
       }
     }
@@ -54,7 +54,7 @@ export const readLanguageFromStorage = (
           const lookupKey = options.lookupQuerystring || 'lng';
           const urlParams = new URLSearchParams(window.location.search);
           const lang = urlParams.get(lookupKey);
-          if (lang) {
+          if (lang !== null && lang !== '') {
             return lang;
           }
           break;
@@ -65,12 +65,12 @@ export const readLanguageFromStorage = (
             .split(';')
             .reduce((acc: Record<string, string>, item: string) => {
               const [key, value] = item.trim().split('=');
-              if (key && value) {
+              if (key != null && key !== '' && value != null && value !== '') {
                 acc[key] = decodeURIComponent(value);
               }
               return acc;
             }, {});
-          if (cookies[lookupKey]) {
+          if (cookies[lookupKey] != null && cookies[lookupKey] !== '') {
             return cookies[lookupKey];
           }
           break;
@@ -83,21 +83,21 @@ export const readLanguageFromStorage = (
           }
           for (const key of keysToCheck) {
             const stored = localStorage.getItem(key);
-            if (stored) {
+            if (stored !== null && stored !== '') {
               return stored;
             }
           }
           break;
         }
         case 'navigator': {
-          if (navigator.language) {
+          if (navigator.language != null && navigator.language !== '') {
             return navigator.language.split('-')[0];
           }
           break;
         }
         case 'htmlTag': {
           const htmlLang = document.documentElement.lang;
-          if (htmlLang) {
+          if (htmlLang != null && htmlLang !== '') {
             return htmlLang.split('-')[0];
           }
           break;
@@ -135,7 +135,7 @@ export const detectLanguage = (
     const detector =
       actualInstance?.services?.languageDetector ||
       i18nInstance.services?.languageDetector;
-    if (detector && typeof detector.detect === 'function') {
+    if (detector != null && typeof detector.detect === 'function') {
       const result = detector.detect();
       if (typeof result === 'string') {
         return result;
@@ -150,22 +150,23 @@ export const detectLanguage = (
     // This is important for wrapper instances where detector might not be properly initialized
     if (isBrowser()) {
       const directRead = readLanguageFromStorage(detectionOptions);
-      if (directRead) {
+      if (directRead != null && directRead !== '') {
         return directRead;
       }
     }
 
     // If instance is initialized, try creating manual detector
-    if (isInitialized) {
+    if (isInitialized === true) {
       // Use actual instance's services/options for wrapper, otherwise use wrapper's
       const servicesToUse = actualInstance?.services || i18nInstance.services;
       const optionsToUse = actualInstance?.options || i18nInstance.options;
 
-      if (servicesToUse && optionsToUse) {
+      if (servicesToUse != null && optionsToUse != null) {
         const manualDetector = new LanguageDetector();
-        const mergedOptions = detectionOptions
-          ? { ...optionsToUse, detection: detectionOptions }
-          : optionsToUse;
+        const mergedOptions =
+          detectionOptions != null
+            ? { ...optionsToUse, detection: detectionOptions }
+            : optionsToUse;
         manualDetector.init(
           servicesToUse,
           mergedOptions as unknown as BrowserDetectorInitOptions,
@@ -212,12 +213,12 @@ export const cacheUserLanguage = (
     const detector =
       actualInstance?.services?.languageDetector ||
       i18nInstance.services?.languageDetector;
-    if (detector && typeof detector.cacheUserLanguage === 'function') {
+    if (detector != null && typeof detector.cacheUserLanguage === 'function') {
       try {
         detector.cacheUserLanguage(language);
         return;
       } catch (error) {
-        if (process.env.NODE_ENV === 'development') {
+        if (process.env['NODE_ENV'] === 'development') {
           console.warn(
             '[i18n] Failed to cache via detector, falling back to manual cache:',
             error,
@@ -232,12 +233,17 @@ export const cacheUserLanguage = (
     const servicesToUse = actualInstance?.services || i18nInstance.services;
     const optionsToUse = actualInstance?.options || i18nInstance.options;
 
-    if (isInitialized && servicesToUse && optionsToUse) {
+    if (
+      isInitialized === true &&
+      servicesToUse != null &&
+      optionsToUse != null
+    ) {
       try {
         const userOptions = detectionOptions || optionsToUse?.detection;
-        const mergedOptions = userOptions
-          ? { ...optionsToUse, detection: userOptions }
-          : optionsToUse;
+        const mergedOptions =
+          userOptions != null && userOptions !== false
+            ? { ...optionsToUse, detection: userOptions }
+            : optionsToUse;
 
         const manualDetector = new LanguageDetector();
         manualDetector.init(
@@ -250,13 +256,13 @@ export const cacheUserLanguage = (
           return;
         }
       } catch (error) {
-        if (process.env.NODE_ENV === 'development') {
+        if (process.env['NODE_ENV'] === 'development') {
           console.warn('[i18n] Failed to create manual detector:', error);
         }
       }
     }
   } catch (error) {
-    if (process.env.NODE_ENV === 'development') {
+    if (process.env['NODE_ENV'] === 'development') {
       console.error('Failed to cache user language:', error);
     }
   }

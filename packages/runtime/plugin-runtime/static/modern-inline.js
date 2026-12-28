@@ -1,1 +1,99 @@
-function runWindowFn(){window[document.currentScript.getAttribute("data-fn-name")].apply(window,JSON.parse(document.currentScript.getAttribute("data-fn-args")))}function runRouterDataFn(){_ROUTER_DATA[document.currentScript.getAttribute("data-fn-name")].apply(_ROUTER_DATA,JSON.parse(document.currentScript.getAttribute("data-fn-args")))}function initRouterData(e){var r=document.getElementById(e);if(r)try{_ROUTER_DATA=JSON.parse(r.textContent)}catch(r){console.error("parse ".concat(e," error"),t),_ROUTER_DATA={}}};initRouterData('__MODERN_ROUTER_DATA__');_ROUTER_DATA.s = function s(r,e){_ROUTER_DATA.r=_ROUTER_DATA.r||{},_ROUTER_DATA.r[r]=_ROUTER_DATA.r[r]||{};return new Promise((function(A,R){_ROUTER_DATA.r[r][e]={resolve:A,reject:R}}))};_ROUTER_DATA.r = function r(e,r,o,A){A?_ROUTER_DATA.r[e][r].reject(A):_ROUTER_DATA.r[e][r].resolve(o)};_ROUTER_DATA.p = function p(e,r){return void 0!==r?Promise.reject(new Error(r.message)):Promise.resolve(e)};function mergeLoaderData(e,n){var r=n.reduce((function(e,{key:n,routerDataFnName:r,routerDataFnArgs:a}){var t=a.map((e=>{if("undefined"!==e&&null!==e)return JSON.parse(e)}));return{...e,[n]:_ROUTER_DATA[r](...t)}}),{});_ROUTER_DATA.loaderData=_ROUTER_DATA.loaderData||{},_ROUTER_DATA.loaderData[e]=_ROUTER_DATA.loaderData[e]||{},Object.assign(_ROUTER_DATA.loaderData[e],r)}
+(() => {
+  /** @param {unknown} value @returns {value is Record<string, unknown>} */
+  function record(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+  }
+  const element = document.getElementById("__MODERN_ROUTER_DATA__");
+  /** @type {unknown} */
+  let initial = '_ROUTER_DATA' in window ? window._ROUTER_DATA : undefined;
+  if (element !== null) {
+    try {
+      initial = JSON.parse(element.textContent ?? '');
+      if (!record(initial)) throw new TypeError('Expected router data');
+    } catch (error) {
+      initial = undefined;
+      window.reportError(error);
+    }
+  }
+  const state = record(initial) ? initial : { errors: null };
+  const loaderData = record(state['loaderData']) ? state['loaderData'] : {};
+  /** @type {Map<string, Map<string, PromiseWithResolvers<unknown>>>} */
+  const pending = new Map();
+  /** @param {string} route @param {string} key */
+  function s(route, key) {
+    let keys = pending.get(route);
+    if (keys === undefined) {
+      keys = new Map();
+      pending.set(route, keys);
+    }
+    const entry = keys.get(key) ?? Promise.withResolvers();
+    keys.set(key, entry);
+    return entry.promise;
+  }
+  /** @param {string} route @param {string} key @param {unknown} value @param {unknown} [error] */
+  function r(route, key, value, error) {
+    const keys = pending.get(route);
+    const entry = keys?.get(key);
+    if (keys === undefined || entry === undefined) return;
+    keys.delete(key);
+    if (keys.size === 0) pending.delete(route);
+    if (error === undefined) entry.resolve(value);
+    else entry.reject(error);
+  }
+  /** @param {unknown} value @param {unknown} [error] */
+  function p(value, error) {
+    if (error === undefined) return Promise.resolve(value);
+    return Promise.reject(new Error(String(record(error) ? error['message'] : error)));
+  }
+  /** @param {unknown} arg @returns {unknown} */
+  function decode(arg) {
+    if (arg === 'undefined' || arg === null) return undefined;
+    if (typeof arg !== 'string') throw new TypeError('Expected serialized loader data');
+    return JSON.parse(arg);
+  }
+  /** @param {unknown} route @param {unknown} manifest */
+  function mergeLoaderData(route, manifest) {
+    if (typeof route !== 'string' || !Array.isArray(manifest)) throw new TypeError('Invalid loader manifest');
+    const entries = manifest.map(item => {
+      if (!record(item)) throw new TypeError('Invalid deferred entry');
+      const { key, routerDataFnName: name, routerDataFnArgs: args } = item;
+      if (typeof key !== 'string' || !Array.isArray(args)) throw new TypeError('Invalid deferred arguments');
+      const [first, second] = args.map(decode);
+      if (name === 's' && first === route && second === key) return { key, create: () => s(route, key) };
+      if (name === 'p') return { key, create: () => p(first, second) };
+      throw new TypeError('Invalid deferred operation');
+    });
+    const current = Object.hasOwn(loaderData, route) ? loaderData[route] : undefined;
+    const data = record(current) ? current : {};
+    for (const { key, create } of entries) {
+      if (Object.hasOwn(data, key) && data[key] instanceof Promise) continue;
+      const value = create();
+      // Hydration may subscribe later. Keep the rejecting promise for the router.
+      value.catch(() => undefined);
+      Object.defineProperty(data, key, { value, writable: true, enumerable: true, configurable: true });
+    }
+    Object.defineProperty(loaderData, route, { value: data, writable: true, enumerable: true, configurable: true });
+  }
+  /** @param {string} name @returns {unknown[]} */
+  function readArgs(name) {
+    const script = document.currentScript;
+    const text = script?.getAttribute('data-fn-args');
+    if (script?.getAttribute('data-fn-name') !== name || text == null) throw new TypeError('Invalid deferred script');
+    const args = JSON.parse(text);
+    if (!Array.isArray(args)) throw new TypeError('Expected deferred arguments');
+    return args;
+  }
+  Object.assign(window, {
+    _ROUTER_DATA: Object.assign(state, { loaderData, s, r, p }),
+    mergeLoaderData,
+    runWindowFn() {
+      const [route, manifest] = readArgs('mergeLoaderData');
+      mergeLoaderData(route, manifest);
+    },
+    runRouterDataFn() {
+      const [route, key, value, error] = readArgs('r');
+      if (typeof route !== 'string' || typeof key !== 'string') throw new TypeError('Invalid deferred key');
+      r(route, key, value, error);
+    }
+  });
+})();

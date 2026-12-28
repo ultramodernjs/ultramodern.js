@@ -1,4 +1,3 @@
-// @effect-diagnostics strictBooleanExpressions:off
 'use client';
 
 import { Suspense } from 'react';
@@ -15,7 +14,7 @@ import { createTreeGetterFromFlightStream } from './treeGetter';
 const rawServerValueGetters = new WeakMap<object, () => unknown>();
 
 function getRawServerTreeGetter(src: unknown) {
-  if (!src || (typeof src !== 'object' && typeof src !== 'function')) {
+  if (src === null || (typeof src !== 'object' && typeof src !== 'function')) {
     return;
   }
 
@@ -30,7 +29,7 @@ function getRawServerTreeGetter(src: unknown) {
   }
 
   let getTree = rawServerValueGetters.get(src);
-  if (!getTree) {
+  if (getTree === undefined) {
     getTree = createTreeGetterFromFlightStream(stream.createReplayStream());
     rawServerValueGetters.set(src, getTree);
   }
@@ -45,10 +44,10 @@ function CompositeInner<TComp extends AnyCompositeComponent>({
 }: {
   slotProps: Record<string, unknown>;
   src: TComp;
-  strict?: boolean;
+  strict: boolean;
 }) {
   const tree = renderSelectedTree(src, {
-    getTree: src[RSC_PROXY_GET_TREE] || getRawServerTreeGetter(src),
+    getTree: src[RSC_PROXY_GET_TREE] ?? getRawServerTreeGetter(src),
     missingTreeError:
       'CompositeComponent src must come from createCompositeComponent().',
   });
@@ -62,7 +61,7 @@ function CompositeInner<TComp extends AnyCompositeComponent>({
 export function CompositeComponent<TComp extends AnyCompositeComponent>(
   props: CompositeComponentProps<TComp>,
 ) {
-  const { children, src, strict, ...slotProps } = props;
+  const { children, src, strict = false, ...slotProps } = props;
   return (
     <Suspense fallback={<EmptyFallback />}>
       <CompositeInner

@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off nodeBuiltinImport:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off nodeBuiltinImport:off
 import type { AppNormalizedConfig, AppTools } from '@modern-js/app-tools';
 import type { CLIPluginAPI } from '@modern-js/plugin';
 import type {
@@ -66,57 +66,57 @@ export async function handleGeneratorEntryCode(
   const { generatorRegisterCode, generateCode, generatorServerRegisterCode } =
     await import('./code');
   originEntrypointsByKey.set(entrypointsKey, cloneDeep(entrypoints));
-  const enableRsc = resolvedConfig?.server?.rsc;
+  const enableRsc = Boolean(resolvedConfig?.server?.rsc);
   const routesByEntry = await generateCode(
     appContext,
     resolvedConfig as AppNormalizedConfig,
     entrypoints,
     api,
-    {
-      hydrateRscClientRoutes: normalizedOptions.hydrateRscClientRoutes,
-      includeRouteServerLoadersInSsrEntry:
-        normalizedOptions.includeRouteServerLoadersInSsrEntry,
-      isolateRouteDataInRscLayer: normalizedOptions.isolateRouteDataInRscLayer,
-      serverRoutesFileName: normalizedOptions.serverRoutesFileName,
-    },
+    normalizedOptions,
   );
   await Promise.all(
     entrypoints.map(async entrypoint => {
-      if (entrypoint.nestedRoutesEntry || entrypoint.pageRoutesEntry) {
+      if (
+        (entrypoint.nestedRoutesEntry || entrypoint.pageRoutesEntry || '') !==
+        ''
+      ) {
         const route = appContext.serverRoutes.find(
           r => r.entryName === entrypoint.entryName,
         );
         const basename = route?.urlPath || '/';
+        const { nestedRoutesEntry } = entrypoint;
+        const globalApp = entrypoint.fileSystemRoutes?.globalApp;
+        const context = {
+          entryName: entrypoint.entryName,
+          metaName: appContext.metaName,
+          srcDirectory: appContext.srcDirectory,
+          internalSrcAlias: appContext.internalSrcAlias,
+          ...(nestedRoutesEntry !== undefined ? { nestedRoutesEntry } : {}),
+          ...(globalApp !== undefined ? { globalApp } : {}),
+          basename,
+        };
         generatorRegisterCode(
           internalDirectory,
           entrypoint.entryName,
           await templates.runtimeGlobalContext({
-            entryName: entrypoint.entryName,
-            metaName: appContext.metaName,
-            srcDirectory: appContext.srcDirectory,
-            nestedRoutesEntry: entrypoint.nestedRoutesEntry,
-            internalSrcAlias: appContext.internalSrcAlias,
-            globalApp: entrypoint.fileSystemRoutes?.globalApp,
-            rscType: enableRsc ? 'client' : undefined,
-            basename,
+            ...context,
+            rscType: enableRsc ? 'client' : false,
           }),
         );
         if (enableRsc) {
+          const { serverRoutesFileName } = normalizedOptions;
           generatorServerRegisterCode(
             internalDirectory,
             entrypoint.entryName,
             await templates.runtimeGlobalContext({
-              entryName: entrypoint.entryName,
-              metaName: appContext.metaName,
-              srcDirectory: appContext.srcDirectory,
-              nestedRoutesEntry: entrypoint.nestedRoutesEntry,
-              internalSrcAlias: appContext.internalSrcAlias,
-              globalApp: entrypoint.fileSystemRoutes?.globalApp,
+              ...context,
               rscType: 'server',
-              routesImportPath: normalizedOptions.serverRoutesFileName
-                ? `./${normalizedOptions.serverRoutesFileName.replace(/\.js$/, '')}`
-                : undefined,
-              basename,
+              ...(serverRoutesFileName !== undefined &&
+              serverRoutesFileName !== ''
+                ? {
+                    routesImportPath: `./${serverRoutesFileName.replace(/\.js$/, '')}`,
+                  }
+                : {}),
             }),
           );
         }
@@ -138,9 +138,8 @@ export async function handleFileChange(
   } = options;
   const appContext = api.getAppContext();
   const { appDirectory, entrypoints } = appContext;
-  const activeEntrypoints = includeEntry
-    ? entrypoints.filter(includeEntry)
-    : entrypoints;
+  const activeEntrypoints =
+    includeEntry !== undefined ? entrypoints.filter(includeEntry) : entrypoints;
   const { filename, eventType } = e;
   const nestedRouteEntries = activeEntrypoints
     .map(point => point.nestedRoutesEntry)
@@ -148,7 +147,7 @@ export async function handleFileChange(
   const pagesDir = activeEntrypoints
     .map(point => point.entry)
     // should only watch file-based routes
-    .filter(entry => entry && !path.extname(entry))
+    .filter(entry => Boolean(entry) && path.extname(entry) === '')
     .concat(nestedRouteEntries);
 
   if (pagesDir.length === 0) {
@@ -160,13 +159,14 @@ export async function handleFileChange(
 
   const absoluteFilePath = path.resolve(appDirectory, filename);
   const isRouteComponent =
-    isPageFile(absoluteFilePath) && isPageComponentFile(absoluteFilePath);
+    isPageFile(absoluteFilePath) &&
+    Boolean(isPageComponentFile(absoluteFilePath));
 
   const meta = getMeta(appContext.metaName);
   // Normalize path for cross-platform (Windows backslashes)
   const normalizedFilename = filename.replace(/\\/g, '/');
   const isConfigRoutesFile =
-    normalizedFilename.includes(`${meta}.routes.`) &&
+    Boolean(normalizedFilename.includes(`${meta}.routes.`)) &&
     /\.(js|ts|jsx|tsx|mjs|mts)$/i.test(path.extname(filename));
 
   if (
@@ -178,10 +178,10 @@ export async function handleFileChange(
     const cachedEntrypoints =
       originEntrypointsByKey.get(entrypointsKey) || activeEntrypoints;
     const entrypoints = cloneDeep(cachedEntrypoints).filter(entrypoint =>
-      includeEntry ? includeEntry(entrypoint) : true,
+      includeEntry !== undefined ? includeEntry(entrypoint) : true,
     );
 
-    if (regenerate) {
+    if (regenerate !== undefined) {
       await regenerate({
         api,
         appContext,

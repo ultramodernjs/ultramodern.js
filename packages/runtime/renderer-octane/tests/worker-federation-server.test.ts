@@ -14,15 +14,13 @@ import {
 } from '@modern-js/renderer-core/worker-federation';
 import { rspack } from '@rsbuild/core';
 import { Window } from 'happy-dom';
+import { createInstance } from 'i18next';
 import { JSDOM } from 'jsdom';
+import { createElement } from 'octane';
 import { compile } from 'octane/compiler';
 import * as serverInternals from 'octane/internal/server';
 import * as serverNative from 'octane/server';
-import {
-  createElement,
-  decodeExternalSnapshot,
-  ErrorBoundary,
-} from 'octane/server';
+import { decodeExternalSnapshot, ErrorBoundary } from 'octane/server';
 import {
   admitRendererContract,
   manifestFixture,
@@ -50,13 +48,17 @@ function publication(remote: string) {
     manifest.metaData.ultramodernWorkerFederation,
     renderer.identities,
   );
-  const resources: NativeWorkerEntryResources = {
+  const { index: identity } = renderer.identities;
+  const widget = worker.exposes['./Widget'];
+  if (identity === undefined || widget === undefined)
+    throw new Error('Expected the published index entry and Widget expose');
+  const resources = {
     assets: [],
     serverConfig: { ssr: true },
     workerFederation: { renderer, worker },
     workerFederationManifestUrl: `https://${remote}.test/mf-manifest.json`,
-  };
-  return { manifest, renderer, worker, resources };
+  } satisfies NativeWorkerEntryResources;
+  return { manifest, renderer, worker, identity, widget, resources };
 }
 
 test('a real native exposed component loads a native federated child through its own request transport', async () => {
@@ -133,7 +135,7 @@ test('a real native exposed component loads a native federated child through its
   });
   const childRuntime = createNativeWorkerFederationRuntime(
     {
-      identity: child.renderer.identities.index,
+      identity: child.identity,
       bundle: {},
       resources: child.resources,
       bindings: {},
@@ -155,7 +157,7 @@ test('a real native exposed component loads a native federated child through its
       childRequests.push(`${request.method} ${request.url}`);
       if (request.method === 'GET') return Response.json(child.manifest);
       const response = await childRuntime.handleRequest(request);
-      if (!response)
+      if (response === undefined)
         throw new Error('The child snapshot endpoint was not selected');
       if (!response.ok)
         throw new Error(
@@ -166,20 +168,20 @@ test('a real native exposed component loads a native federated child through its
   };
   const parentRuntime = createNativeWorkerFederationRuntime(
     {
-      identity: parent.renderer.identities.index,
+      identity: parent.identity,
       bundle: {},
       resources: {
         ...parent.resources,
         workerFederationServices: [
           {
             remote: 'child',
-            manifestUrl: child.resources.workerFederationManifestUrl!,
+            manifestUrl: child.resources.workerFederationManifestUrl,
             binding: 'CHILD_WORKER',
             fragments: [
               {
                 expose: './Widget',
                 boundaryId: 'childContainer',
-                paths: child.worker.exposes['./Widget'].paths,
+                paths: child.widget.paths,
               },
             ],
           },
@@ -204,12 +206,12 @@ test('a real native exposed component loads a native federated child through its
     services: [
       {
         remote: 'parent',
-        manifestUrl: parent.resources.workerFederationManifestUrl!,
+        manifestUrl: parent.resources.workerFederationManifestUrl,
         fragments: [
           {
             expose: './Widget',
             boundaryId: 'parentContainer',
-            paths: parent.worker.exposes['./Widget'].paths,
+            paths: parent.widget.paths,
           },
         ],
         async fetch(request) {
@@ -217,7 +219,7 @@ test('a real native exposed component loads a native federated child through its
           if (request.method === 'GET') return Response.json(parent.manifest);
           capturedNativeRequest = request.clone();
           const response = await parentRuntime.handleRequest(request);
-          if (!response)
+          if (response === undefined)
             throw new Error('The parent snapshot endpoint was not selected');
           if (!response.ok)
             throw new Error(
@@ -230,7 +232,7 @@ test('a real native exposed component loads a native federated child through its
   };
   const transport = createWorkerFederationTransport(transportOptions);
   const session = createRequestSession({
-    identity: parent.renderer.identities.index,
+    identity: parent.identity,
     request: new Request('https://host.test/'),
     platform: { kind: 'worker', bindings: {} },
   });
@@ -295,10 +297,12 @@ test('a real native exposed component loads a native federated child through its
   expect(loadLocalRemote).not.toHaveBeenCalled();
   expect(parentSnapshots).toHaveLength(1);
   expect(childSnapshots).toHaveLength(1);
+  const [childSnapshot] = childSnapshots;
+  if (childSnapshot === undefined) throw new Error('Missing child snapshot');
   const window = new Window();
   try {
     const document = new window.DOMParser().parseFromString(
-      childSnapshots[0],
+      childSnapshot,
       'text/html',
     );
     const button = document.querySelector('[data-native-worker-child]');
@@ -308,17 +312,21 @@ test('a real native exposed component loads a native federated child through its
     await window.happyDOM.close();
   }
 
-  if (!capturedNativeRequest)
+  if (capturedNativeRequest === undefined)
     throw new Error(
       'The native parent boundary did not issue a snapshot request',
     );
   const envelope: unknown = await capturedNativeRequest.json();
-  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope))
+  if (
+    envelope === null ||
+    typeof envelope !== 'object' ||
+    Array.isArray(envelope)
+  )
     throw new Error('The native request transport did not emit an envelope');
   const rejectedExecution: string[] = [];
   const freshRuntime = createNativeWorkerFederationRuntime(
     {
-      identity: parent.renderer.identities.index,
+      identity: parent.identity,
       bundle: {},
       resources: parent.resources,
       bindings: {},
@@ -346,7 +354,7 @@ test('a real native exposed component loads a native federated child through its
   const freshTransport = createWorkerFederationTransport(transportOptions);
   try {
     const freshSession = createRequestSession({
-      identity: parent.renderer.identities.index,
+      identity: parent.identity,
       request: new Request('https://host.test/second'),
       platform: { kind: 'worker', bindings: {} },
     });
@@ -385,12 +393,12 @@ test('Worker SSR rejects a publisher without native metadata before requesting i
     services: [
       {
         remote: 'missing-native',
-        manifestUrl: remote.resources.workerFederationManifestUrl!,
+        manifestUrl: remote.resources.workerFederationManifestUrl,
         fragments: [
           {
             expose: './Widget',
             boundaryId: 'missing-nativeContainer',
-            paths: remote.worker.exposes['./Widget'].paths,
+            paths: remote.widget.paths,
           },
         ],
         async fetch(request) {
@@ -403,7 +411,7 @@ test('Worker SSR rejects a publisher without native metadata before requesting i
     ],
   });
   const session = createRequestSession({
-    identity: remote.renderer.identities.index,
+    identity: remote.identity,
     request: new Request('https://host.test/'),
     platform: { kind: 'worker', bindings: {} },
   });
@@ -589,17 +597,15 @@ export default function Widget(props: { label: string }) {
     });
     const owner = publication('adoption');
     const hostIdentity = {
-      ...owner.renderer.identities.index,
+      ...owner.identity,
       appId: 'adoption-host',
       buildId: 'built-host',
     };
-    expect(hostIdentity.appId).not.toBe(owner.renderer.identities.index.appId);
-    expect(hostIdentity.buildId).not.toBe(
-      owner.renderer.identities.index.buildId,
-    );
+    expect(hostIdentity.appId).not.toBe(owner.identity.appId);
+    expect(hostIdentity.buildId).not.toBe(owner.identity.buildId);
     const runtime = createNativeWorkerFederationRuntime(
       {
-        identity: owner.renderer.identities.index,
+        identity: owner.identity,
         bundle: {},
         resources: owner.resources,
         bindings: {},
@@ -623,18 +629,18 @@ export default function Widget(props: { label: string }) {
     const services = [
       {
         remote: 'adoption',
-        manifestUrl: owner.resources.workerFederationManifestUrl!,
+        manifestUrl: owner.resources.workerFederationManifestUrl,
         fragments: [
           {
             expose: './Widget',
             boundaryId: 'adoptionContainer',
-            paths: owner.worker.exposes['./Widget'].paths,
+            paths: owner.widget.paths,
           },
         ],
         async fetch(request: Request) {
           if (request.method === 'GET') return Response.json(owner.manifest);
           const response = await runtime.handleRequest(request);
-          if (!response)
+          if (response === undefined)
             throw new Error(
               'Native adoption snapshot endpoint was not selected',
             );
@@ -657,6 +663,10 @@ export default function Widget(props: { label: string }) {
     });
     const documentId = 'worker-adoption-document';
     const nativeHydrationBuildId = 'host-native-client';
+    const serverI18n = createInstance();
+    const browserI18n = createInstance();
+    await serverI18n.init({ lng: 'en', resources: {} });
+    await browserI18n.init({ lng: 'en', resources: {} });
     const response = await renderOctaneApplication({
       session,
       document: { documentId, nativeHydrationBuildId },
@@ -676,7 +686,7 @@ export default function Widget(props: { label: string }) {
           value: {
             language: 'en',
             languages: ['en', 'fr'],
-            instance: { language: 'en', t: (key: string) => key },
+            instance: serverI18n,
           },
           children: createElement(ServerRemote, { label: 'Native' }),
         }),
@@ -770,7 +780,7 @@ export default function Widget(props: { label: string }) {
       }
       for (const script of [...window.document.querySelectorAll('script')]) {
         if (
-          script.src ||
+          script.src !== '' ||
           script.type === 'application/json' ||
           script.type === 'module'
         )
@@ -798,7 +808,7 @@ export default function Widget(props: { label: string }) {
         nativeHydrationBuildId,
       );
       const container = globalThis.document.getElementById('root');
-      if (!container)
+      if (container === null)
         throw new Error(
           'The public native server did not emit its application root',
         );
@@ -808,7 +818,8 @@ export default function Widget(props: { label: string }) {
       expect(section).not.toBeNull();
       expect(input).not.toBeNull();
       expect(counter).not.toBeNull();
-      if (!input) throw new Error('The real SSR input was absent');
+      if (input === null || input === undefined)
+        throw new Error('The real SSR input was absent');
       input.value = 'typed before hydration';
       const assertRetained = (phase: string) => {
         expect({
@@ -834,7 +845,10 @@ export default function Widget(props: { label: string }) {
           value: {
             language: props.language,
             languages: ['en', 'fr'],
-            instance: { language: props.language, t: (key: string) => key },
+            instance: {
+              language: props.language,
+              t: browserI18n.getFixedT(props.language),
+            },
           },
           children: browserNative.createElement(BrowserRemote, {
             label: props.label,
@@ -982,7 +996,8 @@ export default function Widget(props: { label: string }) {
           }
         } finally {
           for (const [key, descriptor] of originals) {
-            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            if (descriptor !== undefined)
+              Object.defineProperty(globalThis, key, descriptor);
             else Reflect.deleteProperty(globalThis, key);
           }
           window.close();
@@ -997,7 +1012,7 @@ test('an unavailable Worker remote streams its fallback while a healthy sibling 
   const requests: string[] = [];
   const runtimeB = createNativeWorkerFederationRuntime(
     {
-      identity: owners.b.renderer.identities.index,
+      identity: owners.b.identity,
       bundle: {},
       resources: owners.b.resources,
       bindings: {},
@@ -1024,12 +1039,12 @@ test('an unavailable Worker remote streams its fallback while a healthy sibling 
     admitRendererContract,
     services: (['a', 'b'] as const).map(remote => ({
       remote,
-      manifestUrl: owners[remote].resources.workerFederationManifestUrl!,
+      manifestUrl: owners[remote].resources.workerFederationManifestUrl,
       fragments: [
         {
           expose: './Widget',
           boundaryId: `${remote}Container`,
-          paths: owners[remote].worker.exposes['./Widget'].paths,
+          paths: owners[remote].widget.paths,
         },
       ],
       async fetch(request: Request) {
@@ -1039,14 +1054,14 @@ test('an unavailable Worker remote streams its fallback while a healthy sibling 
         if (remote === 'a')
           return new Response('Unavailable under test', { status: 503 });
         const response = await runtimeB.handleRequest(request);
-        if (!response?.ok)
+        if (response?.ok !== true)
           throw new Error('The healthy remote snapshot was rejected');
         return response;
       },
     })),
   });
   const session = createRequestSession({
-    identity: owners.b.renderer.identities.index,
+    identity: owners.b.identity,
     request: new Request('https://host.test/'),
     platform: { kind: 'worker', bindings: {} },
   });

@@ -1133,7 +1133,7 @@ describe('renderer-neutral HTTP data outcomes', () => {
       context: {},
       selectRoute: () => {
         selecting();
-        return new Promise(() => {});
+        return deferred<never>().promise;
       },
     });
     await started;
@@ -1150,6 +1150,7 @@ describe('renderer-neutral HTTP data outcomes', () => {
         return new Promise<never>(() => {});
       },
       {
+        routeId: expected.routeId,
         params: {},
         context: {},
         request: new Request('https://example.test/products', {
@@ -1186,7 +1187,7 @@ describe('renderer-neutral HTTP data outcomes', () => {
     const envelope = parsePublicData(
       await createDataResponse(outcome, identity, expected).text(),
     ) as Record<string, unknown>;
-    envelope.version = 2;
+    envelope['version'] = 2;
     await expect(
       readDataResponse(
         new Response(serializePublicData(envelope), {
@@ -1224,7 +1225,7 @@ describe('renderer-neutral HTTP data outcomes', () => {
       await encoded({ ok: true }),
       await encoded(new Response('not found', { status: 404 })),
     ]) {
-      delete envelope.outcome.value;
+      delete envelope.outcome['value'];
       await expect(read(envelope)).rejects.toThrow(
         'Missing data protocol field',
       );
@@ -1394,8 +1395,8 @@ describe('deferred data stream', () => {
 
   it('keeps a cyclic, null-prototype critical record when installing deferred values', async () => {
     const critical = Object.create(null) as Record<string, unknown>;
-    critical.name = 'tractor';
-    critical.self = critical;
+    critical['name'] = 'tractor';
+    critical['self'] = critical;
     const outcome = await normalizeDataResult(
       deferData(critical, { late: Promise.resolve('later') }),
     );
@@ -1491,7 +1492,7 @@ describe('deferred data stream', () => {
     const original = TextEncoder.prototype.encode;
     let largeEncodes = 0;
     TextEncoder.prototype.encode = function (value?: string) {
-      if (value && value.length > 500_000) largeEncodes++;
+      if (value !== undefined && value.length > 500_000) largeEncodes++;
       return original.call(this, value);
     };
     try {
@@ -1521,7 +1522,7 @@ describe('client data proxies', () => {
       ['application/json', '{"value":1}'],
       ['text/plain', 'hello'],
       ['application/x-www-form-urlencoded', 'value=hello+world'],
-    ]) {
+    ] as const) {
       const controller = new AbortController();
       const request = new Request(
         'https://example.test/products?q=1&__loader=old',

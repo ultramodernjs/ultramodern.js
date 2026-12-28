@@ -37,7 +37,8 @@ function writerStream(value: unknown, signal?: AbortSignal) {
   return renderToStream(
     () => {
       const writer = getHydrationWriter();
-      if (!writer) throw new Error('Expected a native hydration writer.');
+      if (writer === undefined)
+        throw new Error('Expected a native hydration writer.');
       writer.write(key, value);
       return [
         createComponent(HydrationScript, {}),
@@ -47,7 +48,7 @@ function writerStream(value: unknown, signal?: AbortSignal) {
     {
       renderId: 'promise-plugin:',
       plugins: [nativePromiseSerializationPlugin],
-      signal,
+      ...(signal === undefined ? {} : { signal }),
     },
   );
 }
@@ -62,7 +63,7 @@ function nativeDecoder() {
       Object.getOwnPropertyDescriptor(globalThis, name),
     ]),
   );
-  if (previous.get('_$HY'))
+  if (previous.get('_$HY') !== undefined)
     throw new Error('Expected a clean native hydration registry.');
   for (const name of ['window', 'self'])
     Object.defineProperty(globalThis, name, {
@@ -77,8 +78,11 @@ function nativeDecoder() {
     write(html: string) {
       for (const script of html.matchAll(
         /<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g,
-      ))
-        new Function(script[1])();
+      )) {
+        const body = script[1];
+        if (body === undefined) throw new Error('Missing native script body.');
+        new Function(body)();
+      }
     },
     read(recordKey = key) {
       const registry = Object.getOwnPropertyDescriptor(
@@ -86,13 +90,15 @@ function nativeDecoder() {
         '_$HY',
       )?.value;
       const value = registry?.r?.[recordKey];
-      if (!value) throw new Error('Expected the actual native writer record.');
+      if (typeof value !== 'object' || value === null)
+        throw new Error('Expected the actual native writer record.');
       return value;
     },
     close() {
       for (const name of names) {
         const descriptor = previous.get(name);
-        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        if (descriptor !== undefined)
+          Object.defineProperty(globalThis, name, descriptor);
         else Reflect.deleteProperty(globalThis, name);
       }
     },
@@ -110,7 +116,7 @@ describe('SSR native Promise serialization candidate', () => {
       original: source.promise,
       nested,
     };
-    value.cycle = value;
+    value['cycle'] = value;
     const reading = new Response(
       writerStream({ first: source.promise, alias: source.promise, nested })
         .readable,
@@ -195,7 +201,7 @@ describe('SSR native Promise serialization candidate', () => {
     const native = renderToStream(
       () => {
         const writer = getHydrationWriter();
-        if (!writer) throw new Error('Expected native writer.');
+        if (writer === undefined) throw new Error('Expected native writer.');
         writer.write(key, { future: source });
         writer.write(`${key}:second`, { future: source });
         return createComponent(HydrationScript, {});
@@ -303,7 +309,7 @@ describe('SSR native Promise serialization candidate', () => {
             },
           }),
         {
-          plugins: candidate ? [nativePromiseSerializationPlugin] : undefined,
+          ...(candidate ? { plugins: [nativePromiseSerializationPlugin] } : {}),
           onError: hook,
         },
       );
@@ -340,7 +346,7 @@ describe('SSR native Promise serialization candidate', () => {
       () => {
         onCleanup(cleanup);
         const writer = getHydrationWriter();
-        if (!writer) throw new Error('Expected native writer.');
+        if (writer === undefined) throw new Error('Expected native writer.');
         writer.write(key, { future: source.promise });
         return ssr('<p>native cancelled writer</p>');
       },
@@ -446,7 +452,9 @@ describe('SSR native Promise serialization candidate', () => {
       plugins: [nativePromiseSerializationPlugin],
     });
     expect(nodes.length).toBeGreaterThan(0);
-    expect(() => decode(nodes[0])).toThrow();
+    const node = nodes[0];
+    if (node === undefined) throw new Error('Expected a serialized node.');
+    expect(() => decode(node)).toThrow();
     close();
   });
 });

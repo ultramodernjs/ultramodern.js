@@ -1,9 +1,4 @@
-// @effect-diagnostics strictBooleanExpressions:off
-import type {
-  AppNormalizedConfig,
-  AppToolsNormalizedConfig,
-} from '@modern-js/app-tools';
-import { isReact18, isUseRsc } from '@modern-js/utils';
+import type { AppToolsNormalizedConfig } from '@modern-js/app-tools';
 
 export type SSRMode = 'string' | 'stream' | false;
 
@@ -15,44 +10,32 @@ export type SSRMode = 'string' | 'stream' | false;
  * 3. Otherwise return false (no SSR)
  */
 export function resolveSSRMode(params: {
-  entry?: string;
+  entry?: string | undefined;
   config: AppToolsNormalizedConfig;
-  appDirectory?: string;
-  nestedRoutesEntry?: string;
+  appDirectory?: string | undefined;
+  nestedRoutesEntry?: string | undefined;
 }): SSRMode {
   const { entry, config, nestedRoutesEntry } = params;
 
   // 1. Check if SSG is enabled first (SSG takes precedence over SSR when both are configured)
-  const isSsgEnabled =
-    config.output?.ssg ||
-    (config.output?.ssgByEntries &&
-      (entry
-        ? !!config.output.ssgByEntries[entry]
-        : Object.keys(config.output.ssgByEntries).length > 0));
-
-  if (isSsgEnabled) {
-    if (nestedRoutesEntry) {
-      return 'stream';
-    } else {
-      return 'string';
-    }
+  const byEntry = config.output?.ssgByEntries;
+  const hasEntry = entry !== undefined && entry !== '';
+  const globalSsg = Boolean(config.output?.ssg);
+  if (
+    globalSsg ||
+    (byEntry !== undefined &&
+      (hasEntry ? Boolean(byEntry[entry]) : Object.keys(byEntry).length > 0))
+  ) {
+    return nestedRoutesEntry !== undefined && nestedRoutesEntry !== ''
+      ? 'stream'
+      : 'string';
   }
 
-  // 2. Check user's explicit SSR config (server.ssr or server.ssrByEntries)
-  const ssr = entry
-    ? config.server?.ssrByEntries?.[entry] || config.server?.ssr
-    : config.server?.ssr;
-
-  if (ssr !== undefined) {
-    if (!ssr) {
-      return false;
-    }
-    if (typeof ssr === 'boolean') {
-      return ssr ? 'stream' : false;
-    }
-    return ssr.mode === 'string' ? 'string' : 'stream';
-  }
-
-  // 3. No SSR
-  return false;
+  const override = hasEntry ? config.server?.ssrByEntries?.[entry] : undefined;
+  const ssr =
+    override === undefined || override === false
+      ? config.server?.ssr
+      : override;
+  if (ssr === undefined || ssr === false) return false;
+  return ssr !== true && ssr.mode === 'string' ? 'string' : 'stream';
 }

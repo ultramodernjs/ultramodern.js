@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off globalFetch:off processEnv:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off globalFetch:off processEnv:off
 import type { PayloadRoute, ServerPayload } from '@modern-js/runtime/context';
 
 type RouterStaticData = {
@@ -41,7 +41,7 @@ export type TanstackPayloadRouterLike = {
 };
 
 function toPlainRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object') {
     return {};
   }
 
@@ -49,7 +49,7 @@ function toPlainRecord(value: unknown): Record<string, unknown> {
 }
 
 export function toPlainLocation(location: unknown): ServerPayload['location'] {
-  if (!location || typeof location !== 'object') {
+  if (location === null || typeof location !== 'object') {
     return location as ServerPayload['location'];
   }
 
@@ -57,7 +57,7 @@ export function toPlainLocation(location: unknown): ServerPayload['location'] {
 
   for (const key of ['search', 'state']) {
     if (
-      plainLocation[key] &&
+      plainLocation[key] !== null &&
       typeof plainLocation[key] === 'object' &&
       !Array.isArray(plainLocation[key])
     ) {
@@ -74,7 +74,7 @@ export function getRouteId(match: RouterMatchLike) {
 }
 
 function getRouteStaticData(match: RouterMatchLike) {
-  return match.route?.options?.staticData || {};
+  return match.route?.options?.staticData ?? {};
 }
 
 function getRouteParentId(match: RouterMatchLike) {
@@ -91,30 +91,33 @@ export function toPayloadRoute(
   match: RouterMatchLike,
 ): PayloadRoute | undefined {
   const routeId = getRouteId(match);
-  if (!routeId) {
+  if (routeId === undefined || routeId === '') {
     return undefined;
   }
 
   const staticData = getRouteStaticData(match);
   const params =
-    match.params && typeof match.params === 'object'
+    match.params !== null && typeof match.params === 'object'
       ? (toPlainRecord(match.params) as Record<string, string>)
       : {};
   const pathname = typeof match.pathname === 'string' ? match.pathname : '';
 
+  const parentId = getRouteParentId(match);
+  const index = Boolean(match.route?.options?.index);
+  const path = toRoutePath(match);
   return {
     handle: staticData.modernRouteHandle,
-    hasAction: Boolean(
-      staticData.modernRouteHasAction || staticData.modernRouteAction,
-    ),
+    hasAction:
+      Boolean(staticData.modernRouteHasAction) ||
+      Boolean(staticData.modernRouteAction),
     hasErrorBoundary: false,
     hasLoader: Boolean(staticData.modernRouteHasLoader),
     hasClientLoader: Boolean(staticData.modernRouteHasClientLoader),
     id: routeId,
-    index: Boolean(match.route?.options?.index) || undefined,
+    ...(index ? { index } : {}),
     params,
-    parentId: getRouteParentId(match),
-    path: toRoutePath(match),
+    ...(parentId === undefined ? {} : { parentId }),
+    ...(path === undefined ? {} : { path }),
     pathname,
     pathnameBase:
       typeof match.pathnameBase === 'string' ? match.pathnameBase : pathname,

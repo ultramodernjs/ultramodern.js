@@ -50,7 +50,7 @@ const wait = (ms: number) =>
   });
 
 const toStatusCode = (error: unknown): number | undefined => {
-  if (!error || typeof error !== 'object') {
+  if (error === null || typeof error !== 'object') {
     return undefined;
   }
 
@@ -68,7 +68,7 @@ const toStatusCode = (error: unknown): number | undefined => {
 };
 
 const isRetryableNetworkError = (error: unknown) => {
-  if (!error || typeof error !== 'object') {
+  if (error === null || typeof error !== 'object') {
     return false;
   }
 
@@ -186,7 +186,7 @@ const withTimeout = async <T>(
   timeoutMs: number | undefined,
   signalBuilder?: () => AbortController | undefined,
 ) => {
-  if (!timeoutMs || timeoutMs <= 0) {
+  if (timeoutMs === undefined || timeoutMs <= 0) {
     const result = await promise;
     return { result };
   }
@@ -201,7 +201,7 @@ const withTimeout = async <T>(
 
   const timer = setTimeout(() => {
     timeoutTriggered = true;
-    if (controller) {
+    if (controller !== undefined) {
       controller.abort();
     }
     rejectTimeout?.(createTimeoutError(timeoutMs));
@@ -226,9 +226,9 @@ type ExecuteWithResilienceOptions = {
   target: TransportTarget;
   method: string;
   url: string;
-  init: Record<string, any>;
+  init: Record<string, unknown> & { signal?: AbortSignal | null };
   fetcher: (...args: any[]) => Promise<any>;
-  transport?: TransportResilienceOptions;
+  transport?: TransportResilienceOptions | undefined;
 };
 
 export const executeWithResilience = async ({
@@ -247,7 +247,7 @@ export const executeWithResilience = async ({
       : undefined;
   const maxAttempts = retries + 1;
   const retryableStatusCodes =
-    transport?.retry?.retryableStatusCodes &&
+    transport?.retry?.retryableStatusCodes !== undefined &&
     transport.retry.retryableStatusCodes.length > 0
       ? transport.retry.retryableStatusCodes
       : DEFAULT_RETRYABLE_STATUS_CODES;
@@ -258,17 +258,19 @@ export const executeWithResilience = async ({
     attempt += 1;
     const canUseAbortController = typeof AbortController !== 'undefined';
     let controller: AbortController | undefined;
-    if (timeoutMs && canUseAbortController) {
+    if (timeoutMs !== undefined && canUseAbortController) {
       controller = new AbortController();
     }
 
-    const callerSignal = init.signal as AbortSignal | undefined;
-    const requestSignal = controller
-      ? callerSignal && !callerSignal.aborted
-        ? AbortSignal.any([callerSignal, controller.signal])
-        : callerSignal || controller.signal
-      : callerSignal;
-    const nextInit = requestSignal ? { ...init, signal: requestSignal } : init;
+    const { signal: callerSignal } = init;
+    const requestSignal =
+      controller !== undefined
+        ? callerSignal != null && !callerSignal.aborted
+          ? AbortSignal.any([callerSignal, controller.signal])
+          : (callerSignal ?? controller.signal)
+        : callerSignal;
+    const nextInit =
+      requestSignal != null ? { ...init, signal: requestSignal } : init;
 
     try {
       const { result } = await withTimeout(

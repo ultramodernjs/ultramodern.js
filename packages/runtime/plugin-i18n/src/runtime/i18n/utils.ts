@@ -50,33 +50,25 @@ export const buildInitOptions = async (
 
   // If backend is already configured via useI18nextBackend (has _useChainedBackend),
   // we need to pass the chained backend config to init() so it can initialize properly
-  const isChainedBackend = !!mergedBackend?._useChainedBackend;
-
-  // If using chained backend, we need to pass the backend config to init()
-  // but exclude it from userInitOptions to avoid conflicts
-  // For non-chained backend, we also exclude it to ensure mergedBackend is used
-  const sanitizedUserInitOptions = userInitOptions
-    ? { ...userInitOptions, backend: undefined }
-    : undefined;
+  const isChainedBackend = mergedBackend?._useChainedBackend === true;
 
   // Build base initOptions first, excluding backend to set it separately
   const { backend: _removedBackend, ...userOptionsWithoutBackend } =
-    sanitizedUserInitOptions || {};
+    userInitOptions || {};
 
   const initOptions: I18nInitOptions = {
     lng: finalLanguage,
     fallbackLng: fallbackLanguage,
     supportedLngs: languages,
-    detection: mergedDetection,
+    ...(mergedDetection === undefined ? {} : { detection: mergedDetection }),
     // Ensure resources are ready before first render unless user opts into async init.
-    initImmediate: sanitizedUserInitOptions?.initImmediate ?? false,
+    initImmediate: userInitOptions?.initImmediate ?? false,
     interpolation: {
-      ...(sanitizedUserInitOptions?.interpolation || {}),
-      escapeValue:
-        sanitizedUserInitOptions?.interpolation?.escapeValue ?? false,
+      ...(userInitOptions?.interpolation || {}),
+      escapeValue: userInitOptions?.interpolation?.escapeValue ?? false,
     },
     react: {
-      ...(sanitizedUserInitOptions?.react || {}),
+      ...(userInitOptions?.react || {}),
       useSuspense: defaultUseSuspense,
     },
     // Spread user options (without backend) to allow user options to override
@@ -91,21 +83,18 @@ export const buildInitOptions = async (
   // IMPORTANT: For non-chained backend, we need to pass the backend config to init() so i18next
   // can load resources from the configured loadPath
   // IMPORTANT: Set backend config AFTER spreading user options to ensure it's not overridden
-  if (mergedBackend) {
-    if (isChainedBackend && mergedBackend._chainedBackendConfig) {
-      // Try to get backend classes from i18nInstance.options.backend.backends first
+  if (mergedBackend != null) {
+    if (isChainedBackend && mergedBackend._chainedBackendConfig != null) {
+      // Try to get backend classes from backends first
       // This avoids importing fs-backend in browser environment
       let HttpBackend: unknown;
       let SdkBackendClass: unknown;
 
-      if (
-        i18nInstance?.options?.backend?.backends &&
-        Array.isArray(i18nInstance.options.backend.backends) &&
-        i18nInstance.options.backend.backends.length >= 2
-      ) {
+      const backends = i18nInstance?.options?.backend?.backends;
+      if (Array.isArray(backends) && backends.length >= 2) {
         // Use the backend classes already set by useI18nextBackend
-        HttpBackend = i18nInstance.options.backend.backends[0];
-        SdkBackendClass = i18nInstance.options.backend.backends[1];
+        HttpBackend = backends[0];
+        SdkBackendClass = backends[1];
       } else {
         // Fallback: use backend classes from middleware
         // Build tools will automatically select the correct file (.node.ts for Node.js, .ts for browser)
@@ -162,11 +151,11 @@ export const changeI18nLanguage = async (
     detectionOptions?: I18nInitOptions['detection'];
   },
 ): Promise<void> => {
-  if (!newLang || typeof newLang !== 'string') {
+  if (typeof newLang !== 'string' || newLang === '') {
     throw new Error('Language must be a non-empty string');
   }
 
-  if (!i18nInstance) {
+  if (i18nInstance == null) {
     throw new Error('i18nInstance is required');
   }
 
@@ -195,7 +184,7 @@ export const initializeI18nInstance = async (
   userInitOptions?: I18nInitOptions,
   useSuspense?: boolean,
 ): Promise<void> => {
-  if (!i18nInstance.isInitialized) {
+  if (i18nInstance.isInitialized !== true) {
     const initOptions = await buildInitOptions(
       finalLanguage,
       fallbackLanguage,
@@ -213,20 +202,23 @@ export const initializeI18nInstance = async (
     const actualInstance = getActualI18nextInstance(i18nInstance);
     const savedBackendConfig =
       actualInstance?.options?.backend || i18nInstance.options?.backend;
-    const isChainedBackendFromSaved =
-      savedBackendConfig?.backends &&
-      Array.isArray(savedBackendConfig.backends);
+    const isChainedBackendFromSaved = Array.isArray(
+      savedBackendConfig?.backends,
+    );
 
     await i18nInstance.init(initOptions);
 
-    if (mergedBackend) {
-      if (isI18nWrapperInstance(i18nInstance) && actualInstance?.options) {
-        if (isChainedBackendFromSaved && initOptions.backend) {
+    if (mergedBackend != null) {
+      if (
+        isI18nWrapperInstance(i18nInstance) &&
+        actualInstance?.options != null
+      ) {
+        if (isChainedBackendFromSaved && initOptions.backend != null) {
           actualInstance.options.backend = {
             ...initOptions.backend,
             backends: savedBackendConfig.backends,
           };
-        } else if (initOptions.backend) {
+        } else if (initOptions.backend != null) {
           actualInstance.options.backend = {
             ...actualInstance.options.backend,
             ...initOptions.backend,
@@ -235,12 +227,12 @@ export const initializeI18nInstance = async (
       }
 
       if (hasOptions(i18nInstance)) {
-        if (isChainedBackendFromSaved && initOptions.backend) {
+        if (isChainedBackendFromSaved && initOptions.backend != null) {
           i18nInstance.options.backend = {
             ...initOptions.backend,
             backends: savedBackendConfig.backends,
           };
-        } else if (initOptions.backend) {
+        } else if (initOptions.backend != null) {
           i18nInstance.options.backend = {
             ...i18nInstance.options.backend,
             ...initOptions.backend,
@@ -286,18 +278,18 @@ export const setupClonedInstance = async (
   // Check if SDK is configured (allows standalone SDK usage even without locales directory)
   const hasSdkConfig =
     typeof userInitOptions?.backend?.sdk === 'function' ||
-    (mergedBackend?.sdk && typeof mergedBackend.sdk === 'function');
+    typeof mergedBackend?.sdk === 'function';
 
   if (backendEnabled || hasSdkConfig) {
     useI18nextBackend(i18nInstance, mergedBackend);
-    if (mergedBackend && hasOptions(i18nInstance)) {
+    if (mergedBackend != null && hasOptions(i18nInstance)) {
       i18nInstance.options.backend = {
         ...i18nInstance.options.backend,
         ...mergedBackend,
       };
     }
 
-    if (i18nInstance.isInitialized) {
+    if (i18nInstance.isInitialized === true) {
       await ensureLanguageMatch(i18nInstance, finalLanguage);
     } else {
       const mergedDetection = mergeDetectionOptions(
@@ -318,7 +310,7 @@ export const setupClonedInstance = async (
       );
     }
   } else {
-    if (!i18nInstance.isInitialized) {
+    if (i18nInstance.isInitialized !== true) {
       const mergedDetection = mergeDetectionOptions(
         i18nextDetector,
         detection,

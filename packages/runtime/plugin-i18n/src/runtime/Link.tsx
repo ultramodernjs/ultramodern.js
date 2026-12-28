@@ -108,7 +108,7 @@ export const Link = <TTo extends string = string>(
 
   const config: LocalizedPathsConfig = {
     languages: supportedLanguages,
-    urlStrategy,
+    ...(urlStrategy === undefined ? {} : { urlStrategy }),
   };
 
   const isExternal = EXTERNAL_TARGET_RE.test(to);
@@ -127,7 +127,7 @@ export const Link = <TTo extends string = string>(
     const interpolated = interpolateRouteParams(pathname || '/', params);
 
     const firstSegment = interpolated.split('/').filter(Boolean)[0];
-    if (firstSegment && supportedLanguages.includes(firstSegment)) {
+    if (firstSegment != null && supportedLanguages.includes(firstSegment)) {
       warnOnce(
         `lang-prefix:${to}`,
         `[plugin-i18n] <Link to="${to}"> starts with a language prefix. ` +
@@ -141,7 +141,7 @@ export const Link = <TTo extends string = string>(
       supportedLanguages,
       urlStrategy,
     );
-    const hash = hashProp ?? (hashFromTo ? hashFromTo.slice(1) : '');
+    const hash = hashProp ?? hashFromTo.slice(1);
     const { searchString, searchObject } = normalizeSearch(
       searchProp,
       searchFromTo,
@@ -153,7 +153,7 @@ export const Link = <TTo extends string = string>(
       hash,
       searchString,
       searchObject,
-      href: `${localizedPathname}${searchString}${hash ? `#${hash}` : ''}`,
+      href: `${localizedPathname}${searchString}${hash !== '' ? `#${hash}` : ''}`,
     };
   }, [
     to,
@@ -168,7 +168,7 @@ export const Link = <TTo extends string = string>(
   ]);
 
   const isActive = useMemo(() => {
-    if (!target || !adapter.location) {
+    if (target == null || adapter.location == null) {
       return false;
     }
 
@@ -204,7 +204,7 @@ export const Link = <TTo extends string = string>(
     : {};
 
   // External targets and same-page anchors are vanilla links.
-  if (!target) {
+  if (target == null) {
     const { replace: _replace, ...anchorProps } = rest;
 
     return (
@@ -216,7 +216,7 @@ export const Link = <TTo extends string = string>(
 
   const { Link: RouterLink, hasRouter } = adapter;
 
-  if (!hasRouter || !RouterLink) {
+  if (!hasRouter || RouterLink == null) {
     const { replace: _replace, ...anchorProps } = rest;
     const {
       className: activeClassName,
@@ -255,11 +255,13 @@ export const Link = <TTo extends string = string>(
   const routerProps = adapter.createLinkProps?.({
     pathname: target.localizedPathname,
     href: target.href,
-    search: target.searchObject,
+    ...(target.searchObject === undefined
+      ? {}
+      : { search: target.searchObject }),
     hash: target.hash,
-    hashScrollIntoView,
-    prefetch,
-    preload,
+    ...(hashScrollIntoView === undefined ? {} : { hashScrollIntoView }),
+    ...(prefetch === undefined ? {} : { prefetch }),
+    ...(preload === undefined ? {} : { preload }),
   }) ?? {
     to: target.href,
     ...(prefetch === undefined ? {} : { prefetch }),

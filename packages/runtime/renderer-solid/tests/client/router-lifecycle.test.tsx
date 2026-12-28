@@ -43,6 +43,12 @@ afterEach(() => {
   flush();
 });
 
+function requireItemId(params: Record<string, string | undefined>) {
+  const { itemId } = params;
+  if (itemId === undefined) throw new Error('Missing itemId route parameter');
+  return itemId;
+}
+
 function success(critical: string): DataOutcome {
   return {
     kind: 'success',
@@ -131,8 +137,9 @@ describe('native Solid router lifecycle', () => {
   test('explicit route preload is reused by native navigation without another data invocation', async () => {
     const calls: string[] = [];
     const app = fixture(async (_route, input) => {
-      calls.push(input.params.itemId);
-      return success(input.params.itemId);
+      const itemId = requireItemId(input.params);
+      calls.push(itemId);
+      return success(itemId);
     });
     await app.router.load();
     app.mount();
@@ -160,7 +167,7 @@ describe('native Solid router lifecycle', () => {
     const requests: { itemId: string; signal: AbortSignal }[] = [];
     const completed: string[] = [];
     const app = fixture(async (_route, input) => {
-      const itemId = input.params.itemId;
+      const itemId = requireItemId(input.params);
       requests.push({ itemId, signal: input.request.signal });
       if (itemId === '42') return success('initial');
       const value = await (itemId === 'first' ? first.promise : second.promise);
@@ -206,8 +213,9 @@ describe('native Solid router lifecycle', () => {
   test('native SSR serialization and router hydration preserve the ordered route chain through navigation', async () => {
     const serverCalls: string[] = [];
     const server = fixture(async (_route, input) => {
-      serverCalls.push(input.params.itemId);
-      return success(`server-${input.params.itemId}`);
+      const itemId = requireItemId(input.params);
+      serverCalls.push(itemId);
+      return success(`server-${itemId}`);
     }, true);
     const previousBootstrap = window.$_TSR;
     Reflect.deleteProperty(window, '$_TSR');
@@ -225,13 +233,17 @@ describe('native Solid router lifecycle', () => {
       expect(serverCalls).toEqual(['42']);
       await nativeSsr.dehydrate();
       const tags = nativeSsr.takeInitialHydrationScriptTags();
-      if (!tags) {
+      if (tags === undefined) {
         throw new Error('The native SSR serializer emitted no bootstrap');
       }
       // Execute the actual native serializer's script records; native hydrate
       // decodes and commits them rather than receiving fabricated match DTOs.
       for (const tag of tags.before) {
-        if (tag.tag === 'script' && tag.children) {
+        if (
+          tag.tag === 'script' &&
+          typeof tag.children === 'string' &&
+          tag.children.length > 0
+        ) {
           const script = document.createElement('script');
           new Function(
             'scope',
@@ -242,8 +254,9 @@ describe('native Solid router lifecycle', () => {
       }
       const clientCalls: string[] = [];
       const client = fixture(async (_route, input) => {
-        clientCalls.push(input.params.itemId);
-        return success(`client-${input.params.itemId}`);
+        const itemId = requireItemId(input.params);
+        clientCalls.push(itemId);
+        return success(`client-${itemId}`);
       });
       await hydrateRouter(client.router);
       window.$_TSR?.h();
@@ -267,7 +280,7 @@ describe('native Solid router lifecycle', () => {
     } finally {
       nativeSsr.cleanup();
       Reflect.deleteProperty(window, '$_TSR');
-      if (previousBootstrap) window.$_TSR = previousBootstrap;
+      if (previousBootstrap !== undefined) window.$_TSR = previousBootstrap;
     }
   });
 });

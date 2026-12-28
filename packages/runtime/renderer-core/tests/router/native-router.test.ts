@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import { describe, expect, it } from '@rstest/core';
 import type { RendererIdentity } from '../../src/identity';
 import type { FileSystemRouteOptions } from '../../src/router';
@@ -6,7 +7,9 @@ import {
   type NativeApplicationRouterOptions,
   type NativeRoutedApplication,
   type NativeRouterFactory,
+  type NativeRouterOptions,
 } from '../../src/router';
+import { createRequestSession, type RequestSession } from '../../src/session';
 
 const identity: RendererIdentity = {
   renderer: 'solid',
@@ -16,8 +19,8 @@ const identity: RendererIdentity = {
   buildId: 'source-contract-digest',
 };
 
-const loadRoute = async () =>
-  ({ kind: 'success', value: undefined, status: 200 }) as const;
+const loadRoute: NativeRouterOptions['loadRoute'] = () =>
+  Promise.resolve({ kind: 'success', value: undefined, status: 200 });
 
 function recordingFactory() {
   const trees: {
@@ -69,6 +72,7 @@ describe('generated native application router', () => {
       { identity, loadRoute },
       factory,
     );
+    ok(trees[0]);
     expect(trees[0].modules).toEqual({
       layout: {
         component: Layout,
@@ -92,7 +96,11 @@ describe('generated native application router', () => {
 
   it('keeps private request bindings in loader closures and public identity in native state', () => {
     const { trees, routers, factory } = recordingFactory();
-    const create = (request: Request, context: object, session: object) =>
+    const create = (
+      request: Request,
+      context: object,
+      session: RequestSession,
+    ) =>
       createNativeRouter(
         application(),
         {
@@ -100,42 +108,71 @@ describe('generated native application router', () => {
           loadRoute,
           request,
           context,
-          session: session as never,
+          session,
         },
         factory,
       );
     const firstRequest = new Request('https://example.test/catalog/one?x=1#a');
-    const first = { context: { secret: 'first' }, session: {} };
-    const firstRouter = create(firstRequest, first.context, first.session);
     const secondRequest = new Request('https://example.test/catalog/two');
-    const second = { context: { secret: 'second' }, session: {} };
-    const secondRouter = create(secondRequest, second.context, second.session);
-
-    expect(trees[0].options.context).toBe(first.context);
-    expect(trees[1].options.context).toBe(second.context);
-    expect(trees[0].options.request).toBe(firstRequest);
-    expect(trees[0].options.session).toBe(first.session);
-    expect(trees[0].options.loadRoute).toBe(loadRoute);
-    // Octane streamed data resolves its own router; Solid ignores it.
-    expect(trees[0].options.getRouter?.()).toBe(firstRouter);
-    expect(trees[1].options.getRouter?.()).toBe(secondRouter);
-    for (const options of routers) {
-      expect(Object.keys(options.context)).toEqual(['ultramodern']);
-      expect(options.context.ultramodern.rendererIdentity).toEqual(identity);
-      expect(Object.isFrozen(options.context.ultramodern)).toBe(true);
-      expect(
-        Object.isFrozen(options.context.ultramodern.rendererIdentity),
-      ).toBe(true);
-      expect(options.basepath).toBe('/catalog');
-    }
-    expect(routers[0].context).not.toBe(routers[1].context);
-    expect(routers[0].location).toEqual({
-      origin: 'https://example.test',
-      href: '/catalog/one?x=1#a',
+    const binding = (request: Request, secret: string) => ({
+      context: { secret },
+      session: createRequestSession({
+        request,
+        identity,
+        platform: { kind: 'node', bindings: {} },
+      }),
     });
-    expect(() =>
-      create(firstRequest, { ultramodern: {} }, first.session),
-    ).toThrow('reserves ultramodern metadata');
+    const first = binding(firstRequest, 'first');
+    const second = binding(secondRequest, 'second');
+    try {
+      const firstRouter = create(firstRequest, first.context, first.session);
+      const secondRouter = create(
+        secondRequest,
+        second.context,
+        second.session,
+      );
+      ok(trees[0]);
+      ok(trees[1]);
+      ok(routers[0]);
+      ok(routers[1]);
+      expect(trees[0].options.context).toBe(first.context);
+      expect(trees[1].options.context).toBe(second.context);
+      expect(trees[0].options.request).toBe(firstRequest);
+      expect(trees[0].options.session).toBe(first.session);
+      expect(trees[0].options.loadRoute).toBe(loadRoute);
+      // Octane streamed data resolves its own router; Solid ignores it.
+      expect(trees[0].options.getRouter?.()).toBe(firstRouter);
+      expect(trees[1].options.getRouter?.()).toBe(secondRouter);
+      for (const options of routers) {
+        expect(Object.keys(options.context)).toEqual(['ultramodern']);
+        expect(options.context.ultramodern.rendererIdentity).toEqual(identity);
+        expect(Object.isFrozen(options.context.ultramodern)).toBe(true);
+        expect(
+          Object.isFrozen(options.context.ultramodern.rendererIdentity),
+        ).toBe(true);
+        expect(options.basepath).toBe('/catalog');
+      }
+      expect(routers[0].context).not.toBe(routers[1].context);
+      expect(routers[0].location).toEqual({
+        origin: 'https://example.test',
+        href: '/catalog/one?x=1#a',
+      });
+      expect(() =>
+        create(firstRequest, { ultramodern: {} }, first.session),
+      ).toThrow('reserves ultramodern metadata');
+    } finally {
+      first.session.abort();
+      second.session.abort();
+    }
+    return Promise.all([
+      first.session.completion,
+      second.session.completion,
+    ]).then(completions => {
+      expect(completions.map(result => result.state)).toEqual([
+        'aborted',
+        'aborted',
+      ]);
+    });
   });
 
   it('passes the CSP nonce and the i18n rewrite only when present', () => {

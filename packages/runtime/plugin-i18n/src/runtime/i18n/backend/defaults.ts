@@ -3,10 +3,6 @@ export const DEFAULT_I18NEXT_BACKEND_OPTIONS = {
   addPath: '/locales/{{lng}}/{{ns}}.json',
 };
 
-function convertPath(path: string | undefined): string | undefined {
-  return path;
-}
-
 interface InternalBackendPathOptions {
   loadPath?: string;
   addPath?: string;
@@ -21,9 +17,6 @@ interface InternalBackendPathOptions {
 export function convertBackendOptions<T extends InternalBackendPathOptions>(
   options: T,
 ): T {
-  if (!options) {
-    return options;
-  }
   const converted = { ...options };
   delete converted.serverLoadPath;
   delete converted.serverAddPath;
@@ -31,11 +24,5 @@ export function convertBackendOptions<T extends InternalBackendPathOptions>(
   delete converted.serverAddPaths;
   delete converted._detectedLoadPath;
   delete converted._detectedAddPath;
-  if (converted.loadPath) {
-    converted.loadPath = convertPath(converted.loadPath);
-  }
-  if (converted.addPath) {
-    converted.addPath = convertPath(converted.addPath);
-  }
   return converted;
 }

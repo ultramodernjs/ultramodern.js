@@ -1,52 +1,31 @@
-import type {
-  OnRenderPreparedFn,
-  OnRequestEndFn,
-} from '@modern-js/plugin/runtime';
+import type { RuntimePluginAPI } from '@modern-js/plugin/runtime';
+import type { RuntimeExtends } from '@modern-js/runtime';
 import {
   getGlobalLayoutApp,
   getGlobalRoutes,
-  type TInternalRuntimeContext,
 } from '@modern-js/runtime/context';
 import { merge } from '@modern-js/runtime-utils/merge';
 import type { RouteObject } from '@modern-js/runtime-utils/router';
 import type { RouterExtendsHooks } from './hooks';
-import type { RouterLifecycleContext } from './lifecycle';
 import type { RouterConfig } from './types';
 import { createTanstackRouteObjectsFromConfig } from './utils';
 
-type TanstackRouterRuntimeConfig = {
-  plugins?: TanstackRouterRuntimePlugin[];
-  router?: Partial<RouterConfig>;
-  [key: string]: unknown;
-};
-
-type RuntimeInterrupt = (value?: unknown) => unknown;
-
-export type TanstackRouterPluginAPI = {
-  getRuntimeConfig: () => TanstackRouterRuntimeConfig;
-  getHooks: () => RouterExtendsHooks;
-  onBeforeRender: (
-    listener: (
-      context: TInternalRuntimeContext,
-      interrupt: RuntimeInterrupt,
-    ) => unknown,
-  ) => void;
-  onRenderPrepared: (
-    listener: OnRenderPreparedFn<TInternalRuntimeContext>,
-  ) => void;
-  onRequestEnd: (listener: OnRequestEndFn<TInternalRuntimeContext>) => void;
-  onAfterCreateRouter: (
-    listener: (event: RouterLifecycleContext) => void,
-  ) => void;
-  wrapRoot: (listener: (App: any) => any) => void;
-  [key: string]: any;
-};
+export type TanstackRouterPluginAPI = Pick<
+  RuntimePluginAPI<RuntimeExtends & { extendHooks: RouterExtendsHooks }>,
+  | 'getRuntimeConfig'
+  | 'getHooks'
+  | 'onBeforeRender'
+  | 'onRenderPrepared'
+  | 'onRequestEnd'
+  | 'onAfterCreateRouter'
+  | 'extendStreamSSR'
+  | 'wrapRoot'
+>;
 
 export type TanstackRouterRuntimePlugin = {
-  name?: string;
-  registryHooks?: RouterExtendsHooks;
-  setup?: (api: TanstackRouterPluginAPI) => unknown;
-  [key: string]: unknown;
+  name: string;
+  registryHooks: RouterExtendsHooks;
+  setup: (api: TanstackRouterPluginAPI) => void;
 };
 
 export type TanstackRouteConfig = {
@@ -59,18 +38,18 @@ export function getMergedRouterConfig(
   api: TanstackRouterPluginAPI,
   userConfig: Partial<RouterConfig>,
 ): RouterConfig {
-  const pluginConfig = api.getRuntimeConfig() as {
-    router?: Partial<RouterConfig>;
-  };
+  const pluginConfig = api.getRuntimeConfig();
   return merge(pluginConfig.router || {}, userConfig) as RouterConfig;
 }
 
 function getFinalRouteConfig(
   mergedConfig: RouterConfig,
 ): RouterConfig['routesConfig'] {
+  const routes = getGlobalRoutes() as RouterConfig['routesConfig']['routes'];
+  const globalApp = getGlobalLayoutApp();
   return {
-    routes: getGlobalRoutes() as RouterConfig['routesConfig']['routes'],
-    globalApp: getGlobalLayoutApp(),
+    ...(routes === undefined ? {} : { routes }),
+    ...(globalApp === undefined ? {} : { globalApp }),
     ...mergedConfig.routesConfig,
   };
 }

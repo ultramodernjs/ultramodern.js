@@ -12,8 +12,8 @@ type BackendConfigWithChained = BaseBackendOptions &
 type BackendConstructor = new (...args: never[]) => unknown;
 
 function checkBackendConfig(backend?: BackendConfigWithChained) {
-  const hasSdk = backend?.sdk && typeof backend.sdk === 'function';
-  const hasLoadPath = !!backend?.loadPath;
+  const hasSdk = typeof backend?.sdk === 'function';
+  const hasLoadPath = (backend?.loadPath ?? '') !== '';
   const useChained = backend?._useChainedBackend;
 
   return { hasSdk, hasLoadPath, useChained };
@@ -25,7 +25,7 @@ function buildChainedBackendConfig(
 ) {
   const cacheHitMode = backend.cacheHitMode || 'refreshAndUpdateStore';
 
-  if (backend._chainedBackendConfig) {
+  if (backend._chainedBackendConfig != null) {
     return {
       backends: [BackendWithSave, SdkBackend],
       backendOptions: backend._chainedBackendConfig.backendOptions,
@@ -56,13 +56,13 @@ function setupChainedBackend(
 ) {
   i18nInstance.use(ChainedBackend);
   const actualInstance = getActualI18nextInstance(i18nInstance);
-  if (actualInstance?.options) {
+  if (actualInstance?.options != null) {
     actualInstance.options.backend = buildChainedBackendConfig(
       backend,
       BackendWithSave,
     );
   }
-  if (i18nInstance.options) {
+  if (i18nInstance.options != null) {
     i18nInstance.options.backend = buildChainedBackendConfig(
       backend,
       BackendWithSave,
@@ -91,13 +91,13 @@ export function useI18nextBackendCommon(
   BackendBase: BackendConstructor,
   backend?: BackendConfigWithChained,
 ) {
-  if (!backend) {
+  if (backend == null) {
     return i18nInstance.use(BackendBase);
   }
 
   const { hasSdk, hasLoadPath, useChained } = checkBackendConfig(backend);
 
-  if (useChained || (hasLoadPath && hasSdk)) {
+  if (useChained === true || (hasLoadPath && hasSdk)) {
     setupChainedBackend(i18nInstance, backend, BackendWithSave);
     return;
   }
@@ -107,10 +107,10 @@ export function useI18nextBackendCommon(
   }
 
   const actualInstance = getActualI18nextInstance(i18nInstance);
-  if (actualInstance?.options) {
+  if (actualInstance?.options != null) {
     actualInstance.options.backend = cleanBackendConfig(backend);
   }
-  if (i18nInstance.options) {
+  if (i18nInstance.options != null) {
     i18nInstance.options.backend = cleanBackendConfig(backend);
   }
   return i18nInstance.use(BackendBase);

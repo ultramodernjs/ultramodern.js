@@ -113,21 +113,20 @@ export function createHydrationRouteTree(
       product: { component: Product },
     },
     {
-      request,
+      ...(request === undefined ? {} : { request }),
       loadRoute: async (route, input): Promise<DataOutcome> => {
+        const productId = input.params['productId'];
         calls.push({
           routeId: route.id,
           pathname: new URL(input.request.url).pathname,
-          ...(input.params.productId
-            ? { productId: input.params.productId }
-            : {}),
+          ...(productId !== undefined && productId !== '' ? { productId } : {}),
         });
         return {
           kind: 'success',
           value: {
             label:
               route.id === 'product'
-                ? `Product ${input.params.productId} ${environment} data`
+                ? `Product ${productId} ${environment} data`
                 : `${route.id} ${environment} data`,
           },
           response: {

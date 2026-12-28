@@ -6,16 +6,45 @@ import type React from 'react';
 import { act, Fragment, StrictMode, Suspense, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
+  getInitialContext,
   InternalRuntimeContext,
   setGlobalContext,
 } from '../../src/core/context';
-import { routerProviderRegistryHooks } from '../../src/router/runtime/hooks';
+import type { RuntimeExtends } from '../../src/core/plugin/types';
+import {
+  type RouterExtendsHooks,
+  routerProviderRegistryHooks,
+} from '../../src/router/runtime/hooks';
 
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const createRouterManager = (
+  routerPlugin: typeof import('../../src/router/runtime/plugin').routerPlugin,
+  element: React.ReactElement,
+) => {
+  const created = rstest.fn<(router: unknown) => void>();
+  const { runtimeContext: manager } = runtime.run<
+    RuntimeExtends & { extendHooks: RouterExtendsHooks }
+  >({
+    config: {},
+    plugins: [
+      routerPlugin({ createRoutes: () => [{ path: '/', element }] }),
+      {
+        name: 'observe-router-creation',
+        setup(api) {
+          api.onAfterCreateRouter(event => created(event.router));
+        },
+      },
+    ],
+  });
+  return { manager, created };
+};
 
 describe('router runtime root', () => {
+  beforeEach(() => {
+    Object.assign(globalThis, { __webpack_require__: { u: String } });
+  });
+
   afterEach(() => {
     setGlobalContext({ enableRsc: false });
     window.history.replaceState(null, '', '/');
@@ -25,19 +54,11 @@ describe('router runtime root', () => {
   it.each([false, true])(
     'keeps router publication and the mounted tree stable (StrictMode: %s)',
     async strict => {
-      const Wrapper = strict ? StrictMode : Fragment;
-      const mountCounts = strict
-        ? { mounts: 2, unmounts: 1 }
-        : { mounts: 1, unmounts: 0 };
-      (
-        globalThis as typeof globalThis & {
-          __webpack_require__?: { u: (chunkId: unknown) => string };
-        }
-      ).__webpack_require__ = {
-        u: chunkId => String(chunkId),
-      };
-
-      const { routerPlugin } = await import('../../src/router/runtime/plugin');
+      const Wrapper = strict === true ? StrictMode : Fragment;
+      const mountCounts =
+        strict === true
+          ? { mounts: 2, unmounts: 1 }
+          : { mounts: 1, unmounts: 0 };
       let mounts = 0;
       let unmounts = 0;
       const RouteProbe = () => {
@@ -51,49 +72,17 @@ describe('router runtime root', () => {
         return <main>route content{location.search}</main>;
       };
       const Shell = ({ children }: React.PropsWithChildren) => <>{children}</>;
-      let registeredRoot: React.ComponentType<any> | undefined;
-      const passThrough = { call: <T,>(value: T) => value };
-      const notify = { call: () => undefined };
-      const created = rstest.fn();
-
-      routerPlugin({
-        createRoutes: () => [
-          {
-            path: '/',
-            element: <RouteProbe />,
-          },
-        ],
-      }).setup?.({
-        getHooks: () => ({
-          modifyRoutes: passThrough,
-          onAfterCreateRouter: { call: created },
-          onAfterHydrateRouter: notify,
-          onBeforeCreateRouter: notify,
-          onBeforeHydrateRouter: notify,
-        }),
-        getRuntimeConfig: () => ({}),
-        onBeforeRender: () => undefined,
-        wrapRoot: (
-          wrap: (App: React.ComponentType<any>) => React.ComponentType<any>,
-        ) => {
-          registeredRoot = wrap(Shell);
-        },
-      } as any);
-
-      const RouterRoot = registeredRoot;
-      if (RouterRoot == null) {
-        throw new Error('Expected router plugin to register a root wrapper');
-      }
-
+      const { routerPlugin } = await import('../../src/router/runtime/plugin');
+      const { manager, created } = createRouterManager(
+        routerPlugin,
+        <RouteProbe />,
+      );
+      const runtimeContext = getInitialContext(true);
+      await manager.hooks.onBeforeRender.call(runtimeContext);
+      const RouterRoot = manager.hooks.wrapRoot.call(Shell);
       const container = document.createElement('div');
       document.body.appendChild(container);
       const root = createRoot(container);
-      const runtimeContext = {
-        isBrowser: true,
-        requestContext: { request: {}, response: {} },
-        context: { request: {}, response: {} },
-      } as any;
-
       await act(async () => {
         root.render(
           <Wrapper>
@@ -119,9 +108,15 @@ describe('router runtime root', () => {
       expect({ mounts, unmounts }).toEqual(mountCounts);
       expect(created).toHaveBeenCalledTimes(1);
       await act(async () => {
-        const firstCall = created.mock.calls[0];
-        if (firstCall == null) throw new Error('Missing router creation event');
-        await firstCall[0].router.navigate('/?next');
+        const router = created.mock.calls[0]?.[0];
+        if (
+          typeof router !== 'object' ||
+          router === null ||
+          !('navigate' in router) ||
+          typeof router.navigate !== 'function'
+        )
+          throw new Error('Missing navigable router');
+        await router.navigate('/?next');
       });
       expect(container.textContent).toBe('route content?next');
       expect({ mounts, unmounts }).toEqual(mountCounts);
@@ -135,15 +130,6 @@ describe('router runtime root', () => {
   );
 
   it('reuses the router when hydration recovery restarts an initial render', async () => {
-    (
-      globalThis as typeof globalThis & {
-        __webpack_require__?: { u: (chunkId: unknown) => string };
-      }
-    ).__webpack_require__ = {
-      u: chunkId => String(chunkId),
-    };
-
-    const { routerPlugin } = await import('../../src/router/runtime/plugin');
     let ready = false;
     let resume!: () => void;
     const pending = new Promise<void>(resolve => {
@@ -155,49 +141,17 @@ describe('router runtime root', () => {
       }
       return <>{children}</>;
     };
-    let registeredRoot: React.ComponentType<any> | undefined;
-    const passThrough = { call: <T,>(value: T) => value };
-    const notify = { call: () => undefined };
-    const created = rstest.fn();
-
-    routerPlugin({
-      createRoutes: () => [
-        {
-          path: '/',
-          element: <main>route content</main>,
-        },
-      ],
-    }).setup?.({
-      getHooks: () => ({
-        modifyRoutes: passThrough,
-        onAfterCreateRouter: { call: created },
-        onAfterHydrateRouter: notify,
-        onBeforeCreateRouter: notify,
-        onBeforeHydrateRouter: notify,
-      }),
-      getRuntimeConfig: () => ({}),
-      onBeforeRender: () => undefined,
-      wrapRoot: (
-        wrap: (App: React.ComponentType<any>) => React.ComponentType<any>,
-      ) => {
-        registeredRoot = wrap(Shell);
-      },
-    } as any);
-
-    const RouterRoot = registeredRoot;
-    if (RouterRoot == null) {
-      throw new Error('Expected router plugin to register a root wrapper');
-    }
-
+    const { routerPlugin } = await import('../../src/router/runtime/plugin');
+    const { manager, created } = createRouterManager(
+      routerPlugin,
+      <main>route content</main>,
+    );
+    const runtimeContext = getInitialContext(true);
+    await manager.hooks.onBeforeRender.call(runtimeContext);
+    const RouterRoot = manager.hooks.wrapRoot.call(Shell);
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
-    const runtimeContext = {
-      isBrowser: true,
-      requestContext: { request: {}, response: {} },
-      context: { request: {}, response: {} },
-    } as any;
-
     await act(async () => {
       root.render(
         <Suspense fallback={<main>loading</main>}>
@@ -223,14 +177,13 @@ describe('router runtime root', () => {
   });
 
   it('delivers the native hash router and hydration events after fork state capture', async () => {
-    (globalThis as any).__webpack_require__ = {
-      u: (id: unknown) => String(id),
-    };
     const { routerPlugin } = await import('../../src/router/runtime/plugin');
     window.history.replaceState(null, '', '/#/');
-    window._ROUTER_DATA = { loaderData: {} } as any;
+    window._ROUTER_DATA = { loaderData: {}, errors: null };
     const events: string[] = [];
-    const { runtimeContext: manager } = runtime.run({
+    const { runtimeContext: manager } = runtime.run<
+      RuntimeExtends & { extendHooks: RouterExtendsHooks }
+    >({
       config: {},
       plugins: [
         createRouterStatePlugin({ registryHooks: routerProviderRegistryHooks }),
@@ -242,9 +195,9 @@ describe('router runtime root', () => {
         }),
         {
           name: 'observe-router-hydration',
-          setup(api: any) {
+          setup(api) {
             api.onBeforeCreateRouter(() => events.push('before-create'));
-            api.onAfterCreateRouter((event: any) => {
+            api.onAfterCreateRouter(event => {
               expect(
                 getRouterRuntimeState(event.runtimeContext)?.instance,
               ).toBe(event.router);
@@ -254,13 +207,9 @@ describe('router runtime root', () => {
             api.onAfterHydrateRouter(() => events.push('after-hydrate'));
           },
         },
-      ] as any,
+      ],
     });
-    const runtimeContext = {
-      isBrowser: true,
-      requestContext: { request: {}, response: {} },
-      context: { request: {}, response: {} },
-    } as any;
+    const runtimeContext = getInitialContext(true);
     await manager.hooks.onBeforeRender.call(runtimeContext);
     const Shell = ({ children }: React.PropsWithChildren) => <>{children}</>;
     const RouterRoot = manager.hooks.wrapRoot.call(Shell);
@@ -287,11 +236,14 @@ describe('router runtime root', () => {
       );
     } finally {
       await act(async () => root.unmount());
-      (
-        getRouterRuntimeState(runtimeContext)?.instance as {
-          dispose?: () => void;
-        }
-      )?.dispose?.();
+      const router = getRouterRuntimeState(runtimeContext)?.instance;
+      if (
+        typeof router === 'object' &&
+        router !== null &&
+        'dispose' in router &&
+        typeof router.dispose === 'function'
+      )
+        router.dispose();
       container.remove();
     }
   });

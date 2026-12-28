@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off extendsNativeError:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off extendsNativeError:off
 import { useRouter } from '@tanstack/react-router';
 import type React from 'react';
 import { useCallback, useRef, useState } from 'react';
@@ -37,7 +37,7 @@ export function Form({
   const handleSubmit = useCallback(
     async (event: React.FormEvent<HTMLFormElement>) => {
       onSubmit?.(event);
-      if (event.defaultPrevented || reloadDocument) {
+      if (event.defaultPrevented || reloadDocument === true) {
         return;
       }
 
@@ -50,9 +50,9 @@ export function Form({
       const normalizedOptions = resolveSubmitOptionsFromForm({
         form: event.currentTarget,
         submitter,
-        action,
+        ...(action === undefined ? {} : { action }),
         method,
-        encType,
+        ...(encType === undefined ? {} : { encType }),
       });
       await submitRouteAction({
         router,
@@ -148,7 +148,7 @@ export function useFetcher(): Fetcher {
         const result = await submitRouteAction({
           router,
           target,
-          options,
+          ...(options === undefined ? {} : { options }),
           isFetcher: true,
           onInvalidateStart: () => {
             if (!isLoaderSubmit) {
@@ -178,7 +178,7 @@ export function useFetcher(): Fetcher {
     }: FormProps) => {
       const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         onSubmit?.(event);
-        if (event.defaultPrevented || reloadDocument) {
+        if (event.defaultPrevented || reloadDocument === true) {
           return;
         }
 
@@ -191,9 +191,9 @@ export function useFetcher(): Fetcher {
         const normalizedOptions = resolveSubmitOptionsFromForm({
           form: event.currentTarget,
           submitter,
-          action,
+          ...(action === undefined ? {} : { action }),
           method,
-          encType,
+          ...(encType === undefined ? {} : { encType }),
         });
         await submit(formData, normalizedOptions);
       };

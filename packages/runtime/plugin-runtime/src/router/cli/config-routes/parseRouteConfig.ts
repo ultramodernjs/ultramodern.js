@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off nodeBuiltinImport:off strictBooleanExpressions:off unnecessaryArrowBlock:off
+// @effect-diagnostics asyncFunction:off nodeBuiltinImport:off unnecessaryArrowBlock:off
 import path from 'node:path';
 import type { AppToolsContext } from '@modern-js/app-tools';
 import type { Entrypoint, NestedRouteForCli } from '@modern-js/types';
@@ -52,7 +52,7 @@ export type DefineRoutesFunction = (
  */
 function createRouteFunctions(basePath: string): RouteFunctions {
   const resolveComponentPath = (component: string): string => {
-    if (!component) return component;
+    if (typeof component !== 'string' || component === '') return component;
 
     if (path.isAbsolute(component)) {
       return component;
@@ -92,7 +92,7 @@ function createRouteFunctions(basePath: string): RouteFunctions {
 
     // For page/wildcard routes, verify component existence when resolvable to a local file path
     if (routeType === 'page' || wildcard) {
-      if (!component || component.trim() === '') {
+      if (typeof component !== 'string' || component.trim() === '') {
         throw new Error('page route must specify a non-empty component path');
       }
       if (!fs.pathExistsSync(resolvedComponent)) {
@@ -108,22 +108,22 @@ function createRouteFunctions(basePath: string): RouteFunctions {
         routeType: 'page',
         origin: 'config',
         type: 'nested',
-        children: children.length > 0 ? children : undefined,
+        ...(children.length > 0 ? { children } : {}),
       };
     }
 
     // Must specify a type
-    if (!routeType) {
+    if (routeType === undefined) {
       throw new Error('createRouteConfig must specify route type');
     }
 
     return {
-      path: routePath,
+      ...(routePath !== undefined ? { path: routePath } : {}),
       component: resolvedComponent,
       routeType,
       origin: 'config',
       type: 'nested',
-      children: children.length > 0 ? children : undefined,
+      ...(children.length > 0 ? { children } : {}),
     };
   };
 
@@ -181,7 +181,7 @@ export async function findConfigRoutesFile(
   appContext: AppToolsContext,
 ): Promise<string | null> {
   const { absoluteEntryDir } = entrypoint;
-  if (!absoluteEntryDir) {
+  if (absoluteEntryDir === undefined || absoluteEntryDir === '') {
     return null;
   }
 
@@ -220,7 +220,7 @@ export async function parseConfigRoutesFile(
   const { loadTypeScriptFile } = await import('@modern-js/plugin/run');
   const configModule = loadTypeScriptFile(filePath);
 
-  if (!configModule.default || typeof configModule.default !== 'function') {
+  if (typeof configModule.default !== 'function') {
     throw new Error(
       `Config routes file must export a default function. Found: ${typeof configModule.default}`,
     );
@@ -230,7 +230,7 @@ export async function parseConfigRoutesFile(
 
   let routesConfig: NestedRouteForCli[];
 
-  if (!fileRoutes) {
+  if (fileRoutes === undefined) {
     throw new Error(
       `Routes function expects file routes parameter, but none provided`,
     );
@@ -258,7 +258,7 @@ export async function discoverAndParseConfigRoutes(
 ): Promise<ConfigRouteFile | null> {
   const configFilePath = await findConfigRoutesFile(entrypoint, appContext);
 
-  if (!configFilePath) {
+  if (configFilePath === null) {
     logger.debug(
       `No config routes file found for entry: ${entrypoint.entryName}`,
     );

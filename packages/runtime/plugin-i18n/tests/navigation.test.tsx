@@ -1,10 +1,11 @@
 import {
+  getInitialContext,
   InternalRuntimeContext,
   RuntimeContext,
+  type TInternalRuntimeContext,
 } from '@modern-js/runtime/context';
 import { applyRouterRuntimeState } from '@modern-js/runtime-extensions/router-state';
 import i18next from 'i18next';
-import type React from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { act, Component, memo } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -59,7 +60,15 @@ function createMutableTanstackRouter(pathname: string) {
   };
 }
 
-const TanstackLink = ({ to, children, ...props }: any) => {
+const TanstackLink = ({
+  to,
+  children,
+  ...props
+}: {
+  to: string;
+  children?: ReactNode;
+  [key: string]: unknown;
+}) => {
   const { prefetch: _prefetch, preload: _preload, ...anchorProps } = props;
   return (
     <a href={to} data-router-link="tanstack" {...anchorProps}>
@@ -97,7 +106,7 @@ function setupBareI18nRuntime(i18nInstance: I18nRuntimeInstance) {
     },
   } as any);
 
-  if (!wrapRoot || !beforeRender) {
+  if (wrapRoot === undefined || beforeRender === undefined) {
     throw new Error(
       'Expected the i18n runtime plugin to register wrapRoot and onBeforeRender',
     );
@@ -108,18 +117,15 @@ function setupBareI18nRuntime(i18nInstance: I18nRuntimeInstance) {
 function createTanstackRuntimeContext(
   router: ReturnType<typeof createMutableTanstackRouter>,
 ) {
-  const requestContext = { request: {}, response: {} };
-  const runtimeContext: Record<string, unknown> = {
-    isBrowser: true,
-    requestContext,
-    context: requestContext,
+  const runtimeContext = {
+    ...getInitialContext(),
     router: { Link: TanstackLink },
   };
   applyRouterRuntimeState(runtimeContext, {
     framework: 'tanstack',
     instance: router,
     navigation: router.navigation,
-  } as any);
+  });
   return runtimeContext;
 }
 
@@ -129,33 +135,30 @@ function createTanstackRuntimeContext(
  * which is below anything that wraps the app, this provider included.
  */
 function createTanstackCsrRuntimeContextWithoutRouter() {
-  const requestContext = { request: {}, response: {} };
   return {
-    isBrowser: true,
-    requestContext,
-    context: requestContext,
+    ...getInitialContext(),
     router: {
       Link: TanstackLink,
       // `useRouter({ warn: false })` yields nothing before the instance exists.
       useRouter: () => null,
     },
-  } as Record<string, unknown>;
+  };
 }
 
 async function renderBareRuntime(
   App: ComponentType<any>,
-  runtimeContext: Record<string, unknown>,
+  runtimeContext: TInternalRuntimeContext,
   i18nInstance: I18nRuntimeInstance,
   // The context the plugin's `onBeforeRender` runs on; `null` renders the root
   // without its lifecycle. A nested Module Federation root
   // (`createNestedAppRenderer`) runs it on its own context before rendering.
-  lifecycleContext: Record<string, unknown> | null = runtimeContext,
+  lifecycleContext: TInternalRuntimeContext | null = runtimeContext,
 ) {
   const { wrapRoot, beforeRender } = setupBareI18nRuntime(i18nInstance);
   // The runtime resolves the active instance in `onBeforeRender`; skipping it
   // leaves the provider without the language-synchronisation seam, which is
   // exactly the wiring these cases are about.
-  if (lifecycleContext) {
+  if (lifecycleContext !== null) {
     await beforeRender(lifecycleContext);
   }
   const Wrapped = wrapRoot(App);
@@ -164,8 +167,8 @@ async function renderBareRuntime(
   const root = createRoot(container);
   await act(async () => {
     root.render(
-      <InternalRuntimeContext.Provider value={runtimeContext as any}>
-        <RuntimeContext.Provider value={runtimeContext as any}>
+      <InternalRuntimeContext.Provider value={runtimeContext}>
+        <RuntimeContext.Provider value={runtimeContext}>
           <Wrapped />
         </RuntimeContext.Provider>
       </InternalRuntimeContext.Provider>,
@@ -175,7 +178,7 @@ async function renderBareRuntime(
 }
 
 function cleanup(rendered?: { container: HTMLElement; root: Root }) {
-  if (!rendered) {
+  if (rendered === undefined) {
     return;
   }
   act(() => {
@@ -268,7 +271,7 @@ describe('bare plugin-i18n navigation adapter', () => {
         framework: 'tanstack',
         navigation: createMutableTanstackRouter('/en/terms-of-service')
           .navigation,
-      } as any);
+      });
     });
 
     // Installing the instance has to reach a provider that already rendered.
@@ -297,7 +300,7 @@ describe('bare plugin-i18n navigation adapter', () => {
       applyRouterRuntimeState(runtimeContext, {
         framework: 'custom-router',
         instance: { navigate: () => undefined, state: { location: {} } },
-      } as any);
+      });
     });
 
     expect(
@@ -328,7 +331,7 @@ describe('bare plugin-i18n navigation adapter', () => {
         framework: 'tanstack',
         navigation: createMutableTanstackRouter('/cs/obchodni-podminky')
           .navigation,
-      } as any);
+      });
     });
 
     expect(anchor()?.getAttribute('data-router-link')).toBe('tanstack');
@@ -398,13 +401,13 @@ class ErrorBoundary extends Component<
   { children: ReactNode },
   { message?: string }
 > {
-  state: { message?: string } = {};
+  override state: { message?: string } = {};
 
   static getDerivedStateFromError(error: Error) {
     return { message: error.message };
   }
 
-  render() {
+  override render() {
     return this.state.message ?? this.props.children;
   }
 }
@@ -466,7 +469,7 @@ describe('provider readiness across the runtime lifecycle', () => {
       createTanstackRuntimeContext(router),
     );
 
-    expect(renderContext.i18nInstance).toBeUndefined();
+    expect(renderContext['i18nInstance']).toBeUndefined();
     expect(rendered.container.textContent).toBe('Ahoj');
   });
 

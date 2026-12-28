@@ -90,7 +90,9 @@ describe('applyRouterResult', () => {
 
       applyRouterResult(
         { ssrContext: { response: { status } } } as any,
-        { statusCode, errors: null },
+        statusCode === undefined
+          ? { errors: null }
+          : { statusCode, errors: null },
         onError,
       );
 

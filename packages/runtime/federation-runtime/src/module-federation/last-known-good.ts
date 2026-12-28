@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off
 /**
  * G24a/b — last-known-good (LKG) provider wrapper.
  *
@@ -28,6 +28,7 @@ import {
   type EnvironmentId,
   type ParsedSurfaceRef,
   type ResolvedDeliveryUnit,
+  type ResolvedSurface,
   type SurfaceResolutionProvider,
 } from './surface-resolution-types';
 
@@ -186,7 +187,7 @@ export function createLastKnownGoodProvider(
   ): Promise<DiscoveryResult> {
     const key = deliveryUnitResolutionKey(ref.unitId, env);
     const cached = await storage.read(key);
-    if (!cached) {
+    if (cached === undefined) {
       return fallback();
     }
 
@@ -251,7 +252,7 @@ export function createLastKnownGoodProvider(
         }));
       }
 
-      if (!resolution.ok) {
+      if (resolution.ok === false) {
         // Preserve the resolver's own typed failure when no LKG record exists.
         const failure = resolution;
         return serveFromCache(ref, env, () => failure);
@@ -269,7 +270,7 @@ export function createLastKnownGoodProvider(
               provider: options.provider.name,
               recordUnitId: resolution.unit.unitId,
               availableSurfaces: resolution.unit.surfaces.map(
-                surface => surface.surfaceId,
+                (surface: ResolvedSurface) => surface.surfaceId,
               ),
             },
           ),
@@ -283,7 +284,7 @@ export function createLastKnownGoodProvider(
         await cacheCompatibleResolution(key, generation, {
           resolved: resolution.unit,
           storedAt: now(),
-          major: ref.major,
+          ...(ref.major === undefined ? {} : { major: ref.major }),
         });
       }
       return resolution;

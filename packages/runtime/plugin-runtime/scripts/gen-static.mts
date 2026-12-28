@@ -1,29 +1,18 @@
-import { fs } from '@modern-js/utils';
-import { createRequire } from 'module';
-import path from 'path';
-
-const require = createRequire(import.meta.url);
-const {
-  modernInline,
+import { fileURLToPath } from 'node:url';
+import fs from '@modern-js/utils/fs-extra';
+import { ROUTER_DATA_JSON_ID } from '../src/core/constants.ts';
+import {
+  createModernInline,
   runRouterDataFnStr,
   runWindowFnStr,
-} = require('../dist/cjs/router/runtime/constants.js');
+} from '../src/router/runtime/constants.ts';
 
-(async () => {
-  const targetDir = path.join(import.meta.dirname, '../static');
-  await fs.ensureDir(targetDir);
-
-  const modernDefineInitPath = path.join(targetDir, 'modern-inline.js');
-  await fs.writeFile(modernDefineInitPath, modernInline, 'utf-8');
-
-  const runRouterDataFilePath = path.join(
-    targetDir,
-    'modern-run-router-data-fn.js',
-  );
-  await fs.writeFile(runRouterDataFilePath, runRouterDataFnStr, 'utf-8');
-
-  const runWindowFilePath = path.join(targetDir, 'modern-run-window-fn.js');
-  await fs.writeFile(runWindowFilePath, runWindowFnStr, 'utf-8');
-
-  console.info('Generate static files successfully');
-})();
+const directory = new URL('../static/', import.meta.url);
+await fs.ensureDir(fileURLToPath(directory));
+for (const [file, script] of Object.entries({
+  'modern-inline.js': createModernInline(ROUTER_DATA_JSON_ID),
+  'modern-run-router-data-fn.js': runRouterDataFnStr,
+  'modern-run-window-fn.js': runWindowFnStr,
+})) {
+  await fs.writeFile(fileURLToPath(new URL(file, directory)), script);
+}

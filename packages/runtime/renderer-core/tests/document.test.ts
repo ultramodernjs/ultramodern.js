@@ -34,16 +34,19 @@ function documentWith(
       expect(selector).toBe(`[id="${RENDERER_BOOTSTRAP_ID}"]`);
       return {
         length: count,
-        item: () => (count ? script : null),
+        item: () => (count !== 0 ? script : null),
       } as unknown as NodeListOf<Element>;
     },
   };
 }
 
 function bootstrapText(parts: { bootstrap: string }): string {
-  return /<script[^>]*id="__ULTRAMODERN_RENDERER__"[^>]*>(.*?)<\/script>/su.exec(
-    parts.bootstrap,
-  )![1];
+  const text =
+    /<script[^>]*id="__ULTRAMODERN_RENDERER__"[^>]*>(.*?)<\/script>/su.exec(
+      parts.bootstrap,
+    )?.[1];
+  if (text === undefined) throw new Error('Missing renderer bootstrap');
+  return text;
 }
 
 describe('native document metadata', () => {
@@ -337,11 +340,12 @@ describe('native document bootstrap reader', () => {
     expect(() => readDocumentBootstrap(documentWith(text), identity)).toThrow(
       'malformed',
     );
-    expect(
-      readDocumentBootstrap(documentWith(text), identity, [
-        'nativeHydrationBuildId',
-      ]).nativeHydrationBuildId,
-    ).toBe('n');
+    const { nativeHydrationBuildId } = readDocumentBootstrap(
+      documentWith(text),
+      identity,
+      ['nativeHydrationBuildId'],
+    );
+    expect(nativeHydrationBuildId).toBe('n');
   });
 
   test('rejects stale build identity before native router/root creation', () => {

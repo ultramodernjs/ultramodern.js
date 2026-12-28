@@ -41,11 +41,11 @@ export function createContextValue(
   return {
     language: lang,
     i18nInstance,
-    entryName,
+    ...(entryName === undefined ? {} : { entryName }),
     languages,
     localePathRedirect,
-    ignoreRedirectRoutes,
-    urlStrategy,
+    ...(ignoreRedirectRoutes === undefined ? {} : { ignoreRedirectRoutes }),
+    ...(urlStrategy === undefined ? {} : { urlStrategy }),
     updateLanguage: setLang,
   };
 }
@@ -55,7 +55,7 @@ export function useSdkResourcesLoader(
   setForceUpdate: React.Dispatch<React.SetStateAction<number>>,
 ) {
   useEffect(() => {
-    if (!i18nInstance || !isBrowser()) {
+    if (i18nInstance == null || !isBrowser()) {
       return;
     }
 
@@ -64,7 +64,7 @@ export function useSdkResourcesLoader(
       getI18nSdkBackendId(i18nInstance.services?.store) ||
       getI18nSdkBackendId(i18nInstance.store);
 
-    if (!backendId) {
+    if (backendId == null || backendId === '') {
       return;
     }
 
@@ -77,23 +77,30 @@ export function useSdkResourcesLoader(
         backendId: eventBackendId,
       } = customEvent.detail || {};
 
-      if (!language || !namespace) {
+      if (
+        language == null ||
+        language === '' ||
+        namespace == null ||
+        namespace === ''
+      ) {
         return;
       }
 
-      if (eventBackendId && eventBackendId !== backendId) {
+      if (
+        eventBackendId != null &&
+        eventBackendId !== '' &&
+        eventBackendId !== backendId
+      ) {
         return;
       }
 
       const triggerUpdate = (retryCount = 0) => {
         const store = i18nInstance.store as ResourceStoreWithEvents | undefined;
-        const hasResource = store?.data?.[language]?.[namespace];
+        const hasResource = Boolean(store?.data?.[language]?.[namespace]);
 
         if (hasResource || retryCount >= 10) {
-          if (store?.data?.[language]?.[namespace]) {
-            if (typeof store.emit === 'function') {
-              store.emit('added', language, namespace);
-            }
+          if (hasResource && typeof store?.emit === 'function') {
+            store.emit('added', language, namespace);
           }
 
           if (typeof i18nInstance.emit === 'function') {
@@ -149,7 +156,7 @@ export function useSdkResourcesLoader(
  *
  * Note: This hook only runs in CSR (Client-Side Rendering) scenarios.
  * In SSR/SSG scenarios, server-side middleware handles redirects, so this hook is skipped.
- * We use process.env.MODERN_TARGET to ensure this code is only included in browser bundles.
+ * We use process.env['MODERN_TARGET'] to ensure this code is only included in browser bundles.
  */
 export function useClientSideRedirect(
   i18nInstance: I18nRuntimeInstance | undefined,
@@ -163,16 +170,16 @@ export function useClientSideRedirect(
   const { navigate, location, hasRouter } = useI18nRouterAdapter();
 
   useEffect(() => {
-    if (process.env.MODERN_TARGET !== 'browser') {
+    if (process.env['MODERN_TARGET'] !== 'browser') {
       return;
     }
-    if (!localePathRedirect || !i18nInstance) {
+    if (!localePathRedirect || i18nInstance == null) {
       return;
     }
 
     try {
       const ssrData = (window as WindowWithSSRData)._SSR_DATA;
-      if (ssrData) {
+      if (ssrData != null) {
         return;
       }
     } catch {
@@ -183,17 +190,19 @@ export function useClientSideRedirect(
       return;
     }
 
-    if (!i18nInstance.isInitialized) {
+    if (i18nInstance.isInitialized !== true) {
       return;
     }
 
     // Use router location if available, otherwise fallback to window.location
     const currentPathname =
-      hasRouter && location ? location.pathname : window.location.pathname;
+      hasRouter && location != null
+        ? location.pathname
+        : window.location.pathname;
     const currentSearch =
-      hasRouter && location ? location.search : window.location.search;
+      hasRouter && location != null ? location.search : window.location.search;
     const currentHash =
-      hasRouter && location ? location.hash : window.location.hash;
+      hasRouter && location != null ? location.hash : window.location.hash;
 
     const entryPath = getEntryPath();
     const relativePath = currentPathname.replace(entryPath, '');
@@ -233,7 +242,7 @@ export function useClientSideRedirect(
     urlRef.current = currentPathname;
     if (newUrl !== currentPathname + currentSearch + currentHash) {
       // Use navigate if router is available (similar to changeLanguage implementation)
-      if (hasRouter && navigate && location) {
+      if (hasRouter && navigate != null && location != null) {
         navigate(newUrl, { replace: true });
       } else {
         // Fallback to window.location.replace for non-router scenarios
@@ -284,8 +293,9 @@ export function useLanguageSync(
   const synchronizeLanguage = useCallback(
     (currentLang: string) => {
       if (
-        !i18nInstance ||
-        !currentLang ||
+        i18nInstance == null ||
+        currentLang == null ||
+        currentLang === '' ||
         desiredLanguageRef.current === currentLang
       ) {
         return;
@@ -325,7 +335,7 @@ export function useLanguageSync(
   );
 
   useEffect(() => {
-    if (!i18nInstance) {
+    if (i18nInstance == null) {
       return;
     }
 
@@ -335,13 +345,21 @@ export function useLanguageSync(
         languages,
         localePathRedirect,
       );
-      if (pathDetection.detected && pathDetection.language) {
+      if (
+        pathDetection.detected &&
+        pathDetection.language != null &&
+        pathDetection.language !== ''
+      ) {
         synchronizeLanguage(pathDetection.language);
       }
     } else {
       latestRequestRef.current += 1;
       const instanceLang = i18nInstance.language;
-      if (instanceLang && instanceLang !== prevLangRef.current) {
+      if (
+        instanceLang != null &&
+        instanceLang !== '' &&
+        instanceLang !== prevLangRef.current
+      ) {
         prevLangRef.current = instanceLang;
         setLang(instanceLang);
       }

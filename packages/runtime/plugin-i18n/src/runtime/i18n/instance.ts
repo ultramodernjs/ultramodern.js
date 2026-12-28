@@ -19,7 +19,7 @@ interface I18nResourceStore {
 export function isI18nWrapperInstance(
   obj: unknown,
 ): obj is I18nWrapperInstance {
-  if (!obj || typeof obj !== 'object') {
+  if (obj == null || typeof obj !== 'object') {
     return false;
   }
   const candidate = obj as {
@@ -27,11 +27,15 @@ export function isI18nWrapperInstance(
     init?: unknown;
     use?: unknown;
   };
-  if (!candidate.i18nInstance || typeof candidate.i18nInstance !== 'object') {
+  if (
+    candidate.i18nInstance == null ||
+    typeof candidate.i18nInstance !== 'object'
+  ) {
     return false;
   }
   const wrapper = candidate.i18nInstance as { instance?: unknown };
-  if (!wrapper.instance) {
+  const hasInstance = Boolean(wrapper.instance);
+  if (!hasInstance) {
     return false;
   }
   if (
@@ -221,7 +225,7 @@ export type I18nInitOptions = {
 };
 
 export function isI18nInstance(obj: unknown): obj is I18nRuntimeInstance {
-  if (!obj || typeof obj !== 'object') {
+  if (obj == null || typeof obj !== 'object') {
     return false;
   }
 
@@ -247,7 +251,7 @@ async function tryImportI18next(): Promise<I18nInstance | null> {
 async function createI18nextInstance(): Promise<I18nInstance | null> {
   try {
     const i18next = await tryImportI18next();
-    if (!i18next) {
+    if (i18next == null) {
       return null;
     }
     return (
@@ -266,7 +270,7 @@ export function getI18nextInstanceForProvider(
 ): I18nInstance {
   const providerInstance = getActualI18nextInstance(instance);
 
-  if (!language || typeof Proxy === 'undefined') {
+  if (language == null || language === '' || typeof Proxy === 'undefined') {
     return providerInstance;
   }
 
@@ -296,7 +300,7 @@ export function getI18nextInstanceForProvider(
         return (namespace: string, options?: Record<string, unknown>) =>
           hasLoadedNamespace.call(target, namespace, {
             ...options,
-            lng: options?.lng || language,
+            lng: options?.['lng'] || language,
           });
       }
       return Reflect.get(target, property, receiver);
@@ -307,14 +311,12 @@ export function getI18nextInstanceForProvider(
 export async function getI18nInstance(
   userInstance?: unknown,
 ): Promise<I18nRuntimeInstance> {
-  if (userInstance) {
-    if (isI18nInstance(userInstance)) {
-      return userInstance;
-    }
+  if (isI18nInstance(userInstance)) {
+    return userInstance;
   }
 
   const i18nextInstance = await createI18nextInstance();
-  if (i18nextInstance) {
+  if (i18nextInstance != null) {
     return i18nextInstance;
   }
 

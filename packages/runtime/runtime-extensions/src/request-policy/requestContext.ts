@@ -24,7 +24,7 @@ const readHeader = (
   headers: Record<string, unknown> | undefined,
   header: string,
 ) => {
-  if (!headers) {
+  if (headers === undefined) {
     return undefined;
   }
 
@@ -32,7 +32,7 @@ const readHeader = (
   const key = Object.keys(headers).find(
     current => current.toLowerCase() === normalized,
   );
-  if (!key) {
+  if (key === undefined) {
     return undefined;
   }
 
@@ -50,26 +50,13 @@ function createOperationContextSnapshot(
     'locale' | 'traceparent' | 'traceId' | 'spanId'
   >,
 ): OperationContext | undefined {
-  if (!operationContext) {
+  if (operationContext === undefined) {
     return undefined;
   }
 
   const snapshot: OperationContext = {
     ...operationContext,
-    ...(safeContext.locale || operationContext?.locale
-      ? { locale: safeContext.locale || operationContext?.locale }
-      : {}),
-    ...(safeContext.traceparent || operationContext?.traceparent
-      ? {
-          traceparent: safeContext.traceparent || operationContext?.traceparent,
-        }
-      : {}),
-    ...(safeContext.traceId || operationContext?.traceId
-      ? { traceId: safeContext.traceId || operationContext?.traceId }
-      : {}),
-    ...(safeContext.spanId || operationContext?.spanId
-      ? { spanId: safeContext.spanId || operationContext?.spanId }
-      : {}),
+    ...safeContext,
   };
 
   return Object.keys(snapshot).some(
@@ -90,7 +77,10 @@ export function createRequestContextSnapshot(
     readString(input.operationContext?.traceparent) ||
     readString(readHeader(input.headers, BFF_TRACEPARENT_HEADER));
   const parsedTraceparent =
-    input.operationContext?.traceId && input.operationContext?.spanId
+    input.operationContext?.traceId !== undefined &&
+    input.operationContext.traceId !== '' &&
+    input.operationContext.spanId !== undefined &&
+    input.operationContext.spanId !== ''
       ? {
           traceId: input.operationContext.traceId,
           spanId: input.operationContext.spanId,
@@ -98,19 +88,19 @@ export function createRequestContextSnapshot(
       : parseTraceparent(traceparent);
 
   const headers: Record<string, string> = {};
-  if (locale) {
+  if (locale !== undefined) {
     headers[BFF_LOCALE_HEADER] = locale;
   }
-  if (traceparent) {
+  if (traceparent !== undefined) {
     headers[BFF_TRACEPARENT_HEADER] = traceparent;
   }
 
   const operationContext = createOperationContextSnapshot(
     input.operationContext,
     {
-      ...(locale ? { locale } : {}),
-      ...(traceparent ? { traceparent } : {}),
-      ...(parsedTraceparent
+      ...(locale !== undefined ? { locale } : {}),
+      ...(traceparent !== undefined ? { traceparent } : {}),
+      ...(parsedTraceparent !== undefined
         ? {
             traceId: parsedTraceparent.traceId,
             spanId: parsedTraceparent.spanId,
@@ -121,15 +111,15 @@ export function createRequestContextSnapshot(
 
   return {
     headers,
-    ...(locale ? { locale } : {}),
-    ...(traceparent ? { traceparent } : {}),
-    ...(parsedTraceparent
+    ...(locale !== undefined ? { locale } : {}),
+    ...(traceparent !== undefined ? { traceparent } : {}),
+    ...(parsedTraceparent !== undefined
       ? {
           traceId: parsedTraceparent.traceId,
           spanId: parsedTraceparent.spanId,
         }
       : {}),
-    ...(operationContext ? { operationContext } : {}),
+    ...(operationContext !== undefined ? { operationContext } : {}),
   };
 }
 

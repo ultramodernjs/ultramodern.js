@@ -25,11 +25,11 @@ export const mergeDetectionOptions = (
   }
 
   // Ensure mergedDetection is always an object (should not be undefined after above)
-  if (!mergedDetection || typeof mergedDetection !== 'object') {
+  if (mergedDetection == null || typeof mergedDetection !== 'object') {
     mergedDetection = {};
   }
 
-  if (localePathRedirect && mergedDetection.order) {
+  if (localePathRedirect === true && mergedDetection.order != null) {
     mergedDetection.order = mergedDetection.order.filter(
       (item: string) => item !== 'path',
     );

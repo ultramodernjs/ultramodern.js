@@ -7,6 +7,18 @@ const compiler = require('@solidjs/compiler');
 const markerPrefix = '__SOLID_LAZY_MODULE__:';
 const extensions = ['.tsx', '.ts', '.jsx', '.js'];
 
+/**
+ * @typedef {{ add(value: string): unknown }} DependencyCollection
+ * @typedef {{ files: DependencyCollection, contexts: DependencyCollection, missing: DependencyCollection }} LazyDiscoveryDependencies
+ */
+
+/**
+ * @param {string} filename
+ * @param {string} specifier
+ * @param {string} projectRoot
+ * @param {string[]} [sourceExtensions]
+ * @param {LazyDiscoveryDependencies} [dependencies]
+ */
 function resolveLazyModule(
   filename,
   specifier,
@@ -43,7 +55,7 @@ function resolveLazyModule(
   const resolved = candidates.find(
     candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile(),
   );
-  if (!resolved) {
+  if (resolved === undefined) {
     for (const candidate of candidates) dependencies?.missing.add(candidate);
     throw new Error(
       `Cannot resolve Solid lazy module ${specifier} from ${filename}`,
@@ -63,6 +75,10 @@ function resolveLazyModule(
   };
 }
 
+/**
+ * @param {(marker: import('@babel/core').NodePath<import('@babel/core').types.StringLiteral>, specifier: string) => void} onMarker
+ * @returns {import('@babel/core').Visitor}
+ */
 function markerVisitor(onMarker) {
   return {
     StringLiteral(marker) {
@@ -78,6 +94,12 @@ function markerVisitor(onMarker) {
   };
 }
 
+/**
+ * @param {string} projectRoot
+ * @param {string[]} [entryDirectories]
+ * @param {string[]} [sourceExtensions]
+ * @param {LazyDiscoveryDependencies} [dependencies]
+ */
 function collectLazyModules(
   projectRoot,
   entryDirectories = [],
@@ -85,8 +107,10 @@ function collectLazyModules(
   dependencies,
 ) {
   const root = path.join(projectRoot, 'src');
+  /** @type {Map<string, ReturnType<typeof resolveLazyModule> & { entryName: string }>} */
   const found = new Map();
   const visited = new Set();
+  /** @param {string} directory */
   const walk = directory => {
     dependencies?.contexts.add(directory);
     if (!fs.existsSync(directory) || visited.has(directory)) return;
@@ -114,6 +138,9 @@ function collectLazyModules(
             configFile: false,
             parserOpts: { plugins: ['typescript', 'jsx'] },
           });
+          if (ast === null) {
+            throw new Error('Babel returned no syntax tree for lazy discovery');
+          }
           babel.traverse(
             ast,
             markerVisitor((_marker, specifier) => {

@@ -66,7 +66,7 @@ interface NativeRouterApi {
 export const useNativeI18nRouterAdapter = (): I18nRouterAdapter => {
   const runtimeContext = useContext(RuntimeContext);
   const internalContext = useContext(InternalRuntimeContext);
-  const routerApi = (internalContext.router || runtimeContext.router) as
+  const routerApi = (internalContext['router'] || runtimeContext['router']) as
     | NativeRouterApi
     | undefined;
   const hasRouter = routerApi?.useInRouterContext?.() ?? false;
@@ -86,7 +86,7 @@ export const useNativeI18nRouterAdapter = (): I18nRouterAdapter => {
       : null);
 
   return {
-    framework: hasRouter ? 'react-router' : undefined,
+    ...(hasRouter ? { framework: 'react-router' } : {}),
     hasRouter,
     navigate,
     location,

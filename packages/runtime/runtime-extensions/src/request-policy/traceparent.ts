@@ -15,17 +15,21 @@ const isAllZeroHex = (value: string) => /^0+$/.test(value);
 export function parseTraceparent(
   traceparent: string | undefined | null,
 ): TraceparentContext | undefined {
-  if (!traceparent) {
+  if (traceparent == null) {
     return undefined;
   }
 
   const match = traceparent.trim().match(TRACEPARENT_REGEX);
-  if (!match) {
+  if (match === null) {
     return undefined;
   }
 
   const [, rawTraceId, rawSpanId, rawFlags] = match;
-  if (!rawTraceId || !rawSpanId || !rawFlags) {
+  if (
+    rawTraceId === undefined ||
+    rawSpanId === undefined ||
+    rawFlags === undefined
+  ) {
     return undefined;
   }
 

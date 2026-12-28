@@ -1,3 +1,4 @@
+/// <reference path="../../env.d.ts" />
 import React from 'react';
 import { renderSSRStream } from '../../src/server/ssr/ssr';
 import { renderedFlightRoots } from '../fixtures/rsc-server';

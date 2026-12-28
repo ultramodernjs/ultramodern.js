@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, test } from '@rstest/core';
-import { resolveDefaultLocalesDir } from '../src/runtime/i18n/backend/defaults.node';
+import { convertBackendOptions as browserOptions } from '../src/runtime/i18n/backend/defaults';
+import {
+  convertBackendOptions as nodeOptions,
+  resolveDefaultLocalesDir,
+} from '../src/runtime/i18n/backend/defaults.node';
 
 const makeTempDir = (...dirs: string[]): string => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'i18n-defaults-'));
@@ -26,5 +30,19 @@ describe('node backend default loadPath', () => {
   test('defaults to ./locales when neither conventional directory exists', () => {
     const root = makeTempDir();
     expect(resolveDefaultLocalesDir(root)).toBe('./locales');
+  });
+});
+
+test('empty server candidates omit unresolved paths without changing browser paths', () => {
+  const options = {
+    loadPath: '/locales',
+    addPath: '',
+    serverLoadPaths: [],
+    serverAddPaths: [''],
+  };
+  expect(nodeOptions(options)).toStrictEqual({});
+  expect(browserOptions(options)).toStrictEqual({
+    loadPath: '/locales',
+    addPath: '',
   });
 });

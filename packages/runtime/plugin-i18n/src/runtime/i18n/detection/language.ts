@@ -3,8 +3,8 @@
  */
 const normalizeLanguageCode = (language: string): string => {
   // Extract base language code (before hyphen)
-  const baseLang = language.split('-')[0];
-  return baseLang;
+  const separator = language.indexOf('-');
+  return separator === -1 ? language : language.slice(0, separator);
 };
 
 /**
@@ -16,7 +16,7 @@ export const getSupportedLanguage = (
   language: string | undefined,
   supportedLanguages: string[],
 ): string | undefined => {
-  if (!language) {
+  if (language == null || language === '') {
     return undefined;
   }
   if (supportedLanguages.length === 0) {

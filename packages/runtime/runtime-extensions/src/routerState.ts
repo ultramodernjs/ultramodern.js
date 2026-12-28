@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off
 import { createRuntimeContextExtension } from './contextExtensions';
 import type {
   InternalRouterRuntimeState,
@@ -59,7 +59,9 @@ export function createRouterServerSnapshot(
   const matches = snapshot.matches?.map(match =>
     Object.freeze({
       ...match,
-      ...(match.params ? { params: Object.freeze({ ...match.params }) } : {}),
+      ...(match.params !== undefined
+        ? { params: Object.freeze({ ...match.params }) }
+        : {}),
     }),
   );
   const matchedRouteIds =
@@ -67,28 +69,28 @@ export function createRouterServerSnapshot(
     matches?.map(match => match.assetRouteId ?? match.routeId);
   return Object.freeze({
     ...snapshot,
-    ...(snapshot.hydrationScripts
+    ...(snapshot.hydrationScripts !== undefined
       ? { hydrationScripts: Object.freeze([...snapshot.hydrationScripts]) }
       : {}),
-    ...(matchedRouteIds
+    ...(matchedRouteIds !== undefined
       ? { matchedRouteIds: Object.freeze([...matchedRouteIds]) }
       : {}),
-    ...(matches ? { matches: Object.freeze(matches) } : {}),
-    ...(snapshot.errors
+    ...(matches !== undefined ? { matches: Object.freeze(matches) } : {}),
+    ...(snapshot.errors !== undefined
       ? { errors: Object.freeze({ ...snapshot.errors }) }
       : {}),
-    ...(snapshot.routerData
+    ...(snapshot.routerData !== undefined
       ? {
           routerData: Object.freeze({
             ...snapshot.routerData,
-            ...(snapshot.routerData.loaderData
+            ...(snapshot.routerData.loaderData !== undefined
               ? {
                   loaderData: Object.freeze({
                     ...snapshot.routerData.loaderData,
                   }),
                 }
               : {}),
-            ...(snapshot.routerData.errors
+            ...(snapshot.routerData.errors !== undefined
               ? { errors: Object.freeze({ ...snapshot.routerData.errors }) }
               : {}),
           }),
@@ -117,11 +119,11 @@ export function subscribeRouterRuntimeState(
   runtimeContext: object,
   listener: () => void,
 ): () => void {
-  if (!runtimeContext || typeof runtimeContext !== 'object') {
+  if (runtimeContext === null || typeof runtimeContext !== 'object') {
     return () => undefined;
   }
   let listeners = routerRuntimeStateListeners.get(runtimeContext);
-  if (!listeners) {
+  if (listeners === undefined) {
     listeners = new Set();
     routerRuntimeStateListeners.set(runtimeContext, listeners);
   }
@@ -136,7 +138,7 @@ const pendingRouterRuntimeStateNotifications = new WeakSet<object>();
 
 function notifyRouterRuntimeState(runtimeContext: object) {
   const listeners = routerRuntimeStateListeners.get(runtimeContext);
-  if (!listeners?.size) {
+  if (listeners === undefined || listeners.size === 0) {
     return;
   }
   if (pendingRouterRuntimeStateNotifications.has(runtimeContext)) {
@@ -152,7 +154,7 @@ function notifyRouterRuntimeState(runtimeContext: object) {
   const deliver = () => {
     pendingRouterRuntimeStateNotifications.delete(runtimeContext);
     const current = routerRuntimeStateListeners.get(runtimeContext);
-    if (!current?.size) {
+    if (current === undefined || current.size === 0) {
       return;
     }
     for (const listener of [...current]) {
@@ -193,7 +195,7 @@ export function applyRouterServerPrepareResult<Context extends object>(
   runtimeContext: Context,
   result: RouterServerPrepareResult,
 ) {
-  if (result.snapshot) {
+  if (result.snapshot !== undefined) {
     routerServerSnapshotExtension.set(
       runtimeContext,
       createRouterServerSnapshot(result.snapshot),
@@ -201,7 +203,7 @@ export function applyRouterServerPrepareResult<Context extends object>(
   }
   return applyRouterRuntimeState(runtimeContext, {
     ...result.state,
-    cleanup: result.cleanup ?? result.state.cleanup,
+    ...(result.cleanup !== undefined ? { cleanup: result.cleanup } : {}),
   });
 }
 

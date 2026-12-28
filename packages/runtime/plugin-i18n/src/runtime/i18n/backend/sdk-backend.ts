@@ -50,12 +50,16 @@ export class SdkBackend {
   ): void {
     this.services = services;
     void _i18nextOptions;
-    this.sdk = backendOptions?.sdk;
+    if (backendOptions?.sdk === undefined) {
+      delete this.sdk;
+    } else {
+      this.sdk = backendOptions.sdk;
+    }
     setI18nSdkBackendId(
       services.resourceStore || services.store,
       this.backendId,
     );
-    if (!this.sdk) {
+    if (this.sdk == null) {
       throw new Error(
         'SdkBackend requires an SDK function to be provided in backend options',
       );
@@ -67,15 +71,16 @@ export class SdkBackend {
     namespace: string,
     callback: (error: Error | null, data: unknown) => void,
   ) {
-    if (!this.sdk) {
+    if (this.sdk == null) {
       console.error('[i18n] SdkBackend.read - SDK function not initialized');
       callback(new Error('SDK function not initialized'), null);
       return;
     }
 
-    const cached = this.allResourcesCache
-      ? this.extractFromCache(language, namespace)
-      : null;
+    const cached =
+      this.allResourcesCache != null
+        ? this.extractFromCache(language, namespace)
+        : null;
     if (cached !== null) {
       // Merge cached data with existing store data to preserve HTTP backend data
       const mergedData = this.mergeWithExistingResources(
@@ -89,7 +94,7 @@ export class SdkBackend {
 
     const cacheKey = this.getCacheKey(language, namespace);
     const existingPromise = this.loadingPromises.get(cacheKey);
-    if (existingPromise) {
+    if (existingPromise != null) {
       this.handlePromise(existingPromise, language, namespace, callback, false);
       return;
     }
@@ -114,7 +119,12 @@ export class SdkBackend {
     const loading: Array<{ language: string; namespace: string }> = [];
     for (const key of this.loadingPromises.keys()) {
       const [language, namespace] = key.split(':');
-      if (language && namespace) {
+      if (
+        language != null &&
+        language !== '' &&
+        namespace != null &&
+        namespace !== ''
+      ) {
         loading.push({ language, namespace });
       }
     }
@@ -190,7 +200,7 @@ export class SdkBackend {
     language: string,
     namespace: string,
   ): Promise<Resources> | Resources {
-    if (!this.sdk) {
+    if (this.sdk == null) {
       throw new Error('SDK function not initialized');
     }
 
@@ -202,7 +212,7 @@ export class SdkBackend {
     language: string,
     namespace: string,
   ): Record<string, string> | null {
-    if (!this.allResourcesCache) {
+    if (this.allResourcesCache == null) {
       return null;
     }
 
@@ -224,11 +234,11 @@ export class SdkBackend {
     namespace: string,
     data: unknown,
   ): void {
-    if (!this.allResourcesCache) {
+    if (this.allResourcesCache == null) {
       this.allResourcesCache = {};
     }
 
-    if (!this.allResourcesCache[language]) {
+    if (this.allResourcesCache[language] == null) {
       this.allResourcesCache[language] = {};
     }
 
