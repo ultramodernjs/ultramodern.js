@@ -40,124 +40,52 @@ function changeShellFinalization(record, change) {
     .digest('hex');
 }
 
-test('source-node continuation validates all remaining stages against their reports', async () => {
-  const { assertAcceptanceContinuation, continuationResultIds } = await import(
-    continuationModule
-  );
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-
-  assert.equal(
-    assertAcceptanceContinuation(record, { release, runIdentity }),
-    record,
-  );
-  assert.deepEqual(
-    record.results.map(result => result.id),
-    continuationResultIds,
-  );
-  assert.equal(record.results.length, 20);
-  assert.equal(record.reusedEvidence.nodeOutputs.length, 11);
-  assert.equal(
-    record.reusedEvidence.priorRunLog.attribution.commands.length,
-    11,
-  );
-  assert.equal(record.runtimeReports.node.provenance, 'external-report');
-  assert.equal(record.runtimeReports.workerd.provenance, 'executed-here');
-});
-
-test('source-node continuation also accepts a Node report executed during continuation', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture({
-      nodeReportProvenance: 'executed-here',
-    });
-
-  assert.equal(
-    assertAcceptanceContinuation(record, { release, runIdentity }),
-    record,
-  );
-});
-
-test('source-workerd continuation retains the failed build and separate shell finalization', async () => {
-  const { assertAcceptanceContinuation, requiredContinuationResultIds } =
-    await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture({ cursor: 'source-workerd' });
-
-  assert.equal(
-    assertAcceptanceContinuation(record, { release, runIdentity }),
-    record,
-  );
-  assert.deepEqual(
-    record.results.map(result => result.id),
-    requiredContinuationResultIds('source-workerd'),
-  );
-  assert.equal(record.results.length, 20);
-  assert.ok(record.results.some(result => result.id === 'cloudflare-output'));
-  assert.ok(!record.results.some(result => result.id === 'cloudflare-build'));
-  const cloudflare = record.reusedEvidence.cloudflare;
-  assert.equal(cloudflare.priorRunLog.attribution.commands.length, 10);
-  assert.equal(
-    cloudflare.priorRunLog.attribution.shellAttempt.compilerLines.length,
-    3,
-  );
-  assert.match(
-    cloudflare.priorRunLog.attribution.shellAttempt.failure.text,
-    /UI-only application emitted an undeclared API\/backend artifact/u,
-  );
-  assert.equal(cloudflare.outputs, record.runtimeOutputs.workerd);
-  assert.equal(record.runtimeOutputs.workerd.length, 11);
-  assert.ok(
-    record.runtimeOutputs.workerd.every(
-      output => output.rendererManifestPath === 'public/renderer-build.json',
-    ),
-  );
-  assert.ok(
-    record.reusedEvidence.nodeOutputs.every(
-      output => output.rendererManifestPath === 'renderer-build.json',
-    ),
-  );
-  const finalization = JSON.parse(cloudflare.shellFinalization.text);
-  assert.equal(finalization.originalBuildSucceeded, false);
-  assert.equal(finalization.compilerReplayed, false);
-  assert.equal(finalization.command.actions.length, 11);
-  assert.deepEqual(finalization.descriptors.priorNodeReport, {
-    path: record.runtimeReports.node.path,
-    byteLength: record.runtimeReports.node.byteLength,
-    sha256: record.runtimeReports.node.sha256,
-  });
-});
-
-test('source-workerd continuation attributes all completed Cloudflare commands without a fabricated shell stage', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture({
+for (const [scenario, options] of [
+  ['a retained Node report', { nodeReportProvenance: 'external-report' }],
+  ['a fresh Node report', { nodeReportProvenance: 'executed-here' }],
+  [
+    'a failed Cloudflare build with separate shell finalization',
+    { cursor: 'source-workerd' },
+  ],
+  [
+    'a completed Cloudflare build without separate finalization',
+    {
       cursor: 'source-workerd',
       cloudflareBuildCompleted: true,
+    },
+  ],
+  [
+    'a subset of authored dependencies from a larger release',
+    {
+      releasePackageCount: 49,
+      observedPackageCount: 18,
+    },
+  ],
+  [
+    'target-specific shell and vertical build markers',
+    {
+      workerdBuildMarkers: {
+        'shell-super-app': 'd'.repeat(64),
+        inventory: 'e'.repeat(64),
+      },
+    },
+  ],
+  [
+    'runtime-only evidence for a release with SDK tooling',
+    {
       moduleFederationDependencies: sdkModuleFederationDependencies,
-      workerdBuildMarkers: { 'shell-super-app': 'd'.repeat(64) },
-    });
-
-  assert.equal(
-    assertAcceptanceContinuation(record, { release, runIdentity }),
-    record,
-  );
-  const cloudflare = record.reusedEvidence.cloudflare;
-  assert.equal(cloudflare.priorRunLog.attribution.commands.length, 11);
-  assert.equal(cloudflare.shellFinalization, undefined);
-  assert.equal(cloudflare.priorRunLog.attribution.shellAttempt, undefined);
-  assert.equal(
-    cloudflare.priorRunLog.attribution.rootCompletion.verifiedApps.length,
-    11,
-  );
-  assert.equal(
-    record.results.find(result => result.id === 'cloudflare-output').details
-      .originalAggregateBuildSucceeded,
-    true,
-  );
-  assert.equal(record.runtimeReports.workerd.provenance, 'executed-here');
-  assert.equal(record.runtimeReports.node.provenance, 'external-report');
-});
+    },
+  ],
+]) {
+  test(`continuation accepts ${scenario}`, async () => {
+    const { assertAcceptanceContinuation } = await import(continuationModule);
+    const fixture = await createAcceptanceContinuationFixture(options);
+    assert.equal(
+      assertAcceptanceContinuation(fixture.record, fixture),
+      fixture.record,
+    );
+  });
+}
 
 test('completed Cloudflare continuation rejects incomplete or mixed command provenance', async t => {
   const { assertAcceptanceContinuation } = await import(continuationModule);
@@ -201,13 +129,6 @@ test('completed Cloudflare continuation rejects incomplete or mixed command prov
           .digest('hex');
       },
     ],
-    [
-      'foreign native output placement',
-      record => {
-        record.runtimeOutputs.workerd[0].rendererManifestPath =
-          'renderer-build.json';
-      },
-    ],
   ];
   for (const [name, mutate] of mutations) {
     await t.test(name, () => {
@@ -224,29 +145,10 @@ test('failed Cloudflare shell still requires its separate public finalization', 
     await createAcceptanceContinuationFixture({ cursor: 'source-workerd' });
   delete record.reusedEvidence.cloudflare.shellFinalization;
 
-  assert.throws(() =>
-    assertAcceptanceContinuation(record, { release, runIdentity }),
+  assert.throws(
+    () => assertAcceptanceContinuation(record, { release, runIdentity }),
+    /Shell finalization report reference is invalid/u,
   );
-});
-
-test('continuation preserves the full 49-package cohort while observing 18 authored dependencies', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture({
-      cursor: 'source-workerd',
-      cloudflareBuildCompleted: true,
-      releasePackageCount: 49,
-      observedPackageCount: 18,
-    });
-
-  assert.equal(
-    assertAcceptanceContinuation(record, { release, runIdentity }),
-    record,
-  );
-  assert.equal(record.binding.artifacts.packages.length, 49);
-  assert.equal(record.binding.manifest.packageCount, 49);
-  assert.equal(record.reusedEvidence.installedCohort.expectedPackageCount, 49);
-  assert.equal(record.reusedEvidence.installedCohort.observedPackageCount, 18);
 });
 
 test('continuation rejects incomplete or foreign observed cohort evidence', async t => {
@@ -308,8 +210,9 @@ test('source-workerd continuation rejects a Cloudflare manifest bound to the Nod
     output => output.appId === 'inventory',
   ).rendererManifestPath = 'renderer-build.json';
 
-  assert.throws(() =>
-    assertAcceptanceContinuation(record, { release, runIdentity }),
+  assert.throws(
+    () => assertAcceptanceContinuation(record, { release, runIdentity }),
+    /retained Cloudflare output conflicts/u,
   );
 });
 
@@ -321,8 +224,9 @@ test('source-workerd continuation rejects a Node manifest bound to the Cloudflar
     output => output.appId === 'inventory',
   ).rendererManifestPath = 'public/renderer-build.json';
 
-  assert.throws(() =>
-    assertAcceptanceContinuation(record, { release, runIdentity }),
+  assert.throws(
+    () => assertAcceptanceContinuation(record, { release, runIdentity }),
+    /retained Node output conflicts/u,
   );
 });
 
@@ -384,41 +288,6 @@ test('source-workerd continuation rejects incomplete native shell cleanup', asyn
   );
 });
 
-test('continuation accepts different native Node and Cloudflare build markers', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture({
-      workerdBuildMarkers: {
-        'shell-super-app': 'd'.repeat(64),
-        inventory: 'e'.repeat(64),
-      },
-    });
-
-  assert.equal(
-    assertAcceptanceContinuation(record, { release, runIdentity }),
-    record,
-  );
-  for (const appId of ['shell-super-app', 'inventory']) {
-    const node = record.reusedEvidence.nodeOutputs.find(
-      output => output.appId === appId,
-    );
-    const workerd = record.runtimeOutputs.workerd.find(
-      output => output.appId === appId,
-    );
-    assert.notEqual(node.identity.buildMarker, workerd.identity.buildMarker);
-    assert.equal(workerd.releaseEnvelope.target, 'cloudflare');
-    const report = JSON.parse(record.runtimeReports.workerd.text);
-    const result = report.results.find(result => result.appId === appId);
-    assert.ok(
-      result.assertions.every(
-        assertion =>
-          assertion.actual === workerd.identity.buildMarker &&
-          assertion.expected === workerd.identity.buildMarker,
-      ),
-    );
-  }
-});
-
 test('continuation rejects a workerd browser marker from another native build', async () => {
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
@@ -430,8 +299,9 @@ test('continuation rejects a workerd browser marker from another native build', 
     ).actual = 'e'.repeat(64);
   });
 
-  assert.throws(() =>
-    assertAcceptanceContinuation(record, { release, runIdentity }),
+  assert.throws(
+    () => assertAcceptanceContinuation(record, { release, runIdentity }),
+    /Workerd HTTP\/browser evidence differs/u,
   );
 });
 
@@ -447,8 +317,9 @@ test('continuation rejects a Cloudflare native output from another application c
   output.releaseEnvelope.identity.sourceRevision =
     output.identity.sourceRevision;
 
-  assert.throws(() =>
-    assertAcceptanceContinuation(record, { release, runIdentity }),
+  assert.throws(
+    () => assertAcceptanceContinuation(record, { release, runIdentity }),
+    /retained Cloudflare output conflicts/u,
   );
 });
 
@@ -462,8 +333,9 @@ test('continuation rejects different native delivery units between targets', asy
   output.identity.unitId = 'acceptance/foreign-inventory';
   output.releaseEnvelope.identity.unitId = output.identity.unitId;
 
-  assert.throws(() =>
-    assertAcceptanceContinuation(record, { release, runIdentity }),
+  assert.throws(
+    () => assertAcceptanceContinuation(record, { release, runIdentity }),
+    /Node and Cloudflare release\/renderer coherence differs/u,
   );
 });
 
@@ -478,8 +350,9 @@ test('continuation rejects different native application release versions between
   output.releaseEnvelope.identity.releaseVersion =
     output.identity.releaseVersion;
 
-  assert.throws(() =>
-    assertAcceptanceContinuation(record, { release, runIdentity }),
+  assert.throws(
+    () => assertAcceptanceContinuation(record, { release, runIdentity }),
+    /Node and Cloudflare release\/renderer coherence differs/u,
   );
 });
 
@@ -516,8 +389,9 @@ test('continuation rejects different native renderer identity tuples between tar
   output.rendererManifest.profile.protocolVersion = 2;
   output.releaseEnvelope.ui.rendererProfile.protocolVersion = 2;
 
-  assert.throws(() =>
-    assertAcceptanceContinuation(record, { release, runIdentity }),
+  assert.throws(
+    () => assertAcceptanceContinuation(record, { release, runIdentity }),
+    /Node and Cloudflare release\/renderer coherence differs/u,
   );
 });
 
@@ -531,8 +405,9 @@ test('continuation rejects different native compiler profiles between targets', 
   output.rendererManifest.profile.compiler.version = '2.2.0';
   output.releaseEnvelope.ui.rendererProfile.compiler.version = '2.2.0';
 
-  assert.throws(() =>
-    assertAcceptanceContinuation(record, { release, runIdentity }),
+  assert.throws(
+    () => assertAcceptanceContinuation(record, { release, runIdentity }),
+    /Node and Cloudflare release\/renderer coherence differs/u,
   );
 });
 
@@ -551,61 +426,20 @@ test('continuation rejects different native router providers between targets', a
     bindings.main.providers[0].version = '1.170.40';
   }
 
-  assert.throws(() =>
-    assertAcceptanceContinuation(record, { release, runIdentity }),
+  assert.throws(
+    () => assertAcceptanceContinuation(record, { release, runIdentity }),
+    /Node and Cloudflare release\/renderer coherence differs/u,
   );
 });
 
-test('continuation preserves all SDK packages while proving the runtime package', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture({
-      moduleFederationDependencies: sdkModuleFederationDependencies,
-    });
-
-  assert.equal(
-    assertAcceptanceContinuation(record, { release, runIdentity }),
-    record,
-  );
-  assert.deepEqual(
-    record.binding.artifacts.moduleFederation,
-    Object.keys(sdkModuleFederationDependencies)
-      .sort((left, right) => left.localeCompare(right))
-      .map(packageName => ({ packageName, version: '2.9.1' })),
-  );
-  const runtimeCohort = [
-    { packageName: '@module-federation/runtime', version: '2.9.1' },
-  ];
-  for (const platform of ['node', 'workerd']) {
-    const report = JSON.parse(record.runtimeReports[platform].text);
-    for (const app of report.evidence['release-identity'].apps) {
-      for (const surface of Object.values(app.surfaces)) {
-        assert.deepEqual(surface.moduleFederation, runtimeCohort);
-      }
-    }
-    for (const app of record.binding.runtimeIdentity[platform]) {
-      assert.deepEqual(app.moduleFederation, runtimeCohort);
-    }
-  }
-});
-
-test('continuation and its receipt bind executed identities to the authenticated runtime sidecar', async () => {
+test('continuation requires the authenticated runtime sidecar version rather than the SDK version', async () => {
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture({
       moduleFederationDependencies: { '@module-federation/runtime': '2.9.2' },
       runtimeSidecarVersion: '2.9.3',
     });
-  assert.equal(
-    assertAcceptanceContinuation(record, { release, runIdentity }),
-    record,
-  );
-  assert.deepEqual(record.binding.artifacts.moduleFederation, [
-    { packageName: '@module-federation/runtime', version: '2.9.2' },
-  ]);
-  assert.deepEqual(record.binding.artifacts.runtimeModuleFederation, [
-    { packageName: '@module-federation/runtime', version: '2.9.3' },
-  ]);
+  assertAcceptanceContinuation(record, { release, runIdentity });
   changeRuntimeReport(record, 'workerd', report => {
     report.evidence[
       'release-identity'
@@ -917,7 +751,7 @@ test('continuation rejects a prior build attributed to another application commi
   );
 });
 
-test('continuation uses native policy without restoring acceptance age or trust exceptions', async t => {
+test('continuation strips inherited age and trust overrides and rejects workspace globs', async t => {
   const { readInstalledPolicyEnvironment } = await import(continuationModule);
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), 'acceptance-continuation-policy-')),

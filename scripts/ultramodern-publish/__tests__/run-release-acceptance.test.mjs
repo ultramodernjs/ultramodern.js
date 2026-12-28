@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import fs from 'node:fs';
-import { registerHooks } from 'node:module';
+import { registerHooks, syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -15,8 +16,8 @@ const { createOperationalAcceptanceReceiptFixture, fixtureClosureSha256 } =
   fixtureApi;
 
 // Exercise the real CLI authentication and receipt verification without a
-// registry, package install or ERP runtime. The profile process boundary only
-// writes synthetic receipts; the runner itself has focused tests separately.
+// registry, package install or ERP runtime. Keep the real support verifier
+// between the simulated install and the synthetic receipt.
 test('published CLI authenticates source acceptance and verifies full published runtime evidence independently', async t => {
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), 'published-acceptance-cli-'),
@@ -113,18 +114,20 @@ test('published CLI authenticates source acceptance and verifies full published 
   const publishedPath = path.join(root, 'published.json');
   const source = await writeReceipt('source', sourcePath);
   const sourceBytes = fs.readFileSync(sourcePath);
-  let runnerCalls = 0;
   let producedFailure;
   globalThis.releaseAcceptanceCliRelease = release;
   globalThis.releaseAcceptanceCliProfile = async options => {
-    runnerCalls += 1;
     assert.equal(options.mode, 'published');
-    assert.equal(Object.hasOwn(options, 'acceptedResolution'), false);
-    const published = await writeReceipt('published', options.outPath);
-    assert.notEqual(
-      published.binding.supplyChain.closureSha256,
-      source.binding.supplyChain.closureSha256,
+    const install = { cwd: project };
+    options.runImpl(
+      'pnpm',
+      ['install', '--lockfile-only', '--frozen-lockfile'],
+      install,
     );
+    if (producedFailure === 'support') {
+      options.runImpl('pnpm', ['install', '--frozen-lockfile'], install);
+    }
+    const published = await writeReceipt('published', options.outPath);
     if (producedFailure === 'runtime') {
       published.results.find(
         result => result.id === 'workerd-browser-mf',
@@ -158,13 +161,18 @@ test('published CLI authenticates source acceptance and verifies full published 
       'export const runAcceptanceProfile = options => globalThis.releaseAcceptanceCliProfile(options);',
     ],
     [
-      new URL('../lib/support-release-admission.mjs', import.meta.url).href,
-      'export const supportAdmissionRun = run => run;',
+      new URL(
+        '../../ultramodern-production-readiness/published-create-proof/process.mjs',
+        import.meta.url,
+      ).href,
+      'export const run = () => {};',
     ],
   ]);
+  const cli = new URL('../run-release-acceptance.mjs', import.meta.url);
   const hook = registerHooks({
     resolve(specifier, context, nextResolve) {
       const resolved = nextResolve(specifier, context);
+      if (context.parentURL !== cli.href) return resolved;
       const source = modules.get(resolved.url);
       return source
         ? {
@@ -175,10 +183,8 @@ test('published CLI authenticates source acceptance and verifies full published 
     },
   });
   t.after(() => hook.deregister());
-  const { main, parseArgs } = await import('../run-release-acceptance.mjs');
+  const { main, parseArgs } = await import(cli);
   const base = [
-    '--mode',
-    'published',
     '--manifest',
     path.join(root, 'manifest.json'),
     '--receipt',
@@ -186,22 +192,29 @@ test('published CLI authenticates source acceptance and verifies full published 
     '--run-identity',
     runIdentity,
   ];
-  assert.throws(() => parseArgs(base), /--source-receipt .*required/u);
+  const publishedArgs = ['--mode', 'published', ...base];
+  assert.throws(() => parseArgs(publishedArgs), /--source-receipt .*required/u);
   assert.throws(
-    () =>
-      parseArgs([
-        '--manifest',
-        path.join(root, 'manifest.json'),
-        '--receipt',
-        publishedPath,
-        '--source-receipt',
-        sourcePath,
-      ]),
+    () => parseArgs([...base, '--source-receipt', sourcePath]),
     /valid only there/u,
   );
-  const argv = [...base, '--source-receipt', sourcePath];
+  const project = path.join(root, parseArgs(base).projectName);
+  fs.mkdirSync(project);
+  fs.writeFileSync(
+    path.join(project, 'package.json'),
+    JSON.stringify({
+      private: true,
+      dependencies: { '@tanstack/react-router': '1.0.0' },
+    }),
+  );
+  const argv = [...publishedArgs, '--source-receipt', sourcePath];
   assert.equal(await main(argv), 0);
-  assert.equal(runnerCalls, 1);
+  const published = JSON.parse(fs.readFileSync(publishedPath));
+  assert.notEqual(
+    published.binding.supplyChain.closureSha256,
+    source.binding.supplyChain.closureSha256,
+  );
+  fs.rmSync(publishedPath);
   for (const [mutate, error] of [
     [
       receipt => {
@@ -227,11 +240,7 @@ test('published CLI authenticates source acceptance and verifies full published 
     mutate(bad);
     fs.writeFileSync(sourcePath, JSON.stringify(bad));
     await assert.rejects(main(argv), error);
-    assert.equal(
-      runnerCalls,
-      1,
-      'Source must authenticate before runtime acceptance starts',
-    );
+    assert.equal(fs.existsSync(publishedPath), false);
   }
   fs.writeFileSync(sourcePath, sourceBytes);
   const sourceEvidence = sourcePath.replace(
@@ -244,7 +253,7 @@ test('published CLI authenticates source acceptance and verifies full published 
     main(argv),
     /Operational-independence evidence is missing/u,
   );
-  assert.equal(runnerCalls, 1);
+  assert.equal(fs.existsSync(publishedPath), false);
   fs.writeFileSync(sourceEvidence, operationalBytes);
   for (const [failure, error] of [
     ['runtime', /assertion count/u],
@@ -253,5 +262,54 @@ test('published CLI authenticates source acceptance and verifies full published 
     producedFailure = failure;
     await assert.rejects(main(argv), error);
   }
-  assert.equal(runnerCalls, 3);
+
+  await t.test(
+    'missing support metadata blocks both frozen installation and continuation before a receipt is issued',
+    async t => {
+      producedFailure = 'support';
+      const { OWNED_TEMP_DIR: _owned, ...env } = process.env;
+      t.mock.property(process, 'env', { ...env, TMPDIR: project });
+      const { spawnSync } = childProcess;
+      const token = 'synthetic-coordinator-token';
+      const child = t.mock.method(
+        childProcess,
+        'spawnSync',
+        (command, args, options) => {
+          assert.equal(options.cwd, project);
+          assert.equal(options.env.GH_TOKEN, token);
+          const result = spawnSync(command, args, {
+            ...options,
+            encoding: 'utf8',
+            stdio: ['ignore', 'ignore', 'pipe'],
+          });
+          assert.ifError(result.error);
+          assert.match(result.stderr, /Support descriptor required/u);
+          return result;
+        },
+      );
+      syncBuiltinESMExports();
+      t.after(() => {
+        child.mock.restore();
+        syncBuiltinESMExports();
+      });
+      const resume = [
+        ...base,
+        '--continue-from',
+        'source-node',
+        '--work-dir',
+        root,
+        '--prior-run-log',
+        path.join(root, 'prior.log'),
+      ];
+      for (const args of [argv, resume]) {
+        fs.rmSync(publishedPath, { force: true });
+        await assert.rejects(
+          main(args, { SUPPORT_ARTIFACT_GITHUB_TOKEN: token }),
+          /Installed support importer admission failed/u,
+        );
+        assert.equal(fs.existsSync(publishedPath), false);
+        assert.deepEqual(fs.readdirSync(project), ['package.json']);
+      }
+    },
+  );
 });

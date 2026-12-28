@@ -1,32 +1,22 @@
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-async function api() {
-  const [audit, parity] = await Promise.all([
-    import('../published-create-proof/dependency-closure-audit.mjs'),
-    import('../published-create-proof/resolution-parity.mjs'),
-  ]);
-  return { ...audit, ...parity };
-}
+const audit = import('../published-create-proof/dependency-closure-audit.mjs');
+const integrity = label =>
+  `sha512-${createHash('sha512').update(label).digest('base64')}`;
 
-const integrity = label => `sha512-${Buffer.from(label).toString('base64')}`;
-
-// A pnpm v9 lock whose single importer depends on `dependencies`, each
-// { name, specifier, version } exactly as pnpm writes them, including npm:
-// aliases whose lock `version` is `<target>@<exact>`.
 function lock(dependencies) {
   const packages = {};
   const snapshots = {};
   const importer = {};
-  for (const { alias, name, version, bytes = version } of dependencies) {
+  for (const { name, version } of dependencies) {
     const key = `${name}@${version}`;
-    importer[alias ?? name] = alias
-      ? { specifier: `npm:${name}@^${version}`, version: key }
-      : { specifier: `^${version}`, version };
-    packages[key] = { resolution: { integrity: integrity(`${key}:${bytes}`) } };
+    importer[name] = { specifier: `^${version}`, version };
+    packages[key] = { resolution: { integrity: integrity(key) } };
     snapshots[key] = {};
   }
   return {
@@ -38,7 +28,10 @@ function lock(dependencies) {
 }
 
 test('scaffold inventory records exact generated files without Git or installed packages', async t => {
-  const { canonicalJson, scaffoldFiles, sha256 } = await api();
+  const { scaffoldFiles } = await import(
+    '../published-create-proof/resolution-parity.mjs'
+  );
+  const sha256 = value => createHash('sha256').update(value).digest('hex');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scaffold-inventory-'));
   t.after(() => fs.rmSync(root, { force: true, recursive: true }));
   const write = (file, contents) => {
@@ -47,9 +40,9 @@ test('scaffold inventory records exact generated files without Git or installed 
   };
   write('package.json', '{"name":"acc"}\n');
   write('verticals/inventory/src/index.ts', 'export {};\n');
+  const inventory = scaffoldFiles(root);
   write('.git/HEAD', 'ignored\n');
   write('node_modules/x/index.js', 'ignored\n');
-  const inventory = scaffoldFiles(root);
   assert.deepEqual(inventory.workspaceFiles, [
     { path: 'package.json', sha256: sha256('{"name":"acc"}\n') },
     {
@@ -57,10 +50,7 @@ test('scaffold inventory records exact generated files without Git or installed 
       sha256: sha256('export {};\n'),
     },
   ]);
-  assert.equal(
-    inventory.workspaceSha256,
-    sha256(canonicalJson(inventory.workspaceFiles)),
-  );
+  assert.deepEqual(scaffoldFiles(root), inventory);
   write('verticals/inventory/src/index.ts', 'export const changed = true;\n');
   assert.notEqual(
     scaffoldFiles(root).workspaceSha256,
@@ -68,8 +58,8 @@ test('scaffold inventory records exact generated files without Git or installed 
   );
 });
 
-test('release-age closure includes pnpm 12 toolchain and configuration dependencies', async () => {
-  const { buildDependencyClosure } = await api();
+test('install closure includes pnpm 12 toolchain and configuration dependencies', async () => {
+  const { buildDependencyClosure } = await audit;
   const fixture = lock([
     { name: 'pnpm', version: '12.11.2' },
     { name: 'config-plugin', version: '1.0.0' },
@@ -91,8 +81,8 @@ test('release-age closure includes pnpm 12 toolchain and configuration dependenc
   ]);
 });
 
-test('unresolved lock locators remain serializable and retain every dependency path', async () => {
-  const { buildDependencyClosure, canonicalJson } = await api();
+test('unresolved lock locators report every dependency path', async () => {
+  const { buildDependencyClosure } = await audit;
   const fixture = lock([]);
   fixture.importers['.'].dependencies = {
     alpha: { specifier: '^1.0.0', version: 'unresolved-alpha' },
@@ -112,14 +102,10 @@ test('unresolved lock locators remain serializable and retain every dependency p
       /non-exact dependency locator/u.test(item.reason),
     ),
   );
-  assert.deepEqual(
-    JSON.parse(canonicalJson(result.unresolved)),
-    result.unresolved,
-  );
 });
 
 test('missing SHA-512 integrity remains an unresolved closure candidate', async () => {
-  const { buildDependencyClosure } = await api();
+  const { buildDependencyClosure } = await audit;
   const fixture = lock([
     { name: 'alpha', version: '1.0.0' },
     { name: 'beta', version: '2.0.0' },
@@ -140,7 +126,7 @@ test('missing SHA-512 integrity remains an unresolved closure candidate', async 
 });
 
 test('a canonical HTTPS peer contributes its exact tarball integrity to the closure', async () => {
-  const { buildDependencyClosure } = await api();
+  const { buildDependencyClosure } = await audit;
   const url = 'https://artifacts.example/releases/core-1.2.3.tgz';
   const peer = `core@${url}`;
   const tuple = `router@1.0.0(${peer})`;
@@ -180,8 +166,8 @@ test('a canonical HTTPS peer contributes its exact tarball integrity to the clos
   );
 });
 
-test('legacy registry package case is preserved in exact lock identities', async () => {
-  const { buildDependencyClosure } = await api();
+test('registry package case is preserved in exact lock identities', async () => {
+  const { buildDependencyClosure } = await audit;
   const result = buildDependencyClosure(
     lock([{ name: 'Base64', version: '1.3.0' }]),
   );
@@ -190,14 +176,14 @@ test('legacy registry package case is preserved in exact lock identities', async
     {
       name: 'Base64',
       version: '1.3.0',
-      integrity: integrity('Base64@1.3.0:1.3.0'),
+      integrity: integrity('Base64@1.3.0'),
       path: ['importer:.', 'Base64@1.3.0'],
     },
   ]);
 });
 
-test('HTTPS peer parsing still rejects noncanonical or credential-bearing locators', async () => {
-  const { buildDependencyClosure } = await api();
+test('HTTPS peer parsing rejects noncanonical or credential-bearing locators', async () => {
+  const { buildDependencyClosure } = await audit;
   for (const url of [
     'http://artifacts.example/core.tgz',
     'https://user:secret@artifacts.example/core.tgz',

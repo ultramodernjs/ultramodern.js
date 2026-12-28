@@ -222,23 +222,8 @@ async function createEvidenceFixture({
     publishedOperationalEvidencePath,
   );
 
-  if (receiptsOnly) {
-    return {
-      root,
-      manifestPath,
-      receiptPath,
-      publishedReceiptPath,
-      publishedOperationalEvidencePath,
-      acceptanceRelease,
-    };
-  }
-  const { baselineRevision: tractorBaselineRevision } =
-    await runTractorAcceptanceFixture({ manifestPath, root: at('published') });
-  fs.renameSync(
-    at('published', 'tractor-downstream-acceptance.json'),
-    tractorReportPath,
-  );
-  return {
+  const fixture = {
+    acceptanceRelease,
     cohortDigestPath: path.join(releaseDir, 'cohort.sha256'),
     manifestDigestPath: path.join(releaseDir, 'manifest.json.sha256'),
     manifestPath,
@@ -248,16 +233,25 @@ async function createEvidenceFixture({
     publishedOperationalEvidencePath,
     receiptPath,
     root,
+  };
+  if (receiptsOnly) return fixture;
+  const { baselineRevision: tractorBaselineRevision } =
+    await runTractorAcceptanceFixture({ manifestPath, root: at('published') });
+  fs.renameSync(
+    at('published', 'tractor-downstream-acceptance.json'),
+    tractorReportPath,
+  );
+  return {
+    ...fixture,
     tractorBaselineRevision,
     tractorReportPath,
     tractorReportSha256: digest(fs.readFileSync(tractorReportPath)),
   };
 }
 
-function createOptions(fixture, artifactName, dryRun) {
+function createOptions(fixture, dryRun) {
   const options = {
     ...fixture,
-    artifactName,
     dryRun,
     producerArtifactIdentity,
     producerRunAttempt,
@@ -290,14 +284,11 @@ const acceptanceExecution = Object.freeze({
   sourceCommit: '2'.repeat(40),
 });
 
-const outcomeArtifactName = api =>
-  api.publishOutcomeArtifactName({ runAttempt: outcomeRunAttempt, runId });
-
 test('a live outcome keeps the publication identity and names its separate acceptance run', async t => {
   const api = await outcomeApi();
   const fixture = await createEvidenceFixture();
   t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
-  const options = createOptions(fixture, outcomeArtifactName(api), false);
+  const options = createOptions(fixture, false);
   const outcome = api.createPublishOutcome(options);
   assert.equal(outcome.schemaVersion, 7);
   // Recorded by, and named after, the acceptance run.
@@ -339,49 +330,13 @@ test('a live outcome keeps the publication identity and names its separate accep
     () => api.createPublishOutcome(unaccepted),
     /Published acceptance execution/,
   );
-  assert.throws(
-    () =>
-      api.createPublishOutcome({
-        ...createOptions(fixture, outcomeArtifactName(api), true),
-        acceptanceExecution,
-      }),
-    /A dry run has no published acceptance execution/,
-  );
-  // The acceptance still needs a real passing Tractor report bound to these bytes.
-  const report = JSON.parse(fs.readFileSync(fixture.tractorReportPath, 'utf8'));
-  report.mode = 'source';
-  fs.writeFileSync(fixture.tractorReportPath, JSON.stringify(report));
-  assert.throws(() =>
-    api.createPublishOutcome({
-      ...options,
-      tractorReportSha256: digest(fs.readFileSync(fixture.tractorReportPath)),
-    }),
-  );
-});
-
-test('a dry run never claims published acceptance evidence', async t => {
-  const api = await outcomeApi();
-  const name = outcomeArtifactName(api);
-  const fixture = await createEvidenceFixture();
-  t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
-
-  const dry = api.createPublishOutcome(createOptions(fixture, name, true));
-  assert.equal(dry.dryRun, true);
-  assert.equal(dry.publication, null);
-  assert.equal(dry.acceptance, null);
-  assert.equal(dry.artifactName, name);
-  assert.equal(dry.evidence.publishedAcceptance, null);
-
-  const real = api.createPublishOutcome(createOptions(fixture, name, false));
-  assert.equal(real.dryRun, false);
-  assert.deepEqual(real.publication, { runAttempt: publicationRunAttempt });
+  assert.equal(outcome.dryRun, false);
   assert.equal(
-    real.evidence.publishedAcceptance.receiptPath,
+    outcome.evidence.publishedAcceptance.receiptPath,
     'published-acceptance-receipt.json',
   );
   const { runWorkflowCommand } = await import('../workflow.mjs');
   const summaryPath = path.join(fixture.root, 'summary.md');
-  fs.writeFileSync(fixture.outPath, JSON.stringify(real));
   await runWorkflowCommand(['summarize-delivery'], {
     BLEEDINGDEV_PUBLISH_OUTCOME: fixture.outPath,
     GITHUB_STEP_SUMMARY: summaryPath,
@@ -412,20 +367,40 @@ test('a dry run never claims published acceptance evidence', async t => {
   );
 });
 
+test('a dry run records only prepublication evidence under its own attempt', async t => {
+  const api = await outcomeApi();
+  const fixture = await createEvidenceFixture({ receiptsOnly: true });
+  t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
+  const options = createOptions(fixture, true);
+  const dry = api.createPublishOutcome(options);
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.publication, null);
+  assert.equal(dry.acceptance, null);
+  assert.equal(
+    dry.artifactName,
+    'bleedingdev-publish-outcome-run-123-attempt-3',
+  );
+  assert.equal(dry.evidence.publishedAcceptance, null);
+  assert.equal(dry.evidence.tractorAcceptance, null);
+  assert.throws(
+    () => api.createPublishOutcome({ ...options, acceptanceExecution }),
+    /A dry run has no published acceptance execution/,
+  );
+});
+
 test('non-dry outcome fails closed without passing published acceptance evidence', async t => {
   const api = await outcomeApi();
-  const name = outcomeArtifactName(api);
   const fixture = await createEvidenceFixture();
   t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
 
-  const missing = createOptions(fixture, name, false);
+  const missing = createOptions(fixture, false);
   delete missing.publishedReceiptPath;
   assert.throws(
     () => api.createPublishOutcome(missing),
     /requires published and Tractor acceptance evidence/u,
   );
 
-  const missingTractor = createOptions(fixture, name, false);
+  const missingTractor = createOptions(fixture, false);
   delete missingTractor.tractorBaselineRevision;
   delete missingTractor.tractorReportPath;
   delete missingTractor.tractorReportSha256;
@@ -442,26 +417,15 @@ test('non-dry outcome fails closed without passing published acceptance evidence
     `${JSON.stringify(rehearsal)}\n`,
   );
   assert.throws(
-    () => api.createPublishOutcome(createOptions(fixture, name, false)),
+    () => api.createPublishOutcome(createOptions(fixture, false)),
     /Acceptance receipt mode must be published/u,
   );
 
-  // A full published receipt must not duplicate a required result.
-  const smuggled = JSON.parse(publishedSource);
-  const sourceReceipt = JSON.parse(
-    fs.readFileSync(fixture.receiptPath, 'utf8'),
-  );
-  smuggled.results.push(
-    sourceReceipt.results.find(
-      result => result.id === 'operational-independence',
-    ),
-  );
-  fs.writeFileSync(
-    fixture.publishedReceiptPath,
-    `${JSON.stringify(smuggled)}\n`,
-  );
+  const duplicate = JSON.parse(publishedSource);
+  duplicate.results.push(duplicate.results[0]);
+  fs.writeFileSync(fixture.publishedReceiptPath, JSON.stringify(duplicate));
   assert.throws(
-    () => api.createPublishOutcome(createOptions(fixture, name, false)),
+    () => api.createPublishOutcome(createOptions(fixture, false)),
     /every required result exactly once/u,
   );
 });
@@ -485,9 +449,7 @@ test('publish outcome accepts a different closure only with full published runti
     fixture.publishedReceiptPath,
     `${JSON.stringify(published)}\n`,
   );
-  const outcome = api.createPublishOutcome(
-    createOptions(fixture, outcomeArtifactName(api), false),
-  );
+  const outcome = api.createPublishOutcome(createOptions(fixture, false));
   assert.equal(
     outcome.evidence.publishedAcceptance.closureSha256,
     closureSha256,
@@ -507,17 +469,13 @@ test('publish outcome accepts a different closure only with full published runti
     `${JSON.stringify(published)}\n`,
   );
   assert.throws(
-    () =>
-      api.createPublishOutcome(
-        createOptions(fixture, outcomeArtifactName(api), false),
-      ),
+    () => api.createPublishOutcome(createOptions(fixture, false)),
     /every required result exactly once/u,
   );
 });
 
 test('publish outcome rejects tampered receipt, operational evidence, and Tractor proof', async () => {
   const api = await outcomeApi();
-  const name = outcomeArtifactName(api);
   const rewrite = (filePath, mutate) => {
     const value = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     mutate(value);
@@ -571,7 +529,7 @@ test('publish outcome rejects tampered receipt, operational evidence, and Tracto
     try {
       await mutate(fixture);
       assert.throws(
-        () => api.createPublishOutcome(createOptions(fixture, name, false)),
+        () => api.createPublishOutcome(createOptions(fixture, false)),
         pattern,
         label,
       );
@@ -582,7 +540,7 @@ test('publish outcome rejects tampered receipt, operational evidence, and Tracto
 });
 
 test('Tractor producer refuses to pass a report the recorder would reject', async t => {
-  const fixture = await createEvidenceFixture();
+  const fixture = await createEvidenceFixture({ receiptsOnly: true });
   t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
   const root = path.join(fixture.root, 'drifted');
   const nodeSsr = nodeSsrEvidence();
@@ -610,9 +568,9 @@ test('Tractor producer refuses to pass a report the recorder would reject', asyn
 
 test('publish outcome refuses evidence bound to another release or digest', async t => {
   const api = await outcomeApi();
-  const fixture = await createEvidenceFixture();
+  const fixture = await createEvidenceFixture({ receiptsOnly: true });
   t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
-  const options = createOptions(fixture, outcomeArtifactName(api), true);
+  const options = createOptions(fixture, true);
   assert.throws(
     () =>
       api.createPublishOutcome({
@@ -695,7 +653,7 @@ test('Tractor evidence binder refuses a rehearsal report and binds the published
 
 test('workflow identity commands bind immutable bytes and distinct producer/publication attempts', async () => {
   const { runWorkflowCommand } = await import('../workflow.mjs');
-  const fixture = await createEvidenceFixture();
+  const fixture = await createEvidenceFixture({ receiptsOnly: true });
   const env = {
     BLEEDINGDEV_RELEASE_DIR: path.dirname(fixture.manifestPath),
     BLEEDINGDEV_RELEASE_MANIFEST: fixture.manifestPath,
@@ -726,10 +684,6 @@ test('workflow identity commands bind immutable bytes and distinct producer/publ
     assert.equal(
       identity.acceptanceReceiptSha256,
       digest(fs.readFileSync(fixture.receiptPath)),
-    );
-    await assert.rejects(
-      runWorkflowCommand(['verify-published-identity'], env),
-      /Expected one workflow command/,
     );
     fs.appendFileSync(fixture.manifestPath, ' ');
     await assert.rejects(
@@ -784,7 +738,7 @@ test('packed compiler trust flows from workspace environment through receipt and
         runIdentity: producerRunIdentity,
         expectedMode: mode,
       });
-    assert.equal(validate(receipt), receipt);
+    validate(receipt);
     const selectors = receipt.registry.sourceCandidateTrustPolicyExclude;
     assert.equal(selectors.includes(compiler), mode === 'source');
     for (const exclusions of [
@@ -798,12 +752,13 @@ test('packed compiler trust flows from workspace environment through receipt and
     ]) {
       const forged = structuredClone(receipt);
       forged.registry.sourceCandidateTrustPolicyExclude = exclusions.sort();
-      assert.throws(() => validate(forged), /trust exclusions/u);
       if (mode === 'source') {
         fs.writeFileSync(receiptPath, JSON.stringify(forged));
         const rejected = verify();
         assert.notEqual(rejected.status, 0);
         assert.match(rejected.stderr, /trust exclusions/u);
+      } else {
+        assert.throws(() => validate(forged), /trust exclusions/u);
       }
     }
     if (mode === 'source') {

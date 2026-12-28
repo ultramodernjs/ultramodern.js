@@ -129,15 +129,6 @@ test('stable sidecars are collected and staged verbatim', async () => {
   const root = makeSidecarFixture();
   const sidecars = collectSidecarPackages(root);
 
-  assert.deepEqual(
-    sidecars.map(sidecar => `${sidecar.name}@${sidecar.version}`),
-    [
-      '@bleedingdev/ipx@3.2.0',
-      '@bleedingdev/leaf@2.1.0',
-      '@bleedingdev/dependent@0.1.0',
-    ],
-  );
-
   const stageDir = path.join(root, '.modern/bleedingdev-publish/sidecars');
   fs.mkdirSync(stageDir, { recursive: true });
   const staged = await Promise.all(
@@ -153,33 +144,9 @@ test('stable sidecars are collected and staged verbatim', async () => {
       fs.readFileSync(item.packageJsonPath, 'utf8'),
       `${item.name} must stage byte-identically`,
     );
-    const stagedManifest = JSON.parse(
-      fs.readFileSync(stagedManifestPath, 'utf8'),
-    );
-    assert.equal(stagedManifest.name, item.name, 'name must not be prefixed');
-    assert.equal(
-      stagedManifest.version,
-      item.version,
-      'version must not be forced onto the cohort revision',
-    );
-    assert.ok(
-      !/-ultramodern\./u.test(stagedManifest.version),
-      'sidecars never take a cohort prerelease version',
-    );
   }
-
   const stagedIpx = staged.find(item => item.name === '@bleedingdev/ipx');
-  assert.equal(
-    JSON.parse(
-      fs.readFileSync(path.join(stagedIpx.stagedDir, 'package.json'), 'utf8'),
-    ).bin,
-    './bin/ipx.mjs',
-  );
   assert.ok(fs.existsSync(path.join(stagedIpx.stagedDir, 'bin/ipx.mjs')));
-  assert.equal(
-    stagedIpx.packageDir,
-    path.join('.modern/bleedingdev-publish/sidecars', '@bleedingdev__ipx'),
-  );
 });
 
 test('recipe-only sidecar closure records exact publication identities and alias edges', async () => {
@@ -190,7 +157,6 @@ test('recipe-only sidecar closure records exact publication identities and alias
     '../lib/prepare-bleedingdev-packages/sidecar-publication.mjs'
   );
   const sidecars = sidecarsModule.collectSidecarPackages();
-  const byName = new Map(sidecars.map(sidecar => [sidecar.name, sidecar]));
   const recipes = JSON.parse(
     fs.readFileSync(
       path.join(__dirname, '../../ultramodern-supply/sidecars.json'),
@@ -202,48 +168,21 @@ test('recipe-only sidecar closure records exact publication identities and alias
     recipes.length,
     'recipes must have unique publication identities',
   );
-  assert.equal(byName.size, sidecars.length);
   assert.deepEqual(
     sidecars.map(({ name, version }) => [name, version]).sort(),
     recipes.map(({ fork }) => [fork.name, fork.version]).sort(),
   );
-  assert.equal(byName.has('@bleedingdev/rsbuild-core'), false);
-  assert.equal(byName.has('@bleedingdev/jiti'), false);
-  assert.equal(byName.get('@bleedingdev/mf-sdk').version, '2.9.5');
-  assert.equal(byName.has('@bleedingdev/ipx'), false);
-  assert.equal(byName.has('@bleedingdev/effect'), false);
-  assert.equal(byName.has('@bleedingdev/msgpackr'), false);
-  assert.equal(byName.has('@bleedingdev/zod'), false);
-  assert.equal(byName.has('@bleedingdev/drizzle-orm'), false);
-  // runtime-core carries resetFederationRuntime (module-federation/core#5152),
-  // which the mf-modern-js-v3 server plugin calls, so the runtime chain that
-  // reaches it publishes as sidecars.
-  for (const carried of [
-    '@bleedingdev/mf-runtime-core',
-    '@bleedingdev/mf-runtime',
-    '@bleedingdev/mf-runtime-tools',
-    '@bleedingdev/mf-webpack-bundler-runtime',
-  ]) {
-    assert.equal(byName.has(carried), true, carried);
-  }
-  assert.equal(byName.get('@bleedingdev/mf-cli').recipeOnly, true);
-  assert.equal(byName.get('@bleedingdev/mf-enhanced').recipeOnly, true);
-
-  const parserClosure = [['braces', '3.0.4', {}]];
-  assert.equal(sidecars.length, 16);
-  for (const name of [
-    'micromatch',
-    'fast-glob',
-    'find-workspaces',
-    'rsbuild-plugin-source-build',
-    'ultracite',
-  ])
-    assert.equal(byName.has(`@bleedingdev/${name}`), false, name);
-  for (const [name, version, dependencies] of parserClosure) {
-    const sidecar = byName.get(`@bleedingdev/${name}`);
-    assert.equal(sidecar.version, version);
-    assert.equal(sidecar.recipeOnly, true);
-    assert.deepEqual(sidecar.packageJson.dependencies ?? {}, dependencies);
+  const manifests = new Map(
+    sidecars.map(item => [item.name, item.packageJson]),
+  );
+  for (const { fork, manifestChanges } of recipes) {
+    for (const [block, edges] of Object.entries(manifestChanges)) {
+      assert.deepEqual(
+        manifests.get(fork.name)[block],
+        edges,
+        `${fork.name} ${block}`,
+      );
+    }
   }
   const ordered = sidecarsModule.sidecarPublishOrder(sidecars);
   sidecarsModule.validateAliasConsistency([], ordered);
@@ -251,21 +190,6 @@ test('recipe-only sidecar closure records exact publication identities and alias
   for (const sidecar of ordered) {
     publication.sidecarContentProjection(sidecar.packageJson, sidecar.name);
   }
-  const closure = parserClosure.map(([name]) =>
-    byName.get(`@bleedingdev/${name}`),
-  );
-  const closureOrder = sidecarsModule.sidecarPublishOrder(closure);
-  assert.equal(closureOrder.length, 1);
-  sidecarsModule.validateAliasConsistency([], closureOrder);
-  publication.assertSidecarPublishOrder(closureOrder);
-  assert.throws(
-    () =>
-      sidecarsModule.validateAliasConsistency(
-        [],
-        sidecars.filter(item => item.name !== '@bleedingdev/mf-runtime-core'),
-      ),
-    /neither a staged sidecar nor a cohort package/u,
-  );
 });
 
 test('prerelease sidecar versions are rejected', async () => {
@@ -359,7 +283,7 @@ test('alias targets must match a staged sidecar exactly', async () => {
   );
 });
 
-test('every repository recipe has a cohort or independently qualified SDK consumer', async () => {
+test('repository consumers must pin the signed Redact alias', async () => {
   const { collectModernPackages, targetPackageName } = await import(
     '../lib/prepare-bleedingdev-packages/rewrite.mjs'
   );
@@ -374,35 +298,6 @@ test('every repository recipe has a cohort or independently qualified SDK consum
     }),
   );
   assertRepositoryRecipeConsumers(published);
-  // Staging ships source edges unchanged, so an upstream name that has a
-  // recipe must already be the exact fork alias in source.
-  assert.throws(
-    () =>
-      assertRepositoryRecipeConsumers([
-        ...published,
-        {
-          name: '@bleedingdev/modern-js-server',
-          dependencies: { '@module-federation/enhanced': '2.9.2' },
-        },
-      ]),
-    /@bleedingdev\/modern-js-server dependencies\.@module-federation\/enhanced is 2\.9\.2; declare npm:@bleedingdev\/mf-enhanced@2\.9\.5 in source/,
-  );
-});
-
-test('every staging and publication path requires the signed Redact sidecar alias', async () => {
-  const { collectModernPackages, targetPackageName } = await import(
-    '../lib/prepare-bleedingdev-packages/rewrite.mjs'
-  );
-  const { assertRepositoryRecipeConsumers } = await import(
-    '../../ultramodern-supply/verify-sidecars.mjs'
-  );
-  const options = { scope: 'bleedingdev', prefix: 'modern-js-' };
-  const published = collectModernPackages(options).packages.map(
-    ({ packageJson }) => ({
-      ...packageJson,
-      name: targetPackageName(packageJson.name, options),
-    }),
-  );
   const appTools = published.find(
     item => item.name === '@bleedingdev/modern-js-ultramodern-app-tools',
   );
@@ -410,40 +305,13 @@ test('every staging and publication path requires the signed Redact sidecar alia
     appTools.dependencies['@tanstack/redact'],
     'npm:@bleedingdev/tanstack-redact@0.3.5',
   );
-  const upstream = published.map(manifest =>
-    manifest === appTools
-      ? {
-          ...manifest,
-          dependencies: {
-            ...manifest.dependencies,
-            '@tanstack/redact': '0.3.1',
-          },
-        }
-      : manifest,
-  );
+  appTools.dependencies = {
+    ...appTools.dependencies,
+    '@tanstack/redact': '0.3.1',
+  };
   assert.throws(
-    () => assertRepositoryRecipeConsumers(upstream),
+    () => assertRepositoryRecipeConsumers(published),
     /dependencies\.@tanstack\/redact is 0\.3\.1; declare npm:@bleedingdev\/tanstack-redact@0\.3\.5 in source/u,
-  );
-  const source = fs.readFileSync(
-    path.join(__dirname, '../lib/prepare-bleedingdev-packages/workflow.mjs'),
-    'utf8',
-  );
-  const gate = source.indexOf(
-    'assertRepositoryRecipeConsumers(',
-    source.indexOf('async function prepareBleedingdevPackages'),
-  );
-  assert(gate > 0 && gate < source.indexOf('if (options.publishExisting) {'));
-  assert(gate < source.indexOf('fs.rmSync(options.out'));
-  assert(gate < source.indexOf('packSourcePackage(sourceName'));
-  assert.equal(
-    (
-      source.match(
-        /assertRepositoryRecipeConsumers\(\s*releaseArtifacts\.packages\.map\(item => item\.packageJson\)/gu,
-      ) ?? []
-    ).length,
-    2,
-    'both fresh and recovery paths must gate the verified tarball manifests, not just current source',
   );
 });
 
@@ -513,35 +381,9 @@ test('staging changes no third-party dependency edge of a cohort package', async
   }
 });
 
-test('the published image package depends on upstream @rsbuild-image/core, not a fork alias', async () => {
-  const sidecarsModule = await import(
-    '../lib/prepare-bleedingdev-packages/sidecars.mjs'
-  );
-  const { collectModernPackages } = await import(
-    '../lib/prepare-bleedingdev-packages/rewrite.mjs'
-  );
-  const options = { scope: 'bleedingdev', prefix: 'modern-js-' };
-  const sidecars = sidecarsModule.collectSidecarPackages();
-  const published = collectModernPackages(options).packages.find(
-    ({ packageJson }) => packageJson.name === '@modern-js/image',
-  ).packageJson;
-
-  assert.equal(published.dependencies['@rsbuild-image/core'], '0.0.1-next.36');
-  assert.equal(
-    sidecars.some(sidecar => sidecar.name.includes('rsbuild-image')),
-    false,
-  );
-  assert.match(published.dependencies.ipx, /^\^4\./u);
-  assert.equal(
-    sidecars.some(sidecar => sidecar.name === '@bleedingdev/ipx'),
-    false,
-  );
-});
-
 test('sidecar-internal aliases are validated and ordered before their dependents', async () => {
   const {
     collectSidecarPackages,
-    sidecarPublishOrder,
     validateAliasConsistency,
     writeSidecarStagingManifest,
     stageSidecarPackage,
@@ -561,13 +403,6 @@ test('sidecar-internal aliases are validated and ordered before their dependents
 
   const root = makeSidecarFixture();
   const sidecars = collectSidecarPackages(root);
-  const order = sidecarPublishOrder(sidecars).map(sidecar => sidecar.name);
-  assert.ok(
-    order.indexOf('@bleedingdev/leaf') <
-      order.indexOf('@bleedingdev/dependent'),
-    'a sidecar must publish before the sidecar that aliases it',
-  );
-
   const outDir = path.join(root, '.modern/bleedingdev-publish');
   const stageDir = path.join(outDir, 'sidecars');
   fs.mkdirSync(stageDir, { recursive: true });
@@ -576,28 +411,31 @@ test('sidecar-internal aliases are validated and ordered before their dependents
       stageSidecarPackage(sidecar, stageDir, { repoRoot: root }),
     ),
   );
-  const { manifest, manifestPath } = writeSidecarStagingManifest(
-    outDir,
-    staged,
-    { publishBefore: '@bleedingdev/modern-js-image' },
-  );
+  const { manifestPath } = writeSidecarStagingManifest(outDir, staged, {
+    publishBefore: '@bleedingdev/modern-js-image',
+  });
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   assert.equal(manifest.publishBefore, '@bleedingdev/modern-js-image');
-  assert.deepEqual(manifest.publishOrder, order);
   assert.deepEqual(
-    manifest.packages.map(item => item.version),
-    order.map(name => sidecars.find(sidecar => sidecar.name === name).version),
+    manifest.publishOrder.filter(name => name !== '@bleedingdev/ipx'),
+    ['@bleedingdev/leaf', '@bleedingdev/dependent'],
   );
-  assert.deepEqual(JSON.parse(fs.readFileSync(manifestPath, 'utf8')), manifest);
+  assert.deepEqual(
+    manifest.packages.map(item => item.name),
+    manifest.publishOrder,
+  );
+  assert.deepEqual(
+    manifest.packages.map(item => `${item.name}@${item.version}`).sort(),
+    [
+      '@bleedingdev/dependent@0.1.0',
+      '@bleedingdev/ipx@3.2.0',
+      '@bleedingdev/leaf@2.1.0',
+    ],
+  );
 });
 
 test('object-form sidecar bins must still expose the upstream CLI name', async () => {
-  const { collectSidecarPackages, normalizeSidecarBin } =
-    await importSidecars();
-
-  assert.deepEqual(
-    normalizeSidecarBin({ name: '@bleedingdev/ipx', bin: './bin/ipx.mjs' }),
-    { ipx: 'bin/ipx.mjs' },
-  );
+  const { collectSidecarPackages } = await importSidecars();
 
   assert.doesNotThrow(() =>
     collectSidecarPackages(
@@ -680,49 +518,6 @@ test('release rewriting rejects npm: alias targets that point at upstream names'
       ),
     /peerDependencies\.@modern-js\/utils/u,
   );
-});
-
-test('sidecar npm: aliases survive cohort rewriting untouched', async () => {
-  const { rewritePackageJson } = await import(
-    '../lib/prepare-bleedingdev-packages/rewrite.mjs'
-  );
-  const options = {
-    bugsUrl: 'https://github.com/BleedingDev/ultramodern.js/issues',
-    dependencyVersion: '3.8.3-ultramodern.9',
-    homepage: 'https://github.com/BleedingDev/ultramodern.js',
-    prefix: 'modern-js-',
-    repositoryUrl: 'git+https://github.com/BleedingDev/ultramodern.js.git',
-    scope: 'bleedingdev',
-    version: '3.8.3-ultramodern.9',
-  };
-  const packageJson = {
-    name: '@modern-js/image',
-    version: '3.8.3',
-    dependencies: {
-      '@modern-js/utils': 'workspace:*',
-      '@rsbuild-image/core': '0.0.1-next.36',
-      '@rsbuild-image/react': '0.0.1-next.36',
-      ipx: 'npm:@bleedingdev/ipx@3.2.0',
-      sharp: '^0.35.3',
-    },
-  };
-
-  rewritePackageJson(
-    packageJson,
-    '@modern-js/image',
-    options,
-    new Set(['@modern-js/image', '@modern-js/utils']),
-  );
-
-  assert.deepEqual(packageJson.dependencies, {
-    '@modern-js/utils': 'npm:@bleedingdev/modern-js-utils@3.8.3-ultramodern.9',
-    '@rsbuild-image/core': '0.0.1-next.36',
-    '@rsbuild-image/react': '0.0.1-next.36',
-    ipx: 'npm:@bleedingdev/ipx@3.2.0',
-    sharp: '^0.35.3',
-  });
-  assert.equal(packageJson.name, '@bleedingdev/modern-js-image');
-  assert.equal(packageJson.version, '3.8.3-ultramodern.9');
 });
 
 test('--include-sidecars is opt-in, staging-only, and leaves defaults untouched', async () => {

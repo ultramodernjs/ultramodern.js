@@ -7,9 +7,7 @@ const test = require('node:test');
 const {
   browserCacheKey,
   browserCachePath,
-  browserInstallArgs,
   installBrowsers,
-  parseProvisionArgs,
   provisionBrowsers,
   writeGithubEnv,
 } = require('../browser-provisioning');
@@ -38,17 +36,12 @@ test('resolve writes the version, cache key and cache path the workflow restores
   withRuntimes(root => {
     const runtime = makeRuntime(root, 'a', '1.64.1');
     const output = path.join(root, 'github-output');
-    const result = provisionBrowsers(['--resolve', '--runtime', runtime], {
+    provisionBrowsers(['--resolve', '--runtime', runtime], {
       environment: {
         GITHUB_OUTPUT: output,
         PLAYWRIGHT_BROWSERS_PATH: path.join(root, 'browsers'),
         RUNNER_OS: 'Linux',
       },
-    });
-    assert.deepEqual(result, {
-      cache_key: 'playwright-chromium-1.64.1-Linux',
-      cache_path: path.join(root, 'browsers'),
-      version: '1.64.1',
     });
     assert.equal(
       fs.readFileSync(output, 'utf8'),
@@ -82,118 +75,88 @@ test('a runtime without playwright names the missing install', () =>
     );
   }));
 
-test('install spawns the runtime CLI through node on every platform', () =>
+test('the runtime CLI installs Chromium with OS packages only when needed', () =>
   withRuntimes(root => {
-    const runtime = makeRuntime(root, 'a', '1.64.1');
-    const cli = path.join(runtime, 'node_modules/playwright/cli.js');
-    const dryRun = {
-      command: process.execPath,
-      commandArgs: [cli, 'install-deps', '--dry-run', 'chromium'],
-      options: { cwd: runtime, stdio: ['ignore', 'pipe', 'inherit'] },
-    };
-    for (const [platform, check, args] of [
-      // Linux installs OS packages only when the runtime reports one missing.
-      [
-        'linux',
-        { exitCode: 1, stdout: 'Missing system dependencies (1):\n  xvfb\n' },
-        ['install', '--with-deps', 'chromium'],
-      ],
-      [
-        'linux',
-        { exitCode: 0, stdout: 'All system dependencies are installed.\n' },
-        ['install', 'chromium'],
-      ],
-      // Exit 0 without the report (a CLI that only printed its command)
-      // proves nothing, so the packages are installed as before.
-      [
-        'linux',
-        { exitCode: 0, stdout: 'sudo -- sh -c "apt-get update"\n' },
-        ['install', '--with-deps', 'chromium'],
-      ],
-      ['darwin', undefined, ['install', 'chromium']],
-      ['win32', undefined, ['install', 'chromium']],
-    ]) {
-      const calls = [];
-      installBrowsers(
-        { runtimeDirs: [runtime], version: '1.64.1' },
-        {
-          platform,
-          runCommandImpl: (command, commandArgs, options) => {
-            calls.push({ command, commandArgs, options });
-            return commandArgs[1] === 'install-deps' ? check : { exitCode: 0 };
-          },
-        },
+    const installed = 'All system dependencies are installed.';
+    const cases = [
+      ['linux', installed, 1, 'install --with-deps chromium'],
+      ['linux', installed, 0, 'install chromium'],
+      ['linux', 'apt-get update', 0, 'install --with-deps chromium'],
+      ['darwin', '', 0, 'install chromium'],
+      ['win32', '', 0, 'install chromium'],
+    ];
+    for (const [i, [platform, report, status, expected]] of cases.entries()) {
+      const runtime = makeRuntime(root, `${platform}-${i}`, '1.64.1');
+      fs.writeFileSync(
+        path.join(runtime, 'node_modules/playwright/cli.js'),
+        `const args = process.argv.slice(2).join(' ');
+         if (${platform === 'linux'} && args === 'install-deps --dry-run chromium') {
+           console.log(${JSON.stringify(report)});
+           process.exitCode = ${status};
+         } else {
+           require('node:fs').appendFileSync('installed', args);
+         }`,
       );
-      assert.deepEqual(calls, [
-        ...(check ? [dryRun] : []),
-        {
-          command: process.execPath,
-          commandArgs: [cli, ...args],
-          options: { cwd: runtime },
-        },
-      ]);
-      assert.deepEqual(
-        browserInstallArgs(platform, {
-          systemDependenciesInstalled: args.length === 2,
-        }),
-        args,
+      installBrowsers({ runtimeDirs: [runtime], version: '1.64.1' }, { platform });
+      assert.equal(
+        fs.readFileSync(path.join(runtime, 'installed'), 'utf8'),
+        expected,
       );
     }
   }));
 
-test('install fails closed when the runtime is not the version that keyed the cache', () =>
+test('install rejects a changed runtime before launching its CLI', () =>
   withRuntimes(root => {
     const runtime = makeRuntime(root, 'a', '1.64.1');
+    const marker = path.join(root, 'launched');
+    fs.writeFileSync(
+      path.join(runtime, 'node_modules/playwright/cli.js'),
+      `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '')`,
+    );
     assert.throws(
       () =>
-        installBrowsers(
-          { runtimeDirs: [runtime], version: '1.64.0' },
-          {
-            runCommandImpl: () => assert.fail('must not spawn the installer'),
-          },
-        ),
+        provisionBrowsers(['--install', '--runtime', runtime, '--version', '1.64.0']),
       /Installed playwright 1\.64\.1 .* is not the 1\.64\.0 that keyed the browser cache/u,
     );
+    assert.equal(fs.existsSync(marker), false);
   }));
 
 test('install surfaces a failing playwright CLI', () =>
   withRuntimes(root => {
     const runtime = makeRuntime(root, 'a', '1.64.1');
+    fs.writeFileSync(
+      path.join(runtime, 'node_modules/playwright/cli.js'),
+      'process.exit(3)',
+    );
     assert.throws(
       () =>
         installBrowsers(
           { runtimeDirs: [runtime], version: '1.64.1' },
-          {
-            platform: 'linux',
-            runCommandImpl: (_command, commandArgs) =>
-              commandArgs[1] === 'install-deps'
-                ? { exitCode: 1, stdout: '' }
-                : { exitCode: 3 },
-          },
+          { platform: 'linux' },
         ),
       /playwright install --with-deps chromium failed in .* with exit code 3/u,
     );
   }));
 
 test('argument parsing requires one mode, a runtime and a carried version', () => {
-  assert.throws(() => parseProvisionArgs(['--runtime', 'x']), /exactly one/u);
+  assert.throws(() => provisionBrowsers(['--runtime', 'x']), /exactly one/u);
   assert.throws(
-    () => parseProvisionArgs(['--resolve', '--install', '--runtime', 'x']),
+    () => provisionBrowsers(['--resolve', '--install', '--runtime', 'x']),
     /exactly one/u,
   );
-  assert.throws(() => parseProvisionArgs(['--resolve']), /requires --runtime/u);
+  assert.throws(() => provisionBrowsers(['--resolve']), /requires --runtime/u);
   assert.throws(
-    () => parseProvisionArgs(['--install', '--runtime', 'x']),
+    () => provisionBrowsers(['--install', '--runtime', 'x']),
     /--install requires --version/u,
   );
   assert.throws(
     () =>
-      parseProvisionArgs(['--resolve', '--runtime', 'x', '--version', '1.0.0']),
+      provisionBrowsers(['--resolve', '--runtime', 'x', '--version', '1.0.0']),
     /--version applies only to --install/u,
   );
   assert.throws(
-    () => parseProvisionArgs(['--resolve', '--runtime', 'x', '--cache-hit']),
-    /Unknown option '--cache-hit'/u,
+    () => provisionBrowsers(['--resolve', '--runtime', 'x', '--unknown']),
+    /Unknown option '--unknown'/u,
   );
 });
 

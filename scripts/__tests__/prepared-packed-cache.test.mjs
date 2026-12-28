@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { gzipSync } from 'node:zlib';
 import {
   buildInputs,
   restoreBuild,
@@ -13,6 +12,7 @@ import {
   snapshotBuild,
   verifyCurrentPreparedBuild,
 } from '../ci/prepared-build-cache.mjs';
+import { packFiles } from '../ultramodern-artifacts/reconstruct.mjs';
 
 const environment = { CI: 'true' };
 const toolchain = { pnpm: '12.11.2' };
@@ -24,28 +24,8 @@ const generatedTracked = [
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function packageArchive(name, version = '1.0.0') {
-  const contents = Buffer.from(JSON.stringify({ name, version }));
-  const header = Buffer.alloc(512);
-  header.write('package/package.json');
-  header.write('0000644\0', 100);
-  header.write('0000000\0', 108);
-  header.write('0000000\0', 116);
-  header.write(`${contents.length.toString(8).padStart(11, '0')}\0`, 124);
-  header.write('00000000000\0', 136);
-  header.fill(32, 148, 156);
-  header.write('0', 156);
-  header.write('ustar\0', 257);
-  header.write('00', 263);
-  const checksum = header.reduce((sum, byte) => sum + byte, 0);
-  header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148);
-  return gzipSync(
-    Buffer.concat([
-      header,
-      contents,
-      Buffer.alloc((512 - (contents.length % 512)) % 512),
-      Buffer.alloc(1024),
-    ]),
-  );
+  const bytes = Buffer.from(JSON.stringify({ name, version }));
+  return packFiles(new Map([['package.json', { bytes, mode: 0o644 }]]));
 }
 
 function fixture(t, { generated = false } = {}) {
@@ -62,13 +42,6 @@ function fixture(t, { generated = false } = {}) {
     'packages/example/package.json',
     JSON.stringify({ name: '@modern-js/example', version: '1.0.0' }),
   );
-  write('package.json', '{}');
-  write('scripts/build.mjs', 'build();');
-  write('scripts/ci/prepared-build-cache.mjs', 'export const cache = true;');
-  write('tests/utils/packagePacking.mjs', 'export const pack = true;');
-  write('pnpm-lock.yaml', 'lockfileVersion: 9');
-  write('nx.json', '{}');
-  write('tests/example.test.ts', 'test();');
   if (generated) {
     for (const file of generatedTracked)
       write(file, 'tracked generator source');
@@ -101,7 +74,7 @@ function prepare(fixture) {
         integrity: digest(sidecarBytes),
       },
     },
-    allowBuilds: { esbuild: true },
+    allowBuilds: { esbuild: true, example: false },
   };
   const manifestPath = write(
     '.ci-build-cache/packed/packages.json',
@@ -110,89 +83,64 @@ function prepare(fixture) {
   return { baseline, manifest, manifestPath, root, write };
 }
 
-function packedSnapshotArchive(root, snapshot) {
-  return path.join(
-    root,
-    '.ci-build-cache/snapshot/packed',
-    Object.keys(snapshot.packed.archives)[0],
-  );
-}
-
-test('prepared cache APIs accept a checkout root with a trailing separator', t => {
-  const prepared = prepare(fixture(t));
-  const root = prepared.root + path.sep;
-  assert.equal(
-    buildInputs(root, environment, toolchain).key,
-    prepared.baseline.key,
-  );
-  snapshotBuild(root, prepared.baseline, prepared.manifestPath);
-  fs.rmSync(path.join(root, 'packages/example/dist'), { recursive: true });
-  assert.equal(restoreBuild(root, prepared.baseline.key), 1);
-  assert.equal(verifyCurrentPreparedBuild(root, environment, toolchain), 1);
-  assert.equal(
-    fs.existsSync(restorePackedManifest(root, prepared.baseline.key)),
-    true,
-  );
-});
-
 test('packed snapshots relocate with complete metadata and verified tarballs', t => {
   const source = prepare(fixture(t));
-  snapshotBuild(source.root, source.baseline, source.manifestPath);
-  const destination = fixture(t);
-  assert.equal(destination.inputs().key, source.baseline.key);
+  // Package versions can be inferred from tracked source, unlike sidecars.
+  delete source.manifest.packages['@modern-js/example'].version;
+  fs.writeFileSync(source.manifestPath, JSON.stringify(source.manifest));
+  snapshotBuild(source.root + path.sep, source.baseline, source.manifestPath);
+  const root = fixture(t).root + path.sep;
+  const { key } = buildInputs(root, environment, toolchain);
+  fs.rmSync(path.join(source.root, '.ci-build-cache/packed'), {
+    recursive: true,
+  });
   fs.cpSync(
     path.join(source.root, '.ci-build-cache'),
-    path.join(destination.root, '.ci-build-cache'),
+    path.join(root, '.ci-build-cache'),
     { recursive: true },
   );
-  assert.equal(restoreBuild(destination.root, source.baseline.key), 1);
-  const relocatedPath = restorePackedManifest(
-    destination.root,
-    source.baseline.key,
-  );
-  assert.equal(
-    relocatedPath,
-    path.join(destination.root, '.ci-build-cache/restored-packages.json'),
-  );
+  restoreBuild(root, key);
+  const relocatedPath = restorePackedManifest(root, key);
   const relocated = JSON.parse(fs.readFileSync(relocatedPath, 'utf8'));
   for (const group of ['packages', 'sidecars']) {
     for (const [name, expected] of Object.entries(source.manifest[group])) {
       const actual = relocated[group][name];
-      assert.deepEqual({ ...actual, tarball: expected.tarball }, expected);
-      assert.equal(path.isAbsolute(actual.tarball), true);
-      assert.equal(
-        actual.tarball.startsWith(
-          path.join(
-            destination.root,
-            '.ci-build-cache/snapshot/packed',
-            group,
-          ) + path.sep,
-        ),
-        true,
-      );
+      assert.equal(actual.version, '1.0.0');
+      assert.equal(actual.integrity, expected.integrity);
+      assert.ok(path.isAbsolute(actual.tarball));
+      assert.ok(actual.tarball.startsWith(root));
       assert.equal(digest(fs.readFileSync(actual.tarball)), expected.integrity);
     }
   }
   assert.deepEqual(relocated.allowBuilds, source.manifest.allowBuilds);
-  assert.deepEqual(Object.keys(relocated).sort(), [
-    'allowBuilds',
-    'packages',
-    'sidecars',
-  ]);
-  assert.equal(
-    verifyCurrentPreparedBuild(destination.root, environment, toolchain),
-    1,
-  );
+  assert.equal(verifyCurrentPreparedBuild(root, environment, toolchain), 1);
 });
 
 for (const property of ['packages', 'sidecars', 'allowBuilds']) {
-  test(`snapshot and restore still require ${property} metadata`, t => {
+  test(`snapshot and restore require ${property} metadata`, t => {
     const prepared = prepare(fixture(t));
+    if (property === 'sidecars') {
+      prepared.manifest.sidecars = {};
+      fs.writeFileSync(
+        prepared.manifestPath,
+        JSON.stringify(prepared.manifest),
+      );
+    }
     const snapshot = snapshotBuild(
       prepared.root,
       prepared.baseline,
       prepared.manifestPath,
     );
+    if (property === 'sidecars') {
+      const restored = restorePackedManifest(
+        prepared.root,
+        prepared.baseline.key,
+      );
+      assert.deepEqual(
+        JSON.parse(fs.readFileSync(restored, 'utf8')).sidecars,
+        {},
+      );
+    }
     delete prepared.manifest[property];
     prepared.write(
       '.ci-build-cache/packed/packages.json',
@@ -239,7 +187,11 @@ for (const mutation of ['corrupt', 'missing']) {
     fs.rmSync(path.join(prepared.root, 'packages/example/dist'), {
       recursive: true,
     });
-    const archive = packedSnapshotArchive(prepared.root, snapshot);
+    const archive = path.join(
+      prepared.root,
+      '.ci-build-cache/snapshot/packed',
+      snapshot.packed.manifest.packages['@modern-js/example'].tarball,
+    );
     if (mutation === 'corrupt') fs.writeFileSync(archive, 'corrupted gzip');
     else fs.unlinkSync(archive);
     assert.throws(() => restoreBuild(prepared.root, prepared.baseline.key));
@@ -346,50 +298,32 @@ test('snapshot accepts a preparation path through an ancestor symlink', {
     '.ci-build-cache/packed/packages.json',
     JSON.stringify(prepared.manifest),
   );
-  assert.equal(
-    snapshotBuild(
-      prepared.root,
-      prepared.baseline,
-      path.join(alias, '.ci-build-cache/packed/packages.json'),
-    ).packed.count,
-    2,
+  snapshotBuild(
+    prepared.root,
+    prepared.baseline,
+    path.join(alias, '.ci-build-cache/packed/packages.json'),
   );
 });
 
-for (const [name, version] of [
-  ['@modern-js/wrong', '1.0.0'],
-  ['@modern-js/example', '2.0.0'],
+for (const [group, name, archiveName, version] of [
+  ['packages', '@modern-js/example', '@modern-js/wrong', '1.0.0'],
+  ['packages', '@modern-js/example', '@modern-js/example', '2.0.0'],
+  ['sidecars', '@bleedingdev/example', '@bleedingdev/example', '2.0.0'],
 ]) {
-  test(`snapshot rejects archive identity ${name}@${version}`, t => {
+  test(`snapshot rejects archive identity ${archiveName}@${version}`, t => {
     const prepared = prepare(fixture(t));
-    const entry = prepared.manifest.packages['@modern-js/example'];
-    const bytes = packageArchive(name, version);
+    const entry = prepared.manifest[group][name];
+    const bytes = packageArchive(archiveName, version);
     fs.writeFileSync(entry.tarball, bytes);
     entry.integrity = digest(bytes);
-    prepared.write(
-      '.ci-build-cache/packed/packages.json',
-      JSON.stringify(prepared.manifest),
-    );
-    assert.throws(() =>
-      snapshotBuild(prepared.root, prepared.baseline, prepared.manifestPath),
+    fs.writeFileSync(prepared.manifestPath, JSON.stringify(prepared.manifest));
+    assert.throws(
+      () =>
+        snapshotBuild(prepared.root, prepared.baseline, prepared.manifestPath),
+      /identity mismatch/u,
     );
   });
 }
-
-test('snapshot rejects a sidecar whose actual package version differs from its manifest', t => {
-  const prepared = prepare(fixture(t));
-  const entry = prepared.manifest.sidecars['@bleedingdev/example'];
-  const bytes = packageArchive('@bleedingdev/example', '2.0.0');
-  fs.writeFileSync(entry.tarball, bytes);
-  entry.integrity = digest(bytes);
-  prepared.write(
-    '.ci-build-cache/packed/packages.json',
-    JSON.stringify(prepared.manifest),
-  );
-  assert.throws(() =>
-    snapshotBuild(prepared.root, prepared.baseline, prepared.manifestPath),
-  );
-});
 
 test('snapshot rejects matching archive metadata for a different tracked source version', t => {
   const prepared = prepare(fixture(t));
@@ -405,20 +339,6 @@ test('snapshot rejects matching archive metadata for a different tracked source 
   assert.throws(() =>
     snapshotBuild(prepared.root, prepared.baseline, prepared.manifestPath),
   );
-});
-
-test('packing helper and cache helper source changes invalidate the cache identity', t => {
-  const { root, write, inputs } = fixture(t);
-  const original = inputs().key;
-  for (const file of [
-    'tests/utils/packagePacking.mjs',
-    'scripts/ci/prepared-build-cache.mjs',
-  ]) {
-    const before = fs.readFileSync(path.join(root, file));
-    write(file, `${before}\nchanged`);
-    assert.notEqual(inputs().key, original, file);
-    write(file, before);
-  }
 });
 
 test('prepared verification rejects output changes and stale source or toolchain', t => {
@@ -521,30 +441,15 @@ test('restore rejects a dangling packed-manifest symlink before copying outputs'
 
 test('only manifested generated static changes can satisfy prepared verification', t => {
   const prepared = prepare(fixture(t, { generated: true }));
-  for (const file of generatedTracked)
-    prepared.write(file, 'generated build output');
-  const snapshot = snapshotBuild(
-    prepared.root,
-    prepared.baseline,
-    prepared.manifestPath,
-  );
-  assert.equal(
-    verifyCurrentPreparedBuild(prepared.root, environment, toolchain),
-    4,
-  );
+  const { root, baseline, manifestPath, write } = prepared;
+  snapshotBuild(root, baseline, manifestPath);
   for (const file of generatedTracked) {
-    const entry = snapshot.outputs[file];
-    delete snapshot.outputs[file];
-    snapshot.count = Object.keys(snapshot.outputs).length;
-    snapshot.digest = digest(JSON.stringify(snapshot.outputs));
-    prepared.write(
-      '.ci-build-cache/snapshot/manifest.json',
-      JSON.stringify(snapshot),
-    );
+    write(file, 'generated build output');
     assert.throws(
-      () => verifyCurrentPreparedBuild(prepared.root, environment, toolchain),
-      file,
+      () => verifyCurrentPreparedBuild(root, environment, toolchain),
+      /input changed/u,
     );
-    snapshot.outputs[file] = entry;
+    snapshotBuild(root, baseline, manifestPath);
+    verifyCurrentPreparedBuild(root, environment, toolchain);
   }
 });

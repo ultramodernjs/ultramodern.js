@@ -182,18 +182,13 @@ test('packed runtime registry and TanStack runtime declarations resolve for a Ty
     for (const [name, packageInfo] of closure)
       tarballs.set(name, packPackage(packageInfo, tarballsDirectory));
 
-    const dependencies = Object.fromEntries(
-      [...tarballs].map(([name, tarball]) => [
-        name,
-        `file:${relative(consumerDirectory, tarball)}`,
-      ]),
-    );
     const overrides = Object.fromEntries(
       [...tarballs].map(([name, tarball]) => [
         name,
         `file:${relative(consumerDirectory, tarball)}`,
       ]),
     );
+    const dependencies = { ...overrides };
     // The consumer opts out of implicit peers. Use the same authenticated
     // router pair as the owning plugin rather than registry substitutes.
     const tanstack = packages.get('@modern-js/plugin-tanstack').manifest;
@@ -299,17 +294,9 @@ import {
 } from '@modern-js/plugin-tanstack/runtime';
 
 const config: RouterConfig = { routesConfig: { routes: [] } };
-const defaults = getModernTanstackRouterFastDefaults(config);
-const plugin = tanstackRouterPlugin(config);
-const components: [typeof Link, typeof NavLink, typeof Outlet] = [
-  Link,
-  NavLink,
-  Outlet,
-];
-
-void defaults;
-void plugin;
-void components;
+getModernTanstackRouterFastDefaults(config);
+tanstackRouterPlugin(config);
+void [Link, NavLink, Outlet];
 `,
     );
     writeCompilerConfig(

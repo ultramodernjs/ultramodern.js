@@ -101,55 +101,6 @@ const pack = packageJson =>
     ]),
   );
 
-/** The retired pre-activation layout: an untyped map of BleedingDev URLs. */
-function retiredFlatLayout(start = false) {
-  const digest = `sha512-${Buffer.alloc(64, 1).toString('base64')}`;
-  const entries = {
-    octane: ['octane', 'ultramodern-octane-aaaaaaaaaaaa', 'octane'],
-    '@octanejs/tanstack-router': [
-      'octane',
-      'ultramodern-octane-aaaaaaaaaaaa',
-      'octanejs-tanstack-router',
-    ],
-    '@octanejs/rspack-plugin': [
-      'octane',
-      'ultramodern-octane-aaaaaaaaaaaa',
-      'octanejs-rspack-plugin',
-    ],
-    '@tanstack/router-core': [
-      'router',
-      'ultramodern-router-core-bbbbbbbbbbbb',
-      'tanstack-router-core',
-    ],
-    ...(start
-      ? Object.fromEntries(
-          Object.entries({
-            '@tanstack/start-storage-context': 'storage',
-            '@tanstack/start-client-core': 'client',
-            '@tanstack/start-server-core': 'server',
-          }).map(([name, profile]) => [
-            name,
-            [
-              'router',
-              `ultramodern-start-${profile}-cccccccccccc`,
-              `tanstack-${name.slice('@tanstack/'.length)}`,
-            ],
-          ]),
-        )
-      : {}),
-  };
-  return Object.fromEntries(
-    Object.entries(entries).map(([name, [repository, tag, basename]]) => [
-      name,
-      {
-        request: `https://github.com/BleedingDev/${repository}/releases/download/${tag}/${basename}-1.0.0.tgz`,
-        version: '1.0.0',
-        integrity: digest,
-      },
-    ]),
-  );
-}
-
 test('shared native requests reject conflicting blocks and optional Start authority', () => {
   const name = '@tanstack/start-client-core';
   const request = 'https://example.test/client.tgz';
@@ -203,41 +154,17 @@ test('stages the four authenticated producer archives from the packed renderer d
   }
 });
 
-test('rejects the retired flat BleedingDev layout before any staging', async t => {
-  for (const start of [false, true]) {
-    const f = renderer(t);
-    const manifest = f.rendererPackage.packageJson;
-    const flat = retiredFlatLayout(start);
-    manifest.ultramodern.nativeArtifacts = flat;
-    manifest.devDependencies = Object.fromEntries(
-      Object.entries(flat).map(([name, item]) => [name, item.request]),
-    );
-    manifest.peerDependencies = Object.fromEntries(
-      Object.entries(flat).map(([name, item]) => [name, item.version]),
-    );
-    assert.throws(
-      () => nativeFederationArtifacts(f.rendererPackage),
-      /native descriptor: unknown or missing fields/u,
-    );
-    const directory = path.join(f.root, 'flat');
-    await assert.rejects(
-      f.stage('flat', {
-        readGithub: () => assert.fail('must not authenticate'),
-        fetchArtifact: () => assert.fail('must not fetch'),
-      }),
-      /native descriptor: unknown or missing fields/u,
-    );
-    assert.equal(fs.existsSync(directory), false);
-  }
-  const mixed = renderer(t).rendererPackage;
-  Object.assign(
-    mixed.packageJson.ultramodern.nativeArtifacts,
-    retiredFlatLayout(),
-  );
-  assert.throws(
-    () => nativeFederationArtifacts(mixed),
+test('invalid native descriptors cannot start downloads or create staging files', async t => {
+  const f = renderer(t);
+  f.rendererPackage.packageJson.ultramodern.nativeArtifacts.unexpected = true;
+  await assert.rejects(
+    f.stage('invalid', {
+      readGithub: () => assert.fail('must not authenticate'),
+      fetchArtifact: () => assert.fail('must not fetch'),
+    }),
     /native descriptor: unknown or missing fields/u,
   );
+  assert.equal(fs.existsSync(path.join(f.root, 'invalid')), false);
 });
 
 test('typed producer v1 rejects any declared Start closure', t => {
@@ -273,16 +200,17 @@ test('typed producer v1 rejects any declared Start closure', t => {
 });
 
 test('explicit Start closure guards stay separate from the typed producer', () => {
-  const requests = Object.fromEntries(
-    Object.entries(retiredFlatLayout(true)).map(([name, item]) => [
-      name,
-      item.request,
-    ]),
-  );
-  assert.deepEqual(nativeStartArchiveRequests({ octane: requests.octane }), {});
+  const base = 'https://github.com/BleedingDev/router/releases/download';
+  const requests = {
+    '@tanstack/router-core': `${base}/ultramodern-router-core-bbbbbbbbbbbb/tanstack-router-core-1.0.0.tgz`,
+    '@tanstack/start-storage-context': `${base}/ultramodern-start-storage-cccccccccccc/tanstack-start-storage-context-1.0.0.tgz`,
+    '@tanstack/start-client-core': `${base}/ultramodern-start-client-cccccccccccc/tanstack-start-client-core-1.0.0.tgz`,
+    '@tanstack/start-server-core': `${base}/ultramodern-start-server-cccccccccccc/tanstack-start-server-core-1.0.0.tgz`,
+  };
+  assert.deepEqual(nativeStartArchiveRequests({ octane: '1.0.0' }), {});
   assert.deepEqual(
-    Object.keys(nativeStartArchiveRequests(requests)).sort(),
-    ['@tanstack/router-core', ...Object.keys(nativeStartSharedPeers)].sort(),
+    nativeStartArchiveRequests({ ...requests, octane: '1.0.0' }),
+    requests,
   );
   const missing = { ...requests };
   delete missing['@tanstack/start-client-core'];

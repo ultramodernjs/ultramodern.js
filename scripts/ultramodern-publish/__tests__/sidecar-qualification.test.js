@@ -101,11 +101,15 @@ async function fixture(
     );
     return lock;
   };
-  const workspace = path.join(root, 'consumer');
+  return { root, sidecars, registryUrl, served, install };
+}
+
+async function installedFixture(t, options) {
+  const f = await fixture(t, options);
+  const workspace = path.join(f.root, 'consumer');
   fs.mkdirSync(workspace);
   fs.writeFileSync(path.join(workspace, 'package.json'), '{"private":true}\n');
-  const lock = install(workspace);
-  return { root, sidecars, registryUrl, served, workspace, lock, install };
+  return { ...f, workspace, lock: f.install(workspace) };
 }
 
 test('read-only loopback registry serves only accepted metadata and snapshotted bytes', async t => {
@@ -158,7 +162,7 @@ test('read-only loopback registry serves only accepted metadata and snapshotted 
 });
 
 test('packed installation checks real roots, all corrected alias edges, and payload bytes', async t => {
-  const f = await fixture(t, { aliasConsumer: true });
+  const f = await installedFixture(t, { aliasConsumer: true });
   const { assertPackedSidecarInstall } = await load();
   assert.doesNotThrow(() =>
     assertPackedSidecarInstall(
@@ -185,7 +189,7 @@ test('packed installation checks real roots, all corrected alias edges, and payl
 });
 
 test('lockfile cannot substitute npm history, a different version, or an unserved cache entry', async t => {
-  const f = await fixture(t);
+  const f = await installedFixture(t);
   const { assertPackedSidecarInstall } = await load();
   const relative = 'node_modules/@bleedingdev/braces';
   for (const replacement of [
@@ -228,7 +232,7 @@ test('lockfile cannot substitute npm history, a different version, or an unserve
 });
 
 test('a corrected dependency must resolve the installed fork identity', async t => {
-  const f = await fixture(t, { aliasConsumer: true });
+  const f = await installedFixture(t, { aliasConsumer: true });
   const { assertPackedSidecarInstall } = await load();
   const manifest = path.join(f.workspace, 'node_modules/braces/package.json');
   const value = JSON.parse(fs.readFileSync(manifest, 'utf8'));
@@ -248,7 +252,7 @@ test('a corrected dependency must resolve the installed fork identity', async t 
 });
 
 test('external linked package trees cannot satisfy packed installation', async t => {
-  const f = await fixture(t);
+  const f = await installedFixture(t);
   const { assertPackedSidecarInstall } = await load();
   const source = path.join(f.workspace, 'node_modules/@bleedingdev/braces');
   const external = path.join(f.root, 'borrowed-braces');
@@ -312,93 +316,13 @@ test('early registry failure removes only the newly allocated consumer', async t
   );
 });
 
-test('install failure stops the registry and removes the partial consumer', async t => {
+test('parser qualification installs protected Braces and cleans up after success', async t => {
   const f = await fixture(t);
   const { qualifyPackedSidecars } = await load();
-  let stopped = 0;
-  await assert.rejects(
-    () =>
-      qualifyPackedSidecars(
-        { manifest: { profile: 'parser' }, sidecars: f.sidecars },
-        {
-          scratchRoot: f.root,
-          startRegistry: async () => ({
-            registryUrl: f.registryUrl,
-            servedTarballs: f.served,
-            stop: async () => {
-              stopped += 1;
-            },
-          }),
-          run: async (command, args, options) => {
-            assert.equal(command, 'npm');
-            assert.ok(args.includes('--strict-peer-deps'));
-            assert.ok(args.includes('--ignore-scripts'));
-            assert.ok(!args.includes('--legacy-peer-deps'));
-            assert.equal(options.env.NODE_PATH, undefined);
-            fs.mkdirSync(path.join(options.cwd, 'node_modules'));
-            throw new Error('install failed');
-          },
-        },
-      ),
-    /install failed/,
-  );
-  assert.equal(stopped, 1);
-  assert.deepEqual(
-    fs
-      .readdirSync(f.root)
-      .filter(name => name.startsWith('sidecar-qualification-')),
-    [],
-  );
-});
-
-test('parser npm installation protects stock transitive Braces with the generator override', async t => {
-  const f = await fixture(t);
-  const { qualifyPackedSidecars } = await load();
-  const inspected = new Error('manifest inspected before installation');
-  await assert.rejects(
-    () =>
-      qualifyPackedSidecars(
-        { manifest: { profile: 'parser' }, sidecars: f.sidecars },
-        {
-          scratchRoot: f.root,
-          startRegistry: async () => ({
-            registryUrl: f.registryUrl,
-            servedTarballs: f.served,
-            stop: async () => {},
-          }),
-          run: async (command, args, options) => {
-            assert.equal(command, 'npm');
-            assert.equal(args[0], 'install');
-            const manifest = JSON.parse(
-              fs.readFileSync(path.join(options.cwd, 'package.json')),
-            );
-            assert.deepEqual(manifest.overrides, {
-              'braces@>=3.0.0 <3.0.4': 'npm:@bleedingdev/braces@3.0.4',
-            });
-            assert.deepEqual(manifest.dependencies, {
-              '@bleedingdev/braces': '3.0.4',
-              micromatch: '4.0.8',
-              'fast-glob': '3.3.3',
-              'find-workspaces': '0.3.1',
-              '@rsbuild/plugin-source-build': '1.0.7',
-              ultracite: '8.3.2',
-              oxlint: '1.97.0',
-              oxfmt: '0.82.0',
-              typescript: '7.0.2',
-            });
-            throw inspected;
-          },
-        },
-      ),
-    error => error === inspected,
-  );
-});
-
-test('mocked orchestration cleans a successful consumer without minting a receipt', async t => {
-  const f = await fixture(t);
-  const { qualifyPackedSidecars } = await load();
-  let calls = 0;
-  let stopped = 0;
+  let workspace;
+  let closed = false;
+  let checkedTree = false;
+  let ranProbe = false;
   const probes = await qualifyPackedSidecars(
     { manifest: { profile: 'parser' }, sidecars: f.sidecars },
     {
@@ -407,152 +331,145 @@ test('mocked orchestration cleans a successful consumer without minting a receip
         registryUrl: f.registryUrl,
         servedTarballs: f.served,
         stop: async () => {
-          stopped += 1;
+          closed = true;
         },
       }),
-      run: async (command, args, options) => {
-        calls += 1;
-        if (args[0] === 'install') f.install(options.cwd);
-        if (command === process.execPath)
-          assert.match(
-            fs.readFileSync(args[0], 'utf8'),
-            /getMonorepoSubProjects/,
-          );
-        return '';
+      run: async (command, args, { cwd, env }) => {
+        if (command === process.execPath) {
+          ranProbe = true;
+          return;
+        }
+        if (command === 'npm' && args[0] === 'ls') {
+          checkedTree = args.includes('--all');
+          return;
+        }
+        assert.equal(command, 'npm');
+        assert.equal(args[0], 'install');
+        workspace = cwd;
+        assert.ok(args.includes('--strict-peer-deps'));
+        assert.ok(args.includes('--ignore-scripts'));
+        assert.ok(!args.includes('--legacy-peer-deps'));
+        assert.equal(env.NODE_PATH, undefined);
+        const manifest = JSON.parse(
+          fs.readFileSync(path.join(cwd, 'package.json')),
+        );
+        assert.deepEqual(manifest.overrides, {
+          'braces@>=3.0.0 <3.0.4': 'npm:@bleedingdev/braces@3.0.4',
+        });
+        assert.deepEqual(manifest.dependencies, {
+          '@bleedingdev/braces': '3.0.4',
+          micromatch: '4.0.8',
+          'fast-glob': '3.3.3',
+          'find-workspaces': '0.3.1',
+          '@rsbuild/plugin-source-build': '1.0.7',
+          ultracite: '8.3.2',
+          oxlint: '1.97.0',
+          oxfmt: '0.82.0',
+          typescript: '7.0.2',
+        });
+        f.install(cwd);
       },
     },
   );
-  assert.equal(calls, 3);
-  assert.equal(stopped, 1);
-  assert.ok(Object.values(probes).every(value => value === true));
-  assert.deepEqual(
-    fs
-      .readdirSync(f.root)
-      .filter(name => name.startsWith('sidecar-qualification-')),
-    [],
-  );
+  assert.deepEqual(probes, {
+    'packed-install': true,
+    'braces-api': true,
+    'braces-depth-guard': true,
+    'glob-api': true,
+    'ultracite-api': true,
+  });
+  assert.equal(checkedTree, true);
+  assert.equal(ranProbe, true);
+  assert.equal(closed, true);
+  assert.ok(workspace);
+  assert.equal(fs.existsSync(workspace), false);
   assert.equal(fs.existsSync(path.join(f.root, 'qualification.json')), false);
 });
 
-test('SDK profile installs only its closed dependency and runs native VM probes', async t => {
-  const f = await fixture(t, { sdk: true });
-  const { qualifyPackedSidecars } = await load();
-  const probes = await qualifyPackedSidecars(
-    { manifest: { profile: 'mf-sdk' }, sidecars: f.sidecars },
-    {
-      scratchRoot: f.root,
-      startRegistry: async () => ({
-        registryUrl: f.registryUrl,
-        servedTarballs: f.served,
-        stop: async () => {},
-      }),
-      run: async (command, args, options) => {
-        if (args[0] === 'install') {
-          const manifest = JSON.parse(
-            fs.readFileSync(path.join(options.cwd, 'package.json')),
-          );
-          assert.deepEqual(manifest.dependencies, {
-            '@bleedingdev/mf-sdk': '2.9.5',
-          });
-          f.install(options.cwd);
-        }
-        if (command === process.execPath) {
-          assert.equal(args[0], '--experimental-vm-modules');
-          assert.match(
-            fs.readFileSync(args[1], 'utf8'),
-            /packedMfSdkProbeMain/,
-          );
-        }
-        return '';
-      },
-    },
-  );
-  assert.deepEqual(probes, {
-    'packed-install': true,
-    'mf-sdk-cjs-api': true,
-    'mf-sdk-esm-api': true,
+for (const [profile, options, dependencies, failure] of [
+  [
+    'mf-sdk',
+    { sdk: true },
+    { '@bleedingdev/mf-sdk': '2.9.5' },
+    /SDK import condition resolved to CJS/,
+  ],
+  [
+    'tanstack-redact',
+    { redact: true },
+    { '@bleedingdev/tanstack-redact': '0.3.5' },
+    /dist[/\\]server[/\\]stream\.js/,
+  ],
+]) {
+  test(`${profile} installs only its closed dependency and rejects a packed stub`, async t => {
+    const f = await fixture(t, options);
+    const { qualifyPackedSidecars } = await load();
+    let workspace;
+    let closed = false;
+    await assert.rejects(
+      qualifyPackedSidecars(
+        { manifest: { profile }, sidecars: f.sidecars },
+        {
+          scratchRoot: f.root,
+          startRegistry: async () => ({
+            registryUrl: f.registryUrl,
+            servedTarballs: f.served,
+            stop: async () => {
+              closed = true;
+            },
+          }),
+          run: async (command, args, { cwd, env }) => {
+            if (command === 'npm') {
+              if (args[0] !== 'install') return;
+              const manifest = JSON.parse(
+                fs.readFileSync(path.join(cwd, 'package.json')),
+              );
+              assert.deepEqual(manifest.dependencies, dependencies);
+              workspace = cwd;
+              f.install(cwd);
+              return;
+            }
+            if (profile === 'mf-sdk')
+              assert.ok(args.includes('--experimental-vm-modules'));
+            execFileSync(command, args, {
+              cwd,
+              env,
+              stdio: 'pipe',
+              timeout: 10_000,
+            });
+          },
+        },
+      ),
+      failure,
+    );
+    assert.equal(closed, true);
+    assert.ok(workspace);
+    assert.equal(fs.existsSync(workspace), false);
   });
+}
+
+test('qualification rejects missing, unknown or mismatched profiles before installation', async () => {
+  const { qualifyPackedSidecars } = await load();
+  const sidecars = {
+    packages: [{ name: '@bleedingdev/mf-sdk', version: '2.9.3' }],
+  };
   for (const manifest of [undefined, { profile: 'unknown' }]) {
     await assert.rejects(
-      () =>
-        qualifyPackedSidecars(
-          { manifest, sidecars: f.sidecars },
-          { scratchRoot: f.root },
-        ),
+      qualifyPackedSidecars({ manifest, sidecars }),
       /Unknown sidecar profile/,
     );
   }
-  await assert.rejects(
-    () =>
-      qualifyPackedSidecars(
-        {
-          manifest: { profile: 'mf-sdk' },
-          sidecars: {
-            ...f.sidecars,
-            packages: [{ name: '@bleedingdev/mf-sdk', version: '2.9.3' }],
-          },
-        },
-        { scratchRoot: f.root },
-      ),
-    /closed profile/,
-  );
-});
-
-test('Redact profile installs only its closed dependency and runs the Redact probe', async t => {
-  const f = await fixture(t, { redact: true });
-  const { qualifyPackedSidecars } = await load();
-  let probed = false;
-  const probes = await qualifyPackedSidecars(
-    { manifest: { profile: 'tanstack-redact' }, sidecars: f.sidecars },
-    {
-      scratchRoot: f.root,
-      startRegistry: async () => ({
-        registryUrl: f.registryUrl,
-        servedTarballs: f.served,
-        stop: async () => {},
+  for (const [profile, name, version] of [
+    ['mf-sdk', '@bleedingdev/mf-sdk', '2.9.3'],
+    ['tanstack-redact', '@tanstack/redact', '0.2.1'],
+  ]) {
+    await assert.rejects(
+      qualifyPackedSidecars({
+        manifest: { profile },
+        sidecars: { packages: [{ name, version }] },
       }),
-      run: async (command, args, options) => {
-        if (args[0] === 'install') {
-          const manifest = JSON.parse(
-            fs.readFileSync(path.join(options.cwd, 'package.json')),
-          );
-          assert.deepEqual(manifest.dependencies, {
-            '@bleedingdev/tanstack-redact': '0.3.5',
-          });
-          f.install(options.cwd);
-        }
-        if (command === process.execPath) {
-          assert.equal(args.length, 1);
-          assert.match(
-            fs.readFileSync(args[0], 'utf8'),
-            /packedRedactProbeMain/,
-          );
-          probed = true;
-        }
-        return '';
-      },
-    },
-  );
-  assert.equal(probed, true);
-  assert.deepEqual(probes, {
-    'packed-install': true,
-    'redact-patch-marker': true,
-    'redact-server-render': true,
-  });
-  await assert.rejects(
-    () =>
-      qualifyPackedSidecars(
-        {
-          manifest: { profile: 'tanstack-redact' },
-          sidecars: {
-            ...f.sidecars,
-            packages: [{ name: '@tanstack/redact', version: '0.2.1' }],
-          },
-        },
-        { scratchRoot: f.root },
-      ),
-    /closed profile/,
-  );
+      /closed profile/,
+    );
+  }
 });
 
 test('unknown qualification flags cannot select a different registry or installation', async () => {
@@ -582,7 +499,9 @@ test('unknown qualification flags cannot select a different registry or installa
 test('workspace lease covers the dependency directory and releases after registry closure', async t => {
   const f = await fixture(t);
   const { qualifyPackedSidecars } = await load();
-  const events = [];
+  let leased;
+  let closed = false;
+  let released = false;
   await assert.rejects(
     () =>
       qualifyPackedSidecars(
@@ -596,33 +515,33 @@ test('workspace lease covers the dependency directory and releases after registr
             );
             assert.ok(fs.statSync(dependenciesPath).isDirectory());
             assert.equal(ownerPid, process.pid);
-            events.push('registered');
+            leased = workspace;
             return () => {
-              events.push('released');
+              assert.equal(closed, true);
+              released = true;
             };
           },
           startRegistry: async () => ({
             registryUrl: f.registryUrl,
             servedTarballs: f.served,
             stop: async () => {
-              events.push('closed');
+              closed = true;
             },
           }),
-          run: async () => {
-            events.push('install');
+          run: async (command, args, { cwd }) => {
+            assert.equal(command, 'npm');
+            assert.equal(args[0], 'install');
+            assert.equal(leased, cwd);
+            assert.equal(released, false);
+            fs.writeFileSync(path.join(cwd, 'node_modules', 'partial'), '');
             throw new Error('finite install failure');
           },
         },
       ),
     /finite install failure/,
   );
-  assert.deepEqual(events, ['registered', 'install', 'closed', 'released']);
-  assert.deepEqual(
-    fs
-      .readdirSync(f.root)
-      .filter(name => name.startsWith('sidecar-qualification-')),
-    [],
-  );
+  assert.equal(released, true);
+  assert.equal(fs.existsSync(leased), false);
 });
 
 test('an already cancelled qualification allocates no workspace', async t => {

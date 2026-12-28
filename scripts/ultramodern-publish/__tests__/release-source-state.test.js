@@ -32,6 +32,76 @@ test('release source accepts a clean committed worktree and ignored outputs', as
   assert.doesNotThrow(() => assertCleanCommittedSource(root));
 });
 
+test('publication checks support metadata before staging and again on fresh and recovered archives', async t => {
+  const { env, git, repoDir: root } = makeRepository(t);
+  const fsKit = require('../../lib/fs-kit');
+  t.mock.property(fsKit, 'repoRoot', root);
+  const {
+    createTemplateRequiredFiles,
+    trustedPublishRepository,
+    trustedPublishRepositoryId,
+  } = await import('../lib/prepare-bleedingdev-packages/constants.mjs');
+  t.mock.property(process, 'env', {
+    ...env,
+    GITHUB_ACTIONS: 'false',
+    GITHUB_REPOSITORY: trustedPublishRepository,
+    GITHUB_REPOSITORY_ID: trustedPublishRepositoryId,
+  });
+  const { prepareBleedingdevPackages } = await import(
+    '../lib/prepare-bleedingdev-packages/workflow.mjs'
+  );
+  const { parseArgs } = await import('../prepare-bleedingdev-packages.mjs');
+  const {
+    name,
+    ultramodern,
+  } = require('../../../packages/toolkit/ultramodern-create/package.json');
+  const generator = path.join(root, 'packages/generator');
+  fs.writeFileSync(path.join(root, '.gitignore'), '.modern/\n');
+  fs.writeFileSync(
+    path.join(root, 'pnpm-workspace.yaml'),
+    'packages: ["packages/*"]\n',
+  );
+  fsKit.writeJsonFile(path.join(root, 'packages/create/package.json'), {
+    name: '@modern-js/create',
+    version: '3.2.0',
+  });
+  const manifest = { name, version: '1.0.0' };
+  const source = path.join(generator, 'package.json');
+  fsKit.writeJsonFile(source, manifest);
+  fsKit.writeJsonFile(path.join(generator, 'dist/package.json'), manifest);
+  for (const file of createTemplateRequiredFiles) {
+    const target = path.join(generator, 'dist', file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, 'fixture\n');
+  }
+  git(['add', '.']);
+  git(['commit', '--quiet', '-m', 'stage generator without support metadata']);
+  const out = path.join(root, '.modern/bleedingdev-publish');
+  const prepare = mode =>
+    prepareBleedingdevPackages(
+      parseArgs(['--version', '3.2.0-ultramodern.1', '--out', out, mode]),
+    );
+  await assert.rejects(
+    prepare('--publish'),
+    /@modern-js\/ultramodern-create: support descriptor required/u,
+  );
+  assert.equal(fs.existsSync(out), false);
+
+  // pnpm packs dist/package.json, not the now-correct source manifest.
+  fsKit.writeJsonFile(source, {
+    ...manifest,
+    ultramodern,
+    publishConfig: { directory: 'dist' },
+  });
+  git(['commit', '-am', 'restore support metadata only in source']);
+  for (const mode of ['--publish', '--publish-existing']) {
+    await assert.rejects(
+      prepare(mode),
+      /@bleedingdev\/modern-js-ultramodern-create: support descriptor required/u,
+    );
+  }
+});
+
 test('release source rejects tracked, staged, and untracked changes', async t => {
   const { assertCleanCommittedSource } = await import(
     '../lib/release-source-state.mjs'

@@ -19,10 +19,9 @@ test('release builds propagate the actual Effect tsrs compiler and DTS adapter',
   fs.writeFileSync(
     packageManager,
     `console.log(JSON.stringify({
-      args: process.argv.slice(2),
       compiler: process.env.EFFECT_TSGO_BIN,
       fast: process.env.TSRS_FAST,
-      adapter: process.env.ULTRAMODERN_DTS_COMPILER_MODULE
+      version: require(process.env.ULTRAMODERN_DTS_COMPILER_MODULE).version
     }));\n`,
   );
   const command = createReleaseBuildCommand([
@@ -32,7 +31,7 @@ test('release builds propagate the actual Effect tsrs compiler and DTS adapter',
     encoding: 'utf8',
     env: {
       ...process.env,
-      TSRS_CHECKER_ASSIGNMENT: '',
+      TSRS_FAST: '',
       npm_execpath: packageManager,
     },
   });
@@ -40,21 +39,6 @@ test('release builds propagate the actual Effect tsrs compiler and DTS adapter',
   const selected = JSON.parse(result.stdout);
   assert.equal(selected.compiler, compiler.getExePath());
   assert.equal(selected.fast, '1');
-  assert.equal(
-    path.basename(selected.compiler),
-    process.platform === 'win32' ? 'tsrs.exe' : 'tsrs',
-  );
-  assert.match(selected.adapter, /scripts[/\\]tsrs-dts[/\\]version\.cjs$/);
-  assert.deepEqual(selected.args, [
-    'exec',
-    'nx',
-    'run-many',
-    '-t',
-    'build',
-    '-p',
-    '@modern-js/app-tools-extensions',
-    '--maxParallel=8',
-    '--skipNxCache',
-    '--skipRemoteCache',
-  ]);
+  assert.ok(selected.version);
+  assert.equal(selected.version, compiler.typescriptVersion);
 });

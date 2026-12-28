@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const slsaProvenanceV1 = 'https://slsa.dev/provenance/v1';
 const source = {
   repository: 'BleedingDev/ultramodern.js',
   commit: 'a'.repeat(40),
@@ -18,50 +19,53 @@ const item = {
 
 async function verify(
   attempt,
-  { exact = false, change = value => value, fetchStatus = 200 } = {},
+  {
+    exact = true,
+    commit = source.commit,
+    workflow = '.github/workflows/publish-bleedingdev.yml',
+    sha512 = Buffer.alloc(64, 1).toString('hex'),
+    run = env.GITHUB_RUN_ID,
+    fetchStatus = 200,
+  } = {},
 ) {
-  const {
-    createRegistryProvenanceExpectation,
-    verifyRegistryProvenance,
-    npmPackagePurl,
-    slsaProvenanceV1,
-    githubActionsBuildType,
-  } = await import('../lib/prepare-bleedingdev-packages/provenance.mjs');
+  const { createRegistryProvenanceExpectation, verifyRegistryProvenance } =
+    await import('../lib/prepare-bleedingdev-packages/provenance.mjs');
   const expectation = createRegistryProvenanceExpectation({ source }, env);
-  if (exact !== undefined) expectation.invocation.exactAttempt = exact;
-  const statement = change({
+  expectation.invocation.exactAttempt = exact;
+  const statement = {
     _type: 'https://in-toto.io/Statement/v1',
     predicateType: slsaProvenanceV1,
     subject: [
       {
-        name: npmPackagePurl(item.targetName, item.version),
-        digest: { sha512: Buffer.alloc(64, 1).toString('hex') },
+        name: 'pkg:npm/%40bleedingdev/braces@3.0.4',
+        digest: { sha512 },
       },
     ],
     predicate: {
       buildDefinition: {
-        buildType: githubActionsBuildType,
+        buildType:
+          'https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1',
         externalParameters: {
           workflow: {
             repository: `https://github.com/${source.repository}`,
-            path: '.github/workflows/publish-bleedingdev.yml',
+            path: workflow,
             ref: env.GITHUB_REF,
           },
         },
         resolvedDependencies: [
           {
             uri: `git+https://github.com/${source.repository}@${env.GITHUB_REF}`,
-            digest: { gitCommit: source.commit },
+            digest: { gitCommit: commit },
           },
         ],
       },
       runDetails: {
         metadata: {
-          invocationId: `https://github.com/${source.repository}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${attempt}`,
+          invocationId: `https://github.com/${source.repository}/actions/runs/${run}/attempts/${attempt}`,
         },
       },
     },
-  });
+  };
   const document = {
     attestations: [
       {
@@ -103,13 +107,10 @@ async function verify(
   );
 }
 
-test('fresh sidecars require their exact producing attempt while historical reuse keeps earlier-attempt behavior', async () => {
-  await verify('2', { exact: true });
+test('fresh sidecars require the producing attempt; reuse admits earlier attempts only', async () => {
+  await verify('2');
   await verify('1', { exact: false });
-  await assert.rejects(
-    verify('1', { exact: true }),
-    /fresh producer attempt 2/,
-  );
+  await assert.rejects(verify('1'), /fresh producer attempt 2/);
   await assert.rejects(
     verify('3', { exact: false }),
     /newer than current run attempt/,
@@ -117,53 +118,20 @@ test('fresh sidecars require their exact producing attempt while historical reus
   await assert.rejects(verify('2', { exact: 'yes' }), /must be Boolean/);
 });
 
-test('strict sidecar attempts retain source, workflow, run, and subject binding', async () => {
+test('a matching attempt cannot substitute another commit, workflow, run or tarball', async () => {
   await assert.rejects(
-    verify('2', {
-      exact: true,
-      change: statement => {
-        statement.predicate.buildDefinition.resolvedDependencies[0].digest.gitCommit =
-          'b'.repeat(40);
-        return statement;
-      },
-    }),
+    verify('2', { commit: 'b'.repeat(40) }),
     /source commit/,
   );
   await assert.rejects(
-    verify('2', {
-      exact: true,
-      change: statement => {
-        statement.predicate.buildDefinition.externalParameters.workflow.path =
-          '.github/workflows/untrusted.yml';
-        return statement;
-      },
-    }),
+    verify('2', { workflow: '.github/workflows/untrusted.yml' }),
     /workflow path/,
   );
   await assert.rejects(
-    verify('2', {
-      exact: true,
-      change: statement => {
-        statement.predicate.runDetails.metadata.invocationId =
-          statement.predicate.runDetails.metadata.invocationId.replace(
-            '/12345/',
-            '/98765/',
-          );
-        return statement;
-      },
-    }),
-    /expected 12345/,
-  );
-  await assert.rejects(
-    verify('2', {
-      exact: true,
-      change: statement => {
-        statement.subject[0].digest.sha512 = 'b'.repeat(128);
-        return statement;
-      },
-    }),
+    verify('2', { sha512: 'b'.repeat(128) }),
     /subject SHA-512/,
   );
+  await assert.rejects(verify('2', { run: '98765' }), /expected 12345/);
 });
 
 test('only an absent attestation endpoint is classified as provenance propagation', async () => {
@@ -171,13 +139,13 @@ test('only an absent attestation endpoint is classified as provenance propagatio
     '../lib/prepare-bleedingdev-packages/provenance.mjs'
   );
   await assert.rejects(
-    verify('2', { exact: true, fetchStatus: 404 }),
+    verify('2', { fetchStatus: 404 }),
     error =>
       error instanceof RegistryProvenancePendingError &&
       /HTTP 404/u.test(error.message),
   );
   await assert.rejects(
-    verify('2', { exact: true, fetchStatus: 503 }),
+    verify('2', { fetchStatus: 503 }),
     error =>
       !(error instanceof RegistryProvenancePendingError) &&
       /HTTP 503/u.test(error.message),

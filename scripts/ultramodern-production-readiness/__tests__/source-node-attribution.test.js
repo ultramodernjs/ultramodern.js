@@ -77,7 +77,6 @@ test('attributes eleven native Node chains without claiming acceptance statuses'
   const { parsePriorNodeBuildAttribution } = await attributionModule;
   const { options, logText } = fixture();
   const result = parsePriorNodeBuildAttribution(logText, options);
-  assert.equal(result.commands.length, 11);
   assert.equal(
     result.applicationSourceRevision,
     options.applicationSourceRevision,
@@ -104,18 +103,12 @@ test('attributes eleven native Node chains without claiming acceptance statuses'
   assert.equal(result.commands[10].completedBy.kind, 'subsequent-root-command');
 });
 
-test('normalizes ANSI and CRLF without changing source line numbers', async () => {
-  const { parsePriorNodeBuildAttribution } = await attributionModule;
-  const { options, logText } = fixture();
-  const colored = logText
+function coloredLog(text) {
+  return text
     .split('\n')
     .map(line => `\u001b[32m${line}\u001b[0m`)
     .join('\r\n');
-  assert.deepEqual(
-    parsePriorNodeBuildAttribution(colored, options),
-    parsePriorNodeBuildAttribution(logText, options),
-  );
-});
+}
 
 test('rejects missing Done and compilation-only output', async () => {
   const { parsePriorNodeBuildAttribution } = await attributionModule;
@@ -253,14 +246,11 @@ test('rejects reversed evidence and unexpected app coverage', async () => {
     () =>
       parsePriorNodeBuildAttribution(
         logText
-          .replace(start, `verticals/inventory build: Done\n${start}`)
-          .replace(
-            'verticals/inventory build: Done\nverticals/procurement build$',
-            'verticals/procurement build$',
-          ),
+          .replace('verticals/inventory build: Done\n', '')
+          .replace(start, `verticals/inventory build: Done\n${start}`),
         options,
       ),
-    /inventory terminal Done|Done precedes/u,
+    /inventory Done precedes/u,
   );
   assert.throws(
     () =>
@@ -283,30 +273,46 @@ test('rejects reversed evidence and unexpected app coverage', async () => {
   );
 });
 
-test('reads a regular log and binds its original bytes', async t => {
+test('log readers retain original bytes and attribute ANSI/CRLF logs at the same lines', async t => {
+  const {
+    parsePriorNodeBuildAttribution,
+    readPriorNodeBuildAttribution,
+    parsePriorCloudflareBuildAttribution,
+    readPriorCloudflareBuildAttribution,
+  } = await attributionModule;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'build-attribution-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const logPath = path.join(root, 'prior.log');
+  for (const [input, read, parse] of [
+    [fixture(), readPriorNodeBuildAttribution, parsePriorNodeBuildAttribution],
+    [
+      cloudflareFixture(),
+      readPriorCloudflareBuildAttribution,
+      parsePriorCloudflareBuildAttribution,
+    ],
+  ]) {
+    const { options, logText } = input;
+    const raw = coloredLog(logText);
+    fs.writeFileSync(logPath, raw);
+    const result = read(logPath, options);
+    assert.equal(result.path, logPath);
+    assert.equal(result.text, raw);
+    assert.equal(result.byteLength, Buffer.byteLength(raw));
+    assert.equal(
+      result.sha256,
+      crypto.createHash('sha256').update(raw).digest('hex'),
+    );
+    assert.deepEqual(result.attribution, parse(logText, options));
+  }
+});
+
+test('rejects symlinks, directories, oversized logs and invalid UTF-8', async t => {
   const { readPriorNodeBuildAttribution } = await attributionModule;
   const { options, logText } = fixture();
-  const root = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'source-node-attribution-'),
-  );
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'build-attribution-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const logPath = path.join(root, 'prior.log');
   fs.writeFileSync(logPath, logText);
-  const result = readPriorNodeBuildAttribution(logPath, options);
-  assert.deepEqual(
-    { path: result.path, sha256: result.sha256, byteLength: result.byteLength },
-    {
-      path: logPath,
-      sha256: crypto.createHash('sha256').update(logText).digest('hex'),
-      byteLength: Buffer.byteLength(logText),
-    },
-  );
-  assert.equal(result.attribution.commands.length, 11);
-  assert.equal(result.text, logText);
-  assert.equal(
-    crypto.createHash('sha256').update(result.text).digest('hex'),
-    result.sha256,
-  );
   const alias = path.join(root, 'alias.log');
   fs.symlinkSync(logPath, alias);
   assert.throws(
@@ -408,14 +414,6 @@ test('attributes ten verified Cloudflare remotes and a failed compiled shell wit
     assert.ok(command.startLine < command.outputLines[0].line);
     assert.ok(command.outputLines[0].line < command.completedBy.line);
   }
-  const colored = logText
-    .split('\n')
-    .map(line => `\u001b[32m${line}\u001b[0m`)
-    .join('\r\n');
-  assert.deepEqual(
-    parsePriorCloudflareBuildAttribution(colored, options),
-    result,
-  );
 });
 
 test('Cloudflare compilation alone cannot replace Done or output verification', async () => {
@@ -540,31 +538,6 @@ test('Cloudflare attribution rejects early failures and shell completion claims'
   );
 });
 
-test('Cloudflare reader preserves genuine raw text for durable parser replay', async t => {
-  const {
-    parsePriorCloudflareBuildAttribution,
-    readPriorCloudflareBuildAttribution,
-  } = await attributionModule;
-  const { options, logText } = cloudflareFixture();
-  const root = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'cloudflare-attribution-'),
-  );
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const logPath = path.join(root, 'prior.log');
-  fs.writeFileSync(logPath, logText);
-  const result = readPriorCloudflareBuildAttribution(logPath, options);
-  assert.equal(result.text, logText);
-  assert.equal(result.byteLength, Buffer.byteLength(result.text));
-  assert.equal(
-    result.sha256,
-    crypto.createHash('sha256').update(result.text).digest('hex'),
-  );
-  assert.deepEqual(
-    result.attribution,
-    parsePriorCloudflareBuildAttribution(result.text, options),
-  );
-});
-
 function completedCloudflareFixture() {
   const node = fixture();
   const { options, logText: failedCloudflareLog } = cloudflareFixture();
@@ -615,7 +588,6 @@ test('attributes all eleven completed Cloudflare commands inside a normal source
     '$ ultramodern-create ultramodern mf-types --target cloudflare',
   );
   assert.equal(shell.completedBy.line, result.rootCompletion.mfTypes.line);
-  assert.equal(result.rootCompletion.verifiedApps.length, 11);
   assert.ok(
     result.rootBuild.line >
       logText
@@ -637,13 +609,10 @@ test('attributes all eleven completed Cloudflare commands inside a normal source
     result.rootCompletion.ssrProof.line <
       result.rootCompletion.proofPassed.line,
   );
-  assert.deepEqual(Object.keys(result.rootCompletion), [
-    'mfTypes',
-    'outputVerify',
-    'verifiedApps',
-    'ssrProof',
-    'proofPassed',
-  ]);
+  assert.deepEqual(
+    result.rootCompletion.verifiedApps.map(app => app.appId),
+    ['custom-shell', ...options.apps.slice(0, 10).map(app => app.id)],
+  );
   // Later runtime diagnostics belong to another phase, including its failures.
   assert.deepEqual(
     parsePriorCloudflareBuildAttribution(

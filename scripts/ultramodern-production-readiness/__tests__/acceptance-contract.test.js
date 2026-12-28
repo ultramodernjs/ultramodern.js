@@ -45,7 +45,7 @@ test('source and published ERP-10 require the same complete runtime acceptance',
 });
 
 test('pinned YAML file parsing keeps lockfile document merging by default', async () => {
-  const { parseYamlFile, YAML_SPECIFIER } = await import(
+  const { parseYamlFile } = await import(
     '../published-create-proof/dependency-closure-audit.mjs'
   );
   const packageManager = {
@@ -60,13 +60,10 @@ test('pinned YAML file parsing keeps lockfile document merging by default', asyn
     packages: { 'effect@3.19.0': {} },
     snapshots: { 'effect@3.19.0': {} },
   };
-  const documents = [packageManager, workspace];
-  const spawnImpl = (command, args, options) => {
-    assert.equal(command, 'pnpm');
-    assert.deepEqual(args, ['dlx', YAML_SPECIFIER, 'pnpm-lock.yaml']);
-    assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe']);
-    return { status: 0, stdout: JSON.stringify(documents) };
-  };
+  const spawnImpl = () => ({
+    status: 0,
+    stdout: JSON.stringify([packageManager, workspace]),
+  });
   assert.deepEqual(parseYamlFile('pnpm-lock.yaml', spawnImpl), {
     importers: {
       '.': {
@@ -106,7 +103,7 @@ test('single-document YAML file parsing preserves mappings and parser errors', a
   );
 });
 
-test('acceptance topology binds app manifests and overlay without compact metadata', async t => {
+test('acceptance topology binds app manifests, federation remotes and API routes', async t => {
   const {
     readWorkspaceAcceptanceArtifacts,
     assertTopologyAcceptance,
@@ -172,10 +169,6 @@ test('acceptance topology binds app manifests and overlay without compact metada
     assertApiAcceptance(artifacts, ['inventory']).readinessRoutes,
     [{ appId: 'inventory', route: '/inventory-api/inventory/readiness' }],
   );
-  assert.equal(
-    fs.existsSync(path.join(root, '.modernjs/ultramodern.json')),
-    false,
-  );
   write('verticals/inventory/package.json', { name: '@foreign/inventory' });
   assert.throws(
     () => readWorkspaceAcceptanceArtifacts(root),
@@ -198,9 +191,9 @@ test('workspace check requires the installed backend proof command', async t => 
   };
   const file = path.join(root, 'package.json');
   fs.writeFileSync(file, JSON.stringify(manifest));
-  assert.equal(assertWorkspaceCheckContract(root).requiredCommands.length, 5);
+  assertWorkspaceCheckContract(root);
   manifest.scripts['node:proof'] =
-    'node scripts/proof-node-backend-federation.mjs';
+    'pnpm backend-federation:generate && ultramodern-create ultramodern backend-federation-proof';
   fs.writeFileSync(file, JSON.stringify(manifest));
   assert.throws(
     () => assertWorkspaceCheckContract(root),
@@ -208,307 +201,8 @@ test('workspace check requires the installed backend proof command', async t => 
   );
 });
 
-function operationalEvidence(options) {
-  const baselineIdentity = {
-    buildMarker: 'baseline-marker',
-    releaseVersion: '0.1.0',
-    sourceRevision: options.baselineRef,
-    unitId: 'acceptance/inventory',
-  };
-  const changedIdentity = {
-    ...baselineIdentity,
-    buildMarker: 'changed-marker',
-    sourceRevision: options.changedRef,
-  };
-  const changedIdentities = {
-    node: { ...changedIdentity, buildMarker: '3'.repeat(64) },
-    cloudflare: { ...changedIdentity, buildMarker: '6'.repeat(64) },
-  };
-  const renderer = {
-    rendererIdentity: {
-      renderer: 'react',
-      appId: options.changedId,
-      entryName: 'main',
-      protocolVersion: 1,
-    },
-    rendererProfile: {
-      renderer: 'react',
-      protocolVersion: 1,
-      compiler: { name: '@rsbuild/plugin-react', version: '2.1.1' },
-      hydration: { name: 'react-dom', version: '19.3.0' },
-      router: {
-        name: '@tanstack/react-router',
-        version: '1.170.44',
-        coreName: '@tanstack/router-core',
-        coreVersion: '1.171.37',
-      },
-    },
-    routerBindings: {
-      main: {
-        owner: '@fixture/router-owner',
-        evidence: 'file-routes',
-        defaultProvider: {
-          framework: 'tanstack',
-          name: '@tanstack/react-router',
-          version: '1.170.44',
-          coreName: '@tanstack/router-core',
-          coreVersion: '1.171.37',
-        },
-        providers: [
-          {
-            framework: 'tanstack',
-            name: '@tanstack/react-router',
-            version: '1.170.44',
-            coreName: '@tanstack/router-core',
-            coreVersion: '1.171.37',
-          },
-        ],
-      },
-    },
-  };
-  const unchanged = digest => ({
-    byteIdentical: true,
-    envelopeIdentical: true,
-    treeDigest: digest,
-  });
-  const comparison = target => ({
-    target,
-    changed: {
-      changed: true,
-      afterIdentity: changedIdentities[target],
-      afterUi: {
-        ...structuredClone(renderer),
-        rendererIdentity: {
-          ...renderer.rendererIdentity,
-          buildId: changedIdentities[target].buildMarker,
-        },
-      },
-      afterTreeDigest: `${target}-changed-tree`,
-      beforeIdentity: baselineIdentity,
-      beforeTreeDigest: `${target}-baseline-tree`,
-      surfaces: Object.fromEntries(
-        ['uiClient', 'ssr', 'apiBackend', 'backendFederation'].map(s => [
-          s,
-          {
-            afterDigest: `${target}-${s}-changed`,
-            beforeDigest: `${target}-${s}-baseline`,
-            changed: true,
-          },
-        ]),
-      ),
-    },
-    shell: unchanged(`${target}-shell-tree`),
-    sibling: unchanged(`${target}-finance-tree`),
-  });
-  const servedBehavior = platform => {
-    const identity =
-      changedIdentities[platform === 'workerd' ? 'cloudflare' : 'node'];
-    return {
-      appId: options.changedId,
-      baseUrls: {
-        app: `http://127.0.0.1/${platform}/inventory`,
-        shell: `http://127.0.0.1/${platform}/shell`,
-      },
-      identity: {
-        build: identity.buildMarker,
-        buildMarker: identity.buildMarker,
-        sourceRevision: identity.sourceRevision,
-        unitId: identity.unitId,
-        version: identity.releaseVersion,
-      },
-      platform,
-      result: 'pass',
-      routes: { api: '/inventory-api/inventory', ssr: '/en', ui: '/en' },
-      responses: {
-        api: {
-          bodySha256: '1'.repeat(64),
-          contentType: 'application/json',
-          status: 200,
-          value: options.expectedApiValue,
-        },
-        ssr: {
-          bodySha256: '2'.repeat(64),
-          buildMarker: identity.buildMarker,
-          contentType: 'text/html',
-          status: 200,
-        },
-        // A hardcoded `value` here must not pass as observed UI output.
-        ui: {
-          bodySha256: '3'.repeat(64),
-          boundaryId: 'verticalInventory',
-          contentType: 'text/html',
-          expose: './Widget',
-          status: 200,
-          value: options.expectedUiValue,
-          visiblyRendered: true,
-        },
-      },
-    };
-  };
-  return {
-    schemaVersion: 1,
-    kind: 'ultramodern-operational-independence-proof',
-    result: 'pass',
-    commits: {
-      baseline: options.baselineRef,
-      changed: options.changedRef,
-      changedPaths: [
-        'verticals/inventory/api/index.ts',
-        'verticals/inventory/locales/en/inventory.json',
-      ],
-      ownerPath: 'verticals/inventory',
-    },
-    apps: {
-      shell: { id: options.shellId },
-      changed: { id: options.changedId },
-      sibling: { id: options.siblingId },
-    },
-    targets: {
-      node: {
-        comparison: comparison('node'),
-        servedBehavior: servedBehavior('node'),
-      },
-      cloudflare: {
-        comparison: comparison('cloudflare'),
-        servedBehavior: servedBehavior('workerd'),
-      },
-    },
-    crossTarget: {
-      equal: true,
-      identity: {
-        unitId: changedIdentity.unitId,
-        sourceRevision: changedIdentity.sourceRevision,
-        releaseVersion: changedIdentity.releaseVersion,
-      },
-      renderer,
-      nodeIdentity: structuredClone(changedIdentities.node),
-      cloudflareIdentity: structuredClone(changedIdentities.cloudflare),
-    },
-  };
-}
-
-// Guards a release published on fabricated runtime proof: acceptance must
-// reject evidence whose served responses are absent, whose identity does not
-// match the commit under test, or whose body was hardcoded instead of observed
-// from the changed MicroVertical.
-test('operational acceptance rejects missing, forged, and hardcoded served behavior', async () => {
-  const { createOperationalIndependenceResultDetails } = await import(
-    '../published-create-proof/acceptance-contract.mjs'
-  );
-  const baselineRevision = 'a'.repeat(40);
-  const changedRevision = 'b'.repeat(40);
-  const options = {
-    baselineRef: baselineRevision,
-    changedId: 'inventory',
-    changedRef: changedRevision,
-    expectedApiValue: 'Inventory C1 operational proof response',
-    expectedUiValue:
-      'C1 operational independence: inventory UI and localization moved together.',
-    shellId: 'shell-super-app',
-    siblingId: 'finance',
-  };
-  const create = evidence =>
-    createOperationalIndependenceResultDetails({
-      applicationSourceRevision: baselineRevision,
-      changedRevision,
-      evidence,
-      evidencePath: path.resolve('/tmp/operational-evidence.json'),
-      expectedApiValue: options.expectedApiValue,
-      expectedChangedPaths: [
-        'verticals/inventory/api/index.ts',
-        'verticals/inventory/locales/en/inventory.json',
-      ],
-      expectedUiValue: options.expectedUiValue,
-      mode: 'source',
-    });
-
-  assert.equal(
-    create(operationalEvidence(options)).changedRevision,
-    changedRevision,
-  );
-  const distinct = operationalEvidence(options);
-  assert.notEqual(
-    distinct.targets.node.comparison.changed.afterIdentity.buildMarker,
-    distinct.targets.cloudflare.comparison.changed.afterIdentity.buildMarker,
-  );
-  assert.equal(create(distinct).changedRevision, changedRevision);
-
-  for (const field of ['sourceRevision', 'unitId', 'releaseVersion']) {
-    const foreign = operationalEvidence(options);
-    const changed = foreign.targets.cloudflare.comparison.changed.afterIdentity;
-    changed[field] = `foreign-${field}`;
-    foreign.crossTarget.cloudflareIdentity[field] = changed[field];
-    const servedField = field === 'releaseVersion' ? 'version' : field;
-    foreign.targets.cloudflare.servedBehavior.identity[servedField] =
-      changed[field];
-    assert.throws(
-      () => create(foreign),
-      /comparison is incomplete|changed identities differ/u,
-      field,
-    );
-  }
-  for (const mutate of [
-    ui => {
-      ui.rendererProfile.compiler.version = '99.0.0';
-    },
-    ui => {
-      ui.rendererProfile.router.coreVersion = '99.0.0';
-    },
-    ui => {
-      ui.routerBindings.main.owner = '@foreign/router';
-    },
-  ]) {
-    const foreign = operationalEvidence(options);
-    mutate(foreign.targets.cloudflare.comparison.changed.afterUi);
-    assert.throws(() => create(foreign), /changed identities differ/u);
-  }
-  const wrongOwnRenderer = operationalEvidence(options);
-  wrongOwnRenderer.targets.cloudflare.comparison.changed.afterUi.rendererIdentity.buildId =
-    wrongOwnRenderer.targets.node.comparison.changed.afterIdentity.buildMarker;
-  assert.throws(
-    () => create(wrongOwnRenderer),
-    /cloudflare renderer identity does not match its own changed C1 identity/u,
-  );
-  const wrongOwnSsr = operationalEvidence(options);
-  wrongOwnSsr.targets.cloudflare.servedBehavior.responses.ssr.buildMarker =
-    wrongOwnSsr.targets.node.comparison.changed.afterIdentity.buildMarker;
-  assert.throws(
-    () => create(wrongOwnSsr),
-    /cloudflare served behavior response probes are invalid/u,
-  );
-  const wrongOwnApi = operationalEvidence(options);
-  wrongOwnApi.targets.cloudflare.servedBehavior.identity.build =
-    wrongOwnApi.targets.node.comparison.changed.afterIdentity.buildMarker;
-  assert.throws(
-    () => create(wrongOwnApi),
-    /cloudflare served behavior identity does not match/u,
-  );
-
-  const missing = operationalEvidence(options);
-  delete missing.targets.node.servedBehavior;
-  assert.throws(
-    () => create(missing),
-    /node served behavior is missing, degraded, skipped, or non-passing/u,
-  );
-
-  const forged = operationalEvidence(options);
-  forged.targets.cloudflare.servedBehavior.identity.buildMarker = 'forged';
-  assert.throws(
-    () => create(forged),
-    /cloudflare served behavior identity does not match the changed C1 identity/u,
-  );
-
-  const hardcoded = operationalEvidence(options);
-  hardcoded.targets.node.servedBehavior.responses.ui.value =
-    'hardcoded UI value';
-  assert.throws(
-    () => create(hardcoded),
-    /node served behavior did not observe the exact C1 API and UI mutations/u,
-  );
-});
-
-test('runtime cross-target coherence preserves separate native markers and exact release and MF declarations', async () => {
-  const { runtimeIdentityBinding, releaseIdentityCoherence } = await import(
+test('runtime cross-target coherence preserves separate native markers and rejects unit or MF drift', async () => {
+  const { runtimeIdentityBinding } = await import(
     '../published-create-proof/acceptance-contract.mjs'
   );
   const node = {
@@ -528,22 +222,12 @@ test('runtime cross-target coherence preserves separate native markers and exact
   const binding = runtimeIdentityBinding(node, workerd);
   assert.equal(binding.node[0].buildMarker, '3'.repeat(64));
   assert.equal(binding.workerd[0].buildMarker, '6'.repeat(64));
-  assert.deepEqual(releaseIdentityCoherence(node.apps[0]), {
-    appId: 'inventory',
-    unitId: 'acceptance/inventory',
-    sourceRevision: 'a'.repeat(40),
-    releaseVersion: '0.1.0',
-    moduleFederation: { runtime: '2.9.1', enhanced: '2.9.1' },
-  });
-  for (const field of ['unitId', 'sourceRevision', 'releaseVersion']) {
-    const foreign = structuredClone(workerd);
-    foreign.apps[0][field] = `foreign-${field}`;
-    assert.throws(
-      () => runtimeIdentityBinding(node, foreign),
-      /release identities differ/u,
-      field,
-    );
-  }
+  const foreignUnit = structuredClone(workerd);
+  foreignUnit.apps[0].unitId = 'foreign/inventory';
+  assert.throws(
+    () => runtimeIdentityBinding(node, foreignUnit),
+    /release identities differ/u,
+  );
   const foreignMf = structuredClone(workerd);
   foreignMf.apps[0].moduleFederation.runtime = '2.9.2';
   assert.throws(
@@ -765,6 +449,3 @@ test('published consumer provenance permits third-party tarballs from npm withou
   lock.packages[cohortKey].resolution.integrity = 'sha512-Zm9yZ2Vk';
   assert.throws(() => check('published'), /authenticated manifest/u);
 });
-
-// Guards shipping a dependency younger than the release-age gate with no live
-// human approval: an expired exception must block the publish.

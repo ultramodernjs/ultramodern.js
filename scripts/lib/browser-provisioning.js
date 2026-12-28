@@ -121,8 +121,8 @@ function browserInstallArgs(
 const allSystemDependenciesInstalled =
   /^All system dependencies are installed\.$/mu;
 
-function linuxSystemDependenciesInstalled(cli, runtimeDir, runCommandImpl) {
-  const check = runCommandImpl(
+function linuxSystemDependenciesInstalled(cli, runtimeDir) {
+  const check = runCommand(
     process.execPath,
     [cli, 'install-deps', '--dry-run', ...installedBrowsers],
     { cwd: runtimeDir, stdio: ['ignore', 'pipe', 'inherit'] },
@@ -158,7 +158,7 @@ function resolveSharedPlaywrightVersion(runtimeDirs) {
 
 function installBrowsers(
   { runtimeDirs, version },
-  { platform = process.platform, runCommandImpl = runCommand } = {},
+  { platform = process.platform } = {},
 ) {
   assertExactPlaywrightVersion(version, '--version');
   // Re-read after the cache restore: a runtime that is no longer the version
@@ -180,9 +180,9 @@ function installBrowsers(
   const args = browserInstallArgs(platform, {
     systemDependenciesInstalled:
       platform === 'linux' &&
-      linuxSystemDependenciesInstalled(cli, runtimeDir, runCommandImpl),
+      linuxSystemDependenciesInstalled(cli, runtimeDir),
   });
-  const result = runCommandImpl(process.execPath, [cli, ...args], {
+  const result = runCommand(process.execPath, [cli, ...args], {
     cwd: runtimeDir,
   });
   if (result.exitCode !== 0) {
@@ -268,11 +268,11 @@ function parseProvisionArgs(argv) {
 
 function provisionBrowsers(
   argv = process.argv.slice(2),
-  { environment = process.env, installBrowsersImpl = installBrowsers } = {},
+  { environment = process.env } = {},
 ) {
   const { mode, runtimeDirs, version } = parseProvisionArgs(argv);
   if (mode === 'install') {
-    return installBrowsersImpl({ runtimeDirs, version });
+    return installBrowsers({ runtimeDirs, version });
   }
   const outputs = resolveBrowserOutputs(
     resolveSharedPlaywrightVersion(runtimeDirs),
@@ -297,13 +297,10 @@ module.exports = {
   assertExactPlaywrightVersion,
   browserCacheKey,
   browserCachePath,
-  browserInstallArgs,
   installBrowsers,
-  parseProvisionArgs,
   provisionBrowsers,
   resolveBrowserOutputs,
   resolvePlaywrightVersion,
-  resolveSharedPlaywrightVersion,
   writeGithubEnv,
   writeGithubOutputs,
 };

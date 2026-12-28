@@ -75,23 +75,6 @@ test('strips every installed version of exact scoped and unscoped packed names',
     assert.equal(fs.existsSync(path.join(dir, 'src/index.ts')), true);
 });
 
-test('deduplicates physical packages referenced from several store entries', t => {
-  const { consumer, store, installed, link } = fixture(t);
-  const physical = installed('framework@1', '@modern-js/framework');
-  installed('dependent@1', 'dependent');
-  link(
-    physical,
-    path.join(store, 'dependent@1/node_modules/@modern-js/framework'),
-  );
-  const result = stripPackedFrameworkSources(consumer, [
-    '@modern-js/framework',
-  ]);
-  assert.deepEqual(result.packages, [
-    { name: '@modern-js/framework', packageDir: fs.realpathSync(physical) },
-  ]);
-  assert.ok(!fs.existsSync(path.join(physical, 'src')));
-});
-
 test('rejects an external package link before stripping any source', t => {
   const { temp, consumer, store, installed, link } = fixture(t);
   const valid = installed('a-framework@1', '@modern-js/framework');
@@ -162,7 +145,7 @@ test('rejects an external scope before enumerating its children', t => {
   assert.equal(reads.includes(external), false);
 });
 
-test('npm aliases retain every logical name while stripping the physical target', t => {
+test('npm aliases retain each logical name once while stripping the physical target', t => {
   const { consumer, store, installed, link } = fixture(t);
   const target = installed('framework@1', '@bleedingdev/modern-js-framework');
   const unrelated = installed(
@@ -170,7 +153,10 @@ test('npm aliases retain every logical name while stripping the physical target'
     '@modern-js/unrelated',
     '@bleedingdev/modern-js-framework',
   );
-  installed('consumer@1', 'consumer');
+  link(
+    target,
+    path.join(store, 'dependent@1/node_modules/@modern-js/framework'),
+  );
   link(
     target,
     path.join(store, 'consumer@1/node_modules/@modern-js/framework'),

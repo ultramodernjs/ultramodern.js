@@ -89,7 +89,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Verify the official Effect tsrs binary and API pairing
-        run: node --test scripts/__tests__/effect-tsrs-provider.test.mjs
+        run: node --test scripts/ultramodern-publish/__tests__/effect-tsrs-provider.test.mjs
 
       - name: Prepare
         run: pnpm run prepare-build

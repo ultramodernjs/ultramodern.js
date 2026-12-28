@@ -8,11 +8,9 @@ import test from 'node:test';
 import {
   buildInputs,
   restoreBuild,
-  restorePackedManifest,
   snapshotBuild,
   verifyCurrentPreparedBuild,
 } from '../ci/prepared-build-cache.mjs';
-import { packFiles } from '../ultramodern-artifacts/reconstruct.mjs';
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prepared-build-cache-'));
@@ -24,6 +22,8 @@ function fixture(t) {
   write('packages/example/src/index.ts', 'export const value = 1;');
   write('packages/example/package.json', '{}');
   write('scripts/build.mjs', 'build();');
+  write('scripts/ci/prepared-build-cache.mjs', 'cache();');
+  write('tests/utils/packagePacking.mjs', 'pack();');
   write('pnpm-lock.yaml', 'lockfileVersion: 9');
   write('nx.json', '{}');
   write('tests/example.test.ts', 'test();');
@@ -36,58 +36,14 @@ function fixture(t) {
   };
 }
 
-test('packed prerequisites round-trip with archive identity and build policy', t => {
-  const { root, write, inputs } = fixture(t);
-  const project = { name: '@modern-js/example', version: '1.0.0' };
-  write('packages/example/package.json', JSON.stringify(project));
-  const baseline = inputs();
-  write('packages/example/dist/index.js', 'compiled');
-  const tarball = path.join(root, 'packed/example.tgz');
-  write(
-    'packed/example.tgz',
-    packFiles(
-      new Map([
-        [
-          'package.json',
-          { bytes: Buffer.from(JSON.stringify(project)), mode: 0o644 },
-        ],
-      ]),
-    ),
-  );
-  const manifest = {
-    packages: {
-      [project.name]: {
-        tarball,
-        integrity: createHash('sha256')
-          .update(fs.readFileSync(tarball))
-          .digest('hex'),
-      },
-    },
-    sidecars: {},
-    allowBuilds: { esbuild: true, example: false },
-  };
-  const manifestPath = path.join(root, 'packed/packages.json');
-  write('packed/packages.json', JSON.stringify(manifest));
-  snapshotBuild(root, baseline, manifestPath);
-  restoreBuild(root, baseline.key);
-  const restored = JSON.parse(
-    fs.readFileSync(restorePackedManifest(root, baseline.key), 'utf8'),
-  );
-  assert.equal(restored.packages[project.name].version, project.version);
-  assert.deepEqual(
-    fs.readFileSync(restored.packages[project.name].tarball),
-    fs.readFileSync(tarball),
-  );
-  assert.deepEqual(restored.allowBuilds, manifest.allowBuilds);
-  assert.deepEqual(restored.sidecars, {});
-});
-
 test('identity changes with source, lockfile, shared build scripts and toolchain', t => {
   const { root, write, inputs } = fixture(t);
   const original = inputs().key;
   for (const file of [
     'packages/example/src/index.ts',
     'scripts/build.mjs',
+    'scripts/ci/prepared-build-cache.mjs',
+    'tests/utils/packagePacking.mjs',
     'pnpm-lock.yaml',
     'nx.json',
   ]) {
@@ -179,14 +135,21 @@ test('restore rejects parent traversal and dependency output paths', t => {
     'packages/example/node_modules/evil.js',
     'packages\\outside.js',
   ]) {
+    const outputs = {
+      [unsafe]: manifest.outputs['packages/example/dist/index.js'],
+    };
+    // Keep the receipt valid so path validation, not checksum failure, rejects it.
+    const digest = createHash('sha256')
+      .update(JSON.stringify(outputs))
+      .digest('hex');
     fs.writeFileSync(
       manifestPath,
-      JSON.stringify({
-        ...manifest,
-        outputs: { [unsafe]: Object.values(manifest.outputs)[0] },
-      }),
+      JSON.stringify({ ...manifest, outputs, digest }),
     );
-    assert.throws(() => restoreBuild(root, baseline.key), /invalid|Unsafe/u);
+    assert.throws(
+      () => restoreBuild(root, baseline.key),
+      /Unsafe cached output/u,
+    );
   }
 });
 

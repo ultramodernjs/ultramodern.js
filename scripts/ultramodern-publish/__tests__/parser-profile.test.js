@@ -8,9 +8,8 @@ const { pathToFileURL } = require('node:url');
 const supplyRoot = path.resolve(__dirname, '../../ultramodern-supply');
 const readCatalog = name =>
   JSON.parse(fs.readFileSync(path.join(supplyRoot, name), 'utf8'));
-test('reduced candidate catalog still rejects identity, provenance and artifact widening outside the parser profile', async t => {
-  // Exercise the public loader against isolated catalogs, never mutate the
-  // shared checkout while other implementation workers are using it.
+
+test('parser selects candidate braces but validates the entire catalog', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'parser-catalog-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const publish = path.join(root, 'ultramodern-publish');
@@ -27,12 +26,14 @@ test('reduced candidate catalog still rejects identity, provenance and artifact 
       JSON.stringify(value),
     );
   fs.writeFileSync(path.join(supply, 'sidecars.json'), JSON.stringify(active));
+  candidates.find(recipe => recipe.id === 'braces').fork.version = '9.9.9';
   writeCandidates(candidates);
   const { sidecarProfileRecipes } = await import(pathToFileURL(modulePath));
   assert.deepEqual(
-    sidecarProfileRecipes('parser').map(recipe => recipe.id),
-    ['braces'],
+    sidecarProfileRecipes('parser').map(({ id, fork }) => [id, fork.version]),
+    [['braces', '9.9.9']],
   );
+  const redact = list => list.find(recipe => recipe.id === 'tanstack-redact');
   for (const [label, mutate, expected] of [
     ['missing identity', list => list.slice(1), /Candidate recipe set/u],
     [
@@ -43,7 +44,7 @@ test('reduced candidate catalog still rejects identity, provenance and artifact 
     [
       'unreviewed name',
       list => {
-        list[0].fork.name = '@bleedingdev/unreviewed-redact';
+        redact(list).fork.name = '@bleedingdev/unreviewed-redact';
         return list;
       },
       /cannot add a name or relax provenance/u,
@@ -51,7 +52,7 @@ test('reduced candidate catalog still rejects identity, provenance and artifact 
     [
       'upstream substitution',
       list => {
-        list[0].upstream.name = 'unreviewed-redact';
+        redact(list).upstream.name = 'unreviewed-redact';
         return list;
       },
       /cannot add a name or relax provenance/u,
@@ -59,7 +60,7 @@ test('reduced candidate catalog still rejects identity, provenance and artifact 
     [
       'relaxed provenance',
       list => {
-        list[0].provenance = {};
+        redact(list).provenance = {};
         return list;
       },
       /cannot add a name or relax provenance/u,
@@ -67,7 +68,7 @@ test('reduced candidate catalog still rejects identity, provenance and artifact 
     [
       'partial artifact',
       list => {
-        list[0].artifacts = ['dist/**'];
+        redact(list).artifacts = ['dist/**'];
         return list;
       },
       /Incomplete candidate artifact\/license/u,
@@ -75,7 +76,7 @@ test('reduced candidate catalog still rejects identity, provenance and artifact 
     [
       'license substitution',
       list => {
-        list[0].license = 'UNLICENSED';
+        redact(list).license = 'UNLICENSED';
         return list;
       },
       /Incomplete candidate artifact\/license/u,
@@ -83,7 +84,7 @@ test('reduced candidate catalog still rejects identity, provenance and artifact 
     [
       'unsafe patch',
       list => {
-        list[0].patch.path = '../unreviewed.patch';
+        redact(list).patch.path = '../unreviewed.patch';
         return list;
       },
       /Invalid direct candidate patch descriptor/u,
@@ -91,7 +92,7 @@ test('reduced candidate catalog still rejects identity, provenance and artifact 
     [
       'unauthenticated patch',
       list => {
-        list[0].patch.sha256 = 'not-a-sha256';
+        redact(list).patch.sha256 = 'not-a-sha256';
         return list;
       },
       /Invalid direct candidate patch descriptor/u,
@@ -100,6 +101,4 @@ test('reduced candidate catalog still rejects identity, provenance and artifact 
     writeCandidates(mutate(structuredClone(candidates)));
     assert.throws(() => sidecarProfileRecipes('parser'), expected, label);
   }
-  writeCandidates(candidates);
-  assert.equal(sidecarProfileRecipes('parser').length, 1);
 });

@@ -214,7 +214,7 @@ const relativeFile = (root, file) =>
   path.relative(root, file).split(path.sep).join('/');
 const posixPath = file => file.split(path.sep).join('/');
 
-export const windowsFileSeconds = file =>
+const windowsFileSeconds = file =>
   windowsUnitTimings[file] ?? windowsUnmeasuredFileSeconds;
 
 const isGeneratorFile = (root, entry) =>

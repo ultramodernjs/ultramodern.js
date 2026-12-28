@@ -98,11 +98,11 @@ const greenJobs = () => [
 // One page of a run listing, as GitHub pages it.
 const listingPage = (pathname, runs, totalCount = runs.length) => {
   const query = new URL(`https://api.github.test${pathname}`).searchParams;
-  assert.equal(query.get('per_page'), '100');
-  const page = Number(query.get('page'));
+  const size = Number(query.get('per_page') ?? 30);
+  const page = Number(query.get('page') ?? 1);
   return {
     total_count: totalCount,
-    workflow_runs: runs.slice((page - 1) * 100, page * 100),
+    workflow_runs: runs.slice((page - 1) * size, page * size),
   };
 };
 
@@ -119,7 +119,7 @@ function fixture({
   parents = [mainParent, prHead],
   cacheCount = 0,
   failing = null,
-  reused = { runId: '400', sha: testedSha },
+  reusedRunId = '400',
 } = {}) {
   const calls = [];
   const api = async pathname => {
@@ -149,7 +149,7 @@ function fixture({
     }
     if (
       pathname.startsWith(
-        `/repos/${repository}/actions/runs/${reused.runId}/attempts/1/jobs`,
+        `/repos/${repository}/actions/runs/${reusedRunId}/attempts/1/jobs`,
       )
     ) {
       return { total_count: jobs.length, jobs };
@@ -177,7 +177,6 @@ const assertRun = async (setup, pattern) => {
   assert.equal(selection.decision, 'run');
   assert.equal(selection.evidence, null);
   assert.match(selection.reason, pattern);
-  return selection;
 };
 
 test('the checked-out integration matrix has the 19 jobs the validator pins', () => {
@@ -190,7 +189,6 @@ test('the checked-out integration matrix has the 19 jobs the validator pins', ()
     'utf8',
   );
   assert.equal(countIntegrationMatrixJobs(text), 19);
-  assert.equal(integrationNames.length, 19);
 });
 
 test('reuses a first-attempt green same-repo run on the identical tree', async () => {
@@ -220,7 +218,7 @@ test('reuses a first-attempt green same-repo run on the identical tree', async (
       `tested_commit=${testedSha}`,
       `tree=${tree}`,
       `url=https://github.com/${repository}/actions/runs/400`,
-      `lockfile_sha256=${selection.evidence.lockfileSha256}`,
+      `lockfile_sha256=${lockfileSha256}`,
     ].join('\n'),
   );
   assert.match(
@@ -366,6 +364,8 @@ test('a red or rerun sample under an earlier head of the pull request runs integ
 
 test('earlier heads on another tree and other pull requests on the branch name are not samples', async () => {
   const setup = fixture({
+    // An unavailable commit from another PR must not block reuse.
+    failing: `/git/commits/${earlierTested}`,
     branchRuns: [
       candidate(),
       // An earlier head of this pull request that tested another tree.
@@ -382,17 +382,13 @@ test('earlier heads on another tree and other pull requests on the branch name a
   const selection = await select(setup);
   assert.equal(selection.decision, 'reuse');
   assert.equal(selection.evidence.runId, '400');
-  // Another pull request's run needs no tree lookup.
-  assert.ok(
-    !setup.calls.includes(`/repos/${repository}/git/commits/${earlierTested}`),
-  );
 });
 
 test('the newest green run on the tree is reused, whichever head it ran on', async () => {
   const selection = await select(
     fixture({
       branchRuns: [candidate(), earlier(410, earlierTested)],
-      reused: { runId: '410', sha: earlierTested },
+      reusedRunId: '410',
     }),
   );
   assert.equal(selection.decision, 'reuse');
@@ -415,13 +411,15 @@ test('the branch listing is read page by page and must be complete', async () =>
   );
   const setup = fixture({ branchRuns: [candidate(), ...otherPullRequest] });
   assert.equal((await select(setup)).decision, 'reuse');
-  assert.deepEqual(
-    setup.calls
-      .filter(call => call.includes('branch='))
-      .map(call =>
-        new URL(`https://api.github.test${call}`).searchParams.get('page'),
-      ),
-    ['1', '2'],
+  await assertRun(
+    fixture({
+      branchRuns: [
+        candidate(),
+        ...otherPullRequest,
+        earlier(390, earlierTested, { conclusion: 'failure' }),
+      ],
+    }),
+    /run 390 on this tree is completed\/failure/u,
   );
   await assertRun(
     fixture({ branchRuns: [candidate()], branchTotal: 2 }),

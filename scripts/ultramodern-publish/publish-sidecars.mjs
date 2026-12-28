@@ -455,14 +455,14 @@ async function classifySidecarPropagation(sidecar, packument, { tag }) {
 // published version is readable (run 36137116871).
 async function awaitPublishedSidecar(sidecar, options, dependencies = {}) {
   const readPackument = dependencies.readPackument ?? readSidecarPackument;
-  const classify =
-    dependencies.classifyPropagation ?? classifySidecarPropagation;
   const outcome = await pollRegistryPropagation(
     async () => {
       const packument = await readPackument(sidecar.name);
       // A throw from either call is terminal by construction: the classifier
       // only ever returns a pending state it has already proved is transient.
-      const pending = await classify(sidecar, packument, { tag: options.tag });
+      const pending = await classifySidecarPropagation(sidecar, packument, {
+        tag: options.tag,
+      });
       if (pending === null) {
         return {
           settled: true,
@@ -881,10 +881,7 @@ export {
   awaitPublishedSidecar,
   awaitSidecarReuseProvenance,
   checkSidecarRegistry,
-  classifySidecarPropagation,
-  initialPackumentDelaysMs,
   parseArgs,
-  propagationPendingStates,
   publishSidecarBuffer,
   publishSidecars,
   readSidecarPackument,

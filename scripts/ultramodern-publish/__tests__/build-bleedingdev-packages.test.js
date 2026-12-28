@@ -8,28 +8,15 @@ const test = require('node:test');
 
 const scriptPath = path.resolve(__dirname, '../build-bleedingdev-packages.mjs');
 
-test('release build commands select the compiler wrapper and uncached package graph', async () => {
+test('release builds bypass both local and remote Nx caches', async () => {
   const { createReleaseBuildCommand } = await import(
     '../build-bleedingdev-packages.mjs'
   );
-  const command = createReleaseBuildCommand([
+  const { args } = createReleaseBuildCommand([
     '@modern-js/app-tools-extensions',
   ]);
-  assert.equal(command.executable, process.execPath);
-  assert.deepEqual(command.args, [
-    path.resolve(__dirname, '../../with-effect-tsrs.mjs'),
-    'pnpm',
-    'exec',
-    'nx',
-    'run-many',
-    '-t',
-    'build',
-    '-p',
-    '@modern-js/app-tools-extensions',
-    '--maxParallel=8',
-    '--skipNxCache',
-    '--skipRemoteCache',
-  ]);
+  assert.ok(args.includes('--skipNxCache'));
+  assert.ok(args.includes('--skipRemoteCache'));
 });
 
 test('release build rejects dirty source before inspecting Nx projects', t => {

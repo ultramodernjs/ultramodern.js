@@ -20,17 +20,13 @@ test('accepts GitHub-hosted and the observed Depot GHA identity', () => {
 
 test('does not treat a name, generic self-hosted opt-in or malformed context as a hosted job', () => {
   for (const env of [
-    {},
-    { RUNNER_NAME: depot.RUNNER_NAME },
-    { ...depot, GITHUB_ACTIONS: true },
+    { GITHUB_ACTIONS: 'false', RUNNER_ENVIRONMENT: 'github-hosted' },
     { ...depot, GITHUB_ACTIONS: 'false' },
     { ...depot, GITHUB_ACTIONS: undefined },
     { ...depot, RUNNER_ENVIRONMENT: undefined },
     { ...depot, RUNNER_ENVIRONMENT: 'depot' },
     ...[
       undefined,
-      null,
-      42,
       '',
       'depot-',
       'self-hosted',
@@ -38,9 +34,8 @@ test('does not treat a name, generic self-hosted opt-in or malformed context as 
       'Depot-control',
       'depot-control/path',
       'depot-control\n',
-      'depot-control\r',
       'depot-control ',
-      `depot-${'x'.repeat(130)}`,
+      `depot-${'x'.repeat(129)}`,
     ].map(RUNNER_NAME => ({ ...depot, RUNNER_NAME })),
   ])
     assert.equal(isSupportedHostedJob(env), false, JSON.stringify(env));

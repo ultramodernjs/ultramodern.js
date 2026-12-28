@@ -37,23 +37,6 @@ function createTypeScriptFixture(bin, version = '7.1.2') {
   };
 }
 
-for (const [label, bin, expectedEntry] of [
-  ['string bin', './bin/string-tsc.js', './bin/string-tsc.js'],
-  ['named tsc bin', { tsc: './bin/named-tsc.js' }, './bin/named-tsc.js'],
-]) {
-  test(`resolves ${label} from the requested package origin`, () => {
-    const fixture = createTypeScriptFixture(bin);
-    try {
-      assert.equal(
-        resolveTsgoBin({ requireFrom: fixture.requireFrom }),
-        path.resolve(fixture.packageRoot, expectedEntry),
-      );
-    } finally {
-      rmSync(fixture.root, { recursive: true, force: true });
-    }
-  });
-}
-
 for (const [label, bin] of [
   ['missing bin', undefined],
   ['preview-only bin', { tsgo: './bin/tsgo.js' }],
@@ -71,7 +54,7 @@ for (const [label, bin] of [
   });
 }
 
-for (const version of ['5.9.3', '7.0.1', '7.0.0-dev.20260707.2']) {
+for (const version of ['7.1.1', '7.1.3']) {
   test(`rejects unsupported compiler ${version}`, () => {
     const fixture = createTypeScriptFixture({ tsc: './bin/tsc.js' }, version);
     try {
@@ -85,40 +68,40 @@ for (const version of ['5.9.3', '7.0.1', '7.0.0-dev.20260707.2']) {
   });
 }
 
-test('executes the Windows-safe invocation with argv preserved exactly', () => {
-  const fixture = createTypeScriptFixture({ tsc: './bin/tsc.js' });
-  try {
-    const binPath = path.join(fixture.packageRoot, 'bin', 'tsc.js');
-    writeFileSync(
-      binPath,
-      'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n',
-    );
-    const args = [
-      '-p',
-      'C:\\repo with spaces\\config.json',
-      'literal&pipe|caret^percent%bang!',
-      'quote"value',
-      'semi;colon',
-    ];
-    const invocation = createTsgoInvocation({
-      args,
-      platform: 'win32',
-      requireFrom: fixture.requireFrom,
-    });
+for (const [label, bin, entry] of [
+  ['string', './bin/compiler.js', 'compiler.js'],
+  ['named', { tsc: './bin/tsc.js' }, 'tsc.js'],
+]) {
+  test(`executes the ${label} bin with argv preserved exactly`, () => {
+    const fixture = createTypeScriptFixture(bin);
+    try {
+      const binPath = path.join(fixture.packageRoot, 'bin', entry);
+      writeFileSync(
+        binPath,
+        'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n',
+      );
+      const args = [
+        '-p',
+        'C:\\repo with spaces\\config.json',
+        'literal&pipe|caret^percent%bang!',
+        'quote"value',
+        'semi;colon',
+      ];
+      const invocation = createTsgoInvocation({
+        args,
+        platform: 'win32',
+        requireFrom: fixture.requireFrom,
+      });
 
-    assert.equal(invocation.command, process.execPath);
-    assert.equal(invocation.argv[0], binPath);
-    assert.equal(invocation.shell, false);
-    assert.doesNotMatch(invocation.command, /\.(?:bat|cmd)$/iu);
-
-    const result = spawnSync(invocation.command, invocation.argv, {
-      encoding: 'utf8',
-      shell: invocation.shell,
-    });
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), args);
-  } finally {
-    rmSync(fixture.root, { recursive: true, force: true });
-  }
-});
+      const result = spawnSync(invocation.command, invocation.argv, {
+        encoding: 'utf8',
+        shell: invocation.shell,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout), args);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+}

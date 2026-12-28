@@ -11,11 +11,6 @@ const acceptanceProfilePath = path.resolve(
   __dirname,
   '../published-create-proof/acceptance-profile.mjs',
 );
-const releaseAgePolicyPath = path.resolve(
-  __dirname,
-  '../../ultramodern-publish/release-age-exceptions-2026-08-10.json',
-);
-
 const createPackage = Object.freeze({
   packageJson: Object.freeze({
     ultramodern: Object.freeze({ frameworkVersion: '3.5.0-test.1' }),
@@ -99,7 +94,6 @@ test('removes its temporary workspace when runtime discovery fails', async () =>
         mode: 'source',
         release,
         registryUrl: 'https://registry.example.test/',
-        releaseAgePolicyPath,
         options,
         outPath: path.join(temporaryRoot, 'receipt.json'),
         runIdentity: 'test:acceptance-cleanup',
@@ -136,7 +130,6 @@ test('retains a caller-owned workspace and its outputs on failure', async () => 
   );
   const deployedBytes = Buffer.from('export const retained = true;\n');
   fs.mkdirSync(workDir);
-  const identity = fs.statSync(workDir);
   try {
     const { runAcceptanceProfile } = await import(
       pathToFileURL(acceptanceProfilePath)
@@ -149,7 +142,6 @@ test('retains a caller-owned workspace and its outputs on failure', async () => 
         options,
         outPath: path.join(callerRoot, 'receipt.json'),
         runIdentity: 'test:acceptance-caller-owned-failure',
-        releaseAgePolicyPath,
         workDir,
         runImpl() {
           fs.mkdirSync(path.dirname(deployedEntry), { recursive: true });
@@ -159,9 +151,6 @@ test('retains a caller-owned workspace and its outputs on failure', async () => 
       }),
       /focused acceptance failed/,
     );
-    const retained = fs.statSync(workDir);
-    assert.equal(retained.dev, identity.dev);
-    assert.equal(retained.ino, identity.ino);
     assert.deepEqual(fs.readFileSync(deployedEntry), deployedBytes);
     assert.equal(fs.existsSync(path.join(callerRoot, 'receipt.json')), false);
   } finally {
@@ -186,7 +175,6 @@ test('removes its temporary workspace when the process receives SIGTERM', {
         mode: 'source',
         release,
         registryUrl: 'https://registry.example.test/',
-        releaseAgePolicyPath: ${JSON.stringify(releaseAgePolicyPath)},
         options,
         outPath: ${JSON.stringify(path.join(temporaryRoot, 'receipt.json'))},
         runIdentity: 'test:acceptance-signal-cleanup',
@@ -207,6 +195,7 @@ test('removes its temporary workspace when the process receives SIGTERM', {
 
   try {
     await waitForOutput(child.stdout, 'ACCEPTANCE_WORKSPACE_READY');
+    assert.ok(fs.readdirSync(temporaryRoot).length > 0);
     const exited = once(child, 'exit');
     child.kill('SIGTERM');
     const [, signal] = await exited;
