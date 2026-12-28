@@ -358,7 +358,9 @@ async function createFixtureWorkspace(options: {
       vars: {
         GREETING: 'hello',
         RENDER_BOUNDARY: options.renderBoundary ? '1' : '0',
-        ...(options.shellWrangler?.vars as Record<string, string> | undefined),
+        ...(options.shellWrangler?.['vars'] as
+          | Record<string, string>
+          | undefined),
       },
     }),
   );
@@ -914,10 +916,10 @@ describe('workerd SSR proof fixture placement', () => {
       );
       assert.deepEqual(
         apiProof.outboundRequests.map((request: Record<string, unknown>) => ({
-          callerId: request.callerId,
-          method: request.method,
-          targetAppId: request.targetAppId,
-          url: request.url,
+          callerId: request['callerId'],
+          method: request['method'],
+          targetAppId: request['targetAppId'],
+          url: request['url'],
         })),
         [
           {

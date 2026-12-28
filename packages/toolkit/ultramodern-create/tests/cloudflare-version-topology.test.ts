@@ -184,8 +184,11 @@ test('Cloudflare proof expects the release marker of the proven source revision'
   );
   fs.mkdirSync(path.join(root, 'verticals/assortment'), { recursive: true });
   const runProof = (revision?: string) => {
-    const env = { ...process.env, ULTRAMODERN_WORKSPACE_ROOT: root };
-    delete env.ULTRAMODERN_SOURCE_REVISION;
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      ULTRAMODERN_WORKSPACE_ROOT: root,
+    };
+    delete env['ULTRAMODERN_SOURCE_REVISION'];
     execFileSync(process.execPath, [scriptPath, '--out', reportPath], {
       env: revision ? { ...env, ULTRAMODERN_SOURCE_REVISION: revision } : env,
     });

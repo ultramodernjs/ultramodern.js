@@ -18,7 +18,7 @@ test('Node proof consumes the real API-only envelope and rejects changed artifac
     path.join(os.tmpdir(), 'node-proof-api-envelope-'),
   );
   const targetDirectory = path.join(workspaceRoot, 'verticals/catalog/dist');
-  const priorRoot = process.env.ULTRAMODERN_WORKSPACE_ROOT;
+  const priorRoot = process.env['ULTRAMODERN_WORKSPACE_ROOT'];
   try {
     fs.mkdirSync(targetDirectory, { recursive: true });
     fs.writeFileSync(
@@ -72,7 +72,7 @@ test('Node proof consumes the real API-only envelope and rejects changed artifac
     );
     fs.mkdirSync(path.dirname(envelopePath), { recursive: true });
     fs.writeFileSync(envelopePath, JSON.stringify(envelope));
-    process.env.ULTRAMODERN_WORKSPACE_ROOT = workspaceRoot;
+    process.env['ULTRAMODERN_WORKSPACE_ROOT'] = workspaceRoot;
     const proof = await import(
       `${pathToFileURL(path.resolve(__dirname, '../templates/workspace-scripts/proof-node-backend-federation.mjs')).href}?apiOnly=${Date.now()}`
     );
@@ -163,7 +163,9 @@ test('Node proof consumes the real API-only envelope and rejects changed artifac
       topology,
       customOverlay,
       undefined,
-      { VERTICAL_CATALOG_PORT: '49152' },
+      {
+        VERTICAL_CATALOG_PORT: '49152',
+      },
     );
     assert.equal(
       authenticatedApp.manifestUrl,
@@ -204,9 +206,9 @@ test('Node proof consumes the real API-only envelope and rejects changed artifac
     );
   } finally {
     if (priorRoot === undefined) {
-      delete process.env.ULTRAMODERN_WORKSPACE_ROOT;
+      delete process.env['ULTRAMODERN_WORKSPACE_ROOT'];
     } else {
-      process.env.ULTRAMODERN_WORKSPACE_ROOT = priorRoot;
+      process.env['ULTRAMODERN_WORKSPACE_ROOT'] = priorRoot;
     }
     fs.rmSync(workspaceRoot, { recursive: true, force: true });
   }
@@ -217,7 +219,7 @@ test('Node proof verifies UI renderer identity, profile and router bindings with
     path.join(os.tmpdir(), 'node-proof-ui-envelope-'),
   );
   const targetDirectory = path.join(workspaceRoot, 'verticals/catalog/dist');
-  const priorRoot = process.env.ULTRAMODERN_WORKSPACE_ROOT;
+  const priorRoot = process.env['ULTRAMODERN_WORKSPACE_ROOT'];
   try {
     const files = {
       'ui/main.js': 'globalThis.catalog = true;',
@@ -266,7 +268,7 @@ test('Node proof verifies UI renderer identity, profile and router bindings with
     );
     fs.mkdirSync(path.dirname(envelopePath), { recursive: true });
     fs.writeFileSync(envelopePath, JSON.stringify(envelope));
-    process.env.ULTRAMODERN_WORKSPACE_ROOT = workspaceRoot;
+    process.env['ULTRAMODERN_WORKSPACE_ROOT'] = workspaceRoot;
     const proof = await import(
       `${pathToFileURL(path.resolve(__dirname, '../templates/workspace-scripts/proof-node-backend-federation.mjs')).href}?ui=${Date.now()}`
     );
@@ -287,7 +289,9 @@ test('Node proof verifies UI renderer identity, profile and router bindings with
       'backendRemoteEntry.cjs',
     );
     assert.deepEqual(
-      binding.apiBackendArtifacts.map(artifact => artifact.logicalPath),
+      binding.apiBackendArtifacts.map(
+        (artifact: { logicalPath: string }) => artifact.logicalPath,
+      ),
       ['api/index.js'],
     );
     await assert.rejects(
@@ -338,9 +342,9 @@ test('Node proof verifies UI renderer identity, profile and router bindings with
     );
   } finally {
     if (priorRoot === undefined) {
-      delete process.env.ULTRAMODERN_WORKSPACE_ROOT;
+      delete process.env['ULTRAMODERN_WORKSPACE_ROOT'];
     } else {
-      process.env.ULTRAMODERN_WORKSPACE_ROOT = priorRoot;
+      process.env['ULTRAMODERN_WORKSPACE_ROOT'] = priorRoot;
     }
     fs.rmSync(workspaceRoot, { recursive: true, force: true });
   }
@@ -374,7 +378,7 @@ test.each([
         ['plugin-bff-extensions', '../../../cli/plugin-bff-extensions'],
         ['bff-effect', '../../../server/bff-effect'],
         ['app-tools-extensions', '../../../solutions/app-tools-extensions'],
-      ]) {
+      ] as const) {
         fs.symlinkSync(
           path.resolve(__dirname, relativePath),
           path.join(scope, name),
@@ -936,7 +940,7 @@ test('Node backend proof passes exact verified container bytes to the loader', a
     container,
     manifest,
     async loadImpl(options) {
-      const entryPolicy = options.entryPolicy as {
+      const entryPolicy = options['entryPolicy'] as {
         fetch: (url: string) => Promise<Response>;
       };
       const response = await entryPolicy.fetch(app.containerEntry);

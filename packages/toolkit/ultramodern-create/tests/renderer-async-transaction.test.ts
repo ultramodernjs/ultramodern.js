@@ -78,7 +78,7 @@ test('fresh publication rejects a post-validation staged source edit', async () 
     assert.equal(fs.existsSync(target), false);
     assert.deepEqual(fs.readdirSync(root), []);
   } finally {
-    __transactionTestHooks.beforeFreshPublish = undefined;
+    delete __transactionTestHooks.beforeFreshPublish;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

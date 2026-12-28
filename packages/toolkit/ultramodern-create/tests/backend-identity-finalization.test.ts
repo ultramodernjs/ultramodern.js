@@ -131,7 +131,7 @@ test('restamping backend identity preserves authored node endpoints and unrelate
     });
     const resolved = await readResolvedUltramodernWorkspaceInputs(workspaceDir);
     const app = resolved.verticals.find(app => app.id === 'catalog')!;
-    const entry = structuredClone(resolved.raw.topology.verticals[0]);
+    const entry = structuredClone(resolved.raw.topology['verticals'][0]);
     const node = entry.backendFederation.executionSurfaces.node;
     node.manifestUrl = 'https://backend.example.test/catalog/manifest.json';
     node.containerEntry = 'https://backend.example.test/catalog/entry.cjs';

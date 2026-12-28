@@ -135,10 +135,12 @@ test('referenced remote declaration prebuild emits declarations from a clean cac
       'catalog',
     ];
     writeJson(workspaceDir, 'topology/reference-topology.json', topology);
-    const declarationPrebuild = createWorkspaceRootPackageScripts(
+    const scripts = createWorkspaceRootPackageScripts(
       readUltramodernWorkspaceInputs(workspaceDir).verticals,
-    )
-      .build.split(' && ')
+    );
+    assert(scripts['build']);
+    const declarationPrebuild = scripts['build']
+      .split(' && ')
       .find(segment => segment.includes('--emit --project verticals/catalog/'));
     assert.ok(
       declarationPrebuild,
@@ -199,10 +201,10 @@ test('referenced remote declaration prebuild emits declarations from a clean cac
     const runDeclarationPrebuild = (command: string) => {
       const environment: NodeJS.ProcessEnv = {
         ...hermeticEnv,
-        PATH: `${path.join(workspaceDir, 'node_modules/.bin')}${path.delimiter}${process.env.PATH ?? ''}`,
+        PATH: `${path.join(workspaceDir, 'node_modules/.bin')}${path.delimiter}${process.env['PATH'] ?? ''}`,
       };
       // Let the generated entry resolve the verified compiler from this workspace.
-      delete environment.EFFECT_TSGO_BIN;
+      delete environment['EFFECT_TSGO_BIN'];
       return spawnSync(command, {
         cwd: workspaceDir,
         encoding: 'utf8',

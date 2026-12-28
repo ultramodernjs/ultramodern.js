@@ -105,7 +105,7 @@ test('reads topology, overlay and manifests without retired files', () => {
     ['tractor', 'verticals/tractor', 4401],
     ['shell-admin', 'apps/admin', 4490],
   ]);
-  expect(view.primaryShell.verticalRefs).toEqual(['tractor']);
+  expect(view.primaryShell?.verticalRefs).toEqual(['tractor']);
   expect(view.additionalShells.map(app => app.id)).toEqual(['shell-admin']);
   expect(view.verticals[0]?.exposes).toEqual({
     './Product': './src/federation/product.tsx',
@@ -154,7 +154,7 @@ test.each(['full-stack', 'api-only', 'ui-only'] as const)(
     write(root, 'topology/reference-topology.json', topology);
 
     const view = readUltramodernWorkspaceInputs(root);
-    expect(view.primaryShell.surfaceProfile).toBe(surfaceProfile);
+    expect(view.primaryShell?.surfaceProfile).toBe(surfaceProfile);
     expect(view.additionalShells[0]?.surfaceProfile).toBe(surfaceProfile);
     expect(
       workspaceAppsFromToolingConfig(view.config)

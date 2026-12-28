@@ -45,7 +45,7 @@ function nativeProjection(
     renderer,
     appId,
     entryName: 'main',
-    protocolVersion: 1,
+    protocolVersion: 1 as const,
     buildId: 'build-native-fixture',
   };
   const provider = { ...generation.profile.router, framework: renderer };
@@ -59,9 +59,9 @@ function nativeProjection(
     routerBindings: {
       main: {
         owner: `@modern-js/renderer-${renderer}-infrastructure`,
-        evidence: 'owned-default',
+        evidence: 'owned-default' as const,
         defaultProvider: provider,
-        providers: [provider],
+        providers: [provider] as const,
       },
     },
     rendererCapabilities: generation.capabilities,
@@ -253,7 +253,7 @@ test('native renderer projections reject structurally valid cross-renderer route
       main: {
         ...app.routerBindings.main,
         defaultProvider: provider,
-        providers: [provider],
+        providers: [provider] as const,
       },
     };
     assert.equal(
@@ -601,7 +601,7 @@ test('native federation admission stays closed across every dependency group and
       for (const [name, request] of [
         ['wrangler', '4.151.0'],
         ['worker-tools', 'npm:wrangler@4.151.0'],
-      ]) {
+      ] as const) {
         const manifest = {
           name: `@fixture/${renderer}`,
           [group]: { [name]: request },
@@ -646,7 +646,7 @@ test('native federation admission stays closed across every dependency group and
           ],
         ],
         ['@modern-js/federation-runtime', 'workspace:*'],
-      ]) {
+      ] as const) {
         const manifest = {
           name: 'unadmitted-federation',
           [group]: { [name]: request },
@@ -1212,7 +1212,7 @@ test('maintained Octane distribution pins match the generated requests exactly',
     },
   ]) {
     const request = generation.dependencies[profile.name];
-    assert.equal(typeof request, 'string');
+    assert(typeof request === 'string');
     assert.notEqual(request, profile.version);
     assert.doesNotThrow(() =>
       assertAuthoredRendererDependencyPins(
@@ -1267,6 +1267,7 @@ test('maintained Octane distribution pins match the generated requests exactly',
     Object.keys(native).sort(),
   );
   for (const { name, version } of pinned) {
+    assert(native[name]);
     assert.equal(version, native[name].version, name);
     assert.equal(generation.dependencies[name], native[name].request, name);
   }

@@ -16,7 +16,7 @@ function readJson(file: string) {
 async function fixture() {
   const tempRoot = fs.mkdtempSync(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'um-headless-finalization-',
     ),
   );

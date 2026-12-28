@@ -47,10 +47,10 @@ test('generated build module applies one compiled identity to UI, API, and deliv
       'ultramodernUiMarker',
     ]);
     return {
-      deliveryUnit: exports.ultramodernDeliveryUnit,
+      deliveryUnit: exports['ultramodernDeliveryUnit'],
       surfaces: {
-        api: exports.ultramodernApiMarker,
-        ui: exports.ultramodernUiMarker,
+        api: exports['ultramodernApiMarker'],
+        ui: exports['ultramodernUiMarker'],
       },
     };
   };
@@ -90,11 +90,11 @@ test('shell build modules expose the delivery and UI identity consumed by their 
     'ultramodernUiMarker',
   ]);
   assert.deepEqual(
-    exports.ultramodernDeliveryUnit,
+    exports['ultramodernDeliveryUnit'],
     JSON.parse(artifactJson).deliveryUnit,
   );
   assert.deepEqual(
-    exports.ultramodernUiMarker,
+    exports['ultramodernUiMarker'],
     JSON.parse(artifactJson).surfaces.ui,
   );
   assert.match(source, /export const ultramodernDeliveryUnit/u);
@@ -119,18 +119,22 @@ test('a compiled build module rejects an absent UI surface when a UI marker is r
 
 test('build artifacts reject unresolved or drifted renderer entry identities and router bindings', () => {
   const primaryIdentity = app.rendererIdentity!;
-  const binding = app.routerBindings!.index!;
+  const binding = app.routerBindings!['index']!;
   const foreignProvider = {
     ...binding.defaultProvider,
     framework: 'solid' as const,
   };
+  const withoutRenderer = { ...app };
+  delete withoutRenderer.renderer;
+  const withoutIdentities = { ...app };
+  delete withoutIdentities.rendererIdentities;
   const scenarios: { app: WorkspaceApp; error: RegExp }[] = [
     {
-      app: { ...app, renderer: undefined },
+      app: withoutRenderer,
       error: /requires a resolved renderer profile/u,
     },
     {
-      app: { ...app, rendererIdentities: undefined },
+      app: withoutIdentities,
       error: /requires renderer identity reconciled from modern.config/u,
     },
     {

@@ -15,6 +15,7 @@ import {
   ULTRAMODERN_WORKSPACE_POLICY,
   workspaceSupportPackageExtensions,
 } from '../src/ultramodern-workspace/policy';
+import { isRecord, type JsonObject } from '../src/ultramodern-workspace/types';
 import {
   assertSupportDependencyPolicies,
   assertWorkspaceDependencyOverrides,
@@ -335,8 +336,9 @@ test.each([true, false])(
           'utf8',
         ),
       );
-      assert.deepEqual(workspace.overrides, security);
-      assert.equal(workspace.peerDependencyRules, undefined);
+      assert(isRecord(workspace));
+      assert.deepEqual(workspace['overrides'], security);
+      assert.equal(workspace['peerDependencyRules'], undefined);
       for (const key of [
         'blockExoticSubdeps',
         'trustPolicy',
@@ -347,7 +349,7 @@ test.each([true, false])(
           ULTRAMODERN_WORKSPACE_POLICY.pnpm[key],
         );
       assert.deepEqual(
-        workspace.packageExtensions,
+        workspace['packageExtensions'],
         withDescriptor ? packageExtensions : undefined,
       );
       assert.deepEqual(
@@ -359,7 +361,7 @@ test.each([true, false])(
       const expected = createWorkspaceValidationContract(
         config.workspace.packageScope,
         config.features.tailwind,
-        raw.topology.sharedPackages,
+        raw.topology['sharedPackages'],
         verticals,
         additionalShells,
         primaryShell,
@@ -376,21 +378,25 @@ test.each([true, false])(
         });
       assert.doesNotThrow(check);
       if (withDescriptor) {
-        const writeWorkspace = value =>
+        const writeWorkspace = (value: JsonObject) =>
           fs.writeFileSync(
             path.join(workspaceRoot, 'pnpm-workspace.yaml'),
             yaml.dump(value),
           );
         for (const mutation of [
-          value => delete value.packageExtensions['@rslib/core@1.0.7'],
           value => {
-            value.overrides['@tanstack/react-router'] =
+            assert(isRecord(value['packageExtensions']));
+            delete value['packageExtensions']['@rslib/core@1.0.7'];
+          },
+          value => {
+            assert(isRecord(value['overrides']));
+            value['overrides']['@tanstack/react-router'] =
               support.packages['@tanstack/react-router'].request;
           },
           value => {
-            value.catalog = { '@tanstack/react-router': '1.170.46' };
+            value['catalog'] = { '@tanstack/react-router': '1.170.46' };
           },
-        ]) {
+        ] satisfies Array<(value: JsonObject) => void>) {
           const changed = structuredClone(workspace);
           mutation(changed);
           writeWorkspace(changed);

@@ -121,7 +121,7 @@ test('workspace catalog baseline changes fail with a typed violation', () => {
     fs.mkdirSync(workspaceRoot, { recursive: true });
     fs.writeFileSync(
       workspaceYamlPath,
-      `catalog:\n  react: '${BASELINE_DEPENDENCY_PINS.react}'\n`,
+      `catalog:\n  react: '${BASELINE_DEPENDENCY_PINS['react']}'\n`,
     );
     const snapshot = captureOverlayBaselineSnapshot(workspaceRoot, []);
     fs.writeFileSync(workspaceYamlPath, "catalog:\n  react: '18.0.0'\n");

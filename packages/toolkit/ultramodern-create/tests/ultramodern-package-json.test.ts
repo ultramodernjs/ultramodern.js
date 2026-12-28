@@ -14,10 +14,10 @@ import {
   createRootPackageJson,
 } from '../src/ultramodern-workspace/package-json';
 import { resolveWorkspacePackageLinkingPolicy } from '../src/ultramodern-workspace/package-source';
-import type {
-  JsonValue,
-  ResolvedPackageSource,
-  WorkspaceApp,
+import {
+  isRecord,
+  type ResolvedPackageSource,
+  type WorkspaceApp,
 } from '../src/ultramodern-workspace/types';
 import { createWorkspaceAppPackageScripts } from '../src/ultramodern-workspace/workspace-script-plan';
 
@@ -52,11 +52,9 @@ function createCheckoutVertical() {
   return createVerticalDescriptor('checkout', 4102);
 }
 
-function packageRecord(value: JsonValue) {
-  assert.equal(typeof value, 'object');
-  assert.notEqual(value, null);
-  assert.equal(Array.isArray(value), false);
-  return value as Record<string, JsonValue>;
+function packageRecord(value: unknown) {
+  assert(isRecord(value));
+  return value;
 }
 
 test('bridge dependencies are added after generated app deps and collisions fail closed', () => {
@@ -99,11 +97,14 @@ test('workspace package source uses workspace versions for generated framework d
     '@modern-js/ultramodern-app-tools',
     '@modern-js/plugin-bff-build-extensions',
   ]) {
-    assert.equal(packageJson.devDependencies[name], 'workspace:*');
+    assert.equal(
+      packageRecord(packageJson['devDependencies'])[name],
+      'workspace:*',
+    );
   }
-  const scripts = packageRecord(packageJson.scripts);
+  const scripts = packageRecord(packageJson['scripts']);
   assert.match(
-    scripts.build as string,
+    scripts['build'] as string,
     /(?:^| && )ultramodern build --deploy-target node && .* && ultramodern deploy --skip-build --deploy-target node$/u,
   );
   assert.match(
@@ -119,7 +120,10 @@ test('workspace package source uses workspace versions for generated framework d
   for (const command of Object.values(scripts)) {
     assert.doesNotMatch(command as string, /(?:^|\s)[A-Z][A-Z0-9_]*=/u);
   }
-  assert.equal(packageJson.devDependencies['cross-env'], undefined);
+  assert.equal(
+    packageRecord(packageJson['devDependencies'])['cross-env'],
+    undefined,
+  );
 });
 
 test('workspace package source isolates linked framework dependencies without changing install-backed workspaces', () => {
@@ -148,21 +152,21 @@ test('root package json pins workspace package versions and bridge workspace glo
     ),
   );
 
-  assert.deepEqual(rootPackageJson.workspaces, [
+  assert.deepEqual(rootPackageJson['workspaces'], [
     'apps/*',
     'verticals/*',
     'packages/*',
     '../tractor-store/packages/*',
   ]);
-  const rootScripts = packageRecord(rootPackageJson.scripts);
-  assert.equal(rootScripts.format, 'oxfmt .');
+  const rootScripts = packageRecord(rootPackageJson['scripts']);
+  assert.equal(rootScripts['format'], 'oxfmt .');
   assert.equal(rootScripts['format:check'], 'oxfmt --check .');
   assert.equal(
-    rootScripts.postinstall,
+    rootScripts['postinstall'],
     'ultramodern-create ultramodern skills install --postinstall',
   );
   assert.equal(
-    packageRecord(rootPackageJson.devDependencies)['cross-env'],
+    packageRecord(rootPackageJson['devDependencies'])['cross-env'],
     undefined,
   );
 });
@@ -170,10 +174,12 @@ test('root package json pins workspace package versions and bridge workspace glo
 test.skipIf(process.platform === 'win32')(
   'a generated build script surfaces a crashing build under pnpm',
   () => {
-    const modernBuild = createWorkspaceAppPackageScripts(
+    const appScripts = createWorkspaceAppPackageScripts(
       createCatalogVertical(),
-    )
-      ['cloudflare:build'].split(' && ')
+    );
+    assert(appScripts['cloudflare:build']);
+    const modernBuild = appScripts['cloudflare:build']
+      .split(' && ')
       .find(step => step.startsWith('ultramodern build'));
     assert.equal(modernBuild, 'ultramodern build --deploy-target cloudflare');
     const appDir = fs.mkdtempSync(path.join(os.tmpdir(), 'um-crash-signal-'));
@@ -281,12 +287,12 @@ test('generated React roots provide canonical framework peers and their pinned r
     const root = packageRecord(
       createRootPackageJson(scope, packageSource, [createCatalogVertical()]),
     );
-    const dependencies = packageRecord(root.devDependencies);
+    const dependencies = packageRecord(root['devDependencies']);
     const app = packageRecord(
       createAppPackage(scope, shellApp, packageSource, false),
     );
-    const appDependencies = packageRecord(app.dependencies);
-    const appDevDependencies = packageRecord(app.devDependencies);
+    const appDependencies = packageRecord(app['dependencies']);
+    const appDevDependencies = packageRecord(app['devDependencies']);
     for (const manifest of [root, app]) {
       for (const group of [
         'dependencies',
@@ -313,11 +319,11 @@ test('generated React roots provide canonical framework peers and their pinned r
       dependencies['@modern-js/runtime'],
       appDependencies['@modern-js/runtime'],
     );
-    assert.equal(dependencies.react, appDependencies.react);
+    assert.equal(dependencies['react'], appDependencies['react']);
     assert.equal(dependencies['react-dom'], appDependencies['react-dom']);
-    assert.equal(dependencies.typescript, tools.peerDependencies.typescript);
-    assert.equal(dependencies.typescript, appDevDependencies.typescript);
-    assert.equal(root.pnpm, undefined);
+    assert.equal(dependencies['typescript'], tools.peerDependencies.typescript);
+    assert.equal(dependencies['typescript'], appDevDependencies['typescript']);
+    assert.equal(root['pnpm'], undefined);
     for (const renderer of ['solid', 'octane'] as const) {
       const nativeRoot = packageRecord(
         createRootPackageJson(scope, packageSource, [], undefined, [], {
@@ -325,13 +331,13 @@ test('generated React roots provide canonical framework peers and their pinned r
           renderer,
         }),
       );
-      const nativeDependencies = packageRecord(nativeRoot.devDependencies);
+      const nativeDependencies = packageRecord(nativeRoot['devDependencies']);
       assert.equal(
-        nativeDependencies.typescript,
+        nativeDependencies['typescript'],
         tools.peerDependencies.typescript,
       );
       assert.equal(nativeDependencies['@modern-js/runtime'], undefined);
-      assert.equal(nativeDependencies.react, undefined);
+      assert.equal(nativeDependencies['react'], undefined);
       assert.equal(nativeDependencies['react-dom'], undefined);
     }
   }
@@ -365,8 +371,8 @@ test('generated apps resolve their public renderer entry with isolated direct de
       createAppPackage(scope, shellApp, workspacePackageSource, false),
     );
     const dependencies = {
-      ...packageRecord(manifest.dependencies),
-      ...packageRecord(manifest.devDependencies),
+      ...packageRecord(manifest['dependencies']),
+      ...packageRecord(manifest['devDependencies']),
     };
     const packages = {
       '@modern-js/ultramodern-app-tools':
@@ -377,9 +383,11 @@ test('generated apps resolve their public renderer entry with isolated direct de
     // Link only declared app dependencies, without a hoisted root node_modules.
     for (const [name, directory] of Object.entries(packages)) {
       if (!Object.hasOwn(dependencies, name)) continue;
+      const [, packageName] = name.split('/');
+      assert(packageName);
       fs.symlinkSync(
         path.resolve(__dirname, '..', directory),
-        path.join(modernScope, name.split('/')[1]),
+        path.join(modernScope, packageName),
         'dir',
       );
     }
@@ -411,12 +419,19 @@ test('BFF build dependencies follow app capabilities and retain runtime packages
     );
     const expected = preset === 'ui-only' ? undefined : 'catalog:ultramodern';
     assert.equal(
-      manifest.devDependencies['@modern-js/plugin-bff-build-extensions'],
+      packageRecord(manifest['devDependencies'])[
+        '@modern-js/plugin-bff-build-extensions'
+      ],
       expected,
     );
-    assert.equal(manifest.dependencies['@modern-js/plugin-bff'], expected);
     assert.equal(
-      manifest.dependencies['@modern-js/plugin-bff-extensions'],
+      packageRecord(manifest['dependencies'])['@modern-js/plugin-bff'],
+      expected,
+    );
+    assert.equal(
+      packageRecord(manifest['dependencies'])[
+        '@modern-js/plugin-bff-extensions'
+      ],
       expected,
     );
   }
@@ -442,12 +457,17 @@ test('generated UI profiles directly declare i18n providers and headless apps om
     const expected =
       app.surfaceProfile === 'api-only' ? undefined : 'catalog:ultramodern';
     assert.equal(
-      manifest.dependencies['@modern-js/i18n-integration'],
+      packageRecord(manifest['dependencies'])['@modern-js/i18n-integration'],
       expected,
     );
-    assert.equal(manifest.dependencies['@modern-js/plugin-i18n'], expected);
     assert.equal(
-      manifest.dependencies['@modern-js/i18n-runtime-extensions'],
+      packageRecord(manifest['dependencies'])['@modern-js/plugin-i18n'],
+      expected,
+    );
+    assert.equal(
+      packageRecord(manifest['dependencies'])[
+        '@modern-js/i18n-runtime-extensions'
+      ],
       undefined,
     );
   }

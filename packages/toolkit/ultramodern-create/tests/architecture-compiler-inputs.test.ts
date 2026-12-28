@@ -10,13 +10,17 @@ const require = createRequire(import.meta.url);
 
 function fixture(renderer: 'react' | 'solid' | 'octane' = 'solid') {
   const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'um-compiler-inputs-'),
+    path.join(
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+      'um-compiler-inputs-',
+    ),
   );
   const contract = createWorkspaceValidationContract(
     'compiler-inputs',
     false,
     [],
   );
+  assert(contract.apps[0]);
   contract.apps[0].renderer = renderer;
   const appPath = contract.apps[0].path;
   const write = (relativePath: string, source: string) => {

@@ -41,6 +41,7 @@ function bootstrapRelease() {
           }
         : {},
   }));
+  assert(packages[0] && packages[1] && packages[2]);
   return {
     aliases: Object.fromEntries(
       packages.map(item => [item.sourceName, item.targetName]),

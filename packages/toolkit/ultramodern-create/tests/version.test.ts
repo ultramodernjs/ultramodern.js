@@ -61,7 +61,7 @@ function linkGeneratedConfigRuntime(
     ['ultramodern-app-tools', '../../solutions/ultramodern-app-tools'],
     ['plugin-i18n', '../../runtime/plugin-i18n'],
     ['plugin-tanstack', '../../runtime/plugin-tanstack'],
-  ]) {
+  ] as const) {
     fs.symlinkSync(
       path.resolve(packageRoot, relativePath),
       path.join(modernScope, name),
@@ -376,7 +376,7 @@ test('local source initializes Git offline and leaves the first commit to the us
   fs.writeFileSync(isolatedGitConfig, gitConfig);
   const env = {
     ...createCliEnv(fixture.env),
-    PATH: `${fakeBinDir}${path.delimiter}${process.env.PATH ?? ''}`,
+    PATH: `${fakeBinDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
     ULTRAMODERN_TEST_HOOK_MARKER: hookMarker,
   };
   const workspaceDir = path.join(tmpDir, 'offline-fallback-smoke');
@@ -387,7 +387,11 @@ test('local source initializes Git offline and leaves the first commit to the us
     const result = spawnSync(
       process.execPath,
       [builtCliPath, 'offline-fallback-smoke'],
-      { cwd: tmpDir, encoding: 'utf8', env },
+      {
+        cwd: tmpDir,
+        encoding: 'utf8',
+        env,
+      },
     );
 
     assert.equal(result.status, 0, result.stderr);
@@ -470,7 +474,11 @@ test('creation inside a repository preserves its HEAD and staged changes', () =>
     const result = spawnSync(
       process.execPath,
       [builtCliPath, 'nested-workspace'],
-      { cwd: parentDir, env, encoding: 'utf8' },
+      {
+        cwd: parentDir,
+        env,
+        encoding: 'utf8',
+      },
     );
     assert.equal(result.status, 0, result.stderr);
     assert.equal(

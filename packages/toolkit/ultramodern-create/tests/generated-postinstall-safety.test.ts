@@ -127,19 +127,19 @@ function withFakeToolEnv(fakeBinDir: string) {
   const activePathKey = pathKey ?? 'PATH';
   env[activePathKey] =
     `${fakeBinDir}${path.delimiter}${env[activePathKey] ?? ''}`;
-  env.PATH = env[activePathKey];
+  env['PATH'] = env[activePathKey];
   if (process.platform === 'win32') {
-    env.Path = env[activePathKey];
-    env.PATHEXT = `.CMD;.EXE;.BAT;.COM;${env.PATHEXT ?? ''}`;
+    env['Path'] = env[activePathKey];
+    env['PATHEXT'] = `.CMD;.EXE;.BAT;.COM;${env['PATHEXT'] ?? ''}`;
   }
   const commandExtension = process.platform === 'win32' ? '.cmd' : '';
-  env.ULTRAMODERN_GIT_BIN = path.join(fakeBinDir, `git${commandExtension}`);
-  env.ULTRAMODERN_GH_BIN = path.join(fakeBinDir, `gh${commandExtension}`);
-  env.ULTRAMODERN_LEFTHOOK_BIN = path.join(
+  env['ULTRAMODERN_GIT_BIN'] = path.join(fakeBinDir, `git${commandExtension}`);
+  env['ULTRAMODERN_GH_BIN'] = path.join(fakeBinDir, `gh${commandExtension}`);
+  env['ULTRAMODERN_LEFTHOOK_BIN'] = path.join(
     fakeBinDir,
     `lefthook${commandExtension}`,
   );
-  env.ULTRAMODERN_CREATE_BIN = createBinPath;
+  env['ULTRAMODERN_CREATE_BIN'] = createBinPath;
   return env;
 }
 
@@ -176,7 +176,6 @@ test('generated postinstall installs vendored Codex skills without formatting co
     );
     const { fakeBinDir } = createFakeGitAndLefthookBin(tempRoot, {
       failNetwork: true,
-      topLevel: undefined,
     });
     const consumerSourcePath = path.join(workspaceDir, 'consumer.ts');
     const consumerSource = 'export const value={unchanged:true}\n';
@@ -231,10 +230,10 @@ test('generated postinstall installs vendored Codex skills without formatting co
       );
     }
     const env = withFakeToolEnv(fakeBinDir);
-    env.PATH = `${installedBinDir}${path.delimiter}${env.PATH ?? ''}`;
-    if (process.platform === 'win32') env.Path = env.PATH;
-    delete env.ULTRAMODERN_CODEX_SKILLS;
-    delete env.ULTRAMODERN_SKIP_CODEX_SKILLS;
+    env['PATH'] = `${installedBinDir}${path.delimiter}${env['PATH'] ?? ''}`;
+    if (process.platform === 'win32') env['Path'] = env['PATH'];
+    delete env['ULTRAMODERN_CODEX_SKILLS'];
+    delete env['ULTRAMODERN_SKIP_CODEX_SKILLS'];
 
     const result = spawnSync(packageJson.scripts.postinstall, {
       cwd: workspaceDir,
@@ -304,11 +303,14 @@ test('installed skills command --postinstall skips Lefthook in nested Git worktr
   try {
     const { fakeBinDir, gitLog, lefthookLog } = createFakeGitAndLefthookBin(
       tempRoot,
-      { failNetwork: true, topLevel: tempRoot },
+      {
+        failNetwork: true,
+        topLevel: tempRoot,
+      },
     );
     const env = withFakeToolEnv(fakeBinDir);
-    delete env.ULTRAMODERN_CODEX_SKILLS;
-    delete env.ULTRAMODERN_SKIP_CODEX_SKILLS;
+    delete env['ULTRAMODERN_CODEX_SKILLS'];
+    delete env['ULTRAMODERN_SKIP_CODEX_SKILLS'];
 
     const result = spawnSync(
       process.execPath,
@@ -336,11 +338,13 @@ test('installed skills command --postinstall installs Lefthook for standalone ge
   try {
     const { fakeBinDir, gitLog, lefthookLog } = createFakeGitAndLefthookBin(
       tempRoot,
-      { failNetwork: true, topLevel: undefined },
+      {
+        failNetwork: true,
+      },
     );
     const env = withFakeToolEnv(fakeBinDir);
-    delete env.ULTRAMODERN_CODEX_SKILLS;
-    delete env.ULTRAMODERN_SKIP_CODEX_SKILLS;
+    delete env['ULTRAMODERN_CODEX_SKILLS'];
+    delete env['ULTRAMODERN_SKIP_CODEX_SKILLS'];
 
     const result = spawnSync(
       process.execPath,

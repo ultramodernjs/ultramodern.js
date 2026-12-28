@@ -60,15 +60,18 @@ test('local source generation uses native workspace requests without copied rele
       manifest.devDependencies['@modern-js/ultramodern-create'],
       'workspace:*',
     );
-    assert.equal(policy.minimumReleaseAge, 0);
+    assert.equal(policy['minimumReleaseAge'], 0);
     assert.equal(Object.hasOwn(policy, 'minimumReleaseAgeExclude'), false);
     assert.deepEqual(
-      policy.lockfile,
+      policy['lockfile'],
       ULTRAMODERN_WORKSPACE_POLICY.pnpm.lockfile,
     );
-    assert.deepEqual(policy.skills, ULTRAMODERN_WORKSPACE_POLICY.pnpm.skills);
-    assert.equal(policy.linkWorkspacePackages, true);
-    assert.equal(policy.injectWorkspacePackages, true);
+    assert.deepEqual(
+      policy['skills'],
+      ULTRAMODERN_WORKSPACE_POLICY.pnpm.skills,
+    );
+    assert.equal(policy['linkWorkspacePackages'], true);
+    assert.equal(policy['injectWorkspacePackages'], true);
     assert.equal(
       fs.existsSync(path.join(workspaceDir, '.modernjs/ultramodern.json')),
       false,
@@ -80,7 +83,7 @@ test('local source generation uses native workspace requests without copied rele
     assert.equal(fs.existsSync(path.join(workspaceDir, 'patches')), false);
     const support = readSupportArtifacts(manifest);
     assert(support);
-    assert.deepEqual(policy.packageExtensions, {
+    assert.deepEqual(policy['packageExtensions'], {
       '@rslib/core@1.0.7': {
         peerDependencies: {
           'rsbuild-plugin-dts': support.packages['rsbuild-plugin-dts'].version,
@@ -88,7 +91,7 @@ test('local source generation uses native workspace requests without copied rele
       },
     });
     assert.deepEqual(
-      policy.overrides,
+      policy['overrides'],
       ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides,
     );
   } finally {
@@ -198,7 +201,7 @@ test('an installed create package admits fresh arbitrary dependencies and authen
     assert(owners.has('@modern-js/utils'));
     assert(owners.has('@modern-js/renderer-solid'));
     const generateEnv = { ...process.env };
-    delete generateEnv.NODE_PATH;
+    delete generateEnv['NODE_PATH'];
     const generate = (workspace: string, modernPackageVersion: string) =>
       spawnSync(
         process.execPath,
@@ -229,7 +232,7 @@ generateUltramodernWorkspace(JSON.parse(process.argv[2]));`,
     const policy = yaml.load(
       fs.readFileSync(path.join(tempRoot, 'fresh/pnpm-workspace.yaml'), 'utf8'),
     ) as Record<string, any>;
-    assert.equal(policy.minimumReleaseAge, 0);
+    assert.equal(policy['minimumReleaseAge'], 0);
     for (const key of [
       'minimumReleaseAgeExclude',
       'minimumReleaseAgeStrict',
@@ -237,17 +240,17 @@ generateUltramodernWorkspace(JSON.parse(process.argv[2]));`,
     ])
       assert.equal(Object.hasOwn(policy, key), false);
     assert.deepEqual(
-      policy.overrides,
+      policy['overrides'],
       ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides,
     );
-    assert.equal(policy.trustPolicy, 'no-downgrade');
-    assert.equal(policy.trustPolicyIgnoreAfter, 1440);
-    assert.deepEqual(policy.lockfile, { includeResolutionSettings: true });
-    assert.deepEqual(policy.skills, { dirs: [] });
-    assert.equal(policy.linkWorkspacePackages, undefined);
-    assert.equal(policy.injectWorkspacePackages, undefined);
+    assert.equal(policy['trustPolicy'], 'no-downgrade');
+    assert.equal(policy['trustPolicyIgnoreAfter'], 1440);
+    assert.deepEqual(policy['lockfile'], { includeResolutionSettings: true });
+    assert.deepEqual(policy['skills'], { dirs: [] });
+    assert.equal(policy['linkWorkspacePackages'], undefined);
+    assert.equal(policy['injectWorkspacePackages'], undefined);
     assert.equal(
-      policy.catalogs.ultramodern['@modern-js/runtime'],
+      policy['catalogs'].ultramodern['@modern-js/runtime'],
       `npm:@bleedingdev/modern-js-runtime@${version}`,
     );
 
@@ -352,7 +355,7 @@ generateUltramodernWorkspace(JSON.parse(process.argv[2]));`,
       ];
       // A temporary cwd can make a version-manager shim select another pnpm.
       // Reuse the executable that launched the tests and understands this policy.
-      const pnpm = process.env.npm_execpath;
+      const pnpm = process.env['npm_execpath'];
       assert(pnpm, 'Run the native dependency policy proof through pnpm');
       await promisify(execFile)(pnpm, installArgs, {
         cwd: consumer,
@@ -367,7 +370,11 @@ generateUltramodernWorkspace(JSON.parse(process.argv[2]));`,
       const drift = spawnSync(
         pnpm,
         [...frozenArgs, '--config.linkWorkspacePackages=true'],
-        { cwd: consumer, env, encoding: 'utf8' },
+        {
+          cwd: consumer,
+          env,
+          encoding: 'utf8',
+        },
       );
       assert.notEqual(drift.status, 0);
       assert.match(
@@ -603,7 +610,7 @@ test('workspace validation rejects older majors that can reach corrected edges',
     ['react-router@>=7.0.0', '7.18.7'],
     ['react-router@>=7.0.0 <9.0.0', '7.18.7'],
     ['react-router@^7.0.0 || ^8.0.0', '7.18.7'],
-  ]) {
+  ] as const) {
     assert.throws(
       () =>
         assertWorkspaceDependencyOverrides({

@@ -590,7 +590,6 @@ test('MF inspection fails closed on dynamic, ambiguous and mutated config expres
           'apps/remote',
           'module-federation.config.ts',
         ),
-      undefined,
       source,
     );
   }

@@ -14,7 +14,10 @@ import {
 } from '../src/ultramodern-workspace/package-json';
 import { ULTRAMODERN_WORKSPACE_POLICY } from '../src/ultramodern-workspace/policy';
 import { createAppTsConfig } from '../src/ultramodern-workspace/tsconfigs';
-import type { ResolvedPackageSource } from '../src/ultramodern-workspace/types';
+import {
+  isRecord,
+  type ResolvedPackageSource,
+} from '../src/ultramodern-workspace/types';
 
 const source: ResolvedPackageSource = {
   strategy: 'workspace',
@@ -25,7 +28,9 @@ test('generated application projects own their emitted build configuration input
   const config = JSON.parse(JSON.stringify(createAppTsConfig(shellApp)));
   assert.ok(config.include.includes('*.config.ts'));
   const apiConfig = JSON.parse(
-    JSON.stringify(createAppTsConfig(createVerticalDescriptor('catalog'))),
+    JSON.stringify(
+      createAppTsConfig(createVerticalDescriptor('catalog', 4101)),
+    ),
   );
   assert.ok(apiConfig.include.includes('*.config.ts'));
 });
@@ -34,15 +39,25 @@ test('generated manifests leave workerd under Miniflare ownership', () => {
   const workspace = createRootPackageJson('cohort', source);
   const app = createAppPackage('cohort', shellApp, source, true);
   for (const manifest of [workspace, app]) {
-    assert.equal(Object.hasOwn(manifest.devDependencies, 'workerd'), false);
-    assert.equal(Object.hasOwn(manifest.dependencies ?? {}, 'workerd'), false);
+    assert(isRecord(manifest));
+    assert(isRecord(manifest['devDependencies']));
+    assert.equal(Object.hasOwn(manifest['devDependencies'], 'workerd'), false);
+    const dependencies = manifest['dependencies'] ?? {};
+    assert(isRecord(dependencies));
+    assert.equal(Object.hasOwn(dependencies, 'workerd'), false);
   }
-  assert.equal(app.dependencies['@modern-js/runtime'], 'workspace:*');
+  assert(isRecord(app) && isRecord(app['dependencies']));
+  assert.equal(app['dependencies']['@modern-js/runtime'], 'workspace:*');
 });
 
 test('generated workspace lint runs the semantic policy in both modes', () => {
-  const { scripts } = createRootPackageJson('cohort', source);
-  assert.match(scripts.lint, /\bpnpm lint:semantic\b/u);
+  const root = createRootPackageJson('cohort', source);
+  assert(isRecord(root) && isRecord(root['scripts']));
+  const scripts = root['scripts'];
+  assert(typeof scripts['lint'] === 'string');
+  assert(typeof scripts['lint:fix'] === 'string');
+  assert(typeof scripts['lint:semantic'] === 'string');
+  assert.match(scripts['lint'], /\bpnpm lint:semantic\b/u);
   assert.match(scripts['lint:fix'], /\bpnpm lint:semantic\b/u);
   assert.match(
     scripts['lint:semantic'],

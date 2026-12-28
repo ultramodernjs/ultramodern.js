@@ -303,7 +303,7 @@ if (argv.includes(process.env.ULTRAMODERN_TEST_FAIL_FILTER)) {
     ULTRAMODERN_TEST_FAIL_FILTER: options.failFilter ?? '',
   };
   // Let the generated entry resolve the verified compiler from this workspace.
-  delete environment.EFFECT_TSGO_BIN;
+  delete environment['EFFECT_TSGO_BIN'];
   const result = spawnSync(rootPackage.scripts.build, {
     cwd: workspaceDir,
     encoding: 'utf-8',
@@ -360,28 +360,30 @@ test('generated primary and additional shells declare UI-only finalized Node and
         const distDirectory = path.join(appDirectory, distName);
         const buildMarker = marker.repeat(64);
         const sourceRevision = 'a'.repeat(40);
-        const compiledUi = stampUltramodernBuildArtifactIdentity(artifact, {
-          buildMarker,
-          sourceRevision,
-        }).surfaces.ui;
+        const compiledUi: typeof artifact.surfaces.ui =
+          stampUltramodernBuildArtifactIdentity(artifact, {
+            buildMarker,
+            sourceRevision,
+          }).surfaces.ui;
         assert.ok(compiledUi);
-        const finalized = await emitRendererBuildArtifact(
-          {
-            appDirectory,
-            distDirectory,
-            entrypoints: [
-              { entryName: ui.rendererIdentity.entryName, isMainEntry: true },
-            ],
-          },
-          {
-            rendererBuildPlugin: '@modern-js/renderer-react-build-metadata',
-            resolveRendererBuild: async () => ({
-              buildMarker,
-              sourceRevision,
-              ui: compiledUi,
-            }),
-          },
-        );
+        const finalized: Awaited<ReturnType<typeof emitRendererBuildArtifact>> =
+          await emitRendererBuildArtifact(
+            {
+              appDirectory,
+              distDirectory,
+              entrypoints: [
+                { entryName: ui.rendererIdentity.entryName, isMainEntry: true },
+              ],
+            },
+            {
+              rendererBuildPlugin: '@modern-js/renderer-react-build-metadata',
+              resolveRendererBuild: async () => ({
+                buildMarker,
+                sourceRevision,
+                ui: compiledUi,
+              }),
+            },
+          );
         assert.ok(finalized);
         const stamp = await resolveWorkerDeliveryUnitStamp(
           appDirectory,

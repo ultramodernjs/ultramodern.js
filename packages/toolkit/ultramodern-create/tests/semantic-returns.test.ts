@@ -53,6 +53,7 @@ export function* missingReference(recovery: boolean) {
     'missingReference',
   ].entries()) {
     const diagnostic = diagnostics[index];
+    assert(diagnostic);
     assert.equal(diagnostic.rule, 'missing-return-value');
     assert.match(diagnostic.message, /^TS7030:/u);
     assert.equal(diagnostic.start, source.indexOf(name));
@@ -102,6 +103,7 @@ export function* bareYieldStar(matches: boolean) {
 `;
   const diagnostics = withSemanticProject(source, checkReturnValues);
   assert.equal(diagnostics.length, 1);
+  assert(diagnostics[0]);
   assert.equal(diagnostics[0].start, source.indexOf('bareYieldStar'));
   assert.match(diagnostics[0].message, /^TS7030:/u);
 });
@@ -125,6 +127,7 @@ export function conditionalSwitch(applies: boolean, kind: 'allow' | 'deny') {
 `;
   const diagnostics = withSemanticProject(source, checkReturnValues);
   assert.equal(diagnostics.length, 1);
+  assert(diagnostics[0]);
   assert.equal(diagnostics[0].start, source.indexOf('conditionalSwitch'));
   assert.match(diagnostics[0].message, /^TS7030:/u);
 });
@@ -170,6 +173,7 @@ export function finallyFallsThrough(matches: boolean) {
 `;
   const diagnostics = withSemanticProject(source, checkReturnValues);
   assert.equal(diagnostics.length, 1);
+  assert(diagnostics[0]);
   assert.equal(diagnostics[0].start, source.indexOf('finallyFallsThrough'));
   assert.match(diagnostics[0].message, /^TS7030:/u);
 });

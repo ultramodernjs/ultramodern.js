@@ -220,7 +220,7 @@ fs.writeFileSync(
         cwd: tempRoot,
         env: {
           ...process.env,
-          PATH: `${fakeBinDir}${path.delimiter}${process.env.PATH ?? ''}`,
+          PATH: `${fakeBinDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
           ULTRAMODERN_WORKSPACE_ROOT: workspaceRoot,
           UM_ZEROPS_RECORD_DIR: recordDir,
         },
@@ -475,7 +475,7 @@ fs.mkdirSync(path.join(process.cwd(), 'node_modules'), { recursive: true });
         cwd: workspaceRoot,
         env: {
           ...process.env,
-          PATH: `${fakeBinDir}${path.delimiter}${process.env.PATH ?? ''}`,
+          PATH: `${fakeBinDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
           ULTRAMODERN_WORKSPACE_ROOT: workspaceRoot,
           UM_ZEROPS_INSTALL_RECORD: recordPath,
         },
@@ -494,7 +494,7 @@ fs.mkdirSync(path.join(process.cwd(), 'node_modules'), { recursive: true });
     const manifest = readJson<PackageJson>(
       path.join(runtimeRoot, 'package.json'),
     );
-    assert.equal(manifest.scripts?.serve, 'node worker.mjs');
+    assert.equal(manifest.scripts?.['serve'], 'node worker.mjs');
     assert.equal(
       manifest.dependencies?.['@modern-js/runtime'],
       `npm:@bleedingdev/modern-js-runtime@${version}`,
@@ -558,7 +558,7 @@ fs.mkdirSync(path.join(process.cwd(), 'node_modules'), { recursive: true });
           cwd: workspaceRoot,
           env: {
             ...process.env,
-            PATH: `${fakeBinDir}${path.delimiter}${process.env.PATH ?? ''}`,
+            PATH: `${fakeBinDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
             ULTRAMODERN_WORKSPACE_ROOT: workspaceRoot,
             UM_ZEROPS_INSTALL_RECORD: recordPath,
           },

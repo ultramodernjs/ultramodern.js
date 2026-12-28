@@ -28,9 +28,11 @@ test('public surface generation invokes the installed CLI from the workspace roo
   const routesGenerate =
     'pnpm --dir ../.. exec ultramodern-create ultramodern routes-generate --app shell-super-app --manifest-only';
   const scripts = createWorkspaceAppPackageScripts(shellApp);
-  assert.equal(scripts.dev, `${routesGenerate} && ultramodern dev`);
+  assert(scripts['build']);
+  assert(scripts['cloudflare:build']);
+  assert.equal(scripts['dev'], `${routesGenerate} && ultramodern dev`);
   assert(
-    scripts.build.startsWith(
+    scripts['build'].startsWith(
       `${routesGenerate} && ultramodern build --deploy-target node && `,
     ),
   );
@@ -47,8 +49,9 @@ test('public surface generation invokes the installed CLI from the workspace roo
     ...shellApp,
     surfaceProfile: 'api-only',
   });
-  assert.equal(headlessScripts.dev, 'ultramodern dev');
-  assert.doesNotMatch(headlessScripts.build, /routes-generate/u);
+  assert.equal(headlessScripts['dev'], 'ultramodern dev');
+  assert(headlessScripts['build']);
+  assert.doesNotMatch(headlessScripts['build'], /routes-generate/u);
 });
 
 test('manifest-only route generation never loads the app for a build', () => {

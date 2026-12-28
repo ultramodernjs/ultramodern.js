@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -20,7 +21,9 @@ const compilerProvider = require(
 test('generated Worker widget passes the shipped strict compiler policy', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-widget-policy-'));
   try {
-    const descriptor = coordinate => ({
+    const descriptor = (
+      coordinate: typeof generatedWorkerCoordinates.host,
+    ) => ({
       ...coordinate,
       renderer: 'octane',
       packageName: `@proof/${coordinate.id}`,
@@ -30,6 +33,7 @@ test('generated Worker widget passes the shipped strict compiler policy', () => 
       },
     });
     const fixture = createOctaneWorkerFederationFixtures({
+      sharedCounterPackage: undefined,
       host: descriptor(generatedWorkerCoordinates.host),
       remotes: generatedWorkerCoordinates.remotes.map(descriptor),
       remoteOrigins: ['http://localhost:4101', 'http://localhost:4102'],
@@ -64,6 +68,7 @@ test('generated Worker widget passes the shipped strict compiler policy', () => 
     })) {
       const filename = path.join(root, relative);
       fs.mkdirSync(path.dirname(filename), { recursive: true });
+      assert(typeof content === 'string');
       fs.writeFileSync(filename, content);
     }
     const rendererRoot = path.join(
@@ -276,7 +281,7 @@ test.each([
             env: {
               ...process.env,
               TSRS_CHECKER_ASSIGNMENT:
-                process.env.TSRS_CHECKER_ASSIGNMENT || 'go',
+                process.env['TSRS_CHECKER_ASSIGNMENT'] || 'go',
             },
           },
         );

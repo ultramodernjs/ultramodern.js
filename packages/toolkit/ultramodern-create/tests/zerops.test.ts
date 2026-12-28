@@ -110,12 +110,13 @@ test('Zerops commands preserve interpolated arguments and launch the materialize
   const [service] = document.zerops;
 
   try {
-    assert.equal(service.setup, "catalog 'quoted' app");
+    assert(service);
+    assert.equal(service['setup'], "catalog 'quoted' app");
     assert.equal(
-      service.deploy.readinessCheck.httpGet.path,
+      service['deploy'].readinessCheck.httpGet.path,
       "/catalog api/catalog 'stem'/readiness",
     );
-    assert.deepEqual(service.build.envVariables, { ZE_FAIL_BUILD: 'true' });
+    assert.deepEqual(service['build'].envVariables, { ZE_FAIL_BUILD: 'true' });
 
     const fakeHome = path.join(tempRoot, 'home');
     const fakeBin = path.join(tempRoot, 'bin');
@@ -173,7 +174,7 @@ cp.execFileSync = (file, args, options) => exec(process.execPath, [file, ...args
 `,
     );
     const fixtureDigest = createHash('sha256').update(fixture).digest('hex');
-    const buildCommand = service.build.buildCommands[0]
+    const buildCommand = service['build'].buildCommands[0]
       .replaceAll(/size: \d+/gu, `size: ${Buffer.byteLength(fixture)}`)
       .replaceAll(/sha256: '[a-f0-9]+'/gu, `sha256: '${fixtureDigest}'`);
 
@@ -181,7 +182,7 @@ cp.execFileSync = (file, args, options) => exec(process.execPath, [file, ...args
       ...process.env,
       HOME: fakeHome,
       NODE_OPTIONS: `--require=${preload}`,
-      PATH: `${fakeBin}${path.delimiter}${process.env.PATH ?? ''}`,
+      PATH: `${fakeBin}${path.delimiter}${process.env['PATH'] ?? ''}`,
       ULTRAMODERN_ZEROPS_SERVICE: app.id,
       UM_ZEROPS_COMMAND_RECORD: commandRecordPath,
       UM_ZEROPS_SERVE_RECORD: serveRecordPath,
@@ -257,11 +258,11 @@ cp.execFileSync = (file, args, options) => exec(process.execPath, [file, ...args
       '{}\n',
     );
 
-    execFileSync(shell, ['-c', service.run.start], {
+    execFileSync(shell, ['-c', service['run'].start], {
       cwd: tempRoot,
       env: {
         ...probeEnvironment,
-        NODE_OPTIONS: process.env.NODE_OPTIONS ?? '',
+        NODE_OPTIONS: process.env['NODE_OPTIONS'] ?? '',
       },
       stdio: 'pipe',
     });

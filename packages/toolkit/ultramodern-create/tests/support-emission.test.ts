@@ -34,6 +34,7 @@ import type {
   ResolvedPackageSource,
   WorkspaceApp,
 } from '../src/ultramodern-workspace/types';
+import { isRecord } from '../src/ultramodern-workspace/types';
 import {
   assertRendererDependencies,
   assertWorkspaceRootToolingDependencies,
@@ -229,7 +230,7 @@ test('installed optional peers require direct physical hosts; development owners
     fs.writeFileSync(filename, JSON.stringify(manifest));
   };
   try {
-    const support = shippedDescriptor();
+    const support = parseSupportArtifacts(shippedDescriptor());
     write('.', {
       name: '@modern-js/ultramodern-create',
       dependencies: {
@@ -308,6 +309,9 @@ test('installed optional peers require direct physical hosts; development owners
     const verify = () =>
       verifySupportConsumer({
         root: path.join(directory, 'app'),
+        selectedPackages: undefined,
+        signal: undefined,
+        workspaceRoot: undefined,
         descriptor: support,
         readGithub: async () => {
           authenticationCalls++;
@@ -459,19 +463,13 @@ test.each(['react', 'solid'] as const)(
       );
     }
     for (const manifest of [root, importer]) {
-      assert(
-        manifest && typeof manifest === 'object' && !Array.isArray(manifest),
-      );
+      assert(isRecord(manifest));
       assert.deepEqual(readSupportArtifacts(manifest), supportArtifacts);
       const dependencies =
         'dependencies' in manifest
-          ? manifest.dependencies
-          : manifest.devDependencies;
-      assert(
-        dependencies &&
-          typeof dependencies === 'object' &&
-          !Array.isArray(dependencies),
-      );
+          ? manifest['dependencies']
+          : manifest['devDependencies'];
+      assert(isRecord(dependencies));
       if (renderer === 'react')
         assert.equal(
           dependencies['@tanstack/react-router'],
@@ -482,7 +480,10 @@ test.each(['react', 'solid'] as const)(
     }
     // Installed tooling owns peers even when this app does not compile a BFF.
     const emitted = JSON.parse(JSON.stringify({ root, importer }));
-    for (const name of ['rsbuild-plugin-dts', '@effect/opentelemetry']) {
+    for (const name of [
+      'rsbuild-plugin-dts',
+      '@effect/opentelemetry',
+    ] as const) {
       for (const manifest of [emitted.root, emitted.importer])
         assert.equal(
           { ...manifest.devDependencies, ...manifest.dependencies }[name],
@@ -590,14 +591,23 @@ test('shipped generator selects native OpenTelemetry for an Effect BFF', () => {
 });
 
 test('closed support inputs reject missing, mismatched and inactive authority', () => {
+  type MutableDescriptor = {
+    protocol: string;
+    packages: Record<
+      keyof ReturnType<typeof shippedDescriptor>['packages'],
+      { request: string; version: string }
+    > &
+      Record<string, { request: string; version: string }>;
+    manifest: { request: string };
+  };
   for (const mutate of [
     value =>
       (value.packages['solid-js'] = {
         ...value.packages['rsbuild-plugin-dts'],
         version: '2.0.0',
       }),
-    value => delete value.packages['@tanstack/react-router'],
-    value => delete value.packages['rsbuild-plugin-dts'],
+    value => Reflect.deleteProperty(value.packages, '@tanstack/react-router'),
+    value => Reflect.deleteProperty(value.packages, 'rsbuild-plugin-dts'),
     value => (value.protocol = 'ultramodern.support-artifacts.v1'),
     value => (value.protocol = 'ultramodern.support-artifacts.v2'),
     value => (value.protocol = 'ultramodern.support-artifacts.v3'),
@@ -611,8 +621,8 @@ test('closed support inputs reject missing, mismatched and inactive authority', 
       (value.packages['@tanstack/react-router'].request =
         'https://example.com/react-router.tgz'),
     value => (value.manifest.request = 'https://example.com/support.json'),
-    value => (value.packages.octane = value.packages['rsbuild-plugin-dts']),
-  ]) {
+    value => (value.packages['octane'] = value.packages['rsbuild-plugin-dts']),
+  ] satisfies Array<(value: MutableDescriptor) => void>) {
     const value = shippedDescriptor();
     mutate(value);
     assert.throws(() => parseSupportArtifacts(value));

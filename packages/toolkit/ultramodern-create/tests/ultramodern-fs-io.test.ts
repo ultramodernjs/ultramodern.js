@@ -73,6 +73,7 @@ for (const mode of ['workspace', 'stdin'] as const) {
       const formatters = audit.filter(record => record.kind === 'formatter');
       assert.equal(formatters.length, 1);
       const [formatter] = formatters;
+      assert(formatter);
       assert.equal(
         formatter
           .args!.filter(argument => argument.startsWith('--threads='))
@@ -139,7 +140,7 @@ if (${JSON.stringify(mode)} === 'stdin') {
       const env = {
         ...process.env,
         UM_FORMATTER_AUDIT: auditPath,
-        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preloadPath).href}`,
+        NODE_OPTIONS: `${process.env['NODE_OPTIONS'] ?? ''} --import=${pathToFileURL(preloadPath).href}`,
       };
       const generated = spawnSync(
         process.execPath,

@@ -81,7 +81,7 @@ const runGeneratedScript = (
   failArgv?: string[],
 ) => {
   const command = packageJson.scripts?.[scriptName];
-  assert.equal(typeof command, 'string');
+  assert(typeof command === 'string');
 
   return spawnSync(command, {
     cwd: workspaceRoot,
@@ -149,6 +149,7 @@ test('bridge config is disabled by default and normalizes explicit API input', (
   // Assert only what the normalizer actually transforms: duplicate-dedup on
   // packageNames/dependencies/reactSingletons, and the default lockfilePolicy
   // — not a restatement of the whole input shape.
+  assert(bridge?.workspacePackages[0]);
   assert.deepEqual(bridge?.workspacePackages[0].packageNames, [
     '@acme/domain-core',
     '@acme/domain-events',

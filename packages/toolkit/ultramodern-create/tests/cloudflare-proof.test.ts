@@ -160,7 +160,7 @@ test('missing UI routes require an API-only contract without frontend exposes', 
       ),
       /missing ssr route/u,
     );
-    delete app.deploy.cloudflare.routes.apiReadiness;
+    delete app.deploy.cloudflare.routes['apiReadiness'];
     await assert.rejects(validateApp(app, publicUrl), /missing ssr route/u);
     assert.deepEqual(requested, []);
   });
@@ -185,8 +185,8 @@ async function withAccessToken(
   run: () => Promise<void>,
 ) {
   const previous = {
-    id: process.env.CF_ACCESS_CLIENT_ID,
-    secret: process.env.CF_ACCESS_CLIENT_SECRET,
+    id: process.env['CF_ACCESS_CLIENT_ID'],
+    secret: process.env['CF_ACCESS_CLIENT_SECRET'],
   };
   const assign = (name: string, value: string | undefined) => {
     if (value === undefined) delete process.env[name];

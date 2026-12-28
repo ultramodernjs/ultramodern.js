@@ -89,10 +89,10 @@ function assertNoTransactionArtifacts(root: string) {
 }
 
 function resetTransactionHooks() {
-  __transactionTestHooks.afterPreimageCheck = undefined;
-  __transactionTestHooks.beforeFreshPublish = undefined;
-  __transactionTestHooks.beforePublish = undefined;
-  __transactionTestHooks.beforePublishPath = undefined;
+  delete __transactionTestHooks.afterPreimageCheck;
+  delete __transactionTestHooks.beforeFreshPublish;
+  delete __transactionTestHooks.beforePublish;
+  delete __transactionTestHooks.beforePublishPath;
 }
 
 test('add-vertical leaves the workspace byte-identical when a late overlay fails', async () => {
@@ -345,9 +345,7 @@ test('fresh publication preserves target mode and the caller current-directory i
         `
           import fs from 'node:fs';
           import path from 'node:path';
-          import { runFreshWorkspaceTransaction } from ${JSON.stringify(
-            transactionUrl,
-          )};
+          import { runFreshWorkspaceTransaction } from ${JSON.stringify(transactionUrl)};
           const workspaceRoot = process.cwd();
           runFreshWorkspaceTransaction(workspaceRoot, stagingRoot => {
             fs.writeFileSync(path.join(stagingRoot, 'published.txt'), 'ready');

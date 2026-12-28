@@ -19,7 +19,10 @@ type Invocation = {
 function createRouteCommandFixture(failingApp?: string) {
   const root = fs.realpathSync(
     fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'um-route-command-'),
+      path.join(
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+        'um-route-command-',
+      ),
     ),
   );
   const log = path.join(root, 'route-invocations.jsonl');
