@@ -74,7 +74,7 @@ function runGeneratedApiCheck(workspaceDir: string) {
       __dirname,
       '../../../server/bff-effect',
     ),
-    '@typescript/native': path.dirname(
+    typescript: path.dirname(
       createRequire(import.meta.url).resolve('typescript/package.json'),
     ),
   })) {

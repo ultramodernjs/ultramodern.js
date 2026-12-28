@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1648,
-  "totalHunks": 5428,
-  "totalChangedLines": 128427,
+  "totalFiles": 1651,
+  "totalHunks": 5435,
+  "totalChangedLines": 128018,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -16,7 +16,7 @@
     {
       "file": "packages/cli/adapter-rstest/package.json",
       "hunks": 5,
-      "changedLines": 130
+      "changedLines": 23
     },
     {
       "file": "packages/cli/adapter-rstest/rslib.config.mts",
@@ -40,8 +40,8 @@
     },
     {
       "file": "packages/cli/builder/package.json",
-      "hunks": 12,
-      "changedLines": 82
+      "hunks": 11,
+      "changedLines": 85
     },
     {
       "file": "packages/cli/builder/rslib.config.mts",
@@ -251,7 +251,7 @@
     {
       "file": "packages/cli/plugin-bff/package.json",
       "hunks": 12,
-      "changedLines": 52
+      "changedLines": 51
     },
     {
       "file": "packages/cli/plugin-bff/src/cli.ts",
@@ -530,8 +530,8 @@
     },
     {
       "file": "packages/cli/plugin-ssg/package.json",
-      "hunks": 9,
-      "changedLines": 40
+      "hunks": 8,
+      "changedLines": 37
     },
     {
       "file": "packages/cli/plugin-ssg/rslib.config.mts",
@@ -606,7 +606,7 @@
     {
       "file": "packages/cli/plugin-styled-components/package.json",
       "hunks": 9,
-      "changedLines": 42
+      "changedLines": 41
     },
     {
       "file": "packages/cli/plugin-styled-components/rslib.config.mts",
@@ -775,8 +775,8 @@
     },
     {
       "file": "packages/document/docs/en/apis/app/runtime/utility/head.mdx",
-      "hunks": 1,
-      "changedLines": 1
+      "hunks": 2,
+      "changedLines": 3
     },
     {
       "file": "packages/document/docs/en/apis/app/runtime/utility/loadable.mdx",
@@ -1124,6 +1124,11 @@
       "changedLines": 2
     },
     {
+      "file": "packages/document/docs/en/guides/advanced-features/bff/sdk.mdx",
+      "hunks": 4,
+      "changedLines": 23
+    },
+    {
       "file": "packages/document/docs/en/guides/advanced-features/compatibility.mdx",
       "hunks": 5,
       "changedLines": 11
@@ -1381,7 +1386,7 @@
     {
       "file": "packages/document/docs/en/guides/get-started/ultramodern.mdx",
       "hunks": 1,
-      "changedLines": 524
+      "changedLines": 521
     },
     {
       "file": "packages/document/docs/en/guides/get-started/upgrade.mdx",
@@ -1600,8 +1605,8 @@
     },
     {
       "file": "packages/document/docs/zh/apis/app/runtime/utility/head.mdx",
-      "hunks": 1,
-      "changedLines": 1
+      "hunks": 2,
+      "changedLines": 3
     },
     {
       "file": "packages/document/docs/zh/apis/app/runtime/utility/loadable.mdx",
@@ -1959,6 +1964,11 @@
       "changedLines": 2
     },
     {
+      "file": "packages/document/docs/zh/guides/advanced-features/bff/sdk.mdx",
+      "hunks": 4,
+      "changedLines": 23
+    },
+    {
       "file": "packages/document/docs/zh/guides/advanced-features/compatibility.mdx",
       "hunks": 4,
       "changedLines": 8
@@ -2211,7 +2221,7 @@
     {
       "file": "packages/document/docs/zh/guides/get-started/ultramodern.mdx",
       "hunks": 1,
-      "changedLines": 477
+      "changedLines": 475
     },
     {
       "file": "packages/document/docs/zh/guides/get-started/upgrade.mdx",
@@ -2325,13 +2335,18 @@
     },
     {
       "file": "packages/document/package.json",
-      "hunks": 10,
-      "changedLines": 45
+      "hunks": 8,
+      "changedLines": 43
     },
     {
       "file": "packages/document/rspress.config.ts",
-      "hunks": 7,
-      "changedLines": 20
+      "hunks": 8,
+      "changedLines": 41
+    },
+    {
+      "file": "packages/document/src/components/ContentCard/index.tsx",
+      "hunks": 2,
+      "changedLines": 3
     },
     {
       "file": "packages/document/src/components/Footer/index.tsx",
@@ -2900,8 +2915,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/package.json",
-      "hunks": 17,
-      "changedLines": 70
+      "hunks": 16,
+      "changedLines": 71
     },
     {
       "file": "packages/runtime/plugin-runtime/rslib.config.mts",
@@ -3806,7 +3821,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/string.test.tsx",
       "hunks": 1,
-      "changedLines": 347
+      "changedLines": 354
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/utils.test.ts",
@@ -4016,7 +4031,7 @@
     {
       "file": "packages/server/bff-core/package.json",
       "hunks": 10,
-      "changedLines": 25
+      "changedLines": 27
     },
     {
       "file": "packages/server/bff-core/src/api.ts",
@@ -4151,17 +4166,17 @@
     {
       "file": "packages/server/bff-runtime/package.json",
       "hunks": 4,
-      "changedLines": 18
+      "changedLines": 16
     },
     {
       "file": "packages/server/bff-runtime/src/index.ts",
-      "hunks": 3,
-      "changedLines": 6
+      "hunks": 2,
+      "changedLines": 7
     },
     {
       "file": "packages/server/bff-runtime/src/match.ts",
-      "hunks": 3,
-      "changedLines": 7
+      "hunks": 5,
+      "changedLines": 10
     },
     {
       "file": "packages/server/bff-runtime/src/response.ts",
@@ -4191,7 +4206,7 @@
     {
       "file": "packages/server/core/package.json",
       "hunks": 10,
-      "changedLines": 35
+      "changedLines": 39
     },
     {
       "file": "packages/server/core/src/adapters/node/helper/index.ts",
@@ -4680,8 +4695,8 @@
     },
     {
       "file": "packages/server/plugin-polyfill/package.json",
-      "hunks": 4,
-      "changedLines": 20
+      "hunks": 5,
+      "changedLines": 22
     },
     {
       "file": "packages/server/plugin-polyfill/src/cli.ts",
@@ -4806,7 +4821,7 @@
     {
       "file": "packages/server/server/package.json",
       "hunks": 9,
-      "changedLines": 43
+      "changedLines": 42
     },
     {
       "file": "packages/server/server/src/createDevServer.ts",
@@ -5049,14 +5064,19 @@
       "changedLines": 1
     },
     {
+      "file": "packages/solutions/app-tools/bin/check-node-version.js",
+      "hunks": 1,
+      "changedLines": 16
+    },
+    {
       "file": "packages/solutions/app-tools/bin/modern-bundle-docs.js",
       "hunks": 1,
-      "changedLines": 12
+      "changedLines": 1
     },
     {
       "file": "packages/solutions/app-tools/bin/modern.js",
       "hunks": 1,
-      "changedLines": 12
+      "changedLines": 1
     },
     {
       "file": "packages/solutions/app-tools/CHANGELOG.md",
@@ -5771,7 +5791,7 @@
     {
       "file": "packages/toolkit/create/package.json",
       "hunks": 5,
-      "changedLines": 17
+      "changedLines": 19
     },
     {
       "file": "packages/toolkit/create/rslib.config.mts",
@@ -6420,8 +6440,8 @@
     },
     {
       "file": "packages/toolkit/runtime-utils/package.json",
-      "hunks": 10,
-      "changedLines": 157
+      "hunks": 9,
+      "changedLines": 43
     },
     {
       "file": "packages/toolkit/runtime-utils/rslib.config.mts",
@@ -6555,8 +6575,8 @@
     },
     {
       "file": "packages/toolkit/sandpack-react/package.json",
-      "hunks": 7,
-      "changedLines": 26
+      "hunks": 6,
+      "changedLines": 30
     },
     {
       "file": "packages/toolkit/sandpack-react/rstest.config.mts",
@@ -6576,7 +6596,7 @@
     {
       "file": "packages/toolkit/sandpack-react/scripts/template.mts",
       "hunks": 1,
-      "changedLines": 201
+      "changedLines": 206
     },
     {
       "file": "packages/toolkit/sandpack-react/scripts/template.ts",
@@ -7831,12 +7851,12 @@
     {
       "file": "packages/toolkit/utils/package.json",
       "hunks": 25,
-      "changedLines": 173
+      "changedLines": 163
     },
     {
       "file": "packages/toolkit/utils/rslib.config.mts",
-      "hunks": 18,
-      "changedLines": 119
+      "hunks": 19,
+      "changedLines": 118
     },
     {
       "file": "packages/toolkit/utils/src/cli/alias.ts",
@@ -7940,8 +7960,8 @@
     },
     {
       "file": "packages/toolkit/utils/src/compiled.ts",
-      "hunks": 9,
-      "changedLines": 101
+      "hunks": 6,
+      "changedLines": 96
     },
     {
       "file": "packages/toolkit/utils/src/index.ts",
@@ -8000,18 +8020,13 @@
     },
     {
       "file": "packages/toolkit/utils/tests/debug.test.ts",
-      "hunks": 1,
-      "changedLines": 3
+      "hunks": 2,
+      "changedLines": 8
     },
     {
       "file": "packages/toolkit/utils/tests/declarationSpecifiers.test.ts",
       "hunks": 1,
       "changedLines": 36
-    },
-    {
-      "file": "packages/toolkit/utils/tests/fixtures/lazy-signale-inspect.mjs",
-      "hunks": 1,
-      "changedLines": 145
     },
     {
       "file": "packages/toolkit/utils/tests/fixtures/tsconfig/alias-inherit-baseurl/config/tsconfig.base.json",
@@ -8189,14 +8204,14 @@
       "changedLines": 1
     },
     {
+      "file": "packages/toolkit/utils/tests/import.test.ts",
+      "hunks": 1,
+      "changedLines": 18
+    },
+    {
       "file": "packages/toolkit/utils/tests/is.test.ts",
       "hunks": 2,
       "changedLines": 46
-    },
-    {
-      "file": "packages/toolkit/utils/tests/lazySignale.test.ts",
-      "hunks": 1,
-      "changedLines": 137
     },
     {
       "file": "packages/toolkit/utils/tests/prettyInstructions.test.ts",

@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { yaml } from '@modern-js/utils';
 import { execaSync } from '@modern-js/utils/execa';
-import yaml from 'js-yaml';
 import type { WorkspaceApp } from '../src/ultramodern-workspace/types';
 import { createZeropsYaml } from '../src/ultramodern-workspace/zerops';
 

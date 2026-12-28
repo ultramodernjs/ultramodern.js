@@ -261,8 +261,20 @@ describe('federated Solid components on the server', () => {
 
   test('render nothing without a fallback when the remote fails', async () => {
     const Widget = federatedComponent('remote/Widget');
-    const html = await render(document(() => createComponent(Widget, {})));
-    expect(html).toMatch(/<body>(?:<!--[^>]*-->)*<\/body>/u);
+    // Solid appends retry state at the end of the body, outside the mount.
+    const view = document(() =>
+      ssr(['<main>', '</main>'], createComponent(Widget, {})),
+    );
+    const host = createHost(async () => {
+      throw new Error('remote offline');
+    });
+    for (const binding of [undefined, host.binding]) {
+      const html = await render(view, binding);
+      expect(html).toMatch(/<main>(?:<!--[^>]*-->)*<\/main>/u);
+      expect(html).not.toContain('remote offline');
+      expect(html).not.toContain('federation-hydration');
+    }
+    expect(host.instance.loadRemote).toHaveBeenCalledTimes(1);
   });
 
   test('co-located hosts render a remote through their own instances and assets', async () => {

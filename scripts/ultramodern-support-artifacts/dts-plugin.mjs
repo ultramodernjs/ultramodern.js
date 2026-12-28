@@ -29,7 +29,7 @@ const identity = JSON.parse(
 );
 // Exact consumer toolchain; Rslib and its own plugin dependency stay unpatched.
 const fixtureDependencies = Object.freeze({
-  '@rslib/core': '1.1.3',
+  '@rslib/core': '1.1.4',
   '@rsbuild/core': '2.3.10',
   tsrs: TSRS_VERSION,
   '@effect/tsgo': EFFECT_TSGO_VERSION,
@@ -161,9 +161,9 @@ async function nativeAdapter({ fixture, directory, run, env }) {
 }
 
 /**
- * Closed rsbuild-plugin-dts@1.1.3 qualifier. Source mode authenticates the
+ * Closed rsbuild-plugin-dts@1.1.4 qualifier. Source mode authenticates the
  * npm source and reconstructs the corrected archive; packed mode installs the
- * actual transported archive. Both prove, with unchanged @rslib/core 1.1.3 and
+ * actual transported archive. Both prove, with unchanged @rslib/core 1.1.4 and
  * the real Effect tsrs TypeScript 7.1 adapter, that the registry plugin fails
  * on typescript/sync while the corrected plugin emits declarations and still
  * reports compiler and declaration-emit diagnostics.
@@ -230,11 +230,11 @@ export async function qualifyDtsPlugin({
   };
   try {
     writeFiles(fixture, {
-      'package.json': { private: true, packageManager: 'pnpm@12.30.1' },
+      'package.json': { private: true, packageManager: 'pnpm@12.31.0' },
     });
     assert.equal(
       run(pnpm, ['--version'], fixture).output.trim(),
-      '12.30.1',
+      '12.31.0',
       'pinned pnpm toolchain required',
     );
     const sourceArchiveBytes = Buffer.from(
@@ -276,7 +276,7 @@ export async function qualifyDtsPlugin({
       'package.json': {
         private: true,
         type: 'module',
-        packageManager: 'pnpm@12.30.1',
+        packageManager: 'pnpm@12.31.0',
         dependencies: {
           ...fixtureDependencies,
           [name]: `file:${archivePath}`,

@@ -1,6 +1,6 @@
 # 扩展一体化调用 SDK
 
-BFF 函数的一体化调用在 CSR 和 SSR 是同构的。Modern.js 封装的请求 SDK，在浏览器端依赖了 [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch)，在服务端依赖了 [node-fetch](https://www.npmjs.com/package/node-fetch)。但在实际业务场景下，有时需要对请求或响应做一些额外的处理，例如：
+Modern.js 在浏览器和 Node.js 中均使用原生 [Fetch API](https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API/Using_Fetch) 发送 BFF 请求。你可以根据业务需求对请求或响应进行额外处理，例如：
 
 - 在请求头中写入鉴权信息
 - 对响应的数据或错误进行统一的处理
@@ -71,18 +71,13 @@ configure({
 如果仅仅通过配置拦截器无法满足需求，希望自定义请求函数，也可以通过 `configure` 进行配置：
 
 ```tsx
-import nodeFetch from 'node-fetch';
+import { configure } from '@modern-js/plugin-bff/client';
 
-const customFetch = (input: RequestInfo | URL, init: RequestInit) => {
-  const curFetch =
-    process.env.MODERN_TARGET !== 'node'
-      ? fetch
-      : (nodeFetch as unknown as typeof fetch);
-  return curFetch(input, init).then(async res => {
-    const data = await res.json();
-    data.hello = 'hello custom sdk';
-    return data;
-  });
+const customFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const response = await fetch(input, init);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json();
+  return { ...data, hello: 'hello custom sdk' };
 };
 
 configure({
@@ -92,8 +87,8 @@ configure({
 
 配置自定义请求函数有以下约定：
 
-- 函数的入参与浏览器中的 Fetch 或 node-fetch 对齐，所有 BFF 函数的一体化调用会通过该函数发送请求。
-- 函数出参必须是接口实际返回的数据，不能是 Promise，否则会导致 BFF 函数无法正常返回数据。
+- 函数的入参与 `fetch` 对齐，所有 BFF 函数的一体化调用会通过该函数发送请求。
+- 返回解析后的接口数据，而不是 `Response` 对象。
 - 如果是 SSR 项目，函数必须要同时支持浏览器端和服务器端发送请求。
 
 下面是使用 axios 定制自定义请求函数的示例：

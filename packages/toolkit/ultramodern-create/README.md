@@ -101,9 +101,9 @@ pnpm --filter "./apps/shell-super-app" serve
 Run these as separate commands. Use the matching app directory in the filter
 to serve an added app.
 
-The generated toolchain pins Node `26.13.1`, pnpm `12.30.1`, and
-`@types/node@26.6.12`; the generator requires Node `>=26.13.1`, and generated
-workspaces declare an engine baseline of Node `>=26.13.1` with pnpm `>=12.30.1`.
+The generated toolchain pins Node `26.15.1`, pnpm `12.31.0`, and
+`@types/node@26.6.12`; the generator requires Node `>=26.15.1`, and generated
+workspaces declare an engine baseline of Node `>=26.15.1` with pnpm `>=12.31.0`.
 `packageManager`, `.mise.toml`, generated validation, and CI should all agree
 on those values; do not reintroduce Corepack or older pnpm aliases.
 
@@ -114,7 +114,7 @@ without enabling automatic deduplication or changing the lockfile format.
 For offline installs, the generated README explains how to seed the pnpm
 store with verified tarballs while retaining signed artifact URLs.
 
-The current React dependency cohort also pins `@effect/tsgo@0.78.0`,
+The current React dependency cohort also pins `@effect/tsgo@0.80.0`,
 `@tanstack/react-router@1.170.46`, `@tanstack/router-core@1.171.39`,
 `@tanstack/history@1.162.5`, and the Module Federation integration `2.9.3`
 cohort, `@module-federation/node@2.7.53`. Move these only through the
@@ -144,8 +144,8 @@ stays active during `rslib build --watch`. Run
 includes a boundary test that scans generator sources, templates, and generated
 workspace output for compiler API imports.
 
-Generated workspaces and apps pin `tsrs@7.1.0-rc.3` and
-`@effect/tsgo@0.78.0`. The resolver selects the matching Rust binary directly
+Generated workspaces and apps pin `tsrs@7.1.0` and
+`@effect/tsgo@0.80.0`. The resolver selects the matching Rust binary directly
 from Effect's platform package. It never falls back to the Go compiler.
 The installed typecheck command turns on the tsrs fast preset (`TSRS_FAST=1`)
 and, in build mode, runs `--checkers` set to the core count minus 2, from 4 to 8.

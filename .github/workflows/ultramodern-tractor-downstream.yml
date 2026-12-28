@@ -195,16 +195,16 @@ jobs:
       # accepted manifest recorded - and that manifest was written under this
       # exact version. The acceptance runner projects the manifest's Node.js
       # and pnpm versions into Tractor before installing the cohort.
-      - name: Setup Node.js 26.13.1
+      - name: Setup Node.js 26.15.1
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
 
       - name: Bind the pinned acceptance interpreter
         run: |
           acceptance_node="$(command -v node)"
           [[ -x "$acceptance_node" ]]
-          [[ "$("$acceptance_node" --version)" == "v26.13.1" ]]
+          [[ "$("$acceptance_node" --version)" == "v26.15.1" ]]
           echo "ULTRAMODERN_ACCEPTANCE_NODE=$acceptance_node" >> "$GITHUB_ENV"
 
       - name: Setup mise

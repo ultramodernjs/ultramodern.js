@@ -1207,6 +1207,35 @@ test('actual upstream @rstest/adapter-rsbuild manifest: admitting rstest range n
     ),
   );
 });
+test('upstream native peer ranges require the exact installed registry identity', async () => {
+  const name = '@rstest/core';
+  for (const [installed, version] of [
+    [name, '1.0.0'],
+    [name, '1.0.1'],
+    ['alias', '1.0.0'],
+  ]) {
+    const f = fixture();
+    stubOrdinaryDependency(f, name);
+    const owner = upstreamOwner(f, {
+      name: 'upstream-native-adapter',
+      version: '1.0.0',
+      main: './entry.cjs',
+      peerDependencies: { [name]: '^1.0.0' },
+    });
+    if (installed === name && version === '1.0.0') {
+      assert.deepEqual((await verifySupportConsumer(f)).selectedPackages, [R]);
+      continue;
+    }
+    const nested = path.join(owner, 'node_modules', name);
+    writeManifest(nested, { name: installed, version, main: './entry.cjs' });
+    fs.writeFileSync(path.join(nested, 'entry.cjs'), 'throw Error("EXECUTED")');
+    await assert.rejects(
+      verifySupportConsumer(f),
+      /private support correction alias|Wrong owning manifest/,
+    );
+  }
+});
+
 test('ordinary upstream dev-only support tooling is irrelevant when unselected or selected', async () => {
   for (const selected of [[R], [R, '@rstest/core']]) {
     const f = fixture(selected);

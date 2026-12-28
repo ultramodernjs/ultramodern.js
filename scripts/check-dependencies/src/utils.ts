@@ -1,5 +1,5 @@
-import chalk from 'chalk';
-import { join } from 'path';
+import { join } from 'node:path';
+import { styleText } from 'node:util';
 
 export const ROOT = join(process.cwd(), '..', '..');
 
@@ -11,5 +11,5 @@ export function isArrayEqual(arr1: unknown[], arr2: unknown[]) {
 }
 
 export function formatPath(path: string) {
-  return chalk.gray.underline(path.replace(ROOT, ''));
+  return styleText(['gray', 'underline'], path.replace(ROOT, ''));
 }

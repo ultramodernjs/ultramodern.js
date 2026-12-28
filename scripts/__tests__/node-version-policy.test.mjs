@@ -15,7 +15,7 @@ const repoRoot = path.resolve(
 );
 
 test('rejects legacy and malformed Node runtimes with an actionable error', () => {
-  for (const version of ['22.23.2', '26.12.99', '26.13.0', 'unknown']) {
+  for (const version of ['22.23.2', '26.14.99', '26.15.0', 'unknown']) {
     assert.throws(
       () => assertSupportedNodeVersion(version),
       error =>
@@ -28,7 +28,7 @@ test('rejects legacy and malformed Node runtimes with an actionable error', () =
 });
 
 test('supports the exact current Node pin and newer stable runtimes', () => {
-  for (const version of ['26.13.1', '26.13.2', '26.14.0', '27.0.0'])
+  for (const version of [MINIMUM_NODE_VERSION, '26.15.2', '26.16.0', '27.0.0'])
     assert.equal(assertSupportedNodeVersion(version), version);
 });
 
@@ -39,7 +39,7 @@ test('app-tools rejects unsupported Node before loading dependencies', () => {
       'packages/solutions/app-tools/bin',
       bin,
     );
-    for (const version of ['22.23.2', '26.12.99', '26.13.0', 'bogus']) {
+    for (const version of ['22.23.2', '26.14.99', '26.15.0', 'bogus']) {
       const result = spawnSync(
         process.execPath,
         [

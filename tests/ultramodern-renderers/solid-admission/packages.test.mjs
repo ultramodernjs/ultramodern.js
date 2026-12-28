@@ -74,8 +74,8 @@ test('the actual packed-consumer workspace plan includes bounded generator seria
           `file:${item.tarball}`,
         ]),
       ),
-      'seroval@>=1.0.0 <1.9.4': '1.9.4',
-      'seroval-plugins@>=1.0.0 <1.9.1': '1.9.1',
+      'seroval@>=1.0.0 <1.9.11': '1.9.11',
+      'seroval-plugins@>=1.0.0 <1.9.4': '1.9.4',
     },
   });
   await fs.appendFile(
@@ -197,7 +197,7 @@ test('the verifier enforces the latest tuple and obsolete-runtime rejection in a
     path.join(routerPlugin, 'package.json'),
     JSON.stringify({
       name: 'seroval-plugins',
-      version: '1.9.1',
+      version: '1.9.4',
       main: './index.cjs',
     }),
   );

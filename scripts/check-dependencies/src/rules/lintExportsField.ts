@@ -1,5 +1,4 @@
-import chalk from 'chalk';
-import logger from 'consola';
+import { styleText } from 'node:util';
 import type { PackageJSON } from '..';
 import { formatPath, isArrayEqual } from '../utils';
 
@@ -38,8 +37,8 @@ export function lintExportsField(packageJSONs: PackageJSON[]) {
       if (!isArrayEqual(keys1, keys2)) {
         failed = true;
 
-        const name = chalk.yellow('Lint "exports" failed.');
-        logger.error(`${name}  ${formatPath(path)}
+        const name = styleText('yellow', 'Lint "exports" failed.');
+        console.error(`${name}  ${formatPath(path)}
 Please check the "exports" and "publishConfig.exports" fields to see if some key is missing.`);
       }
     }

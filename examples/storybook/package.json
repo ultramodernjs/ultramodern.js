@@ -3,13 +3,13 @@
   "name": "@examples/storybook",
   "version": "0.0.0",
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.15.1"
   },
   "scripts": {
+    "reset": "node -e \"require('node:fs').rmSync('node_modules', { recursive: true, force: true })\"",
     "build": "modern build",
     "build:storybook": "storybook build",
     "dev": "modern dev",
-    "reset": "npx rimraf node_modules ./**/node_modules",
     "serve": "modern serve",
     "start": "modern start",
     "dev:api": "modern dev --api-only",
@@ -19,8 +19,7 @@
     "@modern-js/plugin-bff": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/server-runtime": "workspace:*",
-    "antd": "^6.7.4",
-    "hono": "^5.0.3",
+    "antd": "^6.7.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsconfig-paths": "4.2.0",
@@ -31,16 +30,16 @@
     "@modern-js/plugin": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
     "@rsbuild/core": "2.3.10",
-    "@storybook/addon-docs": "11.0.7",
-    "@storybook/addon-onboarding": "11.0.7",
-    "@storybook/react": "11.0.7",
+    "@storybook/addon-docs": "11.1.0",
+    "@storybook/addon-onboarding": "11.1.0",
+    "@storybook/react": "11.1.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "core-js": "3.52.0",
-    "storybook": "11.0.7",
-    "storybook-builder-rsbuild": "4.0.1",
-    "storybook-react-rsbuild": "4.0.1",
+    "storybook": "11.1.0",
+    "storybook-builder-rsbuild": "4.1.0",
+    "storybook-react-rsbuild": "4.1.0",
     "typescript": "7.1.2"
   }
 }

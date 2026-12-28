@@ -191,7 +191,7 @@ module.exports = async context => {
   }
 });
 
-test('Octane keeps its AST tool separate and rejects aliases to a different compiler version', async () => {
+test('Octane shares its compiler with AST validation and rejects aliases to a different compiler version', async () => {
   const tempRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'um-octane-ast-tool-'),
   );
@@ -226,7 +226,8 @@ test('Octane keeps its AST tool separate and rejects aliases to a different comp
     const compilerVersion = appManifest.devDependencies.typescript;
     assert.match(compilerVersion, /^7\.\d+\.\d+$/u);
     const compilerAlias = `npm:typescript@${compilerVersion}`;
-    assert.equal(manifest.devDependencies['@typescript/native'], compilerAlias);
+    assert.equal(manifest.devDependencies.typescript, compilerVersion);
+    assert.equal(manifest.devDependencies['@typescript/native'], undefined);
     assert.equal(
       appManifest.scripts.typecheck,
       'octane-tsc --noEmit --project tsconfig.json',
@@ -258,11 +259,11 @@ test('Octane keeps its AST tool separate and rejects aliases to a different comp
       /alias "arbitraryCompiler".*typescript/u,
     );
     delete manifest.devDependencies.arbitraryCompiler;
-    manifest.devDependencies['@typescript/native'] = 'npm:typescript@0.0.0';
+    manifest.devDependencies.typescript = '0.0.0';
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
     assert.throws(
       () => assertOverlayPreservedBaseline(options),
-      /@typescript\/native/u,
+      /baseline dependency "typescript"/u,
     );
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });

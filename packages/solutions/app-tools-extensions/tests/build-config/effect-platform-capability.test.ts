@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resolveOfficialTsrs } from '../../src/build-config/internal-effect-discovery';
 
-const version = '7.1.0-rc.3';
+const version = '7.1.0';
 const commit = 'a'.repeat(40);
 const platform = `@effect/tsgo-${process.platform}-${process.arch}`;
 function fixture() {
@@ -16,9 +16,9 @@ function fixture() {
   };
   write('@effect/tsgo/package.json', {
     name: '@effect/tsgo',
-    version: '0.78.0',
+    version: '0.80.0',
   });
-  write(`${platform}/package.json`, { name: platform, version: '0.78.0' });
+  write(`${platform}/package.json`, { name: platform, version: '0.80.0' });
   write(`${platform}/lib/upstream.json`, {
     schemaVersion: 5,
     tags: { tsrs: { latest: version } },
@@ -26,7 +26,7 @@ function fixture() {
       tsrs: {
         [version]: {
           gitHead: commit,
-          typescript: { version: '7.1.1-rc', gitHead: commit },
+          typescript: { version: '7.1.2', gitHead: commit },
         },
       },
     },
@@ -53,7 +53,7 @@ test.each([
         name: 'tsrs',
         version,
         tsrs: {
-          typescriptVersion: '7.1.1-rc',
+          typescriptVersion: '7.1.2',
           typescriptCommit: fault === 'commit drift' ? 'b'.repeat(40) : commit,
         },
       });

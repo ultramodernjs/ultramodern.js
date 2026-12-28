@@ -1,4 +1,3 @@
-import axios from 'axios';
 import type { CommitObj, CommitType } from './types';
 import { REPO_FULL_NAME } from './types';
 
@@ -27,7 +26,7 @@ async function fetchAuthor(
 
   const fetchPromise = (async () => {
     try {
-      const res = await axios.get(
+      const res = await fetch(
         `https://api.github.com/repos/${REPO_FULL_NAME}/commits/${commitId}`,
         {
           method: 'GET',
@@ -37,7 +36,11 @@ async function fetchAuthor(
           },
         },
       );
-      return res.data.author.login as string;
+      if (!res.ok) {
+        throw new Error(`Request failed with status code ${res.status}`);
+      }
+      const data = (await res.json()) as { author: { login: string } };
+      return data.author.login;
     } catch (e) {
       console.warn(
         `Failed to fetch author for commit ${commitId}:`,

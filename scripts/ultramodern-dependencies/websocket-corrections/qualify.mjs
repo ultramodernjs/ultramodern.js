@@ -56,17 +56,19 @@ function register(directory) {
   );
   artifacts.push(directory);
 }
-const original7 = 'ws@>=7.0.0 <7.5.11';
+const wsVersion = '8.23.4';
+const wsSelector = `ws@>=8.0.0 <${wsVersion}`;
+const original7 = 'ws@>=7.0.0 <7.5.14';
 const original8 = 'ws@>=8.0.0 <8.21.3';
 const runtimeOnly = Object.fromEntries(
   ['prod', 'optional'].flatMap(type => [
-    [`ws@>=7.0.0 <7.5.11:${type}`, '7.5.11'],
-    [`ws@>=8.0.0 <8.23.0:${type}`, '8.23.0'],
+    [`ws@>=7.0.0 <7.5.14:${type}`, '7.5.14'],
+    [`${wsSelector}:${type}`, wsVersion],
   ]),
 );
 const corrected = {
-  [original7]: '7.5.11',
-  'ws@>=8.0.0 <8.23.0': '8.23.0',
+  [original7]: '7.5.14',
+  [wsSelector]: wsVersion,
   'isomorphic-ws@5.0.0>ws:peer': '*',
 };
 const receipt = {
@@ -79,7 +81,7 @@ const receipt = {
   repository: {},
   cases: [],
 };
-assert.equal(receipt.pnpm, '12.30.1');
+assert.equal(receipt.pnpm, '12.31.0');
 const rootDocs = documents(path.join(repo, 'pnpm-lock.yaml'));
 const rootPolicy = YAML.parse(
   fs.readFileSync(path.join(repo, 'pnpm-workspace.yaml'), 'utf8'),
@@ -142,7 +144,7 @@ const latest = await (
 ).json();
 assert.equal(
   latest.version,
-  '8.23.0',
+  wsVersion,
   'Refresh the explicit qualification pin when latest changes',
 );
 const sidecar = await (
@@ -209,7 +211,7 @@ const ownerSnapshot = snapshots[ownerReference];
 const isoReference = ownerSnapshot.dependencies['isomorphic-ws'];
 assert(isoReference.startsWith(metadata.version + '('));
 const isoSnapshot = snapshots['isomorphic-ws@' + isoReference];
-const auditedWs = corrected['ws@>=8.0.0 <8.23.0'];
+const auditedWs = corrected[wsSelector];
 const wsReference = ownerSnapshot.dependencies.ws;
 assert(wsReference === auditedWs || wsReference.startsWith(auditedWs + '('));
 assert.equal(
@@ -282,21 +284,21 @@ try {
   ] of [
     [
       'original-warning',
-      { [original7]: '7.5.11', [original8]: '8.23.0' },
+      { [original7]: '7.5.14', [original8]: wsVersion },
       false,
       0,
-      '7.5.11',
+      '7.5.14',
     ],
     [
       'original-strict-control',
-      { [original7]: '7.5.11', [original8]: '8.23.0' },
+      { [original7]: '7.5.14', [original8]: wsVersion },
       true,
       1,
       null,
     ],
     [
       'cutoff-only-negative-control',
-      { [original7]: '7.5.11', 'ws@>=8.0.0 <8.23.0': '8.23.0' },
+      { [original7]: '7.5.14', [wsSelector]: wsVersion },
       true,
       1,
       null,
@@ -321,14 +323,14 @@ try {
     ],
     [
       'generator-current-narrows-peer',
-      { 'ws@>=8.0.0 <8.23.0': '8.23.0' },
+      { [wsSelector]: wsVersion },
       true,
       0,
-      '8.23.0',
+      wsVersion,
     ],
     [
       'generator-restores-published-peer',
-      { 'ws@>=8.0.0 <8.23.0': '8.23.0', 'isomorphic-ws@5.0.0>ws:peer': '*' },
+      { [wsSelector]: wsVersion, 'isomorphic-ws@5.0.0>ws:peer': '*' },
       true,
       0,
       '*',
@@ -370,7 +372,7 @@ try {
       ['seven', { dependencies: { ws: '7.5.0' } }],
       ['eight', { dependencies: { ws: '8.22.0' } }],
       ['optional', { optionalDependencies: { ws: '8.22.0' } }],
-      ['real-peer-seven', { peerDependencies: { ws: '^7.5.11' } }],
+      ['real-peer-seven', { peerDependencies: { ws: '^7.5.14' } }],
     ]) {
       fs.mkdirSync(path.join(directory, local));
       write(`${local}/package.json`, {
@@ -444,7 +446,7 @@ try {
         );
       if (name === 'original-warning') {
         console.log(record.peerCheck.output);
-        assert.match(record.peerCheck.output, /7\.5\.11/);
+        assert.match(record.peerCheck.output, /7\.5\.14/);
         assert.match(record.peerCheck.output, /8\.21\.3/);
         assert.equal(record.rootWs, '8.21.3');
         assert(record.runtimeEdges.some(edge => edge.ws === '8.22.0'));
@@ -453,7 +455,7 @@ try {
           record.rootWs,
           name === 'runtime-only-dev-security-negative-control'
             ? '8.21.3'
-            : '8.23.0',
+            : wsVersion,
         );
         if (name === 'runtime-only-dev-security-negative-control')
           record.rejectedAlternative =
@@ -461,7 +463,7 @@ try {
         if (!name.startsWith('generator-'))
           assert(
             record.runtimeEdges.some(
-              edge => edge.name.includes('probe-seven') && edge.ws === '7.5.11',
+              edge => edge.name.includes('probe-seven') && edge.ws === '7.5.14',
             ),
           );
         assert(
@@ -469,7 +471,7 @@ try {
             edge =>
               edge.name.includes('probe-optional') &&
               edge.group === 'optionalDependencies' &&
-              edge.ws === '8.23.0',
+              edge.ws === wsVersion,
           ),
         );
         assert(
@@ -480,10 +482,10 @@ try {
                 edge.ws ===
                 (edge.name.startsWith('isomorphic-ws@')
                   ? record.rootWs
-                  : '8.23.0'),
+                  : wsVersion),
             ),
         );
-        if (record.rootWs === '8.23.0')
+        if (record.rootWs === wsVersion)
           record.runtime = JSON.parse(
             run(
               process.execPath,

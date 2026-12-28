@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import dns from 'node:dns';
 import { get } from 'node:http';
-import axios from 'axios';
 import path, { join } from 'path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
@@ -185,10 +184,10 @@ describe('Traditional SSR', () => {
   });
 
   test('x-render-cache http header', async () => {
-    const response = await axios.get(`http://localhost:${appPort}`);
-
-    const { headers } = response;
-    expect(Boolean(headers['x-render-cache'])).toBeTruthy();
+    const response = await fetch(`http://localhost:${appPort}`);
+    await response.text();
+    expect(response.ok).toBe(true);
+    expect(response.headers.get('x-render-cache')).toBeTruthy();
   });
 
   test('no ssr cache', async () => {

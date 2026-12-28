@@ -42,11 +42,17 @@ test('prebundle distinguishes native CommonJS paths from separate ESM entries', 
     const [task] = await parseTasks(name);
     assert.equal(task.depEsmEntry, '', name);
   }
-  const [dual] = await parseTasks('glob');
-  assert.notEqual(dual.depEsmEntry, dual.depEntry);
-  assert.ok(existsSync(dual.depEsmEntry));
-  const [esm] = await parseTasks('execa');
-  assert.equal(esm.depEsmEntry, esm.depEntry);
+  // js-yaml has split exports; glob's module-sync and execa use shared ESM.
+  for (const name of ['js-yaml', 'glob', 'execa']) {
+    const [task] = await parseTasks(name);
+    assert.equal(task.depEntry, require.resolve(name), name);
+    assert.equal(
+      task.depEsmEntry,
+      fileURLToPath(import.meta.resolve(name)),
+      name,
+    );
+    assert.ok(existsSync(task.depEsmEntry), name);
+  }
 });
 
 test('prebundle selects one dependency and rejects unsupported CLI arguments', () => {
@@ -157,8 +163,6 @@ test('packed utils contains generated bundles and works without workspace source
           assert.equal(new commander.Command().name('packed').name(), 'packed');
           const semver = await load('@modern-js/utils/semver');
           assert.equal((semver.default ?? semver).satisfies('26.12.0', '>=26'), true);
-          const ansi = await load('@modern-js/utils/strip-ansi');
-          assert.equal(ansi.default('\\u001b[31mpacked\\u001b[39m'), 'packed');
           const lodash = await load('@modern-js/utils/lodash');
           assert.deepEqual(lodash.map([{ value: 1 }], item => item.value), [1]);
           const utils = await load('@modern-js/utils');

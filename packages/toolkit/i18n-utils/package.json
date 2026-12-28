@@ -60,7 +60,7 @@
   },
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
-    "@rslib/core": "1.1.3",
+    "@rslib/core": "1.1.4",
     "@scripts/rstest-config": "workspace:*",
     "@types/node": "^26.6.12"
   },

@@ -43,7 +43,7 @@ export const TASKS: TaskConfig[] = [
         name: 'import-lazy',
         afterBundle(task) {
           // import-lazy drops `new.target`, so a subclass of a lazy export
-          // (`class Derived extends Signale`) loses its prototype. Forward it.
+          // loses its prototype. Forward it.
           const entry = join(task.distPath, 'index.js');
           const source = readFileSync(entry, 'utf8');
           const construct =
@@ -107,7 +107,6 @@ export const TASKS: TaskConfig[] = [
       },
       'js-yaml',
       'mime-types',
-      'strip-ansi',
       'gzip-size',
       {
         name: 'json5',
@@ -118,15 +117,10 @@ export const TASKS: TaskConfig[] = [
       // some dependencies
       'glob',
       'chalk',
-      {
-        name: 'signale',
-        packageJsonField: ['options'],
-      },
       'execa',
       'fs-extra',
       'browserslist',
       'chokidar',
-      'ora',
       'inquirer',
       {
         name: 'tsconfig-paths',

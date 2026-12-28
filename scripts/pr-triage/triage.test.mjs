@@ -29,7 +29,7 @@ describe('先按路径和清单定档', () => {
   it('控制文件只在规定位置生效', () => {
     for (const p of [
       '.github/workflows/build.yml',
-      '.github/renovate.json5',
+      '.github/renovate.json',
       'scripts/foo/config.json',
       '.release/plan',
       'tsconfig.foo.json',

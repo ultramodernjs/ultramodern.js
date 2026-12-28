@@ -18,7 +18,6 @@
   "devDependencies": {
     "@modern-js/app-tools": "workspace:*",
     "@rsdoctor/rspack-plugin": "^1.6.5",
-    "@types/jest": "^30.0.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

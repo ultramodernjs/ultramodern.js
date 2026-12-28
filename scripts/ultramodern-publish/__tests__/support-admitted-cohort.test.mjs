@@ -5,7 +5,10 @@ import semver from 'semver';
 import createManifest from '../../../packages/toolkit/ultramodern-create/package.json' with {
   type: 'json',
 };
-import { RSLIB_CORE_VERSION } from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
+import {
+  NATIVE_REGISTRY_RELEASES,
+  RSLIB_CORE_VERSION,
+} from '../../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
 import { packFiles } from '../../ultramodern-artifacts/reconstruct.mjs';
 import {
   admittedDescriptor,
@@ -18,6 +21,34 @@ import { assertReleaseSupportOwners } from '../lib/support-release-admission.mjs
 const dts = 'rsbuild-plugin-dts';
 const shippedVersion = admittedDescriptor.packages[dts].version;
 const foreignVersion = semver.inc(shippedVersion, 'patch');
+
+test('only exact native registry releases leave the shipped support cohort', () => {
+  for (const [name, version] of Object.entries(NATIVE_REGISTRY_RELEASES)) {
+    const owner = {
+      name: '@modern-js/native-owner',
+      devDependencies: { [name]: version },
+      peerDependencies: { [name]: version },
+    };
+    assert.equal(assertReleaseSupportOwners([owner]), undefined);
+    const shipped = admittedDescriptor.packages[name];
+    assert(Object.isFrozen(shipped));
+    assert.notEqual(shipped.version, version);
+    for (const request of [
+      '99.0.0',
+      `^${version}`,
+      `npm:${name}@${version}`,
+      shipped.request,
+    ]) {
+      assert.throws(
+        () =>
+          assertReleaseSupportOwners([
+            { ...owner, peerDependencies: { [name]: request } },
+          ]),
+        /support descriptor required/,
+      );
+    }
+  }
+});
 
 test('the actual release source cohort admits its shipped owners before package preparation', () => {
   const { packages } = collectModernPackages({

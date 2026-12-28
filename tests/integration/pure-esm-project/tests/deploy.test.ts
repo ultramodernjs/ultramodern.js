@@ -1,4 +1,4 @@
-import { execa, fs as fse } from '@modern-js/utils';
+import { fs as fse } from '@modern-js/utils';
 import path from 'path';
 import {
   createIsolatedTestApp,
@@ -6,6 +6,7 @@ import {
   killApp,
   modernBuild,
   runContinuousTask,
+  runModernCommand,
 } from '../../../utils/modernTestUtils';
 
 const sourceAppDir = path.resolve(__dirname, '../');
@@ -51,13 +52,14 @@ describe('deploy', () => {
     });
     appDir = isolatedApp.appDir;
 
-    await modernBuild(appDir, [], {
+    const build = await modernBuild(appDir, [], {
       env: {
         TEST_DIST: 'dist-deploy',
         TEST_BUNDLE_SERVER: 'false',
       },
       requiredWorkspacePackages,
     });
+    expect(build.code, build.stderr || build.stdout).toBe(0);
   });
 
   afterAll(async () => {
@@ -66,16 +68,16 @@ describe('deploy', () => {
   });
 
   test('support server when deploy target is node', async () => {
-    await execa('npx modern deploy --skip-build', {
-      shell: true,
+    const result = await runModernCommand(['deploy', '--skip-build'], {
       cwd: appDir,
-      stdio: 'inherit',
+      requiredWorkspacePackages,
       env: {
-        ...process.env,
+        NODE_ENV: 'production',
         TEST_DIST: 'dist-deploy',
         MODERNJS_DEPLOY: 'node',
       },
     });
+    expect(result.code, result.stderr || result.stdout).toBe(0);
     const outputDirectory = path.join(appDir, '.output');
     const staticDirectory = path.join(outputDirectory, 'static');
     const htmlDirectory = path.join(outputDirectory, 'html');

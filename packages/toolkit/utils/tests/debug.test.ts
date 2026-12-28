@@ -1,4 +1,5 @@
-import { createDebugger, debug, stripAnsi } from '../src';
+import { stripVTControlCharacters } from 'node:util';
+import { createDebugger, debug } from '../src';
 
 describe('debug utility', () => {
   test('should return file path', () => {
@@ -10,7 +11,9 @@ describe('debug utility', () => {
 
     debug.log = (...args) => {
       // XXX: args[0] 的内容有时候是 '  \x1B[38;5;167;1mmodern-js:test2 \x1B[0m22222' 这种格式
-      expect(stripAnsi(args[0])).toContain('modern-js:test2 22222');
+      expect(stripVTControlCharacters(args[0])).toContain(
+        'modern-js:test2 22222',
+      );
     };
 
     debug1('11111');

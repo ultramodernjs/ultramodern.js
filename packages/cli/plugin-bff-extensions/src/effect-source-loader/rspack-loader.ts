@@ -33,7 +33,7 @@ export default async function loader(
       const { transformSync } = await import(
         /* webpackIgnore: true */ '@swc-next/core'
       );
-      const { code, diagnostics } = transformSync(source, {
+      const { code } = transformSync(source, {
         filename: this.resourcePath,
         sourceMap: false,
         parser: {
@@ -46,12 +46,6 @@ export default async function loader(
           jsx: { runtime: 'classic' },
         },
       });
-      const errors = diagnostics.filter(({ severity }) => severity === 'error');
-      if (errors.length > 0) {
-        throw new Error(
-          `${this.resourcePath}: ${errors.map(({ message }) => message).join('\n')}`,
-        );
-      }
       callback(
         undefined,
         await bundleEffectWorkerRuntimeSource(code, this.resourcePath, this),

@@ -133,7 +133,7 @@ try {
   const fixture = path.join(artifacts, 'fixture');
   fs.mkdirSync(fixture, { recursive: true });
   const manifest = {
-    packageManager: 'pnpm@12.30.1',
+    packageManager: 'pnpm@12.31.0',
     private: true,
     type: 'module',
     dependencies,

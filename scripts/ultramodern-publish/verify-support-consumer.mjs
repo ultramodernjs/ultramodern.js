@@ -10,7 +10,8 @@ import { readBytes } from '../ultramodern-artifacts/transport.mjs';
 import {
   githubReader,
   inspectSupportTarball,
-  nativeTelemetry,
+  isNativeRegistryRequest,
+  nativeRegistryVersion,
   supportProtocol as protocol,
 } from '../ultramodern-support-artifacts/admitted-cohort.mjs';
 import { isDirectRun } from './lib/direct-run.mjs';
@@ -27,7 +28,7 @@ const has = (manifest, block, name) =>
 const supportEdges = manifest =>
   names.filter(
     name =>
-      !nativeTelemetry(manifest, name) &&
+      !isNativeRegistryRequest(manifest, name) &&
       [...directBlocks, 'peerDependencies', 'peerDependenciesMeta'].some(
         block => has(manifest, block, name),
       ),
@@ -423,7 +424,7 @@ export async function verifySupportConsumer({
   );
   const direct = names.filter(
     name =>
-      !nativeTelemetry(consumer.manifest, name) &&
+      !isNativeRegistryRequest(consumer.manifest, name) &&
       directBlocks.some(block => has(consumer.manifest, block, name)),
   );
   const selected = selectedPackages === undefined ? direct : selectedPackages;
@@ -470,6 +471,46 @@ export async function verifySupportConsumer({
       resolvePackage(consumer, name, name, catalogs, policy),
     ]),
   );
+  // Only an installed upstream peer can use a range. Importers and published
+  // framework owners must declare the native release exactly in every block.
+  function nativePeer(owner, name) {
+    const version = nativeRegistryVersion(name);
+    const range = owner.manifest.peerDependencies?.[name];
+    return (
+      version &&
+      !selectedRoots.has(name) &&
+      !memberRoots.has(owner.directory) &&
+      !frameworkOwner(owner.manifest) &&
+      !commitsDescriptor(owner.manifest) &&
+      !has(owner.manifest, 'dependencies', name) &&
+      !has(owner.manifest, 'optionalDependencies', name) &&
+      typeof range === 'string' &&
+      semver.satisfies(version, range) &&
+      installedManifest(owner, name)
+    );
+  }
+  function enqueueDependency(owner, name, pending) {
+    const native =
+      isNativeRegistryRequest(owner.manifest, name) || nativePeer(owner, name);
+    if (names.includes(name) && !native) return;
+    const resolved = resolveDependency(
+      owner,
+      name,
+      catalogs,
+      policy,
+      peerChecks,
+    );
+    if (!resolved) return;
+    if (native || names.includes(resolved.manifest.name))
+      assert(
+        native &&
+          resolved.manifest.name === name &&
+          resolved.manifest.version === nativeRegistryVersion(name),
+        `${name}: private support correction alias is forbidden`,
+      );
+    graphEdges.push({ owner, name, resolved });
+    pending.push(resolved);
+  }
   while (queue.length) {
     signal?.throwIfAborted();
     const owner = queue.shift();
@@ -491,9 +532,10 @@ export async function verifySupportConsumer({
     const edges = supportEdges(owner.manifest).filter(
       name =>
         strictOwner ||
-        ['dependencies', 'optionalDependencies', 'peerDependencies'].some(
-          block => has(owner.manifest, block, name),
-        ),
+        (!nativePeer(owner, name) &&
+          ['dependencies', 'optionalDependencies', 'peerDependencies'].some(
+            block => has(owner.manifest, block, name),
+          )),
     );
     if (commitsDescriptor(owner.manifest) || (strictOwner && edges.length)) {
       assert.deepEqual(
@@ -622,27 +664,7 @@ export async function verifySupportConsumer({
     for (const name of new Set(
       blocks.flatMap(block => Object.keys(owner.manifest[block] ?? {})),
     )) {
-      if (names.includes(name) && !nativeTelemetry(owner.manifest, name))
-        continue;
-      const resolved = resolveDependency(
-        owner,
-        name,
-        catalogs,
-        policy,
-        peerChecks,
-      );
-      if (resolved) {
-        assert(
-          !names.includes(resolved.manifest.name) ||
-            (nativeTelemetry(owner.manifest, name) &&
-              resolved.manifest.name === name &&
-              resolved.manifest.version ===
-                effectiveRequest(owner, name, catalogs, policy)),
-          `${name}: private support correction alias is forbidden`,
-        );
-        graphEdges.push({ owner, name, resolved });
-        queue.push(resolved);
-      }
+      enqueueDependency(owner, name, queue);
     }
   }
   // A plain peer range may be supplied under an npm alias, but only by an
@@ -718,26 +740,7 @@ export async function verifySupportConsumer({
       for (const name of new Set(
         blocks.flatMap(block => Object.keys(owner.manifest[block] ?? {})),
       )) {
-        if (names.includes(name) && !nativeTelemetry(owner.manifest, name))
-          continue;
-        const resolved = resolveDependency(
-          owner,
-          name,
-          catalogs,
-          policy,
-          peerChecks,
-        );
-        if (!resolved) continue;
-        assert(
-          !names.includes(resolved.manifest.name) ||
-            (nativeTelemetry(owner.manifest, name) &&
-              resolved.manifest.name === name &&
-              resolved.manifest.version ===
-                effectiveRequest(owner, name, catalogs, policy)),
-          `${name}: private support correction alias is forbidden`,
-        );
-        graphEdges.push({ owner, name, resolved });
-        contextQueue.push(resolved);
+        enqueueDependency(owner, name, contextQueue);
       }
     }
   }

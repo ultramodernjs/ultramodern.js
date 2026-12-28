@@ -92,7 +92,7 @@ async function main() {
   fs.writeFileSync(env.npm_config_globalconfig, '');
   assert.equal(
     execFileSync('pnpm', ['--version'], { env, encoding: 'utf8' }).trim(),
-    '12.30.1',
+    '12.31.0',
   );
   const response = await fetch(pin.request, {
     signal: AbortSignal.timeout(60000),
@@ -252,7 +252,7 @@ async function main() {
         name: `proof-${name}`,
         private: true,
         version: '1.0.0',
-        packageManager: 'pnpm@12.30.1',
+        packageManager: 'pnpm@12.31.0',
         dependencies,
       }),
     );

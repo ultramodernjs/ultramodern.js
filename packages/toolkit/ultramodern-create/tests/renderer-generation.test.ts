@@ -220,19 +220,19 @@ for (const renderer of renderers) {
       assert.deepEqual(readSupportArtifacts(rootManifest), support);
       assert.deepEqual(readSupportArtifacts(manifest), support);
       const supportPins = new Map(Object.entries(support.packages));
-      assert.equal(manifest.engines.node, '>=26.13.1');
+      assert.equal(manifest.engines.node, '>=26.15.1');
       if (renderer === 'solid') {
         // Stable Solid installs from the registry; support carries no Solid.
         assert.equal(supportPins.has('solid-js'), false);
         for (const name of ['solid-js', '@solidjs/web', '@solidjs/signals'])
-          assert.equal(manifest.dependencies[name], '2.0.5');
-        assert.equal(manifest.devDependencies['@solidjs/compiler'], '2.0.4');
+          assert.equal(manifest.dependencies[name], '2.0.6');
+        assert.equal(manifest.devDependencies['@solidjs/compiler'], '2.0.5');
         assert.equal(rootManifest.devDependencies['solid-js'], undefined);
       }
       if (renderer === 'octane') {
         assert.equal(manifest.dependencies['@tsrx/oxc'], '0.24.0');
-        assert.equal(manifest.dependencies.seroval, '1.9.4');
-        assert.equal(manifest.dependencies['seroval-plugins'], '1.9.1');
+        assert.equal(manifest.dependencies.seroval, '1.9.11');
+        assert.equal(manifest.dependencies['seroval-plugins'], '1.9.4');
       }
       if (renderer !== 'react') {
         const [filter, packages, operation, script] =
@@ -521,7 +521,7 @@ declare const ULTRAMODERN_SITE_URL: string;
               assert.equal(
                 packageManifest[group][name],
                 name === '@effect/opentelemetry'
-                  ? '4.2.1'
+                  ? '4.2.2'
                   : supportPins.get(name)?.request,
               );
               continue;

@@ -36,10 +36,10 @@ jobs:
           cache_save: false
           install: true
 
-      - name: Setup Node.js 26.13.1
+      - name: Setup Node.js 26.15.1
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
 
       - name: Resolve pnpm store path
         id: pnpm-store
@@ -95,10 +95,10 @@ jobs:
           cache_save: false
           install: true
 
-      - name: Setup Node.js 26.13.1
+      - name: Setup Node.js 26.15.1
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
 
       - name: Resolve pnpm store path
         id: pnpm-store
@@ -165,10 +165,10 @@ jobs:
           cache_save: false
           install: true
 
-      - name: Setup Node.js 26.13.1
+      - name: Setup Node.js 26.15.1
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
 
       - name: Resolve pnpm store path
         id: pnpm-store

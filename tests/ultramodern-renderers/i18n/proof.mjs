@@ -233,9 +233,9 @@ async function createApp(renderer) {
         i18next: '26.4.6',
         ...(renderer === 'solid'
           ? {
-              'solid-js': '2.0.5',
-              '@solidjs/web': '2.0.5',
-              '@solidjs/signals': '2.0.5',
+              'solid-js': '2.0.6',
+              '@solidjs/web': '2.0.6',
+              '@solidjs/signals': '2.0.6',
             }
           : {
               octane: 'maintained',

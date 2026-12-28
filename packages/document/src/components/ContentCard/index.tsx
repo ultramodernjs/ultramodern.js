@@ -1,5 +1,4 @@
 import { withBase } from '@rspress/core/runtime';
-import cl from 'classnames';
 import type React from 'react';
 import styles from './index.module.scss';
 
@@ -14,7 +13,7 @@ const ContentCard: React.FC<ContentCardProps> = ({ title, desc, href }) => (
     href={withBase(href)}
     target="_blank"
     style={{ textDecoration: 'none' }}
-    className={cl(styles.card)}
+    className={styles.card}
   >
     <span className={styles.title}>{title}</span>
     <span className={styles.desc}>{desc}</span>

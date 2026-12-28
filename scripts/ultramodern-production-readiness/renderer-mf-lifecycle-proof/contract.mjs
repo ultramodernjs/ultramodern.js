@@ -98,7 +98,7 @@ export function consumerInputs(release) {
   for (const name of [
     '@module-federation/modern-js-v3',
     '@effect/tsgo',
-    '@typescript/native',
+    'typescript',
   ]) {
     const declared = release.createPackage.packageJson.dependencies[name];
     assert(

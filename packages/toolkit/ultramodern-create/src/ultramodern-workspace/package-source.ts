@@ -12,7 +12,7 @@ import type {
   ResolvedPackageSource,
   UltramodernWorkspaceOptions,
 } from './types';
-import { EFFECT_VERSION } from './versions';
+import { nativeRegistryVersion } from './versions';
 
 // Stable Solid is a raw registry dependency; support v4 carries no Solid archive.
 const supportVersions = {
@@ -271,36 +271,33 @@ export function selectSupportRequests(
   dependencies: Record<string, string>,
   support: SupportArtifacts | undefined,
 ): Record<string, string> {
-  if (!support) {
-    for (const name of Object.keys(supportVersions))
+  const selected = { ...dependencies };
+  for (const [name, request] of Object.entries(dependencies)) {
+    if (!Object.hasOwn(supportVersions, name)) continue;
+    const version = nativeRegistryVersion(name);
+    if (version) {
+      assert.equal(
+        request,
+        version,
+        `${name}: expected native release ${version}`,
+      );
+      continue;
+    }
+    if (!support) {
       assert(
-        !dependencies[name]?.startsWith(
-          'https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-',
-        ),
+        !request.startsWith(`${releaseBase}support-artifacts-`),
         `${name}: corrected input requires support descriptor`,
       );
-    return dependencies;
+      continue;
+    }
+    const pin = support.packages[name as keyof typeof supportVersions];
+    assert(
+      request === pin.version || request === pin.request,
+      `${name}: direct input ${request} differs from support descriptor`,
+    );
+    selected[name] = pin.request;
   }
-  return Object.fromEntries(
-    Object.entries(dependencies).map(([name, request]) => {
-      // v4 authenticates a historical SDK 3 backport. Upstream now targets SDK 3.
-      if (name === '@effect/opentelemetry') {
-        assert.equal(
-          request,
-          EFFECT_VERSION,
-          'Expected native Effect telemetry',
-        );
-        return [name, request];
-      }
-      if (!Object.hasOwn(supportVersions, name)) return [name, request];
-      const pin = support.packages[name as keyof typeof supportVersions];
-      assert(
-        request === pin.version || request === pin.request,
-        `${name}: direct input ${request} differs from support descriptor`,
-      );
-      return [name, pin.request];
-    }),
-  );
+  return selected;
 }
 
 /**

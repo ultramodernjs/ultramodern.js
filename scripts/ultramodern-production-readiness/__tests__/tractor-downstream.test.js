@@ -14,17 +14,15 @@ const createManifest = require('../../../packages/toolkit/ultramodern-create/pac
 const shippedSupport = createManifest.ultramodern.supportArtifacts;
 const telemetrySupport = shippedSupport.packages['@effect/opentelemetry'];
 const producerEffectDependencies = {
-  effect: '4.2.1',
-  '@effect/opentelemetry': '4.2.1',
+  effect: '4.2.2',
+  '@effect/opentelemetry': '4.2.2',
   '@effect/tsgo': '0.69.0',
 };
 const producerMetadataDependencies = {
   typescript: '7.1.2',
-  '@typescript/native': 'npm:typescript@7.1.2',
 };
 const baselineMetadataDependencies = {
   typescript: '7.0.2',
-  '@typescript/native': 'npm:typescript@7.0.2',
 };
 const producerReactDependencies = {
   react: '19.3.0',
@@ -298,12 +296,12 @@ test('cohort staging projects packed tooling hosts per importer, including optio
     'fixture-headless': {},
     'fixture-tests': {
       peerDependencies: {
-        '@rstest/core': support.packages['@rstest/core'].version,
+        '@rstest/core': '1.0.0',
       },
     },
     'fixture-unbundled': {
       peerDependencies: {
-        'ioredis-mock': support.packages['ioredis-mock'].version,
+        'ioredis-mock': '9.0.0',
       },
     },
   };
@@ -370,6 +368,9 @@ test('cohort staging projects packed tooling hosts per importer, including optio
     'apps/headless/package.json': {
       devDependencies: {
         '@modern-js/fixture-headless': 'catalog:ultramodern',
+        '@rstest/core': support.packages['@rstest/core'].request,
+        'ioredis-mock': support.packages['ioredis-mock'].version,
+        '@types/ioredis-mock': support.packages['@types/ioredis-mock'].request,
       },
     },
     'packages/shared-library/package.json': {
@@ -499,7 +500,11 @@ test('cohort staging projects packed tooling hosts per importer, including optio
     'package.json': ['rsbuild-plugin-dts'],
     'apps/shell-super-app/package.json': ['rsbuild-plugin-dts'],
     'apps/ui-only/package.json': ['rsbuild-plugin-dts'],
-    'apps/headless/package.json': [],
+    'apps/headless/package.json': [
+      '@rstest/core',
+      '@types/ioredis-mock',
+      'ioredis-mock',
+    ],
     'packages/shared-library/package.json': ['rsbuild-plugin-dts'],
     'apps/solid-runtime/package.json': ['rsbuild-plugin-dts'],
   };
@@ -519,6 +524,13 @@ test('cohort staging projects packed tooling hosts per importer, including optio
       names,
       relative,
     );
+    if (relative === 'apps/headless/package.json') {
+      assert.equal(manifest.devDependencies['@rstest/core'], '1.0.0');
+      assert.equal(manifest.devDependencies['ioredis-mock'], '9.0.0');
+      assert.equal(manifest.devDependencies['@types/ioredis-mock'], '8.2.9');
+      assert.equal(manifest.ultramodern?.supportArtifacts, undefined);
+      continue;
+    }
     for (const name of names) {
       assert.equal(
         manifest.devDependencies[name],
@@ -986,8 +998,7 @@ test('cohort staging matches the supplied authenticated packed generator for eve
     'package.json': {
       devDependencies: {
         '@modern-js/ultramodern-create': 'catalog:ultramodern',
-        '@typescript/native':
-          baselineMetadataDependencies['@typescript/native'],
+        ...baselineMetadataDependencies,
       },
     },
     'apps/shell-super-app/package.json': {
@@ -1006,7 +1017,7 @@ test('cohort staging matches the supplied authenticated packed generator for eve
         '@modern-js/bff-effect': 'catalog:ultramodern',
         '@modern-js/runtime-extensions': 'catalog:ultramodern',
         '@modern-js/plugin-bff': 'catalog:ultramodern',
-        '@effect/opentelemetry': '4.2.1',
+        '@effect/opentelemetry': '4.2.2',
       },
     },
   };
@@ -1029,7 +1040,7 @@ test('cohort staging matches the supplied authenticated packed generator for eve
   const options = toolingProducerOptions();
   options.producerEffectDependencies = {
     ...pins.bffEffectDependencies,
-    '@effect/opentelemetry': '4.2.1',
+    '@effect/opentelemetry': '4.2.2',
     '@effect/tsgo': pins.appDevDependencies['@effect/tsgo'],
   };
   options.producerReactDependencies = {
@@ -2192,9 +2203,10 @@ test('cohort staging rejects missing, ranged or mismatched packed metadata pins 
   const file = path.join(root, 'package.json');
   const before = fs.readFileSync(file, 'utf8');
   for (const invalid of [
-    { '@typescript/native': undefined },
+    { '@typescript/native': 'npm:typescript@7.1.2' },
+    { typescript: '7.0.2' },
     { typescript: undefined },
-    { typescript: '^7.1.2', '@typescript/native': 'npm:typescript@^7.1.2' },
+    { typescript: '^7.1.2' },
     { '@typescript/native': 'npm:typescript@7.0.2' },
     { '@typescript/native': 'npm:other@7.1.2' },
   ]) {
@@ -2205,7 +2217,7 @@ test('cohort staging rejects missing, ranged or mismatched packed metadata pins 
     assert.throws(
       () =>
         prepareTractorCohortInstallation(root, next, toolingProducerOptions()),
-      /matching @typescript\/native alias/u,
+      /without an @typescript\/native alias/u,
     );
     assert.equal(fs.readFileSync(file, 'utf8'), before);
   }
@@ -2256,7 +2268,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       ].map(name => [
         name,
         name === '@effect/opentelemetry'
-          ? '4.2.1'
+          ? '4.2.2'
           : supportArtifacts.packages[name].request,
       ]),
     );
@@ -2354,6 +2366,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       fs.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'),
     );
     Object.assign(baselinePolicy.catalog, {
+      '@typescript/native': 'npm:typescript@7.0.2',
       effect: '4.0.0-rc.117',
       '@effect/opentelemetry': '4.0.0-rc.117',
       '@effect/tsgo': '0.41.0',
@@ -2507,7 +2520,6 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       {
         '@effect/tsgo': '0.69.0',
         tsrs: 'catalog:',
-        '@typescript/native': 'catalog:renderer',
         typescript: 'catalog:',
         '@types/react': '19.3.0',
         '@types/react-dom': '19.3.0',

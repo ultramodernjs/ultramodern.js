@@ -4,7 +4,7 @@ export const octaneProfile: RendererBuildProfile<'octane'> = {
   renderer: 'octane',
   status: 'preview',
   protocolVersion: 1,
-  minimumNode: '26.13.1',
+  minimumNode: '26.15.1',
   hmr: {
     editedBoundary: 'may-reset',
     unaffectedComponents: 'preserved',
@@ -36,8 +36,8 @@ export const octaneProfile: RendererBuildProfile<'octane'> = {
     '@tanstack/router-core':
       'https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz',
     '@modern-js/renderer-octane': '3.8.3',
-    seroval: '1.9.4',
-    'seroval-plugins': '1.9.1',
+    seroval: '1.9.11',
+    'seroval-plugins': '1.9.4',
   },
   capabilities: {
     worker: true,

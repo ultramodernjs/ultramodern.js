@@ -123,7 +123,7 @@ export function writeConsumer({ directory, reactBytes, coreBytes, store }) {
     JSON.stringify({
       private: true,
       type: 'module',
-      packageManager: 'pnpm@12.30.1',
+      packageManager: 'pnpm@12.31.0',
       dependencies: {
         '@tanstack/react-router': 'file:./react.tgz',
         '@tanstack/router-core': 'file:./core.tgz',
@@ -154,7 +154,7 @@ export async function main() {
       args,
       { cwd, env, stdio: 'pipe', ...options },
     );
-  assert.equal(run('pnpm', ['--version'], work).toString().trim(), '12.30.1');
+  assert.equal(run('pnpm', ['--version'], work).toString().trim(), '12.31.0');
   const prepared = await prepare({ work, run });
   const directory = path.join(work, 'ordinary');
   writeConsumer({

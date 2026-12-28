@@ -1,4 +1,3 @@
-import type { MaybeAsync } from 'farrow-pipeline';
 import {
   type FieldDescriptors,
   NonStrict,
@@ -25,7 +24,7 @@ import {
 import type { TypeOfRouterRequestField } from './types';
 
 export type NormalHandler = (...args: any[]) => any;
-export type Handler<I, O> = (input: I) => MaybeAsync<O>;
+export type Handler<I, O> = (input: I) => O | Promise<O>;
 
 export type Schema<Req extends RequestSchema, Res extends SchemaCtorInput> = {
   request: Req;

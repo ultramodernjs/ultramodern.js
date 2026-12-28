@@ -17,20 +17,14 @@
     "@modern-js/plugin-bff-extensions": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/server-runtime": "workspace:*",
-    "axios": "^1.22.0",
     "bff-api-app": "workspace:*",
-    "effect": "4.2.1",
-    "express": "^5.3.0",
+    "effect": "4.2.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tsconfig-paths": "4.2.0",
-    "zod": "^4.6.7"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/plugin-bff-build-extensions": "workspace:*",
-    "@types/express": "^5.0.6",
-    "@types/jest": "^30.0.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

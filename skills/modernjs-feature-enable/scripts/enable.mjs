@@ -489,16 +489,16 @@ function enableStyledComponents(dir) {
       pluginName: 'styledComponentsPlugin',
     });
   }
-  // peer styled-components（^5.3.1，插件 peerDependencies）：不论插件是否已在，缺则补（addDep 幂等）
-  addDep(dir, 'styled-components', '^5.3.1', false);
+  // peer styled-components（^6.7.0，插件 peerDependencies）：不论插件是否已在，缺则补（addDep 幂等）
+  addDep(dir, 'styled-components', '^6.7.0', false);
 }
 
 // Tailwind CSS：v3 不再是 @modern-js 插件，走 Rsbuild 现行口径（guides/basic-features/css/tailwindcss.mdx）。
 // 默认按 Tailwind v3 落地；v4 为可选分支（report 注明）。各步骤幂等、已有文件不覆盖。
 function enableTailwind(dir) {
   addDep(dir, 'tailwindcss', '^3.4.17');
-  addDep(dir, 'postcss', '^8.4.47');
-  addDep(dir, 'autoprefixer', '^10.4.20');
+  addDep(dir, 'postcss', '^8.5.35');
+  addDep(dir, 'autoprefixer', '^10.7.1');
   const twConfig = [
     'tailwind.config.ts',
     'tailwind.config.js',

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import type * as ts from '@typescript/native/ast';
-import type { API, Snapshot } from '@typescript/native/sync';
+import type * as ts from 'typescript/ast';
+import type { API, Snapshot } from 'typescript/sync';
 import { hasNativeAppGeneration } from '../renderer-generations';
 import {
   getRendererGenerationProfile,
@@ -31,11 +31,11 @@ export function assertCompilerArchitecture(
   // from its package root; npm invocation environment and repository paths cannot
   // silently substitute another compiler.
   const workspaceRequire = createRequire(path.join(root, 'package.json'));
-  let typescript!: typeof import('@typescript/native/ast');
-  let typescriptApi: typeof import('@typescript/native/sync') | undefined;
+  let typescript!: typeof import('typescript/ast');
+  let typescriptApi: typeof import('typescript/sync') | undefined;
   try {
-    typescript = workspaceRequire('@typescript/native/ast');
-    typescriptApi = workspaceRequire('@typescript/native/sync');
+    typescript = workspaceRequire('typescript/ast');
+    typescriptApi = workspaceRequire('typescript/sync');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND')
       throw error;
@@ -532,8 +532,7 @@ export function assertCompilerArchitecture(
       if (compilerSnapshot === undefined) {
         const packageJson = readJson('package.json');
         assert(
-          typeof packageJson.devDependencies?.['@typescript/native'] ===
-            'string',
+          typeof packageJson.devDependencies?.typescript === 'string',
           'Generated workspaces must declare the native TypeScript compiler used by architecture evidence',
         );
         assert(

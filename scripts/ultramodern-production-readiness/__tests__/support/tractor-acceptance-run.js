@@ -243,8 +243,8 @@ async function runTractorAcceptanceFixture({
       fs.mkdirSync(generated, { recursive: true });
       writeJson(path.join(generated, 'package.json'), {
         devDependencies: {
-          effect: '4.2.1',
-          '@effect/opentelemetry': '4.2.1',
+          effect: '4.2.2',
+          '@effect/opentelemetry': '4.2.2',
           '@effect/tsgo': packedManifest.dependencies['@effect/tsgo'],
           'rsbuild-plugin-dts':
             descriptor.packages['rsbuild-plugin-dts'].request,

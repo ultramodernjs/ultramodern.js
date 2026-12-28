@@ -62,11 +62,9 @@
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
     "@modern-js/types": "workspace:*",
-    "@rslib/core": "1.1.3",
+    "@rslib/core": "1.1.4",
     "@scripts/rstest-config": "workspace:*",
-    "@types/merge-deep": "^3.0.3",
-    "@types/node": "^26.6.12",
-    "lint-staged": "~17.7.0"
+    "@types/node": "^26.6.12"
   },
   "sideEffects": [],
   "engines": {

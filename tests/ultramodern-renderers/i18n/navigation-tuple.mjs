@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-const solidVersion = '2.0.5';
+const solidVersion = '2.0.6';
 
 /** Resolve through each real package owner, including pnpm's nested graph. */
 export function installedPackage(ownerRoot, request) {
@@ -113,7 +113,7 @@ export function assertInstalledNavigationTuple({
   }
   native['@solidjs/compiler'] = check(appRoot, '@solidjs/compiler', {
     name: '@solidjs/compiler',
-    version: '2.0.4',
+    version: '2.0.5',
   });
   const webSolid = check(native['@solidjs/web'].directory, 'solid-js', {
     name: 'solid-js',
@@ -136,11 +136,11 @@ export function assertInstalledNavigationTuple({
   for (const name of ['seroval', 'seroval-plugins']) {
     const fromSolid = check(native['solid-js'].directory, name, {
       name,
-      version: name === 'seroval' ? '1.9.4' : '1.9.1',
+      version: name === 'seroval' ? '1.9.11' : '1.9.4',
     });
     const fromWeb = check(native['@solidjs/web'].directory, name, {
       name,
-      version: name === 'seroval' ? '1.9.4' : '1.9.1',
+      version: name === 'seroval' ? '1.9.11' : '1.9.4',
     });
     assert.equal(
       fromSolid.directory,
@@ -151,7 +151,7 @@ export function assertInstalledNavigationTuple({
   return {
     ...result,
     solid: solidVersion,
-    nativeSerializer: '1.9.4',
-    nativeSerializerPlugins: '1.9.1',
+    nativeSerializer: '1.9.11',
+    nativeSerializerPlugins: '1.9.4',
   };
 }

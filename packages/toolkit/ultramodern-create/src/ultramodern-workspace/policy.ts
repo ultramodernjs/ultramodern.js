@@ -16,7 +16,6 @@ import { isRecord } from './types';
 import {
   CLOUDFLARE_COMPATIBILITY_DATE,
   COMPILER_TRUST_EXCEPTIONS,
-  EFFECT_VERSION,
   NODE_VERSION,
   PNPM_VERSION,
   RSBUILD_VERSION,
@@ -258,15 +257,15 @@ export const ULTRAMODERN_WORKSPACE_POLICY = {
       '@rspack/core@>=2.3.2 <2.3.7': RSPACK_VERSION,
       '@rsbuild/core@>=2.3.2 <2.3.10': RSBUILD_VERSION,
       'sharp@>=0.35.0 <0.35.6': SHARP_VERSION,
-      'axios@>=1.0.0 <1.22.0': '1.22.0',
+      'axios@>=1.0.0 <1.23.0': '1.23.0',
       'brace-expansion@>=5.0.0 <5.1.2': '5.1.2',
       'tar@>=7.0.0 <7.5.24': '7.5.24',
-      'seroval@>=1.0.0 <1.9.4': '1.9.4',
-      'seroval-plugins@>=1.0.0 <1.9.1': '1.9.1',
+      'seroval@>=1.0.0 <1.9.11': '1.9.11',
+      'seroval-plugins@>=1.0.0 <1.9.4': '1.9.4',
       'qs@>=6.0.0 <6.17.1': '6.17.1',
       'smol-toml@>=1.0.0 <1.9.1': '1.9.1',
       'serialize-javascript@>=7.0.0 <7.1.5': '7.1.5',
-      'ws@>=8.0.0 <8.23.1': '8.23.1',
+      'ws@>=8.0.0 <8.23.4': '8.23.4',
       // Keep the published wildcard peer; security overrides still cover runtime edges.
       'isomorphic-ws@5.0.0>ws:peer': '*',
       'follow-redirects@>=1.0.0 <1.16.3': '1.16.3',
@@ -288,12 +287,6 @@ export const ULTRAMODERN_WORKSPACE_POLICY = {
     skills: { dirs: [] },
     verifyDepsBeforeRun: 'error',
     strictDepBuilds: true,
-    peerDependencyRules: {
-      allowedVersions: {
-        react: '>=19.0.0',
-        '@effect/vitest>effect': EFFECT_VERSION,
-      },
-    },
     allowBuilds: {
       '@parcel/watcher': true,
       '@swc/core': true,

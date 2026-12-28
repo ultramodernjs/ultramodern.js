@@ -78,7 +78,7 @@ export default defineConfig({
 ```
 
 Solid 2.0.0-rc.13 and Octane are Node previews for CSR, native streaming SSR,
-hydration and managed filesystem routes. Use Node 26.13.1 or newer. Author
+hydration and managed filesystem routes. Use Node 26.15.1 or newer. Author
 components with `solid-js` / `@solidjs/web` or `octane`, and import native router
 primitives from `@modern-js/renderer-solid/router` or
 `@modern-js/renderer-octane/router`. Generated entries own mounting and hydration.
@@ -138,25 +138,22 @@ Localized Cloudflare SSR workspaces redirect `/` on the server to the negotiated
 curl -I -H 'Accept-Language: cs-CZ,cs;q=0.9,en;q=0.1' https://<worker-host>/
 ```
 
-Generated strict Effect workspaces pin the compatible Effect cohort with pnpm
-overrides: `effect@4.2.1`, `@effect/opentelemetry@4.2.1`,
-and `@effect/vitest@4.2.1`. Do not add app-local direct Effect
-versions that disagree with those overrides. The strict 24-hour release-age
-gate applies to installed packages; this cohort carries no Effect age
-exemption, and override-only `@effect/vitest` is not an installed approval
-target.
+Generated strict Effect workspaces use pnpm overrides to pin `effect` and
+`@effect/opentelemetry` to `4.2.2`. Do not add conflicting versions as direct
+app dependencies. The 24-hour minimum release age applies to installed
+packages, including both Effect packages.
 
 ### Current generated dependency baseline
 
 | Surface | Pin |
 | --- | --- |
-| Effect runtime and test cohort | `effect`, `@effect/opentelemetry`, and `@effect/vitest`: `4.2.1` |
-| Effect compiler | `@effect/tsgo@0.78.0` with `tsrs@7.1.0-rc.3` |
-| Oxc and Ultracite | `oxlint@1.97.0`, `oxfmt@0.82.0`, `ultracite@8.3.2` |
+| Effect runtime and telemetry | `effect` and `@effect/opentelemetry`: `4.2.2` |
+| Effect compiler | `@effect/tsgo@0.80.0` with `tsrs@7.1.0` |
+| Oxc and Ultracite | `oxlint@1.99.0`, `oxfmt@0.84.0`, `ultracite@8.4.2` |
 | TanStack Router | `@tanstack/react-router@1.170.46`, `@tanstack/router-core@1.171.39`, `@tanstack/history@1.162.5` |
 | Module Federation | `bridge-react`, `manifest`, `modern-js-v3`, and `rspack`: `2.9.3`; `@module-federation/node@2.7.53` |
 | Tailwind CSS | `tailwindcss@4.3.5` |
-| Node and package tooling | Node `26.13.1`, `@types/node@^26.6.12`, pnpm `12.30.1` |
+| Node and package tooling | Node `26.15.1`, `@types/node@^26.6.12`, pnpm `12.31.0` |
 
 Generated workspaces default to Module Federation bridge-react's router-free
 base entry (`bridge.enableBridgeRouter: false`), with TanStack Router as the

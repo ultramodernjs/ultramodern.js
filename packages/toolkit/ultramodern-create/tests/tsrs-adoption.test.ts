@@ -51,11 +51,7 @@ test.each(['workspace', 'install'] as const)(
         assert.equal(dependencies.tsrs, TSRS_VERSION);
         assert.equal(dependencies['@effect/tsgo'], EFFECT_TSGO_VERSION);
         assert.equal(dependencies.typescript, TYPESCRIPT_VERSION);
-        // This alias still supplies the native AST API to tooling, not tsrs.
-        assert.equal(
-          dependencies['@typescript/native'],
-          'npm:typescript@7.1.2',
-        );
+        assert.equal(dependencies['@typescript/native'], undefined);
       }
       assert.equal(
         record(root.scripts).postinstall,

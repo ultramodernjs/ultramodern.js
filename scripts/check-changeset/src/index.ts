@@ -24,6 +24,7 @@ type NewChangeset = Changeset & {
 // it. Do NOT replace this with a wildcard, and do NOT drop it on a sync merge.
 const FORK_ALLOWED_MAJOR_CHANGESET_IDS = new Set([
   'adopt-stable-modern-cli-lifecycle',
+  'refresh-ultramodern-dependencies',
   'remove-bff-event-contracts',
   'remove-runtime-tanstack-router-alias',
   'remove-redundant-i18n-composition',

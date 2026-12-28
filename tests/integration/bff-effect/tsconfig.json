@@ -10,7 +10,7 @@
       "@api/*": ["./api/*"],
       "@shared/*": ["./shared/*"]
     },
-    "types": ["jest"]
+    "types": ["@rstest/core/globals"]
   },
   "include": ["src", "api", "shared", "server", "modern.config.ts"]
 }

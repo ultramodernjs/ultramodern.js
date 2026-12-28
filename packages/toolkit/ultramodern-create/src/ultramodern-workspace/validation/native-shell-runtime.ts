@@ -1,8 +1,8 @@
-import type * as ts from '@typescript/native/ast';
-import type { Checker } from '@typescript/native/sync';
+import type * as ts from 'typescript/ast';
+import type { Checker } from 'typescript/sync';
 
-type TypeScriptAst = typeof import('@typescript/native/ast');
-type TypeScriptApi = typeof import('@typescript/native/sync');
+type TypeScriptAst = typeof import('typescript/ast');
+type TypeScriptApi = typeof import('typescript/sync');
 
 export type ModernBuildTarget = 'browser' | 'node';
 

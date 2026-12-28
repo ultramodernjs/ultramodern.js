@@ -10,7 +10,6 @@ export default defineConfig({
   // Add setupFiles when you need global browser test setup, such as
   // custom matchers, mocks, or polyfills.
   // Docs: https://rstest.rs/config/
-  // setupFiles: ['./tests/rstest.setup.ts'],
   browser: {
     enabled: true,
     provider: 'playwright',

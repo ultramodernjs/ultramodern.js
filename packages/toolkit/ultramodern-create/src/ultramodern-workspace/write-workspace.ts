@@ -71,12 +71,7 @@ import type {
 } from './types';
 import { isForeignRendererPackage } from './validation/renderer';
 import { validateWorkspace } from './validation/workspace';
-import {
-  EFFECT_VERSION,
-  I18NEXT_VERSION,
-  NODE_VERSION,
-  PNPM_VERSION,
-} from './versions';
+import { I18NEXT_VERSION, NODE_VERSION, PNPM_VERSION } from './versions';
 import { writeGeneratedWorkspaceScripts } from './workspace-scripts';
 import { createWorkspaceValidationContract } from './workspace-validation-contract';
 import { writeApp } from './write-app';
@@ -278,7 +273,6 @@ async function generateUltramodernWorkspaceInPlace(
           : {}),
       }),
       compilerTrustExceptionsYaml: `trustPolicyExclude: ${JSON.stringify(ULTRAMODERN_WORKSPACE_POLICY.pnpm.trustPolicyExclude)}\n`,
-      effectVersion: EFFECT_VERSION,
       i18nextVersion: I18NEXT_VERSION,
       workspacePackageLinkingYaml: Object.entries(workspacePackageLinkingPolicy)
         .map(([key, value]) => `${key}: ${String(value)}\n`)

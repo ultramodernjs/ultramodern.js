@@ -52,11 +52,6 @@
       "import": "./dist/compiled/commander/index.mjs",
       "default": "./dist/compiled/commander/index.js"
     },
-    "./ora": {
-      "types": "./dist/compiled/ora/index.d.mts",
-      "import": "./dist/compiled/ora/index.mjs",
-      "default": "./dist/compiled/ora/index.js"
-    },
     "./glob": {
       "types": "./dist/compiled/glob/index.d.mts",
       "import": "./dist/compiled/glob/index.mjs",
@@ -97,11 +92,6 @@
     "./mime-types": {
       "types": "./dist/compiled/mime-types/index.d.ts",
       "default": "./dist/compiled/mime-types/index.js"
-    },
-    "./strip-ansi": {
-      "types": "./dist/compiled/strip-ansi/index.d.mts",
-      "import": "./dist/compiled/strip-ansi/index.mjs",
-      "default": "./dist/compiled/strip-ansi/index.js"
     },
     "./browserslist": {
       "types": "./dist/compiled/browserslist/index.d.ts",
@@ -173,9 +163,6 @@
       "mime-types": [
         "./dist/compiled/mime-types/index.d.ts"
       ],
-      "strip-ansi": [
-        "./dist/compiled/strip-ansi/index.d.mts"
-      ],
       "browserslist": [
         "./dist/compiled/browserslist/index.d.ts"
       ],
@@ -184,9 +171,6 @@
       ],
       "commander": [
         "./dist/compiled/commander/index.d.mts"
-      ],
-      "ora": [
-        "./dist/compiled/ora/index.d.mts"
       ],
       "route-component-files": [
         "./dist/types/cli/routeComponentFiles.d.ts"
@@ -244,7 +228,7 @@
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
     "@modern-js/types": "workspace:*",
-    "@rslib/core": "1.1.3",
+    "@rslib/core": "1.1.4",
     "@scripts/rstest-config": "workspace:*",
     "@types/node": "^26.6.12",
     "happy-dom": "^21.0.4",

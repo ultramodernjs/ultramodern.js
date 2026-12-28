@@ -241,7 +241,7 @@
     "verify:public-surface": "node ./tests/build-config/verify-public-surface.mjs"
   },
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.15.1"
   },
   "dependencies": {
     "@babel/parser": "^8.1.9",
@@ -270,8 +270,8 @@
     "@loadable/component": "5.16.7",
     "@modern-js/runtime-renderer-extensions": "workspace:^3.8.3",
     "react": "^19.3.1",
-    "@effect/tsgo": "0.78.0",
-    "tsrs": "7.1.0-rc.3",
+    "@effect/tsgo": "0.80.0",
+    "tsrs": "7.1.0",
     "rsbuild-plugin-dts": "1.0.7"
   },
   "peerDependenciesMeta": {
@@ -302,11 +302,10 @@
     "@rsbuild/plugin-svgr": "2.0.7",
     "@types/babel__core": "^7.20.5",
     "@scripts/rstest-config": "workspace:*",
-    "@types/babel__traverse": "7.28.0",
     "@types/node": "^26.6.12",
     "core-js": "^3.52.0",
-    "effect": "4.2.1",
-    "miniflare": "5.20261216.0",
+    "effect": "4.2.2",
+    "miniflare": "5.20261217.1",
     "ndepe": "^0.1.13",
     "@loadable/component": "5.16.7",
     "@modern-js/runtime-renderer-extensions": "workspace:*",
@@ -314,8 +313,8 @@
     "prettier": "~3.10.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@effect/tsgo": "0.78.0",
-    "tsrs": "7.1.0-rc.3",
+    "@effect/tsgo": "0.80.0",
+    "tsrs": "7.1.0",
     "rsbuild-plugin-dts": "1.0.7"
   },
   "sideEffects": false,

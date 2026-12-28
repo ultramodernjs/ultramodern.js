@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import compiler from '../../scripts/tsrs-dts/compiler.cjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
@@ -93,7 +94,7 @@ function compileModule(fixture, relativePath) {
 
   const outputDirectory = path.join(fixture.work, '.feature-enable-compiled');
   execFileSync(
-    path.join(REPO, 'node_modules/.bin/tsgo'),
+    compiler.getExePath(),
     [
       filename,
       '--ignoreConfig',
@@ -892,7 +893,7 @@ try {
   check(
     'styled-components: 加依赖 + 运行时注册插件',
     scDependencies['@modern-js/plugin-styled-components'] &&
-      scDependencies['styled-components'] &&
+      scDependencies['styled-components'] === '^6.7.0' &&
       countPlugin(loadConfig(sc), 'styled-components') === 1,
   );
 

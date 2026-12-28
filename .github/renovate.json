@@ -66,12 +66,33 @@
       "labels": ["dependencies", "pin-lattice"]
     },
     {
-      "description": "Fork BFF contract surface: farrow-api/pipeline/schema back the fork-owned @modern-js/bff-runtime adapters; keep bumps out of the grouped weekly PR so a farrow regression cannot poison it.",
+      "description": "Keep Farrow schema upgrades separate because the BFF validators expose its types.",
       "matchManagers": ["npm"],
-      "matchPackageNames": ["farrow-api", "farrow-pipeline", "farrow-schema"],
+      "matchPackageNames": ["farrow-schema"],
       "groupName": "farrow (bff contract surface)",
       "dependencyDashboardApproval": true,
       "labels": ["dependencies", "pin-lattice"]
+    },
+    {
+      "description": "The Rstest browser packages and the CLI adapter must resolve the same core release.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@rstest/**"],
+      "groupName": "rstest",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Upgrade the compiler, its client and the generated workspace pins together.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@effect/tsgo", "tsrs", "typescript"],
+      "groupName": "native TypeScript toolchain",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Rslib requires a matching declaration plugin patch. Runtime versions also require published support artifacts.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@rslib/core", "rsbuild-plugin-dts"],
+      "groupName": "rslib and declaration plugin",
+      "dependencyDashboardApproval": true
     }
   ]
 }

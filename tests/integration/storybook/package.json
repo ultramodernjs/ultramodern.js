@@ -8,15 +8,15 @@
     "@modern-js/runtime": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
     "@rsbuild/core": "2.3.10",
-    "@storybook/addon-docs": "10.6.8",
-    "@storybook/react": "10.6.8",
+    "@storybook/addon-docs": "11.1.0",
+    "@storybook/react": "11.1.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "storybook": "10.6.8",
-    "storybook-builder-rsbuild": "3.6.4",
-    "storybook-react-rsbuild": "3.6.4",
+    "storybook": "11.1.0",
+    "storybook-builder-rsbuild": "4.1.0",
+    "storybook-react-rsbuild": "4.1.0",
     "typescript": "7.1.2"
   }
 }

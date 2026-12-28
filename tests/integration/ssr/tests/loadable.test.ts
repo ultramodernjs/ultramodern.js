@@ -1,5 +1,4 @@
 import { fs } from '@modern-js/utils';
-import axios from 'axios';
 import path, { join } from 'path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
@@ -54,7 +53,9 @@ describe('loadable', () => {
   });
 
   test('should have Hello, Loadable Component! in html', async () => {
-    const { data: html } = await axios.get(`http://localhost:${appPort}`);
+    const response = await fetch(`http://localhost:${appPort}`);
+    const html = await response.text();
+    expect(response.ok).toBe(true);
     expect(html).toMatch('Hello, Loadable Component!');
   });
 

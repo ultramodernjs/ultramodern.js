@@ -49,7 +49,7 @@ describe('public data codec', () => {
   it('uses a structured JSON tree that decodes without dynamic evaluation', () => {
     const text = serializePublicData({ value: 'globalThis.secret = 1' });
     const envelope = JSON.parse(text);
-    expect(envelope.codec).toBe(DATA_CODEC);
+    expect(envelope.codec).toBe('seroval-json@1.9.11');
     expect(typeof envelope.data.t).toBe('object');
     const originalEval = Object.getOwnPropertyDescriptor(
       globalThis,
@@ -231,11 +231,13 @@ describe('public data codec', () => {
     }
   });
 
-  it('rejects array metadata that the pinned serializer silently drops', () => {
+  it('rejects non-index array metadata on both sides of the public protocol', () => {
     const example = Object.assign([1], { extra: 'public metadata' });
-    const unguarded = fromJSON(toJSON(example));
-    expect(unguarded).toEqual([1]);
-    expect(Object.hasOwn(unguarded, 'extra')).toBe(false);
+    const data = toJSON(example);
+    expect(fromJSON(data)).toEqual(example);
+    expect(() =>
+      parsePublicData(JSON.stringify({ codec: DATA_CODEC, data })),
+    ).toThrow(DataProtocolError);
 
     for (const enumerable of [true, false]) {
       for (const key of [
