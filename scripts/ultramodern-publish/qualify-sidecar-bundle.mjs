@@ -29,18 +29,31 @@ import { assertSidecarProfileDependencies } from './sidecar-profiles.mjs';
 const { parseCliArgs } = cliKit;
 const { createProcessEnv, killChild } = processKit;
 const forkAlias = /^npm:(@bleedingdev\/[a-z0-9.-]+)@([^@]+)$/u;
+/**
+ * @typedef {{name:string, version:string, integrity:string, shasum:string, bytes:Buffer, packageJson: Partial<Record<'dependencies'|'optionalDependencies'|'peerDependencies', Record<string,string>>>}} Sidecar
+ * @typedef {{registryUrl:string, servedTarballs:ReadonlySet<string>, isClosed?:()=>boolean, stop:()=>Promise<void>}} Registry
+ * @typedef {{cwd:string, env:NodeJS.ProcessEnv, timeoutMs?:number, signal?:AbortSignal|undefined, checkResources?:()=>void}} RunOptions
+ * @typedef {()=>void | Promise<void>} Release
+ */
 const profileProbeMains = {
+  parser: packedApiProbeMain,
   'mf-sdk': packedMfSdkProbeMain,
   'mf-cohort': packedMfCohortProbeMain,
   'tanstack-redact': packedRedactProbeMain,
 };
+/** @type {(keyof Sidecar["packageJson"])[]} */
 const dependencyBlocks = [
   'dependencies',
   'optionalDependencies',
   'peerDependencies',
 ];
 
+/**
+ * @param {{node:string,npm:string,pnpm:string}} tools
+ * @param {(tool:string,args:string[],options:{encoding:'utf8',stdio:'pipe'})=>string|Buffer} [command]
+ */
 export function assertQualificationToolchain(tools, command = execFileSync) {
+  /** @param {string} tool */
   const version = tool =>
     String(
       command(tool, ['--version'], { encoding: 'utf8', stdio: 'pipe' }),
@@ -52,6 +65,7 @@ export function assertQualificationToolchain(tools, command = execFileSync) {
 // This registry cannot publish or proxy. Every candidate response comes from
 // the buffers already authenticated by verifySidecarBundle; all other package
 // metadata is fetched from npm directly through the install's default registry.
+/** @param {readonly Sidecar[]} packages */
 export async function startSidecarRegistry(packages) {
   // Candidate versions become available when this registry starts.
   const availableAt = new Date().toISOString();
@@ -70,17 +84,21 @@ export async function startSidecarRegistry(packages) {
     packages.length,
     'Duplicate sidecar registry identity',
   );
+  /** @type {Set<string>} */
   const servedTarballs = new Set();
   let closed = false;
+  /** @type {Promise<void> | undefined} */
   let stopPromise;
+  /** @type {string} */
   let registryUrl;
   const server = http.createServer((request, response) => {
-    if (!['GET', 'HEAD'].includes(request.method)) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
       response.writeHead(405).end();
       return;
     }
     let pathname;
     try {
+      assert.ok(request.url !== undefined);
       const url = new URL(request.url, registryUrl);
       if (url.search !== '') throw new Error('Query is not a candidate route');
       pathname = decodeURIComponent(url.pathname.slice(1));
@@ -89,7 +107,7 @@ export async function startSidecarRegistry(packages) {
       return;
     }
     const item = accepted.get(pathname);
-    if (item) {
+    if (item !== undefined) {
       const metadata = {
         ...item.packageJson,
         dist: {
@@ -119,7 +137,7 @@ export async function startSidecarRegistry(packages) {
       pathname.startsWith('tarballs/') && pathname.endsWith('.tgz')
         ? accepted.get(pathname.slice('tarballs/'.length, -'.tgz'.length))
         : null;
-    if (!tarball) {
+    if (tarball == null) {
       response.writeHead(404).end();
       return;
     }
@@ -135,20 +153,29 @@ export async function startSidecarRegistry(packages) {
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
+    server.listen(0, '127.0.0.1', () => resolve(undefined));
   });
-  registryUrl = `http://127.0.0.1:${server.address().port}/`;
+  const address = server.address();
+  assert.ok(address !== null && typeof address !== 'string');
+  registryUrl = `http://127.0.0.1:${address.port}/`;
   return {
     registryUrl,
     servedTarballs,
     isClosed: () => closed,
     stop: () =>
       (stopPromise ??= new Promise((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve())),
+        server.close(error =>
+          error !== undefined ? reject(error) : resolve(undefined),
+        ),
       )),
   };
 }
 
+/**
+ * @param {string} importer
+ * @param {string} dependency
+ * @param {string} expectedName
+ */
 function installedPackageRoot(importer, dependency, expectedName) {
   let directory = path.dirname(
     createRequire(path.join(importer, 'package.json')).resolve(dependency),
@@ -170,6 +197,12 @@ function installedPackageRoot(importer, dependency, expectedName) {
   }
 }
 
+/**
+ * @param {string} workspace
+ * @param {readonly Sidecar[]} packages
+ * @param {string} registryUrl
+ * @param {ReadonlySet<string>} servedTarballs
+ */
 export function assertPackedSidecarInstall(
   workspace,
   packages,
@@ -186,6 +219,10 @@ export function assertPackedSidecarInstall(
   );
   const accepted = new Map(packages.map(item => [item.name, item]));
   const checked = new Set();
+  /**
+   * @param {string} directory
+   * @param {Sidecar} item
+   */
   const checkPackage = (directory, item) => {
     const physical = fs.realpathSync(directory);
     const relative = path
@@ -198,7 +235,9 @@ export function assertPackedSidecarInstall(
     );
     const entry = lock.packages[relative];
     assert.ok(
-      entry && !entry.link,
+      entry !== null &&
+        typeof entry === 'object' &&
+        (entry.link === undefined || entry.link === false),
       `${item.name} was linked instead of installed`,
     );
     assert.equal(
@@ -243,10 +282,11 @@ export function assertPackedSidecarInstall(
         item.packageJson[block] ?? {},
       )) {
         const alias = forkAlias.exec(specifier);
-        if (!alias) continue;
+        if (alias === null) continue;
+        assert.ok(alias[1] !== undefined);
         const target = accepted.get(alias[1]);
         assert.ok(
-          target && target.version === alias[2],
+          target !== undefined && target.version === alias[2],
           `${item.name} declares an unqualified alias ${specifier}`,
         );
         checkPackage(
@@ -260,6 +300,7 @@ export function assertPackedSidecarInstall(
 
 class QualificationProcessCleanupError extends Error {}
 
+/** @param {number} pid */
 export function qualificationGroupHasLiveMembers(
   pid,
   {
@@ -277,6 +318,8 @@ export function qualificationGroupHasLiveMembers(
   try {
     kill(-pid, 0);
   } catch (error) {
+    if (typeof error !== 'object' || error === null || !('code' in error))
+      throw error;
     if (error.code === 'ESRCH') return false;
     // Darwin excludes zombies from group signalling and reports EPERM when
     // the existing group has no signalable members. Prove closure with ps.
@@ -294,12 +337,19 @@ export function qualificationGroupHasLiveMembers(
       'Qualification process group contains a foreign owner',
     );
     // Reparented zombies hold no workspace resources and cannot be killed.
+    assert.ok(row[4] !== undefined);
     if (!row[4].startsWith('Z')) live = true;
   }
-  if (live && permissionError) throw permissionError;
+  if (live && permissionError !== undefined) throw permissionError;
   return live;
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {RunOptions} options
+ * @returns {Promise<string>}
+ */
 export function runChild(
   command,
   args,
@@ -316,21 +366,23 @@ export function runChild(
     let stdout = '';
     let stderr = '';
     let timedOut = false;
-    let processError;
+    /** @type {{cause:unknown} | undefined} */
+    let failure;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
     let killTimer;
     const stop = () => {
       killChild(child, 'SIGTERM');
       killTimer ??= setTimeout(() => killChild(child, 'SIGKILL'), 5_000);
     };
     const abort = () => {
-      processError ??= signal.reason;
+      failure ??= { cause: signal?.reason };
       stop();
     };
     // Own cancellation so it signals the group before the leader can exit.
     signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) abort();
+    if (signal?.aborted === true) abort();
     const groupHasLiveMembers = () =>
-      privateGroup && child.pid
+      privateGroup && child.pid !== undefined && child.pid > 0
         ? qualificationGroupHasLiveMembers(child.pid)
         : false;
     const confirmGroupClosure = async () => {
@@ -356,22 +408,22 @@ export function runChild(
       stop();
     }, timeoutMs);
     const resourceTimer =
-      checkResources &&
+      checkResources !== undefined &&
       setInterval(() => {
         try {
           checkResources();
         } catch (error) {
-          processError = error;
+          failure = { cause: error };
           stop();
         }
       }, 2_000);
     child.once('error', error => {
-      processError = error;
-      if (child.pid) stop();
+      failure = { cause: error };
+      if (child.pid !== undefined && child.pid > 0) stop();
     });
     child.once('close', async (code, exitSignal) => {
       clearTimeout(timer);
-      clearInterval(resourceTimer);
+      if (resourceTimer !== false) clearInterval(resourceTimer);
       signal?.removeEventListener('abort', abort);
       try {
         // The leader's pipes can close while an ignoring descendant is live.
@@ -382,9 +434,10 @@ export function runChild(
           new QualificationProcessCleanupError(
             `Cannot confirm ${command} process-group cleanup`,
             {
-              cause: processError
-                ? new AggregateError([processError, error])
-                : error,
+              cause:
+                failure !== undefined
+                  ? new AggregateError([failure.cause, error])
+                  : error,
             },
           ),
         );
@@ -392,11 +445,11 @@ export function runChild(
       } finally {
         clearTimeout(killTimer);
       }
-      if (processError || code !== 0 || timedOut)
+      if (failure !== undefined || code !== 0 || timedOut)
         reject(
           new Error(
             `${command} ${args.join(' ')} failed (${timedOut ? 'timeout' : `code ${code}, signal ${exitSignal}`})\n${stderr}\n${stdout}`,
-            { cause: processError },
+            failure,
           ),
         );
       else resolve(stdout);
@@ -407,6 +460,7 @@ export function runChild(
 // Serialized into the installed project's own process: no repository package
 // resolution, NODE_PATH, or linked dependency directory can satisfy a probe.
 async function packedApiProbeMain() {
+  /** @type {typeof import('node:assert/strict')} */
   const assert = (await import('node:assert/strict')).default;
   const fs = (await import('node:fs')).default;
   const path = (await import('node:path')).default;
@@ -417,6 +471,7 @@ async function packedApiProbeMain() {
   const requireInstalledPackage = createRequire(
     path.join(root, 'package.json'),
   );
+  /** @param {string} name */
   const load = name =>
     import(pathToFileURL(requireInstalledPackage.resolve(name)).href);
   const braces = requireInstalledPackage('@bleedingdev/braces');
@@ -430,9 +485,12 @@ async function packedApiProbeMain() {
   assert.throws(() => braces.parse('abc', { maxLength: 2 }), SyntaxError);
   assert.deepEqual(braces.expand('{1..3}', { rangeLimit: 3 }), ['1', '2', '3']);
   assert.throws(() => braces.expand('{1..4}', { rangeLimit: 3 }), RangeError);
+  /** @typedef {{type:'root', nodes:Branch[]}} Branch */
+  /** @param {number} depth */
   const ast = depth => {
     // All three walkers visit branch nodes; expansion handles terminal text
     // without recursion, so the terminal branch keeps their depths identical.
+    /** @type {Branch} */
     let node = { type: 'root', nodes: [] };
     for (let index = 0; index < depth; index += 1)
       node = { type: 'root', nodes: [node] };
@@ -446,10 +504,12 @@ async function packedApiProbeMain() {
     });
   }
   // Finite boundary inputs also exercise the parser before any walker runs.
-  for (const [open, close] of [
+  /** @type {[string,string][]} */
+  const delimiters = [
     ['{', '}'],
     ['(', ')'],
-  ]) {
+  ];
+  for (const [open, close] of delimiters) {
     assert.throws(
       () => braces.parse(`${open.repeat(101)}x${close.repeat(101)}`),
       { name: 'SyntaxError', message: /nesting depth exceeds/u },
@@ -462,14 +522,16 @@ async function packedApiProbeMain() {
     fs.writeFileSync(path.join(fixture, 'src', file), '');
   // The generator's resolver policy keeps the corrected leaf while every
   // ancestor uses its original upstream implementation.
-  for (const [owner, dependencies] of [
+  /** @type {[string,string[]][]} */
+  const routes = [
     ['micromatch', []],
     ['fast-glob', ['micromatch']],
     ['find-workspaces', ['fast-glob', 'micromatch']],
     ['@rsbuild/plugin-source-build', ['fast-glob', 'micromatch']],
     ['ultracite', ['fast-glob', 'micromatch']],
     ['ultracite', ['find-workspaces', 'fast-glob', 'micromatch']],
-  ]) {
+  ];
+  for (const [owner, dependencies] of routes) {
     let ownerRequire = createRequire(
       path.join(root, 'node_modules', owner, 'package.json'),
     );
@@ -523,10 +585,12 @@ async function packedApiProbeMain() {
       globs: ['packages/{a,b}'],
     },
   );
+  /** @type {{location:string,package:{name:string}}[]} */
   const found = find.findWorkspaces(
     path.join(workspace, 'packages/a'),
     options,
   );
+  assert.ok(Array.isArray(found), 'Expected a workspace array');
   assert.deepEqual(
     found
       .map(item => ({ location: item.location, package: item.package }))
@@ -549,7 +613,10 @@ async function packedApiProbeMain() {
     { isMonorepo: base.isMonorepo, rootPath: base.rootPath, type: base.type },
     { isMonorepo: true, rootPath: workspace, type: 'pnpm' },
   );
+  /** @typedef {{name:string,dir:string,getMetaData:()=>unknown,getDependentProjects:(all:Project[])=>Project[]}} Project */
+  /** @type {Project[]} */
   const projects = await source.getMonorepoSubProjects(base);
+  assert.ok(Array.isArray(projects), 'Expected a project array');
   assert.deepEqual(
     projects
       .map(project => ({
@@ -564,11 +631,10 @@ async function packedApiProbeMain() {
       meta: manifest,
     })),
   );
+  const projectA = projects.find(project => project.name === 'a');
+  assert.ok(projectA);
   assert.deepEqual(
-    projects
-      .find(project => project.name === 'a')
-      .getDependentProjects(projects)
-      .map(project => project.name),
+    projectA.getDependentProjects(projects).map(project => project.name),
     ['b'],
   );
 
@@ -576,6 +642,7 @@ async function packedApiProbeMain() {
   const ultraciteRequire = createRequire(
     path.join(ultraciteDir, 'package.json'),
   );
+  /** @type {unknown[]} */
   const errors = [];
   const config = ultraciteRequire('jsonc-parser').parse(
     fs.readFileSync(
@@ -614,6 +681,10 @@ async function packedApiProbeMain() {
   assert.match(help, /ultracite/u);
 }
 
+/**
+ * @param {{manifest?:{profile?:string}, sidecars:{packages:readonly Sidecar[]}|null}} verified
+ * @param {{env?:NodeJS.ProcessEnv & {OWNED_TEMP_DIR?:string}, scratchRoot?:string, signal?:AbortSignal, onWorkspace?:(workspace:string,owner:{dependenciesPath:string,ownerPid:number})=>Release|void|Promise<Release|void>,run?:(command:string,args:string[],options:RunOptions)=>Promise<unknown>,startRegistry?:(packages:readonly Sidecar[])=>Promise<Registry>}} [options]
+ */
 export async function qualifyPackedSidecars(
   verified,
   {
@@ -627,7 +698,21 @@ export async function qualifyPackedSidecars(
 ) {
   signal?.throwIfAborted();
   const profile = verified.manifest?.profile;
+  /** @type {{dependencies?:Record<string,string>,qualificationDependencies?:Record<string,string>,probeKeys:readonly string[]}} */
   const selected = sidecarProfile(profile);
+  assert.ok(
+    profile === 'parser' ||
+      profile === 'mf-sdk' ||
+      profile === 'mf-cohort' ||
+      profile === 'tanstack-redact',
+    'Unknown sidecar profile',
+  );
+  assert.ok(
+    verified.sidecars !== null &&
+      Array.isArray(verified.sidecars.packages) &&
+      verified.sidecars.packages.length > 0,
+    'Expected verified sidecar packages',
+  );
   assertSidecarProfileDependencies(profile, verified.sidecars.packages);
   const workspace = fs.realpathSync(
     fs.mkdtempSync(path.join(scratchRoot, 'sidecar-qualification-')),
@@ -689,7 +774,7 @@ export async function qualifyPackedSidecars(
       );
     };
     assertDiskFloor();
-    if (onWorkspace) {
+    if (onWorkspace !== undefined) {
       const dependenciesPath = path.join(workspace, 'node_modules');
       fs.mkdirSync(dependenciesPath);
       releaseWorkspaceLease = await onWorkspace(workspace, {
@@ -739,7 +824,7 @@ export async function qualifyPackedSidecars(
     const probePath = path.join(workspace, 'probe.mjs');
     fs.writeFileSync(
       probePath,
-      `${profile === 'mf-cohort' ? `const sdkProbe = ${packedMfSdkProbeMain.toString()};\n` : ''}await (${(profileProbeMains[profile] ?? packedApiProbeMain).toString()})(${profile === 'mf-cohort' ? 'sdkProbe' : ''});\n`,
+      `${profile === 'mf-cohort' ? `const sdkProbe = ${packedMfSdkProbeMain.toString()};\n` : ''}await (${profileProbeMains[profile].toString()})(${profile === 'mf-cohort' ? 'sdkProbe' : ''});\n`,
     );
     await run(
       process.execPath,
@@ -767,7 +852,7 @@ export async function qualifyPackedSidecars(
     failures.push(error);
     processesClosed = !(error instanceof QualificationProcessCleanupError);
   } finally {
-    let registryClosed = !registry;
+    let registryClosed = registry === undefined;
     try {
       await registry?.stop();
       registryClosed = true;
@@ -804,6 +889,7 @@ export async function qualifyPackedSidecars(
   return probes;
 }
 
+/** @param {string[]} argv */
 export async function runSidecarQualificationCli(
   argv,
   { env = process.env } = {},
@@ -811,7 +897,7 @@ export async function runSidecarQualificationCli(
   rejectInlineOptionSyntax(argv, {
     valueOptions: new Set(['--out', '--receipt']),
   });
-  const options = parseCliArgs(argv, {
+  const { out: bundle, receipt } = parseCliArgs(argv, {
     defaults: {
       out: path.join(repoRoot, '.modern/bleedingdev-sidecars/bundle'),
       receipt: path.join(
@@ -821,9 +907,9 @@ export async function runSidecarQualificationCli(
     },
     options: { out: {}, receipt: {} },
   });
-  options.out = resolveSidecarOutput(options.out);
-  options.receipt = resolveSidecarOutput(options.receipt);
-  const verified = verifySidecarBundle(options.out, { env });
+  const out = resolveSidecarOutput(bundle);
+  const receiptPath = resolveSidecarOutput(receipt);
+  const verified = verifySidecarBundle(out, { env });
   assertQualificationToolchain(verified.manifest.tools);
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -841,14 +927,12 @@ export async function runSidecarQualificationCli(
   }
   assertQualificationToolchain(verified.manifest.tools);
   assert.equal(
-    verifySidecarBundle(options.out, { env }).bundleSha256,
+    verifySidecarBundle(out, { env }).bundleSha256,
     verified.bundleSha256,
     'Sidecar bundle changed during qualification',
   );
-  return writeSidecarQualification(options.out, probes, {
-    env,
-    receiptPath: options.receipt,
-  });
+  const receiptOptions = { env, receiptPath };
+  return writeSidecarQualification(out, probes, receiptOptions);
 }
 
 if (isDirectRun(import.meta.url))
