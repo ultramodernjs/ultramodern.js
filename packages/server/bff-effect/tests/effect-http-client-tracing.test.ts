@@ -80,16 +80,18 @@ describe('makeEffectHttpApiClient tracing', () => {
       const parentSpan = finishedSpans.find(
         span => span.name === 'bff-effect.trace.parent',
       );
-      expect(clientSpan).toBeDefined();
-      expect(parentSpan).toBeDefined();
+      if (clientSpan === undefined || parentSpan === undefined)
+        throw new Error(
+          'Expected both the outbound client and its parent span',
+        );
 
-      const clientContext = clientSpan!.spanContext();
-      const parentContext = parentSpan!.spanContext();
+      const clientContext = clientSpan.spanContext();
+      const parentContext = parentSpan.spanContext();
       expect(outgoingTraceparent).toBe(
         `00-${clientContext.traceId}-${clientContext.spanId}-01`,
       );
       expect(outgoingTraceparent).not.toBe(fabricatedTraceparent);
-      expect(clientSpan!.parentSpanContext).toMatchObject({
+      expect(clientSpan.parentSpanContext).toMatchObject({
         spanId: parentContext.spanId,
         traceId: parentContext.traceId,
       });

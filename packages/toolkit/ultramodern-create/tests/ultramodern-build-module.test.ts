@@ -118,8 +118,10 @@ test('a compiled build module rejects an absent UI surface when a UI marker is r
 });
 
 test('build artifacts reject unresolved or drifted renderer entry identities and router bindings', () => {
-  const primaryIdentity = app.rendererIdentity!;
-  const binding = app.routerBindings!['index']!;
+  const primaryIdentity = app.rendererIdentity;
+  const binding = app.routerBindings?.['index'];
+  assert.ok(primaryIdentity);
+  assert.ok(binding);
   const foreignProvider = {
     ...binding.defaultProvider,
     framework: 'solid' as const,

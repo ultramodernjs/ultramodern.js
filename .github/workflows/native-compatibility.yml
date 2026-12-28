@@ -115,6 +115,12 @@ jobs:
             tests/ultramodern-renderers/octane-federation/{artifact-ownership,browser-temporary}.test.mjs \
             tests/ultramodern-renderers/octane-federation-workers/contract.test.mjs
 
+      - name: Verify native Node dispatch, cancellation and renderer cache isolation
+        run: |
+          dispatch_work="$(mktemp -d "$RUNNER_TEMP/native-dispatch-XXXXXX")"
+          trap 'rm -rf -- "$dispatch_work"' EXIT
+          OWNED_TEMP_DIR="$dispatch_work" pnpm exec rstest run -c tests/native-renderer/rstest.config.mts
+
       - name: Resolve Playwright runtime
         id: browser-runtime
         run: node scripts/lib/browser-provisioning.js --resolve --runtime tests
