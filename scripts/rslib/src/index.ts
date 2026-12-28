@@ -1,5 +1,5 @@
 import { pluginReact } from '@rsbuild/plugin-react';
-import type { Dts, RslibConfig } from '@rslib/core';
+import type { Dts, LibConfig, RslibConfig } from '@rslib/core';
 
 const compilerModule = process.env['ULTRAMODERN_DTS_COMPILER_MODULE'];
 
@@ -18,7 +18,19 @@ export const ts7DtsConfig: Exclude<Dts, boolean> = {
 export const RSLIB_CODE_ENTRY_GLOB =
   './src/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts}';
 
-export const rslibConfig: RslibConfig & Required<Pick<RslibConfig, 'lib'>> = {
+interface WorkspaceLibrary extends LibConfig {
+  id: string;
+  dts: Dts;
+  output: Omit<NonNullable<LibConfig['output']>, 'distPath'> & {
+    distPath: { root: string };
+  };
+}
+
+interface WorkspaceConfig extends RslibConfig {
+  lib: WorkspaceLibrary[];
+}
+
+export const rslibConfig: WorkspaceConfig = {
   plugins: [pluginReact()],
   lib: [
     {
