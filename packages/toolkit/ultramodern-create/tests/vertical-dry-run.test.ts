@@ -161,7 +161,7 @@ test('public dry-run plan leaves workspace unchanged and matches normal run summ
         const original = before[mutation.path];
         projected.set(
           mutation.path,
-          original ? JSON.parse(original) : undefined,
+          original === undefined ? undefined : JSON.parse(original),
         );
       }
       if (mutation.pointer === '') {
@@ -172,7 +172,8 @@ test('public dry-run plan leaves workspace unchanged and matches normal run summ
         .slice(1)
         .split('/')
         .map(part => part.replaceAll('~1', '/').replaceAll('~0', '~'));
-      const key = segments.pop()!;
+      const key = segments.pop();
+      assert(key !== undefined, 'Empty JSON mutation pointer');
       const parent = segments.reduce(
         (value, segment) => value[segment],
         projected.get(mutation.path),

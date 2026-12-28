@@ -11,7 +11,6 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { createServerBase } from '@modern-js/server-core';
-import { createNodeServer } from '@modern-js/server-core/node';
 import { rstest } from '@rstest/core';
 import type { RendererIdentity } from '../../packages/runtime/renderer-core/src/identity';
 import type {
@@ -19,6 +18,8 @@ import type {
   NativeDocumentCache,
   NativeServerManifest,
 } from '../../packages/runtime/renderer-core/src/server/types';
+import type { ServerBaseOptions } from '../../packages/server/core/src';
+import { createNodeServer } from '../../packages/server/core/src/adapters/node';
 import {
   applyPlugins,
   createProdServer,
@@ -267,20 +268,19 @@ function serverOptions(
   } satisfies ProdServerOptions;
 }
 
-async function listen(server: ProdServerInstance) {
+function listen(server: ProdServerInstance) {
   server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (address === null || typeof address === 'string')
-    throw new Error('Expected a TCP listener');
-  return `http://127.0.0.1:${address.port}`;
+  return once(server, 'listening').then(() => {
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('Expected a TCP listener');
+    return `http://127.0.0.1:${address.port}`;
+  });
 }
 
-async function close(server: ProdServerInstance) {
+function close(server: ProdServerInstance) {
   if ('closeAllConnections' in server) server.closeAllConnections();
-  await new Promise<void>((resolve, reject) =>
-    server.close(error => (error === undefined ? resolve() : reject(error))),
-  );
+  return server[Symbol.asyncDispose]();
 }
 
 async function authoredServerFixture(renderer: 'solid' | 'octane') {
@@ -878,7 +878,9 @@ it('reuses one native document cache at one origin across renderer, app and hydr
           }),
         }),
       ];
-      const runtime = createServerBase(options);
+      // Check the source options and the public producer together. The
+      // runtime instance itself must share applyPlugins' private identity.
+      const runtime = createServerBase(options satisfies ServerBaseOptions);
       await applyPlugins(runtime, options, transport);
       await runtime.init();
       const previous = activeRuntime;

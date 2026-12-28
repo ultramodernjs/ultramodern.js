@@ -154,8 +154,7 @@ test('uses one app-bound Effect tsrs executable for native config, checks and re
     );
     // Rslib calls the adapter in its isolated worker. Check that worker's
     // policy without changing this application's environment.
-    const assignmentKey = 'TSRS_CHECKER_ASSIGNMENT';
-    const assignment = process.env[assignmentKey];
+    const assignment = process.env['TSRS_CHECKER_ASSIGNMENT'];
     const workerResult = JSON.parse(
       execFileSync(
         process.execPath,
@@ -171,9 +170,9 @@ process.stdout.write(JSON.stringify({ executable, assignment: process.env.TSRS_C
     );
     expect(workerResult).toEqual({
       executable: expected,
-      assignment: selected.command.env?.[assignmentKey],
+      assignment: selected.command.env?.['TSRS_CHECKER_ASSIGNMENT'],
     });
-    expect(process.env[assignmentKey]).toBe(assignment);
+    expect(process.env['TSRS_CHECKER_ASSIGNMENT']).toBe(assignment);
     const parsed = await selected.readConfig(tsconfigPath);
     // Numeric enums and lib filenames from the API are not valid tsconfig JSON.
     expect(parsed.compilerOptions).toMatchObject({
@@ -251,16 +250,15 @@ process.stdout.write(JSON.stringify({ executable, assignment: process.env.TSRS_C
 
 test('rejects a configured non-Effect provider rather than silently selecting stable TypeScript', async () => {
   const { appDirectory } = await fixture();
-  const variable = 'EFFECT_TSGO_BIN';
-  const previous = process.env[variable];
+  const previous = process.env['EFFECT_TSGO_BIN'];
   try {
-    process.env[variable] = process.execPath;
+    process.env['EFFECT_TSGO_BIN'] = process.execPath;
     await expect(nativeServerCompiler(appDirectory)).rejects.toThrow(
       'EFFECT_TSGO_BIN must select the official Effect tsrs executable',
     );
   } finally {
-    if (previous === undefined) delete process.env[variable];
-    else process.env[variable] = previous;
+    if (previous === undefined) delete process.env['EFFECT_TSGO_BIN'];
+    else process.env['EFFECT_TSGO_BIN'] = previous;
     await fs.remove(appDirectory);
   }
 });

@@ -1,41 +1,25 @@
-import { readFileSync } from 'node:fs';
-import { setInterval } from 'node:timers';
-
-// Sum simultaneously resident pages, not the sum of unrelated lifetime peaks.
-// The compiler is a separate process, so Node's own maxRSS is insufficient.
-function treeKiB(pid: number): number {
-  const proc = `/proc/${pid}`;
-  try {
-    const status = readFileSync(`${proc}/status`, 'utf8');
-    let total = Number(/^VmRSS:\s+(\d+)/mu.exec(status)?.[1] ?? 0);
-    const children = readFileSync(`${proc}/task/${pid}/children`, 'utf8');
-    for (const child of children.match(/\d+/gu) ?? [])
-      total += treeKiB(Number(child));
-    return total;
-  } catch (error) {
-    // A child may exit between reading the process list and its own status.
-    if (
-      pid !== process.pid &&
-      error instanceof Error &&
-      'code' in error &&
-      (error.code === 'ENOENT' || error.code === 'ESRCH')
-    )
-      return 0;
-    throw error;
-  }
-}
+import { Worker } from 'node:worker_threads';
 
 export function sampleMemory() {
   if (process.platform !== 'linux') return;
-  const memory = { intervalMs: 50, samples: 0, peakTreeKiB: 0 };
-  function sample() {
-    memory.peakTreeKiB = Math.max(memory.peakTreeKiB, treeKiB(process.pid));
-    memory.samples++;
-  }
-  sample();
-  const timer = setInterval(sample, memory.intervalMs).unref();
+  const intervalMs = 50;
+  const buffer = new SharedArrayBuffer(3 * Int32Array.BYTES_PER_ELEMENT);
+  const stats = new Int32Array(buffer);
+  const worker = new Worker(new URL('./memory-worker.mts', import.meta.url), {
+    workerData: { buffer, intervalMs },
+  });
+  worker.unref();
   return {
-    memory,
-    stop: () => timer[Symbol.dispose](),
+    get memory() {
+      const samples = Atomics.load(stats, 2);
+      const peakTreeKiB = Atomics.load(stats, 1);
+      if (samples === 0 || peakTreeKiB === 0)
+        throw new Error('Missing compiler process-tree measurement');
+      return { intervalMs, samples, peakTreeKiB };
+    },
+    stop() {
+      Atomics.store(stats, 0, 1);
+      Atomics.notify(stats, 0);
+    },
   };
 }

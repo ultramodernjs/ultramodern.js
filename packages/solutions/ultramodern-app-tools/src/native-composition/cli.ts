@@ -23,7 +23,7 @@ export type RunOptions = Pick<
 };
 
 export interface CreatedRunOptions {
-  cwd?: string;
+  cwd: LauncherOptions['cwd'];
   initialLog: NonNullable<LauncherOptions['initialLog']>;
   configFile: LauncherOptions['configFile'];
   metaName: NonNullable<LauncherOptions['metaName']>;
@@ -42,12 +42,11 @@ async function createLauncherOptions(
     options.cwd ?? process.cwd(),
     options.configFile ?? 'modern.config',
   );
-  const { cwd, ...launcher } = await createAppToolsRunOptions({
+  const runOptions = await createAppToolsRunOptions({
     ...options,
     configFile,
     internalPlugins: {},
   });
-  const runOptions = cwd === undefined ? launcher : { ...launcher, cwd };
   const hasConfigFile = Boolean(runOptions.configFile);
   if (
     !hasConfigFile &&
@@ -105,7 +104,8 @@ export async function run(options: RunOptions): Promise<void> {
     });
     return;
   }
-  await runPluginCli(runOptions);
+  const { cwd, ...launcher } = runOptions;
+  await runPluginCli(cwd === undefined ? launcher : { ...launcher, cwd });
 }
 
 export interface GenerateRouteArtifactsOptions {
@@ -166,6 +166,7 @@ export function generateRouteArtifacts(
       };
       const { appContext } = await routeGeneratorCli.init({
         ...runOptions,
+        cwd: appDirectory,
         configFile: false,
         config: loaded.config,
         command: 'routes-generate',
