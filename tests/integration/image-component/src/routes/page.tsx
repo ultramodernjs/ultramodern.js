@@ -1,5 +1,4 @@
 import { Image } from '@modern-js/image/runtime';
-import type {} from '@modern-js/image/types';
 import imgCrab from './crab.png?image';
 
 export default function Page() {

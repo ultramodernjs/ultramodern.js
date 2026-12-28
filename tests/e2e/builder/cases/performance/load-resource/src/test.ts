@@ -1,5 +1,5 @@
+/// <reference types="@rsbuild/core/types" />
 import './test.css';
-// @ts-expect-error
 import Png from './test.png?url';
 
 export { Png };

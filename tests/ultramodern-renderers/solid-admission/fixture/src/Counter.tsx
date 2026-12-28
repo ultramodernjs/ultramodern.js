@@ -1,9 +1,4 @@
-/** @jsxImportSource @solidjs/web */
 import { createSignal, onCleanup } from 'solid-js';
-
-declare global {
-  var __solidCleanup: number | undefined;
-}
 export default function Counter() {
   const [count, setCount] = createSignal<number>(0);
   onCleanup(

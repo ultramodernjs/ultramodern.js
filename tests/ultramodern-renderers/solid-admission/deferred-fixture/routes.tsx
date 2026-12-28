@@ -1,4 +1,3 @@
-/** @jsxImportSource @solidjs/web */
 import type {
   DataOutcome,
   FileSystemRouteIR,
@@ -24,7 +23,7 @@ export const identity: RendererIdentity = {
 
 function deferredErrorMessage(error: unknown): string {
   if (
-    error !== null &&
+    error &&
     typeof error === 'object' &&
     'message' in error &&
     typeof error.message === 'string'
@@ -34,7 +33,8 @@ function deferredErrorMessage(error: unknown): string {
 }
 
 export function createDeferredRouter(
-  loadDeferred: () => Promise<unknown>,
+  side: 'server' | 'client',
+  deferred: Promise<unknown>,
   session?: RequestSession,
 ) {
   const counters = { loader: 0, cleanup: 0 };
@@ -42,18 +42,16 @@ export function createDeferredRouter(
     const data = useLoaderData({ strict: false });
     const value = createMemo(async () => {
       const record: unknown = data();
-      if (record === null || typeof record !== 'object' || !('later' in record))
+      if (!record || typeof record !== 'object' || !('later' in record))
         throw new Error('Expected a managed deferred loader record');
       const result: unknown = await record.later;
-      if (result === null || typeof result !== 'object' || !('text' in result))
+      if (!result || typeof result !== 'object' || !('text' in result))
         throw new Error('Expected a public deferred result');
       if (typeof result.text !== 'string')
         throw new Error('Expected public deferred text');
       return result.text;
     });
-    onCleanup(() => {
-      counters.cleanup++;
-    });
+    onCleanup(() => counters.cleanup++);
     return (
       <Loading fallback={<p id="deferred-pending">Native deferred pending</p>}>
         <p id="deferred-value">{value()}</p>
@@ -96,19 +94,20 @@ export function createDeferredRouter(
       },
     },
     {
-      ...(session === undefined
-        ? {}
-        : {
-            request: session.request,
-            session,
-            context: session.platform.bindings,
-          }),
+      request: session?.request,
+      session,
+      context: session?.platform.bindings,
       loadRoute: async (): Promise<DataOutcome> => {
         counters.loader++;
         return {
           kind: 'deferred',
           critical: { ready: 'public-critical' },
-          deferred: { later: loadDeferred() },
+          deferred: {
+            later:
+              side === 'server'
+                ? deferred
+                : Promise.resolve({ text: 'native-client-retry-success' }),
+          },
           response: {
             status: 200,
             statusText: 'OK',
@@ -123,7 +122,7 @@ export function createDeferredRouter(
     routeTree,
     history: createMemoryHistory({ initialEntries: ['/item'] }),
     origin: 'https://deferred.test',
-    isServer: session !== undefined,
+    isServer: side === 'server',
     context: { ultramodern: { rendererIdentity: identity } },
   });
   return { router, counters };

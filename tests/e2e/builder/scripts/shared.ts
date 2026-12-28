@@ -1,10 +1,10 @@
-import { glob } from 'node:fs/promises';
 import net from 'node:net';
 import type {
   CreateBuilderOptions as _CreateBuilderOptions,
   BuilderConfig,
+  BuilderInstance,
 } from '@modern-js/builder';
-import { getPort, upath } from '@modern-js/utils';
+import { getPort, glob, upath } from '@modern-js/utils';
 import fs from '@modern-js/utils/fs-extra';
 import {
   type ConsoleType,
@@ -14,8 +14,8 @@ import {
 } from '@rsbuild/core';
 import assert from 'assert';
 import createServer from 'connect';
+import serveStatic from 'serve-static';
 import { URL } from 'url';
-import serveStaticMiddle from './static.js';
 
 logger.level = 'error';
 
@@ -50,65 +50,95 @@ function isPortAvailable(port: number) {
 
 const reservedPorts = new Set<number>();
 
-/**
- * Get a random port
- * Available port ranges: 1024 ～ 65535
- * `10080` is not available on macOS CI, `> 50000` get 'permission denied' on Windows.
- * so we use `15000` ~ `45000`.
- */
-export async function getRandomPort(
-  defaultPort = Math.ceil(Math.random() * 30000) + 15000,
-) {
+// Avoid macOS's blocked ports and Windows's dynamic port range.
+function randomStartPort() {
+  const bytes = crypto.getRandomValues(new Uint8Array(4));
+  return 15000 + (new DataView(bytes.buffer).getUint32(0) % 30001);
+}
+
+export function getRandomPort(
+  defaultPort = randomStartPort(),
+): Promise<number> {
   let port = defaultPort;
-  while (true) {
-    if (!reservedPorts.has(port) && (await isPortAvailable(port))) {
-      reservedPorts.add(port);
-      return port;
-    }
+  while (reservedPorts.has(port)) {
     port++;
   }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return Promise.reject(new Error('No available test port'));
+  }
+  // Reserve before probing so concurrent callers never select the same port.
+  reservedPorts.add(port);
+  return isPortAvailable(port).then(available => {
+    if (available) {
+      return port;
+    }
+    reservedPorts.delete(port);
+    return getRandomPort(port + 1);
+  });
 }
 
-export async function runStaticServer(
-  root: string,
-  options?: StaticServerOptions,
-) {
-  const server = createServer();
-
-  server.use(serveStaticMiddle(root));
-
-  const port = await getPort(options?.port || (await getRandomPort()));
+export function runStaticServer(root: string, options?: StaticServerOptions) {
   const hostname = options?.hostname ?? '127.0.0.1';
-  const listener = server.listen(port, hostname);
-
-  return { port, hostname, close: () => listener.close() };
+  const preferred = options?.port;
+  const availablePort =
+    preferred === undefined || preferred === 0
+      ? getRandomPort().then(value => getPort(value))
+      : getPort(preferred);
+  return availablePort.then(port => {
+    const server = createServer();
+    server.use(serveStatic(root));
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const listener = server.listen(port, hostname, () => {
+      listener.off('error', reject);
+      resolve();
+    });
+    listener.once('error', reject);
+    return promise.then(() => ({
+      port,
+      hostname,
+      close: () => listener.close(),
+    }));
+  });
 }
 
-export const globContentJSON = async (
+export const globContentJSON = (
   dir: string,
   options?: GlobContentJSONOptions,
-) => {
-  let totalSize = 0;
-  const maxSize = 1024 * (options?.maxSize ?? 4096);
-  const ret: Record<string, string> = {};
-  for await (const entry of glob('**/*', {
+) =>
+  glob('**/*', {
     cwd: dir,
-    exclude: options?.exclude,
+    ignore: options?.exclude ?? [],
+    nodir: true,
+    stat: true,
     withFileTypes: true,
-  })) {
-    if (!entry.isFile()) {
-      continue;
+  }).then(entries => {
+    const maxSize = 1024 * (options?.maxSize ?? 4096);
+    let totalSize = 0;
+    const files: string[] = [];
+    for (const entry of entries) {
+      if (!entry.isFile()) {
+        continue;
+      }
+      assert(entry.size !== undefined, 'Expected emitted file size');
+      totalSize += entry.size;
+      if (maxSize !== 0 && totalSize > maxSize) {
+        throw new Error('too large');
+      }
+      files.push(upath.join(dir, entry.relative()));
     }
-    const file = upath.join(entry.parentPath, entry.name);
-    const { size } = await fs.stat(file);
-    totalSize += size;
-    if (maxSize !== 0 && totalSize > maxSize) {
-      throw new Error('too large');
-    }
-    ret[file] = await fs.readFile(file, 'utf-8');
-  }
-  return ret;
-};
+    const contents: Record<string, string> = {};
+    return files
+      .reduce(
+        (pending, file) =>
+          pending
+            .then(() => fs.readFile(file, 'utf-8'))
+            .then(text => {
+              contents[file] = text;
+            }),
+        Promise.resolve(),
+      )
+      .then(() => contents);
+  });
 
 export const getHrefByEntryName = (entryName: string, port: number) => {
   const baseUrl = new URL(`http://localhost:${port}`);
@@ -120,20 +150,17 @@ export const getHrefByEntryName = (entryName: string, port: number) => {
 
 const noop = () => {};
 
-export const createBuilder = async (
+export const createBuilder = (
   builderOptions: CreateBuilderOptions,
   builderConfig: BuilderConfig = {},
-) => {
-  const { createBuilder } = await import('@modern-js/builder');
-
-  const builder = await createBuilder({
-    ...builderOptions,
-    bundlerType: 'rspack',
-    config: builderConfig,
-  });
-
-  return builder;
-};
+) =>
+  import('@modern-js/builder').then(({ createBuilder }) =>
+    createBuilder({
+      ...builderOptions,
+      bundlerType: 'rspack',
+      config: builderConfig,
+    }),
+  );
 
 const updateConfigForTest = (
   config: BuilderConfig,
@@ -168,7 +195,7 @@ const updateConfigForTest = (
   }
 };
 
-export async function dev({
+export function dev({
   builderConfig = {},
   entry,
   ...options
@@ -180,25 +207,26 @@ export async function dev({
 
   updateConfigForTest(builderConfig, entry);
 
-  const builder = await createBuilder(options, builderConfig);
-  builder.addPlugins([
-    {
-      name: 'builder-test-dev-server',
-      setup(api) {
-        api.modifyRsbuildConfig(config =>
-          mergeRsbuildConfig(config, {
-            server: {
-              middlewareMode: false,
-            },
-          }),
-        );
+  return createBuilder(options, builderConfig).then(builder => {
+    builder.addPlugins([
+      {
+        name: 'builder-test-dev-server',
+        setup(api) {
+          api.modifyRsbuildConfig(config =>
+            mergeRsbuildConfig(config, {
+              server: {
+                middlewareMode: false,
+              },
+            }),
+          );
+        },
       },
-    },
-  ]);
-  return builder.startDevServer();
+    ]);
+    return builder.startDevServer();
+  });
 }
 
-export async function build({
+export function build({
   plugins,
   runServer = false,
   builderConfig = {},
@@ -214,21 +242,17 @@ export async function build({
 
   updateConfigForTest(builderConfig, entry);
 
-  const builder = await createBuilder(options, builderConfig);
+  return createBuilder(options, builderConfig).then(builder => {
+    if (plugins !== undefined) {
+      builder.addPlugins(plugins);
+    }
+    return builder.build().then(() => buildOutput(builder, runServer));
+  });
+}
 
-  if (plugins !== undefined) {
-    builder.addPlugins(plugins);
-  }
-
-  await builder.build();
-
+function buildOutput(builder: BuilderInstance, runServer: boolean) {
   const { distPath } = builder.context;
-
-  const { port, close } = runServer
-    ? await runStaticServer(distPath, {})
-    : { port: 0, close: noop };
-
-  const clean = async () => await fs.remove(distPath);
+  const clean = () => fs.remove(distPath);
 
   const unwrapOutputJSON = (ignoreMap = true, maxSize = 4096) =>
     globContentJSON(distPath, {
@@ -236,29 +260,34 @@ export async function build({
       exclude: ignoreMap ? ['**/*.map'] : [],
     });
 
-  const getIndexFile = async () => {
-    const files = await unwrapOutputJSON();
-    const index = Object.entries(files).find(
-      ([file]) => file.includes('index') && file.endsWith('.js'),
-    );
-    assert(index !== undefined, 'Expected emitted index JavaScript');
-    const [, content] = index;
+  const getIndexFile = () =>
+    unwrapOutputJSON().then(files => {
+      const index = Object.entries(files).find(
+        ([file]) => file.includes('index') && file.endsWith('.js'),
+      );
+      assert(index !== undefined, 'Expected emitted index JavaScript');
+      const [, content] = index;
 
-    return {
-      content,
-      size: content.length / 1024,
-    };
-  };
+      return {
+        content,
+        size: content.length / 1024,
+      };
+    });
 
-  return {
+  const output = {
     distPath,
-    port,
     clean,
-    close,
     unwrapOutputJSON,
     getIndexFile,
     instance: builder,
   };
+  return runServer
+    ? runStaticServer(distPath).then(({ port, close }) => ({
+        ...output,
+        port,
+        close,
+      }))
+    : { ...output, port: 0, close: noop };
 }
 
 export const proxyConsole = (
