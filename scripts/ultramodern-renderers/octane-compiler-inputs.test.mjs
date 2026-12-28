@@ -8,7 +8,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as inventory from './octane-compiler-inputs.mjs';
 import { captureOctaneCompilerInputs } from './octane-compiler-inputs.mjs';
 
-assert(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
 const renderer = '@modern-js/renderer-octane';
 const ownDeps = ['@modern-js/app-tools-extensions', 'tsrs', '@effect/tsgo'];
 const nativeDeps = [
@@ -17,11 +16,13 @@ const nativeDeps = [
   'octane',
 ];
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
-  const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'octane-inputs-'),
-  );
+  const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+  assert(ownedTempDir, 'Run through owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'octane-inputs-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  /** @param {string} file @param {string} content */
   function write(file, content) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content);
@@ -36,6 +37,7 @@ function fixture(t) {
   }
   write(path.join(workspace, 'package.json'), '{"name":"workspace"}');
   write(path.join(workspace, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
+  /** @param {string} owner @param {string} name @param {string} version @param {string} tag */
   function install(owner, name, version, tag) {
     const location = path.join(root, 'store', tag, name);
     write(
@@ -61,6 +63,7 @@ function fixture(t) {
     return location;
   }
   const rendererRoot = install(app, renderer, '1.0.0', 'renderer');
+  /** @type {Record<string,string>} */
   const expected = { [renderer]: rendererRoot };
   for (const name of ownDeps) {
     expected[name] = install(rendererRoot, name, '2.0.0', 'renderer-owned');
@@ -70,7 +73,13 @@ function fixture(t) {
     expected[name] = install(app, name, '3.0.0', 'app-owned');
     install(rendererRoot, name, '9.0.0', 'wrong-renderer');
   }
-  return { root, app, workspace, rendererRoot, expected, write };
+  /** @param {string} name */
+  function location(name) {
+    const installed = expected[name];
+    assert(installed);
+    return installed;
+  }
+  return { root, app, workspace, rendererRoot, expected, write, location };
 }
 
 test('deterministic hashes include installed source/declarations and use the correct owners', t => {
@@ -84,11 +93,15 @@ test('deterministic hashes include installed source/declarations and use the cor
   assert.equal(capture.platform, process.platform);
   assert.equal(capture.arch, process.arch);
   assert.equal(capture.appRoot, fs.realpathSync(f.app));
+  assert(capture.workspace);
   assert.equal(capture.workspace.root, fs.realpathSync(f.workspace));
   assert.equal(capture.app.files.length, 3);
   assert.equal(capture.workspace.files.length, 4);
   for (const [name, location] of Object.entries(f.expected)) {
-    const actual = capture.packages[name];
+    const actual = Object.entries(capture.packages).find(
+      ([key]) => key === name,
+    )?.[1];
+    assert(actual);
     assert.equal(actual.root, fs.realpathSync(location));
     assert.equal(
       actual.version,
@@ -114,6 +127,8 @@ test('changed inputs change hashes, but nested dependencies, symlinks and secret
   const declaration = path.join(f.rendererRoot, 'dist/types/index.d.ts');
   f.write(declaration, 'export declare const value: number;');
   const changed = captureOctaneCompilerInputs(f.app);
+  assert(changed.packages[renderer].files[0]);
+  assert(before.packages[renderer].files[0]);
   assert.notEqual(
     changed.packages[renderer].files[0].sha256,
     before.packages[renderer].files[0].sha256,
@@ -161,11 +176,11 @@ test('required dependency or version metadata errors are never replaced by anoth
   );
   // Leave a valid app-owned tsrs in place: it must not be used as a fallback.
   fs.symlinkSync(
-    f.expected.tsrs,
+    f.location('tsrs'),
     path.join(f.rendererRoot, 'node_modules/tsrs'),
     'dir',
   );
-  f.write(path.join(f.expected.octane, 'package.json'), '{"name":"octane"}');
+  f.write(path.join(f.location('octane'), 'package.json'), '{"name":"octane"}');
   assert.throws(
     () => captureOctaneCompilerInputs(f.app),
     /Invalid installed package metadata for octane/u,
@@ -174,22 +189,22 @@ test('required dependency or version metadata errors are never replaced by anoth
 
 test('canonical dependency aliases and packages hiding their manifest resolve without loading entries', t => {
   const f = fixture(t);
-  for (const name of [renderer, ownDeps[0]]) {
-    const manifest = path.join(f.expected[name], 'package.json');
+  for (const name of [renderer, '@modern-js/app-tools-extensions']) {
+    const manifest = path.join(f.location(name), 'package.json');
     const metadata = JSON.parse(fs.readFileSync(manifest, 'utf8'));
     metadata.name = `@bleedingdev/modern-js-${name.slice('@modern-js/'.length)}`;
     f.write(manifest, JSON.stringify(metadata));
   }
-  const manifest = path.join(f.expected.octane, 'package.json');
+  const manifest = path.join(f.location('octane'), 'package.json');
   const metadata = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   metadata.exports = { '.': './dist/cjs/index.cjs' };
   f.write(manifest, JSON.stringify(metadata));
   f.write(
-    path.join(f.expected.octane, 'dist/cjs/package.json'),
+    path.join(f.location('octane'), 'dist/cjs/package.json'),
     '{"type":"commonjs"}',
   );
   f.write(
-    path.join(f.expected.octane, 'dist/cjs/index.cjs'),
+    path.join(f.location('octane'), 'dist/cjs/index.cjs'),
     "throw new Error('Never load this entry');",
   );
   const captured = captureOctaneCompilerInputs(f.app);
@@ -198,7 +213,7 @@ test('canonical dependency aliases and packages hiding their manifest resolve wi
     '@bleedingdev/modern-js-renderer-octane',
   );
   assert.equal(
-    captured.packages[ownDeps[0]].name,
+    captured.packages['@modern-js/app-tools-extensions'].name,
     '@bleedingdev/modern-js-app-tools-extensions',
   );
   assert.equal(
@@ -225,19 +240,21 @@ test('retains generated lockfile contents, not just an unexplained hash', t => {
   const content = 'lockfileVersion: 9\nsnapshots:\n  example@1.2.3: {}\n';
   f.write(path.join(f.workspace, 'pnpm-lock.yaml'), content);
   const capture = captureOctaneCompilerInputs(f.app);
+  assert(capture.workspace);
   const lock = capture.workspace.files.find(
     file => path.basename(file.path) === 'pnpm-lock.yaml',
   );
+  assert(lock);
   assert.equal(lock.content, content);
   assert.equal(
     lock.sha256,
     createHash('sha256').update(lock.content).digest('hex'),
   );
-  assert(
-    !capture.workspace.files.find(
-      file => path.basename(file.path) === 'package.json',
-    ).content,
+  const manifest = capture.workspace.files.find(
+    file => path.basename(file.path) === 'package.json',
   );
+  assert(manifest);
+  assert.equal(manifest.content, undefined);
 });
 
 test('resolved capture hashes the strict provider selection using the CLI typecheck anchor', async t => {
@@ -247,6 +264,7 @@ test('resolved capture hashes the strict provider selection using the CLI typech
     "throw new Error('Never run typechecking in an inventory test');",
   );
   const binary = f.write(path.join(f.root, 'native/compiler'), 'native bytes');
+  /** @type {{from:string}[]} */
   const calls = [];
   const capture = await inventory.captureResolvedOctaneCompilerInputs(
     f.app,
@@ -297,7 +315,7 @@ test('hosted CLI uses the installed ESM resolver without running the compiler', 
   );
   f.write(
     path.join(
-      f.expected['@modern-js/app-tools-extensions'],
+      f.location('@modern-js/app-tools-extensions'),
       'dist/esm-node/build-config/index.mjs',
     ),
     `export function resolveEffectTsrsCompiler({from}) {

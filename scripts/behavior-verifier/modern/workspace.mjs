@@ -208,7 +208,7 @@ export async function prepare(temp, { modern, safety }) {
   for (const file of sharedScripts) {
     cpSync(path.join(repo, file), path.join(temp, file));
   }
-  /** @type {typeof import("../../../tests/utils/modernTestUtils.js")} */
+  /** @type {import('../../../tests/utils/modernTestHost').ModernTestHost} */
   const { createIsolatedTestApp } = requireFromTests('./utils/modernTestUtils');
   const options = await browserOptions();
   const utils = path.join(testRoot, 'utils');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { isMap, isSeq, parseDocument } from 'yaml';
 import { inspectPush, requiredJobs } from '../assert-trunk-checks.mjs';
 
 const sha = 'a'.repeat(40);
@@ -45,13 +46,22 @@ function fixture() {
 }
 
 test('qualifies all exact push jobs and agrees with the branch protection check list', async () => {
-  const rules = readFileSync(
-    new URL('../../../.github/workflows/branch-ruleset.yml', import.meta.url),
-    'utf8',
+  const rules = parseDocument(
+    readFileSync(
+      new URL('../../../.github/workflows/branch-ruleset.yml', import.meta.url),
+      'utf8',
+    ),
   );
-  const checks = /REQUIRED_CHECKS: \|\n((?: {12}[^\n]+\n)+)/.exec(rules);
-  assert.ok(checks?.[1]);
-  const names = checks[1].trim().split(/\n\s*/);
+  assert.deepEqual(rules.errors, []);
+  const steps = rules.getIn(['jobs', 'main-ultramodern-ruleset', 'steps']);
+  assert.ok(isSeq(steps));
+  const checks = steps.items
+    .filter(isMap)
+    .map(step => step.getIn(['env', 'REQUIRED_CHECKS']))
+    .filter(value => value !== undefined);
+  assert.equal(checks.length, 1);
+  assert.ok(typeof checks[0] === 'string');
+  const names = checks[0].trim().split('\n');
   assert.deepEqual(Object.values(requiredJobs).flat().sort(), names.sort());
   assert.deepEqual(await inspectPush(fixture().api, sha), []);
 });

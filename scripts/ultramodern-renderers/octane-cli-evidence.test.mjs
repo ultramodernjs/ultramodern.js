@@ -21,19 +21,21 @@ const phases = [
 ];
 
 // Fabricated packages only: never import installed native tooling in these tests.
+/** @param {import('node:test').TestContext} t */
 function fixture(t, mode = 'failure', runner = hosted) {
-  assert(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'original-cli-'),
-  );
+  const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+  assert(ownedTempDir, 'Run through owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'original-cli-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const app = path.join(root, 'disposable/app');
   const logs = path.join(root, 'logs');
   fs.mkdirSync(logs);
+  /** @param {string} file @param {string} content */
   function write(file, content) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content);
   }
+  /** @param {string} name @param {Record<string,string>} [exports] */
   function pkg(name, exports = {}) {
     const directory = path.join(app, 'node_modules', name);
     write(
@@ -197,6 +199,7 @@ fs.appendFileSync(${JSON.stringify(events)}, 'cli-ended\\n');
         .readdirSync(logs)
         .filter(name => /^original\.\d+\.log$/u.test(name));
       assert.equal(files.length, 1);
+      assert(files[0]);
       return JSON.parse(fs.readFileSync(path.join(logs, files[0]), 'utf8'));
     },
     history() {
@@ -221,8 +224,10 @@ test('only hosted environment injects --import and preserves NODE_OPTIONS', () =
     ...hosted,
     NODE_OPTIONS: '--no-warnings',
   });
+  const { NODE_OPTIONS } = env;
+  assert(NODE_OPTIONS);
   assert.match(
-    env.NODE_OPTIONS,
+    NODE_OPTIONS,
     /^--no-warnings --import="file:.*octane-cli-preload\.mjs"$/u,
   );
   assert.throws(

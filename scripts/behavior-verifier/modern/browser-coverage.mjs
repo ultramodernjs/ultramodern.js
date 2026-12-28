@@ -11,7 +11,7 @@ const requireFromTests = createRequire(
 const SILENT_MAC_FLAGS = ['--disable-crash-reporter', '--disable-breakpad'];
 
 export async function browserOptions() {
-  /** @type {typeof import("../../../tests/utils/modernTestUtils.js")} */
+  /** @type {import('../../../tests/utils/modernTestHost').ModernTestHost} */
   const { launchOptions } = requireFromTests('./utils/modernTestUtils');
   if (process.platform === 'darwin') {
     const args = [...(launchOptions.args ?? [])];
@@ -41,7 +41,7 @@ export async function browserOptions() {
 export async function capture(app, visit, env, options) {
   /** @type {typeof import('puppeteer')} */
   const puppeteer = requireFromTests('puppeteer');
-  /** @type {typeof import("../../../tests/utils/modernTestUtils.js")} */
+  /** @type {import('../../../tests/utils/modernTestHost').ModernTestHost} */
   const { killApp, getPort } = requireFromTests('./utils/modernTestUtils');
   const port = await getPort();
   const cli = fileURLToPath(
@@ -109,7 +109,7 @@ export async function capture(app, visit, env, options) {
         server.pid !== undefined &&
         server.pid !== 0
       )
-        await killApp(server);
+        await killApp({ pid: server.pid });
     }
   }
 }

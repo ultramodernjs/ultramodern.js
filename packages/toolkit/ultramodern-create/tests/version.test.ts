@@ -31,41 +31,28 @@ function linkGeneratedConfigRuntime(
   workspacePath: string,
   appDirectory: string,
 ) {
-  const modulesDirectory = path.join(workspacePath, 'node_modules');
-  if (!fs.existsSync(modulesDirectory)) {
-    linkInstalledEffectCompiler(workspacePath);
-    const installedModules = path.resolve(
-      packageRoot,
-      '../../../node_modules/.pnpm/node_modules',
+  linkInstalledEffectCompiler(workspacePath);
+  // The generated app must resolve its own providers, independent of which
+  // transitive packages pnpm happened to hoist for the repository.
+  for (const name of [
+    '@modern-js/app-tools',
+    '@modern-js/app-tools-extensions',
+    '@modern-js/ultramodern-app-tools',
+    '@modern-js/plugin-i18n',
+    '@modern-js/plugin-tanstack',
+    '@module-federation/modern-js-v3',
+  ]) {
+    const destination = path.join(
+      workspacePath,
+      appDirectory,
+      'node_modules',
+      name,
     );
-    for (const name of fs.readdirSync(installedModules)) {
-      const modulePath = path.join(modulesDirectory, name);
-      if (!fs.existsSync(modulePath)) {
-        fs.symlinkSync(
-          path.join(installedModules, name),
-          modulePath,
-          process.platform === 'win32' ? 'junction' : 'dir',
-        );
-      }
-    }
-  }
-  const modernScope = path.join(
-    workspacePath,
-    appDirectory,
-    'node_modules/@modern-js',
-  );
-  fs.mkdirSync(modernScope, { recursive: true });
-  for (const [name, relativePath] of [
-    ['app-tools', '../../solutions/app-tools'],
-    ['app-tools-extensions', '../../solutions/app-tools-extensions'],
-    ['ultramodern-app-tools', '../../solutions/ultramodern-app-tools'],
-    ['plugin-i18n', '../../runtime/plugin-i18n'],
-    ['plugin-tanstack', '../../runtime/plugin-tanstack'],
-  ] as const) {
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.symlinkSync(
-      path.resolve(packageRoot, relativePath),
-      path.join(modernScope, name),
-      'dir',
+      fs.realpathSync(path.join(packageRoot, 'node_modules', name)),
+      destination,
+      process.platform === 'win32' ? 'junction' : 'dir',
     );
   }
 }
