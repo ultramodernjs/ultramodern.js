@@ -59,9 +59,12 @@ allowBuilds:
   # These postinstalls only display messages.
   core-js: false
   es5-ext: false
+  # Browser binaries live outside pnpm's cache. Deny implicit downloads
+  # even if Cypress returns as a transitive dependency.
+  cypress: false
+  puppeteer: false
   esbuild: true
   nx: true
-  puppeteer: false
   sharp: true
   workerd: true
 
