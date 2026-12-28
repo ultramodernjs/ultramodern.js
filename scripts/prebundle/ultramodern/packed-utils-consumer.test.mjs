@@ -42,11 +42,17 @@ test('prebundle distinguishes native CommonJS paths from separate ESM entries', 
     const [task] = await parseTasks(name);
     assert.equal(task.depEsmEntry, '', name);
   }
-  const [dual] = await parseTasks('glob');
-  assert.notEqual(dual.depEsmEntry, dual.depEntry);
-  assert.ok(existsSync(dual.depEsmEntry));
-  const [esm] = await parseTasks('execa');
-  assert.equal(esm.depEsmEntry, esm.depEntry);
+  // js-yaml has split exports; glob's module-sync and execa use shared ESM.
+  for (const name of ['js-yaml', 'glob', 'execa']) {
+    const [task] = await parseTasks(name);
+    assert.equal(task.depEntry, require.resolve(name), name);
+    assert.equal(
+      task.depEsmEntry,
+      fileURLToPath(import.meta.resolve(name)),
+      name,
+    );
+    assert.ok(existsSync(task.depEsmEntry), name);
+  }
 });
 
 test('prebundle selects one dependency and rejects unsupported CLI arguments', () => {
