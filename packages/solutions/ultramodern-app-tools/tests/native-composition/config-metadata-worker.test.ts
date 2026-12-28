@@ -136,8 +136,14 @@ it('forwards a custom environment and reports the authored worker failure', () =
     fs.rmSync(appDirectory, { recursive: true, force: true });
   });
   fs.writeFileSync(
+    path.join(appDirectory, 'package.json'),
+    JSON.stringify({ name: 'metadata-error-fixture', type: 'module' }),
+  );
+  fs.writeFileSync(
     path.join(appDirectory, 'modern.config.ts'),
-    "throw new Error('authored failure in ' + process.env.NODE_ENV);",
+    `export default ({ env, command }) => {
+      throw new Error('authored failure in ' + process.env.NODE_ENV + ' for ' + command + ':' + env);
+    };`,
   );
   return expect(
     loadUltramodernConfigMetadata({
@@ -145,5 +151,5 @@ it('forwards a custom environment and reports the authored worker failure', () =
       env: 'staging',
       command: 'build',
     }),
-  ).rejects.toThrow('authored failure in staging');
+  ).rejects.toThrow('authored failure in staging for build:staging');
 });

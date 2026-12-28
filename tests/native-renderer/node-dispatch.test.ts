@@ -1,3 +1,4 @@
+import { tracingChannel } from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import {
   copyFile,
@@ -381,7 +382,7 @@ async function authoredServerFixture(renderer: 'solid' | 'octane') {
   );
   const generatedSource = await readFile(generatedServerEntry, 'utf-8');
   expect(generatedSource).toContain(
-    `await import(${JSON.stringify(sourceServerEntry)})`,
+    `untilAborted(import(${JSON.stringify(sourceServerEntry)}), context.session.signal)`,
   );
   expect(generatedSource).toContain(
     'handler.nativeRequestHandler ?? handler.default',
@@ -502,16 +503,21 @@ it.each(['production', 'development'] as const)(
       ],
       setup(api) {
         api.onPrepare(() => {
-          const names = api
-            .getServerContext()
-            .middlewares.map(middleware => middleware.name);
+          const { middlewares } = api.getServerContext();
+          const names = middlewares.map(middleware => middleware.name);
+          expect(names).toContain('inject-server-manifest');
+          expect(names).toContain('inject-html');
           expect(names.indexOf('inject-server-manifest')).toBeLessThan(
             names.indexOf('render'),
           );
           expect(names.indexOf('inject-html')).toBeLessThan(
             names.indexOf('render'),
           );
-          expect(names[0]).toBe('native-node-rsc-guard');
+          // ServerBase mounts pre middleware before ordinary middleware,
+          // regardless of the order in which the plugins registered them.
+          expect(middlewares.find(m => m.order === 'pre')?.name).toBe(
+            'native-node-rsc-guard',
+          );
         });
       },
     });
@@ -525,10 +531,17 @@ it.each(['production', 'development'] as const)(
             )
           ).server;
     const origin = await listen(server);
+    const requests = tracingChannel('modern-js:server:request');
+    let traced = 0;
+    const onRequest = () => {
+      traced++;
+    };
+    requests.start.subscribe(onRequest);
     try {
       const document = await fetch(`${origin}/`);
       const documentBody = await document.text();
       expect(document.status, documentBody).toBe(202);
+      expect(traced).toBeGreaterThan(0);
       expect(document.statusText).toBe('Native Document');
       expect(documentBody).toBe('native:solid:build-a');
       const contexts = await Promise.all([
@@ -651,6 +664,7 @@ it.each(['production', 'development'] as const)(
         Array.from(new Uint8Array(await dataRequest.arrayBuffer())),
       ).toEqual([0, 255, 10, 13, 128]);
 
+      const beforeRejections = traced;
       for (const pathname of [
         '/',
         '/static/asset.txt',
@@ -669,10 +683,12 @@ it.each(['production', 'development'] as const)(
           );
         }
       }
+      expect(traced).toBe(beforeRejections);
       const fallback = await fetch(`${origin}/error`);
       expect(fallback.status).toBe(503);
       expect(await fallback.text()).toBe('selected native fallback');
     } finally {
+      requests.start.unsubscribe(onRequest);
       await close(server);
     }
   },
