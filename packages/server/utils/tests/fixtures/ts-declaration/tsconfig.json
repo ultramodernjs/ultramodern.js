@@ -3,12 +3,11 @@
   "compilerOptions": {
     "declaration": true,
     "emitDeclarationOnly": true,
-    "module": "commonjs",
-    "moduleResolution": "node",
+    "module": "Node16",
+    "moduleResolution": "Node16",
     "esModuleInterop": true,
     "verbatimModuleSyntax": false,
     "isolatedModules": false,
-    "baseUrl": "./",
     "paths": {
       "@shared/*": ["./shared/*"]
     }

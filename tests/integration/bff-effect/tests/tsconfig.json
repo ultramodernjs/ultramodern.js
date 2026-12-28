@@ -5,7 +5,6 @@
     "moduleResolution": "Bundler",
     "declaration": true,
     "jsx": "preserve",
-    "baseUrl": "./",
     "emitDeclarationOnly": true,
     "isolatedModules": true,
     "paths": {},

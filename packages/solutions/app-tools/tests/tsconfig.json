@@ -4,7 +4,6 @@
     "declaration": true,
     "jsx": "preserve",
     "module": "ESNext",
-    "baseUrl": "./",
     "outDir": "./out",
     "emitDeclarationOnly": true,
     "isolatedModules": true,

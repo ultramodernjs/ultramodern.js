@@ -434,7 +434,11 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test.skipIf(process.platform === 'win32').each([
+test.skipIf(process.platform === 'win32').each<{
+  packageJson?: JsonValue;
+  env?: Record<string, string>;
+  message: RegExp;
+}>([
   {
     packageJson: { ultramodern: { typecheck: { checkers: 0 } } },
     message:

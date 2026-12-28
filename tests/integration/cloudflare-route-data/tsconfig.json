@@ -3,7 +3,8 @@
   "compilerOptions": {
     "declaration": false,
     "jsx": "preserve",
-    "moduleResolution": "Bundler"
+    "moduleResolution": "Bundler",
+    "types": ["node", "@rstest/core/globals"]
   },
   "include": ["src", "tests", "modern.config.ts"]
 }

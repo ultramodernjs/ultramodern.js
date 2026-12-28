@@ -4,7 +4,6 @@
     "types": ["@modern-js/app-tools/types"],
     "declaration": false,
     "jsx": "preserve",
-    "baseUrl": "./",
     "paths": {
       "@/*": ["./src/*"],
       "@shared/*": ["./shared/*"]

@@ -498,12 +498,11 @@ test('a transitive alias is checked under the inherited Effect policy and its sc
       throwErrorInsteadOfExit: true,
     };
     const alias = { alias: { '@lib': './lib' } };
-    const body = `import { Effect } from 'effect';
-export const run = (): number => {
-  Effect.succeed(1);
-  return 1;
-};
-`;
+    const scopedSource = await fs.readFile(
+      path.join(__dirname, 'floating-effect.ts.txt'),
+      'utf8',
+    );
+    const body = scopedSource.slice(scopedSource.indexOf('\n') + 1);
     // Reached only through `source.alias`: the inherited severity applies.
     await fs.outputFile(second, body);
     await expect(compile(appDirectory, alias, options)).rejects.toThrow(
@@ -511,10 +510,7 @@ export const run = (): number => {
     );
     expect(await fs.pathExists(options.distDir)).toBe(false);
     // A scoped directive in the reached file still governs its own scope.
-    await fs.outputFile(
-      second,
-      `// @effect-diagnostics floatingEffect:off\n${body}`,
-    );
+    await fs.outputFile(second, scopedSource);
     const result = await compile(appDirectory, alias, options);
     expect(result.rootFiles).toEqual([
       path.join(options.distDir, 'api/index.js'),

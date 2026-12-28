@@ -1,7 +1,6 @@
 {
   "extends": "@modern-js/tsconfig/base.json",
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     }
