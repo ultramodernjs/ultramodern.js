@@ -9,10 +9,12 @@ import {
   usesHostedBrowserTemporary,
 } from './browser-temporary.mjs';
 
-for (const [platform, limit] of [
+/** @type {[NodeJS.Platform, number][]} */
+const socketLimits = [
   ['linux', 108],
   ['darwin', 104],
-])
+];
+for (const [platform, limit] of socketLimits)
   test(`${platform} checks the complete Chromium socket path in bytes including its terminator`, () => {
     const suffix = '/org.chromium.Chromium.XXXXXX/SingletonSocket';
     assertBrowserSocketPath(
@@ -42,12 +44,38 @@ for (const [platform, limit] of [
     );
   });
 
+/** @param {import('node:test').TestContext} t */
 function root(t) {
   const directory = fs.realpathSync(
-    fs.mkdtempSync(path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'bt-')),
+    fs.mkdtempSync(
+      path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'bt-'),
+    ),
   );
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   return directory;
+}
+
+/** @param {string} directory @param {string} cleanupOwner */
+function jobLease(directory, cleanupOwner) {
+  const stat = fs.lstatSync(directory);
+  return {
+    provider: 'github-actions',
+    assurance: 'runner-environment-asserted',
+    attested: false,
+    lifecycle: 'hosted-job-temporary-directory',
+    root: directory,
+    repository: 'owner/repo',
+    repositoryId: '1234',
+    runId: '2345',
+    runAttempt: '1',
+    job: 'browser-temporary',
+    sourceRevision: 'a'.repeat(40),
+    workflowRef: 'owner/repo/.github/workflows/native.yml@refs/pull/1/merge',
+    workflowRevision: 'b'.repeat(40),
+    eventPath: path.join(directory, 'event.json'),
+    rootIdentity: { device: stat.dev, inode: stat.ino, uid: stat.uid },
+    cleanupOwner,
+  };
 }
 
 test('hosted browser temp is a fresh direct job child with validated lease and isolated child environment', t => {
@@ -58,20 +86,24 @@ test('hosted browser temp is a fresh direct job child with validated lease and i
     RUNNER_TEMP: workRoot,
     TMPDIR: '/unrelated',
   };
-  let validation;
+  /** @type {Parameters<typeof import('../../../scripts/ultramodern-production-readiness/react-rsc-worker-proof/lifecycle.mjs').validateRunnerJobLease>[]} */
+  const validations = [];
   const temporary = createBrowserTemporary(
     { workRoot: '/long/feature/root', env, platform: 'win32' },
     {
       validateJobLease(options, context) {
-        validation = { options, context };
-        return { provider: 'github-actions' };
+        validations.push([options, context]);
+        return jobLease(workRoot, 'github-hosted-runner');
       },
     },
   );
   assert.equal(path.dirname(temporary.directory), workRoot);
-  assert.equal(validation.options.workDir, temporary.directory);
-  assert.equal(validation.options.ownerPid, process.pid);
-  assert.equal(validation.context.env, env);
+  assert.equal(validations.length, 1);
+  const validation = validations[0];
+  assert(validation !== undefined);
+  assert.equal(validation[0].workDir, temporary.directory);
+  assert.equal(validation[0].ownerPid, process.pid);
+  assert.equal(validation[1]?.env, env);
   assert.deepEqual(temporary.env, {
     TMPDIR: temporary.directory,
     TMP: temporary.directory,
@@ -147,11 +179,13 @@ test('only hosted Linux proof invocations use the Linux job temporary lease', ()
     ),
     true,
   );
-  for (const [platform, runnerOS] of [
+  /** @type {[NodeJS.Platform, string][]} */
+  const unsupported = [
     ['darwin', 'macOS'],
     ['win32', 'Windows'],
     ['linux', 'macOS'],
-  ])
+  ];
+  for (const [platform, runnerOS] of unsupported)
     assert.equal(
       usesHostedBrowserTemporary({ ...env, RUNNER_OS: runnerOS }, platform),
       false,
@@ -189,15 +223,15 @@ test('Depot browser borrows the short job root instead of the long feature direc
     {
       validateJobLease(options, context) {
         assert.equal(path.dirname(options.workDir), jobRoot);
-        assert.equal(context.env, env);
+        assert.equal(context?.env, env);
         validated = true;
-        return { cleanupOwner: 'depot-runner' };
+        return jobLease(jobRoot, 'depot-runner');
       },
     },
   );
   assert.equal(validated, true);
   assert.equal(path.dirname(temporary.directory), jobRoot);
-  assert.equal(temporary.lease.cleanupOwner, 'depot-runner');
+  assert.equal(temporary.lease?.cleanupOwner, 'depot-runner');
   temporary.cleanup();
   assert(fs.existsSync(workRoot));
 });

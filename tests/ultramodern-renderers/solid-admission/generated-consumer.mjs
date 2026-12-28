@@ -142,7 +142,7 @@ export async function generatedBrowserEntries(appRoot) {
   return [...new Set(entries)].sort();
 }
 
-/** @param {NodeJS.ProcessEnv} [extra] */
+/** @param {Record<string, string | undefined>} [extra] */
 export function cleanConsumerEnv(extra = {}) {
   const env = { ...process.env, ...extra };
   delete env['NODE_PATH'];

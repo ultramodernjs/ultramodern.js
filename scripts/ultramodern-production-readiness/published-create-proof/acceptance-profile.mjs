@@ -75,7 +75,7 @@ import { scaffoldFiles } from './resolution-parity.mjs';
 import { addVertical, createWorkspace } from './workspace.mjs';
 
 /**
- * @typedef {NodeJS.ProcessEnv} Env
+ * @typedef {import('./process.mjs').EnvOverrides} Env
  * @typedef {{source: {repository: string, commit: string}, manifestSha256: string}} Provenance
  * @typedef {Provenance & {
  *   targetScope: string, release: {version: string}, tools?: {pnpm: string},
@@ -890,7 +890,7 @@ function resolveExactPnpmExecutable(
 // disagree: both read PLAYWRIGHT_BROWSERS_PATH out of this one environment,
 // which always defines it.
 /**
- * @param {{browsers?: string, environment?: Env, expectedPnpmVersion: string, registryEnv?: Env,
+ * @param {{browsers?: string, environment?: NodeJS.ProcessEnv, expectedPnpmVersion: string, registryEnv?: Env,
  * storeDir?: string | undefined, resolveExactPnpmExecutableImpl?: typeof resolveExactPnpmExecutable,
  * runImpl?: typeof run, verificationCwd?: string, workDir: string}} input
  */

@@ -342,15 +342,25 @@ export async function runProof(options) {
   /** @type {typeof header & ProofEvidence} */
   const receipt = { ...header, commands: [] };
   try {
-    /** @param {string} command @param {readonly string[]} args @param {{cwd?:string,env?:NodeJS.ProcessEnv}} [config] */
-    const checked = (command, args, config = {}) =>
-      execFileSync(command, args, {
+    /** @type {Parameters<typeof resolveExactPnpmExecutable>[0]} */
+    const checked = (command, args, config = {}) => {
+      // Discovery supplies a complete allowlist, not overrides. Only the
+      // version check, which supplies no env, inherits the parent environment.
+      let env;
+      if (config.env !== undefined) {
+        env = { ...process.env, ...config.env };
+        for (const key of Object.keys(env)) {
+          if (!Object.hasOwn(config.env, key)) delete env[key];
+        }
+      }
+      return execFileSync(command, args, {
         cwd: config.cwd,
-        env: config.env,
+        env,
         encoding: 'utf8',
         stdio: 'pipe',
         timeout: 15_000,
       }).trim();
+    };
     const pnpm = resolveExactPnpmExecutable(
       checked,
       release.tools.pnpm,

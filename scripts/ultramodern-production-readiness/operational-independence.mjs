@@ -1594,7 +1594,7 @@ function runProcess(command, args, options = {}) {
   };
 }
 
-/** @param {NodeJS.ProcessEnv} packageManagerEnv */
+/** @param {Record<string, string | undefined>} packageManagerEnv */
 function createOperationalProcessEnv(packageManagerEnv = {}) {
   const env = { ...process.env, ...packageManagerEnv };
   delete env['ULTRAMODERN_SOURCE_REVISION'];
@@ -1893,7 +1893,7 @@ function writeEvidence(outputPath, evidence) {
 // Snapshots the C0 artifacts an acceptance build just produced. The proof
 // never rebuilds C0: it compares C1 against exactly these bytes, so the
 // snapshot must be taken on a clean C0 checkout before anything else runs.
-/** @param {{workspace:string,target:string,ids:AppIds,packageManagerEnv?:NodeJS.ProcessEnv}} input */
+/** @param {{workspace:string,target:string,ids:AppIds,packageManagerEnv?:Record<string, string | undefined>}} input */
 function captureOperationalBaseline({
   workspace,
   target,
@@ -2126,7 +2126,7 @@ function currentCheckout(workspace, env) {
 // shell and sibling C0 bytes captured by captureOperationalBaseline to be
 // untouched, and serve C1 beside the C0 siblings. The checkout is restored
 // before returning, so the caller keeps building at C0 afterwards.
-/** @param {{baseline:ReturnType<typeof captureOperationalBaseline>,changedRef:string,expectedApiValue:string,expectedUiValue:string,packageManagerEnv?:NodeJS.ProcessEnv,run?:BuildRunner|undefined}} input */
+/** @param {{baseline:ReturnType<typeof captureOperationalBaseline>,changedRef:string,expectedApiValue:string,expectedUiValue:string,packageManagerEnv?:Record<string, string | undefined>,run?:BuildRunner|undefined}} input */
 async function proveOperationalTarget({
   baseline,
   changedRef,

@@ -42,7 +42,7 @@ function packedFilename(output, specifier) {
 
 /**
  * @param {{release: {packages: readonly RegistryArtifact[]}, registryUrl:string,
- *   env?: NodeJS.ProcessEnv, workDir:string, runImpl?:typeof runAsync}} options
+ *   env?: import('./process.mjs').EnvOverrides, workDir:string, runImpl?:typeof runAsync}} options
  */
 async function verifyRegistryCohort({
   release,
@@ -93,7 +93,6 @@ async function verifyRegistryCohort({
       item.version,
       {
         registryUrl,
-        ...options,
         run: async (command, args) => ({
           stdout: await runImpl(command, args, options),
         }),

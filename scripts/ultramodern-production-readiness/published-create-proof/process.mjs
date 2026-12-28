@@ -4,9 +4,10 @@ import { createProcessEnv, repoRoot, runCommand } from './constants.mjs';
 import { authenticatedCompilerTrustExclusions } from './package-cohort.mjs';
 
 /**
+ * @typedef {Record<string, string | undefined>} EnvOverrides
  * @param {string} command
  * @param {readonly string[]} args
- * @param {{cwd?: string, env?: NodeJS.ProcessEnv, stdio?: string}} [options]
+ * @param {{cwd?: string, env?: EnvOverrides, stdio?: string}} [options]
  * @returns {string}
  */
 function run(command, args, options = {}) {
@@ -29,7 +30,7 @@ function run(command, args, options = {}) {
 /**
  * @param {string} command
  * @param {readonly string[]} args
- * @param {{cwd?: string, env?: NodeJS.ProcessEnv}} [options]
+ * @param {{cwd?: string, env?: EnvOverrides}} [options]
  * @returns {Promise<string>}
  */
 function runAsync(command, args, options = {}) {
@@ -91,7 +92,7 @@ function acceptancePackageManagerRoot(workDir) {
 
 /**
  * @param {string} workDir
- * @param {NodeJS.ProcessEnv} [registryEnv]
+ * @param {EnvOverrides} [registryEnv]
  * @param {string} [pnpmExecutable]
  * @param {NodeJS.ProcessEnv} [environment]
  * @param {{storeDir?: string | undefined}} [options]
@@ -123,7 +124,7 @@ function createAcceptancePackageManagerEnv(
       );
     }
   }
-  /** @type {NodeJS.ProcessEnv} */
+  /** @type {EnvOverrides} */
   const env = {
     ...packageManagerEnv,
     ...registryEnv,
@@ -174,15 +175,15 @@ function createAcceptancePackageManagerEnv(
 }
 
 /**
- * @template {NodeJS.ProcessEnv} Runtime
+ * @template {EnvOverrides} Runtime
  * @param {Runtime} runtimeEnv
- * @param {{mode?: string, release?: {release?: {version: string}, packages?: readonly {targetName: string, version?: string}[]}, registryEnv?: NodeJS.ProcessEnv}} [policy]
+ * @param {{mode?: string, release?: {release?: {version: string}, packages?: readonly {targetName: string, version?: string}[]}, registryEnv?: EnvOverrides}} [policy]
  */
 function createAcceptanceWorkspaceEnv(
   runtimeEnv,
   { mode, release, registryEnv = {} } = {},
 ) {
-  /** @type {NodeJS.ProcessEnv & {pnpm_config_pm_on_fail: string | undefined, pnpm_config_trust_policy_exclude?: string | undefined, PATH?: string | undefined}} */
+  /** @type {EnvOverrides & {pnpm_config_pm_on_fail: string | undefined, pnpm_config_trust_policy_exclude?: string | undefined, PATH?: string | undefined}} */
   const env = { pnpm_config_pm_on_fail: 'ignore' };
   // Commands merge their environment with process.env again. Undefined values
   // remove inherited overrides so the generated workspace owns its policy.

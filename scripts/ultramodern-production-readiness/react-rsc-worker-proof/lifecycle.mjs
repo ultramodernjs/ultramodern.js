@@ -17,9 +17,10 @@ function isRecord(value) {
 /** @param {unknown} error */
 export function maintenanceLockFailure(error) {
   if (!isRecord(error)) return false;
+  const signalled = Boolean(error['signal']);
   if (
     error['status'] !== 1 ||
-    Boolean(error['signal']) ||
+    signalled ||
     (error['stderr']?.toString().trim() ?? '') !== ''
   )
     return false;
@@ -162,7 +163,10 @@ function runnerOwnedPath(root, target, uid, { allowMissing = false } = {}) {
 }
 
 /** The supported GHA runner owns RUNNER_TEMP; this is not a guardian lease.
- * @param {LeaseOptions} options */
+ * @param {LeaseOptions} options
+ * @param {{env?: Record<string, string | undefined>, platform?: NodeJS.Platform,
+ * allowMissing?: boolean, ownerSnapshotImpl?: typeof ownerSnapshot}} [context]
+ */
 export function validateRunnerJobLease(
   options,
   {

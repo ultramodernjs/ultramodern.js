@@ -31,7 +31,7 @@ const registryHost = '127.0.0.1';
  * @typedef {PublishedPackage & {artifactPath:string}} SeedPackage
  * @typedef {import('../../../publish-sidecars.mjs').Tools} Tools
  * @typedef {{targetScope:string, release:{tag:string}, tools:Tools, packages:readonly SeedPackage[], publishOrder:readonly string[], sidecars?:object|null}} SeedRelease
- * @typedef {{stdio:'pipe', env?:NodeJS.ProcessEnv}} IntegrityOptions
+ * @typedef {{stdio:'pipe', env?:Record<string, string | undefined>}} IntegrityOptions
  * @typedef {import('node:events').EventEmitter & {exitCode:number|null, signalCode:NodeJS.Signals|null, kill:(signal:NodeJS.Signals)=>boolean, stdout?:NodeJS.ReadableStream|null, stderr?:NodeJS.ReadableStream|null}} RegistryChild
  * @typedef {{cwd:string, env:NodeJS.ProcessEnv, stdio:['ignore','pipe','pipe']}} LaunchOptions
  * @typedef {(command:string,args:string[],options:IntegrityOptions)=>string} IntegrityProbe
@@ -123,7 +123,7 @@ function verdaccioDlxArgs(configPath, port) {
   ];
 }
 
-/** @param {IntegrityProbe} runImpl @param {NodeJS.ProcessEnv|undefined} env */
+/** @param {IntegrityProbe} runImpl @param {Record<string, string | undefined>|undefined} env */
 function assertVerdaccioDistributionIntegrity(runImpl = runChecked, env) {
   const output = runImpl(
     'npm',

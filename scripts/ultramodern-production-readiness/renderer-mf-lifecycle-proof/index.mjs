@@ -120,10 +120,10 @@ export async function runProof(provided) {
   if (options.signal?.aborted === true) forwardedAbort();
   process.once('SIGINT', abort);
   process.once('SIGTERM', abort);
-  const deadline = setTimeout(
-    () => abort(new Error('Native MF lifecycle proof exceeded 25 minutes')),
-    25 * 60_000,
-  );
+  const deadline = AbortSignal.timeout(25 * 60_000);
+  const timedOut = () =>
+    abort(new Error('Native MF lifecycle proof exceeded 25 minutes'));
+  deadline.addEventListener('abort', timedOut, { once: true });
   /** @type {Handle[]} */
   const handles = [];
   const commandCleanup = { cleanupErrors: [] };
@@ -144,7 +144,7 @@ export async function runProof(provided) {
     schema: 'bleedingdev.ultramodern.renderer-mf-lifecycle-proof',
     schemaVersion: 1,
     status: 'running',
-    startedAt: new Date().toISOString(),
+    startedAt: Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
     sourceRevision: release.source.commit,
     releaseVersion: release.release.version,
     manifestPath: release.manifestPath,
@@ -222,7 +222,6 @@ export async function runProof(provided) {
       };
     const registryUrl = receipt.registry.url;
     const registryEnv = registry?.env ?? options.env ?? {};
-    /** @type {NodeJS.ProcessEnv & {PATH?:string}} */
     const packageEnv = createAcceptancePackageManagerEnv(
       options.workDir,
       registryEnv,
@@ -242,7 +241,7 @@ export async function runProof(provided) {
         ...packageEnv,
         CI: 'true',
         FORCE_COLOR: '0',
-        PATH: [path.dirname(options.qualifiedNode), packageEnv.PATH]
+        PATH: [path.dirname(options.qualifiedNode), packageEnv['PATH']]
           .filter(Boolean)
           .join(path.delimiter),
         npm_config_store_dir: options.storeDir,
@@ -576,7 +575,7 @@ export async function runProof(provided) {
       ...(cleanupErrors.length > 0 ? { cleanupErrors } : {}),
     };
   } finally {
-    clearTimeout(deadline);
+    deadline.removeEventListener('abort', timedOut);
     const cleanup = await Promise.allSettled([
       ...handles.map(handle => handle.stop()),
       browser?.close(),
@@ -605,7 +604,9 @@ export async function runProof(provided) {
     process.removeListener('SIGTERM', abort);
     options.signal?.removeEventListener('abort', forwardedAbort);
     receipt.status = failure !== undefined ? 'failed' : 'passed';
-    receipt.completedAt = new Date().toISOString();
+    receipt.completedAt = Temporal.Now.instant().toString({
+      fractionalSecondDigits: 3,
+    });
     receipt.retainedArtifacts = {
       root: options.workDir,
       owner: options.owner,

@@ -1511,7 +1511,7 @@ test('provider resolution rejects a changed Miniflare dependency pin before impo
 
 /**
  * @param {{launchFailure?: Error, closeFailure?: Error, cleanupFailure?: Error,
- *   platform?: NodeJS.Platform, environment?: NodeJS.ProcessEnv}} [options]
+ *   platform?: NodeJS.Platform, environment?: Record<string, string | undefined>}} [options]
  */
 function workerBrowserControl({
   launchFailure,
@@ -1520,6 +1520,7 @@ function workerBrowserControl({
   platform = 'linux',
   environment = {},
 } = {}) {
+  /** @type {('close' | 'cleanup' | ['launch', import('./proof.mjs').BrowserLaunch] | ['temporary', Parameters<typeof import('../octane-federation/browser-temporary.mjs').createBrowserTemporary>[0]])[]} */
   const events = [];
   const env = {
     GITHUB_ACTIONS: 'true',
@@ -1536,6 +1537,7 @@ function workerBrowserControl({
     },
   };
   const chromium = {
+    /** @param {import('./proof.mjs').BrowserLaunch} options */
     async launch(options) {
       events.push(['launch', options]);
       if (launchFailure !== undefined) throw launchFailure;
@@ -1545,6 +1547,7 @@ function workerBrowserControl({
   const options = {
     env,
     platform,
+    /** @param {Parameters<typeof import('../octane-federation/browser-temporary.mjs').createBrowserTemporary>[0]} input */
     createTemporary(input) {
       events.push(['temporary', input]);
       return {
@@ -1635,8 +1638,10 @@ test('Depot Worker browser receives the short job temporary path and retires it 
     control.plan,
     control.options,
   );
-  assert.equal(control.events[0][0], 'temporary');
-  assert.equal(control.events[1][1].env.TMPDIR, '/job/b-ABCDEF');
+  const [temporary, launch] = control.events;
+  assert(Array.isArray(temporary) && temporary[0] === 'temporary');
+  assert(Array.isArray(launch) && launch[0] === 'launch');
+  assert.equal(launch[1].env?.['TMPDIR'], '/job/b-ABCDEF');
   assert.equal(control.env.TMPDIR, '/long/feature/prebuilt-worker');
   await lifetime.close();
   assert.deepEqual(control.events.slice(-2), ['close', 'cleanup']);

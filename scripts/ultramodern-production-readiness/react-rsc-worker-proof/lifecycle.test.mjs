@@ -194,7 +194,8 @@ test('Depot runner uses the same job lease checks and records its actual cleanup
 });
 
 test('runner lease rejects incomplete or mismatched job identity before creating a proof', t => {
-  for (const [override, expected] of [
+  /** @type {[Record<string, string>, RegExp][]} */
+  const invalidIdentities = [
     [{ GITHUB_RUN_ID: '' }, /Invalid runner GITHUB_RUN_ID/u],
     [{ GITHUB_RUN_ATTEMPT: '0' }, /Invalid runner GITHUB_RUN_ATTEMPT/u],
     [{ GITHUB_JOB: 'bad/job' }, /Invalid runner job/u],
@@ -217,7 +218,8 @@ test('runner lease rejects incomplete or mismatched job identity before creating
       { GITHUB_SERVER_URL: 'https://untrusted.invalid' },
       /Runner server must be GitHub/u,
     ],
-  ]) {
+  ];
+  for (const [override, expected] of invalidIdentities) {
     const job = runnerJob(t);
     Object.assign(job.env, override);
     assert.throws(
@@ -230,13 +232,15 @@ test('runner lease rejects incomplete or mismatched job identity before creating
 
 test('runner lease cannot replace local or self-hosted artifact ownership', t => {
   const job = runnerJob(t);
-  for (const [override, expected] of [
+  /** @type {[Record<string, string>, RegExp][]} */
+  const unsupportedJobs = [
     [{ GITHUB_ACTIONS: 'false' }, /A GitHub Actions job is required/u],
     [
       { RUNNER_ENVIRONMENT: 'self-hosted' },
       /Runner job leases require a GitHub-hosted or Depot GHA job/u,
     ],
-  ]) {
+  ];
+  for (const [override, expected] of unsupportedJobs) {
     assert.throws(
       () =>
         validateRunnerJobLease(job.proof, {
