@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off globalFetch:off strictBooleanExpressions:off unnecessaryArrowBlock:off
+// @effect-diagnostics asyncFunction:off globalFetch:off unnecessaryArrowBlock:off
 
 import { CSSLinks } from '@modern-js/render/css-links';
 import { ElementsContext } from '@modern-js/render/elements';
@@ -35,7 +35,7 @@ declare global {
 // In order to avoid errors, it is compatible here.
 // React.use works on both Promises and Contexts, return type depends on runtime input.
 const safeUse = (value: unknown): unknown => {
-  const reactUse = (React as Record<string, unknown>).use;
+  const reactUse = (React as Record<string, unknown>)['use'];
   if (typeof reactUse === 'function') {
     return reactUse(value);
   }
@@ -62,17 +62,13 @@ function collectCssFilesFromRoutes(
       routes,
       match.route.id,
     ) as ModernRouteObject | null;
-    if (!route) continue;
+    if (route == null) continue;
 
     // Try to get entryCssFiles from Component property
     const component = route.Component as
       | (React.ComponentType & { entryCssFiles?: string[] })
       | undefined;
-    if (
-      component &&
-      typeof component === 'function' &&
-      'entryCssFiles' in component
-    ) {
+    if (typeof component === 'function' && 'entryCssFiles' in component) {
       const css = component.entryCssFiles;
       if (Array.isArray(css)) {
         cssFiles.push(...css);
@@ -96,11 +92,13 @@ export const createServerPayload = (
   let cssInjectionIndex = -1;
   if (cssFiles.length > 0) {
     for (let i = routerContext.matches.length - 1; i >= 0; i--) {
+      const match = routerContext.matches[i];
+      if (match == null) continue;
       const matchRoute = findRouteInTree(
         routes,
-        routerContext.matches[i].route.id,
+        match.route.id,
       ) as ModernRouteObject | null;
-      if (matchRoute && !matchRoute.isClientComponent) {
+      if (matchRoute != null && matchRoute.isClientComponent !== true) {
         cssInjectionIndex = i;
         break;
       }
@@ -125,7 +123,8 @@ export const createServerPayload = (
 
       let processedElement;
 
-      if (element || Component) {
+      const hasElement = Boolean(element);
+      if (hasElement || Component != null) {
         const elementProps = {
           loaderData: routerContext?.loaderData?.[route.id!],
           actionData: routerContext?.actionData?.[route.id!],
@@ -142,7 +141,7 @@ export const createServerPayload = (
         const RouteComponent = Component as React.ComponentType<
           typeof elementProps
         >;
-        const routeElement = element
+        const routeElement = hasElement
           ? React.cloneElement(element as React.ReactElement, elementProps)
           : React.createElement(RouteComponent, elementProps);
 
@@ -162,10 +161,10 @@ export const createServerPayload = (
         element: processedElement,
         errorElement: route.errorElement,
         handle: route.handle,
-        hasAction: !!route.action,
+        hasAction: Boolean(route.action),
         hasErrorBoundary: hasRouteErrorBoundary(route),
-        hasLoader: !!route.loader,
-        hasClientLoader: !!route.hasClientLoader,
+        hasLoader: Boolean(route.loader),
+        hasClientLoader: route.hasClientLoader === true,
         id: route.id!,
         index: route.index,
         params: match.params,
@@ -203,7 +202,7 @@ export const prepareRSCRoutes = async (
           modernRoute.component = (await modernRoute.lazyImport!()).default;
         }
 
-        if (route.children && Array.isArray(route.children)) {
+        if (Array.isArray(route.children)) {
           await processRoutes(route.children);
         }
       }),
@@ -229,22 +228,18 @@ const mergeRoutes = (
   routes: PayloadRoute[],
   originalRoutes: RouteObject[] | undefined,
 ): RouteObject[] => {
-  if (!originalRoutes || !Array.isArray(originalRoutes)) {
+  if (!Array.isArray(originalRoutes)) {
     return routes;
   }
   const routesMap = new Map<string, PayloadRoute>();
 
   const buildRoutesMap = (routesList: PayloadRoute[]) => {
     routesList.forEach(route => {
-      if (route.id) {
+      if (route.id !== '') {
         routesMap.set(route.id, route);
       }
 
-      if (
-        'children' in route &&
-        route.children &&
-        Array.isArray(route.children)
-      ) {
+      if ('children' in route && Array.isArray(route.children)) {
         buildRoutesMap(route.children as PayloadRoute[]);
       }
     });
@@ -255,22 +250,27 @@ const mergeRoutes = (
   const mergeRoutesRecursive = (origRoutes: RouteObject[]): RouteObject[] => {
     return origRoutes.map(origRoute => {
       const modernOrig = origRoute as ModernRouteObject;
-      if (modernOrig.id && routesMap.has(modernOrig.id)) {
+      if (
+        modernOrig.id != null &&
+        modernOrig.id !== '' &&
+        routesMap.has(modernOrig.id)
+      ) {
         const matchedRoute = routesMap.get(modernOrig.id)!;
 
         const result: MergedRoute = {
-          loader: modernOrig.hasClientLoader ? modernOrig.loader : undefined,
+          loader:
+            modernOrig.hasClientLoader === true ? modernOrig.loader : undefined,
           ...matchedRoute,
         };
 
-        if (modernOrig.isClientComponent) {
+        if (modernOrig.isClientComponent === true) {
           result.isClientComponent = true;
           // Keep element from the server payload for correct hydration.
           // The element already contains the right props (loaderData, etc.)
           // that the Component wouldn't receive from React Router.
         }
 
-        if (origRoute.children && Array.isArray(origRoute.children)) {
+        if (Array.isArray(origRoute.children)) {
           result.children = mergeRoutesRecursive(
             origRoute.children,
           ) as unknown as MergedRoute[];
@@ -294,7 +294,7 @@ const toReactRouterRoute = (route: NestedPayloadRoute): RouteObject => {
   } = route;
   const sanitizedRoute: RouteObject = routeObject as unknown as RouteObject;
 
-  if (children && Array.isArray(children)) {
+  if (Array.isArray(children)) {
     sanitizedRoute.children = children.map(toReactRouterRoute);
   }
 
@@ -309,9 +309,9 @@ const findRouteInTree = (
     if (route.id === routeId) {
       return route;
     }
-    if (route.children && Array.isArray(route.children)) {
+    if (Array.isArray(route.children)) {
       const found = findRouteInTree(route.children, routeId);
-      if (found) {
+      if (found != null) {
         return found;
       }
     }
@@ -330,7 +330,7 @@ function getChangedMatches(
 ): DataStrategyMatch[] {
   const currentById = new Map<string, RouterState['matches'][number]>();
   for (const m of currentMatches) {
-    if (m.route?.id) {
+    if (m.route?.id != null && m.route.id !== '') {
       currentById.set(m.route.id, m);
     }
   }
@@ -338,7 +338,7 @@ function getChangedMatches(
   return matches.filter(match => {
     const current = currentById.get(match.route?.id);
     return (
-      !current ||
+      current == null ||
       JSON.stringify(current.params) !== JSON.stringify(match.params)
     );
   });
@@ -358,7 +358,8 @@ function canSkipRscFetch(
     changedMatches.every(m => {
       const route = m.route as ModernRouteObject;
       return (
-        route.isClientComponent && !(route.hasLoader && !route.hasClientLoader)
+        route.isClientComponent === true &&
+        (route.hasLoader !== true || route.hasClientLoader === true)
       );
     })
   );
@@ -373,14 +374,14 @@ function injectRouteCss(routeId: string): void {
   }
   const cssAssets =
     window._MODERNJS_ROUTE_MANIFEST?.routeAssets?.[routeId]?.referenceCssAssets;
-  if (!cssAssets) {
+  if (cssAssets == null) {
     return;
   }
   const publicPath = window.__webpack_public_path__ || '/';
   for (const css of cssAssets) {
     const href =
       css.startsWith('http') || css.startsWith('/') ? css : publicPath + css;
-    if (!document.querySelector(`link[href="${CSS.escape(href)}"]`)) {
+    if (document.querySelector(`link[href="${CSS.escape(href)}"]`) == null) {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
       link.href = href;
@@ -397,12 +398,12 @@ function ensureClientComponent(
   route: ModernRouteObject,
   originalRoutes: RouteObject[],
 ): void {
-  if (route.isClientComponent && !route.Component) {
+  if (route.isClientComponent === true && route.Component == null) {
     const origRoute = findRouteInTree(
       originalRoutes,
       route.id!,
     ) as ModernRouteObject | null;
-    if (origRoute?.Component) {
+    if (origRoute?.Component != null) {
       route.Component = origRoute.Component as React.ComponentType;
       // Remove element to avoid React Router conflict:
       // "You should not include both `Component` and `element` on your route"
@@ -428,7 +429,8 @@ function resolveClientLoaders(
   return Promise.all(
     clientMatches.map(async clientMatch => {
       const origRoute = findRouteInTree(originalRoutes, clientMatch.route.id);
-      clientMatch.route.loader = origRoute?.loader;
+      if (origRoute?.loader === undefined) delete clientMatch.route.loader;
+      else clientMatch.route.loader = origRoute.loader;
       const result = await clientMatch.resolve();
       return { routeId: clientMatch.route.id, result };
     }),
@@ -468,7 +470,7 @@ async function resolveClientOnlyNavigation(
   );
 
   for (const match of changedMatches) {
-    if (match.route.id) {
+    if (match.route.id != null && match.route.id !== '') {
       injectRouteCss(match.route.id);
     }
   }
@@ -531,10 +533,10 @@ export const createClientRouterFromPayload = (
 
       const redirectLocation = res.headers.get('X-Modernjs-Redirect');
 
-      if (redirectLocation) {
+      if (redirectLocation != null && redirectLocation !== '') {
         matches.forEach(match => {
           const routeId = match.route.id;
-          if (routeId) {
+          if (routeId != null && routeId !== '') {
             results[routeId] = {
               type: 'data',
               result: redirect(redirectLocation),
@@ -547,7 +549,7 @@ export const createClientRouterFromPayload = (
 
       applyLoaderResults(results, await clientLoadersPromise);
 
-      if (!res.body) {
+      if (res.body == null) {
         throw new Error('Response body is null');
       }
 
@@ -556,8 +558,8 @@ export const createClientRouterFromPayload = (
       if (
         typeof payload !== 'object' ||
         payload === null ||
-        typeof (payload as Record<string, unknown>).type === 'undefined' ||
-        (payload as Record<string, unknown>).type !== 'render'
+        !('type' in payload) ||
+        payload.type !== 'render'
       ) {
         throw new Error('Unexpected payload type');
       }
@@ -569,7 +571,7 @@ export const createClientRouterFromPayload = (
         const matchedRoute = serverPayload.routes.find(
           (route: PayloadRoute) => route.id === routeId,
         );
-        if (matchedRoute) {
+        if (matchedRoute != null) {
           const modernMatch = match.route as ModernRouteObject;
           // @ts-ignore
           router.patchRoutes(
@@ -582,11 +584,17 @@ export const createClientRouterFromPayload = (
           // Component via ensureClientComponent, it lingers on the route object.
           // React Router renders Component over element when both exist, which
           // would lose the loaderData props from the server element.
-          if (modernMatch.isClientComponent && modernMatch.Component) {
+          if (
+            modernMatch.isClientComponent === true &&
+            modernMatch.Component != null
+          ) {
             delete modernMatch.Component;
           }
         }
-        if (serverPayload.loaderData && routeId in serverPayload.loaderData) {
+        if (
+          serverPayload.loaderData != null &&
+          routeId in serverPayload.loaderData
+        ) {
           results[routeId] = {
             type: 'data',
             result: serverPayload.loaderData[routeId],
@@ -601,7 +609,7 @@ export const createClientRouterFromPayload = (
 };
 
 interface RSCStaticRouterProps {
-  basename?: string;
+  basename?: string | undefined;
   useJsonScript?: boolean;
 }
 
@@ -626,7 +634,10 @@ const createRSCStaticRouterComponent = (
   const routes = (processedRoutes as NestedPayloadRoute[]).map(
     toReactRouterRoute,
   );
-  const staticHandler = createStaticHandler(routes, { basename });
+  const staticHandler = createStaticHandler(
+    routes,
+    basename === undefined ? {} : { basename },
+  );
 
   const routerContext: StaticHandlerContext = {
     actionData: payload.actionData,
@@ -644,12 +655,14 @@ const createRSCStaticRouterComponent = (
       pathnameBase: match.pathnameBase,
       route: {
         id: match.id,
-        action: match.hasAction || !!match.clientAction,
+        action: match.hasAction || match.clientAction != null,
         handle: match.handle,
-        loader: match.hasLoader || !!match.clientLoader,
-        index: match.index,
-        path: match.path,
-        shouldRevalidate: match.shouldRevalidate,
+        loader: match.hasLoader || match.clientLoader != null,
+        ...(match.index === undefined ? {} : { index: match.index }),
+        ...(match.path === undefined ? {} : { path: match.path }),
+        ...(match.shouldRevalidate === undefined
+          ? {}
+          : { shouldRevalidate: match.shouldRevalidate }),
       },
     })),
   };
@@ -670,7 +683,7 @@ export const RSCStaticRouter: React.FC<RSCStaticRouterProps> = ({
 }) => {
   const payload = safeUse(safeUse(ElementsContext)) as ServerPayload;
 
-  if (!payload || payload.type !== 'render') {
+  if (payload == null || payload.type !== 'render') {
     return null;
   }
 

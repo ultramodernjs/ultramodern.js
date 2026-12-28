@@ -95,7 +95,7 @@ export default function nativeDevRefreshRuntimePlugin(
   options: NativeDevRefreshOptions,
 ) {
   if (
-    !options.revisionHeader ||
+    options.revisionHeader === '' ||
     !Number.isSafeInteger(options.requestTimeout) ||
     options.requestTimeout <= 0
   )
@@ -110,9 +110,9 @@ export default function nativeDevRefreshRuntimePlugin(
     lane: RemoteLane,
     expose?: string,
   ): Promise<string | null> => {
-    if (lane.probe) return lane.probe;
+    if (lane.probe !== undefined) return lane.probe;
     const info = lane.info;
-    if (!info)
+    if (info === undefined)
       throw new Error('Native federation dev remote has no admitted entry.');
     const pending = (async () => {
       const init: RequestInit = {
@@ -137,12 +137,12 @@ export default function nativeDevRefreshRuntimePlugin(
           {
             initiator: 'loadRemote',
             id:
-              expose && expose !== '.'
+              expose !== undefined && expose !== '' && expose !== '.'
                 ? `${info.name}/${expose.replace(/^\.\//u, '')}`
                 : info.name,
             resourceType: 'remoteEntry',
             url: info.entry,
-            expose,
+            ...(expose === undefined ? {} : { expose }),
           },
         );
         const response =
@@ -186,7 +186,7 @@ export default function nativeDevRefreshRuntimePlugin(
     })();
     lane.probe = pending;
     const clear = () => {
-      if (lane.probe === pending) lane.probe = undefined;
+      if (lane.probe === pending) delete lane.probe;
     };
     void pending.then(clear, clear);
     return pending;
@@ -251,7 +251,7 @@ export default function nativeDevRefreshRuntimePlugin(
       args: T,
     ): Promise<T> {
       const lease = calls.getStore();
-      if (!lease || lease.host !== args.origin) return args;
+      if (lease === undefined || lease.host !== args.origin) return args;
       // Authored beforeRequest hooks have already rewritten the ID. Discover
       // its actual remote here without executing those hooks a second time.
       const lane = [...(hosts.get(args.origin)?.values() ?? [])].find(
@@ -260,7 +260,7 @@ export default function nativeDevRefreshRuntimePlugin(
             name => args.id === name || args.id.startsWith(`${name}/`),
           ),
       );
-      if (!lane || lease.lane) return args;
+      if (lane === undefined || lease.lane !== undefined) return args;
       lease.lane = lane;
       const prefix = [lane.remote.alias, lane.remote.name].find(
         name => args.id === name || args.id.startsWith(`${name}/`),
@@ -268,7 +268,7 @@ export default function nativeDevRefreshRuntimePlugin(
       const expose =
         args.id === prefix ? '.' : `./${args.id.slice(prefix.length + 1)}`;
       for (let ancestor = lease.parent; ancestor; ancestor = ancestor.parent) {
-        if (ancestor.lane === lane && ancestor.active) {
+        if (ancestor.lane === lane && ancestor.active === true) {
           // An authored native hook may await another expose on this host.
           // Its ancestor already fences this remote's generation; borrowing
           // that lease avoids waiting for or draining the current call itself.
@@ -289,7 +289,7 @@ export default function nativeDevRefreshRuntimePlugin(
         }
       }
       for (;;) {
-        if (lane.transition) {
+        if (lane.transition !== undefined) {
           await lane.transition;
           continue;
         }
@@ -299,7 +299,7 @@ export default function nativeDevRefreshRuntimePlugin(
             : lane.revision === null
               ? null
               : await probe(args.origin, lane, expose);
-        if (lane.transition) {
+        if (lane.transition !== undefined) {
           await lane.transition;
           continue;
         }
@@ -311,13 +311,15 @@ export default function nativeDevRefreshRuntimePlugin(
           lane.transition = finished;
           lease.release = success => {
             if (success) lane.revision = lane.candidate ?? null;
-            if (lane.transition === finished) lane.transition = undefined;
+            if (lane.transition === finished) delete lane.transition;
             finish();
           };
           // Finish older native loads, including their asset capture, before
           // evicting this remote. New calls wait for this admission to finish.
-          while (lane.active.size) await Promise.allSettled([...lane.active]);
-          lane.candidate = revision;
+          while (lane.active.size > 0)
+            await Promise.allSettled([...lane.active]);
+          if (revision === undefined) delete lane.candidate;
+          else lane.candidate = revision;
           if (lane.revision !== undefined) {
             // Authored share hooks may load another expose while we retain
             // providers. Let those calls borrow the still-current generation,
@@ -338,20 +340,21 @@ export default function nativeDevRefreshRuntimePlugin(
                     key =>
                       key === pkgName ||
                       (key.endsWith('/') && pkgName.startsWith(key)),
-                  ) &&
+                  ) === true &&
                   Object.values(versions).some(
                     shared => shared.loaded || shared.loading || shared.lib,
                   )
                 )
                   retained.add(pkgName);
             for (const pkgName of retained) {
-              if (!args.origin.loadShare)
+              if (args.origin.loadShare === undefined)
                 throw new TypeError(
                   'Native federation dev refresh requires the host share lifecycle.',
                 );
               await args.origin.loadShare(pkgName);
             }
-            while (lane.active.size) await Promise.allSettled([...lane.active]);
+            while (lane.active.size > 0)
+              await Promise.allSettled([...lane.active]);
             args.origin.registerRemotes([{ ...lane.remote }], { force: true });
             lease.snapshot = undefined;
           }
@@ -375,7 +378,7 @@ export default function nativeDevRefreshRuntimePlugin(
     >(args: T): T {
       const lease = calls.getStore();
       if (
-        !lease ||
+        lease === undefined ||
         args.options !== lease.host.options ||
         args.moduleInfo.name !== lease.lane?.remote.name
       )
@@ -417,16 +420,15 @@ export default function nativeDevRefreshRuntimePlugin(
       const lane = hosts.get(args.origin)?.get(args.remote.name);
       const lease = calls.getStore();
       if (
-        !lane ||
+        lane === undefined ||
         lease?.host !== args.origin ||
         lease.lane !== lane ||
-        !lease.active
+        lease.active !== true
       )
         return args;
       // Preloads and direct remote-handler resolutions have no load lease.
       // They must not change the entry or candidate a guarded refresh commits.
-      if (lane.info?.entry !== args.remoteInfo.entry)
-        lane.candidate = undefined;
+      if (lane.info?.entry !== args.remoteInfo.entry) delete lane.candidate;
       lane.info = args.remoteInfo;
       if (lane.candidate === undefined)
         lane.candidate = await probe(args.origin, lane, args.expose);

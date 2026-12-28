@@ -1,5 +1,3 @@
-// @effect-diagnostics asyncFunction:off strictBooleanExpressions:off
-
 export function toTanstackPath(pathname: string): string {
   // TanStack Router uses `$param` and `$` (splat) style params.
   // Modern's conventional routing currently generates React Router style params (e.g. `:id`, `*`).
@@ -11,7 +9,7 @@ export function toTanstackPath(pathname: string): string {
   return pathname
     .split('/')
     .map(segment => {
-      if (!segment) {
+      if (segment === '') {
         return segment;
       }
       if (segment === '*') {

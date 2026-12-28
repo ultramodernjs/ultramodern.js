@@ -20,7 +20,7 @@ type PathRewrite = { from: string; to: string };
 function rewritePath(url: URL, mappings: PathRewrite[]) {
   for (const { from, to } of mappings) {
     const params = matchPathPattern(url.pathname, from);
-    if (params) {
+    if (params !== null) {
       url.pathname = buildPathFromPattern(to, params);
       break;
     }
@@ -36,7 +36,10 @@ export function createLocalisedRouteRewrite(routes: RouteNode[]) {
     for (const route of nodes) {
       const fullPath = normalisePathPattern(`${parent}/${route.path ?? ''}`);
       const identity = route.modernLocalisedRoute;
-      if (identity?.paths && fullPath.endsWith(identity.canonicalPath)) {
+      if (
+        identity?.paths !== undefined &&
+        fullPath.endsWith(identity.canonicalPath)
+      ) {
         const prefix = fullPath.slice(0, -identity.canonicalPath.length);
         const hasLocale = prefix
           .split('/')
@@ -64,7 +67,7 @@ export function createLocalisedRouteRewrite(routes: RouteNode[]) {
           }
         }
       }
-      if (route.children) visit(route.children, fullPath);
+      if (route.children !== undefined) visit(route.children, fullPath);
     }
   };
   visit(routes, '');
@@ -72,8 +75,10 @@ export function createLocalisedRouteRewrite(routes: RouteNode[]) {
   const specificity = (pattern: string) =>
     pattern
       .split('/')
-      .filter(segment => segment && !segment.startsWith(':') && segment !== '*')
-      .length;
+      .filter(
+        segment =>
+          segment.length > 0 && !segment.startsWith(':') && segment !== '*',
+      ).length;
   for (const mappings of [input, output])
     mappings.sort((a, b) => specificity(b.from) - specificity(a.from));
   return {

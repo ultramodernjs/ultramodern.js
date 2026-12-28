@@ -10,7 +10,11 @@ import type { LocalisedUrlsOption, ResolvedLocalisedUrlsConfig } from './types';
 export const resolveLocalisedUrlsConfig = (
   option: LocalisedUrlsOption | undefined,
 ): ResolvedLocalisedUrlsConfig => {
-  if (option && typeof option === 'object' && Object.keys(option).length > 0) {
+  if (
+    option !== null &&
+    typeof option === 'object' &&
+    Object.keys(option).length > 0
+  ) {
     return { enabled: true, map: option };
   }
 

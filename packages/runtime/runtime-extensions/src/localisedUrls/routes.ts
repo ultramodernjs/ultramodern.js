@@ -12,17 +12,14 @@ import {
   getPhysicalPathPattern,
   haveEqualPatternSpecificity,
 } from './patterns';
-import type {
-  LocalisedRoute,
-  LocalisedUrlPathMap,
-  LocalisedUrlsMap,
-} from './types';
+import type { LocalisedRoute, LocalisedUrlsMap } from './types';
 
 const isLocalisableRoutePath = (path?: string): path is string => {
   const pathWithoutLocale = stripLeadingLocaleParam(path);
 
   if (
-    !pathWithoutLocale ||
+    pathWithoutLocale === undefined ||
+    pathWithoutLocale === '' ||
     pathWithoutLocale === '/' ||
     pathWithoutLocale === '*'
   ) {
@@ -71,7 +68,7 @@ const validateLocalisedUrlPatterns = (
   ) => {
     const physicalPattern = getPhysicalPathPattern(sourcePattern);
     const existing = physicalPatterns.get(physicalPattern);
-    if (existing && existing.canonicalPath !== canonicalPath) {
+    if (existing !== undefined && existing.canonicalPath !== canonicalPath) {
       throw new Error(
         `localisedUrls["${existing.canonicalPath}"] ${existing.source} and localisedUrls["${canonicalPath}"] ${source} generate the same physical route pattern "${physicalPattern}". Localised route patterns must identify exactly one canonical route.`,
       );
@@ -83,7 +80,7 @@ const validateLocalisedUrlPatterns = (
         haveEqualPatternSpecificity(claimed.pattern, sourcePattern) &&
         doPathPatternsOverlap(claimed.pattern, sourcePattern),
     );
-    if (overlapping) {
+    if (overlapping !== undefined) {
       throw new Error(
         `localisedUrls["${overlapping.canonicalPath}"] ${overlapping.source} pattern "${overlapping.pattern}" and localisedUrls["${canonicalPath}"] ${source} pattern "${sourcePattern}" are equal-specificity overlapping route patterns. Localised route patterns must identify exactly one canonical route.`,
       );
@@ -97,7 +94,7 @@ const validateLocalisedUrlPatterns = (
     ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
   )) {
     const canonicalIssue = getPathPatternValidationIssue(canonicalPath);
-    if (canonicalIssue) {
+    if (canonicalIssue !== undefined) {
       throw new Error(
         `localisedUrls["${canonicalPath}"] canonical pattern has ${canonicalIssue}.`,
       );
@@ -109,12 +106,12 @@ const validateLocalisedUrlPatterns = (
 
     for (const language of languages) {
       const localisedPattern = entry[language];
-      if (!localisedPattern) {
+      if (localisedPattern === undefined || localisedPattern === '') {
         continue;
       }
 
       const localisedIssue = getPathPatternValidationIssue(localisedPattern);
-      if (localisedIssue) {
+      if (localisedIssue !== undefined) {
         throw new Error(
           `localisedUrls["${canonicalPath}"].${language} has ${localisedIssue}.`,
         );
@@ -160,9 +157,9 @@ const ensureLocalisedUrlsForPath = (
   canonicalPath: string,
   languages: string[],
   localisedUrls: LocalisedUrlsMap,
-): LocalisedUrlPathMap => {
+) => {
   const entry = localisedUrls[canonicalPath];
-  if (!entry) {
+  if (entry === undefined) {
     throw new Error(
       `localisedUrls is enabled, but route "${canonicalPath}" does not define localised URLs for languages: ${languages.join(
         ', ',
@@ -170,7 +167,13 @@ const ensureLocalisedUrlsForPath = (
     );
   }
 
-  const missingLanguages = languages.filter(language => !entry[language]);
+  const missingLanguages: string[] = [];
+  const paths = new Map<string, string>();
+  for (const language of languages) {
+    const path = entry[language];
+    if (path === undefined || path === '') missingLanguages.push(language);
+    else paths.set(language, normalisePathPattern(path));
+  }
   if (missingLanguages.length > 0) {
     throw new Error(
       `localisedUrls["${canonicalPath}"] is missing languages: ${missingLanguages.join(
@@ -179,7 +182,7 @@ const ensureLocalisedUrlsForPath = (
     );
   }
 
-  return entry;
+  return { entry, paths };
 };
 
 export const validateLocalisedUrls = (
@@ -198,7 +201,7 @@ export const validateLocalisedUrls = (
       ensureLocalisedUrlsForPath(canonicalPath, languages, localisedUrls);
     }
 
-    if ('children' in route && route.children) {
+    if (route.children !== undefined) {
       route.children.forEach(child => visit(child, canonicalPath));
     }
   };
@@ -230,11 +233,9 @@ const getLocalisedRouteIdSuffixes = (
 const getLocalisedRoutePaths = (
   canonicalPath: string,
   parentLocalisedPaths: Record<string, string>,
-  languages: string[],
-  entry: LocalisedUrlPathMap,
+  localisedPaths: Map<string, string>,
 ): string[] => {
-  const paths = languages.map(language => {
-    const fullPath = normalisePathPattern(entry[language]);
+  const paths = Array.from(localisedPaths, ([language, fullPath]) => {
     const parentPath = normalisePathPattern(
       parentLocalisedPaths[language] || '/',
     );
@@ -252,8 +253,7 @@ const getLocalisedRoutePaths = (
     return normaliseRoutePath(fullPath.slice(parentPath.length));
   });
 
-  const uniquePaths = Array.from(new Set(paths.filter(Boolean) as string[]));
-  return uniquePaths;
+  return Array.from(new Set(paths.filter(path => path !== undefined)));
 };
 
 const transformLocalisedRoute = (
@@ -273,22 +273,20 @@ const transformLocalisedRoute = (
     !isFrameworkInternalRoutePath(canonicalPath)
       ? ensureLocalisedUrlsForPath(canonicalPath, languages, localisedUrls)
       : undefined;
-  const routeLocalisedPaths = localisedUrlEntry
-    ? languages.reduce<Record<string, string>>((acc, language) => {
-        acc[language] = normalisePathPattern(localisedUrlEntry[language]);
-        return acc;
-      }, {})
-    : isSplat
-      ? Object.fromEntries(
-          Object.entries(parentLocalisedPaths).map(([language, path]) => [
-            language,
-            normalisePathPattern(`${path}/*`),
-          ]),
-        )
-      : parentLocalisedPaths;
+  const routeLocalisedPaths =
+    localisedUrlEntry !== undefined
+      ? Object.fromEntries(localisedUrlEntry.paths)
+      : isSplat
+        ? Object.fromEntries(
+            Object.entries(parentLocalisedPaths).map(([language, path]) => [
+              language,
+              normalisePathPattern(`${path}/*`),
+            ]),
+          )
+        : parentLocalisedPaths;
 
   const children =
-    'children' in route && route.children
+    route.children !== undefined
       ? route.children.flatMap(child =>
           transformLocalisedRoute(
             child,
@@ -310,33 +308,34 @@ const transformLocalisedRoute = (
             path: route.path,
             canonicalPath,
             paths:
-              localisedUrlEntry ?? (isSplat ? routeLocalisedPaths : undefined),
+              localisedUrlEntry?.entry ??
+              (isSplat ? routeLocalisedPaths : undefined),
           },
         }
       : {}),
-    ...(children ? { children } : {}),
+    ...(children !== undefined ? { children } : {}),
   } as LocalisedRoute;
 
-  if (!localisedUrlEntry) {
+  if (localisedUrlEntry === undefined) {
     return [baseRoute];
   }
 
   const localisedPaths = getLocalisedRoutePaths(
     canonicalPath,
     parentLocalisedPaths,
-    languages,
-    localisedUrlEntry,
+    localisedUrlEntry.paths,
   );
   // Validate nesting for both adapters, but only React Router needs physical
   // variants. TanStack consumes the source identity and native URL rewrites.
   if (projection === 'canonical') return [baseRoute];
 
   const leadingLocaleParam = getLeadingLocaleParam(route.path);
-  const routeIdPaths = leadingLocaleParam
-    ? localisedPaths.map(path =>
-        normaliseRoutePath(`${leadingLocaleParam}/${path}`),
-      )
-    : localisedPaths;
+  const routeIdPaths =
+    leadingLocaleParam !== null
+      ? localisedPaths.map(path =>
+          normaliseRoutePath(`${leadingLocaleParam}/${path}`),
+        )
+      : localisedPaths;
   const routeIdSuffixes = getLocalisedRouteIdSuffixes(routeIdPaths);
 
   return localisedPaths.map((localisedPath, index) =>
@@ -354,14 +353,16 @@ const suffixRouteIds = <T extends LocalisedRoute>(
   suffix: string,
 ): T => {
   const children =
-    'children' in route && route.children
+    route.children !== undefined
       ? route.children.map(child => suffixRouteIds(child, suffix))
       : undefined;
 
   return {
     ...route,
-    ...(route.id ? { id: `${route.id}__localised_${suffix}` } : {}),
-    ...(children ? { children } : {}),
+    ...(route.id !== undefined && route.id !== ''
+      ? { id: `${route.id}__localised_${suffix}` }
+      : {}),
+    ...(children !== undefined ? { children } : {}),
   };
 };
 
@@ -370,10 +371,10 @@ const collectRouteIdCounts = (
   counts = new Map<string, number>(),
 ): Map<string, number> => {
   for (const route of routes) {
-    if (route.id) {
+    if (route.id !== undefined && route.id !== '') {
       counts.set(route.id, (counts.get(route.id) ?? 0) + 1);
     }
-    if ('children' in route && route.children) {
+    if (route.children !== undefined) {
       collectRouteIdCounts(route.children, counts);
     }
   }
@@ -403,9 +404,10 @@ const cloneRouteWithLocalisedPath = (
   canonicalPath: string,
 ): LocalisedRoute => {
   const leadingLocaleParam = getLeadingLocaleParam(route.path);
-  const localisedPath = leadingLocaleParam
-    ? normaliseRoutePath(`${leadingLocaleParam}/${path}`)
-    : path;
+  const localisedPath =
+    leadingLocaleParam !== null
+      ? normaliseRoutePath(`${leadingLocaleParam}/${path}`)
+      : path;
   const routeWithPath = {
     ...route,
     path: localisedPath,
@@ -415,7 +417,7 @@ const cloneRouteWithLocalisedPath = (
   (routeWithPath as { modernCanonicalPath?: string }).modernCanonicalPath =
     canonicalPath;
 
-  return routeIdSuffix
+  return routeIdSuffix !== undefined && routeIdSuffix !== ''
     ? suffixRouteIds(routeWithPath, routeIdSuffix)
     : routeWithPath;
 };

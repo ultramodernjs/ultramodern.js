@@ -12,7 +12,7 @@ export const stripLanguagePrefix = (
   const firstSegment = segments[0]?.toLowerCase();
 
   if (
-    firstSegment &&
+    firstSegment !== undefined &&
     languages.some(language => language.toLowerCase() === firstSegment)
   ) {
     return `/${segments.slice(1).join('/')}`;

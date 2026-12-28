@@ -1,33 +1,36 @@
 import { toTanstackPath } from '../runtime/routeTree/paths';
 
-type RouteShape = {
+type RouteLocation = {
   id?: string;
   file?: string;
   path?: string;
   index?: boolean;
   isRoot?: boolean;
-  children?: RouteShape[];
+};
+
+type RouteShape<T> = RouteLocation & {
+  children?: T[] | undefined;
 };
 
 /** Browser-safe structure shared by the executable tree and concrete TS emitter. */
-export type RouteDescriptor<T extends RouteShape> = {
+export type RouteDescriptor<T extends RouteShape<T>> = {
   source: T;
   location: { id: string; path?: never } | { path: string; id?: never };
   hasSplat: boolean;
   children: RouteDescriptor<T>[];
 };
 
-const isPathless = (route: RouteShape) =>
+const isPathless = (route: RouteLocation) =>
   (route.path ?? '').length === 0 && route.index !== true;
 
-const toLocationPath = (route: RouteShape) =>
+const toLocationPath = (route: RouteLocation) =>
   route.index === true ? '/' : toTanstackPath(route.path || '');
 
 const joinPath = (parent: string, path: string) =>
   `${parent}/${path}`.replace(/\/{2,}/g, '/');
 
-function collectFullPaths(
-  routes: RouteShape[],
+function collectFullPaths<T extends RouteShape<T>>(
+  routes: T[],
   parentPath: string,
   fullPaths: string[],
 ) {
@@ -65,17 +68,14 @@ function collectPrefixes(fullPaths: string[]) {
   return prefixes;
 }
 
-export function describeRouteTree<T extends RouteShape>(routes: T[]) {
+export function describeRouteTree<T extends RouteShape<T>>(routes: T[]) {
   const root = routes.find(
     route =>
       route.isRoot === true || (route.path === '/' && route.index !== true),
   );
   const topLevel =
     root !== undefined
-      ? [
-          ...((root.children ?? []) as T[]),
-          ...routes.filter(route => route !== root),
-        ]
+      ? [...(root.children ?? []), ...routes.filter(route => route !== root)]
       : routes;
   const fullPaths: string[] = [];
   collectFullPaths(topLevel, '', fullPaths);
@@ -84,7 +84,7 @@ export function describeRouteTree<T extends RouteShape>(routes: T[]) {
   const describe =
     (parentPath: string) =>
     (route: T, index: number): RouteDescriptor<T> => {
-      const children = (route.children ?? []) as T[];
+      const children = route.children ?? [];
       if (isPathless(route)) {
         return {
           source: route,

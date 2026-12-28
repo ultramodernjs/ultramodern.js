@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off
 
 import type { RouteObject } from '@modern-js/runtime-utils/router';
 import { createElement, type ElementType } from 'react';
@@ -21,14 +21,14 @@ export function pickRouteModuleComponent(
 ): ElementType<Record<string, unknown>> | undefined {
   if (
     typeof routeModule === 'function' ||
-    (routeModule &&
+    (routeModule !== null &&
       typeof routeModule === 'object' &&
       '$$typeof' in routeModule)
   ) {
     return routeModule as ElementType<Record<string, unknown>>;
   }
 
-  if (!routeModule || typeof routeModule !== 'object') {
+  if (routeModule === null || typeof routeModule !== 'object') {
     return undefined;
   }
   if (seen.has(routeModule)) {
@@ -39,7 +39,7 @@ export function pickRouteModuleComponent(
   const module = routeModule as ModernRouteModule;
   for (const candidate of [module.default, module.Component]) {
     const component = pickRouteModuleComponent(candidate, seen);
-    if (component) {
+    if (component !== undefined) {
       return component;
     }
   }
@@ -59,20 +59,20 @@ function createServerLazyImportComponent(
   let pendingLoad: Promise<unknown> | undefined;
 
   const load = async () => {
-    if (resolvedComponent) {
+    if (resolvedComponent !== undefined) {
       return resolvedComponent;
     }
 
     const routeModule = await lazyImport();
     const component = pickRouteModuleComponent(routeModule);
-    if (component) {
+    if (component !== undefined) {
       resolvedComponent = component;
     }
     return resolvedComponent;
   };
 
   const Component: PreloadableComponent = props => {
-    if (resolvedComponent) {
+    if (resolvedComponent !== undefined) {
       return createElement(resolvedComponent, props);
     }
 
@@ -93,33 +93,27 @@ export function toRouteComponent(routeObject: RouteObject): unknown {
   const route = routeObject as ModernRouteObject;
   const lazyImport =
     typeof route.lazyImport === 'function' ? route.lazyImport : undefined;
-  const routeComponent = route.Component || route.component;
-  const fallbackComponent = routeComponent
-    ? routeComponent
-    : route.element
-      ? () => route.element
-      : undefined;
-
-  if (lazyImport && fallbackComponent) {
-    return createServerLazyImportComponent(lazyImport, fallbackComponent);
-  }
-
-  if (routeComponent) {
-    return routeComponent;
-  }
+  const routeComponent = route.Component ?? route.component;
+  const hasComponent = Boolean(routeComponent);
   const element = route.element;
-  if (element) {
-    return () => element;
-  }
-  return undefined;
+  const hasElement = Boolean(element);
+  const fallbackComponent = hasComponent
+    ? routeComponent
+    : hasElement
+      ? () => element
+      : undefined;
+  return lazyImport !== undefined && fallbackComponent != null
+    ? createServerLazyImportComponent(lazyImport, fallbackComponent)
+    : fallbackComponent;
 }
 
 export function toErrorComponent(routeObject: RouteObject): unknown {
   const route = routeObject as ModernRouteObject;
-  if (route.ErrorBoundary) {
+  if (route.ErrorBoundary != null) {
     return route.ErrorBoundary;
   }
-  if (route.errorElement) {
+  const hasErrorElement = Boolean(route.errorElement);
+  if (hasErrorElement) {
     return () => route.errorElement;
   }
   return undefined;

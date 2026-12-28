@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off strictBooleanExpressions:off unnecessaryArrowBlock:off
+// @effect-diagnostics globalConsole:off unnecessaryArrowBlock:off
 import type { RuntimePluginAPI } from '@modern-js/plugin/runtime';
 import {
   getGlobalEnableRsc,
@@ -65,7 +65,8 @@ export function modifyRoutes(modifyFunction: (routes: Routes) => Routes) {
   if (beforeCreateRouter) {
     const { routes: originRoutes } = finalRouteConfig;
     const newRoutes = modifyFunction(originRoutes);
-    finalRouteConfig.routes = newRoutes;
+    if (newRoutes === undefined) delete finalRouteConfig.routes;
+    else finalRouteConfig.routes = newRoutes;
   } else {
     console.error(
       'It is not allowed to modify routes config after create router.',
@@ -82,7 +83,7 @@ interface UseRouterCreationOptions {
   cache: WeakMap<TInternalRuntimeContext, RouterCreationResult>;
   createRoutes?: RouterConfig['createRoutes'];
   supportHtml5History: boolean;
-  memory?: MemoryRouterConfig;
+  memory: MemoryRouterConfig | undefined;
   selectBasePath: (pathname: string) => string;
   basename: string;
 }
@@ -113,11 +114,14 @@ export const routerPlugin = (
           api.getRuntimeConfig().router || {},
           userConfig,
         ) as RouterConfig;
+        const memoryEnabled = Boolean(
+          context._internalMemoryRoute ?? merged.memory,
+        );
         if (
-          !(context._internalMemoryRoute ?? merged.memory) &&
+          !memoryEnabled &&
           typeof window !== 'undefined' &&
-          window._SSR_DATA &&
-          userConfig.unstable_reloadOnURLMismatch
+          window._SSR_DATA != null &&
+          userConfig.unstable_reloadOnURLMismatch === true
         ) {
           const { ssrContext } = context;
           const currentPathname = normalizePathname(window.location.pathname);
@@ -125,7 +129,11 @@ export const routerPlugin = (
             ssrContext?.request?.pathname &&
             normalizePathname(ssrContext.request.pathname);
 
-          if (initialPathname && initialPathname !== currentPathname) {
+          if (
+            initialPathname != null &&
+            initialPathname !== '' &&
+            initialPathname !== currentPathname
+          ) {
             const errorMsg = `The initial URL ${initialPathname} and the URL ${currentPathname} to be hydrated do not match, reload.`;
             console.error(errorMsg);
             window.location.reload();
@@ -135,7 +143,7 @@ export const routerPlugin = (
         // for garfish plugin to get basename,
         // why not let garfish plugin just import @modern-js/runtime/router
         // so the `router` has no type declare in RuntimeContext
-        context.router = {
+        context['router'] = {
           Link: PrefetchLink,
           useMatches,
           useLocation,
@@ -170,13 +178,15 @@ export const routerPlugin = (
         const useTransitions =
           mergedConfig.useTransitions ?? future?.v7_startTransition;
 
+        const routes = getGlobalRoutes() as ModernRoute[] | undefined;
+        const globalApp = getGlobalLayoutApp();
         finalRouteConfig = {
-          routes: getGlobalRoutes() as ModernRoute[] | undefined,
-          globalApp: getGlobalLayoutApp(),
+          ...(routes === undefined ? {} : { routes }),
+          ...(globalApp === undefined ? {} : { globalApp }),
           ...routesConfig,
         };
 
-        if (!finalRouteConfig.routes && !createRoutes) {
+        if (finalRouteConfig.routes == null && createRoutes == null) {
           return App;
         }
 
@@ -220,7 +230,7 @@ export const routerPlugin = (
 
           const { router, routes, memoryState } = routerResult;
           useEffect(() => {
-            if (!process.env.MODERN_RESOURCE_STAGES) return;
+            if (process.env['MODERN_RESOURCE_STAGES'] !== 'true') return;
             const update = () =>
               setResourceStageRoutes(
                 router.state.matches.map(match => match.route.id),
@@ -238,13 +248,16 @@ export const routerPlugin = (
           // To void hydration failed, we must guarantee that the node tree when browser hydrate must have same struct with node tree when ssr render.
           const routerContent = (
             <ActiveMemoryRouteContext.Provider value={memoryState}>
-              <RouterProvider router={router} useTransitions={useTransitions} />
+              <RouterProvider
+                router={router}
+                {...(useTransitions === undefined ? {} : { useTransitions })}
+              />
               <EmptyComponent />
               <EmptyComponent />
             </ActiveMemoryRouteContext.Provider>
           );
 
-          return App ? <App>{routerContent}</App> : routerContent;
+          return App != null ? <App>{routerContent}</App> : routerContent;
         };
 
         return RouterWrapper;
@@ -309,41 +322,43 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
     defaultBasename,
   );
   const _basename = normalizedMemory?.basename ?? defaultBasename;
-  const memoryState: MemoryRouteState = normalizedMemory
-    ? {
-        enabled: true,
-        initialEntries: normalizedMemory.initialEntries,
-        initialIndex: normalizedMemory.initialIndex,
-        basename: _basename,
-      }
-    : { enabled: false };
+  const memoryState: MemoryRouteState =
+    normalizedMemory != null
+      ? {
+          enabled: true,
+          initialEntries: normalizedMemory.initialEntries,
+          initialIndex: normalizedMemory.initialIndex,
+          basename: _basename,
+        }
+      : { enabled: false };
 
   const { unstable_getBlockNavState: getBlockNavState } = runtimeContext;
   // Keep the compile-time flag inline at every RSC branch so Rspack can prune
   // RSC-only modules in non-RSC development and production bundles. Runtime
   // consumers without the builder define use the generated context fallback.
+  const hasFlightStream = Boolean(props?.rscPayload);
   const rscPayload =
     (typeof __MODERN_ENABLE_RSC__ !== 'undefined'
       ? __MODERN_ENABLE_RSC__
-      : getGlobalEnableRsc() === true) && props?.rscPayload
+      : getGlobalEnableRsc() === true) && hasFlightStream
       ? safeUse(props.rscPayload)
       : null;
 
   let hydrationData =
     typeof __MODERN_ENABLE_RSC__ !== 'undefined'
       ? __MODERN_ENABLE_RSC__
-        ? window._ROUTER_DATA || rscPayload
+        ? (window._ROUTER_DATA ?? rscPayload)
         : window._ROUTER_DATA
       : getGlobalEnableRsc() === true
-        ? window._ROUTER_DATA || rscPayload
+        ? (window._ROUTER_DATA ?? rscPayload)
         : window._ROUTER_DATA;
 
   // Creation and publication share the runtime provider's lifetime.
   const result = useRef<RouterCreationResult | null>(
-    normalizedMemory ? null : (cache.get(runtimeContext) ?? null),
+    normalizedMemory != null ? null : (cache.get(runtimeContext) ?? null),
   );
   if (result.current === null) {
-    if (hydrationData?.errors) {
+    if (hydrationData?.errors != null) {
       hydrationData = {
         ...hydrationData,
         errors: deserializeErrors(hydrationData.errors),
@@ -355,35 +370,38 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
       (typeof __MODERN_ENABLE_RSC__ !== 'undefined'
         ? __MODERN_ENABLE_RSC__
         : getGlobalEnableRsc() === true) &&
-      getGlobalIsRscClient()
+      getGlobalIsRscClient() === true
     ) {
-      routes = createRoutes
-        ? createRoutes()
-        : createRouteObjectsFromConfig({
-            routesConfig: finalRouteConfig,
-          });
-    } else {
-      routes = createRoutes
-        ? createRoutes()
-        : createRoutesFromElements(
-            renderRoutes({
+      routes =
+        createRoutes != null
+          ? createRoutes()
+          : createRouteObjectsFromConfig({
               routesConfig: finalRouteConfig,
-              props,
-            }),
-          );
+            });
+    } else {
+      routes =
+        createRoutes != null
+          ? createRoutes()
+          : createRoutesFromElements(
+              renderRoutes({
+                routesConfig: finalRouteConfig,
+                props,
+              }),
+            );
     }
 
-    if (!routes) {
+    if (routes == null) {
       routes = [];
     }
 
     const hooks = api.getHooks();
+    const hasRscPayload = Boolean(rscPayload);
 
     if (
       (typeof __MODERN_ENABLE_RSC__ !== 'undefined'
         ? __MODERN_ENABLE_RSC__
         : getGlobalEnableRsc() === true) &&
-      rscPayload
+      hasRscPayload
     ) {
       try {
         const router = createClientRouterFromPayload(
@@ -398,7 +416,7 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
           routes: router.routes || [],
           memoryState,
         };
-        if (!normalizedMemory) cache.set(runtimeContext, result.current);
+        if (normalizedMemory == null) cache.set(runtimeContext, result.current);
         return result.current;
       } catch (e) {
         console.error('Failed to create router from RSC payload:', e);
@@ -416,29 +434,31 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
     };
     hooks.onBeforeCreateRouter.call(routerLifecycleContext);
 
-    const router = normalizedMemory
-      ? createMemoryRouter(modifiedRoutes, {
-          initialEntries: normalizedMemory.initialEntries,
-          initialIndex: normalizedMemory.initialIndex,
-          basename: _basename,
-          hydrationData,
-        })
-      : supportHtml5History
-        ? createBrowserRouter(modifiedRoutes, {
+    const router =
+      normalizedMemory != null
+        ? createMemoryRouter(modifiedRoutes, {
+            initialEntries: normalizedMemory.initialEntries,
+            initialIndex: normalizedMemory.initialIndex,
             basename: _basename,
             hydrationData,
           })
-        : createHashRouter(modifiedRoutes, {
-            basename: _basename,
-            hydrationData,
-          });
+        : supportHtml5History
+          ? createBrowserRouter(modifiedRoutes, {
+              basename: _basename,
+              hydrationData,
+            })
+          : createHashRouter(modifiedRoutes, {
+              basename: _basename,
+              hydrationData,
+            });
     hooks.onAfterCreateRouter.call({
       ...routerLifecycleContext,
       router,
       runtimeContext,
     });
 
-    if (hydrationData) {
+    const isHydrating = Boolean(hydrationData);
+    if (isHydrating) {
       hooks.onBeforeHydrateRouter.call({
         ...routerLifecycleContext,
         phase: 'hydrate',
@@ -456,8 +476,8 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
     const originSubscribe = router.subscribe;
     router.subscribe = (listener: RouterSubscriber) => {
       const wrappedListener: RouterSubscriber = (...args) => {
-        const blockRoute = getBlockNavState ? getBlockNavState() : false;
-        if (blockRoute) {
+        const blockRoute = getBlockNavState?.() ?? false;
+        if (blockRoute === true) {
           return;
         }
         return listener(...args);
@@ -470,7 +490,7 @@ function useRouterCreation(props: any, options: UseRouterCreationOptions) {
       routes: modifiedRoutes,
       memoryState,
     };
-    if (!normalizedMemory) cache.set(runtimeContext, result.current);
+    if (normalizedMemory == null) cache.set(runtimeContext, result.current);
   }
   return result.current;
 }

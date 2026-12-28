@@ -36,7 +36,7 @@ export interface NormalizedMemoryRouterConfig {
   initialEntries: MemoryRouteEntry[];
   initialIndex: number;
   activePath: string;
-  basename?: string;
+  basename?: string | undefined;
   hasExplicitInitialEntry: boolean;
 }
 
@@ -214,10 +214,13 @@ export function normalizeMemoryRouterConfig(
     initialEntries.length - 1,
   );
 
+  const activeEntry = initialEntries[initialIndex];
+  if (activeEntry === undefined)
+    throw new Error(`Missing memory route entry at index ${initialIndex}`);
   return {
     initialEntries,
     initialIndex,
-    activePath: memoryEntryToPath(initialEntries[initialIndex]),
+    activePath: memoryEntryToPath(activeEntry),
     basename: effectiveBasename,
     hasExplicitInitialEntry,
   };

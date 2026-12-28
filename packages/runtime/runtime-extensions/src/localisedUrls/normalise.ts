@@ -37,7 +37,7 @@ const getLocaleParamSegment = (segment: string): string | null => {
 };
 
 const splitPathSegments = (path?: string): string[] => {
-  if (!path) {
+  if (path === undefined || path === '') {
     return [];
   }
 
@@ -48,12 +48,12 @@ export const stripLeadingLocaleParam = (path?: string): string | undefined => {
   const segments = splitPathSegments(path);
   const leadingLocaleParam = getLocaleParamSegment(segments[0] || '');
 
-  if (!leadingLocaleParam) {
+  if (leadingLocaleParam === null) {
     return path;
   }
 
   const remainingPath = segments.slice(1).join('/');
-  return remainingPath ? `/${remainingPath}` : undefined;
+  return remainingPath.length > 0 ? `/${remainingPath}` : undefined;
 };
 
 export const getLeadingLocaleParam = (path?: string): string | null => {

@@ -31,7 +31,7 @@ const clients = (): Map<string, Clients> => {
   const root = globalThis as typeof globalThis & {
     [CLIENTS]?: Map<string, Clients>;
   };
-  if (!root[CLIENTS])
+  if (root[CLIENTS] === undefined)
     Object.defineProperty(root, CLIENTS, { value: new Map() });
   return root[CLIENTS]!;
 };
@@ -43,7 +43,7 @@ function commitClient(
 ): void {
   const state = clients().get(remoteName);
   const next = state?.candidates.get(graph.runtimeHash)?.deref();
-  if (!state || !next)
+  if (state === undefined || next === undefined)
     throw new Error('Accepted native graph has no matching fresh HMR runtime.');
   if (state.active === next) return;
   state.active?.stop();
@@ -60,8 +60,10 @@ export function prepareNativeBrowserDevClient(
     new URL(manifest).pathname,
   )?.[1];
   const candidate =
-    hash && clients().get(remoteName)?.candidates.get(hash)?.deref();
-  if (!candidate)
+    hash === undefined
+      ? undefined
+      : clients().get(remoteName)?.candidates.get(hash)?.deref();
+  if (candidate === undefined)
     throw new Error('Native graph has no loaded standby HMR runtime.');
   return candidate.lease();
 }
@@ -74,10 +76,10 @@ export function releaseNativeBrowserDevClient(
   const hash = /\/__ultramodern_mf__\/([a-f0-9]+)\//u.exec(
     new URL(manifest).pathname,
   )?.[1];
-  if (!hash) return;
+  if (hash === undefined) return;
   const state = clients().get(remoteName);
   const candidate = state?.candidates.get(hash)?.deref();
-  if (!state || !candidate) return;
+  if (state === undefined || candidate === undefined) return;
   candidate.releaseStandby();
   // A failed asynchronous chunk load can retry the same unexecuted factory.
   // Weak routing retains no transport resources and permits its cached runtime
@@ -171,7 +173,7 @@ export function startNativeBrowserDevClient(options: {
     });
   const fullReload = (data?: { path?: string }) => {
     if (!options.liveReload) return;
-    if (data?.path?.endsWith('.html')) {
+    if (data?.path?.endsWith('.html') === true) {
       const pathname = decodeURI(location.pathname);
       const target = base + data.path.slice(1);
       if (
@@ -184,7 +186,13 @@ export function startNativeBrowserDevClient(options: {
     location.reload();
   };
   const apply = (): void => {
-    if (!running || applying || !lastHash || lastHash === options.hash())
+    if (
+      !running ||
+      applying !== undefined ||
+      lastHash === undefined ||
+      lastHash === '' ||
+      lastHash === options.hash()
+    )
       return;
     const signal = lifetime!.signal;
     const targetHash = lastHash;
@@ -231,11 +239,11 @@ export function startNativeBrowserDevClient(options: {
           return;
         }
       }
-      if (!options.hot) return fullReload();
+      if (options.hot === undefined) return fullReload();
       if (options.hot.status() !== 'idle') return;
       try {
         const updated = await options.hot.check(true);
-        if (!updated) fullReload();
+        if (updated === null) fullReload();
       } catch (error) {
         console.error(
           '[rsbuild] HMR update failed, performing full reload:',
@@ -256,11 +264,16 @@ export function startNativeBrowserDevClient(options: {
       });
   };
   const clearOverlayForBuild = () => {
-    if (state.failure) {
+    if (state.failure !== undefined) {
       // A fresh runtime's initial hash/ok handshake acknowledges the same
       // failed graph, not a repaired native owner. Keep that failure visible.
-      if (!lastHash || lastHash === state.failure.runtimeHash) return;
-      state.failure = undefined;
+      if (
+        lastHash === undefined ||
+        lastHash === '' ||
+        lastHash === state.failure.runtimeHash
+      )
+        return;
+      delete state.failure;
     }
     options.overlay()?.clear();
   };
@@ -287,7 +300,7 @@ export function startNativeBrowserDevClient(options: {
         break;
       case 'errors':
         for (const error of value.data?.text ?? []) console.error(error);
-        if (value.data?.html)
+        if (typeof value.data?.html === 'string' && value.data.html !== '')
           options.overlay()?.create('Build failed', value.data.html);
         break;
       case 'full-reload':
@@ -327,7 +340,7 @@ export function startNativeBrowserDevClient(options: {
     ping = undefined;
     const previous = socket;
     socket = undefined;
-    if (!previous) return;
+    if (previous === undefined) return;
     previous.onopen =
       previous.onclose =
       previous.onmessage =
@@ -352,7 +365,7 @@ export function startNativeBrowserDevClient(options: {
     };
     socket.onerror = () => {
       if (
-        options.resolveWebSocketUrl ||
+        options.resolveWebSocketUrl !== undefined ||
         fallback ||
         socketUrl(false) === socketUrl(true)
       )
@@ -377,7 +390,7 @@ export function startNativeBrowserDevClient(options: {
     releaseStandby() {
       // A live runtime remains the ordinary remote HMR owner even when its
       // final publisher unmounts. Another expose can also hold this candidate.
-      if (state.active !== client && !leases.size) client.stop();
+      if (state.active !== client && leases.size === 0) client.stop();
     },
     start() {
       if (running) return;
@@ -391,7 +404,7 @@ export function startNativeBrowserDevClient(options: {
       connect();
     },
     stop() {
-      if (!running && !removeCustom) return;
+      if (!running && removeCustom === undefined) return;
       running = false;
       lifetime?.abort(new Error('Native browser HMR runtime retired.'));
       clearTimeout(reconnect);
@@ -409,16 +422,16 @@ export function startNativeBrowserDevClient(options: {
   // execute, but have no socket/global error listeners until native acceptance.
   client.arm();
   state.candidates.set(initialHash, new WeakRef(client));
-  if (!state.active) {
+  if (state.active === undefined) {
     state.active = client;
     client.start();
   }
   return () => {
     client.stop();
-    if (state.active === client) state.active = undefined;
+    if (state.active === client) delete state.active;
     if (state.candidates.get(initialHash)?.deref() === client)
       state.candidates.delete(initialHash);
-    if (!state.active && !state.candidates.size)
+    if (state.active === undefined && state.candidates.size === 0)
       clients().delete(options.remoteName);
   };
 }

@@ -12,10 +12,10 @@ import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 import { Outlet as ModernOutlet } from '../../src/runtime/outlet';
 import { createRouteTreeFromRouteObjects } from '../../src/runtime/routeTree';
 
-type LoaderArgs = { params: Record<string, string> };
+type LoaderArgs = { params: Readonly<Record<string, string | undefined>> };
 
 type TestRouteObject = RouteObject & {
-  children?: TestRouteObject[];
+  children?: TestRouteObject[] | undefined;
   lazyImport?: () => Promise<unknown>;
 };
 
@@ -33,14 +33,14 @@ const nullComponent = () => null;
 const root = (
   children: TestRouteObject[],
   Component: RouteObject['Component'] = nullComponent,
-): TestRouteObject[] => [{ id: 'root', path: '/', Component, children }];
+): [TestRouteObject] => [{ id: 'root', path: '/', Component, children }];
 
 async function loadRouteTree(
   routes: TestRouteObject[],
   pathname: string,
 ): Promise<TestRouter> {
   const router = createRouter({
-    routeTree: createRouteTreeFromRouteObjects(routes as RouteObject[]),
+    routeTree: createRouteTreeFromRouteObjects(routes),
     history: createMemoryHistory({ initialEntries: [pathname] }),
     context: {
       request: new Request(`http://localhost${pathname}`),
@@ -57,12 +57,12 @@ const matchOf = (router: TestRouter, routeId: string) =>
 
 describe('tanstack route tree from RouteObject[]', () => {
   test('resolves loader data for root, dynamic and splat params', async () => {
-    const routes: TestRouteObject[] = root(
+    const routes = root(
       [
         {
           id: 'user',
           path: 'user/:id',
-          loader: ({ params }: LoaderArgs) => ({ id: params.id }),
+          loader: ({ params: { id } }: LoaderArgs) => ({ id }),
           Component: nullComponent,
         },
         {
@@ -83,6 +83,31 @@ describe('tanstack route tree from RouteObject[]', () => {
     const splatRouter = await loadRouteTree(routes, '/files/a/b/c');
     expect(matchOf(splatRouter, '/files/$')?.loaderData).toEqual({
       value: 'a/b/c',
+    });
+  });
+
+  test('loads an explicit index under its parent before a sibling splat', () => {
+    const router = loadRouteTree(
+      root([
+        {
+          path: 'docs',
+          loader: () => 'parent',
+          children: [
+            { path: '*', loader: () => 'splat' },
+            { index: true, children: undefined, loader: () => 'index' },
+          ],
+        },
+      ]),
+      '/docs',
+    );
+    return expect(router).resolves.toMatchObject({
+      state: {
+        matches: [
+          { routeId: '__root__' },
+          { loaderData: 'parent' },
+          { loaderData: 'index' },
+        ],
+      },
     });
   });
 

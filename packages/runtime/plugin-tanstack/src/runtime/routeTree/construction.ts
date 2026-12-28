@@ -1,5 +1,3 @@
-// @effect-diagnostics asyncFunction:off strictBooleanExpressions:off
-
 import { DefaultNotFound } from '@modern-js/runtime/context';
 import type { RouteObject } from '@modern-js/runtime-utils/router';
 import type { AnyRoute, AnyRouter } from '@tanstack/react-router';
@@ -10,7 +8,6 @@ import {
   type RouteDescriptor,
 } from '../../shared/routeDescriptor';
 import { createRouteStaticData } from '../../shared/routeStaticData';
-import { withModernRouteMatchContext } from '../outlet';
 import {
   toErrorComponent,
   toPendingComponent,
@@ -28,14 +25,12 @@ import type {
   ModernTanstackRootRoute,
   RouteRevalidationState,
   RouteTreeOptions,
-  TanstackRootRouteOptions,
-  TanstackRouteOptions,
 } from './types';
 
 function createRouteOptions(
   routeObject: RouteObject,
   options: RouteTreeOptions,
-): TanstackRouteOptions {
+) {
   const modernRouteObject = routeObject as ModernRouteObject;
   const revalidationState: RouteRevalidationState = {};
   const shouldRevalidate = modernRouteObject.shouldRevalidate;
@@ -44,7 +39,12 @@ function createRouteOptions(
     revalidationState,
   );
   const component = toRouteComponent(routeObject);
-  const base: TanstackRouteOptions = {
+  return {
+    ...(modernRouteObject.inValidSSRRoute === true ? { ssr: false } : {}),
+    // Shared server routes must never remember a request.
+    ...(shouldReload !== undefined && options.shared !== true
+      ? { shouldReload }
+      : {}),
     component,
     pendingComponent: toPendingComponent(routeObject),
     errorComponent: toErrorComponent(routeObject),
@@ -55,12 +55,13 @@ function createRouteOptions(
       modernRouteAction: modernRouteObject.action,
       modernRouteHandle: mergeModernRouteHandle(modernRouteObject),
       modernRouteHasAction:
-        modernRouteObject.hasAction || Boolean(modernRouteObject.action),
+        modernRouteObject.hasAction === true ||
+        Boolean(modernRouteObject.action),
       modernRouteHasClientLoader:
-        modernRouteObject.hasClientLoader ||
+        modernRouteObject.hasClientLoader === true ||
         typeof modernRouteObject.clientData !== 'undefined',
       modernRouteHasLoader:
-        modernRouteObject.hasLoader ||
+        modernRouteObject.hasLoader === true ||
         typeof modernRouteObject.loader === 'function',
       modernRouteIsClientComponent: modernRouteObject.isClientComponent,
       modernRouteLoader: modernRouteObject.loader,
@@ -68,19 +69,10 @@ function createRouteOptions(
     }),
     loader: wrapRouteObjectLoader(
       routeObject,
-      options.shared ? undefined : revalidationState,
+      options.shared === true ? undefined : revalidationState,
       options,
     ),
   };
-  if (modernRouteObject.inValidSSRRoute) {
-    base.ssr = false;
-  }
-  // A server request loads its routes once and never asks for a reload.
-  if (shouldReload && !options.shared) {
-    base.shouldReload = shouldReload;
-  }
-
-  return base;
 }
 
 function createRouteFromDescriptor(
@@ -96,7 +88,7 @@ function createRouteFromDescriptor(
     getParentRoute: () => parent,
   });
   wrapRouteComponentWithModernContext(route, routeOptions.component, source.id);
-  if (children.length) {
+  if (children.length > 0) {
     route.addChildren(
       children.map(child => createRouteFromDescriptor(child, route, options)),
     );
@@ -109,17 +101,16 @@ export function createRouteTreeFromRouteObjects(
   options: RouteTreeOptions = {},
 ): ModernTanstackRootRoute {
   const { root, children } = describeRouteTree(routes);
-  const rootRouteOptions: TanstackRootRouteOptions = {
-    ...(root ? createRouteOptions(root, options) : {}),
+  const rootRouteOptions = {
+    ...(root !== undefined ? createRouteOptions(root, options) : {}),
     notFoundComponent: DefaultNotFound,
   };
   const rootRoute = createTanstackRootRoute(rootRouteOptions);
-  if (rootRouteOptions.component) {
-    rootRoute.options.component = withModernRouteMatchContext(
-      rootRouteOptions.component,
-      rootRouteId,
-    ) as typeof rootRoute.options.component;
-  }
+  wrapRouteComponentWithModernContext(
+    rootRoute,
+    rootRouteOptions.component,
+    rootRouteId,
+  );
   rootRoute.addChildren(
     children.map(child => createRouteFromDescriptor(child, rootRoute, options)),
   );
@@ -156,7 +147,7 @@ export function getModernRouteIdsFromMatches(router: AnyRouter): string[] {
           : undefined;
       return (
         normalizedMatch.route?.options?.staticData?.modernRouteId ??
-        (routeId
+        (routeId !== undefined && routeId.length > 0
           ? routesById?.[routeId]?.options?.staticData?.modernRouteId
           : undefined)
       );

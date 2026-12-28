@@ -251,7 +251,9 @@ export async function generateTanstackRouterTypesSourceForEntry(opts: {
     }
 
     const staticDataSnippet = createRouteStaticDataSnippet({
-      modernRouteId: routeExtras.id,
+      ...(routeExtras.id === undefined
+        ? {}
+        : { modernRouteId: routeExtras.id }),
       loaderName,
       actionName,
     });

@@ -1,5 +1,3 @@
-// @effect-diagnostics asyncFunction:off strictBooleanExpressions:off
-
 import type { RouteObject } from '@modern-js/runtime-utils/router';
 import type {
   AnyRoute,
@@ -19,7 +17,7 @@ export type ModernShouldRevalidate = (args: {
   currentUrl: URL;
   nextParams: RouteParams;
   nextUrl: URL;
-  defaultShouldRevalidate?: boolean;
+  defaultShouldRevalidate: boolean | undefined;
 }) => boolean | undefined;
 
 export type TanstackLoaderContext = {

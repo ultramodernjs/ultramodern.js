@@ -1,4 +1,4 @@
-import type { Plugin } from '@modern-js/plugin';
+import type { Plugin, RuntimePluginExtends } from '@modern-js/plugin';
 import type { InternalRuntimeContext } from '@modern-js/plugin/runtime';
 import { runtime } from '@modern-js/plugin/runtime';
 import { setGlobalInternalRuntimeContext } from '@modern-js/runtime/context';
@@ -10,8 +10,8 @@ import type { RuntimeConfig, RuntimeExtends, RuntimePlugin } from './types';
 
 export type { RuntimePlugin };
 
-export function registerPlugin(
-  internalPlugins: RuntimePlugin[],
+export function registerPlugin<Extension extends RuntimePluginExtends = {}>(
+  internalPlugins: RuntimePlugin<Extension>[],
   runtimeConfig?: RuntimeConfig,
 ): InternalRuntimeContext<RuntimeExtends> {
   const { plugins = [] } = runtimeConfig || {};

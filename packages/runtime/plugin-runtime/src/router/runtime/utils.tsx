@@ -1,4 +1,3 @@
-// @effect-diagnostics strictBooleanExpressions:off
 import { renderNestedRoute } from '@modern-js/runtime-utils/browser';
 import type { DataRouter } from '@modern-js/runtime-utils/router';
 import {
@@ -19,14 +18,14 @@ export function getRouteComponents(
     ssrMode,
     props,
   }: {
-    globalApp?: React.ComponentType<GlobalAppProps>;
-    ssrMode?: SSRMode;
-    props?: Record<string, unknown>;
+    globalApp?: React.ComponentType<GlobalAppProps> | undefined;
+    ssrMode?: SSRMode | undefined;
+    props?: Record<string, unknown> | undefined;
   },
 ) {
   const Layout = ({ Component, ...props }: any) => {
     const GlobalLayout = globalApp;
-    if (!GlobalLayout) {
+    if (GlobalLayout === undefined) {
       return <Component {...props} />;
     }
 
@@ -36,9 +35,10 @@ export function getRouteComponents(
   for (const route of routes) {
     if (route.type === 'nested') {
       const routeElement = renderNestedRoute(route, {
-        DeferredDataComponent:
-          ssrMode === 'stream' ? DeferredDataScripts : undefined,
-        props,
+        ...(ssrMode === 'stream'
+          ? { DeferredDataComponent: DeferredDataScripts }
+          : {}),
+        ...(props === undefined ? {} : { props }),
       });
       routeElements.push(routeElement);
     } else {
@@ -76,19 +76,17 @@ export function getRouteObjects(
   routes: (NestedRoute | PageRoute)[],
   {
     globalApp,
-    ssrMode,
-    props,
   }: {
-    globalApp?: React.ComponentType<GlobalAppProps>;
-    ssrMode?: SSRMode;
-    props?: Record<string, unknown>;
+    globalApp?: React.ComponentType<GlobalAppProps> | undefined;
+    ssrMode?: SSRMode | undefined;
+    props?: Record<string, unknown> | undefined;
   },
 ) {
   const createLayoutElement = (
     Component: React.ComponentType,
   ): React.ComponentType => {
     const GlobalLayout = globalApp;
-    if (!GlobalLayout) {
+    if (GlobalLayout === undefined) {
       return Component;
     }
 
@@ -100,38 +98,38 @@ export function getRouteObjects(
     return LayoutWrapper;
   };
 
-  const routeObjects: RouteObject[] = [];
+  function nestedRouteObject(route: NestedRoute): ModernRouteObject {
+    return {
+      path: route.path,
+      id: route.id,
+      loader: route.loader,
+      action: route.action,
+      shouldRevalidate: route.shouldRevalidate,
+      handle: {
+        ...route.handle,
+        ...(typeof route.config === 'object' ? route.config?.['handle'] : {}),
+      },
+      index: route.index,
+      hasLoader: Boolean(route.loader),
+      hasClientLoader:
+        route.clientData !== undefined && route.clientData !== '',
+      hasAction: Boolean(route.action),
+      ...(route.isClientComponent === true ? { isClientComponent: true } : {}),
+      ...(route.inValidSSRRoute === true ? { inValidSSRRoute: true } : {}),
+      lazyImport: route.lazyImport,
+      Component: route.component === '' ? undefined : route.component,
+      errorElement:
+        route.error !== undefined && route.error !== '' ? (
+          <route.error />
+        ) : undefined,
+      children: route.children?.map(nestedRouteObject),
+    } as ModernRouteObject;
+  }
 
+  const routeObjects: RouteObject[] = [];
   for (const route of routes) {
     if (route.type === 'nested') {
-      const nestedRouteObject = {
-        path: route.path,
-        id: route.id,
-        loader: route.loader,
-        action: route.action,
-        shouldRevalidate: route.shouldRevalidate,
-        handle: {
-          ...route.handle,
-          ...(typeof route.config === 'object' ? route.config?.handle : {}),
-        },
-        index: route.index,
-        hasLoader: !!route.loader,
-        hasClientLoader: !!route.clientData,
-        hasAction: !!route.action,
-        ...(route.isClientComponent ? { isClientComponent: true } : {}),
-        ...(route.inValidSSRRoute ? { inValidSSRRoute: true } : {}),
-        lazyImport: route.lazyImport,
-        Component: route.component ? route.component : undefined,
-        errorElement: route.error ? <route.error /> : undefined,
-        children: route.children
-          ? route.children.map(
-              child =>
-                getRouteObjects([child], { globalApp, ssrMode, props })[0],
-            )
-          : undefined,
-      } as ModernRouteObject;
-
-      routeObjects.push(nestedRouteObject);
+      routeObjects.push(nestedRouteObject(route));
     } else {
       if (
         typeof route.component === 'function' ||
@@ -141,7 +139,7 @@ export function getRouteObjects(
           route.component as React.ComponentType,
         );
         const routeObject: RouteObject = {
-          path: route.path,
+          ...(route.path === undefined ? {} : { path: route.path }),
           element: React.createElement(LayoutComponent),
         };
 
@@ -165,14 +163,14 @@ export function createRouteObjectsFromConfig({
   ssrMode,
 }: {
   routesConfig: RouterConfig['routesConfig'];
-  props?: Record<string, unknown>;
-  ssrMode?: SSRMode;
+  props?: Record<string, unknown> | undefined;
+  ssrMode?: SSRMode | undefined;
 }): RouteObject[] | null {
-  if (!routesConfig) {
+  if (routesConfig == null) {
     return null;
   }
   const { routes, globalApp } = routesConfig;
-  if (!routes) {
+  if (routes == null) {
     return null;
   }
   return getRouteObjects(routes as (NestedRoute | PageRoute)[], {
@@ -188,14 +186,14 @@ export function renderRoutes({
   ssrMode,
 }: {
   routesConfig: RouterConfig['routesConfig'];
-  props?: Record<string, unknown>;
-  ssrMode?: SSRMode;
+  props?: Record<string, unknown> | undefined;
+  ssrMode?: SSRMode | undefined;
 }) {
-  if (!routesConfig) {
+  if (routesConfig == null) {
     return null;
   }
   const { routes, globalApp } = routesConfig;
-  if (!routes) {
+  if (routes == null) {
     return null;
   }
   const routeElements = getRouteComponents(
@@ -212,11 +210,11 @@ export function renderRoutes({
 export function getLocation(
   serverContext: { request?: { pathname?: string; url?: string } } | undefined,
 ): string {
-  const { pathname = '', url = '' } = serverContext?.request || {};
+  const { pathname = '', url = '' } = serverContext?.request ?? {};
 
-  const cleanUrl = url?.replace('http://', '')?.replace('https://', '');
+  const cleanUrl = url.replace('http://', '').replace('https://', '');
 
-  const index = (cleanUrl || '').indexOf(pathname);
+  const index = cleanUrl.indexOf(pathname);
 
   if (index === -1) {
     return pathname;
@@ -233,7 +231,7 @@ export const urlJoin = (...parts: string[]) => {
 
 export function standardSlash(str: string) {
   let addr = str;
-  if (!addr || typeof addr !== 'string') {
+  if (addr === '' || typeof addr !== 'string') {
     return addr;
   }
   if (addr.startsWith('.')) {
@@ -256,22 +254,22 @@ export function standardSlash(str: string) {
 export function deserializeErrors(
   errors: DataRouter['state']['errors'],
 ): DataRouter['state']['errors'] {
-  if (!errors) {
+  if (errors == null) {
     return null;
   }
-  const entries = Object.entries(errors);
   const serialized: DataRouter['state']['errors'] = {};
-  for (const [key, val] of entries) {
+  for (const key of Object.keys(errors)) {
+    const val = errors[key];
     // Hey you!  If you change this, please change the corresponding logic in
     // serializeErrors
-    if (val && val.__type === 'RouteErrorResponse') {
+    if (val?.__type === 'RouteErrorResponse') {
       serialized[key] = new ErrorResponseImpl(
         val.status,
         val.statusText,
         val.data,
         val.internal === true,
       );
-    } else if (val && val.__type === 'Error') {
+    } else if (val?.__type === 'Error') {
       const error = new Error(val.message);
       error.stack = val.stack;
       serialized[key] = error;

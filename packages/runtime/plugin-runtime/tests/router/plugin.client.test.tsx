@@ -19,7 +19,7 @@ describe('router runtime root', () => {
   afterEach(() => {
     setGlobalContext({ enableRsc: false });
     window.history.replaceState(null, '', '/');
-    window._ROUTER_DATA = undefined;
+    delete window._ROUTER_DATA;
   });
 
   it.each([false, true])(
@@ -51,7 +51,7 @@ describe('router runtime root', () => {
         return <main>route content{location.search}</main>;
       };
       const Shell = ({ children }: React.PropsWithChildren) => <>{children}</>;
-      let RouterRoot: React.ComponentType<any> | undefined;
+      let registeredRoot: React.ComponentType<any> | undefined;
       const passThrough = { call: <T,>(value: T) => value };
       const notify = { call: () => undefined };
       const created = rstest.fn();
@@ -76,11 +76,12 @@ describe('router runtime root', () => {
         wrapRoot: (
           wrap: (App: React.ComponentType<any>) => React.ComponentType<any>,
         ) => {
-          RouterRoot = wrap(Shell);
+          registeredRoot = wrap(Shell);
         },
       } as any);
 
-      if (!RouterRoot) {
+      const RouterRoot = registeredRoot;
+      if (RouterRoot == null) {
         throw new Error('Expected router plugin to register a root wrapper');
       }
 
@@ -118,7 +119,9 @@ describe('router runtime root', () => {
       expect({ mounts, unmounts }).toEqual(mountCounts);
       expect(created).toHaveBeenCalledTimes(1);
       await act(async () => {
-        await created.mock.calls[0][0].router.navigate('/?next');
+        const firstCall = created.mock.calls[0];
+        if (firstCall == null) throw new Error('Missing router creation event');
+        await firstCall[0].router.navigate('/?next');
       });
       expect(container.textContent).toBe('route content?next');
       expect({ mounts, unmounts }).toEqual(mountCounts);
@@ -152,7 +155,7 @@ describe('router runtime root', () => {
       }
       return <>{children}</>;
     };
-    let RouterRoot: React.ComponentType<any> | undefined;
+    let registeredRoot: React.ComponentType<any> | undefined;
     const passThrough = { call: <T,>(value: T) => value };
     const notify = { call: () => undefined };
     const created = rstest.fn();
@@ -177,11 +180,12 @@ describe('router runtime root', () => {
       wrapRoot: (
         wrap: (App: React.ComponentType<any>) => React.ComponentType<any>,
       ) => {
-        RouterRoot = wrap(Shell);
+        registeredRoot = wrap(Shell);
       },
     } as any);
 
-    if (!RouterRoot) {
+    const RouterRoot = registeredRoot;
+    if (RouterRoot == null) {
       throw new Error('Expected router plugin to register a root wrapper');
     }
 
