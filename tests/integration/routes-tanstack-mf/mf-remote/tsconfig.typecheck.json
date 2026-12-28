@@ -9,7 +9,7 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": [
-    "src/type-tests/env-shim.d.ts",
+    "src/modern-app-env.d.ts",
     "src/type-tests/package-surface.ts",
     "src/components/**/*.tsx",
     "src/routes/**/*.tsx",

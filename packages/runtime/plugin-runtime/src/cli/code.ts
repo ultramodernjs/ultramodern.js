@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off nodeBuiltinImport:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off nodeBuiltinImport:off
 /// <reference types="node" />
 
 import type {
@@ -7,6 +7,7 @@ import type {
   AppToolsNormalizedConfig,
 } from '@modern-js/app-tools';
 import type { Entrypoint } from '@modern-js/types';
+import type { ServerRoute } from '@modern-js/types/server';
 import { formatImportPath, fs } from '@modern-js/utils';
 import path from 'path';
 import {
@@ -24,16 +25,13 @@ import * as template from './template';
 import * as serverTemplate from './template.server';
 
 const normalizePreEntry = (preEntry: unknown): string[] => {
-  if (!preEntry) {
-    return [];
-  }
   if (Array.isArray(preEntry)) {
     return preEntry.filter(
       (v): v is string => typeof v === 'string' && v.length > 0,
     );
   }
   if (typeof preEntry === 'string') {
-    return preEntry ? [preEntry] : [];
+    return preEntry.length > 0 ? [preEntry] : [];
   }
   return [];
 };
@@ -68,7 +66,8 @@ export const generateCode = async (
 ) => {
   const { mountId } = config.html;
   const { enableAsyncEntry, enableAsyncPreEntry, preEntry } = config.source;
-  const shouldInjectAsyncPreEntry = !!enableAsyncEntry && !!enableAsyncPreEntry;
+  const shouldInjectAsyncPreEntry =
+    enableAsyncEntry === true && enableAsyncPreEntry === true;
   const {
     appDirectory,
     runtimeConfigFile,
@@ -84,8 +83,8 @@ export const generateCode = async (
         entryName,
         isAutoMount,
         entry,
-        customEntry,
-        customServerEntry,
+        customEntry = false,
+        customServerEntry = false,
         nestedRoutesEntry,
       } = entrypoint;
       const { plugins: runtimePlugins } =
@@ -93,22 +92,24 @@ export const generateCode = async (
           entrypoint,
           plugins: [],
         });
-      if (isAutoMount) {
+      if (isAutoMount === true) {
         const ssrMode = resolveSSRMode({
           entry: entryName,
           config,
-          nestedRoutesEntry,
+          ...(nestedRoutesEntry !== undefined ? { nestedRoutesEntry } : {}),
         });
+        const enableRsc = Boolean(config.server.rsc);
+        const isNestedRouter = Boolean(nestedRoutesEntry);
         let indexCode = '';
         // index.jsx
-        if (!ssrMode && config.server.rsc && !customEntry) {
+        if (ssrMode === false && enableRsc && !customEntry) {
           indexCode = template.entryForCSRWithRSC({
             metaName,
             entryName,
-            mountId,
-            urlPath: serverRoutes.find(route => route.entryName === entryName)
-              ?.urlPath,
-            isNestedRouter: entrypoint.nestedRoutesEntry,
+            ...(mountId !== undefined ? { mountId } : {}),
+            ...(nestedRoutesEntry !== undefined
+              ? { isNestedRouter: nestedRoutesEntry }
+              : {}),
           });
         } else {
           indexCode = template.index({
@@ -118,9 +119,9 @@ export const generateCode = async (
             entry,
             entryName,
             customEntry,
-            mountId,
-            enableRsc: Boolean(config.server.rsc),
-            isNestedRouter: !!entrypoint.nestedRoutesEntry,
+            ...(mountId !== undefined ? { mountId } : {}),
+            enableRsc,
+            isNestedRouter,
           });
         }
 
@@ -153,7 +154,7 @@ export const generateCode = async (
 
         await fs.outputFile(indexFile, indexCode, 'utf8');
 
-        if (enableAsyncEntry) {
+        if (enableAsyncEntry === true) {
           const bootstrapFile = path.resolve(
             internalDirectory,
             `./${entryName}/${ENTRY_BOOTSTRAP_FILE_NAME}`,
@@ -170,7 +171,7 @@ export const generateCode = async (
             `./${entryName}/${ENTRY_SERVER_BOOTSTRAP_FILE_NAME}`,
           );
 
-          if (ssrMode) {
+          if (ssrMode !== false) {
             // bootstrap.server.jsx
             await fs.outputFile(
               bootstrapServerFile,
@@ -182,7 +183,7 @@ requestHandler.catch(() => {});`,
           }
         }
 
-        if (ssrMode) {
+        if (ssrMode !== false) {
           // index.server.js
           const indexServerCode = serverTemplate.serverIndex({
             entry,
@@ -192,7 +193,7 @@ requestHandler.catch(() => {});`,
             mode: ssrMode,
             customServerEntry,
             srcDirectory,
-            enableRsc: Boolean(config.server.rsc),
+            enableRsc,
           });
           const indexServerFile = path.resolve(
             internalDirectory,
@@ -200,7 +201,7 @@ requestHandler.catch(() => {});`,
           );
 
           await fs.outputFile(indexServerFile, indexServerCode, 'utf8');
-        } else if (config.server.rsc) {
+        } else if (enableRsc) {
           const indexServerFile = path.resolve(
             internalDirectory,
             `./${entryName}/${SERVER_ENTRY_POINT_FILE_NAME}`,
@@ -238,9 +239,12 @@ requestHandler.catch(() => {});`,
 
         // runtime-global-context.js
         let contextCode = '';
-        if (!config.server.rsc || entrypoint.nestedRoutesEntry) {
-          const route = serverRoutes.find(r => r.entryName === entryName);
-          const basename = route?.urlPath || '/';
+        if (!enableRsc || isNestedRouter) {
+          const urlPath =
+            serverRoutes.find(
+              (route: ServerRoute) => route.entryName === entryName,
+            )?.urlPath ?? '';
+          const basename = urlPath.length > 0 ? urlPath : '/';
           contextCode = template.runtimeGlobalContext({
             entryName,
             srcDirectory,

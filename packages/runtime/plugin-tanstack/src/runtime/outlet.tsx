@@ -15,7 +15,7 @@ type WrappedPreloadableComponent = ((
   props: RouteComponentProps,
 ) => ReactElement | null) & {
   load?: () => Promise<unknown>;
-  preload?: () => Promise<unknown>;
+  preload?: () => Promise<void>;
 };
 
 export const Outlet = memo(function ModernTanstackOutlet() {
@@ -25,7 +25,7 @@ export const Outlet = memo(function ModernTanstackOutlet() {
 export function withModernRouteMatchContext(
   component: unknown,
   _routeId: string,
-): unknown {
+): WrappedPreloadableComponent | null | undefined {
   if (component === null || component === undefined) {
     return component;
   }
@@ -35,13 +35,17 @@ export function withModernRouteMatchContext(
     createElement(Component, props);
 
   const preloadable = component as PreloadableComponent;
-  if (typeof preloadable.load === 'function') {
-    WrappedRouteComponent.load = preloadable.load.bind(preloadable);
-  }
-  if (typeof preloadable.preload === 'function') {
-    WrappedRouteComponent.preload = preloadable.preload.bind(preloadable);
-  } else if (typeof preloadable.load === 'function') {
-    WrappedRouteComponent.preload = WrappedRouteComponent.load;
+  // Hydration needs the loaded module; TanStack preload only signals readiness.
+  const load =
+    typeof preloadable.load === 'function'
+      ? preloadable.load
+      : preloadable.preload;
+  if (typeof load === 'function') {
+    WrappedRouteComponent.load = load.bind(preloadable);
+    const preload =
+      typeof preloadable.preload === 'function' ? preloadable.preload : load;
+    WrappedRouteComponent.preload = () =>
+      Promise.resolve(preload.call(preloadable)).then(() => undefined);
   }
 
   return WrappedRouteComponent;

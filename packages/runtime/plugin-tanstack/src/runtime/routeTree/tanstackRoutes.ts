@@ -1,5 +1,3 @@
-// @effect-diagnostics asyncFunction:off strictBooleanExpressions:off
-
 import { createRootRoute, createRoute } from '@tanstack/react-router';
 
 import { withModernRouteMatchContext } from '../outlet';
@@ -26,11 +24,13 @@ export function wrapRouteComponentWithModernContext(
   component: unknown,
   routeId?: string,
 ) {
-  const routeMatchId = routeId || route.id;
-  if (component && routeMatchId) {
-    route.options.component = withModernRouteMatchContext(
-      component,
-      routeMatchId,
-    ) as typeof route.options.component;
+  const routeMatchId =
+    routeId === undefined || routeId === '' ? route.id : routeId;
+  if (routeMatchId === undefined || routeMatchId === '') {
+    return;
+  }
+  const wrapped = withModernRouteMatchContext(component, routeMatchId);
+  if (wrapped !== null && wrapped !== undefined) {
+    route.options.component = wrapped;
   }
 }

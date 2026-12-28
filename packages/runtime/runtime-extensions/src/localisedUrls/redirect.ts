@@ -96,7 +96,7 @@ export const shouldSkipLocaleRedirect = (
     return true;
   }
 
-  if (!ignoreRedirectRoutes) {
+  if (ignoreRedirectRoutes === undefined) {
     return false;
   }
 

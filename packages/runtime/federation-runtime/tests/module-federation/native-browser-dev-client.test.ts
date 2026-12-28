@@ -204,9 +204,10 @@ function fixture() {
       };
     },
     createHost(options) {
+      const { name: hostName, remotes } = options;
       let releaseLease: (() => void) | undefined;
       const stage: NativeBrowserDevHost = {
-        name: String(options.name),
+        name: String(hostName),
         options,
         shareScopeMap: {},
         moduleCache: new Map(),
@@ -227,7 +228,11 @@ function fixture() {
             // have their real module.hot.on interceptor before source executes.
             expect(customInstalled - customReleased).toBe(2);
             executions++;
-            if (failingExpose && id.endsWith(`/${failingExpose}`))
+            if (
+              failingExpose !== undefined &&
+              failingExpose !== '' &&
+              id.endsWith(`/${failingExpose}`)
+            )
               throw new Error(`factory failed for ${failingExpose}`);
             if (failure === 'before') throw new Error('factory failed');
             if (failure === 'forged')
@@ -244,9 +249,7 @@ function fixture() {
       return {
         host: stage,
         prepareFactory() {
-          const remote = (
-            options.remotes as { name: string; entry: string }[]
-          )[0]!;
+          const remote = (remotes as { name: string; entry: string }[])[0]!;
           releaseLease = prepareNativeBrowserDevClient(
             remote.name,
             remote.entry,
@@ -254,9 +257,7 @@ function fixture() {
         },
         release() {
           // Test transport release is the real public candidate release path.
-          const remote = (
-            options.remotes as { name: string; entry: string }[]
-          )[0]!;
+          const remote = (remotes as { name: string; entry: string }[])[0]!;
           releaseLease?.();
           releaseNativeBrowserDevClient(remote.name, remote.entry);
         },
@@ -572,4 +573,21 @@ test('a later distinct exposed-root failure cannot retire the earlier accepted r
   await settle();
   expect(h.counts()).toMatchObject({ checks: 1, executions: 2 });
   expect(h.reload).not.toHaveBeenCalled();
+});
+
+test('retiring a disconnected client cancels its reconnect and heartbeat', () => {
+  const h = fixture();
+  rstest.useFakeTimers();
+  try {
+    const socket = Socket.instances[0]!;
+    socket.onopen?.();
+    socket.close();
+    expect(rstest.getTimerCount()).toBe(1);
+    h.oldClient();
+    expect(rstest.getTimerCount()).toBe(0);
+    rstest.advanceTimersByTime(30000);
+    expect(Socket.instances).toHaveLength(1);
+  } finally {
+    rstest.useRealTimers();
+  }
 });

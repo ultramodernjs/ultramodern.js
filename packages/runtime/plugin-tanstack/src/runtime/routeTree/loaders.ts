@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off
 
 import type { RouteObject } from '@modern-js/runtime-utils/router';
 import {
@@ -28,14 +28,14 @@ type ModernDeferredDataLike = {
 function isModernDeferredData(
   value: unknown,
 ): value is ModernDeferredDataLike & { data: Record<string, unknown> } {
-  if (!value || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object') {
     return false;
   }
 
   const deferred = value as ModernDeferredDataLike;
   return (
     deferred.__modern_deferred === true &&
-    Boolean(deferred.data) &&
+    deferred.data !== null &&
     typeof deferred.data === 'object' &&
     !Array.isArray(deferred.data)
   );
@@ -50,14 +50,14 @@ function normalizeModernLoaderResponse(result: unknown): unknown {
 }
 
 function getModernUrlFromLoaderContext(ctx: TanstackLoaderContext): URL {
-  const href = getLoaderHref(ctx) || '/';
+  const href = getLoaderHref(ctx);
   const baseRequest: Request | undefined =
     ctx?.context?.request instanceof Request ? ctx.context.request : undefined;
   const baseUrl =
-    baseRequest?.url ||
+    baseRequest?.url ??
     (typeof window !== 'undefined' ? window.origin : 'http://localhost');
 
-  return new URL(href || '/', baseUrl);
+  return new URL(href === '' ? '/' : href, baseUrl);
 }
 
 function rememberRouteLocation(
@@ -65,7 +65,7 @@ function rememberRouteLocation(
   ctx: TanstackLoaderContext,
 ) {
   state.currentUrl = getModernUrlFromLoaderContext(ctx);
-  state.currentParams = ctx?.params || {};
+  state.currentParams = ctx?.params ?? {};
 }
 
 export function createModernShouldReload(
@@ -79,10 +79,10 @@ export function createModernShouldReload(
 
   return (ctx: TanstackLoaderContext) => {
     const nextUrl = getModernUrlFromLoaderContext(ctx);
-    const nextParams = ctx?.params || {};
+    const nextParams = ctx?.params ?? {};
     const result = revalidate({
-      currentUrl: state.currentUrl || nextUrl,
-      currentParams: state.currentParams || nextParams,
+      currentUrl: state.currentUrl ?? nextUrl,
+      currentParams: state.currentParams ?? nextParams,
       nextUrl,
       nextParams,
       // Returning undefined keeps TanStack's native stale-reload default.
@@ -109,7 +109,7 @@ export function wrapRouteObjectLoader(
 
   return async (ctx: TanstackLoaderContext) => {
     try {
-      if (revalidationState) {
+      if (revalidationState !== undefined) {
         rememberRouteLocation(revalidationState, ctx);
       }
 
@@ -133,7 +133,7 @@ export function wrapRouteObjectLoader(
           : new Request(href, { signal });
 
       const params = mapSplatParamsForModernLoader(
-        ctx.params || {},
+        ctx.params ?? {},
         typeof route.path === 'string' && route.path.includes('*'),
       );
 
@@ -147,14 +147,17 @@ export function wrapRouteObjectLoader(
         return normalizeModernLoaderResponse(result);
       };
 
-      if (options.rscPayloadRouter && isTanstackRscPayloadNavigationEnabled()) {
+      if (
+        options.rscPayloadRouter === true &&
+        isTanstackRscPayloadNavigationEnabled()
+      ) {
         return loadTanstackRscRouteData({
           hasClientLoader:
-            modernRoute.hasClientLoader ||
+            modernRoute.hasClientLoader === true ||
             typeof modernRoute.clientData !== 'undefined',
           loadClientData: loadModernData,
           request,
-          routeId: ctx.route?.id,
+          ...(ctx.route?.id === undefined ? {} : { routeId: ctx.route.id }),
         });
       }
 

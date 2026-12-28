@@ -51,7 +51,10 @@ const createPatternIndex = (
           canonicalPattern,
           ...languages
             .map(language => localisedUrlEntry[language])
-            .filter(Boolean),
+            .filter(
+              (pattern): pattern is string =>
+                pattern !== undefined && pattern !== '',
+            ),
         ]);
         return Array.from(sourcePatterns, pattern => ({
           pattern,
@@ -77,7 +80,7 @@ const createPatternIndex = (
         continue;
       }
       let child = node.static.get(segment);
-      if (!child) {
+      if (child === undefined) {
         child = createNode();
         node.static.set(segment, child);
       }
@@ -96,19 +99,20 @@ const collectRanks = (
   ranks: number[],
 ): void => {
   ranks.push(...node.splats);
-  if (node.optionalParam) {
+  if (node.optionalParam !== undefined) {
     collectRanks(node.optionalParam, segments, position, ranks);
   }
-  if (position === segments.length) {
+  const segment = segments[position];
+  if (segment === undefined) {
     ranks.push(...node.ends);
     return;
   }
   for (const child of [
-    node.static.get(segments[position]),
+    node.static.get(segment),
     node.param,
     node.optionalParam,
   ]) {
-    if (child) {
+    if (child !== undefined) {
       collectRanks(child, segments, position + 1, ranks);
     }
   }
@@ -126,13 +130,13 @@ const getPatternIndex = (
   localisedUrls: LocalisedUrlsMap,
 ): PatternIndex => {
   let indexes = patternIndexes.get(localisedUrls);
-  if (!indexes) {
+  if (indexes === undefined) {
     indexes = new Map();
     patternIndexes.set(localisedUrls, indexes);
   }
   const key = languages.join('/');
   let index = indexes.get(key);
-  if (!index) {
+  if (index === undefined) {
     index = createPatternIndex(languages, localisedUrls);
     indexes.set(key, index);
   }
@@ -152,10 +156,12 @@ const resolveLocalisedUrlPath = (
 
   for (const rank of ranks.sort((left, right) => left - right)) {
     const candidate = candidates[rank];
+    if (candidate === undefined)
+      throw new Error(`Invalid localised URL rank ${rank}`);
     const targetPattern = getTargetPattern(candidate);
-    const params =
-      targetPattern && matchPathPattern(normalizedPathname, candidate.pattern);
-    if (targetPattern && params) {
+    if (targetPattern === undefined || targetPattern === '') continue;
+    const params = matchPathPattern(normalizedPathname, candidate.pattern);
+    if (params !== null) {
       return buildPathFromPattern(targetPattern, params);
     }
   }

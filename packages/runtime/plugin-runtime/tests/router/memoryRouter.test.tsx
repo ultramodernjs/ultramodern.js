@@ -6,7 +6,6 @@ import {
   useNavigate,
 } from '@modern-js/runtime-utils/router';
 import { fireEvent, render, waitFor } from '@testing-library/react';
-import React from 'react';
 import {
   getInitialContext,
   InternalRuntimeContext,
@@ -44,12 +43,55 @@ function createBrowserApp(
     router: routerConfig,
   });
   const context = getInitialContext(true);
+  if (runtime.pluginAPI === undefined)
+    throw new Error('Missing browser plugin API');
   runtime.pluginAPI.updateRuntimeContext(context);
   const Root = createRoot();
   return { Root, context, runtime };
 }
 
 describe('normalizeMemoryRouterConfig', () => {
+  it('distinguishes disabled memory routing from empty history entries', () => {
+    expect(normalizeMemoryRouterConfig('')).toBeUndefined();
+    expect(
+      normalizeMemoryRouterConfig(
+        { initialEntries: [], basename: '' },
+        '/host?q=0#top',
+        '/app',
+      ),
+    ).toMatchObject({
+      activePath: '/host?q=0#top',
+      hasExplicitInitialEntry: false,
+    });
+    expect(
+      normalizeMemoryRouterConfig({
+        initialEntries: ['', '/later'],
+        initialIndex: -1,
+      }),
+    ).toMatchObject({
+      initialIndex: 0,
+      activePath: '/',
+      hasExplicitInitialEntry: true,
+    });
+    expect(
+      normalizeMemoryRouterConfig(
+        {
+          initialEntries: [
+            '/first',
+            { pathname: '', search: 'q=0', hash: 'top', state: false },
+          ],
+          initialIndex: 99,
+        },
+        '/',
+        '/app',
+      ),
+    ).toMatchObject({
+      initialIndex: 1,
+      activePath: '/app?q=0#top',
+      initialEntries: ['/app/first', { pathname: '/app', state: false }],
+    });
+  });
+
   it('supports boolean, string, entryPath + initialState, and initialEntries + initialIndex + basename', () => {
     expect(normalizeMemoryRouterConfig(false)).toBeUndefined();
     expect(normalizeMemoryRouterConfig(undefined)).toBeUndefined();

@@ -77,7 +77,7 @@ function applicationRequestEvent<Bindings extends object>(
     );
   }
   let event = requestEvents.get(session);
-  if (!event) {
+  if (event === undefined) {
     event = createRequestEvent(session.request, {
       locals: { session, bindings: session.platform.bindings },
     });
@@ -136,7 +136,7 @@ export async function runApplicationRequest<Bindings extends object, Result>(
 
 function ownData(object: object, key: PropertyKey): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(object, key);
-  if (!descriptor || !('value' in descriptor)) {
+  if (descriptor === undefined || !('value' in descriptor)) {
     throw new TypeError(
       'Solid response metadata must contain own data fields.',
     );
@@ -146,7 +146,7 @@ function ownData(object: object, key: PropertyKey): unknown {
 
 function readNativeHead(event: ApplicationRequestEvent) {
   const native = nativeHeads.get(event);
-  if (!native || ownData(event, 'response') !== native.response) {
+  if (native === undefined || ownData(event, 'response') !== native.response) {
     throw new TypeError('The native Solid response stub cannot be replaced.');
   }
   const response = native.response;
@@ -187,7 +187,7 @@ function readNativeHead(event: ApplicationRequestEvent) {
     'set',
     Symbol.iterator,
   ]) {
-    if (Object.getOwnPropertyDescriptor(native.headers, key)) {
+    if (Object.getOwnPropertyDescriptor(native.headers, key) !== undefined) {
       throw new TypeError(
         'The native Solid response Headers methods cannot be replaced.',
       );
@@ -205,7 +205,7 @@ function respondApplicationBody<Bindings extends object>(
     try {
       const event = applicationRequestEvent(session);
       const policy = session.responsePolicy;
-      if (!policy || session.committedPolicy) {
+      if (policy === undefined || session.committedPolicy !== undefined) {
         throw new Error(
           'Resolve an uncommitted Solid HTTP outcome before responding.',
         );
@@ -238,7 +238,8 @@ function respondApplicationBody<Bindings extends object>(
               .map(part => part.trim())
               .filter(Boolean) ?? [],
         );
-        if (vary.length) outgoing.set('vary', [...new Set(vary)].join(', '));
+        if (vary.length > 0)
+          outgoing.set('vary', [...new Set(vary)].join(', '));
         for (const name of [
           'content-length',
           'content-encoding',
@@ -264,18 +265,20 @@ function respondApplicationBody<Bindings extends object>(
         [native.headers],
         outgoing,
       );
+      const head = {
+        status,
+        ...(statusText === undefined ? {} : { statusText }),
+      };
       // Validate the complete policy before native commit makes late writes fail.
       session.resolveResponse({
         kind,
-        status,
-        statusText,
+        ...head,
         headers: responseHeaders(outgoing),
         cache,
       });
       const preview = commitEventResponse(
         new Response(bodyless ? null : body(), {
-          status,
-          statusText,
+          ...head,
           headers: outgoing,
         }),
         event,
@@ -288,8 +291,7 @@ function respondApplicationBody<Bindings extends object>(
       );
       session.resolveResponse({
         kind,
-        status,
-        statusText,
+        ...head,
         headers: responseHeaders(committedHeaders),
         cache: finalCache,
       });
@@ -426,7 +428,11 @@ async function renderNativeApplication<Bindings extends object>(
     // A synchronous construction failure rethrows below without awaiting this.
     shell.catch(() => {});
     const failBeforeShell = () =>
-      reject(renderFailure ? renderFailure.error : session.signal.reason);
+      reject(
+        renderFailure !== undefined
+          ? renderFailure.error
+          : session.signal.reason,
+      );
     // A native abort abandons the render without completing its shell.
     if (session.signal.aborted) failBeforeShell();
     else
@@ -461,13 +467,14 @@ async function renderNativeApplication<Bindings extends object>(
               }),
             );
             if (session.signal.aborted) abortNative();
+            const manifest = withFederatedAssets(
+              options.document?.manifest,
+              federation,
+            );
             const native = renderToStream(options.view, {
               ...options.document,
               // Server-rendered federated components add their remote assets.
-              manifest: withFederatedAssets(
-                options.document?.manifest,
-                federation,
-              ),
+              ...(manifest === undefined ? {} : { manifest }),
               plugins: [nativePromiseSerializationPlugin],
               // Restore the request event when transport cancellation occurs
               // outside the async scope that constructed the native stream.
@@ -502,7 +509,7 @@ async function renderNativeApplication<Bindings extends object>(
                 return options.onError?.(error, context);
               },
             });
-            if (renderFailure) throw renderFailure.error;
+            if (renderFailure !== undefined) throw renderFailure.error;
             // Claim Solid's one consumer; do not await the native thenable, which
             // waits for the complete document. The session owns cancellation,
             // backpressure and exactly-once cleanup.
@@ -518,7 +525,8 @@ async function renderNativeApplication<Bindings extends object>(
     throw error;
   } finally {
     // A bodyless or failed outcome releases the native document consumer.
-    if (readable && !consumed) void readable.cancel().catch(() => {});
+    if (readable !== undefined && !consumed)
+      void readable.cancel().catch(() => {});
   }
 }
 
@@ -547,11 +555,16 @@ function createDocumentParts<Bindings extends object>(
   const parts = prepareDocument(
     { identity: session.identity, documentId: renderId, hydrating },
     {
-      rootId: document.rootId,
-      lang: document.lang,
-      nonce: { script, style },
-      assets: document.assets,
-      inlineData: document.inlineData,
+      ...(document.rootId === undefined ? {} : { rootId: document.rootId }),
+      ...(document.lang === undefined ? {} : { lang: document.lang }),
+      nonce: {
+        ...(script === undefined ? {} : { script }),
+        ...(style === undefined ? {} : { style }),
+      },
+      ...(document.assets === undefined ? {} : { assets: document.assets }),
+      ...(document.inlineData === undefined
+        ? {}
+        : { inlineData: document.inlineData }),
     },
   );
   return {
@@ -562,7 +575,9 @@ function createDocumentParts<Bindings extends object>(
     head:
       parts.headAssets +
       parts.bootstrap +
-      (hydrating ? generateHydrationScript({ nonce: script }) : ''),
+      (hydrating
+        ? generateHydrationScript(script === undefined ? {} : { nonce: script })
+        : ''),
     modules: parts.entryScripts,
   };
 }
@@ -576,14 +591,15 @@ export async function renderDocumentApplication<Bindings extends object>(
     // The browser provides federation at its hydration root, inside Hydration.
     const federation = createFederationScope(options.federation);
     const view = provideFederation(federation, options.view);
+    const { nonce, manifest, onHead } = options.document ?? {};
     return await renderNativeApplication(
       {
         session: options.session,
         document: {
           renderId: parts.renderId,
-          nonce: options.document?.nonce,
-          manifest: options.document?.manifest,
-          onHead: options.document?.onHead,
+          ...(nonce === undefined ? {} : { nonce }),
+          ...(manifest === undefined ? {} : { manifest }),
+          ...(onHead === undefined ? {} : { onHead }),
         },
         onError: options.onError,
         view: () =>

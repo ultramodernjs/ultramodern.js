@@ -82,7 +82,7 @@ const compiledPathPatternCache = new Map<string, CompiledPathPattern>();
 const compilePathPattern = (pattern: string): CompiledPathPattern => {
   const normalizedPattern = normalisePathPattern(pattern);
   const cached = compiledPathPatternCache.get(normalizedPattern);
-  if (cached) {
+  if (cached !== undefined) {
     return cached;
   }
 
@@ -170,6 +170,7 @@ export const doPathPatternsOverlap = (left: string, right: string): boolean => {
 
   return leftSegments.every((leftSegment, index) => {
     const rightSegment = rightSegments[index];
+    if (rightSegment === undefined) return false;
     const leftIsDynamic = leftSegment === '*' || leftSegment.startsWith(':');
     const rightIsDynamic = rightSegment === '*' || rightSegment.startsWith(':');
     return leftIsDynamic || rightIsDynamic || leftSegment === rightSegment;
@@ -225,18 +226,18 @@ export const matchPathPattern = (
 ): Record<string, string> | null => {
   const { names, regexp } = compilePathPattern(pattern);
   const match = regexp.exec(normalisePathname(pathname));
-  if (!match) {
+  if (match === null) {
     return null;
   }
 
   const params: Record<string, string> = {};
-  for (let index = 0; index < names.length; index++) {
+  for (const [index, name] of names.entries()) {
     const decoded = decodePathParam(match[index + 1] || '');
     if (decoded === null) {
       // Malformed encoding cannot identify a localised route: no match.
       return null;
     }
-    Object.defineProperty(params, names[index], {
+    Object.defineProperty(params, name, {
       configurable: true,
       enumerable: true,
       value: decoded,

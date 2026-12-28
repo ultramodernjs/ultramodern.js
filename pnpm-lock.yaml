@@ -4135,6 +4135,9 @@ importers:
       '@modern-js/utils':
         specifier: workspace:*
         version: link:../packages/toolkit/utils
+      '@rsbuild/core':
+        specifier: 2.3.10
+        version: 2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0)
       '@rstest/core':
         specifier: 1.0.0
         version: 1.0.0(core-js@3.52.0)(happy-dom@21.0.4)(jsdom@31.3.0(@noble/hashes@2.4.0))

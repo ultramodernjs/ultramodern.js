@@ -16,19 +16,19 @@ import {
 } from '../../src/router/runtime/utils';
 
 function withNodeEnv<T>(nodeEnv: string | undefined, callback: () => T): T {
-  const previousNodeEnv = process.env.NODE_ENV;
+  const previousNodeEnv = process.env['NODE_ENV'];
   if (nodeEnv === undefined) {
-    delete process.env.NODE_ENV;
+    delete process.env['NODE_ENV'];
   } else {
-    process.env.NODE_ENV = nodeEnv;
+    process.env['NODE_ENV'] = nodeEnv;
   }
   try {
     return callback();
   } finally {
     if (previousNodeEnv === undefined) {
-      delete process.env.NODE_ENV;
+      delete process.env['NODE_ENV'];
     } else {
-      process.env.NODE_ENV = previousNodeEnv;
+      process.env['NODE_ENV'] = previousNodeEnv;
     }
   }
 }
@@ -84,6 +84,31 @@ describe('test runtime router utils', () => {
     expect(urlJoin('a', '/b')).toBe('/a/b');
   });
 
+  it('keeps index children and adds the catch-all only at the root', () => {
+    const routes = createRouteObjectsFromConfig({
+      routesConfig: {
+        routes: [
+          {
+            type: 'nested',
+            path: '',
+            index: false,
+            children: [
+              { type: 'nested', index: true, handle: { visible: false } },
+            ],
+          },
+        ],
+      },
+    });
+    expect(routes).toMatchObject([
+      {
+        path: '',
+        index: false,
+        children: [{ index: true, handle: { visible: false } }],
+      },
+      { path: '*' },
+    ]);
+  });
+
   it('adds a 404 loader to object-route catch-all routes', async () => {
     const routes = createRouteObjectsFromConfig({
       routesConfig: {
@@ -99,14 +124,14 @@ describe('test runtime router utils', () => {
       },
     });
 
-    const { query } = createStaticHandler(routes || []);
+    const { query } = createStaticHandler(routes ?? []);
     const context = await query(new Request('http://localhost/missing'));
 
     expect(context).not.toBeInstanceOf(Response);
     expect((context as { statusCode: number }).statusCode).toBe(404);
   });
 
-  it('adds a 404 loader to JSX catch-all routes', async () => {
+  it('adds a 404 loader to JSX catch-all routes', () => {
     const routes = renderRoutes({
       routesConfig: {
         routes: [
@@ -184,7 +209,7 @@ describe('test runtime router utils', () => {
 
     expect(jsxRoot.props).not.toHaveProperty('hasErrorBoundary');
     expect(jsxChild?.props).not.toHaveProperty('hasErrorBoundary');
-    expect(jsxChild?.props.errorElement).toBeDefined();
+    expect(jsxChild?.props['errorElement']).toBeDefined();
 
     for (const routes of [
       objectRoutes ?? [],
@@ -228,7 +253,7 @@ describe('test runtime router utils', () => {
       },
     });
 
-    const { query } = createStaticHandler(routes || []);
+    const { query } = createStaticHandler(routes ?? []);
     const context = await query(new Request('http://localhost/broken'));
 
     expect(context).not.toBeInstanceOf(Response);
@@ -252,12 +277,12 @@ describe('test runtime router utils', () => {
       } as any),
     ) as Record<string, any>;
 
-    expect(serialized.root).toMatchObject({
+    expect(serialized['root']).toMatchObject({
       message: 'Unexpected Server Error',
       stack: undefined,
       __type: 'Error',
     });
-    expect(serialized.route).toMatchObject({
+    expect(serialized['route']).toMatchObject({
       status: 500,
       statusText: 'Internal Server Error',
       data: 'Unexpected Server Error',
@@ -284,10 +309,10 @@ describe('test runtime router utils', () => {
       ErrorResponseImpl
     >;
 
-    expect(deserialized.internal).toBeInstanceOf(ErrorResponseImpl);
-    expect(deserialized.internal.internal).toBe(true);
-    expect(deserialized.external).toBeInstanceOf(ErrorResponseImpl);
-    expect(deserialized.external.internal).toBe(false);
+    expect(deserialized['internal']).toBeInstanceOf(ErrorResponseImpl);
+    expect(deserialized['internal']).toMatchObject({ internal: true });
+    expect(deserialized['external']).toBeInstanceOf(ErrorResponseImpl);
+    expect(deserialized['external']).toMatchObject({ internal: false });
   });
 
   it('redacts production streaming deferred error messages and stacks', () => {
@@ -329,7 +354,7 @@ describe('test runtime router utils', () => {
       serializeErrors({ root: error } as any),
     ) as Record<string, any>;
 
-    expect(serialized.root).toMatchObject({
+    expect(serialized['root']).toMatchObject({
       message: 'development detail',
       stack: 'development stack',
       __type: 'Error',

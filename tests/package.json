@@ -24,6 +24,7 @@
     "@modern-js/plugin-polyfill": "workspace:*",
     "@modern-js/server-core": "workspace:*",
     "@modern-js/utils": "workspace:*",
+    "@rsbuild/core": "2.3.10",
     "@rstest/core": "1.0.0",
     "@scripts/rstest-config": "workspace:*",
     "@swc/core": "1.16.32",

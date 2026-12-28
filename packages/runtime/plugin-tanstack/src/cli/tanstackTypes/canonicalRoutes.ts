@@ -125,6 +125,7 @@ export function collectCanonicalRoutesForEntry(
       if (
         localeParamHeuristic &&
         parentPath === '' &&
+        segments[0] !== undefined &&
         LOCALE_PARAM_SEGMENTS.has(segments[0])
       ) {
         hasI18nSurface = true;

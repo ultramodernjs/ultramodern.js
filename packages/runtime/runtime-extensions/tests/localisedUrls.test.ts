@@ -7,6 +7,7 @@ import {
   matchPathPattern,
   resolveCanonicalLocalisedPath,
   resolveLocalisedPath,
+  shouldSkipLocaleRedirect,
   validateLocalisedUrls,
 } from '../src/localisedUrls/index';
 
@@ -18,12 +19,21 @@ const createRoute = (
   path,
   type: 'nested',
   origin: 'file-system',
-  routeType: children ? 'layout' : 'page',
+  routeType: children !== undefined ? 'layout' : 'page',
   _component: `${path}.tsx`,
-  children,
+  ...(children === undefined ? {} : { children }),
 });
 
 describe('localisedUrls', () => {
+  test('keeps the root path and respects a negative redirect skip decision', () => {
+    expect(canonicalTargetPathname('', [])).toBe('/');
+    expect(shouldSkipLocaleRedirect('/en', ['en'], path => path !== '/')).toBe(
+      false,
+    );
+    expect(
+      shouldSkipLocaleRedirect('/en/static/app.js', ['en'], () => false),
+    ).toBe(true);
+  });
   test('leaves framework-internal Module Federation routes unlocalised', () => {
     const internalRoute = createRoute('_mf', [
       createRoute('fragment', [createRoute('product-card')]),
@@ -61,8 +71,8 @@ describe('localisedUrls', () => {
       map,
       'canonical',
     );
-    expect(canonical[0].children).toHaveLength(1);
-    expect(canonical[0].children?.[0].children).toMatchObject([
+    expect(canonical[0]?.children).toHaveLength(1);
+    expect(canonical[0]?.children?.[0]?.children).toMatchObject([
       {
         id: ':slug?',
         path: ':slug?',
@@ -305,10 +315,10 @@ describe('localisedUrls', () => {
     const productRoutes = localeRoute.children?.filter(
       route => route.path === 'products' || route.path === 'produkty',
     );
-    expect(productRoutes?.[0].children?.map(route => route.path)).toEqual([
+    expect(productRoutes?.[0]?.children?.map(route => route.path)).toEqual([
       ':slug',
     ]);
-    expect(productRoutes?.[1].children?.map(route => route.path)).toEqual([
+    expect(productRoutes?.[1]?.children?.map(route => route.path)).toEqual([
       ':slug',
     ]);
   });

@@ -25,7 +25,7 @@ function harness(shared?: readonly string[]) {
     remotes: [remote],
     revisionHeader: header,
     requestTimeout: 50,
-    shared,
+    ...(shared === undefined ? {} : { shared }),
   });
   let revision: string | null = v1;
   let status = 200;
@@ -53,7 +53,7 @@ function harness(shared?: readonly string[]) {
         remoteSnapshot: { revision },
         expose: './Widget',
       });
-      if (!cached) {
+      if (cached === undefined) {
         admitted++;
         factories++;
         cached = { revision, singleton };
@@ -61,7 +61,7 @@ function harness(shared?: readonly string[]) {
       const current = cached;
       onAdmitted?.();
       await delay;
-      if (failure) throw failure;
+      if (failure !== undefined) throw failure;
       return current as T;
     },
     registerRemotes(remotes: unknown[], options: unknown) {
@@ -159,7 +159,9 @@ describe('native Node federation development refresh', () => {
           'octane/internal/server': {
             '0.7.1': { loading: Promise.resolve(get) },
           },
-          'octane/unused': { '0.7.1': { get } },
+          'octane/unused': {
+            '0.7.1': { get, loaded: false, loading: false, lib: false },
+          },
           '@modern-js/renderer-octane/federation': { '3.8.3': { lib: get } },
           'application-shared': { '1.0.0': { loaded: true, lib: get } },
         },
@@ -435,7 +437,7 @@ describe('native Node federation development refresh', () => {
     const server = createServer(() => {});
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
-    if (!address || typeof address === 'string')
+    if (address === null || typeof address === 'string')
       throw new Error('missing test address');
     const plugin = nativeDevRefreshRuntimePlugin({
       remotes: [remote],
@@ -469,13 +471,15 @@ describe('native Node federation development refresh', () => {
     };
     plugin.beforeInit({ origin: host });
     try {
-      await expect(host.loadRemote('store/Widget')).rejects.toMatchObject({
+      await expect(host.loadRemote()).rejects.toMatchObject({
         name: 'TimeoutError',
       });
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve())),
+        server.close(error =>
+          error !== undefined ? reject(error) : resolve(),
+        ),
       );
     }
   });

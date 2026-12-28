@@ -148,6 +148,27 @@ describe('server Helmet collection', () => {
     expect(meta).toContain('content="modernjs"');
   });
 
+  it('keeps the previous base and uses the escaped default for an empty inner title', () => {
+    const context = createServerContext();
+    renderWithContext(
+      context,
+      <>
+        <Helmet
+          base={{ href: '/outer' }}
+          defaultTitle="A & B"
+          title="Outer"
+          titleTemplate="[%s]"
+        />
+        <Helmet base={{ href: '' }} title="" />
+      </>,
+    );
+    const head = getHelmetData(context);
+    expect(head?.base.toString()).toBe('<base data-rh="true" href="/outer">');
+    expect(head?.title.toString()).toBe(
+      '<title data-rh="true">A &amp; B</title>',
+    );
+  });
+
   it('applies the innermost title and the innermost titleTemplate', () => {
     const context = createServerContext();
     renderWithContext(

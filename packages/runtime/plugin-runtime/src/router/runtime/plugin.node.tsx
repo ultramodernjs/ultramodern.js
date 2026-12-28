@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off strictBooleanExpressions:off unnecessaryArrowBlock:off
+// @effect-diagnostics asyncFunction:off unnecessaryArrowBlock:off
 
 import {
   getGlobalEnableRsc,
@@ -8,10 +8,7 @@ import {
   type ServerPayload,
 } from '@modern-js/runtime/context';
 import { merge } from '@modern-js/runtime-utils/merge';
-import {
-  createRequestContext,
-  reporterCtx,
-} from '@modern-js/runtime-utils/node';
+import { createRequestContext } from '@modern-js/runtime-utils/node';
 import {
   createRoutesFromElements,
   createStaticHandler,
@@ -74,7 +71,7 @@ export const routerPlugin = (
           context: TInternalRuntimeContext,
           interrupt: (payload?: unknown) => unknown,
         ) => {
-          context.router = {
+          context['router'] = {
             Link: PrefetchLink,
             useInRouterContext,
             useLocation,
@@ -87,7 +84,7 @@ export const routerPlugin = (
             memory,
             routesConfig,
             createRoutes,
-          } = merge(pluginConfig.router || {}, userConfig) as RouterConfig;
+          } = merge(pluginConfig['router'] || {}, userConfig) as RouterConfig;
           finalRouteConfig = {
             routes: getGlobalRoutes(),
             globalApp: getGlobalLayoutApp(),
@@ -95,14 +92,14 @@ export const routerPlugin = (
           };
           // can not get routes config, skip wrapping React Router.
           // e.g. App.tsx as the entrypoint
-          if (!finalRouteConfig.routes && !createRoutes) {
+          if (finalRouteConfig.routes == null && createRoutes == null) {
             return;
           }
 
-          const enableRsc = getGlobalEnableRsc();
+          const enableRsc = getGlobalEnableRsc() === true;
 
           if (enableRsc) {
-            await prepareRSCRoutes(finalRouteConfig.routes);
+            await prepareRSCRoutes(finalRouteConfig.routes ?? []);
           }
 
           const {
@@ -115,7 +112,7 @@ export const routerPlugin = (
           const defaultBasename =
             baseUrl === '/' ? urlJoin(baseUrl, basename) : baseUrl;
           const rawRequest = request.raw;
-          if (!rawRequest)
+          if (rawRequest == null)
             throw new Error('SSR routing requires the original request.');
           const normalizedMemory = normalizeMemoryRouterConfig(
             context._internalMemoryRoute ?? memory,
@@ -123,17 +120,18 @@ export const routerPlugin = (
             defaultBasename,
           );
           const _basename = normalizedMemory?.basename ?? defaultBasename;
-          context._internalMemoryRouteState = normalizedMemory
-            ? {
-                enabled: true,
-                initialEntries: normalizedMemory.initialEntries,
-                initialIndex: normalizedMemory.initialIndex,
-                basename: _basename,
-              }
-            : { enabled: false };
+          context._internalMemoryRouteState =
+            normalizedMemory != null
+              ? {
+                  enabled: true,
+                  initialEntries: normalizedMemory.initialEntries,
+                  initialIndex: normalizedMemory.initialIndex,
+                  basename: _basename,
+                }
+              : { enabled: false };
 
           const requestContext = createRequestContext(
-            context.ssrContext?.loaderContext,
+            context.ssrContext?.['loaderContext'],
           );
           const hooks = api.getHooks();
 
@@ -142,23 +140,24 @@ export const routerPlugin = (
           let routes: RouteObject[] = [];
           if (enableRsc) {
             routes =
-              (createRoutes
+              (createRoutes != null
                 ? createRoutes()
                 : createRouteObjectsFromConfig({
                     routesConfig: finalRouteConfig,
                   })) || [];
           } else {
-            routes = createRoutes
-              ? createRoutes()
-              : createRoutesFromElements(
-                  renderRoutes({
-                    routesConfig: finalRouteConfig,
-                    ssrMode,
-                    props: {
-                      nonce,
-                    },
-                  }),
-                );
+            routes =
+              createRoutes != null
+                ? createRoutes()
+                : createRoutesFromElements(
+                    renderRoutes({
+                      routesConfig: finalRouteConfig,
+                      ssrMode,
+                      props: {
+                        nonce,
+                      },
+                    }),
+                  );
           }
 
           routes = hooks.modifyRoutes.call(routes);
@@ -180,7 +179,7 @@ export const routerPlugin = (
           // But user maybe do not define action for page.
           const remixRequest = createRemixRequest(
             rawRequest,
-            normalizedMemory?.hasExplicitInitialEntry
+            normalizedMemory?.hasExplicitInitialEntry === true
               ? new URL(normalizedMemory.activePath, rawRequest.url).toString()
               : undefined,
           );
@@ -191,7 +190,7 @@ export const routerPlugin = (
           });
 
           const cost = end();
-          context.ssrContext?.onTiming?.(LOADER_REPORTER_NAME, cost);
+          context.ssrContext?.['onTiming']?.(LOADER_REPORTER_NAME, cost);
 
           const isRSCNavigation =
             remixRequest.headers.get('x-rsc-tree') === 'true';
@@ -227,9 +226,8 @@ export const routerPlugin = (
           const activeMemoryEntry =
             normalizedMemory?.initialEntries[normalizedMemory.initialIndex];
           if (
-            activeMemoryEntry &&
+            activeMemoryEntry != null &&
             typeof activeMemoryEntry === 'object' &&
-            'state' in activeMemoryEntry &&
             activeMemoryEntry.state !== undefined
           ) {
             routerContext.location = {
@@ -249,7 +247,10 @@ export const routerPlugin = (
             // In order to execute the client loader, refer to the ServerRouter implementation of react-router.
             if (isRSCNavigation) {
               for (const match of routerContext.matches) {
-                if ((match.route as any).hasClientLoader) {
+                if (
+                  'hasClientLoader' in match.route &&
+                  match.route.hasClientLoader === true
+                ) {
                   delete routerContext.loaderData[match.route.id];
                 }
               }
@@ -266,19 +267,20 @@ export const routerPlugin = (
             },
             enumerable: true,
           });
+          return undefined;
         },
       );
 
       api.wrapRoot((App: React.ComponentType<any>) => {
         // can not get routes config, skip wrapping React Router.
         // e.g. App.tsx as the entrypoint
-        if (!finalRouteConfig) {
+        if (finalRouteConfig == null) {
           return App;
         }
 
         const getRouteApp = () => {
-          const enableRsc = getGlobalEnableRsc();
-          return (props => {
+          const enableRsc = getGlobalEnableRsc() === true;
+          return (() => {
             const context = useContext(InternalRuntimeContext);
             const { routerContext, routes } = context;
             const { basename } = routerContext!;
@@ -309,9 +311,9 @@ export const routerPlugin = (
                   )}
                 </ActiveMemoryRouteContext.Provider>
               );
-              return App ? <App>{routerWrapper}</App> : routerWrapper;
+              return App != null ? <App>{routerWrapper}</App> : routerWrapper;
             } else {
-              return App ? (
+              return App != null ? (
                 <App>
                   <RSCStaticRouter basename={basename} />
                 </App>

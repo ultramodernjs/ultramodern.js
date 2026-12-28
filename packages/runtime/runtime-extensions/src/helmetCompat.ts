@@ -1,4 +1,8 @@
-type HeadTag = Record<string, unknown>;
+type HeadTag = Record<string, unknown> & {
+  cssText?: unknown;
+  href?: unknown;
+  innerHTML?: unknown;
+};
 type HelmetTagName = 'base' | 'link' | 'meta' | 'noscript' | 'script' | 'style';
 type PriorityTagName = 'link' | 'meta' | 'script';
 type DedupableTagName = Exclude<HelmetTagName, 'base'>;
@@ -55,18 +59,18 @@ export type HelmetCompatProps<Child = unknown> = {
 
 export type HelmetCompatRecord = {
   base: HeadTag[];
-  bodyAttributes?: HeadTag;
-  defaultTitle?: string;
-  htmlAttributes?: HeadTag;
+  bodyAttributes?: HeadTag | undefined;
+  defaultTitle?: string | undefined;
+  htmlAttributes?: HeadTag | undefined;
   link: HeadTag[];
   meta: HeadTag[];
   noscript: HeadTag[];
   prioritizeSeoTags: boolean;
   script: HeadTag[];
   style: HeadTag[];
-  title?: string;
+  title?: string | undefined;
   titleAttributes: HeadTag;
-  titleTemplate?: string;
+  titleTemplate?: string | undefined;
 };
 
 export type HelmetCompatState<Element> = {
@@ -151,7 +155,7 @@ export const renderHeadMarker = <Element>(
   react: ElementFactory<Element>,
   marker: MarkerProps | undefined,
 ): Element | null =>
-  marker ? createElementFactory(react)('template', marker) : null;
+  marker !== undefined ? createElementFactory(react)('template', marker) : null;
 
 const toReactAttributes = (tag: HeadTag): Record<string, unknown> => {
   const props: Record<string, unknown> = {};
@@ -170,8 +174,9 @@ const toReactProps = (tag: HeadTag, key: unknown): Record<string, unknown> => {
     'data-rh': true,
   };
   if ('innerHTML' in tag || 'cssText' in tag) {
-    props.dangerouslySetInnerHTML = {
-      __html: tag.innerHTML ?? tag.cssText ?? '',
+    return {
+      ...props,
+      dangerouslySetInnerHTML: { __html: tag.innerHTML ?? tag.cssText ?? '' },
     };
   }
   return props;
@@ -230,7 +235,7 @@ export const markPriorityHeadRecord = (
   record: object,
   prioritize: boolean | undefined,
 ): void => {
-  if (prioritize) {
+  if (prioritize === true) {
     priorityRecords.add(record);
   }
 };
@@ -254,14 +259,14 @@ export const headTitleToComponent = <Element>(
   title: string | undefined,
   attributes: HeadTag,
 ): Element[] => {
-  if (!title) {
+  if (title === undefined || title === '') {
     return [];
   }
   const createElement = createElementFactory(react);
   return [createElement('title', toReactProps(attributes, title), title)];
 };
 
-const normalizedEntries = (tag: HeadTag) =>
+const normalizedEntries = (tag: HeadTag): [string, string][] =>
   Object.entries(tag).map(([name, value]) => [
     toHtmlAttributeName(name).toLowerCase(),
     String(value).toLowerCase(),
@@ -343,7 +348,7 @@ const createTitleDatum = <Element>(
 ): HeadDatum<Element> => ({
   toComponent: () => headTitleToComponent(react, title, attributes),
   toString: () => {
-    if (!title) {
+    if (title === undefined || title === '') {
       return '';
     }
     const serialized = attributesToString(attributes, true);
@@ -474,7 +479,9 @@ const getInnermostDefined = <T>(
   pick: (record: HelmetCompatRecord) => T | undefined,
 ): T | undefined => {
   for (let index = records.length - 1; index >= 0; index -= 1) {
-    const value = pick(records[index]);
+    const record = records[index];
+    if (record === undefined) continue;
+    const value = pick(record);
     if (value !== undefined) {
       return value;
     }
@@ -485,10 +492,12 @@ const getInnermostDefined = <T>(
 const deriveTitle = (records: HelmetCompatRecord[]): string | undefined => {
   const title = getInnermostDefined(records, record => record.title);
   const template = getInnermostDefined(records, record => record.titleTemplate);
-  if (template && title) {
-    return template.replaceAll('%s', title);
+  if (title === undefined || title === '') {
+    return getInnermostDefined(records, record => record.defaultTitle);
   }
-  return title || getInnermostDefined(records, record => record.defaultTitle);
+  return template === undefined || template === ''
+    ? title
+    : template.replaceAll('%s', title);
 };
 
 const mergeRecordAttributes = (
@@ -501,15 +510,10 @@ const mergeRecordAttributes = (
   );
 
 const deriveBaseTags = (records: HelmetCompatRecord[]): HeadTag[] => {
-  for (let recordIndex = records.length - 1; recordIndex >= 0; recordIndex--) {
-    const tags = records[recordIndex].base;
-    for (let tagIndex = tags.length - 1; tagIndex >= 0; tagIndex--) {
-      if (tags[tagIndex].href) {
-        return [tags[tagIndex]];
-      }
-    }
-  }
-  return [];
+  const base = getInnermostDefined(records, record =>
+    record.base.findLast(tag => Boolean(tag.href)),
+  );
+  return base === undefined ? [] : [base];
 };
 
 const getPrimaryAttribute = (
@@ -543,7 +547,8 @@ const getPrimaryAttribute = (
     selectedValue = value;
   }
 
-  if (selectedKey === undefined || !selectedValue) {
+  const hasValue = Boolean(selectedValue);
+  if (selectedKey === undefined || !hasValue) {
     return undefined;
   }
   return { key: selectedKey, value: String(selectedValue).toLowerCase() };
@@ -557,13 +562,15 @@ const dedupeTags = (
   const approved: HeadTag[] = [];
 
   for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record === undefined) continue;
     const instanceValues = new Map<string, Set<string>>();
     const kept: HeadTag[] = [];
-    for (const tag of records[index][tagName]) {
+    for (const tag of record[tagName]) {
       const primary = getPrimaryAttribute(tagName, tag);
       if (
         primary === undefined ||
-        approvedValues.get(primary.key)?.has(primary.value)
+        approvedValues.get(primary.key)?.has(primary.value) === true
       ) {
         continue;
       }
