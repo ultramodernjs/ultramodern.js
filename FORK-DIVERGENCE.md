@@ -1140,6 +1140,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/runtime/plugin-runtime/tests/resources/preloads.test.ts","owner":"bleedingdev","reason":"2026-12-28: Check that the CDN preload HTML omits disabled credentials but retains explicit credential and integrity policies.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/core/resources/html.ts","owner":"bleedingdev","reason":"2026-12-28: Keep missing nonce attributes absent from resource preloads and omit disabled crossorigin without changing integrity or the overflow stage.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/core/resources/server.ts","owner":"bleedingdev","reason":"2026-12-28: Keep missing nonce attributes absent from resource preloads and omit disabled crossorigin without changing integrity or the overflow stage.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-ssg/tests/tsconfig.json","owner":"bleedingdev","reason":"2026-12-28: Check the source used by the Rstest suite under its actual common root and test environment, without excluding inputs.","dispositions":["inline-patch"]},
@@ -3914,6 +3915,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/runtime/plugin-runtime/tests/resources/preloads.test.ts` | bleedingdev | 2026-12-28: Check that the CDN preload HTML omits disabled credentials but retains explicit credential and integrity policies. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/core/resources/html.ts` | bleedingdev | 2026-12-28: Keep missing nonce attributes absent from resource preloads and omit disabled crossorigin without changing integrity or the overflow stage. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/core/resources/server.ts` | bleedingdev | 2026-12-28: Keep missing nonce attributes absent from resource preloads and omit disabled crossorigin without changing integrity or the overflow stage. | `inline-patch` |
 | `packages/cli/plugin-ssg/tests/tsconfig.json` | bleedingdev | 2026-12-28: Check the source used by the Rstest suite under its actual common root and test environment, without excluding inputs. | `inline-patch` |
