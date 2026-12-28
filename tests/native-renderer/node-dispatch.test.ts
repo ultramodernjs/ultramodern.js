@@ -11,7 +11,10 @@ import {
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createServerBase } from '@modern-js/server-core';
+import {
+  createServerBase,
+  type ServerMiddleware,
+} from '@modern-js/server-core';
 import { rstest } from '@rstest/core';
 import type { RendererIdentity } from '../../packages/runtime/renderer-core/src/identity';
 import type {
@@ -503,7 +506,8 @@ it.each(['production', 'development'] as const)(
       ],
       setup(api) {
         api.onPrepare(() => {
-          const { middlewares } = api.getServerContext();
+          const middlewares: readonly ServerMiddleware[] =
+            api.getServerContext().middlewares;
           const names = middlewares.map(middleware => middleware.name);
           expect(names).toContain('inject-server-manifest');
           expect(names).toContain('inject-html');
