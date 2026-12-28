@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from '@rstest/core';
-import postcss from 'postcss';
+import postcss, { type AcceptedPlugin } from 'postcss';
 import { createBuilder } from '../../../../../cli/builder/src';
 import { loadPostcssPlugin } from '../../../../../cli/builder/src/plugins/postcss';
 import {
@@ -10,12 +10,10 @@ import {
   unwrapConfig,
 } from '../../../../../cli/builder/tests/helper';
 
-const getPluginName = (plugin: unknown): string | undefined => {
-  if (plugin && typeof plugin === 'object' && 'postcssPlugin' in plugin) {
-    return (plugin as { postcssPlugin?: string }).postcssPlugin;
-  }
-  return undefined;
-};
+const getPluginName = (plugin: AcceptedPlugin) =>
+  typeof plugin === 'object' && 'postcssPlugin' in plugin
+    ? plugin.postcssPlugin
+    : undefined;
 
 describe('plugin-postcss', () => {
   it('should configure user postcss.config plugins exactly once in each matching loader', async () => {
@@ -49,12 +47,20 @@ module.exports = { plugins: [markerPlugin] };
         cwd: appRoot,
       });
       const config = await unwrapConfig(rsbuild);
+      if (config === undefined) {
+        throw new Error('Expected a builder config');
+      }
       const pluginsArrays = findLoaderUses(
         config.module?.rules,
         /postcss-loader/,
       )
-        .map(use => use.options?.postcssOptions?.plugins)
-        .filter((plugins): plugins is unknown[] => Array.isArray(plugins));
+        .map(
+          (use): AcceptedPlugin[] | undefined =>
+            use.options?.postcssOptions?.plugins,
+        )
+        .filter((plugins): plugins is AcceptedPlugin[] =>
+          Array.isArray(plugins),
+        );
 
       expect(pluginsArrays.length).toBeGreaterThan(0);
 
@@ -70,7 +76,7 @@ module.exports = { plugins: [markerPlugin] };
           names.indexOf('autoprefixer'),
         );
 
-        const result = await postcss(plugins as any).process(
+        const result = await postcss(plugins).process(
           '.marker { color: red; }',
           { from: undefined },
         );

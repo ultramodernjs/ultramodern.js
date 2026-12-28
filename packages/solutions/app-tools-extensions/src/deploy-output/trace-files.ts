@@ -22,31 +22,33 @@ export async function createNodeDeployEntryFilter(options: {
   outputDirectory: string;
   apiDirectory: string;
   sharedDirectory: string;
-  bff?: {
-    runtimeFramework?: string;
-    isCrossProjectServer?: boolean;
-    effect?: { entry?: string };
-  };
+  bff?:
+    | {
+        runtimeFramework?: string;
+        isCrossProjectServer?: boolean;
+        effect?: { entry?: string };
+      }
+    | undefined;
 }) {
   const { appDirectory, outputDirectory, apiDirectory, sharedDirectory, bff } =
     options;
   const output = path.resolve(outputDirectory);
   const staticDirectory = path.join(output, 'static');
   let bundledEntry: string | undefined;
-  if (bff?.runtimeFramework === 'effect' && !bff.isCrossProjectServer) {
+  if (bff?.runtimeFramework === 'effect' && bff.isCrossProjectServer !== true) {
     const { resolveEffectEntryPaths } = await import(
       '@modern-js/plugin-bff-extensions/effect-source-loader'
     );
     const { relativeEffectEntry } = resolveEffectEntryPaths({
       appDir: appDirectory,
       apiDir: apiDirectory,
-      effectEntry: bff.effect?.entry,
+      ...(bff.effect?.entry !== undefined && { effectEntry: bff.effect.entry }),
     });
     const entry = path.resolve(output, relativeEffectEntry);
     // Server-only apps have no Effect entry. External SDK entries belong to
     // their package trace rather than this app's bundled source directories.
     if (
-      relativeEffectEntry &&
+      relativeEffectEntry.length > 0 &&
       !relativeEffectEntry.split(/[\\/]/u).includes('node_modules') &&
       isInside(output, entry)
     )
@@ -68,7 +70,7 @@ export async function createNodeDeployEntryFilter(options: {
     if (isInside(staticDirectory, absolute) || absolute.endsWith('.map'))
       return false;
     return (
-      !bundledEntry ||
+      bundledEntry === undefined ||
       absolute === bundledEntry ||
       !bundledDirectories.some(directory => isInside(directory, absolute))
     );
@@ -117,7 +119,7 @@ export const traceDeployFiles = ({
 }: {
   entryFiles: string[];
   sourceDir: string;
-  base?: string;
+  base?: string | undefined;
 }): Promise<NodeFileTraceResult> => {
   const resolvedBase = path.resolve(base);
   const ignore = createBuildHostIgnore(resolvedBase);

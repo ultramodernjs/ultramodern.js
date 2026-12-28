@@ -62,6 +62,7 @@ describe('native filesystem route source emission', () => {
       extensions: ['.tsrx', '.tsx', '.ts'],
     });
     expect(root).toMatchObject({ id: 'admin_layout', path: '/', isRoot: true });
+    if (root === undefined) throw new Error('Missing admin route root');
     expect(root.file).toBe(path.join(routesDirectory, 'layout.tsrx'));
     expect(root.modules?.data).toBe(
       path.join(routesDirectory, 'layout.data.ts'),
@@ -288,18 +289,20 @@ void server;
       if (name in sources) return sources[name];
       throw new Error(`Unexpected generated import: ${name}`);
     }, application);
-    expect(Object.keys(application.routeModules)).toEqual([
+    expect(Object.keys(application['routeModules'])).toEqual([
       '__proto__',
       'constructor',
     ]);
-    expect(Object.getPrototypeOf(application.routeModules)).toBeNull();
+    expect(Object.getPrototypeOf(application['routeModules'])).toBeNull();
     const own = (map: object) =>
       Object.getOwnPropertyDescriptor(map, '__proto__')?.value;
-    expect(own(application.routeModules).component).toBe(sources['/app/proto']);
-    expect(Object.keys(application.dataModules)).toEqual(['__proto__']);
-    expect(own(application.dataModules)).toBe(sources['/app/proto.data']);
+    expect(own(application['routeModules']).component).toBe(
+      sources['/app/proto'],
+    );
+    expect(Object.keys(application['dataModules'])).toEqual(['__proto__']);
+    expect(own(application['dataModules'])).toBe(sources['/app/proto.data']);
     // A route without data finds nothing, not an Object.prototype member.
-    expect(application.dataModules.constructor).toBeUndefined();
+    expect(application['dataModules'].constructor).toBeUndefined();
   });
 
   it.each(['client', 'server'] as const)(

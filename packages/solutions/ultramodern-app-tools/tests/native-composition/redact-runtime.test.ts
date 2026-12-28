@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {
   mkdirSync,
   mkdtempSync,
@@ -20,6 +21,7 @@ import {
   createContext,
   initAppContext,
   initPluginAPI,
+  mergeConfig,
 } from '@modern-js/plugin/cli';
 import { logger } from '@modern-js/utils';
 import {
@@ -76,11 +78,11 @@ async function cliConfig(input: ReactRuntimeConfig) {
   const manager = createPluginManager<CLIPluginAPI<AppTools>>();
   manager.addPlugins([ultramodernRedactIntegrationPlugin()]);
   const plugins = manager.getPlugins();
-  const config = {
-    server: {},
-    builderPlugins: [],
-    ...input,
-  } as AppNormalizedConfig;
+  const userConfig = input as AppUserConfig;
+  const config = mergeConfig<AppTools['config'], AppNormalizedConfig>([
+    { server: {}, builderPlugins: [] },
+    userConfig,
+  ]);
   const context = await createContext<AppTools>({
     appContext: initAppContext<AppTools>({
       packageName: 'redact-proof',
@@ -90,7 +92,7 @@ async function cliConfig(input: ReactRuntimeConfig) {
       metaName: 'modern-js',
       plugins,
     }),
-    config: input as AppUserConfig,
+    config: userConfig,
     normalizedConfig: config,
   });
   const api = initPluginAPI({ context, pluginManager: manager });
@@ -103,7 +105,10 @@ async function resolveConfigs(
   options: {
     runtime?: ReactRuntimeConfig;
     environments?: RsbuildConfig['environments'];
-    aliases?: unknown;
+    aliases?:
+      | Record<string, string>
+      | Array<{ name: string; alias: string | boolean; onlyModule?: boolean }>
+      | undefined;
     externals?: Rspack.Configuration['externals'];
     assertPatch?: () => void;
   } = {},
@@ -121,11 +126,10 @@ async function resolveConfigs(
       });
       api.modifyRspackConfig(config => {
         config.resolve ??= {};
-        if (options.aliases)
-          config.resolve.alias = options.aliases as NonNullable<
-            typeof config.resolve
-          >['alias'];
-        if (options.externals) config.externals = options.externals;
+        if (options.aliases !== undefined)
+          Object.assign(config.resolve, { alias: options.aliases });
+        if (options.externals !== undefined)
+          config.externals = options.externals;
       });
     },
   };
@@ -146,7 +150,10 @@ async function resolveConfigs(
       ],
     },
   });
-  return { builder, configs: await builder.initConfigs() };
+  const configs = await builder.initConfigs();
+  const [first] = configs;
+  assert(first !== undefined);
+  return { builder, configs, first };
 }
 
 const aliasMap = (config: Rspack.Configuration) => {
@@ -154,11 +161,13 @@ const aliasMap = (config: Rspack.Configuration) => {
   return Array.isArray(aliases)
     ? Object.fromEntries(
         aliases.map(item => [
-          `${item.name}${item.onlyModule ? '$' : ''}`,
+          `${item.name}${item.onlyModule === true ? '$' : ''}`,
           item.alias,
         ]),
       )
-    : aliases;
+    : aliases === false
+      ? undefined
+      : aliases;
 };
 
 function expectCanonical(config: Rspack.Configuration) {
@@ -185,10 +194,10 @@ describe('default React runtime composition', () => {
   });
 
   it('uses the native CSR path and framework-owned runtime without app dependencies', async () => {
-    const { configs } = await resolveConfigs();
-    expectCanonical(configs[0]);
+    const { first } = await resolveConfigs();
+    expectCanonical(first);
     expect(
-      configs[0].plugins?.filter(
+      first.plugins?.filter(
         plugin => plugin?.constructor.name === 'NormalModuleReplacementPlugin',
       ),
     ).toHaveLength(1);
@@ -218,16 +227,16 @@ describe('default React runtime composition', () => {
   it.each([false, { viewTransitions: true }])(
     'handles redact=%j',
     async redact => {
-      const { configs } = await resolveConfigs({ runtime: { redact } });
+      const { first } = await resolveConfigs({ runtime: { redact } });
       if (redact === false) {
-        expect(aliasMap(configs[0])?.react$).toBe('/real-react/index.js');
+        expect(aliasMap(first)?.['react$']).toBe('/real-react/index.js');
         expect((await cliConfig({ redact })).builderPlugins).toMatchObject([
           { name: 'ultramodern:react:runtime-cache' },
         ]);
       } else {
-        expectCanonical(configs[0]);
+        expectCanonical(first);
         expect(
-          configs[0].plugins?.some(
+          first.plugins?.some(
             plugin =>
               plugin?.constructor.name === 'NormalModuleReplacementPlugin',
           ),
@@ -258,10 +267,10 @@ describe('default React runtime composition', () => {
       runtime: { redact: false },
     });
     const enabledCache =
-      enabled.builder.getNormalizedConfig().environments.client.performance
+      enabled.builder.getNormalizedConfig().environments['client']?.performance
         .buildCache;
     const disabledCache =
-      disabled.builder.getNormalizedConfig().environments.client.performance
+      disabled.builder.getNormalizedConfig().environments['client']?.performance
         .buildCache;
     expect(enabledCache).toMatchObject({
       cacheDirectory: '/tmp/redact-cache-unit',
@@ -280,12 +289,10 @@ describe('default React runtime composition', () => {
       ]),
     });
     expect(
-      disabledCache && typeof disabledCache === 'object'
-        ? disabledCache.cacheDigest
-        : [],
+      typeof disabledCache === 'object' ? disabledCache.cacheDigest : [],
     ).not.toContain(REDACT_PATCH_MARKER);
     expect(
-      enabled.builder.getNormalizedConfig().environments.server.performance
+      enabled.builder.getNormalizedConfig().environments['server']?.performance
         .buildCache,
     ).toBe(false);
     expect(
@@ -297,7 +304,10 @@ describe('default React runtime composition', () => {
 
   it('invalidates runtime identity when same-version patch bytes change behind an unchanged alias entry', () => {
     const root = mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'redact-artifact-'),
+      path.join(
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+        'redact-artifact-',
+      ),
     );
     const directory = path.join(root, 'dist');
     try {
@@ -342,7 +352,7 @@ describe('default React runtime composition', () => {
         { name: 'ultramodern:react:runtime-cache' },
       ]);
       expect(log).toHaveBeenCalledTimes(1);
-      expect(log.mock.calls[0][0]).toContain('Flight');
+      expect(log.mock.calls[0]?.[0]).toContain('Flight');
       const { configs } = await resolveConfigs({
         runtime,
         environments: {
@@ -352,7 +362,7 @@ describe('default React runtime composition', () => {
         },
       });
       for (const config of configs)
-        expect(aliasMap(config)?.react$).toBe('/real-react/index.js');
+        expect(aliasMap(config)?.['react$']).toBe('/real-react/index.js');
     } finally {
       log.mockRestore();
     }
@@ -370,16 +380,16 @@ describe('default React runtime composition', () => {
   ])(
     'preserves unrelated aliases without numeric-key corruption',
     async aliases => {
-      const { configs } = await resolveConfigs({ aliases });
-      expectCanonical(configs[0]);
+      const { first } = await resolveConfigs({ aliases });
+      expectCanonical(first);
       if (Array.isArray(aliases)) {
-        expect(configs[0].resolve?.alias).toMatchObject({
+        expect(first.resolve?.alias).toMatchObject({
           unrelated$: '/preserved.js',
           duplicates: ['/one.js', '/two.js'],
           ignored: false,
         });
-        expect(aliasMap(configs[0])).not.toHaveProperty('0');
-      } else expect(aliasMap(configs[0])?.unrelated).toBe('/preserved.js');
+        expect(aliasMap(first)).not.toHaveProperty('0');
+      } else expect(aliasMap(first)?.['unrelated']).toBe('/preserved.js');
     },
   );
 
@@ -423,18 +433,15 @@ describe('default React runtime composition', () => {
   });
 
   it('rejects a missing patch marker with an actionable opt-out', async () => {
+    expect(() => assertRedactPatch(() => '// unpatched\n')).toThrow(
+      'redact: false',
+    );
     expect(() =>
-      assertRedactPatch((() => '// unpatched\n') as typeof readFileSync),
-    ).toThrow('redact: false');
-    expect(() =>
-      assertRedactPatch(
-        (() => `${REDACT_PATCH_MARKER}\n`) as typeof readFileSync,
-      ),
+      assertRedactPatch(() => `${REDACT_PATCH_MARKER}\n`),
     ).not.toThrow();
     await expect(
       resolveConfigs({
-        assertPatch: () =>
-          assertRedactPatch((() => 'missing') as typeof readFileSync),
+        assertPatch: () => assertRedactPatch(() => 'missing'),
       }),
     ).rejects.toThrow('reviewed SSR patch');
   });
@@ -459,7 +466,10 @@ describe('federation runtime identity', () => {
   it('shares the effective Redact runtime when installed through the fork npm alias', () => {
     const root = realpathSync(
       mkdtempSync(
-        path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'redact-alias-'),
+        path.join(
+          process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+          'redact-alias-',
+        ),
       ),
     );
     try {
@@ -516,7 +526,7 @@ describe('federation runtime identity', () => {
           strictVersion: true,
         });
       }
-      expect(shared.react).toEqual(shared['@tanstack/redact']);
+      expect(shared['react']).toEqual(shared['@tanstack/redact']);
       expect(shared['react-dom/client']).toEqual(
         shared['@tanstack/redact/dom-client'],
       );
@@ -555,7 +565,7 @@ describe('federation runtime identity', () => {
       },
       resolveReactFederationCompatibility(),
     );
-    expect(shared.unrelated).toEqual({ singleton: false });
+    expect(shared['unrelated']).toEqual({ singleton: false });
     const aliases = resolveRedactAliases(installedRequire);
     for (const request of Object.keys(aliases).map(key => key.slice(0, -1))) {
       expect(shared[request]).toMatchObject({
@@ -567,7 +577,7 @@ describe('federation runtime identity', () => {
       });
     }
     // React-governed hosts keep their share keys; Redact spellings join them.
-    expect(shared.react).toMatchObject({ shareKey: 'react' });
+    expect(shared['react']).toMatchObject({ shareKey: 'react' });
     expect(shared['@tanstack/redact']).toMatchObject({ shareKey: 'react' });
     expect(shared['use-sync-external-store/shim']).toMatchObject({
       shareKey: 'react',
@@ -594,7 +604,7 @@ describe('real Rspack module graph', () => {
   it.each(['web', 'node', 'web-worker'] as const)(
     'bundles Redact without real React or runtime externals for %s',
     async target => {
-      const { configs } = await resolveConfigs({
+      const { first } = await resolveConfigs({
         environments: {
           [target === 'web-worker' ? 'workerSSR' : 'proof']: {
             output: { target },
@@ -609,7 +619,7 @@ describe('real Rspack module graph', () => {
           'react-dom/server': 'commonjs react-dom/server',
         },
       });
-      const config = configs[0];
+      const config = first;
       config.entry = {
         index:
           'data:text/javascript,' +
@@ -628,9 +638,9 @@ describe('real Rspack module graph', () => {
       try {
         const stats = await new Promise<Rspack.Stats>((resolve, reject) =>
           compiler.run((error, result) =>
-            error
+            error !== null
               ? reject(error)
-              : result
+              : result !== undefined
                 ? resolve(result)
                 : reject(new Error('No stats')),
           ),
@@ -649,17 +659,17 @@ describe('real Rspack module graph', () => {
         expect(serialized).not.toContain('/react-dom/cjs/');
       } finally {
         await new Promise<void>((resolve, reject) =>
-          compiler.close(error => (error ? reject(error) : resolve())),
+          compiler.close(error => (error != null ? reject(error) : resolve())),
         );
       }
     },
   );
 
   it('keeps custom Document child compiler externals from selecting real React', async () => {
-    const { configs } = await resolveConfigs({
+    const { first } = await resolveConfigs({
       environments: { proof: { output: { target: 'node' } } },
     });
-    const config = configs[0];
+    const config = first;
     config.entry = {};
     config.optimization = {
       ...config.optimization,
@@ -670,7 +680,7 @@ describe('real Rspack module graph', () => {
     let resources: string[] = [];
     config.plugins ??= [];
     config.plugins.push({
-      apply(compiler) {
+      apply(compiler: Rspack.Compiler) {
         compiler.hooks.make.tapAsync(
           'document-fixture',
           (compilation, done) => {
@@ -691,7 +701,7 @@ describe('real Rspack module graph', () => {
               { name: 'document' },
             ).apply(child);
             child.runAsChild((error, _entries, result) => {
-              if (result)
+              if (result !== undefined)
                 resources = [...result.modules].map(module =>
                   module.identifier(),
                 );
@@ -706,9 +716,9 @@ describe('real Rspack module graph', () => {
     try {
       const stats = await new Promise<Rspack.Stats>((resolve, reject) =>
         compiler.run((error, result) =>
-          error
+          error !== null
             ? reject(error)
-            : result
+            : result !== undefined
               ? resolve(result)
               : reject(new Error('No stats')),
         ),
@@ -722,7 +732,7 @@ describe('real Rspack module graph', () => {
       ).toBe(false);
     } finally {
       await new Promise<void>((resolve, reject) =>
-        compiler.close(error => (error ? reject(error) : resolve())),
+        compiler.close(error => (error != null ? reject(error) : resolve())),
       );
     }
   });

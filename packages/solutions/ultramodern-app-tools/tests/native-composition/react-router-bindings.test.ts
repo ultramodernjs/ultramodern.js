@@ -62,7 +62,7 @@ describe('React router owner bindings', () => {
       entrypoints: [entry('main')],
       pluginNames: [legacy],
     });
-    expect(bindings.main).toEqual({
+    expect(bindings['main']).toEqual({
       owner: legacy,
       evidence: 'owned-default',
       defaultProvider: reactRouter,
@@ -80,7 +80,7 @@ describe('React router owner bindings', () => {
       ],
       pluginNames: [legacy, tanstack],
     });
-    expect(bindings.main).toEqual({
+    expect(bindings['main']).toEqual({
       owner: tanstack,
       evidence: 'file-routes',
       defaultProvider: tanstackRouter,
@@ -102,7 +102,7 @@ describe('React router owner bindings', () => {
       entrypoints: [entry('main')],
       pluginNames: [legacy, tanstack],
     });
-    expect(bindings.main).toEqual({
+    expect(bindings['main']).toEqual({
       owner: tanstack,
       evidence: 'provider-registry',
       defaultProvider: reactRouter,
@@ -122,9 +122,9 @@ describe('React router owner bindings', () => {
         entrypoints: [entry('main', metadata)],
         pluginNames: [legacy, tanstack],
       });
-      expect(bindings.main.evidence).toBe('owned-default');
-      expect(bindings.main.owner).toBe(legacy);
-      expect(bindings.main.providers).toEqual([reactRouter]);
+      expect(bindings['main']?.evidence).toBe('owned-default');
+      expect(bindings['main']?.owner).toBe(legacy);
+      expect(bindings['main']?.providers).toEqual([reactRouter]);
     },
   );
 
@@ -273,7 +273,7 @@ describe('React router owner bindings', () => {
         pluginNames: [legacy, tanstack],
         appDirectory: app,
       });
-      expect(bindings.main.providers).toEqual([
+      expect(bindings['main']?.providers).toEqual([
         reactRouter,
         { ...tanstackRouter, version: '1.170.39', coreVersion: '1.171.32' },
       ]);
@@ -287,7 +287,7 @@ describe('React router owner bindings', () => {
             entrypoints: [entry('main')],
             pluginNames: [legacy, tanstack],
             appDirectory: uninstalled,
-          }).main.providers,
+          })['main']?.providers,
         ).toEqual([reactRouter, tanstackRouter]);
       } finally {
         fs.rmSync(uninstalled, { recursive: true, force: true });

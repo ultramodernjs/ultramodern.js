@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { AppTools } from '@modern-js/app-tools';
 import { createAsyncHook } from '@modern-js/plugin';
 import { createCli } from '@modern-js/plugin/cli';
-import { createRsbuild } from '@rsbuild/core';
+import { createRsbuild, type RsbuildPlugin } from '@rsbuild/core';
 import { rstest } from '@rstest/core';
 import {
   createRunOptions,
@@ -105,8 +105,8 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
       const token = `__ultramodern_launcher_${renderer}`;
       const globalRegistry = globalThis as unknown as Record<string, unknown>;
       const originalArgv = process.argv;
-      const originalNodeEnv = process.env.NODE_ENV;
-      const originalModernArgv = process.env.MODERN_ARGV;
+      const originalNodeEnv = process.env['NODE_ENV'];
+      const originalModernArgv = process.env['MODERN_ARGV'];
       const commandClis: ReturnType<typeof createCli<AppTools>>[] = [];
       const callbackContexts: { env: string; command: string }[] = [];
       const setupPaths: (string | false)[] = [];
@@ -169,8 +169,8 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
           '-c',
           configPath,
         ];
-        process.env.NODE_ENV = 'test';
-        delete process.env.MODERN_ARGV;
+        process.env['NODE_ENV'] = 'test';
+        delete process.env['MODERN_ARGV'];
         process.argv = [process.execPath, 'ultramodern', 'build'];
         const explicitFileOptions = await createRunOptions({
           cwd: fixture,
@@ -207,7 +207,12 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
           expect(runOptions.configFile).toBe(configPath);
           const cli = createCli<AppTools>();
           commandClis.push(cli);
-          await cli.init({ ...runOptions, command });
+          const { cwd, ...launcher } = runOptions;
+          await cli.init(
+            cwd === undefined
+              ? { ...launcher, command }
+              : { ...launcher, cwd, command },
+          );
         }
         expect(callbackContexts).toEqual([
           { env: 'test', command: 'dev' },
@@ -232,7 +237,9 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
         for (const names of pluginNames) {
           expect(names).not.toContain('@modern-js/runtime');
         }
-        expect(rsbuildConfig.plugins?.map(plugin => plugin?.name)).toEqual(
+        expect(
+          rsbuildConfig.plugins?.map((plugin: RsbuildPlugin) => plugin?.name),
+        ).toEqual(
           expect.arrayContaining([
             'builder-plugin-adapter-modern-basic',
             'builder-plugin-support-modern-hooks',
@@ -242,6 +249,8 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
 
         const rsbuild = await createRsbuild({ cwd: fixture, rsbuildConfig });
         const [rspackConfig] = await rsbuild.initConfigs();
+        if (rspackConfig === undefined)
+          throw new Error('Missing Rspack config');
         expect(builderSetups).toBe(1);
         expect(rsbuild.getNormalizedConfig().output.inlineScripts).toBe(false);
         expect(rspackConfig.optimization?.runtimeChunk).toEqual({
@@ -256,10 +265,10 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
       } finally {
         for (const cli of commandClis) cli.dispose();
         process.argv = originalArgv;
-        if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
-        else process.env.NODE_ENV = originalNodeEnv;
-        if (originalModernArgv === undefined) delete process.env.MODERN_ARGV;
-        else process.env.MODERN_ARGV = originalModernArgv;
+        if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
+        else process.env['NODE_ENV'] = originalNodeEnv;
+        if (originalModernArgv === undefined) delete process.env['MODERN_ARGV'];
+        else process.env['MODERN_ARGV'] = originalModernArgv;
         delete globalRegistry[token];
         fs.rmSync(fixture, { recursive: true, force: true });
       }
@@ -282,7 +291,7 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
       const token = `__ultramodern_route_helper_${outcome}`;
       const registry = globalThis as unknown as Record<string, unknown>;
       const originalArgv = process.argv;
-      const originalModernArgv = process.env.MODERN_ARGV;
+      const originalModernArgv = process.env['MODERN_ARGV'];
       const envKey = 'MODERN_ULTRAMODERN_LAUNCHER_TEST';
       const originalAppEnv = process.env[envKey];
       const listenerEvents = [
@@ -364,7 +373,7 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
           '-c',
           '/missing.config.mjs',
         ];
-        process.env.MODERN_ARGV = 'node host dev';
+        process.env['MODERN_ARGV'] = 'node host dev';
         if (outcome === 'direct CLI success') {
           process.argv = [
             process.execPath,
@@ -402,20 +411,20 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
           ]);
         } else await expect(task).rejects.toThrow(outcome);
         expect(contexts).toHaveLength(1);
-        expect(contexts[0].command).toBe('routes-generate');
+        expect(contexts[0]?.command).toBe('routes-generate');
         expect(events).toEqual(
           outcome === 'prepare failure'
             ? ['prepare', 'dispose']
             : ['prepare', 'emit start', 'emit end', 'dispose'],
         );
-        expect(process.env.MODERN_ARGV).toBe('node host dev');
+        expect(process.env['MODERN_ARGV']).toBe('node host dev');
         for (const [index, event] of listenerEvents.entries()) {
           expect(process.listeners(event)).toEqual(listeners[index]);
         }
       } finally {
         process.argv = originalArgv;
-        if (originalModernArgv === undefined) delete process.env.MODERN_ARGV;
-        else process.env.MODERN_ARGV = originalModernArgv;
+        if (originalModernArgv === undefined) delete process.env['MODERN_ARGV'];
+        else process.env['MODERN_ARGV'] = originalModernArgv;
         if (originalAppEnv === undefined) delete process.env[envKey];
         else process.env[envKey] = originalAppEnv;
         delete registry[token];

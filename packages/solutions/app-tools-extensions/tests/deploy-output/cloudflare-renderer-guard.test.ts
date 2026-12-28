@@ -1,13 +1,21 @@
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import type {
+  CloudflareExecutionContext,
+  CloudflareWorkerRequestHandlerOptions,
+} from '@modern-js/app-tools-extensions/cloudflare/worker-options';
 import { createHandleAction } from '../../../../runtime/render/src/server/rsc/handle-action';
 
 type Renderer = 'react' | 'solid' | 'octane';
 type WorkerModule = Record<string, unknown>;
 type WorkerLoader = () => Promise<WorkerModule>;
 type WorkerEntry = {
-  fetch(request: Request, env?: Record<string, unknown>): Promise<Response>;
+  fetch(
+    request: Request,
+    env?: Record<string, unknown>,
+    context?: CloudflareExecutionContext,
+  ): Promise<Response>;
 };
 type TemplateRuntime = {
   worker: WorkerEntry;
@@ -62,6 +70,15 @@ const profiles = {
   },
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function metadata(value: unknown) {
+  if (!isRecord(value)) throw new Error('Expected renderer metadata object');
+  return value;
+}
+
 function createManifest(renderer?: Renderer) {
   const deliveryUnit = {
     appId: 'catalog',
@@ -75,10 +92,10 @@ function createManifest(renderer?: Renderer) {
     unitId: 'fixture/catalog',
     version: '0.1.0',
   };
-  const surfaces: Record<string, unknown> = {
+  const surfaces: { api: unknown; ui?: unknown } = {
     api: { ...deliveryUnit, surface: 'api' },
   };
-  if (renderer) {
+  if (renderer !== undefined) {
     surfaces.ui = {
       ...deliveryUnit,
       surface: 'ui',
@@ -99,7 +116,7 @@ function createManifest(renderer?: Renderer) {
   return {
     deliveryUnit: { ...deliveryUnit, surfaces },
     // The built renderer's adapter worker support, from renderer-build.json.
-    ...(renderer
+    ...(renderer !== undefined
       ? {
           renderer: {
             name: renderer,
@@ -330,15 +347,15 @@ it.each([
   async invalid => {
     const { manifest: authoritativeManifest } = createPublishedReactManifest();
     const manifest = structuredClone(authoritativeManifest);
-    const ui = manifest.deliveryUnit.surfaces.ui as Record<string, unknown>;
-    const profile = ui.rendererProfile as Record<string, unknown>;
-    const router = profile.router as Record<string, unknown>;
-    if (invalid === 'missing-core-name') delete router.coreName;
-    if (invalid === 'missing-core-version') delete router.coreVersion;
+    const ui = metadata(manifest.deliveryUnit.surfaces.ui);
+    const profile = metadata(ui['rendererProfile']);
+    const router = metadata(profile['router']);
+    if (invalid === 'missing-core-name') delete router['coreName'];
+    if (invalid === 'missing-core-version') delete router['coreVersion'];
     if (invalid === 'noncanonical-core-name')
-      router.coreName = ' react-router ';
-    if (invalid === 'ranged-core-version') router.coreVersion = '^1.0.0';
-    if (invalid === 'extra-core-field') router.coreAlias = 'react-router';
+      router['coreName'] = ' react-router ';
+    if (invalid === 'ranged-core-version') router['coreVersion'] = '^1.0.0';
+    if (invalid === 'extra-core-field') router['coreAlias'] = 'react-router';
     const { runtime, evaluations } = createPoisonedRuntime(manifest);
     const response = await runtime.worker.fetch(
       new Request('https://example.com/'),
@@ -478,9 +495,9 @@ describe.each(['solid', 'octane'] as const)(
       'guards direct route and BFF %s requests before import',
       async header => {
         const manifest = createManifest(renderer);
-        const ui = manifest.deliveryUnit.surfaces.ui as Record<string, unknown>;
-        const profile = ui.rendererProfile as Record<string, unknown>;
-        profile.renderer = 'react';
+        const ui = metadata(manifest.deliveryUnit.surfaces.ui);
+        const profile = metadata(ui['rendererProfile']);
+        profile['renderer'] = 'react';
         const { runtime, evaluations } = createPoisonedRuntime(manifest);
         const request = new Request('https://example.com/api/items', {
           headers: { [header]: '' },
@@ -557,12 +574,9 @@ it.each([
     if (fields.length === 0) {
       manifest.deliveryUnit.surfaces.ui = value;
     } else {
-      let current = manifest.deliveryUnit.surfaces.ui as Record<
-        string,
-        unknown
-      >;
+      let current = metadata(manifest.deliveryUnit.surfaces.ui);
       for (const field of fields.slice(0, -1)) {
-        current = current[field] as Record<string, unknown>;
+        current = metadata(current[field]);
       }
       current[fields[fields.length - 1]!] = value;
     }
@@ -656,7 +670,7 @@ it('hands embedded rendering resources to the native React POST request', async 
     [route.worker]: async () => ({
       requestHandler: async (
         receivedRequest: Request,
-        options: Record<string, unknown>,
+        options: CloudflareWorkerRequestHandlerOptions,
       ) => {
         executions += 1;
         expect(receivedRequest).toBe(request);
@@ -786,7 +800,9 @@ describe('React native RSC worker dispatch', () => {
         rscPayloadHandler: Promise.resolve(
           async (request: Request, options: Record<string, unknown>) => {
             expect(request.headers.get('x-rsc-tree')).toBe('1');
-            const context = options.loaderContext as Map<string, unknown>;
+            const context = options['loaderContext'];
+            if (!(context instanceof Map))
+              throw new Error('Missing Flight loader context');
             expect(context.get('request-url')).toBeUndefined();
             context.set('request-url', request.url);
             expect(context.get('request-url')).toBe(request.url);
@@ -817,7 +833,7 @@ describe('React native RSC worker dispatch', () => {
         await expect(response.text()).resolves.toBe('native Flight bytes');
       }
       expect(received).toHaveLength(2);
-      const resource = received[0]?.resource as Record<string, unknown>;
+      const resource = received[0]?.['resource'];
       expect(resource).toMatchObject({
         route,
         entryName: 'main',
@@ -825,8 +841,10 @@ describe('React native RSC worker dispatch', () => {
         loadableStats: { chunks: ['client-slot'] },
       });
       expect(resource).not.toHaveProperty('htmlTemplate');
-      expect(received[0]?.loaderContext).toBeInstanceOf(Map);
-      expect(received[0]?.loaderContext).not.toBe(received[1]?.loaderContext);
+      expect(received[0]?.['loaderContext']).toBeInstanceOf(Map);
+      expect(received[0]?.['loaderContext']).not.toBe(
+        received[1]?.['loaderContext'],
+      );
     },
   );
 

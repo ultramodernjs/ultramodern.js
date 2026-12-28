@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import {
   BACKEND_FEDERATION_CONTRACT_VERSION,
   BACKEND_FEDERATION_NODE_ADAPTER_VERSION,
+  type BackendFederationRemote,
   createBackendFederationLoadEntryPlugin,
   createBackendFederationRuntime,
 } from '../src/backend-federation';
 import {
   type BackendFederationEntryExports,
-  type BackendFederationRemote,
   createBackendFederationLoadEntryPlugin as createEdgeBackendFederationLoadEntryPlugin,
   createBackendFederationRuntime as createEdgeBackendFederationRuntime,
   loadBackendFederatedEffectApi as loadEdgeBackendFederatedEffectApi,
@@ -397,20 +397,20 @@ module.exports = {
   });
 
   test('fails closed for network entries supplied through the edge remotes array', async () => {
-    await expect(
-      loadEdgeBackendFederatedEffectApi({
-        expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
-        hostName: 'cloudflareArrayNetworkBackendHost',
-        remoteName: 'verticalCheckoutBackend',
-        remotes: [
-          {
-            entry: 'https://checkout.example.test/backendRemoteEntry.cjs',
-            name: 'verticalCheckoutBackend',
-            type: 'commonjs-module',
-          },
-        ],
-      }),
-    ).rejects.toThrow(/static or service-binding entries/u);
+    const request = {
+      expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
+      hostName: 'cloudflareArrayNetworkBackendHost',
+      remoteName: 'verticalCheckoutBackend',
+    };
+    const networkRemote: BackendFederationRemote = {
+      entry: 'https://checkout.example.test/backendRemoteEntry.cjs',
+      name: 'verticalCheckoutBackend',
+      type: 'commonjs-module',
+    };
+    Object.assign(request, { remotes: [networkRemote] });
+    await expect(loadEdgeBackendFederatedEffectApi(request)).rejects.toThrow(
+      /static or service-binding entries/u,
+    );
   });
 
   test('rejects host shares on the edge loader instead of dropping them', async () => {
@@ -449,8 +449,9 @@ module.exports = {
     );
     manifest.backendFederation.containerEntry = manifest.entry.url;
     let providerCalls = 0;
-    delete (globalThis as Record<string, unknown>)
-      .__networkManifestDataExecuted;
+    delete (globalThis as Record<string, unknown>)[
+      '__networkManifestDataExecuted'
+    ];
 
     await expect(
       loadBackendFederatedEffectApiFromManifest({
@@ -478,7 +479,7 @@ module.exports = {
 
     expect(providerCalls).toBe(0);
     expect(
-      (globalThis as Record<string, unknown>).__networkManifestDataExecuted,
+      (globalThis as Record<string, unknown>)['__networkManifestDataExecuted'],
     ).toBeUndefined();
   });
 
@@ -824,7 +825,7 @@ module.exports = {
         const loaded = await resultPromise;
         expect(loaded.runtime).toEqual({ brand: 'fallback-after-hang' });
         expect(fallbackErrors).toHaveLength(1);
-        expect(fallbackErrors[0].code).toBe('timeout');
+        expect(fallbackErrors[0]?.code).toBe('timeout');
       });
 
       test('settles a hanging custom runtime.loadRemote on the default shared deadline', async () => {
@@ -927,7 +928,7 @@ module.exports = {
       });
 
       expect(fallbackErrors).toHaveLength(1);
-      expect(fallbackErrors[0].failureEvent).toBe(
+      expect(fallbackErrors[0]?.failureEvent).toBe(
         'modernjs:microvertical-server-fallback',
       );
       expect(loaded.runtime).toEqual({ brand: 'typed-effect-fallback' });
@@ -952,8 +953,9 @@ describe('caller-pinned backend federation regressions', () => {
       type: 'module',
       entry: `${scheme}:${remoteName}`,
     };
+    const hostName = 'proofHost';
     const runtime = createBackendFederationRuntime({
-      hostName: 'proofHost',
+      hostName,
       remote,
       plugins: [
         createBackendFederationLoadEntryPlugin({
@@ -969,7 +971,7 @@ describe('caller-pinned backend federation regressions', () => {
         }),
       ],
     });
-    return { remote, runtime };
+    return { hostName, remote, runtime };
   };
 
   const strictEffectApiModule = (remoteName = 'verticalExploreBackend') => ({
@@ -984,7 +986,7 @@ describe('caller-pinned backend federation regressions', () => {
   });
 
   test('rejects a caller-pinned remote whose loaded metadata names a different backend', async () => {
-    const { remote, runtime } = createPinnedBackendRuntime({
+    const pinned = createPinnedBackendRuntime({
       entryExports: createEffectApiEntryExports({
         ...strictEffectApiModule('verticalDecideBackend'),
       }),
@@ -993,8 +995,7 @@ describe('caller-pinned backend federation regressions', () => {
     await expect(
       loadBackendFederatedEffectApi({
         expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
-        runtime,
-        remote,
+        ...pinned,
       }),
     ).rejects.toThrow('metadata name mismatch');
   });
@@ -1007,7 +1008,7 @@ describe('caller-pinned backend federation regressions', () => {
     'rejects missing or drifting executed identity independently of pinned remote identity: %j',
     async compatibility => {
       const module = strictEffectApiModule();
-      const { remote, runtime } = createPinnedBackendRuntime({
+      const pinned = createPinnedBackendRuntime({
         module: {
           ...module,
           backendFederationContract: {
@@ -1019,8 +1020,7 @@ describe('caller-pinned backend federation regressions', () => {
       await expect(
         loadBackendFederatedEffectApi({
           expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
-          runtime,
-          remote,
+          ...pinned,
         }),
       ).rejects.toThrow('delivery-unit identity mismatch');
     },

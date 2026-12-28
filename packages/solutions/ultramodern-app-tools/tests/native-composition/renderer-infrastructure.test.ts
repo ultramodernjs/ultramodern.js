@@ -9,12 +9,15 @@ import {
   appTools,
   type BffCompilation,
 } from '@modern-js/app-tools';
+import type { AppTools as NativeTools } from '@modern-js/app-tools/cli-config';
+import type { RendererBuildIdentities } from '@modern-js/app-tools-extensions/renderer-build-identity';
 import { SERVICE_WORKER_ENVIRONMENT_NAME } from '@modern-js/builder';
 import { type CLIPluginAPI, createPluginManager } from '@modern-js/plugin';
 import {
   createContext,
   initAppContext,
   initPluginAPI,
+  mergeConfig,
 } from '@modern-js/plugin/cli';
 import { bffPlugin as nativeBffPlugin } from '@modern-js/plugin-bff';
 import type { RendererIdentity } from '@modern-js/renderer-core/identity';
@@ -22,6 +25,7 @@ import type { Entrypoint } from '@modern-js/types';
 import {
   createRsbuild,
   type EnvironmentConfig,
+  type EnvironmentContext,
   type RsbuildPlugin,
   type Rspack,
   rspack,
@@ -58,6 +62,10 @@ import {
   createReplacementCompilerArtifacts,
 } from './replacement-compiler-artifacts';
 
+function required<T>(value: T | undefined): T {
+  return value ?? expect.unreachable('Expected fixture value');
+}
+
 type NativeRenderer = 'solid' | 'octane' | 'replacement';
 
 async function initializeInfrastructure(
@@ -75,7 +83,7 @@ async function initializeInfrastructure(
     server: { ssr },
     output: { cleanDistPath: false },
   };
-  const manager = createPluginManager();
+  const manager = createPluginManager<CLIPluginAPI<AppTools>>();
   manager.addPlugins([
     appTools({ rendererExtensions: false, serverExtensions: false }),
     nativeRendererInfrastructurePlugin(renderer, generator, options),
@@ -92,12 +100,14 @@ async function initializeInfrastructure(
       plugins,
     }),
     config,
-    normalizedConfig: config as AppNormalizedConfig,
+    normalizedConfig: mergeConfig<AppTools['config'], AppNormalizedConfig>([
+      config,
+    ]),
   });
   const api = initPluginAPI({ context, pluginManager: manager });
   context.pluginAPI = api;
   for (const plugin of plugins) {
-    await plugin.setup?.(api as CLIPluginAPI<AppTools>);
+    await plugin.setup?.(api);
   }
   return { api, context, plugins };
 }
@@ -180,7 +190,7 @@ describe('native infrastructure in the owning CLI hooks', () => {
           .getHooks()
           .modifyBuilderEnvironments.call({ environments: authored });
         expect(authored).toEqual(before);
-        expect(environments.server.output).toEqual({
+        expect(required(environments['server']).output).toEqual({
           target: 'node',
           filename: { css: 'server.css', js: '[name].js' },
           distPath: {
@@ -196,7 +206,7 @@ describe('native infrastructure in the owning CLI hooks', () => {
           },
         });
         for (const name of ['client', 'auxiliary'] as const)
-          expect(environments[name].output).toEqual({
+          expect(required(environments[name]).output).toEqual({
             ...before[name].output,
             distPath: {
               ...before[name].output?.distPath,
@@ -315,6 +325,7 @@ describe('native infrastructure in the owning CLI hooks', () => {
                 ),
                 buildId: 'a'.repeat(64),
                 profileKey: 'b'.repeat(64),
+                routerBindings: {},
                 sourceRevision: 'workspace',
               };
             },
@@ -330,7 +341,8 @@ describe('native infrastructure in the owning CLI hooks', () => {
         expect(bffIndex).toBeGreaterThan(metadataIndex);
         const provider = api.getAppContext().resolveBffRuntimeBuildIdentity;
         expect(provider).toBeTypeOf('function');
-        if (!provider) throw new Error('Missing native BFF identity provider');
+        if (provider === undefined)
+          throw new Error('Missing native BFF identity provider');
         const compilation: BffCompilation = {
           appDirectory: root,
           apiDirectory: path.join(root, 'api'),
@@ -347,8 +359,9 @@ describe('native infrastructure in the owning CLI hooks', () => {
         // This is a real later consumer tap in the same pipeline analyze awaits.
         api.modifyEntrypoints(({ entrypoints }) => ({
           entrypoints: [
-            { ...entrypoints[0], entryName: 'renamed' },
+            { ...required(entrypoints[0]), entryName: 'renamed' },
             {
+              isMainEntry: false,
               entryName: 'added',
               entry: path.join(root, 'src', 'extra', 'App.tsx'),
             },
@@ -356,6 +369,7 @@ describe('native infrastructure in the owning CLI hooks', () => {
         }));
         const { entrypoints } = await api.getHooks().modifyEntrypoints.call({
           entrypoints: ['main', 'removed'].map(entryName => ({
+            isMainEntry: entryName === 'main',
             entryName,
             entry: path.join(root, 'src', entryName, 'App.tsx'),
           })),
@@ -416,7 +430,7 @@ describe('native infrastructure in the owning CLI hooks', () => {
         const { environments } = await api
           .getHooks()
           .modifyBuilderEnvironments.call({ environments: { client: {} } });
-        expect(environments.server.source?.entry).toEqual(
+        expect(required(environments['server']).source?.entry).toEqual(
           Object.fromEntries(
             ['renamed', 'added'].map(name => [
               name,
@@ -427,10 +441,9 @@ describe('native infrastructure in the owning CLI hooks', () => {
         const { plugins } = await api
           .getHooks()
           ._internalServerPlugins.call({ plugins: [] });
-        expect(Object.keys(plugins[0].options?.entries ?? {})).toEqual([
-          'renamed',
-          'added',
-        ]);
+        expect(
+          Object.keys(required(plugins[0]).options?.['entries'] ?? {}),
+        ).toEqual(['renamed', 'added']);
       } finally {
         fs.rmSync(root, { recursive: true, force: true });
       }
@@ -472,6 +485,7 @@ describe('native infrastructure in the owning CLI hooks', () => {
                 ),
                 buildId: 'a'.repeat(64),
                 profileKey: 'b'.repeat(64),
+                routerBindings: {},
                 sourceRevision: 'workspace',
               };
             },
@@ -479,7 +493,11 @@ describe('native infrastructure in the owning CLI hooks', () => {
         );
         const { entrypoints } = await api.getHooks().modifyEntrypoints.call({
           entrypoints: [
-            { entryName: 'main', entry: path.join(root, 'src', 'App.tsx') },
+            {
+              isMainEntry: true,
+              entryName: 'main',
+              entry: path.join(root, 'src', 'App.tsx'),
+            },
           ],
         });
         const { routes } = await api.getHooks().modifyServerRoutes.call({
@@ -493,8 +511,8 @@ describe('native infrastructure in the owning CLI hooks', () => {
             },
           ],
         });
-        expect(routes[0].bundle).toBe('bundles/main.js');
-        expect(routes[0].isSSR).toBe(false);
+        expect(required(routes[0]).bundle).toBe('bundles/main.js');
+        expect(required(routes[0]).isSSR).toBe(false);
         api.updateAppContext({
           entrypoints,
           serverRoutes: routes,
@@ -507,24 +525,28 @@ describe('native infrastructure in the owning CLI hooks', () => {
           .modifyBuilderEnvironments.call({
             environments: {
               client: {
-                source: { entry: { main: entrypoints[0].internalEntry! } },
+                source: {
+                  entry: { main: required(entrypoints[0]).internalEntry! },
+                },
               },
             },
           });
-        expect(environments.server.output?.target).toBe('node');
-        expect(environments.server.source?.entry).toEqual({
+        expect(required(environments['server']).output?.target).toBe('node');
+        expect(required(environments['server']).source?.entry).toEqual({
           main: path.join(
-            path.dirname(entrypoints[0].internalEntry!),
+            path.dirname(required(entrypoints[0]).internalEntry!),
             'index.server.ts',
           ),
         });
-        expect(environments.server.performance?.buildCache).toEqual({
+        expect(
+          required(environments['server']).performance?.buildCache,
+        ).toEqual({
           cacheDigest: [renderer, expect.stringMatching(/^[a-f0-9]{64}$/u)],
         });
         const { plugins } = await api
           .getHooks()
           ._internalServerPlugins.call({ plugins: [] });
-        expect(plugins[0].options).toEqual(
+        expect(required(plugins[0]).options).toEqual(
           expect.objectContaining({
             renderer,
             cacheAllowed: true,
@@ -536,6 +558,7 @@ describe('native infrastructure in the owning CLI hooks', () => {
         );
         await expect(
           api.getHooks().onBeforeCreateCompiler.call({
+            environments: {},
             bundlerConfigs: [
               {
                 name: 'server',
@@ -578,6 +601,7 @@ describe('native infrastructure in the owning CLI hooks', () => {
               },
               buildId: 'a'.repeat(64),
               profileKey: 'b'.repeat(64),
+              routerBindings: {},
               sourceRevision: 'workspace',
             };
           },
@@ -585,6 +609,7 @@ describe('native infrastructure in the owning CLI hooks', () => {
       );
       const { entrypoints } = await api.getHooks().modifyEntrypoints.call({
         entrypoints: ['main', 'admin'].map(entryName => ({
+          isMainEntry: entryName === 'main',
           entryName,
           entry: path.join(root, 'src', entryName, 'App.tsx'),
         })),
@@ -641,8 +666,8 @@ describe('native infrastructure in the owning CLI hooks', () => {
           api.getNormalizedConfig(),
         );
         expect(entries).toHaveLength(1);
-        expect(entries[0].entry).toBe(app);
-        expect(entries[0].entryName).toBe('main');
+        expect(required(entries[0]).entry).toBe(app);
+        expect(required(entries[0]).entryName).toBe('main');
         expect(observed).toEqual([app, app]);
         expect(plugins.map(plugin => plugin.name)).not.toContain(
           '@modern-js/runtime',
@@ -722,8 +747,9 @@ describe('native infrastructure in the owning CLI hooks', () => {
           });
         } else {
           selected = [
-            { entryName: 'main', entry: supported },
+            { isMainEntry: true, entryName: 'main', entry: supported },
             {
+              isMainEntry: false,
               entryName: 'other',
               entry: supported,
               ...(kind === 'server' ? { customServerEntry: unsupported } : {}),
@@ -781,23 +807,29 @@ describe('native infrastructure in the owning CLI hooks', () => {
       api.modifyFileSystemRoutes(({ entrypoint, routes }) => ({
         entrypoint,
         routes: [
-          ...routes,
+          ...routes.map(route =>
+            'exact' in route
+              ? expect.unreachable('Expected file-system routes')
+              : route,
+          ),
           {
+            type: 'nested',
+            origin: 'file-system',
             id: 'added',
             path: 'added',
-            file: 'routes/added/page.tsx',
+            filename: 'routes/added/page.tsx',
             children: [],
-          } as never,
+          },
         ],
       }));
       const { entrypoints } = await api.getHooks().modifyEntrypoints.call({
-        entrypoints: [{ entryName: 'main', entry }],
+        entrypoints: [{ isMainEntry: true, entryName: 'main', entry }],
       });
       await api.getHooks().generateEntryCode.call({ entrypoints });
       expect(reported).toHaveLength(1);
-      expect(reported[0][0]).toBe('main');
+      expect(required(reported[0])[0]).toBe('main');
       expect(
-        (reported[0][1] as { id: string }[]).map(route => route.id),
+        (required(reported[0])[1] as { id: string }[]).map(route => route.id),
       ).toEqual(['page', 'added']);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -825,6 +857,7 @@ describe('native infrastructure in the owning CLI hooks', () => {
           generator,
         );
         const original: Entrypoint[] = ['main', 'admin'].map(entryName => ({
+          isMainEntry: entryName === 'main',
           entryName,
           entry: path.join(root, 'src', entryName, 'App.tsx'),
           absoluteEntryDir: path.join(root, 'src', entryName),
@@ -866,8 +899,8 @@ describe('native infrastructure in the owning CLI hooks', () => {
         const client: EnvironmentConfig = {
           source: {
             entry: {
-              main: entrypoints[0].internalEntry!,
-              admin: entrypoints[1].internalEntry!,
+              main: required(entrypoints[0]).internalEntry!,
+              admin: required(entrypoints[1]).internalEntry!,
             },
           },
         };
@@ -903,16 +936,18 @@ describe('native infrastructure in the owning CLI hooks', () => {
             'index.server.ts',
           ),
         };
-        expect(environments.client).toEqual(client);
-        expect(environments.analytics).toEqual(custom);
-        expect(environments.server.source?.entry).toEqual(expected);
-        expect(
-          environments[SERVICE_WORKER_ENVIRONMENT_NAME].source?.entry,
-        ).toEqual(expected);
-        expect(environments.server.output).toBe(server.output);
-        expect(environments[SERVICE_WORKER_ENVIRONMENT_NAME].output).toBe(
-          worker.output,
+        expect(environments['client']).toEqual(client);
+        expect(environments['analytics']).toEqual(custom);
+        expect(required(environments['server']).source?.entry).toEqual(
+          expected,
         );
+        expect(
+          required(environments[SERVICE_WORKER_ENVIRONMENT_NAME]).source?.entry,
+        ).toEqual(expected);
+        expect(required(environments['server']).output).toBe(server.output);
+        expect(
+          required(environments[SERVICE_WORKER_ENVIRONMENT_NAME]).output,
+        ).toBe(worker.output);
         expect(server.source?.entry).toEqual({
           main: path.join(root, 'react-index.server.jsx'),
         });
@@ -951,17 +986,17 @@ describe('native infrastructure in the owning CLI hooks', () => {
         const { entrypoints } = await api
           .getHooks()
           .modifyEntrypoints.call({ entrypoints: discovered });
-        expect(entrypoints[0].customEntry).toBe(true);
-        expect(entrypoints[0].isAutoMount).toBe(false);
-        expect(entrypoints[0].customServerEntry).toBe(server);
+        expect(required(entrypoints[0]).customEntry).toBe(true);
+        expect(required(entrypoints[0]).isAutoMount).toBe(false);
+        expect(required(entrypoints[0]).customServerEntry).toBe(server);
         await api.getHooks().generateEntryCode.call({ entrypoints });
-        expect(fs.readFileSync(entrypoints[0].internalEntry!, 'utf8')).toBe(
-          `import ${JSON.stringify(entry)};\n`,
-        );
+        expect(
+          fs.readFileSync(required(entrypoints[0]).internalEntry!, 'utf8'),
+        ).toBe(`import ${JSON.stringify(entry)};\n`);
         expect(
           fs.readFileSync(
             path.join(
-              path.dirname(entrypoints[0].internalEntry!),
+              path.dirname(required(entrypoints[0]).internalEntry!),
               'index.server.ts',
             ),
             'utf8',
@@ -984,7 +1019,11 @@ describe('native infrastructure in the owning CLI hooks', () => {
       });
       const { entrypoints } = await api.getHooks().modifyEntrypoints.call({
         entrypoints: [
-          { entryName: 'main', entry: path.join(root, 'src', 'App.tsx') },
+          {
+            isMainEntry: true,
+            entryName: 'main',
+            entry: path.join(root, 'src', 'App.tsx'),
+          },
         ],
       });
       await expect(
@@ -992,7 +1031,9 @@ describe('native infrastructure in the owning CLI hooks', () => {
       ).rejects.toThrow(
         'Renderer solid requires a native server handler for main',
       );
-      expect(fs.existsSync(entrypoints[0].internalEntry!)).toBe(false);
+      expect(fs.existsSync(required(entrypoints[0]).internalEntry!)).toBe(
+        false,
+      );
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -1009,17 +1050,21 @@ describe('native infrastructure in the owning CLI hooks', () => {
       );
       const { entrypoints } = await api.getHooks().modifyEntrypoints.call({
         entrypoints: [
-          { entryName: 'main', entry: path.join(root, 'src', 'App.tsx') },
+          {
+            isMainEntry: true,
+            entryName: 'main',
+            entry: path.join(root, 'src', 'App.tsx'),
+          },
         ],
       });
       await api.getHooks().generateEntryCode.call({ entrypoints });
-      expect(fs.readFileSync(entrypoints[0].internalEntry!, 'utf8')).toContain(
-        'export const client = true',
-      );
+      expect(
+        fs.readFileSync(required(entrypoints[0]).internalEntry!, 'utf8'),
+      ).toContain('export const client = true');
       expect(
         fs.existsSync(
           path.join(
-            path.dirname(entrypoints[0].internalEntry!),
+            path.dirname(required(entrypoints[0]).internalEntry!),
             'index.server.ts',
           ),
         ),
@@ -1055,7 +1100,7 @@ describe('native infrastructure through the real Rsbuild and Rspack pipeline', (
         buildId: 'a'.repeat(64),
       };
       const routerProvider = { framework: 'replacement', ...profile.router };
-      const build = {
+      const build: RendererBuildIdentities = {
         identities: { main: identity },
         buildId: identity.buildId,
         profileKey: 'b'.repeat(64),
@@ -1091,7 +1136,11 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
       );
       const { entrypoints } = await api.getHooks().modifyEntrypoints.call({
         entrypoints: [
-          { entryName: 'main', entry: path.join(root, 'src', 'App.ts') },
+          {
+            isMainEntry: true,
+            entryName: 'main',
+            entry: path.join(root, 'src', 'App.ts'),
+          },
         ],
       });
       const distDirectory = path.join(root, 'dist');
@@ -1114,7 +1163,9 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
         .modifyBuilderEnvironments.call({
           environments: {
             client: {
-              source: { entry: { main: entrypoints[0].internalEntry! } },
+              source: {
+                entry: { main: required(entrypoints[0]).internalEntry! },
+              },
               output: {
                 target: 'web',
                 assetPrefix: '/assets/',
@@ -1141,7 +1192,10 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
                         stage: rspack.Compilation.PROCESS_ASSETS_STAGE_REPORT,
                       },
                       () => {
-                        if (!compilation.hash)
+                        if (
+                          compilation.hash === null ||
+                          compilation.hash === ''
+                        )
                           throw new Error(
                             'Replacement compiler requires its actual hash',
                           );
@@ -1166,11 +1220,17 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
           });
         },
       };
+      const compilerEnvironments: Record<string, EnvironmentContext> = {};
       const rsbuild = await createRsbuild({
         cwd: root,
         rsbuildConfig: {
           mode: 'production',
           environments,
+          tools: {
+            rspack(_config, { environments }) {
+              Object.assign(compilerEnvironments, environments);
+            },
+          },
           plugins: [
             nativeClientAssetsPlugin(
               'replacement',
@@ -1184,14 +1244,15 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
         },
       });
       const configs = await rsbuild.initConfigs();
-      await api
-        .getHooks()
-        .onBeforeCreateCompiler.call({ bundlerConfigs: configs });
+      await api.getHooks().onBeforeCreateCompiler.call({
+        environments: compilerEnvironments,
+        bundlerConfigs: configs,
+      });
       compiler = rspack.rspack(configs);
       const stats = await new Promise<Rspack.MultiStats>((resolve, reject) => {
         compiler!.run((error, result) => {
-          if (error) reject(error);
-          else if (!result || result.hasErrors())
+          if (error != null) reject(error);
+          else if (result == null || result.hasErrors())
             reject(
               new Error(
                 result?.toString({ all: false, errors: true }) ??
@@ -1201,7 +1262,12 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
           else resolve(result);
         });
       });
-      await api.getHooks().onAfterBuild.call({ stats });
+      const buildContext = {
+        environments: compilerEnvironments,
+        isFirstCompile: true,
+        isWatch: false,
+      };
+      await api.getHooks().onAfterBuild.call({ ...buildContext, stats });
       const clientHash = stats.stats.find(
         result => result.compilation.name === 'client',
       )!.compilation.hash!;
@@ -1216,7 +1282,7 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
           await readRendererBuildManifest(distDirectory, profile, {
             routerFrameworks: ['replacement'],
           })
-        ).entries.main,
+        ).entries['main'],
       ).toEqual(identity);
       const artifactFile = path.join(
         distDirectory,
@@ -1238,7 +1304,7 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
       ]) {
         fs.writeFileSync(artifactFile, JSON.stringify(invalid));
         await expect(
-          api.getHooks().onAfterBuild.call({ stats }),
+          api.getHooks().onAfterBuild.call({ ...buildContext, stats }),
         ).rejects.toThrow();
       }
       expect(compilerArtifacts.validateClientManifest).toHaveBeenCalledTimes(3);
@@ -1250,13 +1316,17 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
       const failed = Object.assign(Object.create(stats), {
         hasErrors: () => true,
       }) as Rspack.MultiStats;
-      await api.getHooks().onAfterBuild.call({ stats: failed });
+      await api
+        .getHooks()
+        .onAfterBuild.call({ ...buildContext, stats: failed });
       expect(compilerArtifacts.validateClientManifest).toHaveBeenCalledTimes(3);
     } finally {
       try {
-        if (compiler)
+        if (compiler !== undefined)
           await new Promise<void>((resolve, reject) =>
-            compiler!.close(error => (error ? reject(error) : resolve())),
+            compiler!.close(error =>
+              error != null ? reject(error) : resolve(),
+            ),
           );
       } finally {
         fs.rmSync(root, { recursive: true, force: true });
@@ -1274,7 +1344,7 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
           command: 'dev',
         },
       );
-      const manager = createPluginManager();
+      const manager = createPluginManager<CLIPluginAPI<NativeTools>>();
       manager.addPlugins(config.plugins ?? []);
       // Sorting the complete public composition throws on any ordering cycle.
       const pluginNames = manager.getPlugins().map(plugin => plugin.name);
@@ -1320,6 +1390,7 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
                 ),
                 buildId: 'a'.repeat(64),
                 profileKey: 'b'.repeat(64),
+                routerBindings: {},
                 sourceRevision: 'workspace',
               };
             },
@@ -1352,6 +1423,7 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
         const { entrypoints } = await api.getHooks().modifyEntrypoints.call({
           entrypoints: [
             {
+              isMainEntry: true,
               entryName: 'main',
               entry: path.join(
                 root,
@@ -1382,16 +1454,24 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
           .modifyBuilderEnvironments.call({
             environments: {
               client: {
-                source: { entry: { main: entrypoints[0].internalEntry! } },
+                source: {
+                  entry: { main: required(entrypoints[0]).internalEntry! },
+                },
                 output: { target: 'web' },
                 tools: { htmlPlugin: false },
               },
             },
           });
+        const compilerEnvironments: Record<string, EnvironmentContext> = {};
         const rsbuild = await createRsbuild({
           cwd: root,
           rsbuildConfig: {
             mode: 'development',
+            tools: {
+              rspack(_config, { environments }) {
+                Object.assign(compilerEnvironments, environments);
+              },
+            },
             plugins: [
               nativeRendererIsolationPlugin(renderer),
               // The workspace preset's delivery-unit release banner.
@@ -1429,9 +1509,13 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
         );
         await expect(
           api.getHooks().onBeforeCreateCompiler.call({
+            environments: compilerEnvironments,
             bundlerConfigs: configs,
           }),
-        ).resolves.toEqual({ bundlerConfigs: configs });
+        ).resolves.toEqual({
+          environments: compilerEnvironments,
+          bundlerConfigs: configs,
+        });
 
         for (const output of [
           { filename: 'renamed.js' },
@@ -1439,6 +1523,7 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
         ]) {
           await expect(
             api.getHooks().onBeforeCreateCompiler.call({
+              environments: compilerEnvironments,
               bundlerConfigs: configs.map(config =>
                 config.name === 'server'
                   ? {
@@ -1489,7 +1574,9 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
           .modifyBuilderEnvironments.call({
             environments: {
               client: {
-                source: { entry: { main: entrypoints[0].internalEntry! } },
+                source: {
+                  entry: { main: required(entrypoints[0]).internalEntry! },
+                },
                 output: {
                   target: 'web',
                   distPath: { root: path.join(root, 'dist-client') },
@@ -1517,10 +1604,10 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
             },
           });
         const serverEntry = path.join(
-          path.dirname(entrypoints[0].internalEntry!),
+          path.dirname(required(entrypoints[0]).internalEntry!),
           'index.server.ts',
         );
-        expect(environments.server.source?.entry).toEqual({
+        expect(required(environments['server']).source?.entry).toEqual({
           main: serverEntry,
         });
         const setupEvents: string[] = [];
@@ -1562,8 +1649,8 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
         const stats = await new Promise<Rspack.MultiStats>(
           (resolve, reject) => {
             compiler!.run((error, result) => {
-              if (error) reject(error);
-              else if (!result || result.hasErrors())
+              if (error != null) reject(error);
+              else if (result == null || result.hasErrors())
                 reject(
                   new Error(
                     result?.toString({ all: false, errors: true }) ??
@@ -1591,10 +1678,12 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
           modulesSpace: Number.MAX_SAFE_INTEGER,
         } satisfies Rspack.StatsOptions;
         const collectModule = (module: Rspack.StatsModule): string[] => {
-          if (module.modules?.length) {
+          if (module.modules !== undefined && module.modules.length > 0) {
             return module.modules.flatMap(collectModule);
           }
-          return module.name ? [module.name] : [];
+          return module.name !== undefined && module.name !== ''
+            ? [module.name]
+            : [];
         };
         const collectCompilation = (
           compilation: Rspack.StatsCompilation,
@@ -1624,7 +1713,7 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
           fs.readFileSync(path.join(root, 'dist-client', 'client.js'), 'utf8'),
           browser,
         );
-        expect(browser.__nativeInfrastructure).toBe(marker);
+        expect(browser['__nativeInfrastructure']).toBe(marker);
         const require = createRequire(import.meta.url);
         const serverPath = path.join(root, 'dist-server', 'handler.cjs');
         try {
@@ -1642,9 +1731,11 @@ export const nativeCSRRequestHandler = nativeRequestHandler;
         }
       } finally {
         try {
-          if (compiler)
+          if (compiler !== undefined)
             await new Promise<void>((resolve, reject) =>
-              compiler!.close(error => (error ? reject(error) : resolve())),
+              compiler!.close(error =>
+                error != null ? reject(error) : resolve(),
+              ),
             );
         } finally {
           fs.rmSync(root, { recursive: true, force: true });

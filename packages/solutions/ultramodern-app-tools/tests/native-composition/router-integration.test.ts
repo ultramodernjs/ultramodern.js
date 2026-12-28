@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppTools, RuntimePluginConfig } from '@modern-js/app-tools';
-import { createPluginManager } from '@modern-js/plugin';
+import { type CLIPluginAPI, createPluginManager } from '@modern-js/plugin';
 import {
   createContext,
   initAppContext,
@@ -37,17 +37,18 @@ async function initializeRouterCli({
   tanstack?: boolean;
   router?: Record<string, unknown>;
 } = {}) {
-  const config = await resolveUltramodernConfig(
-    defineConfig({
-      router,
-      plugins: [
-        runtimePlugin({ plugins: [nativeRouterCliPlugin()] }),
-        ...(tanstack ? [tanstackRouterPlugin()] : []),
-      ],
-    }),
-    { env: 'production', command: 'build' },
-  );
-  const manager = createPluginManager();
+  const userConfig = {
+    router,
+    plugins: [
+      runtimePlugin({ plugins: [nativeRouterCliPlugin()] }),
+      ...(tanstack ? [tanstackRouterPlugin()] : []),
+    ],
+  };
+  const config = await resolveUltramodernConfig(defineConfig(userConfig), {
+    env: 'production',
+    command: 'build',
+  });
+  const manager = createPluginManager<CLIPluginAPI<AppTools>>();
   // Deliberately register the compositor first: its declared ordering must
   // still put its descriptor transform after both framework selectors.
   manager.addPlugins(config.plugins ?? []);
@@ -63,7 +64,26 @@ async function initializeRouterCli({
       plugins,
     }),
     config,
-    normalizedConfig: config,
+    normalizedConfig: {
+      resolve: {},
+      server: {},
+      source: {},
+      output: {},
+      experiments: {},
+      bff: {},
+      dev: {},
+      deploy: {},
+      html: {},
+      tools: {},
+      security: {},
+      builderPlugins: [],
+      performance: {},
+      environments: {},
+      splitChunks: {},
+      plugins: [],
+      ...config,
+      _raw: config,
+    },
   });
   const api = initPluginAPI({ context, pluginManager: manager });
   context.pluginAPI = api;
@@ -234,8 +254,8 @@ async function evaluateRuntimeExport(source: string) {
   try {
     await new Promise<void>((resolve, reject) => {
       compiler.run((error, stats) => {
-        if (error) reject(error);
-        else if (!stats || stats.hasErrors()) {
+        if (error !== null) reject(error);
+        else if (stats === undefined || stats.hasErrors()) {
           reject(
             new Error(
               stats?.toString({ all: false, errors: true }) ??
@@ -254,7 +274,7 @@ async function evaluateRuntimeExport(source: string) {
     }
   } finally {
     await new Promise<void>((resolve, reject) =>
-      compiler.close(error => (error ? reject(error) : resolve())),
+      compiler.close(error => (error == null ? resolve() : reject(error))),
     );
     fs.rmSync(fixture, { recursive: true, force: true });
   }
@@ -477,11 +497,13 @@ describe('canonical router composition', () => {
       plugin => plugin.path === integrationPath,
     );
     expect(descriptor?.name).toBe('router');
-    if (!descriptor) throw new Error('Missing canonical router descriptor');
+    if (descriptor === undefined)
+      throw new Error('Missing canonical router descriptor');
     const stateDescriptor = result.plugins.find(
       plugin => plugin.name === 'routerState',
     );
-    if (!stateDescriptor) throw new Error('Missing router state descriptor');
+    if (stateDescriptor === undefined)
+      throw new Error('Missing router state descriptor');
     const acceptance = await evaluateRouterRuntime(descriptor, stateDescriptor);
     expect(acceptance).toEqual({
       canonicalRegistry: true,
@@ -510,7 +532,8 @@ describe('canonical router composition', () => {
     const stateDescriptor = result.plugins.find(
       plugin => plugin.name === 'routerState',
     );
-    if (!stateDescriptor) throw new Error('Missing router state descriptor');
+    if (stateDescriptor === undefined)
+      throw new Error('Missing router state descriptor');
 
     expect(await evaluateRouterStateRuntime(stateDescriptor)).toEqual({
       canonicalRegistry: true,

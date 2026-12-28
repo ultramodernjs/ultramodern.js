@@ -1,5 +1,10 @@
 import { runInNewContext } from 'node:vm';
-import type { BffCompilation } from '@modern-js/app-tools';
+import type {
+  AfterBffCompileFn,
+  BeforeBffCompileFn,
+  BffCompilation,
+} from '@modern-js/app-tools';
+import { createAsyncHook } from '@modern-js/plugin';
 import * as actualEffectLoader from '@modern-js/plugin-bff-extensions/effect-source-loader' with {
   rstest: 'importActual',
 };
@@ -14,6 +19,11 @@ import { bffPlugin } from '../../plugin-bff/src/cli';
 import { createBffGenerator } from '../../plugin-bff/src/cli/generator';
 import { bffPlugin as extendedBffPlugin } from '../src';
 import { registerBffCompilation } from '../src/compile';
+
+const createCompileHooks = () => ({
+  onBeforeBffCompile: createAsyncHook<BeforeBffCompileFn>(),
+  onAfterBffCompile: createAsyncHook<AfterBffCompileFn>(),
+});
 
 type Compile = typeof actualServerUtils.compile;
 type BundleEffectEntry =
@@ -102,7 +112,7 @@ async function createRuntimeIdentityFixture(
     server: { tsconfigPath },
     source: { globalVars },
   };
-  const hooks = bffPlugin().registryHooks!;
+  const hooks = createCompileHooks();
   const api = {
     getAppContext: () => ({ ...appContext }),
     getHooks: () => hooks,
@@ -491,7 +501,7 @@ describe('BFF compiler global variables', () => {
     };
 
     try {
-      const hooks = bffPlugin().registryHooks!;
+      const hooks = createCompileHooks();
       const compilationApi = {
         ...api,
         getHooks: () => hooks,
@@ -595,7 +605,7 @@ describe('BFF compiler global variables', () => {
     };
 
     try {
-      const hooks = bffPlugin().registryHooks!;
+      const hooks = createCompileHooks();
       const compilationApi = {
         ...api,
         getHooks: () => hooks,
@@ -687,7 +697,10 @@ type LifecycleMode = {
 async function createLifecycleApp(mode: LifecycleMode) {
   const appDirectory = await fs.realpath(
     await fs.mkdtemp(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'bff-one-writer-'),
+      path.join(
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+        'bff-one-writer-',
+      ),
     ),
   );
   if (mode.api !== false)
@@ -719,7 +732,7 @@ async function createLifecycleApp(mode: LifecycleMode) {
     tools: {},
     bff: { runtimeFramework: mode.runtimeFramework },
   };
-  const hooks = bffPlugin().registryHooks!;
+  const hooks = createCompileHooks();
   const afterBuild: (() => Promise<void>)[] = [];
   const api = new Proxy(
     {},

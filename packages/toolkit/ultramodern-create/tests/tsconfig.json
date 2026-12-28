@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
+    "rewriteRelativeImportExtensions": true,
     "rootDir": "../../../..",
     "types": ["node", "@rstest/core/globals"]
   },

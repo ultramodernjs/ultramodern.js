@@ -10,6 +10,9 @@ import {
 // Use the real publish projection, but materialize only create's runtime
 // framework closure. Third-party bytes are reused; framework owners never link
 // back to source manifests or resolve through the monorepo's node_modules.
+/**
+ * @param {{installed: string, version: string, sidecars: readonly {name: string, version: string}[], requiredPackages: readonly string[]}} input
+ */
 export function createPublishedCreateFixture({
   installed,
   version,
@@ -25,6 +28,9 @@ export function createPublishedCreateFixture({
     bugsUrl: 'https://example.test/repo/issues',
     repositoryUrl: 'https://example.test/repo.git',
   };
+  /** @typedef {Record<string, string>} Dependencies */
+  /** @typedef {{dir: string, packageJson: {name: string, dependencies?: Dependencies, optionalDependencies?: Dependencies, peerDependencies?: Dependencies}}} FrameworkPackage */
+  /** @type {{packages: FrameworkPackage[], sourceNames: Set<string>, aliases: Record<string, string>}} */
   const { packages, sourceNames, aliases } = collectModernPackages(options);
   const byName = new Map(packages.map(item => [item.packageJson.name, item]));
   const rootName = '@modern-js/ultramodern-create';
@@ -61,6 +67,7 @@ export function createPublishedCreateFixture({
   };
   for (const name of owners) {
     const owner = byName.get(name);
+    assert(owner, `Missing framework fixture source ${name}`);
     const directory =
       name === rootName
         ? installed
@@ -88,7 +95,7 @@ export function createPublishedCreateFixture({
         .paths(dependency)
         ?.map(directory => path.join(directory, dependency))
         .find(directory => fs.existsSync(path.join(directory, 'package.json')));
-      if (!source) {
+      if (source === undefined) {
         assert(
           !Object.hasOwn(manifest.dependencies ?? {}, dependency),
           `Missing third-party fixture dependency ${name} -> ${dependency}`,

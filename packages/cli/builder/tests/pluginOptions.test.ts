@@ -1,4 +1,5 @@
 import { logger } from '@modern-js/utils';
+import type { PluginSvgrOptions } from '@rsbuild/plugin-svgr';
 import { afterEach, beforeEach, describe, expect, it, rs } from '@rstest/core';
 import {
   normalizeLessOptions,
@@ -7,6 +8,12 @@ import {
   resolveSvgrOptions,
 } from '../src/shared/pluginOptions';
 import { findLoaderUses, getRules } from './helper';
+
+declare module '../src/types' {
+  interface BuilderSvgOptions {
+    options: PluginSvgrOptions;
+  }
+}
 
 /**
  * Rules contain per-instance closures (loader callbacks), so two builders can
@@ -61,7 +68,7 @@ describe('normalizeLessOptions / normalizeSassOptions', () => {
     });
     normalizeLessOptions(loaderOptions);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain('lessLoaderOptions');
+    expect(warn.mock.calls[0]?.[0]).toContain('lessLoaderOptions');
   });
 
   it('should wrap function and array forms without changing them', () => {
@@ -96,9 +103,9 @@ describe('normalizeLessOptions / normalizeSassOptions', () => {
     const mixed = { parallel: true, lessOptions: { javascriptEnabled: true } };
     expect(normalizeLessOptions(mixed as any)).toBe(mixed);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain('(parallel)');
-    expect(warn.mock.calls[0][0]).toContain('(lessOptions)');
-    expect(warn.mock.calls[0][0]).toContain('ignored');
+    expect(warn.mock.calls[0]?.[0]).toContain('(parallel)');
+    expect(warn.mock.calls[0]?.[0]).toContain('(lessOptions)');
+    expect(warn.mock.calls[0]?.[0]).toContain('ignored');
   });
 
   it('should also warn for the start command', () => {
@@ -158,8 +165,8 @@ describe('resolveSvgrOptions', () => {
       false,
     );
     expect(warn).toHaveBeenCalledTimes(2);
-    expect(warn.mock.calls[0][0]).toContain('output.svgDefaultExport');
-    expect(warn.mock.calls[1][0]).toContain('output.disableSvgr');
+    expect(warn.mock.calls[0]?.[0]).toContain('output.svgDefaultExport');
+    expect(warn.mock.calls[1]?.[0]).toContain('output.disableSvgr');
   });
 
   it('should give a different hint for output.disableSvgr: false', () => {
@@ -171,8 +178,8 @@ describe('resolveSvgrOptions', () => {
       },
     );
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain('can be removed');
-    expect(warn.mock.calls[0][0]).not.toContain('svgr: false');
+    expect(warn.mock.calls[0]?.[0]).toContain('can be removed');
+    expect(warn.mock.calls[0]?.[0]).not.toContain('svgr: false');
   });
 
   it('should disable the plugin with tools.svgr: false', () => {
@@ -356,7 +363,7 @@ describe('tools.less / tools.sass / tools.svgr in the bundler config', () => {
       /less-loader/,
     );
     expect(before.length).toBeGreaterThan(0);
-    expect(before.every(use => !use.parallel)).toBe(true);
+    expect(before.every(use => use.parallel !== true)).toBe(true);
 
     const after = findLoaderUses(
       await getRules({ tools: { less: { parallel: true } } }, 'a.less'),

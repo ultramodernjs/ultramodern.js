@@ -82,16 +82,25 @@ const compile = (
         }),
       ],
     }).run((error, stats) => {
-      if (error) return reject(error);
+      if (error != null) return reject(error);
       resolve(
         stats!.toJson({ all: false, errors: true }).errors!.map(e => e.message),
       );
     });
   });
 
+type EffectExports = { effect: { index: object; subpath: object } };
+type ContactClass = new (input: { name: string }) => { name: string };
 type Container = {
   init: (shareScope: object) => Promise<void> | void;
-  get: (request: string) => Promise<() => Record<string, any>>;
+  get(request: './decode'): Promise<
+    () => EffectExports & {
+      decode(schema: ContactClass, input: unknown): InstanceType<ContactClass>;
+    }
+  >;
+  get(
+    request: './contact',
+  ): Promise<() => EffectExports & { Contact: ContactClass }>;
 };
 
 describe('Module Federation Effect sharing', () => {
@@ -129,7 +138,7 @@ describe('Module Federation Effect sharing', () => {
       singleton: true,
       treeShaking: false,
     };
-    expect(shared.effect).toEqual(effect);
+    expect(shared['effect']).toEqual(effect);
     expect(shared['effect/']).toEqual(effect);
   });
 

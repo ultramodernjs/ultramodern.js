@@ -17,8 +17,8 @@ const deepMerge = <T extends PlainObject>(
     const sourceValue = source[key];
     const targetValue = result[key];
     const shouldDeepMerge =
-      sourceValue &&
-      targetValue &&
+      sourceValue !== null &&
+      targetValue !== null &&
       typeof sourceValue === 'object' &&
       typeof targetValue === 'object' &&
       !Array.isArray(sourceValue) &&
@@ -55,8 +55,8 @@ const createEnvironmentConfigTransformer = ({
     } as any);
   }
 
-  return (environmentConfig: any, name = 'server') => {
-    return transformers.reduce(
+  return (environmentConfig: any, name = 'server') =>
+    transformers.reduce(
       (config, transform) =>
         transform(config, {
           name,
@@ -65,7 +65,6 @@ const createEnvironmentConfigTransformer = ({
         }),
       environmentConfig,
     );
-  };
 };
 
 const createBuilderPlugins = (
@@ -83,13 +82,16 @@ const createBuilderPlugins = (
     getNormalizedConfig: () => normalizedConfig,
     config: (factory: () => any) => plugins.push(...factory().builderPlugins),
   };
-  ssrPlugin().setup(api as any);
-  ultramodernSSRIntegrationPlugin().setup(api as any);
+  for (const plugin of [ssrPlugin(), ultramodernSSRIntegrationPlugin()]) {
+    if (plugin.setup === undefined)
+      throw new Error(`Missing setup for ${plugin.name}`);
+    plugin.setup(api as any);
+  }
   return plugins;
 };
 describe('module federation SSR policy', () => {
   afterEach(() => {
-    delete process.env.MF_SSR_PRJ;
+    delete process.env['MF_SSR_PRJ'];
   });
 
   // The policy follows server.ssr.moduleFederationAppSSR only. Module
@@ -111,9 +113,9 @@ describe('module federation SSR policy', () => {
         normalizedConfig: { server },
       });
       const plain = transform({ output: { target: 'node' } });
-      process.env.MF_SSR_PRJ = 'true';
+      process.env['MF_SSR_PRJ'] = 'true';
       const marked = transform({ output: { target: 'node' }, ...markers });
-      delete process.env.MF_SSR_PRJ;
+      delete process.env['MF_SSR_PRJ'];
 
       expect({ ...marked, tools: plain.tools }).toEqual({
         ...plain,
@@ -188,6 +190,8 @@ describe('native Rsbuild SSR composition', () => {
         outputModule,
         normalizedConfig,
       );
+      if (native === undefined || fork === undefined)
+        throw new Error('Missing SSR builder plugins');
       const observed: Array<Record<string, any>> = [];
       const observedNative: RsbuildPlugin = {
         ...native,
@@ -223,6 +227,7 @@ describe('native Rsbuild SSR composition', () => {
       });
       await rsbuild.initConfigs();
       const result = rsbuild.getNormalizedConfig().environments[name];
+      if (result === undefined) throw new Error(`Missing environment ${name}`);
       expect(observed).toEqual([
         {
           module: name !== 'client' && outputModule,

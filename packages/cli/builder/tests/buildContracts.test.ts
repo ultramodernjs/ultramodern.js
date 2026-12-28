@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,18 +6,19 @@ import { afterEach, beforeEach, describe, expect, test } from '@rstest/core';
 import { type BuilderConfig, createBuilder } from '../src';
 
 const roots: string[] = [];
+const nodeEnvKey = 'NODE_ENV';
 let originalNodeEnv: string | undefined;
 
 beforeEach(() => {
-  originalNodeEnv = process.env.NODE_ENV;
-  process.env.NODE_ENV = 'production';
+  ({ NODE_ENV: originalNodeEnv } = process.env);
+  process.env[nodeEnvKey] = 'production';
 });
 
 afterEach(async () => {
   if (originalNodeEnv === undefined) {
-    delete process.env.NODE_ENV;
+    delete process.env[nodeEnvKey];
   } else {
-    process.env.NODE_ENV = originalNodeEnv;
+    process.env[nodeEnvKey] = originalNodeEnv;
   }
   await Promise.all(
     roots.splice(0).map(root => rm(root, { recursive: true, force: true })),
@@ -110,6 +112,7 @@ describe('public builder build artifacts', () => {
       },
       splitChunks: false,
     });
+    ok(files['asset-manifest.json'] !== undefined);
     const manifest = JSON.parse(files['asset-manifest.json']);
     expect(files['main/index.html']).toBeDefined();
     expect(files['static/js/main.js']).toBeDefined();
@@ -135,6 +138,7 @@ describe('public builder build artifacts', () => {
   ])('assetsRetry is $label', async ({ options, inline }) => {
     const files = await buildArtifacts({ output: { assetsRetry: options } });
     const html = files['main/index.html'];
+    ok(html !== undefined);
     const retry = scripts(files).filter(([name]) =>
       name.includes('assets-retry'),
     );
@@ -143,6 +147,7 @@ describe('public builder build artifacts', () => {
       expect(retry).toHaveLength(0);
     } else {
       expect(retry).toHaveLength(1);
+      ok(retry[0] !== undefined);
       const [name, code] = retry[0];
       expect(code).toContain('onRetry');
       expect(html).toContain(`src="/${name}"`);
@@ -160,6 +165,7 @@ describe('public builder build artifacts', () => {
   ])('builder runtime is $label', async ({ output, inline }) => {
     const files = await buildArtifacts({ output });
     const html = files['main/index.html'];
+    ok(html !== undefined);
     const runtime = scripts(files).filter(([name]) =>
       name.includes('builder-runtime'),
     );
@@ -169,6 +175,7 @@ describe('public builder build artifacts', () => {
       expect(html).not.toMatch(/src="[^"]*builder-runtime/);
     } else {
       expect(runtime).toHaveLength(1);
+      ok(runtime[0] !== undefined);
       const [name, code] = runtime[0];
       expect(code).toContain('__webpack_require__');
       expect(html).toContain(`src="/${name}"`);

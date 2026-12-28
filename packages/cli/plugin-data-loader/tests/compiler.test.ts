@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { createRsbuild, type Rspack, rspack } from '@rsbuild/core';
 import { getRscPlugins } from '../../builder/src/plugins/rscConfig';
 
@@ -60,7 +61,7 @@ export async function action() { return 'AUTHORED_SERVER_ACTION'; }`,
       role => {
         const server = role === 'server';
         const entry = server
-          ? options.clientEntry
+          ? options.clientEntry !== undefined
             ? './bootstrap.js'
             : dataEntry
           : options.clientEntry === 'data'
@@ -133,17 +134,11 @@ export async function action() { return 'AUTHORED_SERVER_ACTION'; }`,
     // Native RSC plugins coordinate while both compilers run. A dependency
     // between them would prevent the companion from reaching that boundary.
     compiler = rspack(configurations);
-    const stats = await new Promise<Rspack.MultiStats>((resolve, reject) => {
-      compiler!.run((error, result) => {
-        if (error) reject(error);
-        else if (!result)
-          reject(new Error('Native compiler returned no stats'));
-        else resolve(result);
-      });
-    });
+    const stats = await promisify(compiler.run.bind(compiler))();
+    if (stats == null) throw new Error('Native compiler returned no stats');
     const bundle = path.join(
       directory,
-      options.clientEntry ? 'client' : 'server',
+      options.clientEntry !== undefined ? 'client' : 'server',
       'bundle.cjs',
     );
     inspect(
@@ -153,11 +148,8 @@ export async function action() { return 'AUTHORED_SERVER_ACTION'; }`,
     );
   } finally {
     try {
-      if (compiler) {
-        await new Promise<void>((resolve, reject) => {
-          compiler!.close(error => (error ? reject(error) : resolve()));
-        });
-      }
+      if (compiler !== undefined)
+        await promisify(compiler.close.bind(compiler))();
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
     }
@@ -358,29 +350,23 @@ export async function loader() { return ${JSON.stringify(serverValue)}; }`,
         config => config.name === 'server',
       );
       if (
-        !nodeConfig ||
-        !nodeConfig.entry ||
+        nodeConfig === undefined ||
+        nodeConfig.entry == null ||
         typeof nodeConfig.entry !== 'object' ||
         Array.isArray(nodeConfig.entry)
       ) {
         throw new Error('Missing native Node server entry');
       }
-      const entry = nodeConfig.entry.main;
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      const entry = nodeConfig.entry['main'];
+      if (entry == null || typeof entry !== 'object' || Array.isArray(entry)) {
         throw new Error('Missing native SSR entry description');
       }
       expect(entry.layer).toBe(rspack.experiments.rsc.Layers.ssr);
       // These are the actual owning plugins' three compiler configurations;
       // no test rule supplies the generated wrapper's RSC layer or conditions.
       compiler = rspack(configurations);
-      const stats = await new Promise<Rspack.MultiStats>((resolve, reject) => {
-        compiler!.run((error, result) => {
-          if (error) reject(error);
-          else if (!result)
-            reject(new Error('Native compiler returned no stats'));
-          else resolve(result);
-        });
-      });
+      const stats = await promisify(compiler.run.bind(compiler))();
+      if (stats == null) throw new Error('Native compiler returned no stats');
       if (stats.hasErrors()) {
         throw new Error(stats.toString({ all: false, errors: true }));
       }
@@ -393,7 +379,7 @@ export async function loader() { return ${JSON.stringify(serverValue)}; }`,
         module => module.nameForCondition() === wrapper,
       );
       let moduleLookupDiagnostic: string | undefined;
-      if (!nativeModule) {
+      if (nativeModule === undefined) {
         const canonicalWrapper = fs.realpathSync(wrapper);
         const canonicalModule = nativeModules.find(
           module => module.nameForCondition() === canonicalWrapper,
@@ -420,7 +406,7 @@ export async function loader() { return ${JSON.stringify(serverValue)}; }`,
         for (const module of entries) {
           flattened.push(module);
           visit(module.modules ?? []);
-          if (Array.isArray(module.children)) visit(module.children);
+          if (Array.isArray(module['children'])) visit(module['children']);
         }
       };
       visit(modules);
@@ -429,7 +415,10 @@ export async function loader() { return ${JSON.stringify(serverValue)}; }`,
       );
       expect(generatedModule).toBeDefined();
       expect(generatedModule?.layer).toBe(rspack.experiments.rsc.Layers.rsc);
-      if (!nodeConfig.output?.path)
+      if (
+        nodeConfig.output?.path === undefined ||
+        nodeConfig.output.path === ''
+      )
         throw new Error('Missing native Node output path');
       const output = executeBundle(
         path.join(nodeConfig.output.path, 'bundle.cjs'),
@@ -440,11 +429,8 @@ export async function loader() { return ${JSON.stringify(serverValue)}; }`,
       expect(JSON.parse(output)).toBe(serverValue);
     } finally {
       try {
-        if (compiler) {
-          await new Promise<void>((resolve, reject) => {
-            compiler!.close(error => (error ? reject(error) : resolve()));
-          });
-        }
+        if (compiler !== undefined)
+          await promisify(compiler.close.bind(compiler))();
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });
       }

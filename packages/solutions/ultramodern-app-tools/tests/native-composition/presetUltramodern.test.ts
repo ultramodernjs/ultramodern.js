@@ -7,7 +7,7 @@ import {
   createPresetUltramodernConfig,
   presetUltramodern,
 } from '@modern-js/ultramodern-app-tools';
-import { rspack } from '@rsbuild/core';
+import { type Rspack, rspack } from '@rsbuild/core';
 
 describe('presetUltramodern config', () => {
   it('builds CSS and module CSS through the cold public CLI with native JSX checking', async () => {
@@ -23,7 +23,7 @@ describe('presetUltramodern config', () => {
     const appDirectory = fs.realpathSync(
       fs.mkdtempSync(
         path.join(
-          process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+          process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
           'um-bare-react-cli-',
         ),
       ),
@@ -163,7 +163,7 @@ export default function App() { return <main id="bare-react-cli" className={styl
       );
       expect(typescriptManifest.name).toBe('typescript');
       expect(fixtureRequire('react/package.json').version).toMatch(/^19\./);
-      const environment = {
+      const environment: NodeJS.ProcessEnv = {
         ...process.env,
         NODE_ENV: 'production',
         NODE_PATH: '',
@@ -213,7 +213,11 @@ export default function App() { return <main id="bare-react-cli" className={styl
         timeout: childTimeout(60_000),
         maxBuffer: 16 * 1024 * 1024,
       });
-      if (built.error || built.signal || built.status !== 0)
+      if (
+        built.error !== undefined ||
+        built.signal !== null ||
+        built.status !== 0
+      )
         throw new Error(built.stdout + built.stderr, { cause: built.error });
       const sdk: typeof import('@modern-js/ultramodern-app-tools') =
         fixtureRequire('@modern-js/ultramodern-app-tools');
@@ -409,14 +413,14 @@ export default defineConfig({
   });
 
   it('evaluates telemetry endpoint environment variables for every call', () => {
-    const previousOtlp = process.env.MODERN_TELEMETRY_OTLP_ENDPOINT;
-    const previousVictoria = process.env.MODERN_TELEMETRY_VICTORIA_ENDPOINT;
-    delete process.env.MODERN_TELEMETRY_OTLP_ENDPOINT;
-    delete process.env.MODERN_TELEMETRY_VICTORIA_ENDPOINT;
+    const previousOtlp = process.env['MODERN_TELEMETRY_OTLP_ENDPOINT'];
+    const previousVictoria = process.env['MODERN_TELEMETRY_VICTORIA_ENDPOINT'];
+    delete process.env['MODERN_TELEMETRY_OTLP_ENDPOINT'];
+    delete process.env['MODERN_TELEMETRY_VICTORIA_ENDPOINT'];
 
     try {
       const beforeEndpoint = createPresetUltramodernConfig();
-      process.env.MODERN_TELEMETRY_OTLP_ENDPOINT =
+      process.env['MODERN_TELEMETRY_OTLP_ENDPOINT'] =
         'http://env-collector.internal:4318/v1/logs';
       const afterEndpoint = createPresetUltramodernConfig();
 
@@ -429,20 +433,20 @@ export default defineConfig({
       });
     } finally {
       if (typeof previousOtlp === 'undefined') {
-        delete process.env.MODERN_TELEMETRY_OTLP_ENDPOINT;
+        delete process.env['MODERN_TELEMETRY_OTLP_ENDPOINT'];
       } else {
-        process.env.MODERN_TELEMETRY_OTLP_ENDPOINT = previousOtlp;
+        process.env['MODERN_TELEMETRY_OTLP_ENDPOINT'] = previousOtlp;
       }
       if (typeof previousVictoria === 'undefined') {
-        delete process.env.MODERN_TELEMETRY_VICTORIA_ENDPOINT;
+        delete process.env['MODERN_TELEMETRY_VICTORIA_ENDPOINT'];
       } else {
-        process.env.MODERN_TELEMETRY_VICTORIA_ENDPOINT = previousVictoria;
+        process.env['MODERN_TELEMETRY_VICTORIA_ENDPOINT'] = previousVictoria;
       }
     }
   });
 
   it('stamps minimized browser bytes before content hashes are finalized', async () => {
-    const previous = process.env.ULTRAMODERN_SOURCE_REVISION;
+    const previous = process.env['ULTRAMODERN_SOURCE_REVISION'];
     const previousCwd = process.cwd();
     const workspaceRoot = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), 'modern-preset-rspack-banner-')),
@@ -450,7 +454,7 @@ export default defineConfig({
     const sourceRevision = 'b'.repeat(40);
     const entry = path.join(workspaceRoot, 'entry.js');
     fs.writeFileSync(entry, 'globalThis.ultramodernClientLoaded = true;\n');
-    process.env.ULTRAMODERN_SOURCE_REVISION = sourceRevision;
+    process.env['ULTRAMODERN_SOURCE_REVISION'] = sourceRevision;
 
     try {
       process.chdir(workspaceRoot);
@@ -467,7 +471,9 @@ export default defineConfig({
             version: '1.2.3',
           },
         });
-        const rspackConfig = { plugins: [] as unknown[] };
+        const rspackConfig: {
+          plugins: NonNullable<Rspack.Configuration['plugins']>;
+        } = { plugins: [] };
         const banner = preset.builderPlugins?.find(
           candidate =>
             (candidate as { name?: string }).name ===
@@ -496,9 +502,9 @@ export default defineConfig({
               plugins: rspackConfig.plugins,
             },
             (error, stats) => {
-              if (error) {
+              if (error != null) {
                 reject(error);
-              } else if (!stats || stats.hasErrors()) {
+              } else if (stats === undefined || stats.hasErrors()) {
                 reject(
                   new Error(
                     stats?.toString({ all: false, errors: true }) ??
@@ -516,22 +522,27 @@ export default defineConfig({
           .readdirSync(outputPath)
           .find(candidate => candidate.endsWith('.js'));
         expect(filename).toBeDefined();
-        delete (globalThis as Record<string, unknown>).ultramodernClientLoaded;
+        delete (globalThis as Record<string, unknown>)[
+          'ultramodernClientLoaded'
+        ];
         require(path.join(outputPath, filename!));
         expect(
-          (globalThis as Record<string, unknown>).ultramodernClientLoaded,
+          (globalThis as Record<string, unknown>)['ultramodernClientLoaded'],
         ).toBe(true);
         outputs.push({ filename: filename! });
       }
 
-      expect(outputs[0].filename).not.toBe(outputs[1].filename);
+      const [first, second] = outputs;
+      if (first === undefined || second === undefined)
+        throw new Error('Expected two builds');
+      expect(first.filename).not.toBe(second.filename);
     } finally {
       process.chdir(previousCwd);
       fs.rmSync(workspaceRoot, { recursive: true, force: true });
       if (previous === undefined) {
-        delete process.env.ULTRAMODERN_SOURCE_REVISION;
+        delete process.env['ULTRAMODERN_SOURCE_REVISION'];
       } else {
-        process.env.ULTRAMODERN_SOURCE_REVISION = previous;
+        process.env['ULTRAMODERN_SOURCE_REVISION'] = previous;
       }
     }
   });

@@ -20,10 +20,11 @@ throwaway workspace that already has a `catalog` vertical, with the exact cohort
 version as its argument. It creates `apps/shell-admin`; it is a mutation example.
 The same API's `planUltramodernShell` method provides a preview.
 
-`native-api.ts` composes a small Effect REST API using the same native exports as
-the generated applications. It is server-only. In an application, keep the
-browser-safe contract separate from the handler module. Preserve the generated
-readiness contract and metadata when extending a real vertical.
+[The native API example](../../../../../server/bff-effect/tests/fixtures/native-api.ts)
+composes a small Effect REST API against the same public exports as generated
+applications. Its server package checks it separately from browser navigation.
+Keep the browser-safe contract separate from the handler module. Preserve the
+generated readiness contract and metadata when extending a real vertical.
 
 `native-navigation.tsx` is a standalone TanStack route tree with validated search,
 a locale parameter, a native Link and navigation from a filter button. Typecheck

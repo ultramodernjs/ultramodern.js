@@ -28,6 +28,7 @@ describe('watch ignored paths', () => {
       },
     });
     const [config] = await rsbuild.initConfigs();
+    if (config === undefined) throw new Error('Expected a web config');
     const watchIgnored = config.watchOptions?.ignored;
     expect(Array.isArray(watchIgnored)).toBe(true);
     const ignored = Array.isArray(watchIgnored) ? watchIgnored[0] : undefined;
@@ -59,15 +60,23 @@ it('uses the ordinary web module rules for explicit server and node imports', as
       source: { entry: { main: __filename } },
       plugins: [
         builderPluginAdapterBasic({
-          appContext: { internalDirectory: '/app/node_modules/.modern-js' },
-        } as BuilderOptions),
+          appContext: {
+            metaName: 'modern-js',
+            internalDirectory: '/app/node_modules/.modern-js',
+          },
+        }),
       ],
     },
   });
   const [config] = await rsbuild.initConfigs();
+  if (config === undefined) throw new Error('Expected a web config');
   const matchingRules = (filename: string) =>
     config.module?.rules?.filter(rule => {
-      if (!rule || typeof rule !== 'object' || !(rule.test instanceof RegExp)) {
+      if (
+        rule === null ||
+        typeof rule !== 'object' ||
+        !(rule.test instanceof RegExp)
+      ) {
         return false;
       }
       const exclusions = [rule.exclude].flat();

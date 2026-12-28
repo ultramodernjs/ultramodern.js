@@ -23,7 +23,7 @@ export function createWorkspaceScriptArtifacts(
             relativePath:
               'scripts/ultramodern-performance-readiness.config.mjs',
             content: readFileTemplate(
-              'workspace-scripts/ultramodern-performance-readiness.config.mjs',
+              'workspace/scripts/ultramodern-performance-readiness.config.mjs',
             ),
           },
         ]
@@ -49,7 +49,7 @@ export function writeGeneratedWorkspaceScripts(
   } = {},
 ) {
   for (const artifact of createWorkspaceScriptArtifacts(options.renderer)) {
-    if (options.io) {
+    if (options.io !== undefined) {
       options.io.writeGenerated(
         path.join(targetDir, artifact.relativePath),
         artifact.content,

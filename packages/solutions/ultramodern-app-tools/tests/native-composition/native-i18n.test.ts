@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppTools, CLIPluginAPI } from '@modern-js/app-tools';
+import type { AppTools } from '@modern-js/app-tools';
+import { createCli } from '@modern-js/plugin/cli';
 import { rspack } from '@rsbuild/core';
 import { describe, expect, it } from '@rstest/core';
 import { localizedNavigationFixture } from '../../../../../tests/ultramodern-renderers/i18n/navigation-fixtures.mjs';
@@ -16,12 +17,16 @@ import { discoverNativeFileSystemRoutes } from '../../src/native-composition/nat
 
 const localeDetection = { languages: ['en', 'cs'], fallbackLanguage: 'en' };
 
+function missingLanguage(language: string): never {
+  throw new Error(`Missing resources for ${language}`);
+}
+
 function appWithLocales(): string {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'native-i18n-'));
   for (const [language, title] of [
     ['en', 'Hello'],
     ['cs', 'Ahoj'],
-  ]) {
+  ] satisfies [string, string][]) {
     fs.mkdirSync(path.join(directory, 'locales', language), {
       recursive: true,
     });
@@ -157,12 +162,18 @@ describe('native i18nPlugin()', () => {
   });
 
   it('points React applications at @modern-js/plugin-i18n', () => {
-    const plugin = i18nPlugin({ localeDetection });
-    const api = {
-      getConfig: () => ({ renderer: 'react' }),
-      getAppContext: () => ({ appDirectory: os.tmpdir() }),
-    } as unknown as CLIPluginAPI<AppTools>;
-    expect(() => plugin.setup?.(api)).toThrow(
+    const config = {
+      renderer: 'react',
+      plugins: [i18nPlugin({ localeDetection })],
+    };
+    return expect(
+      createCli<AppTools>().init({
+        cwd: __dirname,
+        configFile: false,
+        command: 'build',
+        config,
+      }),
+    ).rejects.toThrow(
       "with renderer: 'react' use i18nPlugin() from @modern-js/plugin-i18n",
     );
   });
@@ -174,12 +185,13 @@ describe('native i18n entry modules', () => {
     try {
       const config = findNativeI18nConfig([i18nPlugin({ localeDetection })])!;
       const entry = resolveNativeI18nEntry(config, appDirectory, '/');
-      expect(Object.keys(entry.resources.en)).toEqual([
-        'common',
-        'translation',
-      ]);
-      expect(Object.keys(entry.resources.cs)).toEqual(['translation']);
-      expect(entry.resources.en.common).toBe(
+      expect(
+        Object.keys(entry.resources['en'] ?? missingLanguage('en')),
+      ).toEqual(['common', 'translation']);
+      expect(
+        Object.keys(entry.resources['cs'] ?? missingLanguage('cs')),
+      ).toEqual(['translation']);
+      expect(entry.resources['en']?.['common']).toBe(
         path.join(appDirectory, 'locales/en/common.json'),
       );
       fs.rmSync(path.join(appDirectory, 'locales/en'), { recursive: true });
@@ -204,12 +216,9 @@ describe('native i18n entry modules', () => {
       );
       const config = findNativeI18nConfig([i18nPlugin({ localeDetection })])!;
       const entry = resolveNativeI18nEntry(config, appDirectory, '/');
-      expect(Object.keys(entry.resources.en)).toEqual([
-        '__proto__',
-        'common',
-        'constructor',
-        'translation',
-      ]);
+      expect(
+        Object.keys(entry.resources['en'] ?? missingLanguage('en')),
+      ).toEqual(['__proto__', 'common', 'constructor', 'translation']);
       expect(Object.hasOwn(entry.resources, 'constructor')).toBe(false);
       const calls: any[] = [];
       await evaluate(emitNativeI18nModule(entry), {
@@ -253,8 +262,10 @@ describe('native i18n entry modules', () => {
           },
         },
       });
-      expect(module.i18n).toBe('native-i18n');
-      const [options, loaders] = calls[0];
+      expect(module['i18n']).toBe('native-i18n');
+      const [call] = calls;
+      if (call === undefined) throw new Error('Expected createNativeI18n call');
+      const [options, loaders] = call;
       expect(options).toEqual({
         languages: ['en', 'cs'],
         fallbackLanguage: 'en',
@@ -295,8 +306,8 @@ describe('native localised URL validation', () => {
             i18nPlugin,
           },
         });
-        const native = findNativeI18nConfig(config.default.plugins);
-        if (!native || typeof native.localisedUrls !== 'object')
+        const native = findNativeI18nConfig(config['default'].plugins);
+        if (native === undefined || typeof native.localisedUrls !== 'object')
           throw new Error(
             'The navigation fixture must enable strict localized URLs',
           );

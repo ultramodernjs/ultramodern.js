@@ -23,7 +23,7 @@ const directories: string[] = [];
 function workspaceFixture() {
   const ownedRoot = fs.realpathSync(
     fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'worker-policy-'),
+      path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'worker-policy-'),
     ),
   );
   directories.push(ownedRoot);
@@ -46,7 +46,7 @@ function workspaceFixture() {
         'packages/runtime/i18n-integration/node_modules/i18next',
       ),
     ],
-  ]) {
+  ] satisfies [string, string][]) {
     const target = path.join(workspace, 'node_modules', name);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.symlinkSync(fs.realpathSync(owner), target, 'dir');
@@ -105,19 +105,20 @@ function writeNativeApp(
     'config-module-evaluations.jsonl',
   );
   const routeTrace = path.join(appDirectory, 'analyzed-routes.json');
-  const localeDetection = options.languages
-    ? {
-        languages: options.languages,
-        fallbackLanguage: options.fallbackLanguage ?? options.languages[0],
-        ...(options.localizedWidget
-          ? {
-              localisedUrls: {
-                '/_mf/fragment/widget': options.localizedWidget,
-              },
-            }
-          : {}),
-      }
-    : undefined;
+  const localeDetection =
+    options.languages !== undefined
+      ? {
+          languages: options.languages,
+          fallbackLanguage: options.fallbackLanguage ?? options.languages[0],
+          ...(options.localizedWidget !== undefined
+            ? {
+                localisedUrls: {
+                  '/_mf/fragment/widget': options.localizedWidget,
+                },
+              }
+            : {}),
+        }
+      : undefined;
   const source = `
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { defineConfig, i18nPlugin } from '@modern-js/ultramodern-app-tools';
@@ -129,7 +130,7 @@ export default defineConfig(context => {
     source: { mainEntryName: 'main' },
     server: { ssr: true, baseUrl: ${JSON.stringify(options.baseUrl ?? '/')} },
     plugins: [
-      ${localeDetection ? `i18nPlugin({localeDetection:${JSON.stringify(localeDetection)},backend:{enabled:false}}),` : ''}
+      ${localeDetection !== undefined ? `i18nPlugin({localeDetection:${JSON.stringify(localeDetection)},backend:{enabled:false}}),` : ''}
       {
         name: 'fixture:own-public-route-prefix',
         setup(api) {
@@ -192,7 +193,7 @@ describe('native Worker remote URL policy through public configuration', () => {
       configFile: loaded.configFile,
     });
     expect(loaded.config.renderer).toBe('react');
-    expect(loaded.config.server?.baseUrl).toEqual([
+    expect(loaded.config.server?.['baseUrl']).toEqual([
       '/first-react-prefix',
       '/second-react-prefix',
     ]);
@@ -235,7 +236,7 @@ describe('native Worker remote URL policy through public configuration', () => {
       services: [service()],
       env: 'test',
     });
-    expect(policies.remote).toMatchObject({
+    expect(policies['remote']).toMatchObject({
       basePath: '/remote-hook/remote-config',
       i18n: {
         languages: ['en', 'cs'],
@@ -248,11 +249,13 @@ describe('native Worker remote URL policy through public configuration', () => {
         },
       },
     });
+    const policy = policies['remote'];
+    if (policy === undefined) throw new Error('missing remote policy');
     expect(
       concreteNativeWorkerFederationPaths(
         distributedSsrFragmentRoute('./Widget'),
-        policies.remote.i18n,
-        policies.remote.basePath,
+        policy.i18n,
+        policy.basePath,
       ),
     ).toEqual({
       cs: '/remote-hook/remote-config/cs/_mf/fragment/komponenta',
@@ -289,11 +292,13 @@ describe('native Worker remote URL policy through public configuration', () => {
     expect(policies).toEqual({
       remote: { i18n: undefined, basePath: '/plain-hook/plain-config' },
     });
+    const policy = policies['remote'];
+    if (policy === undefined) throw new Error('missing remote policy');
     expect(
       concreteNativeWorkerFederationPaths(
         distributedSsrFragmentRoute('./Widget'),
-        policies.remote.i18n,
-        policies.remote.basePath,
+        policy.i18n,
+        policy.basePath,
       ),
     ).toEqual({ default: '/plain-hook/plain-config/_mf/fragment/widget' });
     expect(fs.readFileSync(remote.marker, 'utf8').trim().split('\n')).toEqual([

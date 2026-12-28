@@ -147,7 +147,7 @@ const createWorkspace = async ({
               },
             },
           },
-          ...(topologyDeliveryUnit
+          ...(topologyDeliveryUnit !== undefined
             ? { deliveryUnit: topologyDeliveryUnit }
             : {}),
         },
@@ -178,15 +178,15 @@ const withSourceRevision = async <T>(
   revision: string,
   callback: () => Promise<T>,
 ) => {
-  const previous = process.env.ULTRAMODERN_SOURCE_REVISION;
-  process.env.ULTRAMODERN_SOURCE_REVISION = revision;
+  const previous = process.env['ULTRAMODERN_SOURCE_REVISION'];
+  process.env['ULTRAMODERN_SOURCE_REVISION'] = revision;
   try {
     return await callback();
   } finally {
     if (previous === undefined) {
-      delete process.env.ULTRAMODERN_SOURCE_REVISION;
+      delete process.env['ULTRAMODERN_SOURCE_REVISION'];
     } else {
-      process.env.ULTRAMODERN_SOURCE_REVISION = previous;
+      process.env['ULTRAMODERN_SOURCE_REVISION'] = previous;
     }
   }
 };
@@ -271,7 +271,10 @@ export const backendFederationContract = {};
           workspace.distDirectory,
         ),
       );
-      if (!result?.deliveryUnitArtifactPath) {
+      if (
+        result?.deliveryUnitArtifactPath === undefined ||
+        result.deliveryUnitArtifactPath === ''
+      ) {
         throw new Error(
           'Expected emitted container and delivery-unit artifact.',
         );
@@ -412,7 +415,7 @@ export const backendFederationContract = {};
       ...ui,
       routerBindings: {
         ...ui.routerBindings,
-        csr: { ...ui.routerBindings.main!, owner: 'second-entry-owner' },
+        csr: { ...ui.routerBindings['main']!, owner: 'second-entry-owner' },
       },
     };
     const generation = createBuildArtifact();
@@ -475,14 +478,16 @@ export const backendFederationContract = {};
       const server = http.createServer(async (request, response) => {
         const pathname = new URL(request.url ?? '/', 'http://localhost')
           .pathname;
-        if (pathname === '/explore-api/rpc' && dispatchRpc) {
+        if (pathname === '/explore-api/rpc' && dispatchRpc !== undefined) {
           const chunks: Buffer[] = [];
           for await (const chunk of request) {
             chunks.push(Buffer.from(chunk));
           }
           const result = await dispatchRpc(
             new Request(`http://localhost${pathname}`, {
-              method: request.method,
+              ...(request.method === undefined
+                ? {}
+                : { method: request.method }),
               headers: {
                 'content-type':
                   request.headers['content-type'] ?? 'application/json',
@@ -519,7 +524,7 @@ export const backendFederationContract = {};
 
       try {
         const address = server.address();
-        if (!address || typeof address === 'string') {
+        if (address === null || typeof address === 'string') {
           throw new Error('Expected backend federation test server address.');
         }
         const effectEdgePath = path.resolve(
@@ -614,14 +619,14 @@ export default runtime;
             unitId: manifest.backendFederation.deliveryUnit.unitId,
           },
         });
-        if (!loaded.runtime || typeof loaded.runtime !== 'object') {
+        if (loaded.runtime === null || typeof loaded.runtime !== 'object') {
           throw new Error('Expected bundled Effect runtime.');
         }
         const warnings: string[] = [];
         const edge = await hostEffect.createEffectBffTestHandler({
           module: loaded.runtime,
           prefix: '/explore-api',
-          onWarning: message => warnings.push(message),
+          onWarning: (message: string) => warnings.push(message),
         });
         dispatchRpc = request => edge.handler(request);
         expect(warnings).toEqual([]);
@@ -659,7 +664,7 @@ export default runtime;
               validateRequest: () => new Response('denied', { status: 403 }),
             },
           );
-          if (!restricted) {
+          if (restricted === null) {
             throw new Error(
               'Expected a validator-aware bundled Effect handler.',
             );
@@ -688,7 +693,9 @@ export default runtime;
       } finally {
         server.closeAllConnections();
         await new Promise<void>((resolve, reject) => {
-          server.close(error => (error ? reject(error) : resolve()));
+          server.close(error =>
+            error !== undefined ? reject(error) : resolve(),
+          );
         });
       }
     },
@@ -845,7 +852,7 @@ export default runtime;
         : requestPath.endsWith('backendRemoteEntry.cjs')
           ? 'backendRemoteEntry.cjs'
           : undefined;
-      if (!fileName) {
+      if (fileName === undefined) {
         response.statusCode = 404;
         response.end();
         return;
@@ -866,7 +873,7 @@ export default runtime;
 
     try {
       const address = server.address();
-      if (!address || typeof address === 'string') {
+      if (address === null || typeof address === 'string') {
         throw new Error('Expected backend federation test server address.');
       }
       const origin = `http://127.0.0.1:${address.port}`;
@@ -941,7 +948,9 @@ export { api as nativeApi, runtime as nativeRuntime };
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) => {
-        server.close(error => (error ? reject(error) : resolve()));
+        server.close(error =>
+          error !== undefined ? reject(error) : resolve(),
+        );
       });
     }
   });

@@ -8,6 +8,13 @@ import { describe, expect, test } from '@rstest/core';
 
 import effectServerPlugin from '../src/effect-server';
 
+function setupEffectServer(api: ServerPluginAPI) {
+  const plugin = effectServerPlugin();
+  if (plugin.setup === undefined)
+    throw new Error('Missing Effect server setup');
+  return plugin.setup(api);
+}
+
 function createServerHarness(api: ServerPluginAPI) {
   const serverBase =
     (api.getServerContext() as { serverBase?: object }).serverBase ?? {};
@@ -18,7 +25,7 @@ function createServerHarness(api: ServerPluginAPI) {
     }) {
       let onPrepare: (() => Promise<void>) | undefined;
       const originalConfig = api.getServerConfig();
-      effectServerPlugin().setup({
+      setupEffectServer({
         ...api,
         getServerContext: () => ({ ...api.getServerContext(), serverBase }),
         getServerConfig: () => ({
@@ -29,7 +36,7 @@ function createServerHarness(api: ServerPluginAPI) {
           onPrepare = callback as () => Promise<void>;
         },
       } as ServerPluginAPI);
-      if (!onPrepare)
+      if (onPrepare === undefined)
         throw new Error('Effect server did not register onPrepare');
       await onPrepare();
     },
@@ -46,7 +53,7 @@ type Middleware = {
 describe('Effect server runtime ownership', () => {
   test('rejects a Hono runtime instead of installing Effect middleware', () => {
     expect(() =>
-      effectServerPlugin().setup({
+      setupEffectServer({
         getServerContext: () => ({
           bffRuntimeFramework: 'hono',
           middlewares: [],
@@ -65,7 +72,7 @@ describe('Effect server runtime ownership', () => {
     const testGlobal = globalThis as typeof globalThis & {
       [lifecycleMarker]?: typeof lifecycle;
     };
-    const originalNodeEnv = process.env.NODE_ENV;
+    const originalNodeEnv = process.env['NODE_ENV'];
     testGlobal[lifecycleMarker] = lifecycle;
     const serverBase = {};
     const middlewares: Middleware[] = [];
@@ -135,7 +142,7 @@ export { effectApi as api, effectLayer as layer };
       );
       await fs.promises.mkdir(path.dirname(entryFile), { recursive: true });
       await fs.promises.writeFile(entryFile, entrySource);
-      process.env.NODE_ENV = 'production';
+      process.env['NODE_ENV'] = 'production';
       const api = {
         getServerContext: () => ({
           appDirectory,
@@ -186,7 +193,7 @@ export { effectApi as api, effectLayer as layer };
       await adapter.dispose();
       expect(lifecycle).toEqual({ initialized: 1, disposed: 1 });
     } finally {
-      process.env.NODE_ENV = originalNodeEnv;
+      process.env['NODE_ENV'] = originalNodeEnv;
       delete testGlobal[lifecycleMarker];
       await fs.promises.rm(appDirectory, { recursive: true, force: true });
     }
@@ -199,7 +206,7 @@ export { effectApi as api, effectLayer as layer };
     const producerDirectory = await fs.promises.mkdtemp(
       path.join(os.tmpdir(), 'modern-effect-producer-'),
     );
-    const originalNodeEnv = process.env.NODE_ENV;
+    const originalNodeEnv = process.env['NODE_ENV'];
     const entryFile = path.join(producerDirectory, 'dist', 'api', 'effect.mjs');
     const entrySource = `
 import {
@@ -245,7 +252,7 @@ export { effectApi as api, effectLayer as layer };
         path.join(producerDirectory, 'package.json'),
         JSON.stringify({ name: 'producer', version: '7.2.0' }),
       );
-      process.env.NODE_ENV = 'production';
+      process.env['NODE_ENV'] = 'production';
 
       const createApi = (
         middlewares: Middleware[],
@@ -387,7 +394,7 @@ export { effectApi as api, effectLayer as layer };
       expect(nextCalls).toBe(1);
       await wildcardAdapter.dispose();
     } finally {
-      process.env.NODE_ENV = originalNodeEnv;
+      process.env['NODE_ENV'] = originalNodeEnv;
       await fs.promises.rm(appDirectory, { recursive: true, force: true });
       await fs.promises.rm(producerDirectory, { recursive: true, force: true });
     }
@@ -397,7 +404,7 @@ export { effectApi as api, effectLayer as layer };
     const appDirectory = await fs.promises.mkdtemp(
       path.join(os.tmpdir(), 'modern-effect-server-global-vars-'),
     );
-    const originalNodeEnv = process.env.NODE_ENV;
+    const originalNodeEnv = process.env['NODE_ENV'];
     const entryFile = path.join(appDirectory, 'api', 'index.ts');
     const entrySource = `
 import {
@@ -445,7 +452,7 @@ export { effectApi as api, effectLayer as layer };
       );
       await fs.promises.mkdir(path.dirname(entryFile), { recursive: true });
       await fs.promises.writeFile(entryFile, entrySource);
-      process.env.NODE_ENV = 'development';
+      process.env['NODE_ENV'] = 'development';
       const api = {
         getServerContext: () => ({
           appDirectory,
@@ -479,7 +486,7 @@ export { effectApi as api, effectLayer as layer };
       await expect(response.json()).resolves.toBe('dev-build-marker');
       await adapter.dispose();
     } finally {
-      process.env.NODE_ENV = originalNodeEnv;
+      process.env['NODE_ENV'] = originalNodeEnv;
       await fs.promises.rm(appDirectory, { recursive: true, force: true });
     }
   });
@@ -488,7 +495,7 @@ export { effectApi as api, effectLayer as layer };
     const appDirectory = await fs.promises.mkdtemp(
       path.join(os.tmpdir(), 'modern-effect-server-dispose-'),
     );
-    const originalNodeEnv = process.env.NODE_ENV;
+    const originalNodeEnv = process.env['NODE_ENV'];
     const entryFile = path.join(appDirectory, 'api', 'effect.mjs');
     const entrySource = `
 import {
@@ -537,7 +544,7 @@ export { effectApi as api, effectLayer as layer };
       );
       await fs.promises.mkdir(path.dirname(entryFile), { recursive: true });
       await fs.promises.writeFile(entryFile, entrySource);
-      process.env.NODE_ENV = 'production';
+      process.env['NODE_ENV'] = 'production';
       const api = {
         getServerContext: () => ({
           appDirectory,
@@ -572,7 +579,7 @@ export { effectApi as api, effectLayer as layer };
         errors: [expect.anything()],
       });
     } finally {
-      process.env.NODE_ENV = originalNodeEnv;
+      process.env['NODE_ENV'] = originalNodeEnv;
       await fs.promises.rm(appDirectory, { recursive: true, force: true });
     }
   });
@@ -599,7 +606,7 @@ export { effectApi as api, effectLayer as layer };
       };
     };
     testGlobal[gateMarker] = { loadGate, reportStarted };
-    const originalNodeEnv = process.env.NODE_ENV;
+    const originalNodeEnv = process.env['NODE_ENV'];
     const entryFile = path.join(appDirectory, 'api', 'effect.mjs');
     const entrySource = `
 import {
@@ -641,7 +648,7 @@ export { effectApi as api, effectLayer as layer };
       );
       await fs.promises.mkdir(path.dirname(entryFile), { recursive: true });
       await fs.promises.writeFile(entryFile, entrySource);
-      process.env.NODE_ENV = 'production';
+      process.env['NODE_ENV'] = 'production';
       const adapter = createServerHarness({
         getServerContext: () => ({
           appDirectory,
@@ -665,7 +672,7 @@ export { effectApi as api, effectLayer as layer };
       expect(middlewares).toEqual([]);
     } finally {
       releaseLoad();
-      process.env.NODE_ENV = originalNodeEnv;
+      process.env['NODE_ENV'] = originalNodeEnv;
       delete testGlobal[gateMarker];
       await fs.promises.rm(appDirectory, { recursive: true, force: true });
     }

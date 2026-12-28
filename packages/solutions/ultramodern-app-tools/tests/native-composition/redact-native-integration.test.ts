@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {
   mkdirSync,
   mkdtempSync,
@@ -12,6 +13,7 @@ import vm from 'node:vm';
 import {
   createRsbuild,
   type RsbuildConfig,
+  type RsbuildPlugin,
   type Rspack,
   rspack,
 } from '@rsbuild/core';
@@ -20,7 +22,6 @@ import type { ReactRuntimeConfig } from '../../src/native-composition/redact-con
 import {
   assertRedactPatch,
   createRedactBuilderPlugin,
-  mergeRedactAliases,
   REDACT_ALIASES,
   redactArtifactDigest,
   redactRuntimeIdentity,
@@ -28,9 +29,11 @@ import {
 } from '../../src/renderers/react/redact-integration-plugin';
 
 const installedRequire = createRequire(import.meta.url);
-const require = process.env.REDACT_FIXTURE_ROOT
-  ? createRequire(path.join(process.env.REDACT_FIXTURE_ROOT, 'package.json'))
-  : installedRequire;
+const fixtureRoot = process.env['REDACT_FIXTURE_ROOT'];
+const require =
+  fixtureRoot !== undefined && fixtureRoot !== ''
+    ? createRequire(path.join(fixtureRoot, 'package.json'))
+    : installedRequire;
 const artifactDirectory = path.resolve(
   path.dirname(require.resolve('@tanstack/redact')),
   '..',
@@ -44,6 +47,9 @@ async function configure(
     target?: 'web' | 'node' | 'web-worker';
     mode?: RsbuildConfig['mode'];
     runtimeRequire?: NodeJS.Require;
+    aliases?:
+      | Record<string, string | false>
+      | Array<{ name: string; alias: string | false; onlyModule?: boolean }>;
   } = {},
 ) {
   const target = options.target ?? 'web';
@@ -67,6 +73,10 @@ async function configure(
               chain.resolve.alias.set('react$', '/wrong-react.js');
             });
             api.modifyRspackConfig(config => {
+              if (options.aliases !== undefined) {
+                config.resolve ??= {};
+                Object.assign(config.resolve, { alias: options.aliases });
+              }
               config.externals = {
                 react: 'commonjs react',
                 'react-dom/client': 'commonjs react-dom/client',
@@ -75,14 +85,16 @@ async function configure(
               };
             });
           },
-        },
+        } satisfies RsbuildPlugin,
         createRedactBuilderPlugin(options.runtime ?? {}, {
           require: options.runtimeRequire ?? require,
         }),
       ],
     },
   });
-  return { builder, config: (await builder.initConfigs())[0] };
+  const [config] = await builder.initConfigs();
+  assert(config !== undefined);
+  return { builder, config };
 }
 
 async function compile(config: Rspack.Configuration, source: string) {
@@ -102,9 +114,9 @@ async function compile(config: Rspack.Configuration, source: string) {
   try {
     const stats = await new Promise<Rspack.Stats>((resolve, reject) =>
       compiler.run((error, result) =>
-        error
+        error !== null
           ? reject(error)
-          : result
+          : result !== undefined
             ? resolve(result)
             : reject(new Error('No stats')),
       ),
@@ -126,7 +138,7 @@ async function compile(config: Rspack.Configuration, source: string) {
     };
   } finally {
     await new Promise<void>((resolve, reject) =>
-      compiler.close(error => (error ? reject(error) : resolve())),
+      compiler.close(error => (error != null ? reject(error) : resolve())),
     );
   }
 }
@@ -145,7 +157,7 @@ describe('native Redact integration without the external wrapper', () => {
       const cache =
         builder.getNormalizedConfig().environments[
           target === 'web-worker' ? 'workerSSR' : 'proof'
-        ].performance.buildCache;
+        ]?.performance.buildCache;
       expect(cache).toMatchObject({
         cacheDigest: expect.arrayContaining([
           'authored',
@@ -236,7 +248,8 @@ describe('native Redact integration without the external wrapper', () => {
         ),
       ).toBe(false);
       const cache =
-        builder.getNormalizedConfig().environments.proof.performance.buildCache;
+        builder.getNormalizedConfig().environments['proof']?.performance
+          .buildCache;
       expect(cache).toMatchObject({
         cacheDigest: expect.arrayContaining([
           'ultramodern:real-react-cache:v1',
@@ -248,7 +261,7 @@ describe('native Redact integration without the external wrapper', () => {
 
   it('invalidates the cache for changed transitive bytes and export maps at the same source version', () => {
     const root = mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'redact-digest-'),
+      path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'redact-digest-'),
     );
     const dist = path.join(root, 'dist');
     mkdirSync(path.join(dist, 'dom'), { recursive: true });
@@ -296,30 +309,33 @@ describe('native Redact integration without the external wrapper', () => {
     ).toThrow('redact: false');
   });
 
-  it('preserves object and ordered array alias fallbacks, not numeric keys', () => {
-    for (const previous of [
-      { react$: '/wrong.js', other: false },
-      [
+  it.each([
+    { previous: { react$: '/wrong.js', other: false as const } },
+    {
+      previous: [
         { name: 'react', alias: '/wrong.js', onlyModule: true },
-        { name: 'other', alias: false },
+        { name: 'other', alias: false as const },
         { name: 'fallback', alias: '/a' },
         { name: 'fallback', alias: '/b' },
       ],
-    ]) {
-      const merged = mergeRedactAliases(
-        previous,
-        resolveRedactAliases(require),
-      );
-      expect(merged).toMatchObject({
-        ...resolveRedactAliases(require),
-        other: false,
-      });
-      expect(merged).not.toHaveProperty('0');
-      if (Array.isArray(previous))
-        expect(merged).toHaveProperty('fallback', ['/a', '/b']);
-    }
-    expect(Object.keys(REDACT_ALIASES)).toContain('react-dom/server.browser');
-  });
+    },
+  ])(
+    'preserves object and ordered array alias fallbacks, not numeric keys: %j',
+    ({ previous }) =>
+      configure({ aliases: previous }).then(({ config }) => {
+        const merged = config.resolve?.alias;
+        expect(merged).toMatchObject({
+          ...resolveRedactAliases(require),
+          other: false,
+        });
+        expect(merged).not.toHaveProperty('0');
+        if (Array.isArray(previous))
+          expect(merged).toHaveProperty('fallback', ['/a', '/b']);
+        expect(Object.keys(REDACT_ALIASES)).toContain(
+          'react-dom/server.browser',
+        );
+      }),
+  );
 
   it('rejects React 18 only for enabled Redact', async () => {
     const react18 = Object.assign(

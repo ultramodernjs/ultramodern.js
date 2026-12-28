@@ -1,5 +1,7 @@
-import { hook } from '../../../src';
-
-export default hook(({ addMiddleware }) => {
+export default function setup({
+  addMiddleware,
+}: {
+  addMiddleware: (name: string) => void;
+}) {
   addMiddleware('@koa/api');
-});
+}

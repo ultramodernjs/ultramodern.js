@@ -37,8 +37,36 @@ describe('test functional function', () => {
       },
     ];
     testRoutes.forEach(route => {
-      expect(exist(route as any, pageRoutes)).toBe(route.result);
+      expect(exist({ ...route, entryPath: '' }, pageRoutes)).toBe(route.result);
     });
+  });
+
+  it('defaults empty normalized URLs to root only when generating routes', () => {
+    const empty = { urlPath: '', entryPath: 'index.html' };
+    const root = { ...empty, urlPath: '/' };
+    const doubled = { ...empty, urlPath: '//' };
+
+    expect(makeRoute(empty, '').urlPath).toBe('/');
+    expect(makeRoute(root, { url: '/' }).urlPath).toBe('/');
+    expect(exist(doubled, [root, empty])).toBe(1);
+    expect(exist(root, [doubled, empty])).toBe(-1);
+  });
+
+  it('replaces only the matching entry across equivalent path separators', () => {
+    const mobile = {
+      entryName: 'mobile',
+      entryPath: 'html/mobile/index.html',
+      urlPath: '\\lib\\user\\',
+    };
+    const pc = { ...mobile, entryName: 'pc', entryPath: 'html/pc/index.html' };
+    const rendered = makeRoute({ ...mobile, urlPath: '/lib/' }, '//user/');
+
+    expect(rendered.urlPath).toBe('/lib/user');
+    expect(exist(rendered, [pc, mobile])).toBe(1);
+    expect(replaceRoute([rendered], [{ ...pc }, { ...mobile }])).toEqual([
+      pc,
+      { ...mobile, entryPath: rendered.output, isSSG: true },
+    ]);
   });
 
   it('should replace route correctly', () => {
@@ -55,6 +83,23 @@ describe('test functional function', () => {
     expect(result).toEqual(final);
   });
 
+  it('keeps the original path and strips render-only headers without an output override', () => {
+    const news = { urlPath: '/news', entryPath: 'news.html' };
+    const about = { urlPath: '/about', entryPath: 'about.html' };
+    expect(
+      replaceRoute(
+        [
+          { ...news, headers: { lang: 'en' } },
+          { ...about, output: '' },
+        ],
+        [],
+      ),
+    ).toEqual([
+      { ...news, isSSG: true },
+      { ...about, isSSG: true },
+    ]);
+  });
+
   it('should generate route correctly', () => {
     const baseRoute: ModernRoute = {
       urlPath: '/foo',
@@ -67,7 +112,7 @@ describe('test functional function', () => {
     };
 
     const route1 = makeRoute(baseRoute, '/baz');
-    expect(route1.urlPath).toBe('/foo/baz');
+    expect(route1.output).toBe(path.normalize('html/foo/baz'));
     expect(route1.urlPath).toBe('/foo/baz');
 
     const route2 = makeRoute(baseRoute, { url: '/baz' });

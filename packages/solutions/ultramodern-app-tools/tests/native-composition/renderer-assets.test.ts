@@ -64,10 +64,11 @@ async function compile(options: {
         plugins: [
           nativeClientAssetsPlugin(
             'solid',
-            () => (options.identity ? { main: options.identity } : {}),
+            () =>
+              options.identity !== undefined ? { main: options.identity } : {},
             options.lazyStyles ?? 'renderer',
           ),
-          ...(options.auxiliaryEntry
+          ...(options.auxiliaryEntry === true
             ? [
                 {
                   name: 'owned-native-lazy-entry-proof',
@@ -75,7 +76,7 @@ async function compile(options: {
                     api.modifyRspackConfig((config, { environment }) => {
                       if (environment.name !== 'client') return;
                       if (
-                        !config.entry ||
+                        config.entry === null ||
                         typeof config.entry !== 'object' ||
                         Array.isArray(config.entry)
                       )
@@ -125,8 +126,8 @@ async function compile(options: {
     compiler = rspack.rspack(await rsbuild.initConfigs());
     const stats = await new Promise<Rspack.MultiStats>((resolve, reject) =>
       compiler!.run((error, stats) => {
-        if (error) reject(error);
-        else if (!stats || stats.hasErrors())
+        if (error != null) reject(error);
+        else if (stats == null || stats.hasErrors())
           reject(
             new Error(
               stats?.toString({ all: false, errors: true }) ??
@@ -141,13 +142,13 @@ async function compile(options: {
       stats,
       cleanup: async () => {
         await new Promise<void>((resolve, reject) =>
-          compiler!.close(error => (error ? reject(error) : resolve())),
+          compiler!.close(error => (error != null ? reject(error) : resolve())),
         );
         fs.rmSync(root, { force: true, recursive: true });
       },
     };
   } catch (error) {
-    if (compiler)
+    if (compiler !== undefined)
       await new Promise<void>(resolve => compiler!.close(() => resolve()));
     fs.rmSync(root, { force: true, recursive: true });
     throw error;
@@ -158,7 +159,7 @@ describe('compiler-owned native document assets', () => {
   it('keeps genuine HMR deltas out of fresh document scripts while preserving runtime order', async () => {
     const root = fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         'um-native-hmr-assets-',
       ),
     );
@@ -176,7 +177,7 @@ describe('compiler-owned native document assets', () => {
     const completed: CompilationReceipt[] = [];
     const waiting: ((receipt: CompilationReceipt) => void)[] = [];
     const nextCompilation = () =>
-      completed.length
+      completed.length > 0
         ? Promise.resolve(completed.shift()!)
         : new Promise<CompilationReceipt>((resolve, reject) => {
             const deliver = (receipt: CompilationReceipt) => {
@@ -216,39 +217,44 @@ describe('compiler-owned native document assets', () => {
             {
               name: 'observe-genuine-native-hmr-assets',
               setup(api) {
-                api.onDevCompileDone(({ stats }) => {
-                  const client = (
-                    'stats' in stats ? stats.stats : [stats]
-                  ).find(candidate => candidate.compilation.name === 'client');
-                  if (!client)
-                    throw new Error('Actual client compiler is missing');
-                  const compilation = client.compilation;
-                  const entrypoint = compilation.entrypoints.get('main')!;
-                  const receipt: CompilationReceipt = {
-                    hash: compilation.hash,
-                    hasErrors: client.hasErrors(),
-                    files: entrypoint.getFiles().map(name => ({
-                      name,
-                      hotModuleReplacement:
-                        compilation.getAsset(name)!.info
-                          .hotModuleReplacement === true,
-                    })),
-                    runtime: [...entrypoint.getRuntimeChunk()!.files].find(
-                      file =>
-                        /\.[cm]?js$/u.test(file) &&
-                        !compilation.getAsset(file)!.info.hotModuleReplacement,
-                    ),
-                    manifest: JSON.parse(
-                      compilation
-                        .getAsset('renderer-assets.json')!
-                        .source.source()
-                        .toString(),
-                    ),
-                  };
-                  const deliver = waiting.shift();
-                  if (deliver) deliver(receipt);
-                  else completed.push(receipt);
-                });
+                api.onDevCompileDone(
+                  ({ stats }: { stats: Rspack.Stats | Rspack.MultiStats }) => {
+                    const client = (
+                      'stats' in stats ? stats.stats : [stats]
+                    ).find(
+                      candidate => candidate.compilation.name === 'client',
+                    );
+                    if (client === undefined)
+                      throw new Error('Actual client compiler is missing');
+                    const compilation = client.compilation;
+                    const entrypoint = compilation.entrypoints.get('main')!;
+                    const receipt: CompilationReceipt = {
+                      hash: compilation.hash ?? undefined,
+                      hasErrors: client.hasErrors(),
+                      files: entrypoint.getFiles().map(name => ({
+                        name,
+                        hotModuleReplacement:
+                          compilation.getAsset(name)!.info
+                            .hotModuleReplacement === true,
+                      })),
+                      runtime: [...entrypoint.getRuntimeChunk()!.files].find(
+                        file =>
+                          /\.[cm]?js$/u.test(file) &&
+                          compilation.getAsset(file)!.info
+                            .hotModuleReplacement !== true,
+                      ),
+                      manifest: JSON.parse(
+                        compilation
+                          .getAsset('renderer-assets.json')!
+                          .source.source()
+                          .toString(),
+                      ),
+                    };
+                    const deliver = waiting.shift();
+                    if (deliver !== undefined) deliver(receipt);
+                    else completed.push(receipt);
+                  },
+                );
               },
             },
           ],

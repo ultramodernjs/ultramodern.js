@@ -1,10 +1,10 @@
 import { DeferredData } from '@modern-js/runtime-utils/browser';
 import { UNSAFE_ErrorResponseImpl as ErrorResponseImpl } from '@modern-js/runtime-utils/router';
+import type { ServerLoaderBundle } from '@modern-js/server-core';
 import { createWebRequest, sendResponse } from '@modern-js/server-core/node';
 import type { ServerRoute } from '@modern-js/types';
 import type { IncomingMessage, ServerResponse } from 'http';
 import path from 'path';
-import qs from 'querystring';
 import request from 'supertest';
 import { handleRequest } from '../src/runtime';
 import {
@@ -14,26 +14,6 @@ import {
 } from '../src/runtime/errors';
 import { createDeferredReadableStream } from '../src/runtime/response';
 
-function withNodeEnv<T>(nodeEnv: string, callback: () => T): T {
-  const previousNodeEnv = process.env.NODE_ENV;
-  process.env.NODE_ENV = nodeEnv;
-  const restore = () => {
-    process.env.NODE_ENV = previousNodeEnv;
-  };
-
-  try {
-    const result = callback();
-    if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
-      return Promise.resolve(result).finally(restore) as T;
-    }
-    restore();
-    return result;
-  } catch (error) {
-    restore();
-    throw error;
-  }
-}
-
 describe.sequential('handleRequest', () => {
   const serverLoaders = path.join(
     __dirname,
@@ -42,101 +22,47 @@ describe.sequential('handleRequest', () => {
     'bundles',
     'three-server-loaders/index.js',
   );
-  const createContext = (
-    req: IncomingMessage,
-    res: ServerResponse,
-    params: Record<string, string>,
-  ) => {
-    const context = {
-      req,
-      res,
-      params,
-      get headers() {
-        return req.headers;
-      },
-      get method() {
-        return req.method!;
-      },
-      get url() {
-        return req.url!;
-      },
-      get host() {
-        return req.headers.host!;
-      },
-      get protocol() {
-        return 'http';
-      },
-      get origin() {
-        return `${this.protocol}://${this.host}`;
-      },
-      get href() {
-        return `${this.origin}${this.url}`;
-      },
-      get parsedURL() {
-        const url = new URL(req.url!, this.origin);
-        return url;
-      },
-      get path() {
-        return this.parsedURL.pathname;
-      },
-      get querystring() {
-        return this.parsedURL.search.replace(/^\?/, '') || '';
-      },
-      get query() {
-        const str = this.querystring;
-        return qs.parse(str);
-      },
-      logger: {
-        info() {},
-        warn() {},
-        error() {},
-        debug() {},
-        log() {},
-      },
-      reporter: {
-        init() {},
-        reportTiming() {},
-        reportError() {},
-        reportInfo() {},
-        reportWarn() {},
-      },
-    };
-    return context;
-  };
-
-  const createHandler = (
-    serverRoutes: ServerRoute[],
-    params: Record<string, string>,
-  ) => {
+  function createHandler(serverRoutes: ServerRoute[]) {
     return async (req: IncomingMessage, res: ServerResponse) => {
-      const context = createContext(req, res, params);
-      const { routes } = await import(serverLoaders);
+      const { routes }: Pick<ServerLoaderBundle, 'routes'> = await import(
+        serverLoaders
+      );
       const request = createWebRequest(req, res);
-      const response = await handleRequest({
+      const response: unknown = await handleRequest({
         request,
-        context,
+        context: {
+          monitors: {
+            push() {},
+            error() {},
+            warn() {},
+            info() {},
+            debug() {},
+            trace() {},
+            timing() {},
+            counter() {},
+          },
+        },
         serverRoutes,
         routes,
       });
-      if (!res.headersSent && response) {
+      if (!res.headersSent && response != null) {
+        if (!(response instanceof Response))
+          throw new TypeError('Expected a loader response');
         await sendResponse(response, res);
       }
     };
-  };
+  }
 
   test('should return 403 when routeId not match url', async () => {
-    const handler = createHandler(
-      [
-        {
-          urlPath: '/three',
-          entryName: 'three',
-          entryPath: 'html/three/index.html',
-          isSPA: true,
-          isSSR: true,
-        },
-      ],
-      {},
-    );
+    const handler = createHandler([
+      {
+        urlPath: '/three',
+        entryName: 'three',
+        entryPath: 'html/three/index.html',
+        isSPA: true,
+        isSSR: true,
+      },
+    ]);
     const res = await request(handler).get(
       '/three?__loader=user/profile/layout',
     );
@@ -145,18 +71,15 @@ describe.sequential('handleRequest', () => {
   });
 
   test('falls through to the next handler when the loader query is absent', async () => {
-    const handler = createHandler(
-      [
-        {
-          urlPath: '/three',
-          entryName: 'three',
-          entryPath: 'html/three/index.html',
-          isSPA: true,
-          isSSR: true,
-        },
-      ],
-      {},
-    );
+    const handler = createHandler([
+      {
+        urlPath: '/three',
+        entryName: 'three',
+        entryPath: 'html/three/index.html',
+        isSPA: true,
+        isSSR: true,
+      },
+    ]);
 
     const realHandler = async (req: IncomingMessage, res: ServerResponse) => {
       await handler(req, res);
@@ -171,101 +94,92 @@ describe.sequential('handleRequest', () => {
   });
 
   test('support return data directly', async () => {
-    const handler = createHandler(
-      [
-        {
-          urlPath: '/three',
-          entryName: 'three',
-          entryPath: 'html/three/index.html',
-          isSPA: true,
-          isSSR: true,
-        },
-      ],
-      {},
-    );
+    const handler = createHandler([
+      {
+        urlPath: '/three',
+        entryName: 'three',
+        entryPath: 'html/three/index.html',
+        isSPA: true,
+        isSSR: true,
+      },
+    ]);
 
     const res = await request(handler).get(
       '/three/user/profile?__loader=user/profile/layout',
     );
     expect(res.status).toBe(200);
     expect(
-      res.headers['content-type'].includes('application/json'),
+      res.headers['content-type']?.includes('application/json'),
     ).toBeTruthy();
     expect(res.body.message).toBe('loader0');
   });
 
   test('support return response directly', async () => {
-    const handler = createHandler(
-      [
-        {
-          urlPath: '/three',
-          entryName: 'three',
-          entryPath: 'html/three/index.html',
-          isSPA: true,
-          isSSR: true,
-        },
-      ],
-      {},
-    );
+    const handler = createHandler([
+      {
+        urlPath: '/three',
+        entryName: 'three',
+        entryPath: 'html/three/index.html',
+        isSPA: true,
+        isSSR: true,
+      },
+    ]);
 
     const res = await request(handler).get('/three/user?__loader=user/layout');
     expect(res.status).toBe(404);
-    expect(res.headers['content-type'].includes('text/plain')).toBeTruthy();
+    expect(res.headers['content-type']?.includes('text/plain')).toBeTruthy();
     expect(res.text).toBe('loader1');
   });
 
   test('support params', async () => {
     const id = '123';
-    const handler = createHandler(
-      [
-        {
-          urlPath: '/three',
-          entryName: 'three',
-          entryPath: 'html/three/index.html',
-          isSPA: true,
-          isSSR: true,
-        },
-      ],
+    const handler = createHandler([
       {
-        id,
+        urlPath: '/three',
+        entryName: 'three',
+        entryPath: 'html/three/index.html',
+        isSPA: true,
+        isSSR: true,
       },
-    );
+    ]);
     const res = await request(handler).get(
       `/three/user/${id}?__loader=user/[id]/layout`,
     );
 
     expect(res.status).toBe(200);
     expect(
-      res.headers['content-type'].includes('application/json'),
+      res.headers['content-type']?.includes('application/json'),
     ).toBeTruthy();
     expect(res.text).toBe(JSON.stringify(id));
   });
 
   test('support error', async () => {
-    const handler = createHandler(
-      [
-        {
-          urlPath: '/three',
-          entryName: 'three',
-          entryPath: 'html/three/index.html',
-          isSPA: true,
-          isSSR: true,
-        },
-      ],
-      {},
-    );
+    const handler = createHandler([
+      {
+        urlPath: '/three',
+        entryName: 'three',
+        entryPath: 'html/three/index.html',
+        isSPA: true,
+        isSSR: true,
+      },
+    ]);
 
     const res = await request(handler).get(
       '/three/user/profile/name?__loader=user.profile.name/layout',
     );
     expect(res.status).toBe(500);
     expect(
-      res.headers['content-type'].includes('application/json'),
+      res.headers['content-type']?.includes('application/json'),
     ).toBeTruthy();
     expect(res.body.message).toBe('throw error by loader4');
   });
 
+  afterEach(() => {
+    rstest.unstubAllEnvs();
+  });
+
   test('redacts production loader and route error serialization', async () => {
+    rstest.stubEnv('NODE_ENV', 'production');
     const secretError = new Error('loader secret');
     secretError.stack = 'loader stack';
     const routeError = new ErrorResponseImpl(
@@ -275,30 +189,24 @@ describe.sequential('handleRequest', () => {
       true,
     );
 
-    const serializedError = withNodeEnv('production', () =>
-      serializeError(secretError),
-    );
-    const serializedErrors = withNodeEnv('production', () =>
-      serializeErrors({
-        root: secretError,
-        route: routeError,
-      } as any),
-    ) as Record<string, any>;
-    const response = withNodeEnv('production', () =>
-      errorResponseToJson(routeError),
-    );
-    const responseBody = (await response.json()) as Record<string, unknown>;
+    const serializedError = serializeError(secretError);
+    const serializedErrors = serializeErrors({
+      root: secretError,
+      route: routeError,
+    });
+    const response = errorResponseToJson(routeError);
+    const responseBody = await response.json();
 
     expect(serializedError).toEqual({
       message: 'Unexpected Server Error',
       stack: undefined,
     });
-    expect(serializedErrors.root).toMatchObject({
+    expect(serializedErrors?.['root']).toMatchObject({
       message: 'Unexpected Server Error',
       stack: undefined,
       __type: 'Error',
     });
-    expect(serializedErrors.route).toEqual({
+    expect(serializedErrors?.['route']).toEqual({
       status: 500,
       statusText: 'Internal Server Error',
       data: 'Unexpected Server Error',
@@ -317,17 +225,13 @@ describe.sequential('handleRequest', () => {
   });
 
   test('redacts production deferred error chunks', async () => {
+    rstest.stubEnv('NODE_ENV', 'production');
     const deferredData = new DeferredData({
       delayed: Promise.reject(new Error('deferred secret')),
     });
-    const body = await withNodeEnv('production', () =>
-      new Response(
-        createDeferredReadableStream(
-          deferredData,
-          new AbortController().signal,
-        ),
-      ).text(),
-    );
+    const body = await new Response(
+      createDeferredReadableStream(deferredData, new AbortController().signal),
+    ).text();
 
     expect(body).toContain('Unexpected Server Error');
     expect(body).not.toContain('deferred secret');

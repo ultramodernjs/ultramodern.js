@@ -18,13 +18,14 @@ import {
   createContext,
   initAppContext,
   initPluginAPI,
+  mergeConfig,
 } from '@modern-js/plugin/cli';
 import {
   defineConfig,
   presetUltramodern,
   resolveUltramodernConfig,
 } from '@modern-js/ultramodern-app-tools';
-import { createRsbuild, type RspackChain, rspack } from '@rsbuild/core';
+import { createRsbuild, rspack } from '@rsbuild/core';
 import { transformSync } from 'esbuild';
 import {
   resolveFrameworkSharedPackages,
@@ -97,12 +98,16 @@ const runtimeShare = {
 
 const jsxRuntimes = (requiredVersion?: string) => ({
   'react/jsx-dev-runtime': {
-    ...(requiredVersion ? { requiredVersion } : {}),
+    ...(requiredVersion !== undefined && requiredVersion !== ''
+      ? { requiredVersion }
+      : {}),
     singleton: true,
     treeShaking: false,
   },
   'react/jsx-runtime': {
-    ...(requiredVersion ? { requiredVersion } : {}),
+    ...(requiredVersion !== undefined && requiredVersion !== ''
+      ? { requiredVersion }
+      : {}),
     singleton: true,
     treeShaking: false,
   },
@@ -120,8 +125,41 @@ const nativeRequire = createRequire(
 );
 const routerName = '@tanstack/react-router';
 const consumerManifest = applicationRequire('./package.json');
-const routerArtifact =
+const routerArtifact: { request: string } =
   consumerManifest.ultramodern.supportArtifacts.packages[routerName];
+
+function federationContext(
+  appDirectory: string,
+  manager: ReturnType<typeof createPluginManager<CLIPluginAPI<AppTools>>>,
+  config: AppTools['config'],
+) {
+  const plugins = manager.getPlugins();
+  return createContext<AppTools>({
+    appContext: initAppContext({
+      packageName: 'artifact-share-consumer',
+      appDirectory,
+      configFile: false,
+      command: 'build',
+      metaName: 'modern-js',
+      plugins,
+    }),
+    config,
+    normalizedConfig: mergeConfig<
+      AppTools['config'],
+      AppTools['normalizedConfig']
+    >([config]),
+  });
+}
+
+function sharedHooks(appDirectory: string) {
+  const manager = createPluginManager<CLIPluginAPI<AppTools>>();
+  const plugin = ultramodernModuleFederationSharedPlugin();
+  manager.addPlugins([plugin]);
+  return federationContext(appDirectory, manager, {}).then(context => {
+    const api = initPluginAPI({ context, pluginManager: manager });
+    return Promise.resolve(plugin.setup?.(api)).then(() => context.hooks);
+  });
+}
 
 /** Register native MF and apply the actual final browser/server options hook. */
 async function finalFederationOptions(
@@ -129,7 +167,7 @@ async function finalFederationOptions(
   mfConfig: Record<string, unknown>,
   secondary = true,
 ) {
-  const priorSSR = process.env.MF_SSR_PRJ;
+  const priorSSR = process.env['MF_SSR_PRJ'];
   try {
     const manager = createPluginManager<CLIPluginAPI<AppTools>>();
     manager.addPlugins([
@@ -145,7 +183,6 @@ async function finalFederationOptions(
       }),
       ultramodernModuleFederationSharedPlugin(),
     ]);
-    const plugins = manager.getPlugins();
     const config = await resolveUltramodernConfig(
       defineConfig({
         server: { ssr: true },
@@ -153,20 +190,9 @@ async function finalFederationOptions(
       }),
       { env: 'production', command: 'build' },
     );
-    const context = await createContext<AppTools>({
-      appContext: initAppContext({
-        packageName: 'artifact-share-consumer',
-        appDirectory,
-        configFile: false,
-        command: 'build',
-        metaName: 'modern-js',
-        plugins,
-      }),
-      config,
-      normalizedConfig: config,
-    });
+    const context = await federationContext(appDirectory, manager, config);
     const api = initPluginAPI({ context, pluginManager: manager });
-    for (const plugin of plugins) await plugin.setup?.(api);
+    for (const plugin of manager.getPlugins()) await plugin.setup?.(api);
     const finalOptions: ReturnType<
       typeof native.createModuleFederationConfig
     >[] = [];
@@ -187,7 +213,7 @@ async function finalFederationOptions(
             ]) {
               if (!chain.plugins.has(id)) continue;
               let [options] = chain.plugin(id).get('args');
-              while (options.mfConfig) options = options.mfConfig;
+              while (options.mfConfig != null) options = options.mfConfig;
               finalOptions.push(options);
             }
           },
@@ -198,8 +224,8 @@ async function finalFederationOptions(
     expect(finalOptions).toHaveLength(2);
     return finalOptions;
   } finally {
-    if (priorSSR === undefined) delete process.env.MF_SSR_PRJ;
-    else process.env.MF_SSR_PRJ = priorSSR;
+    if (priorSSR === undefined) delete process.env['MF_SSR_PRJ'];
+    else process.env['MF_SSR_PRJ'] = priorSSR;
   }
 }
 
@@ -285,7 +311,7 @@ it('normalizes unchanged generated Catalog config at the same native boundary', 
     expect(() =>
       consumeRouterShare({ ...share, strictVersion: true }, '1.170.47'),
     ).toThrow(/does not satisfy the requirement/u);
-    expect(final.exposes).toEqual(config.exposes);
+    expect(final.exposes).toEqual(config['exposes']);
   }
   expect(JSON.stringify(config)).toBe(original);
   expect(readFileSync(filename, 'utf8')).toBe(source);
@@ -329,7 +355,9 @@ it('preserves authored ranges and sharing fields in record and array native opti
         const shares = Array.isArray(final.shared)
           ? Object.assign(
               {},
-              ...final.shared.filter(entry => typeof entry === 'object'),
+              ...final.shared.filter(
+                (entry: unknown) => typeof entry === 'object',
+              ),
             )
           : final.shared;
         expect(shares[routerName]).toEqual(router);
@@ -461,7 +489,7 @@ it('rejects unadmitted URLs, mismatched dependency requests and missing or inval
         candidate.request;
       const manifestSource = JSON.stringify(manifest);
       writeFileSync(path.join(root, 'package.json'), manifestSource);
-      if (candidate.installed) {
+      if (candidate.installed !== undefined) {
         mkdirSync(installed, { recursive: true });
         writeFileSync(
           path.join(installed, 'package.json'),
@@ -522,7 +550,7 @@ describe('Module Federation React JSX runtime sharing', () => {
   });
 
   it('runs after the federation plugins register their chain entries', () => {
-    const manager = createPluginManager();
+    const manager = createPluginManager<CLIPluginAPI<AppTools>>();
     manager.addPlugins([
       ultramodernModuleFederationSharedPlugin(),
       { name: '@modern-js/plugin-module-federation-ssr' },
@@ -604,7 +632,7 @@ describe('Module Federation React JSX runtime sharing', () => {
             }),
           ],
         }).run((error, stats) => {
-          if (error) return reject(error);
+          if (error != null) return reject(error);
           resolve(
             stats!
               .toJson({ all: false, warnings: true })
@@ -626,19 +654,13 @@ describe('Module Federation React JSX runtime sharing', () => {
 
   it('rewrites the browser and server federation plugin options', async () => {
     const { appDirectory } = createAppDirectory();
-    let modifyBundlerChain: ((chain: RspackChain) => void) | undefined;
-    ultramodernModuleFederationSharedPlugin().setup({
-      getAppContext: () => ({ appDirectory }),
-      modifyBundlerChain: (handler: typeof modifyBundlerChain) => {
-        modifyBundlerChain = handler;
-      },
-    } as any);
+    const hooks = await sharedHooks(appDirectory);
     const react = { requiredVersion: '19.2.0', singleton: true };
     const rsbuild = await createRsbuild({
       rsbuildConfig: {
         source: { entry: { index: './src/index.js' } },
         tools: {
-          bundlerChain: chain => {
+          bundlerChain: (chain, utils) => {
             chain
               .plugin('plugin-module-federation')
               .use(rspack.container.ModuleFederationPlugin, [
@@ -651,12 +673,13 @@ describe('Module Federation React JSX runtime sharing', () => {
               },
               [{ mfConfig: { name: 'host', shared: { react } } }],
             );
-            modifyBundlerChain!(chain);
+            return hooks.modifyBundlerChain.call(chain, utils);
           },
         },
       },
     });
     const [config] = await rsbuild.initConfigs();
+    if (config === undefined) throw new Error('Missing Rspack config');
     const browser = config.plugins!.find(
       plugin => plugin instanceof rspack.container.ModuleFederationPlugin,
     ) as any;
@@ -681,29 +704,24 @@ describe('Module Federation React JSX runtime sharing', () => {
 
   it('keeps an authored share strategy', async () => {
     const { appDirectory } = createAppDirectory();
-    let modifyBundlerChain: ((chain: RspackChain) => void) | undefined;
-    ultramodernModuleFederationSharedPlugin().setup({
-      getAppContext: () => ({ appDirectory }),
-      modifyBundlerChain: (handler: typeof modifyBundlerChain) => {
-        modifyBundlerChain = handler;
-      },
-    } as any);
+    const hooks = await sharedHooks(appDirectory);
     const rsbuild = await createRsbuild({
       rsbuildConfig: {
         source: { entry: { index: './src/index.js' } },
         tools: {
-          bundlerChain: chain => {
+          bundlerChain: (chain, utils) => {
             chain
               .plugin('plugin-module-federation')
               .use(rspack.container.ModuleFederationPlugin, [
                 { name: 'host', shareStrategy: 'version-first' },
               ]);
-            modifyBundlerChain!(chain);
+            return hooks.modifyBundlerChain.call(chain, utils);
           },
         },
       },
     });
     const [config] = await rsbuild.initConfigs();
+    if (config === undefined) throw new Error('Missing Rspack config');
     rmSync(appDirectory, { recursive: true, force: true });
     const browser = config.plugins!.find(
       plugin => plugin instanceof rspack.container.ModuleFederationPlugin,
@@ -723,19 +741,13 @@ describe('Module Federation React JSX runtime sharing', () => {
       process.chdir(tmpdir());
       expect(resolveManifestRecoveryRuntimePlugin(appDirectory)).toBe(recovery);
 
-      let modifyBundlerChain: ((chain: RspackChain) => void) | undefined;
-      ultramodernModuleFederationSharedPlugin().setup({
-        getAppContext: () => ({ appDirectory }),
-        modifyBundlerChain: (handler: typeof modifyBundlerChain) => {
-          modifyBundlerChain = handler;
-        },
-      } as any);
+      const hooks = await sharedHooks(appDirectory);
       const rsbuild = await createRsbuild({
         cwd,
         rsbuildConfig: {
           source: { entry: { index: './src/index.js' } },
           tools: {
-            bundlerChain: chain => {
+            bundlerChain: (chain, utils) => {
               chain
                 .plugin('plugin-module-federation')
                 .use(rspack.container.ModuleFederationPlugin, [
@@ -749,12 +761,13 @@ describe('Module Federation React JSX runtime sharing', () => {
                     runtimePlugins: ['./app-plugin.js'],
                   },
                 ]);
-              modifyBundlerChain!(chain);
+              return hooks.modifyBundlerChain.call(chain, utils);
             },
           },
         },
       });
       const [config] = await rsbuild.initConfigs();
+      if (config === undefined) throw new Error('Missing Rspack config');
       const [browser, server] = config.plugins!.filter(
         plugin => plugin instanceof rspack.container.ModuleFederationPlugin,
       ) as any[];

@@ -9,6 +9,7 @@ import {
 import type { RendererIdentity } from '@modern-js/renderer-core/identity';
 import {
   createServerBase,
+  type Middleware,
   type ServerEnv,
   type ServerPlugin,
 } from '@modern-js/server-core';
@@ -94,8 +95,8 @@ async function metadataServer({
   response?: Response;
   renderRoute?: ServerRoute | null;
   originalRoute?: ServerRoute | null;
-  matchPathname?: string;
-  matchEntryName?: string;
+  matchPathname?: string | undefined;
+  matchEntryName?: string | undefined;
   routes?: ServerRoute[];
   entries?: ReactBuildMetadataServerOptions['entries'];
   plugin?: ServerPlugin;
@@ -124,35 +125,37 @@ async function metadataServer({
       api.onPrepare(() => {
         const { middlewares } = api.getServerContext();
         if (duplicateMiddleware) {
+          const duplicate: Middleware<ServerEnv> = (_context, next) => next();
           middlewares.push({
             name: 'react-renderer-identity',
-            handler: async (_context, next) => next(),
+            handler: duplicate,
           });
         }
-        middlewares.push({
-          name: 'render',
-          handler(context) {
-            if (originalRoute?.entryName) {
-              context.set('route', {
-                entryName: originalRoute.entryName,
-                urlPath: originalRoute.urlPath,
-              });
-            }
-            if (matchPathname !== undefined)
-              context.set('matchPathname', matchPathname);
-            if (matchEntryName !== undefined)
-              context.set('matchEntryName', matchEntryName);
-            // This fixture exposes the renderer-owned final match. Actual React
-            // dispatch and rewrite matching are covered by the core tests.
-            context.set('renderRoute', renderRoute ?? undefined);
-            return response;
-          },
-        });
+        const render: Middleware<ServerEnv> = context => {
+          if (
+            originalRoute?.entryName !== undefined &&
+            originalRoute.entryName !== ''
+          ) {
+            context.set('route', {
+              entryName: originalRoute.entryName,
+              urlPath: originalRoute.urlPath,
+            });
+          }
+          if (matchPathname !== undefined)
+            context.set('matchPathname', matchPathname);
+          if (matchEntryName !== undefined)
+            context.set('matchEntryName', matchEntryName);
+          // This fixture exposes the renderer-owned final match. Actual React
+          // dispatch and rewrite matching are covered by the core tests.
+          context.set('renderRoute', renderRoute ?? undefined);
+          return Promise.resolve(response);
+        };
+        middlewares.push({ name: 'render', handler: render });
       });
     },
   };
   server.addPlugins([
-    ...(nativePlugin ? [nativePlugin] : []),
+    ...(nativePlugin !== undefined ? [nativePlugin] : []),
     responsePlugin,
     plugin,
   ]);
@@ -246,7 +249,7 @@ describe('React server build metadata', () => {
       });
       headers.append('set-cookie', 'session=one; Path=/; HttpOnly');
       headers.append('set-cookie', 'csrf=two; Path=/');
-      if (location) headers.set('location', location);
+      if (location !== undefined) headers.set('location', location);
       const original = new Response(text, { status, headers });
       const expectedCookies = original.headers.getSetCookie();
       const server = await metadataServer({ response: original });
@@ -317,7 +320,7 @@ describe('React server build metadata', () => {
   it.each([undefined, ''])(
     'uses the existing main entry fallback for an actual route with entryName %s',
     async entryName => {
-      const finalRoute = { ...route(), entryName };
+      const finalRoute = route(entryName);
       if (entryName === undefined) delete finalRoute.entryName;
       const server = await metadataServer({
         renderRoute: finalRoute,
@@ -336,7 +339,7 @@ describe('React server build metadata', () => {
   it.each([undefined, ''])(
     'omits identity when an actual route with entryName %s has no main entry identity',
     async entryName => {
-      const finalRoute = { ...route(), entryName };
+      const finalRoute = route(entryName);
       if (entryName === undefined) delete finalRoute.entryName;
       const server = await metadataServer({
         renderRoute: finalRoute,

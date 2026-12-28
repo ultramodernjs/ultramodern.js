@@ -140,8 +140,10 @@
     "tsrs": "7.1.0"
   },
   "devDependencies": {
+    "@modern-js/runtime-extensions": "workspace:*",
     "@solidjs/compiler": "2.0.5",
     "@octanejs/rspack-plugin": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-rspack-plugin-0.2.12.tgz",
+    "@tanstack/react-router": "https://github.com/ultramodernjs/ultramodern.js/releases/download/support-artifacts-bea0d22f405070b9beccba0cf6f1a7b3d5767784-44174451205-1/tanstack-react-router-1.170.46.tgz",
     "octane": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz",
     "@modern-js/i18n-runtime-extensions": "workspace:*",
     "@modern-js/rslib": "workspace:*",

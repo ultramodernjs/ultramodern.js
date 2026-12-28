@@ -16,7 +16,8 @@ async function fixture(
     name: 'effect-loader',
   });
   const run = async (resourceQuery: string, resourcePath = entry) => {
-    const callback = rstest.fn();
+    const callback =
+      rstest.fn<ReturnType<ThisParameterType<typeof loader>['async']>>();
     const dependencies: string[] = [];
     await loader.call(
       {
@@ -36,7 +37,10 @@ async function fixture(
       } as never,
       source,
     );
-    return { callback, dependencies };
+    expect(callback).toHaveBeenCalledTimes(1);
+    const [call] = callback.mock.calls;
+    if (call === undefined) throw new Error('Missing loader callback');
+    return { call, dependencies };
   };
   return { appDir, entry, run };
 }
@@ -44,11 +48,10 @@ async function fixture(
 test('source-runtime query strips TypeScript and returns compiled source through one callback', async () => {
   const { appDir, entry, run } = await fixture();
   try {
-    const { callback, dependencies } = await run('?modern-bff-runtime-source');
-    expect(callback).toHaveBeenCalledTimes(1);
-    expect(callback.mock.calls[0][0]).toBeUndefined();
-    expect(callback.mock.calls[0][1]).toContain('42');
-    expect(callback.mock.calls[0][1]).not.toContain(': number');
+    const { call, dependencies } = await run('?modern-bff-runtime-source');
+    expect(call[0]).toBeUndefined();
+    expect(call[1]).toContain('42');
+    expect(call[1]).not.toContain(': number');
     expect(dependencies).toContain(entry);
   } finally {
     await fs.remove(appDir);
@@ -61,14 +64,12 @@ test('unexpected resources and failed code generation report one callback error'
     const sibling = path.join(appDir, 'api/sibling.ts');
     await fs.outputFile(sibling, 'export const value = 1;');
     const unexpected = await run('', sibling);
-    expect(unexpected.callback).toHaveBeenCalledTimes(1);
-    expect(unexpected.callback.mock.calls[0][0].message).toContain(
+    expect(unexpected.call[0]?.message).toContain(
       'Unexpected Effect BFF loader resource',
     );
     const invalid = await run('');
-    expect(invalid.callback).toHaveBeenCalledTimes(1);
-    expect(invalid.callback.mock.calls[0][0]).toBeInstanceOf(Error);
-    expect(invalid.callback.mock.calls[0][1]).toBeUndefined();
+    expect(invalid.call[0]).toBeInstanceOf(Error);
+    expect(invalid.call[1]).toBeUndefined();
   } finally {
     await fs.remove(appDir);
   }
@@ -81,11 +82,11 @@ test('source-runtime query compiles TSX without importing a JSX runtime', async 
     'tsx',
   );
   try {
-    const { callback } = await run('?modern-bff-runtime-source');
-    expect(callback).toHaveBeenCalledTimes(1);
-    const [error, code, map] = callback.mock.calls[0];
+    const { call } = await run('?modern-bff-runtime-source');
+    const [error, code, map] = call;
     expect(error).toBeUndefined();
     expect(map).toBeUndefined();
+    if (typeof code !== 'string') throw new Error('Expected compiled source');
     const dataUrl = `data:text/javascript,${encodeURIComponent(code)}`;
     await expect(import(dataUrl)).resolves.toMatchObject({ value: 'div' });
   } finally {
@@ -96,10 +97,9 @@ test('source-runtime query compiles TSX without importing a JSX runtime', async 
 test('source-runtime query fails instead of bundling malformed TypeScript', async () => {
   const { appDir, run } = await fixture('export const = ;');
   try {
-    const { callback } = await run('?modern-bff-runtime-source');
-    expect(callback).toHaveBeenCalledTimes(1);
-    expect(callback.mock.calls[0][0]?.message).toContain('Unexpected token');
-    expect(callback.mock.calls[0][1]).toBeUndefined();
+    const { call } = await run('?modern-bff-runtime-source');
+    expect(call[0]?.message).toContain('Unexpected token');
+    expect(call[1]).toBeUndefined();
   } finally {
     await fs.remove(appDir);
   }

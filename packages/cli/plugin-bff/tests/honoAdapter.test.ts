@@ -23,27 +23,26 @@ function createMockApi(overrides: {
   middlewares: any[];
   bff?: Record<string, unknown>;
 }): ServerPluginAPI {
-  const context = {
-    bffRuntimeFramework: overrides.bffRuntimeFramework ?? 'hono',
-    apiHandlerInfos: overrides.apiHandlerInfos ?? sampleApiHandlerInfos,
-    middlewares: overrides.middlewares,
-  };
   return {
-    getServerContext: () => context,
+    getServerContext: () => ({
+      apiHandlerInfos: sampleApiHandlerInfos,
+      ...overrides,
+    }),
     getServerConfig: () => ({ bff: overrides.bff ?? {} }),
   } as unknown as ServerPluginAPI;
 }
 
 describe('HonoAdapter.registerMiddleware (dev/prod unified path)', () => {
-  const originalNodeEnv = process.env.NODE_ENV;
   afterEach(() => {
-    process.env.NODE_ENV = originalNodeEnv;
+    rs.unstubAllEnvs();
   });
 
   async function register(nodeEnv: string) {
-    process.env.NODE_ENV = nodeEnv;
+    rs.stubEnv('NODE_ENV', nodeEnv);
     const middlewares: any[] = [];
-    const adapter = new HonoAdapter(createMockApi({ middlewares }));
+    const adapter = new HonoAdapter(
+      createMockApi({ middlewares, bffRuntimeFramework: 'hono' }),
+    );
     await adapter.registerMiddleware();
     return middlewares;
   }
@@ -86,7 +85,6 @@ describe('HonoAdapter.registerMiddleware (dev/prod unified path)', () => {
   it('uses native Hono when the runtime selector is omitted', async () => {
     const middlewares: any[] = [];
     const api = createMockApi({ middlewares });
-    delete api.getServerContext().bffRuntimeFramework;
     await new HonoAdapter(api).registerMiddleware();
     expect(middlewares.map(middleware => middleware.path)).toEqual([
       '/api/foo',
@@ -96,7 +94,6 @@ describe('HonoAdapter.registerMiddleware (dev/prod unified path)', () => {
 
   it('prepares a route binder once for each fresh handler set and preserves native route order', async () => {
     const middlewares: any[] = [];
-    const api = createMockApi({ middlewares });
     const beforeHandler: MiddlewareHandler = async (_context, next) => next();
     const infos = [
       {
@@ -106,7 +103,12 @@ describe('HonoAdapter.registerMiddleware (dev/prod unified path)', () => {
       },
     ];
     Reflect.defineMetadata('middleware', [beforeHandler], infos[0]!.handler);
-    api.getServerContext().apiHandlerInfos = infos;
+    const fixture = {
+      middlewares,
+      apiHandlerInfos: infos,
+      bffRuntimeFramework: 'hono',
+    };
+    const api = createMockApi(fixture);
     const bind = rstest.fn(
       ({
         handler,
@@ -126,7 +128,7 @@ describe('HonoAdapter.registerMiddleware (dev/prod unified path)', () => {
       beforeHandler,
     );
     expect(adapter.apiMiddleware[0]!.handler).toBe(bind.mock.results[0]!.value);
-    api.getServerContext().apiHandlerInfos = [];
+    fixture.apiHandlerInfos = [];
     await adapter.setHandlers();
     expect(factory).toHaveBeenCalledTimes(2);
     expect(factory).toHaveBeenLastCalledWith(api, []);
@@ -136,7 +138,7 @@ describe('HonoAdapter.registerMiddleware (dev/prod unified path)', () => {
   it('rejects an invalid route binder result before registering routes', async () => {
     const middlewares: any[] = [];
     const adapter = new HonoAdapter(
-      createMockApi({ middlewares }),
+      createMockApi({ middlewares, bffRuntimeFramework: 'hono' }),
       () => null as never,
     );
     await expect(adapter.registerMiddleware()).rejects.toThrow(

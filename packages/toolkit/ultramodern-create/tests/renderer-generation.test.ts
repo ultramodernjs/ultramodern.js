@@ -394,7 +394,17 @@ declare const ULTRAMODERN_SITE_URL: string;
         );
         assert.ok(files[`${appDirectory}/module-federation.config.ts`]);
         assert.ok(files[`${appDirectory}/src/modern.runtime.ts`]);
-        assert.ok(files[`${appDirectory}/src/routes/[lang]/page.tsx`]);
+        const routes = `${appDirectory}/src/routes`;
+        const page = files[`${routes}/[lang]/page.tsx`];
+        assert.ok(page);
+        assert.match(page, /header=\{<Header \/>\}/u);
+        assert.match(page, /statusBadge=\{<StatusBadge \/>\}/u);
+        for (const suffix of ['.tsx', '.worker.tsx']) {
+          const components = files[`${routes}/vertical-components${suffix}`];
+          assert.ok(components);
+          assert.match(components, /export const Header\b/u);
+          assert.match(components, /export const StatusBadge\b/u);
+        }
         assert.ok(app.moduleFederationName);
         assert.equal(topology.shell.moduleFederation.role, 'host');
         assert.equal(topology.shell.moduleFederation.ssr, true);
@@ -756,7 +766,7 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
             command: 'build',
           });
           assert.equal(loaded.config.renderer, 'octane');
-          assert.equal(loaded.config.server?.port, generatedApp.port);
+          assert.equal(loaded.config.server?.['port'], generatedApp.port);
           assert.equal(
             loaded.config.output?.distPath?.root,
             target === 'cloudflare' ? 'dist-cloudflare' : 'dist',

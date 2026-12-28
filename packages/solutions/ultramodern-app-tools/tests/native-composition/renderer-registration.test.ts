@@ -3,11 +3,12 @@ import * as actualModule from 'node:module' with { rstest: 'importActual' };
 import os from 'node:os';
 import path from 'node:path';
 import type { AppTools, CliPlugin } from '@modern-js/app-tools/cli-config';
-import { createPluginManager } from '@modern-js/plugin';
+import { type CLIPluginAPI, createPluginManager } from '@modern-js/plugin';
 import {
   createContext,
   initAppContext,
   initPluginAPI,
+  mergeConfig,
 } from '@modern-js/plugin/cli';
 import type { RendererIdentity } from '@modern-js/renderer-core/identity';
 import type { NativeRequestContext } from '@modern-js/renderer-core/server';
@@ -111,9 +112,11 @@ describe('static renderer owner admission', () => {
       [infrastructurePluginName],
       metadata,
     );
-    expect(bindings.main.owner).toBe(infrastructurePluginName);
-    expect(bindings.main.defaultProvider.framework).toBe('fourth-router');
-    expect(bindings.main.providers[0].framework).toBe('fourth-router');
+    const main = bindings['main'];
+    if (main === undefined) throw new Error('Missing main router binding');
+    expect(main.owner).toBe(infrastructurePluginName);
+    expect(main.defaultProvider.framework).toBe('fourth-router');
+    expect(main.providers[0]?.framework).toBe('fourth-router');
     await expect(
       resolveEntrypointRouterBindings(
         renderer,
@@ -131,7 +134,9 @@ describe('static renderer owner admission', () => {
     });
     const adapter = resolveNativeRendererAdapter(renderer);
     expect(config.renderer).toBe(renderer);
-    const selectedPlugins = config.plugins![0].usePlugins!;
+    const selectedPlugins = config.plugins?.[0]?.usePlugins;
+    if (selectedPlugins === undefined)
+      throw new Error('Missing selected plugins');
     const stamp = selectedPlugins.find(
       plugin => plugin.name === '@modern-js/renderer-build-artifact-stamp',
     )!;
@@ -158,7 +163,8 @@ describe('static renderer owner admission', () => {
           config: UltramodernAppUserConfig,
         ) => Promise<UltramodernAppUserConfig>)
       | undefined;
-    const base = config.plugins![0];
+    const base = config.plugins?.[0];
+    if (base === undefined) throw new Error('Missing base plugin');
     await base.setup?.({
       modifyResolvedConfig(callback: typeof transform) {
         transform = callback;
@@ -190,26 +196,13 @@ describe('static renderer owner admission', () => {
 
   it('consumes the registered fourth artifact owner from a production CLI server descriptor', async () => {
     const root = fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'um-fourth-server-'),
+      path.join(
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+        'um-fourth-server-',
+      ),
     );
     let runtime: ReturnType<typeof createServerBase> | undefined;
-    const files = rstest
-      .spyOn(fileReader, 'readFile')
-      .mockImplementation(async filename => {
-        try {
-          if (!fs.statSync(filename).isFile()) return null;
-          return fs.readFileSync(filename, 'utf8');
-        } catch (error) {
-          if (
-            error &&
-            typeof error === 'object' &&
-            'code' in error &&
-            (error.code === 'ENOENT' || error.code === 'ENOTDIR')
-          )
-            return null;
-          throw error;
-        }
-      });
+    const files = rstest.spyOn(fileReader, 'readFile');
     try {
       const sdkRoot = path.resolve(import.meta.dirname, '../..');
       const sdkName = JSON.parse(
@@ -230,7 +223,7 @@ describe('static renderer owner admission', () => {
         defineConfig({ renderer }),
         { env: 'production', command: 'serve' },
       );
-      const infrastructure = config.plugins![0].usePlugins!.find(
+      const infrastructure = config.plugins?.[0]?.usePlugins?.find(
         plugin => plugin.name === infrastructurePluginName,
       )!;
       const identity: RendererIdentity = {
@@ -268,9 +261,9 @@ describe('static renderer owner admission', () => {
           sourceRevision: 'workspace',
         }),
       );
-      const manager = createPluginManager();
+      const manager = createPluginManager<CLIPluginAPI<AppTools>>();
       manager.addPlugins([infrastructure]);
-      const context = await createContext({
+      const context = await createContext<AppTools>({
         appContext: initAppContext({
           packageName: 'fourth-server-fixture',
           configFile: false,
@@ -280,20 +273,21 @@ describe('static renderer owner admission', () => {
           plugins: manager.getPlugins(),
         }),
         config,
-        normalizedConfig: config,
+        normalizedConfig: mergeConfig<
+          AppTools['config'],
+          AppTools['normalizedConfig']
+        >([config]),
       });
-      const api = initPluginAPI({ context, pluginManager: manager });
+      const api = initPluginAPI<AppTools>({ context, pluginManager: manager });
       context.pluginAPI = api;
       api.updateAppContext({ distDirectory, entrypoints });
-      await infrastructure.setup?.(
-        api as unknown as Parameters<
-          NonNullable<CliPlugin<AppTools>['setup']>
-        >[0],
-      );
+      await infrastructure.setup?.(api);
       const emitted = await api
         .getHooks()
         ._internalServerPlugins.call({ plugins: [] });
       const descriptor = emitted.plugins[0];
+      if (descriptor === undefined)
+        throw new Error('Missing server descriptor');
       expect(descriptor.name).toBe(`${sdkName}/native-server-plugin`);
       const options = descriptor.options as NativeServerPluginOptions;
       expect(options.renderer).toBe(renderer);
@@ -305,10 +299,10 @@ describe('static renderer owner admission', () => {
       expect(options.nativeManifestFiles).toEqual({
         main: 'compiled-artifacts/main.replacement.json',
       });
-      const manifestFile = path.join(
-        distDirectory,
-        options.nativeManifestFiles!.main,
-      );
+      const relativeManifest = options.nativeManifestFiles?.['main'];
+      if (relativeManifest === undefined)
+        throw new Error('Missing main manifest');
+      const manifestFile = path.join(distDirectory, relativeManifest);
       fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
       fs.writeFileSync(
         manifestFile,
@@ -342,7 +336,7 @@ describe('static renderer owner admission', () => {
         ],
         setup(serverApi) {
           serverApi.onPrepare(() => {
-            render = serverApi.getServerContext().render;
+            render = serverApi.getServerContext()['render'];
           });
         },
       };
@@ -423,6 +417,7 @@ describe('static renderer owner admission', () => {
           },
         }),
       );
+      await fileReader.reset();
       await expect(
         render!(new Request('http://fourth.invalid/'), requestOptions),
       ).rejects.toThrow('conflicts with the application build');
@@ -430,6 +425,7 @@ describe('static renderer owner admission', () => {
     } finally {
       await runtime?.dispose();
       files.mockRestore();
+      await fileReader.reset();
       fs.rmSync(root, { recursive: true, force: true });
     }
   });

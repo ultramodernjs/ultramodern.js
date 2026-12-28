@@ -13,9 +13,18 @@ describe('configure', () => {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();
-    if (!address || typeof address === 'string')
+    if (address === null || typeof address === 'string')
       throw new Error('Missing server port');
     url = `http://127.0.0.1:${address.port}`;
+    if (
+      !('happyDOM' in window) ||
+      typeof window.happyDOM !== 'object' ||
+      window.happyDOM === null ||
+      !('setURL' in window.happyDOM) ||
+      typeof window.happyDOM.setURL !== 'function'
+    ) {
+      throw new Error('Expected Happy DOM URL support');
+    }
     window.happyDOM.setURL(url);
   });
 
@@ -33,8 +42,8 @@ describe('configure', () => {
   };
 
   test('should support custom request', async () => {
-    const customRequest = rs.fn((requestPath: RequestInfo) => {
-      const finalUrl = `${url}${requestPath as string}`;
+    const customRequest = rs.fn((requestPath: RequestInfo | URL) => {
+      const finalUrl = `${url}${requestPath}`;
       return fetch(finalUrl);
     });
 
@@ -53,8 +62,8 @@ describe('configure', () => {
   });
 
   test('query should support array', async () => {
-    const customRequest = rs.fn((requestPath: RequestInfo) => {
-      const finalUrl = `${url}${requestPath as string}`;
+    const customRequest = rs.fn((requestPath: RequestInfo | URL) => {
+      const finalUrl = `${url}${requestPath}`;
       return fetch(finalUrl);
     });
 
@@ -76,10 +85,12 @@ describe('configure', () => {
   });
 
   test('should support interceptor', async () => {
-    const interceptor = rs.fn(request => (requestPath: RequestInfo) => {
-      const finalUrl = `${url}${requestPath as string}`;
-      return request(finalUrl);
-    });
+    const interceptor = rs.fn(
+      (request: typeof fetch) => (requestPath: RequestInfo | URL) => {
+        const finalUrl = `${url}${requestPath}`;
+        return request(finalUrl);
+      },
+    );
 
     configure({ interceptor });
     const request = createRequest({
@@ -95,15 +106,17 @@ describe('configure', () => {
   });
 
   test('should has correct order', async () => {
-    const customRequest = rs.fn((requestPath: RequestInfo) => {
-      const finalUrl = `${url}${requestPath as string}`;
+    const customRequest = rs.fn((requestPath: RequestInfo | URL) => {
+      const finalUrl = `${url}${requestPath}`;
       return fetch(finalUrl);
     });
 
-    const interceptor = rs.fn(request => (requestPath: RequestInfo) => {
-      const finalUrl = `${url}${requestPath as string}`;
-      return request(finalUrl);
-    });
+    const interceptor = rs.fn(
+      (request: typeof fetch) => (requestPath: RequestInfo | URL) => {
+        const finalUrl = `${url}${requestPath}`;
+        return request(finalUrl);
+      },
+    );
 
     configure({ request: customRequest, interceptor });
     const request = createRequest({
@@ -121,10 +134,12 @@ describe('configure', () => {
   });
 
   test('should support params', async () => {
-    const interceptor = rs.fn(request => (requestPath: RequestInfo) => {
-      const finalUrl = `${url}${requestPath as string}`;
-      return request(finalUrl);
-    });
+    const interceptor = rs.fn(
+      (request: typeof fetch) => (requestPath: RequestInfo | URL) => {
+        const finalUrl = `${url}${requestPath}`;
+        return request(finalUrl);
+      },
+    );
 
     configure({ interceptor });
     const request = createRequest({
@@ -139,10 +154,12 @@ describe('configure', () => {
   });
 
   test('should support params with schema', async () => {
-    const interceptor = rs.fn(request => (requestPath: RequestInfo) => {
-      const finalUrl = `${url}${requestPath as string}`;
-      return request(finalUrl);
-    });
+    const interceptor = rs.fn(
+      (request: typeof fetch) => (requestPath: RequestInfo | URL) => {
+        const finalUrl = `${url}${requestPath}`;
+        return request(finalUrl);
+      },
+    );
 
     configure({ interceptor });
 
@@ -171,7 +188,7 @@ describe('configure', () => {
     test.each(deciders)(
       'should prefix the resolved url with options.domain (%s decider)',
       async httpMethodDecider => {
-        const customRequest = rs.fn((_requestPath: RequestInfo) =>
+        const customRequest = rs.fn((_requestPath: RequestInfo | URL) =>
           okResponse(),
         );
         configure({ request: customRequest });
@@ -186,12 +203,14 @@ describe('configure', () => {
         await request();
 
         expect(customRequest).toHaveBeenCalledTimes(1);
-        expect(customRequest.mock.calls[0][0]).toBe(`${domain}${path}`);
+        expect(customRequest.mock.calls[0]?.[0]).toBe(`${domain}${path}`);
       },
     );
 
     test('should resolve a relative url when no domain is supplied', async () => {
-      const customRequest = rs.fn((_requestPath: RequestInfo) => okResponse());
+      const customRequest = rs.fn((_requestPath: RequestInfo | URL) =>
+        okResponse(),
+      );
       configure({ request: customRequest });
 
       const request = createRequest({
@@ -201,13 +220,15 @@ describe('configure', () => {
       });
       await request();
 
-      expect(customRequest.mock.calls[0][0]).toBe(path);
+      expect(customRequest.mock.calls[0]?.[0]).toBe(path);
     });
 
     test('should let a configured setDomain override options.domain', async () => {
       const producer = 'producer-browser-domain-precedence';
       const configuredDomain = 'https://configured.example.com';
-      const customRequest = rs.fn((_requestPath: RequestInfo) => okResponse());
+      const customRequest = rs.fn((_requestPath: RequestInfo | URL) =>
+        okResponse(),
+      );
 
       configure({
         request: customRequest,
@@ -224,7 +245,9 @@ describe('configure', () => {
       });
       await request();
 
-      expect(customRequest.mock.calls[0][0]).toBe(`${configuredDomain}${path}`);
+      expect(customRequest.mock.calls[0]?.[0]).toBe(
+        `${configuredDomain}${path}`,
+      );
     });
   });
 });

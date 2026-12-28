@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addUltramodernVertical } from '../src/ultramodern-workspace';
 import { shellApp } from '../src/ultramodern-workspace/descriptors';
+import { createSharedContractsIndex } from '../src/ultramodern-workspace/package-json';
 import { createPublicSurfaceGenerationCommand } from '../src/ultramodern-workspace/public-surface';
 import { createWorkspaceAppPackageScripts } from '../src/ultramodern-workspace/workspace-script-plan';
 import { createWorkspaceScriptArtifacts } from '../src/ultramodern-workspace/workspace-scripts';
@@ -19,6 +20,48 @@ test('workspace scripts contain only application-owned behavior', () => {
   ]);
   assert(artifacts.every(artifact => artifact.content.trim().length > 0));
 });
+
+test('readiness JSDoc resolves the shared contract copied into React workspaces', () => {
+  const config = createWorkspaceScriptArtifacts().find(artifact =>
+    artifact.relativePath.endsWith(
+      'ultramodern-performance-readiness.config.mjs',
+    ),
+  );
+  assert(config);
+  const source = new URL(
+    `../templates/workspace/${config.relativePath}`,
+    import.meta.url,
+  );
+  assert.equal(config.content, fs.readFileSync(source, 'utf8'));
+  const specifier = config.content.match(
+    /import\('([^']+)'\)\.UltramodernPerformanceReadinessDiagnosticsConfig/u,
+  )?.[1];
+  assert(specifier);
+  const contract = new URL(specifier, source);
+  assert.equal(
+    contract.href,
+    new URL(
+      '../templates/workspace/packages/shared-contracts/src/index.ts',
+      import.meta.url,
+    ).href,
+  );
+  assert.equal(createSharedContractsIndex(), fs.readFileSync(contract, 'utf8'));
+});
+
+for (const renderer of ['solid', 'octane'] as const) {
+  test(`${renderer} omits React readiness scripts and contracts`, () => {
+    assert.deepEqual(
+      createWorkspaceScriptArtifacts(renderer).map(
+        script => script.relativePath,
+      ),
+      ['scripts/setup-agent-reference-repos.mts'],
+    );
+    assert.doesNotMatch(
+      createSharedContractsIndex(renderer),
+      /PerformanceReadiness|workspace-events/u,
+    );
+  });
+}
 
 test('public surface generation invokes the installed CLI from the workspace root', () => {
   assert.equal(

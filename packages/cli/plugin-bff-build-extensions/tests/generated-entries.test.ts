@@ -2,8 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { BffGeneratedEntries, BffGeneration } from '@modern-js/app-tools';
-import { bffPlugin as nativeBffPlugin } from '../../plugin-bff/src/cli';
+import type {
+  BffGeneration,
+  ModifyBffClientArtifactsFn,
+  ModifyBffGeneratedEntriesFn,
+} from '@modern-js/app-tools';
+import { createAsyncHook } from '@modern-js/plugin';
+import { buildOperationContractMap } from '@modern-js/server-runtime-extensions/bff-policy/node';
 import { createBffGenerator } from '../../plugin-bff/src/cli/generator';
 import type { APILoaderOptions } from '../../plugin-bff/src/utils/clientGenerator';
 import { createProducerClient } from '../../plugin-bff-extensions/src/cross-project-policy/producer-runtime';
@@ -18,7 +23,8 @@ async function render(
   moduleType: 'commonjs' | 'module' = 'commonjs',
   runtimeCreateRequest?: string,
 ) {
-  const hooks = nativeBffPlugin().registryHooks!;
+  const modifyBffGeneratedEntries =
+    createAsyncHook<ModifyBffGeneratedEntriesFn>();
   const generation: BffGeneration = {
     appDirectory,
     apiDirectory: path.join(appDirectory, 'api'),
@@ -33,32 +39,38 @@ async function render(
   metadata.set(generation, {
     runtimeFramework: 'hono',
     relativeEffectEntry: '',
-    operationContracts: {
-      'GET:/api/ping': { schemaHash: 'generated', operationVersion: 1 },
-    },
+    operationContracts: buildOperationContractMap({
+      requestId: generation.requestId,
+      handlers: [{ name: 'ping', httpMethod: 'GET', routePath: '/api/ping' }],
+    }),
   });
   registerBffGeneratedEntries(
     {
       getAppContext: () => ({ moduleType }),
       getNormalizedConfig: () => ({ bff: { runtimeCreateRequest } }),
-      modifyBffGeneratedEntries: hooks.modifyBffGeneratedEntries.tap,
+      modifyBffGeneratedEntries: modifyBffGeneratedEntries.tap,
     } as never,
     metadata,
   );
-  return hooks.modifyBffGeneratedEntries.call({
+  const entries = await modifyBffGeneratedEntries.call({
     generation,
     plugin: { code: '', declaration: '' },
     runtime: { code: '', declaration: '' },
     packageDependencies: {},
-  }) as Promise<BffGeneratedEntries>;
+  });
+  if (entries.runtime === null) throw new Error('Expected generated runtime');
+  return { ...entries, runtime: entries.runtime };
 }
 
 async function clientGenerator(
   options: APILoaderOptions & { bffRuntimeFramework: 'effect' },
 ) {
-  const hooks = nativeBffPlugin().registryHooks!;
+  const modifyBffGeneratedEntries =
+    createAsyncHook<ModifyBffGeneratedEntriesFn>();
+  const modifyBffClientArtifacts =
+    createAsyncHook<ModifyBffClientArtifactsFn>();
   const api = {
-    getHooks: () => hooks,
+    getHooks: () => ({ modifyBffGeneratedEntries, modifyBffClientArtifacts }),
     getAppContext: () => ({
       appDirectory: options.appDir,
       apiDirectory: options.apiDir,
@@ -71,8 +83,8 @@ async function clientGenerator(
       output: { distPath: { root: options.relativeDistPath } },
       source: {},
     }),
-    modifyBffClientArtifacts: hooks.modifyBffClientArtifacts.tap,
-    modifyBffGeneratedEntries: hooks.modifyBffGeneratedEntries.tap,
+    modifyBffClientArtifacts: modifyBffClientArtifacts.tap,
+    modifyBffGeneratedEntries: modifyBffGeneratedEntries.tap,
   };
   const metadata = new WeakMap<BffGeneration, BffGenerationMetadata>();
   registerBffClientArtifacts(api as never, metadata);
@@ -210,9 +222,9 @@ const api = HttpApi.make('ModuleApi').add(
         '@fixture/request',
         '@modern-js/plugin-bff-extensions/producer-runtime',
       ]);
-      expect(exports.configure).toBe(exports.initProducerClient);
+      expect(exports['configure']).toBe(exports['initProducerClient']);
       expect(
-        exports.configure({
+        exports['configure']({
           requestId: 'override',
           identityBinding: { strict: false },
           operationContract: { requireSchemaHash: false },

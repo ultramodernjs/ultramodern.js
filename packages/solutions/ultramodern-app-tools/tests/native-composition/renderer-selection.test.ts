@@ -1,17 +1,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppTools, CliPlugin } from '@modern-js/app-tools';
+import type { AppTools, CliPlugin } from '@modern-js/app-tools/cli-config';
 import { type CLIPluginAPI, createPluginManager } from '@modern-js/plugin';
 import {
   createContext,
   createLoadedConfig,
   initAppContext,
   initPluginAPI,
+  mergeConfig,
 } from '@modern-js/plugin/cli';
-import type { Renderer } from '@modern-js/renderer-core';
 import {
   createRsbuild,
+  type NormalizedEnvironmentConfig,
   type RsbuildPlugin,
   type RsbuildPlugins,
 } from '@rsbuild/core';
@@ -22,6 +23,7 @@ import {
   resolveUltramodernConfig,
 } from '../../src/native-composition/config';
 import { withEntryMetadataRead } from '../../src/native-composition/config-read-context';
+import type { RegisteredRenderer } from '../../src/native-composition/renderer-registration';
 import {
   assertRendererCompilerOwnership,
   attachRendererCompilerClaim,
@@ -204,14 +206,19 @@ describe('native external script asset policy', () => {
         name: 'fixture:selected-host',
       });
       const { api } = await initializeSelection(config);
-      const resolved = await api.getHooks().modifyResolvedConfig.call(config);
+      const resolved = await api
+        .getHooks()
+        .modifyResolvedConfig.call(api.getNormalizedConfig());
       expect(resolved.output?.disableInlineRuntimeChunk).toBe(true);
       const rsbuild = await createRsbuild({
         cwd: __dirname,
         rsbuildConfig: {
           source: { entry: { main: './native-runtime-owning-host.js' } },
           tools: { htmlPlugin: false },
-          output: { inlineScripts: resolved.output?.inlineScripts },
+          output:
+            resolved.output?.inlineScripts === undefined
+              ? {}
+              : { inlineScripts: resolved.output.inlineScripts },
           plugins: [
             pluginRuntimeChunk(resolved.output?.disableInlineRuntimeChunk),
             nativeRendererIsolationPlugin(renderer),
@@ -220,7 +227,7 @@ describe('native external script asset policy', () => {
       });
       const [bundler] = await rsbuild.initConfigs();
       expect(rsbuild.getNormalizedConfig().output.inlineScripts).toBe(false);
-      expect(bundler.optimization?.runtimeChunk).toEqual({
+      expect(bundler?.optimization?.runtimeChunk).toEqual({
         name: 'builder-runtime',
       });
     },
@@ -229,7 +236,9 @@ describe('native external script asset policy', () => {
   it('preserves the upstream inline-runtime default for React', async () => {
     const config = await selectHost('react', { name: 'fixture:selected-host' });
     const { api } = await initializeSelection(config);
-    const resolved = await api.getHooks().modifyResolvedConfig.call(config);
+    const resolved = await api
+      .getHooks()
+      .modifyResolvedConfig.call(api.getNormalizedConfig());
     expect(resolved.output?.disableInlineRuntimeChunk).toBeUndefined();
     const rsbuild = await createRsbuild({
       cwd: __dirname,
@@ -283,7 +292,7 @@ describe('native external script asset policy', () => {
       const { api } = await initializeSelection({ ...config, output });
       const resolved = await api
         .getHooks()
-        .modifyResolvedConfig.call({ ...config, output });
+        .modifyResolvedConfig.call(api.getNormalizedConfig());
       expect(resolved.output).toEqual({
         ...output,
         disableInlineRuntimeChunk:
@@ -308,8 +317,11 @@ describe('native external script asset policy', () => {
             setup(api) {
               api.modifyEnvironmentConfig({
                 order: 'post',
-                handler(config) {
-                  config.output.inlineScripts = true;
+                handler(config: NormalizedEnvironmentConfig) {
+                  return {
+                    ...config,
+                    output: { ...config.output, inlineScripts: true },
+                  };
                 },
               });
             },
@@ -324,10 +336,10 @@ describe('native external script asset policy', () => {
 });
 
 async function initializeSelection(config: UltramodernAppUserConfig) {
-  const pluginManager = createPluginManager();
+  const pluginManager = createPluginManager<CLIPluginAPI<AppTools>>();
   pluginManager.addPlugins(config.plugins ?? []);
   const plugins = pluginManager.getPlugins();
-  const context = await createContext({
+  const context = await createContext<AppTools>({
     appContext: initAppContext({
       packageName: 'renderer-selection-owning-host',
       configFile: false,
@@ -337,17 +349,19 @@ async function initializeSelection(config: UltramodernAppUserConfig) {
       plugins,
     }),
     config,
-    normalizedConfig: config,
+    normalizedConfig: mergeConfig<
+      AppTools['config'],
+      AppTools['normalizedConfig']
+    >([config]),
   });
-  const api = initPluginAPI({ context, pluginManager });
+  const api = initPluginAPI<AppTools>({ context, pluginManager });
   context.pluginAPI = api;
-  for (const plugin of plugins)
-    await plugin.setup?.(api as unknown as CLIPluginAPI<AppTools>);
+  for (const plugin of plugins) await plugin.setup?.(api);
   return { api, context, plugins };
 }
 
 async function selectHost(
-  renderer: Renderer,
+  renderer: RegisteredRenderer,
   selected: CliPlugin<AppTools>,
   consumers: CliPlugin<AppTools>[] = [],
   verifyCompilerOwnership = false,
@@ -439,7 +453,7 @@ describe('renderer guard in the owning plugin manager', () => {
         const merged = {
           ...original,
           ...loaded.config,
-          plugins: original.plugins,
+          plugins: original.plugins ?? [],
         };
         await expect(initializeSelection(merged)).rejects.toThrow(
           'Renderer changed from solid to octane after plugin selection',
@@ -469,7 +483,7 @@ describe('renderer guard in the owning plugin manager', () => {
     const { api, context } = await initializeSelection(config);
     context.normalizedConfig = await api
       .getHooks()
-      .modifyResolvedConfig.call(config);
+      .modifyResolvedConfig.call(api.getNormalizedConfig());
     await expect(api.getHooks().onPrepare.call()).rejects.toThrow(
       'Renderer changed from solid to octane after plugin selection',
     );
@@ -521,12 +535,13 @@ describe('renderer guard in the owning plugin manager', () => {
       );
       await withEntryMetadataRead(async () => {
         const { api, context } = await initializeSelection(config);
-        context.normalizedConfig = {
-          ...config,
+        const changed = {
+          ...api.getNormalizedConfig(),
           renderer: renderer === 'solid' ? 'octane' : 'solid',
         };
+        context.normalizedConfig = changed;
         await expect(api.getHooks().onPrepare.call()).rejects.toThrow(
-          `Renderer changed from ${renderer} to ${context.normalizedConfig.renderer} after plugin selection`,
+          `Renderer changed from ${renderer} to ${changed.renderer} after plugin selection`,
         );
       });
       expect(prepared).not.toHaveBeenCalled();
@@ -667,7 +682,9 @@ describe('renderer guard in the owning plugin manager', () => {
       name: 'fixture:selected-host',
       setup: selectedSetup,
     });
-    config.plugins = config.plugins?.[0].usePlugins;
+    const nested = config.plugins?.[0]?.usePlugins;
+    if (nested === undefined) throw new Error('Missing nested plugins');
+    config.plugins = nested;
     await expect(initializeSelection(config)).rejects.toThrow(
       'Exactly one UltraModern base composition is required',
     );
