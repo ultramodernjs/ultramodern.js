@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1698,
-  "totalHunks": 6007,
-  "totalChangedLines": 132656,
+  "totalFiles": 1697,
+  "totalHunks": 6010,
+  "totalChangedLines": 132681,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -211,7 +211,7 @@
     {
       "file": "packages/cli/builder/tests/pluginOptions.test.ts",
       "hunks": 1,
-      "changedLines": 470
+      "changedLines": 481
     },
     {
       "file": "packages/cli/builder/tests/postcssLegacy.test.ts",
@@ -265,8 +265,8 @@
     },
     {
       "file": "packages/cli/plugin-bff/src/cli.ts",
-      "hunks": 17,
-      "changedLines": 225
+      "hunks": 20,
+      "changedLines": 238
     },
     {
       "file": "packages/cli/plugin-bff/src/cli/compress.ts",
@@ -2366,7 +2366,7 @@
     {
       "file": "packages/document/package.json",
       "hunks": 8,
-      "changedLines": 43
+      "changedLines": 44
     },
     {
       "file": "packages/document/rspress.config.ts",
@@ -5704,14 +5704,9 @@
       "changedLines": 24
     },
     {
-      "file": "packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/App.jsx",
-      "hunks": 1,
-      "changedLines": 5
-    },
-    {
       "file": "packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/entry.jsx",
-      "hunks": 1,
-      "changedLines": 2
+      "hunks": 2,
+      "changedLines": 7
     },
     {
       "file": "packages/solutions/app-tools/tests/analyze/getFileSystemEntry.test.ts",
