@@ -93,10 +93,6 @@ function provisionGeneratedLintDependencies(workspaceDir: string) {
 function provisionApiDependencies(workspaceDir: string, scope: string) {
   for (const [name, target] of [
     ['effect', path.dirname(ultraciteRequire.resolve('effect/package.json'))],
-    [
-      'typescript',
-      fs.realpathSync(path.join(packageRoot, 'node_modules/typescript')),
-    ],
     ['@modern-js/code-tools', path.resolve(packageRoot, '../code-tools')],
     [
       '@modern-js/bff-effect',

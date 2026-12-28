@@ -98,7 +98,7 @@ test('generated Worker widget passes the shipped strict compiler policy', () => 
         ],
       }),
     );
-    for (const compiler of compilers.keys()) {
+    for (const compiler of compilers) {
       const result = spawnSync(
         compiler,
         ['--project', root, '--pretty', 'false'],
@@ -121,22 +121,18 @@ test('generated Worker widget passes the shipped strict compiler policy', () => 
 });
 // Resolve official Effect tsrs through the same provider as the launcher.
 // Also check the official Go backend as an independent comparison lane.
-// The pinned tsrs and Go CLIs reject these diagnostics with 2 and 1 respectively.
-const compilers = new Map<string, number>([
-  [compilerProvider.getExePath(), 2],
-  [
-    path.join(
-      path.dirname(
-        createRequire(require.resolve('@effect/tsgo/package.json')).resolve(
-          `@effect/tsgo-${process.platform}-${process.arch}/package.json`,
-        ),
+const compilers: readonly string[] = [
+  compilerProvider.getExePath(),
+  path.join(
+    path.dirname(
+      createRequire(require.resolve('@effect/tsgo/package.json')).resolve(
+        `@effect/tsgo-${process.platform}-${process.arch}/package.json`,
       ),
-      'lib',
-      process.platform === 'win32' ? 'tsc.exe' : 'tsc',
     ),
-    1,
-  ],
-]);
+    'lib',
+    process.platform === 'win32' ? 'tsc.exe' : 'tsc',
+  ),
+];
 const policy = JSON.parse(
   fs.readFileSync(
     path.resolve(import.meta.dirname, '../templates/tsconfig.base.json'),
@@ -203,7 +199,7 @@ test('complete generated Worker configs pass the shipped strict compiler policy'
         files,
       }),
     );
-    for (const compiler of compilers.keys()) {
+    for (const compiler of compilers) {
       const result = spawnSync(
         compiler,
         ['--project', root, '--pretty', 'false'],
@@ -290,7 +286,7 @@ test.each([
           output: `${result.stdout}${result.stderr}`,
         };
       };
-      for (const compiler of compilers.keys()) {
+      for (const compiler of compilers) {
         expect(compile(compiler)).toEqual({ status: 0, output: '' });
       }
       fs.appendFileSync(
@@ -302,9 +298,9 @@ export async function invalidControl(flag: string): Promise<number> {
 }
 `,
       );
-      for (const [compiler, diagnosticExitCode] of compilers) {
+      for (const compiler of compilers) {
         const invalid = compile(compiler);
-        expect(invalid.status).toBe(diagnosticExitCode);
+        expect(invalid.status).toBe(2);
         for (const diagnostic of ['TS377081', 'TS377029', 'TS2322']) {
           expect(invalid.output).toContain(diagnostic);
         }
