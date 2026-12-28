@@ -464,11 +464,11 @@ function createSSRContext(
   const host =
     headers.get('X-Forwarded-Host') || headers.get('host') || url.host;
 
-  let protocol = (
+  let [protocol = ''] = (
     headers.get('X-Forwarded-Proto') ||
     url.protocol ||
     'http'
-  ).split(/\s*,\s*/, 1)[0];
+  ).split(/\s*,\s*/, 1);
 
   // The protocal including the final `:`.
   // Follow: https://developer.mozilla.org/en-US/docs/Web/API/URL/protocol
@@ -501,8 +501,8 @@ function createSSRContext(
       : undefined;
 
   return {
-    nonce,
-    useJsonScript,
+    ...(nonce === undefined ? {} : { nonce }),
+    ...(useJsonScript === undefined ? {} : { useJsonScript }),
     loaderContext,
     htmlModifiers: [],
     baseUrl: route.urlPath,
@@ -528,11 +528,11 @@ function createSSRContext(
       },
       locals: locals || {},
     },
-    reporter,
+    ...(reporter === undefined ? {} : { reporter }),
     mode: ssrMode,
     onError,
     onTiming,
-    loaderFailureMode,
+    ...(loaderFailureMode === undefined ? {} : { loaderFailureMode }),
   };
 }
 
@@ -575,10 +575,14 @@ export const createRequestHandler: CreateRequestHandler = async (
           context: TInternalRuntimeContext,
         ): Promise<Response | undefined> => {
           // when router is redirect, beforeRender will return a response
-          const result = await hooks.onBeforeRender.call(context);
+          const beforeRender = hooks['onBeforeRender'];
+          if (beforeRender === undefined)
+            throw new Error('Missing onBeforeRender hook');
+          const result = await beforeRender.call(context);
           if (typeof Response !== 'undefined' && result instanceof Response) {
             return result;
           }
+          return undefined;
         };
 
         const ssrContext = createSSRContext(request, {
@@ -599,7 +603,7 @@ export const createRequestHandler: CreateRequestHandler = async (
         };
 
         const lifecycle = createRequestLifecycle(async terminal => {
-          await hooks.onRequestEnd?.call({
+          await hooks['onRequestEnd']?.call({
             runtimeContext: context,
             terminal,
           });
@@ -613,10 +617,12 @@ export const createRequestHandler: CreateRequestHandler = async (
         try {
           const prepared: SSRRequestPreparedInfo<TInternalRuntimeContext> = {
             runtimeContext: context,
-            routerResult: context.routerContext,
+            ...(context.routerContext === undefined
+              ? {}
+              : { routerResult: context.routerContext }),
           };
           const result =
-            (await hooks.onRenderPrepared?.call(prepared)) ?? prepared;
+            (await hooks['onRenderPrepared']?.call(prepared)) ?? prepared;
           applyRouterResult(context, result.routerResult, options.onError);
 
           if (typeof Response !== 'undefined') {

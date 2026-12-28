@@ -16,7 +16,7 @@ const HTML_ESCAPE_MAP: Record<string, string> = {
 };
 
 export function escapeAttr(value: string): string {
-  return value.replace(/[&<>"']/g, ch => HTML_ESCAPE_MAP[ch]);
+  return value.replace(/[&<>"']/g, ch => HTML_ESCAPE_MAP[ch] ?? ch);
 }
 
 export function isRecord(v: unknown): v is Record<string, unknown> {
@@ -51,7 +51,7 @@ export function toErrorInfo(error: unknown): {
     return {
       message:
         typeof maybeMsg === 'string' ? maybeMsg : String(maybeMsg ?? error),
-      stack: maybeStack,
+      ...(maybeStack === undefined ? {} : { stack: maybeStack }),
     };
   }
   return { message: String(error) };

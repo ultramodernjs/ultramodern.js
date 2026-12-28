@@ -17,7 +17,7 @@ interface LocaleRedirectRequest {
 const stripUrlPathPrefix = (pathname: string, urlPath: string): string => {
   const basePath = urlPath.replace('/*', '');
 
-  if (!basePath || basePath === '/') {
+  if (basePath === '' || basePath === '/') {
     return pathname;
   }
 
@@ -84,7 +84,7 @@ export const getLanguageFromPath = (
   const segments = remainingPath.split('/').filter(Boolean);
   const firstSegment = segments[0];
 
-  if (languages.includes(firstSegment)) {
+  if (firstSegment !== undefined && languages.includes(firstSegment)) {
     return firstSegment;
   }
 

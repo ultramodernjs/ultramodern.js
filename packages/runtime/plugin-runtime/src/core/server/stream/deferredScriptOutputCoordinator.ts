@@ -197,7 +197,7 @@ export class DeferredScriptOutputCoordinator {
     let emittedUntil = 0;
     for (let index = 0; index < chunk.length; index++) {
       const wasSafe = this.isSafeBoundary();
-      this.consume(chunk[index]);
+      this.consume(chunk.charAt(index));
 
       if (
         !wasSafe &&

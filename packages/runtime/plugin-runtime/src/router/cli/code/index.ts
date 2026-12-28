@@ -11,7 +11,6 @@ import type {
   PageRoute,
   Route,
   RouteLegacy,
-  SSRMode,
 } from '@modern-js/types';
 import {
   collectRouteComponentFiles,
@@ -19,7 +18,6 @@ import {
   filterRoutesForServer,
   filterRoutesLoader,
   fs,
-  getEntryOptions,
   getServerCombinedModuleFile,
   isSSGEntry,
   isUseRsc,
@@ -129,8 +127,7 @@ export const generateCode = async (
     serverRoutesFileName?: string;
   } = {},
 ) => {
-  const { internalDirectory, srcDirectory, internalSrcAlias, packageName } =
-    appContext;
+  const { internalDirectory, srcDirectory, internalSrcAlias } = appContext;
   const includeRouteServerLoadersInSsrEntry =
     options.includeRouteServerLoadersInSsrEntry !== false || !isUseRsc(config);
 
@@ -158,29 +155,18 @@ export const generateCode = async (
   api.updateAppContext({ eagerRouteComponentFilesByEntry });
 
   async function generateEntryCode(entrypoint: Entrypoint) {
-    const {
-      entryName,
-      isMainEntry,
-      isAutoMount,
-      pageRoutesEntry,
-      nestedRoutesEntry,
-    } = entrypoint;
+    const { entryName, isAutoMount, pageRoutesEntry, nestedRoutesEntry } =
+      entrypoint;
     const { metaName } = api.getAppContext();
     if (isAutoMount) {
       const config = api.getNormalizedConfig();
-      const ssr = getEntryOptions(
-        entryName,
-        isMainEntry,
-        config.server.ssr,
-        config.server.ssrByEntries,
-        packageName,
-      );
-
+      const splitRouteChunks = config.output?.splitRouteChunks;
+      const { hydrateRscClientRoutes, isolateRouteDataInRscLayer } = options;
       const ssrMode = resolveSSRMode({
         entry: entrypoint.entryName,
         config,
         appDirectory: appContext.appDirectory,
-        nestedRoutesEntry: entrypoint.nestedRoutesEntry,
+        ...(nestedRoutesEntry !== undefined && { nestedRoutesEntry }),
       });
 
       // Check if non-convention-based routing (no nestedRoutesEntry) with non-string SSR mode
@@ -270,12 +256,14 @@ export const generateCode = async (
             metaName,
             routes: routes,
             ssrMode: isUseRsc(config) ? 'stream' : ssrMode,
-            nestedRoutesEntry: entrypoint.nestedRoutesEntry,
+            ...(nestedRoutesEntry !== undefined && { nestedRoutesEntry }),
             entryName: entrypoint.entryName,
             internalDirectory,
-            splitRouteChunks: config?.output?.splitRouteChunks,
+            ...(splitRouteChunks !== undefined && { splitRouteChunks }),
             isRscClientBundle: isUseRsc(config),
-            hydrateRscClientRoutes: options.hydrateRscClientRoutes,
+            ...(hydrateRscClientRoutes !== undefined && {
+              hydrateRscClientRoutes,
+            }),
             srcDirectory,
             internalSrcAlias: appContext.internalSrcAlias,
           }),
@@ -314,13 +302,15 @@ export const generateCode = async (
             metaName,
             routes: filtedRoutesForServer,
             ssrMode,
-            nestedRoutesEntry: entrypoint.nestedRoutesEntry,
+            ...(nestedRoutesEntry !== undefined && { nestedRoutesEntry }),
             entryName: entrypoint.entryName,
             internalDirectory,
-            splitRouteChunks: config?.output?.splitRouteChunks,
+            ...(splitRouteChunks !== undefined && { splitRouteChunks }),
             isRscClientBundle: false,
-            isolateRouteDataInRscLayer:
-              isUseRsc(config) && options.isolateRouteDataInRscLayer,
+            ...(isUseRsc(config) &&
+              isolateRouteDataInRscLayer !== undefined && {
+                isolateRouteDataInRscLayer,
+              }),
             srcDirectory,
             internalSrcAlias: appContext.internalSrcAlias,
           });

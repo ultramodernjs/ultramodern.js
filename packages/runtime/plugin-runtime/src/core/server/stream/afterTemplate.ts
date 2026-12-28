@@ -46,11 +46,13 @@ export function buildShellAfterTemplate(
     createReplaceSSRData({
       request,
       ssrConfig,
-      nonce: config.nonce,
-      useJsonScript: config.useJsonScript,
+      ...(config.nonce === undefined ? {} : { nonce: config.nonce }),
+      ...(config.useJsonScript === undefined
+        ? {}
+        : { useJsonScript: config.useJsonScript }),
       runtimeContext,
       renderLevel,
-      lifecycle,
+      ...(lifecycle === undefined ? {} : { lifecycle }),
     }),
   ];
 
@@ -113,12 +115,16 @@ function createReplaceSSRData(options: {
 
   const ssrData: SSRContainer = {
     data: {
-      initialData: runtimeContext.initialData,
-      i18nData: runtimeContext.__i18nData__ as Record<string, unknown>,
+      ...(runtimeContext.initialData === undefined
+        ? {}
+        : { initialData: runtimeContext.initialData }),
+      i18nData: runtimeContext['__i18nData__'] as Record<string, unknown>,
     },
     context: {
       reporter: {
-        sessionId: reporter?.sessionId,
+        ...(reporter?.sessionId === undefined
+          ? {}
+          : { sessionId: reporter.sessionId }),
       },
 
       request: {

@@ -13,7 +13,6 @@ exports[`nested routes > walk 1`] = `
             "children": [
               {
                 "_component": "@_modern_js_src/__auth/__shop/item/page",
-                "children": undefined,
                 "component": "<WORKSPACE>/packages/runtime/plugin-runtime/tests/router/fixtures/nested-routes/__auth/__shop/item/page.tsx",
                 "id": "__auth/__shop/item/page",
                 "origin": "file-system",
@@ -31,7 +30,6 @@ exports[`nested routes > walk 1`] = `
           },
           {
             "_component": "@_modern_js_src/__auth/login/page",
-            "children": undefined,
             "component": "<WORKSPACE>/packages/runtime/plugin-runtime/tests/router/fixtures/nested-routes/__auth/login/page.tsx",
             "id": "__auth/login/page",
             "origin": "file-system",
@@ -54,7 +52,6 @@ exports[`nested routes > walk 1`] = `
         "children": [
           {
             "_component": "@_modern_js_src/user/page",
-            "children": undefined,
             "component": "<WORKSPACE>/packages/runtime/plugin-runtime/tests/router/fixtures/nested-routes/user/page.tsx",
             "config": "@_modern_js_src/user/page.config",
             "id": "user/page",
@@ -79,7 +76,6 @@ exports[`nested routes > walk 1`] = `
           },
           {
             "_component": "@_modern_js_src/user/[id]/page",
-            "children": undefined,
             "component": "<WORKSPACE>/packages/runtime/plugin-runtime/tests/router/fixtures/nested-routes/user/[id]/page.tsx",
             "data": "@_modern_js_src/user/[id]/page.data",
             "id": "user/(id)/page",
@@ -93,7 +89,6 @@ exports[`nested routes > walk 1`] = `
             "children": [
               {
                 "_component": "@_modern_js_src/user/profile/page",
-                "children": undefined,
                 "component": "<WORKSPACE>/packages/runtime/plugin-runtime/tests/router/fixtures/nested-routes/user/profile/page.tsx",
                 "id": "user/profile/page",
                 "index": true,
@@ -127,7 +122,6 @@ exports[`nested routes > walk 1`] = `
         "children": [
           {
             "_component": "@_modern_js_src/user.profile.name/page",
-            "children": undefined,
             "component": "<WORKSPACE>/packages/runtime/plugin-runtime/tests/router/fixtures/nested-routes/user.profile.name/page.tsx",
             "config": "@_modern_js_src/user.profile.name/page.config",
             "id": "user.profile.name/page",

@@ -150,27 +150,21 @@ export function observeSSRStream(
     if (ended) return Promise.resolve();
     ended = true;
     options.lifecycle.finish({ status: 'cancelled', reason });
-    cancellation = (async () => {
-      try {
-        const observer = Promise.withResolvers<void>();
-        try {
-          observer.resolve(options.onCancel?.(reason));
-        } catch (error) {
-          observer.reject(error);
-        }
-        const results = await Promise.allSettled([
-          observer.promise,
-          reader.cancel(reason),
-        ]);
+    const observer = Promise.withResolvers<void>();
+    try {
+      observer.resolve(options.onCancel?.(reason));
+    } catch (error) {
+      observer.reject(error);
+    }
+    cancellation = Promise.allSettled([observer.promise, reader.cancel(reason)])
+      .then(results => {
         // The same signal may already have stopped the source with this reason.
         const rejected = results.find(
           result => result.status === 'rejected' && result.reason !== reason,
         );
         if (rejected?.status === 'rejected') throw rejected.reason;
-      } finally {
-        cleanup();
-      }
-    })();
+      })
+      .finally(cleanup);
     return cancellation;
   };
   const onAbort = () => {
@@ -185,50 +179,44 @@ export function observeSSRStream(
       },
     );
   };
+  const fail = (error: unknown) => {
+    if (ended) return cancellation;
+    ended = true;
+    options.lifecycle.finish({ status: 'error', error });
+    const finish = () => {
+      cleanup();
+      controller.error(error);
+    };
+    try {
+      return Promise.resolve(options.onError(error)).finally(finish);
+    } catch (observerError) {
+      finish();
+      throw observerError;
+    }
+  };
   return new ReadableStream<Uint8Array>({
     start(value) {
       controller = value;
       options.signal.addEventListener('abort', onAbort, { once: true });
       if (options.signal.aborted) onAbort();
     },
-    async pull(value) {
-      if (ended) {
-        await cancellation;
-        return;
-      }
-      try {
-        const result = await reader.read();
-        if (ended) {
-          await cancellation;
-          return;
-        }
-        if (result.done) {
-          await options.onComplete?.();
-          if (ended) {
-            await cancellation;
-            return;
-          }
-          ended = true;
-          options.lifecycle.finish({ status: 'complete' });
-          cleanup();
-          value.close();
-        } else {
-          value.enqueue(result.value);
-        }
-      } catch (error) {
-        if (ended) {
-          await cancellation;
-          return;
-        }
-        ended = true;
-        options.lifecycle.finish({ status: 'error', error });
+    pull(value) {
+      if (ended) return cancellation;
+      return reader.read().then(result => {
+        if (ended) return cancellation;
         try {
-          await options.onError(error);
-        } finally {
-          cleanup();
-          value.error(error);
+          if (!result.done) return value.enqueue(result.value);
+          return Promise.resolve(options.onComplete?.()).then(() => {
+            if (ended) return cancellation;
+            ended = true;
+            options.lifecycle.finish({ status: 'complete' });
+            cleanup();
+            return value.close();
+          }, fail);
+        } catch (error) {
+          return fail(error);
         }
-      }
+      }, fail);
     },
     cancel,
   });

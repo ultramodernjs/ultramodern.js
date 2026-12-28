@@ -35,3 +35,33 @@ test('skips an unsupported query language and matches the cookie base language',
     ),
   ).toBe('zh');
 });
+
+test('skips empty header entries and malformed weights before a valid locale', () => {
+  const headers = { 'accept-language': ',fr;q=,en-US;q=0.8' };
+  expect(detectLanguageFromRequest({ url: '/', headers }, [])).toBe('en-US');
+  expect(detectLanguageFromRequest({ url: '/', headers }, ['fr', 'en'])).toBe(
+    'en',
+  );
+});
+
+test('only accepts HTTP quality values, including an uppercase parameter name', () => {
+  const headers = {
+    'accept-language': 'fr;q=1e0, zh;q=0.9999, en;Q=0.8, de;q=0.5',
+  };
+  expect(detectLanguageFromRequest({ url: '/', headers }, [])).toBe('en');
+});
+
+test('empty query and incomplete cookies yield to the highest weighted supported tag', () => {
+  const headers = new Headers({
+    cookie: 'i18next; =fr; i18next=',
+    'accept-language': 'fr;q=0, zh-Hant-TW;q=0.9, en;q=0.7',
+  });
+  expect(
+    detectLanguageFromRequest({ url: '/?lng=', headers }, [
+      'en',
+      'fr',
+      'zh',
+      'zh-Hant-TW',
+    ]),
+  ).toBe('zh-Hant-TW');
+});

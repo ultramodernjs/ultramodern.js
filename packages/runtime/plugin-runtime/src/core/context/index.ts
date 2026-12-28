@@ -93,38 +93,31 @@ interface GlobalContext {
   enableRsc?: boolean;
 }
 
-const globalContext: GlobalContext = {};
+let entryContext: Omit<GlobalContext, 'internalRuntimeContext'> = {};
+const globalContext: Pick<GlobalContext, 'internalRuntimeContext'> = {};
 
 export { getServerPayload, setServerPayload } from './serverPayload/index';
 
 export function getGlobalIsRscClient() {
-  return globalContext.isRscClient;
+  return entryContext.isRscClient;
 }
 
 export function getGlobalEnableRsc() {
-  return globalContext.enableRsc;
+  return entryContext.enableRsc;
 }
 
 export function setGlobalContext(
   context: Omit<GlobalContext, 'internalRuntimeContext'>,
 ) {
-  globalContext.entryName = context.entryName;
-  globalContext.App = context.App;
-  globalContext.routes = context.routes;
-  globalContext.appInit = context.appInit;
-  globalContext.layoutApp = context.layoutApp;
-  globalContext.basename = context.basename;
-  globalContext.RSCRoot = context.RSCRoot;
-  globalContext.isRscClient = context.isRscClient;
-  globalContext.enableRsc = context.enableRsc;
+  entryContext = { ...context };
 }
 
 export function getCurrentEntryName() {
-  return globalContext.entryName;
+  return entryContext.entryName;
 }
 
 export function getGlobalRSCRoot() {
-  return globalContext.RSCRoot;
+  return entryContext.RSCRoot;
 }
 
 export function setGlobalInternalRuntimeContext(
@@ -138,17 +131,17 @@ export function getGlobalInternalRuntimeContext() {
 }
 
 export function getGlobalApp() {
-  return globalContext.App;
+  return entryContext.App;
 }
 
 export function getGlobalRoutes(): undefined | RuntimeRoute[] {
-  return globalContext.routes;
+  return entryContext.routes;
 }
 
 export function getGlobalLayoutApp() {
-  return globalContext.layoutApp;
+  return entryContext.layoutApp;
 }
 
 export function getGlobalBasename() {
-  return globalContext.basename;
+  return entryContext.basename;
 }

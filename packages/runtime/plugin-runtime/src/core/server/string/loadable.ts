@@ -45,7 +45,7 @@ const checkIsInline = (
   enableInline: boolean | RegExp | undefined,
 ) => {
   // only production apply the inline config
-  if (process.env.NODE_ENV === 'production') {
+  if (process.env['NODE_ENV'] === 'production') {
     if (enableInline instanceof RegExp) {
       return enableInline.test(chunk.url);
     } else {
@@ -102,7 +102,7 @@ export class LoadableCollector implements Collector {
 
   private get existsAssets(): string[] | undefined {
     const { routeManifest, entryName } = this.options;
-    return routeManifest?.routeAssets?.[entryName]?.assets;
+    return routeManifest?.['routeAssets']?.[entryName]?.assets;
   }
 
   collect(comopnent: ReactElement): ReactElement {
@@ -204,7 +204,7 @@ export class LoadableCollector implements Collector {
     const existedScript: string[] = [];
 
     for (const match of matchs) {
-      existedScript.push(match[1]);
+      if (match[1] !== undefined) existedScript.push(match[1]);
     }
 
     const scripts = await Promise.all(
@@ -286,7 +286,8 @@ export class LoadableCollector implements Collector {
     const attributes: Record<string, any> = {};
 
     if (crossorigin) {
-      attributes.crossorigin = crossorigin === true ? 'anonymous' : crossorigin;
+      attributes['crossorigin'] =
+        crossorigin === true ? 'anonymous' : crossorigin;
     }
 
     return {

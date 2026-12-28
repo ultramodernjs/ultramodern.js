@@ -28,8 +28,6 @@ const layoutNameAbbr = (filePath: string) => {
   return `${prefix}${makeLegalIdentifier(dirName)}`;
 };
 
-const parents: PageRoute[] = [];
-
 const recursiveReadDir = ({
   dir,
   routes,
@@ -44,8 +42,6 @@ const recursiveReadDir = ({
   srcAlias: string;
 }) => {
   let hasDynamicRoute = false;
-  const resetParent = false;
-  const parent = parents[parents.length - 1];
 
   for (const relative of fs.readdirSync(dir)) {
     const filePath = path.join(dir, relative);
@@ -57,7 +53,13 @@ const recursiveReadDir = ({
       const dynamicRouteMatched =
         FILE_SYSTEM_ROUTES_DYNAMIC_REGEXP.exec(filename);
 
+      let segment = filename;
       if (dynamicRouteMatched) {
+        const [, param, suffix] = dynamicRouteMatched;
+        if (param === undefined || suffix === undefined) {
+          throw new Error(`Invalid dynamic route: ${filename}`);
+        }
+        segment = `:${param.replace(/\$$/, '?')}${suffix}`;
         if (hasDynamicRoute) {
           throw new Error(
             `Can't set two dynamic route in one directory: ${dir}`,
@@ -68,16 +70,9 @@ const recursiveReadDir = ({
       }
 
       const route: PageRoute = {
-        path: `${basePath}${
-          dynamicRouteMatched
-            ? `:${dynamicRouteMatched[1].replace(/\$$/, '?')}${
-                dynamicRouteMatched[2]
-              }`
-            : filename
-        }`,
+        path: `${basePath}${segment}`,
         _component: alias,
         component: componentName,
-        parent,
         type: 'page',
       };
 
@@ -106,10 +101,6 @@ const recursiveReadDir = ({
       routes.push(route);
     }
   }
-
-  if (resetParent) {
-    parents.pop();
-  }
 };
 
 const normalizeNestedRoutes = (
@@ -136,7 +127,8 @@ const normalizeNestedRoutes = (
       `import React from 'react';`,
       `import ${lastComponent} from '${route._component}'`,
     ];
-    while ((route = route.parent!)) {
+    while (route.parent) {
+      route = route.parent;
       const layoutComponent = route.component;
       const layoutComponentAbbr = layoutNameAbbr(route._component);
       imports.push(`import ${layoutComponent} from '${route._component}';`);
@@ -164,13 +156,10 @@ const normalizeNestedRoutes = (
     };
   };
 
-  const normalized = flat(nested).map(route =>
-    route.parent
-      ? { ...route, ...generate(route), parent: undefined }
-      : { ...route, parent: undefined },
-  );
-
-  return normalized;
+  return flat(nested).map(route => {
+    const { parent, ...page } = route;
+    return parent ? { ...page, ...generate(route) } : page;
+  });
 };
 
 export const getClientRoutes = ({
@@ -230,8 +219,6 @@ export const getClientRoutes = ({
     internalDirectory,
     internalDirAlias,
   );
-
-  parents.length = 0;
 
   // FIXME: support more situations
   routes.sort((a, b) => {

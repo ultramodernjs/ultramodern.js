@@ -23,6 +23,18 @@ describe('languageFromPathname', () => {
 });
 
 describe('detectRequestLanguage', () => {
+  test('skips blank detectors and empty weighted header ranges', () => {
+    expect(
+      detectRequestLanguage(
+        request('/?lng=%20', {
+          cookie: 'i18next=',
+          'accept-language': ';q=1, cs;q=0.5, en;q=0',
+        }),
+        languages,
+      ),
+    ).toBe('cs');
+  });
+
   test('follows querystring, cookie, then Accept-Language', () => {
     expect(
       detectRequestLanguage(

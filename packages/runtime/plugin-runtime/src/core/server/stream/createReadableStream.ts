@@ -43,8 +43,11 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
     } = options;
     const hooks = getGlobalInternalRuntimeContext().hooks;
     const isRsc = getGlobalEnableRsc() === true;
+    const extendStream = hooks['extendStreamSSR'];
+    if (extendStream === undefined)
+      throw new Error('Missing extendStreamSSR hook');
     const extenders: StreamSSRExtender[] =
-      hooks.extendStreamSSR.call({
+      extendStream.call({
         runtimeContext,
         request,
         resource,
@@ -57,7 +60,9 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
       }) || [];
     const lifecycle = createSSRRenderLifecycle(extenders);
     const reportError = createSSRStreamErrorReporter(options.onError);
-    const forceStream2String = Boolean(process.env.MODERN_JS_STREAM_TO_STRING);
+    const forceStream2String = Boolean(
+      process.env['MODERN_JS_STREAM_TO_STRING'],
+    );
     const { onReady } = resolveStreamingMode(request, forceStream2String);
     let renderLevel = RenderLevel.SERVER_RENDER;
     let hasStartedPipe = false;
@@ -318,9 +323,10 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
         if (failed || hasStartedPipe) return;
         lifecycle.finish({ status: 'fallback', error });
         renderLevel = RenderLevel.CLIENT_RENDER;
+        const helmetData = getHelmetData(extenders);
         const { shellBefore, shellAfter } = await getTemplates(htmlTemplate, {
           ...templateOptions(),
-          helmetData: getHelmetData(extenders),
+          ...(helmetData === undefined ? {} : { helmetData }),
         });
         if (failed) return;
         options.onShellError?.(error);

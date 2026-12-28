@@ -84,7 +84,7 @@ export const createI18nRouterNavigation = <
       capability?.getSnapshot ?? getEmptySnapshot,
       capability?.getSnapshot ?? getEmptySnapshot,
     );
-    if (native.hasRouter || !capability || !snapshot) {
+    if (native.hasRouter || capability == null || snapshot == null) {
       return native;
     }
     const internalState = getRouterRuntimeState(internalContext);

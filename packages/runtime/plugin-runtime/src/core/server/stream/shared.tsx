@@ -224,6 +224,9 @@ export function createRenderStreaming(
       <StreamServerRootWrapper>{rootElement}</StreamServerRootWrapper>
     );
 
+    const rscManifest = (
+      options as typeof options & { rscManifest?: RscManifest }
+    ).rscManifest;
     const stream = await createReadableStreamFromElement(request, rootElement, {
       config,
       htmlTemplate,
@@ -231,12 +234,17 @@ export function createRenderStreaming(
       ssrConfig,
       entryName,
       resource,
-      rscClientManifest: options.rscClientManifest,
-      rscSSRManifest: options.rscSSRManifest,
-      rscServerManifest: options.rscServerManifest,
-      rscManifest: (options as typeof options & { rscManifest?: RscManifest })
-        .rscManifest,
-      rscRoot: options.rscRoot,
+      ...(options.rscClientManifest === undefined
+        ? {}
+        : { rscClientManifest: options.rscClientManifest }),
+      ...(options.rscSSRManifest === undefined
+        ? {}
+        : { rscSSRManifest: options.rscSSRManifest }),
+      ...(options.rscServerManifest === undefined
+        ? {}
+        : { rscServerManifest: options.rscServerManifest }),
+      ...(rscManifest === undefined ? {} : { rscManifest }),
+      ...(options.rscRoot === undefined ? {} : { rscRoot: options.rscRoot }),
       onShellReady() {
         const cost = end();
         onTiming(SSRTimings.RENDER_SHELL, cost);

@@ -104,6 +104,12 @@ describe('locale redirect resource policy', () => {
 });
 
 describe('locale redirect URL policy', () => {
+  test('the mount root has no language even with a query and hash', () => {
+    expect(
+      getLanguageFromPath(request('/store/?lng=cs#en'), '/store/*', languages),
+    ).toBeNull();
+  });
+
   test('detects a configured first language segment for relative or absolute URLs', () => {
     expect(
       getLanguageFromPath(

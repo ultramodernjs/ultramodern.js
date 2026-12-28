@@ -253,6 +253,7 @@ describe('nested routes', () => {
       };
 
       const productPage = findRouteWithSearchContract(route);
+      expect(productPage).not.toHaveProperty('children');
       expect(productPage).toMatchObject({
         validateSearch: '@_modern_js_src/products/[slug]/page.search',
       });

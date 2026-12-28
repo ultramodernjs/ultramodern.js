@@ -48,13 +48,13 @@ export const useLatestLanguageSync = <TTarget extends object>({
     binding.updateCallbacks({
       changeLanguage,
       commitLanguage,
-      readLanguage,
-      reportFailure,
+      ...(readLanguage === undefined ? {} : { readLanguage }),
+      ...(reportFailure === undefined ? {} : { reportFailure }),
     });
   });
 
   useEffect(() => {
-    if (!enabled || !target) {
+    if (!enabled || target === undefined) {
       return;
     }
     binding.activate(target);
@@ -62,7 +62,12 @@ export const useLatestLanguageSync = <TTarget extends object>({
   }, [binding, enabled, target]);
 
   useEffect(() => {
-    if (!enabled || !target || !desiredLanguage) {
+    if (
+      !enabled ||
+      target === undefined ||
+      desiredLanguage === undefined ||
+      desiredLanguage === ''
+    ) {
       binding.clearRequest();
       return;
     }
@@ -72,8 +77,9 @@ export const useLatestLanguageSync = <TTarget extends object>({
   useEffect(() => {
     if (
       !enabled ||
-      !target ||
-      !desiredLanguage ||
+      target === undefined ||
+      desiredLanguage === undefined ||
+      desiredLanguage === '' ||
       typeof window === 'undefined'
     ) {
       return;
@@ -128,14 +134,14 @@ const cacheLanguage = (
   const detector =
     actual.services?.languageDetector ?? instance.services?.languageDetector;
   try {
-    if (detector?.cacheUserLanguage) {
+    if (detector?.cacheUserLanguage !== undefined) {
       detector.cacheUserLanguage(language);
       return;
     }
-    if (instance.isInitialized || actual.isInitialized) {
+    if (instance.isInitialized === true || actual.isInitialized === true) {
       const services = actual.services ?? instance.services;
       const options = actual.options ?? instance.options;
-      if (services && options) {
+      if (services !== undefined && options !== undefined) {
         const manualDetector = new LanguageDetector();
         manualDetector.init(
           services,
@@ -155,24 +161,26 @@ const detectPathLanguage = (
   pathname: string | undefined,
   languages: string[],
 ) => {
-  if (!pathname) {
+  if (pathname === undefined || pathname === '') {
     return undefined;
   }
   const basename = getGlobalBasename();
-  const entryPath = basename && basename !== '/' ? basename : '';
+  const entryPath = basename !== undefined && basename !== '/' ? basename : '';
   const relativePath = pathname.startsWith(entryPath)
     ? pathname.slice(entryPath.length)
     : pathname;
   const segments = relativePath.split('/').filter(Boolean);
   const segmentsToCheck =
-    !entryPath &&
+    entryPath === '' &&
     segments.length > 1 &&
-    segments[0] &&
+    segments[0] !== undefined &&
     !languages.includes(segments[0])
       ? segments.slice(1)
       : segments;
   const language = segmentsToCheck[0];
-  return language && languages.includes(language) ? language : undefined;
+  return language !== undefined && languages.includes(language)
+    ? language
+    : undefined;
 };
 
 /**
@@ -191,13 +199,13 @@ export function useLanguageSync<TInstance extends I18nLanguageSyncInstance>(
   const desiredLanguage = localePathRedirect
     ? detectPathLanguage(pathname, languages)
     : undefined;
-  const synchronizeLanguage = useLatestLanguageSync({
-    target: i18nInstance,
-    desiredLanguage,
-    enabled: Boolean(i18nInstance && localePathRedirect),
+  const synchronizeLanguage = useLatestLanguageSync<TInstance>({
+    ...(i18nInstance === undefined ? {} : { target: i18nInstance }),
+    ...(desiredLanguage === undefined ? {} : { desiredLanguage }),
+    enabled: localePathRedirect,
     readLanguage: instance => instance.language,
     changeLanguage: (instance, language) =>
-      instance.setLang
+      instance.setLang !== undefined
         ? instance.setLang(language)
         : instance.changeLanguage?.(language),
     commitLanguage: (instance, language) => {
@@ -214,7 +222,11 @@ export function useLanguageSync<TInstance extends I18nLanguageSyncInstance>(
   });
 
   useEffect(() => {
-    if (!localePathRedirect && i18nInstance?.language) {
+    if (
+      !localePathRedirect &&
+      i18nInstance !== undefined &&
+      i18nInstance.language !== ''
+    ) {
       const instanceLanguage = i18nInstance.language;
       if (instanceLanguage !== prevLangRef.current) {
         prevLangRef.current = instanceLanguage;

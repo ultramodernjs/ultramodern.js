@@ -82,7 +82,7 @@ class Binding<TTarget extends object> {
   constructor(readonly policy: ReturnType<typeof normalizePolicy>) {}
 
   activate(target: TTarget) {
-    if (this.target === target && this.coordinator) {
+    if (this.target === target && this.coordinator !== undefined) {
       return;
     }
     const desiredLanguage = this.desiredLanguage;
@@ -97,7 +97,7 @@ class Binding<TTarget extends object> {
   }
 
   clearRequest() {
-    if (!this.desiredLanguage) {
+    if (this.desiredLanguage === undefined) {
       return;
     }
     this.desiredLanguage = undefined;
@@ -115,7 +115,7 @@ class Binding<TTarget extends object> {
 
   request(language: string) {
     const normalizedLanguage = language.trim();
-    if (!normalizedLanguage) {
+    if (normalizedLanguage === '') {
       return;
     }
     const repeatedFailedRequest =
@@ -154,7 +154,7 @@ class Coordinator<TTarget extends object> {
 
   refresh(forceRetry = false) {
     const selected = this.selectBinding();
-    if (!selected?.desiredLanguage) {
+    if (selected?.desiredLanguage === undefined) {
       this.invalidateIntent();
       return;
     }
@@ -207,7 +207,7 @@ class Coordinator<TTarget extends object> {
 
   private commit(language: string) {
     for (const binding of this.bindings) {
-      if (binding.callbacks) {
+      if (binding.callbacks !== undefined) {
         binding.callbacks.commitLanguage(this.target, language);
       }
     }
@@ -241,7 +241,10 @@ class Coordinator<TTarget extends object> {
     const retryDelay = Math.max(0, this.policy.retryDelayMs(intent.attempts));
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
-      if (this.intent === intent && this.selectBinding()?.desiredLanguage) {
+      if (
+        this.intent === intent &&
+        this.selectBinding()?.desiredLanguage !== undefined
+      ) {
         intent.status = 'attempting';
         this.startAttempt(intent);
       }
@@ -262,7 +265,7 @@ class Coordinator<TTarget extends object> {
     clearTimeout(attempt.timer);
 
     const intent = this.intent;
-    if (!intent) {
+    if (intent === undefined) {
       return;
     }
 
@@ -304,9 +307,9 @@ class Coordinator<TTarget extends object> {
     let selected: Binding<TTarget> | undefined;
     for (const binding of this.bindings) {
       if (
-        binding.desiredLanguage &&
-        binding.callbacks &&
-        (!selected || binding.order > selected.order)
+        binding.desiredLanguage !== undefined &&
+        binding.callbacks !== undefined &&
+        (selected === undefined || binding.order > selected.order)
       ) {
         selected = binding;
       }
@@ -317,7 +320,10 @@ class Coordinator<TTarget extends object> {
   private startAttempt(intent: ActiveIntent) {
     const binding = this.selectBinding();
     const callbacks = binding?.callbacks;
-    if (!callbacks || binding?.desiredLanguage !== intent.language) {
+    if (
+      callbacks === undefined ||
+      binding?.desiredLanguage !== intent.language
+    ) {
       this.refresh();
       return;
     }
@@ -373,7 +379,7 @@ const getCoordinator = <TTarget extends object>(
   policy: ReturnType<typeof normalizePolicy>,
 ): Coordinator<TTarget> => {
   const existing = coordinators.get(target);
-  if (existing) {
+  if (existing !== undefined) {
     return existing;
   }
   const coordinator = new Coordinator(target, policy);
