@@ -52,6 +52,7 @@ jobs:
         run: |
           node --test scripts/security/__tests__/*.test.mjs
           node --test scripts/ci/__tests__/*.test.mjs
+          node --test scripts/__tests__/browser-provisioning-workflows.test.mjs
           node --test scripts/__tests__/workflow-cache-writers.test.mjs
           node --test scripts/ultramodern-publish/__tests__/build-bleedingdev-packages.test.js
           node --test scripts/ultramodern-production-readiness/__tests__/*.test.js
