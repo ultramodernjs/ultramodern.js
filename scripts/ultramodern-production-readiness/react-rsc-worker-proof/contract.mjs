@@ -15,6 +15,8 @@ import {
 
 export { confinedPath, fileEvidence, sha256 };
 
+/** @param {string} directory
+ * @returns {string[]} */
 export function ordinaryFiles(directory) {
   assert(
     !fs.lstatSync(directory).isSymbolicLink(),
@@ -33,6 +35,7 @@ export function ordinaryFiles(directory) {
     .sort();
 }
 
+/** @param {readonly string[]} argv */
 export function parseArgs(argv) {
   const required = [
     '--manifest',
@@ -45,30 +48,41 @@ export function parseArgs(argv) {
     '--owner',
     '--owner-pid',
   ];
+  /** @type {Map<string,string>} */
   const values = new Map();
   const optional = ['--continue-from', '--prior-receipt'];
   for (let index = 0; index < argv.length; index += 2) {
     const key = argv[index];
     const value = argv[index + 1];
     assert(
-      required.includes(key) || optional.includes(key),
+      key !== undefined && (required.includes(key) || optional.includes(key)),
       `Unknown argument: ${key}`,
     );
     assert(!values.has(key), `Duplicate argument: ${key}`);
-    assert(value && !value.startsWith('--'), `${key} requires a value`);
+    assert(
+      typeof value === 'string' && value.length > 0 && !value.startsWith('--'),
+      `${key} requires a value`,
+    );
     values.set(key, value);
   }
-  for (const key of required) assert(values.has(key), `${key} is required`);
+  /** @param {string} key */
+  const requiredValue = key => {
+    const value = values.get(key);
+    assert(value !== undefined, `${key} is required`);
+    return value;
+  };
+  for (const key of required) requiredValue(key);
+  /** @param {string} key */
   const absolute = key => {
-    assert(path.isAbsolute(values.get(key)), `${key} must be absolute`);
-    return path.resolve(values.get(key));
+    assert(path.isAbsolute(requiredValue(key)), `${key} must be absolute`);
+    return path.resolve(requiredValue(key));
   };
   assert(
     /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(
-      values.get('--expected-source-revision'),
+      requiredValue('--expected-source-revision'),
     ),
   );
-  assert(/^[1-9]\d*$/u.test(values.get('--owner-pid')));
+  assert(/^[1-9]\d*$/u.test(requiredValue('--owner-pid')));
   const workDir = absolute('--work-dir');
   const receipt = absolute('--receipt');
   confinedPath(workDir, path.relative(workDir, receipt));
@@ -84,15 +98,15 @@ export function parseArgs(argv) {
   );
   return {
     manifestPath: absolute('--manifest'),
-    expectedSourceRevision: values.get('--expected-source-revision'),
-    expectedVersion: values.get('--expected-version'),
+    expectedSourceRevision: requiredValue('--expected-source-revision'),
+    expectedVersion: requiredValue('--expected-version'),
     workDir,
     receipt,
     storeDir: absolute('--store-dir'),
     browserExecutable: absolute('--browser-executable'),
-    owner: values.get('--owner'),
-    ownerPid: Number(values.get('--owner-pid')),
-    ...(continueFrom
+    owner: requiredValue('--owner'),
+    ownerPid: Number(requiredValue('--owner-pid')),
+    ...(continueFrom !== undefined
       ? {
           continueFrom,
           priorReceipt: absolute('--prior-receipt'),
@@ -101,6 +115,10 @@ export function parseArgs(argv) {
   };
 }
 
+/**
+ * @typedef {ReturnType<typeof import('../../ultramodern-publish/lib/source-create-proof/release-manifest.mjs').readReleaseManifest>} Release
+ * @param {{fixtureRoot:string, consumer:string, release?:{source:{commit:string},release:{version:string},manifestSha256:string,cohortDigest:string}, priorReceipt?:string|undefined}} options
+ */
 export function materializeFixtureSources({
   fixtureRoot,
   consumer,
@@ -112,12 +130,13 @@ export function materializeFixtureSources({
   );
   let sourceRoot = fixtureRoot;
   let reusedFixture;
-  if (priorReceipt) {
+  if (priorReceipt !== undefined) {
+    assert(release !== undefined);
     const priorRoot = path.dirname(priorReceipt);
     const receiptEvidence = fileEvidence(priorReceipt, priorRoot);
     const bytes = fs.readFileSync(priorReceipt);
     assert.equal(sha256(bytes), receiptEvidence.sha256);
-    const previous = JSON.parse(bytes);
+    const previous = JSON.parse(bytes.toString('utf8'));
     assert.equal(
       previous.schema,
       'bleedingdev.ultramodern.react-rsc-workerd-proof',
@@ -177,13 +196,19 @@ export function materializeFixtureSources({
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.writeFileSync(destination, bytes, { flag: 'wx' });
   }
-  return { fixture, ...(reusedFixture ? { reusedFixture } : {}) };
+  return { fixture, ...(reusedFixture !== undefined ? { reusedFixture } : {}) };
 }
 
+/**
+ * @typedef {Record<string,string>} Pins
+ * @param {{artifactRoot:string, packages:Release['packages'], sidecars:Release['sidecars'], tools:{pnpm:string}, release:{version:string}}} release
+ * @param {{name:string, packageManager?:string, version?:string, dependencies:Pins,devDependencies:Pins,optionalDependencies?:Pins}} template
+ */
 export function releaseConsumerInputs(release, template) {
   const packages = new Map(
     release.packages.map(item => [item.sourceName, item]),
   );
+  /** @param {string} name */
   const packed = name => {
     const item = packages.get(name);
     assert(item, `Required package absent from final cohort: ${name}`);
@@ -194,22 +219,28 @@ export function releaseConsumerInputs(release, template) {
     assert.equal(inspection.packageJson.version, item.version);
     return { ...item, packageJson: inspection.packageJson };
   };
+  /** @param {unknown} value
+   * @param {string} label */
   const exact = (value, label) => {
     assert(
-      /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/u.test(value),
+      typeof value === 'string' &&
+        /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/u.test(value),
       `${label} must be an authenticated exact version`,
     );
     return value;
   };
+  /** @param {unknown} value
+   * @param {string} label */
   const reactPin = (value, label) => {
     const match =
       typeof value === 'string'
         ? /^\^?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/u.exec(value)
         : null;
     assert(
-      match && match[0] === value,
+      match !== null && match[0] === value,
       `${label} must be an authenticated exact or single-caret numeric version`,
     );
+    assert(match[1] !== undefined);
     return match[1];
   };
   const manifest = structuredClone(template);
@@ -217,11 +248,11 @@ export function releaseConsumerInputs(release, template) {
   manifest.version = release.release.version;
   manifest.devDependencies['@modern-js/ultramodern-create'] = 'cohort';
   manifest.devDependencies['@modern-js/app-tools-extensions'] = 'cohort';
-  for (const block of ['dependencies', 'devDependencies']) {
-    for (const name of Object.keys(manifest[block] ?? {})) {
+  for (const block of [manifest.dependencies, manifest.devDependencies]) {
+    for (const name of Object.keys(block ?? {})) {
       if (!name.startsWith('@modern-js/')) continue;
       const item = packed(name);
-      manifest[block][name] = `npm:${item.targetName}@${item.version}`;
+      block[name] = `npm:${item.targetName}@${item.version}`;
     }
   }
   const create = packed('@modern-js/ultramodern-create');
@@ -229,10 +260,14 @@ export function releaseConsumerInputs(release, template) {
   const tanstack = packed('@modern-js/plugin-tanstack');
   const runtime = packed('@modern-js/runtime');
   const render = packed('@modern-js/render');
+  /** @type {Pins} */
   const exactPackages = {};
-  const reactVersion = reactPin(create.packageJson.dependencies.react, 'react');
+  const reactVersion = reactPin(
+    create.packageJson.dependencies?.['react'],
+    'react',
+  );
   const reactDomVersion = reactPin(
-    create.packageJson.dependencies['react-dom'],
+    create.packageJson.dependencies?.['react-dom'],
     'react-dom',
   );
   assert.equal(
@@ -245,20 +280,20 @@ export function releaseConsumerInputs(release, template) {
     exactPackages[name] = reactVersion;
   }
   const rsc = exact(
-    builder.packageJson.peerDependencies['react-server-dom-rspack'],
+    builder.packageJson.peerDependencies?.['react-server-dom-rspack'],
     'RSC runtime',
   );
   assert.equal(
-    render.packageJson.peerDependencies['react-server-dom-rspack'],
+    render.packageJson.peerDependencies?.['react-server-dom-rspack'],
     rsc,
   );
   assert.equal(
-    tanstack.packageJson.peerDependencies['react-server-dom-rspack'],
+    tanstack.packageJson.peerDependencies?.['react-server-dom-rspack'],
     rsc,
   );
   manifest.dependencies['react-server-dom-rspack'] = rsc;
   manifest.devDependencies['rsbuild-plugin-rsc'] = exact(
-    builder.packageJson.peerDependencies['rsbuild-plugin-rsc'],
+    builder.packageJson.peerDependencies?.['rsbuild-plugin-rsc'],
     'RSC compiler',
   );
   exactPackages['react-server-dom-rspack'] = rsc;
@@ -266,15 +301,18 @@ export function releaseConsumerInputs(release, template) {
     manifest.devDependencies['rsbuild-plugin-rsc'];
   for (const [name, version] of Object.entries({
     '@tanstack/react-router':
-      tanstack.packageJson.dependencies['@tanstack/react-router'],
+      tanstack.packageJson.dependencies?.['@tanstack/react-router'],
     '@tanstack/router-core':
-      tanstack.packageJson.dependencies['@tanstack/router-core'],
-    'react-router': runtime.packageJson.dependencies['react-router'],
+      tanstack.packageJson.dependencies?.['@tanstack/router-core'],
+    'react-router': runtime.packageJson.dependencies?.['react-router'],
   })) {
-    manifest.dependencies[name] = exact(version, name);
-    exactPackages[name] = version;
+    const pin = exact(version, name);
+    manifest.dependencies[name] = pin;
+    exactPackages[name] = pin;
   }
+  /** @type {Pins} */
   const overrides = {};
+  /** @type {{name:string,dependencies?:Pins,optionalDependencies?:Pins}[]} */
   const consumerManifests = [manifest];
   for (const item of release.packages) {
     consumerManifests.push(
@@ -285,32 +323,35 @@ export function releaseConsumerInputs(release, template) {
     overrides[item.sourceName] = `npm:${item.targetName}@${item.version}`;
     overrides[item.targetName] = item.version;
   }
-  if (release.sidecars) {
+  if (release.sidecars != null) {
     const sidecars = verifySidecarArtifacts(release.artifactRoot, {
       manifestPath: path.basename(release.sidecars.manifestPath),
       sha256: sha256(release.sidecars.manifestBytes),
     });
+    assert(sidecars !== null);
     for (const item of sidecars.packages) {
       overrides[item.name] = item.version;
       consumerManifests.push(item.packageJson);
     }
     const byName = new Map(sidecars.packages.map(item => [item.name, item]));
+    /** @type {typeof byName} */
     const sidecarAliases = new Map();
     const exactDeclarations = [];
     for (const parent of consumerManifests) {
-      for (const block of ['dependencies', 'optionalDependencies']) {
-        for (const [name, specifier] of Object.entries(parent[block] ?? {})) {
+      for (const block of [parent.dependencies, parent.optionalDependencies]) {
+        for (const [name, specifier] of Object.entries(block ?? {})) {
           const target =
             typeof specifier === 'string'
               ? /^npm:(@[^/]+\/[^@]+|[^@]+)@.+$/u.exec(specifier)?.[1]
               : undefined;
           if (
-            !target &&
+            target === undefined &&
             /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/u.test(specifier)
           )
             exactDeclarations.push({ owner: parent.name, name, specifier });
+          if (target === undefined) continue;
           const sidecar = byName.get(target);
-          if (!sidecar) continue;
+          if (sidecar === undefined) continue;
           assert.equal(
             specifier,
             `npm:${sidecar.name}@${sidecar.version}`,
@@ -331,7 +372,8 @@ export function releaseConsumerInputs(release, template) {
     // Generated workspaces carry no such override, so neither does the proof.
     for (const { name, specifier } of exactDeclarations) {
       const sidecar = sidecarAliases.get(name);
-      if (sidecar && sidecar.version !== specifier) delete overrides[name];
+      if (sidecar !== undefined && sidecar.version !== specifier)
+        delete overrides[name];
     }
   }
   const inspection = inspectNpmTarball(
@@ -362,6 +404,10 @@ export function releaseConsumerInputs(release, template) {
   };
 }
 
+/**
+ * @param {string} outputRoot
+ * @param {{name:string, main:string, compatibility_date:string, compatibility_flags:string[], assets:{binding:string,directory:string,run_worker_first?:boolean}}} wrangler
+ */
 export function workerOptions(outputRoot, wrangler) {
   assert(typeof wrangler.name === 'string' && wrangler.name.length > 0);
   assert(typeof wrangler.compatibility_date === 'string');

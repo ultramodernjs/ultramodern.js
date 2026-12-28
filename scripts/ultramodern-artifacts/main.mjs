@@ -10,22 +10,25 @@ import {
 } from './reconstruct.mjs';
 import { publishArtifactRelease, verifyPayloads } from './release.mjs';
 
+/**
+ * @param {{protocol:import('./transport.mjs').Protocol, env?:NodeJS.ProcessEnv}} options
+ */
 export function currentProducer({ protocol, env = process.env }) {
   const policy = artifactPolicy(protocol);
   const { repository, repositoryId, workflow, validateProducer } = protocol;
-  assert.equal(env.GITHUB_REPOSITORY, repository);
-  assert.equal(Number(env.GITHUB_REPOSITORY_ID), repositoryId);
-  assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch');
-  assert.equal(env.GITHUB_REF, 'refs/heads/main-ultramodern');
-  assert.equal(env.GITHUB_ACTOR, 'BleedingDev');
-  assert.equal(env.GITHUB_TRIGGERING_ACTOR, 'BleedingDev');
+  assert.equal(env['GITHUB_REPOSITORY'], repository);
+  assert.equal(Number(env['GITHUB_REPOSITORY_ID']), repositoryId);
+  assert.equal(env['GITHUB_EVENT_NAME'], 'workflow_dispatch');
+  assert.equal(env['GITHUB_REF'], 'refs/heads/main-ultramodern');
+  assert.equal(env['GITHUB_ACTOR'], 'BleedingDev');
+  assert.equal(env['GITHUB_TRIGGERING_ACTOR'], 'BleedingDev');
   assert.equal(
-    env.GITHUB_WORKFLOW_REF,
+    env['GITHUB_WORKFLOW_REF'],
     `${repository}/${workflow}@refs/heads/main-ultramodern`,
   );
-  const source = env.GITHUB_SHA;
-  const runId = Number(env.GITHUB_RUN_ID);
-  const runAttempt = Number(env.GITHUB_RUN_ATTEMPT);
+  const source = env['GITHUB_SHA'];
+  const runId = Number(env['GITHUB_RUN_ID']);
+  const runAttempt = Number(env['GITHUB_RUN_ATTEMPT']);
   return validateProducer({
     repository,
     repositoryId,
@@ -36,6 +39,9 @@ export function currentProducer({ protocol, env = process.env }) {
     tag: `${policy.tagPrefix}-${source}-${runId}-${runAttempt}`,
   });
 }
+/**
+ * @param {string} directory
+ */
 function payloadsAt(directory) {
   return new Map(
     fs.readdirSync(directory).map(filename => {
@@ -47,10 +53,17 @@ function payloadsAt(directory) {
     }),
   );
 }
+/**
+ * @param {import('./transport.mjs').Transfer & {protocol:import('./transport.mjs').Protocol, token?:string|undefined}} options
+ * @returns {import('./release.mjs').Writer}
+ */
 export function writerApi({ protocol, token, fetchArtifact = fetch }) {
   artifactPolicy(protocol);
   const { repository, repositoryId } = protocol;
-  assert(token, 'Release job token required');
+  assert(
+    typeof token === 'string' && token.length > 0,
+    'Release job token required',
+  );
   return async (
     method,
     route,
@@ -62,6 +75,11 @@ export function writerApi({ protocol, token, fetchArtifact = fetch }) {
         route === `/repositories/${repositoryId}`,
     );
     const upload = method === 'UPLOAD';
+    let payload;
+    if (upload) {
+      assert(Buffer.isBuffer(body), 'Upload requires archive bytes');
+      payload = new Uint8Array(body);
+    } else payload = JSON.stringify(body);
     const response = await fetchArtifact(
       `https://${upload ? 'uploads' : 'api'}.github.com${route}`,
       {
@@ -72,7 +90,7 @@ export function writerApi({ protocol, token, fetchArtifact = fetch }) {
             ? 'application/octet-stream'
             : 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28',
-          ...(body
+          ...(body !== undefined
             ? {
                 'Content-Type': upload
                   ? 'application/octet-stream'
@@ -80,7 +98,7 @@ export function writerApi({ protocol, token, fetchArtifact = fetch }) {
               }
             : {}),
         },
-        body: body ? (upload ? body : JSON.stringify(body)) : undefined,
+        body: payload,
         signal: AbortSignal.timeout(120000),
       },
     );
@@ -108,6 +126,9 @@ export function writerApi({ protocol, token, fetchArtifact = fetch }) {
     return bytes ? Buffer.from(await response.arrayBuffer()) : response.json();
   };
 }
+/**
+ * @param {{protocol:import('./transport.mjs').Protocol,recipeFactory:()=>import('./reconstruct.mjs').Recipe,argv?:string[],env?:NodeJS.ProcessEnv,reconstructArtifacts?:(options:{recipe:import('./reconstruct.mjs').Recipe, producer:import('./transport.mjs').Producer, directory:string})=>Promise<unknown>}} options
+ */
 export async function runArtifactCommand({
   protocol,
   recipeFactory,
@@ -120,7 +141,10 @@ export async function runArtifactCommand({
   const { manifestFilename, validateManifest, descriptorFor } = protocol;
   let [command, directory] = argv;
   assert(
-    ['produce', 'qualify', 'publish'].includes(command) && directory,
+    command !== undefined &&
+      ['produce', 'qualify', 'publish'].includes(command) &&
+      directory !== undefined &&
+      directory.length > 0,
     'Use produce|qualify|publish <owned-directory>',
   );
   directory = path.resolve(directory);
@@ -131,14 +155,14 @@ export async function runArtifactCommand({
     // Owning source build must prove its complete npm-layout patch before packing.
     const evidence = await recipe.qualifySource({
       producer,
-      workDirectory: env.RUNNER_TEMP,
+      workDirectory: env['RUNNER_TEMP'],
     });
     await verifySourceQualification({ protocol, recipe, evidence });
     await reconstructArtifacts({ recipe, producer, directory });
     return;
   }
   const manifest = validateManifest(
-    JSON.parse(fs.readFileSync(path.join(directory, manifestFilename))),
+    JSON.parse(fs.readFileSync(path.join(directory, manifestFilename), 'utf8')),
   );
   assert.deepEqual(
     manifest.producer,
@@ -156,9 +180,9 @@ export async function runArtifactCommand({
       assert.deepEqual(item.upstream, manifest.packages[name].upstream);
       assert.equal(item.patchSha256, manifest.packages[name].patchSha256);
     }
-    assert(env.RUNNER_TEMP, 'Qualification needs an owned runner workspace');
+    assert(env['RUNNER_TEMP'], 'Qualification needs an owned runner workspace');
     const verification = fs.mkdtempSync(
-      path.join(env.RUNNER_TEMP, policy.reconstructionPrefix),
+      path.join(env['RUNNER_TEMP'], policy.reconstructionPrefix),
     );
     try {
       const rebuilt = path.join(verification, 'archives');
@@ -181,13 +205,13 @@ export async function runArtifactCommand({
       producer,
       directory,
       manifest,
-      workDirectory: env.RUNNER_TEMP,
+      workDirectory: env['RUNNER_TEMP'],
     });
   } else
     await publishArtifactRelease({
       protocol,
       descriptor,
       payloads,
-      api: writerApi({ protocol, token: env.GH_TOKEN }),
+      api: writerApi({ protocol, token: env['GH_TOKEN'] }),
     });
 }

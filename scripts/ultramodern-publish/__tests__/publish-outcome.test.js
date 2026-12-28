@@ -17,6 +17,7 @@ const {
   supportArtifactsDescriptor,
 } = require('../../ultramodern-production-readiness/__tests__/support/tractor-acceptance-run.js');
 
+/** @param {string | Buffer} value */
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const repoRoot = path.resolve(__dirname, '../../..');
 const source = {
@@ -42,11 +43,10 @@ async function outcomeApi() {
 // createPublishOutcome: release artifacts, a source-mode and a published-mode
 // acceptance receipt, and the report a passing Tractor downstream acceptance
 // run produces for that exact release.
-async function createEvidenceFixture({
-  compilerVersion,
-  receiptsOnly = false,
-} = {}) {
+/** @param {string} [compilerVersion] */
+async function createReceiptFixture(compilerVersion) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-outcome-'));
+  /** @param {...string} parts */
   const at = (...parts) => path.join(root, ...parts);
   const releaseDir = at('release');
   const manifestPath = path.join(releaseDir, 'manifest.json');
@@ -59,7 +59,6 @@ async function createEvidenceFixture({
   const publishedOperationalEvidencePath = at(
     'published-acceptance-receipt.operational-independence.json',
   );
-  const tractorReportPath = at('tractor-downstream-acceptance.json');
   const [releaseArtifactsApi, releaseManifestApi, receiptApi, constants] =
     await Promise.all([
       import('../prepare-bleedingdev-packages.mjs'),
@@ -84,7 +83,7 @@ async function createEvidenceFixture({
         '@effect/tsgo': '0.69.0',
         '@modern-js/i18n-utils': `npm:${i18nTarget}@${release.version}`,
         '@module-federation/runtime': '2.8.0',
-        ...(compilerVersion ? { tsrs: compilerVersion } : {}),
+        ...(compilerVersion !== undefined ? { tsrs: compilerVersion } : {}),
         typescript: '7.1.2',
       },
       exports: exportsMap,
@@ -107,6 +106,7 @@ async function createEvidenceFixture({
       definition.targetName.replaceAll('/', '__'),
     );
     fs.mkdirSync(packageDir, { recursive: true });
+    /** @param {string} relativePath @param {string} contents */
     const write = (relativePath, contents) => {
       const filePath = path.join(packageDir, relativePath);
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -159,6 +159,7 @@ async function createEvidenceFixture({
   const cohort = acceptanceRelease.packages
     .map(item => `${item.targetName}@${item.version}`)
     .sort();
+  /** @param {"source" | "published"} mode @param {string} targetPath @param {string} evidencePath */
   const createReceipt = async (mode, targetPath, evidencePath) => {
     const env = createAcceptanceWorkspaceEnv(
       {},
@@ -221,7 +222,7 @@ async function createEvidenceFixture({
     publishedOperationalEvidencePath,
   );
 
-  const fixture = {
+  return {
     acceptanceRelease,
     cohortDigestPath: path.join(releaseDir, 'cohort.sha256'),
     manifestDigestPath: path.join(releaseDir, 'manifest.json.sha256'),
@@ -233,11 +234,22 @@ async function createEvidenceFixture({
     receiptPath,
     root,
   };
-  if (receiptsOnly) return fixture;
+}
+
+async function createEvidenceFixture() {
+  const fixture = await createReceiptFixture();
+  const { root, manifestPath } = fixture;
+  const tractorReportPath = path.join(
+    root,
+    'tractor-downstream-acceptance.json',
+  );
   const { baselineRevision: tractorBaselineRevision } =
-    await runTractorAcceptanceFixture({ manifestPath, root: at('published') });
+    await runTractorAcceptanceFixture({
+      manifestPath,
+      root: path.join(root, 'published'),
+    });
   fs.renameSync(
-    at('published', 'tractor-downstream-acceptance.json'),
+    path.join(root, 'published', 'tractor-downstream-acceptance.json'),
     tractorReportPath,
   );
   return {
@@ -248,6 +260,7 @@ async function createEvidenceFixture({
   };
 }
 
+/** @param {boolean} dryRun */
 function createOptions(fixture, dryRun) {
   const options = {
     ...fixture,
@@ -330,6 +343,7 @@ test('a live outcome keeps the publication identity and names its separate accep
     /Published acceptance execution/,
   );
   assert.equal(outcome.dryRun, false);
+  assert.ok(outcome.evidence.publishedAcceptance);
   assert.equal(
     outcome.evidence.publishedAcceptance.receiptPath,
     'published-acceptance-receipt.json',
@@ -368,7 +382,7 @@ test('a live outcome keeps the publication identity and names its separate accep
 
 test('a dry run records only prepublication evidence under its own attempt', async t => {
   const api = await outcomeApi();
-  const fixture = await createEvidenceFixture({ receiptsOnly: true });
+  const fixture = await createReceiptFixture();
   t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
   const options = createOptions(fixture, true);
   const dry = api.createPublishOutcome(options);
@@ -441,7 +455,11 @@ test('publish outcome accepts a different closure only with full published runti
   ];
   const closureSha256 = digest(JSON.stringify(closureIdentities));
   published.binding.supplyChain.closureSha256 = closureSha256;
-  const result = id => published.results.find(item => item.id === id);
+  /** @param {string} id */
+  const result = id =>
+    published.results.find(
+      /** @param {{id: string}} item */ item => item.id === id,
+    );
   result('dependency-closure-audit').details.closureIdentities =
     closureIdentities;
   fs.writeFileSync(
@@ -449,6 +467,7 @@ test('publish outcome accepts a different closure only with full published runti
     `${JSON.stringify(published)}\n`,
   );
   const outcome = api.createPublishOutcome(createOptions(fixture, false));
+  assert.ok(outcome.evidence.publishedAcceptance);
   assert.equal(
     outcome.evidence.publishedAcceptance.closureSha256,
     closureSha256,
@@ -462,7 +481,9 @@ test('publish outcome accepts a different closure only with full published runti
     'published-acceptance-receipt.operational-independence.json',
   );
 
-  published.results = published.results.filter(item => item.id !== 'build');
+  published.results = published.results.filter(
+    /** @param {{id: string}} item */ item => item.id !== 'build',
+  );
   fs.writeFileSync(
     fixture.publishedReceiptPath,
     `${JSON.stringify(published)}\n`,
@@ -475,18 +496,22 @@ test('publish outcome accepts a different closure only with full published runti
 
 test('publish outcome rejects tampered receipt, operational evidence, and Tractor proof', async () => {
   const api = await outcomeApi();
+  /** @param {string} filePath @param {(value: {result?: string, binding?: {artifacts: {packages: {targetName: string, integrity: string}[]}, create: {targetName: string}}}) => void} mutate */
   const rewrite = (filePath, mutate) => {
     const value = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     mutate(value);
     fs.writeFileSync(filePath, `${JSON.stringify(value)}\n`);
   };
+  /** @type {{label: string, mutate: (fixture: Awaited<ReturnType<typeof createEvidenceFixture>>) => void | Promise<void>, pattern: RegExp}[]} */
   const cases = [
     {
       label: 'forged tarball integrity in the receipt binding',
       mutate: fixture =>
         rewrite(fixture.receiptPath, receipt => {
-          const forged = receipt.binding.artifacts.packages.find(
-            item => item.targetName !== receipt.binding.create.targetName,
+          const { binding } = receipt;
+          assert.ok(binding);
+          const forged = binding.artifacts.packages.find(
+            item => item.targetName !== binding.create.targetName,
           );
           assert.ok(forged);
           forged.integrity = 'sha512-Zm9yZ2Vk';
@@ -539,12 +564,13 @@ test('publish outcome rejects tampered receipt, operational evidence, and Tracto
 });
 
 test('Tractor producer refuses to pass a report the recorder would reject', async t => {
-  const fixture = await createEvidenceFixture({ receiptsOnly: true });
+  const fixture = await createReceiptFixture();
   t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
   const root = path.join(fixture.root, 'drifted');
   const nodeSsr = nodeSsrEvidence();
   for (const result of nodeSsr.results) {
     result.httpAssertions = result.httpAssertions.filter(
+      /** @param {{type: string}} assertion */
       assertion => assertion.type !== 'mf-manifest',
     );
     result.httpAssertionTypes = result.httpAssertionTypes.filter(
@@ -560,14 +586,17 @@ test('Tractor producer refuses to pass a report the recorder would reject', asyn
     /missing executed Node server-rendered SSR evidence/u,
   );
   const report = JSON.parse(
-    fs.readFileSync(path.join(root, 'tractor-downstream-acceptance.json')),
+    fs.readFileSync(
+      path.join(root, 'tractor-downstream-acceptance.json'),
+      'utf8',
+    ),
   );
   assert.equal(report.status, 'failed');
 });
 
 test('publish outcome refuses evidence bound to another release or digest', async t => {
   const api = await outcomeApi();
-  const fixture = await createEvidenceFixture({ receiptsOnly: true });
+  const fixture = await createReceiptFixture();
   t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
   const options = createOptions(fixture, true);
   assert.throws(
@@ -599,11 +628,13 @@ test('Tractor evidence binder refuses a rehearsal report and binds the published
       '.modern/production-readiness/tractor-downstream-acceptance.json',
     );
     fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+    /** @param {string} mode */
     const write = mode =>
       fs.writeFileSync(
         reportPath,
         `${JSON.stringify({ mode, tractor: { baselineRevision: tractorRef } })}\n`,
       );
+    /** @param {string} outputPath */
     const bind = outputPath =>
       spawnSync(
         process.execPath,
@@ -652,7 +683,7 @@ test('Tractor evidence binder refuses a rehearsal report and binds the published
 
 test('workflow identity commands bind immutable bytes and distinct producer/publication attempts', async () => {
   const { runWorkflowCommand } = await import('../workflow.mjs');
-  const fixture = await createEvidenceFixture({ receiptsOnly: true });
+  const fixture = await createReceiptFixture();
   const env = {
     BLEEDINGDEV_RELEASE_DIR: path.dirname(fixture.manifestPath),
     BLEEDINGDEV_RELEASE_MANIFEST: fixture.manifestPath,
@@ -672,7 +703,7 @@ test('workflow identity commands bind immutable bytes and distinct producer/publ
   try {
     await runWorkflowCommand(['create-published-identity'], env);
     const identity = JSON.parse(
-      fs.readFileSync(env.BLEEDINGDEV_RELEASE_IDENTITY),
+      fs.readFileSync(env.BLEEDINGDEV_RELEASE_IDENTITY, 'utf8'),
     );
     // accept-published-release.mjs authenticates this identity against the
     // original run; its own tests cover relabeling.
@@ -699,10 +730,7 @@ test('workflow identity commands bind immutable bytes and distinct producer/publ
 });
 
 test('packed compiler trust flows from workspace environment through receipt and standalone verification', async t => {
-  const fixture = await createEvidenceFixture({
-    compilerVersion: '7.1.0-rc.3',
-    receiptsOnly: true,
-  });
+  const fixture = await createReceiptFixture('7.1.0-rc.3');
   t.after(() => fs.rmSync(fixture.root, { force: true, recursive: true }));
   const { assertAcceptanceReceipt } = await import(
     '../../ultramodern-production-readiness/published-create-proof/acceptance-receipt.mjs'
@@ -726,11 +754,12 @@ test('packed compiler trust flows from workspace environment through receipt and
       ],
       { encoding: 'utf8' },
     );
-  for (const [mode, receiptPath] of [
-    ['source', fixture.receiptPath],
-    ['published', fixture.publishedReceiptPath],
-  ]) {
+  for (const [mode, receiptPath] of Object.entries({
+    source: fixture.receiptPath,
+    published: fixture.publishedReceiptPath,
+  })) {
     const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    /** @param {unknown} value */
     const validate = value =>
       assertAcceptanceReceipt(value, {
         release: fixture.acceptanceRelease,
@@ -738,6 +767,7 @@ test('packed compiler trust flows from workspace environment through receipt and
         expectedMode: mode,
       });
     validate(receipt);
+    /** @type {string[]} */
     const selectors = receipt.registry.sourceCandidateTrustPolicyExclude;
     assert.equal(selectors.includes(compiler), mode === 'source');
     for (const exclusions of [
@@ -766,7 +796,10 @@ test('packed compiler trust flows from workspace environment through receipt and
         /trust exclusions/u,
       );
       const staleRelease = structuredClone(fixture.acceptanceRelease);
-      staleRelease.createPackage.packageJson.dependencies.tsrs = '0.19.0';
+      const { dependencies } = staleRelease.createPackage.packageJson;
+      assert.ok(dependencies);
+      assert.equal(dependencies['tsrs'], '7.1.0-rc.3');
+      dependencies['tsrs'] = '0.19.0';
       assert.throws(
         () => assertAcceptanceReceipt(receipt, { release: staleRelease }),
         /trust exclusions/u,

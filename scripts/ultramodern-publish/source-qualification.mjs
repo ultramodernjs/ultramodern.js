@@ -45,6 +45,13 @@ const commitPattern = /^[0-9a-f]{40}$/u;
 const runIdPattern = /^[1-9][0-9]*$/u;
 const digestPattern = /^[0-9a-f]{64}$/u;
 
+/**
+ * @typedef {{repository: string, runAttempt: string, runId: string}} QualificationRun
+ * @typedef {{mode: 'in-run', runId: string, runAttempt: string} | (ReusedIntegration & {mode: 'reused', repository: string, workflow: string})} IntegrationEvidence
+ * @typedef {{runId: string, runAttempt: string, testedCommit: string, tree: string, url: string, lockfileSha256: string}} ReusedIntegration
+ */
+
+/** @param {unknown} value @param {RegExp} pattern @param {string} label */
 function assertPattern(value, pattern, label) {
   if (typeof value !== 'string' || !pattern.test(value)) {
     throw new Error(`${label} is not a valid ${label.toLowerCase()}`);
@@ -52,14 +59,17 @@ function assertPattern(value, pattern, label) {
   return value;
 }
 
+/** @param {QualificationRun} run */
 function runIdentityOf({ repository, runAttempt, runId }) {
   return `github:${repository}:run:${runId}:attempt:${runAttempt}`;
 }
 
+/** @param {Pick<QualificationRun, 'repository' | 'runId'>} run */
 function runUrlOf({ repository, runId }) {
   return `https://github.com/${repository}/actions/runs/${runId}`;
 }
 
+/** @param {unknown} value @param {string[]} keys @returns {value is Record<string, unknown>} */
 const sameKeys = (value, keys) =>
   value !== null &&
   typeof value === 'object' &&
@@ -82,6 +92,7 @@ const reusedKeys = [
 
 // Either this run's own integration job, or a reused pull request run whose
 // tested tree equals the tree of the qualified commit.
+/** @param {unknown} integration @param {QualificationRun & {sourceTree?: string | undefined}} expected @returns {IntegrationEvidence} */
 export function assertIntegrationEvidence(
   integration,
   { repository, runAttempt, runId, sourceTree },
@@ -91,36 +102,65 @@ export function assertIntegrationEvidence(
       'Source qualification receipt does not record valid integration evidence',
     );
   };
-  if (sameKeys(integration, inRunKeys) && integration.mode === 'in-run') {
-    if (integration.runId !== runId || integration.runAttempt !== runAttempt) {
-      invalid();
+  if (sameKeys(integration, inRunKeys) && integration['mode'] === 'in-run') {
+    if (
+      integration['runId'] !== runId ||
+      integration['runAttempt'] !== runAttempt
+    ) {
+      return invalid();
     }
-    return integration;
+    return { mode: integration['mode'], runId, runAttempt };
   }
-  if (!sameKeys(integration, reusedKeys) || integration.mode !== 'reused') {
-    invalid();
+  if (!sameKeys(integration, reusedKeys) || integration['mode'] !== 'reused') {
+    return invalid();
   }
+  let evidence;
   try {
-    assertPattern(integration.runId, runIdPattern, 'Run id');
-    assertPattern(integration.runAttempt, runIdPattern, 'Run attempt');
-    assertPattern(integration.testedCommit, commitPattern, 'Source commit');
-    assertPattern(integration.tree, commitPattern, 'Source tree');
-    assertPattern(integration.lockfileSha256, digestPattern, 'Digest');
+    const runId = assertPattern(integration['runId'], runIdPattern, 'Run id');
+    const runAttempt = assertPattern(
+      integration['runAttempt'],
+      runIdPattern,
+      'Run attempt',
+    );
+    const testedCommit = assertPattern(
+      integration['testedCommit'],
+      commitPattern,
+      'Source commit',
+    );
+    const tree = assertPattern(
+      integration['tree'],
+      commitPattern,
+      'Source tree',
+    );
+    const lockfileSha256 = assertPattern(
+      integration['lockfileSha256'],
+      digestPattern,
+      'Digest',
+    );
+    evidence = { runId, runAttempt, testedCommit, tree, lockfileSha256 };
   } catch {
-    invalid();
+    return invalid();
   }
+  const url = runUrlOf({ repository, runId: evidence.runId });
   if (
-    integration.repository !== repository ||
-    integration.workflow !== integrationWorkflowPath ||
-    integration.runId === runId ||
-    integration.url !== runUrlOf({ repository, runId: integration.runId }) ||
-    (sourceTree !== undefined && integration.tree !== sourceTree)
+    integration['repository'] !== repository ||
+    integration['workflow'] !== integrationWorkflowPath ||
+    integration['runId'] === runId ||
+    integration['url'] !== url ||
+    (sourceTree !== undefined && integration['tree'] !== sourceTree)
   ) {
-    invalid();
+    return invalid();
   }
-  return integration;
+  return {
+    mode: integration['mode'],
+    repository,
+    workflow: integrationWorkflowPath,
+    ...evidence,
+    url,
+  };
 }
 
+/** @param {QualificationRun & {decision: string, sourceTree?: string | undefined, reused?: ReusedIntegration | undefined}} options */
 function integrationEvidenceOf({
   decision,
   repository,
@@ -159,6 +199,7 @@ function integrationEvidenceOf({
   );
 }
 
+/** @param {ReturnType<typeof assertIntegrationEvidence>} integration */
 export function integrationEvidenceSummary(integration) {
   if (integration.mode === 'in-run') {
     return `Integration ran in this publish (run ${integration.runId} attempt ${integration.runAttempt}).`;
@@ -166,6 +207,7 @@ export function integrationEvidenceSummary(integration) {
   return `Integration reused from [run ${integration.runId}](${integration.url}) attempt ${integration.runAttempt}, tested commit \`${integration.testedCommit}\`, tree \`${integration.tree}\` = this commit's tree, lockfile sha256 \`${integration.lockfileSha256}\`.`;
 }
 
+/** @param {QualificationRun & {commit: string, integrationDecision: string, outPath: string, reusedIntegration?: ReusedIntegration | undefined, sourceTree?: string | undefined}} options */
 export function createSourceQualification({
   commit,
   integrationDecision,
@@ -207,6 +249,7 @@ export function createSourceQualification({
 // `runAttempt` wrote. `expectedCommit` additionally binds it to the exact
 // source commit of the bundle being recovered, so an ancestral bundle whose own
 // commit was never qualified cannot be promoted.
+/** @param {QualificationRun & {expectedCommit?: string | null, receiptPath: string}} options */
 export function verifySourceQualification({
   expectedCommit = null,
   receiptPath,
@@ -214,9 +257,8 @@ export function verifySourceQualification({
   runAttempt,
   runId,
 }) {
+  /** @type {unknown} */
   const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
-  const isPlainObject = value =>
-    value !== null && typeof value === 'object' && !Array.isArray(value);
   const expectedKeys = [
     'integration',
     'runAttempt',
@@ -227,23 +269,19 @@ export function verifySourceQualification({
     'source',
   ].sort();
   if (
-    !isPlainObject(receipt) ||
-    JSON.stringify(Object.keys(receipt).sort()) !==
-      JSON.stringify(expectedKeys) ||
-    !isPlainObject(receipt.source) ||
-    JSON.stringify(Object.keys(receipt.source).sort()) !==
-      JSON.stringify(['commit', 'repository'])
+    !sameKeys(receipt, expectedKeys) ||
+    !sameKeys(receipt['source'], ['commit', 'repository'])
   ) {
     throw new Error(
       'Source qualification receipt does not match the strict receipt shape',
     );
   }
   if (
-    receipt.schema !== sourceQualificationSchema ||
-    receipt.schemaVersion !== sourceQualificationSchemaVersion
+    receipt['schema'] !== sourceQualificationSchema ||
+    receipt['schemaVersion'] !== sourceQualificationSchemaVersion
   ) {
     throw new Error(
-      `Unknown source qualification schema ${receipt.schema}@${receipt.schemaVersion}`,
+      `Unknown source qualification schema ${receipt['schema']}@${receipt['schemaVersion']}`,
     );
   }
   const expected = {
@@ -252,10 +290,10 @@ export function verifySourceQualification({
     runAttempt: assertPattern(runAttempt, runIdPattern, 'Run attempt'),
   };
   if (
-    receipt.source.repository !== expected.repository ||
-    receipt.runId !== expected.runId ||
-    receipt.runAttempt !== expected.runAttempt ||
-    receipt.runIdentity !==
+    receipt['source']['repository'] !== expected.repository ||
+    receipt['runId'] !== expected.runId ||
+    receipt['runAttempt'] !== expected.runAttempt ||
+    receipt['runIdentity'] !==
       runIdentityOf({
         repository: expected.repository,
         runAttempt: expected.runAttempt,
@@ -266,12 +304,12 @@ export function verifySourceQualification({
       'Source qualification receipt was not produced by the recovered run',
     );
   }
-  assertPattern(receipt.source.commit, commitPattern, 'Source commit');
-  assertIntegrationEvidence(receipt.integration, expected);
+  assertPattern(receipt['source']['commit'], commitPattern, 'Source commit');
+  assertIntegrationEvidence(receipt['integration'], expected);
   if (expectedCommit !== null) {
     if (
       assertPattern(expectedCommit, commitPattern, 'Source commit') !==
-      receipt.source.commit
+      receipt['source']['commit']
     ) {
       throw new Error(
         'Recovered release bundle was not qualified at its own source commit',
@@ -281,18 +319,22 @@ export function verifySourceQualification({
   return receipt;
 }
 
+/** @param {string[]} values @param {string} flag */
 function required(values, flag) {
   const index = values.indexOf(flag);
-  if (index === -1 || typeof values[index + 1] !== 'string') {
+  const value = values[index + 1];
+  if (index === -1 || typeof value !== 'string') {
     throw new Error(`Missing ${flag}`);
   }
-  return values[index + 1];
+  return value;
 }
 
+/** @param {string[]} values @param {string} flag */
 function optional(values, flag) {
   return values.includes(flag) ? required(values, flag) : null;
 }
 
+/** @param {string[]} argv */
 export function runSourceQualificationCli(argv) {
   const [command, ...values] = argv;
   if (command === 'create') {
@@ -318,9 +360,10 @@ export function runSourceQualificationCli(argv) {
       runId: required(values, '--run-id'),
       sourceTree: optional(values, '--source-tree') ?? undefined,
     });
-    if (process.env.GITHUB_STEP_SUMMARY) {
+    const summary = process.env['GITHUB_STEP_SUMMARY'];
+    if (summary !== undefined && summary !== '') {
       fs.appendFileSync(
-        process.env.GITHUB_STEP_SUMMARY,
+        summary,
         `## Source qualification\n\n${integrationEvidenceSummary(receipt.integration)}\n`,
       );
     }
@@ -340,7 +383,7 @@ export function runSourceQualificationCli(argv) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   runSourceQualificationCli(process.argv.slice(2));

@@ -13,33 +13,40 @@ import {
 import { supportAdmissionRun } from '../lib/support-release-admission.mjs';
 import { main } from '../run-release-acceptance.mjs';
 
+/** @param {string} name @param {string | undefined} value */
 function restoreEnvironment(name, value) {
   if (value === undefined) delete process.env[name];
   else process.env[name] = value;
 }
 
 test('support API reads use the supplied credential only on trusted GitHub routes', async () => {
-  const previous = process.env.GH_TOKEN;
-  const fallback = process.env.GITHUB_TOKEN;
+  const previous = process.env['GH_TOKEN'];
+  const fallback = process.env['GITHUB_TOKEN'];
+  /** @type {{url:string, authorization:string|null}[]} */
   const requests = [];
   try {
-    process.env.GH_TOKEN = 'synthetic-read-only-token';
-    process.env.GITHUB_TOKEN = 'synthetic-fallback-token';
+    process.env['GH_TOKEN'] = 'synthetic-read-only-token';
+    process.env['GITHUB_TOKEN'] = 'synthetic-fallback-token';
+    /** @type {{fetchArtifact: typeof fetch}} */
     const options = {
       fetchArtifact: async (url, init) => {
-        requests.push({ url, headers: init.headers });
+        assert(typeof url === 'string');
+        requests.push({
+          url,
+          authorization: new Headers(init?.headers).get('Authorization'),
+        });
         return Response.json({ id: supportProtocol.repositoryId });
       },
     };
     const route = `/repositories/${supportProtocol.repositoryId}`;
     await githubReader(options)(route);
-    delete process.env.GH_TOKEN;
+    delete process.env['GH_TOKEN'];
     await githubReader(options)(route);
     await githubReader({ ...options, token: 'synthetic-explicit-token' })(
       route,
     );
     assert.deepEqual(
-      requests.map(item => item.headers.Authorization),
+      requests.map(item => item.authorization),
       [
         'Bearer synthetic-read-only-token',
         'Bearer synthetic-fallback-token',
@@ -61,45 +68,49 @@ test('support API reads use the supplied credential only on trusted GitHub route
 });
 
 test('acceptance consumes its dedicated token before even parsing a command', async () => {
-  const previous = process.env.SUPPORT_ARTIFACT_GITHUB_TOKEN;
+  const previous = process.env['SUPPORT_ARTIFACT_GITHUB_TOKEN'];
   try {
-    process.env.SUPPORT_ARTIFACT_GITHUB_TOKEN = 'synthetic-coordinator-token';
+    process.env['SUPPORT_ARTIFACT_GITHUB_TOKEN'] =
+      'synthetic-coordinator-token';
     const environment = { ...process.env };
     await assert.rejects(
       main(['--not-an-option'], environment),
       /Unknown argument/u,
     );
-    assert.equal(environment.SUPPORT_ARTIFACT_GITHUB_TOKEN, undefined);
-    assert.equal(process.env.SUPPORT_ARTIFACT_GITHUB_TOKEN, undefined);
+    assert.equal(environment['SUPPORT_ARTIFACT_GITHUB_TOKEN'], undefined);
+    assert.equal(process.env['SUPPORT_ARTIFACT_GITHUB_TOKEN'], undefined);
   } finally {
     restoreEnvironment('SUPPORT_ARTIFACT_GITHUB_TOKEN', previous);
   }
 });
 
-test('only the read-only verifier child receives the coordinator credential', () => {
+test('only the read-only verifier child receives the coordinator credential', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'support-auth-env-'));
-  const original = childProcess.spawnSync;
-  const previous = process.env.GH_TOKEN;
+  const previous = process.env['GH_TOKEN'];
   let installed = false;
   let inspected = false;
   try {
-    delete process.env.GH_TOKEN;
-    childProcess.spawnSync = (command, args, options) => {
+    delete process.env['GH_TOKEN'];
+    /** @param {string} command @param {readonly string[]} args @param {import('node:child_process').SpawnSyncOptions} options */
+    function inspectChild(command, args, options) {
       assert(installed, 'Install must finish before admission');
       assert.equal(command, process.execPath);
-      assert(args[0].endsWith('verify-support-workspace.mjs'));
-      assert.equal(options.env.GH_TOKEN, 'synthetic-coordinator-token');
-      assert.equal(options.env.SUPPORT_ARTIFACT_GITHUB_TOKEN, undefined);
+      assert(args[0]?.endsWith('verify-support-workspace.mjs') === true);
+      assert(options.env !== undefined);
+      assert.equal(options.env['GH_TOKEN'], 'synthetic-coordinator-token');
+      assert.equal(options.env['SUPPORT_ARTIFACT_GITHUB_TOKEN'], undefined);
       assert.equal(options.cwd, root);
       inspected = true;
       return { status: 0 };
-    };
+    }
+    t.mock.method(childProcess, 'spawnSync', inspectChild);
     syncBuiltinESMExports();
     const run = supportAdmissionRun(
       (_command, _args, options) => {
-        assert.equal(options.env.GH_TOKEN, undefined);
-        assert.equal(options.env.SUPPORT_ARTIFACT_GITHUB_TOKEN, undefined);
-        assert.equal(process.env.GH_TOKEN, undefined);
+        assert(options !== undefined && options.env !== undefined);
+        assert.equal(options.env['GH_TOKEN'], undefined);
+        assert.equal(options.env['SUPPORT_ARTIFACT_GITHUB_TOKEN'], undefined);
+        assert.equal(process.env['GH_TOKEN'], undefined);
         installed = true;
         return { exitCode: 0 };
       },
@@ -110,10 +121,10 @@ test('only the read-only verifier child receives the coordinator credential', ()
       env: { TMPDIR: root },
     });
     assert(inspected);
-    assert.equal(process.env.GH_TOKEN, undefined);
+    assert.equal(process.env['GH_TOKEN'], undefined);
     assert.deepEqual(fs.readdirSync(root), [], 'Admission scratch must retire');
   } finally {
-    childProcess.spawnSync = original;
+    t.mock.restoreAll();
     syncBuiltinESMExports();
     restoreEnvironment('GH_TOKEN', previous);
     fs.rmSync(root, { recursive: true, force: true });
@@ -121,6 +132,7 @@ test('only the read-only verifier child receives the coordinator credential', ()
 });
 
 test('only the two ERP coordinator steps receive the dedicated read token', () => {
+  /** @type {[string, string][]} */
   const cases = [
     [
       '../../../.github/workflows/ultramodern-release-acceptance.yml',
@@ -159,6 +171,7 @@ test('only the two ERP coordinator steps receive the dedicated read token', () =
 });
 
 test('every release support admission invocation receives a step-scoped read token', () => {
+  /** @type {[string, number][]} */
   const cases = [
     ['native-compatibility.yml', 1],
     ['publish-bleedingdev.yml', 3],

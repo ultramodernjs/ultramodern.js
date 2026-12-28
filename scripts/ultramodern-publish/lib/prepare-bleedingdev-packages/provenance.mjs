@@ -3,22 +3,33 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { TextDecoder } from 'node:util';
+import validationKit from '../../../lib/validation-kit.js';
 import {
   npmRegistryOrigin,
   repoRoot,
   trustedPublishOidcIssuer,
   trustedPublishRef,
+  trustedPublishRepositories,
   trustedPublishRepository,
   trustedPublishRepositoryId,
-  trustedPublishRepositories,
   trustedPublishWorkflowPath,
 } from './constants.mjs';
-import validationKit from '../../../lib/validation-kit.js';
-import { normalizeRepositoryIdentity } from './release-artifacts.mjs';
 import { registryOriginRequestInit } from './registry-read.mjs';
+import { normalizeRepositoryIdentity } from './release-artifacts.mjs';
 
-const { assertNonEmptyString, assertPlainObject, escapeRegExp, isPlainObject } =
-  validationKit;
+/**
+ * @typedef {Record<string, unknown>} JsonObject
+ * @typedef {{repository: string, runId: string, runAttempt: string, exactAttempt?: boolean}} Invocation
+ * @typedef {{certificateIdentity: string, issuer: string, source: {repository: string, commit?: string}, workflow: {repository: string, path: string, ref: string}, invocation?: Invocation}} Expectation
+ * @typedef {Expectation & {source: {commit: string}}} BoundExpectation
+ * @typedef {{targetName: string, version: string}} PackageIdentity
+ * @typedef {{version?: string, verify: (bundle: JsonObject, options: JsonObject) => Promise<{identity?: {subjectAlternativeName?: string, extensions?: {issuer?: string}}}>}} Verifier
+ */
+const { escapeRegExp, isPlainObject } = validationKit;
+/** @type {(value: unknown, label: string) => asserts value is JsonObject} */
+const assertPlainObject = validationKit.assertPlainObject;
+/** @type {(value: unknown, label: string) => asserts value is string} */
+const assertNonEmptyString = validationKit.assertNonEmptyString;
 
 // Only an absent attestation endpoint is a registry propagation state.
 class RegistryProvenancePendingError extends Error {}
@@ -39,8 +50,13 @@ const fulcioSourceRepositoryIdValue = Buffer.concat([
   Buffer.from(trustedPublishRepositoryId, 'utf8'),
 ]);
 
+/** @type {Verifier | undefined} */
 let cachedNpmSigstoreVerifier;
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function decodeCanonicalBase64(value, label) {
   if (
     typeof value !== 'string' ||
@@ -59,6 +75,10 @@ function decodeCanonicalBase64(value, label) {
   return bytes;
 }
 
+/**
+ * @param {unknown} integrity
+ * @param {string} label
+ */
 function sha512HexFromIntegrity(integrity, label) {
   if (typeof integrity !== 'string' || !integrity.startsWith('sha512-')) {
     throw new Error(`${label} must be a SHA-512 SRI value`);
@@ -73,13 +93,20 @@ function sha512HexFromIntegrity(integrity, label) {
   return digest.toString('hex');
 }
 
+/**
+ * @param {string} value
+ */
 function encodePurlComponent(value) {
   return encodeURIComponent(value).replace(
     /[!'()*]/gu,
-    character => `%${character.codePointAt(0).toString(16).toUpperCase()}`,
+    character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 }
 
+/**
+ * @param {string} packageName
+ * @param {string} version
+ */
 function npmPackagePurl(packageName, version) {
   assertNonEmptyString(packageName, 'npm provenance package name');
   assertNonEmptyString(version, 'npm provenance package version');
@@ -87,7 +114,12 @@ function npmPackagePurl(packageName, version) {
   let encodedName;
   if (packageName.startsWith('@')) {
     const segments = packageName.slice(1).split('/');
-    if (segments.length !== 2 || segments.some(segment => segment === '')) {
+    if (
+      segments[0] === undefined ||
+      segments[1] === undefined ||
+      segments.length !== 2 ||
+      segments.some(segment => segment === '')
+    ) {
       throw new Error(`Invalid scoped npm package name ${packageName}`);
     }
     encodedName = `%40${encodePurlComponent(segments[0])}/${encodePurlComponent(
@@ -103,6 +135,10 @@ function npmPackagePurl(packageName, version) {
   return `pkg:npm/${encodedName}@${encodePurlComponent(version)}`;
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function normalizedRepository(value, label) {
   assertNonEmptyString(value, label);
   try {
@@ -117,10 +153,18 @@ function normalizedRepository(value, label) {
   }
 }
 
+/**
+ * @param {string} left
+ * @param {string} right
+ */
 function repositoriesMatch(left, right) {
   return left.toLowerCase() === right.toLowerCase();
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function parseRepositoryReference(value, label) {
   assertNonEmptyString(value, label);
   const githubIndex = value.toLowerCase().indexOf('github.com');
@@ -142,10 +186,19 @@ function parseRepositoryReference(value, label) {
   };
 }
 
+/**
+ * @param {string} repository
+ * @param {string} workflowPath
+ * @param {string} ref
+ */
 function trustedCertificateIdentity(repository, workflowPath, ref) {
   return `https://github.com/${repository}/${workflowPath}@${ref}`;
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function assertCanonicalPositiveDecimal(value, label) {
   assertNonEmptyString(value, label);
   if (!/^[1-9][0-9]*$/u.test(value)) {
@@ -154,6 +207,10 @@ function assertCanonicalPositiveDecimal(value, label) {
   return value;
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function parseGithubInvocationId(value, label) {
   assertNonEmptyString(value, label);
   let url;
@@ -196,6 +253,9 @@ function parseGithubInvocationId(value, label) {
   };
 }
 
+/**
+ * @param {Expectation} expectation
+ */
 function assertProvenanceExpectation(
   expectation,
   { allowMissingSourceCommit = false } = {},
@@ -222,11 +282,11 @@ function assertProvenanceExpectation(
       'Registry provenance source and workflow repositories must match',
     );
   }
-  if (expectation.source.commit === undefined && allowMissingSourceCommit) {
+  if (!hasSourceCommit(expectation) && allowMissingSourceCommit) {
     // The source commit is discovered from the signed statement and then
     // rebound into Fulcio OID verification before evidence is accepted.
   } else if (
-    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(expectation.source.commit)
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(String(expectation.source.commit))
   ) {
     throw new Error(
       'Registry provenance expected source commit must be a full Git object ID',
@@ -292,17 +352,23 @@ function assertProvenanceExpectation(
   return { sourceRepository, workflowRepository };
 }
 
+/**
+ * @param {JsonObject} statement
+ * @param {Expectation} expectation
+ * @param {string} packageLabel
+ */
 function sourceBindingCandidate(statement, expectation, packageLabel) {
   const { sourceRepository } = assertProvenanceExpectation(expectation, {
     allowMissingSourceCommit: true,
   });
-  assertPlainObject(statement.predicate, `${packageLabel} SLSA predicate`);
-  const buildDefinition = statement.predicate.buildDefinition;
+  assertPlainObject(statement['predicate'], `${packageLabel} SLSA predicate`);
+  const predicate = statement['predicate'];
+  const buildDefinition = predicate['buildDefinition'];
   assertPlainObject(
     buildDefinition,
     `${packageLabel} SLSA predicate.buildDefinition`,
   );
-  const dependencies = buildDefinition.resolvedDependencies;
+  const dependencies = buildDefinition['resolvedDependencies'];
   if (!Array.isArray(dependencies) || dependencies.length === 0) {
     throw new Error(
       `${packageLabel} SLSA resolvedDependencies must be a non-empty array`,
@@ -326,24 +392,29 @@ function sourceBindingCandidate(statement, expectation, packageLabel) {
       candidates.push({ dependency, index, reference });
     }
   }
-  if (candidates.length !== 1) {
+  const candidate = candidates[0];
+  if (candidate === undefined || candidates.length !== 1) {
     throw new Error(
       `${packageLabel} SLSA provenance must identify the accepted source repository exactly once; found ${candidates.length}`,
     );
   }
 
-  const [{ dependency, index, reference }] = candidates;
+  const { dependency, index, reference } = candidate;
   assertPlainObject(
     dependency.digest,
     `${packageLabel} SLSA resolvedDependencies[${index}].digest`,
   );
   const actualCommit = dependency.digest.gitCommit;
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/iu.test(actualCommit)) {
+  if (
+    typeof actualCommit !== 'string' ||
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/iu.test(actualCommit)
+  ) {
     throw new Error(
       `${packageLabel} SLSA source gitCommit must be a full Git object ID`,
     );
   }
   return {
+    predicate,
     actualCommit,
     buildDefinition,
     reference,
@@ -351,18 +422,23 @@ function sourceBindingCandidate(statement, expectation, packageLabel) {
   };
 }
 
-function assertInvocationBinding(statement, expectation, packageLabel) {
+/**
+ * @param {JsonObject} predicate
+ * @param {Expectation} expectation
+ * @param {string} packageLabel
+ */
+function assertInvocationBinding(predicate, expectation, packageLabel) {
   if (expectation.invocation === undefined) {
     return;
   }
-  const runDetails = statement.predicate.runDetails;
+  const runDetails = predicate['runDetails'];
   assertPlainObject(runDetails, `${packageLabel} SLSA predicate.runDetails`);
   assertPlainObject(
-    runDetails.metadata,
+    runDetails['metadata'],
     `${packageLabel} SLSA runDetails.metadata`,
   );
   const invocation = parseGithubInvocationId(
-    runDetails.metadata.invocationId,
+    runDetails['metadata']['invocationId'],
     `${packageLabel} SLSA runDetails.metadata.invocationId`,
   );
   if (
@@ -378,7 +454,7 @@ function assertInvocationBinding(statement, expectation, packageLabel) {
     );
   }
   if (
-    expectation.invocation.exactAttempt &&
+    expectation.invocation.exactAttempt === true &&
     invocation.attempt !== expectation.invocation.runAttempt
   ) {
     throw new Error(
@@ -392,11 +468,16 @@ function assertInvocationBinding(statement, expectation, packageLabel) {
   }
 }
 
+/**
+ * @param {JsonObject} statement
+ * @param {Expectation} expectation
+ * @param {string} packageLabel
+ */
 function assertSourceBinding(statement, expectation, packageLabel) {
   const { workflowRepository } = assertProvenanceExpectation(expectation);
-  const { actualCommit, buildDefinition, reference, sourceCommit } =
+  const { predicate, actualCommit, buildDefinition, reference, sourceCommit } =
     sourceBindingCandidate(statement, expectation, packageLabel);
-  if (buildDefinition.buildType !== githubActionsBuildType) {
+  if (buildDefinition['buildType'] !== githubActionsBuildType) {
     throw new Error(
       `${packageLabel} SLSA buildType must be ${githubActionsBuildType}`,
     );
@@ -412,19 +493,19 @@ function assertSourceBinding(statement, expectation, packageLabel) {
     );
   }
 
-  const externalParameters = buildDefinition.externalParameters;
+  const externalParameters = buildDefinition['externalParameters'];
   assertPlainObject(
     externalParameters,
     `${packageLabel} SLSA buildDefinition.externalParameters`,
   );
-  const workflow = externalParameters.workflow;
+  const workflow = externalParameters['workflow'];
   assertPlainObject(workflow, `${packageLabel} SLSA workflow`);
   assertNonEmptyString(
-    workflow.repository,
+    workflow['repository'],
     `${packageLabel} SLSA workflow.repository`,
   );
   const actualWorkflowRepository = normalizedRepository(
-    workflow.repository,
+    workflow['repository'],
     `${packageLabel} SLSA workflow.repository`,
   );
   if (!repositoriesMatch(actualWorkflowRepository, workflowRepository)) {
@@ -432,22 +513,26 @@ function assertSourceBinding(statement, expectation, packageLabel) {
       `${packageLabel} SLSA workflow repository ${actualWorkflowRepository} does not match trusted repository ${workflowRepository}`,
     );
   }
-  assertNonEmptyString(workflow.path, `${packageLabel} SLSA workflow.path`);
-  if (workflow.path !== expectation.workflow.path) {
+  assertNonEmptyString(workflow['path'], `${packageLabel} SLSA workflow.path`);
+  if (workflow['path'] !== expectation.workflow.path) {
     throw new Error(
-      `${packageLabel} SLSA workflow path ${workflow.path} does not match trusted path ${expectation.workflow.path}`,
+      `${packageLabel} SLSA workflow path ${workflow['path']} does not match trusted path ${expectation.workflow.path}`,
     );
   }
-  assertNonEmptyString(workflow.ref, `${packageLabel} SLSA workflow.ref`);
-  if (workflow.ref !== expectation.workflow.ref) {
+  assertNonEmptyString(workflow['ref'], `${packageLabel} SLSA workflow.ref`);
+  if (workflow['ref'] !== expectation.workflow.ref) {
     throw new Error(
-      `${packageLabel} SLSA workflow ref ${workflow.ref} does not match trusted ref ${expectation.workflow.ref}`,
+      `${packageLabel} SLSA workflow ref ${workflow['ref']} does not match trusted ref ${expectation.workflow.ref}`,
     );
   }
-  assertInvocationBinding(statement, expectation, packageLabel);
+  assertInvocationBinding(predicate, expectation, packageLabel);
   return sourceCommit;
 }
 
+/**
+ * @param {{source: {repository: unknown, commit: string}}} manifest
+ * @param {Record<string,string|undefined>} [env]
+ */
 function createRegistryProvenanceExpectation(manifest, env = process.env) {
   assertPlainObject(manifest?.source, 'Release manifest source');
   const sourceRepository = normalizedRepository(
@@ -464,37 +549,44 @@ function createRegistryProvenanceExpectation(manifest, env = process.env) {
     );
   }
   if (
-    env.GITHUB_REPOSITORY !== undefined &&
+    env['GITHUB_REPOSITORY'] !== undefined &&
     !repositoriesMatch(
-      normalizedRepository(env.GITHUB_REPOSITORY, 'Trusted publish repository'),
+      normalizedRepository(
+        env['GITHUB_REPOSITORY'],
+        'Trusted publish repository',
+      ),
       sourceRepository,
     )
   ) {
     throw new Error(
-      `Trusted publish repository ${env.GITHUB_REPOSITORY} does not match ${trustedPublishRepository}`,
+      `Trusted publish repository ${env['GITHUB_REPOSITORY']} does not match ${trustedPublishRepository}`,
     );
   }
   if (
-    env.GITHUB_REPOSITORY_ID !== undefined &&
-    env.GITHUB_REPOSITORY_ID !== trustedPublishRepositoryId
+    env['GITHUB_REPOSITORY_ID'] !== undefined &&
+    env['GITHUB_REPOSITORY_ID'] !== trustedPublishRepositoryId
   ) {
     throw new Error(
       `Trusted publish repository ID must be ${trustedPublishRepositoryId}`,
     );
   }
-  if (env.GITHUB_REF !== undefined && env.GITHUB_REF !== trustedPublishRef) {
+  if (
+    env['GITHUB_REF'] !== undefined &&
+    env['GITHUB_REF'] !== trustedPublishRef
+  ) {
     throw new Error(
-      `Trusted publish ref ${env.GITHUB_REF} does not match ${trustedPublishRef}`,
+      `Trusted publish ref ${env['GITHUB_REF']} does not match ${trustedPublishRef}`,
     );
   }
-  const hasRunId = env.GITHUB_RUN_ID !== undefined;
-  const hasRunAttempt = env.GITHUB_RUN_ATTEMPT !== undefined;
+  const hasRunId = env['GITHUB_RUN_ID'] !== undefined;
+  const hasRunAttempt = env['GITHUB_RUN_ATTEMPT'] !== undefined;
   if (hasRunId !== hasRunAttempt) {
     throw new Error(
       'GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be supplied together for registry provenance',
     );
   }
 
+  /** @type {BoundExpectation} */
   const expectation = {
     certificateIdentity: trustedCertificateIdentity(
       sourceRepository,
@@ -516,10 +608,13 @@ function createRegistryProvenanceExpectation(manifest, env = process.env) {
     expectation.invocation = {
       repository: sourceRepository,
       runAttempt: assertCanonicalPositiveDecimal(
-        env.GITHUB_RUN_ATTEMPT,
+        env['GITHUB_RUN_ATTEMPT'],
         'GITHUB_RUN_ATTEMPT',
       ),
-      runId: assertCanonicalPositiveDecimal(env.GITHUB_RUN_ID, 'GITHUB_RUN_ID'),
+      runId: assertCanonicalPositiveDecimal(
+        env['GITHUB_RUN_ID'],
+        'GITHUB_RUN_ID',
+      ),
     };
   }
   assertProvenanceExpectation(expectation);
@@ -529,6 +624,10 @@ function createRegistryProvenanceExpectation(manifest, env = process.env) {
 // Each historical candidate still requires its exact SAN, signed source/ref,
 // package digest, and the same immutable repository ID. An old GitHub path
 // reclaimed by another repository cannot authenticate earlier publications.
+/**
+ * @param {Expectation} expectation
+ * @returns {Expectation[]}
+ */
 function historicalRegistryProvenanceExpectations(expectation) {
   assertProvenanceExpectation(expectation, { allowMissingSourceCommit: true });
   const repository = normalizedRepository(
@@ -562,7 +661,7 @@ function historicalRegistryProvenanceExpectations(expectation) {
 }
 
 function loadNpmSigstoreVerifier(runner = execFileSync) {
-  if (runner === execFileSync && cachedNpmSigstoreVerifier) {
+  if (runner === execFileSync && cachedNpmSigstoreVerifier !== undefined) {
     return cachedNpmSigstoreVerifier;
   }
   let globalRoot;
@@ -605,6 +704,11 @@ function loadNpmSigstoreVerifier(runner = execFileSync) {
   }
 }
 
+/**
+ * @param {JsonObject} bundle
+ * @param {BoundExpectation} expectation
+ * @param {()=>Verifier} [loadVerifier]
+ */
 async function verifySigstoreBundle(
   bundle,
   expectation,
@@ -613,7 +717,7 @@ async function verifySigstoreBundle(
   assertPlainObject(bundle, 'npm SLSA Sigstore bundle');
   assertProvenanceExpectation(expectation);
   const verifier = loadVerifier();
-  if (!verifier || typeof verifier.verify !== 'function') {
+  if (typeof verifier?.verify !== 'function') {
     throw new Error('npm-bundled Sigstore verifier is unavailable');
   }
   const options = {
@@ -655,6 +759,17 @@ async function verifySigstoreBundle(
   };
 }
 
+/**
+ * @param {Expectation} expectation
+ * @returns {expectation is BoundExpectation}
+ */
+function hasSourceCommit(expectation) {
+  return expectation.source.commit !== undefined;
+}
+
+/**
+ * @param {PackageIdentity} item
+ */
 function pinnedNpmAttestationsUrl(item) {
   npmPackagePurl(item.targetName, item.version);
   const encodedName = encodeURIComponent(item.targetName)
@@ -665,6 +780,13 @@ function pinnedNpmAttestationsUrl(item) {
   )}`;
 }
 
+/**
+ * @param {PackageIdentity & {integrity?: unknown}} item
+ * @param {{attestations?:unknown}|undefined} dist
+ * @param {Expectation} expectation
+ * @param {(url:string,init:RequestInit)=>Promise<{ok:boolean,status?:number,json:()=>Promise<unknown>}>} [fetchImpl]
+ * @param {(bundle:JsonObject,expectation:BoundExpectation)=>ReturnType<typeof verifySigstoreBundle>} [bundleVerifier]
+ */
 async function verifyRegistryProvenance(
   item,
   dist,
@@ -679,10 +801,10 @@ async function verifyRegistryProvenance(
   const attestations = dist?.attestations;
   assertPlainObject(attestations, `${packageLabel} registry dist.attestations`);
   assertPlainObject(
-    attestations.provenance,
+    attestations['provenance'],
     `${packageLabel} registry dist.attestations.provenance`,
   );
-  if (attestations.provenance.predicateType !== slsaProvenanceV1) {
+  if (attestations['provenance']['predicateType'] !== slsaProvenanceV1) {
     throw new Error(
       `${packageLabel} registry metadata does not declare SLSA v1 provenance`,
     );
@@ -703,7 +825,7 @@ async function verifyRegistryProvenance(
       { cause: error },
     );
   }
-  if (!response?.ok) {
+  if (response?.ok !== true) {
     const ErrorType =
       response?.status === 404 ? RegistryProvenancePendingError : Error;
     throw new ErrorType(
@@ -727,12 +849,12 @@ async function verifyRegistryProvenance(
     });
   }
   assertPlainObject(document, `${packageLabel} registry provenance response`);
-  if (!Array.isArray(document.attestations)) {
+  if (!Array.isArray(document['attestations'])) {
     throw new Error(
       `${packageLabel} registry provenance response must contain attestations`,
     );
   }
-  const slsaAttestations = document.attestations.filter(
+  const slsaAttestations = document['attestations'].filter(
     attestation =>
       isPlainObject(attestation) &&
       attestation.predicateType === slsaProvenanceV1,
@@ -755,13 +877,13 @@ async function verifyRegistryProvenance(
   assertPlainObject(attestation.bundle, `${packageLabel} SLSA bundle`);
   const envelope = attestation.bundle.dsseEnvelope;
   assertPlainObject(envelope, `${packageLabel} SLSA DSSE envelope`);
-  if (envelope.payloadType !== dsseInTotoPayloadType) {
+  if (envelope['payloadType'] !== dsseInTotoPayloadType) {
     throw new Error(
       `${packageLabel} SLSA DSSE payloadType must be ${dsseInTotoPayloadType}`,
     );
   }
   const payloadBytes = decodeCanonicalBase64(
-    envelope.payload,
+    envelope['payload'],
     `${packageLabel} SLSA DSSE payload`,
   );
   let statement;
@@ -776,12 +898,12 @@ async function verifyRegistryProvenance(
     );
   }
   assertPlainObject(statement, `${packageLabel} in-toto statement`);
-  if (statement._type !== inTotoStatementV1) {
+  if (statement['_type'] !== inTotoStatementV1) {
     throw new Error(
       `${packageLabel} provenance is not an in-toto Statement v1`,
     );
   }
-  if (statement.predicateType !== slsaProvenanceV1) {
+  if (statement['predicateType'] !== slsaProvenanceV1) {
     throw new Error(`${packageLabel} provenance is not SLSA v1`);
   }
   const candidate = sourceBindingCandidate(
@@ -789,39 +911,44 @@ async function verifyRegistryProvenance(
     expectation,
     packageLabel,
   );
-  const authenticatedExpectation =
-    expectation.source.commit === undefined
-      ? {
-          ...expectation,
-          source: {
-            ...expectation.source,
-            commit: candidate.sourceCommit,
-          },
-        }
-      : expectation;
+  const authenticatedExpectation = !hasSourceCommit(expectation)
+    ? {
+        ...expectation,
+        source: {
+          ...expectation.source,
+          commit: candidate.sourceCommit,
+        },
+      }
+    : expectation;
   const verification = await bundleVerifier(
     attestation.bundle,
     authenticatedExpectation,
   );
-  if (!Array.isArray(statement.subject) || statement.subject.length !== 1) {
+  if (
+    !Array.isArray(statement['subject']) ||
+    statement['subject'].length !== 1
+  ) {
     throw new Error(
       `${packageLabel} SLSA statement must contain exactly one package subject`,
     );
   }
 
-  const [subject] = statement.subject;
+  const [subject] = statement['subject'];
   assertPlainObject(subject, `${packageLabel} SLSA subject`);
   const expectedSubject = npmPackagePurl(item.targetName, item.version);
-  if (subject.name !== expectedSubject) {
+  if (subject['name'] !== expectedSubject) {
     throw new Error(
       `${packageLabel} SLSA subject ${String(
-        subject.name,
+        subject['name'],
       )} does not match ${expectedSubject}`,
     );
   }
-  assertPlainObject(subject.digest, `${packageLabel} SLSA subject.digest`);
-  const actualSha512 = subject.digest.sha512;
-  if (!/^[a-f0-9]{128}$/iu.test(actualSha512)) {
+  assertPlainObject(subject['digest'], `${packageLabel} SLSA subject.digest`);
+  const actualSha512 = subject['digest']['sha512'];
+  if (
+    typeof actualSha512 !== 'string' ||
+    !/^[a-f0-9]{128}$/iu.test(actualSha512)
+  ) {
     throw new Error(
       `${packageLabel} SLSA subject.digest.sha512 must be a SHA-512 hex digest`,
     );
@@ -854,12 +981,12 @@ async function verifyRegistryProvenance(
 }
 
 export {
-  RegistryProvenancePendingError,
   createRegistryProvenanceExpectation,
   githubActionsBuildType,
   historicalRegistryProvenanceExpectations,
   inTotoStatementV1,
   loadNpmSigstoreVerifier,
+  RegistryProvenancePendingError,
   slsaProvenanceV1,
   verifyRegistryProvenance,
   verifySigstoreBundle,

@@ -31,6 +31,13 @@ const commitPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const semverPattern =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
 
+/**
+ * @typedef {{runId: string | number, runAttempt: string | number}} Run
+ * @typedef {{cohortDigestPath: string, manifestDigestPath: string, manifestPath: string, operationalEvidencePath: string, publishedReceiptPath?: string | undefined, receiptPath: string, repository: string, sourceCommit: string, tag: string, tractorBaselineRevision?: string | undefined, tractorReportPath?: string | undefined, tractorReportSha256?: string | undefined, version: string}} EvidenceInputs
+ * @typedef {Run & EvidenceInputs & {acceptanceExecution?: Run & {sourceCommit: string, tractorRunAttempt: string | number}, dryRun: boolean, outPath: string, publicationRunAttempt?: string | number, producerArtifactIdentity: string, producerRunAttempt: string | number, producerRunIdentity: string}} OutcomeInputs
+ */
+
+/** @param {string} value @param {string} label */
 function assertNonEmptyString(value, label) {
   assertBaseNonEmptyString(value, label);
   if (/\r|\n/u.test(value)) {
@@ -38,17 +45,23 @@ function assertNonEmptyString(value, label) {
   }
 }
 
+/** @param {unknown} value @param {string} label */
 function positiveInteger(value, label) {
   const normalized =
     typeof value === 'string' && /^[1-9]\d*$/u.test(value)
       ? Number(value)
       : value;
-  if (!Number.isSafeInteger(normalized) || normalized < 1) {
+  if (
+    typeof normalized !== 'number' ||
+    !Number.isSafeInteger(normalized) ||
+    normalized < 1
+  ) {
     throw new Error(`${label} must be a positive safe integer`);
   }
   return normalized;
 }
 
+/** @param {unknown} value */
 function runIdString(value, label = 'workflow run id') {
   const normalized = String(value);
   if (!/^[1-9]\d*$/u.test(normalized)) {
@@ -57,12 +70,14 @@ function runIdString(value, label = 'workflow run id') {
   return normalized;
 }
 
+/** @param {unknown} value @param {string} label */
 function assertDigest(value, label) {
   if (typeof value !== 'string' || !digestPattern.test(value)) {
     throw new Error(`${label} must be a lowercase SHA-256 digest`);
   }
 }
 
+/** @param {string} filePath @param {string} label */
 function readJson(filePath, label) {
   let parsed;
   try {
@@ -77,6 +92,7 @@ function readJson(filePath, label) {
   return parsed;
 }
 
+/** @param {string} filePath */
 function sha256File(filePath) {
   return crypto
     .createHash('sha256')
@@ -84,6 +100,7 @@ function sha256File(filePath) {
     .digest('hex');
 }
 
+/** @param {{baselineRevision?: string | undefined, manifest: ReturnType<typeof readReleaseManifest>, reportPath?: string | undefined, reportSha256?: string | undefined}} options */
 function readTractorAcceptanceEvidence({
   baselineRevision,
   manifest,
@@ -127,12 +144,14 @@ function readTractorAcceptanceEvidence({
   };
 }
 
+/** @param {Run} options */
 function publishOutcomeArtifactName({ runId, runAttempt }) {
   return `${publishOutcomeArtifactPrefix}-run-${runIdString(
     runId,
   )}-attempt-${positiveInteger(runAttempt, 'workflow run attempt')}`;
 }
 
+/** @param {string} value @param {string} label */
 function assertRepository(value, label) {
   assertNonEmptyString(value, label);
   if (!/^[^/\s]+\/[^/\s]+$/u.test(value)) {
@@ -140,18 +159,21 @@ function assertRepository(value, label) {
   }
 }
 
+/** @param {unknown} value @param {string} label */
 function assertSourceCommit(value, label) {
   if (typeof value !== 'string' || !commitPattern.test(value)) {
     throw new Error(`${label} must be a full lowercase Git object id`);
   }
 }
 
+/** @param {unknown} value @param {string} label */
 function assertVersion(value, label) {
   if (typeof value !== 'string' || !semverPattern.test(value)) {
     throw new Error(`${label} must be an exact semantic version`);
   }
 }
 
+/** @param {EvidenceInputs & {runIdentity: string}} options */
 function readReleaseEvidence({
   cohortDigestPath,
   manifestDigestPath,
@@ -189,6 +211,7 @@ function readReleaseEvidence({
   if (detachedCohort !== `${manifest.cohortDigest}\n`) {
     throw new Error('Detached release cohort digest is invalid');
   }
+  /** @param {string} receiptFile @param {string} operationalFile @param {'source' | 'published'} expectedMode */
   const acceptanceEvidence = (receiptFile, operationalFile, expectedMode) => {
     const receipt = readJson(receiptFile, `${expectedMode} acceptance receipt`);
     assertPlainObject(receipt, `${expectedMode} acceptance receipt`);
@@ -206,17 +229,34 @@ function readReleaseEvidence({
       operationalEvidence,
       `${expectedMode} operational evidence`,
     );
-    const operationalResult = receipt.results.find(
-      result => result?.id === 'operational-independence',
+    /** @type {unknown[]} */
+    const results = receipt.results;
+    const operationalResult = results.find(
+      result =>
+        result !== null &&
+        typeof result === 'object' &&
+        'id' in result &&
+        result.id === 'operational-independence',
     );
+    if (
+      operationalResult === null ||
+      typeof operationalResult !== 'object' ||
+      !('details' in operationalResult)
+    )
+      throw new Error('Missing operational evidence');
+    const { details } = operationalResult;
     assertOperationalIndependenceEvidenceMatchesReceipt({
-      details: operationalResult.details,
+      details,
       evidence: operationalEvidence,
     });
     if (
-      operationalResult?.details?.artifactMode !== expectedMode ||
-      path.basename(operationalResult?.details?.evidencePath ?? '') !==
-        path.basename(operationalFile)
+      details === null ||
+      typeof details !== 'object' ||
+      !('artifactMode' in details) ||
+      details.artifactMode !== expectedMode ||
+      !('evidencePath' in details) ||
+      typeof details.evidencePath !== 'string' ||
+      path.basename(details.evidencePath) !== path.basename(operationalFile)
     ) {
       throw new Error(
         `${expectedMode} acceptance receipt is not bound to the exact operational evidence`,
@@ -258,6 +298,7 @@ function readReleaseEvidence({
   };
 }
 
+/** @param {Run & {repository: string}} options */
 function expectedProducerIdentity({ repository, runAttempt, runId }) {
   return `github:${repository}:run:${runIdString(runId)}:attempt:${positiveInteger(
     runAttempt,
@@ -265,6 +306,7 @@ function expectedProducerIdentity({ repository, runAttempt, runId }) {
   )}`;
 }
 
+/** @param {Run & {artifactIdentity: string, publicationRunAttempt: number, repository: string, runIdentity: string}} options */
 function validateProducer({
   artifactIdentity,
   publicationRunAttempt,
@@ -306,6 +348,7 @@ function validateProducer({
   return normalizedAttempt;
 }
 
+/** @param {OutcomeInputs} options */
 function createPublishOutcome({
   acceptanceExecution,
   cohortDigestPath,
@@ -362,6 +405,8 @@ function createPublishOutcome({
       throw new Error('A dry run has no published acceptance execution');
     }
   } else {
+    if (acceptanceExecution === undefined)
+      throw new Error('Published acceptance execution must be a JSON object');
     assertPlainObject(acceptanceExecution, 'Published acceptance execution');
     assertSourceCommit(
       acceptanceExecution.sourceCommit,
@@ -464,12 +509,19 @@ function createPublishOutcome({
   return outcome;
 }
 
+/** @param {string[]} argv @param {Set<string>} allowed */
 function parseOptions(argv, allowed) {
+  /** @type {Map<string, string>} */
   const values = new Map();
   for (let index = 0; index < argv.length; index += 2) {
     const name = argv[index];
     const value = argv[index + 1];
-    if (!allowed.has(name) || value === undefined || value.startsWith('--')) {
+    if (
+      name === undefined ||
+      !allowed.has(name) ||
+      value === undefined ||
+      value.startsWith('--')
+    ) {
       throw new Error(`Unknown or incomplete argument: ${name ?? '<missing>'}`);
     }
     if (values.has(name)) {
@@ -480,6 +532,7 @@ function parseOptions(argv, allowed) {
   return values;
 }
 
+/** @param {ReadonlyMap<string,string>} values @param {string} name */
 function required(values, name) {
   const value = values.get(name);
   if (value === undefined) {
@@ -488,6 +541,7 @@ function required(values, name) {
   return value;
 }
 
+/** @param {string} value @param {string} label */
 function booleanValue(value, label) {
   if (value === 'true') {
     return true;
@@ -498,8 +552,9 @@ function booleanValue(value, label) {
   throw new Error(`${label} must be true or false`);
 }
 
+/** @param {string | undefined} filePath @param {Record<string, string>} outputs */
 function appendGithubOutputs(filePath, outputs) {
-  if (!filePath) {
+  if (filePath === undefined || filePath === '') {
     return;
   }
   const lines = Object.entries(outputs).map(([name, value]) => {

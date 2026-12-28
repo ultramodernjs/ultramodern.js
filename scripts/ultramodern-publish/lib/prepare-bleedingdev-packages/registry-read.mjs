@@ -14,16 +14,34 @@ import { registryPropagationDelaysMs } from './registry-propagation.mjs';
 const { assertNonEmptyString, isPlainObject } = validationKit;
 const execFileAsync = promisify(execFile);
 
+/**
+ * @typedef {{fetchImpl?: typeof fetch, wait?: typeof sleep, retryDelayMs?: number}} ReadOptions
+ * @typedef {{'dist-tags'?: Record<string,unknown>, versions?: Record<string,{dist?: Record<string,unknown>}>}} Packument
+ * @typedef {{targetName:string,version:string} & Partial<Pick<Parameters<typeof import('./release-artifacts.mjs').readVerifiedPackageArtifactBytes>[0], 'integrity'|'sha256'|'shasum'|'size'>>} Candidate
+ * @typedef {{integrity?:unknown, shasum?:unknown, tarball?:unknown}} Dist
+ */
+
 // Walks the cause chain: undici reports a reset as `TypeError: fetch failed`
 // and keeps the ECONNRESET/ETIMEDOUT code on `cause`.
+/**
+ * @param {unknown} error
+ */
 function isTransientNpmPublishError(error) {
   const output = [];
-  for (let current = error; current; current = current.cause) {
+  for (
+    let current = error;
+    current !== null && typeof current === 'object';
+    current = 'cause' in current ? current.cause : undefined
+  ) {
     output.push(
       current instanceof Error ? current.message : '',
-      typeof current.code === 'string' ? current.code : '',
-      typeof current.stdout === 'string' ? current.stdout : '',
-      typeof current.stderr === 'string' ? current.stderr : '',
+      'code' in current && typeof current.code === 'string' ? current.code : '',
+      'stdout' in current && typeof current.stdout === 'string'
+        ? current.stdout
+        : '',
+      'stderr' in current && typeof current.stderr === 'string'
+        ? current.stderr
+        : '',
     );
   }
   const text = output.join('\n');
@@ -94,7 +112,7 @@ async function resolveRegistryPackageDist(
     );
     /** @type {unknown} */
     const value = JSON.parse(stdout);
-    if (!isPlainObject(value)) {
+    if (typeof value !== 'object' || value === null || !isPlainObject(value)) {
       throw new Error(`${specifier} returned invalid registry dist metadata`);
     }
     return value;
@@ -107,11 +125,24 @@ async function resolveRegistryPackageDist(
   }
 }
 
+/**
+ * @param {unknown} error
+ */
 function isRegistryNotFoundError(error) {
   const output = [
     error instanceof Error ? error.message : '',
-    typeof error?.stdout === 'string' ? error.stdout : '',
-    typeof error?.stderr === 'string' ? error.stderr : '',
+    typeof error === 'object' &&
+    error !== null &&
+    'stdout' in error &&
+    typeof error.stdout === 'string'
+      ? error.stdout
+      : '',
+    typeof error === 'object' &&
+    error !== null &&
+    'stderr' in error &&
+    typeof error.stderr === 'string'
+      ? error.stderr
+      : '',
   ].join('\n');
   return (
     /\bE404\b/u.test(output) ||
@@ -138,11 +169,18 @@ const registryOriginRequestInit = Object.freeze({
   redirect: 'error',
 });
 
+/**
+ * @param {string} packageName
+ */
 function pinnedRegistryPackageMetadataUrl(packageName) {
   assertNonEmptyString(packageName, 'Registry package name');
   return `${npmRegistryOrigin}/${encodeURIComponent(packageName)}?write=true`;
 }
 
+/**
+ * @param {string} packageName
+ * @param {typeof fetch} [fetchImpl]
+ */
 async function fetchRegistryPackageMetadata(
   packageName,
   fetchImpl = globalThis.fetch,
@@ -187,17 +225,26 @@ const throttledRegistryMetadataMarker = 'registry metadata stayed throttled';
 const registryMetadataStatusPattern =
   /registry metadata returned HTTP (\d{3})$/u;
 
+/**
+ * @param {unknown} error
+ */
 function registryMetadataStatus(error) {
   const match = registryMetadataStatusPattern.exec(
     error instanceof Error ? error.message : '',
   );
-  return match ? Number(match[1]) : undefined;
+  return match !== null ? Number(match[1]) : undefined;
 }
 
+/**
+ * @param {unknown} error
+ */
 function isRegistryMetadataNotFoundError(error) {
   return registryMetadataStatus(error) === 404;
 }
 
+/**
+ * @param {unknown} error
+ */
 function isTransientRegistryMetadataError(error) {
   const status = registryMetadataStatus(error);
   if (status === 429 || (status !== undefined && status >= 500)) {
@@ -206,6 +253,9 @@ function isTransientRegistryMetadataError(error) {
   return isTransientNpmPublishError(error);
 }
 
+/**
+ * @param {unknown} error
+ */
 function isThrottledRegistryMetadataError(error) {
   return (
     error instanceof Error &&
@@ -213,6 +263,10 @@ function isThrottledRegistryMetadataError(error) {
   );
 }
 
+/**
+ * @param {string} packageName
+ * @param {ReadOptions} overrides
+ */
 async function fetchRegistryPackumentWithRetry(packageName, overrides) {
   const wait = overrides.wait ?? sleep;
   const retryDelayMs = overrides.retryDelayMs ?? registryPackumentRetryDelayMs;
@@ -243,14 +297,19 @@ async function fetchRegistryPackumentWithRetry(packageName, overrides) {
 // Memoized for the process so one packument answers both preflight phases. The
 // post-publish propagation poll must keep using lookupRegistryPackageDist:
 // a memoized packument would never observe the version it is waiting for.
+/** @type {Map<string,ReturnType<typeof fetchRegistryPackumentWithRetry>>} */
 const registryPackumentCache = new Map();
 
+/**
+ * @param {string} packageName
+ * @param {ReadOptions} [overrides]
+ */
 async function lookupRegistryPackument(packageName, overrides = {}) {
-  if (overrides.fetchImpl) {
+  if (overrides.fetchImpl != null) {
     return fetchRegistryPackumentWithRetry(packageName, overrides);
   }
   let pending = registryPackumentCache.get(packageName);
-  if (!pending) {
+  if (pending === undefined) {
     pending = fetchRegistryPackumentWithRetry(packageName, overrides).catch(
       error => {
         registryPackumentCache.delete(packageName);
@@ -262,9 +321,14 @@ async function lookupRegistryPackument(packageName, overrides = {}) {
   return pending;
 }
 
+/**
+ * @param {Packument} packument
+ * @param {string} packageName
+ * @param {string} tag
+ */
 function registryPackumentDistTag(packument, packageName, tag) {
   const distTags = packument?.['dist-tags'];
-  if (!isPlainObject(distTags)) {
+  if (distTags === undefined || !isPlainObject(distTags)) {
     throw new Error(`${packageName} returned invalid registry dist-tags`);
   }
   return typeof distTags[tag] === 'string' ? distTags[tag] : undefined;
@@ -273,9 +337,14 @@ function registryPackumentDistTag(packument, packageName, tag) {
 // `null` is reserved for a genuinely absent version; a malformed versions map
 // or a version entry without usable dist metadata must throw so it can never
 // be mistaken for "not published yet".
+/**
+ * @param {Packument} packument
+ * @param {string} packageName
+ * @param {string} version
+ */
 function registryPackumentDist(packument, packageName, version) {
   const versions = packument?.versions;
-  if (!isPlainObject(versions)) {
+  if (versions === undefined || !isPlainObject(versions)) {
     throw new Error(
       `${packageName} returned invalid registry versions metadata`,
     );
@@ -284,7 +353,7 @@ function registryPackumentDist(packument, packageName, version) {
     return null;
   }
   const dist = versions[version]?.dist;
-  if (!isPlainObject(dist)) {
+  if (dist === undefined || !isPlainObject(dist)) {
     throw new Error(
       `${packageName}@${version} registry version entry has no dist metadata`,
     );
@@ -305,6 +374,12 @@ const registryInstallViewRequestInit = Object.freeze({
   redirect: 'error',
 });
 
+/**
+ * @param {string} packageName
+ * @param {string} tag
+ * @param {string} version
+ * @param {typeof fetch} [fetchImpl]
+ */
 async function readRegistryInstallView(
   packageName,
   tag,
@@ -339,6 +414,10 @@ async function readRegistryInstallView(
 }
 
 // Uncached origin reads, never memoized: `null` means the package is absent.
+/**
+ * @param {string} packageName
+ * @param {ReadOptions} [overrides]
+ */
 async function readFreshRegistryPackument(packageName, overrides = {}) {
   try {
     return await fetchRegistryPackumentWithRetry(packageName, overrides);
@@ -348,6 +427,11 @@ async function readFreshRegistryPackument(packageName, overrides = {}) {
   }
 }
 
+/**
+ * @param {string} packageName
+ * @param {string} tag
+ * @param {ReadOptions} [overrides]
+ */
 async function lookupRegistryDistTag(packageName, tag, overrides) {
   const packument = await readFreshRegistryPackument(packageName, overrides);
   return packument === null
@@ -355,6 +439,11 @@ async function lookupRegistryDistTag(packageName, tag, overrides) {
     : registryPackumentDistTag(packument, packageName, tag);
 }
 
+/**
+ * @param {string} packageName
+ * @param {string} version
+ * @param {ReadOptions} [overrides]
+ */
 async function lookupRegistryPackageDist(packageName, version, overrides) {
   const packument = await readFreshRegistryPackument(packageName, overrides);
   return packument === null
@@ -362,14 +451,18 @@ async function lookupRegistryPackageDist(packageName, version, overrides) {
     : registryPackumentDist(packument, packageName, version);
 }
 
+/**
+ * @param {Candidate} item
+ * @param {Dist|null} dist
+ */
 function assertRegistryDistMatches(item, dist) {
   const mismatches = [];
-  if (dist?.integrity !== item.integrity) {
+  if (typeof item.integrity !== 'string' || dist?.integrity !== item.integrity) {
     mismatches.push(
       `integrity expected ${item.integrity}, found ${String(dist?.integrity)}`,
     );
   }
-  if (dist?.shasum !== item.shasum) {
+  if (typeof item.shasum !== 'string' || dist?.shasum !== item.shasum) {
     mismatches.push(
       `shasum expected ${item.shasum}, found ${String(dist?.shasum)}`,
     );
@@ -383,6 +476,10 @@ function assertRegistryDistMatches(item, dist) {
   }
 }
 
+/**
+ * @param {Candidate} item
+ * @param {unknown} value
+ */
 function pinnedRegistryTarballUrl(item, value) {
   if (typeof value !== 'string' || value.trim() !== value || value === '') {
     throw new Error(
@@ -435,6 +532,9 @@ const registryTarballStatusPattern =
 // failing (5xx), or the request never completed. A byte mismatch, an unpinned
 // URL and every other status (403 included) are decisive answers about the
 // published artifact and never wait.
+/**
+ * @param {unknown} error
+ */
 function isTransientRegistryTarballError(error) {
   const message = error instanceof Error ? error.message : '';
   if (/ registry tarball request failed: /u.test(message)) {
@@ -450,6 +550,11 @@ function isTransientRegistryTarballError(error) {
 // fresh window per package: see createRegistryPropagationDeadline. The caller
 // owns the deadline, so 50 cohort members at concurrency 8 and the sequential
 // sidecar loop together add at most one propagation window of wall clock.
+/**
+ * @param {Candidate} item
+ * @param {Dist} dist
+ * @param {{deadline?: ReturnType<typeof import('./registry-propagation.mjs').createRegistryPropagationDeadline> | undefined, fetchImpl?: typeof fetch, wait?: typeof sleep}} [options]
+ */
 async function verifyRegistryTarball(
   item,
   dist,
@@ -479,11 +584,18 @@ async function verifyRegistryTarball(
       // served is accepted in seconds; the deadline, not this index, ends the
       // wait, and the last delay repeats until it does.
       const index = Math.min(attempt, registryPropagationDelaysMs.length) - 1;
-      await wait(Math.min(registryPropagationDelaysMs[index], remainingMs));
+      const delay = registryPropagationDelaysMs[index];
+      if (delay === undefined) throw error;
+      await wait(Math.min(delay, remainingMs));
     }
   }
 }
 
+/**
+ * @param {Candidate} item
+ * @param {Dist} dist
+ * @param {typeof fetch} fetchImpl
+ */
 async function verifyRegistryTarballOnce(item, dist, fetchImpl) {
   const packageLabel = `${item.targetName}@${item.version}`;
   const tarballUrl = pinnedRegistryTarballUrl(item, dist?.tarball);
@@ -528,6 +640,10 @@ async function verifyRegistryTarballOnce(item, dist, fetchImpl) {
   return { ...actual, tarballUrl };
 }
 
+/**
+ * @param {Candidate} item
+ * @param {Buffer} bytes
+ */
 function assertRegistryTarballBytes(item, bytes) {
   const packageLabel = `${item.targetName}@${item.version}`;
   const actual = {
@@ -537,7 +653,9 @@ function assertRegistryTarballBytes(item, bytes) {
     size: bytes.length,
   };
   const mismatches = [];
-  for (const field of ['size', 'sha256', 'shasum', 'integrity']) {
+  /** @type {(keyof typeof actual)[]} */
+  const fields = ['size', 'sha256', 'shasum', 'integrity'];
+  for (const field of fields) {
     if (actual[field] !== item[field]) {
       mismatches.push(
         `${field} expected ${String(item[field])}, found ${String(actual[field])}`,

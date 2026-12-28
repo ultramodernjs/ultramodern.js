@@ -16,13 +16,16 @@ const forbiddenComponents = new Set([
   '.data',
   '.turbo',
 ]);
+/** @param {Buffer} bytes */
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const commitPattern = /^[a-f0-9]{40}$/u;
 
 // Retains an already accepted snapshot; the runner owns full runtime validation.
+/** @param {{workspace:string, reportPath:string, out:string}} options */
 export function exportTractorAcceptanceSource({ workspace, reportPath, out }) {
   workspace = fs.realpathSync(workspace);
   out = path.resolve(out);
+  /** @param {string[]} args */
   const git = (...args) =>
     execFileSync('git', args, {
       cwd: workspace,
@@ -31,7 +34,7 @@ export function exportTractorAcceptanceSource({ workspace, reportPath, out }) {
       maxBuffer: 16 * 1024 * 1024,
     }).trimEnd();
   const reportBytes = fs.readFileSync(reportPath);
-  const report = JSON.parse(reportBytes);
+  const report = JSON.parse(reportBytes.toString('utf8'));
   if (report.status !== 'passed' || report.mode !== 'published') {
     throw new Error(
       'Source retention requires a passed published-mode receipt',
@@ -157,7 +160,8 @@ export function exportTractorAcceptanceSource({ workspace, reportPath, out }) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   exportTractorAcceptanceSource({

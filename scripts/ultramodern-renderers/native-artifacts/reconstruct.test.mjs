@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { reconstructPackage } from '../../ultramodern-artifacts/reconstruct.mjs';
-import { inspectNpmTarball } from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
+import {
+  inspectNpmTarball,
+  readNpmTarballFile,
+} from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { fixture } from './fixtures.test-support.mjs';
 import * as protocol from './protocol.mjs';
 import { assetFilename, cohort, sha256 } from './protocol.mjs';
@@ -32,9 +35,30 @@ test('deterministically packs actual npm bytes and modes', () => {
   assert.deepEqual(bytes, packFiles(new Map([...files].reverse())));
   const inspected = inspectNpmTarball(bytes);
   assert.equal(
-    inspected.files.find(file => file.path === 'cli.js').mode,
+    inspected.files.find(file => file.path === 'cli.js')?.mode,
     0o755,
   );
+  assert.throws(
+    () => readNpmTarballFile(inspected, 'absent.js'),
+    /missing absent\.js/u,
+  );
+});
+test('tarball inspection rejects malformed identities and dependency tables', () => {
+  const identity = { name: 'control', version: '1.0.0' };
+  for (const manifest of [
+    null,
+    { name: 'control' },
+    { ...identity, version: 1 },
+    { ...identity, dependencies: [] },
+    { ...identity, peerDependencies: { react: null } },
+    { ...identity, bin: { cli: false } },
+  ]) {
+    const bytes = Buffer.from(JSON.stringify(manifest));
+    const packed = packFiles(
+      new Map([['package.json', { bytes, mode: 0o644 }]]),
+    );
+    assert.throws(() => inspectNpmTarball(packed), /npm tarball/u);
+  }
 });
 test('zero fuzz rejects offsets, reversed patches, and traversal', t => {
   const directory = root(t);
@@ -120,7 +144,7 @@ test('reconstructs complete authenticated upstream archives using only exact can
     assert.equal(packed.packageJson.name, name);
     assert.equal(packed.packageJson.version, version);
     assert.equal(
-      packed.fileContents.get('index.js').toString(),
+      readNpmTarballFile(packed, 'index.js').toString(),
       'export const control = false;\n',
     );
   }

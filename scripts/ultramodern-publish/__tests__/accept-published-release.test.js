@@ -30,6 +30,10 @@ async function fixture() {
     actor: { login: 'BleedingDev' },
     triggering_actor: { login: 'BleedingDev' },
   };
+  /**
+   * @param {string} name
+   * @param {string | null} conclusion
+   */
   const job = (name, conclusion) => ({
     name,
     conclusion,
@@ -93,8 +97,12 @@ async function fixture() {
 
 test('an owner-dispatched main publish binds the bundle to both attempts', async () => {
   const { api, run, jobs, artifacts, expected } = await fixture();
+  const [firstJob] = jobs;
+  const [firstArtifact] = artifacts;
+  assert(firstJob);
+  assert(firstArtifact);
   assert.deepEqual(api.assertPublishedRun(run, jobs, artifacts, expected), {
-    identity: artifacts[0].name,
+    identity: firstArtifact.name,
     bundle: `bleedingdev-accepted-publication-run-${runId}-attempt-1-publication-attempt-2`,
   });
   assert.throws(() =>
@@ -103,8 +111,8 @@ test('an owner-dispatched main publish binds the bundle to both attempts', async
       jobs,
       [
         {
-          ...artifacts[0],
-          name: artifacts[0].name.replace('attempt-1', 'attempt-0'),
+          ...firstArtifact,
+          name: firstArtifact.name.replace('attempt-1', 'attempt-0'),
         },
       ],
       { ...expected, producerAttempt: '0' },
@@ -131,7 +139,7 @@ test('an owner-dispatched main publish binds the bundle to both attempts', async
     assert.throws(
       () =>
         api.assertPublishedRun({ ...run, ...patch }, jobs, artifacts, expected),
-      undefined,
+      assert.AssertionError,
       JSON.stringify(patch),
     );
   // `gh run rerun --failed` re-runs a failed publish but carries over the
@@ -144,7 +152,7 @@ test('an owner-dispatched main publish binds the bundle to both attempts', async
   assert.throws(() =>
     api.assertPublishedRun(
       run,
-      [{ ...jobs[0], conclusion: 'failure' }, ...carried],
+      [{ ...firstJob, conclusion: 'failure' }, ...carried],
       artifacts,
       expected,
     ),
@@ -165,12 +173,12 @@ test('an owner-dispatched main publish binds the bundle to both attempts', async
       );
       assert.throws(
         () => api.assertPublishedRun(run, changed, artifacts, expected),
-        undefined,
+        assert.AssertionError,
         `${name} ${JSON.stringify(patch)}`,
       );
     }
   assert.throws(
-    () => api.assertPublishedRun(run, [...jobs, jobs[0]], artifacts, expected),
+    () => api.assertPublishedRun(run, [...jobs, firstJob], artifacts, expected),
     /duplicate/,
   );
   assert.throws(
@@ -194,13 +202,16 @@ test('an owner-dispatched main publish binds the bundle to both attempts', async
 // runs after that skip only on that decision.
 test('a skipped sidecar publisher is accepted only beside a passed reconciliation', async () => {
   const { api, run, jobs, artifacts, expected } = await fixture();
+  const [firstJob] = jobs;
+  assert(firstJob);
   const reconcile = {
-    ...jobs[0],
+    ...firstJob,
     name: 'Reconcile the staged sidecars with the registry',
     conclusion: 'success',
     run_attempt: 1,
   };
-  const skipped = { ...jobs[0], conclusion: 'skipped', run_attempt: 1 };
+  const skipped = { ...firstJob, conclusion: 'skipped', run_attempt: 1 };
+  /** @param {typeof jobs} extra */
   const withSidecars = (...extra) => [skipped, ...extra, ...jobs.slice(1)];
   api.assertPublishedRun(run, withSidecars(reconcile), artifacts, expected);
   // A failed-job rerun carries both over and may relabel them.
@@ -214,7 +225,8 @@ test('a skipped sidecar publisher is accepted only beside a passed reconciliatio
     artifacts,
     expected,
   );
-  for (const [label, sidecarJobs] of [
+  /** @type {[string, typeof jobs][]} */
+  const invalidJobs = [
     ['no reconciliation', withSidecars()],
     [
       'failed reconciliation',
@@ -257,10 +269,11 @@ test('a skipped sidecar publisher is accepted only beside a passed reconciliatio
       'skip of another run',
       [{ ...skipped, run_id: 99 }, reconcile, ...jobs.slice(1)],
     ],
-  ])
+  ];
+  for (const [label, sidecarJobs] of invalidJobs)
     assert.throws(
       () => api.assertPublishedRun(run, sidecarJobs, artifacts, expected),
-      undefined,
+      assert.AssertionError,
       label,
     );
   // A sidecar publisher that ran must still have passed.
@@ -293,27 +306,34 @@ test('a skipped sidecar publisher is accepted only beside a passed reconciliatio
 
 test('expired, duplicate, wrong-source and foreign-run identity artifacts fail closed', async () => {
   const { api, run, jobs, artifacts, expected } = await fixture();
+  const [firstArtifact] = artifacts;
+  assert(firstArtifact);
   for (const patch of [
     { expired: true },
     { digest: undefined },
-    { name: artifacts[0].name.replace('attempt-2', 'attempt-1') },
-    { workflow_run: { ...artifacts[0].workflow_run, id: 99 } },
+    { name: firstArtifact.name.replace('attempt-2', 'attempt-1') },
+    { workflow_run: { ...firstArtifact.workflow_run, id: 99 } },
     {
-      workflow_run: { ...artifacts[0].workflow_run, head_sha: 'f'.repeat(40) },
+      workflow_run: { ...firstArtifact.workflow_run, head_sha: 'f'.repeat(40) },
     },
-    { workflow_run: { ...artifacts[0].workflow_run, head_repository_id: 99 } },
+    { workflow_run: { ...firstArtifact.workflow_run, head_repository_id: 99 } },
   ])
     assert.throws(() =>
       api.assertPublishedRun(
         run,
         jobs,
-        [{ ...artifacts[0], ...patch }],
+        [{ ...firstArtifact, ...patch }],
         expected,
       ),
     );
   assert.throws(
     () =>
-      api.assertPublishedRun(run, jobs, [...artifacts, artifacts[0]], expected),
+      api.assertPublishedRun(
+        run,
+        jobs,
+        [...artifacts, firstArtifact],
+        expected,
+      ),
     /duplicate/,
   );
 });
@@ -359,7 +379,7 @@ test('the acceptance run is dispatched by the owner or by start-release-acceptan
     assert.throws(
       () =>
         api.assertAcceptanceExecutor({ ...executor, ...patch }, environment),
-      undefined,
+      assert.AssertionError,
       JSON.stringify(patch),
     );
 });
@@ -408,11 +428,16 @@ test('registry verification rejects a foreign repository or branch', async () =>
           ...verifierEnvironment,
           ...patch,
         }),
-      undefined,
+      /Trusted publish/u,
       JSON.stringify(patch),
     );
 });
 
+/**
+ * @typedef {{subject: [{digest: {sha512: string}, name: string}], predicate: {buildDefinition: {buildType: string, externalParameters: {workflow: {path: string, ref: string, repository: string}}, resolvedDependencies: [{uri: string, digest: {gitCommit: string}}]}, runDetails: {metadata: {invocationId: string}}}, _type: string, predicateType: string, rejectSignature?: boolean}} Statement
+ * @typedef {(statement: Statement) => Statement} Change
+ * @param {Change} [change]
+ */
 async function verifyPublishedMember(change = statement => statement) {
   const { api, release } = await fixture();
   const { slsaProvenanceV1, githubActionsBuildType } = await import(
@@ -462,29 +487,29 @@ async function verifyPublishedMember(change = statement => statement) {
       },
     },
   });
+  /** @type {typeof fetch} */
   const fetchImpl = async url => {
     assert(
-      decodeURIComponent(url).endsWith(`${item.targetName}@${item.version}`),
+      decodeURIComponent(String(url)).endsWith(
+        `${item.targetName}@${item.version}`,
+      ),
       'The real verifier must request the pinned npm attestation endpoint',
     );
-    return {
-      ok: true,
-      json: async () => ({
-        attestations: [
-          {
-            predicateType: slsaProvenanceV1,
-            bundle: {
-              dsseEnvelope: {
-                payloadType: 'application/vnd.in-toto+json',
-                payload: Buffer.from(JSON.stringify(statement)).toString(
-                  'base64',
-                ),
-              },
+    return Response.json({
+      attestations: [
+        {
+          predicateType: slsaProvenanceV1,
+          bundle: {
+            dsseEnvelope: {
+              payloadType: 'application/vnd.in-toto+json',
+              payload: Buffer.from(JSON.stringify(statement)).toString(
+                'base64',
+              ),
             },
           },
-        ],
-      }),
-    };
+        },
+      ],
+    });
   };
   // Unit seams substitute only the byte download and the cryptographic
   // signature check. The expectation the publish job derives, the subject,
@@ -511,7 +536,7 @@ async function verifyPublishedMember(change = statement => statement) {
           expected,
           fetchImpl,
           async (_bundle, authenticated) => {
-            if (statement.rejectSignature) {
+            if (statement.rejectSignature === true) {
               throw new Error('Invalid attestation signature');
             }
             return {
@@ -525,6 +550,7 @@ async function verifyPublishedMember(change = statement => statement) {
   );
 }
 
+/** @type {(attempt: string, run?: string) => Change} */
 const signedBy =
   (attempt, run = runId) =>
   statement => {
@@ -547,7 +573,8 @@ test('members a failed-job rerun or a recovery run reused from npm are accepted'
 });
 
 test('members not signed by the trusted publish workflow over the exact bytes fail', async () => {
-  for (const [change, error] of [
+  /** @type {[Change, RegExp][]} */
+  const invalidStatements = [
     [
       statement => {
         statement.predicate.buildDefinition.externalParameters.workflow.path =
@@ -577,7 +604,8 @@ test('members not signed by the trusted publish workflow over the exact bytes fa
       statement => Object.assign(statement, { rejectSignature: true }),
       /Invalid attestation signature/,
     ],
-  ])
+  ];
+  for (const [change, error] of invalidStatements)
     await assert.rejects(verifyPublishedMember(change), error);
 });
 
@@ -597,6 +625,7 @@ test('acceptance requires every member at both the origin and the installer cach
     release,
     verifierEnvironment,
   );
+  /** @param {{missingOrigin?: string, staleCache?: string}} [options] */
   const verify = ({ missingOrigin, staleCache } = {}) => {
     const pending = new Set(packages.map(item => item.targetName));
     let originLag = true;
@@ -661,9 +690,11 @@ test('acceptance requires every member at both the origin and the installer cach
     await assert.rejects(
       verify({ staleCache: targetName }),
       error =>
+        error instanceof Error &&
         error.message.includes(
           `never served ${release.release.version} at latest for 1 member(s)`,
-        ) && error.message.includes(`${targetName} stale`),
+        ) &&
+        error.message.includes(`${targetName} stale`),
     );
   }
 });
@@ -673,10 +704,12 @@ test('the install view is read like pnpm reads it, and every member must show th
     '../lib/prepare-bleedingdev-packages/registry-read.mjs'
   );
   const version = '3.9.3-ultramodern.8';
+  /** @type {Request[]} */
   const requests = [];
+  /** @type {(body: unknown) => typeof fetch} */
   const answer = body => async (url, init) => {
-    requests.push({ url, init });
-    return { ok: true, json: async () => body };
+    requests.push(new Request(url, init));
+    return Response.json(body);
   };
   assert.deepEqual(
     await readRegistryInstallView(
@@ -687,20 +720,21 @@ test('the install view is read like pnpm reads it, and every member must show th
     ),
     { settled: true, value: version },
   );
+  assert(requests[0]);
   // The plain packument URL with pnpm's accept header: the CDN copy.
   assert.equal(
     requests[0].url,
     'https://registry.npmjs.org/%40bleedingdev%2Fa',
   );
   assert.match(
-    requests[0].init.headers.accept,
+    requests[0].headers.get('accept') ?? '',
     /^application\/vnd\.npm\.install-v1\+json/u,
   );
-  assert.equal(requests[0].init.headers['cache-control'], undefined);
+  assert.equal(requests[0].headers.get('cache-control'), null);
   for (const fetchImpl of [
     answer({ 'dist-tags': { latest: '0.0.1' }, versions: { [version]: {} } }),
     answer({ 'dist-tags': { latest: version }, versions: {} }),
-    async () => ({ ok: false, status: 404 }),
+    async () => new Response(null, { status: 404 }),
     async () => {
       throw new Error('socket hang up');
     },
@@ -766,6 +800,10 @@ test('record-only retries retain the actual successful Tractor attempt of this a
       },
     ],
   };
+  const [job] = options.jobs;
+  const [artifact] = options.artifacts;
+  assert(job);
+  assert(artifact);
   assert.equal(api.assertAcceptedTractorExecution(options), 1);
   for (const patch of [
     { conclusion: 'failure' },
@@ -776,7 +814,7 @@ test('record-only retries retain the actual successful Tractor attempt of this a
     assert.throws(() =>
       api.assertAcceptedTractorExecution({
         ...options,
-        jobs: [{ ...options.jobs[0], ...patch }],
+        jobs: [{ ...job, ...patch }],
       }),
     );
   }
@@ -789,8 +827,8 @@ test('record-only retries retain the actual successful Tractor attempt of this a
       ...options,
       runAttempt: '1',
       artifactName: future,
-      jobs: [{ ...options.jobs[0], run_attempt: 2 }],
-      artifacts: [{ ...options.artifacts[0], name: future }],
+      jobs: [{ ...job, run_attempt: 2 }],
+      artifacts: [{ ...artifact, name: future }],
     }),
   );
 });

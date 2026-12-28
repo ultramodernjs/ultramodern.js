@@ -32,15 +32,20 @@ export function readRecipes() {
   );
   return packages;
 }
+/** @param {string} workDirectory */
 function context(workDirectory) {
   assert(path.isAbsolute(workDirectory));
   assert(fs.statSync(workDirectory).isDirectory());
+  const home = process.env['HOME'];
+  let storeDirectory = process.env['SUPPORT_PNPM_STORE'];
+  if (storeDirectory === undefined) {
+    assert(home);
+    storeDirectory = path.join(home, '.local/share/pnpm/store');
+  }
   const toolchain = {
     node: process.execPath,
-    pnpm: process.env.SUPPORT_PNPM_BINARY ?? 'pnpm',
-    storeDirectory:
-      process.env.SUPPORT_PNPM_STORE ??
-      path.join(process.env.HOME, '.local/share/pnpm/store'),
+    pnpm: process.env['SUPPORT_PNPM_BINARY'] ?? 'pnpm',
+    storeDirectory,
   };
   assert(
     path.isAbsolute(toolchain.storeDirectory),
@@ -53,11 +58,13 @@ function context(workDirectory) {
   assert.equal(process.versions.node, '26.15.1');
   return { toolchain, workDirectory };
 }
+/** @param {Awaited<ReturnType<typeof qualifyPeerCorrections>>} result */
 function peerEvidence(result) {
   assert(
     result.gates && result.artifacts.length === 3,
     'metadata owning gates/closed3 receipt required',
   );
+  /** @type {Record<string, {sourceArchiveBytes: Buffer, builtPatchBytes: Buffer, licenseBytes: Buffer}>} */
   const evidence = {};
   for (const item of result.artifacts) {
     assert(peers.includes(item.name));
@@ -79,9 +86,11 @@ function peerEvidence(result) {
   return evidence;
 }
 export function releaseRecipe() {
+  /** @satisfies {import('../ultramodern-artifacts/reconstruct.mjs').Recipe} */
   const recipe = {
     packages: readRecipes(),
     async qualifySource({ workDirectory }) {
+      assert(workDirectory !== undefined, 'Qualification scratch required');
       const { toolchain } = context(workDirectory);
       const metadata = await qualifyPeerCorrections({
         workDirectory,
@@ -105,8 +114,10 @@ export function releaseRecipe() {
       verifySourceQualification({ protocol, recipe, evidence });
       return evidence;
     },
+    /** @param {{directory: string, manifest: import('../ultramodern-artifacts/transport.mjs').Manifest, workDirectory: string | undefined}} options */
     async qualifyPacked({ directory, manifest, workDirectory }) {
       protocol.validateManifest(manifest);
+      assert(workDirectory !== undefined, 'Qualification scratch required');
       const { toolchain } = context(workDirectory);
       const payloads = new Map(
         Object.entries(protocol.cohort).map(([name, version]) => {
@@ -115,24 +126,35 @@ export function releaseRecipe() {
           );
           assert.equal(
             protocol.integrity(bytes),
-            manifest.packages[name].integrity,
+            manifest.packages[name]?.integrity,
           );
           return [name, bytes];
         }),
       );
+      /** @param {string} name */
+      function archive(name) {
+        const bytes = payloads.get(name);
+        assert(
+          Buffer.isBuffer(bytes),
+          `${name}: actual archive bytes required`,
+        );
+        return bytes;
+      }
       // React requires the actual core archive explicitly; its qualifier authenticates
       // it against the reviewed correction, never the registry's uncorrected core.
       await qualifyReactSupport({
         workDirectory,
         toolchain,
-        reactArchiveBytes: payloads.get('@tanstack/react-router'),
+        reactArchiveBytes: archive('@tanstack/react-router'),
       });
       await qualifyPeerCorrections({
         workDirectory,
         toolchain,
-        payloads: Object.fromEntries(
-          peers.map(name => [name, payloads.get(name)]),
-        ),
+        payloads: {
+          '@rstest/core': archive('@rstest/core'),
+          'ioredis-mock': archive('ioredis-mock'),
+          '@types/ioredis-mock': archive('@types/ioredis-mock'),
+        },
       });
       await qualifyOtel({
         workDirectory: path.join(
@@ -141,13 +163,13 @@ export function releaseRecipe() {
         ),
         toolchain,
         payloads: new Map([
-          ['@effect/opentelemetry', payloads.get('@effect/opentelemetry')],
+          ['@effect/opentelemetry', archive('@effect/opentelemetry')],
         ]),
       });
       await qualifyDtsPlugin({
         workDirectory,
         toolchain,
-        payload: payloads.get('rsbuild-plugin-dts'),
+        payload: archive('rsbuild-plugin-dts'),
       });
     },
   };

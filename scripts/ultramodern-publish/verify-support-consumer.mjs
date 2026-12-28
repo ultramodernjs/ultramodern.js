@@ -442,7 +442,7 @@ function inspectInstalled(owner, archive) {
     );
   assert.equal(owner.manifest.name, expected.packageJson.name);
   assert.equal(owner.manifest.version, expected.packageJson.version);
-  assert.deepEqual(owner.manifest.exports, expected.packageJson.exports);
+  assert.deepEqual(owner.manifest.exports, expected.packageJson['exports']);
   return expected.fileCount;
 }
 /** @template T @param {T} value */
@@ -864,17 +864,19 @@ export async function verifySupportConsumer({
   const packages = selectedNames.map(name => {
     const owner = selectedRoots.get(name);
     assert(owner !== undefined, `Missing selected root: ${name}`);
-    const archive = payloads.get(pins[name].request);
+    const pin = pins[name];
+    assert(pin !== undefined, `Missing verified support pin: ${name}`);
+    const archive = payloads.get(pin.request);
     assert(archive !== undefined, `Missing support archive: ${name}`);
     const files = inspectInstalled(owner, archive);
     return {
       name,
-      version: pins[name].version,
+      version: pin.version,
       directory: owner.directory,
       entry: owner.entry,
       files,
-      request: pins[name].request,
-      integrity: pins[name].integrity,
+      request: pin.request,
+      integrity: pin.integrity,
     };
   });
   // Detect manifest/resolution changes during authentication before issuing proof.

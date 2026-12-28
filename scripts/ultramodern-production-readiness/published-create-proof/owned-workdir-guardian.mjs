@@ -5,7 +5,7 @@ import path from 'node:path';
 const pollIntervalMs = 250;
 const workDirPrefix = 'ultramodern-release-acceptance-';
 const [parentPidValue, workDirValue] = process.argv.slice(2);
-const parentPid = Number.parseInt(parentPidValue, 10);
+const parentPid = Number.parseInt(parentPidValue ?? '', 10);
 const workDir = path.resolve(workDirValue ?? '');
 const temporaryRoot = path.resolve(os.tmpdir());
 

@@ -29,6 +29,7 @@ test('release errors retain permission and rate-limit evidence without credentia
       ),
   });
   await assert.rejects(api('POST', route, { draft: true }), error => {
+    assert(error instanceof Error);
     assert.match(error.message, /HTTP 403/u);
     assert.match(error.message, /Resource not accessible by integration/u);
     assert.match(error.message, /"x-github-request-id":"unit-request"/u);

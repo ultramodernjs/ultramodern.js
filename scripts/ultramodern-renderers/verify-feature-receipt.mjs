@@ -12,22 +12,30 @@ const { values } = parseArgs({
     'run-identity': { type: 'string' },
   },
 });
-for (const option of [
-  'manifest',
-  'receipt',
-  'acceptance-receipt',
-  'run-identity',
-])
-  if (!values[option]) throw new Error(`--${option} is required`);
-const release = readReleaseManifest({ manifestPath: values.manifest });
+/** @param {keyof typeof values} option */
+function required(option) {
+  const value = values[option];
+  if (value === undefined || value.trim().length === 0)
+    throw new Error(`--${option} is required`);
+  return value;
+}
+const manifestPath = required('manifest');
+const receiptPath = required('receipt');
+const acceptanceReceiptPath = required('acceptance-receipt');
+const runIdentity = required('run-identity');
+const release = readReleaseManifest({ manifestPath });
 assertAcceptanceReceipt(
-  JSON.parse(fs.readFileSync(values['acceptance-receipt'], 'utf8')),
-  { release, expectedMode: 'source', runIdentity: values['run-identity'] },
+  JSON.parse(fs.readFileSync(acceptanceReceiptPath, 'utf8')),
+  {
+    release,
+    expectedMode: 'source',
+    runIdentity,
+  },
 );
 verifyRendererFeatureReceipt({
-  receiptPath: values.receipt,
-  acceptanceReceiptPath: values['acceptance-receipt'],
-  runIdentity: values['run-identity'],
+  receiptPath,
+  acceptanceReceiptPath,
+  runIdentity,
   mode: 'source',
   binding: {
     sourceRevision: release.source.commit,

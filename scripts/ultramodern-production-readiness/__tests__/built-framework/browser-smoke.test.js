@@ -39,7 +39,7 @@ function tempRoot() {
   return fs.realpathSync(
     fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         'ultramodern-browser-smoke-',
       ),
     ),
@@ -64,6 +64,11 @@ function stampedBlock(appId, version, buildMarker) {
   return deliveryUnitContractBlock(deliveryRecord(appId, version, buildMarker));
 }
 
+/**
+ * @param {string} root
+ * @param {string} relative
+ * @param {unknown} value
+ */
 function writeJson(root, relative, value) {
   const filename = path.join(root, relative);
   fs.mkdirSync(path.dirname(filename), { recursive: true });
@@ -414,6 +419,7 @@ test('browser smoke compares executed shell SSR with its coherent finalized comp
   });
   assert.equal(contract.apps[0].marker.build, manifest.buildId);
   const [target] = createSmokeTargets(contract).targets;
+  assert.ok(target);
   await assert.rejects(
     () =>
       validateHttpTarget(target, {
@@ -1182,11 +1188,7 @@ test('browser smoke reads canonical topology, overlay and app security choices',
   );
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const write = (relative, value) => {
-    const file = path.join(root, relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(value));
-  };
+  const write = writeJson.bind(null, root);
   write('package.json', { name: '@fixture/root' });
   write('apps/shell/package.json', {
     name: '@fixture/shell',
@@ -1254,31 +1256,29 @@ test('browser smoke reads canonical topology, overlay and app security choices',
       ['inventory', 4101],
     ],
   );
+  const [shell, inventory] = contract.apps;
+  assert.ok(shell);
+  assert.ok(inventory);
+  assert.equal(shell.deploy.cloudflare.workerName, 'custom-shell-worker');
   assert.equal(
-    contract.apps[0].deploy.cloudflare.workerName,
-    'custom-shell-worker',
-  );
-  assert.equal(
-    contract.apps[0].deploy.cloudflare.security.contentSecurityPolicy.mode,
+    shell.deploy.cloudflare.security?.contentSecurityPolicy?.mode,
     'enforce',
   );
-  assert.equal(contract.apps[0].deploy.cloudflare.routes.ssr, '/cs');
-  assert.deepEqual(contract.apps[0].moduleFederation.verticalRefs, [
-    'inventory',
+  assert.equal(shell.deploy.cloudflare.routes.ssr, '/cs');
+  assert.deepEqual(shell.moduleFederation?.verticalRefs, ['inventory']);
+  assert.deepEqual(shell.deploy.cloudflare.distributedSsrProofRoutes, [
+    '/cs',
+    '/cs/inventory/example',
   ]);
-  assert.deepEqual(
-    contract.apps[0].deploy.cloudflare.distributedSsrProofRoutes,
-    ['/cs', '/cs/inventory/example'],
-  );
   assert.equal(
-    contract.apps[1].deploy.cloudflare.jsonSmokeChecks[0].id,
+    inventory.deploy.cloudflare.jsonSmokeChecks?.[0]?.id,
     'inventory-ready',
   );
   assert.equal(
-    contract.apps[1].deploy.cloudflare.routes.apiReadiness,
+    inventory.deploy.cloudflare.routes.apiReadiness,
     '/inventory-api/inventory/readiness',
   );
-  assert.equal(contract.apps[1].api.protocol, 'rest');
+  assert.equal(inventory.api?.protocol, 'rest');
   assert.deepEqual(
     contract.apps.map(app => [
       app.marker.build,
@@ -1291,7 +1291,10 @@ test('browser smoke reads canonical topology, overlay and app security choices',
     ],
   );
   const rpcTopology = JSON.parse(
-    fs.readFileSync(path.join(root, 'topology/reference-topology.json')),
+    fs.readFileSync(
+      path.join(root, 'topology/reference-topology.json'),
+      'utf8',
+    ),
   );
   rpcTopology.verticals[0].api.protocol = 'rpc';
   rpcTopology.verticals[0].cloudflare.routes = {
@@ -1299,11 +1302,10 @@ test('browser smoke reads canonical topology, overlay and app security choices',
   };
   write('topology/reference-topology.json', rpcTopology);
   const rpcContract = readSmokeContract(root).contract;
-  assert.equal(rpcContract.apps[1].api.protocol, 'rpc');
-  assert.equal(
-    rpcContract.apps[1].deploy.cloudflare.routes.rpc,
-    '/inventory-api/rpc',
-  );
+  const rpcInventory = rpcContract.apps[1];
+  assert.ok(rpcInventory);
+  assert.equal(rpcInventory.api?.protocol, 'rpc');
+  assert.equal(rpcInventory.deploy.cloudflare.routes.rpc, '/inventory-api/rpc');
   assert.equal(
     fs.existsSync(path.join(root, '.modernjs/ultramodern.json')),
     false,
@@ -1420,6 +1422,8 @@ test('release acceptance requires the browser shell to run in workerd', async ()
 });
 
 function createContract() {
+  /** @type {{id:string}[]} */
+  const remotes = [];
   return {
     apps: [
       {
@@ -1461,7 +1465,7 @@ function createContract() {
           build: 'build-shell',
         },
         moduleFederation: {
-          remotes: [],
+          remotes,
           verticalRefs: [],
         },
         styling: {
@@ -1754,8 +1758,9 @@ test('Node browser continuation reuses only a backend proof bound to the current
   writeJson(root, relative, report);
   const read = () =>
     readNodeBackendFederationProof({ projectDir: root, expectedArtifacts });
-  assert.equal(read()[0].status, 'pass');
+  assert.equal(read()[0]?.status, 'pass');
   const stale = structuredClone(report);
+  assert.ok(stale.results[0]);
   stale.results[0].versionBoundary.sourceRevision = 'e'.repeat(40);
   stale.results[0].liveApi.marker.sourceRevision = 'e'.repeat(40);
   writeJson(root, relative, stale);
@@ -1767,24 +1772,27 @@ test('Node browser continuation reuses only a backend proof bound to the current
 test('orders remote consumers after their remote producers are ready', async () => {
   const { createSmokeTargets, orderTargetsForLocalStartup } = await loadSmoke();
   const contract = createContract();
+  const [shell] = contract.apps;
+  assert.ok(shell);
   contract.apps.push(
     {
-      ...contract.apps[0],
+      ...shell,
       id: 'decide',
       kind: 'vertical',
       package: '@demo/decide',
       moduleFederation: {
+        ...shell.moduleFederation,
         remotes: [{ id: 'explore' }, { id: 'checkout' }],
       },
     },
     {
-      ...contract.apps[0],
+      ...shell,
       id: 'explore',
       kind: 'vertical',
       package: '@demo/explore',
     },
     {
-      ...contract.apps[0],
+      ...shell,
       id: 'checkout',
       kind: 'vertical',
       package: '@demo/checkout',
@@ -1799,7 +1807,7 @@ test('orders remote consumers after their remote producers are ready', async () 
   );
   assert.deepEqual(new Set(layers[0]), new Set(['explore', 'checkout']));
   assert.deepEqual(layers[1], ['decide']);
-  assert.equal(ordered.validation.at(-1).app.id, 'shell-super-app');
+  assert.equal(ordered.validation.at(-1)?.app.id, 'shell-super-app');
 });
 
 test('shell federation proof matches each remote against its deployed target URL', async () => {
@@ -1822,12 +1830,14 @@ test('shell federation proof matches each remote against its deployed target URL
       routes: { mfManifest: '/mf-manifest.json' },
     },
   ];
+  /** @type {[string, string][]} */
+  const resources = [
+    ['manifest', '/mf-manifest.json'],
+    ['remote-entry', '/remoteEntry.js'],
+    ['exposed-chunk', '/static/js/async/__federation_expose_Widget.js'],
+  ];
   const responses = targets.flatMap(target =>
-    [
-      ['manifest', '/mf-manifest.json'],
-      ['remote-entry', '/remoteEntry.js'],
-      ['exposed-chunk', '/static/js/async/__federation_expose_Widget.js'],
-    ].map(([kind, route]) => ({
+    resources.map(([kind, route]) => ({
       kind,
       status: 200,
       url: `${target.baseUrl}${route}`,
@@ -1846,7 +1856,7 @@ test('shell federation proof matches each remote against its deployed target URL
   );
   assert.equal(
     remoteFederationNetworkEvidence(remotes, targets, responses.slice(0, -1))[1]
-      .status,
+      ?.status,
     'fail',
   );
   assert.equal(
@@ -1857,7 +1867,7 @@ test('shell federation proof matches each remote against its deployed target URL
         status: 200,
         url: 'http://localhost:62924/wrong-mf-manifest.json',
       },
-    ])[0].status,
+    ])[0]?.status,
     'fail',
   );
   assert.equal(
@@ -1865,7 +1875,7 @@ test('shell federation proof matches each remote against its deployed target URL
       [{ id: 'inventory', manifestUrl: 'not-a-url' }],
       targets,
       responses,
-    )[0].status,
+    )[0]?.status,
     'fail',
   );
   assert.equal(
@@ -1878,7 +1888,7 @@ test('shell federation proof matches each remote against its deployed target URL
       ],
       targets,
       responses,
-    )[0].status,
+    )[0]?.status,
     'fail',
   );
 
@@ -1897,9 +1907,10 @@ test('shell federation proof matches each remote against its deployed target URL
   );
   assert.equal(
     remoteFederationNetworkEvidence(remotes, workerdTargets, responses)[0]
-      .status,
+      ?.status,
     'fail',
   );
+  /** @param {string} host */
   const replaceInventoryHost = host =>
     responses.map(response => ({
       ...response,
@@ -1911,7 +1922,7 @@ test('shell federation proof matches each remote against its deployed target URL
       workerdTargets,
       replaceInventoryHost('localhost:62926'),
       'workerd',
-    )[0].status,
+    )[0]?.status,
     'fail',
   );
   assert.equal(
@@ -1920,7 +1931,7 @@ test('shell federation proof matches each remote against its deployed target URL
       workerdTargets,
       replaceInventoryHost('example.com:62924'),
       'workerd',
-    )[0].status,
+    )[0]?.status,
     'fail',
   );
   assert.equal(
@@ -1931,14 +1942,25 @@ test('shell federation proof matches each remote against its deployed target URL
         response => response.url !== 'http://localhost:62924/mf-manifest.json',
       ),
       'workerd',
-    )[0].status,
+    )[0]?.status,
     'fail',
   );
 });
 
+/** @param {import('node:net').Server} server */
+async function listenLocal(server) {
+  await new Promise(resolve =>
+    server.listen({ host: '127.0.0.1', port: 0 }, () => resolve(undefined)),
+  );
+  const address = server.address();
+  assert.ok(address !== null && typeof address !== 'string');
+  return address.port;
+}
+
 test('SSR readiness reports bounded real HTTP failure evidence without weakening marker checks', async t => {
-  const { waitForTarget } = await loadSmoke();
+  const { BrowserSmokeError, waitForTarget } = await loadSmoke();
   const server = http.createServer((request, reply) => {
+    assert.ok(request.url !== undefined);
     const pathname = new URL(request.url, 'http://localhost').pathname;
     if (pathname === '/redirect') {
       reply.writeHead(302, { location: '/missing?token=redirect-secret' });
@@ -1962,15 +1984,13 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
             'omitted-tail</body></html>',
     );
   });
-  await new Promise(resolve =>
-    server.listen({ host: '127.0.0.1', port: 0 }, resolve),
-  );
+  const port = await listenLocal(server);
   t.after(() => new Promise(resolve => server.close(resolve)));
-  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const baseUrl = `http://127.0.0.1:${port}`;
   const target = {
     app: { id: 'inventory', marker: { build: 'expected-build' } },
     baseUrl,
-    routes: { ssr: '/correct' },
+    routes: { mfManifest: '/mf-manifest.json', ssr: '/correct' },
   };
   await waitForTarget(target, {
     fetchImpl: fetch,
@@ -1988,7 +2008,10 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
     await t.test(route, async () => {
       await assert.rejects(
         waitForTarget(
-          { ...target, routes: { ssr: `${route}?token=request-secret` } },
+          {
+            ...target,
+            routes: { ...target.routes, ssr: `${route}?token=request-secret` },
+          },
           {
             fetchImpl: fetch,
             retryDelayMs: 1,
@@ -1999,6 +2022,7 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
           },
         ),
         error => {
+          assert.ok(error instanceof BrowserSmokeError);
           assert.match(error.message, /did not become reachable/);
           assert.match(
             error.message,
@@ -2006,7 +2030,13 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
               ? /foreign SSR build marker other-build/
               : /missing SSR build marker/,
           );
+          assert.ok('ssrResponse' in error.details);
           const evidence = error.details.ssrResponse;
+          assert.ok(typeof evidence === 'object' && evidence !== null);
+          assert.ok('requestedUrl' in evidence && 'finalUrl' in evidence);
+          assert.ok('status' in evidence && 'contentType' in evidence);
+          assert.ok('headers' in evidence && 'bodyPreview' in evidence);
+          assert.ok(typeof evidence.bodyPreview === 'string');
           assert.equal(evidence.requestedUrl, `${baseUrl}${route}`);
           assert.equal(
             evidence.finalUrl,
@@ -2037,8 +2067,10 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
 });
 
 test('fails readiness immediately when the owned serve process exits', async () => {
-  const { createSmokeTargets, waitForTarget } = await loadSmoke();
+  const { BrowserSmokeError, createSmokeTargets, waitForTarget } =
+    await loadSmoke();
   const [target] = createSmokeTargets(createContract()).targets;
+  assert.ok(target);
   const root = tempRoot();
   const logPath = path.join(root, 'shell-serve.log');
   fs.writeFileSync(
@@ -2057,6 +2089,7 @@ test('fails readiness immediately when the owned serve process exits', async () 
           timeoutMs: 1_000,
         }),
       error => {
+        assert.ok(error instanceof BrowserSmokeError);
         assert.match(error.message, /serve process exited before readiness/);
         assert.match(
           error.message,
@@ -2065,6 +2098,11 @@ test('fails readiness immediately when the owned serve process exits', async () 
         assert.match(error.message, new RegExp(logPath.replaceAll('/', '\\/')));
         assert.doesNotMatch(error.message, /do-not-copy-me/);
         assert.match(error.message, /NPM_TOKEN=\[REDACTED\]/);
+        assert.ok('exitCode' in error.details && 'logPath' in error.details);
+        assert.ok(
+          'logTail' in error.details &&
+            typeof error.details.logTail === 'string',
+        );
         assert.equal(error.details.exitCode, 1);
         assert.equal(error.details.logPath, logPath);
         assert.ok(error.details.logTail.length <= 8_192);
@@ -2079,10 +2117,7 @@ test('fails readiness immediately when the owned serve process exits', async () 
 test('rejects occupied local smoke ports before startup', async () => {
   const { assertLocalPortsAvailable } = await loadSmoke();
   const server = net.createServer();
-  await new Promise(resolve =>
-    server.listen({ host: '127.0.0.1', port: 0 }, resolve),
-  );
-  const { port } = server.address();
+  const port = await listenLocal(server);
 
   try {
     await assert.rejects(
@@ -2105,7 +2140,9 @@ test('HTTP smoke validates the shell, federation manifest, locale and backend co
   const { createSmokeTargets, validateHttpTarget, waitForTarget } =
     await loadSmoke();
   const contract = createContract();
-  contract.apps[0].deploy.cloudflare.jsonSmokeChecks = [
+  const [shell] = contract.apps;
+  assert.ok(shell);
+  const jsonSmokeChecks = [
     {
       body: { sku: 'TRACTOR-1' },
       expect: { 'item.sku': 'TRACTOR-1' },
@@ -2114,7 +2151,12 @@ test('HTTP smoke validates the shell, federation manifest, locale and backend co
       route: '/shell-api/command',
     },
   ];
-  const [target] = createSmokeTargets(contract).targets;
+  const cloudflare = { ...shell.deploy.cloudflare, jsonSmokeChecks };
+  const [target] = createSmokeTargets({
+    apps: [{ ...shell, deploy: { cloudflare } }],
+  }).targets;
+  assert.ok(target);
+  /** @type {Record<string, string>} */
   const routes = {
     '/en': html(),
     '/locales/en/shell.json': '{"shell":{"title":"Shell"}}',
@@ -2131,12 +2173,17 @@ test('HTTP smoke validates the shell, federation manifest, locale and backend co
       reply.end(`{"item":${body}}`);
       return;
     }
-    if (!Object.hasOwn(routes, request.url)) reply.statusCode = 500;
-    reply.end(routes[request.url]);
+    const route = request.url;
+    if (route === undefined || !Object.hasOwn(routes, route)) {
+      reply.statusCode = 500;
+      reply.end();
+      return;
+    }
+    reply.end(routes[route]);
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = await listenLocal(server);
   t.after(() => new Promise(resolve => server.close(resolve)));
-  target.baseUrl = `http://127.0.0.1:${server.address().port}`;
+  target.baseUrl = `http://127.0.0.1:${port}`;
   const assertions = await validateHttpTarget(target);
   const passed = assertions
     .filter(item => item.status === 'pass')
@@ -2296,10 +2343,11 @@ test('Node backend proof uses the live browser servers and rejects file-loaded f
       },
     })[0];
   const assertion = runProof();
+  assert.ok(assertion);
   assert.equal(assertion.type, 'backend-federation-network');
   assert.equal(assertion.status, 'pass');
   item.runtimeEntry = 'file:///tmp/inventory/backendRemoteEntry.cjs';
-  assert.equal(runProof().status, 'fail');
+  assert.equal(runProof()?.status, 'fail');
 });
 
 test('canonical backend proof shape contract rejects missing live correlation while executed-envelope verification owns digest recomputation', async () => {

@@ -346,7 +346,7 @@ async function retryThrottledProvenance(operation, wait = sleep) {
 }
 
 /**
- * @param {Partial<ProvenanceExpectation>} expectation
+ * @param {Parameters<typeof verifyRegistryProvenance>[2]} expectation
  */
 function historicalProvenanceExpectation(expectation) {
   assertPlainObject(
@@ -655,7 +655,7 @@ async function assertRegistrySourceCommitUnpublished(
 /**
  * @param {RegistryCandidate} item
  * @param {RegistryDist} dist
- * @param {Partial<ProvenanceExpectation>} provenanceExpectation
+ * @param {Parameters<typeof verifyRegistryProvenance>[2]} provenanceExpectation
  * @param {{
  *   deadline?: ReturnType<typeof createRegistryPropagationDeadline>,
  *   assertRegistryDistMatches?: typeof assertRegistryDistMatches,
@@ -692,7 +692,7 @@ async function verifyRegistryPackageDist(
 // gets its own.
 /**
  * @param {RegistryCandidate} item
- * @param {Partial<ProvenanceExpectation>} provenanceExpectation
+ * @param {Parameters<typeof verifyRegistryProvenance>[2]} provenanceExpectation
  * @param {NonNullable<Parameters<typeof verifyRegistryPackageDist>[3]> & {lookupRegistryPackageDist?: typeof lookupRegistryPackageDist, verifyRegistryPackageDist?: DistCheck, wait?: typeof sleep}} [overrides]
  */
 async function verifyRegistryPackage(
@@ -882,7 +882,7 @@ function nextBaseChangeRevision(cohortVersion, currentTags) {
 /**
  * @param {readonly RegistryCandidate[]} publishItems
  * @param {{ version: string, tag: string, dryRun: boolean, publishConcurrency?: number }} options
- * @param {Partial<ProvenanceExpectation>} provenanceExpectation
+ * @param {Parameters<typeof verifyRegistryProvenance>[2]} provenanceExpectation
  * @param {{deadline?: Deadline, lookupRegistryDistTag?: typeof lookupRegistryDistTag, lookupRegistryPackageDist?: typeof lookupRegistryPackageDist, lookupRegistryPackument?: typeof lookupRegistryPackument, verifyRegistryPackageDist?: DistCheck}} [overrides]
  */
 async function preflightRegistryPackages(
@@ -1081,7 +1081,7 @@ async function preflightRegistryPackages(
 }
 
 /**
- * @typedef {RegistryCandidate & {artifactPath: string}} PublishArtifact
+ * @typedef {Parameters<typeof readVerifiedPackageArtifactBytes>[0] & {artifactPath: string}} PublishArtifact
  * @typedef {{tag: string, dryRun: boolean, acceptedTools?: unknown, provenanceExpectation?: ProvenanceExpectation}} PackageOptions
  * @typedef {{lookupRegistryPackageDist?: typeof lookupRegistryPackageDist, verifyRegistryPackageDist?: DistCheck, assertRegistryDistMatches?: typeof assertRegistryDistMatches, verifyRegistryProvenance?: typeof verifyRegistryProvenance, verifyRegistryTarball?: TarballVerifier}} VerificationOverrides
  * @typedef {(artifact: PublishArtifact, bytes: Buffer, options: PackageOptions) => unknown} PublishAction
@@ -1193,8 +1193,8 @@ const cohortVerificationFailureBudget = 3;
 /**
  * @typedef {{packages: readonly RegistryCandidate[], release: {version: string}}} Cohort
  * @param {Cohort} manifest
- * @param {{tag: string, provenanceExpectation?: object, publishConcurrency?: number}} options
- * @param {{deadline?: Deadline, verifyRegistryDistTag: typeof verifyRegistryDistTag, verifyRegistryPackage: (item: RegistryCandidate, expectation: object, options: {deadline: Deadline}) => Promise<unknown>}} [registry]
+ * @param {{tag: string, provenanceExpectation?: Parameters<typeof verifyRegistryProvenance>[2], publishConcurrency?: number}} options
+ * @param {{deadline?: Deadline, verifyRegistryDistTag: typeof verifyRegistryDistTag, verifyRegistryPackage: (item: RegistryCandidate, expectation: Parameters<typeof verifyRegistryProvenance>[2], options: {deadline: Deadline}) => Promise<unknown>}} [registry]
  */
 async function validateRegistryCohort(
   manifest,
@@ -1334,7 +1334,7 @@ async function awaitRegistryInstallView(
 // run that publishes.
 /**
  * @typedef {Readonly<Record<string, readonly string[]>>} DependencyGraph
- * @typedef {{release: {version: string, tag: string}, publishOrder: readonly string[], dependencyGraph: DependencyGraph, aliases?: Readonly<Record<string, string>>, tools: unknown}} PublishManifest
+ * @typedef {Parameters<typeof createRegistryProvenanceExpectation>[0] & {release: {version: string, tag: string}, publishOrder: readonly string[], dependencyGraph: DependencyGraph, aliases?: Readonly<Record<string, string>>, tools: unknown}} PublishManifest
  * @param {{manifest: PublishManifest, packages: readonly PublishArtifact[]}} releaseArtifacts
  * @param {Parameters<typeof preflightRegistryPackages>[1]} options
  * @param {VerificationOverrides & {

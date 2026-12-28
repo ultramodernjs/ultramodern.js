@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createRegistryProvenanceExpectation } from '../lib/prepare-bleedingdev-packages/provenance.mjs';
 import {
   preflightRegistryPackages,
   validateRegistryCohort,
 } from '../lib/prepare-bleedingdev-packages/registry.mjs';
 import { pollRegistryPropagation } from '../lib/prepare-bleedingdev-packages/registry-propagation.mjs';
 import {
+  assertRegistryDistMatches,
   lookupRegistryDistTag,
   lookupRegistryPackageDist,
   lookupRegistryPackument,
@@ -14,6 +16,15 @@ import {
 } from '../lib/prepare-bleedingdev-packages/registry-read.mjs';
 
 const pkg = '@bleedingdev/modern-js-runtime';
+const provenanceExpectation = createRegistryProvenanceExpectation(
+  {
+    source: {
+      repository: 'ultramodernjs/ultramodern.js',
+      commit: 'a'.repeat(40),
+    },
+  },
+  {},
+);
 
 test('registry preflight cannot treat a rejected lookup as an absent tag or package', async () => {
   const version = '1.0.1';
@@ -22,7 +33,7 @@ test('registry preflight cannot treat a rejected lookup as an absent tag or pack
       preflightRegistryPackages(
         [{ targetName: pkg, version }],
         { tag: 'latest', dryRun: true, version },
-        {},
+        provenanceExpectation,
         {
           lookupRegistryDistTag: async () =>
             phase === 'tag' ? Promise.reject(undefined) : '1.0.0',
@@ -40,7 +51,7 @@ test('a rejected verifier with a falsey reason still fails the published cohort'
   await assert.rejects(
     validateRegistryCohort(
       { packages: [{ targetName: pkg, version }], release: { version } },
-      { tag: 'latest', provenanceExpectation: {} },
+      { tag: 'latest', provenanceExpectation },
       {
         verifyRegistryPackage: async () => Promise.reject(null),
         verifyRegistryDistTag: async () => assert.fail('unverified member'),
@@ -158,13 +169,26 @@ test('only optional npm dist reads treat a missing version as absent', async () 
   assert.deepEqual(await read(JSON.stringify(dist)), dist);
 });
 
+test('absent digests cannot certify two matching registry identities', () => {
+  const item = { targetName: pkg, version: '1.0.0' };
+  assert.throws(() => assertRegistryDistMatches(item, {}), /identity mismatch/);
+  assert.throws(
+    () =>
+      assertRegistryDistMatches(
+        { ...item, shasum: 'exact' },
+        { shasum: 'exact' },
+      ),
+    /integrity expected/,
+  );
+});
+
 test('preflight distinguishes missing packages from persistent throttling', async () => {
   for (const status of [404, 429]) {
     /** @type {number[]} */
     const delays = [];
     await assert.rejects(
       lookupRegistryPackument(pkg, {
-        fetchImpl: async () => ({ ok: false, status }),
+        fetchImpl: async () => new Response(null, { status }),
         wait: /** @param {number} ms */ async ms => {
           delays.push(ms);
         },
@@ -185,13 +209,13 @@ test('post-publish registry lookups read the origin, not a cached packument', as
     'dist-tags': { latest: '1.0.1' },
     versions: { ...stale.versions, '1.0.1': { dist: freshDist } },
   };
-  /** @param {string | URL} url */
+  /** @type {typeof fetch} */
   const fetchImpl = async url => {
-    const request = new URL(url);
+    const request = new URL(url instanceof Request ? url.url : url);
     assert.equal(request.origin, 'https://registry.npmjs.org');
     assert.equal(decodeURIComponent(request.pathname), `/${pkg}`);
     const data = request.searchParams.get('write') === 'true' ? fresh : stale;
-    return { ok: true, json: async () => data };
+    return Response.json(data);
   };
   assert.deepEqual(
     await lookupRegistryPackageDist(pkg, '1.0.1', { fetchImpl }),
@@ -201,7 +225,7 @@ test('post-publish registry lookups read the origin, not a cached packument', as
     await lookupRegistryDistTag(pkg, 'latest', { fetchImpl }),
     '1.0.1',
   );
-  const absent = { fetchImpl: async () => ({ ok: false, status: 404 }) };
+  const absent = { fetchImpl: async () => new Response(null, { status: 404 }) };
   assert.equal(await lookupRegistryPackageDist(pkg, '1.0.1', absent), null);
   assert.equal(await lookupRegistryDistTag(pkg, 'latest', absent), undefined);
   assert.equal(
@@ -213,6 +237,8 @@ test('post-publish registry lookups read the origin, not a cached packument', as
 
 test('registry reads retry a network reset that undici reports only on the cause', async () => {
   const dist = { integrity: 'sha512-fresh', shasum: 'fresh' };
+  /** @type {number[]} */
+  const delays = [];
   let reset = true;
   const found = await lookupRegistryPackageDist(
     '@bleedingdev/modern-js-runtime',
@@ -227,16 +253,16 @@ test('registry reads retry a network reset that undici reports only on the cause
             }),
           });
         }
-        return {
-          ok: true,
-          json: async () => ({
-            'dist-tags': { latest: '1.0.1' },
-            versions: { '1.0.1': { dist } },
-          }),
-        };
+        return Response.json({
+          'dist-tags': { latest: '1.0.1' },
+          versions: { '1.0.1': { dist } },
+        });
       },
-      wait: async () => {},
+      wait: async ms => {
+        delays.push(ms);
+      },
     },
   );
+  assert.deepEqual(delays, [1000]);
   assert.deepEqual(found, dist);
 });

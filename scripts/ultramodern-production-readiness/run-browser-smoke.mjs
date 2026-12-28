@@ -34,6 +34,7 @@ import {
   readNodeBackendArtifactEvidence,
 } from './browser-smoke/runtime-evidence.mjs';
 import {
+  assertLocalTargetPorts,
   createSmokeTargets,
   orderTargetsForLocalStartup,
 } from './browser-smoke/targets.mjs';
@@ -75,16 +76,17 @@ const { writeStream } = processKit;
 /**
  * @typedef {ReturnType<typeof pinnedJson>['pin']} EvidencePin
  * @typedef {Record<string, {status: string}>} RuntimeEvidence
- * @typedef {{id: string, kind: string, path: string, surfaceProfile?: string,
- *   marker: {build: string, sourceRevision: string},
- *   deliveryUnit: {unitId: string, packageName: string, version: string}}} SmokeApp
+ * @typedef {ReturnType<typeof readSmokeContract>['contract']['apps'][number]} TopologyApp
+ * @typedef {ReturnType<typeof bindContractToReleaseIdentity>['apps'][number]} ReleaseApp
+ * @typedef {Pick<TopologyApp | ReleaseApp, 'id' | 'kind' | 'path' | 'surfaceProfile' | 'marker' | 'deliveryUnit'>} SmokeApp
+ * @typedef {NonNullable<Parameters<typeof authenticatedCompilerTrustExclusions>[0]>} CompilerRelease
  * @typedef {{apps: SmokeApp[]}} SmokeContract
  * @typedef {{type: string, status: string, actual?: unknown, expected?: unknown,
  *   apiResponse?: {body?: {items?: {marker?: {buildMarker: string, sourceRevision: string, version: string, unitId: string}}[]}}}} PriorAssertion
  * @typedef {{appId: string, baseUrl: string, status: string, assertions: PriorAssertion[]}} PriorResult
  * @typedef {{projectDir: string, artifactDir: string, out: string, mode?: string,
  *   artifactMode?: string, platform?: string, shellRuntime?: string, generatedAt?: string,
- *   contract?: object, contractPath?: string, continueFrom?: string, backendReport?: string,
+ *   contract?: SmokeContract, contractPath?: string, continueFrom?: string, backendReport?: string,
  *   processEnv?: NodeJS.ProcessEnv, fetchImpl?: typeof fetch, timeoutMs?: number, retryDelayMs?: number,
  *   browserProvider?: Parameters<typeof launchBrowser>[0], startServerImpl?: typeof startServer,
  *   startWorkerdProofImpl?: typeof startWorkerdProof, preflightLocalPortsImpl?: typeof assertLocalPortsAvailable,
@@ -138,7 +140,7 @@ function pinnedJson(filename) {
 /**
  * @param {string} projectDir
  * @param {NodeJS.ProcessEnv} [environment]
- * @param {{mode?: string, release?: object}} [context]
+ * @param {{mode?: string, release?: CompilerRelease}} [context]
  */
 export function createAcceptedNodeProofEnvironment(
   projectDir,
@@ -195,7 +197,7 @@ export function createAcceptedNodeProofEnvironment(
       'Continuation requires native consumer trust policy without exclusions other than the authenticated exact compiler',
     );
   }
-  /** @type {{mode: string, release: object, registryEnv: NodeJS.ProcessEnv} | undefined} */
+  /** @type {{mode: string, release: CompilerRelease, registryEnv: Record<string,string>} | undefined} */
   let trustContext;
   if (
     !compilerTrustExclusions.every(selector =>
@@ -357,6 +359,10 @@ export function readNodeBrowserContinuation({
       if (
         marker == null ||
         marker.buildMarker !== target.app.marker.build ||
+        !('sourceRevision' in target.app.marker) ||
+        typeof target.app.marker.sourceRevision !== 'string' ||
+        typeof target.app.deliveryUnit.version !== 'string' ||
+        typeof target.app.deliveryUnit.unitId !== 'string' ||
         marker.sourceRevision !== target.app.marker.sourceRevision ||
         marker.version !== target.app.deliveryUnit.version ||
         marker.unitId !== target.app.deliveryUnit.unitId
@@ -458,6 +464,14 @@ export async function runUltramodernBrowserSmoke(options) {
   const continuation = isContinuation
     ? readNodeBrowserContinuation({ options, contract, contractPath, targets })
     : undefined;
+  const waitOptions = {
+    ...(options.retryDelayMs === undefined
+      ? {}
+      : { retryDelayMs: options.retryDelayMs }),
+    ...(options.timeoutMs === undefined
+      ? {}
+      : { timeoutMs: options.timeoutMs }),
+  };
   const executionOptions =
     continuation !== undefined
       ? {
@@ -538,8 +552,11 @@ export async function runUltramodernBrowserSmoke(options) {
   const servers = [];
   const serversByAppId = new Map();
   let browser;
-  const localStartupOrder =
-    options.mode === 'local' ? orderTargetsForLocalStartup(targets) : undefined;
+  let localStartupOrder;
+  if (options.mode === 'local') {
+    assertLocalTargetPorts(targets);
+    localStartupOrder = orderTargetsForLocalStartup(targets);
+  }
   const startServerImpl = options.startServerImpl ?? startServer;
   const validateBrowserTargetImpl =
     options.validateBrowserTargetImpl ?? validateBrowserTarget;
@@ -584,10 +601,9 @@ export async function runUltramodernBrowserSmoke(options) {
           await waitForTarget(target, {
             fetchImpl: options.fetchImpl ?? fetch,
             requireManifest: target.app.kind !== 'shell',
-            retryDelayMs: options.retryDelayMs,
+            ...waitOptions,
             serverExit: server.exited,
             serverLogPath: server.logPath,
-            timeoutMs: options.timeoutMs,
           });
         }
       } else {
@@ -604,10 +620,9 @@ export async function runUltramodernBrowserSmoke(options) {
               waitForTarget(target, {
                 fetchImpl: options.fetchImpl ?? fetch,
                 requireManifest: true,
-                retryDelayMs: options.retryDelayMs,
+                ...waitOptions,
                 serverExit: server.exited,
                 serverLogPath: server.logPath,
-                timeoutMs: options.timeoutMs,
               }),
             ),
           );
@@ -619,10 +634,9 @@ export async function runUltramodernBrowserSmoke(options) {
           report.targetRuntimes[target.app.id] = 'node';
           await waitForTarget(target, {
             fetchImpl: options.fetchImpl ?? fetch,
-            retryDelayMs: options.retryDelayMs,
+            ...waitOptions,
             serverExit: server.exited,
             serverLogPath: server.logPath,
-            timeoutMs: options.timeoutMs,
           });
         }
       }

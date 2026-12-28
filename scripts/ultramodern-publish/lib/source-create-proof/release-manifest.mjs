@@ -3,16 +3,27 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { ultramodernCreateSourceName } from '../prepare-bleedingdev-packages/constants.mjs';
 import {
   releaseManifestFile,
   verifyReleaseArtifacts,
 } from '../prepare-bleedingdev-packages/release-artifacts.mjs';
-import { ultramodernCreateSourceName } from '../prepare-bleedingdev-packages/constants.mjs';
 
+/**
+ * @typedef {ReturnType<typeof verifyReleaseArtifacts>} Verified
+ * @typedef {Verified['packages'][number]} PackedPackage
+ */
+
+/**
+ * @param {Buffer} buffer
+ * @param {string} algorithm
+ * @param {'hex' | 'base64'} encoding
+ */
 function hashBuffer(buffer, algorithm, encoding) {
   return crypto.createHash(algorithm).update(buffer).digest(encoding);
 }
 
+/** @param {string} tarballPath */
 function computeTarballDigests(tarballPath) {
   const bytes = fs.readFileSync(tarballPath);
   return {
@@ -22,25 +33,45 @@ function computeTarballDigests(tarballPath) {
   };
 }
 
+/** @param {string} targetName */
 function targetScope(targetName) {
   const match = /^@([^/]+)\//u.exec(targetName);
-  if (!match) {
+  if (match?.[1] === undefined) {
     throw new Error(`Release target package must be scoped: ${targetName}`);
   }
   return match[1];
 }
 
+/**
+ * @param {string | undefined} targetName
+ * @param {string} version
+ */
 function exactInternalSpecifier(targetName, version) {
   return `npm:${targetName}@${version}`;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isObject(value) {
+  return typeof value === 'object' && value !== null;
+}
+
+/**
+ * @param {PackedPackage} createPackage
+ * @param {Verified['manifest']} manifest
+ */
 function validateCreatePackage(createPackage, manifest) {
   const packageJson = createPackage.packageJson;
   const expectedVersion = manifest.release.version;
-  if (packageJson.ultramodern?.frameworkVersion !== expectedVersion) {
+  const frameworkVersion = isObject(packageJson['ultramodern'])
+    ? packageJson['ultramodern']['frameworkVersion']
+    : undefined;
+  if (frameworkVersion !== expectedVersion) {
     throw new Error(
       `${createPackage.targetName} must record ultramodern.frameworkVersion=${expectedVersion}, found ${String(
-        packageJson.ultramodern?.frameworkVersion,
+        frameworkVersion,
       )}`,
     );
   }
@@ -58,13 +89,17 @@ function validateCreatePackage(createPackage, manifest) {
     './ultramodern-workspace',
     './ultramodern-workspace/codesmith',
   ];
-  const packageExports = packageJson.exports;
-  const publishExports = packageJson.publishConfig?.exports;
+  const packageExports = packageJson['exports'];
+  const publishExports =
+    packageJson.publishConfig !== undefined &&
+    'exports' in packageJson.publishConfig
+      ? packageJson.publishConfig.exports
+      : undefined;
   // pnpm pack promotes publishConfig.exports into exports and drops the
   // override from the packed manifest; when the override survives (older
   // toolchains), it must still match exports exactly.
   if (
-    !packageExports ||
+    !isObject(packageExports) ||
     (publishExports !== undefined &&
       !isDeepStrictEqual(packageExports, publishExports)) ||
     requiredExports.some(subpath => packageExports[subpath] === undefined)
@@ -76,7 +111,7 @@ function validateCreatePackage(createPackage, manifest) {
 
   return {
     exactSpecifier: `${createPackage.targetName}@${createPackage.version}`,
-    frameworkVersion: packageJson.ultramodern.frameworkVersion,
+    frameworkVersion,
     publicSubpaths: requiredExports,
     runtimeDependencyChecks: Object.entries(packageJson.dependencies ?? {})
       .map(([dependencyName, specifier]) => ({ dependencyName, specifier }))
@@ -86,7 +121,12 @@ function validateCreatePackage(createPackage, manifest) {
   };
 }
 
-function validatePackedCohort(packages, manifest) {
+/**
+ * @param {readonly PackedPackage[]} packages
+ * @param {Verified['manifest']} manifest
+ * @param {PackedPackage} createPackage
+ */
+function validatePackedCohort(packages, manifest, createPackage) {
   const targetNames = new Set(packages.map(item => item.targetName));
   const packageChecks = [];
 
@@ -97,7 +137,7 @@ function validatePackedCohort(packages, manifest) {
         item.packageJson[blockName] ?? {},
       )) {
         const aliasTarget = manifest.aliases[dependencyName];
-        if (aliasTarget) {
+        if (aliasTarget !== undefined && aliasTarget !== '') {
           const expected = exactInternalSpecifier(
             aliasTarget,
             manifest.release.version,
@@ -124,12 +164,10 @@ function validatePackedCohort(packages, manifest) {
                 specifier,
               )
             : undefined;
-        if (
-          aliasMatch?.groups?.target &&
-          targetNames.has(aliasMatch.groups.target)
-        ) {
+        const target = aliasMatch?.groups?.['target'];
+        if (target !== undefined && targetNames.has(target)) {
           const expected = exactInternalSpecifier(
-            aliasMatch.groups.target,
+            target,
             manifest.release.version,
           );
           if (specifier !== expected) {
@@ -148,11 +186,11 @@ function validatePackedCohort(packages, manifest) {
           continue;
         }
         if (
-          aliasMatch?.groups?.target?.startsWith('@bleedingdev/modern-js-') &&
-          !targetNames.has(aliasMatch.groups.target)
+          target?.startsWith('@bleedingdev/modern-js-') === true &&
+          !targetNames.has(target)
         ) {
           throw new Error(
-            `${item.targetName} ${blockName}.${dependencyName} targets omitted cohort package ${aliasMatch.groups.target}`,
+            `${item.targetName} ${blockName}.${dependencyName} targets omitted cohort package ${target}`,
           );
         }
         if (dependencyName.startsWith('@modern-js/')) {
@@ -173,15 +211,13 @@ function validatePackedCohort(packages, manifest) {
     });
   }
 
-  const createPackage = packages.find(
-    item => item.sourceName === ultramodernCreateSourceName,
-  );
   return {
     create: validateCreatePackage(createPackage, manifest),
     packages: packageChecks,
   };
 }
 
+/** @param {{manifestPath: string}} options */
 function readReleaseManifest({ manifestPath }) {
   const resolvedManifestPath = path.resolve(manifestPath);
   if (path.basename(resolvedManifestPath) !== releaseManifestFile) {
@@ -204,7 +240,8 @@ function readReleaseManifest({ manifestPath }) {
   const createPackages = packages.filter(
     item => item.sourceName === ultramodernCreateSourceName,
   );
-  if (createPackages.length !== 1) {
+  const [createPackage] = createPackages;
+  if (createPackages.length !== 1 || createPackage === undefined) {
     throw new Error(
       `Strict release manifest must contain exactly one ${ultramodernCreateSourceName} package, found ${createPackages.length}`,
     );
@@ -217,14 +254,19 @@ function readReleaseManifest({ manifestPath }) {
       ].join(', ')}`,
     );
   }
-  if (![...scopes].includes('bleedingdev')) {
+  const [scope] = scopes;
+  if (scope !== 'bleedingdev') {
     throw new Error(
       `Strict release manifest target packages must use the @bleedingdev scope, found @${[
         ...scopes,
       ].join(', @')}`,
     );
   }
-  const packageChecks = validatePackedCohort(packages, verified.manifest);
+  const packageChecks = validatePackedCohort(
+    packages,
+    verified.manifest,
+    createPackage,
+  );
 
   return Object.freeze({
     schema: verified.manifest.schema,
@@ -241,9 +283,9 @@ function readReleaseManifest({ manifestPath }) {
     publishOrder: Object.freeze([...verified.manifest.publishOrder]),
     cohortDigest: verified.manifest.cohortDigest,
     cohortProjection: verified.cohortProjection,
-    targetScope: [...scopes][0],
+    targetScope: scope,
     packages: Object.freeze(packages.map(item => Object.freeze(item))),
-    createPackage: Object.freeze(createPackages[0]),
+    createPackage: Object.freeze(createPackage),
     packageChecks: Object.freeze(packageChecks),
   });
 }

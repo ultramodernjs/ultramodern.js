@@ -120,7 +120,7 @@ export function qualifySharedCorePeer({
   assert.equal(coreManifest.name, '@tanstack/router-core');
   assert.equal(coreManifest.version, sharedCoreVersion);
   assert.equal(
-    adapterPackage.peerDependencies['@tanstack/router-core'],
+    adapterPackage.peerDependencies?.['@tanstack/router-core'],
     coreManifest.version,
     'Adapter peer must name the exact supplied shared core',
   );

@@ -3,7 +3,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inspectNpmTarball } from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
+import {
+  inspectNpmTarball,
+  readNpmTarballFile,
+} from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { verifyArtifact } from './authenticate.mjs';
 import { createPatch, rebuild, tree, validateMaps } from './build.mjs';
 import { versions } from './inputs.mjs';
@@ -344,7 +347,7 @@ try {
     for (const file of inspected.files) {
       const absolute = path.join(actual, file.path);
       fs.mkdirSync(path.dirname(absolute), { recursive: true });
-      fs.writeFileSync(absolute, inspected.fileContents.get(file.path), {
+      fs.writeFileSync(absolute, readNpmTarballFile(inspected, file.path), {
         flag: 'wx',
         mode: file.mode & 0o777,
       });

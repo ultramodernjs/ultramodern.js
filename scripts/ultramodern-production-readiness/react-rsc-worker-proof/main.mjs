@@ -260,7 +260,9 @@ export async function runProof(options) {
     fixtureRoot,
     consumer,
     release,
-    priorReceipt: options.priorReceipt,
+    ...(options.priorReceipt === undefined
+      ? {}
+      : { priorReceipt: options.priorReceipt }),
   });
   fs.writeFileSync(
     path.join(consumer, 'package.json'),
@@ -559,10 +561,13 @@ export async function runProof(options) {
     );
     const miniflareEntry = generatorRequire.resolve('miniflare');
     const miniflarePackage = packageRoot(miniflareEntry, 'miniflare', consumer);
-    assert.equal(
-      miniflarePackage.manifest.version,
-      release.createPackage.packageJson.dependencies.miniflare,
+    const miniflareVersion =
+      release.createPackage.packageJson.dependencies?.['miniflare'];
+    assert(
+      typeof miniflareVersion === 'string' && miniflareVersion !== '',
+      'The packed generator must declare its Miniflare dependency',
     );
+    assert.equal(miniflarePackage.manifest.version, miniflareVersion);
     receipt.miniflare = {
       name: 'miniflare',
       version: miniflarePackage.manifest.version,

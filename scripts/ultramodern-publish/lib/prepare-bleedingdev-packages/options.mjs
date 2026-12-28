@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import cliKit from '../../../lib/cli-kit.js';
 import { rejectInlineOptionSyntax } from '../option-syntax.mjs';
-import { repoRoot, packageMetadataRepository } from './constants.mjs';
+import { packageMetadataRepository, repoRoot } from './constants.mjs';
 
 const { parseCliArgs } = cliKit;
 
@@ -32,6 +32,7 @@ const cliBooleanOptions = new Set([
   '--include-sidecars',
 ]);
 
+/** @param {string} value */
 function parsePublishConcurrency(value) {
   if (!/^[1-9]\d*$/.test(value)) {
     throw new Error('--publish-concurrency must be an integer from 1 to 8');
@@ -45,6 +46,7 @@ function parsePublishConcurrency(value) {
   return concurrency;
 }
 
+/** @param {string} output */
 function assertNoSymlinkedPreparationPath(output) {
   const relativeOutput = path.relative(repoRoot, output);
   let currentPath = repoRoot;
@@ -56,7 +58,11 @@ function assertNoSymlinkedPreparationPath(output) {
     try {
       stats = fs.lstatSync(currentPath);
     } catch (error) {
-      if (error.code === 'ENOENT') {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'ENOENT'
+      ) {
         return;
       }
       throw error;
@@ -70,6 +76,7 @@ function assertNoSymlinkedPreparationPath(output) {
   }
 }
 
+/** @param {string} output */
 function resolveOwnedPreparationOutput(output) {
   const resolvedOutput = path.resolve(output);
   const relativeOutput = path.relative(
@@ -93,6 +100,7 @@ function resolveOwnedPreparationOutput(output) {
   return resolvedOutput;
 }
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
   rejectInlineOptionSyntax(argv, {
     valueOptions: cliValueOptions,
@@ -100,6 +108,7 @@ function parseArgs(argv) {
   });
 
   const repository = packageMetadataRepository();
+  /** @type {Record<string, unknown>} */
   const options = parseCliArgs(argv, {
     defaults: {
       scope: 'bleedingdev',
@@ -117,7 +126,7 @@ function parseArgs(argv) {
       dryRun: false,
       includeSidecars: false,
       noSkipExisting: false,
-      publishConcurrency: 8,
+      publishConcurrency: '8',
     },
     ignoreTerminator: true,
     options: {
@@ -165,25 +174,36 @@ function parseArgs(argv) {
     },
   });
 
-  if (options.dependencyVersion !== null) {
+  if (options['dependencyVersion'] !== null) {
     throw new Error(
       '--dependency-version is forbidden; BleedingDev publishes a single full framework cohort per version',
     );
   }
 
-  if (options.packages !== null) {
+  if (options['packages'] !== null) {
     throw new Error(
       '--packages is forbidden; BleedingDev publishes every public @modern-js/* package together',
     );
   }
 
-  if (options.noSkipExisting) {
+  /** @param {string} key */
+  function booleanOption(key) {
+    const value = options[key];
+    if (typeof value !== 'boolean')
+      throw new Error(`Expected boolean for ${key}`);
+    return value;
+  }
+
+  if (booleanOption('noSkipExisting')) {
     throw new Error(
       '--no-skip-existing is forbidden; exact-version reuse is controlled by the full-cohort registry gate',
     );
   }
 
-  if (options.includeSidecars && (options.publish || options.publishExisting)) {
+  const includeSidecars = booleanOption('includeSidecars');
+  const publishExisting = booleanOption('publishExisting');
+  const publish = booleanOption('publish') || publishExisting;
+  if (includeSidecars && publish) {
     throw new Error(
       [
         '--include-sidecars is a staging-only flag.',
@@ -193,26 +213,40 @@ function parseArgs(argv) {
     );
   }
 
-  if (!options.version) {
+  const version = options['version'];
+  if (typeof version !== 'string' || version.length === 0) {
     throw new Error(
       'Missing --version, for example --version <Modern.js-version>-ultramodern.<revision>',
     );
   }
 
-  options.scope = options.scope.replace(/^@/, '');
-  options.out = path.resolve(options.out);
-  if (!options.publishExisting) {
-    options.out = resolveOwnedPreparationOutput(options.out);
+  /** @param {string} key */
+  function stringOption(key) {
+    const value = options[key];
+    if (typeof value !== 'string')
+      throw new Error(`Expected string for ${key}`);
+    return value;
   }
-  options.publish = options.publish || options.publishExisting;
-  options.publishConcurrency = parsePublishConcurrency(
-    options.publishConcurrency,
-  );
-  options.dependencyVersion = options.version;
-  delete options.packages;
-  delete options.noSkipExisting;
 
-  return options;
+  const out = path.resolve(stringOption('out'));
+  return {
+    scope: stringOption('scope').replace(/^@/, ''),
+    prefix: stringOption('prefix'),
+    version,
+    dependencyVersion: version,
+    tag: stringOption('tag'),
+    out: publishExisting ? out : resolveOwnedPreparationOutput(out),
+    repositoryUrl: stringOption('repositoryUrl'),
+    homepage: stringOption('homepage'),
+    bugsUrl: stringOption('bugsUrl'),
+    publish,
+    publishExisting,
+    dryRun: booleanOption('dryRun'),
+    includeSidecars,
+    publishConcurrency: parsePublishConcurrency(
+      stringOption('publishConcurrency'),
+    ),
+  };
 }
 
 export { parseArgs, resolveOwnedPreparationOutput };

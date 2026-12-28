@@ -125,7 +125,7 @@ export function consumerInputs(release) {
     '@effect/tsgo',
     'typescript',
   ]) {
-    const declared = release.createPackage.packageJson.dependencies[name];
+    const declared = release.createPackage.packageJson.dependencies?.[name];
     assert(
       typeof declared === 'string' && declared.length > 0,
       `Authenticated generator dependency missing: ${name}`,

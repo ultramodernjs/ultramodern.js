@@ -2,10 +2,12 @@ const sha256Pattern = /^[a-f\d]{64}$/u;
 const nodeReleaseEnvelopeSuffix =
   '/release/microvertical-release-envelope.json';
 
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** @param {unknown} value @returns {value is string} */
 function isHttpUrl(value) {
   if (typeof value !== 'string') {
     return false;
@@ -17,6 +19,7 @@ function isHttpUrl(value) {
   }
 }
 
+/** @param {unknown} left @param {unknown} right */
 function sameUrl(left, right) {
   return (
     isHttpUrl(left) &&
@@ -25,8 +28,9 @@ function sameUrl(left, right) {
   );
 }
 
+/** @param {unknown[]} values */
 function haveSameOrigin(...values) {
-  if (values.length === 0 || values.some(value => !isHttpUrl(value))) {
+  if (values.length === 0 || !values.every(isHttpUrl)) {
     return false;
   }
   const [expectedOrigin, ...origins] = values.map(
@@ -35,6 +39,7 @@ function haveSameOrigin(...values) {
   return origins.every(origin => origin === expectedOrigin);
 }
 
+/** @param {unknown} value */
 function loopbackTransportUrl(value) {
   if (!isHttpUrl(value)) {
     return undefined;
@@ -42,18 +47,25 @@ function loopbackTransportUrl(value) {
   const url = new URL(value);
   return url.protocol === 'http:' &&
     url.hostname === '127.0.0.1' &&
-    !url.username &&
-    !url.password &&
-    !url.search &&
-    !url.hash
+    url.username === '' &&
+    url.password === '' &&
+    url.search === '' &&
+    url.hash === ''
     ? url
     : undefined;
 }
 
+/** @param {unknown} value */
 function isPassingStatusCode(value) {
-  return Number.isSafeInteger(value) && value >= 200 && value < 300;
+  return (
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 200 &&
+    value < 300
+  );
 }
 
+/** @param {unknown} value */
 function isNormalizedReleaseEnvelopePath(value) {
   if (
     typeof value !== 'string' ||
@@ -70,6 +82,7 @@ function isNormalizedReleaseEnvelopePath(value) {
   );
 }
 
+/** @param {unknown} value */
 function isNormalizedNodeApiBackendArtifactPath(value) {
   if (
     typeof value !== 'string' ||
@@ -80,30 +93,37 @@ function isNormalizedNodeApiBackendArtifactPath(value) {
   }
   const segments = value.split('/');
   return (
-    ['api', 'shared'].includes(segments[0]) &&
+    (segments[0] === 'api' || segments[0] === 'shared') &&
     segments.length > 1 &&
     segments.every(
       segment => segment.length > 0 && !['.', '..'].includes(segment),
     ) &&
-    /\.(?:c|m)?js$/u.test(segments.at(-1))
+    /\.(?:c|m)?js$/u.test(value)
   );
 }
 
+/**
+ * @param {string[]} failures
+ * @param {unknown} artifact
+ * @param {{label:string, logicalPath:string, url:unknown}} expected
+ */
 function validateLiveArtifact(failures, artifact, expected) {
   if (!isRecord(artifact)) {
     failures.push(`${expected.label} live artifact is missing`);
     return;
   }
   if (
-    artifact.status !== 'pass' ||
-    !sameUrl(artifact.url, expected.url) ||
-    loopbackTransportUrl(artifact.transportUrl)?.pathname !==
+    artifact['status'] !== 'pass' ||
+    !sameUrl(artifact['url'], expected.url) ||
+    loopbackTransportUrl(artifact['transportUrl'])?.pathname !==
       `/${expected.logicalPath}` ||
-    artifact.logicalPath !== expected.logicalPath ||
-    !isPassingStatusCode(artifact.statusCode) ||
-    !Number.isSafeInteger(artifact.byteLength) ||
-    artifact.byteLength <= 0 ||
-    !sha256Pattern.test(artifact.sha256)
+    artifact['logicalPath'] !== expected.logicalPath ||
+    !isPassingStatusCode(artifact['statusCode']) ||
+    typeof artifact['byteLength'] !== 'number' ||
+    !Number.isSafeInteger(artifact['byteLength']) ||
+    artifact['byteLength'] <= 0 ||
+    typeof artifact['sha256'] !== 'string' ||
+    !sha256Pattern.test(artifact['sha256'])
   ) {
     failures.push(
       `${expected.label} live artifact is not byte- and URL-correlated`,
@@ -111,21 +131,22 @@ function validateLiveArtifact(failures, artifact, expected) {
   }
 }
 
+/** @param {Record<string, unknown>} liveApi */
 function isValidRpcOperations(liveApi) {
-  const operations = liveApi?.operations;
+  const operations = liveApi?.['operations'];
   if (
-    liveApi?.method !== 'RPC' ||
-    liveApi.protocol !== 'rpc' ||
-    liveApi.serialization !== 'json' ||
-    typeof liveApi.group !== 'string' ||
-    liveApi.group.length === 0 ||
+    liveApi?.['method'] !== 'RPC' ||
+    liveApi['protocol'] !== 'rpc' ||
+    liveApi['serialization'] !== 'json' ||
+    typeof liveApi['group'] !== 'string' ||
+    liveApi['group'].length === 0 ||
     !Array.isArray(operations) ||
     operations.length !== 3
   ) {
     return false;
   }
   const [listed, fetched, missing] = operations;
-  const expectedErrorTag = `${liveApi.group
+  const expectedErrorTag = `${liveApi['group']
     .split(/[^a-zA-Z0-9]+/u)
     .filter(Boolean)
     .map(part => part.charAt(0).toUpperCase() + part.slice(1))
@@ -147,25 +168,33 @@ function isValidRpcOperations(liveApi) {
   );
 }
 
+/** @param {unknown} result */
 function validateNodeBackendFederationProofResult(result) {
   const failures = [];
   const appId =
-    typeof result?.appId === 'string' && result.appId.length > 0
-      ? result.appId
+    isRecord(result) &&
+    typeof result['appId'] === 'string' &&
+    result['appId'].length > 0
+      ? result['appId']
       : '<unknown>';
 
-  if (!isRecord(result) || result.status !== 'pass') {
+  if (
+    !isRecord(result) ||
+    result['status'] !== 'pass' ||
+    typeof result['appId'] !== 'string' ||
+    result['appId'].trim() === ''
+  ) {
     failures.push(`${appId} proof result did not pass`);
     return { appId, failures, ok: false };
   }
   if (
-    !isHttpUrl(result.manifestUrl) ||
-    !isHttpUrl(result.containerEntry) ||
-    !sameUrl(result.runtimeEntry, result.containerEntry) ||
+    !isHttpUrl(result['manifestUrl']) ||
+    !isHttpUrl(result['containerEntry']) ||
+    !sameUrl(result['runtimeEntry'], result['containerEntry']) ||
     !haveSameOrigin(
-      result.manifestUrl,
-      result.containerEntry,
-      result.runtimeEntry,
+      result['manifestUrl'],
+      result['containerEntry'],
+      result['runtimeEntry'],
     )
   ) {
     failures.push(
@@ -173,71 +202,83 @@ function validateNodeBackendFederationProofResult(result) {
     );
   }
 
-  const envelope = result.releaseEnvelope;
+  const envelope = result['releaseEnvelope'];
   if (
     !isRecord(envelope) ||
-    envelope.target !== 'node' ||
-    !isNormalizedReleaseEnvelopePath(envelope.path) ||
-    !sha256Pattern.test(envelope.envelopeDigest)
+    envelope['target'] !== 'node' ||
+    !isNormalizedReleaseEnvelopePath(envelope['path']) ||
+    typeof envelope['envelopeDigest'] !== 'string' ||
+    !sha256Pattern.test(envelope['envelopeDigest'])
   ) {
     failures.push(`${appId} release envelope evidence is missing or invalid`);
   }
 
-  validateLiveArtifact(failures, result.liveArtifacts?.manifest, {
+  const artifacts = result['liveArtifacts'];
+  const manifest = isRecord(artifacts) ? artifacts['manifest'] : undefined;
+  const container = isRecord(artifacts) ? artifacts['container'] : undefined;
+  validateLiveArtifact(failures, manifest, {
     label: `${appId} backend manifest`,
     logicalPath: 'backend-mf-manifest.json',
-    url: result.manifestUrl,
+    url: result['manifestUrl'],
   });
-  validateLiveArtifact(failures, result.liveArtifacts?.container, {
+  validateLiveArtifact(failures, container, {
     label: `${appId} backend container`,
     logicalPath: 'backendRemoteEntry.cjs',
-    url: result.containerEntry,
+    url: result['containerEntry'],
   });
 
-  const boundary = result.versionBoundary;
-  const liveApi = result.liveApi;
-  const liveApiUrl = loopbackTransportUrl(liveApi?.url);
+  const boundary = result['versionBoundary'];
+  const liveApi = isRecord(result['liveApi']) ? result['liveApi'] : undefined;
+  const marker = liveApi?.['marker'];
+  const liveApiUrl = loopbackTransportUrl(liveApi?.['url']);
   if (
     !isRecord(boundary) ||
+    ['unitId', 'packageName', 'buildVersion', 'sourceRevision', 'version'].some(
+      key => typeof boundary[key] !== 'string' || boundary[key].trim() === '',
+    ) ||
     !isRecord(liveApi) ||
-    liveApi.status !== 'pass' ||
-    typeof liveApi.route !== 'string' ||
-    !liveApi.route.startsWith('/') ||
-    liveApiUrl?.pathname !== liveApi.route ||
+    liveApi['status'] !== 'pass' ||
+    typeof liveApi['route'] !== 'string' ||
+    !liveApi['route'].startsWith('/') ||
+    liveApiUrl?.pathname !== liveApi['route'] ||
     !haveSameOrigin(
-      result.liveArtifacts?.manifest?.transportUrl,
-      result.liveArtifacts?.container?.transportUrl,
-      liveApi.url,
+      isRecord(manifest) ? manifest['transportUrl'] : undefined,
+      isRecord(container) ? container['transportUrl'] : undefined,
+      liveApi['url'],
     ) ||
     // This producer-result validator can only require and correlate the digest
     // reference. runtime-evidence.verifyEnvelope independently recomputes the
     // Current canonical envelope digest and every artifact digest from executed
     // bytes, and matches its renderer identity/profile to immutable build
     // artifact evidence before this digest-only proof summary is accepted.
-    liveApi.envelopeDigest !== envelope?.envelopeDigest ||
-    (liveApi.protocol === 'rpc'
+    !isRecord(envelope) ||
+    liveApi['envelopeDigest'] !== envelope['envelopeDigest'] ||
+    (liveApi['protocol'] === 'rpc'
       ? !isValidRpcOperations(liveApi)
-      : liveApi.method !== 'GET' ||
-        !isPassingStatusCode(liveApi.statusCode) ||
-        liveApi.marker?.unitId !== boundary.unitId ||
-        liveApi.marker?.buildMarker !== boundary.buildVersion ||
-        liveApi.marker?.sourceRevision !== boundary.sourceRevision ||
-        liveApi.marker?.releaseVersion !== boundary.version)
+      : liveApi['method'] !== 'GET' ||
+        !isPassingStatusCode(liveApi['statusCode']) ||
+        !isRecord(marker) ||
+        marker['unitId'] !== boundary['unitId'] ||
+        marker['buildMarker'] !== boundary['buildVersion'] ||
+        marker['sourceRevision'] !== boundary['sourceRevision'] ||
+        marker['releaseVersion'] !== boundary['version'])
   ) {
     failures.push(
       `${appId} live API is not correlated to its release envelope and identity`,
     );
   }
   if (
-    !Array.isArray(liveApi?.apiBackendArtifacts) ||
-    liveApi.apiBackendArtifacts.length === 0 ||
-    liveApi.apiBackendArtifacts.some(
+    !Array.isArray(liveApi?.['apiBackendArtifacts']) ||
+    liveApi['apiBackendArtifacts'].length === 0 ||
+    liveApi['apiBackendArtifacts'].some(
       artifact =>
         !isRecord(artifact) ||
-        !isNormalizedNodeApiBackendArtifactPath(artifact.logicalPath) ||
-        !Number.isSafeInteger(artifact.byteLength) ||
-        artifact.byteLength <= 0 ||
-        !sha256Pattern.test(artifact.sha256),
+        !isNormalizedNodeApiBackendArtifactPath(artifact['logicalPath']) ||
+        typeof artifact['byteLength'] !== 'number' ||
+        !Number.isSafeInteger(artifact['byteLength']) ||
+        artifact['byteLength'] <= 0 ||
+        typeof artifact['sha256'] !== 'string' ||
+        !sha256Pattern.test(artifact['sha256']),
     )
   ) {
     failures.push(
@@ -246,23 +287,26 @@ function validateNodeBackendFederationProofResult(result) {
   }
 
   if (
-    !Array.isArray(result.smokeChecks) ||
-    result.smokeChecks.length === 0 ||
-    result.smokeChecks.some(
+    !Array.isArray(result['smokeChecks']) ||
+    result['smokeChecks'].length === 0 ||
+    result['smokeChecks'].some(
       check =>
-        check?.status !== 'pass' ||
-        !isPassingStatusCode(check.statusCode) ||
-        !Array.isArray(check.assertions) ||
-        check.assertions.some(assertion => assertion?.status !== 'pass'),
+        !isRecord(check) ||
+        check['status'] !== 'pass' ||
+        !isPassingStatusCode(check['statusCode']) ||
+        !Array.isArray(check['assertions']) ||
+        check['assertions'].some(
+          assertion => !isRecord(assertion) || assertion['status'] !== 'pass',
+        ),
     )
   ) {
     failures.push(`${appId} backend runtime smoke checks are empty or failed`);
   }
   if (
-    liveApi?.protocol === 'rpc' &&
-    (!Array.isArray(result.smokeChecks) ||
-      !result.smokeChecks.some(
-        check => check.method === 'POST' && check.route === liveApi.route,
+    liveApi?.['protocol'] === 'rpc' &&
+    (!Array.isArray(result['smokeChecks']) ||
+      !result['smokeChecks'].some(
+        check => check?.method === 'POST' && check.route === liveApi['route'],
       ))
   ) {
     failures.push(`${appId} native RPC route has no passing POST smoke check`);
@@ -271,4 +315,4 @@ function validateNodeBackendFederationProofResult(result) {
   return { appId, failures, ok: failures.length === 0 };
 }
 
-export { validateNodeBackendFederationProofResult };
+export { isRecord, validateNodeBackendFederationProofResult };

@@ -16,6 +16,21 @@ import {
   verifySidecar,
 } from './verify-sidecars.mjs';
 
+/**
+ * @import {ArtifactRecipe, Recipe, Manifest, Pins} from './verify-sidecars.mjs'
+ * @typedef {[string,string,string,string]} ConsumerRoot
+ */
+/** @param {string} id */
+function repositoryRecipe(id) {
+  /** @type {(ArtifactRecipe & {provenance:{grandfatheredVersions:{version:string}[]}})[]} */
+  const recipes = JSON.parse(
+    fs.readFileSync(new URL('./sidecars.json', import.meta.url), 'utf8'),
+  );
+  const recipe = recipes.find(item => item.id === id);
+  assert.ok(recipe);
+  return recipe;
+}
+
 test('a recipe consumed only through devDependencies or an unaliased edge is rejected', () => {
   const orphan = {
     id: 'orphan',
@@ -23,6 +38,7 @@ test('a recipe consumed only through devDependencies or an unaliased edge is rej
     fork: { name: '@bleedingdev/orphan', version: '1.0.0' },
     manifestChanges: {},
   };
+  /** @type {Manifest} */
   const manifest = {
     name: '@bleedingdev/modern-js-fixture',
     devDependencies: { orphan: 'npm:@bleedingdev/orphan@1.0.0' },
@@ -46,6 +62,7 @@ test('a recipe consumed only through devDependencies or an unaliased edge is rej
 });
 
 test('unpublished recipe roots require the exact consumer, dependency and upstream version', () => {
+  /** @type {ConsumerRoot[]} */
   const roots = [
     [
       'packages/runtime/federation-runtime',
@@ -102,6 +119,7 @@ test('unpublished recipe roots require the exact consumer, dependency and upstre
         false,
       );
     }
+    /** @type {{generatorPins:Pins[],publishedManifests:[Manifest]}} */
     const consumers = {
       generatorPins: [],
       publishedManifests: [
@@ -126,7 +144,8 @@ test('unpublished recipe roots require the exact consumer, dependency and upstre
 });
 
 test('stock source-build, type-check and Ultracite consumers cannot claim unpublished fork exemptions', () => {
-  for (const [importer, published, dependency, version] of [
+  /** @type {ConsumerRoot[]} */
+  const roots = [
     [
       'packages/cli/builder',
       '@bleedingdev/modern-js-builder',
@@ -145,7 +164,8 @@ test('stock source-build, type-check and Ultracite consumers cannot claim unpubl
       'ultracite',
       '7.12.2',
     ],
-  ]) {
+  ];
+  for (const [importer, published, dependency, version] of roots) {
     const recipe = {
       id: dependency,
       upstream: { name: dependency, version },
@@ -185,9 +205,11 @@ test('a published Redact dependency must be the exact signed sidecar alias', () 
     'optionalDependencies',
     'peerDependencies',
   ]) {
+    /** @type {Pins} */
+    const dependencies = {};
     const manifest = {
       name: '@bleedingdev/modern-js-ultramodern-app-tools',
-      [block]: {},
+      [block]: dependencies,
     };
     const consumers = { generatorPins: [], publishedManifests: [manifest] };
     for (const bad of [
@@ -196,14 +218,13 @@ test('a published Redact dependency must be the exact signed sidecar alias', () 
       '0.2.2',
       'npm:@bleedingdev/tanstack-redact@0.2.2',
     ]) {
-      manifest[block]['@tanstack/redact'] = bad;
+      dependencies['@tanstack/redact'] = bad;
       assert.throws(
         () => assertRecipeConsumers([recipe], consumers),
         /declare npm:@bleedingdev\/tanstack-redact@0\.2\.1 in source/u,
       );
     }
-    manifest[block]['@tanstack/redact'] =
-      'npm:@bleedingdev/tanstack-redact@0.2.1';
+    dependencies['@tanstack/redact'] = 'npm:@bleedingdev/tanstack-redact@0.2.1';
     assertRecipeConsumers([recipe], consumers);
   }
 });
@@ -215,6 +236,7 @@ test('recipes reached only through a reachable recipe alias edge are consumed', 
     fork: { name: '@bleedingdev/child', version: '1.0.0' },
     manifestChanges: {},
   };
+  /** @type {Recipe} */
   const parent = {
     id: 'parent',
     upstream: { name: 'parent', version: '1.0.0' },
@@ -244,6 +266,7 @@ test('only exact generator runtime pins of the recipe fork version are consumers
     fork: { name: '@bleedingdev/pinned', version: '1.0.1' },
     manifestChanges: {},
   };
+  /** @param {Pins[]} generatorPins */
   const consumers = generatorPins => ({
     generatorPins,
     publishedManifests: [],
@@ -312,6 +335,7 @@ test('closed SDK qualification consumes only its declared exact fork and leaves 
   );
 });
 
+/** @param {string} id @param {Partial<Pick<Recipe,"patch"|"manifestChanges">>} options */
 const graphRecipe = (id, { patch = null, manifestChanges = {} } = {}) => ({
   id,
   upstream: { name: id, version: '1.0.0' },
@@ -319,6 +343,7 @@ const graphRecipe = (id, { patch = null, manifestChanges = {} } = {}) => ({
   patch,
   manifestChanges,
 });
+/** @param {string} id */
 const aliasOf = id => ({
   dependencies: { [id]: `npm:@bleedingdev/${id}@1.0.0` },
 });
@@ -385,6 +410,7 @@ test('a patch already present upstream reports the recipe and its ancestors as r
       manifestChanges: aliasOf('parent'),
     });
     const recipeList = [grandparent, parent, child, patchedParent];
+    /** @param {string} source */
     const release = source => {
       const packageDir = path.join(directory, 'package');
       fs.rmSync(packageDir, { recursive: true, force: true });
@@ -420,6 +446,7 @@ test('a patch already present upstream reports the recipe and its ancestors as r
     assert.throws(
       () => assertNoUpstreamedPatches(recipeList, upstreamed),
       error => {
+        assert.ok(error instanceof Error);
         assert.equal(
           error.message,
           [
@@ -438,13 +465,12 @@ test('a patch already present upstream reports the recipe and its ancestors as r
 });
 
 test('Redact reconstruction carries the reviewed marker and grandfathers only the bootstrap placeholders', async () => {
+  const { OWNED_TEMP_DIR } = process.env;
   const directory = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'sidecar-redact-'),
+    path.join(OWNED_TEMP_DIR ?? os.tmpdir(), 'sidecar-redact-'),
   );
   try {
-    const recipe = JSON.parse(
-      fs.readFileSync(new URL('./sidecars.json', import.meta.url), 'utf8'),
-    ).find(item => item.id === 'tanstack-redact');
+    const recipe = repositoryRecipe('tanstack-redact');
     // Only the authenticated bootstrap receipts; every real version must come
     // from a signed publication.
     assert.deepEqual(
@@ -465,10 +491,13 @@ test('Redact reconstruction carries the reviewed marker and grandfathers only th
         .split('\n')[0],
       '// ultramodern-redact-patch: v1',
     );
-    for (const [tree, extension] of [
+    /** @type {[string,string][]} */
+    const trees = [
       ['src', 'ts'],
       ['dist', 'js'],
-    ]) {
+    ];
+    for (const [tree, extension] of trees) {
+      /** @param {string} module */
       const read = module =>
         fs.readFileSync(
           path.join(packageDir, tree, `${module}.${extension}`),
@@ -518,6 +547,8 @@ test('transient upstream timeouts stop after three authenticated-input attempts'
     throw new DOMException('transport timed out', 'TimeoutError');
   });
   await assert.rejects(verifySidecar('mf-rspack'), error => {
+    assert.ok(error instanceof Error);
+    assert.ok(error.cause instanceof Error);
     assert.match(error.message, /after 3 attempt\(s\)/);
     assert.equal(error.cause.name, 'TimeoutError');
     return true;
@@ -550,9 +581,8 @@ test('upstream HTTP errors and tampered tarballs are never retried', async t => 
 test('reconstruction retries a transient timeout and drops node_modules the authenticated upstream tarball shipped but pnpm never installs', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-node-'));
   try {
-    const recipe = JSON.parse(
-      fs.readFileSync(new URL('./sidecars.json', import.meta.url), 'utf8'),
-    ).find(item => item.id === 'mf-node');
+    const recipe = repositoryRecipe('mf-node');
+    assert.ok(recipe.upstream.tarball);
     const response = await fetch(recipe.upstream.tarball, {
       signal: AbortSignal.timeout(30_000),
     });
@@ -568,7 +598,7 @@ test('reconstruction retries a transient timeout and drops node_modules the auth
     assert.ok(shipped.length > 0, 'upstream fixture still ships node_modules');
     const packageDir = path.join(directory, 'reconstructed');
     let attempts = 0;
-    t.mock.method(globalThis, 'fetch', async url => {
+    t.mock.method(globalThis, 'fetch', async (/** @type {string} */ url) => {
       assert.equal(url, recipe.upstream.tarball);
       if (++attempts === 1)
         throw new DOMException('transport timed out', 'TimeoutError');
@@ -579,8 +609,9 @@ test('reconstruction retries a transient timeout and drops node_modules the auth
     });
     assert.equal(attempts, 2);
     const stack = [packageDir];
-    while (stack.length) {
+    while (stack.length > 0) {
       const current = stack.pop();
+      assert.ok(current);
       for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
         assert.notEqual(entry.name, 'node_modules', current);
         if (entry.isDirectory()) stack.push(path.join(current, entry.name));
@@ -593,15 +624,15 @@ test('reconstruction retries a transient timeout and drops node_modules the auth
 });
 
 test('reconstructed sidecar tarballs bind repository metadata to their active provenance producer', async () => {
+  const { OWNED_TEMP_DIR } = process.env;
   const directory = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'sidecar-transfer-'),
+    path.join(OWNED_TEMP_DIR ?? os.tmpdir(), 'sidecar-transfer-'),
   );
   const keys = ['GITHUB_REPOSITORY', 'GITHUB_REPOSITORY_ID'];
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   try {
-    const recipe = JSON.parse(
-      fs.readFileSync(new URL('./sidecars.json', import.meta.url), 'utf8'),
-    ).find(item => item.id === 'braces');
+    const recipe = repositoryRecipe('braces');
+    assert.ok(recipe.upstream.tarball);
     const response = await fetch(recipe.upstream.tarball, {
       signal: AbortSignal.timeout(30_000),
     });
@@ -615,15 +646,17 @@ test('reconstructed sidecar tarballs bind repository metadata to their active pr
       'BleedingDev/ultramodern.js',
       'ultramodernjs/ultramodern.js',
     ].entries()) {
-      process.env.GITHUB_REPOSITORY = repository;
-      process.env.GITHUB_REPOSITORY_ID = '1151231350';
+      Object.assign(process.env, {
+        GITHUB_REPOSITORY: repository,
+        GITHUB_REPOSITORY_ID: '1151231350',
+      });
       const packageDir = path.join(directory, `package-${index}`);
       await verifySidecar(recipe.id, {
         artifactsDir: directory,
         materializeTo: packageDir,
       });
       const manifest = fs.readFileSync(path.join(packageDir, 'package.json'));
-      const published = JSON.parse(manifest);
+      const published = JSON.parse(manifest.toString('utf8'));
       assert.equal(published.name, recipe.fork.name);
       assert.equal(published.version, recipe.fork.version);
       assert.equal(
@@ -649,6 +682,8 @@ test('reconstructed sidecar tarballs bind repository metadata to their active pr
         integrity: packed.integrity,
       });
     }
+    assert.ok(outputs[0]);
+    assert.ok(outputs[1]);
     assert.notDeepEqual(outputs[0].manifest, outputs[1].manifest);
     assert.notDeepEqual(outputs[0].tarball, outputs[1].tarball);
     assert.notEqual(outputs[0].integrity, outputs[1].integrity);
@@ -662,7 +697,8 @@ test('reconstructed sidecar tarballs bind repository metadata to their active pr
 });
 
 test('declared dependency ranges admit only the same API line', () => {
-  for (const [version, range, admitted] of [
+  /** @type {[string,string,boolean][]} */
+  const cases = [
     ['2.3.2', '^2.3.1', true],
     ['4.0.7', '^2.3.1', false],
     ['2.3.0', '^2.3.1', false],
@@ -675,7 +711,8 @@ test('declared dependency ranges admit only the same API line', () => {
     ['3.4.0', '~3.3.3', false],
     ['2.9.3', '2.9.3', true],
     ['2.9.5', '2.9.3', false],
-  ])
+  ];
+  for (const [version, range, admitted] of cases)
     assert.equal(satisfiesDeclaredRange(version, range), admitted, range);
   for (const range of ['>=2.0.0', '^2.3.1 || ^4.0.0', '*', 'workspace:*'])
     assert.throws(
@@ -705,6 +742,7 @@ test('an alias that moves a consumer across its declared API line fails reconstr
     const artifactsDir = path.join(directory, 'artifacts');
     fs.mkdirSync(artifactsDir);
     fs.writeFileSync(path.join(artifactsDir, 'micromatch.tgz'), bytes);
+    /** @param {string} upstream @param {string} fork */
     const target = (upstream, fork) => ({
       upstream: { name: 'picomatch', version: upstream },
       fork: { name: '@bleedingdev/picomatch', version: fork },
@@ -713,6 +751,7 @@ test('an alias that moves a consumer across its declared API line fails reconstr
       upstream: { name: 'braces', version: '3.0.3' },
       fork: { name: '@bleedingdev/braces', version: '3.0.4' },
     };
+    /** @param {string} picomatch */
     const micromatch = picomatch => ({
       id: 'micromatch',
       upstream: {
@@ -772,6 +811,9 @@ test('consumer admission recognizes both exact aliases for parallel upstream API
     fork: { name: '@bleedingdev/matcher', version: `${major}.0.1` },
     manifestChanges: {},
   }));
+  assert.ok(first);
+  assert.ok(second);
+  /** @param {Recipe[]} recipeList */
   const manifests = recipeList =>
     recipeList.map(recipe => ({
       name: `consumer-${recipe.id}`,
@@ -786,6 +828,7 @@ test('consumer admission recognizes both exact aliases for parallel upstream API
   assert.doesNotThrow(() => assertRecipeConsumers([first, second], options));
   assert.doesNotThrow(() => assertRecipeConsumers([second, first], options));
   const uncorrected = structuredClone(options);
+  assert.ok(uncorrected.publishedManifests[0]);
   uncorrected.publishedManifests[0].dependencies.matcher = '2.0.0';
   assert.throws(
     () => assertRecipeConsumers([first, second], uncorrected),

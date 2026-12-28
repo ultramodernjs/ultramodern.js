@@ -26,6 +26,13 @@ export function buildEnvironment(env = process.env) {
     Object.entries(env).filter(([key]) => allowed.has(key)),
   );
 }
+/**
+ * @param {{workDirectory: string, toolchain?: {node?: string, pnpm?: string, storeDirectory?: string},
+ * payloads?: ReadonlyMap<string, Buffer>,
+ * lifecycle?: {register?: (entry: {path: string, kind: 'build'}) => void | Promise<void>, release?: (entry: {path: string}) => void | Promise<void>},
+ * run?: (command: string, args: string[], options: import('node:child_process').SpawnSyncOptionsWithStringEncoding) => Pick<import('node:child_process').SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr'>,
+ * log?: (message: string) => void}} options
+ */
 export async function qualifyOtel({
   workDirectory,
   toolchain = {},
@@ -40,6 +47,7 @@ export async function qualifyOtel({
   );
   assert.equal(process.versions.node, '26.15.1');
   fs.mkdirSync(workDirectory);
+  /** @type {NodeJS.ProcessEnv & {OTEL_RECEIPT_FILE: string}} */
   const env = {
     ...buildEnvironment(),
     OWNED_TEMP_DIR: workDirectory,
@@ -47,13 +55,16 @@ export async function qualifyOtel({
     OTEL_RECEIPT_FILE: path.join(workDirectory, 'receipt.json'),
     CI: 'true',
   };
-  if (toolchain.storeDirectory) {
+  if (
+    toolchain.storeDirectory !== undefined &&
+    toolchain.storeDirectory !== ''
+  ) {
     assert(path.isAbsolute(toolchain.storeDirectory));
-    env.OTEL_STORE_DIRECTORY = toolchain.storeDirectory;
+    env['OTEL_STORE_DIRECTORY'] = toolchain.storeDirectory;
   }
-  if (toolchain.pnpm) {
+  if (toolchain.pnpm !== undefined && toolchain.pnpm !== '') {
     assert(toolchain.pnpm === 'pnpm' || path.isAbsolute(toolchain.pnpm));
-    env.OTEL_PNPM_BINARY = toolchain.pnpm;
+    env['OTEL_PNPM_BINARY'] = toolchain.pnpm;
   }
   try {
     await lifecycle?.register?.({ path: workDirectory, kind: 'build' });
@@ -62,8 +73,8 @@ export async function qualifyOtel({
       assert.deepEqual([...payloads.keys()], ['@effect/opentelemetry']);
       const bytes = payloads.get('@effect/opentelemetry');
       assert(Buffer.isBuffer(bytes));
-      env.OTEL_TRANSPORT_ARCHIVE = path.join(workDirectory, 'transport.tgz');
-      fs.writeFileSync(env.OTEL_TRANSPORT_ARCHIVE, bytes);
+      env['OTEL_TRANSPORT_ARCHIVE'] = path.join(workDirectory, 'transport.tgz');
+      fs.writeFileSync(env['OTEL_TRANSPORT_ARCHIVE'], bytes);
     }
     const result = await run(
       toolchain.node ?? process.execPath,
@@ -84,10 +95,10 @@ export async function qualifyOtel({
       'sourceArchiveBytes',
     ]);
     return Object.fromEntries(
-      Object.entries(receipt).map(([key, value]) => [
-        key,
-        Buffer.from(value, 'base64'),
-      ]),
+      Object.entries(receipt).map(([key, value]) => {
+        assert(typeof value === 'string');
+        return [key, Buffer.from(value, 'base64')];
+      }),
     );
   } finally {
     await lifecycle?.release?.({ path: workDirectory });

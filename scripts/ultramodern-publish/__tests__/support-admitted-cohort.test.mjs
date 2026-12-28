@@ -21,6 +21,7 @@ import { assertReleaseSupportOwners } from '../lib/support-release-admission.mjs
 const dts = 'rsbuild-plugin-dts';
 const shippedVersion = admittedDescriptor.packages[dts].version;
 const foreignVersion = semver.inc(shippedVersion, 'patch');
+assert(foreignVersion !== null);
 
 test('only exact native registry releases leave the shipped support cohort', () => {
   for (const [name, version] of Object.entries(NATIVE_REGISTRY_RELEASES)) {
@@ -30,7 +31,10 @@ test('only exact native registry releases leave the shipped support cohort', () 
       peerDependencies: { [name]: version },
     };
     assert.equal(assertReleaseSupportOwners([owner]), undefined);
-    const shipped = admittedDescriptor.packages[name];
+    const shipped = Object.entries(admittedDescriptor.packages).find(
+      ([key]) => key === name,
+    )?.[1];
+    assert(shipped !== undefined);
     assert(Object.isFrozen(shipped));
     assert.notEqual(shipped.version, version);
     for (const request of [

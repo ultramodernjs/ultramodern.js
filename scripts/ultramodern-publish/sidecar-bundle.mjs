@@ -39,14 +39,37 @@ export {
   sidecarRecipeIds,
 } from './sidecar-profiles.mjs';
 
+/**
+ * @typedef {NodeJS.ProcessEnv & Partial<Record<'GITHUB_RUN_ID'|'GITHUB_RUN_ATTEMPT'|'GITHUB_ACTIONS'|'GITHUB_SHA'|'GITHUB_REPOSITORY'|'BLEEDINGDEV_SIDECAR_PROFILE',string|undefined>>} WorkflowEnv
+ * @typedef {{repository:string, commit:string}} Source
+ * @typedef {ReturnType<typeof resolveToolVersions>} Tools
+ * @typedef {{path:string, sha256:string}} Patch
+ * @typedef {{id:string, fork:{name:string, version:string}, patch?:Patch|null}} Recipe
+ * @typedef {{manifestPath:string, sha256:string}} Descriptor
+ * @typedef {ReturnType<typeof readSidecarBundleInputs>} Inputs
+ * @typedef {{env:WorkflowEnv, source:Source, tools:Tools, inputs:Inputs}} Verification
+ * @typedef {{profile:string, schema:string, schemaVersion:number, mode:string, source:Source, producer:{runId:string,runAttempt:string}, tools:Tools, inputs:Inputs, sidecars:Descriptor}} Bundle
+ */
+
+/** @param {string} name */
 const profileProbes = name =>
-  Object.fromEntries(sidecarProfile(name).probeKeys.map(key => [key, true]));
+  Object.fromEntries(
+    sidecarProfile(name).probeKeys.map(
+      /** @param {string} key */ key => [key, true],
+    ),
+  );
 const outputRoot = path.join(repoRoot, '.modern', 'bleedingdev-sidecars');
+/** @param {Buffer} bytes */
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
+/**
+ * @param {unknown} value
+ * @param {string[]} keys
+ * @param {string} label
+ */
 function assertKeys(value, keys, label) {
   if (
-    !value ||
+    value === null ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
     canonicalJson(Object.keys(value).sort()) !== canonicalJson([...keys].sort())
@@ -55,6 +78,7 @@ function assertKeys(value, keys, label) {
   }
 }
 
+/** @param {string} filePath */
 function readRegularFile(filePath) {
   const fd = fs.openSync(
     filePath,
@@ -69,6 +93,7 @@ function readRegularFile(filePath) {
   }
 }
 
+/** @param {string} filePath */
 function readCanonicalJson(filePath) {
   const bytes = readRegularFile(filePath);
   const value = JSON.parse(bytes.toString('utf8'));
@@ -78,6 +103,7 @@ function readCanonicalJson(filePath) {
   return { bytes, value };
 }
 
+/** @param {string} value */
 export function resolveSidecarOutput(value) {
   const output = path.resolve(value);
   const relative = path.relative(outputRoot, output);
@@ -92,17 +118,19 @@ export function resolveSidecarOutput(value) {
   for (const segment of path.relative(repoRoot, output).split(path.sep)) {
     current = path.join(current, segment);
     const stat = fs.lstatSync(current, { throwIfNoEntry: false });
-    if (stat?.isSymbolicLink())
+    if (stat?.isSymbolicLink() === true)
       throw new Error(`Sidecar output traverses a symbolic link: ${current}`);
   }
   return output;
 }
 
 export function readSidecarBundleInputs(profile = 'parser') {
-  const inputs = sidecarProfileRecipes(profile).map(recipe => {
+  /** @type {Recipe[]} */
+  const recipes = sidecarProfileRecipes(profile);
+  const inputs = recipes.map(recipe => {
     const { id } = recipe;
     let patch = null;
-    if (recipe.patch) {
+    if (recipe.patch !== undefined && recipe.patch !== null) {
       const digest = sha256(
         readRegularFile(path.join(repoRoot, recipe.patch.path)),
       );
@@ -122,18 +150,28 @@ export function readSidecarBundleInputs(profile = 'parser') {
   return inputs;
 }
 
-function producerIdentity(env) {
+/** @param {Pick<WorkflowEnv,'GITHUB_RUN_ID'|'GITHUB_RUN_ATTEMPT'>} env */
+function producerIdentity({
+  GITHUB_RUN_ID: runId,
+  GITHUB_RUN_ATTEMPT: runAttempt,
+}) {
   if (
-    !/^[1-9][0-9]*$/u.test(env.GITHUB_RUN_ID ?? '') ||
-    !/^[1-9][0-9]*$/u.test(env.GITHUB_RUN_ATTEMPT ?? '')
+    runId === undefined ||
+    !/^[1-9][0-9]*$/u.test(runId) ||
+    runAttempt === undefined ||
+    !/^[1-9][0-9]*$/u.test(runAttempt)
   ) {
     throw new Error(
       'Sidecar bundle requires a real GitHub workflow run ID and attempt',
     );
   }
-  return { runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT };
+  return { runId, runAttempt };
 }
 
+/**
+ * @param {WorkflowEnv} env
+ * @param {Source} source
+ */
 export function assertSidecarProducerContext(env, source) {
   if (env.GITHUB_ACTIONS !== 'true' || !isTrustedPublishRepositoryContext(env))
     throw new Error(
@@ -148,6 +186,10 @@ export function assertSidecarProducerContext(env, source) {
   return producer;
 }
 
+/**
+ * @param {Bundle} manifest
+ * @param {Verification} expected
+ */
 function assertBundleManifest(manifest, { env, source, tools, inputs }) {
   assertKeys(
     manifest,
@@ -216,6 +258,10 @@ function assertBundleManifest(manifest, { env, source, tools, inputs }) {
     throw new Error('Unsafe sidecar manifest descriptor');
 }
 
+/**
+ * @param {string} out
+ * @param {Partial<Verification>} [options]
+ */
 export function verifySidecarBundle(
   out,
   {
@@ -247,11 +293,14 @@ export function verifySidecarBundle(
     manifest.sidecars,
     manifest.source,
   );
+  if (sidecars === null) throw new Error('Missing sidecar artifacts');
   assertSidecarProfileDependencies(manifest.profile, sidecars.packages);
   assertSidecarStagingManifest(sidecars.manifest, {
     publishBefore: sidecarProfile(manifest.profile).publishBefore,
   });
-  const identities = sidecars.packages
+  /** @type {{root:string, name:string, version:string}[]} */
+  const packages = sidecars.packages;
+  const identities = packages
     .map(item => ({
       id: path.posix.basename(item.root),
       name: item.name,
@@ -278,6 +327,10 @@ export function verifySidecarBundle(
   return { manifest, bundleSha256: sha256(bytes), sidecars };
 }
 
+/**
+ * @param {string} out
+ * @param {{descriptor:Descriptor, source:Source, tools:Tools, env?:WorkflowEnv, profile?:string}} options
+ */
 export function writeSidecarBundle(
   out,
   { descriptor, source, tools, env = process.env, profile = 'parser' },
@@ -302,6 +355,11 @@ export function writeSidecarBundle(
   return verifySidecarBundle(out, { env, source, tools });
 }
 
+/**
+ * @param {string} out
+ * @param {Record<string,boolean>} probes
+ * @param {{env?:WorkflowEnv, receiptPath?:string|undefined}} [options]
+ */
 export function writeSidecarQualification(
   out,
   probes,
@@ -336,7 +394,7 @@ export function writeSidecarQualification(
     sidecars: accepted.manifest.sidecars,
     probes,
   };
-  if (!receiptPath)
+  if (typeof receiptPath !== 'string' || receiptPath.length === 0)
     throw new Error('Sidecar qualification receipt path is required');
   fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
   fs.writeFileSync(receiptPath, `${canonicalJson(receipt, 2)}\n`, {
@@ -345,6 +403,11 @@ export function writeSidecarQualification(
   return receipt;
 }
 
+/**
+ * @param {string} out
+ * @param {string} receiptPath
+ * @param {Partial<Verification>} [options]
+ */
 export function verifySidecarQualification(out, receiptPath, options = {}) {
   const accepted = verifySidecarBundle(out, options);
   const { value: receipt } = readCanonicalJson(receiptPath);

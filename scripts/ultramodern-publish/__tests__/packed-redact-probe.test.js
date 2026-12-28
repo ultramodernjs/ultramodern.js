@@ -13,13 +13,12 @@ async function probeSource() {
   return `await (${packedRedactProbeMain.toString()})();\n`;
 }
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
+  const { OWNED_TEMP_DIR } = process.env;
   const root = fs.realpathSync(
     fs.mkdtempSync(
-      path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
-        'packed-redact-probe-test-',
-      ),
+      path.join(OWNED_TEMP_DIR ?? os.tmpdir(), 'packed-redact-probe-test-'),
     ),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -33,6 +32,10 @@ function fixture(t) {
 }
 
 // The smallest package shape the probe reads, with a configurable id format.
+/**
+ * @param {string} directory
+ * @param {{ firstLine?: string, ids?: string[] }} [options]
+ */
 function packageFixture(
   directory,
   { firstLine = marker, ids = ['_R_1_', '_R_2_'] } = {},
@@ -67,10 +70,12 @@ export const renderToReadableStream = async () => new Response('<p>streamed</p>'
   );
 }
 
+/**
+ * @param {string} workspace
+ * @param {string} source
+ */
 function runProbe(workspace, source) {
-  const env = { ...process.env };
-  delete env.NODE_OPTIONS;
-  delete env.NODE_PATH;
+  const { NODE_OPTIONS: _options, NODE_PATH: _path, ...env } = process.env;
   return spawnSync(
     process.execPath,
     ['--input-type=module', '--eval', source],
@@ -83,6 +88,7 @@ function runProbe(workspace, source) {
   );
 }
 
+/** @param {string} workspace */
 const installed = workspace =>
   path.join(workspace, 'node_modules/@bleedingdev/tanstack-redact');
 
@@ -142,7 +148,12 @@ test('the reconstructed sidecar passes the probe', async t => {
   });
   const result = runProbe(workspace, await probeSource());
   assert.equal(result.status, 0, result.stderr);
-  const receipt = JSON.parse(result.stdout.trim().split('\n').at(-1));
+  const lastLine = result.stdout.trim().split('\n').at(-1);
+  assert.ok(
+    lastLine !== undefined && lastLine.length > 0,
+    'Missing probe receipt',
+  );
+  const receipt = JSON.parse(lastLine);
   assert.equal(receipt.probe, 'redact-sidecar');
   assert.equal(receipt.marker, marker);
   assert.equal(receipt.ids.length, 2);

@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inspectNpmTarball } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
+import {
+  inspectNpmTarball,
+  readNpmTarballFile,
+} from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { readReleaseManifest } from '../ultramodern-publish/lib/source-create-proof/release-manifest.mjs';
 import {
   digestFile,
@@ -279,7 +282,7 @@ export function verifyLocalizedNavigationCore(
       path: file.path,
       size: file.size,
       sha256: createHash('sha256')
-        .update(packed.fileContents.get(file.path))
+        .update(readNpmTarballFile(packed, file.path))
         .digest('hex'),
     }))
     .sort((left, right) => left.path.localeCompare(right.path));

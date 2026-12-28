@@ -41,6 +41,7 @@ test.before(async () => {
   resolveBootstrapCreatePackage = resolveCreatePackage;
 });
 
+/** @param {string} root @param {unknown} ownership */
 function writeCompilerTrustOwnership(root, ownership) {
   const file = path.join(root, 'ultramodern.compiler-trust.json');
   if (ownership === undefined) {
@@ -50,6 +51,7 @@ function writeCompilerTrustOwnership(root, ownership) {
   }
 }
 
+/** @param {string} root */
 function assertPnpmAcceptsWorkspace(root) {
   const result = spawnSync('pnpm', ['exec', 'node', '-p', '12345'], {
     cwd: root,
@@ -123,32 +125,29 @@ function fixture() {
   return root;
 }
 
-const release = {
-  aliases: {
-    '@modern-js/runtime': '@bleedingdev/modern-js-runtime',
-  },
-  tools: { node: process.version, pnpm: '12.11.2' },
-  release: {
-    version: '3.5.0-ultramodern.50',
-  },
-};
+/**
+ * @typedef {Awaited<ReturnType<typeof packFixturePackage>>} FixtureArchive
+ * @typedef {{name:string, version:string}} FixtureSidecar
+ * @typedef {Record<string, string>} Selections
+ * @typedef {{aliases:Selections, release:{version:string}, packages:[{sourceName:string,targetName:string,version:string}], schema:string, schemaVersion:number, sidecars:FixtureSidecar[]}} FixtureProjection
+ * @typedef {{aliases:Selections, release:{version:string}, publishOrder:string[], tools:{node:string,pnpm:string}, cohortProjection:{value:FixtureProjection}, packages?:FixtureArchive[],createPackage?:FixtureArchive,sidecars?:{packages:FixtureSidecar[]}}} FixtureRelease
+ */
 
+/** @param {string} root @returns {FixtureRelease} */
 function writeAuthenticatedCohort(root) {
+  const sourceName = '@modern-js/runtime';
+  const targetName = '@bleedingdev/modern-js-runtime';
+  const version = '3.5.0-ultramodern.50';
+  const aliases = { [sourceName]: targetName };
+  /** @type {FixtureProjection} */
   const projection = {
-    aliases: release.aliases,
-    packages: [
-      {
-        sourceName: '@modern-js/runtime',
-        targetName: '@bleedingdev/modern-js-runtime',
-        version: release.release.version,
-      },
-    ],
-    release: release.release,
+    aliases,
+    packages: [{ sourceName, targetName, version }],
+    release: { version },
     schema: 'bleedingdev.ultramodern.release-cohort',
     schemaVersion: 2,
     sidecars: [],
   };
-  release.cohortProjection = { value: projection };
   fs.writeFileSync(
     path.join(
       root,
@@ -156,8 +155,21 @@ function writeAuthenticatedCohort(root) {
     ),
     `${JSON.stringify(projection)}\n`,
   );
+  return {
+    aliases: { ...aliases },
+    publishOrder: [targetName],
+    tools: { node: process.version, pnpm: '12.11.2' },
+    release: { version },
+    cohortProjection: { value: projection },
+  };
 }
 
+/**
+ * @param {string} root
+ * @param {FixtureRelease} next
+ * @param {Record<string,string|undefined>} dependencies
+ * @param {{supportArtifacts?:boolean,nativeArtifacts?:unknown}} options
+ */
 async function writeCandidateCreatePackage(
   root,
   next,
@@ -186,26 +198,27 @@ async function writeCandidateCreatePackage(
       publishConfig: { access: 'public' },
       dependencies: { ...producerMetadataDependencies, ...dependencies },
       devDependencies: { '@rslib/core': '1.1.1' },
-      ...(supportArtifacts || nativeArtifacts
+      ...(supportArtifacts || nativeArtifacts != null
         ? {
             ultramodern: {
               ...(supportArtifacts
                 ? { supportArtifacts: structuredClone(shippedSupport) }
                 : {}),
-              ...(nativeArtifacts ? { nativeArtifacts } : {}),
+              ...(nativeArtifacts != null ? { nativeArtifacts } : {}),
             },
           }
         : {}),
     }),
   );
   const artifactPath = path.join(root, 'candidate.tgz');
-  next.createPackage = await packFixturePackage(
+  return packFixturePackage(
     packageDir,
     artifactPath,
     '@modern-js/ultramodern-create',
   );
 }
 
+/** @param {string} packageDir @param {string} artifactPath @param {string} sourceName */
 async function packFixturePackage(packageDir, artifactPath, sourceName) {
   const { inspectNpmTarball } = await import(
     '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs'
@@ -218,7 +231,7 @@ async function packFixturePackage(packageDir, artifactPath, sourceName) {
     'optionalDependencies',
     'peerDependencies',
   ]) {
-    if (manifest[group])
+    if (manifest[group] != null)
       manifest[group] = Object.fromEntries(
         Object.entries(manifest[group]).sort(([left], [right]) =>
           left < right ? -1 : left > right ? 1 : 0,
@@ -226,8 +239,8 @@ async function packFixturePackage(packageDir, artifactPath, sourceName) {
       );
   }
   fs.writeFileSync(manifestFile, JSON.stringify(manifest));
-  const priorCopyfile = process.env.COPYFILE_DISABLE;
-  process.env.COPYFILE_DISABLE = '1';
+  const priorCopyfile = process.env['COPYFILE_DISABLE'];
+  process.env['COPYFILE_DISABLE'] = '1';
   try {
     runCommand('tar', [
       '-czf',
@@ -237,8 +250,8 @@ async function packFixturePackage(packageDir, artifactPath, sourceName) {
       'package',
     ]);
   } finally {
-    if (priorCopyfile === undefined) delete process.env.COPYFILE_DISABLE;
-    else process.env.COPYFILE_DISABLE = priorCopyfile;
+    if (priorCopyfile === undefined) delete process.env['COPYFILE_DISABLE'];
+    else process.env['COPYFILE_DISABLE'] = priorCopyfile;
   }
   const bytes = fs.readFileSync(artifactPath);
   const inspection = inspectNpmTarball(bytes);
@@ -248,6 +261,7 @@ async function packFixturePackage(packageDir, artifactPath, sourceName) {
     targetName: inspection.packageJson.name,
     version: inspection.packageJson.version,
     artifactPath,
+    tarballPath: path.basename(artifactPath),
     size: bytes.length,
     sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
     shasum: crypto.createHash('sha1').update(bytes).digest('hex'),
@@ -269,8 +283,7 @@ test('cohort staging projects packed tooling hosts per importer, including optio
   const { prepareTractorCohortInstallation } = await cohortInstallPromise;
   const root = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  writeAuthenticatedCohort(root);
-  const next = structuredClone(release);
+  const next = writeAuthenticatedCohort(root);
   const support = structuredClone(shippedSupport);
   const framework = {
     runtime: {},
@@ -310,9 +323,9 @@ test('cohort staging projects packed tooling hosts per importer, including optio
     next.aliases[`@modern-js/${name}`] = `@bleedingdev/modern-js-${name}`;
   }
   next.cohortProjection.value.aliases = { ...next.aliases };
-  const select = name =>
+  const select = (/** @type {string} */ name) =>
     `npm:${next.aliases[`@modern-js/${name}`]}@${next.release.version}`;
-  await writeCandidateCreatePackage(root, next, {
+  next.createPackage = await writeCandidateCreatePackage(root, next, {
     '@effect/tsgo': '0.69.0',
     '@modern-js/fixture-tools': select('fixture-tools'),
     '@modern-js/fixture-solid': select('fixture-solid'),
@@ -420,6 +433,7 @@ test('cohort staging projects packed tooling hosts per importer, including optio
   const tools = next.packages.find(
     item => item.sourceName === '@modern-js/fixture-tools',
   );
+  assert.ok(tools, 'Missing packed fixture tools');
   const originalBytes = fs.readFileSync(tools.artifactPath);
   fs.writeFileSync(
     tools.artifactPath,
@@ -539,7 +553,7 @@ test('cohort staging projects packed tooling hosts per importer, including optio
         `${relative}: ${name}`,
       );
     }
-    if (names.length)
+    if (names.length > 0)
       assert.deepEqual(manifest.ultramodern.supportArtifacts, support);
     assert.equal(
       manifest.pnpm,
@@ -633,8 +647,7 @@ async function stageNativeCoreScenario(
 ) {
   const root = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  writeAuthenticatedCohort(root);
-  const next = structuredClone(release);
+  const next = writeAuthenticatedCohort(root);
   const framework = {
     'plugin-tanstack': {
       peerDependencies: { [nativeCoreName]: corePeer },
@@ -653,9 +666,9 @@ async function stageNativeCoreScenario(
   for (const name of ['ultramodern-create', ...Object.keys(packed)])
     next.aliases[`@modern-js/${name}`] = `@bleedingdev/modern-js-${name}`;
   next.cohortProjection.value.aliases = { ...next.aliases };
-  const select = name =>
+  const select = (/** @type {string} */ name) =>
     `npm:${next.aliases[`@modern-js/${name}`]}@${next.release.version}`;
-  await writeCandidateCreatePackage(
+  next.createPackage = await writeCandidateCreatePackage(
     root,
     next,
     {
@@ -745,7 +758,7 @@ async function stageNativeCoreScenario(
       peerDependencies: { 'rsbuild-plugin-dts': '1.0.7' },
     },
   };
-  const read = relative =>
+  const read = (/** @type {string} */ relative) =>
     JSON.parse(fs.readFileSync(path.join(root, relative), 'utf8'));
   return { root, next, options, importers, read };
 }
@@ -791,12 +804,13 @@ test('cohort staging hosts the packed producer native Core exactly where its pee
   }
   prepareTractorCohortInstallation(root, next, options);
   // The exact Core archive request is the verified packed producer's.
-  assert.equal(
-    core.request,
-    next.createPackage.packageJson.ultramodern.nativeArtifacts.packages[
-      nativeCoreName
-    ].request,
+  const metadata = next.createPackage?.packageJson['ultramodern'];
+  assert.ok(
+    metadata !== null &&
+      typeof metadata === 'object' &&
+      'nativeArtifacts' in metadata,
   );
+  assert.deepEqual(metadata.nativeArtifacts, nativeArtifacts);
   const shell = read('apps/shell-super-app/package.json');
   assert.equal(shell.dependencies[nativeCoreName], core.request);
   assert.equal(shell.devDependencies[nativeCoreName], undefined);
@@ -921,7 +935,7 @@ test('cohort staging without a packed native descriptor keeps registry Core sema
 });
 
 test('cohort staging matches the supplied authenticated packed generator for every importer', {
-  skip: !process.env.ULTRAMODERN_TRACTOR_TEST_BUNDLE,
+  skip: (process.env['ULTRAMODERN_TRACTOR_TEST_BUNDLE'] ?? '') === '',
 }, async t => {
   const { prepareTractorCohortInstallation } = await cohortInstallPromise;
   const { readReleaseManifest } = await import(
@@ -933,11 +947,10 @@ test('cohort staging matches the supplied authenticated packed generator for eve
   const { compilerBootstrapSelectors, reviewedCompilerTrustExclusions } =
     await import('../published-create-proof/package-cohort.mjs');
   const { stringify } = await import('yaml');
+  const bundle = process.env['ULTRAMODERN_TRACTOR_TEST_BUNDLE'];
+  assert.ok(bundle);
   const next = readReleaseManifest({
-    manifestPath: path.join(
-      process.env.ULTRAMODERN_TRACTOR_TEST_BUNDLE,
-      'manifest.json',
-    ),
+    manifestPath: path.join(bundle, 'manifest.json'),
   });
   const root = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -969,12 +982,11 @@ test('cohort staging matches the supplied authenticated packed generator for eve
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, bytes);
     }
-    fs.writeFileSync(
-      path.join(producerRoot, 'release-cohort.json'),
-      packed.fileContents.get('release-cohort.json'),
-    );
+    const cohort = packed.fileContents.get('release-cohort.json');
+    assert.ok(cohort, 'Expected release-cohort.json in the packed generator');
+    fs.writeFileSync(path.join(producerRoot, 'release-cohort.json'), cohort);
   }
-  const packedModule = relative =>
+  const packedModule = (/** @type {string} */ relative) =>
     import(
       pathToFileURL(path.join(producerRoot, 'dist/esm-node', relative)).href
     );
@@ -983,7 +995,16 @@ test('cohort staging matches the supplied authenticated packed generator for eve
   const { ULTRAMODERN_PACKAGE_PINS: pins } = await packedModule(
     'ultramodern-workspace/versions.js',
   );
-  const support = next.createPackage.packageJson.ultramodern.supportArtifacts;
+  const metadata = next.createPackage.packageJson['ultramodern'];
+  assert.ok(
+    metadata !== null &&
+      typeof metadata === 'object' &&
+      'supportArtifacts' in metadata,
+  );
+  const { supportProtocol } = await import(
+    '../../ultramodern-support-artifacts/admitted-cohort.mjs'
+  );
+  const support = supportProtocol.validateDescriptor(metadata.supportArtifacts);
   const manifests = readBundledFrameworkManifests(
     producerRoot,
     next.cohortProjection.value,
@@ -1102,7 +1123,7 @@ test('cohort staging matches the supplied authenticated packed generator for eve
         `${relative}: registry Solid is never a support-hosted tooling peer`,
       );
     }
-    if (Object.keys(expected).length)
+    if (Object.keys(expected).length > 0)
       assert.deepEqual(manifest.ultramodern.supportArtifacts, support);
     t.diagnostic(`${relative}: ${Object.keys(selected).sort().join(', ')}`);
   }
@@ -1158,7 +1179,7 @@ test('native catalog and installed framework bind to the exact release', async (
   } = await cohortInstallPromise;
   const root = fixture();
   try {
-    writeAuthenticatedCohort(root);
+    const release = writeAuthenticatedCohort(root);
     assert.equal(
       assertAuthenticatedTractorCohort(root, release).catalogCount,
       1,
@@ -1564,7 +1585,13 @@ test('Node acceptance rejects hydrated CSR without authoritative no-JS distribut
         styling: { federation: { rootSelector: '[data-app-id="explore"]' } },
       },
       baseUrl: 'http://localhost:3021',
-      routes: { distributedSsr: '/en', ssr: '/en' },
+      routes: {
+        distributedSsr: '/en',
+        ssr: '/en',
+        locale: '/locales/en/explore.json',
+        mfManifest: '/mf-manifest.json',
+        effectReadiness: '/explore-api/explore/readiness',
+      },
     },
     {
       app: {
@@ -1576,10 +1603,15 @@ test('Node acceptance rejects hydrated CSR without authoritative no-JS distribut
         },
       },
       baseUrl: 'http://localhost:3020',
-      routes: { distributedSsr: '/en/tractors/CL-08-GR', ssr: '/en' },
+      routes: {
+        distributedSsr: '/en/tractors/CL-08-GR',
+        ssr: '/en',
+        locale: '/locales/en/shell.json',
+        mfManifest: '/mf-manifest.json',
+      },
     },
   ];
-  /** @typedef {(typeof targets)[number]} FixtureTarget */
+  /** @typedef {import('../tractor-downstream/main.mjs').SsrTarget} FixtureTarget */
   /** @param {string} type */
   const pass = type => ({ status: 'pass', type });
   const validateHttpTargetImpl = async (
@@ -1608,7 +1640,11 @@ test('Node acceptance rejects hydrated CSR without authoritative no-JS distribut
   const prove = overrides =>
     proveNodeServerRenderedSsr({
       artifactDir: root,
-      browser: {},
+      browser: {
+        newContext() {
+          throw new Error('An injected SSR validator must not open a browser');
+        },
+      },
       targets,
       validateHttpTargetImpl,
       validateNoJavaScriptSsrTargetImpl: validNoJavaScriptSsr,
@@ -1926,19 +1962,25 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
   t.after(() => fs.rmSync(root, { force: true, recursive: true }));
 
   const releaseVersion = '3.8.2-ultramodern.15';
+  const packageDir = path.join(root, 'candidate/package');
+  fs.mkdirSync(packageDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(packageDir, 'package.json'),
+    JSON.stringify({
+      name: '@bleedingdev/modern-js-ultramodern-create',
+      version: releaseVersion,
+      publishConfig: { access: 'public' },
+    }),
+  );
+  const generator = await packFixturePackage(
+    packageDir,
+    path.join(root, 'create.tgz'),
+    '@modern-js/ultramodern-create',
+  );
   const rehearsalRelease = {
     targetScope: 'bleedingdev',
     publishOrder: ['@bleedingdev/modern-js-ultramodern-create'],
-    packages: [
-      {
-        sourceName: '@modern-js/ultramodern-create',
-        artifactPath: path.join(root, 'create.tgz'),
-        integrity: 'fixture',
-        shasum: 'fixture',
-        targetName: '@bleedingdev/modern-js-ultramodern-create',
-        version: releaseVersion,
-      },
-    ],
+    packages: [generator],
     release: { version: releaseVersion, tag: 'fixture' },
     tools: { node: process.version, npm: '11.10.1', pnpm: '11.17.0' },
   };
@@ -1964,7 +2006,7 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
   /** @type {import('../tractor-downstream/main.mjs').SeedOptions[]} */
   const starts = [];
   let stopped = 0;
-  /** @type {NodeJS.ProcessEnv[]} */
+  /** @type {import('../published-create-proof/process.mjs').EnvOverrides[]} */
   const observedRegistryEnvs = [];
   const returned = await withSourceCandidateRegistry(
     options,
@@ -2103,10 +2145,9 @@ for (const needsCompilerTrust of [true, false]) {
     const { parse, stringify } = await import('yaml');
     const root = fixture();
     try {
-      writeAuthenticatedCohort(root);
-      const next = structuredClone(release);
+      const next = writeAuthenticatedCohort(root);
       next.publishOrder = Object.values(next.aliases);
-      await writeCandidateCreatePackage(root, next, {
+      next.createPackage = await writeCandidateCreatePackage(root, next, {
         '@effect/tsgo': '0.69.0',
         ...(needsCompilerTrust ? { tsrs: '7.1.0-rc.3' } : {}),
       });
@@ -2195,7 +2236,7 @@ for (const needsCompilerTrust of [true, false]) {
         { ownership: managedExclusions, trustPolicyExclude: null },
       ]) {
         writeCompilerTrustOwnership(root, invalid.ownership);
-        if (invalid.rawOwnership)
+        if (invalid.rawOwnership !== undefined)
           fs.writeFileSync(
             path.join(root, 'ultramodern.compiler-trust.json'),
             invalid.rawOwnership,
@@ -2219,12 +2260,15 @@ for (const needsCompilerTrust of [true, false]) {
           ...(invalid.ownership === undefined
             ? []
             : ['ultramodern.compiler-trust.json']),
-        ].map(file => [file, fs.readFileSync(path.join(root, file), 'utf8')]);
+        ].map(file => ({
+          file,
+          text: fs.readFileSync(path.join(root, file), 'utf8'),
+        }));
         assert.throws(
           () => prepareTractorCohortInstallation(root, next, options),
           /trust|ownership/u,
         );
-        for (const [file, text] of before)
+        for (const { file, text } of before)
           assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), text);
         if (invalid.ownership === undefined)
           assert.equal(
@@ -2242,8 +2286,7 @@ test('cohort staging rejects missing, ranged or mismatched packed metadata pins 
   const { prepareTractorCohortInstallation } = await cohortInstallPromise;
   const root = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  writeAuthenticatedCohort(root);
-  const next = structuredClone(release);
+  const next = writeAuthenticatedCohort(root);
   next.publishOrder = Object.values(next.aliases);
   const file = path.join(root, 'package.json');
   const before = fs.readFileSync(file, 'utf8');
@@ -2255,7 +2298,7 @@ test('cohort staging rejects missing, ranged or mismatched packed metadata pins 
     { '@typescript/native': 'npm:typescript@7.0.2' },
     { '@typescript/native': 'npm:other@7.1.2' },
   ]) {
-    await writeCandidateCreatePackage(root, next, {
+    next.createPackage = await writeCandidateCreatePackage(root, next, {
       '@effect/tsgo': '0.69.0',
       ...invalid,
     });
@@ -2274,8 +2317,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
   );
   const root = fixture();
   try {
-    writeAuthenticatedCohort(root);
-    const next = structuredClone(release);
+    const next = writeAuthenticatedCohort(root);
     next.aliases['@modern-js/backend-federation-contracts'] =
       '@bleedingdev/modern-js-backend-federation-contracts';
     next.cohortProjection.value.aliases = { ...next.aliases };
@@ -2301,7 +2343,11 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       tsrs: '7.1.0-rc.3',
       'unrelated-compiler': '9.9.9',
     };
-    await writeCandidateCreatePackage(root, next, bootstrapCompilers);
+    next.createPackage = await writeCandidateCreatePackage(
+      root,
+      next,
+      bootstrapCompilers,
+    );
     const artifactPath = next.createPackage.artifactPath;
     const bytes = fs.readFileSync(artifactPath);
     const supportArtifacts = structuredClone(shippedSupport);
@@ -2789,7 +2835,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       beforeRejectedPolicy,
     );
     fs.writeFileSync(path.join(root, 'package.json'), beforeManifest);
-    await writeCandidateCreatePackage(
+    next.createPackage = await writeCandidateCreatePackage(
       root,
       next,
       {

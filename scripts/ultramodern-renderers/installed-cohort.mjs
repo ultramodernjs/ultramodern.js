@@ -8,6 +8,7 @@ import { parse as parseYaml } from 'yaml';
 import { fileEvidence, sha256 } from '../lib/file-evidence.mjs';
 import {
   inspectNpmTarball,
+  readNpmTarballFile,
   readVerifiedPackageArtifactBytes,
 } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { readReleaseManifest } from '../ultramodern-publish/lib/source-create-proof/release-manifest.mjs';
@@ -39,7 +40,7 @@ export function readCohort(manifestPath) {
         files: tarball.files.map(file => ({
           path: file.path,
           size: file.size,
-          sha256: sha256(tarball.fileContents.get(file.path)),
+          sha256: sha256(readNpmTarballFile(tarball, file.path)),
         })),
       };
     }),

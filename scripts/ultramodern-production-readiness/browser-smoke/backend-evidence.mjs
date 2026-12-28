@@ -1,9 +1,16 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { validateNodeBackendFederationProofResult } from './backend-proof-contract.mjs';
+import {
+  isRecord,
+  validateNodeBackendFederationProofResult,
+} from './backend-proof-contract.mjs';
 import { BrowserSmokeError } from './contract.mjs';
 
+/**
+ * @typedef {{projectDir:string, expectedArtifacts?:unknown}} ProofOptions
+ * @param {ProofOptions & {reportPath?:string}} options
+ */
 function readNodeBackendFederationProof({
   projectDir,
   reportPath = path.resolve(
@@ -17,7 +24,7 @@ function readNodeBackendFederationProof({
   const reportsRoot = path.join(root, '.codex/reports');
   const relativeReport = path.relative(reportsRoot, resolvedReportPath);
   if (
-    !relativeReport ||
+    relativeReport === '' ||
     path.isAbsolute(relativeReport) ||
     relativeReport === '..' ||
     relativeReport.startsWith(`..${path.sep}`)
@@ -46,22 +53,31 @@ function readNodeBackendFederationProof({
       }
     }
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (!isRecord(error) || error['code'] !== 'ENOENT') throw error;
     throw new BrowserSmokeError(
       'Node backend federation proof did not emit its report',
       { reportPath: resolvedReportPath },
     );
   }
+  /** @type {unknown} */
   const report = JSON.parse(fs.readFileSync(resolvedReportPath, 'utf8'));
-  if (!report || report.status !== 'pass' || !Array.isArray(report.results)) {
+  if (
+    !isRecord(report) ||
+    report['status'] !== 'pass' ||
+    !Array.isArray(report['results'])
+  ) {
     throw new BrowserSmokeError(
       'Node backend federation proof report did not pass',
-      { reportPath: resolvedReportPath, status: report?.status },
+      {
+        reportPath: resolvedReportPath,
+        status: isRecord(report) ? report['status'] : undefined,
+      },
     );
   }
+  /** @type {Map<string, Record<string, unknown>>} */
   const expectedByApp = new Map();
   if (expectedArtifacts !== undefined) {
-    if (report.schemaVersion !== 1 || report.target !== '.output') {
+    if (report['schemaVersion'] !== 1 || report['target'] !== '.output') {
       throw new BrowserSmokeError(
         'Node backend federation proof report must use schema 1 and final .output artifacts',
         { reportPath: resolvedReportPath },
@@ -74,71 +90,93 @@ function readNodeBackendFederationProof({
     }
     for (const expected of expectedArtifacts) {
       if (
-        typeof expected?.appId !== 'string' ||
-        !expected.appId ||
-        expected.appId !== expected.appId.trim() ||
-        expectedByApp.has(expected.appId)
+        !isRecord(expected) ||
+        typeof expected['appId'] !== 'string' ||
+        expected['appId'] === '' ||
+        expected['appId'] !== expected['appId'].trim() ||
+        expectedByApp.has(expected['appId'])
       ) {
         throw new BrowserSmokeError(
           'Node backend federation proof expected artifacts must have unique appIds',
         );
       }
-      expectedByApp.set(expected.appId, expected);
+      expectedByApp.set(expected['appId'], expected);
     }
-    if (report.results.length !== expectedByApp.size) {
+    if (report['results'].length !== expectedByApp.size) {
       throw new BrowserSmokeError(
         'Node backend federation proof report must exactly cover current artifacts',
       );
     }
   }
   const seen = new Set();
-  return report.results.map(item => {
+  /** @type {unknown[]} */
+  const results = report['results'];
+  return results.map(item => {
     const validation = validateNodeBackendFederationProofResult(item);
+    if (!isRecord(item))
+      throw new BrowserSmokeError(
+        'Node backend federation proof result failed or has duplicate or unexpected appId',
+        { failures: validation.failures },
+      );
     if (expectedArtifacts !== undefined) {
-      const expected = expectedByApp.get(item?.appId);
-      if (!validation.ok || !expected || seen.has(item.appId)) {
+      const expected =
+        typeof item['appId'] === 'string'
+          ? expectedByApp.get(item['appId'])
+          : undefined;
+      if (!validation.ok || expected === undefined || seen.has(item['appId'])) {
         throw new BrowserSmokeError(
           'Node backend federation proof result failed or has duplicate or unexpected appId',
-          { appId: item?.appId, failures: validation.failures },
+          { appId: item['appId'], failures: validation.failures },
         );
       }
-      seen.add(item.appId);
+      seen.add(item['appId']);
+      const envelope = item['releaseEnvelope'];
+      const boundary = item['versionBoundary'];
+      const identity = expected['identity'];
       if (
-        item.releaseEnvelope.path !== expected.envelopePath ||
-        item.releaseEnvelope.envelopeDigest !== expected.envelopeDigest ||
-        item.releaseEnvelope.target !== 'node' ||
-        !expected.identity ||
-        item.versionBoundary.buildVersion !== expected.identity.buildMarker ||
-        item.versionBoundary.version !== expected.identity.releaseVersion ||
-        item.versionBoundary.sourceRevision !==
-          expected.identity.sourceRevision ||
-        (expected.identity.unitId !== undefined &&
-          item.versionBoundary.unitId !== expected.identity.unitId) ||
-        (expected.identity.packageName !== undefined &&
-          item.versionBoundary.packageName !== expected.identity.packageName)
+        !isRecord(envelope) ||
+        !isRecord(boundary) ||
+        envelope['path'] !== expected['envelopePath'] ||
+        envelope['envelopeDigest'] !== expected['envelopeDigest'] ||
+        envelope['target'] !== 'node' ||
+        !isRecord(identity) ||
+        ['buildMarker', 'releaseVersion', 'sourceRevision'].some(
+          key =>
+            typeof identity[key] !== 'string' || identity[key].trim() === '',
+        ) ||
+        boundary['buildVersion'] !== identity['buildMarker'] ||
+        boundary['version'] !== identity['releaseVersion'] ||
+        boundary['sourceRevision'] !== identity['sourceRevision'] ||
+        (identity['unitId'] !== undefined &&
+          boundary['unitId'] !== identity['unitId']) ||
+        (identity['packageName'] !== undefined &&
+          boundary['packageName'] !== identity['packageName'])
       ) {
         throw new BrowserSmokeError(
           'Node backend federation proof result does not match current artifact identity',
-          { appId: item.appId },
+          { appId: item['appId'] },
         );
       }
       // The current verified envelope digest also binds its optional UI identity,
       // renderer profile and router bindings. The public proof has no separate UI field.
     }
     return {
-      appId: item.appId,
-      containerEntry: item.containerEntry,
+      appId: item['appId'],
+      containerEntry: item['containerEntry'],
       failures: validation.failures,
-      manifestUrl: item.manifestUrl,
-      remoteName: item.remoteName,
-      runtimeEntry: item.runtimeEntry,
-      smokeCheckCount: item.smokeChecks?.length ?? 0,
+      manifestUrl: item['manifestUrl'],
+      remoteName: item['remoteName'],
+      runtimeEntry: item['runtimeEntry'],
+      smokeCheckCount: Array.isArray(item['smokeChecks'])
+        ? item['smokeChecks'].length
+        : 0,
       status: validation.ok ? 'pass' : 'fail',
       type: 'backend-federation-network',
     };
   });
 }
 
+/** @param {ProofOptions & {artifactDir:string,processEnv?:NodeJS.ProcessEnv|undefined,spawnSyncImpl?:typeof spawnSync}} options */
 function runNodeBackendFederationProof({
   artifactDir,
   projectDir,

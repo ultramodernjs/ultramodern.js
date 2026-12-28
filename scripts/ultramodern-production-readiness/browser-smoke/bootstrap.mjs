@@ -12,8 +12,17 @@ import {
 
 const { createProcessEnv, killChild, sleep } = processKit;
 
+/** @import { BrowserType } from 'playwright' */
+/**
+ * @typedef {{app:{id:string},baseUrl:string,port?:number}} LocalTarget
+ * @typedef {{artifactDir:string, projectDir:string, processEnv?:import('../published-create-proof/process.mjs').EnvOverrides}} StartOptions
+ * @typedef {{error?:string,exitCode:number|null,signal:NodeJS.Signals|null,logTail?:string}} ServerExit
+ * @typedef {{chromium:Pick<BrowserType,'launch'>}} BrowserProvider
+ */
+
+/** @param {number} pid */
 function isProcessGroupAlive(pid) {
-  if (process.platform === 'win32' || !pid) {
+  if (process.platform === 'win32' || pid <= 0) {
     return false;
   }
   try {
@@ -24,8 +33,12 @@ function isProcessGroupAlive(pid) {
   }
 }
 
+/**
+ * @param {import('node:child_process').ChildProcess} child
+ * @param {Promise<ServerExit>} exited
+ */
 async function stopServerProcess(child, exited) {
-  if (!child.pid) {
+  if (child.pid === undefined || child.pid <= 0) {
     return;
   }
 
@@ -48,10 +61,11 @@ async function stopServerProcess(child, exited) {
   await Promise.race([exited, sleep(1_000)]);
 }
 
+/** @param {readonly LocalTarget[]} targets */
 export async function assertLocalPortsAvailable(targets) {
   const seenPorts = new Set();
   for (const target of targets) {
-    const port = target.port || Number(new URL(target.baseUrl).port);
+    const port = target.port ?? Number(new URL(target.baseUrl).port);
     if (!Number.isInteger(port) || port <= 0 || seenPorts.has(port)) {
       throw new BrowserSmokeError(
         `${target.app.id} has an invalid or duplicate local smoke port`,
@@ -68,9 +82,10 @@ export async function assertLocalPortsAvailable(targets) {
           if (
             host === '::' &&
             'code' in error &&
+            typeof error.code === 'string' &&
             ['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error.code)
           ) {
-            resolve();
+            resolve(undefined);
             return;
           }
           reject(
@@ -86,25 +101,62 @@ export async function assertLocalPortsAvailable(targets) {
           );
         });
         server.listen({ host, port }, () => {
-          server.close(error => (error ? reject(error) : resolve()));
+          server.close(error =>
+            error !== undefined ? reject(error) : resolve(undefined),
+          );
         });
       });
     }
   }
 }
 
+/**
+ * @param {import('node:child_process').ChildProcessByStdio<null,import('node:stream').Readable,import('node:stream').Readable>} child
+ * @param {fs.WriteStream} logStream
+ */
+function trackServer(child, logStream) {
+  const combinedLogTail = createCombinedLogTailCollector();
+  child.stdout.on('data', chunk => combinedLogTail.append(chunk));
+  child.stderr.on('data', chunk => combinedLogTail.append(chunk));
+  child.stdout.pipe(logStream);
+  child.stderr.pipe(logStream);
+  /** @type {Promise<ServerExit>} */
+  const exited = new Promise(resolve => {
+    let spawnError = '';
+    child.once('error', error => {
+      spawnError = error instanceof Error ? error.message : String(error);
+    });
+    child.once('close', (exitCode, signal) => {
+      resolve({
+        ...(spawnError.length > 0 ? { error: spawnError } : {}),
+        exitCode,
+        signal,
+        logTail: combinedLogTail.read(),
+      });
+    });
+  });
+  return { combinedLogTail, exited };
+}
+
+/**
+ * @param {LocalTarget & {app:{path:string},port:number,portEnv?:string,publicUrlEnv?:string}} target
+ * @param {StartOptions} options
+ */
 export function startServer(
   target,
   { artifactDir, processEnv = {}, projectDir },
 ) {
   const logPath = path.join(artifactDir, `${target.app.id}-serve.log`);
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
-  const logStream = fs.createWriteStream(logPath, { flags: 'w' });
   const env = createProcessEnv({
     ...processEnv,
     PORT: String(target.port),
-    ...(target.portEnv ? { [target.portEnv]: String(target.port) } : {}),
-    ...(target.publicUrlEnv ? { [target.publicUrlEnv]: target.baseUrl } : {}),
+    ...(target.portEnv !== undefined && target.portEnv.length > 0
+      ? { [target.portEnv]: String(target.port) }
+      : {}),
+    ...(target.publicUrlEnv !== undefined && target.publicUrlEnv.length > 0
+      ? { [target.publicUrlEnv]: target.baseUrl }
+      : {}),
   });
   const nodeDeployDirectory = path.join(projectDir, target.app.path, '.output');
   const nodeDeployEntry = path.join(nodeDeployDirectory, 'index.js');
@@ -120,25 +172,8 @@ export function startServer(
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const combinedLogTail = createCombinedLogTailCollector();
-  child.stdout.on('data', chunk => combinedLogTail.append(chunk));
-  child.stderr.on('data', chunk => combinedLogTail.append(chunk));
-  child.stdout.pipe(logStream);
-  child.stderr.pipe(logStream);
-  const exited = new Promise(resolve => {
-    let spawnError;
-    child.once('error', error => {
-      spawnError = error instanceof Error ? error.message : String(error);
-    });
-    child.once('close', (exitCode, signal) => {
-      resolve({
-        ...(spawnError ? { error: spawnError } : {}),
-        exitCode,
-        signal,
-        logTail: combinedLogTail.read(),
-      });
-    });
-  });
+  const logStream = fs.createWriteStream(logPath, { flags: 'w' });
+  const { exited } = trackServer(child, logStream);
   return {
     child,
     exited,
@@ -147,6 +182,7 @@ export function startServer(
   };
 }
 
+/** @param {StartOptions & {pnpmExecutable?:string,requireTargetUrls?:boolean,timeoutMs?:number}} options */
 export async function startWorkerdProof({
   artifactDir,
   pnpmExecutable = 'pnpm',
@@ -157,7 +193,6 @@ export async function startWorkerdProof({
 }) {
   const logPath = path.join(artifactDir, 'shell-workerd-proof.log');
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
-  const logStream = fs.createWriteStream(logPath, { flags: 'w' });
   const child = spawn(pnpmExecutable, ['run', 'cloudflare:ssr-proof'], {
     cwd: projectDir,
     detached: process.platform !== 'win32',
@@ -167,32 +202,16 @@ export async function startWorkerdProof({
     }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const combinedLogTail = createCombinedLogTailCollector();
-  child.stdout.on('data', chunk => combinedLogTail.append(chunk));
-  child.stderr.on('data', chunk => combinedLogTail.append(chunk));
-  child.stdout.pipe(logStream);
-  child.stderr.pipe(logStream);
-  const exited = new Promise(resolve => {
-    let spawnError;
-    child.once('error', error => {
-      spawnError = error instanceof Error ? error.message : String(error);
-    });
-    child.once('close', (exitCode, signal) => {
-      resolve({
-        ...(spawnError ? { error: spawnError } : {}),
-        exitCode,
-        signal,
-        logTail: combinedLogTail.read(),
-      });
-    });
-  });
+  const logStream = fs.createWriteStream(logPath, { flags: 'w' });
+  const { combinedLogTail, exited } = trackServer(child, logStream);
   let stdout = '';
+  /** @type {Promise<{baseUrl:string,targetUrls:Record<string,unknown>|undefined}>} */
   const ready = new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       const logTail = combinedLogTail.read();
       const details = {
         logPath,
-        ...(logTail ? { logTail } : {}),
+        ...(logTail.length > 0 ? { logTail } : {}),
       };
       reject(
         new BrowserSmokeError(
@@ -210,11 +229,11 @@ export async function startWorkerdProof({
       const targetsMatch = /(?:^|\n)WORKERD_TARGET_URLS=(\{[^\n]+\})/u.exec(
         stdout,
       );
-      if (match && targetsMatch) {
+      if (match?.[1] !== undefined && targetsMatch?.[1] !== undefined) {
         clearTimeout(timer);
         try {
           resolve({
-            baseUrl: match[1].replace(/\/$/u),
+            baseUrl: match[1].replace(/\/$/u, ''),
             targetUrls: JSON.parse(targetsMatch[1]),
           });
         } catch (error) {
@@ -228,12 +247,15 @@ export async function startWorkerdProof({
             ),
           );
         }
-      } else if (match && !requireTargetUrls) {
+      } else if (match?.[1] !== undefined && !requireTargetUrls) {
         // Legacy generated workspaces only publish the shell URL. This remains
         // usable outside strict acceptance, but strict all-workerd callers
         // require targetUrls for every app.
         clearTimeout(timer);
-        resolve({ baseUrl: match[1].replace(/\/$/u), targetUrls: undefined });
+        resolve({
+          baseUrl: match[1].replace(/\/$/u, ''),
+          targetUrls: undefined,
+        });
       }
     });
     exited.then(result => {
@@ -269,9 +291,11 @@ export async function startWorkerdProof({
   }
 }
 
+/** @returns {Promise<BrowserProvider>} */
 async function importPlaywright() {
-  const configuredRoot = process.env.ULTRAMODERN_BROWSER_SMOKE_PLAYWRIGHT_ROOT;
-  if (configuredRoot) {
+  const configuredRoot =
+    process.env['ULTRAMODERN_BROWSER_SMOKE_PLAYWRIGHT_ROOT'];
+  if (configuredRoot !== undefined && configuredRoot.length > 0) {
     const requireFromPlaywrightRoot = createRequire(
       path.join(configuredRoot, 'package.json'),
     );
@@ -279,7 +303,7 @@ async function importPlaywright() {
   }
 
   try {
-    return await import('playwright');
+    return createRequire(import.meta.url)('playwright');
   } catch (error) {
     throw new BrowserSmokeError(
       'Playwright is required for UltraModern browser smoke. Install playwright or run through the published-create proof runtime.',
@@ -288,6 +312,7 @@ async function importPlaywright() {
   }
 }
 
+/** @param {BrowserProvider} [browserProvider] */
 export async function launchBrowser(browserProvider) {
   const playwright = browserProvider ?? (await importPlaywright());
   return playwright.chromium.launch({

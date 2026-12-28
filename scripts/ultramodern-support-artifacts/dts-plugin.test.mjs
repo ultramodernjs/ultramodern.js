@@ -3,13 +3,17 @@ import { createPublicKey, verify } from 'node:crypto';
 import fs from 'node:fs';
 import test from 'node:test';
 import inventory from '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/patch-inventory.ts';
+import keys from '../ultramodern-dependencies/test-peer-corrections/registry-signing-keys.json' with {
+  type: 'json',
+};
+import identity from './dts-plugin-registry.json' with { type: 'json' };
 import { inputs, supportProtocol as p } from './protocol.mjs';
 
+/** @param {string} relative */
 const read = relative => fs.readFileSync(new URL(relative, import.meta.url));
 
 test('rsbuild-plugin-dts input is the signed npm source and exact canonical patch', () => {
   const input = inputs['rsbuild-plugin-dts'];
-  const identity = JSON.parse(read('./dts-plugin-registry.json'));
   assert.equal(identity.name, 'rsbuild-plugin-dts');
   assert.equal(identity.version, input.version);
   assert.deepEqual(Object.keys(input.upstream).sort(), [
@@ -25,11 +29,6 @@ test('rsbuild-plugin-dts input is the signed npm source and exact canonical patc
   assert.equal(identity.tarball, input.upstream.request);
   assert.equal(identity.integrity, input.upstream.integrity);
   assert.equal(input.upstream.sourceArchiveIntegrity, input.upstream.integrity);
-  const keys = JSON.parse(
-    read(
-      '../ultramodern-dependencies/test-peer-corrections/registry-signing-keys.json',
-    ),
-  );
   const data = Buffer.from(
     `${identity.name}@${identity.version}:${identity.integrity}`,
   );
@@ -39,7 +38,7 @@ test('rsbuild-plugin-dts input is the signed npm source and exact canonical patc
         key => key.keyid === signature.keyid && key.expires === null,
       );
       return (
-        key &&
+        key !== undefined &&
         verify(
           'sha256',
           data,
@@ -63,7 +62,8 @@ test('rsbuild-plugin-dts input is the signed npm source and exact canonical patc
       item.packageName === 'rsbuild-plugin-dts' &&
       item.version === input.version,
   );
-  assert.equal(entry?.path, input.patchPath);
+  assert(entry !== undefined);
+  assert.equal(entry.path, input.patchPath);
   assert.equal(entry.sha256, input.patchSha256);
   assert.equal(entry.workspace, null);
 });

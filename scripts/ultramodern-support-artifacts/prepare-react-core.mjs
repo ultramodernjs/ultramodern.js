@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBytes } from '../ultramodern-artifacts/transport.mjs';
-import { inspectNpmTarball } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
+import {
+  inspectNpmTarball,
+  readNpmTarballFile,
+} from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import * as native from '../ultramodern-renderers/native-artifacts/protocol.mjs';
 import { authenticateDescriptor } from '../ultramodern-renderers/native-artifacts/transport.mjs';
 
@@ -89,6 +92,7 @@ export async function prepareReactCore({
   const asset = release.assets.find(
     item => item.name === native.assetFilename(coreName, core.version),
   );
+  assert(asset !== undefined, 'Missing core release asset');
   assert.equal(
     asset.digest,
     `sha256:${native.sha256(archive)}`,
@@ -98,7 +102,7 @@ export async function prepareReactCore({
   assert.equal(inspected.packageJson.name, coreName);
   assert.equal(inspected.packageJson.version, core.version);
   assert.equal(
-    native.sha256(inspected.fileContents.get('LICENSE')),
+    native.sha256(readNpmTarballFile(inspected, 'LICENSE')),
     coreUpstream.licenseSha256,
   );
   const destination = path.join(directory, 'support-react-core.tgz');

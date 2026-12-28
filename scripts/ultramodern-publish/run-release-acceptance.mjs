@@ -283,7 +283,6 @@ function profileOptions(options) {
     verticalCount: selectedProfile.verticalCount,
     verticals: generateVerticalNames(selectedProfile.verticalCount),
     projectName: options.projectName,
-    createPackage: undefined,
     deployCloudflare: false,
   });
 }

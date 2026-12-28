@@ -8,6 +8,17 @@ const load = () => import('../sidecar-bundle.mjs');
 const artifacts = () =>
   import('../lib/prepare-bleedingdev-packages/release-artifacts.mjs');
 
+/**
+ * @typedef {{profile:string, inputs:unknown[], tools:object, source:object, sidecars:object, producer:object, probes:object}} FixtureDocument
+ * @typedef {(value: FixtureDocument) => unknown} Mutation
+ * @typedef {{version:string, publishedAt:string, integrity:string}} Receipt
+ */
+
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {string} [profile]
+ * @param {{sourceRepository?:string, packageRepository?:string, probes?:Record<string,boolean>}} [metadata]
+ */
 async function fixture(t, profile = 'parser', metadata = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sidecar-contract-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -19,7 +30,8 @@ async function fixture(t, profile = 'parser', metadata = {}) {
   );
   const source = {
     ...resolveSourceIdentity(),
-    ...(metadata.sourceRepository
+    ...(metadata.sourceRepository !== undefined &&
+    metadata.sourceRepository !== ''
       ? { repository: metadata.sourceRepository }
       : {}),
   };
@@ -84,11 +96,14 @@ async function fixture(t, profile = 'parser', metadata = {}) {
   const receiptPath = path.join(root, 'qualification.json');
   const probes =
     metadata.probes ??
-    Object.fromEntries(selected.probeKeys.map(key => [key, true]));
+    Object.fromEntries(
+      selected.probeKeys.map(/** @param {string} key */ key => [key, true]),
+    );
   bundle.writeSidecarQualification(output, probes, { env, receiptPath });
+  /** @param {string} file @param {Mutation} transform */
   const rewrite = (file, transform) => {
     const before = fs.readFileSync(file);
-    const next = transform(JSON.parse(before));
+    const next = transform(JSON.parse(before.toString('utf8')));
     fs.writeFileSync(file, `${canonicalJson(next, 2)}\n`);
     return () => fs.writeFileSync(file, before);
   };
@@ -145,7 +160,8 @@ test('independent bundle accepts only its unchanged v2 artifact and exact same-r
 test('bundle rejects schema widening, checkout/tool/input drift, extra files and symlinks', async t => {
   const f = await fixture(t);
   const file = path.join(f.output, f.sidecarBundleFile);
-  for (const [transform, message] of [
+  /** @type {[Mutation, RegExp][]} */
+  const cases = [
     [
       value => ({ ...value, cohortVersion: '3.8.2-ultramodern.29' }),
       /unknown or missing/,
@@ -170,7 +186,8 @@ test('bundle rejects schema widening, checkout/tool/input drift, extra files and
       }),
       /workflow source/,
     ],
-  ]) {
+  ];
+  for (const [transform, message] of cases) {
     const restore = f.rewrite(file, transform);
     assert.throws(() => f.verifySidecarBundle(f.output, f.options), message);
     restore();
@@ -179,10 +196,9 @@ test('bundle rejects schema widening, checkout/tool/input drift, extra files and
   fs.writeFileSync(extra, '{}');
   assert.throws(() => f.verifySidecarBundle(f.output, f.options), /file set/);
   fs.rmSync(extra);
-  const tarball = path.join(
-    f.output,
-    f.accepted.sidecars.manifest.packages[0].tarballPath,
-  );
+  const [packed] = f.accepted.sidecars.manifest.packages;
+  assert.ok(packed);
+  const tarball = path.join(f.output, packed.tarballPath);
   const bytes = fs.readFileSync(tarball);
   fs.writeFileSync(tarball, Buffer.concat([bytes, Buffer.from('drift')]));
   assert.throws(
@@ -201,7 +217,8 @@ test('bundle rejects schema widening, checkout/tool/input drift, extra files and
 
 test('qualification cannot substitute probes, producer, source or accepted packed digest', async t => {
   const f = await fixture(t);
-  for (const transform of [
+  /** @type {Mutation[]} */
+  const mutations = [
     value => ({
       ...value,
       probes: { ...value.probes, 'packed-install': false },
@@ -217,7 +234,8 @@ test('qualification cannot substitute probes, producer, source or accepted packe
       ...value,
       sidecars: { ...value.sidecars, sha256: 'f'.repeat(64) },
     }),
-  ]) {
+  ];
+  for (const transform of mutations) {
     const restore = f.rewrite(f.receiptPath, transform);
     assert.throws(
       () => f.verifySidecarQualification(f.output, f.receiptPath, f.options),
@@ -264,10 +282,12 @@ test('SDK bundle and qualification reject substituted profiles', async t => {
   for (const profile of ['unknown', '__proto__', 'constructor', null]) {
     assert.throws(() => f.sidecarProfile(profile), /Unknown sidecar profile/);
   }
-  for (const transform of [
+  /** @type {Mutation[]} */
+  const mutations = [
     value => ({ ...value, profile: 'parser' }),
     value => ({ ...value, profile: 'unknown' }),
-  ]) {
+  ];
+  for (const transform of mutations) {
     const restore = f.rewrite(
       path.join(f.output, f.sidecarBundleFile),
       transform,
@@ -289,7 +309,8 @@ test('SDK bundle and qualification reject substituted profiles', async t => {
   restore();
 });
 
-for (const [profile, publishBefore, patch, probes] of [
+/** @type {[string,string,string,Record<string,boolean>][]} */
+const profiles = [
   [
     'mf-sdk',
     '@bleedingdev/modern-js-federation-runtime',
@@ -306,7 +327,8 @@ for (const [profile, publishBefore, patch, probes] of [
       'redact-server-render': true,
     },
   ],
-]) {
+];
+for (const [profile, publishBefore, patch, probes] of profiles) {
   test(`${profile} qualification binds the reviewed patch and probes`, async t => {
     const f = await fixture(t, profile, { probes });
     const accepted = f.verifySidecarQualification(
@@ -315,7 +337,9 @@ for (const [profile, publishBefore, patch, probes] of [
       f.options,
     );
     assert.deepEqual(
-      accepted.sidecars.packages.map(item => item.name),
+      accepted.sidecars.packages.map(
+        /** @param {{name:string}} item */ item => item.name,
+      ),
       [`@bleedingdev/${profile}`],
     );
     assert.equal(accepted.sidecars.manifest.publishBefore, publishBefore);
@@ -323,7 +347,8 @@ for (const [profile, publishBefore, patch, probes] of [
   });
 }
 
-for (const [name, receipts] of [
+/** @type {[string,[Receipt,Receipt]][]} */
+const placeholders = [
   [
     '@bleedingdev/mf-sdk',
     [
@@ -358,13 +383,15 @@ for (const [name, receipts] of [
       },
     ],
   ],
-]) {
+];
+for (const [name, receipts] of placeholders) {
   test(`${name} exempts only the two pinned placeholder receipts`, async () => {
     const { assertSidecarReuseProvenance } = await import(
       '../lib/prepare-bleedingdev-packages/sidecar-publication.mjs'
     );
     const { resolveSourceIdentity } = await artifacts();
     const options = { env: {}, source: resolveSourceIdentity() };
+    /** @type {{name:string, versions:Record<string,{name:string,version:string,dist:{integrity:string}}>, time:Record<string,string> & {created:string,modified:string}}} */
     const metadata = {
       name,
       versions: {},
@@ -397,7 +424,9 @@ for (const [name, receipts] of [
     }
     for (const { version } of receipts) {
       const changed = structuredClone(metadata);
-      changed.versions[version].dist.integrity = integrity;
+      const entry = changed.versions[version];
+      assert.ok(entry);
+      entry.dist.integrity = integrity;
       await assert.rejects(
         assertSidecarReuseProvenance(
           { name, version, integrity },

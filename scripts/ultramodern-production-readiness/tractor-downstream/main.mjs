@@ -18,6 +18,7 @@ import {
 } from '../browser-smoke/http-validate.mjs';
 import { bindContractToReleaseIdentity } from '../browser-smoke/runtime-evidence.mjs';
 import {
+  assertLocalTargetPorts,
   createSmokeTargets,
   orderTargetsForLocalStartup,
 } from '../browser-smoke/targets.mjs';
@@ -57,15 +58,18 @@ import {
 } from './contract.mjs';
 
 /**
- * @typedef {NodeJS.ProcessEnv} Env
- * @typedef {{env: Env, pnpmExecutable: string}} PackageManager
- * @typedef {(command: string, args: readonly string[], options: {cwd: string, env: Env}) => void} RunChild
+ * @typedef {import('../published-create-proof/process.mjs').EnvOverrides} EnvOverrides
+ * @typedef {Parameters<typeof launchBrowser>[0]} BrowserProvider
+ * @typedef {Pick<Awaited<ReturnType<typeof startWorkerdProof>>, 'baseUrl' | 'stop'>} WorkerdHandle
+ * @typedef {{env: EnvOverrides, pnpmExecutable: string}} PackageManager
+ * @typedef {(command: string, args: readonly string[], options: {cwd: string, env: EnvOverrides}) => void} RunChild
  * @typedef {ReturnType<typeof resolveCreatePackage>} CreatePackage
- * @typedef {{app: {id: string, kind: string, api?: unknown, moduleFederation?: {verticalRefs?: readonly string[]}}, routes: {distributedSsr: string, ssr: string}, baseUrl: string}} SmokeTarget
+ * @typedef {Parameters<typeof validateHttpTarget>[0] & Parameters<typeof validateNoJavaScriptSsrTarget>[0] & {app:{api?:unknown},routes:{distributedSsr:string}}} SsrTarget
+ * @typedef {Parameters<typeof validateNoJavaScriptSsrTarget>[1]} SsrBrowser
  * @typedef {import('./contract.mjs').TractorCheck} Check
  * @typedef {{schema: string, schemaVersion: number, mode: string, status: string, sourceCandidateTrustPolicyExclude: unknown, startedAt: string, finishedAt?: string, error?: string, release: {cohortDigest: string, manifestSha256: string, sourceRevision: string, version: string}, tractor: {baselineRevision?: string, applicationSourceRevision?: string}, checks: Check[]}} AcceptanceReport
  * @typedef {import('../../ultramodern-publish/lib/source-create-proof/runtime-proof/registry.mjs').SeedRelease} SeedRelease
- * @typedef {{env: Env, registryUrl: string, stop: () => void | Promise<void>}} Registry
+ * @typedef {{env: EnvOverrides, registryUrl: string, stop: () => void | Promise<void>}} Registry
  * @typedef {{release: SeedRelease, releaseDir: string, rootDir: string, storeDir: string | undefined}} SeedOptions
  */
 const defaultOut =
@@ -117,7 +121,7 @@ const executionCommands = Object.freeze([
 ]);
 
 /**
- * @param {{mode?: string, release?: NonNullable<Parameters<typeof createAcceptanceWorkspaceEnv>[1]>['release'], expectedPnpmVersion: string, environment?: Env, packageManagerRoot: string, registryEnv: Env, storeDir?: string | undefined, resolveExactPnpmExecutableImpl?: typeof resolveExactPnpmExecutable, runImpl?: typeof run}} options
+ * @param {{mode?: string, release?: NonNullable<Parameters<typeof createAcceptanceWorkspaceEnv>[1]>['release'], expectedPnpmVersion: string, environment?: NodeJS.ProcessEnv, packageManagerRoot: string, registryEnv: EnvOverrides, storeDir?: string | undefined, resolveExactPnpmExecutableImpl?: typeof resolveExactPnpmExecutable, runImpl?: typeof run}} options
  */
 function createTractorPackageManagerContext({
   mode,
@@ -305,7 +309,7 @@ function assertAcceptanceRegistry(mode, registryUrl) {
 // proxy, so a source-mode context is refused unless it carries that user
 // config and states no global registry at all.
 /**
- * @param {Env | undefined} registryEnv
+ * @param {EnvOverrides | undefined} registryEnv
  */
 function assertSourceCandidateRegistryEnv(registryEnv) {
   if (
@@ -338,7 +342,7 @@ function assertSourceCandidateRegistryEnv(registryEnv) {
 /**
  * @param {string} mode
  * @param {string} registryUrl
- * @param {Env | undefined} registryEnv
+ * @param {EnvOverrides | undefined} registryEnv
  */
 function resolveAcceptanceRegistryEnv(mode, registryUrl, registryEnv) {
   if (mode === promotableTractorAcceptanceMode) {
@@ -522,7 +526,9 @@ function requirePassingAssertionTypes(assertions, requiredTypes, label) {
 }
 
 /**
- * @param {{artifactDir: string, browser: unknown, fetchImpl?: typeof fetch, targets: SmokeTarget[], validateHttpTargetImpl?: typeof validateHttpTarget, validateNoJavaScriptSsrTargetImpl?: typeof validateNoJavaScriptSsrTarget}} options
+ * @param {{artifactDir:string, browser:SsrBrowser, fetchImpl?:typeof fetch, targets:readonly SsrTarget[],
+ *   validateHttpTargetImpl?:(target:SsrTarget, options:Parameters<typeof validateHttpTarget>[1]) => Promise<unknown>,
+ *   validateNoJavaScriptSsrTargetImpl?:(target:SsrTarget, browser:SsrBrowser, options:Parameters<typeof validateNoJavaScriptSsrTarget>[2]) => Promise<unknown>}} options
  */
 async function proveNodeServerRenderedSsr({
   artifactDir,
@@ -614,6 +620,7 @@ async function proveNodeServerRenderedSsr({
 
 /**
  * @param {string} workspace
+ * @returns {BrowserProvider}
  */
 function loadWorkspacePlaywright(workspace) {
   const workspaceRequire = createRequire(path.join(workspace, 'package.json'));
@@ -624,7 +631,7 @@ function loadWorkspacePlaywright(workspace) {
 // browsers were installed, so both read the same runtime-context value; the
 // shared owner restores the parent process afterwards.
 /**
- * @param {{browserProvider?: unknown, processEnv: Env, workspace: string}} options
+ * @param {{browserProvider?: BrowserProvider, processEnv: EnvOverrides, workspace: string}} options
  */
 function launchWorkspaceBrowser(
   { browserProvider, processEnv, workspace },
@@ -656,8 +663,8 @@ function createReleaseBoundNodeSmokeTargets(
 }
 
 /**
- * @param {{artifactDir: string, processEnv?: Env, projectDir: string, timeoutMs?: number}} options
- * @param {{browserProvider?: unknown, launchBrowserImpl?: typeof launchBrowser, proveNodeServerRenderedSsrImpl?: typeof proveNodeServerRenderedSsr}} dependencies
+ * @param {{artifactDir: string, processEnv?: EnvOverrides, projectDir: string, timeoutMs?: number}} options
+ * @param {{browserProvider?: BrowserProvider, launchBrowserImpl?: typeof launchBrowser, proveNodeServerRenderedSsrImpl?: typeof proveNodeServerRenderedSsr}} dependencies
  */
 async function startNodeProof(
   { artifactDir, processEnv = process.env, projectDir, timeoutMs = 90_000 },
@@ -672,7 +679,7 @@ async function startNodeProof(
     contract,
     projectDir,
   });
-  /** @type {{remoteLayers: SmokeTarget[][], shells: SmokeTarget[], validation: SmokeTarget[]}} */
+  assertLocalTargetPorts(targets);
   const startup = orderTargetsForLocalStartup(targets);
   if (startup.shells.length !== 1 || startup.shells[0] === undefined) {
     throw new Error(
@@ -757,7 +764,7 @@ async function startNodeProof(
 }
 
 /**
- * @param {{artifactDir: string, baseUrl: string, env: Env, platform: string, runImpl: RunChild, workspace: string}} options
+ * @param {{artifactDir: string, baseUrl: string, env: EnvOverrides, platform: string, runImpl: RunChild, workspace: string}} options
  */
 function runVisibleWorkflow({
   artifactDir,
@@ -902,7 +909,7 @@ function installTractorRelease({
 }
 
 /**
- * @param {{workspace: string, env: Env, report: {checks: Check[]}, pnpmExecutable?: string, runImpl?: RunChild}} input
+ * @param {{workspace: string, env: EnvOverrides, report: {checks: Check[]}, pnpmExecutable?: string, runImpl?: RunChild}} input
  */
 function* executeTractorCommands({
   workspace,
@@ -934,7 +941,8 @@ function* executeTractorCommands({
 }
 
 /**
- * @param {ReturnType<typeof parseArgs> & {registryEnv?: Env}} options
+ * @param {ReturnType<typeof parseArgs> & {registryEnv?: EnvOverrides}} options
+ * @param {{runImpl?: typeof run, startNodeProofImpl?: typeof startNodeProof, startWorkerdProofImpl?: (options: Parameters<typeof startWorkerdProof>[0]) => Promise<WorkerdHandle>, now?: typeof Date}} [dependencies]
  */
 async function runTractorDownstreamAcceptance(
   options,
@@ -1212,7 +1220,7 @@ async function runTractorDownstreamAcceptance(
 // exact executable's directory first when it is present; a local run keeps the
 // ambient PATH.
 /**
- * @param {Env} environment
+ * @param {EnvOverrides} environment
  */
 function sourceCandidateRegistryPath(environment, execPath = process.execPath) {
   const provisioned = environment['ULTRAMODERN_PNPM_EXECUTABLE'];
@@ -1266,7 +1274,7 @@ async function withSourceCandidateSeedPath(action) {
 /**
  * @template T
  * @param {ReturnType<typeof parseArgs>} options
- * @param {(registryUrl: string, registryEnv: Env) => T} action
+ * @param {(registryUrl: string, registryEnv: EnvOverrides) => T} action
  * @param {{nodeVersion?: string, readReleaseManifestImpl?: (input: {manifestPath: string}) => SeedRelease, startEphemeralRegistryImpl?: (options: SeedOptions) => Promise<Registry>}} dependencies
  */
 async function withSourceCandidateRegistry(

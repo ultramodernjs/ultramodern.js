@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import { devNull } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inspectNpmTarball } from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
+import {
+  inspectNpmTarball,
+  readNpmTarballFile,
+} from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { qualify as qualifyAdapter } from '../octane-corrections/qualify.mjs';
 import { qualify as qualifyRouter } from '../router-corrections/qualify.mjs';
 import {
@@ -237,7 +240,7 @@ export function unpackNpm(bytes, directory) {
   for (const file of inspected.files) {
     const absolute = path.join(directory, file.path);
     fs.mkdirSync(path.dirname(absolute), { recursive: true });
-    fs.writeFileSync(absolute, inspected.fileContents.get(file.path), {
+    fs.writeFileSync(absolute, readNpmTarballFile(inspected, file.path), {
       flag: 'wx',
       mode: file.mode & 0o777,
     });
@@ -333,7 +336,7 @@ async function originalPackage(item, directory, fetchArtifact) {
   assert.equal(integrity(bytes), item.upstream.integrity);
   const inspected = unpackNpm(bytes, directory);
   assert.equal(
-    sha256(inspected.fileContents.get('LICENSE')),
+    sha256(readNpmTarballFile(inspected, 'LICENSE')),
     item.upstream.licenseSha256,
   );
   return bytes;

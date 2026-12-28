@@ -146,6 +146,7 @@ test('stable sidecars are collected and staged verbatim', async () => {
     );
   }
   const stagedIpx = staged.find(item => item.name === '@bleedingdev/ipx');
+  assert.ok(stagedIpx);
   assert.ok(fs.existsSync(path.join(stagedIpx.stagedDir, 'bin/ipx.mjs')));
 });
 
@@ -176,12 +177,10 @@ test('recipe-only sidecar closure records exact publication identities and alias
     sidecars.map(item => [item.name, item.packageJson]),
   );
   for (const { fork, manifestChanges } of recipes) {
+    const manifest = manifests.get(fork.name);
+    assert.ok(manifest);
     for (const [block, edges] of Object.entries(manifestChanges)) {
-      assert.deepEqual(
-        manifests.get(fork.name)[block],
-        edges,
-        `${fork.name} ${block}`,
-      );
+      assert.deepEqual(manifest[block], edges, `${fork.name} ${block}`);
     }
   }
   const ordered = sidecarsModule.sidecarPublishOrder(sidecars);
@@ -329,6 +328,7 @@ test('the staged Redact sidecar packs the reviewed stream marker', async () => {
       ),
       directory,
     );
+    assert.ok(staged[0]);
     const packed = packStagedSidecar(
       staged[0],
       path.join(directory, 'tarballs'),
@@ -338,11 +338,10 @@ test('the staged Redact sidecar packs the reviewed stream marker', async () => {
     );
     assert.equal(inspection.packageJson.name, '@bleedingdev/tanstack-redact');
     assert.equal(inspection.packageJson.version, '0.3.5');
+    const stream = inspection.fileContents.get('dist/server/stream.js');
+    assert.ok(stream);
     assert.equal(
-      inspection.fileContents
-        .get('dist/server/stream.js')
-        .toString()
-        .split('\n')[0],
+      stream.toString().split('\n')[0],
       '// ultramodern-redact-patch: v1',
     );
   } finally {

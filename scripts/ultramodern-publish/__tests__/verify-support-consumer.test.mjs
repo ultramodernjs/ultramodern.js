@@ -139,6 +139,12 @@ function writeManifest(dir, manifest) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(manifest));
 }
+/** @param {ReadonlyMap<string, Buffer>} contents @param {string} filename */
+function fileBytes(contents, filename) {
+  const bytes = contents.get(filename);
+  assert(bytes !== undefined, `Missing packed file: ${filename}`);
+  return bytes;
+}
 /** @param {Buffer | undefined} bytes @param {string} dir */
 function unpack(bytes, dir) {
   assert(bytes);
@@ -146,7 +152,7 @@ function unpack(bytes, dir) {
   for (const file of packed.files) {
     const absolute = path.join(dir, file.path);
     fs.mkdirSync(path.dirname(absolute), { recursive: true });
-    fs.writeFileSync(absolute, packed.fileContents.get(file.path), {
+    fs.writeFileSync(absolute, fileBytes(packed.fileContents, file.path), {
       mode: file.mode & 0o777,
     });
     fs.chmodSync(absolute, file.mode & 0o777);
@@ -547,7 +553,7 @@ test('matching installed and re-sealed release bytes cannot bypass canonical tar
   const files = new Map(
     archive.files.map(file => [
       file.path,
-      { bytes: archive.fileContents.get(file.path), mode: file.mode },
+      { bytes: fileBytes(archive.fileContents, file.path), mode: file.mode },
     ]),
   );
   files.set('extra.js', { bytes: Buffer.from('evil'), mode: 0o644 });
@@ -879,7 +885,7 @@ function upstreamOwner(f, manifest, packed) {
     for (const file of packed.files) {
       const filename = path.join(directory, file.path);
       fs.mkdirSync(path.dirname(filename), { recursive: true });
-      fs.writeFileSync(filename, packed.fileContents.get(file.path), {
+      fs.writeFileSync(filename, fileBytes(packed.fileContents, file.path), {
         mode: file.mode & 0o777,
       });
     }
@@ -1503,7 +1509,9 @@ test('selected importer fetches only its payload and upstream, never unrelated s
   assert.deepEqual(receipt.selectedPackages, [R]);
   for (const name of Object.keys(p.cohort).filter(name => name !== R)) {
     assert(!requests.includes(f.descriptor.packages[name].request));
-    assert(!requests.includes(inputs[name].upstream.request));
+    const input = inputs[name];
+    assert(input !== undefined, `Missing support input: ${name}`);
+    assert(!requests.includes(input.upstream.request));
   }
 });
 
@@ -1542,10 +1550,16 @@ test('source and packed admission enforce descriptors, exact peers and artifact 
   // not an in-memory bytes field. Re-read and authenticate that exact file.
   const { createHash } = await import('node:crypto');
   const inspected = inspectNpmTarball(bytes);
-  const artifactPath = path.join(f.root, 'actual-release-owner.tgz');
+  const artifactPath = path.join(
+    f.root,
+    'tarballs',
+    'actual-release-owner.tgz',
+  );
+  fs.mkdirSync(path.dirname(artifactPath), { recursive: true });
   fs.writeFileSync(artifactPath, bytes);
   const item = {
     artifactPath,
+    tarballPath: path.relative(f.root, artifactPath),
     targetName: manifest.name,
     sourceName: manifest.name,
     version: '1.0.0',

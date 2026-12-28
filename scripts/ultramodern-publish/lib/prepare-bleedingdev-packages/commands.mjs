@@ -5,6 +5,11 @@ import { repoRoot } from './constants.mjs';
 
 const { runCommand } = processKit;
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {Pick<import('node:child_process').SpawnSyncOptions, 'cwd'|'stdio'>} [options]
+ */
 function run(command, args, options = {}) {
   const result = runCommand(command, args, {
     cwd: options.cwd ?? repoRoot,
@@ -26,6 +31,12 @@ function run(command, args, options = {}) {
 // blocks the event loop, so a batch built on run() executes strictly
 // serially. Failures carry the child's captured output because parallel
 // lanes cannot share the parent's inherited stdio.
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {Pick<import('node:child_process').ExecFileOptions, 'cwd'>} [options]
+ * @returns {Promise<string>}
+ */
 function runAsync(command, args, options = {}) {
   return new Promise((resolvePromise, rejectPromise) => {
     execFile(
@@ -41,21 +52,25 @@ function runAsync(command, args, options = {}) {
         maxBuffer: 16 * 1024 * 1024,
       },
       (error, stdout, stderr) => {
-        if (error) {
-          const output = `${stdout ?? ''}${stderr ?? ''}`.trim();
+        if (error !== null) {
+          const output = `${stdout}${stderr}`.trim();
           rejectPromise(
             new Error(
-              `${command} ${args.join(' ')} failed${output ? `:\n${output}` : ''}`,
+              `${command} ${args.join(' ')} failed${output.length > 0 ? `:\n${output}` : ''}`,
             ),
           );
           return;
         }
-        resolvePromise(stdout ?? '');
+        resolvePromise(stdout);
       },
     );
   });
 }
 
+/**
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }

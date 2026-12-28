@@ -28,24 +28,31 @@ import { resolveSourceFederationDependencies } from '../../../scripts/ultramoder
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const temporary = process.env.OWNED_TEMP_DIR;
+const temporary = process.env['OWNED_TEMP_DIR'];
 assert.ok(temporary, 'Run through owned-temp-dir so the apps have an owner.');
-const packedHelpers = process.env.ULTRAMODERN_MF_PACKED_CONTEXT
-  ? await import(
-      '../../../scripts/ultramodern-renderers/native-federation-packed.mjs'
-    )
-  : undefined;
-const packedContext = packedHelpers
-  ? await packedHelpers.readPackedNativeFederationContext(
-      process.env.ULTRAMODERN_MF_PACKED_CONTEXT,
-      'solid',
-    )
-  : undefined;
-const sourceFederation = packedContext
-  ? undefined
-  : await resolveSourceFederationDependencies(root);
+const packedInput = process.env['ULTRAMODERN_MF_PACKED_CONTEXT'];
+const packedHelpers =
+  packedInput !== undefined && packedInput !== ''
+    ? await import(
+        '../../../scripts/ultramodern-renderers/native-federation-packed.mjs'
+      )
+    : undefined;
+const packed =
+  packedHelpers === undefined
+    ? undefined
+    : {
+        helpers: packedHelpers,
+        context: await packedHelpers.readPackedNativeFederationContext(
+          packedInput,
+          'solid',
+        ),
+      };
+const sourceFederation =
+  packed !== undefined
+    ? undefined
+    : await resolveSourceFederationDependencies(root);
 const appTools =
-  packedContext?.appToolsRoot ??
+  packed?.context.appToolsRoot ??
   path.join(root, 'packages/solutions/ultramodern-app-tools');
 const rendererSolid = path.join(root, 'packages/runtime/renderer-solid');
 let browserSession = `lane-mf-proof-${process.pid}`;
@@ -110,11 +117,11 @@ async function writeApp(directory, files) {
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, content);
   }
-  if (packedContext)
-    await packedHelpers.preparePackedNativeFederationApp({
+  if (packed !== undefined)
+    await packed.helpers.preparePackedNativeFederationApp({
       directory,
       renderer: 'solid',
-      context: packedContext,
+      context: packed.context,
     });
   else await linkDependencies(directory);
 }
@@ -148,10 +155,10 @@ const packageJson = name =>
       '@modern-js/renderer-solid': 'workspace',
       '@modern-js/renderer-core': 'workspace',
       '@module-federation/enhanced':
-        packedContext?.packageRequests['@module-federation/enhanced'] ??
+        packed?.context.packageRequests['@module-federation/enhanced'] ??
         sourceFederation.enhanced.version,
       '@module-federation/node':
-        packedContext?.packageRequests['@module-federation/node'] ??
+        packed?.context.packageRequests['@module-federation/node'] ??
         sourceFederation.node.version,
       'solid-js': '2.0.6',
       '@solidjs/web': '2.0.6',
@@ -170,8 +177,8 @@ async function ultramodern(directory, command, env) {
   const result = await execute(
     process.execPath,
     [
-      packedContext
-        ? packedHelpers.installedBin(directory)
+      packed !== undefined
+        ? packed.helpers.installedBin(directory)
         : path.join(appTools, 'bin/ultramodern.mjs'),
       command,
     ],
@@ -389,8 +396,8 @@ async function startHost(directory, port) {
   const child = spawn(
     process.execPath,
     [
-      packedContext
-        ? packedHelpers.installedBin(directory)
+      packed !== undefined
+        ? packed.helpers.installedBin(directory)
         : path.join(appTools, 'bin/ultramodern.mjs'),
       'serve',
     ],
@@ -558,7 +565,7 @@ export default defineConfig({ renderer: 'solid', server: { ssr: ${ssr} }, output
 
   // The same container, published under the React renderer tuple.
   let react;
-  if (packedContext)
+  if (packed !== undefined)
     react = {
       profile: {
         ...manifest.metaData.ultramodernRenderer.profile,

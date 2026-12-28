@@ -84,6 +84,27 @@ function createRegistryPropagationDeadline({
  * `{ settled: false, detail, attempts, firstDetail }` once every delay has
  * been spent; `firstDetail` is the first pending state (undefined when the
  * first read settled). The caller owns the failure message.
+ * @typedef {{delaysMs?: readonly number[], wait?: ((ms: number) => Promise<unknown>) | undefined}} PollOptions
+ * @typedef {{attempts: number, firstDetail: string | undefined}} PollHistory
+ * @typedef {{settled: false, detail: string, value?: never}} Pending
+ */
+/**
+ * @template T
+ * @overload
+ * @param {(attempt: number) => Promise<Pending | {settled: true, value: T}>} probe
+ * @param {PollOptions} [options]
+ * @returns {Promise<PollHistory & (Pending | {settled: true, value: T, detail?: never})>}
+ */
+/**
+ * @template T
+ * @overload
+ * @param {(attempt: number) => Promise<{settled: boolean, value?: T, detail?: string}>} probe
+ * @param {PollOptions} [options]
+ * @returns {Promise<PollHistory & (Pending | {settled: true, value: T | undefined, detail?: never})>}
+ */
+/**
+ * @param {(attempt: number) => Promise<{settled: boolean, value?: unknown, detail?: string}>} probe
+ * @param {PollOptions} [options]
  */
 async function pollRegistryPropagation(
   probe,
@@ -102,10 +123,17 @@ async function pollRegistryPropagation(
         value: outcome.value,
       };
     }
+    if (outcome.detail === undefined) {
+      throw new Error('Pending registry probe requires a detail');
+    }
     detail = outcome.detail;
     if (attempt === 1) firstDetail = detail;
     if (attempt < attempts) {
-      await wait(delaysMs[attempt - 1]);
+      const delay = delaysMs[attempt - 1];
+      if (delay === undefined) {
+        throw new Error(`Missing delay for attempt ${attempt}`);
+      }
+      await wait(delay);
     }
   }
   return { attempts, detail, firstDetail, settled: false };

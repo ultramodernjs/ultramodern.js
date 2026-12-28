@@ -178,7 +178,7 @@ test('acceptance topology binds app manifests, federation remotes and API routes
     ports: { shell: 4100, inventory: 4101 },
   });
   const artifacts = readWorkspaceAcceptanceArtifacts(root);
-  assert.equal(artifacts.apps[1].package, '@fixture/inventory');
+  assert.equal(artifacts.apps[1]?.package, '@fixture/inventory');
   assert.equal(
     assertTopologyAcceptance(artifacts, ['inventory']).appVerticalCount,
     1,
@@ -239,8 +239,15 @@ test('runtime cross-target coherence preserves separate native markers and rejec
   const workerApp = { ...app, buildMarker: '6'.repeat(64) };
   const workerd = { apps: [workerApp] };
   const binding = runtimeIdentityBinding(node, workerd);
-  assert.equal(binding.node[0].buildMarker, '3'.repeat(64));
-  assert.equal(binding.workerd[0].buildMarker, '6'.repeat(64));
+  assert.equal(binding.node[0]?.['buildMarker'], '3'.repeat(64));
+  assert.equal(binding.workerd[0]?.['buildMarker'], '6'.repeat(64));
+  for (const appId of [undefined, '', 42]) {
+    const invalid = { apps: [{ ...app, appId }] };
+    assert.throws(
+      () => runtimeIdentityBinding(invalid, invalid),
+      /release-identity details/u,
+    );
+  }
   const foreignUnit = { apps: [{ ...workerApp, unitId: 'foreign/inventory' }] };
   assert.throws(
     () => runtimeIdentityBinding(node, foreignUnit),

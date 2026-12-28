@@ -886,6 +886,10 @@ export async function qualifyPackedSidecars(
       failures,
       'Sidecar qualification and owned cleanup failed',
     );
+  assert(
+    probes !== undefined,
+    'Sidecar qualification produced no probe results',
+  );
   return probes;
 }
 

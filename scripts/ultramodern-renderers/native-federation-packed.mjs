@@ -13,7 +13,10 @@ import {
   inspectOwnedProcessGroup,
   retireOwnedProcessGroup,
 } from '../ultramodern-production-readiness/react-rsc-worker-proof/runtime.mjs';
-import { inspectNpmTarball } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
+import {
+  inspectNpmTarball,
+  readNpmTarballFile,
+} from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { readReleaseManifest } from '../ultramodern-publish/lib/source-create-proof/release-manifest.mjs';
 import {
   checkInstalledCohort,
@@ -246,7 +249,12 @@ export async function retirePackedNativeFederationInstaller(
   return retireClosedGroup(pid);
 }
 
-/** Ordinary pnpm package links must resolve into this consumer's own store. */
+/**
+ * Ordinary pnpm package links must resolve into this consumer's own store.
+ * @typedef {Pick<ReturnType<typeof readCohort>['artifacts'][number], 'sourceName'|'targetName'|'version'|'files'>} InstalledArtifact
+ * @param {{appRoot:string, cohort:{artifacts:readonly InstalledArtifact[]}, storeRoot?:string,
+ *   dependencyNames?:readonly string[], packageIdentities?:Record<string,{name:string, version:string}>}} options
+ */
 export function verifyPackedNativeFederationDependencies({
   appRoot,
   cohort,
@@ -254,13 +262,14 @@ export function verifyPackedNativeFederationDependencies({
   dependencyNames,
   packageIdentities = {},
 }) {
-  const byName = new Map(
-    cohort.artifacts.flatMap(artifact => [
-      [artifact.sourceName, artifact],
-      [artifact.targetName, artifact],
-    ]),
-  );
+  /** @type {Map<string,InstalledArtifact>} */
+  const byName = new Map();
+  for (const artifact of cohort.artifacts) {
+    byName.set(artifact.sourceName, artifact);
+    byName.set(artifact.targetName, artifact);
+  }
   const manifest = readJson(path.join(appRoot, 'package.json'));
+  /** @type {Record<string,string>} */
   const roots = {};
   const requests = nativeFederationPackageRequests(manifest);
   for (const name of dependencyNames ?? Object.keys(requests)) {
@@ -271,7 +280,7 @@ export function verifyPackedNativeFederationDependencies({
     );
     const installed = readJson(path.join(directory, 'package.json'));
     const artifact = byName.get(name);
-    if (artifact) {
+    if (artifact !== undefined) {
       assert.equal(
         installed.name,
         artifact.targetName,
@@ -301,7 +310,7 @@ export function verifyPackedNativeFederationDependencies({
         `${name} has no installed version`,
       );
       if (
-        packageIdentities[name] ||
+        packageIdentities[name] !== undefined ||
         /^\d+\.\d+\.\d+(?:-[\da-z.-]+)?(?:\+[\da-z.-]+)?$/iu.test(
           expected.version ?? '',
         )
@@ -383,7 +392,7 @@ export function verifyPackedNativeFederationInputs(appRoot, inputs) {
         files: packed.files.map(file => ({
           ...file,
           sha256: createHash('sha256')
-            .update(packed.fileContents.get(file.path))
+            .update(readNpmTarballFile(packed, file.path))
             .digest('hex'),
         })),
       },
@@ -467,10 +476,10 @@ export async function readPackedNativeFederationContext(filename, renderer) {
     'Packed native MF context selects another renderer',
   );
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Packed native MF must run through owned-temp-dir',
   );
-  const workRoot = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+  const workRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
   const consumerRoot = fs.realpathSync(input.consumerRoot);
   const release = readReleaseManifest({ manifestPath: input.manifestPath });
   const cohort = readCohort(release.manifestPath);
@@ -503,7 +512,7 @@ export async function readPackedNativeFederationContext(filename, renderer) {
       cohort.artifacts.some(artifact => artifact.sourceName === name),
       `Packed cohort is missing ${name}`,
     );
-    assert(roots[name], `Packed consumer is missing ${name}`);
+    assert(roots[name] !== undefined, `Packed consumer is missing ${name}`);
   }
   return {
     renderer,
@@ -605,7 +614,13 @@ export function packedNativeFederationManifest(manifest, context) {
   return { ...manifest, dependencies, devDependencies };
 }
 
-/** Install a fresh owned app or workspace under the same candidate policy. */
+/**
+ * Install a fresh owned app or workspace under the same candidate policy.
+ * @typedef {{directory:string, context:Awaited<ReturnType<typeof readPackedNativeFederationContext>>,
+ *   registerArtifact?: ((directory:string, kind:'dependencies') => unknown) | undefined,
+ *   signal?: AbortSignal | undefined, installerWitnessPath?: string | undefined}} PackedInstallation
+ * @param {PackedInstallation} options
+ */
 export async function installPackedNativeFederationDependencies({
   directory,
   context,
@@ -619,7 +634,8 @@ export async function installPackedNativeFederationDependencies({
     'Packed MF fixture must belong to its owned temporary run',
   );
   assert(
-    process.env.npm_config_store_dir || process.env.pnpm_config_store_dir,
+    (process.env['npm_config_store_dir'] ?? '') !== '' ||
+      (process.env['pnpm_config_store_dir'] ?? '') !== '',
     'Packed MF requires the external shared pnpm store',
   );
   const dependencies = path.join(appRoot, 'node_modules');
@@ -640,9 +656,10 @@ export async function installPackedNativeFederationDependencies({
   try {
     // The wrapper records its private group before pnpm starts. The parent
     // acceptance command can still retire it if the proof is interrupted.
-    const witness = installerWitnessPath
-      ? path.resolve(installerWitnessPath)
-      : path.join(appRoot, 'packed-mf-install-process.json');
+    const witness =
+      installerWitnessPath !== undefined
+        ? path.resolve(installerWitnessPath)
+        : path.join(appRoot, 'packed-mf-install-process.json');
     assert(
       inside(context.workRoot, witness),
       'Packed installer witness must belong to its proof',
@@ -661,9 +678,10 @@ export async function installPackedNativeFederationDependencies({
           pnpm_config_package_import_method: 'clone-or-copy',
         },
         log: path.join(appRoot, 'packed-mf-install.log'),
-        signal: signal
-          ? AbortSignal.any([signal, controller.signal])
-          : controller.signal,
+        signal:
+          signal !== undefined
+            ? AbortSignal.any([signal, controller.signal])
+            : controller.signal,
       },
     );
   } finally {
@@ -678,7 +696,10 @@ export async function installPackedNativeFederationDependencies({
   checkInstalledCohort({ appRoot, cohort: context.cohort });
 }
 
-/** Install an independently owned fixture, never linking a source package. */
+/**
+ * Install an independently owned fixture, never linking a source package.
+ * @param {PackedInstallation & {renderer: 'solid'|'octane'}} options
+ */
 export async function preparePackedNativeFederationApp({
   directory,
   renderer,
@@ -730,7 +751,10 @@ export async function preparePackedNativeFederationApp({
     '@module-federation/enhanced',
     '@module-federation/node',
   ])
-    assert(roots[name], `Packed MF fixture did not install ${name}`);
+    assert(
+      roots[name] !== undefined,
+      `Packed MF fixture did not install ${name}`,
+    );
   verifyPackedNativeFederationInputs(appRoot, context.nativeInputs);
   return roots;
 }
@@ -871,7 +895,8 @@ export function verifyPackedNativeFederationWorkspace({
     storeRoot,
     cohort: context.cohort,
     packageIdentities: context.packageIdentities,
-  }).octane;
+  })['octane'];
+  assert(sharedRuntime !== undefined, 'Shared Counter must install Octane');
   return applications.map(appRoot => {
     assert(
       inside(workspaceRoot, fs.realpathSync(appRoot)),
@@ -901,7 +926,7 @@ export function verifyPackedNativeFederationWorkspace({
       packageIdentities: context.packageIdentities,
     });
     assert.equal(
-      roots.octane,
+      roots['octane'],
       sharedRuntime,
       'Shared Counter and app must resolve one physical Octane runtime',
     );
@@ -962,10 +987,10 @@ export async function runPackedNativeFederationProof({
 }) {
   assert(['solid', 'octane'].includes(renderer));
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Run packed native MF through owned-temp-dir',
   );
-  const leaseRoot = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+  const leaseRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
   assert(
     inside(leaseRoot, workDir),
     'Packed MF work must belong to the release run',

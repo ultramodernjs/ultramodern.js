@@ -407,9 +407,18 @@ function assertRuntimeIdentity(receipt, runtimeModuleFederation) {
   );
 }
 
+/**
+ * @typedef {{
+ *   release?: NonNullable<Parameters<typeof authenticatedCompilerTrustExclusions>[0]>,
+ *   profileId?: string,
+ *   runIdentity?: string,
+ *   expectedMode?: string,
+ *   requirePassed?: boolean,
+ * }} ReceiptExpectations
+ */
 function assertAcceptanceReceipt(
   receipt,
-  {
+  /** @type {ReceiptExpectations} */ {
     release,
     profileId = 'erp-10',
     runIdentity,
@@ -451,7 +460,7 @@ function assertAcceptanceReceipt(
     ['source', 'published'].includes(receipt.mode),
     `Acceptance receipt mode is invalid: ${String(receipt.mode)}`,
   );
-  if (expectedMode) {
+  if (expectedMode !== undefined) {
     assertCondition(
       receipt.mode === expectedMode,
       `Acceptance receipt mode must be ${expectedMode}, found ${receipt.mode}`,
@@ -733,13 +742,13 @@ function assertAcceptanceReceipt(
     'ERP-10 acceptance receipt must not mix optional results into the profile',
   );
 
-  if (runIdentity) {
+  if (runIdentity !== undefined) {
     assertCondition(
       receipt.binding.runIdentity === runIdentity,
       `Acceptance receipt run identity must be ${runIdentity}, found ${receipt.binding.runIdentity}`,
     );
   }
-  if (release) {
+  if (release !== undefined) {
     assertCondition(
       JSON.stringify(receipt.binding) ===
         JSON.stringify(

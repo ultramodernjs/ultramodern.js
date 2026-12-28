@@ -2,19 +2,31 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import fsKit from '../../../lib/fs-kit.js';
+import { assertRepositoryRecipeConsumers } from '../../../ultramodern-supply/verify-sidecars.mjs';
+import { assertCleanCommittedSource } from '../release-source-state.mjs';
 import {
+  assertReleaseSupportOwners,
+  verifyReleaseSupportOwners,
+} from '../support-release-admission.mjs';
+import {
+  isTrustedPublishRepositoryContext,
   repoRoot,
   sidecarAliasConsumerTargetName,
   trustedPublishRef,
   trustedPublishRepository,
-  isTrustedPublishRepositoryContext,
 } from './constants.mjs';
+import { validatePublishManifest } from './manifest.mjs';
+import { resolveOwnedPreparationOutput } from './options.mjs';
 import {
-  collectSidecarPackages,
-  stageSidecarPackages,
-  validateAliasConsistency,
-  writeSidecarStagingManifest,
-} from './sidecars.mjs';
+  extractTarball,
+  packSourcePackage,
+  publishManifestPackages,
+} from './registry.mjs';
+import {
+  createReleaseArtifacts,
+  resolveSourceIdentity,
+  verifyReleaseArtifacts,
+} from './release-artifacts.mjs';
 import {
   collectModernPackages,
   enforceSingleVersionPolicy,
@@ -22,30 +34,19 @@ import {
   targetPackageName,
 } from './rewrite.mjs';
 import {
+  collectSidecarPackages,
+  stageSidecarPackages,
+  validateAliasConsistency,
+  writeSidecarStagingManifest,
+} from './sidecars.mjs';
+import {
   normalizeDeclaredTypePaths,
   validateStagedTypeFiles,
 } from './types.mjs';
-import { validatePublishManifest } from './manifest.mjs';
-import {
-  assertRepositoryRecipeConsumers,
-} from '../../../ultramodern-supply/verify-sidecars.mjs';
-import {
-  createReleaseArtifacts,
-  resolveSourceIdentity,
-  verifyReleaseArtifacts,
-} from './release-artifacts.mjs';
-import {
-  extractTarball,
-  packSourcePackage,
-  publishManifestPackages,
-} from './registry.mjs';
-import { assertCleanCommittedSource } from '../release-source-state.mjs';
-import { resolveOwnedPreparationOutput } from './options.mjs';
-
-import { assertReleaseSupportOwners, verifyReleaseSupportOwners } from '../support-release-admission.mjs';
 
 const { readJsonFile, writeJsonFile } = fsKit;
 
+/** @param {number} count */
 function assertSidecarAliasConsumerCount(count) {
   if (count !== 1) {
     throw new Error(
@@ -55,7 +56,7 @@ function assertSidecarAliasConsumerCount(count) {
 }
 
 function assertTrustedPublishContext() {
-  if (process.env.GITHUB_ACTIONS !== 'true') {
+  if (process.env['GITHUB_ACTIONS'] !== 'true') {
     throw new Error(
       'Publishing is only allowed from the GitHub Actions trusted publishing workflow. Run without --publish locally to prepare and validate packages.',
     );
@@ -67,19 +68,26 @@ function assertTrustedPublishContext() {
     );
   }
 
-  if (process.env.GITHUB_REF !== trustedPublishRef) {
+  if (process.env['GITHUB_REF'] !== trustedPublishRef) {
     throw new Error(`Publishing is only allowed from ${trustedPublishRef}.`);
   }
 }
 
+/** @param {ReturnType<typeof import('./options.mjs').parseArgs>} options */
 async function prepareBleedingdevPackages(options) {
   if (!options.publishExisting) {
     options.out = resolveOwnedPreparationOutput(options.out);
   }
 
   const sourceCommit = assertCleanCommittedSource(repoRoot);
-  const { allPackages, aliases, packages, sourceNames } =
-    collectModernPackages(options);
+  const {
+    allPackages,
+    aliases,
+    packages: collected,
+    sourceNames,
+  } = collectModernPackages(options);
+  /** @type {Array<{packageJson: import('./release-artifacts.mjs').PackageJson}>} */
+  const packages = collected;
   assertReleaseSupportOwners(packages.map(item => item.packageJson));
   enforceSingleVersionPolicy(options, packages, allPackages);
   // Fail before reconstruction, packing, or any registry write. Checking source
@@ -135,6 +143,7 @@ async function prepareBleedingdevPackages(options) {
     ? await stageSidecarPackages(sidecars, options.out)
     : [];
 
+  /** @type {Pick<Parameters<typeof createReleaseArtifacts>[0], 'aliases'|'packages'>} */
   const stagingManifest = {
     aliases,
     packages: [],
