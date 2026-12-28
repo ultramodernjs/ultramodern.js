@@ -71,23 +71,13 @@ async function scaffoldWorkspace(): Promise<{
 function stripDeliveryUnitIdentity(workspaceDir: string) {
   const topologyPath = 'topology/reference-topology.json';
   const topology = JSON.parse(read(workspaceDir, topologyPath));
-  if (topology.shell) {
-    delete topology.shell.deliveryUnit;
-    if (topology.shell.backendFederation) {
-      delete topology.shell.backendFederation.deliveryUnit;
-      if (topology.shell.backendFederation.versionBoundary) {
-        delete topology.shell.backendFederation.versionBoundary.identityRoot;
-      }
-    }
-  }
+  delete topology.shell?.deliveryUnit;
+  delete topology.shell?.backendFederation?.deliveryUnit;
+  delete topology.shell?.backendFederation?.versionBoundary?.identityRoot;
   for (const vertical of topology.verticals) {
     delete vertical.deliveryUnit;
-    if (vertical.backendFederation) {
-      delete vertical.backendFederation.deliveryUnit;
-      if (vertical.backendFederation.versionBoundary) {
-        delete vertical.backendFederation.versionBoundary.identityRoot;
-      }
-    }
+    delete vertical.backendFederation?.deliveryUnit;
+    delete vertical.backendFederation?.versionBoundary?.identityRoot;
   }
   writeJson(workspaceDir, topologyPath, topology);
 

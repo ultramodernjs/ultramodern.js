@@ -5,7 +5,7 @@
     "jsx": "preserve",
     "isolatedModules": true,
     "types": ["node", "@rstest/core/globals"],
-    "rootDir": "..",
+    "rootDir": "../..",
     "outDir": "./dist"
   }
 }

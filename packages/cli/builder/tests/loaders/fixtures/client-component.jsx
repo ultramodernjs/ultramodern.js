@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 export class ClassA extends React.Component {
+  /** @override */
   render() {
     return React.createElement('div');
   }
@@ -20,7 +21,7 @@ export const ComponentB = function () {
 
 export const foo = 1;
 
-export { ClientComponentWithServerAction as ComponentC } from './client-component-with-server-action.js';
+export { ClientComponentWithServerAction as ComponentC } from './client-component-with-server-action.jsx';
 
 const bar = 2;
 

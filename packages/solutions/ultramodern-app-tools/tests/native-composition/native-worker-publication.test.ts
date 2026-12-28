@@ -40,7 +40,8 @@ afterEach(() => {
 });
 
 function reverseObjectKeys(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    return value;
   return Object.fromEntries(
     Object.entries(value)
       .reverse()
@@ -104,13 +105,15 @@ async function compile(
     compatibility,
     identities,
   });
+  const main = plan.renderer.identities['main'];
+  if (main === undefined) throw new Error('missing main identity');
   const validationContexts: NativeCompilerArtifactContext[] = [];
   const artifacts: NativeCompilerArtifacts = {
     clientManifestFile: entryName => `fixture-native-client.${entryName}.json`,
     async validateClientManifest(value, identity, context) {
       validationContexts.push(context);
       if (
-        !value ||
+        value === null ||
         typeof value !== 'object' ||
         !('identity' in value) ||
         !('hydrationBuildId' in value)
@@ -152,38 +155,40 @@ async function compile(
                     1,
                 },
                 () => {
-                  if (options.compilerError) {
+                  if (options.compilerError === true) {
                     compilation.errors.push(
                       new Error('Native source dependency did not resolve'),
                     );
                     return;
                   }
-                  if (!options.missingClientArtifact)
+                  if (options.missingClientArtifact !== true)
                     compilation.emitAsset(
                       artifacts.clientManifestFile('main'),
                       new compiler.webpack.sources.RawSource(
                         JSON.stringify({
-                          identity: plan.renderer.identities.main,
-                          hydrationBuildId: options.staleClientHash
-                            ? 'stale-client-compilation'
-                            : compilation.hash,
+                          identity: main,
+                          hydrationBuildId:
+                            options.staleClientHash === true
+                              ? 'stale-client-compilation'
+                              : compilation.hash,
                         }),
                       ),
                     );
-                  if (!options.missingPublication) {
-                    const renderer = options.conflictingRenderer
-                      ? {
-                          ...plan.renderer,
-                          identities: {
-                            main: {
-                              ...plan.renderer.identities.main,
-                              buildId: 'c'.repeat(64),
+                  if (options.missingPublication !== true) {
+                    const renderer =
+                      options.conflictingRenderer === true
+                        ? {
+                            ...plan.renderer,
+                            identities: {
+                              main: {
+                                ...main,
+                                buildId: 'c'.repeat(64),
+                              },
                             },
-                          },
-                        }
-                      : options.reorderedRenderer
-                        ? reverseObjectKeys(plan.renderer)
-                        : plan.renderer;
+                          }
+                        : options.reorderedRenderer === true
+                          ? reverseObjectKeys(plan.renderer)
+                          : plan.renderer;
                     compilation.emitAsset(
                       options.manifestAssetName ?? 'mf-manifest.json',
                       new compiler.webpack.sources.RawSource(
@@ -193,7 +198,7 @@ async function compile(
                               options.publicPath ??
                               'https://catalog.example/client/',
                             ultramodernRenderer: renderer,
-                            ...(options.duplicatePublication
+                            ...(options.duplicatePublication === true
                               ? { ultramodernWorkerFederation: {} }
                               : {}),
                           },
@@ -217,14 +222,14 @@ async function compile(
   try {
     const result = await new Promise<{
       error: Error | null;
-      stats?: Rspack.Stats;
+      stats: Rspack.Stats | undefined;
     }>(resolve => {
       compiler.run((error, stats) => resolve({ error, stats }));
     });
-    return { ...result, emitted, output, plan, validationContexts };
+    return { ...result, emitted, output, plan, main, validationContexts };
   } finally {
     await new Promise<void>((resolve, reject) =>
-      compiler.close(error => (error ? reject(error) : resolve())),
+      compiler.close(error => (error != null ? reject(error) : resolve())),
     );
   }
 }
@@ -245,7 +250,8 @@ describe('native Worker client publication emission', () => {
   it('binds the validated native CLIENT hash after artifacts finish, independent of renderer source identity', async () => {
     const result = await compile();
     expect(result.error).toBeNull();
-    if (!result.stats) throw new Error('client compilation has no stats');
+    if (result.stats === undefined)
+      throw new Error('client compilation has no stats');
     expect(result.stats.hasErrors()).toBe(false);
     expect(result.emitted).toBe(true);
     expect(result.validationContexts).toEqual([
@@ -263,9 +269,7 @@ describe('native Worker client publication emission', () => {
       publisherBuildId: result.stats.compilation.hash,
       runtimeABI: 1,
     });
-    expect(native.publisherBuildId).not.toBe(
-      result.plan.renderer.identities.main.buildId,
-    );
+    expect(native.publisherBuildId).not.toBe(result.main.buildId);
     expect(manifest.metaData.ultramodernRenderer).toEqual(result.plan.renderer);
   });
 

@@ -15,7 +15,7 @@ import {
 } from '@modern-js/backend-federation-contracts';
 
 const temporaryDirectories: string[] = [];
-const profiles: Record<RendererName, RendererProfile> = {
+const profiles = {
   react: {
     renderer: 'react',
     protocolVersion: 1,
@@ -52,7 +52,7 @@ const profiles: Record<RendererName, RendererProfile> = {
       coreVersion: '1.171.15',
     },
   },
-};
+} satisfies Record<RendererName, RendererProfile>;
 
 const createDeliveryUnit = (appId: string) => ({
   appId,
@@ -66,7 +66,10 @@ const createDeliveryUnit = (appId: string) => ({
   version: '0.1.0',
 });
 
-const uiOptions = (appId: string, renderer: RendererName = 'react') => ({
+const uiOptions = (
+  appId: string,
+  renderer: keyof typeof profiles = 'react',
+) => ({
   identity: {
     renderer,
     appId,
@@ -88,7 +91,7 @@ const uiOptions = (appId: string, renderer: RendererName = 'react') => ({
           framework: renderer === 'react' ? ('tanstack' as const) : renderer,
           ...profiles[renderer].router,
         },
-      ],
+      ] as const,
     },
   },
 });
@@ -100,7 +103,7 @@ const writeWorkspace = async ({
   rendererProjection = true,
 }: {
   surfaceProfile?: 'api-only' | 'ui-only' | 'full-stack';
-  renderer?: RendererName;
+  renderer?: keyof typeof profiles;
   artifact?: unknown;
   /** False for a topology authored before renderer selection. */
   rendererProjection?: boolean;
@@ -566,7 +569,7 @@ it('rejects changed UI renderer ABI despite unchanged delivery identity', () => 
     },
   );
   const marker = artifact.surfaces.ui;
-  if (!marker) {
+  if (marker === undefined) {
     throw new Error('Test artifact must contain a UI surface.');
   }
   const issues: Parameters<typeof verifyDeliveryUnitIdentity>[0] = [];

@@ -5,7 +5,12 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createRsbuild, rspack } from '@rsbuild/core';
+import {
+  createRsbuild,
+  type RsbuildPluginAPI,
+  type Rspack,
+  rspack,
+} from '@rsbuild/core';
 import { resolveNativeCompilerEnvironment } from '../src/build-config/native-compiler-profile';
 import {
   configureUltramodernTypeChecker,
@@ -92,7 +97,7 @@ test('the checker preserves real TypeScript and Effect failures and their exit c
     for (const [authored, diagnostic] of [
       ['export const broken: string = 1;', 'TS2322'],
       ['import { Effect } from "effect"; Effect.succeed(1);', 'floatingEffect'],
-    ]) {
+    ] as const) {
       fs.writeFileSync(source, authored);
       let directFailure: any;
       try {
@@ -130,9 +135,10 @@ test('the checker preserves real TypeScript and Effect failures and their exit c
 
 test('every checker subprocess uses the workspace typecheck profile without changing the parent environment', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'native-checker-env-'));
-  const previous = process.env.TSRS_CHECKER_ASSIGNMENT;
-  const previousFast = process.env.TSRS_FAST;
-  delete process.env.TSRS_FAST;
+  const { env } = process;
+  const previous = env['TSRS_CHECKER_ASSIGNMENT'];
+  const previousFast = env['TSRS_FAST'];
+  delete env['TSRS_FAST'];
   const configFile = path.join(root, 'tsconfig.json');
   const probe = path.join(root, 'probe.cjs');
   const log = path.join(root, 'children.jsonl');
@@ -156,8 +162,8 @@ else if (!args.includes('--build')) { console.log('error TS2322: TypeScript diag
       ...(process.platform === 'win32' ? [] : [probe]),
     ];
     for (const assignment of ['locality', '', undefined]) {
-      if (assignment === undefined) delete process.env.TSRS_CHECKER_ASSIGNMENT;
-      else process.env.TSRS_CHECKER_ASSIGNMENT = assignment;
+      if (assignment === undefined) delete env['TSRS_CHECKER_ASSIGNMENT'];
+      else env['TSRS_CHECKER_ASSIGNMENT'] = assignment;
       fs.writeFileSync(log, '');
       for (const command of commands) {
         const checker = new UltramodernNativeTypeChecker({
@@ -172,7 +178,7 @@ else if (!args.includes('--build')) { console.log('error TS2322: TypeScript diag
         expect(failure).toMatchObject({ code: 2 });
         expect((failure as Error).message).toContain('TypeScript diagnostic');
         expect((failure as Error).message).toContain('Effect diagnostic');
-        expect(process.env.TSRS_CHECKER_ASSIGNMENT).toBe(assignment);
+        expect(env['TSRS_CHECKER_ASSIGNMENT']).toBe(assignment);
       }
       const children = fs
         .readFileSync(log, 'utf8')
@@ -201,10 +207,10 @@ else if (!args.includes('--build')) { console.log('error TS2322: TypeScript diag
         .filter(file => file.startsWith('.ultramodern-native-checker.')),
     ).toEqual([]);
   } finally {
-    if (previous === undefined) delete process.env.TSRS_CHECKER_ASSIGNMENT;
-    else process.env.TSRS_CHECKER_ASSIGNMENT = previous;
-    if (previousFast === undefined) delete process.env.TSRS_FAST;
-    else process.env.TSRS_FAST = previousFast;
+    if (previous === undefined) delete env['TSRS_CHECKER_ASSIGNMENT'];
+    else env['TSRS_CHECKER_ASSIGNMENT'] = previous;
+    if (previousFast === undefined) delete env['TSRS_FAST'];
+    else env['TSRS_FAST'] = previousFast;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
@@ -215,8 +221,8 @@ test('watch rebuilds on checker-only inputs and removes projections after failur
   );
   const configFile = path.join(root, 'tsconfig.json');
   const source = path.join(root, 'checked.ts');
-  let host: ReturnType<typeof rspack> | undefined;
-  let watcher: ReturnType<ReturnType<typeof rspack>['watch']> | undefined;
+  let host: Rspack.Compiler | undefined;
+  let watcher: ReturnType<Rspack.Compiler['watch']> | undefined;
   try {
     fs.writeFileSync(path.join(root, 'entry.js'), 'console.log("bundled");');
     fs.writeFileSync(source, 'export const checked: string = "valid";');
@@ -250,7 +256,7 @@ test('watch rebuilds on checker-only inputs and removes projections after failur
       );
       watcher = host!.watch({ aggregateTimeout: 20 }, (error, stats) => {
         try {
-          if (error) throw error;
+          if (error != null) throw error;
           expect(stats).toBeDefined();
           expect(stats!.compilation.fileDependencies.has(source)).toBe(true);
           expect(
@@ -284,13 +290,15 @@ test('watch rebuilds on checker-only inputs and removes projections after failur
       });
     });
   } finally {
-    if (watcher)
+    if (watcher !== undefined)
       await new Promise<void>((resolve, reject) =>
-        watcher!.close(error => (error ? reject(error) : resolve())),
+        watcher!.close((error?: Error) =>
+          error != null ? reject(error) : resolve(),
+        ),
       );
-    if (host)
+    if (host !== undefined)
       await new Promise<void>((resolve, reject) =>
-        host!.close(error => (error ? reject(error) : resolve())),
+        host!.close(error => (error != null ? reject(error) : resolve())),
       );
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -378,8 +386,9 @@ test('the resolved checker overwrite reaches native JSX and type inputs without 
           }),
           {
             name: 'native-checker-overwrite-regression',
-            setup(api) {
+            setup(api: RsbuildPluginAPI) {
               api.onAfterBuild(({ stats }) => {
+                if (stats === undefined) throw new Error('Missing build stats');
                 completed.push({
                   hasErrors: stats.hasErrors(),
                   diagnostics: stats.toString({
@@ -407,7 +416,7 @@ test('the resolved checker overwrite reaches native JSX and type inputs without 
     const result = await host.build();
     await result.close();
     expect(completed).toHaveLength(1);
-    expect(completed[0].hasErrors).toBe(false);
+    expect(completed[0]?.hasErrors).toBe(false);
     expect(fs.readFileSync(configFile, 'utf8')).toBe(config);
     expect(
       fs
@@ -420,10 +429,10 @@ test('the resolved checker overwrite reaches native JSX and type inputs without 
     );
     await expect(host.build()).rejects.toThrow('Rspack build failed.');
     expect(completed).toHaveLength(2);
-    expect(completed[1].hasErrors).toBe(true);
-    expect(completed[1].diagnostics).toContain('TS2322');
-    expect(completed[1].diagnostics).toContain('App.jsx');
-    expect(completed[1].diagnostics).toContain('definitelyNotAReactAttribute');
+    expect(completed[1]?.hasErrors).toBe(true);
+    expect(completed[1]?.diagnostics).toContain('TS2322');
+    expect(completed[1]?.diagnostics).toContain('App.jsx');
+    expect(completed[1]?.diagnostics).toContain('definitelyNotAReactAttribute');
     expect(fs.readFileSync(configFile, 'utf8')).toBe(config);
     expect(
       fs
@@ -631,10 +640,11 @@ test.each([undefined, { fast: false }])(
     const root = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), 'native-reference-profile-')),
     );
-    const previousFast = process.env.TSRS_FAST;
-    const previousAssignment = process.env.TSRS_CHECKER_ASSIGNMENT;
-    delete process.env.TSRS_FAST;
-    delete process.env.TSRS_CHECKER_ASSIGNMENT;
+    const { env } = process;
+    const previousFast = env['TSRS_FAST'];
+    const previousAssignment = env['TSRS_CHECKER_ASSIGNMENT'];
+    delete env['TSRS_FAST'];
+    delete env['TSRS_CHECKER_ASSIGNMENT'];
     const write = (file: string, value: string | object) => {
       const target = path.join(root, file);
       fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -710,11 +720,11 @@ test.each([undefined, { fast: false }])(
       }).check();
       expect(snapshot()).toEqual(prepared);
     } finally {
-      if (previousFast === undefined) delete process.env.TSRS_FAST;
-      else process.env.TSRS_FAST = previousFast;
+      if (previousFast === undefined) delete env['TSRS_FAST'];
+      else env['TSRS_FAST'] = previousFast;
       if (previousAssignment === undefined) {
-        delete process.env.TSRS_CHECKER_ASSIGNMENT;
-      } else process.env.TSRS_CHECKER_ASSIGNMENT = previousAssignment;
+        delete env['TSRS_CHECKER_ASSIGNMENT'];
+      } else env['TSRS_CHECKER_ASSIGNMENT'] = previousAssignment;
       fs.rmSync(root, { recursive: true, force: true });
     }
   },
@@ -877,7 +887,9 @@ test('the rspack plugin regenerates a generated checker config from the project 
   });
   try {
     const stats = await new Promise<any>((resolve, reject) =>
-      build.run((error, result) => (error ? reject(error) : resolve(result))),
+      build.run((error, result) =>
+        error != null ? reject(error) : resolve(result),
+      ),
     );
     expect(stats.toString({ all: false, errors: true })).not.toContain('error');
     const refreshed = JSON.parse(fs.readFileSync(generated, 'utf8')) as {
@@ -893,7 +905,7 @@ test('the rspack plugin regenerates a generated checker config from the project 
     ).toBe(true);
   } finally {
     await new Promise<void>((resolve, reject) =>
-      build.close(error => (error ? reject(error) : resolve())),
+      build.close(error => (error != null ? reject(error) : resolve())),
     );
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -946,7 +958,9 @@ test('the rspack plugin keeps a missing project tsconfig registered so its retur
   });
   try {
     const stats = await new Promise<any>((resolve, reject) =>
-      build.run((error, result) => (error ? reject(error) : resolve(result))),
+      build.run((error, result) =>
+        error != null ? reject(error) : resolve(result),
+      ),
     );
     // The compiler reports the broken project config; the build is not silent.
     expect(stats.hasErrors()).toBe(true);
@@ -958,7 +972,7 @@ test('the rspack plugin keeps a missing project tsconfig registered so its retur
     );
   } finally {
     await new Promise<void>((resolve, reject) =>
-      build.close(error => (error ? reject(error) : resolve())),
+      build.close(error => (error != null ? reject(error) : resolve())),
     );
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -1018,7 +1032,9 @@ test('the rspack plugin keeps a newly referenced project whose tsconfig is absen
   });
   try {
     const stats = await new Promise<any>((resolve, reject) =>
-      build.run((error, result) => (error ? reject(error) : resolve(result))),
+      build.run((error, result) =>
+        error != null ? reject(error) : resolve(result),
+      ),
     );
     expect(stats.hasErrors()).toBe(true);
     const missingReference = path.join(root, 'lib/tsconfig.json');
@@ -1032,7 +1048,7 @@ test('the rspack plugin keeps a newly referenced project whose tsconfig is absen
     ).toBe(true);
   } finally {
     await new Promise<void>((resolve, reject) =>
-      build.close(error => (error ? reject(error) : resolve())),
+      build.close(error => (error != null ? reject(error) : resolve())),
     );
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -1092,7 +1108,9 @@ test('the rspack plugin reports type errors as build errors and registers refere
   });
   try {
     const stats = await new Promise<any>((resolve, reject) =>
-      build.run((error, result) => (error ? reject(error) : resolve(result))),
+      build.run((error, result) =>
+        error != null ? reject(error) : resolve(result),
+      ),
     );
     expect(stats.toString({ all: false, errors: true })).toContain('TS2322');
     // Type-only inputs are outside the module graph; watch rebuilds only if they are registered.
@@ -1106,7 +1124,7 @@ test('the rspack plugin reports type errors as build errors and registers refere
     ).toBe(true);
   } finally {
     await new Promise<void>((resolve, reject) =>
-      build.close(error => (error ? reject(error) : resolve())),
+      build.close(error => (error != null ? reject(error) : resolve())),
     );
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -259,7 +259,10 @@ describe('Node deployment npm aliases', () => {
         onAfterDeploy: handler => callbacks.push(handler),
       });
       expect(callbacks).toHaveLength(1);
-      await callbacks[0]();
+      const [afterDeploy] = callbacks;
+      if (afterDeploy === undefined)
+        throw new Error('Missing after-deploy hook');
+      await afterDeploy();
       expect(
         createRequire(path.join(outputDirectory, 'index.js'))('@app/core'),
       ).toBe('hook-runtime');
@@ -292,7 +295,10 @@ describe('Node deployment npm aliases', () => {
         }),
         onAfterDeploy: handler => callbacks.push(handler),
       });
-      await expect(callbacks[0]()).resolves.toBeUndefined();
+      const [afterDeploy] = callbacks;
+      if (afterDeploy === undefined)
+        throw new Error('Missing after-deploy hook');
+      await expect(afterDeploy()).resolves.toBeUndefined();
     }
   });
 
@@ -352,7 +358,7 @@ describe('Node deployment npm aliases', () => {
       for (const [aliasPath, targetPath] of [
         [rootProdAlias, prodServerDirectory],
         [nestedCoreAlias, serverCoreDirectory],
-      ]) {
+      ] as const) {
         await mkdir(path.dirname(aliasPath), { recursive: true });
         await symlink(
           path.relative(path.dirname(aliasPath), targetPath),
@@ -615,7 +621,7 @@ describe('Node deployment npm aliases', () => {
       for (const [owner, range] of [
         ['owner-one', '^1.0.0'],
         ['owner-two', '^2.0.0'],
-      ]) {
+      ] as const) {
         await writeJson(path.join(ownerRoot, owner, 'package.json'), {
           name: `@bleedingdev/${owner}`,
           version: '1.0.0',
@@ -650,7 +656,7 @@ describe('Node deployment npm aliases', () => {
       for (const [owner, version] of [
         ['owner-one', '1.5.0'],
         ['owner-two', '2.5.0'],
-      ]) {
+      ] as const) {
         const ownerNodeModules = path.join(ownerRoot, owner, 'node_modules');
         const targetDirectory = path.join(
           storeRoot,

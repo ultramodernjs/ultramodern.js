@@ -310,6 +310,7 @@
     "@loadable/component": "5.16.7",
     "@modern-js/runtime-renderer-extensions": "workspace:*",
     "pg": "8.23.1",
+    "postcss": "^8.5.35",
     "prettier": "~3.10.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

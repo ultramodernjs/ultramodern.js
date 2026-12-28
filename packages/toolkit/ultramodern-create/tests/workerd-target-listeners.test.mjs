@@ -8,8 +8,17 @@ const template = new URL(
   '../templates/workspace-scripts/proof-workerd-ssr.mjs',
   import.meta.url,
 );
-const { withWorkerdTargetServers: withTargets } = await import(template);
+/**
+ * @typedef {{targetUrls: Record<string, string>, stop(): Promise<void>, start(runtime: Miniflare | Record<string, never>, failures: Set<string>, configurations: typeof workers, seeds: typeof fixture): Promise<void>}} Targets
+ * @type {{withWorkerdTargetServers: (apps: ReturnType<typeof appsFor>, run: (targets: Targets) => Promise<void>) => Promise<void>}}
+ */
+const { withWorkerdTargetServers: withTargets } = await import(template.href);
 
+/**
+ * @param {http.Server} server
+ * @param {number} port
+ * @returns {Promise<void>}
+ */
 const listen = (server, port) =>
   new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -18,23 +27,35 @@ const listen = (server, port) =>
       resolve();
     });
   });
+/** @param {http.Server} server */
 const close = server => new Promise(resolve => server.close(resolve));
+/** @param {http.Server} server */
+const boundPort = server => {
+  const address = server.address();
+  assert(address !== null && typeof address !== 'string');
+  return address.port;
+};
+/** @returns {Promise<[number, number]>} */
 const unusedPorts = async () => {
-  const servers = [http.createServer(), http.createServer()];
+  const shell = http.createServer();
+  const vertical = http.createServer();
+  const servers = [shell, vertical];
   try {
     await Promise.all(servers.map(server => listen(server, 0)));
-    return servers.map(server => server.address().port);
+    return [boundPort(shell), boundPort(vertical)];
   } finally {
     await Promise.all(servers.map(close));
   }
 };
+/** @param {number[]} ports */
 const appsFor = ports =>
   ports.map((port, index) => ({
     id: `app${index}`,
-    kind: index ? 'vertical' : 'shell',
+    kind: index !== 0 ? 'vertical' : 'shell',
     port,
     wrangler: { name: `app${index}` },
   }));
+/** @param {number[]} ports */
 const assertReleased = async ports => {
   for (const port of ports) {
     const server = http.createServer();
@@ -57,43 +78,56 @@ test('real Miniflare loopback cannot take a later frontend; same listeners dispa
   const ports = await unusedPorts();
   const apps = appsFor(ports);
   const originalListen = net.Server.prototype.listen;
+  /** @type {net.Server | undefined} */
   let competingListener;
+  /** @type {NodeJS.ErrnoException | undefined} */
   let collision;
   // Force the actual Miniflare loopback allocator to consider the later target.
   // A real bind, not a mocked EADDRINUSE. On rejection retain its normal port-0 allocation.
   net.Server.prototype.listen = function (...args) {
-    if (!competingListener && args[0] === 0 && typeof args[1] === 'string') {
+    if (
+      competingListener === undefined &&
+      args[0] === 0 &&
+      typeof args[1] === 'string'
+    ) {
       competingListener = this;
       assert.ok(
         this instanceof http.Server,
         'Miniflare uses a real HTTP loopback',
       );
-      assert.match(new Error().stack, /#startLoopbackServer/);
+      const { stack } = new Error();
+      assert.ok(stack);
+      assert.match(stack, /#startLoopbackServer/);
       // Model an ephemeral allocator selecting this candidate only if it is free.
       const probe = net.createServer();
       probe.once('error', error => {
         collision = error;
-        originalListen.call(this, ...args);
+        Reflect.apply(originalListen, this, args);
       });
-      originalListen.call(probe, ports[1], args[1], () => {
-        probe.close(() =>
-          originalListen.call(this, ports[1], args[1], args[2]),
-        );
-      });
+      Reflect.apply(originalListen, probe, [
+        ports[1],
+        args[1],
+        () =>
+          probe.close(() =>
+            Reflect.apply(originalListen, this, [ports[1], args[1], args[2]]),
+          ),
+      ]);
       return this;
     }
-    return originalListen.apply(this, args);
+    return Reflect.apply(originalListen, this, args);
   };
-  let runtime;
+  /** @type {{runtime?: Miniflare}} */
+  const allocation = {};
   try {
     await withTargets(apps, async targets => {
       for (const port of ports) {
         const response = await fetch(`http://127.0.0.1:${port}`);
         assert.equal(response.status, 503);
       }
-      runtime = new Miniflare(
+      const runtime = new Miniflare(
         convertV4MiniflareOptions({ host: '127.0.0.1', workers }),
       );
+      allocation.runtime = runtime;
       await runtime.ready;
       assert.ok(
         competingListener,
@@ -134,7 +168,7 @@ test('real Miniflare loopback cannot take a later frontend; same listeners dispa
     });
   } finally {
     net.Server.prototype.listen = originalListen;
-    await runtime?.dispose();
+    await allocation.runtime?.dispose();
   }
   await assertReleased(ports);
 });
@@ -176,7 +210,9 @@ test('early configuration/runtime failure releases every frontend without fake r
       await targets.start(
         {},
         new Set(),
-        [workers[0], { ...workers[1], script: 'invalid worker !' }],
+        workers.map((worker, index) =>
+          index === 1 ? { ...worker, script: 'invalid worker !' } : worker,
+        ),
         fixture,
       );
       assert.fail('invalid runtime must not become ready');

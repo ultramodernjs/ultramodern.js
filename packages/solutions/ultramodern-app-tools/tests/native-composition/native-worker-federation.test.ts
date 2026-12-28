@@ -15,6 +15,7 @@ import { resolveNativeWorkerContextProfiles } from '../../src/native-composition
 import {
   createNativeWorkerFederationPlan,
   finalizeNativeWorkerFederationPublication,
+  type NativeWorkerFederationFragment,
   nativeWorkerFederationRegistrySource,
   normalizeNativeWorkerFederationExposes,
 } from '../../src/native-composition/native-worker-federation';
@@ -36,7 +37,7 @@ const compatibility: RendererFederationCompatibility = {
   bootstrap: { name: '@modern-js/renderer-octane', version: '3.8.3' },
 };
 
-function completedIdentities(): RendererBuildIdentities {
+function completedIdentities() {
   const buildId = 'a'.repeat(64);
   const provider = {
     ...compatibility.profile.router,
@@ -63,7 +64,7 @@ function completedIdentities(): RendererBuildIdentities {
         providers: [provider],
       },
     },
-  };
+  } satisfies RendererBuildIdentities;
 }
 
 function planOptions(appDirectory = '/fixture/catalog') {
@@ -91,21 +92,22 @@ function planOptions(appDirectory = '/fixture/catalog') {
         boundaryId: 'catalog_remote',
         paths: { en: '/en/_mf/fragment/totals', cs: '/cs/_mf/fragment/totals' },
       },
+    ] satisfies [
+      NativeWorkerFederationFragment,
+      NativeWorkerFederationFragment,
     ],
     compatibility,
     identities: completedIdentities(),
   };
 }
 
-function validatedClientArtifacts(): Readonly<
-  Record<string, ValidatedNativeCompilerArtifact>
-> {
+function validatedClientArtifacts() {
   return {
     main: {
       nativeManifest: { opaqueNativeArtifact: true },
       hydrationBuildId: 'native-client-compilation-hash',
     },
-  };
+  } satisfies Record<string, ValidatedNativeCompilerArtifact>;
 }
 
 const directories: string[] = [];
@@ -236,7 +238,7 @@ describe('native Worker federation build plan', () => {
       },
     });
     expect(Object.isFrozen(plan)).toBe(true);
-    expect(Object.isFrozen(plan.renderer.identities.main)).toBe(true);
+    expect(Object.isFrozen(plan.renderer.identities['main'])).toBe(true);
     expect(Object.isFrozen(plan.coordinateTemplate.exposes['./Widget'])).toBe(
       true,
     );
@@ -245,11 +247,11 @@ describe('native Worker federation build plan', () => {
       'native',
     );
     options.fragments[0].paths.en = '/changed';
-    expect(plan.coordinateTemplate.exposes['./Widget'].paths.en).toBe(
+    expect(plan.coordinateTemplate.exposes['./Widget']?.paths['en']).toBe(
       '/en/_mf/fragment/widget',
     );
     expect(
-      Object.isFrozen(plan.coordinateTemplate.exposes['./Widget'].paths),
+      Object.isFrozen(plan.coordinateTemplate.exposes['./Widget']?.paths),
     ).toBe(true);
   });
 
@@ -277,12 +279,14 @@ describe('native Worker federation build plan', () => {
         ),
       ),
     });
-    expect(publication.exposes['./Widget'].native.publisherBuildId).not.toBe(
-      plan.renderer.identities.main.buildId,
-    );
+    const widget = publication.exposes['./Widget'];
+    const main = plan.renderer.identities['main'];
+    if (widget === undefined || main === undefined)
+      throw new Error('Missing Widget or main identity');
+    expect(widget.native.publisherBuildId).not.toBe(main.buildId);
     expect(Object.isFrozen(publication)).toBe(true);
-    expect(Object.isFrozen(publication.exposes['./Widget'].native)).toBe(true);
-    expect(Object.isFrozen(publication.exposes['./Widget'].paths)).toBe(true);
+    expect(Object.isFrozen(widget.native)).toBe(true);
+    expect(Object.isFrozen(widget.paths)).toBe(true);
   });
 
   it('requires validated native hydration ownership without source-hash fallback', () => {
@@ -345,10 +349,10 @@ describe('native Worker federation build plan', () => {
       identities,
       exposeEntryNames: { './Widget': 'main', './Totals': 'checkout' },
     });
-    expect(plan.coordinateTemplate.exposes['./Totals'].entryName).toBe(
+    expect(plan.coordinateTemplate.exposes['./Totals']?.entryName).toBe(
       'checkout',
     );
-    expect(plan.renderer.identities.checkout).toEqual(
+    expect(plan.renderer.identities['checkout']).toEqual(
       identities.identities.checkout,
     );
     expect(() =>
@@ -364,10 +368,10 @@ describe('native Worker federation build plan', () => {
         hydrationBuildId: 'checkout-client-compilation-hash',
       },
     });
-    expect(publication.exposes['./Totals'].native.publisherBuildId).toBe(
+    expect(publication.exposes['./Totals']?.native.publisherBuildId).toBe(
       'checkout-client-compilation-hash',
     );
-    expect(publication.exposes['./Widget'].native.publisherBuildId).toBe(
+    expect(publication.exposes['./Widget']?.native.publisherBuildId).toBe(
       'native-client-compilation-hash',
     );
   });
@@ -414,7 +418,7 @@ describe('native Worker federation build plan', () => {
         },
       })),
     });
-    expect(plan.coordinateTemplate.exposes['./Widget'].paths).toEqual({
+    expect(plan.coordinateTemplate.exposes['./Widget']?.paths).toEqual({
       default: '/_mf/fragment/widget',
     });
   });
@@ -467,7 +471,7 @@ describe('native Worker federation build plan', () => {
       plan,
       validatedClientArtifacts(),
     );
-    expect(publication.exposes['./Widget'].paths).toEqual({
+    expect(publication.exposes['./Widget']?.paths).toEqual({
       pt_BR: '/pt_BR/fragment/Widget',
     });
   });
@@ -601,8 +605,8 @@ describe('native Worker federation build plan', () => {
       });
       const stats = await new Promise<Rspack.Stats>((resolve, reject) =>
         compiler.run((error, result) => {
-          if (error) reject(error);
-          else if (!result)
+          if (error !== null) reject(error);
+          else if (result === undefined)
             reject(new Error('Worker compilation returned no stats'));
           else resolve(result);
         }),
@@ -676,7 +680,7 @@ describe('native Worker federation build plan', () => {
           execution: WorkerFederationExecution,
         ) => ({
           total:
-            module && typeof module === 'object' && 'total' in module
+            module !== null && typeof module === 'object' && 'total' in module
               ? module.total
               : undefined,
           native: execution.admitted.coordinate.native,
@@ -752,7 +756,7 @@ describe('native Worker federation build plan', () => {
     } finally {
       try {
         await new Promise<void>((resolve, reject) =>
-          compiler.close(error => (error ? reject(error) : resolve())),
+          compiler.close(error => (error == null ? resolve() : reject(error))),
         );
       } finally {
         Reflect.deleteProperty(globalThis, eventKey);

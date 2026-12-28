@@ -129,7 +129,9 @@ export type SSGMultiEntryOptions = Record<
 export type SSGConfig =
   boolean | SSGSingleEntryOptions | SSGSingleEntryOptionsFactory;
 
-export type { Merge } from 'type-fest';
+export type Merge<Destination, Source> = import('type-fest', { with: {
+  'resolution-mode': 'import',
+}}).Merge<Destination, Source>;
 
 /** Generate complete parameter combinations for one page during SSG. */
 export type SSGParams = () =>

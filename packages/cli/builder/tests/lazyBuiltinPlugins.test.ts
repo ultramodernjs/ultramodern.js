@@ -1,6 +1,6 @@
+import { ok } from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -26,7 +26,12 @@ async function bundleActualParser(directory: string) {
     externalsType: 'commonjs',
     externals: [
       ({ request }, callback) => {
-        if (request && !request.startsWith('.') && !path.isAbsolute(request)) {
+        if (
+          request !== undefined &&
+          request !== '' &&
+          !request.startsWith('.') &&
+          !path.isAbsolute(request)
+        ) {
           callback(undefined, request);
         } else callback();
       },
@@ -51,8 +56,8 @@ async function bundleActualParser(directory: string) {
   try {
     await new Promise<void>((resolve, reject) =>
       compiler.run((error, stats) => {
-        if (error) reject(error);
-        else if (!stats || stats.hasErrors())
+        if (error != null) reject(error);
+        else if (stats == null || stats.hasErrors())
           reject(
             new Error(
               stats?.toString({ all: false, errors: true }) ??
@@ -64,7 +69,7 @@ async function bundleActualParser(directory: string) {
     );
   } finally {
     await new Promise<void>((resolve, reject) =>
-      compiler.close(error => (error ? reject(error) : resolve())),
+      compiler.close(error => (error != null ? reject(error) : resolve())),
     );
   }
   return path.join(directory, 'parser.cjs');
@@ -73,16 +78,16 @@ async function bundleActualParser(directory: string) {
 function projectConfig(config: Rspack.Configuration) {
   const swc: unknown[] = [];
   const visit = (value: unknown) => {
-    if (!value || typeof value !== 'object') return;
-    const record = value as Record<string, unknown>;
+    if (value === null || typeof value !== 'object') return;
     if (
-      typeof record.loader === 'string' &&
-      record.loader.includes('swc-loader')
+      'loader' in value &&
+      typeof value.loader === 'string' &&
+      value.loader.includes('swc-loader')
     )
-      swc.push(record.options);
-    for (const child of Object.values(record)) {
+      swc.push('options' in value ? value.options : undefined);
+    for (const child of Object.values(value)) {
       if (Array.isArray(child)) child.forEach(visit);
-      else if (child && typeof child === 'object') visit(child);
+      else if (child !== null && typeof child === 'object') visit(child);
     }
   };
   visit(config.module?.rules);
@@ -157,14 +162,12 @@ const hooks = registerHooks({ resolve(specifier, context, nextResolve) {
   } finally { hooks.deregister(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 `;
+      const { NODE_PATH } = process.env;
       const child = spawnSync(process.execPath, ['-e', script], {
         cwd: builderDirectory,
         env: {
           ...process.env,
-          NODE_PATH: [
-            path.join(builderDirectory, 'node_modules'),
-            process.env.NODE_PATH,
-          ]
+          NODE_PATH: [path.join(builderDirectory, 'node_modules'), NODE_PATH]
             .filter(Boolean)
             .join(path.delimiter),
         },
@@ -232,7 +235,9 @@ const hooks = registerHooks({ resolve(specifier, context, nextResolve) {
           cwd: builderDirectory,
           rsbuildConfig: { ...parsed.rsbuildConfig, mode, plugins },
         });
-        return (await rsbuild.initConfigs())[0];
+        const [config] = await rsbuild.initConfigs();
+        ok(config !== undefined);
+        return config;
       };
       const deferredConfig = await initialize(parsed.rsbuildPlugins);
       const originalConfig = await initialize(original);

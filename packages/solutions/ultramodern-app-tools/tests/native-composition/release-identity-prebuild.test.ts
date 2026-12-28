@@ -10,6 +10,7 @@ import {
   DELIVERY_UNIT_DEPLOY_PROFILE,
   DELIVERY_UNIT_KIND,
   DELIVERY_UNIT_SCHEMA_VERSION,
+  type DeliveryUnitRecord,
 } from '@modern-js/backend-federation-contracts';
 import { afterEach, describe, expect, it } from '@rstest/core';
 import {
@@ -39,7 +40,7 @@ const gitEnv = () =>
     ),
   );
 
-const record = (appId: string, buildMarker: string) => ({
+const record = (appId: string, buildMarker: string): DeliveryUnitRecord => ({
   schemaVersion: DELIVERY_UNIT_SCHEMA_VERSION,
   kind: DELIVERY_UNIT_KIND,
   deployProfile: DELIVERY_UNIT_DEPLOY_PROFILE,
@@ -127,8 +128,8 @@ const prebuild = (root: string, unit: ReturnType<typeof record>) =>
 
 describe('one delivery-unit identity before and after the build', () => {
   it('a UI unit builds with the release identity resolved before its build', async () => {
-    const previous = process.env.ULTRAMODERN_SOURCE_REVISION;
-    delete process.env.ULTRAMODERN_SOURCE_REVISION;
+    const previous = process.env['ULTRAMODERN_SOURCE_REVISION'];
+    delete process.env['ULTRAMODERN_SOURCE_REVISION'];
     try {
       const entrypoints = (appDirectory: string) => [
         {
@@ -155,6 +156,8 @@ describe('one delivery-unit identity before and after the build', () => {
         // The generated UI carrier is committed source, like sync-delivery-unit.
         const appDirectory = path.join(root, 'apps/shell');
         const generated = await resolveIdentities(appDirectory, 'development');
+        const main = generated.identities['main'];
+        if (main === undefined) throw new Error('missing main identity');
         const unit = record('shell', '1'.repeat(16));
         fs.mkdirSync(path.join(appDirectory, 'shared'), { recursive: true });
         fs.writeFileSync(
@@ -163,7 +166,7 @@ describe('one delivery-unit identity before and after the build', () => {
             createUltramodernBuildArtifact(unit, {
               ui: {
                 identity: {
-                  ...generated.identities.main,
+                  ...main,
                   buildId: unit.buildMarker,
                 },
                 profile: {
@@ -206,14 +209,18 @@ describe('one delivery-unit identity before and after the build', () => {
         deliveryUnit: { ...shell, workspaceRoot: root },
       });
 
+      expect(preset.source?.globalVars).toHaveProperty(
+        'ULTRAMODERN_BUILD_MARKER',
+        expected.buildMarker,
+      );
       for (const built of [
         identities.buildId,
         manifest.buildId,
-        manifest.entries.main.buildId,
+        manifest.entries['main']?.buildId,
         stamped?.deliveryUnit.buildMarker,
         stamped?.surfaces.ui?.buildMarker,
         stamped?.surfaces.ui?.rendererIdentity.buildId,
-        preset.source?.globalVars?.ULTRAMODERN_BUILD_MARKER,
+
         (await resolveTopologyDeliveryUnit(appDirectory))?.buildMarker,
       ])
         expect(built).toBe(expected.buildMarker);
@@ -222,13 +229,13 @@ describe('one delivery-unit identity before and after the build', () => {
       expect(expected.buildMarker).toMatch(/^[a-f0-9]{64}$/u);
     } finally {
       if (previous !== undefined)
-        process.env.ULTRAMODERN_SOURCE_REVISION = previous;
+        process.env['ULTRAMODERN_SOURCE_REVISION'] = previous;
     }
   });
 
   it('an API-only unit builds with the release identity resolved before its build', async () => {
-    const previous = process.env.ULTRAMODERN_SOURCE_REVISION;
-    delete process.env.ULTRAMODERN_SOURCE_REVISION;
+    const previous = process.env['ULTRAMODERN_SOURCE_REVISION'];
+    delete process.env['ULTRAMODERN_SOURCE_REVISION'];
     try {
       const { root, orders, shell, revision } = await cleanWorkspace();
       const expected = prebuild(root, orders);
@@ -237,7 +244,8 @@ describe('one delivery-unit identity before and after the build', () => {
       const preset = createPresetUltramodernConfig({
         deliveryUnit: { ...orders, workspaceRoot: root },
       });
-      expect(preset.source?.globalVars?.ULTRAMODERN_BUILD_MARKER).toBe(
+      expect(preset.source?.globalVars).toHaveProperty(
+        'ULTRAMODERN_BUILD_MARKER',
         expected.buildMarker,
       );
       expect(
@@ -246,7 +254,7 @@ describe('one delivery-unit identity before and after the build', () => {
       ).toBe(expected.buildMarker);
     } finally {
       if (previous !== undefined)
-        process.env.ULTRAMODERN_SOURCE_REVISION = previous;
+        process.env['ULTRAMODERN_SOURCE_REVISION'] = previous;
     }
   });
 });

@@ -5,6 +5,7 @@ import type { AppTools } from '@modern-js/app-tools';
 import type { APIHandlerInfo } from '@modern-js/bff-core';
 import {
   type Plugin as BasePlugin,
+  type CLIPluginAPI,
   createPluginManager,
 } from '@modern-js/plugin';
 import { createContext, initPluginAPI } from '@modern-js/plugin/cli';
@@ -13,12 +14,15 @@ import nativeServer, {
   type BffServerPluginOptions,
 } from '@modern-js/plugin-bff/server-plugin';
 import {
+  type APIServerStartInput,
   compatPlugin,
   Hono,
   handleSetupResult,
   type ServerConfig,
+  type ServerMiddleware,
   type ServerPlugin,
 } from '@modern-js/server-core';
+import type { ServerNodeMiddleware } from '@modern-js/server-core/node';
 import { buildOperationContractMap } from '@modern-js/server-runtime-extensions/bff-policy/node';
 import { fs } from '@modern-js/utils';
 import {
@@ -55,7 +59,7 @@ beforeAll(async () => {
     installedLower,
     process.platform === 'win32' ? 'junction' : 'dir',
   );
-  const manager = createPluginManager();
+  const manager = createPluginManager<CLIPluginAPI<AppTools>>();
   manager.addPlugins([bffPlugin()]);
   const plugins = manager.getPlugins();
   const config = {
@@ -90,7 +94,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (appDirectory) await fs.remove(appDirectory);
+  if (typeof appDirectory === 'string' && appDirectory.length > 0)
+    await fs.remove(appDirectory);
 });
 
 async function createApp(
@@ -98,10 +103,15 @@ async function createApp(
   bff: ServerConfig['bff'],
   onError?: ServerConfig['onError'],
 ) {
+  let getMiddlewares: () => ServerMiddleware[];
   const provider: ServerPlugin = {
     name: 'provide-test-handlers-after-native-discovery',
     setup(api) {
-      api.prepareApiServer((async (input, next) => {
+      getMiddlewares = () => api.getServerContext().middlewares;
+      api.prepareApiServer(((
+        input: APIServerStartInput,
+        next: (input: APIServerStartInput) => Promise<ServerNodeMiddleware>,
+      ) => {
         api.updateServerContext({
           ...api.getServerContext(),
           apiHandlerInfos: handlerInfos,
@@ -115,10 +125,8 @@ async function createApp(
     options: {
       appContext: {
         appDirectory,
-        distDirectory: appDirectory,
         apiDirectory: path.join(appDirectory, 'api'),
         bffRuntimeFramework: 'hono',
-        middlewares: [],
       },
       pwd: appDirectory,
     },
@@ -134,18 +142,17 @@ async function createApp(
       onError,
     },
     handleSetupResult,
-    Hono,
   });
   await serverContext.pluginAPI!.getHooks().onPrepare.call();
-  const routes = serverContext
-    .pluginAPI!.getServerContext()
-    .middlewares.filter(item => item.name === 'hono-bff-api');
+  const routes = getMiddlewares!().filter(item => item.name === 'hono-bff-api');
   const app = new Hono();
   for (const route of routes) {
     const handlers = Array.isArray(route.handler)
       ? route.handler
       : [route.handler];
-    app.on(route.method ?? 'all', route.path!, ...handlers);
+    for (const handler of handlers) {
+      app.on(route.method ?? 'all', route.path!, handler);
+    }
   }
   return { app, routes };
 }
@@ -177,7 +184,7 @@ describe('Hono parity through CLI options and the native server plugin', () => {
       const { method, path: requestPath, headers, body } = scenario.request;
       const response = await app.request(requestPath, {
         method: method.toUpperCase(),
-        headers,
+        ...(headers !== undefined ? { headers } : {}),
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
       assertParityResult(scenario, await toParityHttpResponse(response));

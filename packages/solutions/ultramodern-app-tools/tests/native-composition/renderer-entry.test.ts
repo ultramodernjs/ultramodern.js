@@ -7,7 +7,6 @@ import { builderPluginAdapterBasic } from '../../../app-tools/src/builder/shared
 import { resolveRendererFederationCompatibility } from '../../src/native-composition/module-federation-renderer-plugin';
 import {
   createNativeEntryGenerator,
-  createNativeEntryStubGenerator,
   emitNativeEntryApplication,
 } from '../../src/native-composition/native-entry';
 import type { NativeEntryGeneration } from '../../src/native-composition/native-infrastructure';
@@ -94,7 +93,7 @@ describe('native owning entry generation', () => {
   it('rejects missing or conflicting identities before writing any generated source', async () => {
     const generation = await context('solid');
     const generator = createNativeEntryGenerator('solid');
-    const missing = { ...generation, rendererIdentity: undefined };
+    const { rendererIdentity: _identity, ...missing } = generation;
     await expect(generator.client(missing)).rejects.toThrow(
       'resolved immutable build identity',
     );
@@ -145,6 +144,14 @@ describe('native owning entry generation', () => {
     },
   );
 
+  function routeRequest(source: string): string {
+    const request = /import \* as routeModule0 from ("[^"\n]+");/u.exec(
+      source,
+    )?.[1];
+    if (request === undefined) throw new Error('Missing routeModule0 import');
+    return JSON.parse(request);
+  }
+
   async function nativeResolver(target: 'client' | 'node' | 'worker') {
     const rsbuild = await createRsbuild({
       rsbuildConfig: {
@@ -160,6 +167,8 @@ describe('native owning entry generation', () => {
       },
     });
     const [config] = await rsbuild.initConfigs();
+    if (config?.resolve === undefined)
+      throw new Error('Missing resolver configuration');
     // Exercise the real resolver configured by the same adapter as native builds,
     // without compiling or writing any output.
     const compiler = rspack({ mode: 'development', resolve: config.resolve });
@@ -170,7 +179,7 @@ describe('native owning entry generation', () => {
       },
       close() {
         return new Promise<void>((resolve, reject) => {
-          compiler.close(error => (error ? reject(error) : resolve()));
+          compiler.close(error => (error != null ? reject(error) : resolve()));
         });
       },
     };
@@ -206,14 +215,13 @@ describe('native owning entry generation', () => {
         path.join(directory, `app.${mode}.ts`),
         'utf8',
       );
-      const request = JSON.parse(
-        /import \* as routeModule0 from ("[^"\n]+");/u.exec(source)![1],
-      );
+      const request = routeRequest(source);
       const resolver = await nativeResolver(target);
       try {
-        const expected = selected
-          ? path.join(generation.entrypoint.entry, `layout.${selected}.tsx`)
-          : layout;
+        const expected =
+          selected !== undefined
+            ? path.join(generation.entrypoint.entry, `layout.${selected}.tsx`)
+            : layout;
         expect(resolver.resolve(layout)).toBe(expected);
         expect(resolver.resolve(request)).toBe(expected);
         expect(request).not.toMatch(/\.tsx?$/u);
@@ -269,9 +277,7 @@ describe('native owning entry generation', () => {
       path.join(directory, 'app.server.ts'),
       'utf8',
     );
-    const request = JSON.parse(
-      /import \* as routeModule0 from ("[^"\n]+");/u.exec(source)![1],
-    );
+    const request = routeRequest(source);
     const resolver = await nativeResolver('node');
     try {
       expect(resolver.resolve(request)).toBe(layout);
@@ -309,9 +315,7 @@ describe('native owning entry generation', () => {
         path.join(directory, `app.${mode}.ts`),
         'utf8',
       );
-      const request = JSON.parse(
-        /import \* as routeModule0 from ("[^"\n]+");/u.exec(app)![1],
-      );
+      const request = routeRequest(app);
       const resolver = await nativeResolver(target);
       try {
         expect(resolver.resolve(request)).toBe(serverLayout);
@@ -430,7 +434,7 @@ describe('native owning entry generation', () => {
       for (const [source, start] of [
         [handlers, ' = createNativeServerEntry('],
         [client, 'startNativeClient({'],
-      ]) {
+      ] as const) {
         expect(source).toContain(`import ${JSON.stringify(profile)};`);
         expect(source).toContain('registerOctaneRouterWorkerContexts();');
         expect(
@@ -454,7 +458,7 @@ describe('native owning entry generation', () => {
   it('rejects a context owned by another renderer before writing source', async () => {
     const generation = await context('octane');
     await expect(
-      createNativeEntryStubGenerator('solid').client(generation),
+      createNativeEntryGenerator('solid').client(generation),
     ).rejects.toThrow('Native generator renderer conflict');
     await expect(fs.stat(generation.internalDirectory)).rejects.toMatchObject({
       code: 'ENOENT',
@@ -503,12 +507,12 @@ describe('native owning entry generation', () => {
     }
     expect(projections).toBe(1);
     // Server data stays out of the client graph.
-    expect(sources.server).toContain(
+    expect(sources['server']).toContain(
       JSON.stringify('/selected/product.data.ts'),
     );
-    expect(sources.client).not.toContain('/selected/product.data.ts');
-    expect(sources.client).toContain('server-data:hook-product');
-    expect(sources.client).toContain(
+    expect(sources['client']).not.toContain('/selected/product.data.ts');
+    expect(sources['client']).toContain('server-data:hook-product');
+    expect(sources['client']).toContain(
       'export const serverDataRoutes = ["hook-product"];',
     );
   });
@@ -576,10 +580,12 @@ describe('native owning entry generation', () => {
       let projections = 0;
       generation.modifyRoutes = async routes => {
         projections += 1;
+        const [root] = routes;
+        if (root === undefined) throw new Error('Missing route root');
         return [
           {
-            ...routes[0],
-            children: routes[0].children.map(route => ({
+            ...root,
+            children: root.children.map(route => ({
               ...route,
               id: `hook-${route.id}`,
             })),

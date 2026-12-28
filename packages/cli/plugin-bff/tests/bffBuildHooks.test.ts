@@ -1,5 +1,10 @@
 import os from 'node:os';
 import path from 'node:path';
+import type {
+  AfterBffCompileFn,
+  BeforeBffCompileFn,
+} from '@modern-js/app-tools';
+import { createAsyncHook } from '@modern-js/plugin';
 import * as actualServerUtils from '@modern-js/server-utils' with {
   rstest: 'importActual',
 };
@@ -7,6 +12,11 @@ import { fs, logger } from '@modern-js/utils';
 import serverBuildPlugin from '../../../solutions/app-tools/src/plugins/serverBuild';
 import { bffPlugin } from '../src/cli';
 import { createBffGenerator } from '../src/cli/generator';
+
+const createCompileHooks = () => ({
+  onBeforeBffCompile: createAsyncHook<BeforeBffCompileFn>(),
+  onAfterBffCompile: createAsyncHook<AfterBffCompileFn>(),
+});
 
 type Compile = typeof actualServerUtils.compile;
 const compileCalls: Parameters<Compile>[] = [];
@@ -47,7 +57,7 @@ async function fixture(
   await fs.outputJSON(path.join(appDirectory, 'package.json'), {
     name: 'native-hooks',
   });
-  const hooks = bffPlugin().registryHooks!;
+  const hooks = createCompileHooks();
   const context = {
     appDirectory,
     apiDirectory,
@@ -134,9 +144,9 @@ test('runs before and after around actual compilation with the same context', as
       sourceDirectories: [path.join(appDirectory, 'api')],
     });
     expect(results).toHaveLength(1);
-    expect(results[0].emittedFiles.map(file => path.normalize(file))).toContain(
-      output,
-    );
+    expect(
+      results[0]?.emittedFiles.map(file => path.normalize(file)),
+    ).toContain(output);
   } finally {
     await fs.remove(appDirectory);
   }
@@ -231,7 +241,7 @@ async function lifecycleApp(options: LifecycleOptions = {}) {
   } = options;
   const appDirectory = await fs.realpath(
     await fs.mkdtemp(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'bff-lifecycle-'),
+      path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'bff-lifecycle-'),
     ),
   );
   if (hasApi)
@@ -244,7 +254,7 @@ async function lifecycleApp(options: LifecycleOptions = {}) {
       path.join(appDirectory, 'shared/schema.ts'),
       'export {};',
     );
-  if (options.sharedDirectory)
+  if (options.sharedDirectory !== undefined && options.sharedDirectory !== '')
     await fs.outputFile(
       path.join(appDirectory, options.sharedDirectory, 'custom.ts'),
       'export {};',
@@ -272,7 +282,7 @@ async function lifecycleApp(options: LifecycleOptions = {}) {
     tools: {},
     bff: {},
   };
-  const hooks = bffPlugin().registryHooks!;
+  const hooks = createCompileHooks();
   const afterBuild: (() => Promise<void>)[] = [];
   const api = new Proxy(
     {},
@@ -310,7 +320,7 @@ async function lifecycleApp(options: LifecycleOptions = {}) {
 
 const sourceDirsOfOnlyCompile = (appDirectory: string) => {
   expect(compileCalls).toHaveLength(1);
-  return compileCalls[0][2].sourceDirs.map(directory =>
+  return compileCalls[0]?.[2].sourceDirs.map(directory =>
     path.relative(appDirectory, directory).split(path.sep).join('/'),
   );
 };
@@ -332,7 +342,9 @@ describe('one writer for BFF and server roots', () => {
         app.hooks.onAfterBffCompile.tap((_context, result) => {
           results.push(result);
         });
-        expect(app.context().serverCompileOwner).toBe('@modern-js/plugin-bff');
+        expect(app.context()['serverCompileOwner']).toBe(
+          '@modern-js/plugin-bff',
+        );
         for (const callback of app.afterBuild) await callback();
 
         expect(sourceDirsOfOnlyCompile(app.appDirectory)).toEqual([
@@ -341,7 +353,7 @@ describe('one writer for BFF and server roots', () => {
           'server',
         ]);
         // Server sources now see the same alias set as the BFF sources.
-        expect(compileCalls[0][1].alias).toEqual([
+        expect(compileCalls[0]?.[1].alias).toEqual([
           { '@source': './src' },
           { '@resolve': './src' },
         ]);
@@ -399,7 +411,7 @@ describe('one writer for BFF and server roots', () => {
       });
       for (const callback of app.afterBuild) await callback();
       expect(compileCalls).toHaveLength(1);
-      expect(compileCalls[0][2]).toMatchObject({
+      expect(compileCalls[0]?.[2]).toMatchObject({
         tsconfigPath: path.join(app.appDirectory, 'tsconfig.server.json'),
         excludeFiles: [excluded],
       });

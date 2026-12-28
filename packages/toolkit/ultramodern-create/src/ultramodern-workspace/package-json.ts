@@ -52,14 +52,13 @@ function artifactMetadata(
     nativeArtifacts !== undefined &&
     requests[NATIVE_ROUTER_CORE] ===
       nativeArtifacts.packages[NATIVE_ROUTER_CORE].request;
-  return supportArtifacts || hostsNativeCore
-    ? {
-        ultramodern: {
-          ...(supportArtifacts ? { supportArtifacts } : {}),
-          ...(hostsNativeCore ? { nativeArtifacts } : {}),
-        },
-      }
-    : {};
+  if (supportArtifacts === undefined && !hostsNativeCore) return {};
+  return {
+    ultramodern: {
+      ...(supportArtifacts === undefined ? {} : { supportArtifacts }),
+      ...(hostsNativeCore ? { nativeArtifacts } : {}),
+    },
+  };
 }
 
 function rootSupportDependencies(
@@ -267,7 +266,7 @@ export function createRootPackageJson(
     const workerFilters = workerApps
       .map(app => `--filter ${packageName(scope, app.packageSuffix)}`)
       .join(' ');
-    if (bridge)
+    if (bridge !== undefined)
       throw new Error(
         `Renderer ${renderer} does not support React bridge configuration.`,
       );
@@ -345,26 +344,30 @@ export function createRootPackageJson(
   const remoteFilters = remotes.map(
     remote => `--filter ${packageName(scope, remote.packageSuffix)}`,
   );
-  const bridgeScripts = bridge
-    ? {
-        ...Object.fromEntries(
-          bridge.gates.map(gate => [
-            `bridge:${gate.name}`,
-            `${gate.cwd ? `cd ${gate.cwd} && ` : ''}${gate.command}`,
-          ]),
-        ),
-        'bridge:check': bridge.gates
-          .map(gate => `pnpm run bridge:${gate.name}`)
-          .join(' && '),
-      }
-    : {};
-  const bridgeCheck = bridge ? ' && pnpm bridge:check' : '';
-  const bridgeTypecheck = bridge
-    ? 'pnpm -r --filter "./apps/*" --filter "./verticals/*" --filter "./packages/*" run typecheck'
-    : undefined;
+  const bridgeScripts =
+    bridge !== undefined
+      ? {
+          ...Object.fromEntries(
+            bridge.gates.map(gate => [
+              `bridge:${gate.name}`,
+              gate.cwd !== undefined && gate.cwd.length > 0
+                ? `cd ${gate.cwd} && ${gate.command}`
+                : gate.command,
+            ]),
+          ),
+          'bridge:check': bridge.gates
+            .map(gate => `pnpm run bridge:${gate.name}`)
+            .join(' && '),
+        }
+      : {};
   const rootPackageScripts = createWorkspaceRootPackageScripts(remotes, {
-    bridgeCheck,
-    typecheck: bridgeTypecheck,
+    ...(bridge !== undefined
+      ? {
+          bridgeCheck: ' && pnpm bridge:check',
+          typecheck:
+            'pnpm -r --filter "./apps/*" --filter "./verticals/*" --filter "./packages/*" run typecheck',
+        }
+      : {}),
     shells: [shellApp, ...additionalShells],
   });
   const devDependencies = reactRootDevDependencies(packageSource);
@@ -463,7 +466,7 @@ function createZephyrDependencies(
   app: WorkspaceApp,
   remotes: WorkspaceApp[] = [],
 ): JsonValue {
-  if (!app.verticalRefs?.length) {
+  if ((app.verticalRefs?.length ?? 0) === 0) {
     return {};
   }
 
@@ -556,7 +559,7 @@ export function createAppPackage(
   }
 
   if (Object.keys(packageExports).length > 0) {
-    packageJson.exports = packageExports;
+    packageJson['exports'] = packageExports;
   }
 
   return packageJson;
@@ -569,7 +572,7 @@ export function createSharedPackage(
   packageSource?: ResolvedPackageSource,
   renderer: WorkspaceApp['renderer'] = 'react',
 ): JsonValue {
-  const packageJson: Record<string, JsonValue> = {
+  const packageJson = {
     private: true,
     name: packageName(scope, id),
     version: '0.1.0',
@@ -577,6 +580,9 @@ export function createSharedPackage(
     type: 'module',
     exports: {
       '.': './src/index.ts',
+      ...(id === 'shared-design-tokens'
+        ? { './tokens.css': './src/tokens.css' }
+        : {}),
     },
     scripts: {
       typecheck: createStrictTsgoTypecheckCommand(`packages/${id}`),
@@ -587,57 +593,37 @@ export function createSharedPackage(
     },
   };
 
-  if (id === 'shared-contracts') {
-    const dependencies: Record<string, string> = hasNativeAppGeneration(
-      renderer,
-    )
-      ? {
-          '@modern-js/renderer-core': packageSource
-            ? frameworkRequest(packageSource)
-            : WORKSPACE_PACKAGE_VERSION,
-        }
-      : {
-          ...ULTRAMODERN_PACKAGE_PINS.bffEffectDependencies,
-          '@modern-js/bff-effect': packageSource
-            ? frameworkRequest(packageSource)
-            : WORKSPACE_PACKAGE_VERSION,
-          '@modern-js/runtime-extensions': packageSource
-            ? frameworkRequest(packageSource)
-            : WORKSPACE_PACKAGE_VERSION,
-          '@modern-js/plugin-bff': packageSource
-            ? frameworkRequest(packageSource)
-            : WORKSPACE_PACKAGE_VERSION,
-        };
-    packageJson.dependencies = selectSupportRequests(
-      dependencies,
-      packageSource?.supportArtifacts,
-    );
-    packageJson.devDependencies = {
-      '@effect/tsgo':
-        ULTRAMODERN_PACKAGE_PINS.appDevDependencies['@effect/tsgo'],
+  if (id !== 'shared-contracts') return packageJson;
+
+  const native = hasNativeAppGeneration(renderer);
+  const request =
+    packageSource === undefined
+      ? WORKSPACE_PACKAGE_VERSION
+      : frameworkRequest(packageSource);
+  const supportArtifacts = packageSource?.supportArtifacts;
+  const dependencies: Record<string, string> = native
+    ? { '@modern-js/renderer-core': request }
+    : {
+        ...ULTRAMODERN_PACKAGE_PINS.bffEffectDependencies,
+        '@modern-js/bff-effect': request,
+        '@modern-js/runtime-extensions': request,
+        '@modern-js/plugin-bff': request,
+      };
+  return {
+    ...packageJson,
+    dependencies: selectSupportRequests(dependencies, supportArtifacts),
+    devDependencies: {
+      ...packageJson.devDependencies,
       ...Object.fromEntries(
         Object.entries(
-          toolingSupportDependencies(
-            dependencies,
-            packageSource?.supportArtifacts,
-          ),
+          toolingSupportDependencies(dependencies, supportArtifacts),
         ).filter(([name]) => !Object.hasOwn(dependencies, name)),
       ),
-    };
-    if (packageSource?.supportArtifacts && !hasNativeAppGeneration(renderer))
-      packageJson.ultramodern = {
-        supportArtifacts: packageSource.supportArtifacts,
-      };
-  }
-
-  if (id === 'shared-design-tokens') {
-    packageJson.exports = {
-      ...(packageJson.exports as Record<string, JsonValue>),
-      './tokens.css': './src/tokens.css',
-    };
-  }
-
-  return packageJson;
+    },
+    ...(supportArtifacts !== undefined && !native
+      ? { ultramodern: { supportArtifacts } }
+      : {}),
+  };
 }
 
 export function createSharedContractsIndex(
@@ -646,5 +632,5 @@ export function createSharedContractsIndex(
   if (hasNativeAppGeneration(renderer)) {
     return `export const ultramodernWorkspaceContract = {\n  preset: 'presetUltramodern',\n  topology: 'topology/reference-topology.json',\n  ownership: 'topology/ownership.json',\n} as const;\n`;
   }
-  return readFileTemplate('packages/shared-contracts-index.ts');
+  return readFileTemplate('workspace/packages/shared-contracts/src/index.ts');
 }

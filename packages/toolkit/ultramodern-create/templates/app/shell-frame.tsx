@@ -1,13 +1,14 @@
 import { useLocalizedLocation, useModernI18n } from '@modern-js/plugin-i18n/runtime';
 import { useNavigate } from '@modern-js/plugin-tanstack/runtime';
-import type { ReactNode } from 'react';
-import { Header, StatusBadge } from './vertical-components';
+import type { ReactElement, ReactNode } from 'react';
 
 interface ShellFrameProps {
   children: ReactNode;
+  header: ReactElement;
+  statusBadge: ReactElement;
 }
 
-export default function ShellFrame({ children }: ShellFrameProps) {
+export default function ShellFrame({ children, header, statusBadge }: ShellFrameProps) {
   const { language, t } = useModernI18n();
   const { alternates } = useLocalizedLocation();
   const navigate = useNavigate();
@@ -15,7 +16,7 @@ export default function ShellFrame({ children }: ShellFrameProps) {
   return (
     <main className="shell:min-h-screen shell:bg-um-canvas shell:px-4 shell:py-5 shell:text-um-foreground shell:sm:px-6 shell:lg:px-12">
       <div className="shell:mx-auto shell:flex shell:min-h-20 shell:max-w-7xl shell:flex-col shell:items-start shell:gap-3 shell:bg-white/90 shell:px-4 shell:py-3 shell:shadow-xl shell:shadow-stone-900/10 shell:sm:px-6 shell:md:flex-row shell:md:flex-wrap shell:md:items-center shell:md:justify-between">
-        <Header />
+        {header}
         <div className="shell:flex shell:min-w-0 shell:flex-wrap shell:items-center shell:gap-2 shell:md:ml-auto">
           <label className="shell:sr-only" htmlFor="ultramodern-language">
             {t('shell.language.switcher')}
@@ -40,7 +41,7 @@ export default function ShellFrame({ children }: ShellFrameProps) {
               🇨🇿
             </option>
           </select>
-          <StatusBadge />
+          {statusBadge}
         </div>
       </div>
       {children}

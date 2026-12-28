@@ -12,11 +12,6 @@ import type {
 } from './types';
 import { HANDLER_WITH_META, validateFunction } from './utils';
 
-interface Runner {
-  (inputs: any): Promise<any>;
-  [HANDLER_WITH_META]: boolean;
-}
-
 type NextFunction = () => void;
 
 export function Api<
@@ -33,7 +28,7 @@ export function Api<
     : ArrayToObject<ExtractInputType<Operators>>,
   Res
 > {
-  const handler = args.pop() as (...args: any) => any;
+  const handler = args.pop() as (arg: T) => Res;
   validateFunction(handler, 'Apihandler');
 
   const operators = args as Operator<any, any>[];
@@ -47,44 +42,27 @@ export function Api<
   };
 
   for (const operator of operators) {
-    if (operator.metadata) {
-      operator.metadata(metadataHelper);
-    }
+    operator.metadata?.(metadataHelper);
   }
 
-  const validateHandlers = operators
-    .filter(operator => operator.validate)
-    .map(operator => operator.validate!);
+  // The operator order belongs to the API. Only the data belongs to a request.
+  const stack = [
+    ...operators.flatMap(operator => operator.validate ?? []),
+    ...operators.flatMap(operator => operator.execute ?? []),
+  ];
+  type T = ArrayToObject<ExtractOuputType<Operators>>;
+  stack.push(async (helper: ExecuteHelper<T>, next: NextFunction) => {
+    helper.result = await handler(helper.inputs);
+    return next();
+  });
+  const execute = compose(stack);
 
-  const pipeHandlers = operators
-    .filter(operator => operator.execute)
-    .map(operator => operator.execute!);
-
-  async function runner<T>(inputs: T) {
-    const executeHelper: ExecuteHelper<T> = {
-      result: null,
-      get inputs() {
-        return inputs;
-      },
-      set inputs(val) {
-        inputs = val;
-      },
-    };
-
-    const stack = [...validateHandlers, ...pipeHandlers];
-
-    stack.push(async (helper: ExecuteHelper<T>, next: NextFunction) => {
-      const res = await handler(helper.inputs);
-      helper.result = res;
-      return next();
-    });
-
-    await compose(stack)(executeHelper);
-
-    return executeHelper.result;
+  function runner(inputs?: unknown) {
+    const context: ExecuteHelper<unknown> = { result: null, inputs };
+    return execute(context).then(() => context.result);
   }
 
-  (runner as Runner)[HANDLER_WITH_META] = true;
+  runner[HANDLER_WITH_META] = true;
 
-  return runner as any;
+  return runner;
 }

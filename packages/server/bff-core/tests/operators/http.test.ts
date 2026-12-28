@@ -76,12 +76,10 @@ describe('test api function', () => {
       Get('/api'),
       Query(QuerySchema),
       Data(DataSchema),
-      async ({ query, data }) => {
-        return {
-          query,
-          data,
-        };
-      },
+      ({ query, data }) => ({
+        query,
+        data,
+      }),
     );
 
     expect(typeof handler).toBe('function');
@@ -100,17 +98,43 @@ describe('test api function', () => {
       stringToNumber: 100,
     };
 
-    const res = await handler({
-      query: expectedQuery,
-      data: inputData,
-    });
+    const pending = handler({ query: expectedQuery, data: inputData });
+    true satisfies Expect<
+      Assert<
+        typeof pending,
+        Promise<{
+          query: typeof expectedQuery;
+          data: typeof outputsExpectedData;
+        }>
+      >
+    >;
+    expect(pending).toBeInstanceOf(Promise);
+    const res = await pending;
 
     const { query, data } = res;
 
-    type _Case = Expect<Assert<typeof data, typeof outputsExpectedData>>;
+    true satisfies Expect<Assert<typeof data, typeof outputsExpectedData>>;
 
     expect(query).toEqual(expectedQuery);
     expect(data).toEqual(outputsExpectedData);
+  });
+
+  test('keeps concurrent requests isolated when reusing one operator stack', () => {
+    const handler = Api(Data(z.string().transform(Number)), ({ data }) => data);
+    return expect(
+      Promise.all([
+        handler({ data: '11' }),
+        handler({ data: '22' }),
+        handler({ data: '33' }),
+      ]),
+    ).resolves.toEqual([11, 22, 33]);
+  });
+
+  test('runs a synchronous no-input handler through the same promise contract', () => {
+    const handler = Api(Get('/status'), () => 'ok');
+    const pending = handler();
+    true satisfies Expect<Assert<typeof pending, Promise<string>>>;
+    return expect(pending).resolves.toBe('ok');
   });
 
   test('should throw expected error', async () => {
@@ -119,11 +143,9 @@ describe('test api function', () => {
       email: z.string().email(),
     });
 
-    const handler = Api(Data(DataSchema), async ({ data }) => {
-      return {
-        data,
-      };
-    });
+    const handler = Api(Data(DataSchema), ({ data }) => ({
+      data,
+    }));
 
     await expect(
       handler({
@@ -146,11 +168,9 @@ describe('test api function', () => {
       ),
     });
 
-    const handler = Api(Data(DataSchema), async ({ data }) => {
-      return {
-        data,
-      };
-    });
+    const handler = Api(Data(DataSchema), ({ data }) => ({
+      data,
+    }));
 
     const result = await handler({
       data: {
@@ -158,8 +178,10 @@ describe('test api function', () => {
       },
     });
 
-    type _Case = Expect<Assert<z.input<typeof DataSchema>, { stars: string }>>;
-    type _Case2 = Expect<
+    true satisfies Expect<
+      Assert<z.input<typeof DataSchema>, { stars: string }>
+    >;
+    true satisfies Expect<
       Assert<z.output<typeof DataSchema>, { stars: { test: number } }>
     >;
 
@@ -179,7 +201,7 @@ describe('test api function', () => {
 
     interface CircularDataSchemaData {
       name: string;
-      children?: CircularDataSchemaData[];
+      children?: CircularDataSchemaData[] | undefined;
     }
 
     const CircularDataSchema: z.ZodType<CircularDataSchemaData> = z.object({
@@ -190,11 +212,9 @@ describe('test api function', () => {
     const getResponse = Api(
       Get('/api'),
       Data(CircularDataSchema),
-      async ({ data }) => {
-        return {
-          data,
-        };
-      },
+      ({ data }) => ({
+        data,
+      }),
     );
 
     const reqData = {
@@ -211,17 +231,15 @@ describe('test api function', () => {
     const response = await getResponse(reqData);
     expect(response.data).toEqual(reqData.data);
 
-    type _Case2 = Expect<Assert<typeof response.data, CircularDataSchemaData>>;
+    true satisfies Expect<Assert<typeof response.data, CircularDataSchemaData>>;
   });
 
   test('should support records', async () => {
     const DataSchema = z.record(z.string(), z.number());
 
-    const handler = Api(Data(DataSchema), async ({ data }) => {
-      return {
-        data,
-      };
-    });
+    const handler = Api(Data(DataSchema), ({ data }) => ({
+      data,
+    }));
 
     const result = await handler({
       data: {
@@ -229,7 +247,7 @@ describe('test api function', () => {
       },
     });
 
-    type _Case2 = Expect<
+    true satisfies Expect<
       Assert<z.infer<typeof DataSchema>, Record<string, number>>
     >;
 
@@ -251,16 +269,14 @@ describe('test api function', () => {
 
     const handler = Api(
       Upload('/api/upload', UploadSchema),
-      async ({ formData }) => {
-        return { formData };
-      },
+      ({ formData }) => ({ formData }),
     );
 
     const result = await handler({
       formData: { size: '42' },
     } as any);
 
-    type Case = Expect<Assert<typeof result.formData, { size: number }>>;
+    true satisfies Expect<Assert<typeof result.formData, { size: number }>>;
 
     expect(result).toEqual({ formData: { size: 42 } });
   });
@@ -275,9 +291,7 @@ describe('test api function', () => {
       HttpCode(expectedStatusCode),
       SetHeaders(expectedHeaders),
       Redirect(expectedUrl),
-      () => {
-        return 'Hello Modern.js';
-      },
+      () => 'Hello Modern.js',
     );
 
     const responseMeta = Reflect.getMetadata(HttpMetadata.Response, handler);

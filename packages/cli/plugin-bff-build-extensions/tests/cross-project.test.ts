@@ -1,4 +1,7 @@
 import path from 'node:path';
+import type { AppTools } from '@modern-js/app-tools';
+import type { CLIPluginAPI } from '@modern-js/plugin';
+import type { UltramodernBffUserConfig } from '@modern-js/server-runtime-extensions/server-config';
 import {
   type CrossProjectBffDescriptor,
   createCrossProjectBffPlugin,
@@ -16,18 +19,27 @@ const descriptor: CrossProjectBffDescriptor = {
   relativeEffectEntry: 'api/effect/index.js',
   requestId: 'producer-request',
   operationContracts: {
-    'GET:/producer/ping': { schemaHash: 'generated', operationVersion: 3 },
+    'GET:/producer/ping': {
+      schemaHash: 'generated',
+      operationVersion: 3,
+      requestId: 'producer-request',
+      method: 'GET',
+      routePath: '/producer/ping',
+      operationId: 'ping',
+      handlerName: 'ping',
+    },
   },
 };
 
 async function run(
-  config: Record<string, any> = {},
-  resolved: Record<string, any> = {},
+  config: { bff?: UltramodernBffUserConfig } = {},
+  resolved: { bff?: UltramodernBffUserConfig } = {},
 ) {
-  let callback: (config: never) => Promise<unknown>;
-  const context: Record<string, unknown> = {
-    appDirectory: path.resolve('consumer'),
-  };
+  let callback: (config: typeof resolved) => Promise<unknown>;
+  const context: Partial<ReturnType<CLIPluginAPI<AppTools>['getAppContext']>> =
+    {
+      appDirectory: path.resolve('consumer'),
+    };
   const plugin = createCrossProjectBffPlugin(descriptor);
   await plugin.setup!({
     getAppContext: () => context,
@@ -38,7 +50,7 @@ async function run(
       callback = fn;
     },
   } as never);
-  await callback!(resolved as never);
+  await callback!(resolved);
   return { context, resolved, plugin };
 }
 
@@ -85,10 +97,10 @@ test('retains user policy overrides and merges generated operation contracts las
       },
     },
   );
-  expect(resolved.bff.requestId).toBe('resolved');
-  expect(resolved.bff.crossProjectPolicy.requireEnvelope).toBe(false);
-  expect(resolved.bff.crossProjectPolicy.requireOperationVersion).toBe(false);
-  expect(resolved.bff.crossProjectPolicy.expectedOperationContracts).toEqual({
+  expect(resolved.bff?.requestId).toBe('resolved');
+  expect(resolved.bff?.crossProjectPolicy?.requireEnvelope).toBe(false);
+  expect(resolved.bff?.crossProjectPolicy?.requireOperationVersion).toBe(false);
+  expect(resolved.bff?.crossProjectPolicy?.expectedOperationContracts).toEqual({
     ...descriptor.operationContracts,
     'POST:/custom': { schemaHash: 'custom' },
   });

@@ -44,13 +44,13 @@ test('every packaged executable template is JavaScript that Node accepts inside 
   const { root, installedPackage } = createInstalledFixture();
   try {
     for (const command of generatedToolingCommands) {
-      if (!command.templatePath) continue;
+      if (command.templatePath === undefined) continue;
       const target = installTemplate(installedPackage, command.templatePath);
       const result = spawnSync(process.execPath, ['--check', target], {
         cwd: root,
         encoding: 'utf8',
       });
-      if (result.error) throw result.error;
+      if (result.error !== undefined) throw result.error;
       assert.equal(result.status, 0, `${command.command}: ${result.stderr}`);
     }
   } finally {
@@ -91,7 +91,7 @@ test('the installed workerd proof reaches its native validation through plain No
       env: { ...process.env, ULTRAMODERN_WORKSPACE_ROOT: root },
       encoding: 'utf8',
     });
-    if (result.error) throw result.error;
+    if (result.error !== undefined) throw result.error;
     const output = `${result.stdout}${result.stderr}`;
     assert.equal(result.status, 1, output);
     assert.match(output, /Invalid topology\/reference-topology\.json/u);
@@ -160,7 +160,7 @@ test('the installed workerd proof reads the declared runtime port environment', 
       },
       encoding: 'utf8',
     });
-    if (result.error) throw result.error;
+    if (result.error !== undefined) throw result.error;
     assert.equal(result.status, 1);
     assert.match(
       `${result.stdout}${result.stderr}`,
@@ -333,7 +333,7 @@ async function createWorkerdEnvelopeFixture(
         },
         encoding: 'utf8',
       });
-      if (result.error) throw result.error;
+      if (result.error !== undefined) throw result.error;
       assert.equal(result.status, 1);
       // Stop at the native worker-name preflight, before any Miniflare VM.
       assert.equal(

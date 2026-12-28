@@ -20,12 +20,17 @@ import {
   initPluginAPI,
 } from '@modern-js/plugin/cli';
 import type { BffRuntimeBuildIdentityProvider } from '@modern-js/plugin-bff-build-extensions';
-import { createServerBase, type ServerEnv } from '@modern-js/server-core';
+import {
+  createServerBase,
+  type Middleware,
+  type ServerEnv,
+} from '@modern-js/server-core';
 import type { Entrypoint } from '@modern-js/types';
 import {
   createRsbuild,
   type ModifyHTMLTagsFn,
   type RsbuildPlugin,
+  type RsbuildPluginAPI,
   type Rspack,
 } from '@rsbuild/core';
 import { afterEach, describe, expect, it, rstest } from '@rstest/core';
@@ -57,6 +62,12 @@ afterEach(() => {
   for (const root of fixtureRoots.splice(0))
     fs.rmSync(root, { recursive: true, force: true });
 });
+
+function required<T>(value: T | undefined): T {
+  if (value === undefined)
+    throw new Error('Missing React metadata fixture value');
+  return value;
+}
 
 function createFixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'um-react-metadata-'));
@@ -170,10 +181,9 @@ async function initializeMetadata(
     config,
     normalizedConfig: config as unknown as AppNormalizedConfig,
   });
-  const api = initPluginAPI({ context, pluginManager: manager });
+  const api = initPluginAPI<AppTools>({ context, pluginManager: manager });
   context.pluginAPI = api;
-  for (const plugin of plugins)
-    await plugin.setup?.(api as CLIPluginAPI<AppTools>);
+  for (const plugin of plugins) await plugin.setup?.(api);
   api.updateAppContext({
     distDirectory: path.join(root, 'dist'),
     internalDirectory: path.join(root, 'internal'),
@@ -228,7 +238,7 @@ async function compileMetadata(
       plugins: [
         {
           name: 'test-native-metadata-completion',
-          setup(rsbuildApi) {
+          setup(rsbuildApi: RsbuildPluginAPI) {
             rsbuildApi.onAfterCreateCompiler(({ compiler: created }) => {
               compiler = created;
             });
@@ -270,11 +280,13 @@ async function compileMetadata(
     result = await rsbuild.build();
     return { htmlPaths, stats: result.stats };
   } finally {
-    if (result) await result.close();
-    else if (compiler)
+    if (result !== undefined) await result.close();
+    else if (compiler !== undefined) {
+      const created = compiler;
       await new Promise<void>((resolve, reject) =>
-        compiler!.close(error => (error ? reject(error) : resolve())),
+        created.close(error => (error == null ? resolve() : reject(error))),
       );
+    }
   }
 }
 
@@ -302,11 +314,12 @@ async function htmlHook(
       plugins: [
         {
           ...plugin,
-          setup(rsbuildApi) {
+          setup(rsbuildApi: RsbuildPluginAPI) {
             return plugin.setup({
               ...rsbuildApi,
               modifyHTMLTags(callback) {
-                hook = callback;
+                hook =
+                  typeof callback === 'function' ? callback : callback.handler;
                 return rsbuildApi.modifyHTMLTags(callback);
               },
             });
@@ -316,7 +329,8 @@ async function htmlHook(
     },
   });
   await rsbuild.initConfigs();
-  if (!hook) throw new Error('React metadata HTML hook was not registered');
+  if (hook === undefined)
+    throw new Error('React metadata HTML hook was not registered');
   return hook;
 }
 
@@ -328,8 +342,13 @@ function htmlContext(
   return { filename, environment: { name, htmlPaths } } as never;
 }
 
-function afterBuildInput(stats?: Rspack.Stats) {
-  return { stats, isFirstCompile: true, isWatch: false, environments: {} };
+function afterBuildInput(stats?: Rspack.Stats | Rspack.MultiStats) {
+  return {
+    ...(stats === undefined ? {} : { stats }),
+    isFirstCompile: true,
+    isWatch: false,
+    environments: {},
+  };
 }
 
 const invalidHtmlOutputs: {
@@ -435,7 +454,7 @@ describe('React metadata in the existing CLI build hooks', () => {
     });
     const resolveBffRuntimeBuildIdentity =
       api.getAppContext().resolveBffRuntimeBuildIdentity;
-    if (!resolveBffRuntimeBuildIdentity)
+    if (resolveBffRuntimeBuildIdentity === undefined)
       throw new Error(
         'React BFF runtime identity provider was not registered.',
       );
@@ -455,7 +474,7 @@ describe('React metadata in the existing CLI build hooks', () => {
     expect(result.entrypoints).toEqual(entries);
     expect(resolveBuildIdentities).toHaveBeenCalledTimes(1);
     expect(onBuildIdentities).toHaveBeenCalledWith(buildIdentities());
-    const [context] = resolveBuildIdentities.mock.calls[0];
+    const [context] = required(resolveBuildIdentities.mock.calls[0]);
     expect(context).toEqual(
       expect.objectContaining({
         appDirectory: root,
@@ -479,7 +498,7 @@ describe('React metadata in the existing CLI build hooks', () => {
     ).toBe(false);
     for (const entryName of ['ssr', 'csr']) {
       const html = fs.readFileSync(
-        path.join(root, 'dist', htmlPaths[entryName]),
+        path.join(root, 'dist', required(htmlPaths[entryName])),
         'utf8',
       );
       expect(html).toContain(JSON.stringify(manifest.entries[entryName]));
@@ -517,7 +536,8 @@ describe('React metadata in the existing CLI build hooks', () => {
         path.join('renderers', 'react', 'build-metadata-server.js'),
       ),
     );
-    if (!metadata) throw new Error('React metadata server plugin is missing.');
+    if (metadata === undefined)
+      throw new Error('React metadata server plugin is missing.');
     const serialized = JSON.parse(JSON.stringify(metadata.options));
     expect(serialized).toEqual({ entries: manifest.entries });
     const server = createServerBase<ServerEnv>({
@@ -544,13 +564,13 @@ describe('React metadata in the existing CLI build hooks', () => {
             serverApi.getServerContext().middlewares.push({
               name: 'test-existing-react-response',
               order: 'post',
-              handler(context) {
+              handler(context: Parameters<Middleware<ServerEnv>>[0]) {
                 context.set('renderRoute', {
                   entryName: 'ssr',
                   urlPath: '/ssr',
-                  entryPath: htmlPaths.ssr,
+                  entryPath: required(htmlPaths['ssr']),
                 });
-                return new Response('existing React response');
+                return Promise.resolve(new Response('existing React response'));
               },
             });
           });
@@ -588,9 +608,10 @@ describe('React metadata in the existing CLI build hooks', () => {
     // `tools.rspack`, which Rsbuild runs after every plugin hook.
     await compileMetadata(api, {
       configuredPlugins: (preset.builderPlugins ?? []) as RsbuildPlugin[],
-      rsbuildConfig: preset.tools?.rspack
-        ? { tools: { rspack: preset.tools.rspack as never } }
-        : {},
+      rsbuildConfig:
+        preset.tools?.rspack !== undefined
+          ? { tools: { rspack: preset.tools.rspack as never } }
+          : {},
     });
     const manifest = JSON.parse(
       fs.readFileSync(
@@ -633,11 +654,13 @@ describe('React metadata in the existing CLI build hooks', () => {
     const result = await analyzeFinalEntries(api, authoredEntries(root));
     await api.getHooks().generateEntryCode.call(result);
     expect(resolveBuildIdentities).toHaveBeenCalledTimes(1);
-    expect(resolveBuildIdentities.mock.calls[0][0].mode).toBe('development');
+    expect(required(resolveBuildIdentities.mock.calls[0])[0].mode).toBe(
+      'development',
+    );
     const { plugins } = await api
       .getHooks()
       ._internalServerPlugins.call({ plugins: [] });
-    expect(plugins[0].options).toEqual({
+    expect(required(plugins[0]).options).toEqual({
       entries: buildIdentities().identities,
     });
     const plugin = await metadataBuilderPlugin(api);
@@ -697,7 +720,11 @@ describe('React metadata in the existing CLI build hooks', () => {
             : change === 'add'
               ? [
                   ...entrypoints,
-                  { ...entrypoints[0], entryName: 'extra', isMainEntry: false },
+                  {
+                    ...required(entrypoints[0]),
+                    entryName: 'extra',
+                    isMainEntry: false,
+                  },
                 ]
               : entrypoints.filter(entry => entry.entryName !== 'csr'),
       }));
@@ -712,7 +739,7 @@ describe('React metadata in the existing CLI build hooks', () => {
       });
       await api.getHooks().generateEntryCode.call(result);
       expect(
-        resolveBuildIdentities.mock.calls[0][0].entrypoints.map(
+        required(resolveBuildIdentities.mock.calls[0])[0].entrypoints.map(
           entry => entry.entryName,
         ),
       ).toEqual(finalNames);
@@ -731,7 +758,7 @@ describe('React metadata in the existing CLI build hooks', () => {
       expect(Object.keys(manifest.entries)).toEqual(finalNames);
       for (const entryName of finalNames) {
         const html = fs.readFileSync(
-          path.join(root, 'dist', htmlPaths[entryName]),
+          path.join(root, 'dist', required(htmlPaths[entryName])),
           'utf8',
         );
         expect(html).toContain(JSON.stringify(manifest.entries[entryName]));
@@ -747,7 +774,7 @@ describe('React metadata in the existing CLI build hooks', () => {
       identities: {
         ...initial.identities,
         ssr: {
-          ...initial.identities.ssr,
+          ...required(initial.identities['ssr']),
           appId: '</script><script>alert(1)</script>  ',
         },
       },
@@ -764,11 +791,9 @@ describe('React metadata in the existing CLI build hooks', () => {
     const { htmlPaths } = await compileMetadata(api, {
       rsbuildConfig: { html: { template, outputStructure: 'nested' } },
     });
-    expect(htmlPaths.ssr).toBe('ssr/index.html');
-    const html = fs.readFileSync(
-      path.join(root, 'dist', htmlPaths.ssr),
-      'utf8',
-    );
+    const ssrPath = required(htmlPaths['ssr']);
+    expect(ssrPath).toBe('ssr/index.html');
+    const html = fs.readFileSync(path.join(root, 'dist', ssrPath), 'utf8');
     const marker = html.match(
       new RegExp(
         `<script(?=[^>]*id="${REACT_RENDERER_IDENTITY_ELEMENT_ID}")(?=[^>]*type="application/json")[^>]*>(.*?)</script>`,
@@ -776,13 +801,15 @@ describe('React metadata in the existing CLI build hooks', () => {
       ),
     );
     expect(marker).not.toBeNull();
-    expect(html.indexOf(marker![0])).toBeGreaterThan(
+    if (marker === null) throw new Error('Missing renderer identity script');
+    expect(html.indexOf(marker[0])).toBeGreaterThan(
       html.indexOf('Custom template</div>'),
     );
-    expect(marker![1]).not.toContain('</script>');
-    expect(marker![1]).not.toContain(' ');
-    expect(marker![1]).not.toContain(' ');
-    expect(JSON.parse(marker![1])).toEqual(identities.identities.ssr);
+    const payload = required(marker[1]);
+    expect(payload).not.toContain('</script>');
+    expect(payload).not.toContain(' ');
+    expect(payload).not.toContain(' ');
+    expect(JSON.parse(payload)).toEqual(identities.identities.ssr);
   });
 
   it.each(invalidHtmlOutputs)(
@@ -846,10 +873,13 @@ describe('React metadata in the existing CLI build hooks', () => {
         );
         if (failure === 'identity') {
           manifest.entries = {
-            ssr: { ...manifest.entries.ssr, buildId: 'conflicting build' },
+            ssr: {
+              ...required(manifest.entries['ssr']),
+              buildId: 'conflicting build',
+            },
           };
           manifest.routerBindings = {
-            ssr: manifest.routerBindings!.ssr,
+            ssr: required(manifest.routerBindings['ssr']),
           };
         }
         if (failure === 'solidRouter' || failure === 'octaneRouter') {
@@ -938,7 +968,9 @@ describe('React metadata in the existing CLI build hooks', () => {
       ._internalServerPlugins.call({ plugins: [] });
 
     expect(plugins).toHaveLength(1);
-    expect(plugins[0].options).toEqual({ entries: resolved.identities });
+    expect(required(plugins[0]).options).toEqual({
+      entries: resolved.identities,
+    });
     expect(resolveBuildIdentities).not.toHaveBeenCalled();
   });
 
@@ -985,10 +1017,12 @@ describe('React metadata in the existing CLI build hooks', () => {
           },
         },
       });
-    expect(environments.client.source?.entry).toEqual({
+    const client = required(environments['client']);
+    const server = required(environments['server']);
+    expect(client.source?.entry).toEqual({
       ssr: '/authored/ssr.tsx',
     });
-    expect(environments.client.performance?.buildCache).toEqual({
+    expect(client.performance?.buildCache).toEqual({
       cacheDirectory: '/existing/cache',
       cacheDigest: [
         'existing',
@@ -996,8 +1030,8 @@ describe('React metadata in the existing CLI build hooks', () => {
         rendererProfileKey(resolveRendererProfile('react')),
       ],
     });
-    expect(environments.server.performance?.buildCache).toBe(false);
-    expect(environments.server.output?.target).toBe('node');
+    expect(server.performance?.buildCache).toBe(false);
+    expect(server.output?.target).toBe('node');
   });
 
   it.each(['build', 'dev'] as const)(
@@ -1052,7 +1086,7 @@ describe('React metadata in the existing CLI build hooks', () => {
         .modifyBuilderEnvironments.call({
           environments: { client: {} },
         });
-      expect(environments.client.performance?.buildCache).toEqual({
+      expect(required(environments['client']).performance?.buildCache).toEqual({
         cacheDigest: [
           'react',
           rendererProfileKey(resolveRendererProfile('react')),

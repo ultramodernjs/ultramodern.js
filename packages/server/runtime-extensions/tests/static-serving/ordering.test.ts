@@ -50,16 +50,16 @@ it.each(['federation', 'public', 'generated'] as const)(
   async winner => {
     const root = await fixture();
     await writeFile(path.join(root, 'public/shared.txt'), 'generated');
-    const routes =
+    const routes: ServerRoute[] =
       winner === 'generated'
         ? []
-        : ([
+        : [
             {
               urlPath: '/shared.txt',
               entryPath: 'public/route.txt',
               isSSR: false,
             },
-          ] as ServerRoute[]);
+          ];
     if (winner !== 'generated') {
       await writeFile(path.join(root, 'public/route.txt'), 'public');
     }
@@ -89,7 +89,7 @@ it('does not serve generated or public fallback for a native static-pattern miss
       entryPath: 'public/fallback.txt',
       isSSR: false,
     },
-  ] as ServerRoute[]);
+  ]);
   expect((await server.request('/static/missing.txt')).status).toBe(404);
 });
 

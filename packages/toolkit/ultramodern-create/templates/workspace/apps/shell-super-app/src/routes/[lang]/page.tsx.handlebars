@@ -1,14 +1,14 @@
 import { Link, useModernI18n } from '@modern-js/plugin-i18n/runtime';
 import ShellFrame from '../shell-frame';
 import { UltramodernRouteHead } from '../ultramodern-route-head';
-import { VerticalShowcase } from '../vertical-components';
+import { Header, StatusBadge, VerticalShowcase } from '../vertical-components';
 import { ultramodernUiMarker } from '../../ultramodern-build';
 
 export default function ShellHome() {
   const { t } = useModernI18n();
 
   return (
-    <ShellFrame>
+    <ShellFrame header={<Header />} statusBadge={<StatusBadge />}>
       <UltramodernRouteHead />
       <section className="{{heroClassName}}">
         <div className="{{heroContentClassName}}">

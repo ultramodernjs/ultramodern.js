@@ -12,8 +12,8 @@ const rootRoute = createRootRoute({ component: Outlet });
 const catalogRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/$lang/catalog',
-  validateSearch: (search: Record<string, unknown>) => ({
-    q: typeof search.q === 'string' ? search.q : '',
+  validateSearch: ({ q }: Record<string, unknown>) => ({
+    q: typeof q === 'string' ? q : '',
   }),
   component: Catalog,
 });

@@ -13,11 +13,12 @@ function makeTempDir(prefix: string) {
 }
 
 async function withTempDirs<T>(
-  prefixes: string[],
-  run: (directories: string[]) => Promise<T> | T,
+  [appPrefix, ...otherPrefixes]: [string, ...string[]],
+  run: (directories: [string, ...string[]]) => Promise<T> | T,
 ): Promise<T> {
-  const directories = prefixes.map(makeTempDir);
+  const directories: [string, ...string[]] = [makeTempDir(appPrefix)];
   try {
+    for (const prefix of otherPrefixes) directories.push(makeTempDir(prefix));
     return await run(directories);
   } finally {
     for (const directory of directories) {
@@ -31,6 +32,8 @@ describe('bundleBuiltEffectEntryForNode', () => {
     await withTempDirs(
       ['modern-built-entry-app-', 'modern-built-entry-outside-'],
       async ([appDirectory, outsideDirectory]) => {
+        if (outsideDirectory === undefined)
+          throw new Error('Missing outside fixture directory');
         const outsideEntry = path.join(outsideDirectory, 'entry.ts');
         fs.writeFileSync(outsideEntry, 'export default {};');
 

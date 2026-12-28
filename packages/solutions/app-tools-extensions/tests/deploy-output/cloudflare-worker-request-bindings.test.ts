@@ -109,7 +109,7 @@ function request(token: string, form: Form, signal?: AbortSignal) {
       ...(form === 'flight' ? { 'x-rsc-tree': '1' } : {}),
     },
     body: `body:${token}`,
-    signal,
+    ...(signal === undefined ? {} : { signal }),
   });
 }
 
@@ -150,24 +150,26 @@ function moduleFor(
 it.each(forms)(
   'isolates overlapping %s requests and retains native bindings across awaits',
   async form => {
-    const fixtures = ['first', 'second'].map(token => ({
+    const createFixture = (token: string) => ({
       token,
       env: bindings(token),
       ...executionContext(),
       request: request(token, form),
       entered: Promise.withResolvers<void>(),
       release: Promise.withResolvers<void>(),
-    }));
+    });
+    const fixtures = [createFixture('first'), createFixture('second')] as const;
     const received: WorkerOptions[] = [];
     const worker = emittedWorker(
       moduleFor(form, async (receivedRequest, options, env, context) => {
         const fixture = fixtures.find(item => item.request === receivedRequest);
-        if (!fixture) throw new Error('Worker replaced the native Request');
+        if (fixture === undefined)
+          throw new Error('Worker replaced the native Request');
         expect(env).toBe(fixture.env);
         expect(context).toBe(fixture.context);
         expect(receivedRequest.signal).toBe(fixture.request.signal);
         expect(receivedRequest.bodyUsed).toBe(false);
-        if (options) {
+        if (options !== undefined) {
           expect(isCloudflareWorkerRequestHandlerOptions(options)).toBe(true);
           received.push(options);
           expect(options.platform.kind).toBe('worker');
@@ -175,10 +177,10 @@ it.each(forms)(
           expect(options.config).toEqual({});
           expect(options.resource.entryName).toBe('main');
           const { routeManifest, loadableStats } = options.resource;
-          expect(routeManifest.token).toBe('embedded');
-          expect(loadableStats.token).toBe('embedded');
-          routeManifest.token = fixture.token;
-          loadableStats.token = fixture.token;
+          expect(routeManifest['token']).toBe('embedded');
+          expect(loadableStats['token']).toBe('embedded');
+          routeManifest['token'] = fixture.token;
+          loadableStats['token'] = fixture.token;
           if (form === 'flight')
             expect(options.resource).not.toHaveProperty('htmlTemplate');
           else expect(options.resource.htmlTemplate).toContain('embedded');
@@ -188,7 +190,7 @@ it.each(forms)(
         await fixture.release.promise;
         expect(env).toBe(fixture.env);
         expect(context).toBe(fixture.context);
-        if (options) {
+        if (options !== undefined) {
           expect(options.platform.bindings).toBe(fixture.env);
           expect(options.executionContext).toBe(fixture.context);
           expect(options.loaderContext.get('private-request')).toBe(
@@ -210,16 +212,18 @@ it.each(forms)(
         });
       }),
     );
-    const pending = fixtures.map(fixture =>
-      worker.fetch(fixture.request, fixture.env, fixture.context),
-    );
+    const send = (fixture: (typeof fixtures)[number]) =>
+      worker.fetch(fixture.request, fixture.env, fixture.context);
+    const pending = [send(fixtures[0]), send(fixtures[1])] as const;
     await Promise.all(fixtures.map(fixture => fixture.entered.promise));
     fixtures[1].release.resolve();
     const second = await pending[1];
     fixtures[0].release.resolve();
     const first = await pending[0];
-    for (const [index, response] of [first, second].entries()) {
-      const fixture = fixtures[index];
+    for (const [fixture, response] of [
+      [fixtures[0], first],
+      [fixtures[1], second],
+    ] as const) {
       expect(response.status).toBe(202);
       expect(response.headers.get('x-private-response')).toBe(fixture.token);
       expect(response.headers.getSetCookie()).toEqual([
@@ -233,6 +237,8 @@ it.each(forms)(
       expect(fixture.passThroughCalls()).toBe(1);
     }
     if (form !== 'fetch-export') {
+      if (received[0] === undefined || received[1] === undefined)
+        throw new Error('Expected both worker options');
       expect(received[0]).not.toBe(received[1]);
       expect(received[0].platform).not.toBe(received[1].platform);
       expect(received[0].loaderContext).not.toBe(received[1].loaderContext);
@@ -282,7 +288,7 @@ it.each(forms)(
     expect(response.status).toBe(202);
     expect(response.statusText).toBe('Native pending response');
     const reader = response.body?.getReader();
-    if (!reader) throw new Error('Native response body is absent');
+    if (reader === undefined) throw new Error('Native response body is absent');
     expect(new TextDecoder().decode((await reader.read()).value)).toBe(
       'native shell',
     );
@@ -337,7 +343,8 @@ it.each(['request-handler', 'flight'] as const)(
         expect(options?.platform.kind).toBe('worker');
         expect(options?.platform).toHaveProperty('bindings', undefined);
         expect(options).toHaveProperty('executionContext', undefined);
-        if (!options) throw new Error('Manifest options are absent');
+        if (options === undefined)
+          throw new Error('Manifest options are absent');
         expect(isCloudflareWorkerRequestHandlerOptions(options)).toBe(true);
         return new Response('direct invocation');
       }),
@@ -350,7 +357,7 @@ it.each(['request-handler', 'flight'] as const)(
 it('rejects missing or malformed worker additions when narrowing native options', async () => {
   const worker = emittedWorker(
     moduleFor('request-handler', async (_request, options) => {
-      if (!options) throw new Error('Manifest options are absent');
+      if (options === undefined) throw new Error('Manifest options are absent');
       const { platform: _platform, ...missingPlatform } = options;
       const { executionContext: _context, ...missingContext } = options;
       expect(isCloudflareWorkerRequestHandlerOptions(missingPlatform)).toBe(

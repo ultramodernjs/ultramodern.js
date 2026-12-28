@@ -10,6 +10,7 @@ import {
   presetUltramodernWorkspace,
   ultramodernAppTools,
 } from '@modern-js/ultramodern-app-tools';
+import { rstest } from '@rstest/core';
 
 const fixture = () => {
   const root = fs.realpathSync(
@@ -45,11 +46,13 @@ const fixture = () => {
       },
     },
   });
+  const admin = makeApp('admin', 'shell');
+  const catalog = makeApp('catalog');
   const topology = {
     schemaVersion: 1,
     shell: makeApp('shell', 'shell'),
-    shells: [makeApp('admin', 'shell')],
-    verticals: [makeApp('catalog')],
+    shells: [admin],
+    verticals: [catalog],
   };
   const overlay = {
     schemaVersion: 1,
@@ -77,6 +80,8 @@ const fixture = () => {
   save();
   return {
     root,
+    admin,
+    catalog,
     topology,
     overlay,
     save,
@@ -114,10 +119,11 @@ describe('native workspace build policy', () => {
       expect(shell.dev?.assetPrefix).toBe('/');
       expect(remote.output?.assetPrefix).toBe('http://localhost:4030/');
       expect(remote.dev?.assetPrefix).toBe('http://localhost:4030/');
-      expect(remote.source?.globalVars?.ULTRAMODERN_SITE_URL).toBe(
+      expect(remote.source?.globalVars).toHaveProperty(
+        'ULTRAMODERN_SITE_URL',
         'https://site.example',
       );
-      expect(remote.server?.port).toBe(4030);
+      expect(remote.server?.['port']).toBe(4030);
       expect(shell.tools?.autoprefixer).toBeUndefined();
       expect(remote.tools?.autoprefixer).toBeUndefined();
       expect(remote.dev?.server?.cors).toEqual({
@@ -181,7 +187,8 @@ describe('native workspace build policy', () => {
       expect(inferred.output?.assetPrefix).toBe(
         'https://acme-catalog.acme.workers.dev/',
       );
-      expect(inferred.source?.globalVars?.ULTRAMODERN_SITE_URL).toBe(
+      expect(inferred.source?.globalVars).toHaveProperty(
+        'ULTRAMODERN_SITE_URL',
         'https://acme-catalog.acme.workers.dev',
       );
       const configured = createPresetUltramodernWorkspaceConfig({
@@ -195,7 +202,8 @@ describe('native workspace build policy', () => {
         },
       });
       expect(configured.output?.assetPrefix).toBe('https://assets.example/');
-      expect(configured.source?.globalVars?.ULTRAMODERN_SITE_URL).toBe(
+      expect(configured.source?.globalVars).toHaveProperty(
+        'ULTRAMODERN_SITE_URL',
         'https://shell.example',
       );
     } finally {
@@ -206,7 +214,7 @@ describe('native workspace build policy', () => {
   it('preserves exposed Octane discovery URLs and rejects missing production origins', () => {
     const workspace = fixture();
     try {
-      Object.assign(workspace.topology.verticals[0], {
+      Object.assign(workspace.catalog, {
         renderer: 'octane',
         domain: 'catalog',
       });
@@ -249,7 +257,7 @@ describe('native workspace build policy', () => {
         'https://acme-catalog.preview.workers.dev/',
       );
       // The pre-existing React policy still permits automatic Worker public paths.
-      Object.assign(workspace.topology.verticals[0], { renderer: 'react' });
+      Object.assign(workspace.catalog, { renderer: 'react' });
       workspace.save();
       const react = createPresetUltramodernWorkspaceConfig({
         ...workspace.options('catalog'),
@@ -265,7 +273,7 @@ describe('native workspace build policy', () => {
   it('resolves explicit Octane asset prefixes before requiring a discovery origin', () => {
     const workspace = fixture();
     try {
-      Object.assign(workspace.topology.verticals[0], { renderer: 'octane' });
+      Object.assign(workspace.catalog, { renderer: 'octane' });
       workspace.save();
       const options = {
         ...workspace.options('catalog'),
@@ -296,7 +304,7 @@ describe('native workspace build policy', () => {
   it('reads topology updates for each app without rewriting its config or broadening shell references', () => {
     const workspace = fixture();
     try {
-      workspace.topology.shells[0].verticalRefs = [];
+      workspace.admin.verticalRefs = [];
       workspace.save();
       const options = {
         ...workspace.options(),
@@ -330,14 +338,12 @@ describe('native workspace build policy', () => {
           deployTarget: 'cloudflare',
         }).deploy?.worker?.services,
       ).toBeUndefined();
-      workspace.topology.verticals[0].moduleFederation.exposes.push(
-        './CartSummary',
-      );
+      workspace.catalog.moduleFederation.exposes.push('./CartSummary');
       workspace.save();
       expect(
         createPresetUltramodernWorkspaceConfig(
           options,
-        ).deploy?.worker?.services?.[0].fragments?.map(
+        ).deploy?.worker?.services?.[0]?.fragments?.map(
           fragment => fragment.expose,
         ),
       ).toEqual(['./CartSummary', './ProductCard']);
@@ -349,7 +355,7 @@ describe('native workspace build policy', () => {
   it('uses canonical derived port variables and reads authored federation exposes with the shared parser', () => {
     const workspace = fixture();
     try {
-      delete (workspace.topology.verticals[0] as { portEnv?: string }).portEnv;
+      delete (workspace.catalog as { portEnv?: string }).portEnv;
       workspace.save();
       fs.writeFileSync(
         path.join(
@@ -371,7 +377,7 @@ export default createModuleFederationConfig({ exposes: { './AuthoredWidget': './
           'http://localhost:4033',
         ],
       });
-      expect(config.deploy?.worker?.services?.[0].fragments).toEqual([
+      expect(config.deploy?.worker?.services?.[0]?.fragments).toEqual([
         {
           boundaryId: 'verticalCatalog',
           expose: './AuthoredWidget',
@@ -407,7 +413,7 @@ export default createModuleFederationConfig({ exposes: ${exposes} });`,
           deployTarget: 'cloudflare',
         });
         expect(
-          config.deploy?.worker?.services?.[0].fragments?.map(
+          config.deploy?.worker?.services?.[0]?.fragments?.map(
             fragment => fragment.expose,
           ),
         ).toEqual(['./AuthoredWidget']);
@@ -446,7 +452,7 @@ export default createModuleFederationConfig({ exposes: ${exposes} });`,
         precompress: false,
         distPath: { root: 'dist' },
       });
-      expect(composed.server?.port).toBe(5099);
+      expect(composed.server?.['port']).toBe(5099);
       expect(composed.html?.title).toBe('Consumer title');
       expect(composed.source?.globalVars).toMatchObject({
         CONSUMER_SETTING: true,
@@ -492,27 +498,26 @@ export default createModuleFederationConfig({ exposes: ${exposes} });`,
 
   it('keeps an explicit empty build environment independent of process deployment variables', () => {
     const workspace = fixture();
-    const previous = process.env.MODERNJS_DEPLOY;
+    const previous = process.env['MODERNJS_DEPLOY'];
     try {
-      process.env.MODERNJS_DEPLOY = 'cloudflare';
+      process.env['MODERNJS_DEPLOY'] = 'cloudflare';
       const { deployTarget: _target, ...options } = workspace.options();
       const config = createPresetUltramodernWorkspaceConfig(options);
       expect(config.output?.distPath?.root).toBe('dist');
       expect(config.deploy?.worker).toBeUndefined();
     } finally {
-      if (previous === undefined) delete process.env.MODERNJS_DEPLOY;
-      else process.env.MODERNJS_DEPLOY = previous;
+      if (previous === undefined) delete process.env['MODERNJS_DEPLOY'];
+      else process.env['MODERNJS_DEPLOY'] = previous;
       workspace.cleanup();
     }
   });
 
   it('loads async native federation config with env and command while preserving authored worker settings', async () => {
     const workspace = fixture();
-    const previousEnvironment = process.env.NODE_ENV;
-    const previousArguments = process.env.MODERN_ARGV;
+    const previousArguments = process.env['MODERN_ARGV'];
     try {
-      process.env.NODE_ENV = 'production';
-      process.env.MODERN_ARGV = 'node modern build';
+      rstest.stubEnv('NODE_ENV', 'production');
+      process.env['MODERN_ARGV'] = 'node modern build';
       fs.writeFileSync(
         path.join(workspace.root, 'verticals/catalog/mf-base.ts'),
         `export default { name: 'verticalCatalog' };`,
@@ -584,10 +589,9 @@ export default async ({ env, command }) => {
         ],
       });
     } finally {
-      if (previousEnvironment === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = previousEnvironment;
-      if (previousArguments === undefined) delete process.env.MODERN_ARGV;
-      else process.env.MODERN_ARGV = previousArguments;
+      rstest.unstubAllEnvs();
+      if (previousArguments === undefined) delete process.env['MODERN_ARGV'];
+      else process.env['MODERN_ARGV'] = previousArguments;
       workspace.cleanup();
     }
   });
@@ -595,16 +599,16 @@ export default async ({ env, command }) => {
   it('retains consumer config-hook service bindings before static defaults when a remote config loads dynamically', async () => {
     const workspace = fixture();
     try {
+      const { api: _api, ...staticApp } = workspace.catalog;
       workspace.topology.verticals.push({
-        ...workspace.topology.verticals[0],
+        ...staticApp,
         id: 'static',
         path: 'verticals/static',
         package: '@acme/static',
         portEnv: 'STATIC_PORT',
         moduleFederation: { name: 'verticalStatic', exposes: ['./StaticCard'] },
-        api: undefined,
         cloudflare: {
-          ...workspace.topology.verticals[0].cloudflare,
+          ...workspace.catalog.cloudflare,
           workerName: 'acme-static',
         },
       });
@@ -664,7 +668,7 @@ export default { exposes };`,
         'AUTHORED',
       ]);
       expect(
-        resolved.config.deploy.worker?.services?.[0].fragments?.[0].expose,
+        resolved.config.deploy.worker?.services?.[0]?.fragments?.[0]?.expose,
       ).toBe('./DynamicCard');
     } finally {
       workspace.cleanup();
@@ -701,8 +705,8 @@ export default { exposes };`,
 
   it('keeps Zephyr optional, requires fail-build deploy policy, and resolves only the app uploader', async () => {
     const workspace = fixture();
-    const previousToken = process.env.ZE_CI_TOKEN;
-    const previousFailBuild = process.env.ZE_FAIL_BUILD;
+    const previousToken = process.env['ZE_CI_TOKEN'];
+    const previousFailBuild = process.env['ZE_FAIL_BUILD'];
     try {
       const registrations: unknown[] = [];
       const setup = async (environment: Record<string, string>) => {
@@ -737,18 +741,18 @@ export default { exposes };`,
   return config => ({ ...config, uploaded: true, token, failBuild });
 };`,
       );
-      process.env.ZE_CI_TOKEN = 'other-fixture-token';
-      process.env.ZE_FAIL_BUILD = 'true';
+      process.env['ZE_CI_TOKEN'] = 'other-fixture-token';
+      process.env['ZE_FAIL_BUILD'] = 'true';
       await expect(
         setup({ ZE_CI_TOKEN: 'fixture-token', ZE_FAIL_BUILD: 'true' }),
       ).rejects.toThrow('must match');
-      process.env.ZE_CI_TOKEN = 'fixture-token';
-      process.env.ZE_FAIL_BUILD = 'false';
+      process.env['ZE_CI_TOKEN'] = 'fixture-token';
+      process.env['ZE_FAIL_BUILD'] = 'false';
       await expect(
         setup({ ZE_CI_TOKEN: 'fixture-token', ZE_FAIL_BUILD: 'true' }),
       ).rejects.toThrow('must match');
       expect(registrations).toEqual([]);
-      process.env.ZE_FAIL_BUILD = 'true';
+      process.env['ZE_FAIL_BUILD'] = 'true';
       await setup({ ZE_CI_TOKEN: 'fixture-token', ZE_FAIL_BUILD: 'true' });
       expect(registrations).toHaveLength(1);
       expect((registrations[0] as Function)({ original: true })).toEqual({
@@ -757,13 +761,13 @@ export default { exposes };`,
         token: 'fixture-token',
         failBuild: 'true',
       });
-      expect(process.env.ZE_CI_TOKEN).toBe('fixture-token');
-      expect(process.env.ZE_FAIL_BUILD).toBe('true');
+      expect(process.env['ZE_CI_TOKEN']).toBe('fixture-token');
+      expect(process.env['ZE_FAIL_BUILD']).toBe('true');
     } finally {
-      if (previousToken === undefined) delete process.env.ZE_CI_TOKEN;
-      else process.env.ZE_CI_TOKEN = previousToken;
-      if (previousFailBuild === undefined) delete process.env.ZE_FAIL_BUILD;
-      else process.env.ZE_FAIL_BUILD = previousFailBuild;
+      if (previousToken === undefined) delete process.env['ZE_CI_TOKEN'];
+      else process.env['ZE_CI_TOKEN'] = previousToken;
+      if (previousFailBuild === undefined) delete process.env['ZE_FAIL_BUILD'];
+      else process.env['ZE_FAIL_BUILD'] = previousFailBuild;
       workspace.cleanup();
     }
   });
@@ -773,11 +777,8 @@ export default { exposes };`,
     try {
       // Generated headless topology: renderer `none` and no browser Module
       // Federation identity.
-      const headless = workspace.topology.verticals[0] as Record<
-        string,
-        unknown
-      >;
-      delete headless.moduleFederation;
+      const headless = workspace.catalog as Record<string, unknown>;
+      delete headless['moduleFederation'];
       Object.assign(headless, { surfaceProfile: 'api-only', renderer: 'none' });
       workspace.save();
       const config = createPresetUltramodernWorkspaceConfig(

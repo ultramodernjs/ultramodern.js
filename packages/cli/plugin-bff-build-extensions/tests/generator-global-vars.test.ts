@@ -102,7 +102,7 @@ async function createRuntimeIdentityFixture(
     server: { tsconfigPath },
     source: { globalVars },
   };
-  const hooks = bffPlugin().registryHooks!;
+  const hooks = bffPlugin().registryHooks;
   const api = {
     getAppContext: () => ({ ...appContext }),
     getHooks: () => hooks,
@@ -491,7 +491,7 @@ describe('BFF compiler global variables', () => {
     };
 
     try {
-      const hooks = bffPlugin().registryHooks!;
+      const hooks = bffPlugin().registryHooks;
       const compilationApi = {
         ...api,
         getHooks: () => hooks,
@@ -595,7 +595,7 @@ describe('BFF compiler global variables', () => {
     };
 
     try {
-      const hooks = bffPlugin().registryHooks!;
+      const hooks = bffPlugin().registryHooks;
       const compilationApi = {
         ...api,
         getHooks: () => hooks,
@@ -687,7 +687,10 @@ type LifecycleMode = {
 async function createLifecycleApp(mode: LifecycleMode) {
   const appDirectory = await fs.realpath(
     await fs.mkdtemp(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'bff-one-writer-'),
+      path.join(
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+        'bff-one-writer-',
+      ),
     ),
   );
   if (mode.api !== false)
@@ -719,7 +722,7 @@ async function createLifecycleApp(mode: LifecycleMode) {
     tools: {},
     bff: { runtimeFramework: mode.runtimeFramework },
   };
-  const hooks = bffPlugin().registryHooks!;
+  const hooks = bffPlugin().registryHooks;
   const afterBuild: (() => Promise<void>)[] = [];
   const api = new Proxy(
     {},

@@ -44,7 +44,6 @@ function normalizedConfig(config: AppUserConfig): AppNormalizedConfig {
     html: {},
     tools: {},
     security: {},
-    testing: {},
     builderPlugins: [],
     performance: {},
     environments: {},
@@ -202,7 +201,8 @@ function rules(config: Rspack.Configuration) {
 
 async function inspectNativeRsc(workerIntegration: boolean) {
   const options = resolveReactWorkerRscOptions(true);
-  if (!options) throw new Error('Enabled RSC did not resolve its environments');
+  if (options === undefined)
+    throw new Error('Enabled RSC did not resolve its environments');
   const nativePlugins = await getRscPlugins(
     true,
     path.join(__dirname, 'internal'),
@@ -251,7 +251,7 @@ describe('actual native RSC configuration without compilation', () => {
     expect(
       normalized.environments[SERVICE_WORKER_ENVIRONMENT_NAME]?.output,
     ).toMatchObject({ target: 'web', module: true });
-    expect(normalized.environments.client?.output).toMatchObject({
+    expect(normalized.environments['client']?.output).toMatchObject({
       target: 'web',
       module: false,
     });
@@ -259,7 +259,7 @@ describe('actual native RSC configuration without compilation', () => {
       config => config.name === SERVICE_WORKER_ENVIRONMENT_NAME,
     );
     const client = configs.find(config => config.name === 'client');
-    if (!worker || !client)
+    if (worker === undefined || client === undefined)
       throw new Error('Native RSC environments are missing');
     expect(worker.target).not.toContain('node');
     expect(worker.output).toMatchObject({ module: true });
@@ -308,7 +308,10 @@ describe('actual native RSC configuration without compilation', () => {
 it('compiles and runs Flight and HTML SSR with their own React exports in one worker', async () => {
   const appDirectory = fs.realpathSync(
     fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'worker-rsc-react-'),
+      path.join(
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+        'worker-rsc-react-',
+      ),
     ),
   );
   let closeBuild: (() => Promise<void>) | undefined;
@@ -318,23 +321,20 @@ it('compiles and runs Flight and HTML SSR with their own React exports in one wo
       path.resolve(__dirname, '../../../../runtime/render'),
     );
     const renderRequire = createRequire(path.join(renderOwner, 'package.json'));
-    const owners: Record<string, string> = { '@modern-js/render': renderOwner };
+    const packageRoot = (name: string) =>
+      path.dirname(renderRequire.resolve(`${name}/package.json`));
+    const owners = {
+      react: packageRoot('react'),
+      'react-dom': packageRoot('react-dom'),
+      'react-server-dom-rspack': packageRoot('react-server-dom-rspack'),
+      '@modern-js/render': renderOwner,
+    };
     const dependencies: Record<string, string> = {};
-    for (const name of [
-      'react',
-      'react-dom',
-      'react-server-dom-rspack',
-      '@modern-js/render',
-    ]) {
-      const owner =
-        name === '@modern-js/render'
-          ? renderOwner
-          : path.dirname(renderRequire.resolve(`${name}/package.json`));
+    for (const [name, owner] of Object.entries(owners)) {
       const manifest = JSON.parse(
         fs.readFileSync(path.join(owner, 'package.json'), 'utf8'),
       );
       expect(manifest.name).toBe(name);
-      owners[name] = owner;
       dependencies[name] = manifest.version;
       const dependency = path.join(appDirectory, 'node_modules', name);
       fs.mkdirSync(path.dirname(dependency), { recursive: true });
@@ -436,7 +436,8 @@ it('compiles and runs Flight and HTML SSR with their own React exports in one wo
     `,
     );
     const options = resolveReactWorkerRscOptions(true);
-    if (!options) throw new Error('Enabled RSC has no environments');
+    if (options === undefined)
+      throw new Error('Enabled RSC has no environments');
     // A real compiler must load the owning builder's emitted Node loaders.
     // Source configuration tests above do not activate those loader files.
     const builderRequire = createRequire(
@@ -506,14 +507,14 @@ it('compiles and runs Flight and HTML SSR with their own React exports in one wo
     });
     const result = await rsbuild.build();
     closeBuild = result.close;
-    if (!result.stats)
+    if (result.stats === undefined)
       throw new Error('Native RSC build produced no compilation stats');
     const stats = 'stats' in result.stats ? result.stats.stats : [result.stats];
     const worker = stats.find(
       stat => stat.compilation.name === SERVICE_WORKER_ENVIRONMENT_NAME,
     );
     const client = stats.find(stat => stat.compilation.name === 'client');
-    if (!worker || !client)
+    if (worker === undefined || client === undefined)
       throw new Error('Native RSC compiled environments are missing');
     // Use the generator's declared simulator, as the packed worker proof does.
     const generatorRequire = createRequire(
@@ -616,7 +617,7 @@ it('compiles and runs Flight and HTML SSR with their own React exports in one wo
     const modules = (stat: Rspack.Stats) => {
       const visited = new Set<Rspack.Module>();
       const pending = [...stat.compilation.modules];
-      while (pending.length) {
+      while (pending.length > 0) {
         const module = pending.pop()!;
         if (visited.has(module)) continue;
         visited.add(module);
@@ -650,7 +651,7 @@ it('compiles and runs Flight and HTML SSR with their own React exports in one wo
       ],
       ['react', 'index.js', rspack.experiments.rsc.Layers.ssr],
       ['react-dom', 'server.edge.js', rspack.experiments.rsc.Layers.ssr],
-    ]) {
+    ] as const) {
       const resource = path.join(owners[packageName], file);
       if (!includes(worker, resource, layer)) {
         const actual = modules(worker)
@@ -682,10 +683,10 @@ it('compiles and runs Flight and HTML SSR with their own React exports in one wo
     ).toBe(false);
   } finally {
     try {
-      if (closeBuild) await closeBuild();
-      else if (compiler) {
+      if (closeBuild !== undefined) await closeBuild();
+      else if (compiler !== undefined) {
         await new Promise<void>((resolve, reject) => {
-          compiler!.close(error => (error ? reject(error) : resolve()));
+          compiler!.close(error => (error == null ? resolve() : reject(error)));
         });
       }
     } finally {

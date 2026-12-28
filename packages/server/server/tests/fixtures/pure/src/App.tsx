@@ -1,3 +1,5 @@
+/// <reference types='@modern-js/app-tools/types' />
+
 import './App.css';
 
 const App = () => (

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -9,7 +10,22 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { PNPM_VERSION } from '../../src/ultramodern-workspace/versions.ts';
 
+/** @typedef {'dependencies' | 'optionalDependencies' | 'peerDependencies'} DependencyGroup */
+/** @typedef {{name: string, version: string} & Partial<Record<DependencyGroup, Record<string, string>>>} FixtureManifest */
+
+/** @param {unknown} error */
+function installOutput(error) {
+  assert(error instanceof Error && 'stdout' in error && 'stderr' in error);
+  return String(error.stdout) + String(error.stderr);
+}
+
 // Tiny local archives prove pnpm resolution mechanics, NOT artifact authentication.
+/**
+ * @param {string} selector
+ * @param {string} [source]
+ * @param {string} [requestMode]
+ * @param {Record<string, {peerDependencies: Record<string, string>}>} [hostPolicy]
+ */
 export async function proveSupportInstallerMechanism(
   selector,
   source = 'url',
@@ -41,8 +57,15 @@ export async function proveSupportInstallerMechanism(
         peerDependencies: { [name]: version },
       },
     });
+  /** @type {Map<string, Buffer>} */
   const archives = new Map();
+  /** @type {string} */
   let base;
+  /**
+   * @param {string} id
+   * @param {FixtureManifest} manifest
+   * @param {string} marker
+   */
   const pack = (id, manifest, marker) => {
     const directory = path.join(root, 'archives', id);
     fs.mkdirSync(path.join(directory, 'package'), { recursive: true });
@@ -69,21 +92,32 @@ export async function proveSupportInstallerMechanism(
       },
     };
   };
+  /** @type {Map<string, {name: string, 'dist-tags': {latest: string}, versions: Record<string, ReturnType<typeof pack>>, time: Record<string, string>}>} */
   const metadata = new Map();
   const server = http.createServer((request, response) => {
+    if (request.url === undefined) {
+      response.writeHead(400).end();
+      return;
+    }
     const pathname = new URL(request.url, base).pathname;
     const bytes = archives.get(pathname);
-    if (bytes) return response.end(bytes);
+    if (bytes !== undefined) {
+      response.end(bytes);
+      return;
+    }
     const entry = metadata.get(decodeURIComponent(pathname.slice(1)));
-    if (entry) {
+    if (entry !== undefined) {
       response.setHeader('content-type', 'application/json');
-      return response.end(JSON.stringify(entry));
+      response.end(JSON.stringify(entry));
+      return;
     }
     response.writeHead(404).end();
   });
   try {
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    base = `http://127.0.0.1:${server.address().port}`;
+    await once(server.listen(0, '127.0.0.1'), 'listening');
+    const address = server.address();
+    assert(address !== null && typeof address !== 'string');
+    base = `http://127.0.0.1:${address.port}`;
     const versions = Object.fromEntries(
       [version, '1.0.8', '2.0.0'].map(value => [
         value,
@@ -108,6 +142,7 @@ export async function proveSupportInstallerMechanism(
       'correction',
     );
     const correction = correctionArchive.dist.tarball;
+    /** @type {Array<[string, DependencyGroup, string]>} */
     const owners = [
       [exactOwner, 'dependencies', version],
       ['optional-owner', 'optionalDependencies', version],
@@ -117,6 +152,7 @@ export async function proveSupportInstallerMechanism(
       ['peer-owner', 'peerDependencies', version],
       ['range-peer-owner', 'peerDependencies', '^1.0.0'],
     ];
+    /** @type {Record<string, string>} */
     const dependencies = { [name]: correction };
     for (const [owner, group, request] of owners)
       dependencies[owner] = pack(
@@ -215,7 +251,11 @@ export async function proveSupportInstallerMechanism(
           },
         );
       } catch (error) {
-        error.mechanism = { selector, source, requestMode, corrected };
+        if (error instanceof Error) {
+          Object.assign(error, {
+            mechanism: { selector, source, requestMode, corrected },
+          });
+        }
         throw error;
       }
       const require = createRequire(path.join(directory, 'package.json'));
@@ -235,6 +275,7 @@ export async function proveSupportInstallerMechanism(
           owner === 'optional-owner' ||
           (corrected && owner === 'range-owner')
         ) {
+          /** @type {boolean} */
           const usesCorrection =
             corrected &&
             !(requestMode === 'peer-host' && owner === 'optional-owner');
@@ -334,10 +375,7 @@ export async function proveSupportInstallerMechanism(
               { cwd: directory, timeout: 60_000, env },
             ),
           error => {
-            assert.match(
-              String(error.stdout) + String(error.stderr),
-              /ERR_PNPM_PEER_DEP_ISSUES/u,
-            );
+            assert.match(installOutput(error), /ERR_PNPM_PEER_DEP_ISSUES/u);
             return true;
           },
           'strict peers must reject an incompatible peer without exemptions',
@@ -369,10 +407,7 @@ export async function proveSupportInstallerMechanism(
               { cwd: directory, timeout: 60_000, env },
             ),
           error => {
-            assert.match(
-              String(error.stdout) + String(error.stderr),
-              /ERR_PNPM_EXOTIC_SUBDEP/u,
-            );
+            assert.match(installOutput(error), /ERR_PNPM_EXOTIC_SUBDEP/u);
             return true;
           },
           'host correction must not exempt unapproved transitive URLs',
@@ -392,7 +427,10 @@ export async function proveSupportInstallerMechanism(
       productionArtifactQualification: false,
     };
   } finally {
-    await new Promise(resolve => server.close(resolve));
-    fs.rmSync(root, { recursive: true, force: true });
+    try {
+      await server[Symbol.asyncDispose]();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   }
 }

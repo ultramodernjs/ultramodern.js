@@ -5,6 +5,7 @@ import { build } from 'esbuild';
 import path from 'path';
 import {
   ClientCodegenError,
+  type GenClientOptions,
   generateClient,
 } from '../../src/client/generateClient';
 
@@ -49,7 +50,7 @@ async function executeGeneratedClient(code: string) {
     ],
   });
   const output = result.outputFiles[0]?.text;
-  if (!output) {
+  if (output === undefined || output === '') {
     throw new Error('generated BFF client bundle was empty');
   }
   const moduleRecord: { exports: Record<string, any> } = { exports: {} };
@@ -58,35 +59,27 @@ async function executeGeneratedClient(code: string) {
   return moduleRecord.exports;
 }
 
-type FixtureClientOptions = {
-  prefix: string;
-  resourcePath: string;
-  target?: 'bundle' | 'server';
-  requestId?: string;
-  domain?: string;
-  fetcher?: string;
-  requestCreator?: string;
-  clientCodegenPlugin?: string;
-};
+type FixtureClientOptions = Pick<
+  GenClientOptions,
+  | 'prefix'
+  | 'resourcePath'
+  | 'target'
+  | 'requestId'
+  | 'domain'
+  | 'fetcher'
+  | 'requestCreator'
+  | 'clientCodegenPlugin'
+>;
 
 async function generateFixtureSource(options: FixtureClientOptions) {
   const source = await fs.readFile(options.resourcePath, 'utf-8');
   const result = await generateClient({
+    ...options,
     appDir: __dirname,
-    prefix: options.prefix,
     port: 3000,
-    resourcePath: options.resourcePath,
     source,
     apiDir: PWD,
     lambdaDir: path.join(PWD, './lambda'),
-    clientCodegenPlugin: options.clientCodegenPlugin,
-    ...(options.target ? { target: options.target } : {}),
-    ...(options.requestId ? { requestId: options.requestId } : {}),
-    ...(options.domain ? { domain: options.domain } : {}),
-    ...(options.fetcher ? { fetcher: options.fetcher } : {}),
-    ...(options.requestCreator
-      ? { requestCreator: options.requestCreator }
-      : {}),
   });
   if (!result.isOk) {
     throw new Error(String(result.value));
@@ -109,18 +102,18 @@ describe('client', () => {
       resourcePath,
     });
 
-    expect(client.get.kind).toBe('request');
+    expect(client['get'].kind).toBe('request');
     // Upstream contract: createRequest takes exactly one options object.
-    expect(client.get.args).toHaveLength(1);
-    expect(client.get.args[0]).toEqual({
+    expect(client['get'].args).toHaveLength(1);
+    expect(client['get'].args[0]).toEqual({
       path: '/api/:id/origin/foo',
       method: 'GET',
       port: 3000,
       httpMethodDecider: 'functionName',
     });
-    expect(client.post.args[0].method).toBe('POST');
+    expect(client['post'].args[0].method).toBe('POST');
     expect(client).not.toHaveProperty('operationManifest');
-    expect(client.get.args[0]).not.toHaveProperty('operationContext');
+    expect(client['get'].args[0]).not.toHaveProperty('operationContext');
   });
 
   test('passes a single options object to a custom request creator', async () => {
@@ -134,7 +127,7 @@ describe('client', () => {
       requestCreator: 'custom-request-runtime',
     });
 
-    for (const handler of [client.get, client.post]) {
+    for (const handler of [client['get'], client['post']]) {
       expect(handler.args).toHaveLength(1);
       expect(typeof handler.args[0]).toBe('object');
       expect(handler.args[0]).not.toBeNull();
@@ -155,8 +148,8 @@ describe('client', () => {
       domain: 'https://bff.example.com',
     });
 
-    expect(client.get.args).toHaveLength(1);
-    expect(client.get.args[0]).toMatchObject({
+    expect(client['get'].args).toHaveLength(1);
+    expect(client['get'].args[0]).toMatchObject({
       path: '/api/:id/origin/foo',
       method: 'GET',
       port: 3000,
@@ -176,9 +169,9 @@ describe('client', () => {
       resourcePath,
     });
 
-    expect(client.get.args).toHaveLength(1);
-    expect(client.get.args[0]).not.toHaveProperty('domain');
-    expect(client.post.args[0]).not.toHaveProperty('domain');
+    expect(client['get'].args).toHaveLength(1);
+    expect(client['get'].args[0]).not.toHaveProperty('domain');
+    expect(client['post'].args[0]).not.toHaveProperty('domain');
   });
 
   test('passes the imported fetcher through the options object', async () => {
@@ -192,11 +185,11 @@ describe('client', () => {
       fetcher: 'custom-fetcher',
     });
 
-    expect(client.get.args).toHaveLength(1);
+    expect(client['get'].args).toHaveLength(1);
     // `fetch` is emitted as a shorthand property bound to the identifier
     // imported from the configured fetcher module.
-    expect(client.get.args[0].fetch).toBeInstanceOf(Function);
-    expect(client.get.args[0].fetch('ping')).toEqual({
+    expect(client['get'].args[0].fetch).toBeInstanceOf(Function);
+    expect(client['get'].args[0].fetch('ping')).toEqual({
       kind: 'fetch',
       args: ['ping'],
     });
@@ -214,21 +207,21 @@ describe('client', () => {
       domain: 'https://bff.example.com',
     });
 
-    const previousPort = process.env.PORT;
+    const previousPort = process.env['PORT'];
     try {
-      process.env.PORT = '4567';
+      process.env['PORT'] = '4567';
       const client = await executeGeneratedClient(source);
-      expect(client.get.args[0].port).toBe('4567');
-      expect(client.get.args[0].domain).toBe('https://bff.example.com');
+      expect(client['get'].args[0].port).toBe('4567');
+      expect(client['get'].args[0].domain).toBe('https://bff.example.com');
 
-      delete process.env.PORT;
+      delete process.env['PORT'];
       const fallbackClient = await executeGeneratedClient(source);
-      expect(fallbackClient.get.args[0].port).toBe(3000);
+      expect(fallbackClient['get'].args[0].port).toBe(3000);
     } finally {
       if (previousPort === undefined) {
-        delete process.env.PORT;
+        delete process.env['PORT'];
       } else {
-        process.env.PORT = previousPort;
+        process.env['PORT'] = previousPort;
       }
     }
   });
@@ -240,16 +233,16 @@ describe('client', () => {
     );
     const client = await generateFixtureClient({ prefix: '/', resourcePath });
 
-    expect(client.default.kind).toBe('request');
-    expect(client.default.args[0]).toMatchObject({
+    expect(client['default'].kind).toBe('request');
+    expect(client['default'].args[0]).toMatchObject({
       path: '/normal/origin',
       method: 'GET',
     });
-    expect(client.DELETE.args[0]).toMatchObject({
+    expect(client['DELETE'].args[0]).toMatchObject({
       path: '/normal/origin',
       method: 'DELETE',
     });
-    expect(client.putRepo.args[0]).toMatchObject({
+    expect(client['putRepo'].args[0]).toMatchObject({
       path: '/put-repo',
       method: 'PUT',
     });
@@ -269,7 +262,9 @@ describe('client', () => {
         source,
         apiDir: UPLOAD_PWD,
         lambdaDir: path.join(UPLOAD_PWD, 'lambda'),
-        ...(requestId ? { target: 'bundle', requestId } : {}),
+        ...(requestId !== undefined && requestId !== ''
+          ? { target: 'bundle', requestId }
+          : {}),
       });
       if (!result.isOk) {
         throw new Error(String(result.value));
@@ -280,12 +275,15 @@ describe('client', () => {
     test('executes uploader and request handlers through their runtime contracts', async () => {
       const client = await generateUploadClient();
 
-      expect(client.upload).toEqual({
+      expect(client['upload']).toEqual({
         kind: 'uploader',
         options: { path: '/api/upload' },
       });
-      expect(client.get.kind).toBe('request');
-      expect(client.get.args[0]).toMatchObject({ path: '/api', method: 'GET' });
+      expect(client['get'].kind).toBe('request');
+      expect(client['get'].args[0]).toMatchObject({
+        path: '/api',
+        method: 'GET',
+      });
     });
   });
 });
@@ -305,13 +303,13 @@ describe('neutral client code-generation plugins', () => {
     });
     expect(source).toContain('from "neutral-request-runtime"');
     const client = await executeGeneratedClient(source);
-    expect(client.extensionReport).toEqual({ count: 2, resourcePath });
-    expect(client.get.args[0]).toMatchObject({
+    expect(client['extensionReport']).toEqual({ count: 2, resourcePath });
+    expect(client['get'].args[0]).toMatchObject({
       path: '/api/:id/origin/foo',
       method: 'GET',
       extensionValue: 42,
     });
-    expect(client.post.args[0].extensionValue).toBe(42);
+    expect(client['post'].args[0].extensionValue).toBe(42);
     expect(client).not.toHaveProperty('operationManifest');
     expect(client).not.toHaveProperty('initProducerClient');
   });
@@ -353,7 +351,7 @@ describe('neutral client code-generation plugins', () => {
         resourcePath,
         clientCodegenPlugin: valid,
       });
-      expect(client.esmPlugin).toBe(true);
+      expect(client['esmPlugin']).toBe(true);
       const invalid = path.join(directory, 'invalid plugin.mjs');
       await fs.writeFile(invalid, 'export const modifyClient = false;');
       await expect(

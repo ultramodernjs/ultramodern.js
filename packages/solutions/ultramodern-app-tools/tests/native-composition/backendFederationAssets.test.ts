@@ -192,7 +192,7 @@ describe('production backend Module Federation assets', () => {
         const initialResponse = await server.request(assetPath, {}, {});
         const location = initialResponse.headers.get('location');
         const response =
-          initialResponse.status === 302 && location
+          initialResponse.status === 302 && location !== null && location !== ''
             ? await server.request(location, {}, {})
             : initialResponse;
 

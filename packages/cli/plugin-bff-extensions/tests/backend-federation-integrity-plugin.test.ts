@@ -3,10 +3,8 @@ import {
   EFFECT_BFF_CONTEXT_STORAGE_SHARE,
   EFFECT_BFF_HANDLER_FACTORY_REGISTRY_SHARE,
 } from '@modern-js/bff-effect/effect-edge';
-import {
-  type BackendFederationCommonJsEvaluator,
-  evaluateNodeBackendFederationCommonJs,
-} from '@modern-js/server-runtime-extensions/backend-federation-security/node';
+import type { BackendFederationCommonJsEvaluator } from '@modern-js/server-runtime-extensions/backend-federation-security';
+import { evaluateNodeBackendFederationCommonJs } from '@modern-js/server-runtime-extensions/backend-federation-security/node';
 import type { ModuleFederationRuntimePlugin } from '@module-federation/runtime';
 import {
   type BackendFederationRemote,
@@ -139,9 +137,11 @@ describe('backend federation integrity plugin', () => {
     expect(firstModule?.state).not.toBe(secondModule?.state);
     expect(first.evaluator.sources).toHaveLength(1);
     expect(second.evaluator.sources).toHaveLength(1);
-    expect(first.runtime.options.remotes.map(({ entry }) => entry)).toEqual([
-      dataEntry,
-    ]);
+    expect(
+      first.runtime.options.remotes.map(remote =>
+        'entry' in remote ? remote.entry : undefined,
+      ),
+    ).toEqual([dataEntry]);
   });
 
   test('lets caller plugins observe Module Federation lifecycle hooks', async () => {

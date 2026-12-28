@@ -6,14 +6,18 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AppTools } from '@modern-js/app-tools';
 import { createCloudflarePreset } from '@modern-js/app-tools-extensions/cloudflare';
+import { resolveDeployTarget } from '@modern-js/app-tools-extensions/deploy-output/target';
 import {
   createCli,
+  createContext,
   initAppContext as initCliContext,
+  mergeConfig,
 } from '@modern-js/plugin/cli';
 import { applyPlugins, type ProdServerOptions } from '@modern-js/prod-server';
 import { createServerBase } from '@modern-js/server-core';
 import { loadServerPlugins } from '@modern-js/server-core/node';
 import { ultramodernAppTools } from '@modern-js/ultramodern-app-tools';
+import { rstest } from '@rstest/core';
 import { build as buildApp } from '../../../app-tools/src/commands/build';
 import { generateHandler } from '../../../app-tools/src/plugins/deploy/utils/generator';
 import { initAppContext as initAppToolsContext } from '../../../app-tools/src/utils/initAppContext';
@@ -45,7 +49,10 @@ function createMappedServerOwner(
       verbatimSymlinks: true,
     });
   }
-  for (const entry of fs.readdirSync(sourceDist, { recursive: true })) {
+  for (const entry of fs.readdirSync(sourceDist, {
+    recursive: true,
+    encoding: 'utf8',
+  })) {
     const source = path.join(sourceDist, entry);
     const target = path.join(targetDist, entry);
     const sourceState = fs.lstatSync(source);
@@ -147,9 +154,9 @@ async function createCliApi(appDirectory: string) {
     'export default function App() { return <main>server composition</main>; }',
   );
   const cli = createCli<AppTools>();
-  const previousModernArgv = process.env.MODERN_ARGV;
+  const previousModernArgv = process.env['MODERN_ARGV'];
   // Stable app-tools prepares build entries from the actual CLI command.
-  process.env.MODERN_ARGV = 'node modern build';
+  process.env['MODERN_ARGV'] = 'node modern build';
   try {
     const { appContext } = await cli.init({
       configFile: false,
@@ -159,12 +166,14 @@ async function createCliApi(appDirectory: string) {
       config: { plugins: [base] },
     });
     const api = appContext.pluginAPI;
+    if (api === undefined)
+      throw new Error('CLI did not initialize its plugin API');
     expect(api.getAppContext().entrypoints).toHaveLength(1);
     return api;
   } finally {
     cli.dispose();
-    if (previousModernArgv === undefined) delete process.env.MODERN_ARGV;
-    else process.env.MODERN_ARGV = previousModernArgv;
+    if (previousModernArgv === undefined) delete process.env['MODERN_ARGV'];
+    else process.env['MODERN_ARGV'] = previousModernArgv;
   }
 }
 
@@ -190,13 +199,15 @@ describe('server runtime composition', () => {
   test('resolves production serve server plugins from the original captured config', async () => {
     const appDirectory = fs.realpathSync(
       fs.mkdtempSync(
-        path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'um-react-serve-'),
+        path.join(
+          process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+          'um-react-serve-',
+        ),
       ),
     );
     const cli = createCli<AppTools>();
     const previousArgv = process.argv;
-    const previousNodeEnv = process.env.NODE_ENV;
-    const previousModernArgv = process.env.MODERN_ARGV;
+    const previousModernArgv = process.env['MODERN_ARGV'];
     const token = `__um_serve_${path.basename(appDirectory)}`;
     const loads: { env: string; command: string }[] = [];
     const globals = globalThis as unknown as Record<string, unknown>;
@@ -248,8 +259,8 @@ describe('server runtime composition', () => {
         configFile,
         `module.exports = context => { globalThis[${JSON.stringify(token)}].push(context); return {}; };`,
       );
-      process.env.NODE_ENV = 'production';
-      delete process.env.MODERN_ARGV;
+      rstest.stubEnv('NODE_ENV', 'production');
+      delete process.env['MODERN_ARGV'];
       process.argv = [process.execPath, 'modern', 'build'];
       const buildCli = createCli<AppTools>();
       let disposeBuild: (() => Promise<unknown>) | undefined;
@@ -262,6 +273,8 @@ describe('server runtime composition', () => {
           config: { plugins: [ultramodernAppTools()] },
         });
         const buildApi = buildContext.pluginAPI;
+        if (buildApi === undefined)
+          throw new Error('CLI did not initialize its plugin API');
         disposeBuild = () => buildApi.getHooks().onBeforeExit.call();
         await buildApp(buildApi);
         expect(loads).toEqual([{ env: 'production', command: 'build' }]);
@@ -300,6 +313,8 @@ describe('server runtime composition', () => {
         config: { plugins: [ultramodernAppTools()] },
       });
       const api = appContext.pluginAPI;
+      if (api === undefined)
+        throw new Error('CLI did not initialize its plugin API');
       dispose = () => api.getHooks().onBeforeExit.call();
       expect(loads).toEqual([{ env: 'production', command: 'serve' }]);
       expect(api.getAppContext().entrypoints).toEqual([
@@ -319,10 +334,9 @@ describe('server runtime composition', () => {
       } finally {
         cli.dispose();
         process.argv = previousArgv;
-        if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
-        else process.env.NODE_ENV = previousNodeEnv;
-        if (previousModernArgv === undefined) delete process.env.MODERN_ARGV;
-        else process.env.MODERN_ARGV = previousModernArgv;
+        rstest.unstubAllEnvs();
+        if (previousModernArgv === undefined) delete process.env['MODERN_ARGV'];
+        else process.env['MODERN_ARGV'] = previousModernArgv;
         delete globals[token];
         fs.rmSync(appDirectory, { recursive: true, force: true });
       }
@@ -400,7 +414,7 @@ assert.throws(() => requireFromApp.resolve('@modern-js/renderer-core/server'), {
       try {
         const owner = createMappedServerOwner(root);
         linkMappedComposer(originalDirectory, owner, dependencyKey);
-        const appContext = {
+        const { ip, ...appContext } = {
           ...initCliContext<AppTools>({
             appDirectory: originalDirectory,
             command: 'deploy',
@@ -415,6 +429,16 @@ assert.throws(() => requireFromApp.resolve('@modern-js/renderer-core/server'), {
             runtimeConfigFile: 'modern.runtime.ts',
           }),
         };
+        const config = { bff: {} };
+        const normalizedConfig = mergeConfig<
+          AppTools['config'],
+          AppTools['normalizedConfig']
+        >([config]);
+        const context = await createContext<AppTools>({
+          appContext,
+          config,
+          normalizedConfig,
+        });
         const resolution = resolveMappedServerDescriptor(
           originalDirectory,
           owner,
@@ -433,15 +457,16 @@ assert.throws(() => requireFromApp.resolve('@modern-js/renderer-core/server'), {
               : 'p_genPluginImportsCode; module.exports = p_plugins;',
             appContext: {
               ...appContext,
+              ...(ip === undefined ? {} : { ip }),
+              _internalContext: context,
+              deployTarget: resolveDeployTarget({}),
               appDirectory: originalDirectory,
               sharedDirectory: path.join(originalDirectory, 'shared'),
               apiDirectory: path.join(originalDirectory, 'api'),
               lambdaDirectory: path.join(originalDirectory, 'lambda'),
               serverPlugins: [descriptor],
             },
-            config: { bff: {} } as Parameters<
-              typeof generateHandler
-            >[0]['config'],
+            config: normalizedConfig,
             isESM,
           });
           fs.writeFileSync(
@@ -546,7 +571,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 delete process.env.MODERN_LIB_FORMAT;
-delete process.env.MODERN_ARGV;
+delete process.env['MODERN_ARGV'];
 delete process.env.MODERN_ENV;
 const appDirectory = process.argv[1];
 const requireFromApp = createRequire(path.join(appDirectory, 'package.json'));

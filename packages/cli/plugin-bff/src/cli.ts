@@ -2,6 +2,7 @@
 import type {
   AfterBffCompileFn,
   AppTools,
+  AppToolsExtendHooks,
   BeforeBffCompileFn,
   CliPlugin,
   ModifyBffClientArtifactsFn,
@@ -17,7 +18,17 @@ import { createBffGenerator } from './cli/generator';
 import { getPrimaryPrefix } from './cli/prefix';
 import { isWatchableBffFile } from './cli/watch';
 
-export const bffPlugin = (): CliPlugin<AppTools> => ({
+type BffPlugin = CliPlugin<AppTools> & {
+  registryHooks: Pick<
+    AppToolsExtendHooks,
+    | 'onBeforeBffCompile'
+    | 'onAfterBffCompile'
+    | 'modifyBffClientArtifacts'
+    | 'modifyBffGeneratedEntries'
+  >;
+};
+
+export const bffPlugin = (): BffPlugin => ({
   name: '@modern-js/plugin-bff',
   registryHooks: {
     onBeforeBffCompile: createAsyncHook<BeforeBffCompileFn>(),
@@ -82,7 +93,7 @@ export const bffPlugin = (): CliPlugin<AppTools> => ({
 
             const name = isServer ? 'server' : 'client';
             const sourceExt =
-              process.env.MODERN_LIB_FORMAT === 'esm' ? 'mjs' : 'js';
+              process.env['MODERN_LIB_FORMAT'] === 'esm' ? 'mjs' : 'js';
             const loaderPath = path.join(__dirname, `loader.${sourceExt}`);
             chain.module.rule(CHAIN_ID.RULE.JS).exclude.add(apiRegexp);
             chain.module

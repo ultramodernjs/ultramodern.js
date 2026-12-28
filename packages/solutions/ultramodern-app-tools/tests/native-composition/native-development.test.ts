@@ -20,6 +20,7 @@ import { createRequestSession } from '@modern-js/renderer-core/session';
 import type { Entrypoint } from '@modern-js/types/cli/base';
 import {
   createRsbuild,
+  type RsbuildConfig,
   type RsbuildPlugin,
   type Rspack,
   rspack,
@@ -70,7 +71,7 @@ afterEach(async () => {
 function temporaryRoot(prefix: string): string {
   const root = fs.realpathSync(
     fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), prefix),
+      path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), prefix),
     ),
   );
   roots.push(root);
@@ -102,14 +103,16 @@ interface DevApp {
 
 async function startDevServer(
   app: Omit<DevApp, 'address'>,
-  rsbuildConfig: Parameters<typeof createRsbuild>[0]['rsbuildConfig'],
+  rsbuildConfig: RsbuildConfig,
 ): Promise<DevApp> {
   const rsbuild = await createRsbuild({ cwd: app.root, rsbuildConfig });
   const dev = await rsbuild.createDevServer({ getPortSilently: true });
   closes.push(() => dev.close());
   closes.push(() => app.authority.close());
   const listening = await dev.listen();
-  return { ...app, address: new URL(listening.urls[0]) };
+  const [url] = listening.urls;
+  if (url === undefined) throw new Error('Dev server reported no URL');
+  return { ...app, address: new URL(url) };
 }
 
 async function render(app: DevApp, snapshot: NativeDevelopmentSnapshot) {
@@ -139,6 +142,8 @@ async function render(app: DevApp, snapshot: NativeDevelopmentSnapshot) {
 /** Wait until the latest published compile renders the expected marker. */
 async function until(app: DevApp, marker: string) {
   const deadline = Date.now() + 90_000;
+  const binding = app.session.routerBindings['main'];
+  if (binding === undefined) throw new Error('Missing main router binding');
   let last: unknown;
   for (;;) {
     try {
@@ -152,9 +157,9 @@ async function until(app: DevApp, marker: string) {
           path.join(app.root, 'dist'),
           app.profile,
           {
-            routerFrameworks: [
-              ...app.session.routerBindings.main.providers,
-            ].map(provider => provider.framework),
+            routerFrameworks: [...binding.providers].map(
+              provider => provider.framework,
+            ),
           },
         );
         return { snapshot, html, manifest };
@@ -162,7 +167,7 @@ async function until(app: DevApp, marker: string) {
       last = html;
     } catch (error) {
       const compilationFailure = app.compilationFailure?.();
-      if (compilationFailure) throw compilationFailure;
+      if (compilationFailure !== undefined) throw compilationFailure;
       last = error;
     }
     if (Date.now() > deadline)
@@ -222,9 +227,11 @@ async function untilHydratedBy(
   const deadline = Date.now() + 90_000;
   for (;;) {
     const published = await until(app, marker);
-    const client = published.manifest.devCompilation.compilationHashes.client;
+    const client =
+      published.manifest.devCompilation.compilationHashes['client'];
     const hashes = app.clientCompilationHashes?.() ?? [];
     if (
+      client !== undefined &&
       published.snapshot.hydrationBuildId === client &&
       (after === undefined || hashes.indexOf(client) > hashes.indexOf(after))
     )
@@ -232,13 +239,42 @@ async function untilHydratedBy(
     if (Date.now() > deadline)
       throw new Error(
         `The published snapshot for ${marker} never reached a client compilation${
-          after ? ` after ${after}` : ''
+          after !== undefined ? ` after ${after}` : ''
         }: snapshot ${String(
           published.snapshot.hydrationBuildId,
         )}, manifest ${client}, completed ${hashes.join(', ')}`,
       );
     await new Promise(resolve => setTimeout(resolve, 50));
   }
+}
+
+function requestManifest(url: URL, headers: IncomingHttpHeaders = {}) {
+  const { promise, resolve, reject } = Promise.withResolvers<{
+    status: number | undefined;
+    headers: IncomingHttpHeaders;
+    body: Buffer;
+  }>();
+  request(url, { headers }, response => {
+    const chunks: Buffer[] = [];
+    response.on('data', chunk => chunks.push(Buffer.from(chunk)));
+    response.on('error', reject);
+    response.on('end', () =>
+      resolve({
+        status: response.statusCode,
+        headers: response.headers,
+        body: Buffer.concat(chunks),
+      }),
+    );
+  })
+    .on('error', reject)
+    .end();
+  return promise;
+}
+
+function completedManifestUrl(link: string | null): URL {
+  const href = link === null ? undefined : /^<([^>]+)>/u.exec(link)?.[1];
+  if (href === undefined) throw new Error('Missing completed manifest URL');
+  return new URL(href);
 }
 
 function view(marker: string) {
@@ -326,7 +362,8 @@ async function nativeApp(renderer: 'solid' | 'octane', module: boolean) {
       metadata,
     ),
   });
-  const identity = session.identities.main;
+  const identity = session.identities['main'];
+  if (identity === undefined) throw new Error('Missing main renderer identity');
   const generator = createNativeEntryGenerator(renderer);
   const context = {
     renderer,
@@ -547,7 +584,7 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
   const owner: RsbuildPlugin = {
     name: 'test-replacement-compiler',
     setup(api) {
-      if (initialPublication) {
+      if (initialPublication !== undefined) {
         api.onBeforeStartDevServer(({ server }) => {
           server.httpServer?.on('request', (request, response) => {
             if (
@@ -566,10 +603,12 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
         // Independent watchers need not report a shared edit together. Hold
         // the real client callbacks to exercise a server-first publication.
         const filesystem = clientCompiler?.watchFileSystem;
-        if (!filesystem) throw new Error('No client watch filesystem');
+        if (filesystem === undefined || filesystem === null)
+          throw new Error('No client watch filesystem');
         const watch = filesystem.watch.bind(filesystem);
         const notifyClient = (callback: () => void) => {
-          if (heldClientNotifications) heldClientNotifications.push(callback);
+          if (heldClientNotifications !== undefined)
+            heldClientNotifications.push(callback);
           else callback();
         };
         filesystem.watch = (
@@ -604,7 +643,7 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
           { name: 'ReplacementCompilerControl', stage: -Infinity },
           async stats => {
             if (
-              beforeClientCompileDone &&
+              beforeClientCompileDone !== undefined &&
               containsMarker(stats.compilation, beforeClientCompileDone.marker)
             ) {
               const { callback } = beforeClientCompileDone;
@@ -613,7 +652,7 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
             }
           },
         );
-        if (initialPublication)
+        if (initialPublication !== undefined)
           for (const candidate of compilers)
             candidate.hooks.done.tap(
               { name: 'InitialPublicationControl', stage: -Infinity },
@@ -630,8 +669,8 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
           )?.compilation;
           publishedClientCompilation = client;
           if (
-            client &&
-            clientPublication &&
+            client !== undefined &&
+            clientPublication !== undefined &&
             containsMarker(client, clientPublication.marker)
           ) {
             const { resolve } = clientPublication;
@@ -639,8 +678,8 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
             resolve();
           }
           if (
-            client &&
-            nextClientPublication &&
+            client !== undefined &&
+            nextClientPublication !== undefined &&
             client !== nextClientPublication.previous
           ) {
             const { resolve } = nextClientPublication;
@@ -663,7 +702,7 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
         )?.compilation;
         // A sibling compiler can enter another aggregate callback while the
         // first is held. Initial publication stays gated in every invocation.
-        if (initialPublication)
+        if (initialPublication !== undefined)
           await initialPublication.hold(
             new URL(
               `http://${api.context.devServer!.hostname}:${api.context.devServer!.port}/`,
@@ -672,7 +711,7 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
               const sibling = compilers.find(
                 candidate => candidate !== lastDoneCompiler,
               );
-              if (!sibling?.watching)
+              if (sibling?.watching === undefined)
                 throw new Error('No watching sibling compiler');
               fs.appendFileSync(
                 sibling.options.name === 'client' ? clientEntry : serverEntry,
@@ -754,7 +793,7 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
         if (environment.name !== 'client') return;
         config.plugins ??= [];
         config.plugins.push({
-          apply(compiler) {
+          apply(compiler: Rspack.Compiler) {
             compiler.hooks.thisCompilation.tap('ReplacementCompiler', current =>
               current.hooks.processAssets.tap(
                 {
@@ -765,7 +804,11 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
                   const during = duringNextCompile;
                   duringNextCompile = undefined;
                   during?.();
-                  if (current.hash) clientHashes.push(current.hash);
+                  if (
+                    typeof current.hash === 'string' &&
+                    current.hash.length > 0
+                  )
+                    clientHashes.push(current.hash);
                   const manifest = {
                     abi: 'replacement-compiler/v1',
                     owner: 'replacement-compiler',
@@ -811,7 +854,7 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
                     )
                     .map(asset => {
                       const source = asset.source;
-                      if (!source)
+                      if (source === undefined)
                         throw new Error(
                           `Missing emitted hot-manifest source: ${asset.name}`,
                         );
@@ -900,12 +943,12 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
     ...app,
     compilationFailure: () => compilationFailure,
     serverCompilation() {
-      if (!serverCompilation)
+      if (serverCompilation === undefined)
         throw new Error('No completed server compilation');
       return serverCompilation;
     },
     browserHotUpdateManifests() {
-      if (!browserHotManifests)
+      if (browserHotManifests === undefined)
         throw new Error('No completed client compilation');
       return browserHotManifests;
     },
@@ -944,7 +987,7 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
       const deadline = Date.now() + 90_000;
       while (
         clientChangeReported ||
-        !lastClientCompilation ||
+        lastClientCompilation === undefined ||
         publishedClientCompilation !== lastClientCompilation
       ) {
         if (Date.now() > deadline)
@@ -961,7 +1004,7 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
       return release;
     },
     nextClientPublication() {
-      if (!publishedClientCompilation)
+      if (publishedClientCompilation === undefined)
         throw new Error('No published client compilation');
       const completed = Promise.withResolvers<void>();
       nextClientPublication = {
@@ -974,16 +1017,17 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
       afterAggregateCompile = callback;
     },
     invalidateClient() {
-      if (!clientCompiler?.watching)
+      if (clientCompiler?.watching === undefined)
         throw new Error('No watching client compiler');
       clientCompiler.watching.invalidate();
     },
     async startInvalidatedClientRun() {
-      if (!clientCompiler) throw new Error('No client compiler');
+      if (clientCompiler === undefined) throw new Error('No client compiler');
       // Exercise the actual invalid/watchRun callbacks while an aggregate
       // callback still holds the previous Stats, without blocking Rspack's
       // scheduler on a second compile inside its awaited done hook.
-      clientCompiler.hooks.invalid.call(undefined, Date.now());
+      const changed = path.join(root, 'remote-lazy.js');
+      clientCompiler.hooks.invalid.call(changed, fs.statSync(changed).mtimeMs);
       await clientCompiler.hooks.watchRun.promise(clientCompiler);
     },
     compilerArtifacts,
@@ -1003,7 +1047,7 @@ describe('native development asset headers', () => {
   const answer = async (cors: unknown, origin?: string) => {
     const headers = new Map<string, unknown>();
     await applyDevServerHeaders(
-      { headers: origin ? { origin } : {} } as never,
+      { headers: origin !== undefined ? { origin } : {} } as never,
       {
         setHeader: (name: string, value: unknown) =>
           headers.set(name.toLowerCase(), value),
@@ -1127,7 +1171,11 @@ describe('native development', () => {
       },
       manifestRequest(request, response) {
         received
-          .get(request.headers['x-fixture-abort'] ? 'ABORT' : request.method!)!
+          .get(
+            request.headers['x-fixture-abort'] !== undefined
+              ? 'ABORT'
+              : request.method!,
+          )!
           .resolve(response);
       },
     });
@@ -1206,8 +1254,8 @@ describe('native development', () => {
       expect(metadata.headers.get(NATIVE_FEDERATION_DEV_REVISION_HEADER)).toBe(
         revision,
       );
-      const frozen = await fetch(/^<([^>]+)>/u.exec(link!)![1]);
-      expect(await frozen.text()).toBe(await discovery.text());
+      const frozen = await requestManifest(completedManifestUrl(link));
+      expect(frozen.body.toString('utf8')).toBe(await discovery.text());
       expect(await metadata.text()).toBe('');
     } finally {
       abort.abort();
@@ -1239,42 +1287,17 @@ describe('native development', () => {
     expect(link).toMatch(
       /^<https?:\/\/[^>]+\/__ultramodern_mf__\/[a-f0-9]+\/mf-manifest\.json>; rel="ultramodern-completed-graph"$/u,
     );
-    const immutableManifestUrl = /^<([^>]+)>/u.exec(link!)![1];
+    const immutableManifestUrl = completedManifestUrl(link);
     const firstManifest = await discovered.text();
     // Request the same listener using a Host alias unlike the compiler's public
     // URL. Discovery must retain the accepted bytes and completed coordinates.
-    const aliased = await new Promise<{
-      status: number | undefined;
-      headers: IncomingHttpHeaders;
-      body: Buffer;
-    }>((resolve, reject) => {
-      request(
-        manifestUrl,
-        {
-          headers: {
-            Host: `localhost:${new URL(app.address).port}`,
-            Origin: 'http://another-host.invalid',
-          },
-        },
-        response => {
-          const chunks: Buffer[] = [];
-          response.on('data', chunk => chunks.push(Buffer.from(chunk)));
-          response.on('error', reject);
-          response.on('end', () =>
-            resolve({
-              status: response.statusCode,
-              headers: response.headers,
-              body: Buffer.concat(chunks),
-            }),
-          );
-        },
-      )
-        .on('error', reject)
-        .end();
+    const aliased = await requestManifest(manifestUrl, {
+      Host: `localhost:${app.address.port}`,
+      Origin: 'http://another-host.invalid',
     });
     expect(aliased.status).toBe(200);
     expect(aliased.body).toEqual(Buffer.from(firstManifest));
-    expect(aliased.headers.link).toBe(link);
+    expect(aliased.headers['link']).toBe(link);
     expect(aliased.headers[NATIVE_FEDERATION_DEV_REVISION_HEADER]).toBe(
       revision,
     );
@@ -1386,8 +1409,8 @@ describe('native development', () => {
     });
     // Only browser script transport is supplied here. Container loading and
     // check/apply are the unmodified emitted Rspack runtime over real HTTP.
-    context.self = context;
-    context.document = {
+    context['self'] = context;
+    context['document'] = {
       getElementsByTagName: (tag: string) => (tag === 'script' ? elements : []),
       createElement: () => {
         const attributes = new Map<string, string>();
@@ -1401,7 +1424,7 @@ describe('native development', () => {
       head: {
         appendChild: (element: ScriptElement) => {
           elements.push(element);
-          element.parentNode = context.document.head;
+          element.parentNode = context['document'].head;
           void fetch(element.src)
             .then(async response => {
               if (!response.ok)
@@ -1426,7 +1449,7 @@ describe('native development', () => {
         removeChild: (element: ScriptElement) => {
           const index = elements.indexOf(element);
           if (index >= 0) elements.splice(index, 1);
-          element.parentNode = undefined;
+          delete element.parentNode;
         },
       },
     };
@@ -1434,7 +1457,7 @@ describe('native development', () => {
       vm.runInContext(entryBytes, context, { filename: entryUrl.href });
       // Native split/shared startup may publish a promise for the container.
       // Await it before public init/get and before test-owned transport closes.
-      const container = await context.test_remote;
+      const container = await context['test_remote'];
       await container.init({});
       const widget = (await container.get('./Widget'))();
       expect(widget.marker).toBe('first-remotePUBLIC_SHARED_CHUNK');
@@ -1564,8 +1587,8 @@ describe('native development', () => {
     });
     // Only browser script transport is supplied here. Container loading and
     // check/apply are the unmodified emitted Rspack runtime over real HTTP.
-    context.self = context;
-    context.document = {
+    context['self'] = context;
+    context['document'] = {
       getElementsByTagName: (tag: string) => (tag === 'script' ? elements : []),
       createElement: () => {
         const attributes = new Map<string, string>();
@@ -1579,7 +1602,7 @@ describe('native development', () => {
       head: {
         appendChild: (element: ScriptElement) => {
           elements.push(element);
-          element.parentNode = context.document.head;
+          element.parentNode = context['document'].head;
           void fetch(element.src)
             .then(async response => {
               if (!response.ok)
@@ -1604,7 +1627,7 @@ describe('native development', () => {
         removeChild: (element: ScriptElement) => {
           const index = elements.indexOf(element);
           if (index >= 0) elements.splice(index, 1);
-          element.parentNode = undefined;
+          delete element.parentNode;
         },
       },
     };
@@ -1612,7 +1635,7 @@ describe('native development', () => {
       vm.runInContext(entryBytes, context, { filename: entryUrl.href });
       // Native split/shared startup may publish a promise for the container.
       // Await it before public init/get and before test-owned transport closes.
-      const container = await context.test_remote;
+      const container = await context['test_remote'];
       await container.init({});
       const widget = (await container.get('./Widget'))();
       expect(widget.marker).toBe('first-remotePUBLIC_SHARED_CHUNK');
@@ -1661,6 +1684,8 @@ describe('native development', () => {
       app.editRemoteLazy('REMOTE_LAZY_SUPERSEDED');
       const completedHashes = await superseded.promise;
       const supersededHash = completedHashes[completedHashes.length - 1];
+      if (supersededHash === undefined)
+        throw new Error('Missing superseded client hash');
       const supersededPublicPath = new URL(
         `../${supersededHash}/`,
         initialPublicPath,
@@ -1933,7 +1958,8 @@ describe('native development', () => {
       const script = first.snapshot.assets.find(
         asset => asset.kind === 'script' && /\/main\./u.test(asset.href),
       );
-      if (!script) throw new Error('The first compile emitted no script');
+      if (script === undefined)
+        throw new Error('The first compile emitted no script');
       const firstScript = Buffer.from(
         await (await fetch(new URL(script.href, app.address))).arrayBuffer(),
       );
@@ -1954,7 +1980,7 @@ describe('native development', () => {
       const second = await untilHydratedBy(
         app,
         'second:replacement-compiler',
-        held.manifest.devCompilation.compilationHashes.client,
+        held.manifest.devCompilation.compilationHashes['client'],
       );
       expect(second.manifest.devCompilation.generation).toBeGreaterThan(
         first.manifest.devCompilation.generation,
@@ -1969,7 +1995,7 @@ describe('native development', () => {
       const secondScript = second.snapshot.assets.find(
         asset => asset.kind === 'script' && /\/main\./u.test(asset.href),
       );
-      if (!secondScript)
+      if (secondScript === undefined)
         throw new Error('The second compile emitted no script');
       expect(secondScript.href).not.toBe(script.href);
       // Pages opened before the edit still load their own scripts.
@@ -2053,7 +2079,8 @@ describe('native development', () => {
     );
     const validate =
       app.compilerArtifacts.validateClientManifest.getMockImplementation();
-    if (!validate) throw new Error('No compiler manifest validator');
+    if (validate === undefined)
+      throw new Error('No compiler manifest validator');
     const validationReached = Promise.withResolvers<void>();
     const resumeValidation = Promise.withResolvers<void>();
     const compiled = Promise.withResolvers<void>();
@@ -2105,7 +2132,7 @@ describe('native development', () => {
       );
       if (renderer === 'octane')
         expect(second.snapshot.hydrationBuildId).toBe(
-          second.manifest.devCompilation.compilationHashes.client,
+          second.manifest.devCompilation.compilationHashes['client'],
         );
     },
     300_000,

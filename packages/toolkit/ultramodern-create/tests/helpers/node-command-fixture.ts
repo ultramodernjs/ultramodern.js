@@ -34,7 +34,11 @@ export function prependCommandFixturePath(
   binDir: string,
   sourceEnv: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const env = { ...sourceEnv };
+  const env: NodeJS.ProcessEnv & {
+    PATH?: string;
+    Path?: string;
+    PATHEXT?: string;
+  } = { ...sourceEnv };
   const currentPath = env.PATH ?? env.Path ?? '';
   if (process.platform === 'win32') {
     for (const key of Object.keys(env)) {

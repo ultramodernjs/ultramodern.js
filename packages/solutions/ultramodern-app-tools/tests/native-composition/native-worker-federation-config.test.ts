@@ -10,7 +10,9 @@ import {
   resolveNativeWorkerFederationConfig,
 } from '../../src/native-composition/native-worker-federation-config';
 
-function i18n(languages = ['en', 'cs']): NativeI18nConfig {
+function i18n(
+  languages: [string, ...string[]] = ['en', 'cs'],
+): NativeI18nConfig {
   return {
     languages,
     fallbackLanguage: languages[0],
@@ -22,7 +24,7 @@ function i18n(languages = ['en', 'cs']): NativeI18nConfig {
   };
 }
 
-function identities(): RendererBuildIdentities {
+function identities() {
   return {
     buildId: 'a'.repeat(64),
     profileKey: 'b'.repeat(64),
@@ -37,7 +39,7 @@ function identities(): RendererBuildIdentities {
       },
     },
     routerBindings: {},
-  };
+  } satisfies RendererBuildIdentities;
 }
 
 function options(appDirectory = '/fixture/catalog') {
@@ -333,11 +335,20 @@ describe('native Worker federation resolved configuration', () => {
         ],
       },
     ]);
-    source.services[0].fragments[0].remote = 'changed';
+    const original = source.services[0]?.fragments[0];
+    if (original === undefined) throw new Error('missing source fragment');
+    original.remote = 'changed';
     source.remoteI18n['vertical-billing'].i18n.languages.push('changed');
-    expect(config.services[0].remote).toBe('vertical-billing');
-    expect(config.services[0].fragments[1].paths).not.toHaveProperty('changed');
-    expect(Object.isFrozen(config.services[0].fragments[0].paths)).toBe(true);
+    const service = config.services[0];
+    if (
+      service === undefined ||
+      service.fragments[0] === undefined ||
+      service.fragments[1] === undefined
+    )
+      throw new Error('missing billing fragments');
+    expect(service.remote).toBe('vertical-billing');
+    expect(service.fragments[1].paths).not.toHaveProperty('changed');
+    expect(Object.isFrozen(service.fragments[0].paths)).toBe(true);
     expect(Object.isFrozen(config.services[0])).toBe(true);
   });
 
@@ -346,14 +357,15 @@ describe('native Worker federation resolved configuration', () => {
     expect(() =>
       resolveNativeWorkerFederationConfig({ ...source, remoteI18n: {} }),
     ).toThrow('compiler-resolved i18n/base-path policy');
-    expect(() =>
-      resolveNativeWorkerFederationConfig({ ...source, remoteI18n: undefined }),
-    ).toThrow('compiler-resolved i18n/base-path policy');
+    const { remoteI18n: _policy, ...withoutPolicy } = source;
+    expect(() => resolveNativeWorkerFederationConfig(withoutPolicy)).toThrow(
+      'compiler-resolved i18n/base-path policy',
+    );
     const config = resolveNativeWorkerFederationConfig({
       ...source,
       remoteI18n: { 'vertical-billing': {} },
     });
-    expect(config.services[0].fragments[0].paths).toEqual({
+    expect(config.services[0]?.fragments[0]?.paths).toEqual({
       default: '/_mf/fragment/route',
     });
   });
@@ -412,7 +424,10 @@ describe('native Worker federation resolved configuration', () => {
   it('rejects conflicting bindings, remote owners, exposes and paths', () => {
     const source = options();
     const service = source.services[0];
+    if (service === undefined) throw new Error('missing billing service');
     const [totals, route] = service.fragments;
+    if (totals === undefined || route === undefined)
+      throw new Error('missing billing fragments');
     for (const services of [
       [service, service],
       [service, { ...service, binding: 'OTHER_WORKER' }],

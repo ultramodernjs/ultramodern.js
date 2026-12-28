@@ -7,6 +7,7 @@ import {
   DELIVERY_UNIT_DEPLOY_PROFILE,
   DELIVERY_UNIT_KIND,
   DELIVERY_UNIT_SCHEMA_VERSION,
+  type DeliveryUnitRecord,
   isUltramodernBuildArtifact,
   stampUltramodernBuildArtifactIdentity,
 } from '@modern-js/backend-federation-contracts';
@@ -29,7 +30,7 @@ const client = 'static/js/index.js';
 const ssr = 'bundles/main.js';
 const api = 'api/index.js';
 const publicPath = 'https://assets.example.test/app/';
-const deliveryUnit = {
+const deliveryUnit: DeliveryUnitRecord = {
   appId: 'catalog',
   buildMarker: '0123456789abcdef',
   deployProfile: DELIVERY_UNIT_DEPLOY_PROFILE,
@@ -203,8 +204,9 @@ describe('Shell consumer release', () => {
   const framework = sourceFramework;
 
   test('binds the clean-Git Shell identity the renderer build stamped on every record', async () => {
-    const configuredSourceRevision = process.env.ULTRAMODERN_SOURCE_REVISION;
-    delete process.env.ULTRAMODERN_SOURCE_REVISION;
+    const { env } = process;
+    const configuredSourceRevision = env['ULTRAMODERN_SOURCE_REVISION'];
+    delete env['ULTRAMODERN_SOURCE_REVISION'];
     try {
       const f = await fixture(framework, 'shell');
       const gitEnv = Object.fromEntries(
@@ -292,7 +294,7 @@ describe('Shell consumer release', () => {
       // The renderer build finalizes the generated carrier from the declared
       // delivery unit, which resolves the clean Git identity.
       const stamp = await resolveTopologyDeliveryUnit(f.root);
-      if (!stamp) {
+      if (stamp === undefined) {
         throw new Error('Expected the native clean Shell delivery-unit stamp.');
       }
       expect(stamp.sourceRevision).toBe(cleanRevision);
@@ -344,9 +346,9 @@ describe('Shell consumer release', () => {
       await framework.verifyBuildOutputReleaseEnvelope(f.distDirectory, 'node');
     } finally {
       if (configuredSourceRevision === undefined) {
-        delete process.env.ULTRAMODERN_SOURCE_REVISION;
+        delete env['ULTRAMODERN_SOURCE_REVISION'];
       } else {
-        process.env.ULTRAMODERN_SOURCE_REVISION = configuredSourceRevision;
+        env['ULTRAMODERN_SOURCE_REVISION'] = configuredSourceRevision;
       }
     }
   });
@@ -386,7 +388,7 @@ describe('Shell consumer release', () => {
       kind: SHELL_RELEASE_ENVELOPE_KIND,
       target: 'node',
       identity: envelope.identity,
-      ...(envelope.ui ? { ui: envelope.ui } : {}),
+      ...(envelope.ui !== undefined ? { ui: envelope.ui } : {}),
       artifacts: envelope.artifacts.map(({ logicalPath, runtime }) => ({
         logicalPath,
         runtime,
@@ -470,7 +472,7 @@ describe('Shell consumer release', () => {
       ['ultramodern-build.json', 'public/ultramodern-build.json'],
       ['worker', 'worker'],
       ['route.json', 'server/route.json'],
-    ]) {
+    ] as const) {
       await fs.mkdir(path.dirname(path.join(outputDirectory, to)), {
         recursive: true,
       });
@@ -625,7 +627,7 @@ describe('empty MF producer', () => {
       ['ultramodern-build.json', 'public/ultramodern-build.json'],
       ['worker', 'worker'],
       ['route.json', 'server/route.json'],
-    ]) {
+    ] as const) {
       await fs.mkdir(path.dirname(path.join(outputDirectory, to)), {
         recursive: true,
       });
@@ -665,7 +667,7 @@ describe('empty MF producer', () => {
       ['auto', `/${client}`],
       ['/app/', `/app/${client}`],
       ['/', client],
-    ]) {
+    ] as const) {
       const f = await fixture(framework);
       f.manifest.metaData.publicPath = base;
       await f.json('mf-manifest.json', f.manifest);
@@ -956,7 +958,7 @@ describe('API-only release', () => {
         'worker/__modern_worker_runtime.js',
       ],
       ['worker/__modern_worker_shared.js', 'worker/__modern_worker_shared.js'],
-    ]) {
+    ] as const) {
       await fs.mkdir(path.dirname(path.join(outputDirectory, to)), {
         recursive: true,
       });
@@ -1136,7 +1138,7 @@ describe('UI-only Cloudflare worker support', () => {
         ['ultramodern-build.json', 'public/ultramodern-build.json'],
         ['worker', 'worker'],
         ['route.json', 'server/route.json'],
-      ]) {
+      ] as const) {
         await fs.mkdir(path.dirname(path.join(outputDirectory, to)), {
           recursive: true,
         });
@@ -1165,6 +1167,8 @@ describe('UI-only Cloudflare worker support', () => {
     const f = await uiOnlyFixture();
     const source = await f.emit();
     expect(source?.surfaces.apiBackend).toEqual([]);
+    if (source?.kind !== MICROVERTICAL_RELEASE_ENVELOPE_KIND)
+      throw new Error('Expected UI-only microvertical');
     expect(source?.surfaces.backendFederation).toBeUndefined();
     expect(source?.surfaces.ssr).toEqual(
       ['worker/main.js', ...supportPaths].sort(),
@@ -1180,6 +1184,8 @@ describe('UI-only Cloudflare worker support', () => {
       outputDirectory,
     });
     expect(staged?.surfaces.apiBackend).toEqual([]);
+    if (staged?.kind !== MICROVERTICAL_RELEASE_ENVELOPE_KIND)
+      throw new Error('Expected UI-only microvertical');
     expect(staged?.surfaces.backendFederation).toBeUndefined();
     expect(staged?.surfaces.ssr).toEqual(
       ['server/index.mjs', 'worker/main.js', ...supportPaths].sort(),

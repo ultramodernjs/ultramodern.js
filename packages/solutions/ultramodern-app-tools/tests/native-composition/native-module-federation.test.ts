@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { rspack } from '@rsbuild/core';
+import { type Rspack, rspack } from '@rsbuild/core';
 import { afterEach, describe, expect, it, rstest } from '@rstest/core';
 import { resolveRendererFederationCompatibility } from '../../src/native-composition/module-federation-renderer-plugin';
 import {
@@ -30,6 +30,12 @@ import {
 import { assertCapturedRenderer } from '../../src/native-composition/renderer-selection';
 import { resolveManifestRecoveryRuntimePlugin } from '../../src/renderers/react/module-federation-recovery-plugin';
 
+function required<T>(record: Record<string, T>, key: string): T {
+  const value = record[key];
+  if (value === undefined) throw new Error(`Missing registration: ${key}`);
+  return value;
+}
+
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0))
@@ -50,7 +56,10 @@ function app(files: Record<string, string>): string {
 const manifestRemote = 'remote@https://remote.example/mf-manifest.json';
 // The owning renderer's authenticated native descriptor pins every Octane
 // artifact; installed owners must resolve to exactly those versions.
-const octaneArtifacts: Record<string, { version: string }> = JSON.parse(
+const octaneArtifacts: Record<
+  'octane' | '@tanstack/router-core',
+  { version: string }
+> = JSON.parse(
   fs.readFileSync(
     path.resolve(__dirname, '../../../../runtime/renderer-octane/package.json'),
     'utf8',
@@ -208,9 +217,15 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
         bindings.imports['@solidjs/web'],
       );
       // The shared signals provider must be the one copy solid-js loads.
-      const solid = packageRoot(bindings.imports['solid-js'], 'solid-js');
+      const solid = packageRoot(
+        required(bindings.imports, 'solid-js'),
+        'solid-js',
+      );
       expect(
-        packageRoot(bindings.imports['@solidjs/signals'], '@solidjs/signals'),
+        packageRoot(
+          required(bindings.imports, '@solidjs/signals'),
+          '@solidjs/signals',
+        ),
       ).toBe(
         packageRoot(
           createRequire(path.join(solid, 'package.json')).resolve(
@@ -252,7 +267,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
         { lodash: {} },
         versions(renderer),
       );
-      expect(shared.lodash).toEqual({});
+      expect(shared['lodash']).toEqual({});
       expect(shared[runtime]).toEqual({
         singleton: true,
         strictVersion: true,
@@ -311,7 +326,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
     );
     expect(installed['@tanstack/history']).toBe('1.162.5');
     // Localization is optional; its context belongs to the shared SDK prefix.
-    expect(shared.i18next).toBeUndefined();
+    expect(shared['i18next']).toBeUndefined();
     expect(shared['@modern-js/i18n-runtime-extensions']).toBeUndefined();
     const server = createNativeSharedConfig(
       'octane',
@@ -373,12 +388,12 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
       path.join(root, 'node_modules/@modern-js/renderer-octane'),
     );
     const installed = resolveNativeSharedVersions('octane', root);
-    expect(installed.octane).toBe(octaneArtifacts.octane.version);
+    expect(installed['octane']).toBe(octaneArtifacts.octane.version);
     expect(installed['@tanstack/router-core']).toBe(
       octaneArtifacts['@tanstack/router-core'].version,
     );
     expect(installed['@tanstack/history']).toBe('1.162.5');
-    expect(installed.seroval).toBe(
+    expect(installed['seroval']).toBe(
       JSON.parse(
         fs.readFileSync(
           path.join(
@@ -396,7 +411,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
         '../../../../runtime/renderer-octane/node_modules/octane',
       ),
     );
-    expect(bindings.imports.octane).toBe(
+    expect(bindings.imports['octane']).toBe(
       path.join(selected, 'dist/node/server/index.js'),
     );
     expect(bindings.imports['octane/signals/server']).toBe(
@@ -417,7 +432,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
     );
     expect(shared['octane/signals/server']).toMatchObject({
       import: bindings.imports['octane/signals/server'],
-      version: installed.octane,
+      version: installed['octane'],
     });
   });
 
@@ -460,7 +475,9 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
     expect(
       (
         await import(
-          pathToFileURL(bindings.imports['@modern-js/renderer-octane']).href
+          pathToFileURL(
+            required(bindings.imports, '@modern-js/renderer-octane'),
+          ).href
         )
       ).selected,
     ).toBe('published-alias-owner');
@@ -472,12 +489,14 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
       path.resolve(__dirname, '../..'),
       'server',
     );
-    const server = await import(pathToFileURL(bindings.imports.octane).href);
+    const server = await import(
+      pathToFileURL(required(bindings.imports, 'octane')).href
+    );
     const internal = await import(
-      pathToFileURL(bindings.imports['octane/internal/server']).href
+      pathToFileURL(required(bindings.imports, 'octane/internal/server')).href
     );
     const signals = await import(
-      pathToFileURL(bindings.imports['octane/signals/server']).href
+      pathToFileURL(required(bindings.imports, 'octane/signals/server')).href
     );
     internal.enableServerSignalBindings();
     const slot = server.hookSlots(1);
@@ -502,7 +521,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
     expect(client.imports['octane/signals/client']).toBe(
       path.join(selected, 'dist/signals/client.js'),
     );
-    expect(client.imports.octane).toBe(path.join(selected, 'dist/index.js'));
+    expect(client.imports['octane']).toBe(path.join(selected, 'dist/index.js'));
     expect(client.imports['octane/signals/server']).toBeUndefined();
   });
 
@@ -525,6 +544,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
     );
     const bindings = resolveNativeSharedBindings('octane', root, 'client');
     const foreign = path.join(root, 'node_modules/octane');
+    const version = required(bindings.versions, 'octane/');
     const compile = async (request: string, commonjs = false) => {
       const compiler = rspack({
         mode: 'none',
@@ -545,8 +565,8 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
               'octane/': {
                 singleton: true,
                 strictVersion: true,
-                requiredVersion: bindings.versions['octane/'],
-                version: bindings.versions['octane/'],
+                requiredVersion: version,
+                version,
               },
             },
           }),
@@ -557,7 +577,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
             bindings,
           ),
           {
-            apply(compiler) {
+            apply(compiler: Rspack.Compiler) {
               compiler.hooks.shouldEmit.tap('no-test-output', () => false);
             },
           },
@@ -566,7 +586,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
       try {
         const stats = await new Promise<any>((resolve, reject) =>
           compiler.run((error, stats) =>
-            error ? reject(error) : resolve(stats),
+            error !== null ? reject(error) : resolve(stats),
           ),
         );
         return {
@@ -577,7 +597,9 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
         };
       } finally {
         await new Promise<void>((resolve, reject) =>
-          compiler.close(error => (error ? reject(error) : resolve())),
+          compiler.close(error =>
+            error !== null && error !== undefined ? reject(error) : resolve(),
+          ),
         );
       }
     };
@@ -654,7 +676,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
             versions(renderer),
             undefined,
             'bundles',
-          ).manifest,
+          )['manifest'],
         ).toBe(true);
       expect(
         createNativeClientFederationOptions(
@@ -663,7 +685,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
           versions(renderer),
           undefined,
           'bundles',
-        ).manifest,
+        )['manifest'],
       ).toMatchObject({ additionalData: expect.any(Function) });
     },
   );
@@ -696,9 +718,9 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
         ],
         experiments: { asyncStartup: false, optimization: { target: 'node' } },
       });
-      expect(options.remotes).toBeUndefined();
+      expect(options['remotes']).toBeUndefined();
       expect(
-        (options.shared as Record<string, any>)[
+        (options['shared'] as Record<string, any>)[
           renderer === 'solid' ? 'solid-js' : 'octane'
         ],
       ).toMatchObject({
@@ -741,7 +763,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
       'bundles',
       'remoteEntry.js',
     );
-    const stats = await (manifest.additionalData as any)({
+    const stats = await (manifest['additionalData'] as any)({
       stats: { metaData: { publicPath: 'https://remote.example/' } },
     });
     expect(stats).toEqual({
@@ -766,7 +788,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
       undefined,
       'bundles',
     );
-    expect(typeof (client.manifest as any).additionalData).toBe('function');
+    expect(typeof (client['manifest'] as any).additionalData).toBe('function');
   });
 
   it('bounds native server HTTP headers and bodies and preserves caller aborts', async () => {
@@ -796,7 +818,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
-    if (!address || typeof address === 'string')
+    if (address === null || typeof address === 'string')
       throw new Error('missing test server address');
     const origin = `http://127.0.0.1:${address.port}`;
     try {
@@ -820,7 +842,9 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve())),
+        server.close(error =>
+          error !== undefined ? reject(error) : resolve(),
+        ),
       );
     }
   });
@@ -893,7 +917,10 @@ describe('native Module Federation plugin', () => {
       },
     );
     nativeModuleFederationPlugin(renderer).setup!(api as never);
-    return hooks;
+    return {
+      modifyBundlerChain: required(hooks, 'modifyBundlerChain'),
+      modifyRspackConfig: required(hooks, 'modifyRspackConfig'),
+    };
   }
 
   function chain(entries: Record<string, string[]> = {}) {
@@ -904,7 +931,7 @@ describe('native Module Federation plugin', () => {
       clear: () => {
         entries[name] = [];
       },
-      add: (value: string) => entries[name].push(value),
+      add: (value: string) => required(entries, name).push(value),
     });
     return {
       uses,
@@ -1431,14 +1458,15 @@ compiler.run((error, stats) => compiler.close(closeError => {
       new NativeFederationDevOriginPlugin(() => address).apply(compiler),
     ).not.toThrow();
     for (const hook of ['beforeRun', 'watchRun']) {
+      const callback = required(callbacks, hook);
       compiler.options.output.publicPath = '/base/';
-      expect(() => callbacks[hook]()).toThrow('dev server address');
+      expect(callback).toThrow('dev server address');
       address = { hostname: '127.0.0.1', port: 59937, https: false };
-      expect(() => callbacks[hook]()).toThrow(
+      expect(callback).toThrow(
         'live dev compiler must publish its resolved server origin',
       );
       compiler.options.output.publicPath = 'http://127.0.0.1:59937/base/';
-      expect(() => callbacks[hook]()).not.toThrow();
+      expect(callback).not.toThrow();
       address = undefined;
     }
   });
@@ -1571,7 +1599,7 @@ compiler.run((error, stats) => compiler.close(closeError => {
         path.dirname(generated),
         'index.federation.js',
       );
-      expect(client.entries.index).toEqual(['core-js/polyfill', bootstrap]);
+      expect(client.entries['index']).toEqual(['core-js/polyfill', bootstrap]);
       expect(fs.readFileSync(bootstrap, 'utf8')).toBe(
         `import(${JSON.stringify(generated)});\n`,
       );

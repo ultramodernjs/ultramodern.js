@@ -21,7 +21,7 @@ export function makeRender(
 export function makeRoute(
   baseRoute: ModernRoute,
   route: string | SSGRouteOptions,
-  headers: Record<string, any> = {},
+  headers: Record<string, string> = {},
 ): SsgRoute {
   const { urlPath, entryPath } = baseRoute;
 
@@ -37,9 +37,10 @@ export function makeRoute(
       ...baseRoute,
       urlPath: normalize(`${urlPath}${route.url}`) || '/',
       headers: { ...headers, ...route.headers },
-      output: route.output
-        ? path.normalize(route.output)
-        : path.join(entryPath, `..${route.url === '/' ? '' : route.url}`),
+      output:
+        route.output !== undefined && route.output.length > 0
+          ? path.normalize(route.output)
+          : path.join(entryPath, `..${route.url === '/' ? '' : route.url}`),
     };
   }
 }

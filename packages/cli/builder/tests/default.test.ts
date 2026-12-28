@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import { type RsbuildPlugin, rspack } from '@rsbuild/core';
 import { afterEach, describe, expect, it, rs } from '@rstest/core';
 import { mkdtemp, rm } from 'fs/promises';
@@ -16,12 +17,12 @@ const compileRspack = async (config: any) => {
     compiler.run((runError, stats) => {
       compiler.close(closeError => {
         const error = runError ?? closeError;
-        if (error) {
+        if (error != null) {
           reject(error);
           return;
         }
 
-        if (!stats || stats.hasErrors()) {
+        if (stats == null || stats.hasErrors()) {
           reject(
             new Error(
               stats?.toString({ all: false, errors: true, warnings: true }) ??
@@ -86,7 +87,7 @@ const compileHtmlTemplate = async (config: any, entry: string) => {
   const htmlPlugin = config.plugins?.find(
     (plugin: any) => plugin?.constructor?.name === 'HtmlRspackPlugin',
   );
-  if (!htmlPlugin) {
+  if (htmlPlugin === undefined) {
     throw new Error('Expected the browser config to include HtmlRspackPlugin.');
   }
   expect(htmlPlugin.options).toMatchObject({
@@ -128,7 +129,7 @@ const compileHtmlTemplate = async (config: any, entry: string) => {
 const collectSwcLoaderOptions = (value: unknown): any[] => {
   const matches: any[] = [];
   const visit = (item: unknown) => {
-    if (!item || typeof item !== 'object') {
+    if (item === null || typeof item !== 'object') {
       return;
     }
 
@@ -155,7 +156,7 @@ const collectSwcLoaderOptions = (value: unknown): any[] => {
 const collectSvgrLoaders = (value: unknown): any[] => {
   const matches: any[] = [];
   const visit = (item: unknown) => {
-    if (!item || typeof item !== 'object') {
+    if (item === null || typeof item !== 'object') {
       return;
     }
 
@@ -208,6 +209,7 @@ describe('builder rspack', () => {
     } = await rsbuild.inspectConfig();
 
     const config = bundlerConfigs[0];
+    ok(config !== undefined);
     expect(config).toMatchObject({
       cache: {
         storage: { type: 'filesystem' },
@@ -266,6 +268,7 @@ describe('builder rspack', () => {
     } = await rsbuild.inspectConfig();
 
     const config = bundlerConfigs[0];
+    ok(config !== undefined);
     expect(config).toMatchObject({
       cache: {
         storage: { type: 'filesystem' },
@@ -344,7 +347,7 @@ describe('builder rspack', () => {
       origin: { bundlerConfigs },
     } = await rsbuild.inspectConfig();
 
-    expect(bundlerConfigs[0].externals).toMatchObject({ react: 'MyReact' });
+    expect(bundlerConfigs[0]?.externals).toMatchObject({ react: 'MyReact' });
   });
 
   it('creates an isolated production web-worker config', async () => {
@@ -370,6 +373,7 @@ describe('builder rspack', () => {
     } = await rsbuild.inspectConfig();
 
     const config = bundlerConfigs[0];
+    ok(config !== undefined);
     expect(config).toMatchObject({
       cache: {
         storage: { type: 'filesystem' },
@@ -402,7 +406,9 @@ describe('builder rspack', () => {
       origin: { bundlerConfigs },
     } = await rsbuild.inspectConfig();
 
-    expect(bundlerConfigs[0].module.parser.javascript.createRequire).toBe(true);
+    expect(bundlerConfigs[0]?.module?.parser?.javascript?.createRequire).toBe(
+      true,
+    );
     await assertCreateRequireBundling();
   });
 
@@ -425,7 +431,7 @@ describe('builder rspack', () => {
       origin: { bundlerConfigs },
     } = await rsbuild.inspectConfig();
 
-    expect(bundlerConfigs[0].experiments.sourceImport).toBe(false);
+    expect(bundlerConfigs[0]?.experiments?.sourceImport).toBe(false);
   });
 
   it('should forward React Compiler options to builtin SWC', async () => {

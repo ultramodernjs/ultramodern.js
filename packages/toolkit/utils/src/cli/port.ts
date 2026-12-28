@@ -1,4 +1,5 @@
-import net from 'net';
+import { once } from 'node:events';
+import net from 'node:net';
 import { chalk } from '../compiled';
 import { logger } from './logger';
 
@@ -21,56 +22,36 @@ export const getPort = async (
     slient?: boolean;
   } = {},
 ): Promise<number> => {
-  let port = expectPort;
-  if (typeof port === 'string') {
-    port = parseInt(port, 10);
-  }
-
-  if (strictPort) {
-    tryLimits = 1;
-  }
-
-  const original = port;
-
-  let found = false;
-  let attempts = 0;
-  while (!found && attempts <= tryLimits) {
+  const original =
+    typeof expectPort === 'string' ? parseInt(expectPort, 10) : expectPort;
+  for (let port = original; ; port++) {
+    const server = net.createServer();
+    server.unref();
     try {
-      await new Promise((resolve, reject) => {
-        const server = net.createServer();
-        server.unref();
-        server.on('error', reject);
-        server.listen(
-          {
-            port,
-            host: '0.0.0.0',
-          },
-          () => {
-            found = true;
-            server.close(resolve);
-          },
-        );
-      });
-    } catch (e: any) {
-      if (e.code !== 'EADDRINUSE') {
-        throw e;
+      server.listen({ port, host: '0.0.0.0' });
+      await once(server, 'listening');
+    } catch (error) {
+      if (
+        typeof error !== 'object' ||
+        error === null ||
+        !('code' in error) ||
+        error.code !== 'EADDRINUSE'
+      ) {
+        throw error;
       }
-      port++;
-      attempts++;
+      if (strictPort || port === 65535 || port - original >= tryLimits) {
+        throw new Error(
+          `Port "${port}" is occupied, please choose another one.`,
+        );
+      }
+      continue;
     }
-  }
-
-  if (port !== original) {
-    if (strictPort) {
-      throw new Error(
-        `Port "${original}" is occupied, please choose another one.`,
-      );
-    } else if (!slient) {
+    await server[Symbol.asyncDispose]();
+    if (port !== original && !slient) {
       logger.info(
         `Port ${original} is in use. ${chalk.yellow(`using port ${port}.`)}`,
       );
     }
+    return port;
   }
-
-  return port;
 };

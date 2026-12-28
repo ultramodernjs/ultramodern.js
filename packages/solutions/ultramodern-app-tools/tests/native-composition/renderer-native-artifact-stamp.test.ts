@@ -26,6 +26,7 @@ import {
   RENDERER_BUILD_MANIFEST_FILE,
   type RendererBuildManifest,
 } from '../../src/native-composition/native-build-manifest';
+import { resolveNativeRendererAdapter } from '../../src/native-composition/renderer-registration';
 import { resolveEntrypointRouterBindings } from '../../src/native-composition/renderer-router-resolution';
 
 type NativeRenderer = 'solid' | 'octane';
@@ -50,7 +51,7 @@ async function withFixture(
   const directory = fs.realpathSync(
     fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         'ultramodern-native-stamp-',
       ),
     ),
@@ -90,7 +91,7 @@ function selectedGraph(renderer: NativeRenderer) {
   const stamp = plugins.find(
     plugin => plugin.name === '@modern-js/renderer-build-artifact-stamp',
   );
-  if (!stamp)
+  if (stamp === undefined)
     throw new Error(`The selected ${renderer} graph has no artifact stamper`);
   return { plugins, stamp };
 }
@@ -109,11 +110,12 @@ async function captureStampCallback(
       callbacks.push(callback);
     },
   };
-  if (!stamp.setup) throw new Error('Artifact stamper has no setup function');
+  if (stamp.setup === undefined)
+    throw new Error('Artifact stamper has no setup function');
   await Reflect.apply(stamp.setup, undefined, [api]);
   expect(callbacks).toHaveLength(1);
   const callback = callbacks[0];
-  if (!callback)
+  if (callback === undefined)
     throw new Error('Artifact stamper registered no build callback');
   return callback;
 }
@@ -140,6 +142,7 @@ async function nativeCarriers(renderer: NativeRenderer) {
     version: 2,
     renderer,
     profile,
+    worker: resolveNativeRendererAdapter(renderer).worker,
     entries: identities,
     routerBindings,
     buildId: compiledMarker,
@@ -156,9 +159,11 @@ async function nativeCarriers(renderer: NativeRenderer) {
     buildMarker: generatedMarker,
     deployProfile: 'cloudflare-ssr-mf-effect-v1',
   };
+  const main = identities['main'];
+  if (main === undefined) throw new Error('Missing main fixture identity');
   const artifact = createUltramodernBuildArtifact(deliveryUnit, {
     ui: {
-      identity: { ...identities.main, buildId: generatedMarker },
+      identity: { ...main, buildId: generatedMarker },
       profile: {
         renderer,
         protocolVersion: profile.protocolVersion,
@@ -234,7 +239,7 @@ describe.each(['solid', 'octane'] as const)(
           expect(output.deliveryUnit.build).toBe(compiledMarker);
           expect(output.deliveryUnit.sourceRevision).toBe(compiledRevision);
           expect(output.surfaces.ui?.rendererIdentity).toEqual(
-            compiled.entries.main,
+            compiled.entries['main'],
           );
           expect(output.surfaces.ui?.routerBindings).toEqual(
             compiled.routerBindings,
@@ -329,8 +334,8 @@ describe.each(['solid', 'octane'] as const)(
           path.join(context.distDirectory, RENDERER_BUILD_MANIFEST_FILE),
           {
             ...compiled,
-            entries: { main: compiled.entries.main },
-            routerBindings: { main: compiled.routerBindings.main },
+            entries: { main: compiled.entries['main'] },
+            routerBindings: { main: compiled.routerBindings['main'] },
           },
         );
         const callback = await captureStampCallback(renderer, context);

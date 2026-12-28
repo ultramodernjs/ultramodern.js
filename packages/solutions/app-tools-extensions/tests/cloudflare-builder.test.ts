@@ -14,7 +14,7 @@ const cloudflareDeployTarget = {
 
 const createWorkerEnvironments = (
   entry = './src/bootstrap.jsx',
-): Record<string, EnvironmentConfig> => ({
+): Record<'client' | 'workerSSR', EnvironmentConfig> => ({
   client: { output: { target: 'web' } },
   workerSSR: {
     output: { target: 'web-worker' },
@@ -28,7 +28,7 @@ describe('Cloudflare builder environments', () => {
     async rsc => {
       const appDirectory = fs.mkdtempSync(
         path.join(
-          process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+          process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
           'worker-react-exports-',
         ),
       );
@@ -61,7 +61,7 @@ describe('Cloudflare builder environments', () => {
           }
         }
         const environments = createWorkerEnvironments(__filename);
-        environments.workerSSR!.tools = {
+        environments.workerSSR.tools = {
           bundlerChain(chain) {
             chain.resolve.alias.set('@fixture/neighbor$', __filename);
           },
@@ -91,9 +91,10 @@ describe('Cloudflare builder environments', () => {
         });
         const configs = await rsbuild.initConfigs();
         const worker = configs.find(config => config.name === 'workerSSR');
-        if (!worker) throw new Error('Worker config is missing');
+        if (worker === undefined) throw new Error('Worker config is missing');
         for (const [name, target] of Object.entries(defaults)) {
-          if (rsc) expect(worker.resolve?.alias).not.toHaveProperty(name);
+          if (rsc !== false)
+            expect(worker.resolve?.alias).not.toHaveProperty(name);
           else expect(worker.resolve?.alias).toHaveProperty(name, target);
         }
         expect(worker.resolve?.alias).toHaveProperty(
@@ -102,7 +103,7 @@ describe('Cloudflare builder environments', () => {
         );
         expect(worker.resolve?.conditionNames).not.toContain('react-server');
         expect(worker.optimization?.runtimeChunk).toEqual(
-          rsc ? false : { name: '__modern_worker_runtime' },
+          rsc === false ? { name: '__modern_worker_runtime' } : false,
         );
       } finally {
         fs.rmSync(appDirectory, { force: true, recursive: true });
@@ -125,7 +126,7 @@ describe('Cloudflare builder environments', () => {
         appContext: {
           apiDirectory: '/app/api',
           appDirectory: '/app',
-          deployTarget,
+          ...(deployTarget === undefined ? {} : { deployTarget }),
         },
         environments,
         normalizedConfig: {},
@@ -137,11 +138,11 @@ describe('Cloudflare builder environments', () => {
       }
 
       expect(result).not.toBe(environments);
-      expect(result.workerSSR?.output).toMatchObject({
+      expect(result['workerSSR']?.output).toMatchObject({
         module: true,
         target: 'web',
       });
-      expect(result.workerSSR?.source?.entry).toEqual({
+      expect(result['workerSSR']?.source?.entry).toEqual({
         main: ['./src/index.server.jsx'],
       });
     },
@@ -168,13 +169,13 @@ describe('Cloudflare builder environments', () => {
         },
       });
 
-      expect(result.workerSSR?.source?.entry).toEqual({
+      expect(result['workerSSR']?.source?.entry).toEqual({
         main: ['./src/index.server.jsx'],
         __modern_bff_effect: [
           `${path.join(apiDirectory, 'index.ts')}?modern-bff-runtime`,
         ],
       });
-      expect(result.workerSSR?.tools?.htmlPlugin).toBe(false);
+      expect(result['workerSSR']?.tools?.htmlPlugin).toBe(false);
     } finally {
       fs.rmSync(appDirectory, { force: true, recursive: true });
     }
@@ -206,11 +207,11 @@ describe('Cloudflare builder environments', () => {
       });
 
       expect(Object.keys(result)).toEqual(['workerSSR']);
-      expect(result.workerSSR?.output).toMatchObject({
+      expect(result['workerSSR']?.output).toMatchObject({
         module: true,
         target: 'web',
       });
-      expect(result.workerSSR?.source?.entry).toEqual({
+      expect(result['workerSSR']?.source?.entry).toEqual({
         __modern_bff_effect: [
           `${path.join(apiDirectory, 'index.ts')}?modern-bff-runtime`,
         ],
@@ -237,12 +238,17 @@ describe('Cloudflare builder environments', () => {
         environments: createWorkerEnvironments(),
         normalizedConfig: {},
       });
+      const { workerSSR } = environments;
+      if (workerSSR === undefined)
+        throw new Error('Worker environment is missing');
       const rsbuild = await createRsbuild({
         cwd: appDirectory,
-        rsbuildConfig: { environments: { workerSSR: environments.workerSSR } },
+        rsbuildConfig: { environments: { workerSSR } },
       });
       const [config] = await rsbuild.initConfigs();
-      const aliases = config.resolve?.alias as Record<string, unknown>;
+      if (config === undefined) throw new Error('Worker config is missing');
+      const aliases = config.resolve?.alias;
+      if (aliases === undefined) throw new Error('Worker aliases are missing');
       const aliasKeys = Object.keys(aliases).map(key =>
         key.replace(/\$$/u, ''),
       );

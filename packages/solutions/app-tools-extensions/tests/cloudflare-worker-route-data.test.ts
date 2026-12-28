@@ -17,7 +17,25 @@ type LoaderArgs = {
   url: URL;
 };
 
-const reporter = { reportTiming() {} };
+type NodeLoaderOptions = Parameters<typeof handleRequest>[0];
+type LoaderRoute = NodeLoaderOptions['routes'][number] & {
+  children?: LoaderRoute[];
+  modernCanonicalPath?: string;
+  modernLocalisedRoute?: {
+    id: string;
+    path?: string;
+    canonicalPath?: string;
+    paths?: Record<string, string>;
+  };
+};
+
+const reporter = {
+  init() {},
+  reportError() {},
+  reportInfo() {},
+  reportTiming() {},
+  reportWarn() {},
+} satisfies NonNullable<NodeLoaderOptions['context']['reporter']>;
 const serverRoutes = [
   { urlPath: '/', entryName: 'index', entryPath: 'index.html', isSSR: true },
   { urlPath: '/app', entryName: 'app', entryPath: 'app.html', isSSR: true },
@@ -50,53 +68,71 @@ const describeArgs = ({
 
 // Loader routes in the shape the router code generator emits for
 // `route-server-loaders.js`.
-const routes = [
+const routes: LoaderRoute[] = [
   {
     type: 'nested',
+    origin: 'file-system',
     id: 'layout',
     path: '/',
     loader: () => ({ layout: true }),
     children: [
-      { type: 'nested', id: 'page', index: true, loader: () => 'index' },
       {
         type: 'nested',
+        origin: 'file-system',
+        id: 'page',
+        index: true,
+        loader: () => 'index',
+      },
+      {
+        type: 'nested',
+        origin: 'file-system',
         id: 'user/(id)/layout',
         path: 'user/:id',
-        loader: ({ params }: LoaderArgs) => params.id,
+        loader: ({ params }: LoaderArgs) => params['id'],
         children: [
           {
             type: 'nested',
+            origin: 'file-system',
             id: 'user/(id)/page',
             index: true,
             loader: (args: LoaderArgs) => describeArgs(args),
             action: async ({ request, params }: LoaderArgs) => ({
-              id: params.id,
+              id: params['id'],
               form: Object.fromEntries(await request.formData()),
             }),
           },
         ],
       },
-      { type: 'nested', id: 'no-loader/page', path: 'no-loader' },
       {
         type: 'nested',
+        origin: 'file-system',
+        id: 'no-loader/page',
+        path: 'no-loader',
+      },
+      {
+        type: 'nested',
+        origin: 'file-system',
         id: 'undefined/page',
         path: 'undefined',
         loader: () => undefined,
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'list/page',
         path: 'list',
         loader: () => [1, 'two', { three: 3 }],
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'null-prototype/page',
         path: 'null-prototype',
         loader: () => Object.assign(Object.create(null), { bare: true }),
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'deferred/page',
         path: 'deferred',
         loader: () => ({
@@ -109,6 +145,7 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'response/page',
         path: 'response',
         loader: () =>
@@ -119,6 +156,7 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'redirect/page',
         path: 'redirect',
         loader: () =>
@@ -126,6 +164,7 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'relative-redirect/(slug)/page',
         path: 'relative-redirect/:slug',
         loader: () =>
@@ -136,6 +175,7 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'thrown-redirect/page',
         path: 'thrown-redirect',
         loader: () => {
@@ -147,12 +187,14 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'redirect-without-location/page',
         path: 'redirect-without-location',
         loader: () => new Response(null, { status: 303 }),
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'thrown-response/page',
         path: 'thrown-response',
         loader: () => {
@@ -161,6 +203,7 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'error/page',
         path: 'error',
         loader: () => {
@@ -169,6 +212,7 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'thrown-string/page',
         path: 'thrown-string',
         loader: () => {
@@ -177,6 +221,7 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'thrown-undefined/page',
         path: 'thrown-undefined',
         loader: () => {
@@ -185,6 +230,7 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'route-error/page',
         path: 'route-error',
         loader: () => {
@@ -198,6 +244,7 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'data-with-init/page',
         path: 'data-with-init',
         loader: () => ({
@@ -208,18 +255,21 @@ const routes = [
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'files/(*)/page',
         path: 'files/*',
         loader: ({ params, pattern }: LoaderArgs) => ({ params, pattern }),
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'optional/(slug)/page',
         path: 'optional/:slug?',
         loader: ({ params }: LoaderArgs) => ({ params }),
       },
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'Case/page',
         path: 'Case',
         caseSensitive: true,
@@ -231,19 +281,21 @@ const routes = [
 
 // Canonical localized routes, which loader matching projects to every
 // localized URL, as the Node server's localized loader plugin does.
-const canonicalLocalisedRoutes = [
+const canonicalLocalisedRoutes: LoaderRoute[] = [
   {
     type: 'nested',
+    origin: 'file-system',
     id: 'layout',
     path: '/',
     loader: () => ({ layout: true }),
     children: [
       {
         type: 'nested',
+        origin: 'file-system',
         id: 'search',
         path: ':lang/search',
         loader: ({ params, url }: LoaderArgs) => ({
-          lang: params.lang,
+          lang: params['lang'],
           q: url.searchParams.get('q'),
         }),
         modernLocalisedRoute: {
@@ -258,19 +310,27 @@ const canonicalLocalisedRoutes = [
 ];
 
 // Physical localized aliases, as emitted for `localisedUrls` apps.
-const physicalLocalisedRoutes = [
+const physicalLocalisedRoutes: LoaderRoute[] = [
   {
     type: 'nested',
+    origin: 'file-system',
     id: 'about',
     path: ':lang/about',
-    loader: ({ params }: LoaderArgs) => ({ lang: params.lang, page: 'about' }),
+    loader: ({ params }: LoaderArgs) => ({
+      lang: params['lang'],
+      page: 'about',
+    }),
     modernCanonicalPath: '/about',
   },
   {
     type: 'nested',
+    origin: 'file-system',
     id: 'about__localised_lang_o-mne',
     path: ':lang/o-mne',
-    loader: ({ params }: LoaderArgs) => ({ lang: params.lang, page: 'o-mne' }),
+    loader: ({ params }: LoaderArgs) => ({
+      lang: params['lang'],
+      page: 'o-mne',
+    }),
     modernLocalisedRoute: { id: 'about' },
     modernCanonicalPath: '/about',
   },
@@ -286,7 +346,7 @@ type Snapshot = {
 
 const run = async (
   handler: 'node' | 'worker',
-  loaderRoutes: unknown[],
+  loaderRoutes: NodeLoaderOptions['routes'],
   url: string,
   init?: RequestInit,
 ): Promise<Snapshot | undefined> => {
@@ -300,7 +360,16 @@ const run = async (
     serverRoutes: structuredClone(serverRoutes),
     context: {
       loaderContext,
-      monitors: { timing: (name: string) => timings.push(name) },
+      monitors: {
+        push() {},
+        error() {},
+        warn() {},
+        info() {},
+        debug() {},
+        trace() {},
+        counter() {},
+        timing: (name: string) => timings.push(name),
+      },
       reporter,
     },
     onTiming: (name: string) => timings.push(name),
@@ -316,11 +385,11 @@ const run = async (
     response = await handleRequest({
       ...options,
       routes: loaderRoutes,
-    } as Parameters<typeof handleRequest>[0]);
+    });
   } else {
     response = await createRouteDataRequestHandler(loaderRoutes)(options);
   }
-  if (!response) {
+  if (response === undefined) {
     return undefined;
   }
   return {
@@ -339,7 +408,7 @@ const run = async (
 const expectParity = async (
   url: string,
   init?: RequestInit,
-  loaderRoutes: unknown[] = routes,
+  loaderRoutes: NodeLoaderOptions['routes'] = routes,
 ) => {
   const node = await run('node', loaderRoutes, url, init);
   const worker = await run('worker', loaderRoutes, url, init);
@@ -348,12 +417,12 @@ const expectParity = async (
 };
 
 const withNodeEnv = async <T>(value: string, fn: () => Promise<T>) => {
-  const previous = process.env.NODE_ENV;
-  process.env.NODE_ENV = value;
+  const previous = process.env['NODE_ENV'];
+  process.env['NODE_ENV'] = value;
   try {
     return await fn();
   } finally {
-    process.env.NODE_ENV = previous;
+    process.env['NODE_ENV'] = previous;
   }
 };
 
@@ -553,13 +622,16 @@ describe('Cloudflare worker route data handler', () => {
     // `.html` paths are page URLs.
     await expectParity('/user/42.html?__loader=user/(id)/layout');
     const handler = createRouteDataRequestHandler(routes);
+    const timings: string[] = [];
     expect(
       await handler({
+        onTiming: (name: string) => timings.push(name),
         request: new Request('https://example.test/other?__loader=page'),
         serverRoutes: [
           { urlPath: '/app', entryName: 'app', entryPath: 'app.html' },
         ],
       }),
     ).toBeUndefined();
+    expect(timings).toEqual([]);
   });
 });

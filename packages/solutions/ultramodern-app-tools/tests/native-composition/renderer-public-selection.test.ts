@@ -39,17 +39,17 @@ describe('public native selection through owning metadata and builder APIs', () 
       );
       const token = `__ultramodern_public_selection_${renderer}`;
       const registry = globalThis as unknown as Record<string, unknown>;
-      const previousArgv = process.env.MODERN_ARGV;
-      const previousEnv = process.env.NODE_ENV;
+      const previousArgv = process.env['MODERN_ARGV'];
       const events = [
         'SIGINT',
         'SIGTERM',
         'unhandledRejection',
         'uncaughtException',
       ] as const;
-      const previousListeners = events.map(
-        event => new Set(process.listeners(event)),
-      );
+      const previousListeners = events.map(event => ({
+        event,
+        listeners: new Set(process.listeners(event)),
+      }));
       let dispose: (() => Promise<unknown>) | undefined;
       let getNames: (() => readonly string[]) | undefined;
       type BuilderPlugins = ReturnType<
@@ -105,8 +105,8 @@ describe('public native selection through owning metadata and builder APIs', () 
           path.join(root, 'modern.config.ts'),
           'throw new Error("the owning JS config must win over TS");',
         );
-        process.env.MODERN_ARGV = 'node ultramodern build';
-        process.env.NODE_ENV = 'test';
+        process.env['MODERN_ARGV'] = 'node ultramodern build';
+        rstest.stubEnv('NODE_ENV', 'test');
         const loaded = await loadUltramodernConfigFile({
           appDirectory: root,
           env: 'test',
@@ -189,14 +189,12 @@ describe('public native selection through owning metadata and builder APIs', () 
         ).not.toContain('ReactRefreshRspackPlugin');
       } finally {
         await dispose?.();
-        if (previousArgv === undefined) delete process.env.MODERN_ARGV;
-        else process.env.MODERN_ARGV = previousArgv;
-        if (previousEnv === undefined) delete process.env.NODE_ENV;
-        else process.env.NODE_ENV = previousEnv;
-        for (const [index, event] of events.entries())
+        if (previousArgv === undefined) delete process.env['MODERN_ARGV'];
+        else process.env['MODERN_ARGV'] = previousArgv;
+        rstest.unstubAllEnvs();
+        for (const { event, listeners } of previousListeners)
           for (const listener of process.listeners(event))
-            if (!previousListeners[index].has(listener))
-              process.off(event, listener);
+            if (!listeners.has(listener)) process.off(event, listener);
         delete registry[token];
         fs.rmSync(root, { recursive: true, force: true });
       }
@@ -209,7 +207,7 @@ describe('public native selection through owning metadata and builder APIs', () 
     async renderer => {
       const root = fs.mkdtempSync(
         path.join(
-          process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+          process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
           'um-uninstalled-native-selection-',
         ),
       );
@@ -223,9 +221,10 @@ describe('public native selection through owning metadata and builder APIs', () 
         'unhandledRejection',
         'uncaughtException',
       ] as const;
-      const previousListeners = events.map(
-        event => new Set(process.listeners(event)),
-      );
+      const previousListeners = events.map(event => ({
+        event,
+        listeners: new Set(process.listeners(event)),
+      }));
       let dispose: (() => Promise<unknown>) | undefined;
       rstest.mocked(nodeModule.createRequire).mockImplementation(anchor => {
         const request = createActualRequire(anchor);
@@ -276,7 +275,7 @@ describe('public native selection through owning metadata and builder APIs', () 
         expect(metadata.entries).toEqual([
           { entryName: 'index', isMainEntry: true },
         ]);
-        expect(metadata.routerBindings.index.defaultProvider).toEqual({
+        expect(metadata.routerBindings['index']?.defaultProvider).toEqual({
           ...resolveCandidateRendererProfile(renderer).router,
           framework: resolveNativeRendererAdapter(renderer).routerFrameworks[0],
         });
@@ -311,10 +310,9 @@ describe('public native selection through owning metadata and builder APIs', () 
         expect(fs.existsSync(path.join(root, '.modern-js'))).toBe(false);
       } finally {
         await dispose?.();
-        for (const [index, event] of events.entries())
+        for (const { event, listeners } of previousListeners)
           for (const listener of process.listeners(event))
-            if (!previousListeners[index].has(listener))
-              process.off(event, listener);
+            if (!listeners.has(listener)) process.off(event, listener);
         fs.rmSync(root, { recursive: true, force: true });
       }
     },

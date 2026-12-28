@@ -22,6 +22,13 @@ type FixtureRoute = {
 };
 
 function buildMetadata() {
+  const identity = (entryName: string) => ({
+    renderer: 'fixture-renderer',
+    appId: '@fixture/worker',
+    entryName,
+    protocolVersion: 1,
+    buildId: buildMarker,
+  });
   return {
     schema: 'ultramodern-renderer-build',
     version: 2,
@@ -42,18 +49,7 @@ function buildMetadata() {
       },
       sourceExtensions: ['.tsx'],
     },
-    entries: Object.fromEntries(
-      ['main', 'other'].map(entryName => [
-        entryName,
-        {
-          renderer: 'fixture-renderer',
-          appId: '@fixture/worker',
-          entryName,
-          protocolVersion: 1,
-          buildId: buildMarker,
-        },
-      ]),
-    ),
+    entries: { main: identity('main'), other: identity('other') },
   };
 }
 
@@ -90,6 +86,7 @@ async function fixture(
     mutate?: (build: ReturnType<typeof buildMetadata>) => void;
     includePublicAsset?: boolean;
     mutateRoutes?: (routes: FixtureRoute[]) => void;
+    mutatePublicRoute?: (route: FixtureRoute) => void;
     nativeResources?: unknown;
   } = {},
 ) {
@@ -121,14 +118,16 @@ async function fixture(
   await write('loadable-stats.json', '{}');
   for (const route of routes)
     await write(route.entryPath, '<html><head></head><body></body></html>');
-  if (options.includePublicAsset) {
+  if (options.includePublicAsset === true) {
     await write('public/favicon.ico', 'native public asset bytes');
-    routes.push({
+    const publicRoute: FixtureRoute = {
       urlPath: '/favicon.ico',
       isSPA: true,
       isSSR: false,
       entryPath: 'public/favicon.ico',
-    });
+    };
+    options.mutatePublicRoute?.(publicRoute);
+    routes.push(publicRoute);
   }
   options.mutateRoutes?.(routes);
   await write('route.json', JSON.stringify({ routes }));
@@ -270,8 +269,8 @@ it('serves native public routes without assigning an application renderer identi
 it('accepts a native public route whose URL was remapped by publicRoutes', async () => {
   const input = await fixture({
     includePublicAsset: true,
-    mutateRoutes(routes) {
-      routes[2].urlPath = '/custom-public-path';
+    mutatePublicRoute(route) {
+      route.urlPath = '/custom-public-path';
     },
   });
   await input.preset.writeOutput?.();
@@ -321,11 +320,13 @@ it.each([
   const input = await fixture({
     includePublicAsset: true,
     mutateRoutes(routes) {
-      Object.assign(routes[0], {
+      const main = routes[0];
+      if (main === undefined) throw new Error('Missing main fixture route');
+      Object.assign(main, {
         entryName: row.entryName,
         isSSR: row.isSSR,
       });
-      delete routes[0].worker;
+      delete main.worker;
     },
   });
   await expect(input.preset.writeOutput?.()).rejects.toThrow(
@@ -364,8 +365,8 @@ it.each([
 ])('rejects a public-looking route with $name', async row => {
   const input = await fixture({
     includePublicAsset: true,
-    mutateRoutes(routes) {
-      Object.assign(routes[2], row.patch);
+    mutatePublicRoute(route) {
+      Object.assign(route, row.patch);
     },
   });
   await expect(input.preset.writeOutput?.()).rejects.toThrow();
@@ -441,7 +442,8 @@ it.each(['missing-entry', 'entry-name', 'build-marker', 'protocol'])(
   async conflict => {
     const input = await fixture({
       mutate(build) {
-        if (conflict === 'missing-entry') delete build.entries.other;
+        if (conflict === 'missing-entry')
+          Reflect.deleteProperty(build.entries, 'other');
         if (conflict === 'entry-name') build.entries.other.entryName = 'main';
         if (conflict === 'build-marker')
           build.entries.other.buildId = 'b'.repeat(64);

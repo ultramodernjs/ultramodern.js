@@ -80,7 +80,8 @@
     "rsbuild-plugin-rsc": "0.1.1",
     "terser": "^5.51.4",
     "@rsbuild/plugin-react": "2.1.1",
-    "@rsbuild/plugin-svgr": "2.0.7"
+    "@rsbuild/plugin-svgr": "2.0.7",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "react-server-dom-rspack": "0.1.1",
