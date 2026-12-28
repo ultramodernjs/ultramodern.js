@@ -10,6 +10,7 @@ import {
   snapshotDependencies,
 } from '../dependency-snapshot.mjs';
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), 'installed-dependencies-'),
@@ -17,6 +18,10 @@ function fixture(t) {
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const root = path.join(directory, 'workspace');
   fs.mkdirSync(root);
+  /**
+   * @param {string} file
+   * @param {string | Buffer} bytes
+   */
   const write = (file, bytes) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), bytes);
@@ -135,7 +140,7 @@ test('wrong identity and escaping link targets fail closed before an installatio
   assert.throws(() => restoreDependencies(root, 'wrong'), /identity mismatch/);
   assert.ok(!fs.existsSync(path.join(root, 'node_modules')));
   const file = path.join(root, '.ci-dependencies/snapshot/manifest.json');
-  const manifest = JSON.parse(fs.readFileSync(file));
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
   for (const target of ['../outside', '/absolute', 'C:/absolute']) {
     manifest.links[0].target = target;
     fs.writeFileSync(file, JSON.stringify(manifest));

@@ -17,28 +17,75 @@ const evidencePrefix = 'CI_BENCHMARK_EVIDENCE ';
 const cacheEvidencePrefix = 'CI_BENCHMARK_CACHE_EVIDENCE ';
 const shaPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 
+/**
+ * @typedef {Record<string, unknown>} Fields
+ * @typedef {{repository?: unknown, samples?: unknown}} Manifest
+ * @typedef {{repository:string, runId:string|number, attempt:number, jobId:number}} LogRequest
+ * @typedef {(method:string, body:{runId:string}|{jobId:string}|{attemptId:string,pageToken?:string}) => Promise<unknown>} DepotApi
+ * @typedef {ReturnType<typeof extractCiEvidence>} Evidence
+ * @typedef {ReturnType<typeof jobTiming> & {runnerEvidence?: Evidence['records'], cacheEvidenceRecords?: Evidence['cacheRecords'], observedCacheSignals?: Evidence['cacheSignals']}} TimedJob
+ */
+
+/** @param {unknown} value @returns {value is Fields} */
+function isRecord(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value @returns {value is unknown[]} */
+function isList(value) {
+  return Array.isArray(value);
+}
+
+/** @param {unknown} value @returns {value is string[]} */
+function isNames(value) {
+  return (
+    isList(value) &&
+    value.every(name => typeof name === 'string' && name.length > 0)
+  );
+}
+
+/** @param {unknown} value @returns {value is string} */
+function isSha(value) {
+  return typeof value === 'string' && shaPattern.test(value);
+}
+
+/**
+ * @param {boolean} condition
+ * @param {string} message
+ * @returns {asserts condition}
+ */
 function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ * @param {string[]} issues
+ */
 function timestamp(value, label, issues) {
   if (value === undefined || value === null || value === '') {
     issues.push(`${label}: missing timestamp`);
     return null;
   }
   const match =
-    typeof value === 'string' &&
-    /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.exec(
-      value,
-    );
-  const parsed = match && Date.parse(value);
+    typeof value === 'string'
+      ? /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.exec(
+          value,
+        )
+      : null;
+  const parsed =
+    match !== null && typeof value === 'string'
+      ? Date.parse(value)
+      : Number.NaN;
   const calendar =
-    match &&
+    match !== null &&
     new Date(
       Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
     );
   if (
-    !match ||
+    match === null ||
+    calendar === false ||
     !Number.isFinite(parsed) ||
     calendar.getUTCMonth() + 1 !== Number(match[2]) ||
     calendar.getUTCDate() !== Number(match[3])
@@ -49,6 +96,12 @@ function timestamp(value, label, issues) {
   return parsed;
 }
 
+/**
+ * @param {number|null} start
+ * @param {number|null} end
+ * @param {string} label
+ * @param {string[]} issues
+ */
 function seconds(start, end, label, issues) {
   if (start === null || end === null) return null;
   if (end < start) {
@@ -58,33 +111,59 @@ function seconds(start, end, label, issues) {
   return (end - start) / 1000;
 }
 
+/**
+ * @param {Fields} job
+ */
 function jobTiming(job) {
+  /** @type {string[]} */
   const issues = [];
-  const created = timestamp(job.created_at, 'created_at', issues);
-  const started = timestamp(job.started_at, 'started_at', issues);
-  const completed = timestamp(job.completed_at, 'completed_at', issues);
-  const terminal = job.status === 'completed';
-  const steps = (job.steps ?? []).map(step => {
+  const created = timestamp(job['created_at'], 'created_at', issues);
+  const started = timestamp(job['started_at'], 'started_at', issues);
+  const completed = timestamp(job['completed_at'], 'completed_at', issues);
+  const terminal = job['status'] === 'completed';
+  const rawSteps = job['steps'] ?? [];
+  assert(
+    isList(rawSteps) &&
+      (typeof job['id'] === 'number' || typeof job['id'] === 'string') &&
+      typeof job['name'] === 'string',
+    'Malformed job identity or steps',
+  );
+  assert(
+    job['html_url'] == null || typeof job['html_url'] === 'string',
+    'Malformed job URL',
+  );
+  assert(
+    job['conclusion'] == null || typeof job['conclusion'] === 'string',
+    'Malformed job conclusion',
+  );
+  const steps = rawSteps.map(step => {
+    assert(
+      isRecord(step) &&
+        typeof step['name'] === 'string' &&
+        typeof step['number'] === 'number',
+      'Malformed job step',
+    );
+    /** @type {string[]} */
     const stepIssues = [];
     const start = timestamp(
-      step.started_at,
-      `step ${step.number} started_at`,
+      step['started_at'],
+      `step ${step['number']} started_at`,
       stepIssues,
     );
     const end = timestamp(
-      step.completed_at,
-      `step ${step.number} completed_at`,
+      step['completed_at'],
+      `step ${step['number']} completed_at`,
       stepIssues,
     );
     return {
-      number: step.number,
-      name: step.name,
-      status: step.status,
-      conclusion: step.conclusion ?? null,
-      startedAt: step.started_at ?? null,
-      completedAt: step.completed_at ?? null,
+      number: step['number'],
+      name: step['name'],
+      status: step['status'],
+      conclusion: step['conclusion'] ?? null,
+      startedAt: step['started_at'] ?? null,
+      completedAt: step['completed_at'] ?? null,
       executionSeconds:
-        step.status === 'completed'
+        step['status'] === 'completed'
           ? seconds(start, end, 'execution', stepIssues)
           : null,
       issues: stepIssues,
@@ -93,33 +172,39 @@ function jobTiming(job) {
   if (!terminal)
     issues.push('job is incomplete; provisional timestamps are not durations');
   return {
-    id: job.id,
-    name: job.name,
-    status: job.status,
-    conclusion: job.conclusion ?? null,
-    headSha: job.head_sha ?? null,
-    attempt: job.run_attempt ?? null,
-    createdAt: job.created_at ?? null,
-    startedAt: job.started_at ?? null,
-    completedAt: job.completed_at ?? null,
+    id: job['id'],
+    name: job['name'],
+    status: job['status'],
+    conclusion: job['conclusion'] ?? null,
+    headSha: job['head_sha'] ?? null,
+    attempt: job['run_attempt'] ?? null,
+    createdAt: job['created_at'] ?? null,
+    startedAt: job['started_at'] ?? null,
+    completedAt: job['completed_at'] ?? null,
     queueSeconds: terminal ? seconds(created, started, 'queue', issues) : null,
     executionSeconds: terminal
       ? seconds(started, completed, 'execution', issues)
       : null,
     runner: {
-      labels: job.labels ?? [],
-      name: job.runner_name ?? null,
-      id: job.runner_id ?? null,
-      group: job.runner_group_name ?? null,
-      groupId: job.runner_group_id ?? null,
+      labels: job['labels'] ?? [],
+      name: job['runner_name'] ?? null,
+      id: job['runner_id'] ?? null,
+      group: job['runner_group_name'] ?? null,
+      groupId: job['runner_group_id'] ?? null,
     },
-    url: job.html_url ?? null,
+    url: job['html_url'] ?? null,
     steps,
     issues,
   };
 }
 
+/**
+ * @param {TimedJob[]} jobs
+ * @param {unknown} createdAt
+ * @param {string} label
+ */
 function totals(jobs, createdAt, label) {
+  /** @type {string[]} */
   const issues = [];
   const created = timestamp(createdAt, 'run.created_at', issues);
   const complete =
@@ -130,6 +215,10 @@ function totals(jobs, createdAt, label) {
   const ends = jobs.map(job =>
     timestamp(job.completedAt, `${label} job ${job.id} completed_at`, issues),
   );
+  const observedRunnerSeconds = jobs.reduce(
+    (sum, job) => sum + (job.executionSeconds ?? 0),
+    0,
+  );
   return {
     complete,
     successful: complete && jobs.every(job => job.conclusion === 'success'),
@@ -137,13 +226,8 @@ function totals(jobs, createdAt, label) {
       complete && ends.every(end => end !== null)
         ? seconds(created, Math.max(...ends), 'end-to-end', issues)
         : null,
-    runnerSeconds: complete
-      ? jobs.reduce((sum, job) => sum + job.executionSeconds, 0)
-      : null,
-    observedRunnerSeconds: jobs.reduce(
-      (sum, job) => sum + (job.executionSeconds ?? 0),
-      0,
-    ),
+    runnerSeconds: complete ? observedRunnerSeconds : null,
+    observedRunnerSeconds,
     jobCount: jobs.length,
     conclusions: Object.fromEntries(
       [...new Set(jobs.map(job => job.conclusion ?? 'incomplete'))].map(
@@ -158,6 +242,10 @@ function totals(jobs, createdAt, label) {
   };
 }
 
+/**
+ * @param {string} endpoint
+ * @returns {Promise<unknown>}
+ */
 export async function githubApi(endpoint) {
   let result;
   try {
@@ -179,6 +267,9 @@ export async function githubApi(endpoint) {
   return JSON.parse(result.stdout);
 }
 
+/**
+ * @param {LogRequest} request
+ */
 export async function githubJobLogs({ repository, jobId }) {
   try {
     const result = await execute(
@@ -196,6 +287,9 @@ export async function githubJobLogs({ repository, jobId }) {
   }
 }
 
+/**
+ * @param {unknown} value
+ */
 function evidenceText(value) {
   assert(
     typeof value === 'string' &&
@@ -207,101 +301,127 @@ function evidenceText(value) {
   return value;
 }
 
+/** @param {unknown} value @param {string[]} keys */
+function optionalText(value, keys) {
+  assert(isRecord(value), 'Invalid runner evidence text');
+  return Object.fromEntries(
+    keys
+      .filter(key => value[key] !== undefined)
+      .map(key => [key, evidenceText(value[key])]),
+  );
+}
+
+/**
+ * @param {unknown} record
+ * @param {string} repository
+ */
 function runnerEvidence(record, repository) {
   assert(
-    record?.schema === 'ultramodern.ci.runner-evidence' &&
-      record.schemaVersion === 1,
+    isRecord(record) &&
+      record['schema'] === 'ultramodern.ci.runner-evidence' &&
+      record['schemaVersion'] === 1,
     'Unsupported runner evidence schema',
   );
+  const { github, tools, inputs, runner, checkedOutCommit } = record;
+  assert(isSha(checkedOutCommit), 'Invalid runner evidence checkout SHA');
   assert(
-    shaPattern.test(record.checkedOutCommit),
-    'Invalid runner evidence checkout SHA',
-  );
-  assert(
-    record.github?.repository?.toLowerCase() === repository.toLowerCase(),
+    isRecord(github) &&
+      typeof github['repository'] === 'string' &&
+      github['repository'].toLowerCase() === repository.toLowerCase(),
     'Runner evidence repository does not match',
   );
+  assert(isSha(github['eventSha']), 'Invalid runner evidence event SHA');
   assert(
-    shaPattern.test(record.github.eventSha),
-    'Invalid runner evidence event SHA',
-  );
-  assert(
-    /^[1-9][0-9]*$/u.test(record.github.repositoryId),
+    typeof github['repositoryId'] === 'string' &&
+      /^[1-9][0-9]*$/u.test(github['repositoryId']),
     'Invalid runner evidence repository ID',
   );
   assert(
-    /^\d+\.\d+\.\d+$/u.test(record.tools?.node) &&
-      /^\d+\.\d+\.\d+$/u.test(record.tools?.pnpm),
+    isRecord(tools) &&
+      typeof tools['node'] === 'string' &&
+      typeof tools['pnpm'] === 'string' &&
+      /^\d+\.\d+\.\d+$/u.test(tools['node']) &&
+      /^\d+\.\d+\.\d+$/u.test(tools['pnpm']),
     'Invalid runner evidence toolchain',
   );
   assert(
-    /^[a-f0-9]{64}$/u.test(record.inputs?.lockfileSha256) &&
-      /^[a-f0-9]{64}$/u.test(record.inputs?.miseSha256),
+    isRecord(inputs) &&
+      typeof inputs['lockfileSha256'] === 'string' &&
+      typeof inputs['miseSha256'] === 'string' &&
+      /^[a-f0-9]{64}$/u.test(inputs['lockfileSha256']) &&
+      /^[a-f0-9]{64}$/u.test(inputs['miseSha256']),
     'Invalid runner evidence input hashes',
   );
   assert(
-    Number.isSafeInteger(record.runner?.cpu?.logicalCount) &&
-      record.runner.cpu.logicalCount > 0 &&
-      Number.isSafeInteger(record.runner.memoryBytes) &&
-      record.runner.memoryBytes > 0,
+    isRecord(runner) &&
+      isRecord(runner['cpu']) &&
+      typeof runner['cpu']['logicalCount'] === 'number' &&
+      typeof runner['memoryBytes'] === 'number' &&
+      Number.isSafeInteger(runner['cpu']['logicalCount']) &&
+      runner['cpu']['logicalCount'] > 0 &&
+      Number.isSafeInteger(runner['memoryBytes']) &&
+      runner['memoryBytes'] > 0,
     'Invalid runner evidence hardware',
   );
   assert(
-    Array.isArray(record.runner.cpu.models) &&
-      record.runner.cpu.models.length > 0,
+    isList(runner['cpu']['models']) && runner['cpu']['models'].length > 0,
     'Invalid runner evidence CPU models',
   );
-  const os = Object.fromEntries(
-    ['platform', 'type', 'release', 'architecture'].map(key => [
-      key,
-      evidenceText(record.runner.os?.[key]),
-    ]),
-  );
-  if (record.runner.os.distribution)
-    os.distribution = Object.fromEntries(
-      ['id', 'versionId', 'name']
-        .filter(key => record.runner.os.distribution[key] !== undefined)
-        .map(key => [key, evidenceText(record.runner.os.distribution[key])]),
-    );
-  const image = record.runner.image
-    ? Object.fromEntries(
-        ['os', 'version']
-          .filter(key => record.runner.image[key] !== undefined)
-          .map(key => [key, evidenceText(record.runner.image[key])]),
-      )
+  const { os: rawOs, image: rawImage } = runner;
+  assert(isRecord(rawOs), 'Invalid runner evidence text');
+  const os = {
+    platform: evidenceText(rawOs['platform']),
+    type: evidenceText(rawOs['type']),
+    release: evidenceText(rawOs['release']),
+    architecture: evidenceText(rawOs['architecture']),
+    ...(Boolean(rawOs['distribution'])
+      ? {
+          distribution: optionalText(rawOs['distribution'], [
+            'id',
+            'versionId',
+            'name',
+          ]),
+        }
+      : {}),
+  };
+  const image = Boolean(rawImage)
+    ? optionalText(rawImage, ['os', 'version'])
     : undefined;
   // Copy only the documented record fields, never arbitrary log JSON.
   return {
-    schema: record.schema,
+    schema: record['schema'],
     schemaVersion: 1,
-    checkedOutCommit: record.checkedOutCommit,
+    checkedOutCommit: checkedOutCommit,
     github: {
-      repository: record.github.repository,
-      repositoryId: record.github.repositoryId,
-      eventSha: record.github.eventSha,
+      repository: github['repository'],
+      repositoryId: github['repositoryId'],
+      eventSha: github['eventSha'],
       workflowRef:
-        record.github.workflowRef === undefined ||
-        record.github.workflowRef === null
+        github['workflowRef'] === undefined || github['workflowRef'] === null
           ? null
-          : evidenceText(record.github.workflowRef),
+          : evidenceText(github['workflowRef']),
     },
-    tools: { node: record.tools.node, pnpm: record.tools.pnpm },
+    tools: { node: tools['node'], pnpm: tools['pnpm'] },
     runner: {
       os,
       cpu: {
-        logicalCount: record.runner.cpu.logicalCount,
-        models: record.runner.cpu.models.map(evidenceText),
+        logicalCount: runner['cpu']['logicalCount'],
+        models: runner['cpu']['models'].map(evidenceText),
       },
-      memoryBytes: record.runner.memoryBytes,
-      ...(image ? { image } : {}),
+      memoryBytes: runner['memoryBytes'],
+      ...(image !== undefined ? { image } : {}),
     },
     inputs: {
-      lockfileSha256: record.inputs.lockfileSha256,
-      miseSha256: record.inputs.miseSha256,
+      lockfileSha256: inputs['lockfileSha256'],
+      miseSha256: inputs['miseSha256'],
     },
   };
 }
 
+/**
+ * @param {unknown} logs
+ * @param {{repository:string}} options
+ */
 export function extractCiEvidence(logs, { repository }) {
   assert(
     typeof logs === 'string' && logs.length <= 32 * 1024 * 1024,
@@ -314,10 +434,11 @@ export function extractCiEvidence(logs, { repository }) {
   const lines = logs
     .split('\n')
     .map(line => line.replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s/u, '').trim());
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
+  for (const [index, line] of lines.entries()) {
+    const nextLine = lines[index + 1];
     if (line.startsWith(evidencePrefix)) {
       assert(line.length <= 64 * 1024, 'Oversized runner evidence record');
+      /** @type {unknown} */
       let record;
       try {
         record = JSON.parse(line.slice(evidencePrefix.length));
@@ -328,6 +449,7 @@ export function extractCiEvidence(logs, { repository }) {
     }
     if (line.startsWith(cacheEvidencePrefix)) {
       assert(line.length <= 4096, 'Oversized cache evidence record');
+      /** @type {unknown} */
       let record;
       try {
         record = JSON.parse(line.slice(cacheEvidencePrefix.length));
@@ -335,7 +457,9 @@ export function extractCiEvidence(logs, { repository }) {
         throw new Error('Malformed cache evidence JSON');
       }
       assert(
-        record?.schemaVersion === 1 && record.cacheState === 'cold',
+        isRecord(record) &&
+          record['schemaVersion'] === 1 &&
+          record['cacheState'] === 'cold',
         'Unsupported cache evidence schema or mode',
       );
       const flags = [
@@ -347,8 +471,8 @@ export function extractCiEvidence(logs, { repository }) {
       ];
       assert(
         flags.every(key => record[key] === false) &&
-          record.pnpmStore === 'fresh-per-job' &&
-          record.browsers === 'fresh-per-job',
+          record['pnpmStore'] === 'fresh-per-job' &&
+          record['browsers'] === 'fresh-per-job',
         'Cache evidence does not match the isolated project-cache cold protocol',
       );
       cacheRecords.push({
@@ -359,23 +483,21 @@ export function extractCiEvidence(logs, { repository }) {
         browsers: 'fresh-per-job',
       });
     }
-    if (
-      /\[command\].*\bgit log -1 --format=%H$/u.test(line) &&
-      shaPattern.test(lines[index + 1] ?? '')
-    )
-      checkoutCommits.push(lines[index + 1]);
+    if (/\[command\].*\bgit log -1 --format=%H$/u.test(line) && isSha(nextLine))
+      checkoutCommits.push(nextLine);
     const match =
       /^(Cache restored from key:|Cache not found for input keys:|Cache hit occurred on the primary key)\s*(.*)$/u.exec(
         line,
       );
-    if (match) {
+    if (match !== null && match[1] !== undefined && match[2] !== undefined) {
+      const key = match[2];
       const namespace = [
         'pnpm-store',
         'playwright-chromium',
         'test-build',
         'mise',
-      ].find(value => match[2].startsWith(value));
-      if (namespace)
+      ].find(value => key.startsWith(value));
+      if (namespace !== undefined)
         cacheSignals.push({
           namespace,
           result: match[1].startsWith('Cache not found') ? 'miss' : 'restored',
@@ -390,6 +512,9 @@ export function extractCiEvidence(logs, { repository }) {
   };
 }
 
+/**
+ * @param {Manifest & {api?:typeof githubApi, logs?:((request:LogRequest)=>Promise<unknown>)|undefined}} options
+ */
 export async function collectCiTimings({
   repository,
   samples,
@@ -401,52 +526,64 @@ export async function collectCiTimings({
     'An explicit owner/repository is required',
   );
   assert(
-    Array.isArray(samples) && samples.length > 0,
+    isList(samples) && samples.length > 0,
     'Explicit run samples are required',
   );
   const results = [];
   for (const sample of samples) {
     assert(
-      /^\d+$/u.test(String(sample.runId)) && Number(sample.runId) > 0,
+      isRecord(sample) &&
+        (typeof sample['runId'] === 'string' ||
+          typeof sample['runId'] === 'number') &&
+        /^\d+$/u.test(String(sample['runId'])) &&
+        Number(sample['runId']) > 0,
       'Invalid run ID',
     );
     assert(
-      Number.isSafeInteger(sample.attempt) && sample.attempt > 0,
+      typeof sample['attempt'] === 'number' &&
+        Number.isSafeInteger(sample['attempt']) &&
+        sample['attempt'] > 0,
       'An explicit run attempt is required',
     );
     assert(
-      providers.has(sample.provider),
+      typeof sample['provider'] === 'string' &&
+        providers.has(sample['provider']),
       'An explicit supported provider is required',
     );
     assert(
-      cacheStates.has(sample.cacheState),
+      typeof sample['cacheState'] === 'string' &&
+        cacheStates.has(sample['cacheState']),
       'An explicit cache state is required',
     );
     assert(
-      typeof sample.workload === 'string' && sample.workload.trim(),
+      typeof sample['workload'] === 'string' &&
+        sample['workload'].trim().length > 0,
       'An explicit workload label is required',
     );
     assert(
-      sample.testedSha === undefined || shaPattern.test(sample.testedSha),
+      sample['testedSha'] === undefined || isSha(sample['testedSha']),
       'Invalid tested SHA',
     );
     assert(
-      sample.jobNames === undefined ||
-        (Array.isArray(sample.jobNames) &&
-          sample.jobNames.length > 0 &&
-          sample.jobNames.every(name => typeof name === 'string' && name)),
+      sample['jobNames'] === undefined ||
+        (isNames(sample['jobNames']) && sample['jobNames'].length > 0),
       'Invalid selected job names',
     );
-    const base = `repos/${repository}/actions/runs/${sample.runId}/attempts/${sample.attempt}`;
+    const base = `repos/${repository}/actions/runs/${sample['runId']}/attempts/${sample['attempt']}`;
     const run = await api(base);
     assert(
-      String(run.id) === String(sample.runId) &&
-        run.run_attempt === sample.attempt,
+      isRecord(run) &&
+        String(run['id']) === String(sample['runId']) &&
+        run['run_attempt'] === sample['attempt'],
       'GitHub returned a different run or attempt',
     );
     assert(
-      !run.repository?.full_name ||
-        run.repository.full_name.toLowerCase() === repository.toLowerCase(),
+      run['repository'] == null ||
+        (isRecord(run['repository']) &&
+          (!Boolean(run['repository']['full_name']) ||
+            (typeof run['repository']['full_name'] === 'string' &&
+              run['repository']['full_name'].toLowerCase() ===
+                repository.toLowerCase()))),
       'GitHub returned a different repository',
     );
     const rawJobs = [];
@@ -455,59 +592,65 @@ export async function collectCiTimings({
       assert(page <= 1000, 'GitHub job pagination exceeded its page limit');
       const response = await api(`${base}/jobs?per_page=100&page=${page}`);
       assert(
-        Array.isArray(response.jobs) &&
-          Number.isSafeInteger(response.total_count) &&
-          response.total_count >= 0,
+        isRecord(response) &&
+          isList(response['jobs']) &&
+          response['jobs'].every(isRecord) &&
+          typeof response['total_count'] === 'number' &&
+          Number.isSafeInteger(response['total_count']) &&
+          response['total_count'] >= 0,
         'Malformed GitHub jobs page',
       );
-      total ??= response.total_count;
+      total ??= response['total_count'];
       assert(
-        total === response.total_count && total <= 100_000,
+        total === response['total_count'] && total <= 100_000,
         'GitHub job count changed or is too large; collect again after completion',
       );
-      rawJobs.push(...response.jobs);
+      rawJobs.push(...response['jobs']);
       if (rawJobs.length >= total) break;
       assert(
-        response.jobs.length > 0,
+        response['jobs'].length > 0,
         'GitHub job pagination ended before every job was collected',
       );
     }
     assert(
       rawJobs.length === total &&
-        new Set(rawJobs.map(job => job.id)).size === total,
+        new Set(rawJobs.map(job => job['id'])).size === total,
       'GitHub job pagination has missing or duplicate jobs',
     );
     assert(
       rawJobs.every(
         job =>
-          String(job.run_id) === String(sample.runId) &&
-          (job.run_attempt === undefined || job.run_attempt === sample.attempt),
+          String(job['run_id']) === String(sample['runId']) &&
+          (job['run_attempt'] === undefined ||
+            job['run_attempt'] === sample['attempt']),
       ),
       'GitHub returned jobs from a different run or attempt',
     );
+    /** @type {TimedJob[]} */
     const jobs = rawJobs.map(jobTiming);
-    const selectedJobs = sample.jobNames
-      ? jobs.filter(job => sample.jobNames.includes(job.name))
-      : jobs;
+    const { jobNames } = sample;
+    const selectedJobs =
+      jobNames !== undefined
+        ? jobs.filter(job => jobNames.includes(job.name))
+        : jobs;
     assert(
-      !sample.jobNames ||
-        sample.jobNames.every(name =>
-          selectedJobs.some(job => job.name === name),
-        ),
+      jobNames === undefined ||
+        jobNames.every(name => selectedJobs.some(job => job.name === name)),
       'Selected benchmark jobs are missing',
     );
     const proof = [];
-    if (sample.collectEvidence) {
+    if (Boolean(sample['collectEvidence'])) {
       assert(
-        sample.collectEvidence === true,
+        sample['collectEvidence'] === true,
         'collectEvidence must be true when requested',
       );
       for (const job of selectedJobs) {
+        assert(typeof job.id === 'number', 'Invalid GitHub job ID');
         const extracted = extractCiEvidence(
           await logs({
             repository,
-            runId: sample.runId,
-            attempt: sample.attempt,
+            runId: sample['runId'],
+            attempt: sample['attempt'],
             jobId: job.id,
           }),
           { repository },
@@ -529,9 +672,9 @@ export async function collectCiTimings({
       'Selected jobs checked out different commits',
     );
     assert(
-      !sample.testedSha ||
-        !checkoutShas.length ||
-        sample.testedSha === checkoutShas[0],
+      !Boolean(sample['testedSha']) ||
+        checkoutShas.length === 0 ||
+        sample['testedSha'] === checkoutShas[0],
       'Explicit tested SHA conflicts with job log evidence',
     );
     const tools = [
@@ -544,36 +687,36 @@ export async function collectCiTimings({
       tools.length <= 1 && inputs.length <= 1,
       'Selected job runner evidence has different toolchains or inputs',
     );
-    if (sample.toolchain && records.length)
+    if (Boolean(sample['toolchain']) && records.length > 0)
       assert(
-        JSON.stringify(stable(sample.toolchain)) ===
-          JSON.stringify(stable(records[0].tools)),
+        JSON.stringify(stable(sample['toolchain'])) ===
+          JSON.stringify(stable(records[0]?.tools)),
         'Explicit toolchain conflicts with job log evidence',
       );
     const testedSha =
       checkoutShas[0] ??
-      sample.testedSha ??
-      (run.event === 'workflow_dispatch' || run.event === 'push'
-        ? run.head_sha
+      sample['testedSha'] ??
+      (run['event'] === 'workflow_dispatch' || run['event'] === 'push'
+        ? run['head_sha']
         : null);
     results.push({
-      runId: String(sample.runId),
-      attempt: sample.attempt,
+      runId: String(sample['runId']),
+      attempt: sample['attempt'],
       repository,
-      provider: sample.provider,
-      cacheState: sample.cacheState,
-      workload: sample.workload,
-      cacheEvidence: sample.cacheEvidence ?? null,
+      provider: sample['provider'],
+      cacheState: sample['cacheState'],
+      workload: sample['workload'],
+      cacheEvidence: sample['cacheEvidence'] ?? null,
       observedCacheSignals: proof.flatMap(item => item.cacheSignals),
       cacheEvidenceRecords: proof.flatMap(item => item.cacheRecords),
       cacheEvidenceComplete:
         selectedJobs.length > 0 &&
         proof.length === selectedJobs.length &&
         proof.every(item => item.cacheRecords.length > 0),
-      toolchain: records[0]?.tools ?? sample.toolchain ?? null,
+      toolchain: records[0]?.tools ?? sample['toolchain'] ?? null,
       inputHashes: records[0]?.inputs ?? null,
       evidence: proof,
-      evidenceRequested: sample.collectEvidence === true,
+      evidenceRequested: sample['collectEvidence'] === true,
       evidenceComplete:
         selectedJobs.length > 0 &&
         proof.length === selectedJobs.length &&
@@ -581,35 +724,36 @@ export async function collectCiTimings({
           item => item.records.length > 0 || item.checkoutCommits.length > 0,
         ),
       testedSha,
-      testedShaSource: checkoutShas.length
-        ? 'selected job logs: runner evidence or actions/checkout git log'
-        : sample.testedSha
-          ? 'explicit sample metadata'
-          : testedSha
-            ? `GitHub ${run.event} head_sha`
-            : 'unavailable; PR head_sha does not prove the tested merge SHA',
-      headSha: run.head_sha,
-      workflowPath: run.path ?? null,
-      workflowName: run.name ?? null,
-      event: run.event,
-      status: run.status,
-      conclusion: run.conclusion ?? null,
-      createdAt: run.created_at ?? null,
-      runStartedAt: run.run_started_at ?? null,
-      updatedAt: run.updated_at ?? null,
+      testedShaSource:
+        checkoutShas.length > 0
+          ? 'selected job logs: runner evidence or actions/checkout git log'
+          : sample['testedSha'] !== undefined
+            ? 'explicit sample metadata'
+            : Boolean(testedSha)
+              ? `GitHub ${run['event']} head_sha`
+              : 'unavailable; PR head_sha does not prove the tested merge SHA',
+      headSha: run['head_sha'],
+      workflowPath: run['path'] ?? null,
+      workflowName: run['name'] ?? null,
+      event: run['event'],
+      status: run['status'],
+      conclusion: run['conclusion'] ?? null,
+      createdAt: run['created_at'] ?? null,
+      runStartedAt: run['run_started_at'] ?? null,
+      updatedAt: run['updated_at'] ?? null,
       url:
-        run.html_url ??
-        `https://github.com/${repository}/actions/runs/${sample.runId}/attempts/${sample.attempt}`,
+        run['html_url'] ??
+        `https://github.com/${repository}/actions/runs/${sample['runId']}/attempts/${sample['attempt']}`,
       timingKind:
-        sample.provider === 'depot-ci'
+        sample['provider'] === 'depot-ci'
           ? 'GitHub bridge delivery latency; native Depot execution is not measured'
           : 'GitHub Actions job timing',
       timingOrigin:
         'run.created_at; rerun attempts may retain the original run creation time',
       queueMeaning:
         'job.started_at minus job.created_at includes dependency and concurrency delays, not only runner allocation',
-      workflowTotals: totals(jobs, run.created_at, 'workflow'),
-      selectedTotals: totals(selectedJobs, run.created_at, 'selected'),
+      workflowTotals: totals(jobs, run['created_at'], 'workflow'),
+      selectedTotals: totals(selectedJobs, run['created_at'], 'selected'),
       selectedJobIds: selectedJobs.map(job => job.id),
       jobs,
     });
@@ -633,13 +777,18 @@ const depotStatuses = new Set([
   ...depotTerminal,
 ]);
 
+/**
+ * @param {string} method
+ * @param {Record<string,string>} body
+ * @returns {Promise<unknown>}
+ */
 export async function depotTimingApi(method, body) {
   assert(
     ['GetRun', 'GetRunStatus', 'GetJob', 'GetJobAttemptLogs'].includes(method),
     'Only read-only Depot timing methods are allowed',
   );
   assert(
-    process.env.DEPOT_TOKEN,
+    Boolean(process.env['DEPOT_TOKEN']),
     'DEPOT_TOKEN is required for native Depot timing reads',
   );
   try {
@@ -648,7 +797,7 @@ export async function depotTimingApi(method, body) {
       {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${process.env.DEPOT_TOKEN}`,
+          Authorization: `Bearer ${process.env['DEPOT_TOKEN']}`,
           'Content-Type': 'application/json',
           'Connect-Protocol-Version': '1',
           'Connect-Timeout-Ms': '30000',
@@ -665,6 +814,11 @@ export async function depotTimingApi(method, body) {
   }
 }
 
+/**
+ * @param {DepotApi} api
+ * @param {string} attemptId
+ * @param {string} repository
+ */
 async function depotEvidence(api, attemptId, repository) {
   const records = [];
   const checkoutCommits = [];
@@ -675,29 +829,29 @@ async function depotEvidence(api, attemptId, repository) {
   for (let page = 0; page < 1000; page++) {
     const response = await api('GetJobAttemptLogs', {
       attemptId,
-      ...(pageToken ? { pageToken } : {}),
+      ...(pageToken !== undefined ? { pageToken } : {}),
     });
     assert(
-      response.lines === undefined || Array.isArray(response.lines),
+      isRecord(response) &&
+        (response['lines'] === undefined || isList(response['lines'])),
       'Malformed Depot log lines',
     );
-    assert(
-      (response.lines ?? []).every(
-        line =>
-          line && (line.body === undefined || typeof line.body === 'string'),
-      ),
-      'Malformed Depot log body',
-    );
-    const extracted = extractCiEvidence(
-      (response.lines ?? []).map(line => line.body ?? '').join('\n'),
-      { repository },
-    );
+    const lines = response['lines'] ?? [];
+    const bodies = lines.map(line => {
+      assert(
+        isRecord(line) &&
+          (line['body'] === undefined || typeof line['body'] === 'string'),
+        'Malformed Depot log body',
+      );
+      return line['body'] ?? '';
+    });
+    const extracted = extractCiEvidence(bodies.join('\n'), { repository });
     records.push(...extracted.records);
     checkoutCommits.push(...extracted.checkoutCommits);
     cacheSignals.push(...extracted.cacheSignals);
     cacheRecords.push(...extracted.cacheRecords);
-    const next = response.nextPageToken;
-    if (!next || !(response.lines ?? []).length)
+    const next = response['nextPageToken'];
+    if (!Boolean(next) || lines.length === 0)
       return { records, checkoutCommits, cacheSignals, cacheRecords };
     assert(
       typeof next === 'string' && !tokens.has(next),
@@ -711,6 +865,9 @@ async function depotEvidence(api, attemptId, repository) {
 
 // Native response shapes are defined by https://depot.dev/openapi/depot-ci/v1.json.
 // This API has no authoritative per-step timing endpoint.
+/**
+ * @param {Manifest & {api?:DepotApi}} options
+ */
 export async function collectDepotCiTimings({
   repository,
   samples,
@@ -721,167 +878,183 @@ export async function collectDepotCiTimings({
     'An explicit owner/repository is required',
   );
   assert(
-    Array.isArray(samples) && samples.length > 0 && samples.length <= 100,
+    isList(samples) && samples.length > 0 && samples.length <= 100,
     'Explicit bounded Depot run samples are required',
   );
   const results = [];
   for (const sample of samples) {
     assert(
-      typeof sample.runId === 'string' &&
-        /^[a-zA-Z0-9_-]+$/u.test(sample.runId),
+      isRecord(sample) &&
+        typeof sample['runId'] === 'string' &&
+        /^[a-zA-Z0-9_-]+$/u.test(sample['runId']),
       'Invalid Depot run ID',
     );
     assert(
-      sample.provider === 'depot-ci' &&
-        cacheStates.has(sample.cacheState) &&
-        typeof sample.workload === 'string' &&
-        sample.workload.trim(),
+      sample['provider'] === 'depot-ci' &&
+        typeof sample['cacheState'] === 'string' &&
+        cacheStates.has(sample['cacheState']) &&
+        typeof sample['workload'] === 'string' &&
+        sample['workload'].trim().length > 0,
       'Explicit Depot provider, cache state and workload are required',
     );
-    const run = await api('GetRun', { runId: sample.runId });
-    const status = await api('GetRunStatus', { runId: sample.runId });
     assert(
-      depotStatuses.has(run?.status) && depotStatuses.has(status?.status),
+      sample['jobNames'] === undefined || isNames(sample['jobNames']),
+      'Invalid selected job names',
+    );
+    const run = await api('GetRun', { runId: sample['runId'] });
+    const status = await api('GetRunStatus', { runId: sample['runId'] });
+    assert(
+      isRecord(run) &&
+        isRecord(status) &&
+        typeof run['status'] === 'string' &&
+        typeof status['status'] === 'string' &&
+        depotStatuses.has(run['status']) &&
+        depotStatuses.has(status['status']),
       'Unknown Depot run status',
     );
     for (const value of [run, status])
       assert(
-        value?.runId === sample.runId && value.orgId === depotOrgId,
+        value?.['runId'] === sample['runId'] && value['orgId'] === depotOrgId,
         'Depot run or organization identity does not match',
       );
-    assert(run.repo === repository, 'Depot repository does not match');
+    assert(run['repo'] === repository, 'Depot repository does not match');
     assert(
-      !sample.testedSha || !run.sha || sample.testedSha === run.sha,
+      !Boolean(sample['testedSha']) ||
+        !Boolean(run['sha']) ||
+        sample['testedSha'] === run['sha'],
       'Depot tested SHA does not match',
     );
     assert(
-      status.workflows === undefined || Array.isArray(status.workflows),
+      status['workflows'] === undefined ||
+        (isList(status['workflows']) && status['workflows'].every(isRecord)),
       'Malformed Depot workflows',
     );
-    const workflows = status.workflows ?? [];
+    const workflows = status['workflows'] ?? [];
     const jobs = [];
     const identifiers = new Set();
     for (const workflow of workflows) {
       assert(
-        typeof workflow.workflowId === 'string' &&
-          depotIdPattern.test(workflow.workflowId) &&
-          typeof workflow.workflowPath === 'string' &&
-          (workflow.jobs === undefined || Array.isArray(workflow.jobs)),
+        typeof workflow['workflowId'] === 'string' &&
+          depotIdPattern.test(workflow['workflowId']) &&
+          typeof workflow['workflowPath'] === 'string' &&
+          (workflow['jobs'] === undefined || isList(workflow['jobs'])),
         'Malformed Depot workflow',
       );
       assert(
-        !sample.workflowPath ||
-          workflow.workflowPath === sample.workflowPath ||
-          (sample.workflowPath.startsWith('.depot/workflows/') &&
-            workflow.workflowPath === path.posix.basename(sample.workflowPath)),
+        !Boolean(sample['workflowPath']) ||
+          workflow['workflowPath'] === sample['workflowPath'] ||
+          (typeof sample['workflowPath'] === 'string' &&
+            sample['workflowPath'].startsWith('.depot/workflows/') &&
+            workflow['workflowPath'] ===
+              path.posix.basename(sample['workflowPath'])),
         'Depot workflow path does not match',
       );
-      for (const entry of workflow.jobs ?? []) {
+      for (const entry of workflow['jobs'] ?? []) {
         assert(
-          typeof entry.jobId === 'string' &&
-            depotIdPattern.test(entry.jobId) &&
-            !identifiers.has(entry.jobId) &&
+          isRecord(entry) &&
+            typeof entry['jobId'] === 'string' &&
+            depotIdPattern.test(entry['jobId']) &&
+            !identifiers.has(entry['jobId']) &&
             identifiers.size < 1000,
           'Invalid, duplicate or excessive Depot job IDs',
         );
-        identifiers.add(entry.jobId);
-        const detail = await api('GetJob', { jobId: entry.jobId });
+        identifiers.add(entry['jobId']);
+        const detail = await api('GetJob', { jobId: entry['jobId'] });
         assert(
-          depotStatuses.has(detail?.jobStatus),
+          isRecord(detail) &&
+            typeof detail['jobStatus'] === 'string' &&
+            depotStatuses.has(detail['jobStatus']),
           'Unknown Depot job status',
         );
         assert(
-          detail?.orgId === depotOrgId &&
-            detail.runId === sample.runId &&
-            detail.repo === repository &&
-            detail.jobId === entry.jobId &&
-            detail.workflowId === workflow.workflowId &&
-            detail.workflowPath === workflow.workflowPath,
+          detail?.['orgId'] === depotOrgId &&
+            detail['runId'] === sample['runId'] &&
+            detail['repo'] === repository &&
+            detail['jobId'] === entry['jobId'] &&
+            detail['workflowId'] === workflow['workflowId'] &&
+            detail['workflowPath'] === workflow['workflowPath'],
           'Depot job identity does not match',
         );
         assert(
-          !run.sha || detail.sha === run.sha,
+          !Boolean(run['sha']) || detail['sha'] === run['sha'],
           'Depot job SHA does not match',
         );
         assert(
-          detail.attempts === undefined || Array.isArray(detail.attempts),
+          detail['attempts'] === undefined || isList(detail['attempts']),
           'Malformed Depot attempts',
         );
-        const complete = depotTerminal.has(detail.jobStatus);
+        const complete = depotTerminal.has(detail['jobStatus']);
         assert(
-          !detail.currentAttemptId ||
-            (typeof detail.currentAttemptId === 'string' &&
-              depotIdPattern.test(detail.currentAttemptId)),
+          !Boolean(detail['currentAttemptId']) ||
+            (typeof detail['currentAttemptId'] === 'string' &&
+              depotIdPattern.test(detail['currentAttemptId'])),
           'Invalid Depot current attempt ID',
         );
-        const jobUrl = `${depotDashboardUrl}/${workflow.workflowId}/jobs/${entry.jobId}${detail.currentAttemptId ? `?attempt=${detail.currentAttemptId}` : ''}`;
-        const job = jobTiming({
-          id: detail.jobId,
-          name: detail.jobDisplayName || detail.jobKey,
-          status: complete ? 'completed' : detail.jobStatus,
-          conclusion: detail.jobConclusion || null,
-          head_sha: detail.headSha || null,
-          run_attempt: detail.currentAttempt,
-          created_at: detail.jobCreatedAt,
-          started_at: detail.jobStartedAt,
-          completed_at: detail.jobFinishedAt,
-          labels: detail.runsOn?.labels ?? [],
+        const jobUrl = `${depotDashboardUrl}/${workflow['workflowId']}/jobs/${entry['jobId']}${Boolean(detail['currentAttemptId']) ? `?attempt=${detail['currentAttemptId']}` : ''}`;
+        const { runsOn } = detail;
+        assert(runsOn == null || isRecord(runsOn), 'Malformed Depot runner');
+        const timing = jobTiming({
+          id: detail['jobId'],
+          name: Boolean(detail['jobDisplayName'])
+            ? detail['jobDisplayName']
+            : detail['jobKey'],
+          status: complete ? 'completed' : detail['jobStatus'],
+          conclusion: detail['jobConclusion'] || null,
+          head_sha: detail['headSha'] || null,
+          run_attempt: detail['currentAttempt'],
+          created_at: detail['jobCreatedAt'],
+          started_at: detail['jobStartedAt'],
+          completed_at: detail['jobFinishedAt'],
+          labels: runsOn?.['labels'] ?? [],
           html_url: jobUrl,
         });
-        job.sourceStatus = detail.jobStatus;
-        job.testedSha = shaPattern.test(detail.sha) ? detail.sha : null;
-        job.workflowPath = detail.workflowPath;
-        job.configuredRunner = detail.runsOn
-          ? Object.fromEntries(
-              ['labels', 'image', 'cpus', 'memoryGb', 'size']
-                .filter(key => detail.runsOn[key] !== undefined)
-                .map(key => [key, detail.runsOn[key]]),
-            )
-          : null;
-        job.dispatchedAt = detail.jobDispatchedAt || null;
-        job.attempts = (detail.attempts ?? []).map(attempt => {
+        const attempts = (detail['attempts'] ?? []).map(attempt => {
           assert(
-            depotStatuses.has(attempt.status),
+            isRecord(attempt) &&
+              typeof attempt['status'] === 'string' &&
+              depotStatuses.has(attempt['status']),
             'Unknown Depot attempt status',
           );
           assert(
-            typeof attempt.attemptId === 'string' &&
-              depotIdPattern.test(attempt.attemptId) &&
-              Number.isInteger(attempt.attempt) &&
-              attempt.attempt > 0,
+            typeof attempt['attemptId'] === 'string' &&
+              depotIdPattern.test(attempt['attemptId']) &&
+              typeof attempt['attempt'] === 'number' &&
+              Number.isInteger(attempt['attempt']) &&
+              attempt['attempt'] > 0,
             'Malformed Depot attempt identity',
           );
+          /** @type {string[]} */
           const issues = [];
           const created = timestamp(
-            attempt.createdAt,
+            attempt['createdAt'],
             'attempt.createdAt',
             issues,
           );
           const dispatched = timestamp(
-            attempt.dispatchedAt,
+            attempt['dispatchedAt'],
             'attempt.dispatchedAt',
             issues,
           );
           const started = timestamp(
-            attempt.startedAt,
+            attempt['startedAt'],
             'attempt.startedAt',
             issues,
           );
           const finished = timestamp(
-            attempt.finishedAt,
+            attempt['finishedAt'],
             'attempt.finishedAt',
             issues,
           );
-          const done = depotTerminal.has(attempt.status);
+          const done = depotTerminal.has(attempt['status']);
           return {
-            id: attempt.attemptId,
-            number: attempt.attempt,
-            status: attempt.status,
-            conclusion: attempt.conclusion || null,
-            createdAt: attempt.createdAt || null,
-            dispatchedAt: attempt.dispatchedAt || null,
-            startedAt: attempt.startedAt || null,
-            finishedAt: attempt.finishedAt || null,
+            id: attempt['attemptId'],
+            number: attempt['attempt'],
+            status: attempt['status'],
+            conclusion: attempt['conclusion'] || null,
+            createdAt: attempt['createdAt'] || null,
+            dispatchedAt: attempt['dispatchedAt'] || null,
+            startedAt: attempt['startedAt'] || null,
+            finishedAt: attempt['finishedAt'] || null,
             schedulingSeconds: done
               ? seconds(created, dispatched, 'attempt scheduling', issues)
               : null,
@@ -894,46 +1067,65 @@ export async function collectDepotCiTimings({
             issues,
           };
         });
-        if (job.attempts.length)
-          job.executionSeconds = job.attempts.every(
-            attempt => attempt.executionSeconds !== null,
-          )
-            ? job.attempts.reduce(
-                (sum, attempt) => sum + attempt.executionSeconds,
-                0,
-              )
-            : null;
+        const job = {
+          ...timing,
+          sourceStatus: detail['jobStatus'],
+          testedSha: isSha(detail['sha']) ? detail['sha'] : null,
+          workflowPath: detail['workflowPath'],
+          configuredRunner:
+            runsOn != null
+              ? Object.fromEntries(
+                  ['labels', 'image', 'cpus', 'memoryGb', 'size']
+                    .filter(key => runsOn[key] !== undefined)
+                    .map(key => [key, runsOn[key]]),
+                )
+              : null,
+          dispatchedAt: detail['jobDispatchedAt'] || null,
+          attempts,
+        };
+        if (attempts.length > 0)
+          job.executionSeconds = attempts.reduce(
+            /** @param {number|null} sum */ (sum, attempt) =>
+              sum === null || attempt.executionSeconds === null
+                ? null
+                : sum + attempt.executionSeconds,
+            0,
+          );
+        /** @type {typeof job & TimedJob} */
+        const measured = job;
         if (
-          sample.collectEvidence &&
-          detail.currentAttemptId &&
-          (!sample.jobNames || sample.jobNames.includes(job.name))
+          Boolean(sample['collectEvidence']) &&
+          typeof detail['currentAttemptId'] === 'string' &&
+          detail['currentAttemptId'].length > 0 &&
+          (sample['jobNames'] === undefined ||
+            sample['jobNames'].includes(job.name))
         ) {
           const proof = await depotEvidence(
             api,
-            detail.currentAttemptId,
+            detail['currentAttemptId'],
             repository,
           );
-          job.runnerEvidence = proof.records;
-          job.cacheEvidenceRecords = proof.cacheRecords;
-          job.observedCacheSignals = proof.cacheSignals;
+          measured.runnerEvidence = proof.records;
+          measured.cacheEvidenceRecords = proof.cacheRecords;
+          measured.observedCacheSignals = proof.cacheSignals;
           assert(
-            job.runnerEvidence.every(
-              record => record.checkedOutCommit === detail.sha,
+            measured.runnerEvidence.every(
+              record => record.checkedOutCommit === detail['sha'],
             ),
             'Depot log checkout evidence does not match',
           );
         }
-        jobs.push(job);
+        jobs.push(measured);
       }
     }
-    const selectedJobs = sample.jobNames
-      ? jobs.filter(job => sample.jobNames.includes(job.name))
-      : jobs;
+    const { jobNames } = sample;
+    const selectedJobs =
+      jobNames !== undefined
+        ? jobs.filter(job => jobNames.includes(job.name))
+        : jobs;
     assert(
-      !sample.jobNames ||
-        sample.jobNames.every(name =>
-          selectedJobs.some(job => job.name === name),
-        ),
+      jobNames === undefined ||
+        jobNames.every(name => selectedJobs.some(job => job.name === name)),
       'Selected Depot jobs are missing',
     );
     const evidence = selectedJobs.flatMap(job => job.runnerEvidence ?? []);
@@ -944,13 +1136,14 @@ export async function collectDepotCiTimings({
       testedShas.length <= 1,
       'Depot selected jobs executed different SHAs',
     );
-    const testedSha = shaPattern.test(run.sha)
-      ? run.sha
-      : selectedJobs.length > 0 && selectedJobs.every(job => job.testedSha)
+    const testedSha = isSha(run['sha'])
+      ? run['sha']
+      : selectedJobs.length > 0 &&
+          selectedJobs.every(job => job.testedSha !== null)
         ? testedShas[0]
         : null;
     assert(
-      !sample.testedSha || sample.testedSha === testedSha,
+      !Boolean(sample['testedSha']) || sample['testedSha'] === testedSha,
       'Depot tested SHA does not match',
     );
     const tools = [
@@ -963,15 +1156,15 @@ export async function collectDepotCiTimings({
       tools.length <= 1 && inputs.length <= 1,
       'Depot runner evidence has different toolchains or inputs',
     );
-    const complete = depotTerminal.has(run.status);
+    const complete = depotTerminal.has(run['status']);
     results.push({
-      runId: sample.runId,
+      runId: sample['runId'],
       attempt: 1,
       repository,
       provider: 'depot-ci',
       source: 'native-depot-ci',
-      cacheState: sample.cacheState,
-      cacheEvidence: sample.cacheEvidence ?? null,
+      cacheState: sample['cacheState'],
+      cacheEvidence: sample['cacheEvidence'] ?? null,
       cacheEvidenceRecords: selectedJobs.flatMap(
         job => job.cacheEvidenceRecords ?? [],
       ),
@@ -980,40 +1173,42 @@ export async function collectDepotCiTimings({
         selectedJobs.every(job => (job.cacheEvidenceRecords ?? []).length > 0),
       cacheEvidenceMeaning:
         'Logged project-cache configuration; cacheState remains explicit metadata. Fixed-revision source controls and dispatch override absence require separate operator provenance.',
-      workload: sample.workload,
+      workload: sample['workload'],
       testedSha,
-      testedShaSource: run.sha
+      testedShaSource: Boolean(run['sha'])
         ? 'Depot GetRun.sha, corroborated by GetJob.sha when available'
         : 'Depot GetJob.sha for every selected job',
-      headSha: run.headSha || null,
-      toolchain: evidence[0]?.tools ?? sample.toolchain ?? null,
+      headSha: run['headSha'] || null,
+      toolchain: evidence[0]?.tools ?? sample['toolchain'] ?? null,
       inputHashes: evidence[0]?.inputs ?? null,
-      workflowPath: workflows.length === 1 ? workflows[0].workflowPath : null,
-      workflowName: workflows.length === 1 ? (workflows[0].name ?? null) : null,
-      requestedWorkflowPath: sample.workflowPath ?? null,
-      event: run.trigger,
-      status: complete ? 'completed' : run.status,
+      workflowPath:
+        workflows.length === 1 ? workflows[0]?.['workflowPath'] : null,
+      workflowName:
+        workflows.length === 1 ? (workflows[0]?.['name'] ?? null) : null,
+      requestedWorkflowPath: sample['workflowPath'] ?? null,
+      event: run['trigger'],
+      status: complete ? 'completed' : run['status'],
       conclusion:
-        run.status === 'finished'
+        run['status'] === 'finished'
           ? 'success'
-          : run.status === 'failed'
+          : run['status'] === 'failed'
             ? 'failure'
-            : run.status === 'cancelled'
+            : run['status'] === 'cancelled'
               ? 'cancelled'
               : null,
-      createdAt: run.createdAt || null,
-      runStartedAt: run.startedAt || null,
-      finishedAt: run.finishedAt || null,
+      createdAt: run['createdAt'] || null,
+      runStartedAt: run['startedAt'] || null,
+      finishedAt: run['finishedAt'] || null,
       url:
         workflows.length === 1
-          ? `${depotDashboardUrl}/${workflows[0].workflowId}`
+          ? `${depotDashboardUrl}/${workflows[0]?.['workflowId']}`
           : depotDashboardUrl,
       timingKind: 'Native Depot CI run, job and attempt timestamps',
       stepTimingAvailable: false,
       executionSelection:
         'Passive API metadata does not prove absence of workflow content, job filters or local patch overrides',
-      workflowTotals: totals(jobs, run.createdAt, 'workflow'),
-      selectedTotals: totals(selectedJobs, run.createdAt, 'selected'),
+      workflowTotals: totals(jobs, run['createdAt'], 'workflow'),
+      selectedTotals: totals(selectedJobs, run['createdAt'], 'selected'),
       selectedJobIds: selectedJobs.map(job => job.id),
       jobs,
     });
@@ -1027,9 +1222,13 @@ export async function collectDepotCiTimings({
   };
 }
 
+/**
+ * @param {unknown} value
+ * @returns {unknown}
+ */
 function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
-  if (value && typeof value === 'object')
+  if (isList(value)) return value.map(stable);
+  if (isRecord(value))
     return Object.fromEntries(
       Object.keys(value)
         .sort()
@@ -1038,10 +1237,19 @@ function stable(value) {
   return value;
 }
 
+/**
+ * @typedef {Fields & {jobs:TimedJob[],selectedJobIds:(string|number)[],selectedTotals:ReturnType<typeof totals>}} ComparisonSample
+ * @param {ComparisonSample} before
+ * @param {ComparisonSample} after
+ */
 export function compareCiSamples(before, after) {
   const reasons = [];
-  if (before.runId === after.runId && before.attempt === after.attempt)
+  if (
+    before['runId'] === after['runId'] &&
+    before['attempt'] === after['attempt']
+  )
     reasons.push('a paired comparison requires distinct run samples');
+  /** @param {ComparisonSample} sample */
   const coverage = sample =>
     sample.jobs
       .filter(job => sample.selectedJobIds.includes(job.id))
@@ -1061,24 +1269,24 @@ export function compareCiSamples(before, after) {
     'workflowPath',
     'event',
   ]) {
-    if (!before[field] || before[field] !== after[field])
+    if (!Boolean(before[field]) || before[field] !== after[field])
       reasons.push(`${field} is missing or different`);
   }
-  if (before.cacheState === 'unknown' || before.cacheState === 'mixed')
+  if (before['cacheState'] === 'unknown' || before['cacheState'] === 'mixed')
     reasons.push('cache state is not a verified cold or warm mode');
-  if (!before.cacheEvidence || !after.cacheEvidence)
+  if (!Boolean(before['cacheEvidence']) || !Boolean(after['cacheEvidence']))
     reasons.push('cache evidence is missing');
   if (
-    !before.toolchain ||
-    !after.toolchain ||
-    JSON.stringify(stable(before.toolchain)) !==
-      JSON.stringify(stable(after.toolchain))
+    !Boolean(before['toolchain']) ||
+    !Boolean(after['toolchain']) ||
+    JSON.stringify(stable(before['toolchain'])) !==
+      JSON.stringify(stable(after['toolchain']))
   )
     reasons.push('toolchain metadata is missing or different');
   if (
-    (before.inputHashes || after.inputHashes) &&
-    JSON.stringify(stable(before.inputHashes)) !==
-      JSON.stringify(stable(after.inputHashes))
+    (Boolean(before['inputHashes']) || Boolean(after['inputHashes'])) &&
+    JSON.stringify(stable(before['inputHashes'])) !==
+      JSON.stringify(stable(after['inputHashes']))
   )
     reasons.push(
       'recorded lockfile or mise input hashes differ or are missing',
@@ -1087,37 +1295,40 @@ export function compareCiSamples(before, after) {
     reasons.push('selected job or step coverage differs');
   for (const sample of [before, after]) {
     if (
-      sample.status !== 'completed' ||
-      sample.conclusion !== 'success' ||
+      sample['status'] !== 'completed' ||
+      sample['conclusion'] !== 'success' ||
       !sample.selectedTotals.successful ||
       sample.selectedTotals.endToEndSeconds === null
     )
       reasons.push('sample is incomplete or unsuccessful');
-    if (sample.attempt !== 1)
+    if (sample['attempt'] !== 1)
       reasons.push(
         'rerun attempt timing has no independent creation timestamp',
       );
-    if (sample.provider === 'depot-ci')
+    if (sample['provider'] === 'depot-ci')
       reasons.push(
-        sample.source === 'native-depot-ci'
+        sample['source'] === 'native-depot-ci'
           ? 'native Depot step coverage and override absence require separate evidence'
           : 'GitHub bridge timing does not measure native Depot execution',
       );
-    if (sample.evidenceRequested && !sample.evidenceComplete)
+    if (
+      sample['evidenceRequested'] === true &&
+      sample['evidenceComplete'] !== true
+    )
       reasons.push('requested checkout log evidence is incomplete');
     if (
       sample.jobs.some(
-        job => sample.selectedJobIds.includes(job.id) && job.issues.length,
+        job => sample.selectedJobIds.includes(job.id) && job.issues.length > 0,
       )
     )
       reasons.push('selected job timestamps are missing or invalid');
   }
-  if (reasons.length)
+  if (reasons.length > 0)
     return { comparable: false, reasons: [...new Set(reasons)] };
   return {
     comparable: true,
     reasons: [],
-    pairedRunIds: [before.runId, after.runId],
+    pairedRunIds: [before['runId'], after['runId']],
     endToEndSeconds: {
       before: before.selectedTotals.endToEndSeconds,
       after: after.selectedTotals.endToEndSeconds,
@@ -1131,22 +1342,26 @@ export function compareCiSamples(before, after) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   try {
+    /** @type {Map<string,string>} */
     const args = new Map();
     for (let index = 2; index < process.argv.length; index += 2) {
       const flag = process.argv[index];
+      const value = process.argv[index + 1];
       assert(
-        ['--repo', '--samples', '--input', '--output', '--source'].includes(
-          flag,
-        ) &&
-          process.argv[index + 1] &&
+        flag !== undefined &&
+          value !== undefined &&
+          ['--repo', '--samples', '--input', '--output', '--source'].includes(
+            flag,
+          ) &&
+          value.length > 0 &&
           !args.has(flag),
         'Usage: collect-ci-timings.mjs --repo owner/repo --samples <JSON array> [--output path], or --input <manifest.json>',
       );
-      args.set(flag, process.argv[index + 1]);
+      args.set(flag, value);
     }
     assert(
       !(
@@ -1155,26 +1370,33 @@ if (
       ),
       'Use --input with source in the manifest, or --repo with --samples and optional --source',
     );
-    const input = args.has('--input')
-      ? JSON.parse(await readFile(args.get('--input'), 'utf8'))
-      : {
-          repository: args.get('--repo'),
-          source: args.get('--source'),
-          samples: JSON.parse(args.get('--samples') ?? 'null'),
-        };
+    const manifest = args.get('--input');
+    /** @type {unknown} */
+    const input =
+      manifest !== undefined
+        ? JSON.parse(await readFile(manifest, 'utf8'))
+        : {
+            repository: args.get('--repo'),
+            source: args.get('--source'),
+            samples: JSON.parse(args.get('--samples') ?? 'null'),
+          };
     assert(
-      !input.source || ['github-actions', 'depot-ci'].includes(input.source),
+      isRecord(input) &&
+        (!Boolean(input['source']) ||
+          input['source'] === 'github-actions' ||
+          input['source'] === 'depot-ci'),
       'Invalid timing source',
     );
     const result =
-      input.source === 'depot-ci'
+      input['source'] === 'depot-ci'
         ? await collectDepotCiTimings(input)
         : await collectCiTimings(input);
     const json = `${JSON.stringify(result, null, 2)}\n`;
-    if (args.has('--output'))
-      await writeFile(args.get('--output'), json, { flag: 'wx' });
+    const output = args.get('--output');
+    if (output !== undefined) await writeFile(output, json, { flag: 'wx' });
     else process.stdout.write(json);
-  } catch (error) {
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause));
     console.error(error.message);
     process.exitCode = 1;
   }

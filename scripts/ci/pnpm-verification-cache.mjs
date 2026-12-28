@@ -12,8 +12,14 @@ const inputs = [
   '.npmrc',
   '.mise.toml',
 ];
+/** @type {Record<string, string>} */
 const operatingSystems = { linux: 'Linux', win32: 'Windows', darwin: 'macOS' };
 
+/**
+ * @param {{cacheDirectory?: string | undefined, pnpmVersion?: string | undefined,
+ * nodeVersion?: string, platform?: string, architecture?: string,
+ * read?: (name: string) => Buffer | string}} [options]
+ */
 export function verificationCacheIdentity({
   cacheDirectory,
   pnpmVersion,
@@ -27,7 +33,7 @@ export function verificationCacheIdentity({
     'Unsupported verification cache platform',
   );
   assert.match(architecture, /^[a-z0-9]+$/u, 'Invalid runner architecture');
-  assert.equal(typeof cacheDirectory, 'string', 'Missing pnpm cache directory');
+  assert.ok(typeof cacheDirectory === 'string', 'Missing pnpm cache directory');
   assert.ok(
     cacheDirectory.length > 0 && !/[\r\n\0]/u.test(cacheDirectory),
     'Invalid pnpm cache directory',
@@ -37,12 +43,13 @@ export function verificationCacheIdentity({
     paths.isAbsolute(cacheDirectory),
     'pnpm cache directory must be absolute',
   );
-  const versions = verifyTestToolchain({
+  const toolchain = {
     nodeVersion,
     pnpmVersion,
     miseConfig: read('.mise.toml').toString(),
     packageManager: JSON.parse(read('package.json').toString()).packageManager,
-  });
+  };
+  const versions = verifyTestToolchain(toolchain);
   const digest = createHash('sha256');
   for (const name of inputs) {
     const content = read(name);
@@ -56,28 +63,38 @@ export function verificationCacheIdentity({
 }
 
 export function requireTrustedVerificationSeed(env = process.env) {
+  const {
+    GITHUB_REF,
+    GITHUB_EVENT_NAME,
+    GITHUB_WORKFLOW_REF,
+    GITHUB_REPOSITORY,
+  } = env;
   assert.equal(
-    env.GITHUB_REF,
+    GITHUB_REF,
     'refs/heads/main-ultramodern',
     'Verification caches are seeded only on main-ultramodern',
   );
   assert.ok(
-    ['push', 'schedule', 'workflow_dispatch'].includes(env.GITHUB_EVENT_NAME),
+    ['push', 'schedule', 'workflow_dispatch'].includes(GITHUB_EVENT_NAME ?? ''),
     'Untrusted verification seed event',
   );
   assert.equal(
-    env.GITHUB_WORKFLOW_REF,
-    `${env.GITHUB_REPOSITORY}/.github/workflows/ci-cache.yml@refs/heads/main-ultramodern`,
+    GITHUB_WORKFLOW_REF,
+    `${GITHUB_REPOSITORY}/.github/workflows/ci-cache.yml@refs/heads/main-ultramodern`,
     'Verification seeds require the default-branch cache workflow',
   );
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const [mode, pnpmVersion, cacheDirectory] = process.argv.slice(2);
-  assert.ok(['identify', 'seed'].includes(mode), 'Expected identify or seed');
+  assert.ok(
+    mode === 'identify' || mode === 'seed',
+    'Expected identify or seed',
+  );
   const identity = verificationCacheIdentity({ pnpmVersion, cacheDirectory });
   if (mode === 'seed') {
     requireTrustedVerificationSeed();
@@ -87,9 +104,7 @@ if (
       'Missing regular pnpm verification result after install',
     );
   }
-  assert.ok(process.env.GITHUB_OUTPUT, 'Missing GitHub step output file');
-  appendFileSync(
-    process.env.GITHUB_OUTPUT,
-    `key=${identity.key}\npath=${identity.path}\n`,
-  );
+  const { GITHUB_OUTPUT } = process.env;
+  assert.ok(GITHUB_OUTPUT, 'Missing GitHub step output file');
+  appendFileSync(GITHUB_OUTPUT, `key=${identity.key}\npath=${identity.path}\n`);
 }

@@ -964,6 +964,7 @@ async function createIsolatedTestApp(sourceAppDir, options = {}) {
   };
 }
 
+/** @satisfies {import('./modernTestHost').ModernTestHost & Record<string, unknown>} */
 module.exports = {
   acquirePortAllocatorLock,
   runModernCommand,

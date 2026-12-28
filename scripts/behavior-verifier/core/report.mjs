@@ -1,3 +1,6 @@
+/** @typedef {Awaited<ReturnType<typeof import('./pipeline.mjs').verifyBehavior>>} Receipt */
+
+/** @param {Receipt} result */
 export function formatTextReport(result, safetyNote = '') {
   const lines = [];
   for (const m of result.mutants) {
@@ -8,36 +11,46 @@ export function formatTextReport(result, safetyNote = '') {
       );
     }
   }
-  if (result.failure) {
+  if (result.failure !== null) {
     const { gate, code, evidence } = result.failure;
     lines.push(`Failure: [${gate}] ${code}`);
-    if (evidence?.violations?.length) {
-      for (const v of evidence.violations) {
+    const { violations, variant, total, notExecuted, message, output } =
+      evidence;
+    if (Array.isArray(violations)) {
+      /** @type {unknown[]} */
+      const entries = violations;
+      for (const v of entries) {
+        if (
+          typeof v !== 'object' ||
+          v === null ||
+          !('line' in v) ||
+          !('code' in v) ||
+          !('rule' in v)
+        )
+          continue;
         lines.push(`  line ${v.line}: ${v.code} (${v.rule})`);
       }
     }
-    for (const [key, values] of Object.entries(evidence ?? {})) {
+    for (const [key, values] of Object.entries(evidence)) {
       if (
         Array.isArray(values) &&
-        values.length &&
+        values.length > 0 &&
         values.every(v => typeof v === 'string')
       ) {
         lines.push(`  ${key}: ${values.join(' | ')}`);
       }
     }
-    if (evidence?.variant) {
-      lines.push(`  variant: ${evidence.variant}`);
+    if (typeof variant === 'string' && variant.length > 0) {
+      lines.push(`  variant: ${variant}`);
     }
-    if (typeof evidence?.total === 'number') {
-      lines.push(
-        `  candidates: ${evidence.total}, not_executed: ${evidence.notExecuted}`,
-      );
+    if (typeof total === 'number') {
+      lines.push(`  candidates: ${total}, not_executed: ${notExecuted}`);
     }
-    if (evidence?.message) {
-      lines.push(`  message: ${evidence.message}`);
+    if (typeof message === 'string' && message.length > 0) {
+      lines.push(`  message: ${message}`);
     }
-    if (evidence?.output) {
-      lines.push(evidence.output.trimEnd());
+    if (typeof output === 'string' && output.length > 0) {
+      lines.push(output.trimEnd());
     }
   }
   const rows = result.gates.map(
@@ -57,6 +70,10 @@ Result: ${result.ok ? 'VERIFIED' : 'FAILED'} (${(result.durationMs / 1000).toFix
   return lines.join('\n');
 }
 
+/**
+ * @param {readonly Receipt[]} results
+ * @param {string} [error]
+ */
 export function formatJsonReport(results, error) {
   return JSON.stringify(
     error === undefined

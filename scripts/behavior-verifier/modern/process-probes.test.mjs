@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
   existsSync,
@@ -21,7 +22,9 @@ import { runTest } from './runner.mjs';
 import { repo, resetApp, snapshotApp } from './workspace.mjs';
 
 const modern = path.join(repo, 'scripts/behavior-verifier/modern');
+/** @param {string} file */
 const read = file => readFileSync(file, 'utf8');
+/** @param {(dir: string) => void | Promise<void>} fn */
 async function temporary(fn) {
   const dir = mkdtempSync(path.join(tmpdir(), 'verifier-process-'));
   try {
@@ -32,6 +35,13 @@ async function temporary(fn) {
 }
 // The child signals readiness *after* the interesting work. No timing sleeps,
 // and even a broken preload cannot leave a long-running probe behind.
+/**
+ * @param {string} cwd
+ * @param {string} preload
+ * @param {string[]} args
+ * @param {NodeJS.ProcessEnv} env
+ * @param {boolean} [terminate]
+ */
 async function probe(cwd, preload, args, env, terminate = false) {
   const child = spawn(
     process.execPath,
@@ -44,10 +54,12 @@ async function probe(cwd, preload, args, env, terminate = false) {
   );
   let output = '';
   let ready = false;
-  for (const stream of [child.stdout, child.stderr])
+  for (const stream of [child.stdout, child.stderr]) {
+    assert(stream);
     stream.on('data', buf => {
       output += buf;
     });
+  }
   child.once('message', message => {
     if (message === 'ready' && terminate) {
       ready = true;
@@ -84,13 +96,14 @@ it('flushes executed V8 ranges for a long-lived process on SIGTERM', async () =>
       true,
     );
     expect(res.code, res.output).toBe(0);
+    /** @type {import('node:inspector').Profiler.ScriptCoverage[]} */
     const scripts = readdirSync(cov).flatMap(
       f => JSON.parse(read(path.join(cov, f))).result,
     );
     expect(
       scripts
         .find(s => s.url.endsWith('/worker.cjs'))
-        .functions.find(f => f.functionName === 'covered').ranges[0].count,
+        ?.functions.find(f => f.functionName === 'covered')?.ranges[0]?.count,
     ).toBe(1);
   }));
 it.each(['build', 'dev'])(
@@ -136,12 +149,14 @@ it.each(['cjs', 'mjs'])(
         start: source.indexOf('123'),
         end: source.indexOf('123') + 3,
       };
-      for (const [count, term] of [
+      /** @type {[number, boolean][]} */
+      const batches = [
         [0, false],
         [5, false],
         [1301, false],
         [21, true],
-      ]) {
+      ];
+      for (const [count, term] of batches) {
         rmSync(loadedFile, { force: true });
         rmSync(markerFile, { force: true });
         writeFileSync(
@@ -184,6 +199,11 @@ it('discovers a Node-bundled branch and records execution only in the rebuilt bu
       await builder.build();
     `,
     );
+    /**
+     * @param {string[]} args
+     * @param {typeof discovery | typeof mutation} spec
+     * @param {NodeJS.ProcessEnv} [env]
+     */
     const run = async (args, spec, env = {}) => {
       const res = await probe(dir, 'mutator-preload.mjs', args, {
         LAYER3_MUTATION_SPEC: JSON.stringify(spec),
@@ -192,26 +212,34 @@ it('discovers a Node-bundled branch and records execution only in the rebuilt bu
       expect(res.code, res.output).toBe(0);
       return res.output;
     };
+    /**
+     * @param {string} name
+     * @param {typeof discovery | typeof mutation} spec
+     */
     const build = (name, spec) =>
       run(['build.mjs', pathToFileURL(path.join(builder, name)).href], spec);
-    const spec = { targetRuntime: 'node' };
+    const discovery = { targetRuntime: 'node' };
     const bundle = 'dist/bundles/entry.js';
-    const entries = {};
+    /** @param {string} f */
     const inScope = f => f === file;
-    await build('cjs/createBuilder.js', spec);
-    for (const mode of ['on', 'off']) {
+    await build('cjs/createBuilder.js', discovery);
+    /** @param {'on'|'off'} mode */
+    const collect = async mode => {
       const coverage = path.join(dir, mode);
-      const output = await run([bundle, mode], spec, {
+      const output = await run([bundle, mode], discovery, {
         NODE_V8_COVERAGE: coverage,
       });
       expect(output.includes('enabled')).toBe(mode === 'on');
-      entries[mode] = collectBundled(
+      const entries = collectBundled(
         coverage,
         { app: dir, testRoot: dir },
         inScope,
       );
-      expect(entries[mode]).toHaveLength(1);
-    }
+      expect(entries).toHaveLength(1);
+      return entries;
+    };
+    const on = await collect('on');
+    const off = await collect('off');
     rmSync(path.join(dir, 'dist'), { recursive: true });
     const mutants = discoverMutants(
       path.join(dir, 'on'),
@@ -219,8 +247,8 @@ it('discovers a Node-bundled branch and records execution only in the rebuilt bu
       {
         rootDir: dir,
         inScope,
-        bundledOn: entries.on,
-        bundledOff: entries.off,
+        bundledOn: on,
+        bundledOff: off,
       },
     );
     expect(mutants).toMatchObject([
@@ -232,6 +260,7 @@ it('discovers a Node-bundled branch and records execution only in the rebuilt bu
       },
     ]);
     const [mutant] = mutants;
+    assert(mutant);
     const markerFile = path.join(dir, 'hits');
     const mutation = {
       ...mutant,
@@ -278,6 +307,11 @@ it('restores a clean app snapshot without copying outputs or retaining custom mo
     expect(readdirSync(path.join(app, 'node_modules'))).toEqual(['dep']);
   }));
 
+/**
+ * @param {string} dir
+ * @param {string} source
+ * @param {string} [testFile]
+ */
 function miniSuite(dir, source, testFile = 'sample.test.js') {
   mkdirSync(path.join(dir, 'node_modules'));
   symlinkSync(
@@ -301,6 +335,7 @@ it('falls back to real filtered collection without executing dynamic test bodies
       "test.each([1, 2])('dynamic %i',()=>{ throw Error('list must not run tests') })",
       'app/sample.test.js',
     );
+    /** @param {string} testNamePattern */
     const check = testNamePattern =>
       preflightBindings(
         [{ title: 'dynamic' }],
@@ -317,7 +352,7 @@ it('falls back to real filtered collection without executing dynamic test bodies
         { repoRoot: root },
       );
     expect((await check('^dynamic 2$')).ok).toBe(true);
-    expect((await check('^missing$')).failures[0].checks).toMatchObject([
+    expect((await check('^missing$')).failures[0]?.checks).toMatchObject([
       { code: 'PREFLIGHT_NO_MATCHING_TEST' },
     ]);
   }));

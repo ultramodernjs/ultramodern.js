@@ -16,6 +16,7 @@ import {
   verificationCacheIdentity,
 } from '../pnpm-verification-cache.mjs';
 
+/** @type {Record<string, string>} */
 const files = {
   'pnpm-lock.yaml': 'lockfileVersion: 9.0\n',
   'pnpm-workspace.yaml': 'minimumReleaseAge: 1440\n',
@@ -30,7 +31,11 @@ const identify = (overrides = {}, contents = files) =>
     pnpmVersion: '12.31.0',
     platform: 'linux',
     architecture: 'x64',
-    read: name => Buffer.from(contents[name]),
+    read: name => {
+      const content = contents[name];
+      assert.ok(content !== undefined, `Missing fixture: ${name}`);
+      return Buffer.from(content);
+    },
     ...overrides,
   });
 
@@ -167,11 +172,9 @@ test('only the repository default-branch seed workflow can write', () => {
 });
 
 test('seed requires a real regular verification file and never alters pnpm verdict bytes', () => {
+  const { OWNED_TEMP_DIR } = process.env;
   const directory = mkdtempSync(
-    path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
-      'pnpm-verification-test-',
-    ),
+    path.join(OWNED_TEMP_DIR ?? os.tmpdir(), 'pnpm-verification-test-'),
   );
   try {
     const output = path.join(directory, 'outputs');

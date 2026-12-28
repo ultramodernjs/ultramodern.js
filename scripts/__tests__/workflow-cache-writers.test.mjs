@@ -8,6 +8,17 @@ import { fileURLToPath } from 'node:url';
 
 import * as yaml from 'js-yaml';
 
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function isMapping(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value */
+function mapping(value) {
+  assert.ok(isMapping(value), 'Expected a YAML mapping');
+  return value;
+}
+
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../..',
@@ -27,29 +38,68 @@ function loadWorkflows() {
     }));
 }
 
+/** @param {unknown} value */
+function optionalText(value) {
+  assert.ok(value === undefined || typeof value === 'string');
+  return value;
+}
+
+/** @param {unknown} value */
+function readSteps(value) {
+  assert.ok(Array.isArray(value));
+  return value.map(item => {
+    const step = mapping(item);
+    return {
+      name: optionalText(step['name']),
+      id: optionalText(step['id']),
+      uses: optionalText(step['uses']),
+      run: optionalText(step['run']),
+      if: optionalText(step['if']),
+      with: mapping(step['with'] ?? {}),
+      'continue-on-error': step['continue-on-error'],
+    };
+  });
+}
+
+/** @param {unknown} workflow */
 function steps(workflow) {
-  return Object.entries(workflow.jobs ?? {}).flatMap(
-    ([job, { if: condition = '', steps = [] }]) =>
-      steps.map(step => ({ condition, job, step, uses: step.uses ?? '' })),
+  return Object.entries(mapping(mapping(workflow)['jobs'])).flatMap(
+    ([job, value]) => {
+      const definition = mapping(value);
+      const condition = optionalText(definition['if']) ?? '';
+      return readSteps(definition['steps'] ?? []).map(step => ({
+        condition,
+        job,
+        step,
+        uses: step.uses ?? '',
+      }));
+    },
   );
 }
 
 const workflows = loadWorkflows();
+const seed = workflows.find(({ file }) => file === seedWorkflow)?.workflow;
+assert.ok(isMapping(seed), `Missing ${seedWorkflow}`);
+/** @typedef {ReturnType<typeof readSteps>[number]} Step */
+/** @param {string} file @param {string} job @param {Step} step */
 const where = (file, job, step) => `${file}:${job}:${step.name ?? step.uses}`;
+/** @param {string} step @param {string} name */
 const output = (step, name) => `\${{ steps.${step}.outputs.${name} }}`;
 
+/** @param {{step: Step, uses: string}} entry */
 function savesCache({ step, uses }) {
   if (/^actions\/cache(\/save)?@/u.test(uses)) {
     return true;
   }
   if (uses.startsWith('jdx/mise-action@')) {
-    return String(step.with?.cache_save) !== 'false';
+    return String(step.with['cache_save']) !== 'false';
   }
   return false;
 }
 
 // `github.ref == 'refs/heads/main-ultramodern'`, or the publish workflow's
 // `github.ref == format('refs/heads/{0}', ... || 'main-ultramodern')`.
+/** @param {string} condition */
 const pinnedToMain = condition =>
   /github\.ref == (?:'refs\/heads\/main-ultramodern'|format\('refs\/heads\/\{0\}', vars\.\w+ \|\| 'main-ultramodern'\))/u.test(
     condition,
@@ -65,6 +115,7 @@ const durableRefEvents = new Set([
   "github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
 ]);
 
+/** @param {string} condition */
 const mayWriteCache = condition =>
   pinnedToMain(condition) || durableRefEvents.has(condition.trim());
 
@@ -87,7 +138,7 @@ test('setup-node never owns the pnpm store cache', () => {
     for (const { job, step, uses } of steps(workflow)) {
       if (uses.startsWith('actions/setup-node@')) {
         assert.equal(
-          step.with?.cache,
+          step.with['cache'],
           undefined,
           `${where(file, job, step)} caches the pnpm store under its own key on every ref; restore pnpm-store-* instead`,
         );
@@ -97,18 +148,19 @@ test('setup-node never owns the pnpm store cache', () => {
 });
 
 test(`${seedWorkflow} seeds on main-ultramodern the keys other jobs restore`, () => {
-  const seed = workflows.find(({ file }) => file === seedWorkflow).workflow;
-  assert.deepEqual(Object.keys(seed.on).sort(), [
+  assert.deepEqual(Object.keys(mapping(seed['on'])).sort(), [
     'push',
     'schedule',
     'workflow_dispatch',
   ]);
-  assert.deepEqual(seed.on.push.branches, ['main-ultramodern']);
+  assert.deepEqual(mapping(mapping(seed['on'])['push'])['branches'], [
+    'main-ultramodern',
+  ]);
 
   const saved = new Set(
     steps(seed)
       .filter(({ uses }) => uses.startsWith('actions/cache/save@'))
-      .map(({ step }) => step.with.key),
+      .map(({ step }) => step.with['key']),
   );
   const restored = workflows
     .filter(({ file }) => file !== seedWorkflow)
@@ -117,10 +169,10 @@ test(`${seedWorkflow} seeds on main-ultramodern the keys other jobs restore`, ()
         .filter(({ uses }) => uses.startsWith('actions/cache/restore@'))
         .map(({ job, step }) => ({
           at: where(file, job, step),
-          key: step.with.key,
+          key: optionalText(step.with['key']),
         })),
     )
-    .filter(({ key }) => /pnpm-store|browser-runtime/u.test(key));
+    .filter(({ key }) => /pnpm-store|browser-runtime/u.test(key ?? ''));
   assert.ok(restored.length > 0);
   for (const { at, key } of restored) {
     assert.ok(
@@ -133,7 +185,6 @@ test(`${seedWorkflow} seeds on main-ultramodern the keys other jobs restore`, ()
 // Saving an immutable key that already exists neither replaces it nor
 // refreshes its last access, so a quiet week let GitHub evict the seeds.
 test(`${seedWorkflow} restores each key before saving it only on a miss`, () => {
-  const seed = workflows.find(({ file }) => file === seedWorkflow).workflow;
   const seedSteps = steps(seed);
   const saves = seedSteps.filter(({ uses }) =>
     uses.startsWith('actions/cache/save@'),
@@ -145,9 +196,9 @@ test(`${seedWorkflow} restores each key before saving it only on a miss`, () => 
       .find(
         ({ step, uses }) =>
           (uses.startsWith('actions/cache/restore@') &&
-            step.with?.key === save.step.with.key) ||
+            step.with['key'] === save.step.with['key']) ||
           (uses === './.github/actions/restore-pnpm-verification' &&
-            save.step.with.key === `\${{ steps.${step.id}.outputs.key }}`),
+            save.step.with['key'] === `\${{ steps.${step.id}.outputs.key }}`),
       );
     const at = where(seedWorkflow, save.job, save.step);
     assert.ok(restore?.step.id, `${at} saves a key no earlier step restores`);
@@ -170,25 +221,24 @@ test('verification workflow declares exact restore and a trusted writer after fr
       'utf8',
     ),
   );
-  const restore = action.runs.steps.find(step =>
+  const actionSteps = readSteps(mapping(mapping(action)['runs'])['steps']);
+  const outputs = mapping(mapping(action)['outputs']);
+  const restore = actionSteps.find(step =>
     step.uses?.startsWith('actions/cache/restore@'),
   );
   assert.ok(restore);
   assert.equal(restore.with['restore-keys'], undefined);
-  assert.equal(restore.with.path, output('identity', 'path'));
-  assert.equal(restore.with.key, output('identity', 'key'));
-  assert.equal(action.outputs.path.value, output('identity', 'path'));
-  assert.equal(action.outputs.key.value, output('identity', 'key'));
+  assert.equal(restore.with['path'], output('identity', 'path'));
+  assert.equal(restore.with['key'], output('identity', 'key'));
+  assert.equal(mapping(outputs['path'])['value'], output('identity', 'path'));
+  assert.equal(mapping(outputs['key'])['value'], output('identity', 'key'));
   assert.equal(
-    action.outputs['cache-hit'].value,
+    mapping(outputs['cache-hit'])['value'],
     output('restore', 'cache-hit'),
   );
   assert.ok(
-    action.runs.steps.every(
-      step => !savesCache({ step, uses: step.uses ?? '' }),
-    ),
+    actionSteps.every(step => !savesCache({ step, uses: step.uses ?? '' })),
   );
-  const seed = workflows.find(({ file }) => file === seedWorkflow).workflow;
   const entries = steps(seed);
   const install = entries.findIndex(
     ({ step }) => step.run === 'pnpm install --frozen-lockfile',
@@ -199,13 +249,16 @@ test('verification workflow declares exact restore and a trusted writer after fr
   const save = entries.findIndex(
     ({ step, uses }) =>
       uses.startsWith('actions/cache/save@') &&
-      step.with.key === output('pnpm-verification', 'key'),
+      step.with['key'] === output('pnpm-verification', 'key'),
   );
   assert.ok(install >= 0 && guard > install && save > guard);
   for (const index of [install, guard, save]) {
-    assert.ok(pinnedToMain(entries[index].condition));
+    const entry = entries[index];
+    assert.ok(entry);
+    assert.ok(pinnedToMain(entry.condition));
     if (index !== install) {
-      const condition = entries[index].step.if;
+      const condition = entry.step.if;
+      assert.ok(condition !== undefined);
       assert.doesNotMatch(condition, /\|\|/u);
       assert.ok(
         condition
@@ -213,17 +266,17 @@ test('verification workflow declares exact restore and a trusted writer after fr
           .includes("github.ref == 'refs/heads/main-ultramodern'"),
       );
     }
-    assert.equal(entries[index].step['continue-on-error'], undefined);
-    assert.doesNotMatch(entries[index].step.if ?? '', /always\(|failure\(/u);
+    assert.equal(entry.step['continue-on-error'], undefined);
+    assert.doesNotMatch(entry.step.if ?? '', /always\(|failure\(/u);
   }
   assert.equal(
-    entries[save].step.with.path,
+    entries[save]?.step.with['path'],
     output('pnpm-verification', 'path'),
   );
   assert.ok(
     workflows.every(({ workflow }) =>
       steps(workflow).every(
-        ({ step }) => !step.run?.includes('--trust-lockfile'),
+        ({ step }) => step.run?.includes('--trust-lockfile') !== true,
       ),
     ),
   );

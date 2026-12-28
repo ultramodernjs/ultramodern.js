@@ -60,13 +60,13 @@ it.each(['`', '~'])(
       block,
     );
     const missing =
-      doc.split('## 绝不能出现的')[0] +
+      doc.slice(0, doc.indexOf('## 绝不能出现的')) +
       [open, '## 绝不能出现的', 'not a real section', open].join('\n');
     expect(() => loadBehaviorDoc(missing)).toThrow(
       'Missing or empty behavior section: ## 绝不能出现的',
     );
     const indentedClose =
-      doc.split('## 绝不能出现的')[0] +
+      doc.slice(0, doc.indexOf('## 绝不能出现的')) +
       [
         open + 'text',
         '    ' + open,
@@ -78,7 +78,7 @@ it.each(['`', '~'])(
       'Missing or empty behavior section: ## 绝不能出现的',
     );
     const indentedHeading =
-      doc.split('## 绝不能出现的')[0] +
+      doc.slice(0, doc.indexOf('## 绝不能出现的')) +
       ['    ## 绝不能出现的', 'indented text'].join('\n');
     expect(() => loadBehaviorDoc(indentedHeading)).toThrow(
       'Missing or empty behavior section: ## 绝不能出现的',
@@ -96,7 +96,7 @@ it.each([
   ],
   ['empty form', doc.replace('：sample', '：  ')],
   ['duplicate form', doc + '- 适用形态：other'],
-  ['missing section', doc.split('## 绝不能出现的')[0]],
+  ['missing section', doc.slice(0, doc.indexOf('## 绝不能出现的'))],
   ['empty section', doc.replace('- one\n- two', '  ')],
   ['duplicate section', doc + '## 必须做到的\nmore'],
   ['duplicate title', doc + '# another title'],
@@ -106,6 +106,7 @@ it.each([
   expect(() => loadBehaviorDoc(text)).toThrow();
 });
 
+/** @template T @param {(root:string)=>T} fn */
 function temporary(fn) {
   const root = mkdtempSync(path.join(tmpdir(), 'verifier-core-'));
   try {
@@ -114,6 +115,12 @@ function temporary(fn) {
     rmSync(root, { recursive: true, force: true });
   }
 }
+/** @typedef {[string, number][]} Hits */
+/**
+ * @param {string} file
+ * @param {string} source
+ * @param {Hits} counts
+ */
 function scriptCoverage(file, source, counts) {
   const ranges = counts.map(([text, count]) => ({
     startOffset: source.indexOf(text),
@@ -122,6 +129,12 @@ function scriptCoverage(file, source, counts) {
   }));
   return { url: pathToFileURL(file).href, functions: [{ ranges }] };
 }
+/**
+ * @param {string} file
+ * @param {string} source
+ * @param {Hits} counts
+ * @returns {import('./coverage-mutants.mjs').Entry}
+ */
 function mappedEntry(file, source, counts) {
   const text = '/* generated */' + source;
   return {
@@ -143,6 +156,13 @@ function mappedEntry(file, source, counts) {
     rawScriptCoverage: scriptCoverage('bundle.js', text, counts),
   };
 }
+/**
+ * @param {string} source
+ * @param {Hits} on
+ * @param {Hits} off
+ * @param {import('./coverage-mutants.mjs').Scope['inScope']} [predicate]
+ * @param {(root:string,file:string)=>Pick<Parameters<typeof discoverMutants>[2], 'bundledOn'|'bundledOff'>} [bundles]
+ */
 function nodeDiff(
   source,
   on,
@@ -153,10 +173,7 @@ function nodeDiff(
   return temporary(rootDir => {
     const file = path.join(rootDir, 'input.js');
     writeFileSync(file, source);
-    for (const [mode, counts] of [
-      ['on', on],
-      ['off', off],
-    ]) {
+    for (const [mode, counts] of Object.entries({ on, off })) {
       mkdirSync(path.join(rootDir, mode));
       writeFileSync(
         path.join(rootDir, mode, 'v8.json'),
@@ -218,6 +235,7 @@ it.each([
   (_kind, on, off, after) => {
     const noise = 'touch(); if (unrelated) count();';
     const src = 'if (feature) deliver();';
+    /** @param {number} count */
     const entry = count =>
       mappedEntry('mapped.js', src, [
         ['feature', 1],
@@ -250,6 +268,7 @@ it.each([0, 1])(
   'merges direct and mapped predicates without duplicate IDs (OFF count %i)',
   off => {
     const src = 'if (a) one(); if (b) two(); if (c) three();';
+    /** @param {string[]} calls @param {number} count @returns {Hits} */
     const counts = (calls, count) => calls.map(call => [call, count]);
     const direct = ['one()', 'two()'];
     const mapped = ['two()', 'three()'];
@@ -277,6 +296,7 @@ it('attributes a browser point inside an ON-only source to the inner branch, not
     const file = path.join(rootDir, 'entry.js');
     writeFileSync(file, text);
     const offset = text.indexOf('perform') + 2;
+    /** @type {import('./coverage-mutants.mjs').Entry} */
     const entry = {
       text,
       map: {
@@ -363,6 +383,13 @@ const mutants = [0, 1, 2].map(i => ({
   after: 'false',
   line: i + 1,
 }));
+/**
+ * @typedef {{dir:string}} Workspace
+ * @typedef {import('./pipeline.mjs').Binding & {control:{type:string}}} TestBinding
+ * @typedef {import('./pipeline.mjs').Control<Workspace,TestBinding>} TestControl
+ * @typedef {import('./pipeline.mjs').HostAdapter<Workspace,TestBinding,typeof mutants[number],TestControl,{detail:string}>} TestAdapter
+ */
+/** @param {Partial<TestAdapter>} overrides @returns {TestAdapter} */
 function fake(overrides = {}) {
   return {
     getTargetLabel: () => 'contract',
@@ -385,14 +412,17 @@ function fake(overrides = {}) {
     ...overrides,
   };
 }
+/** @param {Partial<TestAdapter>} overrides @param {TestBinding} [b] */
 const run = (overrides, b = binding) =>
   verifyBehavior('slot', behavior, b, fake(overrides), { concurrency: 2 });
 it('runs six gates, preserves discovery order across workers, and reports execution evidence', async () => {
+  /** @type {()=>void} */
   let release;
   const secondFinished = new Promise(resolve => {
-    release = resolve;
+    release = () => resolve(undefined);
   });
   const slots = new Set();
+  /** @type {number[]} */
   const finished = [];
   const result = await run({
     runTimingPerturbation(_ctx, _binding, baseline) {
@@ -419,8 +449,8 @@ it('runs six gates, preserves discovery order across workers, and reports execut
     ['m1', 'survived'],
     ['m2', 'not_executed'],
   ]);
-  expect(result.survivedMutants[0].code).toBe('MUTANT_SURVIVED');
-  expect(result.notExecutedMutants[0].code).toBe('MUTANT_NOT_EXECUTED');
+  expect(result.survivedMutants[0]?.code).toBe('MUTANT_SURVIVED');
+  expect(result.notExecutedMutants[0]?.code).toBe('MUTANT_NOT_EXECUTED');
   expect(JSON.parse(formatJsonReport([result]))).toEqual({
     ok: true,
     results: [result],
@@ -441,6 +471,13 @@ it.each([
     'SKIP',
   ]);
 });
+/** @type {Partial<TestAdapter>} */
+const rejectLastMutation = {
+  runMutant(_slot, _binding, _mutant, index) {
+    if (index === mutants.length - 1) return Promise.reject();
+    return { loaded: true, failed: 1, hitCount: 1 };
+  },
+};
 it.each([
   [
     1,
@@ -465,6 +502,8 @@ it.each([
     'CONTROL_OFF_PASSED',
     {
       createControl: () => ({
+        type: 'replace',
+        supportsMutation: true,
         supportsOffGate: true,
         setMode() {},
         runOff: () => ({ failed: 0 }),
@@ -476,6 +515,7 @@ it.each([
     'MUTATION_RUN_FAILED',
     { runMutant: () => ({ loaded: false, failed: 1, hitCount: 1 }) },
   ],
+  [4, 'MUTATION_RUN_FAILED', rejectLastMutation],
   [
     4,
     'NO_MUTANT_KILLED',
@@ -503,8 +543,10 @@ it.each([
   const r = await run(overrides);
   expect(r.ok).toBe(false);
   expect(r.gates).toHaveLength(gate);
-  expect(r.gates.at(-1).status).toBe('FAIL');
-  expect(r.failure).toMatchObject({ code, gate: r.gates.at(-1).gate });
+  const last = r.gates.at(-1);
+  if (last === undefined) throw new Error('Missing failed gate');
+  expect(last.status).toBe('FAIL');
+  expect(r.failure).toMatchObject({ code, gate: last.gate });
   expect(formatTextReport(r)).toContain(code);
   expect(JSON.parse(formatJsonReport([r])).ok).toBe(false);
 });

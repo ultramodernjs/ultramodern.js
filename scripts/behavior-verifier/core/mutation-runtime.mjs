@@ -4,17 +4,27 @@ import path from 'node:path';
 
 export const recordHitKey = 'behaviorVerifier.recordHit';
 
+/** @param {string} file */
 export function realPath(file) {
   try {
     return realpathSync(file);
   } catch (error) {
-    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    if (
+      !(error instanceof Error) ||
+      !('code' in error) ||
+      (error.code !== 'ENOENT' && error.code !== 'ENOTDIR')
+    )
+      throw error;
     return path.resolve(file);
   }
 }
 
 // Loading a transformed module is not a hit. Increment only when the
 // replacement expression is evaluated, and preserve the replacement's value.
+/**
+ * @param {string} source
+ * @param {{start:number, end:number, before:string, after:string, filePath?:string, operator?:string, targetRuntime?:string, statementBoundary?:boolean}} spec
+ */
 export function wrapMutation(source, spec) {
   const { filePath, start, end, before, after } = spec;
   if (source.slice(start, end) !== before)
@@ -24,10 +34,11 @@ export function wrapMutation(source, spec) {
     spec.targetRuntime === 'browser'
       ? `${hits} = (${hits} || 0) + 1, globalThis.__BEHAVIOR_MUTATION_REPORT__?.()`
       : `globalThis[Symbol.for(${JSON.stringify(recordHitKey)})]?.()`;
-  const prefix = spec.statementBoundary ? ';' : '';
+  const prefix = spec.statementBoundary === true ? ';' : '';
   return `${source.slice(0, start)}${prefix}(${record}, (${after}))${source.slice(end)}`;
 }
 
+/** @param {string} markerFile @param {string} mutantId */
 export function readHitCount(markerFile, mutantId) {
   if (!existsSync(markerFile)) return 0;
   let count = 0;

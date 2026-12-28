@@ -6,8 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** @typedef {{path: string, target: string, type: 'dir' | 'file'}} DependencyLink */
 const storage = '.ci-dependencies/snapshot';
+/** @param {string | Buffer} bytes */
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+/** @param {string} root */
 const trackedFiles = root =>
   execFileSync('git', ['ls-files', '-z'], {
     cwd: root,
@@ -16,13 +19,20 @@ const trackedFiles = root =>
     .split('\0')
     .filter(Boolean)
     .sort();
+/** @param {string} value */
 const portable = value => value.split(path.sep).join('/');
 
+/**
+ * @param {string} root
+ * @param {string} relative
+ */
 function contained(root, relative) {
   assert.equal(typeof relative, 'string');
-  assert.ok(relative && !/[\\:\0]/u.test(relative));
+  assert.ok(relative.length > 0 && !/[\\:\0]/u.test(relative));
   assert.ok(
-    relative.split('/').every(part => part && part !== '.' && part !== '..'),
+    relative
+      .split('/')
+      .every(part => part.length > 0 && part !== '.' && part !== '..'),
   );
   const result = path.resolve(root, relative);
   assert.ok(
@@ -32,10 +42,15 @@ function contained(root, relative) {
   return result;
 }
 
+/** @param {string} value */
 function dependencyRoot(value) {
   return value === 'node_modules' || value.endsWith('/node_modules');
 }
 
+/**
+ * @param {string} root
+ * @param {Partial<Record<"node" | "platform" | "arch", string>>} runtime
+ */
 export function dependencyInputs(root, runtime = {}) {
   const files = trackedFiles(root).filter(
     file =>
@@ -66,6 +81,7 @@ export function dependencyInputs(root, runtime = {}) {
   return `installed-linked-files-v2-${hash(JSON.stringify(identity))}`;
 }
 
+/** @param {string} root */
 function dependencyRoots(root) {
   return [
     ...new Set([
@@ -77,15 +93,21 @@ function dependencyRoots(root) {
   ].filter(file => fs.existsSync(path.join(root, file)));
 }
 
+/**
+ * @param {string} root
+ * @param {string} key
+ */
 export function snapshotDependencies(root, key) {
   root = path.resolve(root);
   const directory = path.join(root, storage);
   assert.ok(!fs.existsSync(directory), 'Snapshot already exists');
   const roots = dependencyRoots(root);
   assert.ok(roots.includes('node_modules'), 'No installed root dependencies');
+  /** @type {DependencyLink[]} */
   const links = [];
   // Walk without following links. Transport regular files only; the relative
   // graph is rebuilt natively after extraction (junctions on Windows).
+  /** @param {string} relative */
   function visit(relative) {
     const absolute = contained(root, relative);
     const stat = fs.lstatSync(absolute);
@@ -123,9 +145,14 @@ export function snapshotDependencies(root, key) {
   return manifest;
 }
 
+/**
+ * @param {string} root
+ * @param {string} key
+ */
 export function restoreDependencies(root, key) {
   root = path.resolve(root);
   const directory = path.join(root, storage);
+  /** @type {{format: number, key: string, roots: string[], links: DependencyLink[]}} */
   const manifest = JSON.parse(
     fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'),
   );
@@ -135,6 +162,7 @@ export function restoreDependencies(root, key) {
     Array.isArray(manifest.roots) && manifest.roots.includes('node_modules'),
   );
   assert.equal(new Set(manifest.roots).size, manifest.roots.length);
+  /** @param {string} value */
   const withinTree = value =>
     manifest.roots.some(tree => value.startsWith(`${tree}/`));
   for (const tree of manifest.roots) {
@@ -197,6 +225,10 @@ export function restoreDependencies(root, key) {
   return manifest;
 }
 
+/**
+ * @param {string} root
+ * @param {string} key
+ */
 export function verifyTransport(root, key) {
   const temporary = fs.mkdtempSync(
     path.join(os.tmpdir(), 'dependency-transport-'),
@@ -204,11 +236,13 @@ export function verifyTransport(root, key) {
   const archive = path.join(temporary, 'dependencies.tar');
   // Git Bash's GNU tar interprets C: as a remote host. Use Windows' native
   // archive executable, with only regular files on either side of transport.
-  const tar =
-    process.platform === 'win32'
-      ? path.join(process.env.SystemRoot, 'System32', 'tar.exe')
-      : 'tar';
   try {
+    let tar = 'tar';
+    if (process.platform === 'win32') {
+      const { SystemRoot: systemRoot } = process.env;
+      assert.ok(systemRoot !== undefined, 'Missing Windows SystemRoot');
+      tar = path.join(systemRoot, 'System32', 'tar.exe');
+    }
     execFileSync(tar, ['-cf', archive, storage], { cwd: root });
     fs.rmSync(path.join(root, storage), { recursive: true });
     execFileSync(tar, ['-xf', archive], { cwd: root });
@@ -218,13 +252,19 @@ export function verifyTransport(root, key) {
   }
 }
 
+/**
+ * @param {string} name
+ * @param {string} value
+ */
 function output(name, value) {
-  if (process.env.GITHUB_OUTPUT)
-    fs.appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
+  const { GITHUB_OUTPUT: destination } = process.env;
+  if (destination !== undefined && destination.length > 0)
+    fs.appendFileSync(destination, `${name}=${value}\n`);
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1].length > 0 &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const command = process.argv[2];

@@ -15,62 +15,93 @@ const requireHtml = createRequire(
     import.meta.url,
   ),
 );
+/** @typedef {import('react').ReactNode} Child */
+/** @typedef {{children?: Child}} Children */
+/** @typedef {import('react').Dispatch<import('react').SetStateAction<number>>} Setter */
+/** @type {{Window: new(options:{settings:{disableJavaScriptEvaluation:boolean}}) => Window & typeof globalThis}} */
 const { Window } = await import(requireHtml.resolve('happy-dom'));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'redact-unchanged-'));
 const window = new Window({ settings: { disableJavaScriptEvaluation: true } });
+/** @type {string[]} */
 const installed = [];
 for (const key of Object.getOwnPropertyNames(window)) {
   if (key in globalThis) continue;
   Object.defineProperty(globalThis, key, {
     configurable: true,
-    get: () => window[key],
+    get: () => Reflect.get(window, key),
   });
   installed.push(key);
 }
+/** @type {typeof import('react')} */
 let react;
+/** @type {typeof import('react').createElement} */
 let h;
+/** @type {import('react').ComponentClass<Children>} */
 let Boundary;
+/** @type {typeof import('react-dom/client').createRoot} */
 let createRoot;
+/** @type {typeof import('react-dom').flushSync} */
 let flushSync;
+/** @type {Map<string, number>} */
 let renders;
-let set;
+/** @type {Map<string, Setter>} */
+let setters;
 
 before(async () => {
   await reconstructSidecarRecipe(sidecarProfileRecipes('tanstack-redact')[0], {
     materializeTo: root,
   });
-  const load = file => import(pathToFileURL(path.join(root, 'dist', file)));
+  /** @param {string} file */
+  const load = file =>
+    import(pathToFileURL(path.join(root, 'dist', file)).href);
   react = await load('react/index.js');
   h = react.createElement;
-  Boundary = class extends react.Component {
+  /** @type {import('react').ComponentClass<Children, {error: unknown}>} */
+  const Component = react.Component;
+  class ErrorBoundary extends Component {
+    /** @override @type {{error: unknown}} */
     state = { error: null };
+    /** @override @param {unknown} error */
     static getDerivedStateFromError(error) {
       return { error };
     }
+    /** @override */
     render() {
-      return this.state.error ? h('em', null, 'failed') : this.props.children;
+      return this.state.error !== null
+        ? h('em', null, 'failed')
+        : this.props.children;
     }
-  };
+  }
+  Boundary = ErrorBoundary;
   ({ createRoot } = await load('dom/client.js'));
   ({ flushSync } = await load('dom/index.js'));
 });
 after(() => {
-  for (const key of installed) delete globalThis[key];
+  for (const key of installed) Reflect.deleteProperty(globalThis, key);
   window.close();
   fs.rmSync(root, { recursive: true, force: true });
 });
 beforeEach(() => {
-  renders = {};
-  set = {};
+  renders = new Map();
+  setters = new Map();
 });
 
-/** Counts its renders and exposes its state setter under its name. */
+/** Counts its renders and exposes its state setter under its name.
+ * @param {Children & {name: string, view?: (count: number) => Child}} props
+ */
 function State({ name, children, view }) {
   const [value, setValue] = react.useState(0);
-  set[name] = setValue;
-  renders[name] = (renders[name] ?? 0) + 1;
+  setters.set(name, setValue);
+  renders.set(name, (renders.get(name) ?? 0) + 1);
   return h('div', { id: name, 'data-value': value }, view?.(value), children);
 }
+/** @param {string} name */
+function setter(name) {
+  const update = setters.get(name);
+  assert.ok(update);
+  return update;
+}
+/** @param {import('node:test').TestContext} t @param {Child} element */
 function mount(t, element) {
   const container = window.document.createElement('div');
   window.document.body.append(container);
@@ -82,6 +113,7 @@ function mount(t, element) {
   });
   return container;
 }
+/** @param {HTMLElement} container @param {string} name */
 const value = (container, name) =>
   container.querySelector(`#${name}`)?.getAttribute('data-value');
 function promised() {
@@ -92,20 +124,22 @@ function promised() {
     },
     async release() {
       entry.done = true;
-      entry.resolve();
+      entry.resolve(undefined);
       await delay(5);
     },
   };
 }
 
-for (const [label, wrap] of [
+/** @type {[string, (children: Child) => Child][]} */
+const wrappers = [
   ['a plain tree', children => children],
   [
     'error and Suspense boundaries',
     children =>
       h(Boundary, null, h(react.Suspense, { fallback: 'wait' }, children)),
   ],
-]) {
+];
+for (const [label, wrap] of wrappers) {
   test(`an update leaves unchanged children alone in ${label}`, t => {
     const container = mount(
       t,
@@ -113,23 +147,23 @@ for (const [label, wrap] of [
         h(State, { name: 'outer' }, h('p', null, h(State, { name: 'inner' }))),
       ),
     );
-    flushSync(() => set.outer(1));
+    flushSync(() => setter('outer')(1));
     assert.equal(value(container, 'outer'), '1');
-    assert.equal(renders.inner, 1);
+    assert.equal(renders.get('inner'), 1);
   });
 }
 
 test('an element kept by useMemo renders once', t => {
   function Memoized() {
     const [count, setCount] = react.useState(0);
-    set.memoized = setCount;
+    setters.set('memoized', setCount);
     const kept = react.useMemo(() => h(State, { name: 'kept' }), []);
     return h('div', null, count, kept);
   }
   const container = mount(t, h(Memoized));
-  flushSync(() => set.memoized(1));
+  flushSync(() => setter('memoized')(1));
   assert.equal(container.textContent, '1');
-  assert.equal(renders.kept, 1);
+  assert.equal(renders.get('kept'), 1);
 });
 
 test('a changed context reaches consumers below unchanged elements', t => {
@@ -137,9 +171,12 @@ test('a changed context reaches consumers below unchanged elements', t => {
   function Consumer() {
     return h('b', null, react.useContext(Theme));
   }
+  /** @type {((value: string) => void) | undefined} */
+  let changeTheme;
+  /** @param {Children} props */
   function Provider({ children }) {
     const [theme, setTheme] = react.useState('light');
-    set.theme = setTheme;
+    changeTheme = setTheme;
     return h(Theme.Provider, { value: theme }, children);
   }
   const container = mount(
@@ -154,10 +191,13 @@ test('a changed context reaches consumers below unchanged elements', t => {
       ),
     ),
   );
-  assert.equal(container.querySelector('b').textContent, 'light');
-  flushSync(() => set.theme('dark'));
-  assert.equal(container.querySelector('b').textContent, 'dark');
-  assert.equal(renders.between, 1);
+  assert.equal(container.querySelector('b')?.textContent, 'light');
+  flushSync(() => {
+    assert.ok(changeTheme);
+    changeTheme('dark');
+  });
+  assert.equal(container.querySelector('b')?.textContent, 'dark');
+  assert.equal(renders.get('between'), 1);
 });
 
 test('updates in one batch reach every component', t => {
@@ -166,14 +206,14 @@ test('updates in one batch reach every component', t => {
     h(State, { name: 'a' }, h(State, { name: 'b' }, h(State, { name: 'c' }))),
   );
   flushSync(() => {
-    set.c(1);
-    set.a(1);
+    setter('c')(1);
+    setter('a')(1);
   });
   assert.deepEqual(
     ['a', 'b', 'c'].map(name => value(container, name)),
     ['1', '0', '1'],
   );
-  assert.equal(renders.b, 1);
+  assert.equal(renders.get('b'), 1);
 });
 
 for (const memo of [false, true]) {
@@ -181,9 +221,11 @@ for (const memo of [false, true]) {
     const data = promised();
     const Pass = memo
       ? react.memo(() => h(State, { name: 'reader', view: read }))
-      : ({ children }) => h('section', null, children);
+      : /** @param {Children} props */ ({ children }) =>
+          h('section', null, children);
+    /** @param {number} count */
     const read = count => {
-      if (count) data.read();
+      if (count !== 0) data.read();
       return count;
     };
     const container = mount(
@@ -198,7 +240,7 @@ for (const memo of [false, true]) {
         ),
       ),
     );
-    flushSync(() => set.reader(1));
+    flushSync(() => setter('reader')(1));
     assert.equal(container.querySelector('i')?.textContent, 'wait');
     await data.release();
     assert.equal(container.querySelector('i'), null);
@@ -208,9 +250,10 @@ for (const memo of [false, true]) {
 
 test('an abandoned transition leaves no item behind in a grown list', async t => {
   const data = promised();
+  /** @param {{items: Child[]}} props */
   function List({ items }) {
     const [count, setCount] = react.useState(2);
-    set.count = setCount;
+    setters.set('count', setCount);
     return h('ul', null, items.slice(0, count));
   }
   const items = ['a', 'b', 'c'].map(name =>
@@ -222,12 +265,19 @@ test('an abandoned transition leaves no item behind in a grown list', async t =>
       react.Suspense,
       { fallback: 'wait' },
       h(List, { items }),
-      h(State, { name: 'reader', view: count => count && data.read() }),
+      h(State, {
+        name: 'reader',
+        view: count => {
+          if (count === 0) return 0;
+          data.read();
+          return undefined;
+        },
+      }),
     ),
   );
   react.startTransition(() => {
-    set.count(3);
-    set.reader(1);
+    setter('count')(3);
+    setter('reader')(1);
   });
   await delay(5);
   assert.equal(container.querySelectorAll('li').length, 2);
@@ -248,7 +298,7 @@ test('an error rolls back only the failed update', t => {
         h(State, {
           name: 'broken',
           view: count => {
-            if (count) throw new Error('broken');
+            if (count !== 0) throw new Error('broken');
             return 'fine';
           },
         }),
@@ -257,24 +307,26 @@ test('an error rolls back only the failed update', t => {
     ),
   );
   flushSync(() => {
-    set.outer(1);
-    set.broken(1);
-    set.sibling(1);
+    setter('outer')(1);
+    setter('broken')(1);
+    setter('sibling')(1);
   });
-  assert.equal(container.querySelector('em').textContent, 'failed');
+  assert.equal(container.querySelector('em')?.textContent, 'failed');
   assert.equal(value(container, 'outer'), '1');
   assert.equal(value(container, 'sibling'), '1');
 });
 
 test('a controlled field keeps its value when only its parent updates', async t => {
+  /** @type {(string | boolean)[]} */
   const seen = [];
+  /** @param {import('react').ChangeEvent<HTMLInputElement | HTMLTextAreaElement>} event */
   const onChange = event => {
     seen.push(
-      event.target.type === 'checkbox'
+      'checked' in event.target && event.target.type === 'checkbox'
         ? event.target.checked
         : event.target.value,
     );
-    set.form(count => count + 1);
+    setter('form')(count => count + 1);
   };
   const Fields = () => [
     h('input', { key: 1, id: 'text', value: 'fixed', onChange }),
@@ -288,12 +340,22 @@ test('a controlled field keeps its value when only its parent updates', async t 
     h('textarea', { key: 3, id: 'area', value: 'area', onChange }),
   ];
   const container = mount(t, h(State, { name: 'form' }, h(Fields)));
-  const edit = async (id, key, next, type) => {
+  /** @param {['text'|'area', 'value', string, 'input'] | ['box', 'checked', boolean, 'change']} args */
+  const edit = async (...[id, key, next, type]) => {
     const field = container.querySelector(`#${id}`);
-    field[key] = next;
+    assert.ok(
+      field instanceof window.HTMLInputElement ||
+        field instanceof window.HTMLTextAreaElement,
+    );
+    if (key === 'checked') {
+      assert.ok(field instanceof window.HTMLInputElement);
+      field.checked = next;
+    } else field.value = next;
     field.dispatchEvent(new window.Event(type, { bubbles: true }));
     await delay(5);
-    return field[key];
+    if (key === 'value') return field.value;
+    assert.ok(field instanceof window.HTMLInputElement);
+    return field.checked;
   };
   assert.equal(await edit('text', 'value', 'typed', 'input'), 'fixed');
   assert.equal(await edit('box', 'checked', true, 'change'), false);

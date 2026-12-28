@@ -12,7 +12,8 @@ export default async () => {
   const { base, loadConfig, createRstest } = await loadWindowsUnitInputs(root);
   const original = await createRstest({ cwd: root, config: base });
   const baseline = await original.listTests({ filesOnly: true });
-  const lane = process.env.WINDOWS_UNIT_LANE;
+  const { WINDOWS_UNIT_LANE: lane } = process.env;
+  if (lane === undefined) throw new Error(`Unknown Windows lane: ${lane}`);
   const config = await windowsUnitConfig(
     root,
     base,

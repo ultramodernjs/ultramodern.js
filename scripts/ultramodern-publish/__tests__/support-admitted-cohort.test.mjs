@@ -55,6 +55,7 @@ test('only exact native registry releases leave the shipped support cohort', () 
 });
 
 test('the actual release source cohort admits its shipped owners before package preparation', () => {
+  /** @type {{packages: {packageJsonPath: string, packageJson: import('../lib/support-artifact-inputs.mjs').Manifest}[]}} */
   const { packages } = collectModernPackages({
     scope: 'bleedingdev',
     prefix: 'modern-js-',
@@ -62,11 +63,12 @@ test('the actual release source cohort admits its shipped owners before package 
   const owner = packages.find(
     item => item.packageJson.name === '@modern-js/app-tools-extensions',
   );
-  assert(owner);
+  assert(owner !== undefined);
+  assert(owner.packageJson.dependencies !== undefined);
   // A correct direct peer is not enough. An incompatible Rslib dependency
   // makes pnpm install a second, unauthenticated declaration plugin.
-  const require = createRequire(owner.packageJsonPath);
-  const host = require('@rslib/core/package.json');
+  const requireFromOwner = createRequire(owner.packageJsonPath);
+  const host = requireFromOwner('@rslib/core/package.json');
   assert.equal(host.version, owner.packageJson.dependencies['@rslib/core']);
   assert.equal(host.version, RSLIB_CORE_VERSION);
   assert.ok(
@@ -105,27 +107,28 @@ test('release owners must require the shipped DTS peer', () => {
   );
 });
 
-for (const [label, mutate] of Object.entries({
+/** @type {Record<string, (descriptor: typeof admittedDescriptor) => void>} */
+const mutations = {
   'foreign version': descriptor => {
     descriptor.packages[dts].version = foreignVersion;
   },
   'missing protocol': descriptor => {
-    delete descriptor.protocol;
+    assert(Reflect.deleteProperty(descriptor, 'protocol'));
   },
   'foreign protocol': descriptor => {
     descriptor.protocol = 'ultramodern.native-artifacts.v1';
   },
   'incomplete cohort': descriptor => {
-    delete descriptor.packages['@rstest/core'];
+    assert(Reflect.deleteProperty(descriptor.packages, '@rstest/core'));
   },
   'unknown descriptor field': descriptor => {
-    descriptor.skip = true;
+    Object.assign(descriptor, { skip: true });
   },
   'unknown package field': descriptor => {
-    descriptor.packages[dts].bypass = true;
+    Object.assign(descriptor.packages[dts], { bypass: true });
   },
   'unknown package': descriptor => {
-    descriptor.packages.unknown = descriptor.packages[dts];
+    Object.assign(descriptor.packages, { unknown: descriptor.packages[dts] });
   },
   'foreign provenance': descriptor => {
     descriptor.packages[dts].upstream.request = 'https://evil.invalid/dts.tgz';
@@ -138,7 +141,9 @@ for (const [label, mutate] of Object.entries({
   'unreviewed patch': descriptor => {
     descriptor.packages[dts].patchSha256 = 'f'.repeat(64);
   },
-})) {
+};
+
+for (const [label, mutate] of Object.entries(mutations)) {
   test(`admitted consumer rejects ${label} before external authentication`, async () => {
     const descriptor = structuredClone(admittedDescriptor);
     mutate(descriptor);
@@ -157,6 +162,7 @@ for (const [label, mutate] of Object.entries({
 }
 
 test('consumer archive inspection rejects a foreign DTS version', () => {
+  /** @param {string} version */
   const bytes = version =>
     packFiles(
       new Map([

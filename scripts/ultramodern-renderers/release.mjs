@@ -113,6 +113,7 @@ const { values: opts } = parseArgs({
 const rendererFeatureRowsSchema =
   'bleedingdev.ultramodern.renderer-feature-rows';
 // row -> [renderer whose installed consumer it reads, module, export]
+/** @satisfies {Record<string, [string, string, string]>} */
 const rendererFeatureRowProofs = {
   'localized-navigation': [
     'octane',
@@ -150,9 +151,16 @@ const runners = opts.with
   .filter(Boolean);
 for (const runner of runners)
   if (!allRunners.includes(runner)) throw new Error(`Unknown runner ${runner}`);
-if (!opts.version === !opts['cohort-dir'])
+/**
+ * @param {string | undefined} value
+ * @returns {value is string}
+ */
+function nonempty(value) {
+  return value !== undefined && value.length > 0;
+}
+if (nonempty(opts.version) === nonempty(opts['cohort-dir']))
   throw new Error('Pass exactly one of --version or --cohort-dir');
-if (opts['tractor-revision'] && !opts['tractor-source'])
+if (nonempty(opts['tractor-revision']) && !nonempty(opts['tractor-source']))
   throw new Error('--tractor-revision needs --tractor-source');
 if (!['source', 'published'].includes(opts['acceptance-mode']))
   throw new Error('--acceptance-mode must be source or published');
@@ -207,20 +215,26 @@ if (opts['required-features']) {
 
 const workDir = fs.realpathSync(
   opts['work-dir'] ??
-    process.env.OWNED_TEMP_DIR ??
+    process.env['OWNED_TEMP_DIR'] ??
     fs.mkdtempSync(path.join(os.tmpdir(), 'renderer-release-')),
 );
 // Children must not inherit a NODE_PATH from another checkout, and need a
 // canonical TMPDIR (/var/folders is a symlink).
-delete process.env.NODE_PATH;
-process.env.TMPDIR = `${workDir}/`;
+delete process.env['NODE_PATH'];
+process.env['TMPDIR'] = `${workDir}/`;
 const logs = path.join(workDir, 'logs');
 fs.mkdirSync(logs, { recursive: true });
 
+/** @type {Set<import('node:child_process').ChildProcess>} */
 const children = new Set();
 const nativeFederationCancellation = new AbortController();
 // Every native proof in flight; a signal waits for all of them.
+/** @type {Set<Promise<unknown>>} */
 const activeNativeFederation = new Set();
+/**
+ * @template T
+ * @param {Promise<T>} run
+ */
 async function awaitNativeFederation(run) {
   activeNativeFederation.add(run);
   try {
@@ -229,12 +243,18 @@ async function awaitNativeFederation(run) {
     activeNativeFederation.delete(run);
   }
 }
+/** @type {{env: NodeJS.ProcessEnv, stop?: () => Promise<void>} | undefined} */
 let registry;
 async function stopAll() {
   for (const child of children) child.kill('SIGTERM');
   await registry?.stop?.();
 }
-/** Runs a command, logging to logs/<log>.log; rejects with the log tail. */
+/** Runs a command, logging to logs/<log>.log; rejects with the log tail.
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{cwd?: string, env?: NodeJS.ProcessEnv, log: string}} options
+ * @returns {Promise<void>}
+ */
 function sh(command, args, { cwd = root, env = process.env, log }) {
   const file = path.join(logs, `${log}.log`);
   return new Promise((resolve, reject) => {
@@ -264,6 +284,7 @@ function sh(command, args, { cwd = root, env = process.env, log }) {
 
 // A bare `assert(value)` reports only "The expression evaluated to a falsy
 // value". Name the failing assertion by its source location and lines.
+/** @param {{stack?: unknown}} error */
 function assertionSource(error) {
   const frame = /(?:file:\/\/)?(\/[^\s():]+):(\d+):\d+/u.exec(
     String(error.stack ?? '')
@@ -271,9 +292,10 @@ function assertionSource(error) {
       .slice(1)
       .join('\n'),
   );
-  if (!frame) return undefined;
+  if (frame?.[1] === undefined) return undefined;
   const [, file, line] = frame;
   const at = Number(line);
+  /** @type {string[]} */
   let excerpt = [];
   try {
     excerpt = fs
@@ -291,20 +313,36 @@ function assertionSource(error) {
   };
 }
 
+/**
+ * @param {unknown} item
+ * @param {string} key
+ * @returns {unknown}
+ */
+function failureField(item, key) {
+  return item === null || item === undefined
+    ? undefined
+    : Reflect.get(Object(item), key);
+}
+
+/** @param {unknown} error */
 function describeFailure(error) {
+  /** @type {unknown[]} */
   const failures = [
     error,
     ...(error instanceof AggregateError ? error.errors : []),
   ];
   const sources = failures
-    .filter(item => item?.code === 'ERR_ASSERTION')
-    .map(assertionSource)
-    .filter(Boolean);
-  const message = String(error?.message ?? error).split('\n')[0];
+    .filter(item => failureField(item, 'code') === 'ERR_ASSERTION')
+    .map(item => assertionSource({ stack: failureField(item, 'stack') }))
+    .filter(source => source !== undefined);
+  const message = String(failureField(error, 'message') ?? error).split(
+    '\n',
+  )[0];
   return {
-    summary: sources.length ? `${sources[0].location}: ${message}` : message,
+    summary:
+      sources[0] !== undefined ? `${sources[0].location}: ${message}` : message,
     detail: [
-      ...failures.map(item => String(item?.stack ?? item)),
+      ...failures.map(item => String(failureField(item, 'stack') ?? item)),
       ...sources.map(
         ({ location, excerpt }) => `Assertion at ${location}\n${excerpt}`,
       ),
@@ -314,11 +352,26 @@ function describeFailure(error) {
 
 const { step, results, table } = createReleaseSteps({ describeFailure });
 
+/** @param {string} file */
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+/**
+ * @param {string} file
+ * @param {unknown} value
+ */
 const writeJson = (file, value) =>
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 
-/** Copies authored fixture source into an operation-owned app directory. */
+/**
+ * @typedef {ReturnType<typeof readReleaseManifest>} Release
+ * @typedef {Record<string, string>} Dependencies
+ * @typedef {{dependencies?: Dependencies, devDependencies?: Dependencies}} FixturePackage
+ */
+
+/** Copies authored fixture source into an operation-owned app directory.
+ * @param {string} appRoot
+ * @param {string} renderer
+ * @returns {FixturePackage}
+ */
 function copyFixtureSource(appRoot, renderer) {
   const fixture = path.join(root, 'tests/integration', `renderer-${renderer}`);
   fs.rmSync(path.join(appRoot, 'src'), { recursive: true, force: true });
@@ -330,6 +383,11 @@ function copyFixtureSource(appRoot, renderer) {
   return readJson(path.join(fixture, 'package.json'));
 }
 
+/**
+ * @param {Dependencies | undefined} deps
+ * @param {Release} release
+ * @param {Dependencies} [written]
+ */
 function resolveFixtureDependencies(deps, release, written = {}) {
   const cohort = new Map(
     release.packages.map(item => [
@@ -339,7 +397,8 @@ function resolveFixtureDependencies(deps, release, written = {}) {
   );
   return Object.fromEntries(
     Object.entries(deps ?? {}).map(([name, spec]) => {
-      if (written[name]) return [name, written[name]];
+      const hasWritten = Boolean(written[name]);
+      if (hasWritten) return [name, written[name]];
       if (spec.startsWith('workspace:')) {
         if (!cohort.has(name)) throw new Error(`${name} is not in the cohort`);
         return [name, cohort.get(name)];
@@ -349,9 +408,14 @@ function resolveFixtureDependencies(deps, release, written = {}) {
   );
 }
 
-/** The generated shell keeps its metadata and generator-written dependencies. */
+/** The generated shell keeps its metadata and generator-written dependencies.
+ * @param {string} appRoot
+ * @param {string} renderer
+ * @param {Release} release
+ */
 function overlayFixture(appRoot, renderer, release) {
   const app = copyFixtureSource(appRoot, renderer);
+  /** @type {FixturePackage} */
   const generated = readJson(path.join(appRoot, 'package.json'));
   const written = { ...generated.dependencies, ...generated.devDependencies };
   writeJson(path.join(appRoot, 'package.json'), {
@@ -363,12 +427,14 @@ function overlayFixture(appRoot, renderer, release) {
     devDependencies: {
       ...generated.devDependencies,
       ...resolveFixtureDependencies(app.devDependencies, release, written),
-      typescript: written.typescript,
+      typescript: written['typescript'],
     },
   });
 }
 
-/** Resolves the create CLI the generated workspace installed (an npm: alias). */
+/** Resolves the create CLI the generated workspace installed (an npm: alias).
+ * @param {string} workspace
+ */
 function installedCreateBin(workspace) {
   const packageRoot = fs.realpathSync(
     path.join(workspace, 'node_modules/@modern-js/ultramodern-create'),
@@ -381,6 +447,10 @@ function installedCreateBin(workspace) {
  * Builds and serves the generated app before the fixture replaces it: the
  * untouched starter must build, and its server must answer / with the
  * renderer's own markup.
+ *
+ * @param {string} appRoot
+ * @param {string} renderer
+ * @param {NodeJS.ProcessEnv} env
  */
 async function checkStarter(appRoot, renderer, env) {
   const bin = installedBin(appRoot);
@@ -409,13 +479,13 @@ async function checkStarter(appRoot, renderer, env) {
   try {
     const deadline = Date.now() + 60_000;
     let response;
-    while (!response) {
+    while (response === undefined) {
       if (server.exitCode !== null)
         throw new Error(`serve exited ${server.exitCode}`);
       response = await fetch(`http://127.0.0.1:${port}/`, {
         headers: { accept: 'text/html' },
       }).catch(() => undefined);
-      if (!response) {
+      if (response === undefined) {
         if (Date.now() > deadline) throw new Error('serve did not start');
         await new Promise(resolve => setTimeout(resolve, 250));
       }
@@ -437,10 +507,10 @@ async function checkStarter(appRoot, renderer, env) {
 
 /** Chrome for the runners: --browser-executable, then puppeteer's own. */
 function browserExecutable() {
-  if (opts['browser-executable'])
+  if (nonempty(opts['browser-executable']))
     return path.resolve(opts['browser-executable']);
-  if (process.env.PUPPETEER_EXECUTABLE_PATH)
-    return process.env.PUPPETEER_EXECUTABLE_PATH;
+  if (nonempty(process.env['PUPPETEER_EXECUTABLE_PATH']))
+    return process.env['PUPPETEER_EXECUTABLE_PATH'];
   // The same Playwright Chromium the shared renderer specs launch.
   const executable = createRequire(path.join(playwrightRoot(), 'package.json'))(
     'playwright-core',
@@ -463,18 +533,25 @@ async function accept() {
   let cohortDir = opts['cohort-dir'] && path.resolve(opts['cohort-dir']);
   // The publish preparer only writes under .modern/bleedingdev-publish; a
   // cohort this run builds is removed again when the run ends.
+  /** @type {string | undefined} */
   let ownedCohortRoot;
   /** @type {ReturnType<typeof readReleaseManifest>} */
   let release;
+  /** @type {ReturnType<typeof readCohort> | undefined} */
   let cohort;
+  /** @type {string} */
   let storeDir;
+  /** @type {string} */
   let createRoot;
+  /** @type {string} */
   let acceptanceRegistryUrl;
+  /** @type {Record<string, {workspace: string, appRoot: string}>} */
   const apps = {};
   const env = { ...process.env };
   try {
     const cohortReady = await step('cohort', async () => {
-      if (!cohortDir) {
+      if (!nonempty(cohortDir)) {
+        assert(nonempty(opts.version));
         ownedCohortRoot = path.join(
           root,
           '.modern/bleedingdev-publish/build',
@@ -511,6 +588,7 @@ async function accept() {
       cohort = readCohort(release.manifestPath);
     });
 
+    /** @type {string} */
     let createBin;
     await step(
       'registry + create install',
@@ -530,14 +608,15 @@ async function accept() {
             },
           };
         } else {
-          registry = await startEphemeralRegistry({
+          const sourceRegistry = await startEphemeralRegistry({
             release,
             releaseDir: release.artifactRoot,
             rootDir: path.join(workDir, 'registry'),
             storeDir,
           });
+          registry = sourceRegistry;
           acceptanceRegistryUrl = rendererAcceptanceRegistryUrl('source', {
-            sourceRegistry: registry,
+            sourceRegistry,
           });
         }
         Object.assign(
@@ -588,8 +667,13 @@ async function accept() {
     // starts once the consumer it reads is in place (rendererFeatureRowLanes).
     // The spec runs share one rstest cwd and config, so they take turns.
     const specsOneAtATime = oneAtATime();
+    /**
+     * @param {string} renderer
+     * @param {{settle: () => void}} installed
+     */
     const prepareRenderer = async (renderer, installed) => {
       const workspace = path.join(workDir, `app-${renderer}`);
+      /** @type {string} */
       let appRoot;
       let ready = await step(
         `${renderer} generate`,
@@ -669,11 +753,12 @@ async function accept() {
         `${renderer} installed = packed`,
         async () => {
           checkInstalledCohort({ appRoot, cohort });
+          apps[renderer] = { workspace, appRoot };
         },
         ready,
       );
-      if (ready) apps[renderer] = { workspace, appRoot };
       installed.settle();
+      /** @type {string | undefined} */
       let nodeDeployRoot;
       if (renderer !== 'react')
         ready = await step(
@@ -796,7 +881,7 @@ async function accept() {
                   ...process.env,
                   RENDERER_TARGET_DIR: appRoot,
                   RENDERER_TARGET_BIN: installedBin(appRoot),
-                  ...(nodeDeployRoot
+                  ...(nonempty(nodeDeployRoot)
                     ? {
                         RENDERER_NODE_DEPLOY_DIR: nodeDeployRoot,
                         RENDERER_NODE_DEPLOY_BIN: installedBin(nodeDeployRoot),
@@ -810,15 +895,25 @@ async function accept() {
         ),
       );
     };
+    /** @type {Partial<Record<keyof typeof rendererFeatureRowProofs, unknown>>} */
     const rows = {};
-    const binding = cohort && rendererFeatureBinding(cohort);
-    const nativeInputs = opts['native-inputs']
+    const binding =
+      cohort === undefined ? undefined : rendererFeatureBinding(cohort);
+    /** @type {Parameters<typeof runPackedNativeFederationGeneratedProof>[0]['nativeInputs']} */
+    const nativeInputs = nonempty(opts['native-inputs'])
       ? readJson(path.resolve(opts['native-inputs']))
       : undefined;
+    const hasNativeInputs = Boolean(nativeInputs);
+    /** @param {string} renderer */
+    const nativeArchiveContext = renderer =>
+      renderer === 'octane' && nativeInputs !== undefined && hasNativeInputs
+        ? { nativeInputs }
+        : {};
+    /** @param {keyof typeof rendererFeatureRowProofs} row */
     const runFeatureRow = row =>
       step(row, async () => {
         const [renderer, module, exported] = rendererFeatureRowProofs[row];
-        if (!apps[renderer])
+        if (apps[renderer] === undefined)
           throw new Error(`The installed ${renderer} consumer is unavailable`);
         const { allowBuilds } = parseYaml(
           fs.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'),
@@ -831,9 +926,7 @@ async function accept() {
           await awaitNativeFederation(
             run({
               renderer,
-              ...(renderer === 'octane' && nativeInputs
-                ? { nativeInputs }
-                : {}),
+              ...nativeArchiveContext(renderer),
               consumerRoot: apps[renderer].appRoot,
               generatorConsumerRoot: createRoot,
               acceptanceMode: opts['acceptance-mode'],
@@ -861,16 +954,26 @@ async function accept() {
           { evidenceRoot: logs },
         );
       });
+    /** @type {Record<string, Promise<unknown>>} */
     const gates = {};
     const chains = renderers.map(renderer => {
+      /** @type {{promise: Promise<unknown>, settle: (() => void) | undefined}} */
       const installed = settled();
+      /** @type {{promise: Promise<unknown>, settle: (() => void) | undefined}} */
       const specs = settled();
+      const markInstalled = installed.settle;
+      const markSpecs = specs.settle;
+      assert(
+        typeof markInstalled === 'function' && typeof markSpecs === 'function',
+      );
       gates[`${renderer} installed`] = installed.promise;
       gates[`${renderer} specs`] = specs.promise;
-      return prepareRenderer(renderer, installed).finally(() => {
-        installed.settle();
-        specs.settle();
-      });
+      return prepareRenderer(renderer, { settle: markInstalled }).finally(
+        () => {
+          markInstalled();
+          markSpecs();
+        },
+      );
     });
     await Promise.all([
       ...chains,
@@ -880,6 +983,12 @@ async function accept() {
 
     // The React runners need a browser, the shared store and the release.
     const owner = `renderer-release-${process.pid}`;
+    /**
+     * @param {string} name
+     * @param {string} script
+     * @param {() => string[]} [extraArgs]
+     * @param {boolean} [enabled]
+     */
     const proof = (name, script, extraArgs = () => [], enabled = true) =>
       step(
         name,
@@ -923,6 +1032,8 @@ async function accept() {
       async () => {
         const dir = path.join(workDir, 'worker');
         fs.mkdirSync(dir);
+        const react = apps['react'];
+        assert(react !== undefined && cohort !== undefined);
         const receipt = await runWorkerDispatchProbe({
           workDir: dir,
           receiptPath: path.join(dir, 'receipt.json'),
@@ -939,8 +1050,8 @@ async function accept() {
             cohortDigest: cohort.cohortDigest,
           },
           qualifiedNode: process.execPath,
-          applicationRoot: apps.react.appRoot,
-          consumerRoot: apps.react.workspace,
+          applicationRoot: react.appRoot,
+          consumerRoot: react.workspace,
           // pnpm links node_modules/<name> to its store copy; the probe
           // authenticates the generator's real package directory.
           generatorPackageRoot: fs.realpathSync(
@@ -958,7 +1069,7 @@ async function accept() {
         if (receipt.status !== 'passed')
           throw new Error(receipt.error?.message ?? 'worker probe failed');
       },
-      Boolean(apps.react) && runners.includes('worker'),
+      Boolean(apps['react']) && runners.includes('worker'),
     );
     await proof('rsc', 'react-rsc-worker-proof/main.mjs');
     await proof(
@@ -974,8 +1085,6 @@ async function accept() {
       ],
       renderers.includes('react'),
     );
-    const nativeArchiveContext = renderer =>
-      renderer === 'octane' && nativeInputs ? { nativeInputs } : {};
     for (const renderer of renderers.filter(name => name !== 'react'))
       for (const folder of ['mf', 'generated-mf'])
         await step(
@@ -984,9 +1093,11 @@ async function accept() {
             const { allowBuilds } = parseYaml(
               fs.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'),
             );
+            const app = apps[renderer];
+            assert(app !== undefined);
             const options = {
               renderer,
-              consumerRoot: apps[renderer].appRoot,
+              consumerRoot: app.appRoot,
               manifestPath: release.manifestPath,
               pnpmExecutable: execFileSync('which', ['pnpm'], {
                 encoding: 'utf8',
@@ -1018,7 +1129,7 @@ async function accept() {
     if (opts['required-features']) {
       // --emit-rows stops here: the ERP receipt these rows bind to is produced
       // by a concurrent job, so another `release.mjs --rows` seals them.
-      if (opts['emit-rows'])
+      if (nonempty(opts['emit-rows']))
         await step('renderer feature rows', () => {
           assert.deepEqual(
             Object.keys(rows).sort(),
@@ -1088,8 +1199,9 @@ async function accept() {
         // Accept the pinned Tractor baseline the CI lane checks out (or the
         // explicitly requested revision), not whatever the source checkout
         // happens to have at HEAD.
+        assert(nonempty(opts['tractor-source']));
         const source = path.resolve(opts['tractor-source']);
-        const revision = opts['tractor-revision']
+        const revision = nonempty(opts['tractor-revision'])
           ? execFileSync(
               'git',
               [
@@ -1113,6 +1225,7 @@ async function accept() {
         if (!/^[0-9a-f]{40}$/u.test(revision))
           throw new Error(`Invalid Tractor baseline revision: ${revision}`);
         const clone = path.join(workDir, 'tractor');
+        /** @param {...string} args */
         const git = (...args) =>
           execFileSync('git', args, { stdio: ['ignore', 'ignore', 'inherit'] });
         git('clone', '--quiet', '--no-checkout', source, clone);
@@ -1143,7 +1256,7 @@ async function accept() {
     );
   } finally {
     await stopAll();
-    if (ownedCohortRoot)
+    if (nonempty(ownedCohortRoot))
       fs.rmSync(ownedCohortRoot, { recursive: true, force: true });
   }
 }
@@ -1209,6 +1322,8 @@ async function sealRendererFeatures() {
     writeRendererFeatureReceipt({
       receiptPath: path.resolve(requiredFeatureOption('feature-receipt')),
       registryUrl: executed.registryUrl,
+      sourceAcceptanceReceiptPath: undefined,
+      sourceFeatureReceiptPath: undefined,
       evidenceRoot: executed.evidenceRoot,
       rows: executed.rows,
       binding: executed.binding,
@@ -1222,7 +1337,7 @@ async function sealRendererFeatures() {
 }
 
 async function main() {
-  if (opts.rows) await sealRendererFeatures();
+  if (nonempty(opts.rows)) await sealRendererFeatures();
   else await accept();
   const failed = results.some(r => r.status === 'FAIL');
   process.stdout.write(

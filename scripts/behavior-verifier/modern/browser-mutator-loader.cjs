@@ -1,3 +1,4 @@
+/** @type {import('@rspack/core').LoaderDefinitionFunction} */
 module.exports = function (source) {
   const done = this.async();
   import('./mutator-loader.mjs')

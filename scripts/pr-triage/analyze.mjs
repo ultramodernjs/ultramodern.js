@@ -24,6 +24,25 @@ import {
   publicEntries,
 } from './source.mjs';
 
+/**
+ * @typedef {import('./git.mjs').Tree} Tree
+ * @typedef {import('./git.mjs').ChangedFile} ChangedFile
+ * @typedef {import('./rules.mjs').Rules} Rules
+ * @typedef {import('./rules.mjs').Tier} Tier
+ * @typedef {(path:string) => import('./git.mjs').HunkRanges} RangesFor
+ * @typedef {ReturnType<typeof packageImpact>} Impact
+ * @typedef {ReturnType<typeof deduplicated>} Dedupe
+ * @typedef {ReturnType<typeof inspectCode>['symbols']} Symbols
+ * @typedef {{path:string, before:Symbols, after:Symbols, entries:string[]}} Source
+ * @typedef {NonNullable<ReturnType<typeof matchPrimitive>>} Variables
+ * @typedef {{standard?:boolean,blocks?:Dedupe,budget?:ReturnType<typeof testBudget>,retired?:string[],path?:string,source?:Source,testAssertions?:number,vars?:Variables}} Evidence
+ * @typedef {Evidence & {id:string,title:string}} Decision
+ * @typedef {ReturnType<typeof brokenScripts>[number] | import('./lock.mjs').LockAlert | {code:'retired-importer',dir:string,line:number}} Detection
+ * @typedef {(Detection & {severity:import('./rules.mjs').Severity,ruleId?:never,vars?:never}) | {code:string,severity:import('./rules.mjs').Severity,ruleId:string,vars:Variables}} Alert
+ * @typedef {ReturnType<typeof analyze>} Analysis
+ */
+
+/** @param {string} path @param {Rules} config */
 function testArea(path, { paths }) {
   return (
     !matches(path, paths.excluded) &&
@@ -34,6 +53,12 @@ function testArea(path, { paths }) {
   );
 }
 
+/**
+ * @param {Tree} head
+ * @param {ChangedFile[]} files
+ * @param {string[]} removed
+ * @param {Rules} config
+ */
 function retirements(head, files, removed, config) {
   const dirs = new Set(
     removed.map(k => posix.join(config.paths.integrationRoot, k)),
@@ -57,6 +82,13 @@ function retirements(head, files, removed, config) {
   return dirs;
 }
 
+/**
+ * @param {Tree} base
+ * @param {Tree} head
+ * @param {string} path
+ * @param {RangesFor} rangesFor
+ * @param {Rules} config
+ */
 function inspectChange(base, head, path, rangesFor, config) {
   const ranges = rangesFor(path);
   return {
@@ -65,7 +97,15 @@ function inspectChange(base, head, path, rangesFor, config) {
   };
 }
 
+/**
+ * @param {Tree} base
+ * @param {Tree} head
+ * @param {ChangedFile[]} files
+ * @param {RangesFor} rangesFor
+ * @param {Rules} config
+ */
 function testBudget(base, head, files, rangesFor, config) {
+  /** @type {{deleted:number,added:number,removed:number,skips:string[]}} */
   const budget = { deleted: 0, added: 0, removed: 0, skips: [] };
   for (const { path, status } of files) {
     if (!matches(path, config.paths.sourceFiles)) continue;
@@ -85,12 +125,19 @@ function testBudget(base, head, files, rangesFor, config) {
   return budget;
 }
 
+/**
+ * @param {Tree} base
+ * @param {Tree} head
+ * @param {ChangedFile} note
+ * @param {string|undefined} packageName
+ * @param {string} allowedBump
+ */
 function isPackagePatch(base, head, note, packageName, allowedBump) {
   const text = head.read(note.path);
   const front = text.match(/^---\r?\n([^\n]+)\r?\n---(?:\r?\n|$)/)?.[1];
   const entry = front?.match(/^['"]?([^'"\s:]+)['"]?:\s*(\w+)\s*$/);
   return (
-    entry &&
+    entry != null &&
     entry[2] === allowedBump &&
     entry[1] === packageName &&
     (note.status !== 'M' ||
@@ -98,10 +145,20 @@ function isPackagePatch(base, head, note, packageName, allowedBump) {
   );
 }
 
+/**
+ * @param {Tree} base
+ * @param {Tree} head
+ * @param {ChangedFile[]} files
+ * @param {Impact} impact
+ * @param {RangesFor} rangesFor
+ * @param {Rules} config
+ * @param {import('./rules.mjs').LeafParams} params
+ * @returns {(Evidence & {id?:string}) | undefined}
+ */
 function leafPackage(base, head, files, impact, rangesFor, config, params) {
   if (!impact.complete || impact.changed.size !== 1) return;
   const [dir] = impact.changed;
-  if (matches(dir, config.packages.coreEntries)) return;
+  if (dir === undefined || matches(dir, config.packages.coreEntries)) return;
   const src = files.filter(
     f =>
       !testArea(f.path, config) &&
@@ -109,7 +166,7 @@ function leafPackage(base, head, files, impact, rangesFor, config, params) {
       matches(f.path, config.paths.sourceFiles),
   );
   if (
-    !src.length ||
+    src.length === 0 ||
     src.length > params.maxSrcFiles ||
     src.reduce((n, f) => n + f.added + f.removed, 0) > params.maxChangedLines
   )
@@ -130,12 +187,13 @@ function leafPackage(base, head, files, impact, rangesFor, config, params) {
     return;
   const manifest = head.manifest(dir) ?? base.manifest(dir);
   if (
-    !manifest ||
+    manifest == null ||
     !notes.every(note =>
       isPackagePatch(base, head, note, manifest.name, params.allowedBump),
     )
   )
     return;
+  /** @type {Source[]} */
   const sources = [];
   for (const { path } of src) {
     const { before, after } = inspectChange(
@@ -145,7 +203,7 @@ function leafPackage(base, head, files, impact, rangesFor, config, params) {
       rangesFor,
       config,
     );
-    if (introduced(before.dangers, after.dangers).length) return;
+    if (introduced(before.dangers, after.dangers).length > 0) return;
     sources.push({
       path,
       before: before.symbols,
@@ -164,8 +222,8 @@ function leafPackage(base, head, files, impact, rangesFor, config, params) {
       config,
     );
     if (
-      !introduced(before.assertionCalls, after.assertionCalls).length ||
-      introduced(before.skips, after.skips).length ||
+      introduced(before.assertionCalls, after.assertionCalls).length === 0 ||
+      introduced(before.skips, after.skips).length > 0 ||
       !after.imports.some(id =>
         sources.some(s =>
           id.startsWith('.')
@@ -174,7 +232,11 @@ function leafPackage(base, head, files, impact, rangesFor, config, params) {
                 s.path.slice(0, -posix.extname(s.path).length),
                 s.path.replace(/\/index\.[^/]+$/, ''),
               ].includes(posix.join(posix.dirname(path), id))
-            : s.entries.some(e => posix.join(manifest.name, e) === id),
+            : s.entries.some(e => {
+                if (manifest.name === undefined)
+                  throw new TypeError('Expected package name');
+                return posix.join(manifest.name, e) === id;
+              }),
         ),
       )
     )
@@ -182,12 +244,23 @@ function leafPackage(base, head, files, impact, rangesFor, config, params) {
     testAssertions += after.assertions;
     dangerous ||= introduced(before.dangers, after.dangers).length > 0;
   }
-  const evidence = { source: sources[0], testAssertions };
+  const [source] = sources;
+  if (source === undefined) return;
+  const evidence = { source, testAssertions };
   if (impact.reachablePackages.some(pkg => pkg.dir !== dir))
     return { id: 'leaf-has-dependents', standard: true, ...evidence };
-  if (!dangerous) return evidence;
+  return dangerous ? undefined : evidence;
 }
 
+/**
+ * @param {Tree} base
+ * @param {Tree} head
+ * @param {ChangedFile[]} files
+ * @param {{only:boolean,retired:string[],dedupe:Dedupe,cleanLock?:boolean,deps:{invalid:string[]},impact:Impact}} context
+ * @param {RangesFor} rangesFor
+ * @param {Rules} config
+ * @returns {Decision | undefined}
+ */
 export function lowRule(
   base,
   head,
@@ -197,20 +270,22 @@ export function lowRule(
   config = defaultRules,
 ) {
   if (
-    !files.length ||
-    deps.invalid.length ||
+    files.length === 0 ||
+    deps.invalid.length > 0 ||
     files.some(
       f =>
         matches(f.path, config.paths.excluded) ||
         (f.binary &&
           (!testArea(f.path, config) ||
             matches(f.path, config.paths.sourceFiles))) ||
-        [base, head].some(
-          t =>
-            t.paths.has(f.path) &&
-            t.paths.get(f.path).mode !== '100644' &&
-            t.paths.get(f.path).mode !== '100755',
-        ),
+        [base, head].some(t => {
+          const entry = t.paths.get(f.path);
+          return (
+            entry !== undefined &&
+            entry.mode !== '100644' &&
+            entry.mode !== '100755'
+          );
+        }),
     )
   )
     return;
@@ -219,15 +294,17 @@ export function lowRule(
     const hit = evaluate(spec);
     // A published workspace inside a test area can contain production code.
     if (hit === false) return;
-    if (hit) {
+    if (hit !== undefined) {
       const id = hit.id ?? spec.id;
       return { ...hit, id, title: definition(config, id).title };
     }
   }
+  return undefined;
+  /** @param {import('./rules.mjs').BuiltinRule} spec @returns {(Evidence & {id?:string}) | false | undefined} */
   function evaluate(spec) {
     switch (spec.builtin) {
       case 'lock-dedupe':
-        if (files.length === 1 && dedupe.length) return { blocks: dedupe };
+        if (files.length === 1 && dedupe.length > 0) return { blocks: dedupe };
         return;
       case 'test-area':
         if (
@@ -235,7 +312,7 @@ export function lowRule(
             f =>
               testArea(f.path, config) ||
               (only && matches(f.path, config.paths.integrationAllowlist)) ||
-              (cleanLock && matches(f.path, config.paths.lockfile)),
+              (cleanLock === true && matches(f.path, config.paths.lockfile)),
           )
         ) {
           // Even a workspace nested under a test directory can ship production code.
@@ -257,16 +334,24 @@ export function lowRule(
             }
           }
           const budget = testBudget(base, head, files, rangesFor, config);
-          if (budget.deleted || budget.removed || budget.skips.length)
+          if (
+            budget.deleted > 0 ||
+            budget.removed > 0 ||
+            budget.skips.length > 0
+          )
             return {
               standard: true,
-              id: budget.skips.length
-                ? 'test-skip-added'
-                : 'test-deleted-or-weakened',
+              id:
+                budget.skips.length > 0
+                  ? 'test-skip-added'
+                  : 'test-deleted-or-weakened',
               budget,
             };
           return {
-            id: only || cleanLock ? 'clean-retirement' : 'test-or-example',
+            id:
+              only || cleanLock === true
+                ? 'clean-retirement'
+                : 'test-or-example',
             budget,
             retired,
           };
@@ -316,6 +401,13 @@ export function lowRule(
   }
 }
 
+/**
+ * @param {Tier} tier
+ * @param {number} count
+ * @param {number} lines
+ * @param {{code:string}[]} alerts
+ * @param {Rules} config
+ */
 export function scoreFor(tier, count, lines, alerts, config = defaultRules) {
   const { base, cap } = config.tiers[tier],
     s = config.scoring;
@@ -338,6 +430,17 @@ export function scoreFor(tier, count, lines, alerts, config = defaultRules) {
   return { score: base + files + linePoints + alertPoints, scoreBreakdown };
 }
 
+/** @param {unknown} error */
+function isParseError(error) {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'BABEL_PARSE_ERROR'
+  );
+}
+
+/** @param {{commit?:string|undefined,base?:string|undefined,head?:string|undefined,author?:string|undefined,rules?:unknown,rulesPath?:string|undefined}} options */
 export function analyze({
   commit,
   base: from,
@@ -349,7 +452,11 @@ export function analyze({
   const config = loadRules(rules ?? rulesPath),
     { lockfile: lock, integrationAllowlist: allowlist } = config.paths;
   const head = tree(resolve(commit ?? to)),
-    base = tree(resolve(commit ? `${head.rev}^1` : from));
+    base = tree(
+      resolve(
+        commit !== undefined && commit !== '' ? `${head.rev}^1` : String(from),
+      ),
+    );
   const authorSource = author === undefined ? 'commit' : 'override';
   const renovate =
     author === undefined
@@ -379,10 +486,12 @@ export function analyze({
     .map(f => f.path);
   if (deps.invalid.includes(config.paths.rootManifest))
     controls.push(config.paths.rootManifest);
+  /** @type {Detection[]} */
   const detected = brokenScripts(head, deps.missing, config);
-  let dedupe = [],
-    cleanLock = false;
-  if (dirs.size || paths.has(lock)) {
+  /** @type {Dedupe} */
+  let dedupe = [];
+  let cleanLock = false;
+  if (dirs.size > 0 || paths.has(lock)) {
     const after = lockIndex(head.read(lock));
     for (const [dir, b] of after.importers)
       if (retiredKey(dir, dirs))
@@ -394,6 +503,7 @@ export function analyze({
       if (files.length === 1) dedupe = deduplicated(before, after);
     }
   }
+  /** @type {Alert[]} */
   const alerts = detected
     .filter(a => config.alerts[a.code].enabled)
     .map(a => ({ ...a, severity: config.alerts[a.code].severity }));
@@ -407,25 +517,33 @@ export function analyze({
     firstFile: files[0]?.path,
     reachablePackages: impact.reachablePackages.length,
   };
+  /** @type {Map<string, import('./git.mjs').HunkRanges>} */
   const cache = new Map();
+  /** @type {RangesFor} */
   const rangesFor = p => {
-    if (!cache.has(p)) cache.set(p, hunks(base, head, p));
-    return cache.get(p);
+    const cached = cache.get(p);
+    if (cached !== undefined) return cached;
+    const ranges = hunks(base, head, p);
+    cache.set(p, ranges);
+    return ranges;
   };
+  /** @type {{tier:Tier,rule:Decision}[]} */
   const candidates = [];
+  /** @param {import('./rules.mjs').StatusRule['id']} id @param {Tier} tier */
   const status = (id, tier) =>
     candidates.push({
       tier,
       rule: { id, title: definition(config, id).title },
     });
-  if (alerts.length)
+  if (alerts.length > 0)
     status(
       'static-alert',
       alerts.some(a => a.severity === 'hard') ? 'deep' : 'standard',
     );
   let primitiveParseError = false;
   for (const spec of config.rules) {
-    if (!spec.enabled || ['status', 'builtin'].includes(spec.type)) continue;
+    if (spec.type === 'status' || spec.type === 'builtin' || !spec.enabled)
+      continue;
     let vars;
     try {
       vars = matchPrimitive(spec, {
@@ -437,24 +555,25 @@ export function analyze({
         config,
       });
     } catch (error) {
-      if (error.code !== 'BABEL_PARSE_ERROR') throw error;
+      if (!isParseError(error)) throw error;
       primitiveParseError = true;
       continue;
     }
-    if (!vars) continue;
-    if (spec.alert) alerts.push({ ...spec.alert, ruleId: spec.id, vars });
+    if (vars == null) continue;
+    if (spec.alert !== undefined)
+      alerts.push({ ...spec.alert, ruleId: spec.id, vars });
     const tier =
       spec.alert?.severity === 'hard'
         ? 'deep'
-        : spec.alert && spec.tier === 'low-effort'
+        : spec.alert !== undefined && spec.tier === 'low-effort'
           ? 'standard'
           : spec.tier;
     candidates.push({ tier, rule: { id: spec.id, title: spec.title, vars } });
   }
   if (primitiveParseError) status('parse-error', 'standard');
   if (renovate) status('renovate', 'deep');
-  if (controls.length) status('control-file', 'deep');
-  if (deps.contracts.length) status('manifest-contract', 'deep');
+  if (controls.length > 0) status('control-file', 'deep');
+  if (deps.contracts.length > 0) status('manifest-contract', 'deep');
   if (!candidates.some(c => c.tier !== 'low-effort')) {
     try {
       const rule = lowRule(
@@ -472,28 +591,30 @@ export function analyze({
         rangesFor,
         config,
       );
-      if (rule)
+      if (rule !== undefined)
         candidates.push({
-          tier: rule.standard ? 'standard' : 'low-effort',
+          tier: rule.standard === true ? 'standard' : 'low-effort',
           rule,
         });
     } catch (error) {
-      if (error.code !== 'BABEL_PARSE_ERROR') throw error;
+      if (!isParseError(error)) throw error;
       status('parse-error', 'standard');
     }
   }
-  if (!candidates.length)
+  if (candidates.length === 0)
     status(
-      deps.targets.size ? 'dependency-change' : 'general-change',
+      deps.targets.size > 0 ? 'dependency-change' : 'general-change',
       'standard',
     );
-  const { tier, rule } = ['deep', 'standard', 'low-effort']
+  const winner = ['deep', 'standard', 'low-effort']
     .map(t => candidates.find(c => c.tier === t))
-    .find(Boolean);
+    .find(c => c !== undefined);
+  if (winner === undefined) throw new Error('No triage decision');
+  const { tier, rule } = winner;
   const policy = config.tiers[tier].comment;
   const overrides = alerts
     .map(a =>
-      a.ruleId
+      a.ruleId !== undefined
         ? definition(config, a.ruleId).comment
         : config.alerts[a.code].comment,
     )
@@ -511,9 +632,10 @@ export function analyze({
     tier,
     label: config.tiers[tier].label,
     ...scoreFor(tier, files.length, added + removed, alerts, config),
-    shouldComment: overrides.length
-      ? overrides.includes(true)
-      : policy === 'always' || (policy === 'on-alert' && alerts.length > 0),
+    shouldComment:
+      overrides.length > 0
+        ? overrides.includes(true)
+        : policy === 'always' || (policy === 'on-alert' && alerts.length > 0),
     rule,
     alerts,
     controls,

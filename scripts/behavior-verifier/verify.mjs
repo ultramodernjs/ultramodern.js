@@ -101,13 +101,13 @@ async function main() {
     'Usage: verify.mjs [--suite dir] [--behavior text] [--format json|text] [--concurrency N] [--preflight|--no-preflight]';
   const { values } = parseArgs({
     options: {
-      help: { type: 'boolean', short: 'h' },
+      help: { type: 'boolean', default: false, short: 'h' },
       suite: { type: 'string' },
       behavior: { type: 'string' },
       format: { type: 'string', default: 'json' },
       concurrency: { type: 'string', default: '3' },
-      preflight: { type: 'boolean' },
-      'no-preflight': { type: 'boolean' },
+      preflight: { type: 'boolean', default: false },
+      'no-preflight': { type: 'boolean', default: false },
     },
   });
   if (values.help) {
@@ -174,7 +174,8 @@ async function main() {
 }
 try {
   await main();
-} catch (error) {
+} catch (cause) {
+  const error = cause instanceof Error ? cause : new Error(String(cause));
   process.exitCode = 1;
   if (outputFormat === 'json') {
     const { formatJsonReport } = await import('./core/report.mjs');

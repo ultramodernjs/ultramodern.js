@@ -6,12 +6,26 @@ import { isSupportedHostedJob } from './hosted-job.mjs';
 
 const appKey = 'ULTRAMODERN_OCTANE_EVIDENCE_APP';
 const logKey = 'ULTRAMODERN_OCTANE_EVIDENCE_LOG';
+/** @param {unknown} error */
 const errorInfo = error => ({
-  name: error?.name ?? 'Error',
-  message: error?.message ?? String(error),
+  name:
+    error !== null &&
+    typeof error === 'object' &&
+    'name' in error &&
+    typeof error.name === 'string'
+      ? error.name
+      : 'Error',
+  message:
+    error !== null &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof error.message === 'string'
+      ? error.message
+      : String(error),
 });
 
-/** Only the public Octane command inherits this; unrelated children stay inert. */
+/** Only the public Octane command inherits this; unrelated children stay inert.
+ * @param {string} appRoot @param {string} logPrefix @param {NodeJS.ProcessEnv} [env] */
 export function octaneTypecheckEvidenceEnv(
   appRoot,
   logPrefix,
@@ -25,25 +39,40 @@ export function octaneTypecheckEvidenceEnv(
   const relative = path.relative(appRoot, logPrefix);
   if (!relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
     throw new Error('Octane evidence must outlive disposable app cleanup');
+  const { NODE_OPTIONS } = env;
   const preload = new URL('./octane-cli-preload.mjs', import.meta.url).href;
   return {
     ...env,
     [appKey]: appRoot,
     [logKey]: logPrefix,
     NODE_OPTIONS:
-      `${env.NODE_OPTIONS ?? ''} --import=${JSON.stringify(preload)}`.trim(),
+      `${NODE_OPTIONS ?? ''} --import=${JSON.stringify(preload)}`.trim(),
   };
 }
 
 /** Production never imports or invokes the checker here. */
 export async function installOctaneCliEvidence() {
   const env = process.env;
-  if (!isSupportedHostedJob(env) || !env[appKey] || !env[logKey]) return;
+  if (
+    !isSupportedHostedJob(env) ||
+    env[appKey] === undefined ||
+    env[appKey] === '' ||
+    env[logKey] === undefined ||
+    env[logKey] === ''
+  )
+    return;
   // pnpm and all other children must not resolve packages, import tsrs or hook.
-  if (path.basename(process.argv[1] ?? '') !== 'octane-tsc.mjs') return;
+  if (
+    process.argv[1] === undefined ||
+    path.basename(process.argv[1]) !== 'octane-tsc.mjs'
+  )
+    return;
+  /** @type {string|undefined} */
   let log;
-  let observer;
-  let result;
+  /** @type {{dispose():void}|undefined} */
+  let activeObserver;
+  /** @type {import('./octane-projection-repro.mjs').Projection|undefined} */
+  let projection;
   let ownsLog = false;
   try {
     const appRoot = fs.realpathSync(env[appKey]);
@@ -66,7 +95,8 @@ export async function installOctaneCliEvidence() {
       observeOctaneProjection,
       replayOctaneProjection,
     } = await import('./octane-projection-repro.mjs');
-    result = octaneProjectionResult();
+    const result = octaneProjectionResult();
+    projection = result;
     result.captureOrigin = 'original-public-cli';
     result.command = {
       pid: process.pid,
@@ -77,7 +107,9 @@ export async function installOctaneCliEvidence() {
       installedBin: bin,
       appRoot,
     };
-    result.original = { status: 'observing' };
+    /** @type {{status:'observing'|'closed',exitCode?:number}} */
+    const original = { status: 'observing' };
+    result.original = original;
     result.proofGaps[0] =
       'Observed the original public CLI invocation; hooks/source observation may themselves perturb native history.';
     const rendererRequire = createRequire(manifest);
@@ -87,21 +119,22 @@ export async function installOctaneCliEvidence() {
       )),
       ...(await import(pathToFileURL(rendererRequire.resolve('tsrs/fs')).href)),
     };
-    observer = observeOctaneProjection(modules.API, result, {
+    const observer = observeOctaneProjection(modules.API, result, {
       failureOnly: true,
       onClose() {
-        result.original.status = 'closed';
+        original.status = 'closed';
       },
     });
+    activeObserver = observer;
     let finished = false;
     process.once('exit', code => {
       if (finished) return;
       finished = true;
       observer.dispose();
-      result.original.exitCode = code;
+      original.exitCode = code;
       result.replay.proofGap =
         'Process exited without beforeExit; no replay was attempted.';
-      write();
+      write(result);
     });
     process.once('beforeExit', async () => {
       if (finished) return;
@@ -109,17 +142,17 @@ export async function installOctaneCliEvidence() {
       const exitCode = process.exitCode;
       try {
         observer.dispose();
-        result.original.exitCode = exitCode ?? 0;
+        original.exitCode = Number(exitCode ?? 0);
         // Retain the original witness even if later native replay aborts.
-        write();
-        if (result.original.status !== 'closed')
+        write(result);
+        if (original.status !== 'closed')
           result.captureError ??= {
             message: 'Original API close was not observed',
           };
         if (
-          result.captures[0]?.graph &&
-          !result.captureError &&
-          !result.closeError
+          result.captures[0]?.graph !== undefined &&
+          result.captureError === undefined &&
+          result.closeError === undefined
         ) {
           // In particular, resolver --version must NOT precede the real check.
           const { captureResolvedOctaneCompilerInputs } = await import(
@@ -136,17 +169,22 @@ export async function installOctaneCliEvidence() {
         result.captureError = errorInfo(error);
       } finally {
         process.exitCode = exitCode;
-        write();
+        write(result);
       }
     });
   } catch (error) {
-    observer?.dispose();
-    result ??= { captureOrigin: 'original-public-cli', pid: process.pid };
-    result.captureError = errorInfo(error);
-    write();
+    activeObserver?.dispose();
+    write({
+      ...(projection ?? {
+        captureOrigin: 'original-public-cli',
+        pid: process.pid,
+      }),
+      captureError: errorInfo(error),
+    });
   }
-  function write() {
-    if (!log) return;
+  /** @param {unknown} result */
+  function write(result) {
+    if (log === undefined) return;
     try {
       // The parent owns this retained directory. No app/source writes.
       fs.writeFileSync(log, `${JSON.stringify(result, null, 2)}\n`, {

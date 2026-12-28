@@ -12,9 +12,11 @@ import {
   verifyCurrentPreparedBuild,
 } from '../ci/prepared-build-cache.mjs';
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prepared-build-cache-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  /** @param {string} file @param {string | Buffer} contents */
   const write = (file, contents) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), contents);

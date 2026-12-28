@@ -29,8 +29,19 @@ export const requiredJobs = {
   'workflow-security.yml': ['workflow-security'],
 };
 
+/**
+ * @typedef {{id: number, path: string, head_sha: string, head_branch: string | null, event: string, status: string, conclusion: string | null}} WorkflowRun
+ * @typedef {{name: string, head_sha: string, conclusion: string | null}} Job
+ * @typedef {WorkflowRun | {object: {sha: string}} | {workflow_runs: WorkflowRun[], total_count: number} | {jobs: Job[], total_count: number}} GitHubResponse
+ * @typedef {(path: string) => Promise<GitHubResponse>} GitHubApi
+ */
+
 // A check name on a commit is not provenance: PR, dispatch and reusable runs
 // can report the same name. Only these workflows' exact trunk push counts.
+/**
+ * @param {GitHubApi} api
+ * @param {string} sha
+ */
 export async function inspectPush(api, sha) {
   const query = new URLSearchParams({
     branch,
@@ -38,9 +49,9 @@ export async function inspectPush(api, sha) {
     head_sha: sha,
     per_page: '100',
   });
-  const { workflow_runs: runs, total_count: count } = await api(
-    `/actions/runs?${query}`,
-  );
+  const page = await api(`/actions/runs?${query}`);
+  if (!('workflow_runs' in page)) throw new Error('Expected workflow runs');
+  const { workflow_runs: runs, total_count: count } = page;
   if (count > runs.length)
     throw new Error('Too many workflows on this SHA to qualify it');
   const pending = await Promise.all(
@@ -54,19 +65,21 @@ export async function inspectPush(api, sha) {
             run.event === 'push',
         )
         .sort((a, b) => b.id - a.id)[0];
-      if (!run || run.status !== 'completed') return file;
+      if (run === undefined || run.status !== 'completed') return file;
       if (run.conclusion !== 'success')
         throw new Error(`${file} concluded ${run.conclusion} for ${sha}`);
-      const { jobs, total_count: jobCount } = await api(
+      const jobPage = await api(
         `/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
       );
+      if (!('jobs' in jobPage)) throw new Error(`Expected jobs for ${file}`);
+      const { jobs, total_count: jobCount } = jobPage;
       if (jobCount > jobs.length)
         throw new Error(`Too many jobs in ${file} to qualify it`);
       for (const name of names) {
         const matching = jobs.filter(job => job.name === name);
         if (
           matching.length !== 1 ||
-          matching[0].head_sha !== sha ||
+          matching[0]?.head_sha !== sha ||
           matching[0].conclusion !== 'success'
         ) {
           throw new Error(
@@ -74,9 +87,10 @@ export async function inspectPush(api, sha) {
           );
         }
       }
+      return undefined;
     }),
   );
-  return pending.filter(Boolean);
+  return pending.filter(file => file !== undefined);
 }
 
 async function main() {
@@ -90,13 +104,16 @@ async function main() {
   } = process.env;
   if (
     GITHUB_REF !== `refs/heads/${branch}` ||
+    GITHUB_SHA === undefined ||
     !/^[a-f0-9]{40}$/.test(GITHUB_SHA) ||
-    !GH_TOKEN
+    GH_TOKEN === undefined ||
+    GH_TOKEN === ''
   ) {
     throw new Error(
       'The delivery gate requires a trunk SHA and an Actions read token',
     );
   }
+  /** @type {GitHubApi} */
   const api = async path => {
     const response = await fetch(
       `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}${path}`,
@@ -113,11 +130,12 @@ async function main() {
     return response.json();
   };
   const shas = new Set([GITHUB_SHA]);
-  if (RECOVERY_RUN_ID) {
+  if (RECOVERY_RUN_ID !== undefined && RECOVERY_RUN_ID !== '') {
     if (!/^[1-9][0-9]*$/.test(RECOVERY_RUN_ID))
       throw new Error('Invalid recovery run ID');
     const run = await api(`/actions/runs/${RECOVERY_RUN_ID}`);
     if (
+      !('path' in run) ||
       run.path !== '.github/workflows/publish-bleedingdev.yml' ||
       run.head_branch !== branch ||
       run.event !== 'workflow_dispatch' ||
@@ -130,16 +148,15 @@ async function main() {
   const wait = process.argv[2] === '--wait-for-current-tip';
   const deadline = Date.now() + 90 * 60_000;
   do {
-    if (
-      wait &&
-      (await api(`/git/ref/heads/${branch}`)).object.sha !== GITHUB_SHA
-    ) {
-      throw new Error(`${GITHUB_SHA} is no longer the trunk tip`);
+    if (wait) {
+      const ref = await api(`/git/ref/heads/${branch}`);
+      if (!('object' in ref) || ref.object.sha !== GITHUB_SHA)
+        throw new Error(`${GITHUB_SHA} is no longer the trunk tip`);
     }
     const pending = (
       await Promise.all([...shas].map(sha => inspectPush(api, sha)))
     ).flat();
-    if (!pending.length) {
+    if (pending.length === 0) {
       console.log(
         `All required trunk push jobs passed for ${[...shas].join(', ')}`,
       );
@@ -156,7 +173,8 @@ async function main() {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   await main();

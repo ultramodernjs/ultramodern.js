@@ -5,6 +5,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspectNpmTarball } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 
+/**
+ * @typedef {Record<string, ReturnType<typeof fingerprint>>} Fingerprints
+ * @typedef {{pnpm?: string, platform?: string, arch?: string, node?: string}} Toolchain
+ * @typedef {{tarball: string, integrity: string, version?: unknown}} PackedEntry
+ * @typedef {{packages: Record<string, PackedEntry>, sidecars: Record<string, PackedEntry>, allowBuilds: unknown}} PackedManifest
+ */
 const format = 3;
 const storage = '.ci-build-cache';
 const generatedTracked = new Set([
@@ -12,13 +18,22 @@ const generatedTracked = new Set([
   'packages/runtime/plugin-runtime/static/modern-run-router-data-fn.js',
   'packages/runtime/plugin-runtime/static/modern-run-window-fn.js',
 ]);
+/** @param {string | Buffer} value */
 const hash = value => createHash('sha256').update(value).digest('hex');
+/** @param {unknown} value */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+/** @param {string} root */
 const gitFiles = root =>
   execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
     .split('\0')
     .filter(Boolean)
     .sort();
 
+/**
+ * @param {unknown} value
+ */
 function safePath(value) {
   return (
     typeof value === 'string' &&
@@ -28,11 +43,18 @@ function safePath(value) {
       .split('/')
       .some(
         part =>
-          !part || part === '.' || part === '..' || part === 'node_modules',
+          part === '' ||
+          part === '.' ||
+          part === '..' ||
+          part === 'node_modules',
       )
   );
 }
 
+/**
+ * @param {string} root
+ * @param {string} file
+ */
 function fingerprint(root, file) {
   const location = path.join(root, file);
   const stat = fs.lstatSync(location);
@@ -51,28 +73,41 @@ function fingerprint(root, file) {
   };
 }
 
+/**
+ * @param {string} location
+ */
 function existingStat(location) {
   try {
     return fs.lstatSync(location);
   } catch (error) {
-    if (error.code === 'ENOENT') return undefined;
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+      return undefined;
     throw error;
   }
 }
 
+/**
+ * @param {string} root
+ * @param {string} location
+ */
 function validateDestination(root, location) {
   let parent = path.dirname(location);
   while (parent !== root) {
     const stat = existingStat(parent);
-    if (stat && (!stat.isDirectory() || stat.isSymbolicLink()))
+    if (stat !== undefined && (!stat.isDirectory() || stat.isSymbolicLink()))
       throw new Error(`Invalid parent for cached output: ${location}`);
     parent = path.dirname(parent);
   }
   const stat = existingStat(location);
-  if (stat && (!stat.isFile() || stat.isSymbolicLink()))
+  if (stat !== undefined && (!stat.isFile() || stat.isSymbolicLink()))
     throw new Error(`Invalid destination for cached output: ${location}`);
 }
 
+/**
+ * @param {string} root
+ * @param {NodeJS.ProcessEnv} [environment]
+ * @param {Toolchain} [toolchain]
+ */
 export function buildInputs(root, environment = process.env, toolchain = {}) {
   root = path.resolve(root);
   // Hash tracked source content, rather than the commit: a tests-only PR can
@@ -117,8 +152,13 @@ export function buildInputs(root, environment = process.env, toolchain = {}) {
   return { format, key, inputs, runtime };
 }
 
+/**
+ * @param {string} root
+ */
 function outputFiles(root) {
+  /** @type {string[]} */
   const files = [];
+  /** @param {string} relative */
   function visit(relative) {
     const directory = path.join(root, relative);
     if (!fs.existsSync(directory)) return;
@@ -144,12 +184,16 @@ function outputFiles(root) {
   return files.sort();
 }
 
+/**
+ * @param {string} root
+ * @param {string} file
+ */
 function assertContainedFile(root, file) {
   root = path.resolve(root);
   const location = path.resolve(file);
   const relative = path.relative(root, location);
   if (
-    !relative ||
+    relative === '' ||
     relative.startsWith(`..${path.sep}`) ||
     relative === '..' ||
     path.isAbsolute(relative)
@@ -170,13 +214,23 @@ function assertContainedFile(root, file) {
   return location;
 }
 
+/** @type {ReadonlyArray<'packages' | 'sidecars'>} */
+const groups = ['packages', 'sidecars'];
 const packageNamePatterns = {
   packages: /^@modern-js\/[a-z0-9][a-z0-9._-]*$/u,
   sidecars: /^@bleedingdev\/[a-z0-9][a-z0-9._-]*$/u,
 };
 
+/**
+ * @param {Buffer} bytes
+ * @param {string} name
+ * @param {unknown} version
+ */
 function checkTarballIdentity(bytes, name, version) {
-  const packedPackage = JSON.parse(inspectNpmTarball(bytes).packageJsonBytes);
+  /** @type {{name?: unknown, version?: unknown}} */
+  const packedPackage = JSON.parse(
+    inspectNpmTarball(bytes).packageJsonBytes.toString('utf8'),
+  );
   if (
     packedPackage.name !== name ||
     typeof packedPackage.version !== 'string' ||
@@ -186,38 +240,48 @@ function checkTarballIdentity(bytes, name, version) {
   return packedPackage.version;
 }
 
+/**
+ * @param {string} root
+ * @param {string} directory
+ * @param {string} manifestPath
+ */
 function snapshotPackedManifest(root, directory, manifestPath) {
   // Keep the preparation directory's lexical prefix: macOS commonly exposes
   // /var through /private/var. Descendant symlinks remain forbidden.
   const sourceRoot = path.resolve(path.dirname(manifestPath));
   assertContainedFile(sourceRoot, path.resolve(manifestPath));
+  /** @type {PackedManifest} */
   const source = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  /** @type {Fingerprints} */
   const archives = {};
+  /** @type {PackedManifest} */
   const portable = { ...source, packages: {}, sidecars: {} };
+  /** @type {Map<string, unknown>} */
   const sourceVersions = new Map();
   for (const file of gitFiles(root)
     .filter(
       file => file.startsWith('packages/') && file.endsWith('/package.json'),
     )
     .sort((left, right) => left.split('/').length - right.split('/').length)) {
+    /** @type {{name?: unknown, private?: unknown, version?: unknown}} */
     const project = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
     if (
       typeof project.name === 'string' &&
       packageNamePatterns.packages.test(project.name) &&
-      !project.private &&
+      (project.private === undefined || project.private === false) &&
       !sourceVersions.has(project.name)
     )
       sourceVersions.set(project.name, project.version);
   }
   if (
-    !source.packages ||
-    !Object.keys(source.packages).length ||
-    !source.sidecars ||
-    !source.allowBuilds
+    !isRecord(source.packages) ||
+    Object.keys(source.packages).length === 0 ||
+    !isRecord(source.sidecars) ||
+    !isRecord(source.allowBuilds)
   ) {
     throw new Error('Packed prerequisite manifest is incomplete');
   }
-  for (const group of ['packages', 'sidecars']) {
+  for (const group of groups) {
     for (const [name, entry] of Object.entries(source[group])) {
       if (
         !packageNamePatterns[group].test(name) ||
@@ -263,17 +327,23 @@ function snapshotPackedManifest(root, directory, manifestPath) {
   };
 }
 
+/**
+ * @param {string} root
+ * @param {ReturnType<typeof buildInputs>} baseline
+ * @param {string} [packedManifestPath]
+ */
 export function snapshotBuild(root, baseline, packedManifestPath) {
   root = path.resolve(root);
   const directory = path.join(root, storage, 'snapshot');
   fs.rmSync(directory, { recursive: true, force: true });
   fs.mkdirSync(directory, { recursive: true });
+  /** @type {Fingerprints} */
   const outputs = {};
   for (const file of outputFiles(root)) {
     const entry = fingerprint(root, file);
     if (JSON.stringify(entry) === JSON.stringify(baseline.inputs[file]))
       continue;
-    if (baseline.inputs[file] && !generatedTracked.has(file))
+    if (baseline.inputs[file] !== undefined && !generatedTracked.has(file))
       throw new Error(`Build changed a tracked input file: ${file}`);
     if (entry.type !== 'file')
       throw new Error(`Build output must be a regular file: ${file}`);
@@ -284,7 +354,7 @@ export function snapshotBuild(root, baseline, packedManifestPath) {
     fs.copyFileSync(path.join(root, file), target);
     fs.chmodSync(target, entry.mode);
   }
-  if (!Object.keys(outputs).length)
+  if (Object.keys(outputs).length === 0)
     throw new Error('Build produced no cacheable outputs');
   for (const file of Object.keys(baseline.inputs)) {
     if (!fs.existsSync(path.join(root, file)))
@@ -296,9 +366,10 @@ export function snapshotBuild(root, baseline, packedManifestPath) {
     count: Object.keys(outputs).length,
     digest: hash(JSON.stringify(outputs)),
     outputs,
-    packed: packedManifestPath
-      ? snapshotPackedManifest(root, directory, packedManifestPath)
-      : null,
+    packed:
+      typeof packedManifestPath === 'string' && packedManifestPath !== ''
+        ? snapshotPackedManifest(root, directory, packedManifestPath)
+        : null,
   };
   fs.writeFileSync(
     path.join(directory, 'manifest.json'),
@@ -307,16 +378,21 @@ export function snapshotBuild(root, baseline, packedManifestPath) {
   return manifest;
 }
 
+/**
+ * @param {string} root
+ * @param {string} expectedKey
+ */
 function loadSnapshot(root, expectedKey) {
   const directory = path.join(root, storage, 'snapshot');
+  /** @type {ReturnType<typeof snapshotBuild>} */
   const manifest = JSON.parse(
     fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'),
   );
   if (
     manifest.format !== format ||
     manifest.key !== expectedKey ||
-    !manifest.outputs ||
-    !Object.keys(manifest.outputs).length ||
+    !isRecord(manifest.outputs) ||
+    Object.keys(manifest.outputs).length === 0 ||
     manifest.count !== Object.keys(manifest.outputs).length ||
     manifest.digest !== hash(JSON.stringify(manifest.outputs))
   ) {
@@ -325,22 +401,27 @@ function loadSnapshot(root, expectedKey) {
   return { directory, manifest };
 }
 
+/**
+ * @param {string} root
+ * @param {string} directory
+ * @param {ReturnType<typeof snapshotPackedManifest> | null | undefined} packed
+ */
 function validatePackedSnapshot(root, directory, packed) {
-  if (!packed) return;
+  if (packed === null || packed === undefined) return;
   const { archives, manifest } = packed;
   if (
-    !archives ||
-    !Object.keys(archives).length ||
+    !isRecord(archives) ||
+    Object.keys(archives).length === 0 ||
     packed.count !== Object.keys(archives).length ||
     packed.digest !== hash(JSON.stringify({ archives, manifest })) ||
-    !manifest?.packages ||
-    !Object.keys(manifest.packages).length ||
-    !manifest.sidecars ||
-    !manifest.allowBuilds
+    !isRecord(manifest?.packages) ||
+    Object.keys(manifest.packages).length === 0 ||
+    !isRecord(manifest.sidecars) ||
+    !isRecord(manifest.allowBuilds)
   )
     throw new Error('Packed cache manifest is invalid');
   const referenced = new Set();
-  for (const group of ['packages', 'sidecars']) {
+  for (const group of groups) {
     for (const [name, entry] of Object.entries(manifest[group])) {
       const archive = `${group}/${name.slice(1).replaceAll('/', '-')}.tgz`;
       if (
@@ -352,7 +433,7 @@ function validatePackedSnapshot(root, directory, packed) {
         throw new Error(`Unsafe packed cache prerequisite: ${name}`);
       const expected = archives[archive];
       if (
-        !expected ||
+        expected === undefined ||
         expected.type !== 'file' ||
         expected.digest !== entry.integrity ||
         referenced.has(archive)
@@ -385,6 +466,11 @@ function validatePackedSnapshot(root, directory, packed) {
   }
 }
 
+/**
+ * @param {string} root
+ * @param {string} directory
+ * @param {Fingerprints} outputs
+ */
 function validateOutputSnapshot(root, directory, outputs) {
   // Validate every file before copying any. A partial or corrupt archive
   // falls back to the normal build without installing partial outputs.
@@ -413,6 +499,10 @@ function validateOutputSnapshot(root, directory, outputs) {
   }
 }
 
+/**
+ * @param {string} root
+ * @param {string} expectedKey
+ */
 export function restoreBuild(root, expectedKey) {
   root = path.resolve(root);
   const { directory, manifest } = loadSnapshot(root, expectedKey);
@@ -423,7 +513,8 @@ export function restoreBuild(root, expectedKey) {
     storage,
     'restored-packages.json',
   );
-  if (manifest.packed) validateDestination(root, packageManifestPath);
+  if (manifest.packed !== null && manifest.packed !== undefined)
+    validateDestination(root, packageManifestPath);
   for (const [file, entry] of Object.entries(manifest.outputs)) {
     const target = path.join(root, file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -433,15 +524,19 @@ export function restoreBuild(root, expectedKey) {
   return Object.keys(manifest.outputs).length;
 }
 
+/**
+ * @param {string} root
+ * @param {string} expectedKey
+ */
 export function restorePackedManifest(root, expectedKey) {
   root = path.resolve(root);
   const { directory, manifest } = loadSnapshot(root, expectedKey);
-  if (!manifest.packed) return '';
+  if (manifest.packed === null || manifest.packed === undefined) return '';
   validateOutputSnapshot(root, directory, manifest.outputs);
   validatePackedSnapshot(root, directory, manifest.packed);
   validateCurrentOutputs(root, manifest.outputs);
   const restored = structuredClone(manifest.packed.manifest);
-  for (const group of ['packages', 'sidecars']) {
+  for (const group of groups) {
     for (const entry of Object.values(restored[group]))
       entry.tarball = path.join(directory, 'packed', entry.tarball);
   }
@@ -451,12 +546,18 @@ export function restorePackedManifest(root, expectedKey) {
   return manifestPath;
 }
 
+/**
+ * @param {string} root
+ * @param {NodeJS.ProcessEnv} [environment]
+ * @param {Toolchain} [toolchain]
+ */
 export function verifyCurrentPreparedBuild(
   root,
   environment = process.env,
   toolchain = {},
 ) {
   root = path.resolve(root);
+  /** @type {ReturnType<typeof buildInputs>} */
   const baseline = JSON.parse(
     fs.readFileSync(path.join(root, storage, 'inputs.json'), 'utf8'),
   );
@@ -479,7 +580,7 @@ export function verifyCurrentPreparedBuild(
     .split('\0')
     .filter(Boolean);
   for (const file of untracked) {
-    if (!manifest.outputs[file])
+    if (manifest.outputs[file] === undefined)
       throw new Error(`Untracked prepared build input: ${file}`);
   }
   const current = buildInputs(root, environment, toolchain);
@@ -491,7 +592,7 @@ export function verifyCurrentPreparedBuild(
   )
     throw new Error('Prepared build source or toolchain identity changed');
   for (const [file, expected] of Object.entries(baseline.inputs)) {
-    if (generatedTracked.has(file) && manifest.outputs[file]) {
+    if (generatedTracked.has(file) && manifest.outputs[file] !== undefined) {
       if (
         JSON.stringify(current.inputs[file]) !==
         JSON.stringify(manifest.outputs[file])
@@ -514,6 +615,10 @@ export function verifyCurrentPreparedBuild(
   return Object.keys(manifest.outputs).length;
 }
 
+/**
+ * @param {string} root
+ * @param {Fingerprints} outputs
+ */
 function validateCurrentOutputs(root, outputs) {
   for (const [file, expected] of Object.entries(outputs)) {
     validateDestination(root, path.join(root, file));
@@ -522,9 +627,14 @@ function validateCurrentOutputs(root, outputs) {
   }
 }
 
+/**
+ * @param {string} name
+ * @param {string} value
+ */
 function output(name, value) {
-  if (process.env.GITHUB_OUTPUT)
-    fs.appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
+  const { GITHUB_OUTPUT: destination } = process.env;
+  if (destination !== undefined && destination !== '')
+    fs.appendFileSync(destination, `${name}=${value}\n`);
   else console.log(`${name}=${value}`);
 }
 
@@ -538,6 +648,7 @@ function main() {
     fs.writeFileSync(inputPath, JSON.stringify(inputs));
     output('key', inputs.key);
   } else if (command === 'snapshot') {
+    /** @type {ReturnType<typeof buildInputs>} */
     const baseline = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
     const manifest = snapshotBuild(root, baseline, process.argv[3]);
     console.log(
@@ -545,13 +656,18 @@ function main() {
     );
   } else if (command === 'restore') {
     try {
+      /** @type {ReturnType<typeof buildInputs>} */
       const baseline = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
       console.log(
         `Restored ${restoreBuild(root, baseline.key)} validated build output files`,
       );
       output('package-manifest', restorePackedManifest(root, baseline.key));
       output('cache-hit', 'true');
-    } catch (error) {
+    } catch (cause) {
+      const error =
+        typeof cause === 'object' && cause !== null && 'message' in cause
+          ? cause
+          : { message: undefined };
       console.warn(`Prepared build cache unavailable: ${error.message}`);
       output('cache-hit', 'false');
       output('package-manifest', '');
@@ -567,7 +683,8 @@ function main() {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 )
   main();

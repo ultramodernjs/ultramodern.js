@@ -31,6 +31,10 @@ Examples (from the repo root)
   node scripts/behavior-verifier/preflight.mjs --list --format md
   node scripts/behavior-verifier/preflight.mjs --scan-integration --format text`;
 
+/**
+ * @param {ReturnType<typeof import('./modern/suite-paths.mjs').loadSuite>} suite
+ * @param {string} [pattern]
+ */
 function listSuite({ behaviors, bindings }, pattern) {
   const entries = matchingBehaviors(behaviors, pattern).map(
     ({ id, title, form, must, mustNot }) => ({
@@ -45,7 +49,9 @@ function listSuite({ behaviors, bindings }, pattern) {
   );
   return { ok: true, count: entries.length, behaviors: entries };
 }
+/** @param {ReturnType<typeof listSuite>} result */
 function formatList({ behaviors }) {
+  /** @param {string | null} value */
   const cell = value =>
     (value ?? '—').replace(/(\\*)\|/g, '$1$1\\|').replaceAll('\n', '<br>');
   return [
@@ -62,12 +68,12 @@ let format = 'json';
 async function main() {
   const { values } = parseArgs({
     options: {
-      help: { type: 'boolean', short: 'h' },
+      help: { type: 'boolean', default: false, short: 'h' },
       suite: { type: 'string' },
       behavior: { type: 'string' },
       format: { type: 'string', default: 'json' },
-      'scan-integration': { type: 'boolean' },
-      list: { type: 'boolean' },
+      'scan-integration': { type: 'boolean', default: false },
+      list: { type: 'boolean', default: false },
     },
   });
   if (values.help) {
@@ -119,7 +125,8 @@ async function main() {
 }
 try {
   await main();
-} catch (error) {
+} catch (cause) {
+  const error = cause instanceof Error ? cause : new Error(String(cause));
   process.exitCode = 1;
   if (format === 'json')
     console.log(JSON.stringify({ ok: false, error: error.message }));

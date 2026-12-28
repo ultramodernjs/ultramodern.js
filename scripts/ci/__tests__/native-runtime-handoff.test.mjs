@@ -8,15 +8,35 @@ import test from 'node:test';
 import * as yaml from 'js-yaml';
 
 const root = new URL('../../../', import.meta.url);
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function isMapping(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value */
+function mapping(value) {
+  assert(isMapping(value), 'Expected a workflow mapping');
+  return value;
+}
+
+/** @param {string} value */
 const expression = value => ['$' + '{{', value, '}}'].join(' ');
-const workflow = yaml.load(
-  fs.readFileSync(
-    new URL('.github/workflows/native-compatibility.yml', root),
-    'utf8',
+const workflow = mapping(
+  yaml.load(
+    fs.readFileSync(
+      new URL('.github/workflows/native-compatibility.yml', root),
+      'utf8',
+    ),
   ),
 );
-const job = workflow.jobs['native-framework-contracts'];
-const stepNames = job.steps.map(step => step.name);
+const jobs = mapping(workflow['jobs']);
+const job = mapping(jobs['native-framework-contracts']);
+const dispatch = mapping(mapping(workflow['on'])['workflow_dispatch']);
+const dispatchInputs = mapping(dispatch['inputs']);
+const { steps } = job;
+assert(Array.isArray(steps));
+const jobSteps = steps.map(mapping);
+const stepNames = jobSteps.map(step => step['name']);
 const names = {
   qualify: 'Qualify runtime source and write canonical patches',
   receipt: 'Stage runtime patch handoff receipt',
@@ -38,6 +58,7 @@ const inputs = [
   `${correctionDirectory}/octane-0.20.0/runtime-build-pnpm-lock.yaml`,
   `${correctionDirectory}/octane-0.20.0/css-properties-source.patch`,
 ];
+/** @type {[string, string]} */
 const patches = [
   'patches/octane@0.20.0.css-properties.patch',
   'patches/@octanejs__rspack-plugin@0.2.12.patch',
@@ -55,7 +76,10 @@ const sourcePatchOrder = [
   inputs[1],
   inputs[2],
   inputs.at(-1),
-];
+].map(file => {
+  assert(file !== undefined);
+  return file;
+});
 const rejectedCandidates = [
   'octane-0.18.0',
   'octane-0.19.0',
@@ -69,21 +93,43 @@ const uploadPin =
 const manualCondition =
   "github.event_name == 'workflow_dispatch' && inputs.runtime_patch_handoff == true && github.workflow_ref == format('{0}/.github/workflows/native-compatibility.yml@{1}', github.repository, github.ref)";
 
+/** @param {string} name */
 function stepNamed(name) {
-  const matches = job.steps.filter(step => step.name === name);
+  const matches = jobSteps.filter(step => step['name'] === name);
   assert.equal(matches.length, 1, name);
+  assert(matches[0], name);
   return matches[0];
 }
 
+/** @param {Record<string, unknown>} step */
+function scriptOf(step) {
+  const { run } = step;
+  assert(typeof run === 'string');
+  return run;
+}
+
+/** @param {Record<string, Buffer>} files @param {string} file */
+function fixtureBytes(files, file) {
+  const bytes = files[file];
+  assert(bytes, file);
+  return bytes;
+}
+
+/** @param {Buffer} bytes */
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
-/** Run a workflow `run:` block the way GitHub runs bash steps. */
+/** Run a workflow `run:` block the way GitHub runs bash steps.
+ * @param {string} script
+ * @param {{cwd:string, env:NodeJS.ProcessEnv}} options
+ */
 function runBash(script, { cwd, env }) {
-  return spawnSync(
+  const result = spawnSync(
     'bash',
     ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script],
-    { cwd, env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' },
+    { cwd, env: { PATH: process.env['PATH'], ...env }, encoding: 'utf8' },
   );
+  assert.ifError(result.error);
+  return result;
 }
 
 test('new handoff steps append after every existing native framework check', () => {
@@ -98,7 +144,7 @@ test('new handoff steps append after every existing native framework check', () 
 });
 
 test('runtime patch generation is an explicit manual opt-in, never a change-gated check', () => {
-  assert.deepEqual(workflow.on.workflow_dispatch.inputs.runtime_patch_handoff, {
+  assert.deepEqual(dispatchInputs['runtime_patch_handoff'], {
     description:
       'Generate qualified runtime correction patches for review, without publishing',
     required: false,
@@ -112,7 +158,7 @@ test('runtime patch generation is an explicit manual opt-in, never a change-gate
 });
 
 test('the Octane candidate is a fixed choice that reaches shell only through env', () => {
-  assert.deepEqual(workflow.on.workflow_dispatch.inputs.octane_candidate, {
+  assert.deepEqual(dispatchInputs['octane_candidate'], {
     description:
       'Octane correction candidate qualified when runtime_patch_handoff is true',
     required: true,
@@ -123,11 +169,11 @@ test('the Octane candidate is a fixed choice that reaches shell only through env
   for (const name of [names.qualify, names.receipt]) {
     const step = stepNamed(name);
     assert.equal(
-      step.env.OCTANE_CANDIDATE,
+      mapping(step['env'])['OCTANE_CANDIDATE'],
       expression('inputs.octane_candidate'),
       name,
     );
-    assert.doesNotMatch(step.run, /\$\{\{[^}]*inputs\./u, name);
+    assert.doesNotMatch(scriptOf(step), /\$\{\{[^}]*inputs\./u, name);
   }
 });
 
@@ -135,6 +181,7 @@ test('the Octane candidate is a fixed choice that reaches shell only through env
  * Run the actual shell and inline JS in a synthetic checkout. Only the expensive
  * qualifier and tool discovery are fixtures; no authenticated repository file
  * is copied, overwritten or presented as a newly qualified build.
+ * @param {import('node:test').TestContext} t
  */
 function runQualifyStep(
   t,
@@ -142,7 +189,7 @@ function runQualifyStep(
 ) {
   const cwd = fs.mkdtempSync(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'runtime-qualify-step-',
     ),
   );
@@ -159,7 +206,7 @@ function runQualifyStep(
   const generatedOctane = Buffer.from('synthetic scratch Octane output\n');
   const generatedPlugin = pluginChanged
     ? Buffer.from('synthetic changed plugin output\n')
-    : files[patches[1]];
+    : fixtureBytes(files, patches[1]);
   stageFiles(cwd, files);
   const runtimePair = Object.fromEntries(
     ['octane', '@octanejs/rspack-plugin'].map((name, index) => [
@@ -213,10 +260,10 @@ export async function qualifyRuntimePair(options) {
     { mode: 0o755 },
   );
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
-  const result = runBash(stepNamed(names.qualify).run, {
+  const result = runBash(scriptOf(stepNamed(names.qualify)), {
     cwd,
     env: {
-      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      PATH: `${bin}${path.delimiter}${process.env['PATH']}`,
       RUNNER_TEMP: cwd,
       OCTANE_CANDIDATE: selected,
     },
@@ -266,7 +313,10 @@ test('manual qualifier uses the owning CSS source exactly once and confines both
     fs.readFileSync(path.join(cwd, patches[0])),
     generatedOctane,
   );
-  assert.notEqual(sha256(generatedOctane), sha256(files[patches[0]]));
+  assert.notEqual(
+    sha256(generatedOctane),
+    sha256(fixtureBytes(files, patches[0])),
+  );
   assert.deepEqual(fs.readdirSync(path.join(cwd, 'patches')).sort(), [
     '@octanejs__rspack-plugin@0.2.12.patch',
     'octane@0.20.0.css-properties.patch',
@@ -313,26 +363,26 @@ test('manual qualifier rejects legacy, moving and injected candidates before sta
 
 test('manual qualifier uses the reviewed pnpm without a separate install or build shortcut', () => {
   const qualify = stepNamed(names.qualify);
-  assert.equal(qualify.if, manualCondition);
+  assert.equal(qualify['if'], manualCondition);
   assert.equal(qualify['continue-on-error'], undefined);
   assert.match(
-    qualify.run,
+    scriptOf(qualify),
     /pnpm_binary="\$\(mise which pnpm --tool pnpm@12\.31\.0\)"/u,
   );
-  assert.match(qualify.run, /\/\*\)/u);
+  assert.match(scriptOf(qualify), /\/\*\)/u);
   assert.match(
-    qualify.run,
+    scriptOf(qualify),
     /if \[ "\$\("\$pnpm_binary" --version\)" != 12\.31\.0 \]/u,
   );
   assert.match(
-    qualify.run,
+    scriptOf(qualify),
     /owned="\$\(mktemp -d "\$RUNNER_TEMP\/runtime-qualify-XXXXXX"\)"/u,
   );
   assert.match(
-    qualify.run,
+    scriptOf(qualify),
     /OWNED_TEMP_DIR="\$owned" PNPM_BINARY="\$pnpm_binary"/u,
   );
-  assert.doesNotMatch(qualify.run, /pnpm\s+(install|run|build|test)\b/u);
+  assert.doesNotMatch(scriptOf(qualify), /pnpm\s+(install|run|build|test)\b/u);
   assert.equal(
     stepNames.indexOf(names.qualify),
     stepNames.indexOf('Test native compatibility') + 1,
@@ -345,16 +395,17 @@ test('manual qualifier uses the reviewed pnpm without a separate install or buil
 test('receipt and upload run only after a successful opted-in manual qualifier', () => {
   for (const name of [names.receipt, names.upload]) {
     const step = stepNamed(name);
-    assert.equal(step.if, `success() && ${manualCondition}`, name);
+    assert.equal(step['if'], `success() && ${manualCondition}`, name);
     assert.equal(step['continue-on-error'], undefined, name);
   }
 });
 
 test('upload is immutable, pinned, bound to the run and checkout SHA, and publishes nothing', () => {
   const upload = stepNamed(names.upload);
-  assert.equal(upload.uses, uploadPin);
+  const options = mapping(upload['with']);
+  assert.equal(upload['uses'], uploadPin);
   assert.equal(
-    upload.with.name,
+    options['name'],
     [
       'runtime-patch-handoff',
       expression('github.run_id'),
@@ -362,17 +413,15 @@ test('upload is immutable, pinned, bound to the run and checkout SHA, and publis
       expression('github.sha'),
     ].join('-'),
   );
-  assert.equal(
-    upload.with.path,
-    `${expression('runner.temp')}/runtime-handoff`,
-  );
-  assert.equal(upload.with['if-no-files-found'], 'error');
+  assert.equal(options['path'], `${expression('runner.temp')}/runtime-handoff`);
+  assert.equal(options['if-no-files-found'], 'error');
   assert.doesNotMatch(
     JSON.stringify(newSteps),
     /npm publish|pnpm publish|secrets\.|id-token|actions\/cache\/save|contents: write|gh release/u,
   );
 });
 
+/** @param {string} cwd @param {Record<string, Buffer>} files */
 function stageFiles(cwd, files) {
   for (const [file, bytes] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
@@ -380,17 +429,22 @@ function stageFiles(cwd, files) {
   }
 }
 
-/** Stage the new receipt after executing the synthetic scratch qualifier step. */
+/** Stage the new receipt after executing the synthetic scratch qualifier step.
+ * @param {import('node:test').TestContext} t
+ * @param {string} [selected]
+ * @param {NodeJS.ProcessEnv} [env]
+ */
 function runReceipt(t, selected = candidate, env = {}) {
   const qualification = runQualifyStep(t);
   assert.equal(qualification.result.status, 0, qualification.result.stderr);
   const { cwd } = qualification;
+  /** @type {Record<string, Buffer>} */
   const files = {
     ...qualification.files,
     [patches[0]]: qualification.generatedOctane,
   };
   const handoff = path.join(cwd, 'handoff');
-  const result = runBash(stepNamed(names.receipt).run, {
+  const result = runBash(scriptOf(stepNamed(names.receipt)), {
     cwd,
     env: {
       HANDOFF_DIR: handoff,
@@ -414,19 +468,20 @@ function runReceipt(t, selected = candidate, env = {}) {
 }
 
 test('receipt binds the checkout SHA, run identity, toolchain and every staged file digest', t => {
-  const receipt = stepNamed(names.receipt);
-  assert.equal(receipt.env.SOURCE_SHA, expression('github.sha'));
-  assert.equal(receipt.env.RUN_ID, expression('github.run_id'));
-  assert.equal(receipt.env.RUN_ATTEMPT, expression('github.run_attempt'));
-  assert.equal(receipt.env.PNPM_VERSION, '12.31.0');
-  assert.equal(receipt.env.MISE_VERSION, '2026.11.8');
+  const { SOURCE_SHA, RUN_ID, RUN_ATTEMPT, PNPM_VERSION, MISE_VERSION } =
+    mapping(stepNamed(names.receipt)['env']);
+  assert.equal(SOURCE_SHA, expression('github.sha'));
+  assert.equal(RUN_ID, expression('github.run_id'));
+  assert.equal(RUN_ATTEMPT, expression('github.run_attempt'));
+  assert.equal(PNPM_VERSION, '12.31.0');
+  assert.equal(MISE_VERSION, '2026.11.8');
   const { result, files, handoff } = runReceipt(t);
   assert.equal(result.status, 0, result.stderr);
-  const describe = file => ({
-    path: file,
-    bytes: files[file].length,
-    sha256: sha256(files[file]),
-  });
+  /** @param {string} file */
+  const describe = file => {
+    const bytes = fixtureBytes(files, file);
+    return { path: file, bytes: bytes.length, sha256: sha256(bytes) };
+  };
   const body = JSON.parse(
     fs.readFileSync(path.join(handoff, 'receipt.json'), 'utf8'),
   );
@@ -451,6 +506,8 @@ test('receipt binds the checkout SHA, run identity, toolchain and every staged f
 });
 
 test('accepted handoff 44296887336 remains immutable data with its own original paths and digests', () => {
+  /** @typedef {{path:string,bytes:number,sha256:string}} Digest */
+  /** @type {{run: {id:string,attempt:string},toolchain:{node:string,pnpm:string,mise:string},patches:Digest[],inputs:Digest[]}} */
   const expected = JSON.parse(
     fs.readFileSync(
       new URL(
@@ -499,19 +556,19 @@ test('receipt rejects legacy, moving and injected candidates without writing a h
 test('the native framework contracts job runs this schema test', () => {
   const controls = stepNamed('Test renderer acceptance controls');
   assert.match(
-    controls.run,
+    scriptOf(controls),
     /scripts\/ci\/__tests__\/native-runtime-handoff\.test\.mjs/u,
   );
 });
 
 test('the native compatibility workflow keeps read-only permissions and the strict aggregate', () => {
-  assert.deepEqual(workflow.permissions, {
+  assert.deepEqual(workflow['permissions'], {
     actions: 'read',
     contents: 'read',
   });
-  assert.equal(job.permissions, undefined);
+  assert.equal(job['permissions'], undefined);
   assert.equal(job['timeout-minutes'], 90);
-  assert.deepEqual(workflow.jobs['native-compatibility'].needs, [
+  assert.deepEqual(mapping(jobs['native-compatibility'])['needs'], [
     'native-framework-contracts',
     'pack-candidate',
   ]);

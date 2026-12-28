@@ -38,16 +38,25 @@ import {
 import { loadSuite, resolveSuiteDir } from './suite-paths.mjs';
 import { createRunDirectory, prepare, repo } from './workspace.mjs';
 
+/** @template T @param {T | undefined} value @returns {T} */
+function required(value) {
+  if (value === undefined) throw new Error('Missing expected test data');
+  return value;
+}
+
+/** @param {string} f */
 const read = f => readFileSync(f, 'utf8');
 const verifier = path.join(repo, 'scripts/behavior-verifier');
 const suite = path.join(repo, 'tests/behaviors');
 const { behaviors, bindings } = loadSuite({ suite });
+/** @param {string} cwd @param {string} script @param {...string} args */
 const cli = (cwd, script, ...args) =>
   execFileSync(process.execPath, [path.join(verifier, script), ...args], {
     cwd,
     encoding: 'utf8',
     stdio: 'pipe',
   });
+/** @param {(root:string)=>void | Promise<void>} fn */
 async function temporary(fn) {
   const root = mkdtempSync(path.join(tmpdir(), 'verifier-contract-'));
   try {
@@ -97,7 +106,8 @@ it.each(['// inline comma ,\n', '/* trailing comma , */'])(
 );
 it('applies Gate 1 to imports, reads, test modifiers and mocks, not cleanups or public imports', () => {
   const file = 'tests/integration/app/tests/index.test.ts';
-  for (const [source, rule] of [
+  /** @type {[string,string][]} */
+  const cases = [
     [
       "import x from '../../../../packages/demo/src'",
       'package internal relative import',
@@ -114,7 +124,8 @@ it('applies Gate 1 to imports, reads, test modifiers and mocks, not cleanups or 
     ["describe.only('suite',fn)", 'only'],
     ["it.todo('later')", 'todo'],
     ["rs.mock('@modern-js/runtime')", 'internal mock'],
-  ])
+  ];
+  for (const [source, rule] of cases)
     expect(inspectTest(file, source).map(v => v.rule)).toContain(rule);
   expect(
     inspectTest(
@@ -153,10 +164,12 @@ it.each([undefined, false, true])(
   'places build copies in the repository only on opt-in (%s)',
   buildInRepo => {
     const systemTemp = tmpdir();
-    const run = createRunDirectory({ buildInRepo });
+    const run = createRunDirectory(
+      buildInRepo === undefined ? {} : { buildInRepo },
+    );
     try {
       expect(path.dirname(run)).toBe(
-        path.resolve(buildInRepo ? repo : systemTemp),
+        path.resolve(buildInRepo === true ? repo : systemTemp),
       );
       expect(tmpdir()).toBe(systemTemp);
     } finally {
@@ -212,6 +225,7 @@ it('anchors defaults at the repository and explicit suite paths at cwd', () => {
 });
 
 const example = 'a|b and c\\|d\n`C:\\dist`';
+/** @param {string} dir @param {string} id @param {string} title */
 function writeContract(dir, id, title) {
   const file = path.join(dir, `${id}.md`);
   mkdirSync(path.dirname(file), { recursive: true });
@@ -227,9 +241,10 @@ it('lists nested contracts, selects bound IDs and inventories unbound titles', a
     const unbound = 'a/build/html';
     writeContract(dir, bound, 'first title');
     writeContract(dir, unbound, 'second title');
-    const binding = Object.values(bindings)[0];
+    const binding = required(Object.values(bindings)[0]);
     writeFileSync(path.join(dir, `${bound}.json`), JSON.stringify(binding));
     writeFileSync(path.join(dir, 'README.md'), 'not a contract');
+    /** @param {...string} args */
     const run = (...args) => cli(dir, 'preflight.mjs', '--suite=.', ...args);
     const inventory = JSON.parse(run('--list'));
     expect(inventory).toEqual({
@@ -320,11 +335,12 @@ it('isolates exact IDs during migration and still checks the whole inventory', a
   temporary(dir => {
     const id = 'builder/clean-dist-path';
     const target = ['--suite=.', '--behavior', id];
-    const binding = Object.values(bindings)[0];
+    const binding = required(Object.values(bindings)[0]);
     writeContract(dir, id, 'clean');
     writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(binding));
     writeContract(dir, `${id}-watch`, 'watch');
 
+    /** @param {...string} args @returns {{behaviors:{id:string}[], count:number}} */
     const list = (...args) =>
       JSON.parse(cli(dir, 'preflight.mjs', '--list', '--suite=.', ...args));
     expect(list('--behavior', id).behaviors.map(entry => entry.id)).toEqual([
@@ -366,7 +382,7 @@ it.each([
   'safety',
 ])('rejects obsolete or empty binding field %s', key => {
   expect(() =>
-    validateBinding({ ...Object.values(bindings)[0], [key]: {} }),
+    validateBinding({ ...required(Object.values(bindings)[0]), [key]: {} }),
   ).toThrow(
     key === 'safety' ? /Omit safety/ : key === 'unknown' ? /Unknown/ : /Legacy/,
   );
@@ -386,7 +402,9 @@ it('snapshots local bundle maps once per mode, using the last comment or a sibli
     };
     const json = JSON.stringify(map);
     const inline = `data:application/json;charset=utf-8;base64,${Buffer.from(json).toString('base64')}`;
+    /** @type {{url:string,functions:never[]}[]} */
     const result = [];
+    /** @param {string} dir @param {string} name @param {string} text */
     function script(dir, name, text) {
       const file = path.join(dir, name);
       writeFileSync(file, text);
@@ -397,7 +415,7 @@ it('snapshots local bundle maps once per mode, using the last comment or a sibli
       'inline.js',
       `//# sourceMappingURL=missing\n//@ sourceMappingURL=${inline}`,
     );
-    result.push(result[0]); // Another V8 chunk for the very same bundle.
+    result.push(required(result[0])); // Another V8 chunk for the very same bundle.
     script(
       testRoot,
       'hidden.js',
@@ -420,18 +438,20 @@ it('snapshots local bundle maps once per mode, using the last comment or a sibli
     script(app, 'direct.js', `//# sourceMappingURL=${inline}`);
     writeFileSync(path.join(coverage, 'v8.json'), JSON.stringify({ result }));
     const collect = () =>
-      collectBundled(coverage, { app, testRoot }, file =>
-        file.endsWith('/direct.js'),
+      collectBundled(
+        coverage,
+        { app, testRoot },
+        /** @param {string} file */ file => file.endsWith('/direct.js'),
       );
     const entries = collect();
     expect(entries.map(e => e.rawScriptCoverage.url)).toEqual(
       result.slice(0, 4).map(s => s.url),
     );
     for (const entry of entries) expect(entry.map).toEqual(map);
-    expect(entries[0].map).toBe(entries[1].map);
+    expect(required(entries[0]).map).toBe(required(entries[1]).map);
     writeFileSync(path.join(app, 'inline.js'), 'rebuilt without a map');
     expect(collect()).toHaveLength(2);
-    expect(entries[0].text).toContain(inline);
+    expect(required(entries[0]).text).toContain(inline);
   }));
 it.each([false, true])(
   'only hooks Node targets in Node mode (mutation: %s)',
@@ -445,12 +465,20 @@ it.each([false, true])(
       }),
     );
     try {
-      let configure;
+      /**
+       * @typedef {import('@rspack/core').RspackOptions} Config
+       * @typedef {{target:string}} Utils
+       * @typedef {(config:Config, utils?:Utils)=>void} Configure
+       */
+      /** @type {Configure | undefined} */
+      let registered;
       builderPlugin.setup({
         modifyRspackConfig({ handler }) {
-          configure = handler;
+          registered = handler;
         },
       });
+      const configure = required(registered);
+      /** @type {Config} */
       const web = { target: ['web', 'es2022'], cache: true, devtool: false };
       configure(web, { target: 'web' });
       expect(web).toEqual({
@@ -458,25 +486,50 @@ it.each([false, true])(
         cache: true,
         devtool: false,
       });
-      for (const [target, utils] of [
+      /** @type {[Config["target"], Utils?][]} */
+      const targets = [
         ['node'],
         [['es2022', 'async-node']],
         [undefined, { target: 'node' }],
-      ]) {
-        const config = { target, devtool: false };
+      ];
+      for (const [target, utils] of targets) {
+        /** @type {Config} */
+        const config =
+          target === undefined
+            ? { devtool: false }
+            : { target, devtool: false };
         configure(config, utils);
         expect(config.cache).toBe(false);
         if (mutation) {
           expect(config.devtool).toBe(false);
-          const [rule] = config.module.rules;
+          const rule = required(config.module?.rules?.[0]);
+          if (
+            typeof rule !== 'object' ||
+            rule === null ||
+            typeof rule.test !== 'function'
+          )
+            throw new Error('Expected mutation rule');
           expect(rule.enforce).toBe('pre');
           expect(rule.test(file)).toBe(true);
           expect(rule.test(file + '.other')).toBe(false);
         } else {
           expect(config.devtool).toBe('source-map');
+          const template = config.output?.devtoolModuleFilenameTemplate;
+          if (typeof template !== 'function')
+            throw new Error('Expected filename template');
           expect(
-            config.output.devtoolModuleFilenameTemplate({
+            template({
               absoluteResourcePath: file,
+              identifier: 'module',
+              shortIdentifier: 'short',
+              resource: './verify.mjs',
+              resourcePath: 'verify.mjs',
+              loaders: '',
+              allLoaders: '',
+              query: '',
+              moduleId: '1',
+              hash: 'abc',
+              namespace: 'fixture',
             }),
           ).toBe(file);
         }
@@ -518,7 +571,7 @@ it.each([
   async (mode, line) =>
     temporary(dir => {
       const file = path.join(dir, `modern-${mode}-123.log`);
-      const binding = Object.values(bindings)[0];
+      const binding = required(Object.values(bindings)[0]);
       writeFileSync(file, 'ordinary test assertion failed');
       expect(() => checkControlBuild(dir, binding)).not.toThrow();
       writeFileSync(file, line + '\n× compiler diagnostic');
@@ -531,6 +584,12 @@ it.each([
 const fixture = 'tests/integration/fixture';
 const appDir = `${fixture}/fixtures/app`;
 const testFile = `${fixture}/tests/index.test.ts`;
+/**
+ * @typedef {import('./preflight.mjs').ListRequest} ListRequest
+ * @typedef {NonNullable<Parameters<typeof guardSharedApp>[3]>} WatchApp
+ * @param {string} root
+ * @param {{source?:string,pattern?:string,control?:import('./adapter.mjs').Control,matrix?:import('./adapter.mjs').Variant[]}} options
+ */
 function sample(
   root,
   {
@@ -540,6 +599,7 @@ function sample(
     matrix,
   } = {},
 ) {
+  /** @param {string} file @param {string} text */
   function write(file, text) {
     const dest = path.join(root, file);
     mkdirSync(path.dirname(dest), { recursive: true });
@@ -564,6 +624,7 @@ function sample(
     matrix,
   };
   return {
+    /** @param {(request:ListRequest)=>unknown} listTests */
     check: listTests =>
       preflightBindings(
         [{ title: 'case' }],
@@ -600,6 +661,7 @@ it.each([
 ])('lists only if collection can add a matching test: %s', async source =>
   temporary(async root => {
     const { check } = sample(root, { source });
+    /** @type {ListRequest[]} */
     const calls = [];
     expect(
       (
@@ -616,20 +678,23 @@ it.each([
         testNamePattern: '^outer inner works$',
       },
     ]);
-    expect((await check(() => [])).failures[0].checks[0].code).toBe(
-      'PREFLIGHT_NO_MATCHING_TEST',
-    );
+    expect(
+      required(required((await check(() => [])).failures[0]).checks[0]).code,
+    ).toBe('PREFLIGHT_NO_MATCHING_TEST');
   }),
 );
 it('reports a static non-match without listing', async () =>
   temporary(async root => {
     expect(
-      (await sample(root, { pattern: '^works$' }).check(unexpected)).failures[0]
-        .checks,
+      required(
+        (await sample(root, { pattern: '^works$' }).check(unexpected))
+          .failures[0],
+      ).checks,
     ).toMatchObject([{ code: 'PREFLIGHT_NO_MATCHING_TEST' }]);
   }));
 it('collects control, matrix and transitive copy failures without editing configs', async () =>
   temporary(async root => {
+    /** @type {import('./adapter.mjs').Control} */
     const control = { type: 'configReplace', from: 'enabled', to: 'disabled' };
     const { check, write, binding } = sample(root, {
       control,
@@ -644,7 +709,7 @@ it('collects control, matrix and transitive copy failures without editing config
     );
     write(`${fixture}/fixtures/sibling/util.ts`, 'export {}');
     const codes = async () =>
-      (await check(unexpected)).failures[0].checks.map(c => c.code);
+      required((await check(unexpected)).failures[0]).checks.map(c => c.code);
     expect(await codes()).toEqual([
       'PREFLIGHT_ISOLATION',
       'PREFLIGHT_CONTROL',
@@ -676,16 +741,17 @@ it('partitions every real integration directory, reports evidence and counts eac
   );
   expect(r.ready.map(d => d.directory)).toContain('basic-app');
   expect(
-    r.redlineE2eFix.find(d => d.directory === 'rstest').redlineE2eFix,
+    required(r.redlineE2eFix.find(d => d.directory === 'rstest')).redlineE2eFix,
   ).toContainEqual(expect.objectContaining({ code: 'RUNNER_EXCLUDED' }));
   expect(
-    r.supportedEdge.find(d => d.directory === 'temp-dir').supportedEdge,
+    required(r.supportedEdge.find(d => d.directory === 'temp-dir'))
+      .supportedEdge,
   ).toEqual(
     expect.arrayContaining([expect.objectContaining({ code: 'tempDir' })]),
   );
   for (const name of ['routes-tanstack-mf', 'i18n'])
     expect(
-      r.redlineE2eFix.find(d => d.directory === name).redlineE2eFix,
+      required(r.redlineE2eFix.find(d => d.directory === name)).redlineE2eFix,
     ).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: 'MULTI_APP' })]),
     );
@@ -709,14 +775,15 @@ it('does not mistake page close for browser teardown, or count generated tests a
     write('tests/behaviors/README.md', 'Empty suite');
     const scan = () => scanIntegrationCompatibility(root);
     expect(scan().emptyShellDirs).toEqual(['legacy']);
-    expect(scan().redlineE2eFix[0].redlineE2eFix.map(f => f.code)).toEqual([
-      'BROWSER_NOT_CLOSED',
-    ]);
+    expect(
+      required(scan().redlineE2eFix[0]).redlineE2eFix.map(f => f.code),
+    ).toEqual(['BROWSER_NOT_CLOSED']);
     write(testFile, launch + 'b?.close(); sleep(100)');
     expect(scan().redlineE2eFix).toEqual([]);
   }));
 
-it.each([
+/** @type {[string,string,number][]} */
+const raceCases = [
   [
     'fixed timing wait',
     `import * as t from 'node:timers';
@@ -746,12 +813,15 @@ it.each([
     "describe('d',()=>{it('changes',()=>fs.writeFileSync(file,data));beforeAll(()=>runModernCommandDev(dir))})",
     1,
   ],
-  ...['copyFile', 'copyFileSync', 'cp', 'cpSync'].map(method => [
-    'stateful beforeAll server',
-    `describe('d',()=>{beforeAll(()=>server.listen(0));test('writes',()=>fs.${method}(src,dest))})`,
-    1,
-  ]),
-])('flags %s', (rule, source, count) => {
+  ...['copyFile', 'copyFileSync', 'cp', 'cpSync'].map(
+    /** @returns {[string,string,number]} */ method => [
+      'stateful beforeAll server',
+      `describe('d',()=>{beforeAll(()=>server.listen(0));test('writes',()=>fs.${method}(src,dest))})`,
+      1,
+    ],
+  ),
+];
+it.each(raceCases)('flags %s', (rule, source, count) => {
   const errors = inspectTest(testFile, source);
   expect(errors).toHaveLength(count);
   for (const error of errors)
@@ -799,9 +869,9 @@ it('rejects timing waits during preflight', () =>
       source:
         "describe('outer',()=>describe('inner',()=>it('works',()=>sleep(10))))",
     });
-    expect((await check(unexpected)).failures[0].checks[0].code).toBe(
-      'RACE_ANTI_PATTERN',
-    );
+    expect(
+      required(required((await check(unexpected)).failures[0]).checks[0]).code,
+    ).toBe('RACE_ANTI_PATTERN');
   }));
 
 it('guards writes only for tests sharing the same app', () =>
@@ -887,7 +957,11 @@ it('distinguishes stale deletions from transient writes and preserves baseline f
       writeFileSync(transient, 'temporary');
       rmSync(transient);
     };
-    let replay;
+    /** @type {()=>void} */
+    let replay = () => {
+      throw new Error('Watcher not registered');
+    };
+    /** @type {WatchApp} */
     const watchApp = (_app, _options, callback) => {
       replay = () => callback('rename', path.relative(app, transient));
       return { on() {}, close() {} };
@@ -977,7 +1051,11 @@ it.each(['.cache', '.modern-js'])(
       const gone = path.join(dir, 'gone');
       write(path.join(appDir, gone), 'old');
       rmSync(path.join(app, dir), { recursive: true });
-      let replay;
+      /** @type {()=>void} */
+      let replay = () => {
+        throw new Error('Watcher not registered');
+      };
+      /** @type {WatchApp} */
       const watchApp = (_app, _options, callback) => {
         replay = () => callback('rename', gone);
         return { on() {}, close() {} };

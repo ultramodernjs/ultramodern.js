@@ -6,7 +6,7 @@ import { expect, it } from '@rstest/core';
 const dir = path.dirname(fileURLToPath(import.meta.url));
 
 it('keeps host vocabulary and module references out of every core implementation', () => {
-  const files = readdirSync(dir, { recursive: true }).filter(
+  const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(
     f => f.endsWith('.mjs') && !f.endsWith('.test.mjs'),
   );
   expect(files.length).toBeGreaterThan(0);
