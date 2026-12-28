@@ -93,7 +93,7 @@ export async function run(options: RunOptions): Promise<void> {
   if (process.argv[2] === 'routes-generate') {
     await generateRouteArtifacts({
       appDirectory: options.cwd ?? process.cwd(),
-      configPath: runOptions.configFile || undefined,
+      ...(runOptions.configFile ? { configPath: runOptions.configFile } : {}),
       version: options.version,
     });
     return;
@@ -131,14 +131,17 @@ export function generateRouteArtifacts(
     process.env.MODERN_ARGV = 'node ultramodern routes-generate';
     try {
       const appDirectory = path.resolve(options.appDirectory);
+      const mode = process.env['MODERN_ENV'] || process.env['NODE_ENV'];
       loadEnv({
         cwd: appDirectory,
-        mode: process.env.MODERN_ENV || process.env.NODE_ENV,
+        ...(mode === undefined ? {} : { mode }),
         prefixes: ['MODERN_'],
       });
       const loaded = await loadUltramodernConfigFile({
         appDirectory,
-        configFile: options.configPath,
+        ...(options.configPath === undefined
+          ? {}
+          : { configFile: options.configPath }),
         command: 'routes-generate',
         env: getNodeEnv(),
       });

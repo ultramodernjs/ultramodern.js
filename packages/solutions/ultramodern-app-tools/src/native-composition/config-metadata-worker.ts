@@ -18,7 +18,15 @@ process.once('message', options => {
     result => reply({ result }, 0),
     (value: unknown) => {
       const error = value instanceof Error ? value : new Error(String(value));
-      reply({ error: { message: error.message, stack: error.stack } }, 1);
+      reply(
+        {
+          error: {
+            message: error.message,
+            ...(error.stack === undefined ? {} : { stack: error.stack }),
+          },
+        },
+        1,
+      );
     },
   );
 });

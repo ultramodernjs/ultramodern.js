@@ -13,19 +13,19 @@ import {
   RpcGroup,
   Schema,
 } from '../src/effect';
+import { toEffectServiceContext } from '../src/effect/handler/types';
 
-class RecommendationNotFound extends Schema.TaggedError<RecommendationNotFound>()(
-  'RecommendationNotFound',
-  {
-    id: Schema.String,
-  },
-) {}
+class RecommendationNotFound extends Schema.TaggedError<
+  RecommendationNotFound,
+  { readonly brand: unique symbol }
+>()('RecommendationNotFound', {
+  id: Schema.String,
+}) {}
 
-type RequestScopedValue = {
-  value: string;
-};
-const RequestScopedValue =
-  Context.Service<RequestScopedValue>('RequestScopedValue');
+class RequestScopedValue extends Context.Service<
+  RequestScopedValue,
+  { value: string }
+>()('RequestScopedValue') {}
 
 const recommendationsApi = HttpApi.make('RecommendationsContractTestApi').add(
   HttpApiGroup.make('recommendations')
@@ -50,10 +50,12 @@ const recommendationsApi = HttpApi.make('RecommendationsContractTestApi').add(
           id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/)),
         },
         success: Schema.Struct({
-          id: Schema.String,
+          id: Schema.NonEmptyString,
           title: Schema.String,
         }),
-        error: RecommendationNotFound.pipe(HttpApiSchema.status(404)),
+        error: RecommendationNotFound.check(
+          Schema.makeFilter(error => error.id.length > 0),
+        ).pipe(HttpApiSchema.status(404)),
       }),
     )
     .add(
@@ -104,15 +106,12 @@ const createRecommendationsHandler = () => {
           handledCalls.push('get');
           if (params.id === 'invalid-success') {
             return Effect.succeed({
-              id: 123 as never,
+              id: '',
               title: 'Invalid success response',
             });
           }
           if (params.id === 'invalid-error') {
-            return Effect.fail({
-              _tag: 'RecommendationNotFound',
-              id: 123,
-            } as never);
+            return Effect.fail(new RecommendationNotFound({ id: '' }));
           }
           const item = items.find(item => item.id === params.id);
           return item
@@ -159,12 +158,7 @@ const createRequestScopedContextHandler = () => {
   const groupLayer = HttpApiBuilder.group(
     requestScopedApi,
     'context',
-    handlers =>
-      handlers.handle('read', () =>
-        Effect.map(Effect.service(RequestScopedValue), service => ({
-          value: service.value,
-        })),
-      ),
+    handlers => handlers.handle('read', () => RequestScopedValue),
   );
 
   return createHttpApiHandler({
@@ -352,7 +346,7 @@ describe('Effect HttpApi schema and error handling', () => {
     try {
       const response = await handler.handler(
         new Request('http://localhost/context'),
-        requestContext,
+        toEffectServiceContext(requestContext),
       );
 
       expect(response.status).toBe(200);

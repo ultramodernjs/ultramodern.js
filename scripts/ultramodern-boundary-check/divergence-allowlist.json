@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1651,
-  "totalHunks": 5435,
-  "totalChangedLines": 128018,
+  "totalFiles": 1672,
+  "totalHunks": 5460,
+  "totalChangedLines": 128186,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -234,6 +234,11 @@
       "changedLines": 30
     },
     {
+      "file": "packages/cli/builder/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
+    },
+    {
       "file": "packages/cli/builder/tests/tsgo.test.ts",
       "hunks": 1,
       "changedLines": 512
@@ -429,6 +434,11 @@
       "changedLines": 9
     },
     {
+      "file": "packages/cli/plugin-bff/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
+    },
+    {
       "file": "packages/cli/plugin-bff/tsconfig.json",
       "hunks": 3,
       "changedLines": 6
@@ -514,6 +524,11 @@
       "changedLines": 211
     },
     {
+      "file": "packages/cli/plugin-data-loader/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
+    },
+    {
       "file": "packages/cli/plugin-data-loader/tsconfig.json",
       "hunks": 1,
       "changedLines": 2
@@ -592,6 +607,11 @@
       "file": "packages/cli/plugin-ssg/tests/material/replace.route.json",
       "hunks": 3,
       "changedLines": 9
+    },
+    {
+      "file": "packages/cli/plugin-ssg/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/cli/plugin-ssg/tsconfig.json",
@@ -3829,6 +3849,11 @@
       "changedLines": 37
     },
     {
+      "file": "packages/runtime/plugin-runtime/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
+    },
+    {
       "file": "packages/runtime/plugin-runtime/tests/utils/wrap.ts",
       "hunks": 1,
       "changedLines": 1
@@ -3970,8 +3995,8 @@
     },
     {
       "file": "packages/runtime/render/src/types.d.ts",
-      "hunks": 2,
-      "changedLines": 4
+      "hunks": 1,
+      "changedLines": 143
     },
     {
       "file": "packages/runtime/render/tests/build.test.mjs",
@@ -4187,6 +4212,11 @@
       "file": "packages/server/bff-runtime/tests/match.test.ts",
       "hunks": 13,
       "changedLines": 48
+    },
+    {
+      "file": "packages/server/bff-runtime/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/server/bff-runtime/tsconfig.json",
@@ -4584,6 +4614,11 @@
       "changedLines": 232
     },
     {
+      "file": "packages/server/core/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
+    },
+    {
       "file": "packages/server/core/tests/utils/__snapshots__/error.test.ts.snap",
       "hunks": 1,
       "changedLines": 67
@@ -4677,6 +4712,11 @@
       "file": "packages/server/create-request/tests/requestHooks.test.ts",
       "hunks": 1,
       "changedLines": 190
+    },
+    {
+      "file": "packages/server/create-request/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/server/create-request/tsconfig.json",
@@ -4930,8 +4970,8 @@
     },
     {
       "file": "packages/server/server/tests/fixtures/pure/tsconfig.json",
-      "hunks": 1,
-      "changedLines": 3
+      "hunks": 2,
+      "changedLines": 4
     },
     {
       "file": "packages/server/server/tests/mock.test.ts",
@@ -4947,6 +4987,11 @@
       "file": "packages/server/server/tests/repack.test.ts",
       "hunks": 1,
       "changedLines": 101
+    },
+    {
+      "file": "packages/server/server/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/server/server/tests/watcher.test.ts",
@@ -4995,13 +5040,23 @@
     },
     {
       "file": "packages/server/utils/tests/fixtures/api/tsconfig.json",
+      "hunks": 2,
+      "changedLines": 4
+    },
+    {
+      "file": "packages/server/utils/tests/fixtures/ts-declaration-esm/tsconfig.json",
       "hunks": 1,
-      "changedLines": 3
+      "changedLines": 1
     },
     {
       "file": "packages/server/utils/tests/fixtures/ts-declaration/api/declaration.ts",
       "hunks": 1,
       "changedLines": 1
+    },
+    {
+      "file": "packages/server/utils/tests/fixtures/ts-declaration/tsconfig.json",
+      "hunks": 2,
+      "changedLines": 5
     },
     {
       "file": "packages/server/utils/tests/fixtures/ts-example/nested/tsconfig.json",
@@ -5011,12 +5066,17 @@
     {
       "file": "packages/server/utils/tests/fixtures/ts-example/tsconfig.bundler.json",
       "hunks": 1,
-      "changedLines": 19
+      "changedLines": 18
+    },
+    {
+      "file": "packages/server/utils/tests/fixtures/ts-example/tsconfig.esm.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/server/utils/tests/fixtures/ts-example/tsconfig.json",
       "hunks": 2,
-      "changedLines": 5
+      "changedLines": 6
     },
     {
       "file": "packages/server/utils/tests/fixtures/ts-example/tsconfig.noemit.json",
@@ -5044,6 +5104,11 @@
       "changedLines": 3
     },
     {
+      "file": "packages/server/utils/tests/fixtures/tsx-example/tsconfig.esm.json",
+      "hunks": 1,
+      "changedLines": 1
+    },
+    {
       "file": "packages/server/utils/tests/helpers.ts",
       "hunks": 3,
       "changedLines": 30
@@ -5052,6 +5117,11 @@
       "file": "packages/server/utils/tests/ts.test.ts",
       "hunks": 29,
       "changedLines": 622
+    },
+    {
+      "file": "packages/server/utils/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/server/utils/tsconfig.json",
@@ -5661,7 +5731,7 @@
     {
       "file": "packages/solutions/app-tools/tests/fixtures/tsconfig/convention-array/tsconfig.json",
       "hunks": 1,
-      "changedLines": 10
+      "changedLines": 9
     },
     {
       "file": "packages/solutions/app-tools/tests/fixtures/tsconfig/convention-array/tsconfig.server.json",
@@ -5722,6 +5792,11 @@
       "file": "packages/solutions/app-tools/tests/serverBuild.test.ts",
       "hunks": 1,
       "changedLines": 155
+    },
+    {
+      "file": "packages/solutions/app-tools/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/solutions/app-tools/tests/types.test.ts",
@@ -5974,6 +6049,11 @@
       "changedLines": 104
     },
     {
+      "file": "packages/toolkit/create/tsconfig.json",
+      "hunks": 2,
+      "changedLines": 3
+    },
+    {
       "file": "packages/toolkit/i18n-utils/.npmignore",
       "hunks": 1,
       "changedLines": 1
@@ -5987,6 +6067,11 @@
       "file": "packages/toolkit/i18n-utils/package.json",
       "hunks": 5,
       "changedLines": 11
+    },
+    {
+      "file": "packages/toolkit/i18n-utils/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/toolkit/i18n-utils/tsconfig.json",
@@ -6424,6 +6509,11 @@
       "changedLines": 59
     },
     {
+      "file": "packages/toolkit/plugin/tests/tsconfig.json",
+      "hunks": 2,
+      "changedLines": 3
+    },
+    {
       "file": "packages/toolkit/plugin/tsconfig.json",
       "hunks": 2,
       "changedLines": 4
@@ -6537,6 +6627,11 @@
       "file": "packages/toolkit/runtime-utils/tests/server/nestedRoutes.test.ts",
       "hunks": 1,
       "changedLines": 37
+    },
+    {
+      "file": "packages/toolkit/runtime-utils/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts",
@@ -6706,7 +6801,12 @@
     {
       "file": "packages/toolkit/types/tests/tsconfig.json",
       "hunks": 1,
-      "changedLines": 10
+      "changedLines": 9
+    },
+    {
+      "file": "packages/toolkit/types/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/toolkit/utils/.npmignore",
@@ -8222,6 +8322,11 @@
       "file": "packages/toolkit/utils/tests/tryResolve.test.ts",
       "hunks": 1,
       "changedLines": 39
+    },
+    {
+      "file": "packages/toolkit/utils/tests/tsconfig.json",
+      "hunks": 1,
+      "changedLines": 1
     },
     {
       "file": "packages/toolkit/utils/tests/tsconfig.test.ts",

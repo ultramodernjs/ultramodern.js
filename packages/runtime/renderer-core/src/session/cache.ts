@@ -36,7 +36,9 @@ export function policyHeaders(headers: ResponseHeaders): Headers {
   return result;
 }
 
-const NO_STORE = { mode: 'no-store' as const, ages: [] };
+type CacheDirectives = { mode: CacheMode; ages: number[] };
+
+const NO_STORE: CacheDirectives = { mode: 'no-store', ages: [] };
 
 const CACHE_DIRECTIVE =
   /\s*([!#$%&'*+.^_`|~\w-]+)\s*(?:=\s*([!#$%&'*+.^_`|~\w-]+|"(?:[^"\\]|\\.)*"))?\s*(?:,|$)/uy;
@@ -54,7 +56,7 @@ export function parseCacheControl(
   while (index < value.length) {
     CACHE_DIRECTIVE.lastIndex = index;
     const match = CACHE_DIRECTIVE.exec(value);
-    if (!match || CACHE_DIRECTIVE.lastIndex === index) return undefined;
+    if (!match?.[1] || CACHE_DIRECTIVE.lastIndex === index) return undefined;
     directives.push({ name: match[1].toLowerCase(), value: match[2] });
     index = CACHE_DIRECTIVE.lastIndex;
   }
@@ -62,10 +64,7 @@ export function parseCacheControl(
 }
 
 /** Read Cache-Control. Malformed or repeated lifetimes never cache. */
-function cacheDirectives(value: string | null): {
-  mode: CacheMode;
-  ages: number[];
-} {
+function cacheDirectives(value: string | null): CacheDirectives {
   let mode: CacheMode = 'public';
   const ages: number[] = [];
   const ageNames = new Set<string>();
@@ -115,7 +114,7 @@ function isSingleHtmlContentType(headers: Headers): boolean {
   const type = headers.get('content-type');
   return (
     !type?.includes(',') &&
-    type?.split(';')[0].trim().toLowerCase() === 'text/html'
+    type?.split(';')[0]?.trim().toLowerCase() === 'text/html'
   );
 }
 

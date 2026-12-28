@@ -575,6 +575,11 @@ describe('renderer authority at the actual native MF publication boundary', () =
       error: 'require native manifest publication',
     },
     {
+      label: 'null runtime plugins',
+      config: { runtimePlugins: null },
+      error: 'native runtimePlugins must be an array',
+    },
+    {
       label: 'duplicate string guard',
       config: { runtimePlugins: [runtimePlugin] },
       error: 'duplicate registration ownership',

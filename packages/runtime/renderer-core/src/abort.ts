@@ -8,7 +8,7 @@ export function untilAborted<T>(
   signal: AbortSignal,
 ): Promise<T> {
   const settled = Promise.resolve(handled);
-  const discard = () =>
+  const discard = (): void =>
     void settled.then(
       value => {
         if (value instanceof Response)

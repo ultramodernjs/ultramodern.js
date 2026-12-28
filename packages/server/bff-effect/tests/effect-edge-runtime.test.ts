@@ -17,14 +17,18 @@ import {
 describe('effect edge runtime', () => {
   test('dispatches direct Web Request/Response handlers with prefix-stripped context', async () => {
     const response = await dispatchEffectBffRequest(
-      (request, context) =>
-        Response.json({
+      (request, context) => {
+        if (context === undefined || !('operationContext' in context)) {
+          throw new Error('Expected a web request context');
+        }
+        return Response.json({
           requestPath: new URL(request.url).pathname,
-          contextPath: context?.path,
-          routePath: context?.operationContext.routePath,
-          mountedPath: context?.operationContext.attributes?.mountedPath,
-          env: context?.env.RUNTIME,
-        }),
+          contextPath: context.path,
+          routePath: context.operationContext.routePath,
+          mountedPath: context.operationContext.attributes?.mountedPath,
+          env: context.env.RUNTIME,
+        });
+      },
       new Request('http://localhost/api/ping'),
       {
         prefix: '/api',
@@ -220,11 +224,13 @@ describe('effect edge runtime', () => {
     await expect(
       createEffectBffEdgeHandler({
         module: {
-          ...runtime,
-          createHandler: () => ({
-            handler: () => Response.json({ result: 'unvalidated' }),
-            dispose: async () => {},
-          }),
+          default: {
+            ...runtime,
+            createHandler: () => ({
+              handler: () => Response.json({ result: 'unvalidated' }),
+              dispose: async () => {},
+            }),
+          },
         },
         onWarning: message => warnings.push(message),
       }),

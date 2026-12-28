@@ -127,3 +127,24 @@ export default defineConfig(context => {
     }
   },
 );
+
+it('forwards a custom environment and reports the authored worker failure', async () => {
+  const appDirectory = fs.mkdtempSync(
+    path.join(__dirname, '..', '.metadata-error-'),
+  );
+  try {
+    fs.writeFileSync(
+      path.join(appDirectory, 'modern.config.ts'),
+      "throw new Error('authored failure in ' + process.env.NODE_ENV);",
+    );
+    await expect(
+      loadUltramodernConfigMetadata({
+        appDirectory,
+        env: 'staging',
+        command: 'build',
+      }),
+    ).rejects.toThrow('authored failure in staging');
+  } finally {
+    fs.rmSync(appDirectory, { recursive: true, force: true });
+  }
+});

@@ -207,17 +207,14 @@ export function createRendererModuleFederationIntegration(
                 return stats;
               },
             };
-            if (
-              config.runtimePlugins !== undefined &&
-              !Array.isArray(config.runtimePlugins)
-            )
+            const { runtimePlugins = [] } = config;
+            if (!Array.isArray(runtimePlugins))
               throw rendererFederationError(
                 'native runtimePlugins must be an array.',
               );
-            const runtimePlugins: unknown[] = config.runtimePlugins ?? [];
             if (
               runtimePlugins.some(
-                value =>
+                (value: unknown) =>
                   (Array.isArray(value) ? value[0] : value) === runtimePlugin,
               )
             )

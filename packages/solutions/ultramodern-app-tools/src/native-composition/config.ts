@@ -41,7 +41,12 @@ const selectedRenderer = Symbol.for('ultramodern.selected-renderer');
 function isConfigPromise(
   value: UltramodernAppUserConfig | Promise<UltramodernAppUserConfig>,
 ): value is Promise<UltramodernAppUserConfig> {
-  return 'then' in value && typeof value.then === 'function';
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'then' in value &&
+    typeof value.then === 'function'
+  );
 }
 
 function selectConfig(
@@ -74,7 +79,7 @@ export function createDefineConfig(factory: SelectedCompositionFactory) {
     if (typeof config !== 'function') return selectConfig(config, factory);
     return (context: ConfigParams) => {
       const result = config(context);
-      return result && isConfigPromise(result)
+      return isConfigPromise(result)
         ? Promise.resolve(result).then(value => selectConfig(value, factory))
         : selectConfig(result, factory);
     };

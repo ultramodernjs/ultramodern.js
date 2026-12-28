@@ -110,17 +110,17 @@ export function createWorkerFederationHandler<NativeRequest>(options: {
       request.headers
         .get('content-type')
         ?.split(';')[0]
-        .trim()
+        ?.trim()
         .toLowerCase() !== 'application/json'
     ) {
-      void request.body?.cancel().catch(() => undefined);
+      void request.body?.cancel().catch((): void => undefined);
       return new Response(
         'Worker federation endpoint coordinate conflicts with its publication.',
         { status: 400 },
       );
     }
     if (request.signal.aborted) {
-      void request.body?.cancel().catch(() => undefined);
+      void request.body?.cancel().catch((): void => undefined);
       throw workerAbortReason(request.signal);
     }
     const controller = new AbortController();
@@ -173,18 +173,18 @@ export function createWorkerFederationHandler<NativeRequest>(options: {
       });
       void preparing.then(
         value => {
-          if (signal.aborted) void releaseOnce(value).catch(() => undefined);
+          if (signal.aborted)
+            void releaseOnce(value).catch((): void => undefined);
         },
-        () => undefined,
+        (): void => undefined,
       );
       const nativeRequest = await workerAbortable(preparing, signal);
       admittedRequest = { value: nativeRequest };
       checkDeadline();
       executing = true;
-      const module = await workerAbortable(
-        pinnedLoaders[admitted.expose](),
-        signal,
-      );
+      const load = pinnedLoaders[admitted.expose];
+      if (!load) throw new Error('Missing published Worker federation loader.');
+      const module = await workerAbortable(load.call(pinnedLoaders), signal);
       checkDeadline();
       const snapshot = await workerAbortable(
         Promise.resolve(renderNativeSnapshot(module, nativeRequest, execution)),
@@ -229,13 +229,13 @@ export function createWorkerFederationHandler<NativeRequest>(options: {
       try {
         if (admittedRequest) {
           const releasing = releaseOnce(admittedRequest.value);
-          if (signal.aborted) void releasing.catch(() => undefined);
+          if (signal.aborted) void releasing.catch((): void => undefined);
           else {
             try {
               await workerAbortable(releasing, signal);
               checkDeadline();
             } catch (error) {
-              void response?.body?.cancel().catch(() => undefined);
+              void response?.body?.cancel().catch((): void => undefined);
               let releaseFailure = error;
               try {
                 checkDeadline();
@@ -266,7 +266,7 @@ export function createWorkerFederationHandler<NativeRequest>(options: {
       }
     }
     if (request.signal.aborted) {
-      void response?.body?.cancel().catch(() => undefined);
+      void response?.body?.cancel().catch((): void => undefined);
       throw workerAbortReason(request.signal);
     }
     return response;

@@ -64,19 +64,17 @@ describe('makeEffectHttpApiClient tracing', () => {
             ),
         });
         return yield* client.trace.ping();
-      }).pipe(
-        Effect.withSpan('bff-effect.trace.parent', { kind: 'server' }),
-        Effect.provide(
-          NodeSdk.layer(() => ({
-            resource: {
-              serviceName: 'bff-effect-trace-test',
-            },
-            spanProcessor,
-          })).pipe(Layer.orDie),
-        ),
-      );
+      }).pipe(Effect.withSpan('bff-effect.trace.parent', { kind: 'server' }));
+      const tracing = NodeSdk.layer(() => ({
+        resource: {
+          serviceName: 'bff-effect-trace-test',
+        },
+        spanProcessor,
+      })).pipe(Layer.orDie);
 
-      await expect(Effect.runPromise(program)).resolves.toEqual({ ok: true });
+      await expect(
+        Effect.runPromise(Effect.provide(program, tracing)),
+      ).resolves.toEqual({ ok: true });
 
       const clientSpan = finishedSpans.find(span => span.name === 'GET /ping');
       const parentSpan = finishedSpans.find(

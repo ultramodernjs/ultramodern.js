@@ -152,7 +152,9 @@ export async function readUltramodernConfigMetadata(
   try {
     const loaded = await loadUltramodernConfigFile({
       appDirectory,
-      configFile: options.configFile,
+      ...(options.configFile === undefined
+        ? {}
+        : { configFile: options.configFile }),
       env: options.env,
       command: options.analyzeServerRoutes ? 'metadata' : options.command,
     });
@@ -191,7 +193,8 @@ export async function readUltramodernConfigMetadata(
           });
           const context = appContext.pluginAPI!.getAppContext();
           const entrypoints = context.entrypoints ?? [];
-          if (!entrypoints.length)
+          const [firstEntry] = entrypoints;
+          if (!firstEntry)
             throw new Error(
               'UltraModern analyzed configuration has no application entries',
             );
@@ -218,7 +221,7 @@ export async function readUltramodernConfigMetadata(
             isMainEntry,
           }));
           const primary =
-            entries.find(entry => entry.isMainEntry) ?? entries[0];
+            entries.find(entry => entry.isMainEntry) ?? firstEntry;
           const renderer = loaded.config.renderer!;
           const routerBindings = await resolveEntrypointRouterBindings(
             renderer,
@@ -293,16 +296,14 @@ export function loadUltramodernConfigMetadata(
 ): Promise<UltramodernConfigMetadata> {
   const appDirectory = path.resolve(options.appDirectory);
   return new Promise((resolve, reject) => {
+    // A child can run with a different environment from the host application.
+    const workerOverrides: NodeJS.Dict<string> = { NODE_ENV: options.env };
+    if (options.analyzeServerRoutes)
+      workerOverrides['MODERN_ARGV'] = 'node modern metadata';
     const child = fork(workerFile(), [], {
       cwd: appDirectory,
       execArgv: [],
-      env: {
-        ...process.env,
-        NODE_ENV: options.env,
-        ...(options.analyzeServerRoutes
-          ? { MODERN_ARGV: 'node modern metadata' }
-          : {}),
-      },
+      env: { ...process.env, ...workerOverrides },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     let output = '';
@@ -317,17 +318,22 @@ export function loadUltramodernConfigMetadata(
     });
     child.once('error', reject);
     child.once('close', (code, signal) => {
-      if (message && 'result' in message) resolve(message.result);
-      else if (message) {
-        const error = new Error(message.error.message);
-        error.stack = message.error.stack;
-        reject(error);
-      } else
+      if (!message) {
         reject(
           new Error(
             `Loading ${appDirectory}/modern.config exited (${signal ?? code}) without a result.${output ? `\n${output}` : ''}`,
           ),
         );
+        return;
+      }
+      if ('result' in message) {
+        resolve(message.result);
+        return;
+      }
+      const error = new Error(message.error.message);
+      if (message.error.stack !== undefined) error.stack = message.error.stack;
+      else delete error.stack;
+      reject(error);
     });
     child.send({ ...options, appDirectory });
   });

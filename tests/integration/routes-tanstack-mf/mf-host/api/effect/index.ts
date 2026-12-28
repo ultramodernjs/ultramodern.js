@@ -2,10 +2,16 @@ import * as NodeSdk from '@effect/opentelemetry/NodeSdk';
 import { defineEffectBff } from '@modern-js/bff-effect/effect';
 import { createRequestContextHeaders } from '@modern-js/runtime-extensions/request-context';
 import * as Effect from 'effect/Effect';
-import { Headers, HttpTraceContext } from 'effect/http';
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientResponse,
+  HttpTraceContext,
+} from 'effect/http';
 import { HttpApiBuilder } from 'effect/http-api';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 import { hostEffectApi } from '../../shared/effect/api';
 
 type TraceSpanProcessor = Exclude<
@@ -22,18 +28,13 @@ type TraceSpanSnapshot = {
   parentSpanId?: string;
 };
 
-type TraceHeaders = Record<string, string | undefined>;
-type TraceHandlerArgs = {
-  headers: TraceHeaders;
-  request: {
-    headers: TraceHeaders;
-  };
-};
-type TraceQueryArgs = {
-  query: {
-    traceId?: string;
-  };
-};
+const decodeTraceChild = HttpClientResponse.schemaBodyJson(
+  Schema.Struct({
+    status: Schema.optional(Schema.Literal('ok')),
+    locale: Schema.optional(Schema.String),
+    traceparent: Schema.optional(Schema.String),
+  }),
+);
 
 const traceSpans: TraceSpanSnapshot[] = [];
 const remoteOrigin = process.env.MF_REMOTE_ORIGIN ?? 'http://localhost:3010';
@@ -69,12 +70,8 @@ const traceSpanProcessor: TraceSpanProcessor = {
   onEnd: (span: FinishedSpan) => {
     traceSpans.push(toSpanSnapshot(span));
   },
-  forceFlush: async () => {
-    await Promise.resolve();
-  },
-  shutdown: async () => {
-    await Promise.resolve();
-  },
+  forceFlush: () => Promise.resolve(),
+  shutdown: () => Promise.resolve(),
 };
 
 const greetingsLayer = HttpApiBuilder.group(
@@ -88,76 +85,70 @@ const greetingsLayer = HttpApiBuilder.group(
       }),
     );
 
-    const handledTraceRun = handledHello.handle(
-      'traceRun',
-      ({ request }: TraceHandlerArgs) => {
-        const locale = request.headers['accept-language'] ?? undefined;
-        const parentSpan = Option.match(
-          HttpTraceContext.w3c(Headers.fromInput(request.headers)),
-          {
-            onNone: () => undefined,
-            onSome: value => value,
-          },
-        );
+    const handledTraceRun = handledHello.handle('traceRun', ({ request }) => {
+      const locale = request.headers['accept-language'];
+      const parentSpan = Option.getOrUndefined(
+        HttpTraceContext.w3c(request.headers),
+      );
 
-        return Effect.gen(function* () {
-          const remoteResponse = yield* Effect.gen(function* () {
-            const currentSpan = yield* Effect.currentSpan.pipe(Effect.orDie);
-            const requestHeaders = createRequestContextHeaders({
-              locale,
-              traceparent: toTraceparentHeader(currentSpan),
-            });
+      return Effect.gen(function* () {
+        const remoteResponse = yield* Effect.gen(function* () {
+          const currentSpan = yield* Effect.currentSpan.pipe(Effect.orDie);
+          const requestHeaders = createRequestContextHeaders({
+            ...(locale !== undefined ? { locale } : {}),
+            traceparent: toTraceparentHeader(currentSpan),
+          });
 
-            return yield* Effect.tryPromise(() =>
-              fetch(`${remoteOrigin}/remote-api/effect/trace/child`, {
-                method: 'GET',
-                headers: requestHeaders,
-              }),
-            ).pipe(Effect.orDie);
-          }).pipe(
-            Effect.withSpan('mf.host.trace.remote.call', {
-              kind: 'client',
-            }),
+          return yield* HttpClient.get(
+            `${remoteOrigin}/remote-api/effect/trace/child`,
+            {
+              headers: requestHeaders,
+            },
+          ).pipe(
+            // Keep the explicit remote.call span as the remote server's parent.
+            Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+            Effect.orDie,
           );
-
-          if (!remoteResponse.ok) {
-            yield* Effect.die(
-              new Error(
-                `Remote trace call failed with status ${remoteResponse.status}`,
-              ),
-            );
-          }
-
-          const remoteBody = yield* Effect.tryPromise(
-            () =>
-              remoteResponse.json() as Promise<{
-                status?: 'ok';
-                locale?: string;
-                traceparent?: string;
-              }>,
-          ).pipe(Effect.orDie);
-          const remoteStatus = remoteBody.status ?? 'ok';
-          const remoteLocale = remoteBody.locale;
-
-          return {
-            status: 'ok' as const,
-            traceparent: remoteBody.traceparent,
-            remoteStatus,
-            ...(locale ? { locale } : {}),
-            ...(remoteLocale ? { remoteLocale } : {}),
-          };
         }).pipe(
-          Effect.withSpan('mf.host.trace.run', {
-            parent: parentSpan,
-            kind: 'server',
+          Effect.withSpan('mf.host.trace.remote.call', {
+            kind: 'client',
           }),
         );
-      },
-    );
+
+        if (remoteResponse.status < 200 || remoteResponse.status >= 300) {
+          return yield* Effect.die(
+            new Error(
+              `Remote trace call failed with status ${remoteResponse.status}`,
+            ),
+          );
+        }
+
+        const remoteBody = yield* decodeTraceChild(remoteResponse).pipe(
+          Effect.orDie,
+        );
+        const remoteStatus = remoteBody.status ?? 'ok';
+        const remoteLocale = remoteBody.locale;
+
+        return {
+          status: 'ok' as const,
+          ...(remoteBody.traceparent !== undefined
+            ? { traceparent: remoteBody.traceparent }
+            : {}),
+          remoteStatus,
+          ...(locale ? { locale } : {}),
+          ...(remoteLocale ? { remoteLocale } : {}),
+        };
+      }).pipe(
+        Effect.withSpan('mf.host.trace.run', {
+          ...(parentSpan !== undefined ? { parent: parentSpan } : {}),
+          kind: 'server',
+        }),
+      );
+    });
 
     const handledTraceSpans = handledTraceRun.handle(
       'traceSpans',
-      ({ query }: TraceQueryArgs) =>
+      ({ query }) =>
         Effect.succeed({
           spans: getTraceSpans(query.traceId),
         }),
@@ -175,7 +166,7 @@ const greetingsLayer = HttpApiBuilder.group(
 );
 
 const layer = HttpApiBuilder.layer(hostEffectApi).pipe(
-  Layer.provide(greetingsLayer),
+  Layer.provide(greetingsLayer.pipe(Layer.provide(FetchHttpClient.layer))),
   Layer.provide(
     NodeSdk.layer(() => ({
       spanProcessor: traceSpanProcessor,

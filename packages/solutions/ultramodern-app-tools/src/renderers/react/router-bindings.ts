@@ -19,10 +19,7 @@ const TANSTACK_OWNER = '@modern-js/plugin-tanstack';
 
 const DECLARED_REACT_ROUTER = Object.freeze<RouterPackageBinding>({
   framework: 'react-router',
-  name: 'react-router',
-  version: reactProfile.dependencies['react-router'],
-  coreName: 'react-router',
-  coreVersion: reactProfile.dependencies['react-router'],
+  ...reactProfile.router,
 });
 const DECLARED_TANSTACK_ROUTER = Object.freeze<RouterPackageBinding>({
   framework: 'tanstack',
@@ -166,9 +163,15 @@ export function resolveReactRouterBindings({
         );
       }
       const routesMetadata = {
-        __modernRoutesOwner: routesOwner,
-        __modernRoutesDir: routesDirectory,
-        nestedRoutesEntry: entrypoint.nestedRoutesEntry,
+        ...(typeof routesOwner === 'string' && {
+          __modernRoutesOwner: routesOwner,
+        }),
+        ...(typeof routesDirectory === 'string' && {
+          __modernRoutesDir: routesDirectory,
+        }),
+        ...(entrypoint.nestedRoutesEntry !== undefined && {
+          nestedRoutesEntry: entrypoint.nestedRoutesEntry,
+        }),
       };
       const owner = getEntrypointRoutesOwner(routesMetadata);
       const routesDir = getEntrypointRoutesDir(routesMetadata);

@@ -5,7 +5,9 @@ rstest.mock('../src/effect/edge-dispatcher', () => ({
   createEffectBffEdgeDispatcher: rstest.fn(options => options),
 }));
 
-afterEach(() => rstest.clearAllMocks());
+afterEach(() => {
+  rstest.clearAllMocks();
+});
 
 test('generated contracts win while caller policy and module identity are preserved', () => {
   const module = { api: {} };

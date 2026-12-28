@@ -8,7 +8,6 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { RendererIdentity } from '../../packages/runtime/renderer-core/src/identity';
@@ -17,16 +16,12 @@ import type {
   NativeDocumentCache,
   NativeServerManifest,
 } from '../../packages/runtime/renderer-core/src/server/types';
-import {
-  type Context,
-  createServerBase,
-  type Next,
-  type ServerPlugin,
-} from '../../packages/server/core/src';
+import { createServerBase } from '../../packages/server/core/src';
 import { createNodeServer } from '../../packages/server/core/src/adapters/node';
 import {
   applyPlugins,
   createProdServer,
+  type ProdServerOptions,
 } from '../../packages/server/prod-server/src';
 import { createDevServer } from '../../packages/server/server/src/createDevServer';
 import {
@@ -59,9 +54,10 @@ const identity: RendererIdentity = {
 };
 
 const roots: string[] = [];
-const originalNodeEnv = process.env.NODE_ENV;
+const originalNodeEnv = process.env['NODE_ENV'];
 afterEach(async () => {
-  process.env.NODE_ENV = originalNodeEnv;
+  if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
+  else process.env['NODE_ENV'] = originalNodeEnv;
   await Promise.all(
     roots.splice(0).map(root => rm(root, { recursive: true, force: true })),
   );
@@ -194,21 +190,21 @@ function serverOptions(
         headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' },
       }),
   });
-  const routes: NonNullable<Parameters<typeof createProdServer>[0]['routes']> =
-    [
-      {
-        urlPath: '/',
-        entryName: 'main',
-        entryPath: 'index.html',
-        bundle: 'bundles/main.mjs',
-        isSSR: true,
-      },
-      {
-        urlPath: '/public.txt',
-        entryPath: 'public/public.txt',
-        isSSR: false,
-      },
-    ];
+  type Route = NonNullable<ProdServerOptions['routes']>[number];
+  const routes: [Route, ...Route[]] = [
+    {
+      urlPath: '/',
+      entryName: 'main',
+      entryPath: 'index.html',
+      bundle: 'bundles/main.mjs',
+      isSSR: true,
+    },
+    {
+      urlPath: '/public.txt',
+      entryPath: 'public/public.txt',
+      isSSR: false,
+    },
+  ];
   return {
     pwd: dist,
     serverConfigPath: path.join(root, 'modern.server.mjs'),
@@ -229,7 +225,7 @@ function serverOptions(
       renderMiddlewares: [
         {
           name: 'native-null-body-proof',
-          async handler(context: Context, next: Next) {
+          async handler(context, next) {
             await next();
             if (context.req.path === '/null-body') {
               context.header(
@@ -244,10 +240,7 @@ function serverOptions(
         {
           name: 'configured-loader-context',
           path: '/context-preserved',
-          handler: (
-            context: { set: (key: string, value: unknown) => void },
-            next: () => Promise<void>,
-          ) => {
+          handler: (context, next) => {
             context.set(
               'loaderContext',
               new Map([['middleware-value', 'preserved']]),
@@ -258,27 +251,30 @@ function serverOptions(
         {
           name: 'configured-api',
           path: '/api/ping',
-          handler: () => Response.json({ api: true }),
+          handler: async () => Response.json({ api: true }),
         },
         {
           name: 'configured-response',
           path: '/custom',
-          handler: () => new Response('custom bytes', { status: 203 }),
+          handler: async () => new Response('custom bytes', { status: 203 }),
         },
       ],
     },
     plugins: [plugin],
-  };
+  } satisfies ProdServerOptions;
 }
 
 async function listen(server: Awaited<ReturnType<typeof createNodeServer>>) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const address = server.address();
+  if (!address || typeof address === 'string')
+    throw new Error('Expected a TCP listener');
+  return `http://127.0.0.1:${address.port}`;
 }
 
 async function close(server: Awaited<ReturnType<typeof createNodeServer>>) {
-  server.closeAllConnections();
+  if ('closeAllConnections' in server) server.closeAllConnections();
   await new Promise<void>((resolve, reject) =>
     server.close(error => (error ? reject(error) : resolve())),
   );
@@ -305,7 +301,7 @@ async function authoredServerFixture(renderer: 'solid' | 'octane') {
   for (const [name, directory] of [
     ['ultramodern-app-tools', '../../packages/solutions/ultramodern-app-tools'],
     ['renderer-core', '../../packages/runtime/renderer-core'],
-  ]) {
+  ] as const) {
     const slot = path.join(root, 'node_modules/@modern-js', name);
     await mkdir(path.dirname(slot), { recursive: true });
     await symlink(path.resolve(import.meta.dirname, directory), slot, 'dir');
@@ -320,7 +316,7 @@ async function authoredServerFixture(renderer: 'solid' | 'octane') {
     server: { ssr: true },
     output: { cleanDistPath: false },
   };
-  const manager = createPluginManager();
+  const manager = createPluginManager<CLIPluginAPI<AppTools>>();
   manager.addPlugins([
     appTools({ rendererExtensions: false, serverExtensions: false }),
     nativeRendererInfrastructurePlugin(renderer, undefined, {
@@ -330,7 +326,7 @@ async function authoredServerFixture(renderer: 'solid' | 'octane') {
           buildId: authoredIdentity.buildId,
           profileKey: 'a'.repeat(64),
           sourceRevision: 'authored-server-dispatch-proof',
-          routerBindings: { main: [] },
+          routerBindings: {},
         };
       },
     }),
@@ -351,7 +347,7 @@ async function authoredServerFixture(renderer: 'solid' | 'octane') {
   const api = initPluginAPI({ context, pluginManager: manager });
   context.pluginAPI = api;
   for (const plugin of plugins) {
-    await plugin.setup?.(api as CLIPluginAPI<AppTools>);
+    await plugin.setup?.(api);
   }
   const discovered = await getBundleEntry(
     api.getHooks(),
@@ -362,16 +358,19 @@ async function authoredServerFixture(renderer: 'solid' | 'octane') {
     .getHooks()
     .modifyEntrypoints.call({ entrypoints: discovered });
   expect(entrypoints).toHaveLength(1);
-  expect(entrypoints[0].customEntry).toBe(true);
-  expect(entrypoints[0].customServerEntry).toBe(sourceServerEntry);
+  const [entry] = entrypoints;
+  if (!entry) throw new Error('Missing authored entry');
+  expect(entry.customEntry).toBe(true);
+  expect(entry.customServerEntry).toBe(sourceServerEntry);
   api.updateAppContext({
     serverRoutes: [
       { entryName: 'main', entryPath: 'index.html', urlPath: '/', isSSR: true },
     ],
   });
   await api.getHooks().generateEntryCode.call({ entrypoints });
+  if (!entry.internalEntry) throw new Error('Missing generated entry path');
   const generatedServerEntry = path.join(
-    path.dirname(entrypoints[0].internalEntry!),
+    path.dirname(entry.internalEntry),
     'index.server.ts',
   );
   const generatedSource = await readFile(generatedServerEntry, 'utf-8');
@@ -409,7 +408,7 @@ it.each([
 ] as const)(
   'rejects RSC before importing an authored %s server entry through the real %s server',
   async (renderer, mode) => {
-    process.env.NODE_ENV = mode;
+    process.env['NODE_ENV'] = mode;
     const {
       root,
       dist,
@@ -437,7 +436,7 @@ it.each([
         for (const [header, method] of [
           ['x-rsc-tree', 'GET'],
           ['x-rsc-action', 'POST'],
-        ]) {
+        ] as const) {
           const response = await fetch(`${origin}/authored`, {
             method,
             headers: { [header]: '1' },
@@ -485,7 +484,7 @@ it.each([
 it.each(['production', 'development'] as const)(
   'preserves terminal Fetch outcomes through the real %s server',
   async mode => {
-    process.env.NODE_ENV = mode;
+    process.env['NODE_ENV'] = mode;
     const { root, dist } = await fixture();
     const options = serverOptions(root, dist);
     options.plugins.push({
@@ -509,7 +508,7 @@ it.each(['production', 'development'] as const)(
           expect(names[0]).toBe('native-node-rsc-guard');
         });
       },
-    } as ServerPlugin);
+    });
     const server =
       mode === 'production'
         ? await createProdServer(options)
@@ -674,7 +673,7 @@ it.each(['production', 'development'] as const)(
 );
 
 it('rejects final modifyConfig RSC before resource warmup', async () => {
-  process.env.NODE_ENV = 'production';
+  process.env['NODE_ENV'] = 'production';
   const { root, dist } = await fixture();
   const options = serverOptions(root, dist);
   const warmupMarker = path.join(root, 'warmup.txt');
@@ -693,7 +692,7 @@ writeFileSync(${JSON.stringify(warmupMarker)}, 'warmup ran');
         server: { ...config.server, rsc: true },
       }));
     },
-  } as ServerPlugin);
+  });
   const server = createServerBase(options);
   await applyPlugins(server, options);
   await expect(server.init()).rejects.toThrow(
@@ -704,7 +703,7 @@ writeFileSync(${JSON.stringify(warmupMarker)}, 'warmup ran');
 });
 
 it('preserves two entry identities and their adjacent render middleware', async () => {
-  process.env.NODE_ENV = 'production';
+  process.env['NODE_ENV'] = 'production';
   const { root, dist } = await fixture();
   const options = serverOptions(root, dist);
   const secondIdentity: RendererIdentity = {
@@ -797,7 +796,7 @@ it('preserves two entry identities and their adjacent render middleware', async 
 });
 
 it('reuses one native document cache at one origin across renderer, app and hydration builds', async () => {
-  process.env.NODE_ENV = 'production';
+  process.env['NODE_ENV'] = 'production';
   const values = new Map<string, CachedNativeDocument>();
   let cacheWrites = 0;
   let cacheHits = 0;
@@ -848,8 +847,9 @@ it('reuses one native document cache at one origin across renderer, app and hydr
           cache,
           cacheAllowed: true,
           resolveManifest: manifest => ({
-            ...(manifest.renderBundles!
-              .main as unknown as NativeServerManifest<NativeNodeBindings>),
+            ...(manifest.renderBundles![
+              'main'
+            ] as unknown as NativeServerManifest<NativeNodeBindings>),
             nativeRequestHandler: (_request, context) => {
               handlerCalls++;
               context.session.resolveResponse({
@@ -899,7 +899,7 @@ it('reuses one native document cache at one origin across renderer, app and hydr
 });
 
 it('checks immutable bundle identity before the selected handler and never reaches the React cache', async () => {
-  process.env.NODE_ENV = 'production';
+  process.env['NODE_ENV'] = 'production';
   const { root, dist } = await fixture({ ...identity, buildId: 'stale-build' });
   const options = serverOptions(root, dist);
   let handlerCalls = 0;
@@ -919,8 +919,9 @@ it('checks immutable bundle identity before the selected handler and never reach
       },
     },
     resolveManifest: manifest => {
-      const nativeManifest = manifest.renderBundles!
-        .main as unknown as NativeServerManifest<NativeNodeBindings>;
+      const nativeManifest = manifest.renderBundles![
+        'main'
+      ] as unknown as NativeServerManifest<NativeNodeBindings>;
       return {
         ...nativeManifest,
         nativeRequestHandler: async () => {
@@ -959,7 +960,7 @@ it.each([
 ] as const)(
   'refuses cache writes after configured middleware changes final wire %s',
   async policy => {
-    process.env.NODE_ENV = 'production';
+    process.env['NODE_ENV'] = 'production';
     const { root, dist } = await fixture();
     const options = serverOptions(root, dist);
     let cacheWrites = 0;
@@ -976,8 +977,9 @@ it.each([
           },
         },
         resolveManifest: manifest => ({
-          ...(manifest.renderBundles!
-            .main as unknown as NativeServerManifest<NativeNodeBindings>),
+          ...(manifest.renderBundles![
+            'main'
+          ] as unknown as NativeServerManifest<NativeNodeBindings>),
           nativeRequestHandler: (_request, context) => {
             handlerCalls++;
             context.session.resolveResponse({
@@ -1094,7 +1096,7 @@ it.each([
 it.each(['route-ids', 'disabled', 'entry-disabled', 'force-csr'] as const)(
   'uses native document selection for %s without redirecting data or action requests',
   async policy => {
-    process.env.NODE_ENV = 'production';
+    process.env['NODE_ENV'] = 'production';
     const { root, dist } = await fixture();
     const options = serverOptions(root, dist);
     options.plugins = [
@@ -1102,8 +1104,9 @@ it.each(['route-ids', 'disabled', 'entry-disabled', 'force-csr'] as const)(
         renderer: 'solid',
         entries: { main: identity },
         resolveManifest: manifest => ({
-          ...(manifest.renderBundles!
-            .main as unknown as NativeServerManifest<NativeNodeBindings>),
+          ...(manifest.renderBundles![
+            'main'
+          ] as unknown as NativeServerManifest<NativeNodeBindings>),
           nativeRequestHandler: request =>
             Response.json({ selected: 'ssr', method: request.method }),
           nativeCSRRequestHandler: () => Response.json({ selected: 'csr' }),
@@ -1195,7 +1198,7 @@ it.each(['route-ids', 'disabled', 'entry-disabled', 'force-csr'] as const)(
 );
 
 it('rejects RSC on unmatched paths while retaining the real host not-found response', async () => {
-  process.env.NODE_ENV = 'production';
+  process.env['NODE_ENV'] = 'production';
   const { root, dist } = await fixture();
   const options = serverOptions(root, dist);
   options.routes[0].urlPath = '/app';
@@ -1220,7 +1223,7 @@ it('rejects RSC on unmatched paths while retaining the real host not-found respo
 it.each(['unproven-build', 'cancel', 'stream-error'] as const)(
   'never caches a document with %s and never falls back after commit',
   async failure => {
-    process.env.NODE_ENV = 'production';
+    process.env['NODE_ENV'] = 'production';
     const { root, dist } = await fixture();
     const options = serverOptions(root, dist);
     let gets = 0;
@@ -1245,8 +1248,9 @@ it.each(['unproven-build', 'cancel', 'stream-error'] as const)(
           return new Response('wrong post-commit fallback', { status: 503 });
         },
         resolveManifest: manifest => {
-          const nativeManifest = manifest.renderBundles!
-            .main as unknown as NativeServerManifest<NativeNodeBindings>;
+          const nativeManifest = manifest.renderBundles![
+            'main'
+          ] as unknown as NativeServerManifest<NativeNodeBindings>;
           return {
             ...nativeManifest,
             async nativeRequestHandler(request, context) {
@@ -1307,7 +1311,7 @@ it.each(['unproven-build', 'cancel', 'stream-error'] as const)(
 );
 
 it('uses the configured metadata fallback header for native CSR', async () => {
-  process.env.NODE_ENV = 'production';
+  process.env['NODE_ENV'] = 'production';
   const { root, dist } = await fixture();
   const options = serverOptions(root, dist);
   options.plugins = [
@@ -1315,8 +1319,9 @@ it('uses the configured metadata fallback header for native CSR', async () => {
       renderer: 'solid',
       entries: { main: identity },
       resolveManifest: manifest => ({
-        ...(manifest.renderBundles!
-          .main as unknown as NativeServerManifest<NativeNodeBindings>),
+        ...(manifest.renderBundles![
+          'main'
+        ] as unknown as NativeServerManifest<NativeNodeBindings>),
         nativeRequestHandler: () => Response.json({ selected: 'ssr' }),
         nativeCSRRequestHandler: () => Response.json({ selected: 'csr' }),
       }),
