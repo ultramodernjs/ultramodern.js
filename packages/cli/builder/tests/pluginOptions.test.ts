@@ -153,6 +153,17 @@ describe('resolveSvgrOptions', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('applies the same defaults when the builder forwards unset output options', () => {
+    expect(
+      resolveSvgrOptions({
+        svgr: undefined,
+        disableSvgr: undefined,
+        svgDefaultExport: undefined,
+      }),
+    ).toEqual(resolveSvgrOptions({ svgr: undefined }));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('should still honor the deprecated output options and warn', () => {
     expect(
       resolveSvgrOptions({ svgr: undefined, svgDefaultExport: 'component' }),

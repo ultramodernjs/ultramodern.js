@@ -185,8 +185,8 @@ export const resolveSvgrOptions = ({
   svgDefaultExport,
 }: {
   svgr: BuilderToolsConfig['svgr'];
-  disableSvgr?: boolean;
-  svgDefaultExport?: SvgDefaultExport;
+  disableSvgr?: boolean | undefined;
+  svgDefaultExport?: SvgDefaultExport | undefined;
 }): PluginSvgrOptions | false => {
   if (disableSvgr !== undefined) {
     // `true` disables SVGR, `false` is the default: the two need different hints.

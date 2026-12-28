@@ -40,7 +40,6 @@ describe('public native selection through owning metadata and builder APIs', () 
       const token = `__ultramodern_public_selection_${renderer}`;
       const registry = globalThis as unknown as Record<string, unknown>;
       const previousArgv = process.env['MODERN_ARGV'];
-      const previousEnv = process.env['NODE_ENV'];
       const events = [
         'SIGINT',
         'SIGTERM',
@@ -107,7 +106,7 @@ describe('public native selection through owning metadata and builder APIs', () 
           'throw new Error("the owning JS config must win over TS");',
         );
         process.env['MODERN_ARGV'] = 'node ultramodern build';
-        process.env['NODE_ENV'] = 'test';
+        rstest.stubEnv('NODE_ENV', 'test');
         const loaded = await loadUltramodernConfigFile({
           appDirectory: root,
           env: 'test',
@@ -192,8 +191,7 @@ describe('public native selection through owning metadata and builder APIs', () 
         await dispose?.();
         if (previousArgv === undefined) delete process.env['MODERN_ARGV'];
         else process.env['MODERN_ARGV'] = previousArgv;
-        if (previousEnv === undefined) delete process.env['NODE_ENV'];
-        else process.env['NODE_ENV'] = previousEnv;
+        rstest.unstubAllEnvs();
         for (const { event, listeners } of previousListeners)
           for (const listener of process.listeners(event))
             if (!listeners.has(listener)) process.off(event, listener);

@@ -1140,12 +1140,14 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/builder/src/shared/pluginOptions.ts","owner":"bleedingdev","reason":"2026-12-28: Accept the unset SVG options forwarded by the builder while preserving false, defaults and explicit export choices.","dispositions":["inline-patch"]},
+    {"path":"packages/document/package.json","owner":"bleedingdev","reason":"2026-12-28: Declare the Rsbuild CSS module types used by the Rspress documentation workspace.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-bff/src/cli.ts","owner":"bleedingdev","reason":"2026-12-28: Expose all four registered BFF hooks with their production types so lifecycle tests exercise the real plugin.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/tests/buildContracts.test.ts","owner":"bleedingdev","reason":"2026-12-28: Validate build inputs with their real builder schemas and output contracts.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/tests/lazyBuiltinPlugins.test.ts","owner":"bleedingdev","reason":"2026-12-28: Check bundler requests, compiler completion and plugin options before comparing lazy and eager configurations.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/tests/loaders/fixtures/client-component-with-server-action.jsx","owner":"bleedingdev","reason":"2026-12-28: Exercise the real server-action re-export in a client component instead of referencing an absent module.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/tests/pluginOptions.test.ts","owner":"bleedingdev","reason":"2026-12-28: Exercise real plugin settings and errors rather than assuming optional builder hooks are present.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-bff/tests/bffBuildHooks.test.ts","owner":"bleedingdev","reason":"2026-12-28: Use actual registration hook argument types and preserve BFF middleware composition checks.","dispositions":["inline-patch"]},
-    {"path":"packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/App.jsx","owner":"bleedingdev","reason":"2026-12-28: Provide the real React root rendered by the analyzed build entry.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/types/cli/base.d.ts","owner":"bleedingdev","reason":"2026-12-28: Resolve the public Merge type from its ESM declaration even for strict Node16 CommonJS consumers.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/package.json","owner":"bleedingdev","reason":"2026-12-28: Declare the schema library used by the server action fixture directly in builder tests.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/tests/default.test.ts","owner":"bleedingdev","reason":"2026-12-28: Validate compiler errors, stats and resolved browser entries before inspecting the builder output.","dispositions":["inline-patch"]},
@@ -1159,7 +1161,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/cli/plugin-ssg/src/libs/make.ts","owner":"bleedingdev","reason":"2026-12-28: Check header values and distinguish a supplied nonempty output path from the generated default.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-ssg/src/libs/replace.ts","owner":"bleedingdev","reason":"2026-12-28: Match by normalized URL and entry name and keep original entry paths when no output override was supplied.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-ssg/tests/lib.test.ts","owner":"bleedingdev","reason":"2026-12-28: Cover normalized separators, distinct entries, absent and empty output paths and removal of render-only fields.","dispositions":["inline-patch"]},
-    {"path":"packages/document/src/global.d.ts","owner":"bleedingdev","reason":"2026-12-28: Use the workspace app-tools asset declarations rather than redeclaring CSS and SVG modules globally.","dispositions":["inline-patch"]},
+    {"path":"packages/document/src/global.d.ts","owner":"bleedingdev","reason":"2026-12-28: Use Rsbuild asset declarations directly instead of duplicating CSS and SVG modules globally.","dispositions":["inline-patch"]},
     {"path":"packages/server/bff-core/src/api.ts","owner":"bleedingdev","reason":"2026-12-28: Compose the operator stack once per API and return its completion promise with independent request contexts.","dispositions":["inline-patch"]},
     {"path":"packages/server/bff-core/src/types.ts","owner":"bleedingdev","reason":"2026-12-28: Expose the asynchronous runner result for synchronous and asynchronous handlers without nesting promises.","dispositions":["inline-patch"]},
     {"path":"packages/server/bff-core/tests/client/generateClient.test.ts","owner":"bleedingdev","reason":"2026-12-28: Check real on-disk client fixture metadata against the generator option types.","dispositions":["inline-patch"]},
@@ -1168,7 +1170,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/server/create-request/tests/browser.test.ts","owner":"bleedingdev","reason":"2026-12-28: Check browser request and response fixtures against the fetch contract, preserving invalid-input cases.","dispositions":["inline-patch"]},
     {"path":"packages/server/server/tests/fixtures/pure/src/App.tsx","owner":"bleedingdev","reason":"2026-12-28: Check the server React fixture CSS import against the same asset declarations as the app builder.","dispositions":["inline-patch"]},
     {"path":"packages/server/utils/tests/fixtures/api/_app.ts","owner":"bleedingdev","reason":"2026-12-28: Keep the middleware registration example callable without importing a hook that the compile utility does not export.","dispositions":["inline-patch"]},
-    {"path":"packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/entry.jsx","owner":"bleedingdev","reason":"2026-12-28: Check the build entry against a real sibling component and narrow the DOM root before mounting.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/entry.jsx","owner":"bleedingdev","reason":"2026-12-28: Mount the manual build entry directly without adding a convention-based auto-mount file.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/tests/builder/adapterBasic.test.ts","owner":"bleedingdev","reason":"2026-12-28: Test builder registration against the actual adapter argument and initialization contracts.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/utils/src/cli/port.ts","owner":"bleedingdev","reason":"2026-12-28: Reject exhausted and strict searches instead of returning an untested port and await release of the probe socket.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/utils/tests/getPort.test.ts","owner":"bleedingdev","reason":"2026-12-28: Reserve ephemeral ports instead of assuming a fixed neighbour is free and assert strict and bounded failures with guaranteed cleanup.","dispositions":["inline-patch"]},
@@ -4050,12 +4052,14 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/builder/src/shared/pluginOptions.ts` | bleedingdev | 2026-12-28: Accept the unset SVG options forwarded by the builder while preserving false, defaults and explicit export choices. | `inline-patch` |
+| `packages/document/package.json` | bleedingdev | 2026-12-28: Declare the Rsbuild CSS module types used by the Rspress documentation workspace. | `inline-patch` |
+| `packages/cli/plugin-bff/src/cli.ts` | bleedingdev | 2026-12-28: Expose all four registered BFF hooks with their production types so lifecycle tests exercise the real plugin. | `inline-patch` |
 | `packages/cli/builder/tests/buildContracts.test.ts` | bleedingdev | 2026-12-28: Validate build inputs with their real builder schemas and output contracts. | `inline-patch` |
 | `packages/cli/builder/tests/lazyBuiltinPlugins.test.ts` | bleedingdev | 2026-12-28: Check bundler requests, compiler completion and plugin options before comparing lazy and eager configurations. | `inline-patch` |
 | `packages/cli/builder/tests/loaders/fixtures/client-component-with-server-action.jsx` | bleedingdev | 2026-12-28: Exercise the real server-action re-export in a client component instead of referencing an absent module. | `inline-patch` |
 | `packages/cli/builder/tests/pluginOptions.test.ts` | bleedingdev | 2026-12-28: Exercise real plugin settings and errors rather than assuming optional builder hooks are present. | `inline-patch` |
 | `packages/cli/plugin-bff/tests/bffBuildHooks.test.ts` | bleedingdev | 2026-12-28: Use actual registration hook argument types and preserve BFF middleware composition checks. | `inline-patch` |
-| `packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/App.jsx` | bleedingdev | 2026-12-28: Provide the real React root rendered by the analyzed build entry. | `inline-patch` |
 | `packages/toolkit/types/cli/base.d.ts` | bleedingdev | 2026-12-28: Resolve the public Merge type from its ESM declaration even for strict Node16 CommonJS consumers. | `inline-patch` |
 | `packages/cli/builder/package.json` | bleedingdev | 2026-12-28: Declare the schema library used by the server action fixture directly in builder tests. | `inline-patch` |
 | `packages/cli/builder/tests/default.test.ts` | bleedingdev | 2026-12-28: Validate compiler errors, stats and resolved browser entries before inspecting the builder output. | `inline-patch` |
@@ -4069,7 +4073,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/cli/plugin-ssg/src/libs/make.ts` | bleedingdev | 2026-12-28: Check header values and distinguish a supplied nonempty output path from the generated default. | `inline-patch` |
 | `packages/cli/plugin-ssg/src/libs/replace.ts` | bleedingdev | 2026-12-28: Match by normalized URL and entry name and keep original entry paths when no output override was supplied. | `inline-patch` |
 | `packages/cli/plugin-ssg/tests/lib.test.ts` | bleedingdev | 2026-12-28: Cover normalized separators, distinct entries, absent and empty output paths and removal of render-only fields. | `inline-patch` |
-| `packages/document/src/global.d.ts` | bleedingdev | 2026-12-28: Use the workspace app-tools asset declarations rather than redeclaring CSS and SVG modules globally. | `inline-patch` |
+| `packages/document/src/global.d.ts` | bleedingdev | 2026-12-28: Use Rsbuild asset declarations directly instead of duplicating CSS and SVG modules globally. | `inline-patch` |
 | `packages/server/bff-core/src/api.ts` | bleedingdev | 2026-12-28: Compose the operator stack once per API and return its completion promise with independent request contexts. | `inline-patch` |
 | `packages/server/bff-core/src/types.ts` | bleedingdev | 2026-12-28: Expose the asynchronous runner result for synchronous and asynchronous handlers without nesting promises. | `inline-patch` |
 | `packages/server/bff-core/tests/client/generateClient.test.ts` | bleedingdev | 2026-12-28: Check real on-disk client fixture metadata against the generator option types. | `inline-patch` |
@@ -4078,7 +4082,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/server/create-request/tests/browser.test.ts` | bleedingdev | 2026-12-28: Check browser request and response fixtures against the fetch contract, preserving invalid-input cases. | `inline-patch` |
 | `packages/server/server/tests/fixtures/pure/src/App.tsx` | bleedingdev | 2026-12-28: Check the server React fixture CSS import against the same asset declarations as the app builder. | `inline-patch` |
 | `packages/server/utils/tests/fixtures/api/_app.ts` | bleedingdev | 2026-12-28: Keep the middleware registration example callable without importing a hook that the compile utility does not export. | `inline-patch` |
-| `packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/entry.jsx` | bleedingdev | 2026-12-28: Check the build entry against a real sibling component and narrow the DOM root before mounting. | `inline-patch` |
+| `packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/entry.jsx` | bleedingdev | 2026-12-28: Mount the manual build entry directly without adding a convention-based auto-mount file. | `inline-patch` |
 | `packages/solutions/app-tools/tests/builder/adapterBasic.test.ts` | bleedingdev | 2026-12-28: Test builder registration against the actual adapter argument and initialization contracts. | `inline-patch` |
 | `packages/toolkit/utils/src/cli/port.ts` | bleedingdev | 2026-12-28: Reject exhausted and strict searches instead of returning an untested port and await release of the probe socket. | `inline-patch` |
 | `packages/toolkit/utils/tests/getPort.test.ts` | bleedingdev | 2026-12-28: Reserve ephemeral ports instead of assuming a fixed neighbour is free and assert strict and bounded failures with guaranteed cleanup. | `inline-patch` |

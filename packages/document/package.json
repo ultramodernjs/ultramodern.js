@@ -34,6 +34,7 @@
     "mermaid": "^13.0.0"
   },
   "devDependencies": {
+    "@rsbuild/core": "2.3.10",
     "@rsbuild/plugin-sass": "2.1.1",
     "@rspress/core": "2.2.1",
     "@rspress/plugin-llms": "2.2.1",

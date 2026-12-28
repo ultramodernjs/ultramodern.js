@@ -17,6 +17,7 @@ import { applyPlugins, type ProdServerOptions } from '@modern-js/prod-server';
 import { createServerBase } from '@modern-js/server-core';
 import { loadServerPlugins } from '@modern-js/server-core/node';
 import { ultramodernAppTools } from '@modern-js/ultramodern-app-tools';
+import { rstest } from '@rstest/core';
 import { build as buildApp } from '../../../app-tools/src/commands/build';
 import { generateHandler } from '../../../app-tools/src/plugins/deploy/utils/generator';
 import { initAppContext as initAppToolsContext } from '../../../app-tools/src/utils/initAppContext';
@@ -206,7 +207,6 @@ describe('server runtime composition', () => {
     );
     const cli = createCli<AppTools>();
     const previousArgv = process.argv;
-    const previousNodeEnv = process.env['NODE_ENV'];
     const previousModernArgv = process.env['MODERN_ARGV'];
     const token = `__um_serve_${path.basename(appDirectory)}`;
     const loads: { env: string; command: string }[] = [];
@@ -259,7 +259,7 @@ describe('server runtime composition', () => {
         configFile,
         `module.exports = context => { globalThis[${JSON.stringify(token)}].push(context); return {}; };`,
       );
-      process.env['NODE_ENV'] = 'production';
+      rstest.stubEnv('NODE_ENV', 'production');
       delete process.env['MODERN_ARGV'];
       process.argv = [process.execPath, 'modern', 'build'];
       const buildCli = createCli<AppTools>();
@@ -334,8 +334,7 @@ describe('server runtime composition', () => {
       } finally {
         cli.dispose();
         process.argv = previousArgv;
-        if (previousNodeEnv === undefined) delete process.env['NODE_ENV'];
-        else process.env['NODE_ENV'] = previousNodeEnv;
+        rstest.unstubAllEnvs();
         if (previousModernArgv === undefined) delete process.env['MODERN_ARGV'];
         else process.env['MODERN_ARGV'] = previousModernArgv;
         delete globals[token];

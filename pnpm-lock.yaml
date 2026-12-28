@@ -1602,6 +1602,9 @@ importers:
         specifier: ^13.0.0
         version: 13.0.0
     devDependencies:
+      '@rsbuild/core':
+        specifier: 2.3.10
+        version: 2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0)
       '@rsbuild/plugin-sass':
         specifier: 2.1.1
         version: 2.1.1(@rsbuild/core@2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0))

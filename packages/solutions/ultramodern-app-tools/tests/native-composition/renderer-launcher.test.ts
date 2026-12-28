@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { AppTools } from '@modern-js/app-tools';
 import { createAsyncHook } from '@modern-js/plugin';
 import { createCli } from '@modern-js/plugin/cli';
-import { createRsbuild, type RsbuildPlugin } from '@rsbuild/core';
+import { createRsbuild } from '@rsbuild/core';
 import { rstest } from '@rstest/core';
 import {
   createRunOptions,
@@ -105,7 +105,6 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
       const token = `__ultramodern_launcher_${renderer}`;
       const globalRegistry = globalThis as unknown as Record<string, unknown>;
       const originalArgv = process.argv;
-      const originalNodeEnv = process.env['NODE_ENV'];
       const originalModernArgv = process.env['MODERN_ARGV'];
       const commandClis: ReturnType<typeof createCli<AppTools>>[] = [];
       const callbackContexts: { env: string; command: string }[] = [];
@@ -169,7 +168,7 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
           '-c',
           configPath,
         ];
-        process.env['NODE_ENV'] = 'test';
+        rstest.stubEnv('NODE_ENV', 'test');
         delete process.env['MODERN_ARGV'];
         process.argv = [process.execPath, 'ultramodern', 'build'];
         const explicitFileOptions = await createRunOptions({
@@ -237,13 +236,15 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
         for (const names of pluginNames) {
           expect(names).not.toContain('@modern-js/runtime');
         }
-        expect(
-          rsbuildConfig.plugins?.map((plugin: RsbuildPlugin) => plugin?.name),
-        ).toEqual(
+        expect(rsbuildConfig.plugins).toEqual(
           expect.arrayContaining([
-            'builder-plugin-adapter-modern-basic',
-            'builder-plugin-support-modern-hooks',
-            'launcher-consumer-builder',
+            expect.objectContaining({
+              name: 'builder-plugin-adapter-modern-basic',
+            }),
+            expect.objectContaining({
+              name: 'builder-plugin-support-modern-hooks',
+            }),
+            expect.objectContaining({ name: 'launcher-consumer-builder' }),
           ]),
         );
 
@@ -265,8 +266,7 @@ export default () => { throw new Error('Help must never evaluate config'); };`,
       } finally {
         for (const cli of commandClis) cli.dispose();
         process.argv = originalArgv;
-        if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
-        else process.env['NODE_ENV'] = originalNodeEnv;
+        rstest.unstubAllEnvs();
         if (originalModernArgv === undefined) delete process.env['MODERN_ARGV'];
         else process.env['MODERN_ARGV'] = originalModernArgv;
         delete globalRegistry[token];

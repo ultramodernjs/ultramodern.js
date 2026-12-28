@@ -1,10 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import type {
-  AfterBffCompileFn,
-  BeforeBffCompileFn,
-  BffCompilation,
-} from '@modern-js/app-tools';
-import { createAsyncHook } from '@modern-js/plugin';
+import type { BffCompilation } from '@modern-js/app-tools';
 import * as actualEffectLoader from '@modern-js/plugin-bff-extensions/effect-source-loader' with {
   rstest: 'importActual',
 };
@@ -19,11 +14,6 @@ import { bffPlugin } from '../../plugin-bff/src/cli';
 import { createBffGenerator } from '../../plugin-bff/src/cli/generator';
 import { bffPlugin as extendedBffPlugin } from '../src';
 import { registerBffCompilation } from '../src/compile';
-
-const createCompileHooks = () => ({
-  onBeforeBffCompile: createAsyncHook<BeforeBffCompileFn>(),
-  onAfterBffCompile: createAsyncHook<AfterBffCompileFn>(),
-});
 
 type Compile = typeof actualServerUtils.compile;
 type BundleEffectEntry =
@@ -112,7 +102,7 @@ async function createRuntimeIdentityFixture(
     server: { tsconfigPath },
     source: { globalVars },
   };
-  const hooks = createCompileHooks();
+  const hooks = bffPlugin().registryHooks;
   const api = {
     getAppContext: () => ({ ...appContext }),
     getHooks: () => hooks,
@@ -501,7 +491,7 @@ describe('BFF compiler global variables', () => {
     };
 
     try {
-      const hooks = createCompileHooks();
+      const hooks = bffPlugin().registryHooks;
       const compilationApi = {
         ...api,
         getHooks: () => hooks,
@@ -605,7 +595,7 @@ describe('BFF compiler global variables', () => {
     };
 
     try {
-      const hooks = createCompileHooks();
+      const hooks = bffPlugin().registryHooks;
       const compilationApi = {
         ...api,
         getHooks: () => hooks,
@@ -732,7 +722,7 @@ async function createLifecycleApp(mode: LifecycleMode) {
     tools: {},
     bff: { runtimeFramework: mode.runtimeFramework },
   };
-  const hooks = createCompileHooks();
+  const hooks = bffPlugin().registryHooks;
   const afterBuild: (() => Promise<void>)[] = [];
   const api = new Proxy(
     {},

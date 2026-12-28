@@ -10,6 +10,7 @@ import {
   presetUltramodernWorkspace,
   ultramodernAppTools,
 } from '@modern-js/ultramodern-app-tools';
+import { rstest } from '@rstest/core';
 
 const fixture = () => {
   const root = fs.realpathSync(
@@ -513,10 +514,9 @@ export default createModuleFederationConfig({ exposes: ${exposes} });`,
 
   it('loads async native federation config with env and command while preserving authored worker settings', async () => {
     const workspace = fixture();
-    const previousEnvironment = process.env['NODE_ENV'];
     const previousArguments = process.env['MODERN_ARGV'];
     try {
-      process.env['NODE_ENV'] = 'production';
+      rstest.stubEnv('NODE_ENV', 'production');
       process.env['MODERN_ARGV'] = 'node modern build';
       fs.writeFileSync(
         path.join(workspace.root, 'verticals/catalog/mf-base.ts'),
@@ -589,8 +589,7 @@ export default async ({ env, command }) => {
         ],
       });
     } finally {
-      if (previousEnvironment === undefined) delete process.env['NODE_ENV'];
-      else process.env['NODE_ENV'] = previousEnvironment;
+      rstest.unstubAllEnvs();
       if (previousArguments === undefined) delete process.env['MODERN_ARGV'];
       else process.env['MODERN_ARGV'] = previousArguments;
       workspace.cleanup();
