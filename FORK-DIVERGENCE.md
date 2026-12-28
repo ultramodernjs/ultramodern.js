@@ -1141,7 +1141,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
   "schemaVersion": 1,
   "entries": [
     {"path":"packages/runtime/plugin-runtime/src/cli/code.ts","owner":"bleedingdev","reason":"2026-12-28: Generate CSR, SSR and RSC bootstrap entries with only the options present, preserving custom entries and async pre-entry ordering.","dispositions":["inline-patch"]},
-    {"path":"packages/runtime/plugin-runtime/src/core/plugin/index.ts","owner":"bleedingdev","reason":"2026-12-28: Accept plugins that register their own typed hook extensions without discarding the base runtime contract.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/src/core/plugin/index.ts","owner":"bleedingdev","reason":"2026-12-28: Register renderer plugins using only the shared hooks alongside router plugins with their own runtime extensions.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/router/runtime/memory.tsx","owner":"bleedingdev","reason":"2026-12-28: Validate the active memory history index and preserve explicit false, zero and empty state through server and client routing.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/router/runtime/plugin.node.tsx","owner":"bleedingdev","reason":"2026-12-28: Preserve explicit router settings, SSR memory state and the lifetime of the browser router across hydration retries.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/router/runtime/plugin.tsx","owner":"bleedingdev","reason":"2026-12-28: Preserve explicit router settings, SSR memory state and the lifetime of the browser router across hydration retries.","dispositions":["inline-patch"]},
@@ -3929,7 +3929,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
 | `packages/runtime/plugin-runtime/src/cli/code.ts` | bleedingdev | 2026-12-28: Generate CSR, SSR and RSC bootstrap entries with only the options present, preserving custom entries and async pre-entry ordering. | `inline-patch` |
-| `packages/runtime/plugin-runtime/src/core/plugin/index.ts` | bleedingdev | 2026-12-28: Accept plugins that register their own typed hook extensions without discarding the base runtime contract. | `inline-patch` |
+| `packages/runtime/plugin-runtime/src/core/plugin/index.ts` | bleedingdev | 2026-12-28: Register renderer plugins using only the shared hooks alongside router plugins with their own runtime extensions. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/router/runtime/memory.tsx` | bleedingdev | 2026-12-28: Validate the active memory history index and preserve explicit false, zero and empty state through server and client routing. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/router/runtime/plugin.node.tsx` | bleedingdev | 2026-12-28: Preserve explicit router settings, SSR memory state and the lifetime of the browser router across hydration retries. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/router/runtime/plugin.tsx` | bleedingdev | 2026-12-28: Preserve explicit router settings, SSR memory state and the lifetime of the browser router across hydration retries. | `inline-patch` |
