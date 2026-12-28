@@ -8,9 +8,69 @@ import template from '../../packages/toolkit/ultramodern-create/templates/tsconf
 export type Project = {
   name: string;
   directory: string;
-  config: object;
+  config: {
+    compilerOptions: object;
+    extends?: string;
+    references?: unknown;
+    files?: string[];
+    include?: string[];
+  };
+  authoredOptions?: unknown;
   roots?: string[];
 };
+
+// TS7 lists files but stops before typechecking if an inherited option has
+// been removed. Keep that failure, and independently check the same program
+// without the removed settings. In particular this measures pre-existing
+// errors on the *old* sources, without ever importing the PR's configuration.
+export function semanticOptions(
+  options: unknown,
+  diagnostics: { code: number; message: string }[],
+) {
+  const removed = diagnostics.filter(d => d.code === 5102 || d.code === 5108);
+  if (removed.length === 0) return;
+  const overrides: Record<string, unknown> = {};
+  const opts = typeof options === 'object' && options !== null ? options : {};
+  for (const { message } of removed) {
+    if (message.includes("'baseUrl'")) {
+      overrides['baseUrl'] = null;
+      if (
+        diagnostics.some(d => d.code === 5090) &&
+        'paths' in opts &&
+        typeof opts.paths === 'object' &&
+        opts.paths !== null &&
+        'baseUrl' in opts &&
+        (opts.baseUrl === '.' || opts.baseUrl === './')
+      ) {
+        const paths: Record<string, string[]> = {};
+        for (const [pattern, values] of Object.entries(opts.paths)) {
+          if (
+            !Array.isArray(values) ||
+            !values.every(v => typeof v === 'string')
+          )
+            throw new Error(`Invalid TS path mapping: ${pattern}`);
+          paths[pattern] = values.map(value =>
+            /^(?:\.{1,2}\/|\/)/u.test(value) ? value : `./${value}`,
+          );
+        }
+        overrides['paths'] = paths;
+      }
+    } else if (message.includes("'moduleResolution=node10'")) {
+      if (
+        'module' in opts &&
+        String(opts.module).toLowerCase() === 'commonjs'
+      ) {
+        overrides['module'] = 'Node16';
+        overrides['moduleResolution'] = 'Node16';
+      } else {
+        overrides['moduleResolution'] = 'Bundler';
+      }
+    } else if (message.includes("'target=ES5'")) {
+      overrides['target'] = 'ES2015';
+    }
+  }
+  return Object.keys(overrides).length > 0 ? overrides : undefined;
+}
 
 // The config and source inventories are independent. In particular a JS file
 // can be listed by a project without ever receiving a semantic diagnostic.
@@ -18,7 +78,7 @@ export function inventory(tracked: string[]) {
   const configs = tracked.filter(f => /(^|\/)tsconfig[^/]*\.json$/iu.test(f));
   const octane = tracked.filter(f => f.endsWith('.tsrx'));
   const sources = tracked.filter(f => /\.[cm]?[jt]sx?$/iu.test(f));
-  if (!configs.length || !sources.length || !octane.length)
+  if (configs.length === 0 || sources.length === 0 || octane.length === 0)
     throw new Error('Empty typecheck inventory');
   // Avoid sharing ambient declarations between unrelated packages/fixtures.
   const boundaries = new Set(
@@ -94,7 +154,7 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
   try {
     for (const file of files.configs) {
       const { config, error } = api.readConfigFile(resolve(file));
-      if (error || !config || typeof config !== 'object')
+      if (error !== undefined || config === null || typeof config !== 'object')
         throw new Error(`Cannot read ${file}: ${JSON.stringify(error)}`);
       // TypeScript does not inherit references through extends. Keep the
       // overlay next to the authored config so relative paths retain meaning.
@@ -103,9 +163,12 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
         ...('references' in config ? { references: config.references } : {}),
       };
       const directory = dirname(file);
+      const authoredOptions =
+        'compilerOptions' in config ? config.compilerOptions : undefined;
       projects.push({
         name: `project/${file}`,
         directory,
+        authoredOptions,
         config: {
           ...inherited,
           compilerOptions: {
@@ -117,6 +180,7 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
       strict.push({
         name: `strict/${file}`,
         directory,
+        authoredOptions,
         config: {
           ...inherited,
           compilerOptions: { ...strictOptions, plugins },

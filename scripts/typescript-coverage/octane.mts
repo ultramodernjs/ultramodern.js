@@ -14,6 +14,7 @@ import type { OctaneTypecheckResult } from '../../packages/runtime/renderer-octa
 import base from '../../packages/toolkit/ultramodern-create/templates/tsconfig.base.json' with {
   type: 'json',
 };
+import { withEffectProbe } from './compiler.mts';
 
 const renderer = 'packages/runtime/renderer-octane';
 const admission = 'tests/ultramodern-renderers/octane-admission';
@@ -23,16 +24,20 @@ export function assertProjection(
   probes: Map<string, number>,
 ) {
   for (const [file, line] of probes) {
-    if (
-      !result.files.includes(file) ||
-      !result.diagnostics.some(
+    const hit = (at: number, code: number) =>
+      result.diagnostics.some(
         d =>
           d.fileName === file &&
-          d.line === line &&
-          d.code === 2322 &&
+          d.line === at &&
+          d.code === code &&
           d.category === 'error' &&
           d.origin === 'typescript',
-      )
+      );
+    if (
+      !result.files.includes(file) ||
+      !hit(line, 2322) ||
+      !hit(line + 2, 377001) ||
+      hit(line + 3, 377001)
     )
       throw new Error(`Missing Octane typecheck proof: ${file}:${line}`);
   }
@@ -40,7 +45,7 @@ export function assertProjection(
 
 export async function checkOctane(files: string[]) {
   if (
-    !files.length ||
+    files.length === 0 ||
     files.some(
       file =>
         !file.endsWith('.tsrx') ||
@@ -86,16 +91,32 @@ export async function checkOctane(files: string[]) {
       }),
     );
     const original = checkOctaneProject({ project });
-    const probes = new Map<string, number>();
-    for (const file of files) {
-      const target = resolve(temp, file);
-      if (!original.files.includes(target))
-        throw new Error(`Octane skipped ${file}`);
-      const source = await readFile(target, 'utf8');
-      probes.set(target, source.split(/\r\n?|\n/u).length + 1);
-      await appendFile(target, '\nexport const __auditProof: never = 1;\n');
-    }
-    assertProjection(checkOctaneProject({ project }), probes);
+    await withEffectProbe(async helper => {
+      const probes = new Map<string, number>();
+      for (const file of files) {
+        const target = resolve(temp, file);
+        if (!original.files.includes(target))
+          throw new Error(`Octane skipped ${file}`);
+        const source = await readFile(target, 'utf8');
+        probes.set(target, source.split(/\r\n?|\n/u).length + 1);
+        const specifier = relative(dirname(target), helper).replaceAll(
+          '\\',
+          '/',
+        );
+        await appendFile(
+          target,
+          [
+            '',
+            'export const __auditProof: never = 1;',
+            `import { auditLog as __log } from ${JSON.stringify(specifier)};`,
+            '__log("unhandled");',
+            'export const __kept = __log("returned");',
+            '',
+          ].join('\n'),
+        );
+      }
+      assertProjection(checkOctaneProject({ project }), probes);
+    });
     const stable = (text: string) =>
       text
         .replaceAll(`${temp}/`, '')
@@ -103,7 +124,10 @@ export async function checkOctane(files: string[]) {
         .replaceAll(`${relative('.', temp)}/`, '')
         .replace(/\.octane-typecheck-[\da-f-]+\.json/gu, 'tsconfig.json');
     return original.diagnostics.map(d => ({
-      file: d.fileName ? stable(relative('.', d.fileName)) : '<octane>',
+      file:
+        d.fileName === undefined
+          ? '<octane>'
+          : stable(relative('.', d.fileName)),
       line: d.line ?? 1,
       column: d.column ?? 1,
       code: typeof d.code === 'number' ? d.code : 0,

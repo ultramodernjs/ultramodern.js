@@ -226,14 +226,15 @@ function serverOptions(
       renderMiddlewares: [
         {
           name: 'native-null-body-proof',
-          async handler(context, next) {
-            await next();
-            if (context.req.path === '/null-body') {
-              context.header(
-                'x-native-null-body',
-                String(context.res.body === null),
-              );
-            }
+          handler(context, next) {
+            return next().then(() => {
+              if (context.req.path === '/null-body') {
+                context.header(
+                  'x-native-null-body',
+                  String(context.res.body === null),
+                );
+              }
+            });
           },
         },
       ],

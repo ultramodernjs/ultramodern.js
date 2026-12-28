@@ -18,10 +18,17 @@ test('an existing TS2322 or a probe in another file cannot prove coverage', () =
     ['a/foo.tsrx', 2],
     ['b/foo.tsrx', 3],
   ]);
+  diagnostics.push({ ...diagnostics[0]!, code: 377001, line: 4 });
   assert.throws(
     () => assertProjection({ files, diagnostics }, probes),
     /b\/foo.tsrx:3/u,
   );
+  diagnostics.push({ ...diagnostics[1]!, line: 3 });
+  assert.throws(() => assertProjection({ files, diagnostics }, probes));
+  diagnostics.push({ ...diagnostics[1]!, code: 377001, line: 5 });
+  assertProjection({ files, diagnostics }, probes);
+  diagnostics.push({ ...diagnostics[1]!, code: 377001, line: 6 });
+  assert.throws(() => assertProjection({ files, diagnostics }, probes));
 });
 
 test('Octane checks the admission fixture without leaking probe errors', async () => {

@@ -60,14 +60,17 @@ describe('renderer configuration materialization', () => {
     expect(factory).toHaveBeenCalledWith('react', []);
   });
 
-  it('propagates callback rejection without constructing a composition', async () => {
+  it('propagates callback rejection without constructing a composition', () => {
     const factory = createFactory();
     const failure = new Error('authored config failed');
     const selected = createDefineConfig(factory)(() => Promise.reject(failure));
-    await expect(
+    return expect(
       resolveUltramodernConfig(selected, { env: 'test', command: 'inspect' }),
-    ).rejects.toBe(failure);
-    expect(factory).not.toHaveBeenCalled();
+    )
+      .rejects.toBe(failure)
+      .then(() => {
+        expect(factory).not.toHaveBeenCalled();
+      });
   });
 
   it.each([false, true])(

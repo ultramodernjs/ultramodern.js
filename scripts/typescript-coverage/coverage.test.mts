@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { fingerprint, lostCoverage, regressions } from './compare.mts';
-import { parseOutput, probe, proveSources, verifyProbe } from './compiler.mts';
-import { inventory, plan } from './projects.mts';
+import {
+  fingerprint,
+  lostCoverage,
+  nodeGuidance,
+  regressions,
+} from './compare.mts';
+import {
+  compile,
+  parseOutput,
+  probe,
+  proveSources,
+  verifyProbe,
+  withEffectProbe,
+} from './compiler.mts';
+import { inventory, plan, semanticOptions } from './projects.mts';
 
 const sample = {
   file: 'one.ts',
@@ -62,6 +74,66 @@ test('compiler failures never turn into empty success and global diagnostics sur
   assert.ok(files.has('source (test).ts'));
 });
 
+test('host recommendations never exempt Effect code, declarations or new environment keys', () => {
+  const env = {
+    ...sample,
+    file: 'packages/service.ts',
+    code: 377076,
+    column: 1,
+  };
+  const id = (line: string) => fingerprint('sweep/pkg', env, line);
+  assert.equal(id('process.env.KEY'), id("process.env['KEY']"));
+  assert.notEqual(id('process.env.KEY'), id("process.env['OTHER']"));
+  assert.equal(nodeGuidance(env), false);
+  assert.equal(nodeGuidance({ ...env, file: 'scripts/run.mts' }), true);
+  for (const code of [377001, 377029, 377030, 2322])
+    assert.equal(
+      nodeGuidance({ ...env, file: 'scripts/run.mts', code }),
+      false,
+    );
+  assert.equal(regressions(undefined, 'id', { ...sample, code: 377030 }), true);
+  assert.equal(regressions(new Map(), 'id', sample, true), true);
+  assert.equal(
+    regressions(new Map([['id', 1]]), 'id', { ...sample, code: 377030 }, true),
+    false,
+  );
+});
+
+test('removed TS options cannot hide source errors, or replace the original config failure', async () => {
+  const compiler = createRequire(import.meta.url)('../tsrs-dts/compiler.cjs');
+  const directory = mkdtempSync(resolve('.audit-test-'));
+  try {
+    writeFileSync(join(directory, 'one.ts'), 'const x: never = 1;');
+    writeFileSync(
+      join(directory, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: { baseUrl: './', types: [] },
+        files: ['one.ts'],
+      }),
+    );
+    const result = await compile(
+      {
+        directory,
+        name: 'project/obsolete',
+        config: { extends: './tsconfig.json', compilerOptions: {} },
+      },
+      compiler.executable,
+      directory,
+      0,
+    );
+    assert.notEqual(result.status, 0);
+    assert.ok(
+      result.diagnostics.some(d => d.code === 5102 && d.supplemental !== true),
+    );
+    assert.ok(
+      result.diagnostics.some(d => d.code === 2322 && d.supplemental === true),
+    );
+    assert.equal(semanticOptions({}, [sample]), undefined);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('coverage requires a specific error on the inserted line, not a file listing', () => {
   const proof = probe('one.ts', 'export {};', 7, './helper.ts');
   const type = {
@@ -104,12 +176,21 @@ test('the installed Effect compiler catches JS, declarations, TS and retains pro
     ]);
   const dir = mkdtempSync(join(tmpdir(), 'coverage-test-'));
   try {
-    const results = await proveSources(
-      files.sources,
-      tasks.sweeps[0]!,
-      compiler.executable,
-      dir,
-    );
+    const results = await withEffectProbe(async helper => {
+      const all = [];
+      for (const [index, task] of tasks.sweeps.entries()) {
+        all.push(
+          ...(await proveSources(
+            task,
+            compiler.executable,
+            dir,
+            index,
+            helper,
+          )),
+        );
+      }
+      return all;
+    });
     assert.deepEqual(
       results.map(x => [x.type, x.effect]),
       [

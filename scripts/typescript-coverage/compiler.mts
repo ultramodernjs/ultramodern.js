@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join, relative, resolve, sep } from 'node:path';
-import type { Project } from './projects.mts';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { type Project, semanticOptions } from './projects.mts';
 
 export type Finding = {
   file: string;
@@ -10,6 +11,7 @@ export type Finding = {
   code: number;
   severity: string;
   message: string;
+  supplemental?: boolean;
 };
 
 const root = process.cwd();
@@ -34,7 +36,7 @@ export function parseOutput(
       /^(?:(.+)\((\d+),(\d+)\): )?(error|warning|message|suggestion) TS(\d+): (.*)$/u.exec(
         line,
       );
-    if (match) {
+    if (match !== null) {
       const [, file, row, column, severity, code, message] = match;
       diagnostics.push({
         file: file ?? '<project>',
@@ -46,7 +48,7 @@ export function parseOutput(
       });
     } else if (/^\s/u.test(line)) {
       const previous = diagnostics.at(-1);
-      if (previous) previous.message += `\n${line}`;
+      if (previous !== undefined) previous.message += `\n${line}`;
     } else if (/\.[cm]?[jt]sx?$/iu.test(line)) {
       files.add(line);
     } else if (/\b(?:error|warning) TS\d+/u.test(line))
@@ -59,7 +61,7 @@ export function parseOutput(
       !diagnostics.some(
         d => d.severity === 'error' || d.severity === 'warning',
       )) ||
-    (!files.size && !diagnostics.length)
+    (files.size === 0 && diagnostics.length === 0)
   ) {
     throw new Error(
       `${name}: unexpected compiler exit ${status}: ${text.slice(0, 1000)}`,
@@ -75,6 +77,39 @@ export async function compile(
   executable: string,
   cache: string,
   index: number,
+) {
+  const result = await runCompiler(project, executable, cache, String(index));
+  if (project.roots !== undefined) return result;
+  const options = semanticOptions(project.authoredOptions, result.diagnostics);
+  if (options === undefined) return result;
+  const extra = await runCompiler(
+    {
+      ...project,
+      config: {
+        ...project.config,
+        compilerOptions: { ...project.config.compilerOptions, ...options },
+      },
+    },
+    executable,
+    cache,
+    `${index}-semantic`,
+  );
+  // Never let a supplementary pass change the actual status or mask a config
+  // error. Duplicates between the two runs are not additional occurrences.
+  const seen = new Set(result.diagnostics.map(d => JSON.stringify(d)));
+  for (const d of extra.diagnostics) {
+    if (!seen.has(JSON.stringify(d)))
+      result.diagnostics.push({ ...d, supplemental: true });
+  }
+  result.ms += extra.ms;
+  return result;
+}
+
+async function runCompiler(
+  project: Project,
+  executable: string,
+  cache: string,
+  index: string,
 ) {
   const { directory, config, name } = project;
   const overlay = resolve(
@@ -115,12 +150,10 @@ export async function compile(
     const stderr: Buffer[] = [];
     child.stdout.on('data', chunk => stdout.push(chunk));
     child.stderr.on('data', chunk => stderr.push(chunk));
-    const status = await new Promise<number | null>((resolve, reject) => {
-      child.once('error', reject);
-      child.once('close', resolve);
-    });
+    await once(child, 'close');
+    const status = child.exitCode;
     const errors = Buffer.concat(stderr).toString().trim();
-    if (errors) throw new Error(`${name}: ${errors.slice(0, 1500)}`);
+    if (errors.length > 0) throw new Error(`${name}: ${errors.slice(0, 1500)}`);
     const result = parseOutput(
       Buffer.concat(stdout).toString(),
       status,
@@ -128,7 +161,7 @@ export async function compile(
       name,
     );
     const skipped = project.roots?.filter(file => !result.files.has(file));
-    if (skipped?.length)
+    if (skipped !== undefined && skipped.length > 0)
       throw new Error(
         `${name} skipped ${skipped.length} roots: ${skipped.slice(0, 10).join(', ')}`,
       );
@@ -192,52 +225,78 @@ export function verifyProbe(
   return { type, effect };
 }
 
-// Separate copies preserve source-level directives. Never inject test errors
-// into developers' files or a build that might subsequently be published.
+export async function withEffectProbe<T>(run: (helper: string) => Promise<T>) {
+  const dir = mkdtempSync(resolve('packages/server/bff-effect/.coverage-'));
+  const helper = join(dir, 'helper.ts');
+  try {
+    writeFileSync(helper, 'export { log as auditLog } from "effect/Effect";\n');
+    return await run(helper);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Sibling copies retain the package boundary, source directives, relative
+// imports and JSX environment. Compile them with their own real sweep options
+// and ambient types, never a synthetic permissive project.
 export async function proveSources(
-  sources: string[],
   project: Project,
   executable: string,
   cache: string,
+  index: number,
+  helper: string,
 ) {
-  const dir = mkdtempSync(resolve('packages/server/bff-effect/.coverage-'));
-  const helper = join(dir, 'helper.ts');
-  const proofs = [];
+  if (project.roots === undefined || project.config.files === undefined)
+    throw new Error('Expected an all-source sweep');
+  const copies = new Map<
+    string,
+    { source: string; proof: ReturnType<typeof probe> }
+  >();
+  const roots = new Set(project.roots);
   try {
-    writeFileSync(helper, 'export { log as auditLog } from "effect/Effect";\n');
-    for (let start = 0; start < sources.length; start += 200) {
-      const batch = sources.slice(start, start + 200).map((source, index) => {
-        const id = start + index;
-        const file = local(join(dir, `${id}-${basename(source)}`));
-        const proof = probe(
-          source,
-          readFileSync(source, 'utf8'),
-          id,
-          './helper.ts',
-        );
-        writeFileSync(file, proof.contents);
-        return { source, file, proof };
-      });
-      const roots = batch.map(item => item.file);
-      const config = { ...project.config, files: roots };
-      const { diagnostics } = await compile(
-        { name: `proof/${start}`, directory: '.', config, roots },
-        executable,
-        cache,
-        -start - 1,
+    const files = project.config.files.map(source => {
+      if (!roots.has(source)) return source;
+      const id = copies.size;
+      const file = local(
+        join(
+          dirname(source),
+          `.proof-${process.pid}-${id}-${basename(source)}`,
+        ),
       );
-      const byFile = Map.groupBy(diagnostics, d => d.file);
-      for (const { source, file, proof } of batch) {
-        const result = verifyProbe(proof, byFile.get(file) ?? []);
-        proofs.push({
-          source,
-          type: result.type,
-          effect: proof.effectLine === null ? null : result.effect,
-        });
-      }
-    }
-    return proofs;
+      const specifier = relative(dirname(source), helper).split(sep).join('/');
+      const proof = probe(
+        source,
+        readFileSync(source, 'utf8'),
+        id,
+        specifier.startsWith('../') ? specifier : `./${specifier}`,
+      );
+      writeFileSync(file, proof.contents, { flag: 'wx' });
+      copies.set(file, { source, proof });
+      return file;
+    });
+    if (copies.size !== roots.size)
+      throw new Error(`Missing probes in ${project.name}`);
+    const { diagnostics } = await compile(
+      {
+        ...project,
+        name: `proof/${project.name}`,
+        config: { ...project.config, files },
+        roots: [...copies.keys()],
+      },
+      executable,
+      cache,
+      -index - 1,
+    );
+    const byFile = Map.groupBy(diagnostics, d => d.file);
+    return [...copies].map(([file, { source, proof }]) => {
+      const result = verifyProbe(proof, byFile.get(file) ?? []);
+      return {
+        source,
+        type: result.type,
+        effect: proof.effectLine === null ? null : result.effect,
+      };
+    });
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    for (const file of copies.keys()) rmSync(file, { force: true });
   }
 }
