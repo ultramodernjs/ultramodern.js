@@ -87,6 +87,7 @@ const propagationPendingStates = Object.freeze({
   tagAbsent: 'tag-absent',
 });
 
+/** @type {ReadonlySet<string>} */
 const resumableInitialStates = new Set([
   propagationPendingStates.versionAbsentTagClaimed,
   propagationPendingStates.tagAbsent,
@@ -111,13 +112,43 @@ const sidecarRecipesUrl = new URL(
   import.meta.url,
 );
 
+/**
+ * @typedef {ReturnType<typeof createRegistryProvenanceExpectation> & {invocation?:{repository:string,runId:string,runAttempt:string,exactAttempt?:boolean}}} ProvenanceExpectation
+ * @typedef {{name:string, version:string}} Identity
+ * @typedef {Identity & {integrity:string, shasum:string}} Entry
+ * @typedef {Entry & {packageJson:Identity & {bin?:string|Record<string,string>,dependencies?:Record<string,string>} & Record<string, unknown>, bytes:Buffer}} Sidecar
+ * @typedef {{node:string,npm:string,pnpm:string}} Tools
+ * @typedef {{tools:Tools,source?:object|undefined,profile?:string|undefined}} ReleaseManifest
+ * @typedef {{publishBefore:string,publishOrder:string[],packages:Entry[]}} StagingManifest
+ * @typedef {{manifest:ReleaseManifest,sidecars?:{manifest:StagingManifest,packages: Sidecar[]}|null}} Release
+ * @typedef {{mode?:string,qualification?:string,verifyRelease?:(dir:string)=>Release}} StageOptions
+ * @typedef {{tag:string,out:string,dryRun:boolean,checkStaging:boolean} & StageOptions} PublishOptions
+ * @typedef {PublishOptions & {mode:string,profile?:string|undefined,githubOutput?:string,checkRegistry:boolean}} CliOptions
+ * @typedef {{name?:string,'dist-tags'?:Record<string,unknown>,versions?:Record<string,{dist?:Record<string,unknown>}>,time?:Record<string,string>}} Packument
+ * @typedef {{source?:object|undefined}} SourceOptions
+ * @typedef {ReturnType<typeof createRegistryPropagationDeadline>} Deadline
+ * @typedef {{
+ * readRecipes?:()=>Identity[],
+ * readPackument?:(name:string)=>Promise<Packument|null|undefined>,
+ * readSidecars?:(dir:string,options:PublishOptions)=>{manifest:{publishBefore:string},release:{manifest:ReleaseManifest},sidecars:Sidecar[]},
+ * loadRuntime?:()=>{npmVersion:string,publish:(manifest:Sidecar['packageJson'],bytes:Buffer,options:Record<string,unknown>)=>Promise<unknown>},
+ * requestToken?:typeof requestTrustedPublishingToken,
+ * preflightTokens?:typeof preflightTrustedPublishingPackages,
+ * wait?:(ms:number)=>Promise<void>,propagationDeadline?:Deadline,
+ * verifyReuse?:(item:Sidecar,packument:Packument,options:SourceOptions)=>Promise<unknown>,
+ * verifyFreshTarball?:(item:Sidecar & {targetName:string},dist:Record<string,unknown>,options:{deadline:Deadline})=>Promise<unknown>,
+ * verifyFreshProvenance?:(item:Sidecar & {targetName:string},dist:Record<string,unknown>,expectation:ProvenanceExpectation)=>Promise<unknown>
+ * }} Dependencies
+ */
+
+/** @param {string[]} argv */
 function parseArgs(argv) {
   rejectInlineOptionSyntax(argv, {
     booleanOptions: cliBooleanOptions,
     valueOptions: cliValueOptions,
   });
 
-  const options = parseCliArgs(argv, {
+  const parsed = parseCliArgs(argv, {
     defaults: {
       mode: 'cohort',
       profile: undefined,
@@ -141,6 +172,29 @@ function parseArgs(argv) {
       'github-output': { key: 'githubOutput' },
     },
   });
+  const {
+    mode,
+    profile,
+    qualification,
+    out,
+    tag,
+    checkRegistry,
+    checkStaging,
+    dryRun,
+    githubOutput,
+  } = parsed;
+  /** @type {CliOptions} */
+  const options = {
+    mode,
+    profile,
+    qualification,
+    out,
+    tag,
+    checkRegistry,
+    checkStaging,
+    dryRun,
+    ...(githubOutput === undefined ? {} : { githubOutput }),
+  };
   // reconcile-sidecars' decision: publish-sidecars runs only on `publish`.
   if (options.githubOutput !== undefined && !options.dryRun)
     throw new Error('--github-output requires --dry-run');
@@ -188,12 +242,12 @@ function parseArgs(argv) {
         'bleedingdev-sidecars',
         'bundle',
       );
-    if (!options.qualification)
+    if (options.qualification === undefined || options.qualification === '')
       throw new Error('Independent sidecars require --qualification');
     options.out = resolveSidecarOutput(options.out);
     options.qualification = resolveSidecarOutput(options.qualification);
   } else {
-    if (options.qualification)
+    if (options.qualification !== undefined && options.qualification !== '')
       throw new Error('--qualification is independent-sidecar-only');
     options.out = resolveOwnedPreparationOutput(options.out);
   }
@@ -203,6 +257,8 @@ function parseArgs(argv) {
 /**
  * Read the staged sidecar lane from the release bundle and re-derive its
  * identity from the staged bytes rather than trusting sidecars.json alone.
+ * @param {string} releaseDir
+ * @param {StageOptions} [options]
  */
 function readStagedSidecars(
   releaseDir,
@@ -216,23 +272,24 @@ function readStagedSidecars(
     mode === 'sidecars'
       ? verifySidecarQualification(releaseDir, qualification)
       : verifyRelease(releaseDir);
-  if (!release.sidecars) {
+  if (release.sidecars == null) {
     throw new Error(
       `Missing accepted ${sidecarManifestFile} in ${releaseDir}; stage the release with --include-sidecars before publishing sidecars`,
     );
   }
+  /** @type {StagingManifest} */
   const manifest = assertSidecarStagingManifest(release.sidecars.manifest, {
     publishBefore:
       mode === 'sidecars'
         ? sidecarProfile(release.manifest.profile).publishBefore
         : sidecarAliasConsumerTargetName,
   });
-  const byName = new Map(
-    release.sidecars.packages.map(sidecar => [sidecar.name, sidecar]),
-  );
+  /** @type {Sidecar[]} */
+  const packages = release.sidecars.packages;
+  const byName = new Map(packages.map(sidecar => [sidecar.name, sidecar]));
   const sidecars = manifest.packages.map(entry => {
     const accepted = byName.get(entry.name);
-    if (!accepted) {
+    if (accepted === undefined) {
       throw new Error(
         `Accepted sidecar ${entry.name}@${entry.version} has no verified tarball`,
       );
@@ -260,6 +317,10 @@ function readStagedSidecars(
   return { manifest, release, sidecars };
 }
 
+/**
+ * @param {string} name
+ * @returns {Promise<Packument|null>}
+ */
 async function readSidecarPackument(name, fetchImpl = globalThis.fetch) {
   try {
     // An explicit fetchImpl bypasses the process-wide packument memo, so the
@@ -278,6 +339,10 @@ async function readSidecarPackument(name, fetchImpl = globalThis.fetch) {
 // npm trusted publishing publishes to an EXISTING package with a configured
 // trusted publisher; the OIDC exchange cannot create a package name, so a first
 // publish is a deliberate, authorized, interactive act.
+/**
+ * @param {Identity[]} sidecars
+ * @param {string} observation
+ */
 function sidecarBootstrapError(sidecars, observation) {
   return new Error(
     [
@@ -296,7 +361,9 @@ function sidecarBootstrapError(sidecars, observation) {
 }
 
 function readRecipeSidecars(recipesUrl = sidecarRecipesUrl) {
-  return JSON.parse(fs.readFileSync(recipesUrl, 'utf8')).map(recipe => ({
+  /** @type {{fork:Identity}[]} */
+  const recipes = JSON.parse(fs.readFileSync(recipesUrl, 'utf8'));
+  return recipes.map(recipe => ({
     name: recipe.fork.name,
     version: recipe.fork.version,
   }));
@@ -313,6 +380,8 @@ function readRecipeSidecars(recipesUrl = sidecarRecipesUrl) {
  * an authenticated maintainer (GET /-/package/<name>/trust answers 401), and
  * this workflow holds no stored token. A missing trusted publisher still fails
  * at the OIDC exchange in publish-sidecars.
+ * @param {Dependencies} [dependencies]
+ * @param {{mode?:string,profile?:string|undefined}} [options]
  */
 async function checkSidecarRegistry(
   dependencies = {},
@@ -327,6 +396,7 @@ async function checkSidecarRegistry(
   } else if (profile !== undefined) {
     throw new Error('--profile requires --mode sidecars --check-registry');
   }
+  /** @type {Identity[]} */
   const sidecars =
     mode === 'sidecars'
       ? readSidecarBundleInputs(profile)
@@ -348,6 +418,12 @@ async function checkSidecarRegistry(
   return { checked };
 }
 
+/**
+ * @param {Sidecar} sidecar
+ * @param {Buffer} bytes
+ * @param {{acceptedTools:Tools,tag:string,assertMayPublish?:()=>void}} options
+ * @param {Dependencies} [dependencies]
+ */
 async function publishSidecarBuffer(
   sidecar,
   bytes,
@@ -392,6 +468,9 @@ async function publishSidecarBuffer(
  * Every pending answer is proved, not assumed: before reporting a transient
  * state this re-runs `sidecarRegistryDecision`, so a terminal condition hiding
  * behind a missing tag (content drift, a backwards `latest`) still throws.
+ * @param {Sidecar} sidecar
+ * @param {Packument|null|undefined} packument
+ * @param {{tag:string}} options
  */
 async function classifySidecarPropagation(sidecar, packument, { tag }) {
   if (packument === null || packument === undefined) {
@@ -409,6 +488,8 @@ async function classifySidecarPropagation(sidecar, packument, { tag }) {
   // rejects it rather than this lane waiting on a registry that is not ours.
   if (
     packument.name !== sidecar.name ||
+    distTags === undefined ||
+    versions === undefined ||
     !isPlainObject(distTags) ||
     !isPlainObject(versions)
   ) {
@@ -453,6 +534,12 @@ async function classifySidecarPropagation(sidecar, packument, { tag }) {
 // Post-publish, the sidecar lane waits on the same bounded propagation schedule
 // as the cohort: npm has needed minutes, not seconds, before a freshly
 // published version is readable (run 36137116871).
+/**
+ * @param {Sidecar} sidecar
+ * @param {{tag:string}} options
+ * @param {Dependencies} [dependencies]
+ * @returns {Promise<Awaited<ReturnType<typeof sidecarRegistryDecision>>>}
+ */
 async function awaitPublishedSidecar(sidecar, options, dependencies = {}) {
   const readPackument = dependencies.readPackument ?? readSidecarPackument;
   const outcome = await pollRegistryPropagation(
@@ -493,17 +580,19 @@ const attestationLagMs = registryPropagationBudgetMs;
  * A non-grandfathered version published within one propagation window, or
  * undefined. Only such a version can still gain its provenance; an older one
  * that fails verification never will.
+ * @param {Sidecar} sidecar
+ * @param {Packument} packument
  */
 function propagatingSidecarVersion(sidecar, packument, now = Date.now()) {
   const grandfathered = new Set(
     (sidecarProvenancePolicy(sidecar.name).grandfatheredVersions ?? []).map(
-      entry => entry.version,
+      (/** @type {{version:string}} */ entry) => entry.version,
     ),
   );
   return Object.keys(packument.versions ?? {}).find(
     version =>
       !grandfathered.has(version) &&
-      now - Date.parse(packument.time?.[version]) < attestationLagMs,
+      now - Date.parse(packument.time?.[version] ?? '') < attestationLagMs,
   );
 }
 
@@ -514,6 +603,10 @@ function propagatingSidecarVersion(sidecar, packument, now = Date.now()) {
  * re-read on the shared schedule, as the cohort verifier does after
  * publishing; otherwise the first failure is terminal. `packument`, when
  * given, answers the first read.
+ * @param {Sidecar} sidecar
+ * @param {Packument|null|undefined} packument
+ * @param {SourceOptions} options
+ * @param {Dependencies} [dependencies]
  */
 async function awaitSidecarReuseProvenance(
   sidecar,
@@ -525,9 +618,9 @@ async function awaitSidecarReuseProvenance(
   const verify = dependencies.verifyReuse ?? assertSidecarReuseProvenance;
   let lastSeen;
   const outcome = await pollRegistryPropagation(
-    async attempt => {
+    async (/** @type {number} */ attempt) => {
       const current =
-        attempt === 1 && packument
+        attempt === 1 && packument != null
           ? packument
           : await readPackument(sidecar.name);
       if (current === null || current === undefined) {
@@ -542,7 +635,7 @@ async function awaitSidecarReuseProvenance(
         return { settled: true };
       } catch (error) {
         const propagating = propagatingSidecarVersion(sidecar, lastSeen);
-        if (!propagating) throw error;
+        if (propagating === undefined || propagating === '') throw error;
         return {
           detail: `${sidecar.name}@${propagating} provenance is still propagating: ${error instanceof Error ? error.message : String(error)}`,
           settled: false,
@@ -558,6 +651,11 @@ async function awaitSidecarReuseProvenance(
   }
 }
 
+/**
+ * @param {Sidecar} sidecar
+ * @param {SourceOptions} options
+ * @param {Dependencies} [dependencies]
+ */
 async function verifyFreshSidecar(sidecar, { source }, dependencies = {}) {
   const readPackument = dependencies.readPackument ?? readSidecarPackument;
   const exactProvenance =
@@ -571,8 +669,9 @@ async function verifyFreshSidecar(sidecar, { source }, dependencies = {}) {
   // wait by the number of sidecars in flight.
   const deadline =
     dependencies.propagationDeadline ?? createRegistryPropagationDeadline();
+  /** @type {ProvenanceExpectation} */
   const expectation = createRegistryProvenanceExpectation({ source });
-  if (!expectation.invocation)
+  if (expectation.invocation == null)
     throw new Error(
       'Fresh sidecar provenance requires its workflow run and attempt',
     );
@@ -583,16 +682,23 @@ async function verifyFreshSidecar(sidecar, { source }, dependencies = {}) {
       const pending = await classifySidecarPropagation(sidecar, packument, {
         tag: sidecarPublishTag,
       });
-      if (pending) return { settled: false, detail: pending.detail };
+      if (pending !== null) return { settled: false, detail: pending.detail };
       await sidecarRegistryDecision(sidecar, packument);
-      const dist = packument.versions[sidecar.version].dist;
+      const dist = packument?.versions?.[sidecar.version]?.dist;
+      if (dist === undefined || packument == null)
+        throw new Error(
+          `Missing registry distribution for ${sidecar.name}@${sidecar.version}`,
+        );
       await verifyTarball({ ...sidecar, targetName: sidecar.name }, dist, {
         deadline,
       });
+      const { attestations } = dist;
       if (
         !Object.hasOwn(dist, 'attestations') ||
-        (isPlainObject(dist.attestations) &&
-          !Object.hasOwn(dist.attestations, 'provenance'))
+        (typeof attestations === 'object' &&
+          attestations !== null &&
+          isPlainObject(attestations) &&
+          !Object.hasOwn(attestations, 'provenance'))
       ) {
         return {
           settled: false,
@@ -625,6 +731,10 @@ async function verifyFreshSidecar(sidecar, { source }, dependencies = {}) {
     );
 }
 
+/**
+ * @param {Sidecar} sidecar
+ * @param {Dependencies} [dependencies]
+ */
 async function awaitInitialSidecarPackument(sidecar, dependencies = {}) {
   const readPackument = dependencies.readPackument ?? readSidecarPackument;
   const wait = dependencies.wait ?? sleep;
@@ -638,6 +748,10 @@ async function awaitInitialSidecarPackument(sidecar, dependencies = {}) {
   return null;
 }
 
+/**
+ * @param {PublishOptions} options
+ * @param {Dependencies} [dependencies]
+ */
 async function publishSidecars(options, dependencies = {}) {
   const readSidecars = dependencies.readSidecars ?? readStagedSidecars;
   const { manifest, release, sidecars } = readSidecars(options.out, options);
@@ -665,6 +779,7 @@ async function publishSidecars(options, dependencies = {}) {
     propagationDeadline:
       dependencies.propagationDeadline ?? createRegistryPropagationDeadline(),
   };
+  /** @param {Sidecar} sidecar @param {Packument|null|undefined} packument */
   const verifyReuse = (sidecar, packument) =>
     awaitSidecarReuseProvenance(
       sidecar,
@@ -701,7 +816,7 @@ async function publishSidecars(options, dependencies = {}) {
     const pending = await classifySidecarPropagation(sidecar, packument, {
       tag: options.tag,
     });
-    if (pending && resumableInitialStates.has(pending.state)) {
+    if (pending !== null && resumableInitialStates.has(pending.state)) {
       await awaitPublishedSidecar(sidecar, options, dependencies);
       await verifyReuse(sidecar, undefined);
     } else {
@@ -733,13 +848,16 @@ async function publishSidecars(options, dependencies = {}) {
       dependencies,
     );
   }
+  /** @type {Promise<void>[]} */
   const propagating = [];
+  /** @type {{error:unknown}|undefined} */
   let propagationFailure;
   const assertNoPropagationFailure = () => {
-    if (propagationFailure) {
+    if (propagationFailure !== undefined) {
       throw propagationFailure.error;
     }
   };
+  /** @param {Sidecar} sidecar @param {(decision:Awaited<ReturnType<typeof sidecarRegistryDecision>>)=>string} settledMessage */
   const trackPropagation = (sidecar, settledMessage) => {
     const verification = awaitPublishedSidecar(
       sidecar,
@@ -776,7 +894,7 @@ async function publishSidecars(options, dependencies = {}) {
     // the tag already names this version, or the identical version is readable
     // and only its tag is missing. An absent package/version still takes the
     // ordinary publish/bootstrap path instead of sleeping on an assumption.
-    if (pending && resumableInitialStates.has(pending.state)) {
+    if (pending !== null && resumableInitialStates.has(pending.state)) {
       // Another publisher's version is reused only after it proves the same
       // provenance chronology as an indexed one, and nothing later publishes
       // before it has: a later sidecar may alias it.
@@ -852,13 +970,19 @@ async function publishSidecars(options, dependencies = {}) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  const result = await (options.checkRegistry
-    ? checkSidecarRegistry({}, options)
-    : publishSidecars(options));
+  if (options.checkRegistry) {
+    await checkSidecarRegistry({}, options);
+    return;
+  }
+  const result = await publishSidecars(options);
   if (options.githubOutput !== undefined)
     writeSidecarDecision(options.githubOutput, result);
 }
 
+/**
+ * @param {string} githubOutput
+ * @param {{published:string[],reused:string[]}} result
+ */
 function writeSidecarDecision(githubOutput, { published, reused }) {
   const decision = published.length > 0 ? 'publish' : 'reuse';
   fs.appendFileSync(githubOutput, `decision=${decision}\n`);

@@ -74,6 +74,30 @@ import { verifyRegistryCohort } from './registry-cohort.mjs';
 import { scaffoldFiles } from './resolution-parity.mjs';
 import { addVertical, createWorkspace } from './workspace.mjs';
 
+/**
+ * @typedef {import('./process.mjs').EnvOverrides} Env
+ * @typedef {{source: {repository: string, commit: string}, manifestSha256: string}} Provenance
+ * @typedef {Provenance & {
+ *   targetScope: string, release: {version: string}, tools?: {pnpm: string},
+ *   packages: readonly {targetName: string, integrity: string}[],
+ *   sidecars?: {packages: readonly {name: string, version: string, integrity: string}[]} | null
+ * }} Release
+ * @typedef {{apps: readonly {id:string,kind:string,config:{source:{siteUrl:{defaultLocalhostPort:number,envFallbackOrder:readonly string[]}}},deploy:{cloudflare:{publicUrlEnv:string}}}[]}} LocalDeployment
+ * @typedef {{name?: string, version?: string, integrity?: string}} RegistryTool
+ * @typedef {{mode: string, registryUrl: string}} Registry
+ * @typedef {Registry & {release: Release & Parameters<typeof verifyRegistryCohort>[0]['release'], outPath: string, options: {
+ *   createPackage?: string, selectedProfile: {id: string, verticalCount: number},
+ *   verticals: readonly string[], projectName: string, deployCloudflare: boolean
+ * }}} Profile
+ * @typedef {ReturnType<typeof captureOperationalBaseline>} Baseline
+ * @typedef {{applicationSourceRevision: string, baseline: Baseline, packageManagerEnv: Env,
+ *   proveOperationalTargetImpl?: typeof proveOperationalTarget}} OperationalInput
+ * @typedef {Awaited<ReturnType<typeof proveNodeOperationalIndependence>>} NodeProof
+ * @typedef {Awaited<ReturnType<typeof auditDependencyClosure>>} Audit
+ * @typedef {ReturnType<typeof createAcceptanceReceipt>} Receipt
+ */
+const browsersPathKey = 'PLAYWRIGHT_BROWSERS_PATH';
+const diagnosticsKey = 'ULTRAMODERN_ERP_DIAGNOSTICS_DIR';
 const requiredPnpmCommands = Object.freeze({
   // Resolve the dependency closure into a native lockfile without installing
   // node_modules. `@modern-js/ultramodern-create` intentionally does not
@@ -92,6 +116,9 @@ const requiredPnpmCommands = Object.freeze({
   cloudflareBuild: Object.freeze(['cloudflare:build']),
 });
 
+/**
+ * @param {Pick<Release, 'packages'|'sidecars'> & {source:{commit:string}}} release
+ */
 function createRuntimeArtifactBinding(release) {
   return projectRuntimeArtifactBinding(createReleaseArtifactBinding(release));
 }
@@ -115,6 +142,16 @@ const forbiddenDefaultOffRscDependencies = Object.freeze([
 ]);
 
 // This validates a diagnostic replay, never publication or receipt authority.
+/**
+ * @param {{
+ *   artifact: {id: number, expired: boolean, name: string, workflow_run: {
+ *     id: number, repository_id: number, head_repository_id: number, head_branch: string, head_sha: string}},
+ *   run: {id: number, run_attempt: number, path: string, event: string, head_branch: string,
+ *     head_sha: string, status: string, repository: {id: number, full_name: string}, head_repository: {full_name: string}},
+ *   repository: string, runId: string | number, attempt: string | number, artifactId: string | number,
+ *   release: Provenance, toolsCommit: string
+ * }} input
+ */
 function diagnosticProducer({
   artifact,
   run,
@@ -165,8 +202,12 @@ function diagnosticProducer({
   };
 }
 
+/**
+ * @param {string} projectDir
+ * @param {Env} env
+ */
 function installDiagnosticObserver(projectDir, env, runImpl = run) {
-  if (!process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR) return;
+  if ((process.env[diagnosticsKey] ?? '') === '') return;
   const filename = path.join(
     projectDir,
     'verticals/inventory/src/modern.runtime.ts',
@@ -178,6 +219,8 @@ function installDiagnosticObserver(projectDir, env, runImpl = run) {
     filename,
     parserOpts: { plugins: ['typescript'] },
   });
+  if (ast === null)
+    throw new Error('Diagnostic runtime config could not be parsed');
   let inserted = 0;
   traverse(ast, {
     CallExpression(call) {
@@ -233,7 +276,12 @@ function installDiagnosticObserver(projectDir, env, runImpl = run) {
   });
 }
 
+/**
+ * @param {string} projectDir
+ * @param {string} diagnosticDir
+ */
 function captureFailedCloudflareModules(projectDir, diagnosticDir) {
+  /** @param {string} source @param {string} destination */
   const copyModules = (source, destination) => {
     for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
       if (entry.name.startsWith('.')) continue;
@@ -246,9 +294,9 @@ function captureFailedCloudflareModules(projectDir, diagnosticDir) {
       }
     }
   };
-  for (const [kind, id] of [
-    ['apps', operationalIndependenceIds.shell],
-    ['verticals', operationalIndependenceIds.changed],
+  for (const { kind, id } of [
+    { kind: 'apps', id: operationalIndependenceIds.shell },
+    { kind: 'verticals', id: operationalIndependenceIds.changed },
   ]) {
     const source = path.join(projectDir, kind, id, '.output');
     // A failed command can leave untouched Node output behind.
@@ -398,6 +446,10 @@ export default erpDiagnosticObserver;
 `;
 }
 
+/**
+ * @param {string} projectDir
+ * @param {readonly {name: string}[]} closureIdentities
+ */
 function assertDefaultOffRscInstall(projectDir, closureIdentities) {
   const forbiddenDependencies = forbiddenDefaultOffRscDependencies.filter(
     packageName =>
@@ -416,10 +468,10 @@ function assertDefaultOffRscInstall(projectDir, closureIdentities) {
     .map(entry => path.join(appsRoot, entry.name, 'package.json'))
     .filter(file => fs.existsSync(file))
     .sort();
-  if (appManifestPaths.length === 0) {
+  const [appManifestPath] = appManifestPaths;
+  if (appManifestPath === undefined) {
     throw new Error('Default-off clean-room install has no generated app');
   }
-  const appManifestPath = appManifestPaths[0];
   const appManifest = JSON.parse(fs.readFileSync(appManifestPath, 'utf8'));
   const runtimeEntry =
     createRequire(appManifestPath).resolve('@modern-js/runtime');
@@ -431,7 +483,11 @@ function assertDefaultOffRscInstall(projectDir, closureIdentities) {
       'react-server-dom-rspack/client.browser',
     );
   } catch (error) {
-    if (error?.code === 'MODULE_NOT_FOUND') {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'MODULE_NOT_FOUND'
+    ) {
       return {
         appPackage: appManifest.name,
         forbiddenDependencyCount: 0,
@@ -445,6 +501,9 @@ function assertDefaultOffRscInstall(projectDir, closureIdentities) {
   );
 }
 
+/**
+ * @param {string} workDir
+ */
 function startOwnedWorkDirGuardian(workDir) {
   const guardian = spawn(
     process.execPath,
@@ -456,10 +515,6 @@ function startOwnedWorkDirGuardian(workDir) {
     { detached: true, stdio: 'ignore' },
   );
   guardian.unref();
-}
-
-function currentTime(now) {
-  return new now();
 }
 
 // Single acceptance runtime-context owner. Every value a clean-room
@@ -479,6 +534,9 @@ const acceptancePlaywrightInstallArgs = Object.freeze([
 ]);
 const acceptanceBrowserIsolations = Object.freeze(['inherited', 'isolated']);
 
+/**
+ * @param {string} workDir
+ */
 function acceptancePlaywrightBrowsersPath(workDir) {
   return path.join(
     acceptancePackageManagerRoot(workDir),
@@ -499,11 +557,12 @@ function acceptancePlaywrightBrowsersPath(workDir) {
 // the pre-redirection registry is derivable and inheriting it is exactly what
 // the caller asked for.
 const playwrightRegistryCacheHome = Object.freeze({
+  /** @param {{homedir: string}} input */
   darwin: ({ homedir }) => path.join(homedir, 'Library', 'Caches'),
-  win32: ({ environment, homedir }) =>
-    typeof environment.LOCALAPPDATA === 'string' &&
-    path.isAbsolute(environment.LOCALAPPDATA)
-      ? environment.LOCALAPPDATA
+  /** @param {{environment: Env, homedir: string}} input */
+  win32: ({ environment: { LOCALAPPDATA }, homedir }) =>
+    typeof LOCALAPPDATA === 'string' && path.isAbsolute(LOCALAPPDATA)
+      ? LOCALAPPDATA
       : path.join(homedir, 'AppData', 'Local'),
 });
 
@@ -512,6 +571,9 @@ const playwrightRegistryCacheHome = Object.freeze({
 // and must be absolute; otherwise the platform default is derived where the
 // XDG redirect cannot reach it, and fails closed everywhere it can — naming
 // both ways out rather than guessing a pre-redirection default.
+/**
+ * @param {string | undefined} browsersPath
+ */
 function inheritedPlaywrightBrowsersPath(
   browsersPath,
   {
@@ -523,7 +585,10 @@ function inheritedPlaywrightBrowsersPath(
   if (typeof browsersPath === 'string' && path.isAbsolute(browsersPath)) {
     return browsersPath;
   }
-  const cacheHome = playwrightRegistryCacheHome[platform];
+  const cacheHome =
+    platform === 'darwin' || platform === 'win32'
+      ? playwrightRegistryCacheHome[platform]
+      : undefined;
   if (browsersPath === undefined && cacheHome !== undefined) {
     const derived = path.join(
       cacheHome({ environment, homedir }),
@@ -548,8 +613,11 @@ function inheritedPlaywrightBrowsersPath(
 // default) returns packageManagerEnv unchanged, so hosted-runner behavior is
 // byte-identical. Only the two workspace build invocations honor the knob;
 // installs and registry traffic keep the reviewed concurrency profile.
+/**
+ * @param {Env} packageManagerEnv
+ */
 function createAcceptanceBuildEnv(packageManagerEnv, env = process.env) {
-  const raw = env.BLEEDINGDEV_ACCEPT_BUILD_CONCURRENCY;
+  const { BLEEDINGDEV_ACCEPT_BUILD_CONCURRENCY: raw } = env;
   if (raw === undefined || raw === '') {
     return packageManagerEnv;
   }
@@ -564,6 +632,10 @@ function createAcceptanceBuildEnv(packageManagerEnv, env = process.env) {
   };
 }
 
+/**
+ * @param {LocalDeployment} contract
+ * @param {Env} packageManagerEnv
+ */
 function createAcceptanceDeploymentEnv(contract, packageManagerEnv) {
   const env = { ...packageManagerEnv };
   const { targets } = createSmokeTargets(contract, {
@@ -573,19 +645,24 @@ function createAcceptanceDeploymentEnv(contract, packageManagerEnv) {
   // These are explicit addresses of the proof deployment. Production builds
   // must not depend on the development-only implicit localhost fallback.
   for (const target of targets) {
-    if (target.publicUrlEnv) {
+    if (typeof target.publicUrlEnv === 'string' && target.publicUrlEnv !== '') {
       env[target.publicUrlEnv] = target.baseUrl;
     }
-    if (target.portEnv) {
+    if (typeof target.portEnv === 'string' && target.portEnv !== '') {
       env[target.portEnv] = String(target.port);
     }
   }
   return env;
 }
 
+/**
+ * @param {LocalDeployment} contract
+ */
 async function reserveAcceptanceSmokePorts(contract) {
   const { targets } = createSmokeTargets(contract, { env: {}, mode: 'local' });
+  /** @type {net.Server[]} */
   const servers = [];
+  /** @type {Record<string, string>} */
   const portEnv = {};
   let released = false;
   const release = async () => {
@@ -595,14 +672,20 @@ async function reserveAcceptanceSmokePorts(contract) {
       servers.map(
         server =>
           new Promise((resolve, reject) => {
-            server.close(error => (error ? reject(error) : resolve()));
+            server.close(error =>
+              error !== undefined ? reject(error) : resolve(undefined),
+            );
           }),
       ),
     );
   };
   try {
     for (const target of targets) {
-      if (!target.portEnv || target.portEnv in portEnv) {
+      if (
+        typeof target.portEnv !== 'string' ||
+        target.portEnv === '' ||
+        target.portEnv in portEnv
+      ) {
         throw new Error(
           `${target.app.id} requires a unique local smoke port environment name`,
         );
@@ -610,10 +693,13 @@ async function reserveAcceptanceSmokePorts(contract) {
       const server = net.createServer();
       await new Promise((resolve, reject) => {
         server.once('error', reject);
-        server.listen(0, '127.0.0.1', resolve);
+        server.listen(0, '127.0.0.1', () => resolve(undefined));
       });
       servers.push(server);
-      portEnv[target.portEnv] = String(server.address().port);
+      const address = server.address();
+      if (address === null || typeof address === 'string')
+        throw new Error('Expected a TCP smoke port');
+      portEnv[target.portEnv] = String(address.port);
     }
     return { portEnv, release };
   } catch (error) {
@@ -622,6 +708,10 @@ async function reserveAcceptanceSmokePorts(contract) {
   }
 }
 
+/**
+ * @template T
+ * @param {() => T} action
+ */
 async function withDuration(action) {
   const startedAt = performance.now();
   const details = await action();
@@ -631,6 +721,9 @@ async function withDuration(action) {
   };
 }
 
+/**
+ * @param {RegistryTool | undefined} registryTool
+ */
 function normalizedRegistryTool(registryTool) {
   return {
     name: registryTool?.name ?? 'npm-registry',
@@ -639,6 +732,10 @@ function normalizedRegistryTool(registryTool) {
   };
 }
 
+/**
+ * @param {typeof run} runImpl
+ * @param {RegistryTool | undefined} registryTool
+ */
 function runtimeVersions(runImpl, registryTool) {
   return {
     node: process.version,
@@ -656,6 +753,10 @@ function runtimeVersions(runImpl, registryTool) {
   };
 }
 
+/**
+ * @param {typeof run} runImpl
+ * @param {string} expectedVersion
+ */
 function resolveExactPnpmExecutable(
   runImpl,
   expectedVersion,
@@ -696,7 +797,8 @@ function resolveExactPnpmExecutable(
   const names =
     process.platform === 'win32' ? ['pnpm.cmd', 'pnpm.exe', 'pnpm'] : ['pnpm'];
   const candidates = [];
-  const provisionedExecutable = environment.ULTRAMODERN_PNPM_EXECUTABLE;
+  const { ULTRAMODERN_PNPM_EXECUTABLE: provisionedExecutable, PATH } =
+    environment;
   if (provisionedExecutable !== undefined) {
     if (
       typeof provisionedExecutable !== 'string' ||
@@ -719,7 +821,7 @@ function resolveExactPnpmExecutable(
           // the child PATH built from the executable it returns. Falling back
           // to the ambient parent PATH here would let a candidate be
           // discovered from an environment the child never gets.
-          env: { PATH: environment.PATH },
+          env: { PATH },
           stdio: 'pipe',
         },
       );
@@ -731,7 +833,7 @@ function resolveExactPnpmExecutable(
       // Parent PATH discovery below covers that installation shape.
     }
   }
-  for (const directory of (environment.PATH ?? '').split(path.delimiter)) {
+  for (const directory of (PATH ?? '').split(path.delimiter)) {
     for (const name of names) {
       const candidate = path.resolve(directory, name);
       try {
@@ -787,6 +889,11 @@ function resolveExactPnpmExecutable(
 // and carried only by `env`, so the install path and the launch path cannot
 // disagree: both read PLAYWRIGHT_BROWSERS_PATH out of this one environment,
 // which always defines it.
+/**
+ * @param {{browsers?: string, environment?: NodeJS.ProcessEnv, expectedPnpmVersion: string, registryEnv?: Env,
+ * storeDir?: string | undefined, resolveExactPnpmExecutableImpl?: typeof resolveExactPnpmExecutable,
+ * runImpl?: typeof run, verificationCwd?: string, workDir: string}} input
+ */
 function createAcceptanceRuntimeContext({
   browsers = 'inherited',
   environment = process.env,
@@ -814,7 +921,7 @@ function createAcceptanceRuntimeContext({
   const playwrightBrowsersPath =
     browsers === 'isolated'
       ? acceptancePlaywrightBrowsersPath(workDir)
-      : inheritedPlaywrightBrowsersPath(environment.PLAYWRIGHT_BROWSERS_PATH, {
+      : inheritedPlaywrightBrowsersPath(environment[browsersPathKey], {
           environment,
         });
   const pnpmExecutable = resolveExactPnpmExecutableImpl(
@@ -823,6 +930,7 @@ function createAcceptanceRuntimeContext({
     environment,
     verificationCwd ?? workDir,
   );
+  /** @type {Env} */
   const env = createAcceptancePackageManagerEnv(
     workDir,
     registryEnv,
@@ -830,7 +938,7 @@ function createAcceptanceRuntimeContext({
     environment,
     { storeDir },
   );
-  env.PLAYWRIGHT_BROWSERS_PATH = playwrightBrowsersPath;
+  env[browsersPathKey] = playwrightBrowsersPath;
   // Only what a clean room actually consumes: the child environment and the
   // absolute pnpm the Tractor bootstrap invokes directly. Everything else the
   // owner decides is observable through `env`.
@@ -841,24 +949,32 @@ function createAcceptanceRuntimeContext({
 // environment, not from a subprocess env object, so the runtime context is
 // applied around the launch and the parent process value restored afterwards
 // — including when the launch throws.
+/**
+ * @template T
+ * @param {string | undefined} browsersPath
+ * @param {() => T} action
+ */
 async function withAcceptancePlaywrightBrowsersPath(browsersPath, action) {
-  const previousBrowsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  const previousBrowsersPath = process.env[browsersPathKey];
   try {
     if (browsersPath === undefined) {
-      delete process.env.PLAYWRIGHT_BROWSERS_PATH;
+      delete process.env[browsersPathKey];
     } else {
-      process.env.PLAYWRIGHT_BROWSERS_PATH = browsersPath;
+      process.env[browsersPathKey] = browsersPath;
     }
     return await action();
   } finally {
     if (previousBrowsersPath === undefined) {
-      delete process.env.PLAYWRIGHT_BROWSERS_PATH;
+      delete process.env[browsersPathKey];
     } else {
-      process.env.PLAYWRIGHT_BROWSERS_PATH = previousBrowsersPath;
+      process.env[browsersPathKey] = previousBrowsersPath;
     }
   }
 }
 
+/**
+ * @param {Registry} input
+ */
 function registryReceiptMetadata({ mode, registryUrl }) {
   return {
     url: registryUrl,
@@ -879,6 +995,11 @@ function registryReceiptMetadata({ mode, registryUrl }) {
 // integrity hash, any explicit cohort tarball is on the release registry
 // origin. Only source mode forbids external tarballs from that isolated
 // origin; the published registry legitimately serves external packages too.
+/**
+ * @param {string} projectDir
+ * @param {Release} release
+ * @param {string} registryUrl
+ */
 function assertCohortResolutionProvenance(
   projectDir,
   release,
@@ -892,8 +1013,8 @@ function assertCohortResolutionProvenance(
   const lockPath = path.join(projectDir, 'pnpm-lock.yaml');
   const lock = parseYamlFileImpl(lockPath);
   const lockPackages =
-    lock && typeof lock === 'object' ? lock.packages : undefined;
-  if (!lockPackages || typeof lockPackages !== 'object') {
+    lock !== null && typeof lock === 'object' ? lock.packages : undefined;
+  if (lockPackages === null || typeof lockPackages !== 'object') {
     throw new Error(
       `Cohort resolution proof requires a packages section in ${lockPath}`,
     );
@@ -926,22 +1047,24 @@ function assertCohortResolutionProvenance(
       const lockedVersion = bareKey.slice(separator + 1);
       const cohort = cohortByName.get(packageName);
       const sidecar = sidecarsByName.get(packageName);
-      if (!cohort && !sidecar) {
+      const manifest = cohort ?? sidecar;
+      if (manifest === undefined) {
         throw new Error(
           `Scoped release package ${packageKey} is outside the authenticated cohort and sidecars`,
         );
       }
-      const expectedVersion = cohort ? releaseVersion : sidecar.version;
+      const expectedVersion =
+        'targetName' in manifest ? releaseVersion : manifest.version;
       if (lockedVersion !== expectedVersion) {
         throw new Error(
-          `${cohort ? 'Cohort' : 'Sidecar'} package ${packageKey} locked version ${lockedVersion} is not the release revision ${expectedVersion}`,
+          `${cohort !== undefined ? 'Cohort' : 'Sidecar'} package ${packageKey} locked version ${lockedVersion} is not the release revision ${expectedVersion}`,
         );
       }
       const integrity = record?.resolution?.integrity;
       if (
         typeof integrity !== 'string' ||
         integrity.length === 0 ||
-        integrity !== (cohort ?? sidecar).integrity
+        integrity !== manifest.integrity
       ) {
         throw new Error(
           `Release package ${packageKey} resolution integrity differs from its authenticated manifest`,
@@ -955,7 +1078,7 @@ function assertCohortResolutionProvenance(
           );
         }
       }
-      if (cohort) cohortPackageCount += 1;
+      if (cohort !== undefined) cohortPackageCount += 1;
     } else if (
       mode === 'source' &&
       typeof tarball === 'string' &&
@@ -976,7 +1099,12 @@ function assertCohortResolutionProvenance(
   return { cohortPackageCount, registryOrigin };
 }
 
+/**
+ * @param {string} projectDir
+ * @param {Env} env
+ */
 function configureAcceptanceWorkspaceGit(projectDir, env, runImpl = run) {
+  /** @param {string[]} args */
   const git = args =>
     runImpl('git', args, { cwd: projectDir, env, stdio: 'pipe' });
   const workspaceRoot = fs.realpathSync(projectDir);
@@ -996,13 +1124,18 @@ function configureAcceptanceWorkspaceGit(projectDir, env, runImpl = run) {
   ]);
 }
 
+/**
+ * @param {string} projectDir
+ * @param {Env} env
+ */
 function snapshotAcceptanceWorkspaceSource(projectDir, env, runImpl = run) {
+  /** @param {string[]} args */
   const git = (args, stdio = 'pipe') =>
     runImpl('git', args, { cwd: projectDir, env, stdio });
 
   git(['add', '-A'], 'inherit');
   const pending = git(['status', '--porcelain=v1', '--untracked-files=all']);
-  if (pending) {
+  if (pending !== '') {
     git(
       [
         '-c',
@@ -1020,7 +1153,7 @@ function snapshotAcceptanceWorkspaceSource(projectDir, env, runImpl = run) {
   }
 
   const dirty = git(['status', '--porcelain=v1', '--untracked-files=all']);
-  if (dirty) {
+  if (dirty !== '') {
     throw new Error(
       `Generated acceptance application source is dirty after snapshot commit: ${dirty}`,
     );
@@ -1034,6 +1167,10 @@ function snapshotAcceptanceWorkspaceSource(projectDir, env, runImpl = run) {
   return revision;
 }
 
+/**
+ * @param {types.Node} property
+ * @param {string} name
+ */
 function isNamedObjectProperty(property, name) {
   return (
     types.isObjectProperty(property) &&
@@ -1043,6 +1180,10 @@ function isNamedObjectProperty(property, name) {
   );
 }
 
+/**
+ * @param {string} apiPath
+ * @param {string} title
+ */
 function setGeneratedInventoryApiTitle(apiPath, title) {
   const source = fs.readFileSync(apiPath, 'utf8');
   const ast = parseSync(source, {
@@ -1058,6 +1199,7 @@ function setGeneratedInventoryApiTitle(apiPath, title) {
     throw new Error('Inventory Effect API could not be parsed');
   }
 
+  /** @type {types.ObjectProperty[]} */
   const titleProperties = [];
   traverse(ast, {
     ObjectExpression(objectPath) {
@@ -1087,13 +1229,14 @@ function setGeneratedInventoryApiTitle(apiPath, title) {
       titleProperties.push(titleProperty);
     },
   });
-  if (titleProperties.length !== 1) {
+  const [titleProperty] = titleProperties;
+  if (titleProperty === undefined || titleProperties.length !== 1) {
     throw new Error(
       `Generated inventory API must have one starter item, found ${titleProperties.length}`,
     );
   }
 
-  titleProperties[0].value = types.stringLiteral(title);
+  titleProperty.value = types.stringLiteral(title);
   const transformed = transformFromAstSync(ast, source, {
     ast: false,
     babelrc: false,
@@ -1108,6 +1251,13 @@ function setGeneratedInventoryApiTitle(apiPath, title) {
   fs.writeFileSync(apiPath, `${transformed.code}\n`);
 }
 
+/**
+ * @param {string} projectDir
+ * @param {string} expectedRevision
+ * @param {Env} env
+ * @param {typeof run} runImpl
+ * @param {string} label
+ */
 function assertCleanApplicationGit(
   projectDir,
   expectedRevision,
@@ -1130,11 +1280,16 @@ function assertCleanApplicationGit(
     ['status', '--porcelain=v1', '--untracked-files=all'],
     { cwd: projectDir, env, stdio: 'pipe' },
   );
-  if (dirty) {
+  if (dirty !== '') {
     throw new Error(`${label} application workspace is dirty: ${dirty}`);
   }
 }
 
+/**
+ * @param {string} projectDir
+ * @param {string} applicationSourceRevision
+ * @param {Env} env
+ */
 function createOperationalIndependenceCommit(
   projectDir,
   applicationSourceRevision,
@@ -1247,6 +1402,9 @@ function createOperationalIndependenceCommit(
 
 // Node and Cloudflare builds both write each app's `.output`, so the Node C0
 // artifacts exist only until the Cloudflare build. Prove Node in that window.
+/**
+ * @param {OperationalInput & {ephemeralWorkDir?: string | undefined, outPath: string, projectDir: string, runImpl?: typeof run}} input
+ */
 async function proveNodeOperationalIndependence({
   applicationSourceRevision,
   baseline,
@@ -1259,7 +1417,7 @@ async function proveNodeOperationalIndependence({
 }) {
   const startedAt = performance.now();
   const evidencePath = operationalIndependenceEvidencePath(outPath);
-  if (ephemeralWorkDir) {
+  if (ephemeralWorkDir !== undefined) {
     const relativeEvidencePath = path.relative(
       path.resolve(ephemeralWorkDir),
       evidencePath,
@@ -1282,6 +1440,7 @@ async function proveNodeOperationalIndependence({
   );
   const proof = await proveOperationalTargetImpl({
     baseline,
+    run: undefined,
     changedRef: transition.changedRevision,
     expectedApiValue: transition.mutations.apiResponse.value,
     expectedUiValue: transition.mutations.uiLocalization.value,
@@ -1295,6 +1454,9 @@ async function proveNodeOperationalIndependence({
   };
 }
 
+/**
+ * @param {OperationalInput & {mode: string, node: NodeProof}} input
+ */
 async function completeOperationalIndependence({
   applicationSourceRevision,
   baseline,
@@ -1307,6 +1469,7 @@ async function completeOperationalIndependence({
   const { evidencePath, transition } = node;
   const cloudflare = await proveOperationalTargetImpl({
     baseline,
+    run: undefined,
     changedRef: transition.changedRevision,
     expectedApiValue: transition.mutations.apiResponse.value,
     expectedUiValue: transition.mutations.uiLocalization.value,
@@ -1334,6 +1497,10 @@ async function completeOperationalIndependence({
   };
 }
 
+/**
+ * @param {{status: string, passed: boolean, error: string | null}} receipt
+ * @param {unknown} error
+ */
 function receiptFailure(receipt, error) {
   receipt.status = 'failed';
   receipt.passed = false;
@@ -1343,11 +1510,15 @@ function receiptFailure(receipt, error) {
 // Both lanes prove the generated consumer workspace against their actual
 // registry closure. Fresh semver resolution may legitimately differ after
 // publication, so each closure must pass the same complete runtime checks.
+/**
+ * @param {Profile & {audit: Audit, browserSmokeImpl: typeof runBrowserSmoke, ownedWorkDir: string | undefined,
+ * packageManagerEnv: Env, projectDir: string, proveOperationalTargetImpl: typeof proveOperationalTarget,
+ * receipt: Receipt, runImpl: typeof run, runtimeArtifactBinding: ReturnType<typeof createRuntimeArtifactBinding>}} input
+ */
 async function acceptBuiltWorkspace({
   audit,
   mode,
   browserSmokeImpl,
-  now,
   options,
   outPath,
   ownedWorkDir,
@@ -1360,16 +1531,17 @@ async function acceptBuiltWorkspace({
   runImpl,
   runtimeArtifactBinding,
 }) {
-  let applicationSourceRevision;
+  /** @type {ReturnType<typeof readWorkspaceAcceptanceArtifacts>} */
   let artifacts;
+  /** @type {NodeProof} */
   let operationalNode;
+  /** @type {{node?: Baseline, cloudflare?: Baseline}} */
   const operationalBaselines = {};
   const runtimeReports = new Map();
   const runtimeIdentityDetails = new Map();
   await recordAcceptanceResult(receipt, 'install', () =>
     withDuration(() => {
       const beforeInstall = verifyStrictInstallInputs(projectDir, audit, {
-        now: currentTime(now),
         phase: 'before-frozen-install',
       });
       runImpl('pnpm', requiredPnpmCommands.install, {
@@ -1377,7 +1549,6 @@ async function acceptBuiltWorkspace({
         env: packageManagerEnv,
       });
       const afterInstall = verifyStrictInstallInputs(projectDir, audit, {
-        now: currentTime(now),
         phase: 'after-frozen-install',
       });
       return {
@@ -1399,37 +1570,41 @@ async function acceptBuiltWorkspace({
     }),
   );
 
-  await recordAcceptanceResult(receipt, 'pnpm-check', () =>
-    withDuration(() => {
-      installDiagnosticObserver(projectDir, packageManagerEnv, runImpl);
-      runImpl('pnpm', requiredPnpmCommands.check, {
-        cwd: projectDir,
-        env: packageManagerEnv,
-      });
-      // A real first install materializes pinned generated-workspace assets
-      // such as clone-backed agent skills. Snapshot only after lifecycle
-      // scripts and the full workspace check have completed so the exact
-      // committed source built below is clean and promotable.
-      applicationSourceRevision = snapshotAcceptanceWorkspaceSource(
-        projectDir,
-        packageManagerEnv,
-        runImpl,
-      );
-      return {
-        command: 'pnpm check',
-        applicationSourceRevision,
-        ...assertWorkspaceCheckContract(projectDir),
-      };
-    }),
+  const { applicationSourceRevision } = await recordAcceptanceResult(
+    receipt,
+    'pnpm-check',
+    () =>
+      withDuration(() => {
+        installDiagnosticObserver(projectDir, packageManagerEnv, runImpl);
+        runImpl('pnpm', requiredPnpmCommands.check, {
+          cwd: projectDir,
+          env: packageManagerEnv,
+        });
+        // A real first install materializes pinned generated-workspace assets
+        // such as clone-backed agent skills. Snapshot only after lifecycle
+        // scripts and the full workspace check have completed so the exact
+        // committed source built below is clean and promotable.
+        const applicationSourceRevision = snapshotAcceptanceWorkspaceSource(
+          projectDir,
+          packageManagerEnv,
+          runImpl,
+        );
+        return {
+          applicationSourceRevision,
+          ...assertWorkspaceCheckContract(projectDir),
+        };
+      }),
   );
 
   const smokeContract = readSmokeContract(projectDir).contract;
   const reservedSmokePorts = await reserveAcceptanceSmokePorts(smokeContract);
-  const deploymentEnv = createAcceptanceDeploymentEnv(smokeContract, {
-    ...packageManagerEnv,
-    ...reservedSmokePorts.portEnv,
-  });
+  /** @type {Env} */
+  let deploymentEnv;
   try {
+    deploymentEnv = createAcceptanceDeploymentEnv(smokeContract, {
+      ...packageManagerEnv,
+      ...reservedSmokePorts.portEnv,
+    });
     await recordAcceptanceResult(receipt, 'build', () =>
       withDuration(() => {
         runImpl('pnpm', requiredPnpmCommands.build, {
@@ -1449,6 +1624,8 @@ async function acceptBuiltWorkspace({
     await reservedSmokePorts.release();
   }
 
+  if (operationalBaselines.node === undefined)
+    throw new Error('Missing Node operational baseline');
   // Cloudflare builds reuse each app's .output directory. Execute and cache
   // the strict Node report while the final Node deployment roots still
   // exist; the receipt loop below consumes this exact report in its normal
@@ -1457,18 +1634,15 @@ async function acceptBuiltWorkspace({
     ...runtimeAcceptanceInvocation(mode, 'node'),
     packageManagerEnv: deploymentEnv,
   });
-  if (!nodeRuntimeReport || typeof nodeRuntimeReport !== 'object') {
+  if (nodeRuntimeReport === null || typeof nodeRuntimeReport !== 'object') {
     throw new Error('Node runtime acceptance did not produce a report');
   }
-  if (process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR) {
+  const diagnosticDir = process.env[diagnosticsKey];
+  if (diagnosticDir !== undefined && diagnosticDir !== '') {
     const log = path.join(nodeRuntimeReport.artifactDir, 'inventory-serve.log');
     captureDiagnosticLog(
       log,
-      path.join(
-        process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR,
-        'C0-node',
-        'inventory-serve.log',
-      ),
+      path.join(diagnosticDir, 'C0-node', 'inventory-serve.log'),
     );
   }
   runtimeReports.set('node', nodeRuntimeReport);
@@ -1519,8 +1693,8 @@ async function acceptBuiltWorkspace({
           env: createAcceptanceBuildEnv(deploymentEnv),
         });
       } catch (error) {
-        const diagnosticDir = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
-        if (diagnosticDir) {
+        const diagnosticDir = process.env[diagnosticsKey];
+        if (diagnosticDir !== undefined && diagnosticDir !== '') {
           try {
             captureFailedCloudflareModules(projectDir, diagnosticDir);
           } catch {
@@ -1544,7 +1718,7 @@ async function acceptBuiltWorkspace({
       const details = await recordAcceptanceResult(receipt, resultId, () =>
         withDuration(async () => {
           let report = runtimeReports.get(platform);
-          if (!report) {
+          if (report === undefined) {
             report = await browserSmokeImpl(projectDir, {
               ...runtimeAcceptanceInvocation(mode, platform),
               packageManagerEnv: deploymentEnv,
@@ -1557,7 +1731,6 @@ async function acceptBuiltWorkspace({
             dimension,
             mode,
             platform,
-            release,
             verticals: options.verticals,
           });
         }),
@@ -1574,10 +1747,13 @@ async function acceptBuiltWorkspace({
       runtimeIdentityDetails.get('workerd'),
     ),
   );
+  const { cloudflare } = operationalBaselines;
+  if (cloudflare === undefined)
+    throw new Error('Missing Cloudflare operational baseline');
   await recordAcceptanceResult(receipt, operationalIndependenceResultId, () =>
     completeOperationalIndependence({
       applicationSourceRevision,
-      baseline: operationalBaselines.cloudflare,
+      baseline: cloudflare,
       mode,
       node: operationalNode,
       packageManagerEnv: deploymentEnv,
@@ -1586,6 +1762,11 @@ async function acceptBuiltWorkspace({
   );
 }
 
+/**
+ * @param {Profile & {registryEnv?: Env, registryTool?: RegistryTool, runIdentity: string,
+ * runImpl?: typeof run, browserSmokeImpl?: typeof runBrowserSmoke, auditDependencyClosureImpl?: typeof auditDependencyClosure,
+ * proveOperationalTargetImpl?: typeof proveOperationalTarget, now?: DateConstructor, workDir?: string, storeDir?: string}} input
+ */
 async function runAcceptanceProfile({
   mode,
   release,
@@ -1631,11 +1812,8 @@ async function runAcceptanceProfile({
       runImpl,
       workDir,
     });
-    const packageManagerEnv = createAcceptanceWorkspaceEnv(runtimeEnv, {
-      mode,
-      release,
-      registryEnv,
-    });
+    const policy = { mode, release, registryEnv };
+    const packageManagerEnv = createAcceptanceWorkspaceEnv(runtimeEnv, policy);
     const receipt = createAcceptanceReceipt({
       release,
       mode,
@@ -1654,7 +1832,8 @@ async function runAcceptanceProfile({
     const runtimeArtifactBinding = createRuntimeArtifactBinding(release);
 
     let failure;
-    let audit;
+    /** @type {{audit?: Audit}} */
+    const supplyChain = {};
     try {
       await recordAcceptanceResult(receipt, 'registry-cohort-integrity', () =>
         withDuration(() =>
@@ -1738,13 +1917,15 @@ async function runAcceptanceProfile({
 
       await recordAcceptanceResult(receipt, 'dependency-closure-audit', () =>
         withDuration(async () => {
-          audit = await auditDependencyClosureImpl({
+          const audit = await auditDependencyClosureImpl({
+            parseYamlImpl: undefined,
             projectDir,
             release,
             registryUrl,
             runImpl,
           });
           bindSupplyChainEvidence(receipt, audit.digests);
+          supplyChain.audit = audit;
           return {
             candidateDiscovery: audit.candidateDiscovery,
             closureCount: audit.closureCount,
@@ -1758,11 +1939,12 @@ async function runAcceptanceProfile({
         }),
       );
 
+      if (supplyChain.audit === undefined)
+        throw new Error('Missing dependency closure audit');
       await acceptBuiltWorkspace({
-        audit,
+        audit: supplyChain.audit,
         mode,
         browserSmokeImpl,
-        now,
         options,
         outPath,
         ownedWorkDir: ownsWorkDir ? workDir : undefined,
@@ -1776,25 +1958,32 @@ async function runAcceptanceProfile({
         runtimeArtifactBinding,
       });
     } catch (error) {
-      failure = error;
+      failure =
+        error instanceof Error
+          ? error
+          : new Error(String(error), { cause: error });
     }
 
     finalizeAcceptanceReceipt(receipt, failure);
-    if (!failure) {
+    if (failure === undefined) {
       try {
-        assertAcceptanceReceipt(receipt, {
+        const expectations = {
           release,
           profileId: options.selectedProfile.id,
           runIdentity,
           expectedMode: mode,
-        });
+        };
+        assertAcceptanceReceipt(receipt, expectations);
       } catch (error) {
-        failure = error;
+        failure =
+          error instanceof Error
+            ? error
+            : new Error(String(error), { cause: error });
         receiptFailure(receipt, error);
       }
     }
     writeJsonFile(outPath, receipt, { atomic: false });
-    if (failure) {
+    if (failure !== undefined) {
       throw failure;
     }
     return receipt;

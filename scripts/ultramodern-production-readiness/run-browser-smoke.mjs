@@ -72,6 +72,28 @@ export { assertLocalPortsAvailable };
 const { writeJsonFile } = fsKit;
 const { writeStream } = processKit;
 
+/**
+ * @typedef {ReturnType<typeof pinnedJson>['pin']} EvidencePin
+ * @typedef {Record<string, {status: string}>} RuntimeEvidence
+ * @typedef {{id: string, kind: string, path: string, surfaceProfile?: string,
+ *   marker: {build: string, sourceRevision: string},
+ *   deliveryUnit: {unitId: string, packageName: string, version: string}}} SmokeApp
+ * @typedef {{apps: SmokeApp[]}} SmokeContract
+ * @typedef {{type: string, status: string, actual?: unknown, expected?: unknown,
+ *   apiResponse?: {body?: {items?: {marker?: {buildMarker: string, sourceRevision: string, version: string, unitId: string}}[]}}}} PriorAssertion
+ * @typedef {{appId: string, baseUrl: string, status: string, assertions: PriorAssertion[]}} PriorResult
+ * @typedef {{projectDir: string, artifactDir: string, out: string, mode?: string,
+ *   artifactMode?: string, platform?: string, shellRuntime?: string, generatedAt?: string,
+ *   contract?: object, contractPath?: string, continueFrom?: string, backendReport?: string,
+ *   processEnv?: NodeJS.ProcessEnv, fetchImpl?: typeof fetch, timeoutMs?: number, retryDelayMs?: number,
+ *   browserProvider?: Parameters<typeof launchBrowser>[0], startServerImpl?: typeof startServer,
+ *   startWorkerdProofImpl?: typeof startWorkerdProof, preflightLocalPortsImpl?: typeof assertLocalPortsAvailable,
+ *   validateBrowserTargetImpl?: typeof validateBrowserTarget}} SmokeOptions
+ * @typedef {{priorReport: EvidencePin, reusedStages: string[], completedStages: string[],
+ *   backendReport?: EvidencePin, compilerManifests?: EvidencePin[]}} ContinuationStages
+ */
+
+/** @param {RuntimeEvidence} evidence */
 export function assertStrictRuntimeEvidence(evidence) {
   const failedEvidence = Object.entries(evidence).filter(
     ([, dimension]) => dimension?.status !== 'pass',
@@ -88,6 +110,7 @@ export function assertStrictRuntimeEvidence(evidence) {
   }
 }
 
+/** @param {string} filename */
 function pinnedJson(filename) {
   const resolved = path.resolve(filename);
   const stat = fs.lstatSync(resolved);
@@ -112,6 +135,11 @@ function pinnedJson(filename) {
   };
 }
 
+/**
+ * @param {string} projectDir
+ * @param {NodeJS.ProcessEnv} [environment]
+ * @param {{mode?: string, release?: object}} [context]
+ */
 export function createAcceptedNodeProofEnvironment(
   projectDir,
   environment = process.env,
@@ -155,9 +183,10 @@ export function createAcceptedNodeProofEnvironment(
   );
   // Plain consumer browser continuation has no release harness context. It
   // may retain this reviewed exact compiler exception, never another release.
-  const compilerTrustExclusions = context.release
-    ? authenticatedCompilerTrustExclusions(context.release)
-    : reviewedCompilerTrustExclusions(nativeTrustExclusions);
+  const compilerTrustExclusions =
+    context.release != null
+      ? authenticatedCompilerTrustExclusions(context.release)
+      : reviewedCompilerTrustExclusions(nativeTrustExclusions);
   if (
     JSON.stringify(nativeTrustExclusions) !==
     JSON.stringify(compilerTrustExclusions)
@@ -166,6 +195,7 @@ export function createAcceptedNodeProofEnvironment(
       'Continuation requires native consumer trust policy without exclusions other than the authenticated exact compiler',
     );
   }
+  /** @type {{mode: string, release: object, registryEnv: NodeJS.ProcessEnv} | undefined} */
   let trustContext;
   if (
     !compilerTrustExclusions.every(selector =>
@@ -180,7 +210,7 @@ export function createAcceptedNodeProofEnvironment(
     selector => !compilerTrustExclusions.includes(selector),
   );
   if (candidateTrustExclusions.length > 0) {
-    if (context.mode !== 'source' || !context.release) {
+    if (context.mode !== 'source' || context.release == null) {
       throw new BrowserSmokeError(
         'Saved source candidate trust exclusions require an authenticated release. Use run-release-acceptance.mjs --continue-from source-node or source-workerd.',
       );
@@ -211,12 +241,16 @@ export function createAcceptedNodeProofEnvironment(
   );
 }
 
+/** @param {{options: SmokeOptions, contract: SmokeContract, contractPath: string,
+ * targets: {app: SmokeApp, baseUrl: string}[]}} input */
 export function readNodeBrowserContinuation({
   options,
   contract,
   contractPath,
   targets,
 }) {
+  if (options.continueFrom === undefined)
+    throw new BrowserSmokeError('Continuation requires a prior report');
   const { value: prior, pin } = pinnedJson(options.continueFrom);
   const reject = () => {
     throw new BrowserSmokeError(
@@ -237,20 +271,22 @@ export function readNodeBrowserContinuation({
     path.resolve(prior.projectDir ?? '') !== path.resolve(options.projectDir) ||
     prior.contractPath !== contractPath ||
     !Array.isArray(prior.skipped) ||
-    prior.skipped.length ||
+    prior.skipped.length !== 0 ||
     !Array.isArray(prior.results) ||
     prior.results.length !== targets.length ||
-    new Set(prior.results.map(result => result.appId)).size !==
-      targets.length ||
     Object.keys(prior.targetRuntimes ?? {}).length !== targets.length ||
     path.resolve(options.out) === pin.path ||
     path.resolve(prior.artifactDir ?? '') === path.resolve(options.artifactDir)
   )
     reject();
+  /** @type {PriorResult[]} */
+  const results = prior.results;
+  if (new Set(results.map(result => result.appId)).size !== targets.length)
+    reject();
   for (const target of targets) {
-    const result = prior.results.find(item => item.appId === target.app.id);
+    const result = results.find(item => item.appId === target.app.id);
     if (
-      !result ||
+      result == null ||
       result.status !== 'pass' ||
       result.baseUrl !== target.baseUrl ||
       prior.targetRuntimes?.[target.app.id] !== 'node' ||
@@ -263,7 +299,7 @@ export function readNodeBrowserContinuation({
           ),
       )
     )
-      reject();
+      return reject();
     const requiredTypes = [
       'ssr-route',
       'css-root-marker',
@@ -308,8 +344,8 @@ export function readNodeBrowserContinuation({
       );
       if (
         assertions.length !== 1 ||
-        assertions[0].actual !== target.app.marker.build ||
-        assertions[0].expected !== target.app.marker.build
+        assertions[0]?.actual !== target.app.marker.build ||
+        assertions[0]?.expected !== target.app.marker.build
       )
         reject();
     }
@@ -319,7 +355,7 @@ export function readNodeBrowserContinuation({
       );
       const marker = observed?.apiResponse?.body?.items?.[0]?.marker;
       if (
-        !marker ||
+        marker == null ||
         marker.buildMarker !== target.app.marker.build ||
         marker.sourceRevision !== target.app.marker.sourceRevision ||
         marker.version !== target.app.deliveryUnit.version ||
@@ -328,12 +364,13 @@ export function readNodeBrowserContinuation({
         reject();
     }
   }
+  /** @type {RuntimeEvidence} */
   const evidence = createRuntimeEvidence({
     artifactMode: 'source',
     contract,
     platform: 'node',
     projectDir: options.projectDir,
-    results: prior.results,
+    results,
   });
   for (const dimension of [
     'ssr',
@@ -344,15 +381,21 @@ export function readNodeBrowserContinuation({
   ]) {
     if (evidence[dimension]?.status !== 'pass') reject();
   }
-  return { priorReport: pin, results: structuredClone(prior.results) };
+  return { priorReport: pin, results: structuredClone(results) };
 }
 
+/** @param {SmokeOptions} options */
 export async function runUltramodernBrowserSmoke(options) {
-  if (options.backendReport && !options.continueFrom) {
+  const { backendReport } = options;
+  const hasBackendReport = backendReport != null && backendReport.length > 0;
+  const isContinuation = (options.continueFrom?.length ?? 0) > 0;
+  const hasArtifactMode = (options.artifactMode?.length ?? 0) > 0;
+  const strictRelease = hasArtifactMode && (options.platform?.length ?? 0) > 0;
+  if (hasBackendReport && !isContinuation) {
     throw new BrowserSmokeError('backendReport requires continueFrom');
   }
   if (
-    options.continueFrom &&
+    isContinuation &&
     (options.mode !== 'local' ||
       options.artifactMode !== 'source' ||
       options.platform !== 'node' ||
@@ -371,7 +414,7 @@ export async function runUltramodernBrowserSmoke(options) {
     );
   }
   if (
-    options.artifactMode &&
+    hasArtifactMode &&
     options.mode === 'local' &&
     (options.shellRuntime ?? 'node') !== options.platform
   ) {
@@ -379,25 +422,26 @@ export async function runUltramodernBrowserSmoke(options) {
       'Strict local release smoke requires shellRuntime to match platform',
     );
   }
-  const { contract: sourceContract, contractPath } = options.contract
-    ? {
-        contract: normalizeSmokeContract(options.contract, {
-          sourcePath: options.contractPath,
-        }),
-        contractPath: options.contractPath ?? '<provided>',
-      }
-    : readSmokeContract(options.projectDir);
-  const contract =
-    options.artifactMode && options.platform
-      ? bindContractToReleaseIdentity({
-          contract: sourceContract,
-          platform: options.platform,
-          projectDir: options.projectDir,
-        })
-      : sourceContract;
+  const { contract: sourceContract, contractPath } =
+    options.contract != null
+      ? {
+          contract: normalizeSmokeContract(options.contract, {
+            sourcePath: options.contractPath,
+          }),
+          contractPath: options.contractPath ?? '<provided>',
+        }
+      : readSmokeContract(options.projectDir);
+  /** @type {SmokeContract} */
+  const contract = strictRelease
+    ? bindContractToReleaseIdentity({
+        contract: sourceContract,
+        platform: options.platform,
+        projectDir: options.projectDir,
+      })
+    : sourceContract;
   const { skipped, targets } = createSmokeTargets(contract, options);
   if (
-    options.artifactMode &&
+    hasArtifactMode &&
     (targets.length === 0 ||
       targets.length !== contract.apps.length ||
       skipped.length > 0)
@@ -411,18 +455,19 @@ export async function runUltramodernBrowserSmoke(options) {
       },
     );
   }
-  const continuation = options.continueFrom
+  const continuation = isContinuation
     ? readNodeBrowserContinuation({ options, contract, contractPath, targets })
     : undefined;
-  const executionOptions = continuation
-    ? {
-        ...options,
-        processEnv: createAcceptedNodeProofEnvironment(options.projectDir, {
-          ...process.env,
-          ...options.processEnv,
-        }),
-      }
-    : options;
+  const executionOptions =
+    continuation !== undefined
+      ? {
+          ...options,
+          processEnv: createAcceptedNodeProofEnvironment(options.projectDir, {
+            ...process.env,
+            ...options.processEnv,
+          }),
+        }
+      : options;
   const currentBackendArtifacts = () =>
     contract.apps
       .filter(app => app.kind === 'vertical')
@@ -440,23 +485,29 @@ export async function runUltramodernBrowserSmoke(options) {
           },
         };
       });
-  const expectedBackendArtifacts = continuation
-    ? currentBackendArtifacts()
-    : undefined;
-  const compilerPins = continuation
-    ? contract.apps
-        .filter(app => app.surfaceProfile !== 'api-only')
-        .map(
-          app =>
-            pinnedJson(
-              path.join(
-                options.projectDir,
-                app.path,
-                '.output/renderer-build.json',
-              ),
-            ).pin,
-        )
-    : [];
+  const expectedBackendArtifacts =
+    continuation !== undefined ? currentBackendArtifacts() : undefined;
+  const compilerPins =
+    continuation !== undefined
+      ? contract.apps
+          .filter(app => app.surfaceProfile !== 'api-only')
+          .map(
+            app =>
+              pinnedJson(
+                path.join(
+                  options.projectDir,
+                  app.path,
+                  '.output/renderer-build.json',
+                ),
+              ).pin,
+          )
+      : [];
+  /** @type {{schemaVersion: number, artifactMode: string | undefined, artifactDir: string, contractPath: string,
+   * generatedAt: string, mode: string | undefined, platform: string | undefined, projectDir: string, shellRuntime: string,
+   * results: {appId: string, assertions: unknown[], baseUrl: string, status: string}[],
+   * continuation?: ContinuationStages, skipped: typeof skipped, status: string,
+   * targetRuntimes: Record<string, string>, evidence?: RuntimeEvidence, error?: string,
+   * errorDetails?: Record<string, unknown>}} */
   const report = {
     schemaVersion: 1,
     artifactMode: options.artifactMode,
@@ -471,7 +522,7 @@ export async function runUltramodernBrowserSmoke(options) {
         ? (options.platform ?? 'workerd')
         : (options.shellRuntime ?? 'node'),
     results: continuation?.results ?? [],
-    ...(continuation
+    ...(continuation !== undefined
       ? {
           continuation: {
             priorReport: continuation.priorReport,
@@ -494,7 +545,7 @@ export async function runUltramodernBrowserSmoke(options) {
     options.validateBrowserTargetImpl ?? validateBrowserTarget;
 
   try {
-    if (localStartupOrder) {
+    if (localStartupOrder !== undefined) {
       const preflightLocalPortsImpl =
         options.preflightLocalPortsImpl ?? assertLocalPortsAvailable;
       await preflightLocalPortsImpl(localStartupOrder.validation);
@@ -511,7 +562,10 @@ export async function runUltramodernBrowserSmoke(options) {
           requireTargetUrls: true,
         });
         servers.push(server);
-        if (!server.targetUrls) {
+        if (
+          server.targetUrls == null ||
+          typeof server.targetUrls !== 'object'
+        ) {
           throw new BrowserSmokeError(
             'strict all-workerd browser smoke requires a workerd URL for every target',
           );
@@ -543,20 +597,19 @@ export async function runUltramodernBrowserSmoke(options) {
             servers.push(server);
             serversByAppId.set(target.app.id, server);
             report.targetRuntimes[target.app.id] = 'node';
-            return server;
+            return { target, server };
           });
           await Promise.all(
-            layer.map((target, index) => {
-              const server = layerServers[index];
-              return waitForTarget(target, {
+            layerServers.map(({ target, server }) =>
+              waitForTarget(target, {
                 fetchImpl: options.fetchImpl ?? fetch,
                 requireManifest: true,
                 retryDelayMs: options.retryDelayMs,
                 serverExit: server.exited,
                 serverLogPath: server.logPath,
                 timeoutMs: options.timeoutMs,
-              });
-            }),
+              }),
+            ),
           );
         }
         for (const target of localStartupOrder.shells) {
@@ -582,7 +635,7 @@ export async function runUltramodernBrowserSmoke(options) {
     }
 
     const validationTargets = localStartupOrder?.validation ?? targets;
-    if (!continuation) {
+    if (continuation === undefined) {
       browser = await launchBrowser(options.browserProvider);
       for (const target of validationTargets) {
         try {
@@ -623,26 +676,25 @@ export async function runUltramodernBrowserSmoke(options) {
       }
     }
 
-    if (options.artifactMode && options.platform) {
+    if (strictRelease) {
       if (options.platform === 'node') {
-        const backendReportPin = options.backendReport
-          ? pinnedJson(options.backendReport).pin
+        const backendReportPin = hasBackendReport
+          ? pinnedJson(backendReport).pin
           : undefined;
-        const backendAssertions = options.backendReport
+        const backendAssertions = hasBackendReport
           ? readNodeBackendFederationProof({
               projectDir: options.projectDir,
-              reportPath: options.backendReport,
+              reportPath: backendReport,
               expectedArtifacts: expectedBackendArtifacts,
             })
           : runNodeBackendFederationProof({
               artifactDir: options.artifactDir,
               projectDir: options.projectDir,
-              ...(continuation
-                ? {
-                    processEnv: executionOptions.processEnv,
-                    expectedArtifacts: expectedBackendArtifacts,
-                  }
-                : {}),
+              expectedArtifacts: expectedBackendArtifacts,
+              processEnv:
+                continuation === undefined
+                  ? undefined
+                  : executionOptions.processEnv,
             });
         for (const assertion of backendAssertions) {
           const result = report.results.find(
@@ -650,11 +702,11 @@ export async function runUltramodernBrowserSmoke(options) {
           );
           result?.assertions.push(assertion);
         }
-        if (continuation) {
-          if (backendReportPin) {
+        if (report.continuation !== undefined) {
+          if (backendReportPin !== undefined) {
             report.continuation.backendReport = backendReportPin;
             if (
-              pinnedJson(options.backendReport).pin.sha256 !==
+              pinnedJson(backendReportPin.path).pin.sha256 !==
               backendReportPin.sha256
             )
               throw new BrowserSmokeError(
@@ -681,7 +733,7 @@ export async function runUltramodernBrowserSmoke(options) {
         );
         result?.assertions.push(assertion);
       }
-      if (continuation)
+      if (report.continuation !== undefined)
         report.continuation.completedStages.push('node-failure-isolation');
       report.evidence = createRuntimeEvidence({
         artifactMode: options.artifactMode,
@@ -691,10 +743,10 @@ export async function runUltramodernBrowserSmoke(options) {
         results: report.results,
       });
       assertStrictRuntimeEvidence(report.evidence);
-      if (continuation) {
+      if (report.continuation !== undefined) {
         if (
-          pinnedJson(options.continueFrom).pin.sha256 !==
-            continuation.priorReport.sha256 ||
+          pinnedJson(report.continuation.priorReport.path).pin.sha256 !==
+            report.continuation.priorReport.sha256 ||
           compilerPins.some(
             pin => pinnedJson(pin.path).pin.sha256 !== pin.sha256,
           ) ||
@@ -715,13 +767,17 @@ export async function runUltramodernBrowserSmoke(options) {
   } catch (error) {
     report.status = 'fail';
     report.error = error instanceof Error ? error.message : String(error);
-    if (error instanceof BrowserSmokeError && error.details) {
+    if (error instanceof BrowserSmokeError && error.details != null) {
+      /** @type {{appId?: unknown, logPath?: unknown, logTail?: unknown}} */
       const details = { ...error.details };
       const owningServer =
         typeof details.appId === 'string'
           ? serversByAppId.get(details.appId)
           : undefined;
-      if (owningServer?.logPath) {
+      if (
+        typeof owningServer?.logPath === 'string' &&
+        owningServer.logPath.length > 0
+      ) {
         details.logPath ??= owningServer.logPath;
         details.logTail ??= readCombinedLogTail(owningServer.logPath);
       }
@@ -730,7 +786,7 @@ export async function runUltramodernBrowserSmoke(options) {
     writeJsonFile(options.out, report, { atomic: false });
     throw error;
   } finally {
-    if (browser) {
+    if (browser != null) {
       await browser.close();
     }
     await Promise.allSettled(servers.map(server => server.stop()));

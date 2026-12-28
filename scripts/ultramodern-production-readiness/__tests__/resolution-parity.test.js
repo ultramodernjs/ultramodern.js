@@ -6,12 +6,20 @@ const path = require('node:path');
 const test = require('node:test');
 
 const audit = import('../published-create-proof/dependency-closure-audit.mjs');
+/** @param {string} label */
 const integrity = label =>
   `sha512-${createHash('sha512').update(label).digest('base64')}`;
 
+/**
+ * @typedef {{specifier:string, version:string}} Locator
+ * @param {{name:string, version:string}[]} dependencies
+ */
 function lock(dependencies) {
+  /** @type {Record<string, {version?:string, resolution:{integrity?:string, tarball?:string}}>} */
   const packages = {};
+  /** @type {Record<string, object>} */
   const snapshots = {};
+  /** @type {Record<string, Locator>} */
   const importer = {};
   for (const { name, version } of dependencies) {
     const key = `${name}@${version}`;
@@ -31,9 +39,14 @@ test('scaffold inventory records exact generated files without Git or installed 
   const { scaffoldFiles } = await import(
     '../published-create-proof/resolution-parity.mjs'
   );
+  /** @param {string} value */
   const sha256 = value => createHash('sha256').update(value).digest('hex');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scaffold-inventory-'));
   t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  /**
+   * @param {string} file
+   * @param {string} contents
+   */
   const write = (file, contents) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), contents);
@@ -66,13 +79,23 @@ test('install closure includes pnpm 12 toolchain and configuration dependencies'
     { name: 'effect', version: '4.0.0' },
   ]);
   const importer = fixture.importers['.'];
-  importer.packageManagerDependencies = { pnpm: importer.dependencies.pnpm };
-  importer.configDependencies = {
-    'config-plugin': importer.dependencies['config-plugin'],
-  };
-  delete importer.dependencies.pnpm;
-  delete importer.dependencies['config-plugin'];
-  const result = buildDependencyClosure(fixture);
+  const {
+    pnpm,
+    'config-plugin': plugin,
+    ...dependencies
+  } = importer.dependencies;
+  assert.ok(pnpm);
+  assert.ok(plugin);
+  const result = buildDependencyClosure({
+    ...fixture,
+    importers: {
+      '.': {
+        dependencies,
+        packageManagerDependencies: { pnpm },
+        configDependencies: { 'config-plugin': plugin },
+      },
+    },
+  });
   assert.deepEqual(result.unresolved, []);
   assert.deepEqual(result.closure.map(item => item.name).sort(), [
     'config-plugin',
@@ -110,7 +133,9 @@ test('missing SHA-512 integrity remains an unresolved closure candidate', async 
     { name: 'alpha', version: '1.0.0' },
     { name: 'beta', version: '2.0.0' },
   ]);
+  assert.ok(fixture.packages['alpha@1.0.0']);
   delete fixture.packages['alpha@1.0.0'].resolution.integrity;
+  assert.ok(fixture.packages['beta@2.0.0']);
   fixture.packages['beta@2.0.0'].resolution.integrity = 'sha1-not-sha512';
   const result = buildDependencyClosure(fixture);
   assert.deepEqual(result.closure, []);
@@ -131,7 +156,9 @@ test('a canonical HTTPS peer contributes its exact tarball integrity to the clos
   const peer = `core@${url}`;
   const tuple = `router@1.0.0(${peer})`;
   const fixture = lock([{ name: 'router', version: '1.0.0' }]);
-  fixture.importers['.'].dependencies.router.version = tuple;
+  const { router } = fixture.importers['.'].dependencies;
+  assert.ok(router);
+  router.version = tuple;
   fixture.packages[peer] = {
     version: '1.2.3',
     resolution: { tarball: url, integrity: integrity('core-archive') },
@@ -190,11 +217,13 @@ test('HTTPS peer parsing rejects noncanonical or credential-bearing locators', a
     'https://artifacts.example/core.tgz#changed',
   ]) {
     const fixture = lock([{ name: 'router', version: '1.0.0' }]);
-    fixture.importers['.'].dependencies.router.version =
-      `router@1.0.0(core@${url})`;
+    const { router } = fixture.importers['.'].dependencies;
+    assert.ok(router);
+    router.version = `router@1.0.0(core@${url})`;
     const result = buildDependencyClosure(fixture);
     assert.deepEqual(result.tarballs, []);
     assert.equal(result.unresolved.length, 1);
+    assert.ok(result.unresolved[0]);
     assert.match(result.unresolved[0].reason, /non-exact dependency locator/u);
   }
 });

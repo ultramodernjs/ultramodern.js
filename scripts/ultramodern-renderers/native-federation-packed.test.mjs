@@ -168,6 +168,12 @@ test('authenticates a normal pnpm alias and rejects a changed installed module',
   }
 });
 
+/** @param {{ before: { liveMemberCount: number }, after?: { liveMemberCount: number } } | void} retirement */
+function assertRetired(retirement) {
+  assert(retirement !== undefined);
+  assert.equal((retirement.after ?? retirement.before).liveMemberCount, 0);
+}
+
 test('retires a witnessed live installer before retiring its descendants', async () => {
   const pid = 12345;
   const uid = process.geteuid();
@@ -313,7 +319,7 @@ setInterval(() => {}, 10_000);
         retireOwnedProcessGroup(pid, { snapshotImpl: groupSnapshot }),
     });
     await closed;
-    assert.equal((retirement.after ?? retirement.before).liveMemberCount, 0);
+    assertRetired(retirement);
     // No surviving PID in the group, read straight from the kernel rather than
     // from a parsed snapshot.
     assert.throws(() => process.kill(-witness.pid, 0), { code: 'ESRCH' });
@@ -352,11 +358,7 @@ test('witnessed commands preserve arguments, status, and retired process groups'
     assert.equal(processWitness.uid, process.geteuid());
     assert(processWitness.startTime);
     assert.equal(fs.readFileSync(log, 'utf8').trim(), 'argument with spaces');
-    assert.equal(
-      (result.processGroupCleanup.after ?? result.processGroupCleanup.before)
-        .liveMemberCount,
-      0,
-    );
+    assertRetired(result.processGroupCleanup);
     await assert.rejects(
       runPackedNativeFederationCommand(
         process.execPath,
@@ -465,7 +467,7 @@ process.exit(0);
     const retirement = await retirePackedNativeFederationInstaller(
       JSON.parse(fs.readFileSync(copiedWitness, 'utf8')),
     );
-    assert.equal((retirement.after ?? retirement.before).liveMemberCount, 0);
+    assertRetired(retirement);
   } finally {
     if (fs.existsSync(copiedWitness))
       await retirePackedNativeFederationInstaller(
@@ -780,6 +782,10 @@ test('rejects a declared Native Start binding before creating proof resources', 
       runPackedNativeFederationProof({
         renderer: 'octane',
         consumerRoot: supplied.appRoot,
+        manifestPath: path.join(supplied.root, 'unused-manifest.json'),
+        pnpmExecutable: process.execPath,
+        log: path.join(supplied.root, 'proof.log'),
+        env: process.env,
         workDir,
         contextExtras: { nativeInputs: {} },
       }),
@@ -1005,14 +1011,19 @@ test('forwards verified native archives to both generated children and rejects a
       process.exit(0);
     `,
     );
-    for (const [kind, run] of [
-      ['generated', runPackedNativeFederationGeneratedProof],
-      ['worker', runPackedNativeFederationGeneratedWorkerProof],
+    for (const { kind, run } of [
+      { kind: 'generated', run: runPackedNativeFederationGeneratedProof },
+      { kind: 'worker', run: runPackedNativeFederationGeneratedWorkerProof },
     ]) {
       const output = path.join(supplied.root, `${kind}.json`);
-      const proof = run({
+      const launch = {
         renderer: 'octane',
         consumerRoot: supplied.appRoot,
+        generatorConsumerRoot: supplied.appRoot,
+        browserDependencyRoot: supplied.appRoot,
+        browserExecutable: process.execPath,
+        manifestPath: path.join(supplied.root, 'unused-manifest.json'),
+        pnpmExecutable: process.execPath,
         nativeInputs: inputs,
         workDir: path.join(supplied.root, kind),
         receiptPath: path.join(supplied.root, 'receipt.json'),
@@ -1022,11 +1033,13 @@ test('forwards verified native archives to both generated children and rejects a
           NODE_OPTIONS: `--import=${pathToFileURL(capture).href}`,
           CAPTURE: output,
         },
+        /** @param {{workDir:string}} options */
         registerRoot: ({ workDir }) => {
           fs.mkdirSync(workDir);
           return { status: 'unregistered' };
         },
-      });
+      };
+      const proof = run(launch);
       // A child that exits without Worker evidence must not qualify the proof.
       if (kind === 'worker') await assert.rejects(proof, { code: 'ENOENT' });
       else await proof;
@@ -1046,6 +1059,10 @@ test('forwards verified native archives to both generated children and rejects a
       runPackedNativeFederationProof({
         renderer: 'octane',
         consumerRoot: supplied.appRoot,
+        manifestPath: path.join(supplied.root, 'unused-manifest.json'),
+        pnpmExecutable: process.execPath,
+        log: path.join(supplied.root, 'proof.log'),
+        env: process.env,
         workDir: path.join(supplied.root, 'proof'),
         contextExtras: { nativeInputs: inputs },
       }),

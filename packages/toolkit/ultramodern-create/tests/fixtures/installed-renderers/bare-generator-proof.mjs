@@ -16,12 +16,19 @@ import { startEphemeralRegistry } from '../../../../../../scripts/ultramodern-pu
 
 const minimumNode = '26.15.1';
 const renderers = ['react', 'solid', 'octane'];
+/** @typedef {ReturnType<typeof readReleaseManifest>} Release */
+/** @typedef {{consumerRoot: string, bareRoot: string, outputRoot: string}} OutputRoots */
+/** @param {string | Buffer} value */
 const hash = value => createHash('sha256').update(value).digest('hex');
 const sourceRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../../../../../',
 );
 
+/**
+ * @param {string} root
+ * @param {string} candidate
+ */
 function inside(root, candidate) {
   const relative = path.relative(root, candidate);
   return (
@@ -32,7 +39,9 @@ function inside(root, candidate) {
   );
 }
 
-/** The caller retains its active disk-guardian ownership through downstream acceptance. */
+/** The caller retains its active disk-guardian ownership through downstream acceptance.
+ * @param {string} consumerRoot
+ */
 export function assertConsumerRoot(consumerRoot) {
   assert.ok(path.isAbsolute(consumerRoot), 'consumerRoot must be absolute');
   const stat = fs.lstatSync(consumerRoot);
@@ -62,6 +71,9 @@ export function assertConsumerRoot(consumerRoot) {
   return real;
 }
 
+/**
+ * @param {{tools: {pnpm: string}, createPackage: {targetName: string, version: string}}} release
+ */
 export function createBareManifest(release) {
   assert.match(release.tools.pnpm, /^\d+\.\d+\.\d+$/u);
   return {
@@ -76,10 +88,13 @@ export function createBareManifest(release) {
   };
 }
 
-/** Bare installs admit every release without changing trust settings. */
+/** Bare installs admit every release without changing trust settings.
+ * @param {unknown} allowBuilds
+ * @param {NodeJS.ProcessEnv} runtimeEnv
+ */
 export function createBareInstallSetup(allowBuilds, runtimeEnv) {
   assert.ok(
-    allowBuilds &&
+    allowBuilds !== null &&
       typeof allowBuilds === 'object' &&
       !Array.isArray(allowBuilds),
     'Bare install requires the repository dependency build approval policy',
@@ -93,10 +108,12 @@ export function createBareInstallSetup(allowBuilds, runtimeEnv) {
   ]);
   for (const name of Object.keys(env)) {
     const setting = /^(?:npm|pnpm)[_-]config[_-](.+)$/iu.exec(name)?.[1];
-    if (setting && ageSettings.has(setting.replace(/[_-]/gu, '').toLowerCase()))
+    if (
+      setting !== undefined &&
+      ageSettings.has(setting.replace(/[_-]/gu, '').toLowerCase())
+    )
       delete env[name];
   }
-  env.pnpm_config_minimum_release_age = '0';
   const workspaceBytes = Buffer.from(
     stringifyYaml({
       packages: ['.'],
@@ -104,9 +121,16 @@ export function createBareInstallSetup(allowBuilds, runtimeEnv) {
       minimumReleaseAge: 0,
     }),
   );
-  return { env, workspaceBytes };
+  return {
+    env: Object.assign(env, { pnpm_config_minimum_release_age: '0' }),
+    workspaceBytes,
+  };
 }
 
+/**
+ * @param {string} file
+ * @param {Buffer} authoredBytes
+ */
 export function assertBareWorkspacePolicyUnchanged(file, authoredBytes) {
   const stat = fs.lstatSync(file);
   assert.ok(
@@ -127,11 +151,16 @@ export function assertBareWorkspacePolicyUnchanged(file, authoredBytes) {
   };
 }
 
+/**
+ * @param {string} qualifiedNode
+ * @param {NodeJS.ProcessEnv} [registryEnv]
+ */
 function runtimeEnv(qualifiedNode, registryEnv = {}) {
+  const { PATH } = process.env;
   return {
     ...process.env,
     ...registryEnv,
-    PATH: `${path.dirname(qualifiedNode)}${path.delimiter}${process.env.PATH ?? ''}`,
+    PATH: `${path.dirname(qualifiedNode)}${path.delimiter}${PATH ?? ''}`,
     npm_node_execpath: qualifiedNode,
     NODE_ENV: 'development',
     NODE_OPTIONS: '',
@@ -141,6 +170,11 @@ function runtimeEnv(qualifiedNode, registryEnv = {}) {
   };
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{cwd: string, env: NodeJS.ProcessEnv, input?: string, logFile?: string}} options
+ */
 function run(command, args, { cwd, env, input, logFile }) {
   const result = spawnSync(command, args, {
     cwd,
@@ -150,8 +184,8 @@ function run(command, args, { cwd, env, input, logFile }) {
     maxBuffer: 32 * 1024 * 1024,
   });
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
-  if (logFile) fs.writeFileSync(logFile, output);
-  if (result.error || result.status !== 0) {
+  if (logFile !== undefined) fs.writeFileSync(logFile, output);
+  if (result.error !== undefined || result.status !== 0) {
     throw new Error(
       `${path.basename(command)} exited ${result.status ?? 'before start'}; see ${logFile ?? 'runtime probe output'}`,
       { cause: result.error },
@@ -160,6 +194,10 @@ function run(command, args, { cwd, env, input, logFile }) {
   return { output: output.trim(), sha256: hash(output), status: result.status };
 }
 
+/**
+ * @param {Release['createPackage']} item
+ * @param {string} packageRoot
+ */
 export function assertInstalledGeneratorBytes(item, packageRoot) {
   const accepted = inspectNpmTarball(
     readVerifiedPackageArtifactBytes(item, item.artifactPath),
@@ -235,6 +273,9 @@ const {generateUltramodernWorkspace} = await import(payload.targetName + '/ultra
 await generateUltramodernWorkspace(payload.options);
 `;
 
+/**
+ * @param {OutputRoots} options
+ */
 export function assertConformanceOutputRoot({
   consumerRoot,
   bareRoot,
@@ -261,12 +302,19 @@ export function assertConformanceOutputRoot({
   try {
     outputStat = fs.lstatSync(outputRoot);
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (
+      !(error instanceof Error) ||
+      !('code' in error) ||
+      error.code !== 'ENOENT'
+    )
+      throw error;
   }
   assert.equal(outputStat, undefined, 'Conformance output already exists');
 }
 
-/** Only the installed package's public APIs run; authored overlays precede its sole capture. */
+/** Only the installed package's public APIs run; authored overlays precede its sole capture.
+ * @param {OutputRoots & {release: Release, installed: {packageRoot: string}, qualifiedNode: string, env: NodeJS.ProcessEnv, renderer: string, overlays: unknown, logFile: string}} options
+ */
 export function generateInstalledConformance({
   release,
   bareRoot,
@@ -316,7 +364,10 @@ export function generateInstalledConformance({
   );
 }
 
-/** Keeps the authenticated registry alive only for the caller's bounded consumer work. */
+/** Keeps the authenticated registry alive only for the caller's bounded consumer work.
+ * @param {{consumerRoot: string, qualifiedNode: string, manifestPath: string}} options
+ * @param {(context: {report: Record<string, unknown>, release: Release, registry: Awaited<ReturnType<typeof startEphemeralRegistry>>, bareRoot: string, installed: {packageRoot: string, bin: string, manifestSha256: string}, qualifiedNode: string, env: NodeJS.ProcessEnv, consumerRoot: string, generateInstalledConformance: typeof generateInstalledConformance}) => unknown} [consume]
+ */
 export async function withBareGeneratorProof(
   options,
   consume = ({ report }) => report,
@@ -515,14 +566,18 @@ export async function withBareGeneratorProof(
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
 ) {
   const [manifestPath, qualifiedNode, consumerRoot] = process.argv.slice(2);
   if (
-    !manifestPath ||
-    !qualifiedNode ||
-    !consumerRoot ||
+    manifestPath === undefined ||
+    manifestPath === '' ||
+    qualifiedNode === undefined ||
+    qualifiedNode === '' ||
+    consumerRoot === undefined ||
+    consumerRoot === '' ||
     process.argv.length !== 5
   )
     throw new Error(

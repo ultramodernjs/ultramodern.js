@@ -319,6 +319,8 @@ async function runTractorAcceptanceFixture({
       manifestPath,
       mode,
       outPath,
+      releaseDir: path.dirname(manifestPath),
+      storeDir: undefined,
       workspace,
       ...registry,
     },

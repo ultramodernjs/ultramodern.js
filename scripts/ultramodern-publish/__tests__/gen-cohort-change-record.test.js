@@ -57,6 +57,7 @@ test('generator derives the record from an isolated verified release checkout', 
     prefix: 'cohort-record-release-',
   });
   const root = fixture.repoDir;
+  /** @param {...string} args */
   const run = (...args) => fixture.git(args);
   const version = '3.5.0-ultramodern.1';
   const aliases = {
@@ -150,6 +151,18 @@ test('generator derives the record from an isolated verified release checkout', 
     const release = JSON.parse(
       fs.readFileSync(path.join(releaseDir, 'manifest.json'), 'utf8'),
     );
+    await assert.rejects(
+      generator.generateCohortChangeRecord({
+        rootDir: root,
+        out,
+        release: {
+          ...release,
+          source: { ...release.source, commit: 'e'.repeat(40) },
+        },
+      }),
+      /does not match change-record checkout/u,
+    );
+    assert.equal(fs.existsSync(out), false);
     await generator.generateCohortChangeRecord({
       rootDir: root,
       out,
@@ -252,6 +265,7 @@ test('release notes include the initial backlog, then only new changes even on r
   const { generateCohortChangeRecord } = await loadGenerator();
   const fixture = createGitFixture({ prefix: 'cohort-record-rerun-' });
   const root = fixture.repoDir;
+  /** @param {...string} args */
   const run = (...args) => fixture.git(args);
   try {
     run('init', '-q', '-b', 'main');

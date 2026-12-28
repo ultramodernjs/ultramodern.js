@@ -2,14 +2,15 @@
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
+import validationKit from '../../../lib/validation-kit.js';
+import { sleep } from './commands.mjs';
 import {
   npmRegistryOrigin,
   repoRoot,
   transientNpmPublishErrorPatterns,
 } from './constants.mjs';
-import { sleep } from './commands.mjs';
 import { registryPropagationDelaysMs } from './registry-propagation.mjs';
-import validationKit from '../../../lib/validation-kit.js';
+
 const { assertNonEmptyString, isPlainObject } = validationKit;
 const execFileAsync = promisify(execFile);
 
@@ -29,32 +30,47 @@ function isTransientNpmPublishError(error) {
   return transientNpmPublishErrorPatterns.some(pattern => pattern.test(text));
 }
 
+/**
+ * @template Input, Output
+ * @param {Iterable<Input>} items
+ * @param {number} limit
+ * @param {(item: Input, index: number) => Promise<Output>} mapper
+ * @returns {Promise<Output[]>}
+ */
 async function mapWithConcurrency(items, limit, mapper) {
   const entries = [...items];
+  /** @type {Output[]} */
   const results = new Array(entries.length);
   const workers = Math.min(Math.max(1, limit), entries.length);
+  /** @type {({error: unknown}|undefined)[]} */
   const failures = new Array(entries.length);
-  let cursor = 0;
+  const pending = entries.entries();
   const worker = async () => {
-    while (cursor < entries.length) {
-      const index = cursor;
-      cursor += 1;
+    for (const [index, item] of pending) {
       try {
-        results[index] = await mapper(entries[index], index);
+        results[index] = await mapper(item, index);
       } catch (error) {
         failures[index] = { error };
       }
     }
   };
   await Promise.all(Array.from({ length: workers }, worker));
-  const failure = failures.find(Boolean);
-  if (failure) throw failure.error;
+  const failure = failures.find(result => result !== undefined);
+  if (failure !== undefined) throw failure.error;
   return results;
 }
 
-async function readRegistryField(
-  specifier,
-  field,
+/**
+ * @param {string} packageName
+ * @param {string} version
+ * @param {{
+ *   registryUrl?: string, cwd?: string, env?: NodeJS.ProcessEnv, optional?: boolean,
+ *   run?: (command: string, args: string[], options: {cwd: string, env: NodeJS.ProcessEnv | undefined, encoding: 'utf-8'}) => Promise<{stdout: string}>
+ * }} [options]
+ */
+async function resolveRegistryPackageDist(
+  packageName,
+  version,
   {
     registryUrl,
     run = execFileAsync,
@@ -63,36 +79,32 @@ async function readRegistryField(
     optional = false,
   } = {},
 ) {
+  const specifier = `${packageName}@${version}`;
   try {
     const { stdout } = await run(
       'npm',
       [
         'view',
         specifier,
-        field,
+        'dist',
         '--json',
-        ...(registryUrl ? ['--registry', registryUrl] : []),
+        ...(registryUrl === undefined ? [] : ['--registry', registryUrl]),
       ],
       { cwd, env, encoding: 'utf-8' },
     );
+    /** @type {unknown} */
     const value = JSON.parse(stdout);
     if (!isPlainObject(value)) {
-      throw new Error(
-        `${specifier} returned invalid registry ${field} metadata`,
-      );
+      throw new Error(`${specifier} returned invalid registry dist metadata`);
     }
     return value;
   } catch (error) {
     if (optional && isRegistryNotFoundError(error)) return null;
     throw new Error(
-      `Registry ${field} state is uncertain for ${specifier}: ${error instanceof Error ? error.message : String(error)}`,
+      `Registry dist state is uncertain for ${specifier}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
-}
-
-function resolveRegistryPackageDist(packageName, version, options) {
-  return readRegistryField(`${packageName}@${version}`, 'dist', options);
 }
 
 function isRegistryNotFoundError(error) {
@@ -415,7 +427,8 @@ function pinnedRegistryTarballUrl(item, value) {
   return url.href;
 }
 
-const registryTarballStatusPattern = /registry tarball \S+ returned HTTP (\d{3})$/u;
+const registryTarballStatusPattern =
+  /registry tarball \S+ returned HTTP (\d{3})$/u;
 
 // The only tarball states npm reaches on its own: the version is listed but its
 // tarball is not served yet (404), the read is throttled (429), the origin is
@@ -543,22 +556,22 @@ function assertRegistryTarballBytes(item, bytes) {
 
 export {
   assertRegistryDistMatches,
+  assertRegistryTarballBytes,
   fetchRegistryPackageMetadata,
-  pinnedRegistryTarballUrl,
-  registryOriginRequestInit,
-  isRegistryNotFoundError,
   isRegistryMetadataNotFoundError,
+  isRegistryNotFoundError,
   isThrottledRegistryMetadataError,
   isTransientNpmPublishError,
   lookupRegistryDistTag,
   lookupRegistryPackageDist,
   lookupRegistryPackument,
   mapWithConcurrency,
+  pinnedRegistryTarballUrl,
   readRegistryInstallView,
   registryInstallViewRequestInit,
+  registryOriginRequestInit,
   registryPackumentDist,
   registryPackumentDistTag,
-  verifyRegistryTarball,
   resolveRegistryPackageDist,
-  assertRegistryTarballBytes,
+  verifyRegistryTarball,
 };

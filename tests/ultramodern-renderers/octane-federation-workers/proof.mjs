@@ -1168,7 +1168,18 @@ export async function verifyWorkerFixtureBrowser(
   }
 }
 
-/** Keep only the browser's temporary files in a short witnessed hosted-job root. */
+/**
+ * @typedef {import('../octane-federation/browser-temporary.mjs').RunnerEnv} RunnerEnv
+ * @typedef {{headless: true, executablePath?: string, env?: RunnerEnv}} BrowserLaunch
+ */
+
+/** Keep only the browser's temporary files in a short witnessed hosted-job root.
+ * @template {{close(): Promise<void>}} Browser
+ * @param {{launch(options: BrowserLaunch): Promise<Browser>}} chromium
+ * @param {{root: string, browserExecutable?: string}} plan
+ * @param {{env?: RunnerEnv,
+ * platform?: NodeJS.Platform, createTemporary?: typeof createBrowserTemporary}} [options]
+ */
 export async function openWorkerFixtureBrowser(
   chromium,
   plan,
@@ -1185,10 +1196,10 @@ export async function openWorkerFixtureBrowser(
   try {
     browser = await chromium.launch({
       headless: true,
-      ...(plan.browserExecutable
+      ...(plan.browserExecutable !== undefined && plan.browserExecutable !== ''
         ? { executablePath: plan.browserExecutable }
         : {}),
-      ...(temporary ? { env: { ...env, ...temporary.env } } : {}),
+      ...(temporary !== undefined ? { env: { ...env, ...temporary.env } } : {}),
     });
   } catch (error) {
     try {
@@ -1542,7 +1553,6 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
   const faultPath = path.join(plan.root, 'octane-worker-fault.mjs');
   fs.writeFileSync(faultPath, workerFederationFaultSource, { flag: 'wx' });
   let runtime;
-  let browser;
   let browserLifetime;
   let failure;
   let result;
@@ -1592,11 +1602,10 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     const browserRequire = createRequire(
       path.join(plan.browserDependencyRoot, 'package.json'),
     );
-    browserLifetime = await openWorkerFixtureBrowser(
-      browserRequire('playwright').chromium,
-      plan,
-    );
-    browser = browserLifetime.browser;
+    /** @type {typeof import('playwright')} */
+    const { chromium } = browserRequire('playwright');
+    browserLifetime = await openWorkerFixtureBrowser(chromium, plan);
+    const browser = browserLifetime.browser;
     const control = async (fault, mode) => {
       const response = await fetch(
         `${runtime.bridges.get(fault.name).url}/__proof/control`,

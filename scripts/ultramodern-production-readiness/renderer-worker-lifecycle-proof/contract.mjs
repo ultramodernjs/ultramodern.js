@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+/** @typedef {{sourceRevision:string, releaseVersion:string, manifestSha256:string, frameworkCohortDigest:string}} Candidate */
+/** @type {(keyof Candidate)[]} */
 export const candidateFields = [
   'sourceRevision',
   'releaseVersion',
@@ -12,8 +14,11 @@ export const candidateHeader = 'x-renderer-lifecycle-candidate';
 export const receiptHeader = 'x-renderer-lifecycle-receipt';
 export const bindingVariable = 'LIFECYCLE_WORKER_TOKEN';
 
+/** @param {Candidate} binding */
 export function validateCandidateBinding(binding) {
-  assert(binding && typeof binding === 'object' && !Array.isArray(binding));
+  assert(
+    binding !== null && typeof binding === 'object' && !Array.isArray(binding),
+  );
   assert.deepEqual(
     Reflect.ownKeys(binding).sort(),
     [...candidateFields].sort(),
@@ -27,13 +32,26 @@ export function validateCandidateBinding(binding) {
       binding.releaseVersion,
     ),
   );
-  for (const field of ['manifestSha256', 'frameworkCohortDigest'])
-    assert(/^[a-f0-9]{64}$/u.test(binding[field]), `${field} must bind bytes`);
-  return Object.fromEntries(
-    candidateFields.map(field => [field, binding[field]]),
-  );
+  const {
+    sourceRevision,
+    releaseVersion,
+    manifestSha256,
+    frameworkCohortDigest,
+  } = binding;
+  for (const [field, digest] of Object.entries({
+    manifestSha256,
+    frameworkCohortDigest,
+  }))
+    assert(/^[a-f0-9]{64}$/u.test(digest), `${field} must bind bytes`);
+  return {
+    sourceRevision,
+    releaseVersion,
+    manifestSha256,
+    frameworkCohortDigest,
+  };
 }
 
+/** @param {unknown} token */
 export function validateToken(token) {
   assert(
     typeof token === 'string' && /^[a-zA-Z0-9_-]{16,160}$/u.test(token),
@@ -57,20 +75,24 @@ export const defaultRoutes = [
   },
 ];
 
+/** @typedef {typeof defaultRoutes[number]} Route */
+/** @param {Route[]} routes */
 export function validateRoutes(routes) {
   assert(Array.isArray(routes) && routes.length === 2);
   assert.deepEqual(routes.map(route => route.dispatchForm).sort(), [
     'fetch-export',
     'request-handler',
   ]);
+  /** @type {(keyof Route)[]} */
+  const fields = ['entryName', 'urlPath', 'filename'];
   for (const route of routes) {
-    for (const field of ['entryName', 'urlPath', 'filename'])
+    for (const field of fields)
       assert.equal(typeof route[field], 'string', `${field} must be a string`);
     assert(/^[a-zA-Z][a-zA-Z0-9]*$/u.test(route.entryName));
     assert(/^\/[-a-zA-Z0-9_/]+$/u.test(route.urlPath));
     assert(/^[a-zA-Z0-9_-]+\.tsx$/u.test(route.filename));
   }
-  for (const field of ['entryName', 'urlPath', 'filename'])
+  for (const field of fields)
     assert.equal(new Set(routes.map(route => route[field])).size, 2);
   return routes.map(route => ({ ...route }));
 }

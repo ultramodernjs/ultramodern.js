@@ -1525,6 +1525,8 @@ test('parses browser smoke CLI options with stable validation behavior', async (
   await assert.rejects(
     () =>
       runUltramodernBrowserSmoke({
+        artifactDir: parsed.artifactDir,
+        out: parsed.out,
         artifactMode: 'source',
         projectDir: '.',
       }),
@@ -1583,11 +1585,11 @@ test('Node browser continuation uses strict native policy without requiring trus
     pnpm_config_verify_deps_before_run: 'error',
   });
   assert.equal(env.CI, 'true');
-  assert.equal(env.PNPM_CONFIG_MINIMUM_RELEASE_AGE_EXCLUDE, undefined);
-  assert.equal(env.pnpm_config_minimum_release_age_exclude, undefined);
+  assert.equal(env['PNPM_CONFIG_MINIMUM_RELEASE_AGE_EXCLUDE'], undefined);
+  assert.equal(env['pnpm_config_minimum_release_age_exclude'], undefined);
   assert.equal(env.pnpm_config_trust_policy_exclude, undefined);
   assert.equal(env.pnpm_config_enable_global_virtual_store, 'false');
-  assert.equal(env.pnpm_config_verify_deps_before_run, 'error');
+  assert.equal(env['pnpm_config_verify_deps_before_run'], 'error');
   settings.trustPolicy = 'off';
   writeJson(root, 'node_modules/.pnpm-workspace-state-v1.json', { settings });
   assert.throws(

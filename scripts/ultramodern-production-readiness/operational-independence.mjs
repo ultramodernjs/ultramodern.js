@@ -34,6 +34,25 @@ import {
   rendererReleaseCoherence,
 } from './published-create-proof/acceptance-contract.mjs';
 
+/**
+ * @typedef {ReturnType<typeof assertIdentity>} Identity
+ * @typedef {ReturnType<typeof readAndVerifyReleaseArtifact>} Artifact
+ * @typedef {{expectedAppId?: string, expectedRendererIdentity?: unknown, expectedRendererProfile?: unknown, forbiddenIdentity?: Identity | undefined}} EnvelopeOptions
+ * @typedef {'shell'|'changed'|'sibling'} Role
+ * @typedef {Record<Role,string>} AppIds
+ * @typedef {ReturnType<typeof readTopologyApps>} Apps
+ * @typedef {ReturnType<typeof captureAppOutput>} Snapshot
+ * @typedef {Record<string, Snapshot>} Snapshots
+ * @typedef {{baseline:string,changed:string}} Revisions
+ * @typedef {{baselineRevision:string,changedRevision:string,changedAppId:string}} RevisionSelection
+ * @typedef {{expectedApiValue:string,expectedUiValue:string,identity:Identity}} Expectations
+ * @typedef {Expectations & {apps:Apps, artifactDir:string,baselineRevision:string,changedRevision:string,processEnv:NodeJS.ProcessEnv,workspace:string}} ServedInput
+ * @typedef {ReturnType<typeof createSmokeTargets>['targets'][number]} SmokeTarget
+ * @typedef {{server:ReturnType<typeof startServer>,target:SmokeTarget}} ServerRecord
+ * @typedef {{env?:NodeJS.ProcessEnv|undefined,allowedExitCodes?:number[]|undefined}} ProcessOptions
+ * @typedef {(command:string,args:string[],options:{cwd:string,env:NodeJS.ProcessEnv})=>void} BuildRunner
+ * @typedef {Awaited<ReturnType<typeof proveOperationalTarget>>} TargetProof
+ */
 const EVIDENCE_SCHEMA_VERSION = 1;
 const ENVELOPE_RELATIVE_PATH = 'release/microvertical-release-envelope.json';
 const IDENTITY_CARRIERS_RELATIVE_PATH =
@@ -41,20 +60,34 @@ const IDENTITY_CARRIERS_RELATIVE_PATH =
 const IDENTITY_CARRIERS_KIND = 'ultramodern-release-identity-carriers';
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const SOURCE_REVISION_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
-const SURFACE_NAMES = ['uiClient', 'ssr', 'apiBackend', 'backendFederation'];
+const SURFACE_NAMES = /** @type {const} */ ([
+  'uiClient',
+  'ssr',
+  'apiBackend',
+  'backendFederation',
+]);
 const WIDGET_EXPOSE = './Widget';
 
+/** @param {string | Uint8Array} bytes */
 function sha256(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
+/** @param {unknown} value @returns {value is Record<string,unknown>} */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+/** @param {unknown} value @param {string} label */
 function assertRecord(value, label) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new Error(`${label} must be an object.`);
   }
   return value;
 }
 
+/** @param {object} value
+ * @param {string[]} expected
+ * @param {string} label */
 function assertExactKeys(value, expected, label) {
   const actual = Object.keys(value).sort();
   const sortedExpected = [...expected].sort();
@@ -65,6 +98,8 @@ function assertExactKeys(value, expected, label) {
   }
 }
 
+/** @param {unknown} value
+ * @param {string} label */
 function assertNonEmptyString(value, label) {
   if (
     typeof value !== 'string' ||
@@ -76,6 +111,8 @@ function assertNonEmptyString(value, label) {
   return value;
 }
 
+/** @param {unknown} value
+ * @param {string} label */
 function normalizeLogicalPath(value, label) {
   const logicalPath = assertNonEmptyString(value, label);
   if (
@@ -90,6 +127,8 @@ function normalizeLogicalPath(value, label) {
   return logicalPath;
 }
 
+/** @param {string} root
+ * @param {string} candidate */
 function isPathInside(root, candidate) {
   const relative = path.relative(root, candidate);
   return (
@@ -100,6 +139,9 @@ function isPathInside(root, candidate) {
   );
 }
 
+/** @param {string} root
+ * @param {string} logicalPath
+ * @param {string} label */
 function resolveContainedPath(root, logicalPath, label) {
   const absoluteRoot = fs.realpathSync(root);
   const lexicalPath = path.resolve(
@@ -119,10 +161,13 @@ function resolveContainedPath(root, logicalPath, label) {
   return realPath;
 }
 
+/** @param {string} outputRoot
+ * @param {unknown} value
+ * @param {number} index */
 function readAndVerifyReleaseArtifact(outputRoot, value, index) {
   const label = `envelope.artifacts[${index}]`;
   const artifact = assertRecord(value, label);
-  const kind = assertNonEmptyString(artifact.kind, `${label}.kind`);
+  const kind = assertNonEmptyString(artifact['kind'], `${label}.kind`);
   const expectedKeys =
     kind === 'file'
       ? ['kind', 'logicalPath', 'runtime', 'byteLength', 'sha256']
@@ -136,16 +181,16 @@ function readAndVerifyReleaseArtifact(outputRoot, value, index) {
             'targetLogicalPath',
           ]
         : undefined;
-  if (!expectedKeys) {
+  if (expectedKeys === undefined) {
     throw new Error(`${label}.kind must be "file" or "symbolic-link".`);
   }
   assertExactKeys(artifact, expectedKeys, label);
 
   const logicalPath = normalizeLogicalPath(
-    artifact.logicalPath,
+    artifact['logicalPath'],
     `${label}.logicalPath`,
   );
-  const runtime = assertNonEmptyString(artifact.runtime, `${label}.runtime`);
+  const runtime = assertNonEmptyString(artifact['runtime'], `${label}.runtime`);
   const realRoot = fs.realpathSync(outputRoot);
   const lexicalPath = path.resolve(realRoot, ...logicalPath.split('/'));
   if (!isPathInside(realRoot, lexicalPath)) {
@@ -177,7 +222,7 @@ function readAndVerifyReleaseArtifact(outputRoot, value, index) {
     if (!isPathInside(realRoot, realPath)) {
       throw new Error(`File artifact "${logicalPath}" escapes artifactRoot.`);
     }
-    const byteLength = artifact.byteLength;
+    const byteLength = artifact['byteLength'];
     if (
       typeof byteLength !== 'number' ||
       !Number.isSafeInteger(byteLength) ||
@@ -186,7 +231,7 @@ function readAndVerifyReleaseArtifact(outputRoot, value, index) {
       throw new Error(`${label}.byteLength must be a non-negative integer.`);
     }
     const artifactDigest = assertNonEmptyString(
-      artifact.sha256,
+      artifact['sha256'],
       `${label}.sha256`,
     );
     if (!SHA256_PATTERN.test(artifactDigest)) {
@@ -213,26 +258,26 @@ function readAndVerifyReleaseArtifact(outputRoot, value, index) {
     );
   }
   if (
-    typeof artifact.linkTarget !== 'string' ||
-    artifact.linkTarget.length === 0
+    typeof artifact['linkTarget'] !== 'string' ||
+    artifact['linkTarget'].length === 0
   ) {
     throw new Error(`${label}.linkTarget must be a non-empty string.`);
   }
   const linkTarget = fs.readlinkSync(lexicalPath);
-  if (linkTarget !== artifact.linkTarget) {
+  if (linkTarget !== artifact['linkTarget']) {
     throw new Error(
       `Symbolic-link artifact "${logicalPath}" linkTarget does not match final output.`,
     );
   }
   const targetKind =
-    artifact.targetKind === 'file' || artifact.targetKind === 'directory'
-      ? artifact.targetKind
+    artifact['targetKind'] === 'file' || artifact['targetKind'] === 'directory'
+      ? artifact['targetKind']
       : undefined;
-  if (!targetKind) {
+  if (targetKind === undefined) {
     throw new Error(`${label}.targetKind must be "file" or "directory".`);
   }
   const targetLogicalPath = normalizeLogicalPath(
-    artifact.targetLogicalPath,
+    artifact['targetLogicalPath'],
     `${label}.targetLogicalPath`,
   );
   let realTarget;
@@ -291,24 +336,27 @@ function readAndVerifyReleaseArtifact(outputRoot, value, index) {
     kind,
     logicalPath,
     runtime,
-    linkTarget: artifact.linkTarget,
+    linkTarget: artifact['linkTarget'],
     targetKind,
     targetLogicalPath,
   };
 }
 
+/** @param {string} root */
 function createTreeSnapshot(root) {
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
     throw new Error(`Expected final output directory at ${root}.`);
   }
+  /** @type {{path:string,type:'file'|'symlink',byteLength:number,sha256:string,target?:string}[]} */
   const entries = [];
+  /** @param {string} directory */
   const visit = (directory, prefix = '') => {
     const names = fs
       .readdirSync(directory)
       .sort((left, right) => left.localeCompare(right));
     for (const name of names) {
       const absolutePath = path.join(directory, name);
-      const relativePath = prefix ? `${prefix}/${name}` : name;
+      const relativePath = prefix !== '' ? `${prefix}/${name}` : name;
       const stat = fs.lstatSync(absolutePath);
       if (stat.isDirectory()) {
         visit(absolutePath, relativePath);
@@ -348,6 +396,7 @@ function createTreeSnapshot(root) {
   };
 }
 
+/** @param {unknown} value */
 function assertIdentity(value, label = 'envelope.identity') {
   const identity = assertRecord(value, label);
   assertExactKeys(
@@ -356,7 +405,7 @@ function assertIdentity(value, label = 'envelope.identity') {
     label,
   );
   const sourceRevision = assertNonEmptyString(
-    identity.sourceRevision,
+    identity['sourceRevision'],
     `${label}.sourceRevision`,
   );
   if (!SOURCE_REVISION_PATTERN.test(sourceRevision)) {
@@ -365,19 +414,21 @@ function assertIdentity(value, label = 'envelope.identity') {
     );
   }
   return {
-    unitId: assertNonEmptyString(identity.unitId, `${label}.unitId`),
+    unitId: assertNonEmptyString(identity['unitId'], `${label}.unitId`),
     buildMarker: assertNonEmptyString(
-      identity.buildMarker,
+      identity['buildMarker'],
       `${label}.buildMarker`,
     ),
     sourceRevision,
     releaseVersion: assertNonEmptyString(
-      identity.releaseVersion,
+      identity['releaseVersion'],
       `${label}.releaseVersion`,
     ),
   };
 }
 
+/** @param {unknown} paths
+ * @param {string} label */
 function assertSortedUniquePaths(paths, label, allowEmpty = false) {
   if (!Array.isArray(paths) || (!allowEmpty && paths.length === 0)) {
     throw new Error(`${label} must contain at least one artifact path.`);
@@ -397,6 +448,7 @@ function assertSortedUniquePaths(paths, label, allowEmpty = false) {
   return normalized;
 }
 
+/** @param {{artifactByPath:Map<string,Artifact>,identity:Identity,options:EnvelopeOptions,outputRoot:string,surfacePaths:Record<string,string[]>}} input */
 function readAndVerifyIdentityCarriers({
   artifactByPath,
   identity,
@@ -405,7 +457,7 @@ function readAndVerifyIdentityCarriers({
   surfacePaths,
 }) {
   const metadataArtifact = artifactByPath.get(IDENTITY_CARRIERS_RELATIVE_PATH);
-  if (!metadataArtifact || metadataArtifact.kind !== 'file') {
+  if (metadataArtifact === undefined || metadataArtifact.kind !== 'file') {
     throw new Error(
       `Release envelope must bind ${IDENTITY_CARRIERS_RELATIVE_PATH} as a file artifact.`,
     );
@@ -429,13 +481,13 @@ function readAndVerifyIdentityCarriers({
     'release identity carrier metadata',
   );
   if (
-    metadata.schemaVersion !== 1 ||
-    metadata.kind !== IDENTITY_CARRIERS_KIND
+    metadata['schemaVersion'] !== 1 ||
+    metadata['kind'] !== IDENTITY_CARRIERS_KIND
   ) {
     throw new Error('Release identity carrier metadata schema is invalid.');
   }
   const metadataIdentity = assertIdentity(
-    metadata.identity,
+    metadata['identity'],
     'release identity carrier metadata.identity',
   );
   if (canonicalSerialize(metadataIdentity) !== canonicalSerialize(identity)) {
@@ -444,7 +496,7 @@ function readAndVerifyIdentityCarriers({
     );
   }
   if (
-    options.forbiddenIdentity &&
+    options.forbiddenIdentity !== undefined &&
     metadataIdentity.buildMarker === options.forbiddenIdentity.buildMarker &&
     metadataIdentity.sourceRevision === options.forbiddenIdentity.sourceRevision
   ) {
@@ -452,13 +504,16 @@ function readAndVerifyIdentityCarriers({
       'Release identity carrier metadata retains the prior release identity.',
     );
   }
-  if (!Array.isArray(metadata.carriers) || metadata.carriers.length === 0) {
+  if (
+    !Array.isArray(metadata['carriers']) ||
+    metadata['carriers'].length === 0
+  ) {
     throw new Error(
       'Release identity carrier metadata must declare at least one carrier.',
     );
   }
 
-  const carriers = metadata.carriers.map((value, index) => {
+  const carriers = metadata['carriers'].map((value, index) => {
     const label = `release identity carrier metadata.carriers[${index}]`;
     const carrier = assertRecord(value, label);
     assertExactKeys(
@@ -467,10 +522,10 @@ function readAndVerifyIdentityCarriers({
       label,
     );
     const logicalPath = normalizeLogicalPath(
-      carrier.logicalPath,
+      carrier['logicalPath'],
       `${label}.logicalPath`,
     );
-    const byteLength = carrier.byteLength;
+    const byteLength = carrier['byteLength'];
     if (
       typeof byteLength !== 'number' ||
       !Number.isSafeInteger(byteLength) ||
@@ -479,21 +534,24 @@ function readAndVerifyIdentityCarriers({
       throw new Error(`${label}.byteLength must be a non-negative integer.`);
     }
     const artifactDigest = assertNonEmptyString(
-      carrier.sha256,
+      carrier['sha256'],
       `${label}.sha256`,
     );
     if (!SHA256_PATTERN.test(artifactDigest)) {
       throw new Error(`${label}.sha256 must be a lowercase SHA-256 digest.`);
     }
-    if (!Array.isArray(carrier.surfaces) || carrier.surfaces.length === 0) {
+    if (
+      !Array.isArray(carrier['surfaces']) ||
+      carrier['surfaces'].length === 0
+    ) {
       throw new Error(`${label}.surfaces must be a non-empty array.`);
     }
-    const surfaces = carrier.surfaces.map((surface, surfaceIndex) => {
+    const surfaces = carrier['surfaces'].map((surface, surfaceIndex) => {
       const parsed = assertNonEmptyString(
         surface,
         `${label}.surfaces[${surfaceIndex}]`,
       );
-      if (!SURFACE_NAMES.includes(parsed)) {
+      if (!SURFACE_NAMES.some(name => name === parsed)) {
         throw new Error(
           `${label}.surfaces contains unknown surface ${parsed}.`,
         );
@@ -511,7 +569,7 @@ function readAndVerifyIdentityCarriers({
     }
     const artifact = artifactByPath.get(logicalPath);
     if (
-      !artifact ||
+      artifact === undefined ||
       artifact.kind !== 'file' ||
       artifact.byteLength !== byteLength ||
       artifact.sha256 !== artifactDigest
@@ -573,6 +631,9 @@ function readAndVerifyIdentityCarriers({
   );
 }
 
+/** @param {string} outputRoot
+ * @param {string} expectedTarget
+ * @param {EnvelopeOptions} options */
 function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
   const envelopePath = path.join(outputRoot, ENVELOPE_RELATIVE_PATH);
   if (!fs.existsSync(envelopePath)) {
@@ -583,22 +644,26 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
     JSON.parse(envelopeBytes.toString('utf8')),
     'envelope',
   );
-  const ui = assertReleaseEnvelopeRendererBinding(envelope, {
+  const rendererOptions = {
     label: 'envelope',
     expectedAppId: options.expectedAppId,
     expectedRendererIdentity: options.expectedRendererIdentity,
     expectedRendererProfile: options.expectedRendererProfile,
-  });
-  if (envelope.target !== expectedTarget) {
+  };
+  const ui = assertReleaseEnvelopeRendererBinding(envelope, rendererOptions);
+  if (envelope['target'] !== expectedTarget) {
     throw new Error(
-      `Expected ${expectedTarget} release envelope; received ${String(envelope.target)}.`,
+      `Expected ${expectedTarget} release envelope; received ${String(envelope['target'])}.`,
     );
   }
-  const identity = assertIdentity(envelope.identity);
-  if (!Array.isArray(envelope.artifacts) || envelope.artifacts.length === 0) {
+  const identity = assertIdentity(envelope['identity']);
+  if (
+    !Array.isArray(envelope['artifacts']) ||
+    envelope['artifacts'].length === 0
+  ) {
     throw new Error('envelope.artifacts must contain at least one artifact.');
   }
-  const artifacts = envelope.artifacts.map((value, index) =>
+  const artifacts = envelope['artifacts'].map((value, index) =>
     readAndVerifyReleaseArtifact(outputRoot, value, index),
   );
   const artifactPaths = artifacts.map(artifact => artifact.logicalPath);
@@ -615,7 +680,7 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
     );
   }
 
-  const surfaces = assertRecord(envelope.surfaces, 'envelope.surfaces');
+  const surfaces = assertRecord(envelope['surfaces'], 'envelope.surfaces');
   assertExactKeys(
     surfaces,
     [
@@ -630,11 +695,11 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
   );
   const backendFederation = Object.hasOwn(surfaces, 'backendFederation')
     ? assertRecord(
-        surfaces.backendFederation,
+        surfaces['backendFederation'],
         'envelope.surfaces.backendFederation',
       )
     : undefined;
-  if (backendFederation) {
+  if (backendFederation !== undefined) {
     assertExactKeys(
       backendFederation,
       ['manifest', 'container'],
@@ -643,25 +708,29 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
   }
   const normalizedSurfaces = {
     uiClient: assertSortedUniquePaths(
-      surfaces.uiClient,
+      surfaces['uiClient'],
       'envelope.surfaces.uiClient',
       true,
     ),
-    ssr: assertSortedUniquePaths(surfaces.ssr, 'envelope.surfaces.ssr', true),
+    ssr: assertSortedUniquePaths(
+      surfaces['ssr'],
+      'envelope.surfaces.ssr',
+      true,
+    ),
     apiBackend: assertSortedUniquePaths(
-      surfaces.apiBackend,
+      surfaces['apiBackend'],
       'envelope.surfaces.apiBackend',
       true,
     ),
-    ...(backendFederation
+    ...(backendFederation !== undefined
       ? {
           backendFederation: {
             manifest: normalizeLogicalPath(
-              backendFederation.manifest,
+              backendFederation['manifest'],
               'envelope.surfaces.backendFederation.manifest',
             ),
             container: normalizeLogicalPath(
-              backendFederation.container,
+              backendFederation['container'],
               'envelope.surfaces.backendFederation.container',
             ),
           },
@@ -678,13 +747,17 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
   }
   if (
     normalizedSurfaces.apiBackend.length === 0 &&
-    (backendFederation || normalizedSurfaces.uiClient.length === 0)
+    (backendFederation !== undefined ||
+      normalizedSurfaces.uiClient.length === 0)
   ) {
     throw new Error(
       'envelope.surfaces.apiBackend must contain at least one artifact path.',
     );
   }
-  if (normalizedSurfaces.apiBackend.length > 0 && !backendFederation) {
+  if (
+    normalizedSurfaces.apiBackend.length > 0 &&
+    backendFederation === undefined
+  ) {
     throw new Error(
       'envelope.surfaces.backendFederation is required when API/backend is declared.',
     );
@@ -696,12 +769,13 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
     uiClient: normalizedSurfaces.uiClient,
     ssr: normalizedSurfaces.ssr,
     apiBackend: normalizedSurfaces.apiBackend,
-    backendFederation: normalizedSurfaces.backendFederation
-      ? [
-          normalizedSurfaces.backendFederation.manifest,
-          normalizedSurfaces.backendFederation.container,
-        ]
-      : [],
+    backendFederation:
+      normalizedSurfaces.backendFederation !== undefined
+        ? [
+            normalizedSurfaces.backendFederation.manifest,
+            normalizedSurfaces.backendFederation.container,
+          ]
+        : [],
   };
   const carriersBySurface = readAndVerifyIdentityCarriers({
     artifactByPath,
@@ -710,11 +784,12 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
     outputRoot,
     surfacePaths,
   });
-  const surfaceEvidence = {};
-  for (const [surfaceName, paths] of Object.entries(surfacePaths)) {
+  /** @param {keyof typeof surfacePaths} surfaceName */
+  function evidenceFor(surfaceName) {
+    const paths = surfacePaths[surfaceName];
     const surfaceArtifacts = paths.map(logicalPath => {
       const artifact = artifactByPath.get(logicalPath);
-      if (!artifact) {
+      if (artifact === undefined) {
         throw new Error(
           `${surfaceName} references unbound artifact "${logicalPath}".`,
         );
@@ -729,10 +804,11 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
     const compiledArtifacts = surfaceArtifacts.filter(artifact =>
       /\.(?:c|m)?js$/u.test(artifact.logicalPath),
     );
-    const carrierPaths = carriersBySurface[surfaceName].map(
-      carrier => carrier.logicalPath,
-    );
-    surfaceEvidence[surfaceName] = {
+    const carriers = carriersBySurface[surfaceName];
+    if (carriers === undefined)
+      throw new Error(`Missing ${surfaceName} carrier evidence.`);
+    const carrierPaths = carriers.map(carrier => carrier.logicalPath);
+    return {
       artifactCount: surfaceArtifacts.length,
       artifacts: surfaceArtifacts,
       carrierPaths,
@@ -742,17 +818,23 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
     };
   }
 
+  const surfaceEvidence = {
+    uiClient: evidenceFor('uiClient'),
+    ssr: evidenceFor('ssr'),
+    apiBackend: evidenceFor('apiBackend'),
+    backendFederation: evidenceFor('backendFederation'),
+  };
   const payload = {
-    schemaVersion: envelope.schemaVersion,
-    kind: envelope.kind,
-    target: envelope.target,
+    schemaVersion: envelope['schemaVersion'],
+    kind: envelope['kind'],
+    target: envelope['target'],
     identity,
-    ...(ui ? { ui } : {}),
+    ...(ui !== undefined ? { ui } : {}),
     artifacts,
     surfaces: normalizedSurfaces,
   };
   const envelopeDigest = assertNonEmptyString(
-    envelope.envelopeDigest,
+    envelope['envelopeDigest'],
     'envelope.envelopeDigest',
   );
   if (
@@ -780,6 +862,10 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
         `Immutable build artifact "${artifact.logicalPath}" must be release-identity-metadata file evidence.`,
       );
     }
+    const bindingOptions = {
+      label: artifact.logicalPath,
+      expectedAppId: options.expectedAppId,
+    };
     assertRendererReleaseArtifactBinding(
       envelope,
       JSON.parse(
@@ -792,7 +878,7 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
           'utf8',
         ),
       ),
-      { label: artifact.logicalPath, expectedAppId: options.expectedAppId },
+      bindingOptions,
     );
   }
   return {
@@ -804,12 +890,16 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
       sha256: sha256(envelopeBytes),
     },
     identity,
-    ...(ui ? { ui } : {}),
+    ...(ui !== undefined ? { ui } : {}),
     surfaces: surfaceEvidence,
     target: expectedTarget,
   };
 }
 
+/** @param {string} workspace
+ * @param {Apps[Role]} app
+ * @param {string} target
+ * @param {Identity|undefined} forbiddenIdentity */
 function captureAppOutput(workspace, app, target, forbiddenIdentity) {
   const outputRoot = path.join(workspace, app.path, '.output');
   const tree = createTreeSnapshot(outputRoot);
@@ -817,7 +907,7 @@ function captureAppOutput(workspace, app, target, forbiddenIdentity) {
     expectedAppId: app.id,
     forbiddenIdentity,
   });
-  if (app.kind === 'vertical' && !envelope) {
+  if (app.kind === 'vertical' && envelope === undefined) {
     throw new Error(
       `Full-stack MicroVertical ${app.id} is missing ${ENVELOPE_RELATIVE_PATH}.`,
     );
@@ -833,13 +923,16 @@ function captureAppOutput(workspace, app, target, forbiddenIdentity) {
       .relative(workspace, outputRoot)
       .split(path.sep)
       .join('/'),
-    envelope: envelope ?? { present: false },
+    envelope: envelope ?? { present: /** @type {const} */ (false) },
     tree,
   };
 }
 
+/** @param {Snapshot} output
+ * @param {string} revision
+ * @param {string} label */
 function assertIdentityAtRevision(output, revision, label) {
-  if (!output.envelope || output.envelope.present === false) {
+  if ('present' in output.envelope) {
     return;
   }
   if (output.envelope.identity.sourceRevision !== revision) {
@@ -849,6 +942,9 @@ function assertIdentityAtRevision(output, revision, label) {
   }
 }
 
+/** @param {Snapshot} before
+ * @param {Snapshot} after
+ * @param {string} label */
 function assertByteIdentical(before, after, label) {
   if (
     canonicalSerialize(before.tree.entries) !==
@@ -858,14 +954,12 @@ function assertByteIdentical(before, after, label) {
   }
   const beforeEnvelope = before.envelope;
   const afterEnvelope = after.envelope;
-  if (
-    (beforeEnvelope.present === false) !==
-    (afterEnvelope.present === false)
-  ) {
+  if ('present' in beforeEnvelope !== 'present' in afterEnvelope) {
     throw new Error(`${label} release-envelope presence changed unexpectedly.`);
   }
   if (
-    beforeEnvelope.present !== false &&
+    !('present' in beforeEnvelope) &&
+    !('present' in afterEnvelope) &&
     (beforeEnvelope.envelopeFile.sha256 !== afterEnvelope.envelopeFile.sha256 ||
       beforeEnvelope.envelopeDigest !== afterEnvelope.envelopeDigest)
   ) {
@@ -875,16 +969,20 @@ function assertByteIdentical(before, after, label) {
     byteIdentical: true,
     envelopeIdentical: true,
     treeDigest: before.tree.treeDigest,
-    ...(beforeEnvelope.present === false
+    ...('present' in beforeEnvelope
       ? {}
       : { envelopeDigest: beforeEnvelope.envelopeDigest }),
   };
 }
 
+/** @param {Snapshot} before
+ * @param {Snapshot} after
+ * @param {Revisions} revisions
+ * @param {string} label */
 function assertChangedVerticalRotated(before, after, revisions, label) {
   const beforeEnvelope = before.envelope;
   const afterEnvelope = after.envelope;
-  if (beforeEnvelope.present === false || afterEnvelope.present === false) {
+  if ('present' in beforeEnvelope || 'present' in afterEnvelope) {
     throw new Error(`${label} must have release envelopes in both builds.`);
   }
   if (before.tree.treeDigest === after.tree.treeDigest) {
@@ -901,11 +999,12 @@ function assertChangedVerticalRotated(before, after, revisions, label) {
   ) {
     throw new Error(`${label} buildMarker did not rotate.`);
   }
-  for (const field of ['unitId', 'releaseVersion']) {
+  for (const field of /** @type {const} */ (['unitId', 'releaseVersion'])) {
     if (beforeEnvelope.identity[field] !== afterEnvelope.identity[field]) {
       throw new Error(`${label} identity.${field} changed unexpectedly.`);
     }
   }
+  /** @type {Record<string,{changed:boolean,beforeDigest:string,afterDigest:string,carrierPaths:string[]}>} */
   const surfaces = {};
   for (const surfaceName of SURFACE_NAMES) {
     const beforeSurface = beforeEnvelope.surfaces[surfaceName];
@@ -934,12 +1033,21 @@ function assertChangedVerticalRotated(before, after, revisions, label) {
     afterTreeDigest: after.tree.treeDigest,
     beforeIdentity: beforeEnvelope.identity,
     afterIdentity: afterEnvelope.identity,
-    ...(beforeEnvelope.ui ? { beforeUi: beforeEnvelope.ui } : {}),
-    ...(afterEnvelope.ui ? { afterUi: afterEnvelope.ui } : {}),
+    ...(beforeEnvelope.ui !== undefined ? { beforeUi: beforeEnvelope.ui } : {}),
+    ...(afterEnvelope.ui !== undefined ? { afterUi: afterEnvelope.ui } : {}),
     surfaces,
   };
 }
 
+/** @param {Snapshots} snapshots @param {string} id */
+function requiredSnapshot(snapshots, id) {
+  const snapshot = snapshots[id];
+  if (snapshot === undefined)
+    throw new Error(`Missing output snapshot for ${id}.`);
+  return snapshot;
+}
+
+/** @param {{target:string,baseline:Snapshots,changed:Snapshots,apps:Apps,revisions:Revisions}} input */
 function compareTargetSnapshots({
   target,
   baseline,
@@ -949,38 +1057,45 @@ function compareTargetSnapshots({
 }) {
   for (const app of Object.values(apps)) {
     assertIdentityAtRevision(
-      baseline[app.id],
+      requiredSnapshot(baseline, app.id),
       revisions.baseline,
       `${target} C0 ${app.id}`,
     );
   }
   assertIdentityAtRevision(
-    changed[apps.changed.id],
+    requiredSnapshot(changed, apps.changed.id),
     revisions.changed,
     `${target} C1 ${apps.changed.id}`,
   );
   return {
     target,
     changed: assertChangedVerticalRotated(
-      baseline[apps.changed.id],
-      changed[apps.changed.id],
+      requiredSnapshot(baseline, apps.changed.id),
+      requiredSnapshot(changed, apps.changed.id),
       revisions,
       `${target} ${apps.changed.id}`,
     ),
     shell: assertByteIdentical(
-      baseline[apps.shell.id],
-      changed[apps.shell.id],
+      requiredSnapshot(baseline, apps.shell.id),
+      requiredSnapshot(changed, apps.shell.id),
       `${target} ${apps.shell.id}`,
     ),
     sibling: assertByteIdentical(
-      baseline[apps.sibling.id],
-      changed[apps.sibling.id],
+      requiredSnapshot(baseline, apps.sibling.id),
+      requiredSnapshot(changed, apps.sibling.id),
       `${target} ${apps.sibling.id}`,
     ),
   };
 }
 
+/** @param {Pick<Snapshot,'envelope'>} nodeChanged
+ * @param {Pick<Snapshot,'envelope'>} cloudflareChanged */
 function assertCrossTargetIdentity(nodeChanged, cloudflareChanged) {
+  if (
+    'present' in nodeChanged.envelope ||
+    'present' in cloudflareChanged.envelope
+  )
+    throw new Error('Changed MicroVertical must have both release envelopes.');
   const nodeIdentity = nodeChanged.envelope.identity;
   const cloudflareIdentity = cloudflareChanged.envelope.identity;
   const identity = releaseIdentityCoherence(nodeIdentity);
@@ -1000,7 +1115,7 @@ function assertCrossTargetIdentity(nodeChanged, cloudflareChanged) {
   return {
     equal: true,
     identity,
-    ...(renderer ? { renderer } : {}),
+    ...(renderer !== undefined ? { renderer } : {}),
     nodeIdentity,
     cloudflareIdentity,
     nodeEnvelopeDigest: nodeChanged.envelope.envelopeDigest,
@@ -1008,6 +1123,7 @@ function assertCrossTargetIdentity(nodeChanged, cloudflareChanged) {
   };
 }
 
+/** @param {string} html */
 function visibleHtmlText(html) {
   return html
     .replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>/giu, ' ')
@@ -1016,6 +1132,9 @@ function visibleHtmlText(html) {
     .trim();
 }
 
+/** @param {unknown} marker
+ * @param {Identity} identity
+ * @param {string} label */
 function assertRuntimeMarker(marker, identity, label) {
   const runtimeMarker = assertRecord(marker, `${label} API marker`);
   const expectedFields = {
@@ -1035,6 +1154,7 @@ function assertRuntimeMarker(marker, identity, label) {
   return expectedFields;
 }
 
+/** @param {Expectations&{app:{id:string,api?:unknown,moduleFederation?:{name?:string}},baseUrl:string,uiBaseUrl:string,platform:string,fetchImpl?:typeof fetch}} input */
 async function verifyServedBehavior({
   app,
   baseUrl,
@@ -1047,8 +1167,8 @@ async function verifyServedBehavior({
 }) {
   const label = `${platform} ${app.id} C1`;
   const api = assertRecord(app.api, `${label} API contract`);
-  const apiPrefix = assertNonEmptyString(api.prefix, `${label} API prefix`);
-  const apiStem = assertNonEmptyString(api.stem, `${label} API stem`);
+  const apiPrefix = assertNonEmptyString(api['prefix'], `${label} API prefix`);
+  const apiStem = assertNonEmptyString(api['stem'], `${label} API stem`);
   const ssrRoute = '/en';
   const uiRoute = '/en';
   const apiRoute = `${apiPrefix.replace(/\/$/u, '')}/${apiStem}`;
@@ -1067,7 +1187,7 @@ async function verifyServedBehavior({
     ssr,
     ui,
   })) {
-    if (!response.ok) {
+    if (response.ok !== true) {
       throw new Error(
         `${label} ${surface} returned HTTP ${response.status} from the executed C1 deployment.`,
       );
@@ -1080,15 +1200,17 @@ async function verifyServedBehavior({
       `${label} SSR UI marker does not match the C1 release identity.`,
     );
   }
+  const uiBody = ui.body;
   if (
-    !ui.body.includes(`data-modern-boundary-id="${boundaryId}"`) ||
-    !ui.body.includes(`data-modern-mf-expose="${WIDGET_EXPOSE}"`)
+    typeof uiBody !== 'string' ||
+    !uiBody.includes(`data-modern-boundary-id="${boundaryId}"`) ||
+    !uiBody.includes(`data-modern-mf-expose="${WIDGET_EXPOSE}"`)
   ) {
     throw new Error(
       `${label} shell did not SSR the native federated ${WIDGET_EXPOSE} boundary.`,
     );
   }
-  const renderedText = visibleHtmlText(ui.body);
+  const renderedText = visibleHtmlText(uiBody);
   if (!renderedText.includes(expectedUiValue)) {
     throw new Error(
       `${label} did not visibly render the exact expected C1 UI value.`,
@@ -1096,11 +1218,12 @@ async function verifyServedBehavior({
   }
 
   const apiBody = parseMaybeJson(apiResponse.body);
-  const firstItem = apiBody?.items?.[0];
-  if (firstItem?.title !== expectedApiValue) {
+  const items = isRecord(apiBody) ? apiBody['items'] : undefined;
+  const firstItem = Array.isArray(items) ? items[0] : undefined;
+  if (!isRecord(firstItem) || firstItem['title'] !== expectedApiValue) {
     throw new Error(`${label} did not serve the exact expected C1 API value.`);
   }
-  const marker = assertRuntimeMarker(firstItem.marker, identity, label);
+  const marker = assertRuntimeMarker(firstItem['marker'], identity, label);
 
   return {
     platform,
@@ -1119,7 +1242,7 @@ async function verifyServedBehavior({
         bodySha256: sha256(Buffer.from(apiResponse.body, 'utf8')),
         contentType: apiResponse.contentType,
         status: apiResponse.status,
-        value: firstItem.title,
+        value: firstItem['title'],
       },
       ssr: {
         bodySha256: sha256(Buffer.from(ssr.body, 'utf8')),
@@ -1142,6 +1265,8 @@ async function verifyServedBehavior({
   };
 }
 
+/** @param {{apps:{id:string}[]}} contract
+ * @param {RevisionSelection} selection */
 function operationalSourceRevisions(
   contract,
   { baselineRevision, changedAppId, changedRevision },
@@ -1154,6 +1279,8 @@ function operationalSourceRevisions(
   );
 }
 
+/** @param {string} workspace
+ * @param {RevisionSelection&{platform:string,processEnv:NodeJS.ProcessEnv}} input */
 function smokeTargets(
   workspace,
   { baselineRevision, changedAppId, changedRevision, platform, processEnv },
@@ -1176,14 +1303,17 @@ function smokeTargets(
   return targets;
 }
 
+/** @param {SmokeTarget[]} targets
+ * @param {string} appId */
 function requiredSmokeTarget(targets, appId) {
   const target = targets.find(candidate => candidate.app.id === appId);
-  if (!target) {
+  if (target === undefined) {
     throw new Error(`Browser-smoke contract is missing app ${appId}.`);
   }
   return target;
 }
 
+/** @param {{artifactDir:string,fetchImpl?:typeof fetch,processEnv:NodeJS.ProcessEnv,projectDir:string,servers:ServerRecord[],startServerImpl?:typeof startServer,startup:{remoteLayers:SmokeTarget[][],shells:SmokeTarget[]},timeoutMs?:number,waitForTargetImpl?:typeof waitForTarget}} input */
 async function startNodeTargetsInDependencyOrder({
   artifactDir,
   fetchImpl = fetch,
@@ -1195,6 +1325,8 @@ async function startNodeTargetsInDependencyOrder({
   timeoutMs = 60_000,
   waitForTargetImpl = waitForTarget,
 }) {
+  /** @param {SmokeTarget[]} targets
+   * @param {boolean} requireManifest */
   const startAndWait = async (targets, requireManifest) => {
     for (const target of targets) {
       const server = startServerImpl(target, {
@@ -1220,6 +1352,7 @@ async function startNodeTargetsInDependencyOrder({
   await startAndWait(startup.shells, false);
 }
 
+/** @param {ServedInput} input */
 async function runNodeServedBehavior({
   apps,
   artifactDir,
@@ -1243,6 +1376,7 @@ async function runNodeServedBehavior({
   const shellTarget = requiredSmokeTarget(targets, apps.shell.id);
   const startup = orderTargetsForLocalStartup(targets);
   await assertLocalPortsAvailable(startup.validation);
+  /** @type {ServerRecord[]} */
   const servers = [];
   let result;
   let failure;
@@ -1253,7 +1387,7 @@ async function runNodeServedBehavior({
       projectDir: workspace,
       servers,
       startup,
-      ...(operationalDiagnosticDirectory(workspace)
+      ...(operationalDiagnosticDirectory(workspace) !== undefined
         ? {
             fetchImpl: diagnosticFetch(changedTarget, artifactDir),
           }
@@ -1278,22 +1412,24 @@ async function runNodeServedBehavior({
     stopResult.status === 'rejected' ? [stopResult.reason] : [],
   );
   if (stopFailures.length > 0) {
-    failure = failure
-      ? new AggregateError(
-          [failure, ...stopFailures],
-          'Node behavior proof and server cleanup both failed.',
-        )
-      : new AggregateError(
-          stopFailures,
-          'Failed to stop Node operational-independence servers.',
-        );
+    failure =
+      failure !== undefined
+        ? new AggregateError(
+            [failure, ...stopFailures],
+            'Node behavior proof and server cleanup both failed.',
+          )
+        : new AggregateError(
+            stopFailures,
+            'Failed to stop Node operational-independence servers.',
+          );
   }
-  if (failure) {
+  if (failure !== undefined) {
     throw failure;
   }
   return result;
 }
 
+/** @param {{changed?:{id?:string},shell?:{id?:string}}} apps */
 function servedBehaviorAppIds(apps) {
   const appId = apps?.changed?.id;
   const shellId = apps?.shell?.id;
@@ -1311,6 +1447,7 @@ function servedBehaviorAppIds(apps) {
   return { appId, shellId };
 }
 
+/** @param {ServedInput} input */
 async function runWorkerdServedBehavior({
   apps,
   artifactDir,
@@ -1375,19 +1512,22 @@ async function runWorkerdServedBehavior({
   try {
     await server.stop();
   } catch (stopError) {
-    failure = failure
-      ? new AggregateError(
-          [failure, stopError],
-          'Workerd behavior proof and server cleanup both failed.',
-        )
-      : stopError;
+    failure =
+      failure !== undefined
+        ? new AggregateError(
+            [failure, stopError],
+            'Workerd behavior proof and server cleanup both failed.',
+          )
+        : stopError;
   }
-  if (failure) {
+  if (failure !== undefined) {
     throw failure;
   }
   return result;
 }
 
+/** @param {string[]} changedPaths
+ * @param {string} appPath */
 function assertChangedPathsOwnedBy(changedPaths, appPath) {
   const normalizedOwner = normalizeLogicalPath(appPath, 'changed app path');
   if (!Array.isArray(changedPaths) || changedPaths.length === 0) {
@@ -1408,6 +1548,8 @@ function assertChangedPathsOwnedBy(changedPaths, appPath) {
   return [...changedPaths];
 }
 
+/** @param {string} packageName
+ * @param {string} target */
 function createBuildCommand(packageName, target) {
   if (target !== 'node' && target !== 'cloudflare') {
     throw new Error(`Unsupported build target: ${String(target)}.`);
@@ -1423,38 +1565,46 @@ function createBuildCommand(packageName, target) {
   };
 }
 
+/** @param {string} command
+ * @param {string[]} args
+ * @param {ProcessOptions&{capture?:boolean,cwd?:string}} options */
 function runProcess(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
-    encoding: options.capture ? 'utf8' : undefined,
+    encoding: options.capture === true ? 'utf8' : undefined,
     env: options.env ?? process.env,
-    stdio: options.capture ? 'pipe' : ['ignore', 2, 2],
+    stdio: options.capture === true ? 'pipe' : ['ignore', 2, 2],
   });
-  if (result.error) {
+  if (result.error !== undefined) {
     throw result.error;
   }
   const allowedExitCodes = options.allowedExitCodes ?? [0];
-  if (!allowedExitCodes.includes(result.status)) {
-    const detail = options.capture
-      ? `\n${String(result.stderr || result.stdout).trim()}`
-      : '';
+  if (result.status === null || !allowedExitCodes.includes(result.status)) {
+    const detail =
+      options.capture === true
+        ? `\n${String(result.stderr.length > 0 ? result.stderr : result.stdout).trim()}`
+        : '';
     throw new Error(
       `Command failed (${String(result.status)}): ${[command, ...args].join(' ')}${detail}`,
     );
   }
   return {
     exitCode: result.status,
-    stdout: options.capture ? result.stdout.trim() : '',
+    stdout: options.capture === true ? result.stdout.toString().trim() : '',
   };
 }
 
+/** @param {Record<string, string | undefined>} packageManagerEnv */
 function createOperationalProcessEnv(packageManagerEnv = {}) {
   const env = { ...process.env, ...packageManagerEnv };
-  delete env.ULTRAMODERN_SOURCE_REVISION;
-  delete env.MODERNJS_DEPLOY;
+  delete env['ULTRAMODERN_SOURCE_REVISION'];
+  delete env['MODERNJS_DEPLOY'];
   return env;
 }
 
+/** @param {string} workspace
+ * @param {string[]} args
+ * @param {ProcessOptions} options */
 function git(workspace, args, options = {}) {
   return runProcess('git', args, {
     cwd: workspace,
@@ -1464,6 +1614,10 @@ function git(workspace, args, options = {}) {
   });
 }
 
+/** @param {string} workspace
+ * @param {string} expectedHead
+ * @param {string} label
+ * @param {NodeJS.ProcessEnv} env */
 function assertCleanGitWorkspace(workspace, expectedHead, label, env) {
   const head = git(workspace, ['rev-parse', 'HEAD'], { env }).stdout;
   if (head !== expectedHead) {
@@ -1479,6 +1633,7 @@ function assertCleanGitWorkspace(workspace, expectedHead, label, env) {
   }
 }
 
+/** @param {string} workspace */
 function readCanonicalTopologyApps(workspace) {
   const topology = JSON.parse(
     fs.readFileSync(
@@ -1493,7 +1648,7 @@ function readCanonicalTopologyApps(workspace) {
     ),
   );
   if (
-    !topology?.shell ||
+    !isRecord(topology?.shell) ||
     !Array.isArray(topology.verticals) ||
     (topology.shells !== undefined && !Array.isArray(topology.shells))
   ) {
@@ -1544,11 +1699,15 @@ function readCanonicalTopologyApps(workspace) {
   });
 }
 
+/** @param {string} workspace
+ * @param {AppIds} ids */
 function readTopologyApps(workspace, ids) {
   const topologyApps = readCanonicalTopologyApps(workspace);
+  /** @param {string} id
+   * @param {'shell'|'vertical'} expectedKind */
   const resolve = (id, expectedKind) => {
     const app = topologyApps.find(candidate => candidate?.id === id);
-    if (!app) {
+    if (app === undefined) {
       throw new Error(`Missing generated topology app "${id}".`);
     }
     if (app.kind !== expectedKind) {
@@ -1574,6 +1733,7 @@ function readTopologyApps(workspace, ids) {
   return apps;
 }
 
+/** @param {{workspace:string,apps:Apps,target:string,roles:Role[],env:NodeJS.ProcessEnv,run?:BuildRunner|undefined}} input */
 function buildApps({ workspace, apps, target, roles, env, run = runProcess }) {
   const commands = [];
   for (const role of roles) {
@@ -1595,6 +1755,8 @@ function buildApps({ workspace, apps, target, roles, env, run = runProcess }) {
 // (and any other non-vertical app) emits no MicroVertical envelope by design
 // (the backend-federation gate in app-tools framework-output returns before
 // writing one), so its coverage is proven by non-empty .output artifacts.
+/** @param {string} workspace
+ * @param {string} target */
 function assertBaselineBuildCoverage(workspace, target) {
   const topologyApps = readCanonicalTopologyApps(workspace);
   let verticalCount = 0;
@@ -1637,6 +1799,9 @@ function assertBaselineBuildCoverage(workspace, target) {
   return { appCount: topologyApps.length, verticalCount };
 }
 
+/** @param {string} workspace
+ * @param {Apps} apps
+ * @param {Role[]} roles */
 function removeOutputs(workspace, apps, roles) {
   for (const role of roles) {
     fs.rmSync(path.join(workspace, apps[role].path, '.output'), {
@@ -1646,6 +1811,10 @@ function removeOutputs(workspace, apps, roles) {
   }
 }
 
+/** @param {string} workspace
+ * @param {Apps} apps
+ * @param {string} target
+ * @param {Record<string,Identity>} forbiddenIdentities */
 function captureApps(workspace, apps, target, forbiddenIdentities = {}) {
   return Object.fromEntries(
     Object.values(apps).map(app => [
@@ -1655,6 +1824,10 @@ function captureApps(workspace, apps, target, forbiddenIdentities = {}) {
   );
 }
 
+/** @param {string} workspace
+ * @param {string} baselineRef
+ * @param {string} changedRef
+ * @param {NodeJS.ProcessEnv} env */
 function resolveCommitTransition(workspace, baselineRef, changedRef, env) {
   const baseline = git(
     workspace,
@@ -1687,9 +1860,12 @@ function resolveCommitTransition(workspace, baselineRef, changedRef, env) {
   return { baseline, changed, changedPaths };
 }
 
+/** @param {string} workspace
+ * @param {ReturnType<typeof currentCheckout>} original
+ * @param {NodeJS.ProcessEnv} env */
 function restoreCheckout(workspace, original, env) {
   const currentHead = git(workspace, ['rev-parse', 'HEAD'], { env }).stdout;
-  if (original.branch) {
+  if (original.branch !== undefined && original.branch !== '') {
     if (
       currentHead !== original.head ||
       original.branch !==
@@ -1705,6 +1881,8 @@ function restoreCheckout(workspace, original, env) {
   }
 }
 
+/** @param {string} outputPath
+ * @param {unknown} evidence */
 function writeEvidence(outputPath, evidence) {
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   const temporaryPath = `${outputPath}.${process.pid}.tmp`;
@@ -1715,6 +1893,7 @@ function writeEvidence(outputPath, evidence) {
 // Snapshots the C0 artifacts an acceptance build just produced. The proof
 // never rebuilds C0: it compares C1 against exactly these bytes, so the
 // snapshot must be taken on a clean C0 checkout before anything else runs.
+/** @param {{workspace:string,target:string,ids:AppIds,packageManagerEnv?:Record<string, string | undefined>}} input */
 function captureOperationalBaseline({
   workspace,
   target,
@@ -1728,7 +1907,7 @@ function captureOperationalBaseline({
   assertBaselineBuildCoverage(root, target);
   const apps = readTopologyApps(root, ids);
   const diagnosticDir = operationalDiagnosticDirectory(root);
-  if (diagnosticDir)
+  if (diagnosticDir !== undefined)
     captureRuntimeDiagnostic({
       workspace: root,
       app: apps.changed,
@@ -1744,12 +1923,14 @@ function captureOperationalBaseline({
   };
 }
 
+/** @param {string} workspace */
 function operationalDiagnosticDirectory(workspace) {
-  const directory = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
-  if (!directory) return undefined;
-  const temporary = process.env.RUNNER_TEMP;
+  const directory = process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
+  if (directory === undefined || directory === '') return undefined;
+  const temporary = process.env['RUNNER_TEMP'];
   if (
-    !temporary ||
+    temporary === undefined ||
+    temporary === '' ||
     !path.isAbsolute(directory) ||
     !isPathInside(fs.realpathSync(temporary), path.resolve(directory)) ||
     path.resolve(directory) === fs.realpathSync(temporary) ||
@@ -1766,6 +1947,8 @@ function operationalDiagnosticDirectory(workspace) {
   return directory;
 }
 
+/** @param {string} source
+ * @param {string} destination */
 function captureDiagnosticLog(source, destination) {
   const text = fs
     .readFileSync(source, 'utf8')
@@ -1774,18 +1957,25 @@ function captureDiagnosticLog(source, destination) {
   fs.writeFileSync(destination, boundFailureEvidence(text, 65_536));
 }
 
+/** @param {{workspace:string,app:{id:string,path:string},directory:string,phase:string}} input */
 function captureRuntimeDiagnostic({ workspace, app, directory, phase }) {
   const source = path.join(workspace, app.path);
   const destination = path.join(directory, phase);
   const output = path.join(source, '.output');
   const owner = fs.realpathSync(path.dirname(workspace));
+  /** @type {string[]} */
   const omitted = [];
+  /** @type {{path:string,originalTarget:string}[]} */
   const links = [];
+  /** @type {Map<string,string>} */
   const copied = new Map();
+  /** @param {string} name */
   const excluded = name =>
     name.startsWith('.env') ||
     ['.npmrc', '.pnpmrc', '.cache', '.git'].includes(name);
   fs.mkdirSync(destination, { recursive: true });
+  /** @param {string} filename
+   * @param {string} target */
   const copy = (filename, target) => {
     const base = path.basename(filename);
     if (excluded(base)) {
@@ -1806,11 +1996,10 @@ function captureRuntimeDiagnostic({ workspace, app, directory, phase }) {
         path: path.relative(output, filename),
         originalTarget: fs.readlinkSync(filename),
       });
-    if (copied.has(real)) {
-      fs.symlinkSync(
-        path.relative(path.dirname(target), copied.get(real)) || '.',
-        target,
-      );
+    const prior = copied.get(real);
+    if (prior !== undefined) {
+      const relative = path.relative(path.dirname(target), prior);
+      fs.symlinkSync(relative === '' ? '.' : relative, target);
       return;
     }
     copied.set(real, target);
@@ -1849,6 +2038,7 @@ function captureRuntimeDiagnostic({ workspace, app, directory, phase }) {
   });
 }
 
+/** @param {string} body */
 function diagnosticResponseStructure(body) {
   const scripts = [
     ...body.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu),
@@ -1857,8 +2047,11 @@ function diagnosticResponseStructure(body) {
   for (const match of scripts) {
     const payload = /id=["']__MODERN_SSR_DATA__["']/u.test(match[0])
       ? match[1]
-      : match[1].match(/^\s*window\._SSR_DATA\s*=\s*([\s\S]*?)\s*;?\s*$/u)?.[1];
-    if (!payload || payload.length > 1_048_576) continue;
+      : match[1]?.match(
+          /^\s*window\._SSR_DATA\s*=\s*([\s\S]*?)\s*;?\s*$/u,
+        )?.[1];
+    if (payload === undefined || payload === '' || payload.length > 1_048_576)
+      continue;
     try {
       const data = JSON.parse(payload);
       ssr = {
@@ -1883,13 +2076,17 @@ function diagnosticResponseStructure(body) {
           ...inert.matchAll(
             /<\/?([a-z][a-z0-9:-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*>/giu,
           ),
-        ].filter(match => match[1].toLowerCase() === tag).length,
+        ].filter(match => match[1]?.toLowerCase() === tag).length,
       ]),
     ),
-    ...(ssr ? { ssr } : {}),
+    ...(ssr !== undefined ? { ssr } : {}),
   };
 }
 
+/** @param {{baseUrl:string,routes:{ssr:string}}} target
+ * @param {string} artifactDir
+ * @param {typeof fetch} fetchImpl
+ * @returns {typeof fetch} */
 function diagnosticFetch(target, artifactDir, fetchImpl = fetch) {
   return async (url, options) => {
     const response = await fetchImpl(url, options);
@@ -1908,6 +2105,8 @@ function diagnosticFetch(target, artifactDir, fetchImpl = fetch) {
   };
 }
 
+/** @param {string} workspace
+ * @param {NodeJS.ProcessEnv} env */
 function currentCheckout(workspace, env) {
   const branch = git(
     workspace,
@@ -1927,6 +2126,7 @@ function currentCheckout(workspace, env) {
 // shell and sibling C0 bytes captured by captureOperationalBaseline to be
 // untouched, and serve C1 beside the C0 siblings. The checkout is restored
 // before returning, so the caller keeps building at C0 afterwards.
+/** @param {{baseline:ReturnType<typeof captureOperationalBaseline>,changedRef:string,expectedApiValue:string,expectedUiValue:string,packageManagerEnv?:Record<string, string | undefined>,run?:BuildRunner|undefined}} input */
 async function proveOperationalTarget({
   baseline,
   changedRef,
@@ -1985,8 +2185,11 @@ async function proveOperationalTarget({
       `${target} C1 after build`,
       processEnv,
     );
+    const previous = baseline.outputs[apps.changed.id]?.envelope;
+    if (previous === undefined || 'present' in previous)
+      throw new Error('Missing C0 release envelope.');
     const changed = captureApps(workspace, apps, target, {
-      [apps.changed.id]: baseline.outputs[apps.changed.id].envelope.identity,
+      [apps.changed.id]: previous.identity,
     });
     const comparison = compareTargetSnapshots({
       target,
@@ -2002,7 +2205,7 @@ async function proveOperationalTarget({
       changedRevision: transition.changed,
       expectedApiValue,
       expectedUiValue,
-      identity: changed[apps.changed.id].envelope.identity,
+      identity: comparison.changed.afterIdentity,
       processEnv,
       workspace,
     };
@@ -2025,7 +2228,7 @@ async function proveOperationalTarget({
     };
   } catch (error) {
     failure = error;
-    if (diagnosticDir) {
+    if (diagnosticDir !== undefined) {
       try {
         fs.mkdirSync(path.join(diagnosticDir, `C1-${target}`), {
           recursive: true,
@@ -2060,7 +2263,12 @@ async function proveOperationalTarget({
       } catch (diagnosticError) {
         console.error(
           'ERP diagnostic capture failed:',
-          boundFailureEvidence(diagnosticError.message, 512),
+          boundFailureEvidence(
+            diagnosticError instanceof Error
+              ? diagnosticError.message
+              : String(diagnosticError),
+            512,
+          ),
         );
       }
     }
@@ -2069,20 +2277,23 @@ async function proveOperationalTarget({
     try {
       restoreCheckout(workspace, original, processEnv);
     } catch (restoreError) {
-      failure = failure
-        ? new AggregateError(
-            [failure, restoreError],
-            'Proof and checkout restoration both failed.',
-          )
-        : restoreError;
+      failure =
+        failure !== undefined
+          ? new AggregateError(
+              [failure, restoreError],
+              'Proof and checkout restoration both failed.',
+            )
+          : restoreError;
     }
   }
-  if (failure) {
+  if (failure !== undefined) {
     throw failure;
   }
+  if (proof === undefined) throw new Error('Missing operational proof.');
   return { target, workspace, apps, transition, proof };
 }
 
+/** @param {{node:TargetProof,cloudflare:TargetProof,out?:string}} input */
 function assembleOperationalEvidence({ node, cloudflare, out }) {
   if (node?.target !== 'node' || cloudflare?.target !== 'cloudflare') {
     throw new Error(
@@ -2113,12 +2324,12 @@ function assembleOperationalEvidence({ node, cloudflare, out }) {
     apps,
     targets: { node: node.proof, cloudflare: cloudflare.proof },
     crossTarget: assertCrossTargetIdentity(
-      node.proof.changed[apps.changed.id],
-      cloudflare.proof.changed[apps.changed.id],
+      requiredSnapshot(node.proof.changed, apps.changed.id),
+      requiredSnapshot(cloudflare.proof.changed, apps.changed.id),
     ),
     result: 'pass',
   };
-  if (out) {
+  if (out !== undefined && out !== '') {
     writeEvidence(path.resolve(out), evidence);
   }
   return evidence;

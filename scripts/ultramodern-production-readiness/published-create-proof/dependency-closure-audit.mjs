@@ -5,6 +5,18 @@ import path from 'node:path';
 import { mergePnpmLockfileDocuments } from '../../lib/pnpm-lockfile-documents.mjs';
 import { run } from './process.mjs';
 
+/**
+ * @import {SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns} from 'node:child_process'
+ * @typedef {(command: string, args: string[], options: SpawnSyncOptionsWithStringEncoding) => Pick<SpawnSyncReturns<string>, 'error'|'status'|'stdout'|'stderr'>} YamlRunner
+ * @typedef {Record<string, unknown>} Fields
+ * @typedef {{name:string, version:string}} Identity
+ * @typedef {Identity & {peers:PackageKey[]}} PackageKey
+ * @typedef {Identity & {integrity:string}} Pin
+ * @typedef {Pin & {path:string[]}} Candidate
+ * @typedef {{package?:string, path:string[], reason:string}} Unresolved
+ * @typedef {{parseYamlImpl?:((source:string)=>unknown)|undefined}} YamlOptions
+ * @typedef {{packages:readonly {targetName:string, sourceName?:string}[], sidecars?:{packages:readonly {name:string}[]}|null, targetScope:string, manifestSha256:string}} Release
+ */
 const YAML_NAME = 'js-yaml';
 const YAML_VERSION = '5.5.0';
 const YAML_SPECIFIER = `${YAML_NAME}@${YAML_VERSION}`;
@@ -24,12 +36,21 @@ const exactPackageNamePattern =
   /^(?:@[a-z0-9][a-z0-9._~-]*\/[a-z0-9][a-z0-9._~-]*|[A-Za-z0-9][A-Za-z0-9._~-]*)$/u;
 const integrityPattern = /^sha512-[A-Za-z0-9+/]+={0,2}$/u;
 
+/**
+ * @param {boolean} condition
+ * @param {string} message
+ * @returns {asserts condition}
+ */
 function assertCondition(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
 }
 
+/**
+ * @param {string} left
+ * @param {string} right
+ */
 function compareCodeUnits(left, right) {
   if (left === right) {
     return 0;
@@ -37,18 +58,32 @@ function compareCodeUnits(left, right) {
   return left < right ? -1 : 1;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Fields}
+ */
 function isPlainObject(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return false;
   }
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ * @returns {asserts value is Fields}
+ */
 function assertPlainObject(value, label) {
   assertCondition(isPlainObject(value), `${label} must be a JSON object`);
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ * @returns {asserts value is string}
+ */
 function assertNonEmptyString(value, label) {
   assertCondition(
     typeof value === 'string' && value !== '' && value.trim() === value,
@@ -56,6 +91,10 @@ function assertNonEmptyString(value, label) {
   );
 }
 
+/**
+ * @param {unknown} value
+ * @returns {unknown}
+ */
 function canonicalValue(value, label = 'value') {
   if (
     value === null ||
@@ -81,14 +120,24 @@ function canonicalValue(value, label = 'value') {
   );
 }
 
+/**
+ * @param {unknown} value
+ */
 function canonicalJson(value) {
   return JSON.stringify(canonicalValue(value));
 }
 
+/**
+ * @param {string|Uint8Array} value
+ */
 function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
+/**
+ * @param {string[]} args
+ * @param {{input?:string, spawnImpl?:YamlRunner}} options
+ */
 function runYamlCli(args, { input, spawnImpl = spawnSync } = {}) {
   const usesStdin = input !== undefined;
   const result = spawnImpl('pnpm', ['dlx', YAML_SPECIFIER, ...args], {
@@ -98,7 +147,7 @@ function runYamlCli(args, { input, spawnImpl = spawnSync } = {}) {
     maxBuffer: 64 * 1024 * 1024,
     stdio: [usesStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   });
-  if (result.error) {
+  if (result.error !== undefined) {
     throw new Error(
       `Pinned YAML parser failed to start: ${result.error.message}`,
     );
@@ -113,6 +162,10 @@ function runYamlCli(args, { input, spawnImpl = spawnSync } = {}) {
   return result.stdout;
 }
 
+/**
+ * @param {string} source
+ * @param {YamlRunner} [spawnImpl]
+ */
 function parseYaml(source, spawnImpl = spawnSync) {
   const output = runYamlCli([], { input: source, spawnImpl });
   try {
@@ -126,6 +179,10 @@ function parseYaml(source, spawnImpl = spawnSync) {
   }
 }
 
+/**
+ * @param {string} filePath
+ * @param {YamlRunner} [spawnImpl]
+ */
 function parseYamlFile(
   filePath,
   spawnImpl = spawnSync,
@@ -175,6 +232,9 @@ function assertYamlDistributionIntegrity(runImpl = run) {
   );
 }
 
+/**
+ * @param {string} value
+ */
 function isHttpsTarballLocator(value) {
   if (
     !value.startsWith('https://') ||
@@ -191,6 +251,10 @@ function isHttpsTarballLocator(value) {
   );
 }
 
+/**
+ * @param {string} locator
+ * @returns {{base:string, peers:PackageKey[]}|{unresolved:string}}
+ */
 function splitPeerContext(locator) {
   const peerStart = locator.indexOf('(');
   if (peerStart === -1) {
@@ -238,7 +302,7 @@ function splitPeerContext(locator) {
       continue;
     }
     const peer = parsePackageKey(segment);
-    if (!peer) {
+    if (peer === undefined) {
       return { unresolved: locator };
     }
     peers.push(peer);
@@ -246,6 +310,9 @@ function splitPeerContext(locator) {
   return { base: locator.slice(0, peerStart), peers };
 }
 
+/**
+ * @param {string} rawLocator
+ */
 function parseFullPackageLocator(rawLocator) {
   const locator = rawLocator.replace(/^\//u, '');
   const tarballSeparator = locator.indexOf('@https://');
@@ -265,21 +332,31 @@ function parseFullPackageLocator(rawLocator) {
   return { name, version };
 }
 
+/**
+ * @param {unknown} rawKey
+ * @returns {PackageKey|undefined}
+ */
 function parsePackageKey(rawKey) {
   assertNonEmptyString(rawKey, 'pnpm package key');
   const peerContext = splitPeerContext(rawKey.replace(/^\//u, ''));
-  if (peerContext.unresolved) {
+  if ('unresolved' in peerContext) {
     return undefined;
   }
   const { base, peers } = peerContext;
   const identity = parseFullPackageLocator(base);
-  return identity ? { ...identity, peers } : undefined;
+  return identity !== undefined ? { ...identity, peers } : undefined;
 }
 
+/**
+ * @param {string} value
+ */
 function localDependencyVersion(value) {
   return /^(?:file|link|workspace):/u.test(value);
 }
 
+/**
+ * @param {unknown} specifier
+ */
 function aliasNameFromSpecifier(specifier) {
   if (typeof specifier !== 'string' || !specifier.startsWith('npm:')) {
     return undefined;
@@ -289,9 +366,13 @@ function aliasNameFromSpecifier(specifier) {
   return separator > 0 ? alias.slice(0, separator) : undefined;
 }
 
+/**
+ * @param {string} dependencyName
+ * @param {unknown} rawValue
+ */
 function dependencyIdentity(dependencyName, rawValue) {
-  const descriptor = isPlainObject(rawValue) ? rawValue : undefined;
-  const value = descriptor?.version ?? rawValue;
+  const { version, specifier } = isPlainObject(rawValue) ? rawValue : {};
+  const value = version ?? rawValue;
   if (
     typeof value !== 'string' ||
     value === '' ||
@@ -304,7 +385,7 @@ function dependencyIdentity(dependencyName, rawValue) {
     ? value.slice('npm:'.length)
     : value;
   const peerContext = splitPeerContext(npmAliasValue);
-  if (peerContext.unresolved) {
+  if ('unresolved' in peerContext) {
     return { unresolved: value };
   }
   const { base, peers } = peerContext;
@@ -315,32 +396,41 @@ function dependencyIdentity(dependencyName, rawValue) {
     return { name: dependencyName, version: base, peers };
   }
   const full = parseFullPackageLocator(base);
-  if (full) {
+  if (full !== undefined) {
     return { ...full, peers };
   }
   if (!exactVersionPattern.test(base)) {
     return { unresolved: value };
   }
-  const aliasName = aliasNameFromSpecifier(descriptor?.specifier);
+  const aliasName = aliasNameFromSpecifier(specifier);
   return { name: aliasName ?? dependencyName, version: base, peers };
 }
 
+/**
+ * @param {Identity} identity
+ */
 function identityKey(identity) {
-  const packageName = identity.name ?? identity.package ?? identity.targetName;
+  const packageName = identity.name;
   return `${packageName}@${identity.version}`;
 }
 
+/**
+ * @param {unknown} value
+ */
 function sortedEntries(value) {
   return Object.entries(isPlainObject(value) ? value : {}).sort(
     ([left], [right]) => compareCodeUnits(left, right),
   );
 }
 
+/**
+ * @param {unknown} value
+ */
 function dependencyEdges(value) {
   const edges = [];
   for (const blockName of dependencyBlocks) {
     for (const [dependencyName, descriptor] of sortedEntries(
-      value?.[blockName],
+      isPlainObject(value) ? value[blockName] : undefined,
     )) {
       edges.push({ blockName, dependencyName, descriptor });
     }
@@ -348,28 +438,40 @@ function dependencyEdges(value) {
   return edges;
 }
 
+/**
+ * @param {unknown} lock
+ */
 function buildDependencyClosure(lock) {
   assertPlainObject(lock, 'pnpm lockfile');
+  const { lockfileVersion, importers, packages, snapshots } = lock;
   assertCondition(
-    typeof lock.lockfileVersion === 'string' ||
-      typeof lock.lockfileVersion === 'number',
+    typeof lockfileVersion === 'string' || typeof lockfileVersion === 'number',
     'pnpm lockfileVersion is missing',
   );
-  assertPlainObject(lock.importers, 'pnpm lockfile importers');
-  assertPlainObject(lock.packages, 'pnpm lockfile packages');
-  assertPlainObject(lock.snapshots, 'pnpm lockfile snapshots');
+  assertPlainObject(importers, 'pnpm lockfile importers');
+  assertPlainObject(packages, 'pnpm lockfile packages');
+  assertPlainObject(snapshots, 'pnpm lockfile snapshots');
 
+  /** @type {Map<string,Identity & {integrity:unknown}>} */
   const metadataByIdentity = new Map();
-  for (const [packageKey, packageRecord] of sortedEntries(lock.packages)) {
+  /** @type {Map<string,Fields[]>} */
+  const packageRecordsByIdentity = new Map();
+  for (const [packageKey, packageRecord] of sortedEntries(packages)) {
     const identity = parsePackageKey(packageKey);
-    if (!identity) {
+    if (identity === undefined) {
       continue;
     }
-    const integrity = packageRecord?.resolution?.integrity;
+    assertPlainObject(packageRecord, packageKey);
+    const { resolution } = packageRecord;
+    const { integrity } = isPlainObject(resolution) ? resolution : {};
     const key = identityKey(identity);
-    if (metadataByIdentity.has(key)) {
+    const records = packageRecordsByIdentity.get(key) ?? [];
+    records.push(packageRecord);
+    packageRecordsByIdentity.set(key, records);
+    const existing = metadataByIdentity.get(key);
+    if (existing !== undefined) {
       assertCondition(
-        metadataByIdentity.get(key).integrity === integrity,
+        existing.integrity === integrity,
         `pnpm lock contains conflicting integrity values for ${key}`,
       );
       continue;
@@ -381,26 +483,14 @@ function buildDependencyClosure(lock) {
     });
   }
 
-  const packageRecords = new Map(sortedEntries(lock.packages));
-  const snapshotRecords = new Map(sortedEntries(lock.snapshots));
-  const packageRecordsByIdentity = new Map();
-  for (const [packageKey, packageRecord] of packageRecords) {
-    const identity = parsePackageKey(packageKey);
-    if (!identity) {
-      continue;
-    }
-    const key = identityKey(identity);
-    packageRecordsByIdentity.set(key, [
-      ...(packageRecordsByIdentity.get(key) ?? []),
-      packageRecord,
-    ]);
-  }
-
+  const snapshotRecords = new Map(sortedEntries(snapshots));
+  /** @type {Map<string,{identity:PackageKey, packageRecords:Fields[], snapshotRecord:unknown}>} */
   const nodes = new Map();
+  /** @type {Map<string,string[]>} */
   const nodeIdsByIdentity = new Map();
   for (const nodeId of [...snapshotRecords.keys()].sort(compareCodeUnits)) {
     const identity = parsePackageKey(nodeId);
-    if (!identity) {
+    if (identity === undefined) {
       continue;
     }
     const key = identityKey(identity);
@@ -416,29 +506,41 @@ function buildDependencyClosure(lock) {
     nodeIdsByIdentity.set(key, nodeIds);
   }
 
+  /** @type {string[]} */
   const queue = [];
+  /** @type {Map<string,string[]>} */
   const shortestNodePaths = new Map();
+  /** @type {Unresolved[]} */
   const unresolved = [];
 
+  /**
+   * @param {Identity|undefined} identity
+   * @param {string[]} pathParts
+   * @param {string} reason
+   */
   function recordUnresolved(identity, pathParts, reason) {
     unresolved.push({
-      ...(identity ? { package: identityKey(identity) } : {}),
+      ...(identity !== undefined ? { package: identityKey(identity) } : {}),
       path: pathParts,
       reason,
     });
   }
 
+  /**
+   * @param {Identity} identity
+   * @param {string[]} pathParts
+   */
   function enqueueIdentity(identity, pathParts) {
     const key = identityKey(identity);
     const targetNodeIds = nodeIdsByIdentity.get(key);
-    if (!targetNodeIds || targetNodeIds.length === 0) {
+    if (targetNodeIds === undefined || targetNodeIds.length === 0) {
       recordUnresolved(identity, [...pathParts, key], 'missing lock snapshot');
       return;
     }
     for (const nodeId of targetNodeIds) {
       const nextPath = [...pathParts, key];
       const currentPath = shortestNodePaths.get(nodeId);
-      if (currentPath && currentPath.length <= nextPath.length) {
+      if (currentPath !== undefined && currentPath.length <= nextPath.length) {
         continue;
       }
       shortestNodePaths.set(nodeId, nextPath);
@@ -446,14 +548,14 @@ function buildDependencyClosure(lock) {
     }
   }
 
-  for (const [importerName, importer] of sortedEntries(lock.importers)) {
+  for (const [importerName, importer] of sortedEntries(importers)) {
     for (const edge of dependencyEdges(importer)) {
       const identity = dependencyIdentity(edge.dependencyName, edge.descriptor);
-      if (!identity) {
+      if (identity === undefined) {
         continue;
       }
       const rootPath = [`importer:${importerName}`];
-      if (identity.unresolved) {
+      if ('unresolved' in identity) {
         recordUnresolved(
           undefined,
           [...rootPath, edge.dependencyName],
@@ -467,8 +569,13 @@ function buildDependencyClosure(lock) {
 
   while (queue.length > 0) {
     const nodeId = queue.shift();
+    assertCondition(nodeId !== undefined, 'missing queued node');
     const node = nodes.get(nodeId);
     const nodePath = shortestNodePaths.get(nodeId);
+    assertCondition(
+      node !== undefined && nodePath !== undefined,
+      'missing queued path',
+    );
     if (node.packageRecords.length === 0) {
       recordUnresolved(node.identity, nodePath, 'missing lock package');
       continue;
@@ -482,10 +589,10 @@ function buildDependencyClosure(lock) {
           edge.dependencyName,
           edge.descriptor,
         );
-        if (!identity) {
+        if (identity === undefined) {
           continue;
         }
-        if (identity.unresolved) {
+        if ('unresolved' in identity) {
           recordUnresolved(
             undefined,
             [...nodePath, edge.dependencyName],
@@ -498,20 +605,28 @@ function buildDependencyClosure(lock) {
     }
   }
 
+  /** @type {Map<string,string[]>} */
   const shortestIdentityPaths = new Map();
   for (const [nodeId, nodePath] of shortestNodePaths) {
-    const key = identityKey(nodes.get(nodeId).identity);
+    const node = nodes.get(nodeId);
+    assertCondition(node !== undefined, 'missing lock node');
+    const key = identityKey(node.identity);
     const current = shortestIdentityPaths.get(key);
-    if (!current || nodePath.length < current.length) {
+    if (current === undefined || nodePath.length < current.length) {
       shortestIdentityPaths.set(key, nodePath);
     }
   }
 
+  /** @type {(Candidate & {url:string})[]} */
   const tarballs = [];
   const closure = [...shortestIdentityPaths.entries()]
     .map(([key, packagePath]) => {
       const metadata = metadataByIdentity.get(key);
-      if (!metadata || !integrityPattern.test(metadata.integrity ?? '')) {
+      if (
+        metadata === undefined ||
+        typeof metadata.integrity !== 'string' ||
+        !integrityPattern.test(metadata.integrity)
+      ) {
         recordUnresolved(
           metadata,
           packagePath,
@@ -521,16 +636,24 @@ function buildDependencyClosure(lock) {
       }
       if (isHttpsTarballLocator(metadata.version)) {
         let version;
-        for (const record of packageRecordsByIdentity.get(key) ?? []) {
+        for (const {
+          resolution,
+          version: exactVersion,
+        } of packageRecordsByIdentity.get(key) ?? []) {
+          const { tarball } = isPlainObject(resolution) ? resolution : {};
           assertCondition(
-            record?.resolution?.tarball === metadata.version &&
-              typeof record.version === 'string' &&
-              exactVersionPattern.test(record.version) &&
-              (version === undefined || version === record.version),
+            tarball === metadata.version &&
+              typeof exactVersion === 'string' &&
+              exactVersionPattern.test(exactVersion) &&
+              (version === undefined || version === exactVersion),
             `pnpm lockfile package ${key} has uncertain tarball identity.`,
           );
-          version = record.version;
+          version = exactVersion;
         }
+        assertCondition(
+          version !== undefined,
+          `Missing tarball version for ${key}`,
+        );
         tarballs.push({
           name: metadata.name,
           version,
@@ -540,9 +663,9 @@ function buildDependencyClosure(lock) {
         });
         return undefined;
       }
-      return { ...metadata, path: packagePath };
+      return { ...metadata, integrity: metadata.integrity, path: packagePath };
     })
-    .filter(Boolean)
+    .filter(item => item !== undefined)
     .sort((left, right) =>
       compareCodeUnits(identityKey(left), identityKey(right)),
     );
@@ -553,8 +676,8 @@ function buildDependencyClosure(lock) {
   return {
     closure,
     tarballs,
-    importerCount: Object.keys(lock.importers).length,
-    lockfileVersion: String(lock.lockfileVersion),
+    importerCount: Object.keys(importers).length,
+    lockfileVersion: String(lockfileVersion),
     unresolved,
   };
 }
@@ -562,6 +685,9 @@ function buildDependencyClosure(lock) {
 // What a lane resolved, reduced to the identity that pins the bytes it
 // installs. Dependency paths are left out on purpose: two lanes that resolve
 // the same packages yield the same digest however pnpm reached them.
+/**
+ * @param {{closure:Pin[], tarballs:Pin[]}} result
+ */
 function closureResolution({ closure, tarballs }) {
   const closureIdentities = [...closure, ...tarballs]
     .map(({ name, version, integrity }) => ({ name, version, integrity }))
@@ -576,6 +702,9 @@ function closureResolution({ closure, tarballs }) {
   };
 }
 
+/**
+ * @param {Unresolved[]} unresolved
+ */
 function formatUnresolvedCandidates(unresolved) {
   return unresolved
     .slice(0, 20)
@@ -586,6 +715,10 @@ function formatUnresolvedCandidates(unresolved) {
     .join('\n');
 }
 
+/**
+ * @param {string} registryUrl
+ * @param {string} packageName
+ */
 function packumentUrl(registryUrl, packageName) {
   const base = new URL(registryUrl);
   assertCondition(
@@ -601,10 +734,17 @@ function packumentUrl(registryUrl, packageName) {
 const registryFetchAttempts = 3;
 const registryFetchRetryDelayMs = 250;
 
+/**
+ * @param {number} status
+ */
 function isTransientRegistryStatus(status) {
   return status === 429 || status >= 500;
 }
 
+/**
+ * @param {typeof fetch} fetchImpl
+ * @param {URL} url
+ */
 async function fetchRegistryResponse(fetchImpl, url) {
   let lastError;
   for (let attempt = 0; attempt < registryFetchAttempts; attempt += 1) {
@@ -633,6 +773,10 @@ async function fetchRegistryResponse(fetchImpl, url) {
   throw lastError;
 }
 
+/**
+ * @param {Candidate[]} packages
+ * @param {{registryUrlFor:(name:string)=>string, fetchImpl?:typeof fetch, concurrency?:number}} options
+ */
 async function fetchRegistryMetadata(
   packages,
   { registryUrlFor, fetchImpl = fetch, concurrency = 16 },
@@ -641,6 +785,7 @@ async function fetchRegistryMetadata(
     typeof registryUrlFor === 'function',
     'Registry metadata fetch requires a registryUrlFor resolver',
   );
+  /** @type {(Candidate & {publishedAt:unknown})[]} */
   const results = new Array(packages.length);
   let nextIndex = 0;
   async function worker() {
@@ -648,6 +793,10 @@ async function fetchRegistryMetadata(
       const index = nextIndex;
       nextIndex += 1;
       const item = packages[index];
+      assertCondition(
+        item !== undefined,
+        `Missing registry candidate at index ${index}`,
+      );
       const specifier = identityKey(item);
       let response;
       try {
@@ -705,15 +854,23 @@ async function fetchRegistryMetadata(
   return results;
 }
 
+/**
+ * @param {string} filePath
+ * @param {string} label
+ */
 function readRegularFile(filePath, label) {
   const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
   assertCondition(
-    stat?.isFile() && !stat.isSymbolicLink(),
+    stat !== undefined && stat.isFile() && !stat.isSymbolicLink(),
     `${label} is missing or is not a regular file: ${filePath}`,
   );
   return fs.readFileSync(filePath);
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function validateExactExclusions(value, label) {
   assertCondition(Array.isArray(value), `${label} must be an array`);
   const exclusions = [];
@@ -726,7 +883,7 @@ function validateExactExclusions(value, label) {
     );
     const identity = parseFullPackageLocator(exclusion);
     assertCondition(
-      identity && identityKey(identity) === exclusion,
+      identity !== undefined && identityKey(identity) === exclusion,
       `${label}[${index}] must be one exact package@version selector, found ${exclusion}`,
     );
     assertCondition(
@@ -744,18 +901,23 @@ function validateExactExclusions(value, label) {
   return exclusions;
 }
 
+/**
+ * @param {string} workspacePath
+ * @param {YamlOptions} options
+ */
 function readNativeWorkspacePolicy(workspacePath, { parseYamlImpl } = {}) {
   const bytes = readRegularFile(
     workspacePath,
     'Generated pnpm workspace policy',
   );
-  const policy = parseYamlImpl
-    ? parseYamlImpl(bytes.toString('utf8'))
-    : parseYamlFile(workspacePath);
+  const policy =
+    parseYamlImpl !== undefined
+      ? parseYamlImpl(bytes.toString('utf8'))
+      : parseYamlFile(workspacePath);
   assertPlainObject(policy, 'Generated pnpm workspace policy');
+  const { trustPolicy, trustPolicyIgnoreAfter } = policy;
   assertCondition(
-    policy.trustPolicy === 'no-downgrade' &&
-      policy.trustPolicyIgnoreAfter === 1440,
+    trustPolicy === 'no-downgrade' && trustPolicyIgnoreAfter === 1440,
     'Generated pnpm workspace policy must natively enforce no-downgrade trust for 1440 minutes',
   );
   return {
@@ -765,17 +927,25 @@ function readNativeWorkspacePolicy(workspacePath, { parseYamlImpl } = {}) {
   };
 }
 
+/**
+ * @param {string} lockPath
+ * @param {YamlOptions} options
+ */
 function readNativeLock(lockPath, { parseYamlImpl } = {}) {
   const bytes = readRegularFile(lockPath, 'Generated pnpm lockfile');
   return {
     bytes,
-    lock: parseYamlImpl
-      ? parseYamlImpl(bytes.toString('utf8'))
-      : parseYamlFile(lockPath),
+    lock:
+      parseYamlImpl !== undefined
+        ? parseYamlImpl(bytes.toString('utf8'))
+        : parseYamlFile(lockPath),
     sha256: sha256(bytes),
   };
 }
 
+/**
+ * @param {YamlOptions & {projectDir:string, release:Release, registryUrl:string, runImpl?:typeof run, fetchImpl?:typeof fetch, verifyYamlTool?:boolean}} options
+ */
 async function auditDependencyClosure({
   projectDir,
   release,
@@ -819,6 +989,7 @@ async function auditDependencyClosure({
   const sidecarNames = new Set(
     (release.sidecars?.packages ?? []).map(item => item.name),
   );
+  /** @param {string} name */
   const registryUrlFor = name =>
     name.startsWith(cohortScopePrefix) || sidecarNames.has(name)
       ? registryUrl
@@ -857,6 +1028,11 @@ async function auditDependencyClosure({
   };
 }
 
+/**
+ * @param {string} projectDir
+ * @param {{digests:{lockSha256:string},workspacePolicySha256:string}} audit
+ * @param {YamlOptions & {phase?:string}} options
+ */
 function verifyStrictInstallInputs(
   projectDir,
   audit,

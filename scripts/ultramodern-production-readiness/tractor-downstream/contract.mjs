@@ -101,12 +101,31 @@ const visibleUiSummaryMinimums = Object.freeze({
   runtimeInteractionCount: requiredUiInteractionTypes.length,
 });
 
+/**
+ * @typedef {{remoteId: string, boundaryId: string, matchedBoundaryId: string, triedBoundaryIds: string[]}} Boundary
+ * @typedef {{type: string, status: string, route?: string, declaredRemoteIds?: string[], matchedRemoteBoundaries?: Boundary[], triedRemoteBoundaries?: Boundary[]}} BrowserAssertion
+ * @typedef {{appId: string, httpAssertions: BrowserAssertion[], httpAssertionTypes: string[], noJavaScriptAssertions: BrowserAssertion[], noJavaScriptAssertionTypes: string[]}} SsrResult
+ * @typedef {Readonly<Record<string, readonly string[]>>} BoundaryCandidates
+ * @typedef {{status: string, subject?: string, type?: string, display?: string, visibility?: string, opacity?: number}} UiSample
+ * @typedef {{status: string, accessibility: {status: string, controls: {role: string, name: string, status: string}[]}, computedStyles: {status: string, samples: UiSample[]}, dom: {status: string, boundaries: {boundaryId: string, expose: string, visible: boolean}[]}, runtime: {status: string, interactions: UiSample[]}}} UiEvidence
+ * @typedef {{id: string, status: string, detail: Record<string, unknown>}} TractorCheck
+ */
+/**
+ * @param {unknown} condition
+ * @param {string} message
+ * @returns {asserts condition}
+ */
 function assert(condition, message) {
-  if (!condition) {
+  if (Boolean(condition) === false) {
     throw new Error(message);
   }
 }
 
+/**
+ * @param {unknown} assertions
+ * @param {unknown} reportedTypes
+ * @param {readonly string[]} requiredTypes
+ */
 function hasPassingAssertionTypes(assertions, reportedTypes, requiredTypes) {
   if (
     !Array.isArray(assertions) ||
@@ -125,6 +144,10 @@ function hasPassingAssertionTypes(assertions, reportedTypes, requiredTypes) {
   return requiredTypes.every(type => reportedTypes.includes(type));
 }
 
+/**
+ * @param {unknown} values
+ * @param {readonly string[]} expected
+ */
 function hasExactStringSet(values, expected) {
   return (
     Array.isArray(values) &&
@@ -134,6 +157,11 @@ function hasExactStringSet(values, expected) {
   );
 }
 
+/**
+ * @param {BrowserAssertion[]} assertions
+ * @param {readonly string[]} expectedRemoteIds
+ * @param {BoundaryCandidates} boundaryCandidatesByRemoteId
+ */
 function hasShellCompositionEvidence(
   assertions,
   expectedRemoteIds,
@@ -154,19 +182,21 @@ function hasShellCompositionEvidence(
       matched?.map(boundary => boundary?.remoteId),
       expectedRemoteIds,
     ) &&
+    matched !== undefined &&
     matched.every(boundary => {
       const triedBoundary = triedByRemoteId.get(boundary.remoteId);
       return (
         typeof boundary.boundaryId === 'string' &&
         boundary.boundaryId.length > 0 &&
         triedBoundary?.matchedBoundaryId === boundary.boundaryId &&
-        triedBoundary.triedBoundaryIds?.includes(boundary.boundaryId)
+        triedBoundary.triedBoundaryIds?.includes(boundary.boundaryId) === true
       );
     }) &&
     hasExactStringSet(
       tried?.map(boundary => boundary?.remoteId),
       expectedRemoteIds,
     ) &&
+    tried !== undefined &&
     tried.every(
       boundary =>
         typeof boundary.matchedBoundaryId === 'string' &&
@@ -180,6 +210,11 @@ function hasShellCompositionEvidence(
   );
 }
 
+/**
+ * @param {{status: string, appCount: number, distributedSsrRoute: string, results: SsrResult[]}} detail
+ * @param {readonly string[]} expectedVerticalIds
+ * @param {BoundaryCandidates} boundaryCandidatesByRemoteId
+ */
 function hasStrictNodeSsrEvidence(
   detail,
   expectedVerticalIds,
@@ -237,6 +272,10 @@ function hasStrictNodeSsrEvidence(
   );
 }
 
+/**
+ * @param {string} root
+ * @param {(file:string)=>boolean} predicate
+ */
 function collectFiles(root, predicate = () => true) {
   if (!fs.existsSync(root)) {
     return [];
@@ -245,6 +284,7 @@ function collectFiles(root, predicate = () => true) {
   const queue = [root];
   while (queue.length > 0) {
     const current = queue.shift();
+    if (current === undefined) break;
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       if (ignoredDirectories.has(entry.name)) {
         continue;
@@ -260,6 +300,9 @@ function collectFiles(root, predicate = () => true) {
   return files.sort();
 }
 
+/**
+ * @param {string} workspace
+ */
 function collectPackageJsonFiles(workspace) {
   return [
     path.join(workspace, 'package.json'),
@@ -274,6 +317,9 @@ function collectPackageJsonFiles(workspace) {
     .sort();
 }
 
+/**
+ * @param {{status: string, product: {detailName: string, sku: string, slug: string}, assertions: BrowserAssertion[]}} workflow
+ */
 function assertNativeTanStackSearch(workflow) {
   assert(
     workflow && typeof workflow === 'object',
@@ -354,8 +400,14 @@ function assertNativeTanStackSearch(workflow) {
   };
 }
 
+/**
+ * @param {UiSample[]} items
+ * @param {'subject'|'type'} key
+ * @param {string} label
+ */
 function assertUniqueEvidence(items, key, label, requirePassing = false) {
   assert(Array.isArray(items), `Tractor ${label} evidence must be an array`);
+  /** @type {Map<string, UiSample>} */
   const byKey = new Map();
   for (const item of items) {
     const value = item?.[key];
@@ -371,6 +423,9 @@ function assertUniqueEvidence(items, key, label, requirePassing = false) {
   return byKey;
 }
 
+/**
+ * @param {{ui: UiEvidence}} workflow
+ */
 function assertVisibleTractorUi(workflow) {
   const ui = workflow?.ui;
   assert(
@@ -465,6 +520,9 @@ function assertVisibleTractorUi(workflow) {
 // Acceptance reports carry only the summary assertVisibleTractorUi returns;
 // the raw browser evidence stays with the downstream run. Post-publish
 // validation therefore re-checks the summary shape, not the raw proof.
+/**
+ * @param {Record<string, unknown>} summary
+ */
 function assertVisibleTractorUiSummary(summary) {
   assert(
     summary !== null && typeof summary === 'object' && !Array.isArray(summary),
@@ -476,12 +534,14 @@ function assertVisibleTractorUiSummary(summary) {
     'Tractor visible UI summary has unknown or missing fields',
   );
   assert(
-    summary.status === 'visible-ui-contract',
+    summary['status'] === 'visible-ui-contract',
     'Tractor visible UI summary must attest the executed visible UI contract',
   );
   for (const [key, minimum] of Object.entries(visibleUiSummaryMinimums)) {
     assert(
-      Number.isSafeInteger(summary[key]) && summary[key] >= minimum,
+      typeof summary[key] === 'number' &&
+        Number.isSafeInteger(summary[key]) &&
+        summary[key] >= minimum,
       `Tractor visible UI summary ${key} must cover at least ${minimum} evidence items`,
     );
   }
@@ -493,6 +553,10 @@ function assertVisibleTractorUiSummary(summary) {
 // on the published-mode report it promotes. `manifest` is the strict release
 // manifest (readReleaseManifest) and `baselineRevision` the Tractor commit the
 // report must be bound to.
+/**
+ * @param {{schema: string, schemaVersion: number, mode: string, status: string, release: {cohortDigest: string, manifestSha256: string, sourceRevision: string, version: string}, tractor: {baselineRevision?: string}, checks: TractorCheck[]}} report
+ * @param {{baselineRevision: string, manifest: {release: {version: string}, cohortDigest: string, manifestSha256: string, source: {commit: string}, packageChecks: {create: {exactSpecifier: string}}, aliases: Record<string,string>}, mode: string}} context
+ */
 function assertTractorAcceptanceReport(
   report,
   { baselineRevision, manifest, mode },
@@ -572,14 +636,17 @@ function assertTractorAcceptanceReport(
         requiredTractorTopology.visibleWorkflowRoutePatterns.length ||
       !Array.isArray(detail.routes) ||
       detail.routes.length !== detail.assertionCount ||
-      !detail.routes.every(
+      detail.routes.every(
+        /** @param {unknown} route @param {number} index */
         (route, index) =>
           typeof route === 'string' &&
+          requiredTractorTopology.visibleWorkflowRoutePatterns[index] !==
+            undefined &&
           new RegExp(
             requiredTractorTopology.visibleWorkflowRoutePatterns[index],
             'u',
           ).test(route),
-      )
+      ) !== true
     ) {
       throw new Error(
         `Tractor acceptance report is missing executed ${platform} browser workflow evidence`,
@@ -616,7 +683,7 @@ function assertTractorAcceptanceReport(
   }
   const visibleUi = checksById.get('visible-tractor-ui')?.detail;
   if (
-    !visibleUi ||
+    visibleUi == null ||
     !hasExactStringSet(Object.keys(visibleUi), requiredVisibleRuntimePlatforms)
   ) {
     throw new Error(

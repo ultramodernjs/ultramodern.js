@@ -541,12 +541,9 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
   });
   for (const { app, files } of fixture.applications)
     writeFiles(path.join(workspaceRoot, app.directory), files);
+  /** @type {NodeJS.ProcessEnv} */
   const environment = {
-    ...Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([name]) => !name.toUpperCase().startsWith('GIT_'),
-      ),
-    ),
+    ...process.env,
     NODE_PATH: '',
     NODE_OPTIONS: '',
     NODE_ENV: 'production',
@@ -556,6 +553,9 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
       apps.map((app, index) => [app.cloudflare.publicUrlEnv, origins[index]]),
     ),
   };
+  for (const name of Object.keys(environment)) {
+    if (name.toUpperCase().startsWith('GIT_')) delete environment[name];
+  }
   const run = async (
     command,
     args,

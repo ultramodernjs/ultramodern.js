@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 /** Omission, not an app-level plugin, must select the default runtime. */
+/** @param {string} runtime */
 export function workerRuntimeConfig(runtime) {
   assert(['redact', 'react'].includes(runtime), 'Unknown React runtime proof');
   return {
@@ -12,11 +13,13 @@ export function workerRuntimeConfig(runtime) {
 /** The installed manifest, not a pathname or React ABI symbol, owns identity.
  * npm aliases retain the sidecar's physical name at the @tanstack/redact slot.
  */
+/** @param {string} name */
 export function effectiveRuntimePackage(name) {
   return name === '@bleedingdev/tanstack-redact' ? '@tanstack/redact' : name;
 }
 
 /** Authenticate compiled implementation, never infer it from React ABI symbols. */
+/** @template {{package:string,version:string}} T @param {Iterable<T>} inputs @param {string} runtime */
 export function assertCompiledReactRuntime(inputs, runtime) {
   workerRuntimeConfig(runtime);
   const modules = [...inputs];

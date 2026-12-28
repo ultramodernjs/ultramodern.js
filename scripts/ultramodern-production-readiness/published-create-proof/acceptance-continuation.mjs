@@ -49,6 +49,22 @@ import {
   readPriorNodeBuildAttribution,
 } from './source-node-attribution.mjs';
 
+/**
+ * @typedef {{source:{commit:string},release:object,manifestSha256:string,cohortDigest:string,packages:{sourceName:string}[]}} Release
+ * @typedef {ReturnType<typeof readRuntimeReport>} Descriptor
+ * @typedef {{path:string,sha256:string,byteLength:number}} Pin
+ * @typedef {{appId:string,baseUrl:string,status:string,assertions:{type:string,status:string,actual:unknown,expected:unknown}[]}} TargetResult
+ * @typedef {{projectDir:string,mode:string,schemaVersion:number,results:TargetResult[],targetRuntimes:Record<string,string>}} RuntimeReport
+ * @typedef {{buildMarker:string,sourceRevision:string,releaseVersion:string,unitId:string}} Identity
+ * @typedef {{appId:string,path:string,rendererManifestPath:string,identity:Identity,rendererManifest:{schema:string,version:number,sourceRevision:string,buildId:string,entries:Record<string,{appId:string,buildId:string}>,routerBindings:unknown,profile:{renderer:string,protocolVersion:number,compiler:unknown,hydration:unknown,router:unknown}},releaseEnvelope:{schemaVersion:number,target:string,identity:Identity,ui:{rendererIdentity:{entryName:string},routerBindings:unknown,rendererProfile:unknown}}}} NativeOutput
+ * @typedef {Pin & {text:string,attribution:{rootBuild:{command:string},commands:{appId:string,command:string}[],applicationSourceRevision?:string,projectDirectory?:string,rootCompletion?:unknown,shellAttempt?:{command:string}}}} BuildLog
+ * @typedef {{priorRunLog:BuildLog,outputs:NativeOutput[],shellFinalization?:Descriptor}} CloudflareEvidence
+ * @typedef {{schema:string,schemaVersion:number,generatedAt:string,mode:string,cursor:string,status:string,passed:boolean,error:string|null,
+ * binding:ReturnType<typeof releaseBinding> & {profile:{id:string,version:number},runIdentity:string,applicationSourceRevision:string,runtimeIdentity:unknown},
+ * reusedEvidence:{projectDirectory:string,applicationSourceRevision:string,priorRunLog:BuildLog,installedCohort:{expectedPackageCount:number,observedPackageCount:number,observedSourceNames:string[]},nodeOutputs:NativeOutput[],cloudflare?:CloudflareEvidence},
+ * runtimeReports:Partial<Record<'node'|'workerd',Descriptor>>,runtimeOutputs:{workerd?:NativeOutput[]},results:{id:string,status:string,details?:{durationMs:number,originalAggregateBuildSucceeded?:boolean}}[]}} Continuation
+ */
+
 const acceptanceContinuationSchema =
   'bleedingdev.ultramodern.release-acceptance-continuation';
 const continuationResultIds = Object.freeze([
@@ -62,6 +78,9 @@ const continuationResultIds = Object.freeze([
   operationalIndependenceResultId,
 ]);
 
+/**
+ * @param {string} cursor
+ */
 function requiredContinuationResultIds(cursor) {
   assertCondition(
     ['source-node', 'source-workerd'].includes(cursor),
@@ -74,14 +93,26 @@ function requiredContinuationResultIds(cursor) {
       );
 }
 
+/**
+ * @param {boolean} condition
+ * @param {string} message
+ * @returns {asserts condition}
+ */
 function assertCondition(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+/**
+ * @param {string|Buffer} bytes
+ */
 function digest(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
+/**
+ * @param {string} filePath
+ * @param {string} label
+ */
 function readRegularFile(filePath, label) {
   const resolved = path.resolve(filePath);
   const stat = fs.lstatSync(resolved);
@@ -98,17 +129,31 @@ function readRegularFile(filePath, label) {
   };
 }
 
+/**
+ * @param {string} filePath
+ * @param {string} label
+ */
 function readJson(filePath, label) {
   return JSON.parse(readRegularFile(filePath, label).text);
 }
 
+/**
+ * @param {string} filePath
+ * @param {string} provenance
+ */
 function readRuntimeReport(filePath, provenance) {
   return { ...readRegularFile(filePath, 'Runtime report'), provenance };
 }
 
+/**
+ * @param {Descriptor|undefined} descriptor
+ * @param {string} platform
+ * @param {string} projectDirectory
+ * @param {string[]} appIds
+ */
 function reportValue(descriptor, platform, projectDirectory, appIds) {
   assertCondition(
-    descriptor &&
+    descriptor !== undefined &&
       path.isAbsolute(descriptor.path) &&
       ['executed-here', 'external-report'].includes(descriptor.provenance) &&
       typeof descriptor.text === 'string' &&
@@ -116,6 +161,7 @@ function reportValue(descriptor, platform, projectDirectory, appIds) {
       digest(descriptor.text) === descriptor.sha256,
     `${platform} runtime report reference is invalid`,
   );
+  /** @type {RuntimeReport} */
   const report = JSON.parse(descriptor.text);
   assertCondition(
     report.projectDir === projectDirectory &&
@@ -138,6 +184,9 @@ function reportValue(descriptor, platform, projectDirectory, appIds) {
   return report;
 }
 
+/**
+ * @param {Release} release
+ */
 function releaseBinding(release) {
   return {
     source: { ...release.source },
@@ -151,10 +200,18 @@ function releaseBinding(release) {
   };
 }
 
+/**
+ * @param {ReturnType<typeof createReleaseArtifactBinding>} artifactBinding
+ */
 function createRuntimeArtifactBinding(artifactBinding) {
   return projectRuntimeArtifactBinding(artifactBinding);
 }
 
+/**
+ * @param {NativeOutput[]|undefined} outputs
+ * @param {string} applicationSourceRevision
+ * @param {string} target
+ */
 function assertNativeOutputSnapshots(
   outputs,
   applicationSourceRevision,
@@ -219,6 +276,10 @@ function assertNativeOutputSnapshots(
   }
 }
 
+/**
+ * @param {NativeOutput[]} outputs
+ * @param {string} applicationSourceRevision
+ */
 function assertNodeOutputSnapshots(outputs, applicationSourceRevision) {
   return assertNativeOutputSnapshots(
     outputs,
@@ -227,6 +288,11 @@ function assertNodeOutputSnapshots(outputs, applicationSourceRevision) {
   );
 }
 
+/**
+ * @param {RuntimeReport} report
+ * @param {NativeOutput[]} outputs
+ * @param {string} platform
+ */
 function assertReportOutputBinding(report, outputs, platform) {
   const label = platform === 'node' ? 'Node' : 'Workerd';
   for (const output of outputs) {
@@ -242,7 +308,7 @@ function assertReportOutputBinding(report, outputs, platform) {
             );
             return (
               assertions?.length === 1 &&
-              assertions[0].status === 'pass' &&
+              assertions[0]?.status === 'pass' &&
               assertions[0].actual === output.identity.buildMarker &&
               assertions[0].expected === output.identity.buildMarker
             );
@@ -253,6 +319,10 @@ function assertReportOutputBinding(report, outputs, platform) {
   }
 }
 
+/**
+ * @param {NativeOutput[]} nodeOutputs
+ * @param {NativeOutput[]} cloudflareOutputs
+ */
 function assertNativeTargetCoherence(nodeOutputs, cloudflareOutputs) {
   assertCondition(
     isDeepStrictEqual(
@@ -266,10 +336,11 @@ function assertNativeTargetCoherence(nodeOutputs, cloudflareOutputs) {
       output => output.appId === node.appId,
     );
     assertCondition(
-      isDeepStrictEqual(
-        releaseIdentityCoherence(node.identity),
-        releaseIdentityCoherence(cloudflare.identity),
-      ) &&
+      cloudflare !== undefined &&
+        isDeepStrictEqual(
+          releaseIdentityCoherence(node.identity),
+          releaseIdentityCoherence(cloudflare.identity),
+        ) &&
         isDeepStrictEqual(
           rendererReleaseCoherence(node.releaseEnvelope.ui),
           rendererReleaseCoherence(cloudflare.releaseEnvelope.ui),
@@ -279,6 +350,13 @@ function assertNativeTargetCoherence(nodeOutputs, cloudflareOutputs) {
   }
 }
 
+/**
+ * @param {string} projectDir
+ * @param {{apps:{id:string,path:string}[]}} contract
+ * @param {string} directory
+ * @param {string} target
+ * @param {string} applicationSourceRevision
+ */
 function captureNativeOutputs(
   projectDir,
   contract,
@@ -324,7 +402,10 @@ function captureNativeOutputs(
         router: rendererManifest.profile.router,
       },
     });
-    assertCondition(verified, `${app.id} native ${target} envelope is missing`);
+    assertCondition(
+      Boolean(verified),
+      `${app.id} native ${target} envelope is missing`,
+    );
     const releaseEnvelope = readJson(
       path.join(outputRoot, 'release/microvertical-release-envelope.json'),
       'Native release envelope',
@@ -357,11 +438,17 @@ const shellFinalizationActions = Object.freeze([
   'createCli.dispose',
 ]);
 
+/**
+ * @param {Continuation} record
+ * @param {Release} release
+ */
 function assertShellFinalization(record, release) {
   const reused = record.reusedEvidence;
-  const descriptor = reused.cloudflare?.shellFinalization;
+  const cloudflare = reused.cloudflare;
+  const descriptor = cloudflare?.shellFinalization;
   assertCondition(
-    descriptor?.provenance === 'external-report' &&
+    cloudflare !== undefined &&
+      descriptor?.provenance === 'external-report' &&
       path.isAbsolute(descriptor.path) &&
       typeof descriptor.text === 'string' &&
       Buffer.byteLength(descriptor.text) === descriptor.byteLength &&
@@ -369,8 +456,12 @@ function assertShellFinalization(record, release) {
     'Shell finalization report reference is invalid',
   );
   const result = JSON.parse(descriptor.text);
-  const shell = record.runtimeOutputs.workerd.find(
+  const shell = record.runtimeOutputs.workerd?.find(
     output => output.appId === 'shell-super-app',
+  );
+  assertCondition(
+    shell !== undefined && record.runtimeReports.node !== undefined,
+    'Shell finalization requires shell and Node evidence',
   );
   const appDirectory = path.join(reused.projectDirectory, shell.path);
   const distDirectory = path.join(appDirectory, 'dist-cloudflare');
@@ -395,14 +486,17 @@ function assertShellFinalization(record, release) {
       }) &&
       path.isAbsolute(result.command?.executable) &&
       Array.isArray(result.command.argv) &&
-      result.command.argv.every(value => typeof value === 'string') &&
+      result.command.argv.every(
+        /** @param {unknown} value */ value => typeof value === 'string',
+      ) &&
       isDeepStrictEqual(result.command.actions, shellFinalizationActions),
     'Shell finalization differs from the candidate/native output or actual public stage contract',
   );
   const pins = result.descriptors;
+  /** @type {Record<string,string>} */
   const expectedPaths = {
     priorNodeReport: record.runtimeReports.node.path,
-    originalCloudflareLog: reused.cloudflare.priorRunLog.path,
+    originalCloudflareLog: cloudflare.priorRunLog.path,
     rendererBuild: path.join(distDirectory, 'renderer-build.json'),
     sourceEnvelope: path.join(
       distDirectory,
@@ -433,11 +527,10 @@ function assertShellFinalization(record, release) {
         );
       }) &&
       pins.candidateManifest.sha256 === release.manifestSha256 &&
-      ['path', 'byteLength', 'sha256'].every(
+      /** @type {const} */ (['path', 'byteLength', 'sha256']).every(
         key =>
-          pins.priorNodeReport[key] === record.runtimeReports.node[key] &&
-          pins.originalCloudflareLog[key] ===
-            reused.cloudflare.priorRunLog[key],
+          pins.priorNodeReport[key] === record.runtimeReports.node?.[key] &&
+          pins.originalCloudflareLog[key] === cloudflare.priorRunLog[key],
       ),
     'Shell finalization input/output descriptors differ from the genuine candidate/prior evidence',
   );
@@ -449,8 +542,8 @@ function assertShellFinalization(record, release) {
       Array.isArray(result.stageOwner.modules) &&
       result.stageOwner.modules.length === 3 &&
       result.stageOwner.modules.every(
-        pin =>
-          pin &&
+        /** @param {Pin} pin */ pin =>
+          pin != null &&
           path.isAbsolute(pin.path) &&
           Number.isSafeInteger(pin.byteLength) &&
           pin.byteLength > 0 &&
@@ -473,9 +566,13 @@ function assertShellFinalization(record, release) {
   return result;
 }
 
+/**
+ * @param {Continuation} record
+ * @param {{release:Release,runIdentity?:string,requirePassed?:boolean,expectedArtifactBinding?:unknown}} options
+ */
 function assertAcceptanceContinuation(
   record,
-  { release, runIdentity, requirePassed = true, expectedArtifactBinding } = {},
+  { release, runIdentity, requirePassed = true, expectedArtifactBinding },
 ) {
   assertCondition(
     record?.schema === acceptanceContinuationSchema &&
@@ -485,9 +582,11 @@ function assertAcceptanceContinuation(
     'Unsupported acceptance continuation contract',
   );
   const expected = releaseBinding(release);
-  for (const key of Object.keys(expected)) {
+  /** @type {Record<string,unknown>} */
+  const binding = record.binding;
+  for (const [key, value] of Object.entries(expected)) {
     assertCondition(
-      isDeepStrictEqual(record.binding?.[key], expected[key]),
+      isDeepStrictEqual(binding?.[key], value),
       `Acceptance continuation ${key} differs from the current release`,
     );
   }
@@ -544,14 +643,19 @@ function assertAcceptanceContinuation(
   );
   if (record.cursor === 'source-workerd') {
     const cloudflare = reused.cloudflare;
-    const attribution = cloudflare?.priorRunLog?.attribution;
+    assertCondition(
+      cloudflare !== undefined,
+      'Workerd continuation requires Cloudflare evidence',
+    );
+    const attribution = cloudflare.priorRunLog?.attribution;
     const completedBuild = attribution?.rootCompletion !== undefined;
     assertCondition(
       completedBuild
         ? attribution.commands?.length === 11 &&
             attribution.shellAttempt === undefined &&
             cloudflare.shellFinalization === undefined
-        : attribution?.commands?.length === 10 && attribution.shellAttempt,
+        : attribution?.commands?.length === 10 &&
+            Boolean(attribution.shellAttempt),
       'Workerd continuation must attribute the completed build or ten completed remotes and the failed shell attempt',
     );
     const priorCloudflare = cloudflare.priorRunLog;
@@ -572,7 +676,7 @@ function assertAcceptanceContinuation(
               kind: output.appId === 'shell-super-app' ? 'shell' : 'vertical',
               buildScript:
                 output.appId === 'shell-super-app' && !completedBuild
-                  ? priorCloudflare.attribution.shellAttempt.command
+                  ? priorCloudflare.attribution.shellAttempt?.command
                   : priorCloudflare.attribution.commands.find(
                       command => command.appId === output.appId,
                     )?.command,
@@ -626,8 +730,12 @@ function assertAcceptanceContinuation(
     'Continuation results must contain only its twenty remaining stages',
   );
   if (!requirePassed) return record;
+  assertCondition(
+    Array.isArray(record.runtimeOutputs?.workerd),
+    'Continuation must retain eleven distinct Cloudflare output contracts',
+  );
   assertNativeOutputSnapshots(
-    record.runtimeOutputs?.workerd,
+    record.runtimeOutputs.workerd,
     record.binding.applicationSourceRevision,
     'cloudflare',
   );
@@ -642,7 +750,7 @@ function assertAcceptanceContinuation(
       record.results.every(
         result =>
           result.status === 'pass' &&
-          result.details &&
+          result.details !== undefined &&
           Number.isFinite(result.details.durationMs) &&
           result.details.durationMs >= 0,
       ),
@@ -651,7 +759,7 @@ function assertAcceptanceContinuation(
   const appIds = reused.nodeOutputs.map(output => output.appId);
   const verticals = appIds.filter(appId => appId !== 'shell-super-app');
   const identities = new Map();
-  for (const platform of ['node', 'workerd']) {
+  for (const platform of /** @type {const} */ (['node', 'workerd'])) {
     const report = reportValue(
       record.runtimeReports?.[platform],
       platform,
@@ -671,9 +779,12 @@ function assertAcceptanceContinuation(
         dimension,
         mode: 'source',
         platform,
-        release,
         verticals,
       });
+      assertCondition(
+        result?.details !== undefined,
+        `${platform}-${dimension} is incomplete`,
+      );
       const { durationMs: _durationMs, ...details } = result.details;
       assertCondition(
         isDeepStrictEqual(details, expectedDetails),
@@ -681,17 +792,21 @@ function assertAcceptanceContinuation(
       );
       if (dimension === 'release-identity') {
         assertCondition(
-          expectedDetails.apps.every(app => {
-            const output = outputs.find(
-              candidate => candidate.appId === app.appId,
-            );
-            return (
-              output &&
-              app.buildMarker === output.identity.buildMarker &&
-              app.sourceRevision === output.identity.sourceRevision &&
-              app.releaseVersion === output.identity.releaseVersion
-            );
-          }),
+          'apps' in expectedDetails &&
+            Array.isArray(expectedDetails.apps) &&
+            expectedDetails.apps.every(
+              /** @param {Identity & {appId:string}} app */ app => {
+                const output = outputs.find(
+                  candidate => candidate.appId === app.appId,
+                );
+                return (
+                  output !== undefined &&
+                  app.buildMarker === output.identity.buildMarker &&
+                  app.sourceRevision === output.identity.sourceRevision &&
+                  app.releaseVersion === output.identity.releaseVersion
+                );
+              },
+            ),
           `${platform} native release identity differs from its verified target outputs`,
         );
       }
@@ -708,12 +823,13 @@ function assertAcceptanceContinuation(
   );
   assertOperationalIndependenceResultDetails(
     record.results.find(result => result.id === operationalIndependenceResultId)
-      .details,
+      ?.details,
     'source',
   );
   return record;
 }
 
+/** @param {{receiptPath:string,receipt:Continuation,release:Release}} input */
 function verifyAcceptanceContinuationOperationalEvidence({
   receiptPath,
   receipt,
@@ -726,6 +842,11 @@ function verifyAcceptanceContinuationOperationalEvidence({
   return verifyAcceptanceReceiptOperationalEvidence(receipt, receiptPath);
 }
 
+/**
+ * @param {string} projectDir
+ * @param {NodeJS.ProcessEnv} environment = {}
+ * @param {object} context = {}
+ */
 function readInstalledPolicyEnvironment(
   projectDir,
   environment = {},
@@ -734,6 +855,7 @@ function readInstalledPolicyEnvironment(
   return createAcceptedNodeProofEnvironment(projectDir, environment, context);
 }
 
+/** @param {{release:Release & {tools:{pnpm:string}},options:{projectName:string,verticals:string[]},outPath:string,runIdentity:string,workDir:string,storeDir?:string,priorRunLogPath:string,nodeReportPath?:string,cursor?:string,cloudflareRunLogPath?:string,shellFinalizationPath?:string,environment?:NodeJS.ProcessEnv,runImpl?:typeof run}} input */
 async function runAcceptanceContinuation({
   release,
   options,
@@ -794,6 +916,7 @@ async function runAcceptanceContinuation({
       ).scripts.build,
     })),
   });
+  /** @type {Continuation} */
   const record = {
     schema: acceptanceContinuationSchema,
     schemaVersion: 1,
@@ -825,6 +948,7 @@ async function runAcceptanceContinuation({
     error: null,
   };
   const save = () => writeJsonFile(outPath, record);
+  /** @param {string} id @param {()=>object} action */
   const stage = async (id, action) => {
     const start = performance.now();
     try {
@@ -837,6 +961,7 @@ async function runAcceptanceContinuation({
     }
   };
   save();
+  /** @type {{reason:unknown} | undefined} */
   let failure;
   try {
     const {
@@ -876,6 +1001,10 @@ async function runAcceptanceContinuation({
         const result = nodeReport.results.find(
           candidate => candidate.appId === app.id,
         );
+        assertCondition(
+          result !== undefined,
+          `${app.id} retained Node report is missing`,
+        );
         const url = new URL(result.baseUrl);
         assertCondition(
           url.protocol === 'http:' &&
@@ -906,7 +1035,8 @@ async function runAcceptanceContinuation({
       const envelopes = options.verticals.map(appId => {
         const output = nodeOutputs.find(candidate => candidate.appId === appId);
         assertCondition(
-          output?.releaseEnvelope.surfaces?.backendFederation &&
+          output !== undefined &&
+            Boolean(output.releaseEnvelope.surfaces?.backendFederation) &&
             output.releaseEnvelope.surfaces.apiBackend?.length > 0,
           `${appId} original Node native output requires API/backend contracts`,
         );
@@ -929,6 +1059,7 @@ async function runAcceptanceContinuation({
       };
     });
     const identityDetails = new Map();
+    /** @param {string} platform @param {RuntimeReport} report */
     const recordRuntime = async (platform, report) => {
       for (const dimension of runtimeAcceptanceDimensions) {
         const details = await stage(`${platform}-${dimension}`, () =>
@@ -940,7 +1071,6 @@ async function runAcceptanceContinuation({
             dimension,
             mode: 'source',
             platform,
-            release,
             verticals: options.verticals,
           }),
         );
@@ -950,17 +1080,19 @@ async function runAcceptanceContinuation({
     };
     await recordRuntime('node', nodeReport);
     assertCondition(
-      identityDetails.get('node').apps.every(app => {
-        const output = nodeOutputs.find(
-          candidate => candidate.appId === app.appId,
-        );
-        return (
-          output &&
-          app.buildMarker === output.identity.buildMarker &&
-          app.sourceRevision === output.identity.sourceRevision &&
-          app.releaseVersion === output.identity.releaseVersion
-        );
-      }),
+      identityDetails.get('node').apps.every(
+        /** @param {Identity & {appId:string}} app */ app => {
+          const output = nodeOutputs.find(
+            candidate => candidate.appId === app.appId,
+          );
+          return (
+            output !== undefined &&
+            app.buildMarker === output.identity.buildMarker &&
+            app.sourceRevision === output.identity.sourceRevision &&
+            app.releaseVersion === output.identity.releaseVersion
+          );
+        },
+      ),
       'Node native release identity differs from the reused deployment outputs',
     );
     assertCleanCommittedSource(projectDir, {
@@ -1048,6 +1180,10 @@ async function runAcceptanceContinuation({
         };
       });
     }
+    assertCondition(
+      record.runtimeOutputs.workerd !== undefined,
+      'Missing Cloudflare outputs',
+    );
     assertNativeTargetCoherence(nodeOutputs, record.runtimeOutputs.workerd);
     await runBrowserSmoke(projectDir, {
       ...runtimeAcceptanceInvocation('source', 'workerd'),
@@ -1078,6 +1214,7 @@ async function runAcceptanceContinuation({
     // them. Every app's `.output` now holds the Cloudflare C0 build, so prove
     // Cloudflare first, then rebuild Node C0 once and prove Node against it.
     await stage(operationalIndependenceResultId, async () => {
+      /** @param {'node'|'cloudflare'} target */
       const baseline = target =>
         captureOperationalBaseline({
           workspace: projectDir,
@@ -1127,22 +1264,22 @@ async function runAcceptanceContinuation({
       });
     });
   } catch (error) {
-    failure = error;
+    failure = { reason: error };
   }
-  finalizeAcceptanceReceipt(record, failure);
-  if (!failure) {
+  finalizeAcceptanceReceipt(record, failure?.reason);
+  if (failure === undefined) {
     try {
       assertAcceptanceContinuation(record, { release, runIdentity });
       verifyAcceptanceReceiptOperationalEvidence(record, outPath);
     } catch (error) {
-      failure = error;
+      failure = { reason: error };
       record.status = 'failed';
       record.passed = false;
       record.error = error instanceof Error ? error.message : String(error);
     }
   }
   save();
-  if (failure) throw failure;
+  if (failure !== undefined) throw failure.reason;
   return record;
 }
 

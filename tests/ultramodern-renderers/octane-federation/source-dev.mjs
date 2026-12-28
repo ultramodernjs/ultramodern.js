@@ -231,6 +231,12 @@ export async function prepareSourceDevApp({
   );
   const witness = path.join(appRoot, 'source-mf-install-process.json');
   context.installerWitnesses.push(witness);
+  const installEnv = { ...process.env };
+  for (const key of Object.keys(installEnv)) {
+    if (/^(?:npm|pnpm)_config_minimum_release_age_exclude$/iu.test(key)) {
+      delete installEnv[key];
+    }
+  }
   await runPackedNativeFederationCommand(
     context.pnpmExecutable,
     [
@@ -244,12 +250,7 @@ export async function prepareSourceDevApp({
     {
       cwd: appRoot,
       env: {
-        ...Object.fromEntries(
-          Object.entries(process.env).filter(
-            ([key]) =>
-              !/^(?:npm|pnpm)_config_minimum_release_age_exclude$/iu.test(key),
-          ),
-        ),
+        ...installEnv,
         NODE_PATH: '',
         NODE_OPTIONS: '',
         NODE_ENV: 'development',

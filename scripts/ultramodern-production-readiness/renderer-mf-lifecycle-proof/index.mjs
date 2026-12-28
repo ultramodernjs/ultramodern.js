@@ -1,16 +1,13 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertSupportedNodeVersion } from '../../ultramodern-node-policy/check-node-version.mjs';
 import { readReleaseManifest } from '../../ultramodern-publish/lib/source-create-proof/release-manifest.mjs';
-import {
-  runChecked,
-  startEphemeralRegistry,
-} from '../../ultramodern-publish/lib/source-create-proof/runtime-proof/registry.mjs';
+import { startEphemeralRegistry } from '../../ultramodern-publish/lib/source-create-proof/runtime-proof/registry.mjs';
 import {
   assertCohortResolutionProvenance,
   createAcceptancePackageManagerEnv,
@@ -41,6 +38,11 @@ import {
   waitFor,
 } from './runtime.mjs';
 
+/**
+ * @param {NodeJS.Require} requireApp
+ * @param {string} specifier
+ * @param {string} expectedName
+ */
 function installedPackage(requireApp, specifier, expectedName) {
   let directory = path.dirname(fs.realpathSync(requireApp.resolve(specifier)));
   for (;;) {
@@ -59,7 +61,17 @@ function installedPackage(requireApp, specifier, expectedName) {
   }
 }
 
+/**
+ * @typedef {{manifestPath:string, qualifiedNode:string,pnpmExecutable:string,storeDir:string,browserDependencyRoot:string,browserExecutable:string,workDir:string,receiptPath:string,expectedSourceRevision:string,expectedVersion:string,owner:string,ownerPid:number,signal?:AbortSignal,registryUrl?:string,env?:NodeJS.ProcessEnv,binding?:{sourceRevision:string,releaseVersion:string,manifestSha256:string,frameworkCohortDigest:string}}} Options
+ * @typedef {Awaited<ReturnType<typeof startControlServer>>} Control
+ * @typedef {'healthy'|'fragile'|'host'} Role
+ * @typedef {{manifest:{value:{remotes:{entry:string}[]}},css:{urls:string[]}}} Build
+ * @typedef {ReturnType<typeof fileEvidence>} FileEvidence
+ * @typedef {ReturnType<typeof launchServer>} Handle
+ * @param {Partial<Options> & {artifacts?:{manifestPath:string}}} provided
+ */
 export async function runProof(provided) {
+  /** @type {Options} */
   const options = validateOptions({
     ...provided,
     manifestPath: provided.manifestPath ?? provided.artifacts?.manifestPath,
@@ -77,7 +89,7 @@ export async function runProof(provided) {
   const release = readReleaseManifest({ manifestPath: options.manifestPath });
   assert.equal(release.source.commit, options.expectedSourceRevision);
   assert.equal(release.release.version, options.expectedVersion);
-  if (options.binding) {
+  if (options.binding !== undefined) {
     assert.equal(release.manifestSha256, options.binding.manifestSha256);
     assert.equal(release.cohortDigest, options.binding.frameworkCohortDigest);
   }
@@ -92,34 +104,47 @@ export async function runProof(provided) {
   const logs = path.join(options.workDir, 'logs');
   fs.mkdirSync(logs);
   const inputs = consumerInputs(release);
+  assert('nativeDependency' in inputs);
   const controller = new AbortController();
+  /**
+   * @param {unknown} [reason]
+   */
   const abort = reason =>
     controller.abort(
       reason instanceof Error
         ? reason
         : new Error('Native MF lifecycle proof interrupted'),
     );
-  const forwardedAbort = () => abort(options.signal.reason);
+  const forwardedAbort = () => abort(options.signal?.reason);
   options.signal?.addEventListener('abort', forwardedAbort, { once: true });
-  if (options.signal?.aborted) forwardedAbort();
+  if (options.signal?.aborted === true) forwardedAbort();
   process.once('SIGINT', abort);
   process.once('SIGTERM', abort);
-  const deadline = setTimeout(
-    () => abort(new Error('Native MF lifecycle proof exceeded 25 minutes')),
-    25 * 60_000,
-  );
+  const deadline = AbortSignal.timeout(25 * 60_000);
+  const timedOut = () =>
+    abort(new Error('Native MF lifecycle proof exceeded 25 minutes'));
+  deadline.addEventListener('abort', timedOut, { once: true });
+  /** @type {Handle[]} */
   const handles = [];
-  const cleanupErrors = [];
+  const commandCleanup = { cleanupErrors: [] };
   let registry;
+  /** @type {Control | undefined} */
   let control;
   let browser;
+  /** @type {Error | undefined} */
   let failure;
   let releasePortLeases;
-  const receipt = {
+  /** @type {Awaited<ReturnType<typeof runCommand>>[]} */
+  const commands = [];
+  /** @type {Awaited<ReturnType<Handle['stop']>>[]} */
+  const serverCleanup = [];
+  /** @type {Partial<Record<Role, Build>>} */
+  const builds = {};
+  const initial = {
     schema: 'bleedingdev.ultramodern.renderer-mf-lifecycle-proof',
     schemaVersion: 1,
     status: 'running',
-    startedAt: new Date().toISOString(),
+    startedAt: Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
     sourceRevision: release.source.commit,
     releaseVersion: release.release.version,
     manifestPath: release.manifestPath,
@@ -135,16 +160,32 @@ export async function runProof(provided) {
       registration,
     },
     nativeDependency: inputs.nativeDependency,
-    commands: [],
-    builds: {},
-    serverCleanup: [],
+    commands,
+    builds,
+    serverCleanup,
   };
+  /** @type {typeof initial & {
+ registry?: {url:string,qualification:string}|{url:string,tool:object,published:unknown[],sidecars:unknown[]},
+ installPolicy?:{trustPolicy:unknown,trustPolicyIgnoreAfter:unknown,pmOnFail:string|undefined,sourceCandidateTrustPolicyExclude:unknown},
+ fixture?:Record<Role,FileEvidence[]>,origins?:Record<Role|'control',string>,workspaceInputs?:FileEvidence[],lockfile?:FileEvidence,
+ cohortResolution?: ReturnType<typeof assertCohortResolutionProvenance>,expectedRemoteCss?:string[],browserDriver?:{package:FileEvidence,executable:string,version:string},
+ requestLifecycle?:Awaited<ReturnType<typeof overlapAndAbortProof>>,browserLifecycle?:Awaited<ReturnType<typeof browserLifecycleProof>>,serverRecoveryTimeout?:Awaited<ReturnType<typeof recoveryTimeoutProof>>,browserEndpointFailure?:Awaited<ReturnType<typeof browserEndpointFailureProof>>,
+ failure?:{name:string,message:string,cleanupErrors?:unknown[]},cleanup?:({status:'fulfilled',value:unknown}|{status:'rejected',error:string})[],http?:Control['evidence']|undefined,nativeTerminals?:Control['terminals']|undefined,completedAt?:string,retainedArtifacts?:{root:string,owner:string,ownerPid:number,qualification:string}
+ }} */
+  const receipt = initial;
+  /**
+   * @param {string} executable
+   * @param {string[]} args
+   * @param {string} label
+   * @param {string} cwd
+   * @param {NodeJS.ProcessEnv} env
+   */
   const command = async (executable, args, label, cwd, env) => {
     const result = await runCommand(executable, args, {
       cwd,
       env,
       signal: controller.signal,
-      cleanupErrors,
+      ...commandCleanup,
       log: path.join(logs, `${label}.log`),
     });
     receipt.commands.push(result);
@@ -158,25 +199,16 @@ export async function runProof(provided) {
       }).trim(),
       release.tools.pnpm,
     );
-    if (!options.registryUrl) {
+    if (options.registryUrl === undefined || options.registryUrl === '') {
       registry = await startEphemeralRegistry({
         release,
         releaseDir: release.artifactRoot,
         rootDir: path.join(options.workDir, 'registry'),
         storeDir: options.storeDir,
-        runImpl: (executable, args, config) =>
-          runChecked(
-            executable === 'pnpm' ? options.pnpmExecutable : executable,
-            args,
-            config,
-          ),
-        spawnImpl: (executable, args, config) =>
-          spawn(
-            executable === 'pnpm' ? options.pnpmExecutable : executable,
-            args,
-            config,
-          ),
+        pnpmExecutable: options.pnpmExecutable,
       });
+      assert(Array.isArray(registry.published));
+      assert(Array.isArray(registry.sidecars));
       receipt.registry = {
         url: registry.registryUrl,
         tool: registry.tool,
@@ -188,7 +220,7 @@ export async function runProof(provided) {
         url: options.registryUrl,
         qualification: 'caller-owned-authenticated-cohort-registry',
       };
-    const registryUrl = registry?.registryUrl ?? options.registryUrl;
+    const registryUrl = receipt.registry.url;
     const registryEnv = registry?.env ?? options.env ?? {};
     const packageEnv = createAcceptancePackageManagerEnv(
       options.workDir,
@@ -197,6 +229,11 @@ export async function runProof(provided) {
       process.env,
       { storeDir: options.storeDir },
     );
+    const profile = {
+      mode: registry !== undefined ? 'source' : 'published',
+      release,
+      registryEnv,
+    };
     const env = createAcceptanceWorkspaceEnv(
       {
         ...process.env,
@@ -204,7 +241,7 @@ export async function runProof(provided) {
         ...packageEnv,
         CI: 'true',
         FORCE_COLOR: '0',
-        PATH: [path.dirname(options.qualifiedNode), packageEnv.PATH]
+        PATH: [path.dirname(options.qualifiedNode), packageEnv['PATH']]
           .filter(Boolean)
           .join(path.delimiter),
         npm_config_store_dir: options.storeDir,
@@ -216,7 +253,7 @@ export async function runProof(provided) {
         TMPDIR: path.join(options.workDir, 'runtime-temp'),
         ULTRAMODERN_SOURCE_REVISION: release.source.commit,
       },
-      { mode: registry ? 'source' : 'published', release, registryEnv },
+      profile,
     );
     fs.mkdirSync(env.TMPDIR);
     for (const name of [
@@ -232,22 +269,27 @@ export async function runProof(provided) {
     // The fixture bakes each role's origin into its build, so all three ports
     // stay bound from here. Every role releases its own lease in the statement
     // before the server that binds it starts.
-    const roles = ['host', 'healthy', 'fragile'];
+    /** @type {Role[]} */
+    const roles = ['healthy', 'fragile', 'host'];
     const portLease = await leasePorts(roles.length);
-    const leases = Object.fromEntries(
-      roles.map((role, index) => [role, portLease.leases[index]]),
-    );
     releasePortLeases = () => portLease.release();
-    const ports = Object.fromEntries(
-      roles.map((role, index) => [role, portLease.ports[index]]),
+    const [hostLease, healthy, fragile] = portLease.leases;
+    assert(
+      hostLease !== undefined && healthy !== undefined && fragile !== undefined,
     );
-    const origins = Object.fromEntries(
-      Object.entries(ports).map(([role, port]) => [
-        role,
-        `http://127.0.0.1:${port}`,
-      ]),
-    );
-    control = await startControlServer(origins);
+    const leases = { host: hostLease, healthy, fragile };
+    const ports = {
+      host: hostLease.port,
+      healthy: healthy.port,
+      fragile: fragile.port,
+    };
+    const origins = {
+      host: `http://127.0.0.1:${ports.host}`,
+      healthy: `http://127.0.0.1:${ports.healthy}`,
+      fragile: `http://127.0.0.1:${ports.fragile}`,
+    };
+    const activeControl = await startControlServer(origins);
+    control = activeControl;
     const fixture = materializeFixture({
       consumer,
       inputs,
@@ -256,6 +298,33 @@ export async function runProof(provided) {
       controlOrigin: control.url,
       release,
     });
+    const { roots: paths, fixture: files } = fixture;
+    assert(
+      'host' in paths &&
+        typeof paths.host === 'string' &&
+        'healthy' in paths &&
+        typeof paths.healthy === 'string' &&
+        'fragile' in paths &&
+        typeof paths.fragile === 'string',
+    );
+    assert(
+      'host' in files &&
+        Array.isArray(files.host) &&
+        'healthy' in files &&
+        Array.isArray(files.healthy) &&
+        'fragile' in files &&
+        Array.isArray(files.fragile),
+    );
+    const roots = {
+      host: paths.host,
+      healthy: paths.healthy,
+      fragile: paths.fragile,
+    };
+    const sources = {
+      host: files.host,
+      healthy: files.healthy,
+      fragile: files.fragile,
+    };
     const policy = parseYamlFile(path.join(consumer, 'pnpm-workspace.yaml'));
     receipt.installPolicy = {
       trustPolicy: policy.trustPolicy,
@@ -265,7 +334,7 @@ export async function runProof(provided) {
         env.pnpm_config_trust_policy_exclude ?? '[]',
       ),
     };
-    receipt.fixture = fixture.fixture;
+    receipt.fixture = sources;
     receipt.origins = { ...origins, control: control.url };
     receipt.workspaceInputs = ['package.json', 'pnpm-workspace.yaml'].map(
       file => fileEvidence(path.join(consumer, file), consumer),
@@ -305,11 +374,14 @@ export async function runProof(provided) {
       path.join(consumer, 'pnpm-lock.yaml'),
       consumer,
     );
+    /** @type {Partial<Record<Role,string>>} */
     const cli = {};
-    for (const role of ['healthy', 'fragile', 'host']) {
-      const root = fixture.roots[role];
+    for (const role of roles) {
+      const root = roots[role];
       const requireApp = createRequire(path.join(root, 'package.json'));
-      const sdkArtifact = release.packages.find(
+      /** @type {{sourceName:string,targetName:string}[]} */
+      const packages = release.packages;
+      const sdkArtifact = packages.find(
         item => item.sourceName === '@modern-js/ultramodern-app-tools',
       );
       assert(sdkArtifact);
@@ -371,17 +443,26 @@ export async function runProof(provided) {
         );
       }
     }
+    assert(
+      builds.host !== undefined &&
+        builds.healthy !== undefined &&
+        builds.fragile !== undefined,
+    );
+    /** @type {string[]} */
     const projectedCss = [];
     const seenCss = new Set();
-    for (const remote of receipt.builds.host.manifest.value.remotes) {
-      const role = ['healthy', 'fragile'].find(role =>
-        remote.entry.includes(`/manifest/${role}.json`),
+    for (const remote of builds.host.manifest.value.remotes) {
+      const role = roles.find(
+        role =>
+          role !== 'host' && remote.entry.includes(`/manifest/${role}.json`),
       );
       assert(
         role,
         'Every configured native remote must bind one actual built remote manifest',
       );
-      const urls = receipt.builds[role].css.urls;
+      const build = builds[role];
+      assert(build !== undefined);
+      const urls = build.css.urls;
       assert(
         urls.length > 0,
         `Actual built ${role} remote must own CSS assets`,
@@ -410,12 +491,17 @@ export async function runProof(provided) {
       executablePath: options.browserExecutable,
       headless: true,
     });
+    const hostCli = cli.host;
+    assert(hostCli !== undefined);
+    /**
+     * @param {string} label
+     */
     const startHost = async label => {
       // Idempotent: the host restarts on the same built origin, and only the
       // first start has a lease left to give up.
       await leases.host.release();
-      const handle = launchServer(options.qualifiedNode, cli.host, {
-        cwd: fixture.roots.host,
+      const handle = launchServer(options.qualifiedNode, hostCli, {
+        cwd: roots.host,
         env: { ...env, NODE_ENV: 'production', PORT: String(ports.host) },
         log: path.join(logs, `host-${label}-serve.log`),
         signal: controller.signal,
@@ -438,7 +524,7 @@ export async function runProof(provided) {
     );
     receipt.serverCleanup.push(await host.stop());
     await waitFor(
-      () => control.pendingConnectionCount === 0,
+      () => activeControl.pendingConnectionCount === 0,
       'all valid native resources settled',
       { signal: controller.signal },
     );
@@ -455,7 +541,7 @@ export async function runProof(provided) {
     );
     receipt.serverCleanup.push(await host.stop());
     await waitFor(
-      () => control.pendingConnectionCount === 0,
+      () => activeControl.pendingConnectionCount === 0,
       'all bounded native recovery requests closed',
       { signal: controller.signal },
     );
@@ -471,8 +557,8 @@ export async function runProof(provided) {
     const current = readReleaseManifest({ manifestPath: options.manifestPath });
     assert.equal(current.manifestSha256, receipt.manifestSha256);
     assert.equal(current.cohortDigest, receipt.frameworkCohortDigest);
-    for (const role of ['host', 'healthy', 'fragile'])
-      for (const item of fixture.fixture[role])
+    for (const role of roles)
+      for (const item of sources[role])
         assert.deepEqual(
           fileEvidence(path.join(consumer, item.path), consumer),
           item,
@@ -480,14 +566,16 @@ export async function runProof(provided) {
         );
     controller.signal.throwIfAborted();
   } catch (error) {
-    failure = error;
+    failure = error instanceof Error ? error : new Error(String(error));
+    /** @type {unknown[]} */
+    const cleanupErrors = commandCleanup.cleanupErrors;
     receipt.failure = {
-      name: error.name,
-      message: error.message,
-      ...(cleanupErrors.length ? { cleanupErrors } : {}),
+      name: failure.name,
+      message: failure.message,
+      ...(cleanupErrors.length > 0 ? { cleanupErrors } : {}),
     };
   } finally {
-    clearTimeout(deadline);
+    deadline.removeEventListener('abort', timedOut);
     const cleanup = await Promise.allSettled([
       ...handles.map(handle => handle.stop()),
       browser?.close(),
@@ -498,7 +586,13 @@ export async function runProof(provided) {
     receipt.cleanup = cleanup.map(result =>
       result.status === 'fulfilled'
         ? { status: 'fulfilled', value: result.value }
-        : { status: 'rejected', error: result.reason.message },
+        : {
+            status: 'rejected',
+            error:
+              result.reason instanceof Error
+                ? result.reason.message
+                : String(result.reason),
+          },
     );
     receipt.http = control?.evidence;
     receipt.nativeTerminals = control?.terminals;
@@ -509,8 +603,10 @@ export async function runProof(provided) {
     process.removeListener('SIGINT', abort);
     process.removeListener('SIGTERM', abort);
     options.signal?.removeEventListener('abort', forwardedAbort);
-    receipt.status = failure ? 'failed' : 'passed';
-    receipt.completedAt = new Date().toISOString();
+    receipt.status = failure !== undefined ? 'failed' : 'passed';
+    receipt.completedAt = Temporal.Now.instant().toString({
+      fractionalSecondDigits: 3,
+    });
     receipt.retainedArtifacts = {
       root: options.workDir,
       owner: options.owner,
@@ -520,14 +616,14 @@ export async function runProof(provided) {
     };
     writeJson(options.receiptPath, receipt);
   }
-  if (failure) throw failure;
+  if (failure !== undefined) throw failure;
   return receipt;
 }
 
 export const runFederationLifecycleProof = runProof;
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   try {
@@ -536,7 +632,9 @@ if (
       `Native React MF lifecycle proof passed for ${receipt.releaseVersion}.\n`,
     );
   } catch (error) {
-    process.stderr.write(`${error.message}\n`);
+    process.stderr.write(
+      `${error instanceof Error ? error.message : String(error)}\n`,
+    );
     process.exitCode = 1;
   }
 }

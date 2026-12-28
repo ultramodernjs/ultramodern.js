@@ -3,28 +3,51 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
+/**
+ * @typedef {{line:number, text:string}} LogLine
+ * @typedef {{id:string, path:string, kind:'shell'|'vertical', buildScript:string}} BuildApp
+ * @typedef {{projectDir?:unknown, applicationSourceRevision?:unknown, rootBuildScript?:unknown, apps?:unknown}} BuildOptions
+ */
 const maxLogBytes = 16 * 1024 * 1024;
 const snapshotMessage = 'test: snapshot generated ERP-10 application source';
 const mfTypesCommand = '$ ultramodern-create ultramodern mf-types';
 const performanceCommand =
   '$ ultramodern-create ultramodern performance-readiness';
 
+/**
+ * @param {boolean} condition
+ * @param {string} message
+ * @returns {asserts condition}
+ */
 function assertCondition(condition, message) {
   if (!condition) {
     throw new Error(`Prior build attribution: ${message}`);
   }
 }
 
+/**
+ * @param {LogLine[]} lines
+ * @param {(item:LogLine)=>boolean} predicate
+ * @param {string} label
+ */
 function uniqueLine(lines, predicate, label) {
   const matches = lines.filter(predicate);
-  assertCondition(matches.length === 1, `${label} must occur exactly once`);
+  assertCondition(
+    matches.length === 1 && matches[0] !== undefined,
+    `${label} must occur exactly once`,
+  );
   return matches[0];
 }
 
+/**
+ * @param {unknown} apps
+ * @returns {asserts apps is BuildApp[]}
+ */
 function validateApps(apps, platform = 'node') {
   assertCondition(Array.isArray(apps), 'apps must be an array');
   assertCondition(
     apps.length === 11 &&
+      apps.every(app => app !== null && typeof app === 'object') &&
       apps.filter(app => app?.kind === 'vertical').length === 10 &&
       apps.filter(app => app?.kind === 'shell').length === 1,
     'ERP-10 requires ten verticals and one shell',
@@ -32,6 +55,8 @@ function validateApps(apps, platform = 'node') {
   const ids = new Set();
   const paths = new Set();
   for (const app of apps) {
+    /** @type {unknown} */
+    const appPath = app.path;
     assertCondition(
       typeof app.id === 'string' &&
         /^[^\s/\\]+$/u.test(app.id) &&
@@ -40,16 +65,16 @@ function validateApps(apps, platform = 'node') {
     );
     ids.add(app.id);
     assertCondition(
-      typeof app.path === 'string' &&
-        /^[^\s\\]+$/u.test(app.path) &&
-        !path.isAbsolute(app.path) &&
-        app.path
+      typeof appPath === 'string' &&
+        /^[^\s\\]+$/u.test(appPath) &&
+        !path.isAbsolute(appPath) &&
+        appPath
           .split('/')
-          .every(part => part && !['.', '..'].includes(part)) &&
-        !paths.has(app.path),
+          .every(part => part !== '' && !['.', '..'].includes(part)) &&
+        !paths.has(appPath),
       `${app.id} must have a unique workspace-relative path`,
     );
-    paths.add(app.path);
+    paths.add(appPath);
     const target = platform === 'cloudflare' ? 'cloudflare-dist' : 'dist';
     const build =
       platform === 'cloudflare'
@@ -67,7 +92,7 @@ function validateApps(apps, platform = 'node') {
     );
     if (app.kind === 'vertical') {
       assertCondition(
-        /^verticals\/[^/]+$/u.test(app.path),
+        /^verticals\/[^/]+$/u.test(appPath),
         `${app.id} must be selected by the root vertical build filter`,
       );
     }
@@ -75,6 +100,10 @@ function validateApps(apps, platform = 'node') {
 }
 
 /** Attributes existing command output; it does not create acceptance statuses. */
+/**
+ * @param {unknown} logText
+ * @param {BuildOptions} options
+ */
 function parsePriorNodeBuildAttribution(
   logText,
   { projectDir, applicationSourceRevision, rootBuildScript, apps } = {},
@@ -103,6 +132,7 @@ function parsePriorNodeBuildAttribution(
     'root build script is missing or invalid',
   );
   const shell = apps.find(app => app.kind === 'shell');
+  assertCondition(shell !== undefined, 'missing shell');
   const rootStages = rootBuildScript.split(/\s+&&\s+/u);
   const verticalStage = 'pnpm -r --filter "./verticals/*" run build';
   const shellStage = `pnpm --filter "./${shell.path}" run build`;
@@ -148,7 +178,8 @@ function parsePriorNodeBuildAttribution(
     snapshot.text,
   )?.[1];
   assertCondition(
-    snapshotRevision && applicationSourceRevision.startsWith(snapshotRevision),
+    snapshotRevision !== undefined &&
+      applicationSourceRevision.startsWith(snapshotRevision),
     'snapshot revision differs from the retained application HEAD',
   );
   const rootBuild = uniqueLine(
@@ -170,7 +201,7 @@ function parsePriorNodeBuildAttribution(
       `build failed at line ${item.line}`,
     );
     const prefixed = /^([^\s]+) build(?:\$ |: Done$)/u.exec(item.text);
-    if (prefixed) {
+    if (prefixed !== null) {
       assertCondition(
         apps.some(app => app.kind === 'vertical' && app.path === prefixed[1]),
         `unexpected app command or completion at line ${item.line}`,
@@ -214,7 +245,9 @@ function parsePriorNodeBuildAttribution(
         return { kind, ...output };
       });
       assertCondition(
-        outputLines[0].line < outputLines[1].line,
+        outputLines[0] !== undefined &&
+          outputLines[1] !== undefined &&
+          outputLines[0].line < outputLines[1].line,
         `${app.id} Node deploy output is out of order`,
       );
       return {
@@ -233,9 +266,9 @@ function parsePriorNodeBuildAttribution(
   const rootCommands = buildLines.filter(item => item.text.startsWith('$ '));
   assertCondition(
     rootCommands.length === 3 &&
-      rootCommands[0].line === shellStart.line &&
-      rootCommands[1].text === mfTypesCommand &&
-      rootCommands[2].text === performanceCommand,
+      rootCommands[0]?.line === shellStart.line &&
+      rootCommands[1]?.text === mfTypesCommand &&
+      rootCommands[2]?.text === performanceCommand,
     'shell must complete before the subsequent root mf-types and performance commands',
   );
   assertCondition(
@@ -246,8 +279,10 @@ function parsePriorNodeBuildAttribution(
   const followingCommands = shellLines.filter(item =>
     item.text.startsWith('$ '),
   );
+  const following = followingCommands[0];
   assertCondition(
-    followingCommands[0]?.text === mfTypesCommand &&
+    following !== undefined &&
+      following.text === mfTypesCommand &&
       followingCommands[1]?.text === performanceCommand,
     'shell must complete before the subsequent root mf-types and performance commands',
   );
@@ -261,20 +296,22 @@ function parsePriorNodeBuildAttribution(
       `${shell.id} ${kind}`,
     );
     assertCondition(
-      output.line < followingCommands[0].line,
+      output.line < following.line,
       'shell Node deploy output follows the subsequent root command',
     );
     return { kind, ...output };
   });
   assertCondition(
-    shellOutput[0].line < shellOutput[1].line,
+    shellOutput[0] !== undefined &&
+      shellOutput[1] !== undefined &&
+      shellOutput[0].line < shellOutput[1].line,
     'shell Node deploy output is out of order',
   );
   commands.push({
     appId: shell.id,
     command: shell.buildScript,
     startLine: shellStart.line,
-    completedBy: { kind: 'subsequent-root-command', ...followingCommands[0] },
+    completedBy: { kind: 'subsequent-root-command', ...following },
     outputLines: shellOutput,
   });
   commands.sort((left, right) => left.startLine - right.startLine);
@@ -287,6 +324,10 @@ function parsePriorNodeBuildAttribution(
 }
 
 /** The caller binds project/source to physical outputs; this log has no Git snapshot. */
+/**
+ * @param {unknown} logText
+ * @param {BuildOptions} options
+ */
 function parsePriorCloudflareBuildAttribution(
   logText,
   { projectDir, applicationSourceRevision, rootBuildScript, apps } = {},
@@ -314,6 +355,7 @@ function parsePriorCloudflareBuildAttribution(
     'root Cloudflare script is missing or invalid',
   );
   const shell = apps.find(app => app.kind === 'shell');
+  assertCondition(shell !== undefined, 'missing shell');
   const rootStages = rootBuildScript.split(/\s+&&\s+/u);
   const verticalStage = 'pnpm -r --filter "./verticals/*" run cloudflare:build';
   const verticalIndex = rootStages.indexOf(verticalStage);
@@ -351,7 +393,7 @@ function parsePriorCloudflareBuildAttribution(
   const phaseLines = lines.filter(
     item =>
       item.line >= rootBuild.line &&
-      (!browserBoundary || item.line < browserBoundary.line),
+      (browserBoundary === undefined || item.line < browserBoundary.line),
   );
   const shellStart = uniqueLine(
     phaseLines,
@@ -385,7 +427,7 @@ function parsePriorCloudflareBuildAttribution(
     const prefixed = /^([^\s]+) cloudflare:build(?:\$ |: Done$)/u.exec(
       item.text,
     );
-    if (prefixed) {
+    if (prefixed !== null) {
       assertCondition(
         apps.some(app => app.kind === 'vertical' && app.path === prefixed[1]) &&
           rootBuild.line < item.line &&
@@ -495,7 +537,7 @@ function parsePriorCloudflareBuildAttribution(
       'root Cloudflare SSR proof completion',
     );
     assertCondition(
-      browserBoundary && proofPassed.line < browserBoundary.line,
+      browserBoundary !== undefined && proofPassed.line < browserBoundary.line,
       'completed Cloudflare build must reach its subsequent browser boundary',
     );
     commands.push({
@@ -538,7 +580,7 @@ function parsePriorCloudflareBuildAttribution(
         /^ready\s+built in [0-9]+(?:\.[0-9]+)?s \((server|workerSSR|client)\)$/u.exec(
           item.text,
         )?.[1];
-      return environment ? [{ environment, ...item }] : [];
+      return environment !== undefined ? [{ environment, ...item }] : [];
     });
   assertCondition(
     ['server', 'workerSSR', 'client'].every(environment =>
@@ -568,6 +610,12 @@ function parsePriorCloudflareBuildAttribution(
   };
 }
 
+/**
+ * @template T
+ * @param {unknown} logPath
+ * @param {BuildOptions} options
+ * @param {(text:string, options:BuildOptions)=>T} parser
+ */
 function readPriorBuildAttribution(logPath, options, parser) {
   assertCondition(
     typeof logPath === 'string' && logPath.length > 0,
@@ -576,7 +624,7 @@ function readPriorBuildAttribution(logPath, options, parser) {
   const resolved = path.resolve(logPath);
   const stat = fs.lstatSync(resolved, { throwIfNoEntry: false });
   assertCondition(
-    stat?.isFile() && !stat.isSymbolicLink(),
+    stat !== undefined && stat.isFile() && !stat.isSymbolicLink(),
     'log must be a regular non-symlink file',
   );
   const fd = fs.openSync(
@@ -625,6 +673,10 @@ function readPriorBuildAttribution(logPath, options, parser) {
   }
 }
 
+/**
+ * @param {unknown} logPath
+ * @param {BuildOptions} options
+ */
 function readPriorNodeBuildAttribution(logPath, options) {
   return readPriorBuildAttribution(
     logPath,
@@ -633,6 +685,10 @@ function readPriorNodeBuildAttribution(logPath, options) {
   );
 }
 
+/**
+ * @param {unknown} logPath
+ * @param {BuildOptions} options
+ */
 function readPriorCloudflareBuildAttribution(logPath, options) {
   return readPriorBuildAttribution(
     logPath,

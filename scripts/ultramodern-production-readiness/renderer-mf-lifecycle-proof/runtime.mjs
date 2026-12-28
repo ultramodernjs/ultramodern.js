@@ -6,6 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { retireOwnedProcessGroup } from '../react-rsc-worker-proof/runtime.mjs';
 import { assertRequestHtml, sha256 } from './contract.mjs';
 
+/**
+ * @param {() => boolean | Promise<boolean>} predicate
+ * @param {string} label
+ * @param {{signal?: AbortSignal, timeoutMs?: number}} options
+ */
 export async function waitFor(
   predicate,
   label,
@@ -21,17 +26,29 @@ export async function waitFor(
   }
 }
 
+/**
+ * @typedef {{host:string, healthy:string, fragile:string}} Origins
+ * @typedef {Awaited<ReturnType<typeof startControlServer>>} Control
+ * @typedef {{method:string|undefined, path:string, token:string|null, mode:string, startedAt:string, elapsedMs?:number, closedBeforeEnd?:boolean, role?:string, modeRequest?:number, recoveryHang?:boolean, status?:number, byteLength?:number, sha256?:string, error?:string}} Evidence
+ * @param {Origins} origins
+ */
 export async function startControlServer(origins) {
+  /** @type {Evidence[]} */
   const evidence = [];
+  /** @type {{token:string,status:string,observedAt:string}[]} */
   const terminals = [];
+  /** @type {Map<string,{arrived:number,responses:http.ServerResponse[],released:boolean}>} */
   const gates = new Map();
+  /** @type {Set<http.ServerResponse>} */
   const held = new Set();
+  /** @type {Set<import('node:net').Socket>} */
   const sockets = new Set();
   let mode = 'valid';
   let modeRequestCount = 0;
   const server = http.createServer(async (incoming, outgoing) => {
-    const url = new URL(incoming.url, 'http://127.0.0.1');
+    const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
     const started = Date.now();
+    /** @type {Evidence} */
     const record = {
       method: incoming.method,
       path: url.pathname,
@@ -49,7 +66,7 @@ export async function startControlServer(origins) {
     try {
       if (url.pathname === '/gate') {
         const token = url.searchParams.get('token');
-        assert(token && /^[a-zA-Z0-9_-]+$/u.test(token));
+        assert(token !== null && /^[a-zA-Z0-9_-]+$/u.test(token));
         const gate = gates.get(token) ?? {
           arrived: 0,
           responses: [],
@@ -66,6 +83,7 @@ export async function startControlServer(origins) {
         return;
       }
       if (url.pathname === '/terminal' && incoming.method === 'POST') {
+        /** @type {Buffer[]} */
         const bytes = [];
         for await (const chunk of incoming) bytes.push(Buffer.from(chunk));
         const value = JSON.parse(Buffer.concat(bytes).toString());
@@ -77,8 +95,9 @@ export async function startControlServer(origins) {
         return;
       }
       const match = /^\/manifest\/(healthy|fragile)\.json$/u.exec(url.pathname);
-      if (match) {
+      if (match !== null) {
         const role = match[1];
+        assert(role === 'healthy' || role === 'fragile');
         record.role = role;
         if (role === 'fragile' && mode !== 'valid') {
           record.modeRequest = ++modeRequestCount;
@@ -113,7 +132,7 @@ export async function startControlServer(origins) {
       outgoing.writeHead(404);
       outgoing.end('Unknown proof control endpoint');
     } catch (error) {
-      record.error = error.message;
+      record.error = error instanceof Error ? error.message : String(error);
       if (!outgoing.headersSent) outgoing.writeHead(500);
       outgoing.end('Proof control endpoint failed');
     }
@@ -124,10 +143,15 @@ export async function startControlServer(origins) {
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
+    server.listen(0, '127.0.0.1', () => resolve(undefined));
   });
+  const address = server.address();
+  assert(address !== null && typeof address !== 'string');
+  /** @type {string[]} */
+  const expectedRemoteCss = [];
   return {
-    url: `http://127.0.0.1:${server.address().port}`,
+    expectedRemoteCss,
+    url: `http://127.0.0.1:${address.port}`,
     evidence,
     terminals,
     gates,
@@ -135,6 +159,9 @@ export async function startControlServer(origins) {
     get pendingConnectionCount() {
       return held.size;
     },
+    /**
+     * @param {string} value
+     */
     setMode(value) {
       assert(['valid', 'endpoint-failure', 'timeout'].includes(value));
       assert.equal(
@@ -145,10 +172,13 @@ export async function startControlServer(origins) {
       mode = value;
       modeRequestCount = 0;
     },
+    /**
+     * @param {string} token
+     */
     release(token) {
       const gate = gates.get(token);
       assert(
-        gate && !gate.released,
+        gate !== undefined && !gate.released,
         `Unknown or previously released gate: ${token}`,
       );
       gate.released = true;
@@ -159,74 +189,104 @@ export async function startControlServer(origins) {
       for (const response of held) response.destroy();
       for (const socket of sockets) socket.destroy();
       await new Promise((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve())),
+        server.close(error =>
+          error !== undefined ? reject(error) : resolve(undefined),
+        ),
       );
       return { heldConnectionsClosed: held.size, requests: evidence.length };
     },
   };
 }
 
+/**
+ * @param {string} node
+ * @param {string} cli
+ * @param {{cwd:string,env:NodeJS.ProcessEnv,log:string,signal:AbortSignal}} options
+ */
 export function launchServer(node, cli, { cwd, env, log, signal }) {
   const descriptor = fs.openSync(log, 'wx');
-  const child = spawn(node, [cli, 'serve'], {
-    cwd,
-    env,
-    detached: process.platform !== 'win32',
-    stdio: ['ignore', descriptor, descriptor],
-  });
+  let child;
+  try {
+    child = spawn(node, [cli, 'serve'], {
+      cwd,
+      env,
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', descriptor, descriptor],
+    });
+  } finally {
+    fs.closeSync(descriptor);
+  }
+  /** @type {Error | undefined} */
   let failure;
   let stopping = false;
-  let cleanup;
+  child.on('error', error => {
+    failure ??= error;
+  });
+  /** @type {Promise<{code:number|null, terminatedBy:NodeJS.Signals|null}>} */
   const closed = new Promise((resolve, reject) => {
-    child.once('error', error => {
-      failure = error;
-      reject(error);
-    });
     child.once('close', (code, terminatedBy) => {
-      fs.closeSync(descriptor);
       if (!stopping)
         failure ??= new Error(
           `Owned native server exited (${code}, ${terminatedBy}); see ${log}`,
         );
-      resolve({ code, terminatedBy });
+      if (child.pid === undefined && failure !== undefined) reject(failure);
+      else resolve({ code, terminatedBy });
     });
   });
+  // A spawn error may arrive before the owner reaches stop().
   closed.catch(() => {});
-  const stop = () =>
-    (cleanup ??= (async () => {
-      stopping = true;
-      const terminate = name => {
-        try {
-          process.platform === 'win32'
-            ? child.kill(name)
-            : process.kill(-child.pid, name);
-        } catch (error) {
-          if (error.code !== 'ESRCH') throw error;
-        }
-      };
-      terminate('SIGTERM');
-      const deadline = setTimeout(() => terminate('SIGKILL'), 3000);
-      try {
-        const result = await closed;
-        return {
-          pid: child.pid,
-          ...result,
-          ...(process.platform === 'win32'
-            ? {}
-            : {
-                processGroupCleanup: await retireOwnedProcessGroup(child.pid),
-              }),
-        };
-      } finally {
-        clearTimeout(deadline);
-        signal?.removeEventListener('abort', abort);
-      }
-    })());
-  const abort = () => {
-    void stop();
+  const pid = child.pid;
+  /** @param {NodeJS.Signals} name */
+  const terminate = name => {
+    if (pid === undefined) return;
+    try {
+      if (process.platform === 'win32') child.kill(name);
+      else process.kill(-pid, name);
+    } catch (error) {
+      if (
+        !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+      )
+        throw error;
+    }
   };
-  signal?.addEventListener('abort', abort, { once: true });
-  if (signal?.aborted) abort();
+  const shutdown = async () => {
+    stopping = true;
+    signal.removeEventListener('abort', abort);
+    if (child.exitCode === null && child.signalCode === null) {
+      terminate('SIGTERM');
+      const timeout = new AbortController();
+      try {
+        if (
+          (await Promise.race([
+            closed,
+            delay(3000, undefined, { signal: timeout.signal }),
+          ])) === undefined
+        )
+          terminate('SIGKILL');
+      } finally {
+        timeout.abort();
+      }
+    } else
+      failure ??= new Error(
+        `Owned native server exited before shutdown; see ${log}`,
+      );
+    const result = await closed;
+    const group =
+      process.platform !== 'win32' && pid !== undefined
+        ? { processGroupCleanup: await retireOwnedProcessGroup(pid) }
+        : {};
+    if (failure !== undefined) throw failure;
+    return { pid, ...result, ...group };
+  };
+  /** @type {ReturnType<typeof shutdown> | undefined} */
+  let cleanup;
+  const stop = () => (cleanup ??= shutdown());
+  const abort = () => {
+    // The owner awaits this same promise in its finally block.
+    void stop().catch(() => {});
+  };
+  signal.addEventListener('abort', abort, { once: true });
+  if (signal.aborted) abort();
   return {
     child,
     closed,
@@ -238,10 +298,15 @@ export function launchServer(node, cli, { cwd, env, log, signal }) {
   };
 }
 
+/**
+ * @param {ReturnType<typeof launchServer>} server
+ * @param {string} url
+ * @param {AbortSignal} signal
+ */
 export async function ready(server, url, signal) {
   return waitFor(
     async () => {
-      if (server.failure) throw server.failure;
+      if (server.failure !== undefined) throw server.failure;
       try {
         const response = await fetch(url, {
           signal: AbortSignal.timeout(1500),
@@ -262,12 +327,19 @@ export async function ready(server, url, signal) {
 const browserUserAgent =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
-async function readNativeStream(url, signal, headers) {
+/**
+ * @param {string} url
+ * @param {AbortSignal} signal
+ * @param {Record<string,string> | undefined} headers
+ */
+async function readNativeStream(url, signal, headers = {}) {
   const response = await fetch(url, { signal, headers });
   assert.equal(response.status, 200);
   assert(response.body);
   const reader = response.body.getReader();
+  /** @type {Buffer[]} */
   const chunks = [];
+  /** @type {Promise<string> | undefined} */
   let completion;
   const completed = () =>
     (completion ??= (async () => {
@@ -286,6 +358,11 @@ async function readNativeStream(url, signal, headers) {
   };
 }
 
+/**
+ * @param {string} hostOrigin
+ * @param {Control} control
+ * @param {AbortSignal} signal
+ */
 export async function overlapAndAbortProof(hostOrigin, control, signal) {
   const tokens = {
     first: 'overlap_A',
@@ -294,28 +371,36 @@ export async function overlapAndAbortProof(hostOrigin, control, signal) {
     healthy: 'abort_B',
     later: 'after_abort_C',
   };
-  const openHeld = async (token, requestSignal = signal, headers) => {
+  /** @type {Error | undefined} */
+  let streamFailure;
+  /**
+   * @param {string} token
+   * @param {AbortSignal} [requestSignal]
+   * @param {Record<string,string>} [headers]
+   */
+  const openHeld = (token, requestSignal = signal, headers) => {
     const promise = readNativeStream(
       `${hostOrigin}/mf?token=${token}&gate=held`,
       requestSignal,
       headers,
     );
-    await waitFor(
-      () => control.gates.get(token)?.arrived >= 2,
-      `both real remote resources for ${token}`,
-      { signal },
-    );
+    promise.catch(error => {
+      streamFailure ??=
+        error instanceof Error ? error : new Error(String(error));
+    });
     return promise;
+  };
+  /** @param {string} token */
+  const bothResourcesArrived = token => {
+    if (streamFailure !== undefined) throw streamFailure;
+    return (control.gates.get(token)?.arrived ?? 0) >= 2;
   };
   // Fetch waits for response headers. Start the consuming tasks before opening
   // the gates so both actual SSR requests can reach their Suspense resources.
   const firstPending = openHeld(tokens.first);
   const secondPending = openHeld(tokens.second);
   await waitFor(
-    () =>
-      [tokens.first, tokens.second].every(
-        token => control.gates.get(token)?.arrived >= 2,
-      ),
+    () => [tokens.first, tokens.second].every(bothResourcesArrived),
     'overlapping native SSR request arrivals',
     { signal },
   );
@@ -334,6 +419,7 @@ export async function overlapAndAbortProof(hostOrigin, control, signal) {
     'The completed A response must exclude request B',
   );
   const expectedAssets = {
+    deferred: true,
     origins: control.origins,
     expectedRemoteCss: control.expectedRemoteCss,
   };
@@ -352,14 +438,9 @@ export async function overlapAndAbortProof(hostOrigin, control, signal) {
     AbortSignal.any([signal, abort.signal]),
     streamed,
   );
-  // Prevent an unhandled rejection while the other request reaches its gate.
-  abortedPending.catch(() => {});
   const healthyPending = openHeld(tokens.healthy, signal, streamed);
   await waitFor(
-    () =>
-      [tokens.aborted, tokens.healthy].every(
-        token => control.gates.get(token)?.arrived >= 2,
-      ),
+    () => [tokens.aborted, tokens.healthy].every(bothResourcesArrived),
     'abort A and healthy B remote arrivals',
     { signal },
   );
@@ -423,14 +504,19 @@ export async function overlapAndAbortProof(hostOrigin, control, signal) {
     },
     healthy: assertRequestHtml(healthyHtml, tokens.healthy, expectedAssets),
     later: assertRequestHtml(laterHtml, tokens.later, {
-      deferred: false,
       ...expectedAssets,
+      deferred: false,
     }),
     qualification:
       'actual-native-remote-SSR-request-props-head-CSS-and-stream-cancellation',
   };
 }
 
+/**
+ * @param {string} hostOrigin
+ * @param {Control} control
+ * @param {AbortSignal} signal
+ */
 export async function recoveryTimeoutProof(hostOrigin, control, signal) {
   const token = 'native_recovery_timeout';
   const response = await fetch(`${hostOrigin}/mf?token=${token}`, {
@@ -465,12 +551,12 @@ export async function recoveryTimeoutProof(hostOrigin, control, signal) {
   await waitFor(
     () =>
       attempts
-        .filter(record => record.recoveryHang)
-        .every(record => record.closedBeforeEnd),
+        .filter(record => record.recoveryHang === true)
+        .every(record => record.closedBeforeEnd === true),
     'native recovery fetch connection cancellation',
     { signal },
   );
-  const recovery = attempts.filter(record => record.recoveryHang);
+  const recovery = attempts.filter(record => record.recoveryHang === true);
   assert(
     recovery.length >= 1,
     'The existing native server manifest recovery hook must fetch again',
@@ -478,7 +564,8 @@ export async function recoveryTimeoutProof(hostOrigin, control, signal) {
   assert(
     recovery.every(
       record =>
-        record.closedBeforeEnd &&
+        record.closedBeforeEnd === true &&
+        record.elapsedMs !== undefined &&
         record.elapsedMs >= 750 &&
         record.elapsedMs < 5000,
     ),

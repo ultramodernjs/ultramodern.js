@@ -16,6 +16,14 @@ const sdkModuleFederationDependencies = {
   '@module-federation/modern-js-v3': 'npm:@bleedingdev/mf-modern-js-v3@2.9.1',
 };
 
+/**
+ * @typedef {Awaited<ReturnType<typeof createAcceptanceContinuationFixture>>['record']} FixtureRecord
+ * @typedef {{moduleFederation:{packageName:string,version:string}[]}} Surface
+ * @typedef {{results:{appId:string,status:string,assertions:{type:string,actual:string}[]}[],evidence:{backend:{assertions:unknown[]},'release-identity':{apps:{appId:string,surfaces:{frontend:Surface}}[]}}}} Report
+ * @typedef {{inputCandidate:{sourceRevision:string},descriptors:{priorNodeReport:{sha256:string}},command:{actions:string[]},cleanup:{environmentRestored:boolean}}} Finalization
+ */
+
+/** @param {FixtureRecord} record @param {'node'|'workerd'} platform @param {(report:Report)=>void} change */
 function changeRuntimeReport(record, platform, change) {
   const descriptor = record.runtimeReports[platform];
   const report = JSON.parse(descriptor.text);
@@ -28,8 +36,10 @@ function changeRuntimeReport(record, platform, change) {
     .digest('hex');
 }
 
+/** @param {FixtureRecord} record @param {(result:Finalization)=>void} change */
 function changeShellFinalization(record, change) {
-  const descriptor = record.reusedEvidence.cloudflare.shellFinalization;
+  const descriptor = record.reusedEvidence.cloudflare?.shellFinalization;
+  assert.ok(descriptor);
   const result = JSON.parse(descriptor.text);
   change(result);
   descriptor.text = `${JSON.stringify(result, null, 2)}\n`;
@@ -40,7 +50,10 @@ function changeShellFinalization(record, change) {
     .digest('hex');
 }
 
-for (const [scenario, options] of [
+for (const [
+  scenario,
+  options,
+] of /** @satisfies {[string,Parameters<typeof createAcceptanceContinuationFixture>[0]][]} */ ([
   ['a retained Node report', { nodeReportProvenance: 'external-report' }],
   ['a fresh Node report', { nodeReportProvenance: 'executed-here' }],
   [
@@ -76,7 +89,7 @@ for (const [scenario, options] of [
       moduleFederationDependencies: sdkModuleFederationDependencies,
     },
   ],
-]) {
+])) {
   test(`continuation accepts ${scenario}`, async () => {
     const { assertAcceptanceContinuation } = await import(continuationModule);
     const fixture = await createAcceptanceContinuationFixture(options);
@@ -93,30 +106,38 @@ test('completed Cloudflare continuation rejects incomplete or mixed command prov
     cursor: 'source-workerd',
     cloudflareBuildCompleted: true,
   });
+  /** @type {[string,(record:FixtureRecord)=>void][]} */
   const mutations = [
     [
       'missing completed command',
       record => {
+        assert.ok(record.reusedEvidence.cloudflare);
         record.reusedEvidence.cloudflare.priorRunLog.attribution.commands.pop();
       },
     ],
     [
       'fabricated separate finalization',
       record => {
-        record.reusedEvidence.cloudflare.shellFinalization = {};
+        assert.ok(record.reusedEvidence.cloudflare);
+        Object.assign(record.reusedEvidence.cloudflare, {
+          shellFinalization: {},
+        });
       },
     ],
     [
       'false aggregate result',
       record => {
-        record.results.find(
+        const selected = record.results.find(
           result => result.id === 'cloudflare-output',
-        ).details.originalAggregateBuildSucceeded = false;
+        );
+        assert.ok(selected);
+        selected.details.originalAggregateBuildSucceeded = false;
       },
     ],
     [
       'missing genuine proof with fresh byte binding',
       record => {
+        assert.ok(record.reusedEvidence.cloudflare);
         const descriptor = record.reusedEvidence.cloudflare.priorRunLog;
         descriptor.text = descriptor.text.replace(
           /^Workerd SSR composition proof passed.*\n/gmu,
@@ -143,6 +164,7 @@ test('failed Cloudflare shell still requires its separate public finalization', 
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture({ cursor: 'source-workerd' });
+  assert.ok(record.reusedEvidence.cloudflare);
   delete record.reusedEvidence.cloudflare.shellFinalization;
 
   assert.throws(
@@ -157,6 +179,7 @@ test('continuation rejects incomplete or foreign observed cohort evidence', asyn
     releasePackageCount: 49,
     observedPackageCount: 18,
   });
+  /** @type {[string,(cohort:FixtureRecord['reusedEvidence']['installedCohort'])=>void][]} */
   const mutations = [
     [
       'changed full release size',
@@ -173,6 +196,7 @@ test('continuation rejects incomplete or foreign observed cohort evidence', asyn
     [
       'duplicate observed dependency',
       cohort => {
+        assert.ok(cohort.observedSourceNames[0]);
         cohort.observedSourceNames[1] = cohort.observedSourceNames[0];
       },
     ],
@@ -206,9 +230,11 @@ test('source-workerd continuation rejects a Cloudflare manifest bound to the Nod
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture({ cursor: 'source-workerd' });
-  record.runtimeOutputs.workerd.find(
+  const selected = record.runtimeOutputs.workerd.find(
     output => output.appId === 'inventory',
-  ).rendererManifestPath = 'renderer-build.json';
+  );
+  assert.ok(selected);
+  selected.rendererManifestPath = 'renderer-build.json';
 
   assert.throws(
     () => assertAcceptanceContinuation(record, { release, runIdentity }),
@@ -220,9 +246,11 @@ test('source-workerd continuation rejects a Node manifest bound to the Cloudflar
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture({ cursor: 'source-workerd' });
-  record.reusedEvidence.nodeOutputs.find(
+  const selected = record.reusedEvidence.nodeOutputs.find(
     output => output.appId === 'inventory',
-  ).rendererManifestPath = 'public/renderer-build.json';
+  );
+  assert.ok(selected);
+  selected.rendererManifestPath = 'public/renderer-build.json';
 
   assert.throws(
     () => assertAcceptanceContinuation(record, { release, runIdentity }),
@@ -294,9 +322,12 @@ test('continuation rejects a workerd browser marker from another native build', 
     await createAcceptanceContinuationFixture();
   changeRuntimeReport(record, 'workerd', report => {
     const result = report.results.find(result => result.appId === 'inventory');
-    result.assertions.find(
+    assert.ok(result);
+    const marker = result.assertions.find(
       assertion => assertion.type === 'browser-ui-marker',
-    ).actual = 'e'.repeat(64);
+    );
+    assert.ok(marker);
+    marker.actual = 'e'.repeat(64);
   });
 
   assert.throws(
@@ -312,6 +343,7 @@ test('continuation rejects a Cloudflare native output from another application c
   const output = record.runtimeOutputs.workerd.find(
     output => output.appId === 'inventory',
   );
+  assert.ok(output);
   output.identity.sourceRevision = 'd'.repeat(40);
   output.rendererManifest.sourceRevision = output.identity.sourceRevision;
   output.releaseEnvelope.identity.sourceRevision =
@@ -330,6 +362,7 @@ test('continuation rejects different native delivery units between targets', asy
   const output = record.runtimeOutputs.workerd.find(
     output => output.appId === 'inventory',
   );
+  assert.ok(output);
   output.identity.unitId = 'acceptance/foreign-inventory';
   output.releaseEnvelope.identity.unitId = output.identity.unitId;
 
@@ -346,6 +379,7 @@ test('continuation rejects different native application release versions between
   const output = record.runtimeOutputs.workerd.find(
     output => output.appId === 'inventory',
   );
+  assert.ok(output);
   output.identity.releaseVersion = '0.2.0';
   output.releaseEnvelope.identity.releaseVersion =
     output.identity.releaseVersion;
@@ -364,6 +398,7 @@ test('continuation rejects workerd runtime evidence outside the native release c
     const app = report.evidence['release-identity'].apps.find(
       app => app.appId === 'inventory',
     );
+    assert.ok(app);
     for (const surface of Object.values(app.surfaces)) {
       surface.moduleFederation = [
         { packageName: '@module-federation/runtime', version: '2.8.1' },
@@ -384,6 +419,7 @@ test('continuation rejects different native renderer identity tuples between tar
   const output = record.runtimeOutputs.workerd.find(
     output => output.appId === 'inventory',
   );
+  assert.ok(output);
   output.rendererManifest.entries.main.protocolVersion = 2;
   output.releaseEnvelope.ui.rendererIdentity.protocolVersion = 2;
   output.rendererManifest.profile.protocolVersion = 2;
@@ -402,6 +438,7 @@ test('continuation rejects different native compiler profiles between targets', 
   const output = record.runtimeOutputs.workerd.find(
     output => output.appId === 'inventory',
   );
+  assert.ok(output);
   output.rendererManifest.profile.compiler.version = '2.2.0';
   output.releaseEnvelope.ui.rendererProfile.compiler.version = '2.2.0';
 
@@ -418,11 +455,13 @@ test('continuation rejects different native router providers between targets', a
   const output = record.runtimeOutputs.workerd.find(
     output => output.appId === 'inventory',
   );
+  assert.ok(output);
   for (const bindings of [
     output.rendererManifest.routerBindings,
     output.releaseEnvelope.ui.routerBindings,
   ]) {
     bindings.main.defaultProvider.version = '1.170.40';
+    assert.ok(bindings.main.providers[0]);
     bindings.main.providers[0].version = '1.170.40';
   }
 
@@ -441,9 +480,11 @@ test('continuation requires the authenticated runtime sidecar version rather tha
     });
   assertAcceptanceContinuation(record, { release, runIdentity });
   changeRuntimeReport(record, 'workerd', report => {
-    report.evidence[
-      'release-identity'
-    ].apps[0].surfaces.frontend.moduleFederation[0].version = '2.9.2';
+    const dependency =
+      report.evidence['release-identity'].apps[0]?.surfaces.frontend
+        .moduleFederation[0];
+    assert.ok(dependency);
+    dependency.version = '2.9.2';
   });
   assert.throws(
     () => assertAcceptanceContinuation(record, { release, runIdentity }),
@@ -461,6 +502,7 @@ test('continuation rejects an observed runtime outside the authenticated SDK coh
     const app = report.evidence['release-identity'].apps.find(
       app => app.appId === 'inventory',
     );
+    assert.ok(app);
     for (const surface of Object.values(app.surfaces)) {
       surface.moduleFederation = [
         { packageName: '@module-federation/runtime', version: '2.9.2' },
@@ -483,6 +525,7 @@ test('continuation rejects a full SDK cohort with no authenticated runtime packa
     await createAcceptanceContinuationFixture({
       moduleFederationDependencies: sdkModuleFederationDependencies,
     });
+  assert.ok(release.packages[0]?.packageJson.dependencies);
   delete release.packages[0].packageJson.dependencies[
     '@module-federation/runtime'
   ];
@@ -501,6 +544,7 @@ test('continuation still rejects changed SDK tooling in the full artifact bindin
       moduleFederationDependencies: sdkModuleFederationDependencies,
     });
   const changedRelease = structuredClone(release);
+  assert.ok(changedRelease.packages[0]?.packageJson.dependencies);
   changedRelease.packages[0].packageJson.dependencies[
     '@module-federation/dts-plugin'
   ] = 'npm:@bleedingdev/mf-dts-plugin@2.9.2';
@@ -537,6 +581,7 @@ test('continuation rejects changed candidate tarball bytes', async () => {
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture();
   const changedRelease = structuredClone(release);
+  assert.ok(changedRelease.packages[0]);
   changedRelease.packages[0].integrity = `sha512-${crypto
     .createHash('sha512')
     .update('different candidate tarball')
@@ -568,25 +613,36 @@ test('continuation cannot turn the reused build into another passing stage', asy
   );
 });
 
-test('continuation rejects a missing remaining stage', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-  record.results = record.results.filter(result => result.id !== 'backend');
-
-  assert.throws(
-    () => assertAcceptanceContinuation(record, { release, runIdentity }),
-    /only its twenty remaining stages/u,
-  );
-});
+for (const status of ['missing', 'not-run', 'failed', 'pending']) {
+  test(`continuation rejects a ${status} remaining stage`, async () => {
+    const { assertAcceptanceContinuation } = await import(continuationModule);
+    const { record, release, runIdentity } =
+      await createAcceptanceContinuationFixture();
+    const backend = record.results.find(result => result.id === 'backend');
+    assert.ok(backend);
+    if (status === 'missing') {
+      record.results = record.results.filter(result => result !== backend);
+    } else {
+      backend.status = status;
+    }
+    assert.throws(
+      () => assertAcceptanceContinuation(record, { release, runIdentity }),
+      status === 'missing'
+        ? /only its twenty remaining stages/u
+        : /incomplete or failed stages/u,
+    );
+  });
+}
 
 test('continuation rejects a non-finite stage duration', async () => {
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture();
-  record.results.find(
+  const selected = record.results.find(
     result => result.id === 'cloudflare-build',
-  ).details.durationMs = Number.NaN;
+  );
+  assert.ok(selected);
+  selected.details.durationMs = Number.NaN;
 
   assert.throws(
     () => assertAcceptanceContinuation(record, { release, runIdentity }),
@@ -598,8 +654,9 @@ test('continuation rejects a negative stage duration', async () => {
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture();
-  record.results.find(result => result.id === 'node-ssr').details.durationMs =
-    -1;
+  const selected = record.results.find(result => result.id === 'node-ssr');
+  assert.ok(selected);
+  selected.details.durationMs = -1;
 
   assert.throws(
     () => assertAcceptanceContinuation(record, { release, runIdentity }),
@@ -612,7 +669,11 @@ test('continuation rejects a partial Node report even with fresh byte references
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture();
   changeRuntimeReport(record, 'node', report => {
-    report.results.find(result => result.appId === 'inventory').status = 'fail';
+    const inventory = report.results.find(
+      result => result.appId === 'inventory',
+    );
+    assert.ok(inventory);
+    inventory.status = 'fail';
   });
 
   assert.throws(
@@ -644,6 +705,7 @@ test('continuation rejects a retained envelope for a different target', async ()
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture();
+  assert.ok(record.reusedEvidence.nodeOutputs[1]);
   record.reusedEvidence.nodeOutputs[1].releaseEnvelope.target = 'cloudflare';
 
   assert.throws(
@@ -656,6 +718,7 @@ test('continuation rejects a renderer marker that differs from the retained enve
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture();
+  assert.ok(record.reusedEvidence.nodeOutputs[1]);
   record.reusedEvidence.nodeOutputs[1].rendererManifest.buildId = 'e'.repeat(
     64,
   );
@@ -670,6 +733,7 @@ test('continuation rejects a retained native output from another application com
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture();
+  assert.ok(record.reusedEvidence.nodeOutputs[1]);
   record.reusedEvidence.nodeOutputs[1].rendererManifest.sourceRevision =
     'd'.repeat(40);
 
@@ -683,9 +747,11 @@ test('continuation rejects a recorded assertion count that differs from its raw 
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture();
-  record.results.find(
+  const selected = record.results.find(
     result => result.id === 'workerd-backend',
-  ).details.assertionCount += 1;
+  );
+  assert.ok(selected);
+  selected.details.assertionCount += 1;
 
   assert.throws(
     () => assertAcceptanceContinuation(record, { release, runIdentity }),
@@ -713,9 +779,12 @@ test('continuation rejects a Node browser marker from another native build', asy
     await createAcceptanceContinuationFixture();
   changeRuntimeReport(record, 'node', report => {
     const result = report.results.find(result => result.appId === 'inventory');
-    result.assertions.find(
+    assert.ok(result);
+    const marker = result.assertions.find(
       assertion => assertion.type === 'browser-ui-marker',
-    ).actual = 'e'.repeat(64);
+    );
+    assert.ok(marker);
+    marker.actual = 'e'.repeat(64);
   });
 
   assert.throws(
@@ -771,8 +840,9 @@ test('continuation strips inherited age and trust overrides and rejects workspac
   fs.writeFileSync(statePath, stateText);
 
   const workspacePath = path.join(root, 'pnpm-workspace.yaml');
-  const policy = { ...settings, trustPolicyIgnoreAfter: 1440 };
-  delete policy.enableGlobalVirtualStore;
+  const { enableGlobalVirtualStore: _store, ...nativeSettings } = settings;
+  const policy = { ...nativeSettings, trustPolicyIgnoreAfter: 1440 };
+  /** @param {Record<string,unknown>} value */
   const nativeYaml = value =>
     Object.entries(value)
       .map(([key, item]) => `${key}: ${JSON.stringify(item)}`)
@@ -802,8 +872,10 @@ test('continuation strips inherited age and trust overrides and rejects workspac
   assert.equal(env.pnpm_config_enable_global_virtual_store, 'false');
   assert.equal(env.pnpm_config_verify_deps_before_run, 'error');
   assert.equal(fs.readFileSync(workspacePath, 'utf8'), workspaceText);
-  policy.trustPolicyExclude = ['*'];
-  fs.writeFileSync(workspacePath, nativeYaml(policy));
+  fs.writeFileSync(
+    workspacePath,
+    nativeYaml({ ...policy, trustPolicyExclude: ['*'] }),
+  );
   assert.throws(
     () => readInstalledPolicyEnvironment(root),
     /must not contain a glob/u,
@@ -842,8 +914,8 @@ test('source continuation preserves only authenticated saved candidate trust wit
   const stateText = JSON.stringify({ settings });
   fs.writeFileSync(statePath, stateText);
   const workspacePath = path.join(root, 'pnpm-workspace.yaml');
-  const policy = { ...settings };
-  delete policy.trustPolicyExclude;
+  const { trustPolicyExclude: _exclude, ...policy } = settings;
+  /** @param {Record<string,unknown>} value */
   const nativeYaml = value =>
     Object.entries(value)
       .map(([key, item]) => `${key}: ${JSON.stringify(item)}`)

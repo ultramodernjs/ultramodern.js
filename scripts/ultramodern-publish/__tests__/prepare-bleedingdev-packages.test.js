@@ -1344,7 +1344,7 @@ test('registry source checks distinguish an absent package from rate limiting', 
   const state = await api.assertRegistrySourceCommitUnpublished(request, {
     fetchImpl: async url => {
       fetchedUrl = url;
-      return { ok: false, status: 404 };
+      return new Response(null, { status: 404 });
     },
   });
   assert.equal(
@@ -1354,7 +1354,7 @@ test('registry source checks distinguish an absent package from rate limiting', 
   assert.equal(state.versionCount, 0);
   await assert.rejects(
     api.assertRegistrySourceCommitUnpublished(request, {
-      fetchImpl: async () => ({ ok: false, status: 429 }),
+      fetchImpl: async () => new Response(null, { status: 429 }),
     }),
     /HTTP 429/,
   );

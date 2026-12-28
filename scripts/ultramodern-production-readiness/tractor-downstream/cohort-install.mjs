@@ -22,6 +22,16 @@ import {
 } from '../published-create-proof/package-cohort.mjs';
 import { collectPackageJsonFiles } from './contract.mjs';
 
+/**
+ * @typedef {Record<string, string>} Selections
+ * @typedef {{version: string, request: string}} Pin
+ * @typedef {{packages: Record<string, Pin>}} Descriptor
+ * @typedef {{dependencies?: Selections, devDependencies?: Selections, optionalDependencies?: Selections, peerDependencies?: Selections, ultramodern?: {nativeArtifacts?: Descriptor, supportArtifacts?: Descriptor}}} Manifest
+ * @typedef {{aliases: Selections, release: {version: string}, cohortProjection?: {value: unknown}}} Cohort
+ * @typedef {{sourceName: string, artifactPath: string}} Archive
+ * @typedef {Cohort & {createPackage?: Archive, packages?: Archive[], tools: {node: string, pnpm: string}, sidecars?: null | {packages: {name: string, version: string}[]}}} Bundle
+ * @typedef {{pnpmOverrides?: Selections, pnpmPackageExtensions?: Record<string, unknown>, trustPolicy?: string, trustPolicyIgnoreAfter?: number, trustPolicyExclude?: readonly string[] | undefined, producerEffectDependencies?: Selections | undefined, producerReactDependencies?: Selections | undefined}} ProducerPolicy
+ */
 const dependencyBlocks = [
   'dependencies',
   'devDependencies',
@@ -42,17 +52,20 @@ export const tractorReactPackages = [
   '@types/react-dom',
 ];
 
+/**
+ * @param {Selections | undefined} dependencies
+ */
 export function assertTractorReactDependencies(dependencies) {
   if (
-    !dependencies ||
+    dependencies == null ||
     typeof dependencies !== 'object' ||
     Object.keys(dependencies).length !== tractorReactPackages.length ||
     tractorReactPackages.some(
       name =>
         typeof dependencies[name] !== 'string' ||
-        !/^\d+\.\d+\.\d+$/u.test(dependencies[name]),
+        !/^\d+\.\d+\.\d+$/u.test(dependencies[name] ?? ''),
     ) ||
-    dependencies.react !== dependencies['react-dom']
+    dependencies['react'] !== dependencies['react-dom']
   ) {
     throw new Error(
       'Exact producer React dependencies must select paired React and React DOM and exact type versions',
@@ -62,6 +75,11 @@ export function assertTractorReactDependencies(dependencies) {
 }
 
 // Match the native Effect pair to the release source and the compiler to the packed producer.
+/**
+ * @param {Selections | undefined} dependencies
+ * @param {readonly string[]} compilerSelectors
+ * @param {Manifest} packedManifest
+ */
 function admitTractorEffectDependencies(
   dependencies,
   compilerSelectors,
@@ -85,7 +103,7 @@ function admitTractorEffectDependencies(
     '@effect/opentelemetry': EFFECT_VERSION,
     '@effect/tsgo':
       compiler.length === 1
-        ? compiler[0].slice(compilerPrefix.length)
+        ? compiler[0]?.slice(compilerPrefix.length)
         : undefined,
   };
   if (
@@ -102,9 +120,13 @@ function admitTractorEffectDependencies(
 
 // The metadata API (including ./ast) comes from stable TypeScript, not the
 // independently versioned tsrs executable or the consumer's previous cohort.
+/**
+ * @param {Manifest} manifest
+ */
 function admitMetadataDependencies({ dependencies, optionalDependencies }) {
-  const typescript = dependencies?.typescript;
+  const typescript = dependencies?.['typescript'];
   if (
+    dependencies === undefined ||
     typescript !== TYPESCRIPT_VERSION ||
     Object.hasOwn(dependencies, '@typescript/native') ||
     Object.hasOwn(optionalDependencies ?? {}, 'typescript') ||
@@ -120,6 +142,10 @@ function admitMetadataDependencies({ dependencies, optionalDependencies }) {
 // Match the packed generator's readBundledFrameworkManifests: only dependency
 // and optional-dependency edges establish the create bundle's peer context.
 // Read authenticated archives, never this checkout's sources or installed graph.
+/**
+ * @param {Bundle} release
+ * @param {Manifest} createManifest
+ */
 function readPackedToolingManifests(release, createManifest) {
   const packages = new Map(
     release.packages?.map(item => [item.sourceName, item]),
@@ -132,7 +158,11 @@ function readPackedToolingManifests(release, createManifest) {
       ...manifest.dependencies,
       ...manifest.optionalDependencies,
     })) {
-      if (!name.startsWith('@modern-js/') || !release.aliases[name]) continue;
+      if (
+        !name.startsWith('@modern-js/') ||
+        Boolean(release.aliases[name]) === false
+      )
+        continue;
       const expected = `npm:${release.aliases[name]}@${release.release.version}`;
       if (request !== expected) {
         throw new Error(
@@ -141,7 +171,7 @@ function readPackedToolingManifests(release, createManifest) {
       }
       if (manifests.has(name)) continue;
       const item = packages.get(name);
-      if (!item) {
+      if (item === undefined) {
         throw new Error(
           `Packed create bundle is missing framework owner ${name}`,
         );
@@ -166,7 +196,13 @@ function readPackedToolingManifests(release, createManifest) {
 
 // Match toolingSupportDependencies: walk installed bundle owners, including
 // optional peer reuse, but never transitive devDependencies or unbundled peers.
+/**
+ * @param {Manifest} manifest
+ * @param {Map<string, Manifest>} manifests
+ * @param {Descriptor} support
+ */
 function importerToolingSupport(manifest, manifests, support) {
+  /** @type {Selections} */
   const hosts = {};
   const seen = new Set();
   const queue = Object.keys({
@@ -177,12 +213,12 @@ function importerToolingSupport(manifest, manifests, support) {
     if (seen.has(name)) continue;
     seen.add(name);
     const owner = manifests.get(name);
-    if (!owner) continue;
+    if (owner === undefined) continue;
     for (const [peer, request] of Object.entries(
       owner.peerDependencies ?? {},
     )) {
       const version = nativeRegistryVersion(peer);
-      if (version) {
+      if (version !== undefined) {
         if (request !== version)
           throw new Error(
             `Packed tooling peer ${name} -> ${peer} differs from native release ${version}`,
@@ -191,7 +227,7 @@ function importerToolingSupport(manifest, manifests, support) {
         continue;
       }
       const pin = support.packages[peer];
-      if (!pin) continue;
+      if (pin === undefined) continue;
       if (request !== pin.version && request !== pin.request) {
         throw new Error(
           `Packed tooling peer ${name} -> ${peer} differs from the support descriptor`,
@@ -216,6 +252,10 @@ const nativeReleasePrefix =
 
 // The packed create descriptor is the one native authority. A packed owner
 // that records native metadata must repeat it exactly.
+/**
+ * @param {Manifest} createManifest
+ * @param {Map<string, Manifest>} manifests
+ */
 function admitTractorNativeArtifacts(createManifest, manifests) {
   const descriptor = createManifest.ultramodern?.nativeArtifacts;
   if (descriptor === undefined) return undefined;
@@ -240,8 +280,14 @@ function admitTractorNativeArtifacts(createManifest, manifests) {
 
 // Match nativeCoreDependencies: only installed edges reach an exact Core peer
 // owner; an optional peer owner the importer does not declare is not installed.
+/**
+ * @param {string[]} names
+ * @param {Map<string, Manifest>} manifests
+ * @param {Descriptor} native
+ */
 function importerReachesNativeCore(names, manifests, native) {
   const pin = native.packages[nativeCore];
+  if (pin === undefined) throw new Error('Missing native Core descriptor');
   const seen = new Set();
   const queue = [...names];
   let reached = false;
@@ -249,7 +295,7 @@ function importerReachesNativeCore(names, manifests, native) {
     if (seen.has(name)) continue;
     seen.add(name);
     const owner = manifests.get(name);
-    if (!owner) continue;
+    if (owner === undefined) continue;
     const peer = owner.peerDependencies?.[nativeCore];
     if (peer !== undefined) {
       if (peer !== pin.version && peer !== pin.request) {
@@ -270,6 +316,11 @@ function importerReachesNativeCore(names, manifests, native) {
 }
 
 /** Select the exact supplied bundle through the consumer's native pnpm catalog. */
+/**
+ * @param {string} workspace
+ * @param {Bundle} release
+ * @param {ProducerPolicy} policy
+ */
 export function prepareTractorCohortInstallation(
   workspace,
   release,
@@ -289,11 +340,13 @@ export function prepareTractorCohortInstallation(
   const cohort = expectedReleaseCohort(release);
   const version = release.release.version;
   const create = release.createPackage;
+  if (create === undefined)
+    throw new Error('Release create package is required');
   const packed = inspectNpmTarball(
     readVerifiedPackageArtifactBytes(create, create.artifactPath),
   );
   const cohortBytes = packed.fileContents.get('release-cohort.json');
-  if (!cohortBytes) {
+  if (cohortBytes == null) {
     throw new Error(
       'Release create package is missing its producer-owned release-cohort.json',
     );
@@ -309,8 +362,8 @@ export function prepareTractorCohortInstallation(
   if (
     !isDeepStrictEqual(installedCohort.aliases, cohort.aliases) ||
     installedCohort.release?.version !== version ||
-    (release.cohortProjection?.value &&
-      !isDeepStrictEqual(installedCohort, release.cohortProjection.value))
+    (Boolean(release.cohortProjection?.value) &&
+      !isDeepStrictEqual(installedCohort, release.cohortProjection?.value))
   ) {
     throw new Error(
       'Installed producer release cohort disagrees with the authenticated bundle',
@@ -329,7 +382,9 @@ export function prepareTractorCohortInstallation(
   const sidecars = new Map(
     verifiedSidecars.map(item => [item.name, item.version]),
   );
+  /** @type {string[]} */
   const compilerSelectors = compilerBootstrapSelectors(packed.packageJson);
+  /** @type {Record<string, string | undefined>} */
   const nativeDependencies = {
     ...admitTractorEffectDependencies(
       producerEffectDependencies,
@@ -347,11 +402,13 @@ export function prepareTractorCohortInstallation(
     ),
     ...reactDependencies,
   };
+  /** @type {Descriptor} */
   const supportArtifacts = packed.packageJson.ultramodern.supportArtifacts;
+  /** @type {Record<string, Pin>} */
   const admittedArtifacts = {};
   for (const [name, artifact] of Object.entries(supportArtifacts.packages)) {
     const version = nativeRegistryVersion(name);
-    if (!version) admittedArtifacts[name] = artifact;
+    if (version === undefined) admittedArtifacts[name] = artifact;
     nativeDependencies[name] = version ?? artifact.request;
   }
   const toolingManifests = readPackedToolingManifests(
@@ -362,7 +419,9 @@ export function prepareTractorCohortInstallation(
     packed.packageJson,
     toolingManifests,
   );
-  if (nativeArtifacts) {
+  if (nativeArtifacts !== undefined) {
+    if (nativeArtifacts.packages[nativeCore] === undefined)
+      throw new Error('Missing native Core descriptor');
     admittedArtifacts[nativeCore] = nativeArtifacts.packages[nativeCore];
     nativeDependencies[nativeCore] = admittedArtifacts[nativeCore].request;
   }
@@ -400,7 +459,11 @@ export function prepareTractorCohortInstallation(
     producerTrustExclusions,
   );
   const catalog = policy?.catalogs?.ultramodern;
-  if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) {
+  if (
+    catalog == null ||
+    typeof catalog !== 'object' ||
+    Array.isArray(catalog)
+  ) {
     throw new Error('Tractor requires a native catalogs.ultramodern entry');
   }
   const requested = new Set();
@@ -410,7 +473,10 @@ export function prepareTractorCohortInstallation(
   }));
   let dependencyCount = 0;
   for (const { file, manifest } of consumerManifests) {
-    if (!nativeArtifacts && manifest.ultramodern?.nativeArtifacts !== undefined)
+    if (
+      nativeArtifacts === undefined &&
+      manifest.ultramodern?.nativeArtifacts !== undefined
+    )
       throw new Error(
         `Tractor ${path.relative(workspace, file) || 'package.json'} records a native artifact descriptor the packed producer does not admit`,
       );
@@ -425,7 +491,7 @@ export function prepareTractorCohortInstallation(
           );
         }
         if (
-          !nativeArtifacts &&
+          nativeArtifacts === undefined &&
           name === nativeCore &&
           typeof specifier === 'string' &&
           specifier.startsWith(nativeReleasePrefix)
@@ -435,7 +501,7 @@ export function prepareTractorCohortInstallation(
           );
         }
         if (!name.startsWith('@modern-js/')) continue;
-        if (!cohort.aliases[name]) {
+        if (Boolean(cohort.aliases[name]) === false) {
           throw new Error(
             `Tractor dependency ${name} is absent from the release cohort`,
           );
@@ -454,7 +520,7 @@ export function prepareTractorCohortInstallation(
     throw new Error('Tractor has no framework dependencies to install');
   }
   for (const name of Object.keys(catalog)) {
-    if (!cohort.aliases[name]) {
+    if (Boolean(cohort.aliases[name]) === false) {
       throw new Error(
         `Tractor catalog entry ${name} is absent from the release cohort`,
       );
@@ -480,7 +546,7 @@ export function prepareTractorCohortInstallation(
   ]) {
     delete selections?.['@typescript/native'];
     selectBundleSidecars(selections, sidecars);
-    if (selections)
+    if (selections != null)
       for (const name of nativePackages) {
         if (Object.hasOwn(selections, name))
           selections[name] = nativeDependencies[name];
@@ -499,7 +565,7 @@ export function prepareTractorCohortInstallation(
       )
     ) {
       const dependency = '@modern-js/backend-federation-contracts';
-      if (!cohort.aliases[dependency])
+      if (Boolean(cohort.aliases[dependency]) === false)
         throw new Error(
           'Tractor native build identity dependency is absent from the exact release cohort',
         );
@@ -509,7 +575,7 @@ export function prepareTractorCohortInstallation(
     }
     for (const block of dependencyBlocks) {
       if (Object.hasOwn(manifest[block] ?? {}, '@typescript/native')) {
-        manifest[block].typescript ??= nativeDependencies.typescript;
+        manifest[block].typescript ??= nativeDependencies['typescript'];
         delete manifest[block]['@typescript/native'];
         changed = true;
       }
@@ -519,17 +585,18 @@ export function prepareTractorCohortInstallation(
           Object.hasOwn(manifest[block] ?? {}, name) &&
           Object.hasOwn(admittedArtifacts, name)
         ) {
+          const pin = admittedArtifacts[name];
+          if (pin === undefined)
+            throw new Error(`Missing admitted artifact ${name}`);
           const selected =
-            block === 'peerDependencies'
-              ? admittedArtifacts[name].version
-              : admittedArtifacts[name].request;
+            block === 'peerDependencies' ? pin.version : pin.request;
           changed ||= manifest[block][name] !== selected;
           manifest[block][name] = selected;
           if (name === nativeCore) ownsNative ||= block !== 'peerDependencies';
           else ownsSupport = true;
         } else if (
           Object.hasOwn(manifest[block] ?? {}, name) &&
-          !manifest[block][name].startsWith('catalog:')
+          manifest[block][name].startsWith('catalog:') === false
         ) {
           changed ||= manifest[block][name] !== nativeDependencies[name];
           manifest[block][name] = nativeDependencies[name];
@@ -550,7 +617,7 @@ export function prepareTractorCohortInstallation(
           manifest.devDependencies[name] !== request ||
           Object.hasOwn(manifest.dependencies ?? {}, name);
         manifest.devDependencies[name] = request;
-        if (manifest.dependencies) delete manifest.dependencies[name];
+        if (manifest.dependencies != null) delete manifest.dependencies[name];
       }
       if (Object.hasOwn(manifest.peerDependencies ?? {}, name)) {
         delete manifest.peerDependencies[name];
@@ -559,7 +626,7 @@ export function prepareTractorCohortInstallation(
       ownsSupport ||= Object.hasOwn(admittedArtifacts, name);
     }
     if (
-      nativeArtifacts &&
+      nativeArtifacts !== undefined &&
       importerReachesNativeCore(
         Object.keys({
           ...manifest.dependencies,
@@ -583,11 +650,15 @@ export function prepareTractorCohortInstallation(
           : 'devDependencies';
       const other =
         block === 'dependencies' ? 'devDependencies' : 'dependencies';
-      const request = admittedArtifacts[nativeCore].request;
+      const request = nativeArtifacts.packages[nativeCore]?.request;
+      if (request === undefined) throw new Error('Missing native Core request');
       manifest[block] ??= {};
       changed ||= manifest[block][nativeCore] !== request;
       manifest[block][nativeCore] = request;
-      if (manifest[other] && Object.hasOwn(manifest[other], nativeCore)) {
+      if (
+        manifest[other] != null &&
+        Object.hasOwn(manifest[other], nativeCore)
+      ) {
         delete manifest[other][nativeCore];
         changed = true;
       }
@@ -609,21 +680,23 @@ export function prepareTractorCohortInstallation(
       manifest.ultramodern = { ...manifest.ultramodern, nativeArtifacts };
     } else if (manifest.ultramodern?.nativeArtifacts !== undefined) {
       const { nativeArtifacts: _stale, ...ultramodern } = manifest.ultramodern;
-      if (Object.keys(ultramodern).length) manifest.ultramodern = ultramodern;
+      if (Object.keys(ultramodern).length > 0)
+        manifest.ultramodern = ultramodern;
       else delete manifest.ultramodern;
       changed = true;
     }
     return changed ? [[file, manifest]] : [];
   });
   const compilerHostSelector = `@rslib/core@${RSLIB_CORE_VERSION}`;
+  const compilerHost = supportArtifacts.packages['rsbuild-plugin-dts'];
+  if (compilerHost === undefined) throw new Error('Missing compiler host peer');
   const compilerHostExtension = {
     peerDependencies: {
-      'rsbuild-plugin-dts':
-        supportArtifacts.packages['rsbuild-plugin-dts'].version,
+      'rsbuild-plugin-dts': compilerHost.version,
     },
   };
   if (
-    !pnpmPackageExtensions ||
+    pnpmPackageExtensions === null ||
     typeof pnpmPackageExtensions !== 'object' ||
     Array.isArray(pnpmPackageExtensions) ||
     Object.entries(pnpmPackageExtensions).some(
@@ -680,7 +753,7 @@ export function prepareTractorCohortInstallation(
   policy.overrides = {
     ...Object.fromEntries(
       Object.entries(policy.overrides ?? {}).filter(
-        ([selector]) => !managedSelector?.test(selector),
+        ([selector]) => managedSelector?.test(selector) !== true,
       ),
     ),
     ...pnpmOverrides,
@@ -743,12 +816,18 @@ export function prepareTractorCohortInstallation(
 // the authenticated producer. Unmarked tsrs approvals could belong to the app,
 // so require an explicit ownership decision rather than deleting or retaining
 // potentially stale compiler trust. All unrelated application entries survive.
+/**
+ * @param {{trustPolicyExclude?: unknown}} policy
+ * @param {string} trustOwnershipFile
+ * @param {readonly string[]} producerTrustExclusions
+ */
 function prepareTractorTrustExclusions(
   policy,
   trustOwnershipFile,
   producerTrustExclusions,
 ) {
   const existing = policy?.trustPolicyExclude;
+  /** @type {string[]} */
   const exclusions = validateExactExclusions(
     existing === undefined
       ? []
@@ -761,12 +840,17 @@ function prepareTractorTrustExclusions(
   try {
     ownership = JSON.parse(fs.readFileSync(trustOwnershipFile, 'utf8'));
   } catch (error) {
-    if (error.code !== 'ENOENT') {
+    if (
+      !(error instanceof Error) ||
+      !('code' in error) ||
+      error.code !== 'ENOENT'
+    ) {
       throw new Error('Tractor compiler trust ownership must be valid JSON', {
         cause: error,
       });
     }
   }
+  /** @type {string[]} */
   const managed = validateExactExclusions(
     ownership,
     'Tractor compiler trust ownership',
@@ -794,16 +878,19 @@ function prepareTractorTrustExclusions(
 
 // Inherit the producer's compiler policy instead of retaining a copied Effect
 // diagnostics table that becomes stale when the native compiler changes.
+/**
+ * @param {string} workspace
+ */
 function prepareTractorCompilerConfig(workspace) {
   const file = path.join(workspace, 'tsconfig.base.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+  if (config == null || typeof config !== 'object' || Array.isArray(config)) {
     throw new Error('Tractor requires a native compiler configuration object');
   }
   const options = config.compilerOptions;
   if (
     options !== undefined &&
-    (!options || typeof options !== 'object' || Array.isArray(options))
+    (options === null || typeof options !== 'object' || Array.isArray(options))
   ) {
     throw new Error('Tractor requires a native compiler options object');
   }
@@ -811,8 +898,9 @@ function prepareTractorCompilerConfig(workspace) {
     if (
       !Array.isArray(options.plugins) ||
       options.plugins.some(
-        plugin => plugin?.name !== '@effect/language-service',
-      )
+        /** @param {{name?: unknown}} plugin */ plugin =>
+          plugin?.name !== '@effect/language-service',
+      ) === true
     ) {
       throw new Error(
         'Tractor compiler plugins must contain only its copied Effect policy before adopting the native preset',
@@ -829,7 +917,9 @@ function prepareTractorCompilerConfig(workspace) {
         : config.extends;
   if (
     !Array.isArray(inherited) ||
-    inherited.some(value => typeof value !== 'string' || !value.trim())
+    inherited.some(
+      value => typeof value !== 'string' || value.trim().length === 0,
+    )
   ) {
     throw new Error('Tractor compiler extends must select native config paths');
   }
@@ -840,6 +930,10 @@ function prepareTractorCompilerConfig(workspace) {
 
 // Adopt the release's exact tools alongside its dependency catalog, so the
 // committed consumer snapshot and its future mise-driven CI use the same tools.
+/**
+ * @param {string} workspace
+ * @param {{node: string, pnpm: string}} tools
+ */
 function prepareTractorToolchain(workspace, tools) {
   const node =
     typeof tools?.node === 'string' ? tools.node.replace(/^v/u, '') : undefined;
@@ -872,8 +966,13 @@ function prepareTractorToolchain(workspace, tools) {
 }
 
 /** Point every `npm:<sidecar>@<version>` selection at the bundle's version. */
+/**
+ * @param {Selections | undefined} selections
+ * @param {Map<string, string>} sidecars
+ */
 function selectBundleSidecars(selections, sidecars) {
   let changed = false;
+  if (selections == null) return false;
   for (const [name, specifier] of Object.entries(selections ?? {})) {
     if (typeof specifier !== 'string' || !specifier.startsWith('npm:')) {
       continue;
@@ -891,20 +990,34 @@ function selectBundleSidecars(selections, sidecars) {
   return changed;
 }
 
+/**
+ * @param {unknown} condition
+ * @param {string} message
+ * @returns {asserts condition}
+ */
 function assert(condition, message) {
-  if (!condition) {
+  if (Boolean(condition) === false) {
     throw new Error(message);
   }
 }
 
+/**
+ * @param {string} value
+ */
 function normalizePath(value) {
   return value.split(path.sep).join('/');
 }
 
+/**
+ * @param {string} file
+ */
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
+/**
+ * @param {string} workspace
+ */
 function readNativeCatalog(workspace) {
   const policy = load(
     fs.readFileSync(path.join(workspace, 'pnpm-workspace.yaml'), 'utf8'),
@@ -917,6 +1030,11 @@ function readNativeCatalog(workspace) {
   return catalog;
 }
 
+/**
+ * @param {string} workspace
+ * @param {string} packageFile
+ * @param {string} name
+ */
 function findInstalledManifest(workspace, packageFile, name) {
   let directory = path.dirname(packageFile);
   const root = path.resolve(workspace);
@@ -936,6 +1054,10 @@ function findInstalledManifest(workspace, packageFile, name) {
   );
 }
 
+/**
+ * @param {string} workspace
+ * @param {Cohort} release
+ */
 export function assertAuthenticatedTractorCohort(workspace, release) {
   for (const retired of [
     '.modernjs/ultramodern.json',
@@ -969,8 +1091,8 @@ export function assertAuthenticatedTractorCohort(workspace, release) {
   assert(
     observed.release?.version === version &&
       isDeepStrictEqual(observed.aliases, aliases) &&
-      (!release.cohortProjection?.value ||
-        isDeepStrictEqual(observed, release.cohortProjection.value)),
+      (Boolean(release.cohortProjection?.value) === false ||
+        isDeepStrictEqual(observed, release.cohortProjection?.value)),
     'Installed producer release cohort differs from the exact release manifest',
   );
   for (const [name, target] of Object.entries(aliases)) {
@@ -982,6 +1104,10 @@ export function assertAuthenticatedTractorCohort(workspace, release) {
   return { catalogCount: Object.keys(aliases).length, version };
 }
 
+/**
+ * @param {string} workspace
+ * @param {Cohort} release
+ */
 export function assertExactModernDependencySpecifiers(workspace, release) {
   const catalog = readNativeCatalog(workspace);
   const version = release.release?.version;

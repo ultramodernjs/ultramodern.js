@@ -8,25 +8,43 @@ import { isSupportedHostedJob } from '../../ultramodern-renderers/hosted-job.mjs
 const maintenanceLockReason = 'another maintenance operation holds the lock';
 const markerName = '.disk-guardian-owner';
 
+/** @typedef {{workDir:string, ownerPid:number}} LeaseOptions */
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function isRecord(value) {
+  return typeof value === 'object' && value !== null;
+}
+
+/** @param {unknown} error */
 export function maintenanceLockFailure(error) {
-  if (error.status !== 1 || error.signal || error.stderr?.toString().trim())
+  if (!isRecord(error)) return false;
+  const signalled = Boolean(error['signal']);
+  if (
+    error['status'] !== 1 ||
+    signalled ||
+    (error['stderr']?.toString().trim() ?? '') !== ''
+  )
     return false;
-  if (typeof error.stdout !== 'string' && !Buffer.isBuffer(error.stdout))
+  if (typeof error['stdout'] !== 'string' && !Buffer.isBuffer(error['stdout']))
     return false;
   try {
-    const result = JSON.parse(error.stdout.toString());
+    /** @type {unknown} */
+    const result = JSON.parse(error['stdout'].toString());
     return (
-      result !== null &&
+      isRecord(result) &&
       !Array.isArray(result) &&
-      result.status === 'failed' &&
-      result.reason === maintenanceLockReason
+      result['status'] === 'failed' &&
+      result['reason'] === maintenanceLockReason
     );
   } catch {
     return false;
   }
 }
 
-/** Retries only guardian lock contention; each command gets its remaining budget. */
+/** Retries only guardian lock contention; each command gets its remaining budget.
+ * @template T
+ * @param {(remainingMs:number)=>T|PromiseLike<T>} operation
+ * @param {{timeoutMs?:number,retryDelayMs?:number,now?:()=>number,sleep?:(ms:number)=>Promise<void>}} [configuration]
+ */
 export async function retryMaintenanceOperation(
   operation,
   {
@@ -44,13 +62,12 @@ export async function retryMaintenanceOperation(
       return await operation(Math.max(1, Math.ceil(deadline - now())));
     } catch (error) {
       const lock =
-        error !== null &&
-        typeof error === 'object' &&
+        isRecord(error) &&
         maintenanceLockFailure({
-          status: error.status ?? error.code,
-          signal: error.signal || (error.killed ? 'killed' : null),
-          stdout: error.stdout,
-          stderr: error.stderr,
+          status: error['status'] ?? error['code'],
+          signal: Boolean(error['signal']) || Boolean(error['killed']),
+          stdout: error['stdout'],
+          stderr: error['stderr'],
         });
       const remaining = deadline - now();
       if (!lock || remaining <= 0) throw error;
@@ -60,6 +77,7 @@ export async function retryMaintenanceOperation(
   }
 }
 
+/** @param {number} pid */
 const ownerSnapshot = pid =>
   execFileSync(
     '/bin/ps',
@@ -71,6 +89,7 @@ const ownerSnapshot = pid =>
     },
   );
 
+/** @param {number} pid @param {typeof ownerSnapshot} snapshotImpl */
 function inspectOwnerProcess(pid, snapshotImpl) {
   process.kill(pid, 0);
   const output = snapshotImpl(pid);
@@ -81,7 +100,11 @@ function inspectOwnerProcess(pid, snapshotImpl) {
   const fields = output.trim().split(/\s+/u);
   assert.equal(fields.length, 3, 'Owned temporary lease owner is unavailable');
   assert.equal(fields[0], String(pid), 'Owned temporary lease owner changed');
-  assert(/^-?(?:0|[1-9]\d*)$/u.test(fields[1]) && fields[1] !== '-0');
+  assert(
+    fields[1] !== undefined &&
+      /^-?(?:0|[1-9]\d*)$/u.test(fields[1]) &&
+      fields[1] !== '-0',
+  );
   const printedUid = Number(fields[1]);
   assert(
     Number.isSafeInteger(printedUid) &&
@@ -91,12 +114,13 @@ function inspectOwnerProcess(pid, snapshotImpl) {
   // Darwin ps formats its unsigned uid_t as a signed integer.
   const uid = printedUid < 0 ? printedUid + 0x1_0000_0000 : printedUid;
   assert(
-    /^[DHIRSTU][A-Za-z+<>-]*$/u.test(fields[2]),
+    fields[2] !== undefined && /^[DHIRSTU][A-Za-z+<>-]*$/u.test(fields[2]),
     'Lease owner is not live',
   );
   return { uid };
 }
 
+/** @param {string} directory @param {number} uid */
 function ordinaryOwnedDirectory(directory, uid) {
   const stat = fs.lstatSync(directory);
   assert(
@@ -116,11 +140,14 @@ function ordinaryOwnedDirectory(directory, uid) {
   return stat;
 }
 
+/** @param {string} root @param {string} target @param {number} uid */
 function runnerOwnedPath(root, target, uid, { allowMissing = false } = {}) {
   assert(path.isAbsolute(target) && path.resolve(target) === target);
   const relative = path.relative(root, target);
   assert(
-    relative && relative !== '..' && !relative.startsWith(`..${path.sep}`),
+    relative !== '' &&
+      relative !== '..' &&
+      !relative.startsWith(`..${path.sep}`),
     'Runner proof resource must be a proper descendant of RUNNER_TEMP',
   );
   const parts = relative.split(path.sep);
@@ -129,13 +156,17 @@ function runnerOwnedPath(root, target, uid, { allowMissing = false } = {}) {
     try {
       ordinaryOwnedDirectory(current, uid);
     } catch (error) {
-      if (allowMissing && error.code === 'ENOENT') return;
+      if (allowMissing && isRecord(error) && error['code'] === 'ENOENT') return;
       throw error;
     }
   }
 }
 
-/** The supported GHA runner owns RUNNER_TEMP; this is not a guardian lease. */
+/** The supported GHA runner owns RUNNER_TEMP; this is not a guardian lease.
+ * @param {LeaseOptions} options
+ * @param {{env?: Record<string, string | undefined>, platform?: NodeJS.Platform,
+ * allowMissing?: boolean, ownerSnapshotImpl?: typeof ownerSnapshot}} [context]
+ */
 export function validateRunnerJobLease(
   options,
   {
@@ -146,14 +177,18 @@ export function validateRunnerJobLease(
   } = {},
 ) {
   assert.equal(platform, 'linux', 'Runner job leases require hosted Linux');
-  assert.equal(env.GITHUB_ACTIONS, 'true', 'A GitHub Actions job is required');
+  assert.equal(
+    env['GITHUB_ACTIONS'],
+    'true',
+    'A GitHub Actions job is required',
+  );
   assert(
     isSupportedHostedJob(env),
     'Runner job leases require a GitHub-hosted or Depot GHA job',
   );
-  assert.equal(env.RUNNER_OS, 'Linux', 'Runner job OS must be Linux');
+  assert.equal(env['RUNNER_OS'], 'Linux', 'Runner job OS must be Linux');
   assert.equal(
-    env.GITHUB_SERVER_URL,
+    env['GITHUB_SERVER_URL'],
     'https://github.com',
     'Runner server must be GitHub',
   );
@@ -163,26 +198,30 @@ export function validateRunnerJobLease(
     'GITHUB_REPOSITORY_ID',
   ])
     assert(/^[1-9]\d*$/u.test(env[name] ?? ''), `Invalid runner ${name}`);
-  assert(/^[A-Za-z0-9_-]+$/u.test(env.GITHUB_JOB ?? ''), 'Invalid runner job');
   assert(
-    /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(env.GITHUB_REPOSITORY ?? ''),
+    /^[A-Za-z0-9_-]+$/u.test(env['GITHUB_JOB'] ?? ''),
+    'Invalid runner job',
+  );
+  assert(
+    /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(env['GITHUB_REPOSITORY'] ?? ''),
     'Invalid runner repository',
   );
   for (const name of ['GITHUB_SHA', 'GITHUB_WORKFLOW_SHA'])
     assert(/^[a-f0-9]{40}$/u.test(env[name] ?? ''), `Invalid runner ${name}`);
   assert(
-    env.GITHUB_WORKFLOW_REF?.startsWith(
-      `${env.GITHUB_REPOSITORY}/.github/workflows/`,
-    ) && /\.ya?ml@refs\/.+/u.test(env.GITHUB_WORKFLOW_REF),
+    env['GITHUB_WORKFLOW_REF']?.startsWith(
+      `${env['GITHUB_REPOSITORY']}/.github/workflows/`,
+    ) === true && /\.ya?ml@refs\/.+/u.test(env['GITHUB_WORKFLOW_REF']),
     'Runner workflow must belong to its repository',
   );
+  assert(process.getuid !== undefined);
   const uid = process.getuid();
   assert.equal(
     inspectOwnerProcess(options.ownerPid, ownerSnapshotImpl).uid,
     uid,
     'Runner proof requires a live same-UID owner',
   );
-  const root = env.RUNNER_TEMP;
+  const root = env['RUNNER_TEMP'];
   assert(
     typeof root === 'string' &&
       path.isAbsolute(root) &&
@@ -196,13 +235,13 @@ export function validateRunnerJobLease(
     'RUNNER_TEMP must not be externally writable',
   );
   assert(
-    typeof env.GITHUB_WORKSPACE === 'string' &&
-      path.isAbsolute(env.GITHUB_WORKSPACE) &&
-      path.resolve(env.GITHUB_WORKSPACE) === env.GITHUB_WORKSPACE,
+    typeof env['GITHUB_WORKSPACE'] === 'string' &&
+      path.isAbsolute(env['GITHUB_WORKSPACE']) &&
+      path.resolve(env['GITHUB_WORKSPACE']) === env['GITHUB_WORKSPACE'],
     'Runner workspace must be absolute and canonical',
   );
-  ordinaryOwnedDirectory(env.GITHUB_WORKSPACE, uid);
-  const eventPath = env.GITHUB_EVENT_PATH;
+  ordinaryOwnedDirectory(env['GITHUB_WORKSPACE'], uid);
+  const eventPath = env['GITHUB_EVENT_PATH'];
   assert(typeof eventPath === 'string' && path.isAbsolute(eventPath));
   runnerOwnedPath(root, path.dirname(eventPath), uid);
   assert.equal(
@@ -216,15 +255,20 @@ export function validateRunnerJobLease(
     'Runner event must be an owned file',
   );
   assert(eventStat.size <= 4 * 1024 * 1024, 'Runner event is too large');
+  /** @type {unknown} */
   const event = JSON.parse(fs.readFileSync(eventPath, 'utf8'));
-  assert.equal(
-    event.repository?.full_name,
-    env.GITHUB_REPOSITORY,
+  assert(
+    isRecord(event) && isRecord(event['repository']),
     'Runner event repository name changed',
   );
   assert.equal(
-    String(event.repository?.id),
-    env.GITHUB_REPOSITORY_ID,
+    event['repository']['full_name'],
+    env['GITHUB_REPOSITORY'],
+    'Runner event repository name changed',
+  );
+  assert.equal(
+    String(event['repository']['id']),
+    env['GITHUB_REPOSITORY_ID'],
     'Runner event repository ID changed',
   );
   runnerOwnedPath(root, options.workDir, uid, { allowMissing });
@@ -237,24 +281,26 @@ export function validateRunnerJobLease(
     attested: false,
     lifecycle: 'hosted-job-temporary-directory',
     root,
-    repository: env.GITHUB_REPOSITORY,
-    repositoryId: env.GITHUB_REPOSITORY_ID,
-    runId: env.GITHUB_RUN_ID,
-    runAttempt: env.GITHUB_RUN_ATTEMPT,
-    job: env.GITHUB_JOB,
-    sourceRevision: env.GITHUB_SHA,
-    workflowRef: env.GITHUB_WORKFLOW_REF,
-    workflowRevision: env.GITHUB_WORKFLOW_SHA,
+    repository: env['GITHUB_REPOSITORY'],
+    repositoryId: env['GITHUB_REPOSITORY_ID'],
+    runId: env['GITHUB_RUN_ID'],
+    runAttempt: env['GITHUB_RUN_ATTEMPT'],
+    job: env['GITHUB_JOB'],
+    sourceRevision: env['GITHUB_SHA'],
+    workflowRef: env['GITHUB_WORKFLOW_REF'],
+    workflowRevision: env['GITHUB_WORKFLOW_SHA'],
     eventPath,
     rootIdentity: { device: rootStat.dev, inode: rootStat.ino, uid },
     cleanupOwner:
-      env.RUNNER_ENVIRONMENT === 'github-hosted'
+      env['RUNNER_ENVIRONMENT'] === 'github-hosted'
         ? 'github-hosted-runner'
         : 'depot-runner',
   };
 }
 
+/** @param {LeaseOptions} options @param {string|undefined} ownedTempDir @param {typeof ownerSnapshot} ownerSnapshotImpl */
 function enclosingLease(options, ownedTempDir, ownerSnapshotImpl) {
+  assert(process.getuid !== undefined);
   const uid = process.getuid();
   assert(
     typeof ownedTempDir === 'string' && path.isAbsolute(ownedTempDir),
@@ -270,7 +316,9 @@ function enclosingLease(options, ownedTempDir, ownerSnapshotImpl) {
   const parentStat = ordinaryOwnedDirectory(parent, uid);
   const relative = path.relative(parent, options.workDir);
   assert(
-    relative && relative !== '..' && !relative.startsWith(`..${path.sep}`),
+    relative !== '' &&
+      relative !== '..' &&
+      !relative.startsWith(`..${path.sep}`),
     'Proof root must be a proper descendant of OWNED_TEMP_DIR',
   );
   const parts = relative.split(path.sep);
@@ -288,6 +336,7 @@ function enclosingLease(options, ownedTempDir, ownerSnapshotImpl) {
     uid,
     'Owned temporary lease marker has a foreign owner',
   );
+  /** @type {Map<string,string>} */
   const fields = new Map();
   for (const line of fs.readFileSync(marker, 'utf8').trimEnd().split('\n')) {
     const separator = line.indexOf('=');
@@ -303,9 +352,10 @@ function enclosingLease(options, ownedTempDir, ownerSnapshotImpl) {
     parent,
     'Owned temporary lease path changed',
   );
+  /** @param {string} key */
   const positiveInteger = key => {
     const value = fields.get(key);
-    assert(/^[1-9]\d*$/u.test(value), `Invalid lease ${key}`);
+    assert(/^[1-9]\d*$/u.test(value ?? ''), `Invalid lease ${key}`);
     const parsed = Number(value);
     assert(Number.isSafeInteger(parsed), `Invalid lease ${key}`);
     return parsed;
@@ -337,6 +387,7 @@ function enclosingLease(options, ownedTempDir, ownerSnapshotImpl) {
   return { root: parent, ownerPid: leaseOwnerPid };
 }
 
+/** @param {LeaseOptions} options @param {string|undefined} ownedTempDir */
 export function validateOwnedTempLease(options, ownedTempDir) {
   assert(Number.isSafeInteger(options.ownerPid) && options.ownerPid > 0);
   assert(path.isAbsolute(options.workDir));
@@ -344,11 +395,12 @@ export function validateOwnedTempLease(options, ownedTempDir) {
   return enclosingLease(options, ownedTempDir, ownerSnapshot);
 }
 
+/** @param {LeaseOptions & {owner:string}} options */
 export function registerOwnedRoot(
   options,
   {
     registerImpl = execFileSync,
-    ownedTempDir = process.env.OWNED_TEMP_DIR,
+    ownedTempDir = process.env['OWNED_TEMP_DIR'],
     ownerSnapshotImpl = ownerSnapshot,
     env = process.env,
     platform = process.platform,
@@ -379,8 +431,10 @@ export function registerOwnedRoot(
   const rootIdentity = fs.lstatSync(options.workDir);
   const marker = path.join(options.workDir, markerName);
   const markerExisted = fs.existsSync(marker);
+  /** @type {fs.Stats|undefined} */
   let markerIdentity;
   try {
+    assert(process.getuid !== undefined);
     ordinaryOwnedDirectory(options.workDir, process.getuid());
     assert(
       fs.readdirSync(options.workDir).every(name => name === markerName),
@@ -399,13 +453,15 @@ export function registerOwnedRoot(
       fs.writeFileSync(marker, `${options.owner}\n`, { flag: 'wx' });
       markerIdentity = fs.lstatSync(marker);
     }
-    if (hostedJob) {
+    if (initialRunnerLease !== undefined) {
       const lease = validateRunnerJobLease(options, {
         env,
         platform,
         ownerSnapshotImpl,
       });
-      for (const key of ['device', 'inode'])
+      /** @type {('device'|'inode')[]} */
+      const keys = ['device', 'inode'];
+      for (const key of keys)
         assert.equal(
           lease.rootIdentity[key],
           initialRunnerLease.rootIdentity[key],
@@ -445,34 +501,50 @@ export function registerOwnedRoot(
           enclosingLease: lease,
         };
       } catch (ownershipError) {
-        error.deferredOwnershipFailure = {
-          name: ownershipError.name,
-          message: ownershipError.message,
-        };
+        if (isRecord(error))
+          Object.assign(error, {
+            deferredOwnershipFailure: {
+              name: isRecord(ownershipError)
+                ? ownershipError['name']
+                : undefined,
+              message: isRecord(ownershipError)
+                ? ownershipError['message']
+                : String(ownershipError),
+            },
+          });
         throw error;
       }
     }
   } catch (error) {
-    for (const [target, identity, remove] of [
-      ...(markerIdentity ? [[marker, markerIdentity, fs.unlinkSync]] : []),
-      ...(!rootExisted ? [[options.workDir, rootIdentity, fs.rmdirSync]] : []),
-    ]) {
+    /** @type {[string,fs.Stats,(path:string)=>void][]} */
+    const resources = [];
+    if (markerIdentity !== undefined)
+      resources.push([marker, markerIdentity, fs.unlinkSync]);
+    if (!rootExisted)
+      resources.push([options.workDir, rootIdentity, fs.rmdirSync]);
+    /** @type {('dev'|'ino'|'uid'|'mode')[]} */
+    const identityKeys = ['dev', 'ino', 'uid', 'mode'];
+    for (const [target, identity, remove] of resources) {
       try {
         const current = fs.lstatSync(target);
         assert(
-          ['dev', 'ino', 'uid', 'mode'].every(
-            key => current[key] === identity[key],
-          ),
+          identityKeys.every(key => current[key] === identity[key]),
           `Created proof resource identity changed: ${target}`,
         );
         remove(target);
       } catch (cleanupError) {
-        if (cleanupError.code !== 'ENOENT') {
-          error.cleanupErrors ??= [];
-          error.cleanupErrors.push({
-            path: target,
-            message: cleanupError.message,
-          });
+        if (isRecord(cleanupError) && cleanupError['code'] === 'ENOENT')
+          continue;
+        if (isRecord(error)) {
+          const failures = (error['cleanupErrors'] ??= []);
+          if (Array.isArray(failures))
+            failures.push({
+              path: target,
+              message:
+                cleanupError instanceof Error
+                  ? cleanupError.message
+                  : String(cleanupError),
+            });
         }
       }
     }

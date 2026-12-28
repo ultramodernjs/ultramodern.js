@@ -16,6 +16,7 @@ const repository = 'BleedingDev/ultramodern.js';
 const qualifiedCommit = 'a'.repeat(40);
 const otherCommit = 'b'.repeat(40);
 
+/** @param {(root: string) => Promise<void>} body */
 const withTempDir = async body => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'source-qualification-'));
   try {
@@ -25,6 +26,7 @@ const withTempDir = async body => {
   }
 };
 
+/** @param {string} filePath @param {unknown} value */
 const writeReceipt = (filePath, value) => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
@@ -208,7 +210,8 @@ test('a receipt records the reused integration run only for the identical tree',
       reusedReceipt(),
     );
 
-    for (const [overrides, sourceTree] of [
+    /** @type {[Record<string, unknown>, string | undefined][]} */
+    const invalidReuse = [
       [{}, 'f'.repeat(40)],
       [{}, undefined],
       [
@@ -221,7 +224,8 @@ test('a receipt records the reused integration run only for the identical tree',
       [{ url: `https://github.com/other/repo/actions/runs/66` }, qualifiedTree],
       [{ lockfileSha256: 'short' }, qualifiedTree],
       [{ runAttempt: undefined }, qualifiedTree],
-    ]) {
+    ];
+    for (const [overrides, sourceTree] of invalidReuse) {
       assert.throws(() =>
         createSourceQualification({
           commit: qualifiedCommit,
@@ -307,14 +311,20 @@ test('source-create-proof gate runs erp-10 source acceptance and refuses weaker 
     __dirname,
     '../../../.modern/bleedingdev-publish',
   );
+  /** @type {ReturnType<typeof import('../run-release-acceptance.mjs').parseArgs>[]} */
   const calls = [];
-  const exitCode = await entrypoint.main([], {}, async argv => {
-    calls.push(parseArgs(argv));
-    return 1;
-  });
+  const exitCode = await entrypoint.main(
+    [],
+    {},
+    async (/** @type {string[]} */ argv) => {
+      calls.push(parseArgs(argv));
+      return 1;
+    },
+  );
   assert.equal(exitCode, 1);
   assert.equal(calls.length, 1);
   const [options] = calls;
+  assert.ok(options);
   assert.equal(options.mode, 'prepublish');
   assert.equal(options.scaleProfile, 'erp-10');
   assert.equal(options.manifestPath, path.join(release, 'manifest.json'));
@@ -489,6 +499,7 @@ test('source-create-proof forwards the optional store without weakening ERP acce
   const store = path.resolve('shared-pnpm-store');
   const manifest = path.resolve('release', 'manifest.json');
   const receipt = path.resolve('release', 'acceptance-receipt.json');
+  /** @type {ReturnType<typeof import('../run-release-acceptance.mjs').parseArgs>[]} */
   const calls = [];
   const exitCode = await entrypoint.main(
     [
@@ -507,22 +518,106 @@ test('source-create-proof forwards the optional store without weakening ERP acce
       'local:renderer-C2-erp10-20261003',
     ],
     {},
-    async argv => {
+    async (/** @type {string[]} */ argv) => {
       calls.push(acceptance.parseArgs(argv));
       return 0;
     },
   );
   assert.equal(exitCode, 0);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].storeDir, store);
-  assert.equal(calls[0].mode, 'prepublish');
-  assert.equal(calls[0].scaleProfile, 'erp-10');
-  assert.equal(calls[0].manifestPath, manifest);
-  assert.equal(calls[0].receiptPath, receipt);
-  assert.equal(calls[0].expectedSourceRevision, qualifiedCommit);
-  assert.equal(calls[0].expectedVersion, '3.9.0-ultramodern.2026100301');
-  assert.equal(calls[0].runIdentity, 'local:renderer-C2-erp10-20261003');
+  const [options] = calls;
+  assert.ok(options);
+  assert.equal(options.storeDir, store);
+  assert.equal(options.mode, 'prepublish');
+  assert.equal(options.scaleProfile, 'erp-10');
+  assert.equal(options.manifestPath, manifest);
+  assert.equal(options.receiptPath, receipt);
+  assert.equal(options.expectedSourceRevision, qualifiedCommit);
+  assert.equal(options.expectedVersion, '3.9.0-ultramodern.2026100301');
+  assert.equal(options.runIdentity, 'local:renderer-C2-erp10-20261003');
 });
+
+test('the source registry requires both hashes from the exact version, not latest', async () => {
+  const { readRegistryDistFromPackument } = await import(
+    '../lib/source-create-proof/runtime-proof/registry.mjs'
+  );
+  const registry = { registryUrl: 'http://127.0.0.1:12345/' };
+  const dist = { integrity: 'fixture-integrity', shasum: 'fixture-shasum' };
+  /** @param {unknown} versions */
+  const read = versions =>
+    readRegistryDistFromPackument(
+      '@bleedingdev/cohort@1.0.0',
+      registry,
+      async url => {
+        assert.equal(
+          String(url),
+          `${registry.registryUrl}@bleedingdev%2fcohort`,
+        );
+        return Response.json({ 'dist-tags': { latest: '2.0.0' }, versions });
+      },
+    );
+  assert.deepEqual(await read({ '1.0.0': { dist }, '2.0.0': {} }), dist);
+  for (const versions of [
+    { '2.0.0': { dist } },
+    { '1.0.0': { dist: null } },
+    { '1.0.0': { dist: { ...dist, shasum: '' } } },
+    { '1.0.0': { dist: { ...dist, integrity: 1 } } },
+    [],
+  ]) {
+    await assert.rejects(read(versions), /missing dist metadata/u);
+  }
+});
+
+test('a source registry cannot leak a port lease when writing its configuration fails', async () => {
+  const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = await import(
+    '../lib/source-create-proof/runtime-proof/registry.mjs'
+  );
+  await withTempDir(async rootDir => {
+    fs.mkdirSync(path.join(rootDir, 'verdaccio.yaml'));
+    let bound = false;
+    await assert.rejects(
+      startEphemeralRegistry({
+        rootDir,
+        releaseDir: rootDir,
+        release: registryRelease(),
+        runImpl: () => JSON.stringify(VERDACCIO_INTEGRITY),
+        leasePortImpl: async () => {
+          bound = true;
+          return {
+            port: 12345,
+            release: async () => {
+              bound = false;
+              return 12345;
+            },
+          };
+        },
+        spawnImpl: () => assert.fail('must not start an unconfigured process'),
+      }),
+      { code: 'EISDIR' },
+    );
+    assert.equal(bound, false);
+  });
+});
+
+function registryRelease() {
+  const targetName = '@bleedingdev/cohort';
+  return {
+    targetScope: 'bleedingdev',
+    packages: [
+      {
+        targetName,
+        version: '1.0.0',
+        sourceName: '@modern-js/cohort',
+        integrity: 'fixture-integrity',
+        shasum: 'fixture-shasum',
+        artifactPath: 'cohort.tgz',
+      },
+    ],
+    publishOrder: [targetName],
+    release: { tag: 'latest' },
+    tools: { node: process.version, npm: '11.21.3', pnpm: '12.31.0' },
+  };
+}
 
 test('the source registry uses the same explicit external store for its integrity probe and dlx process', async () => {
   const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = await import(
@@ -531,16 +626,19 @@ test('the source registry uses the same explicit external store for its integrit
   await withTempDir(async root => {
     const rootDir = path.join(root, 'registry');
     const storeDir = path.join(root, 'external-store');
+    /** @type {{stage: string, env: NodeJS.ProcessEnv}[]} */
     const calls = [];
     const stopped = new Error('stop before creating a registry child');
     await assert.rejects(
       startEphemeralRegistry({
-        release: { targetScope: 'bleedingdev' },
+        release: registryRelease(),
+        releaseDir: rootDir,
         rootDir,
         storeDir,
         runImpl: (command, args, options) => {
           assert.equal(command, 'npm');
           assert.ok(args.includes('dist.integrity'));
+          assert.ok(options.env);
           calls.push({ stage: 'integrity', env: options.env });
           return JSON.stringify(VERDACCIO_INTEGRITY);
         },
@@ -562,12 +660,12 @@ test('the source registry uses the same explicit external store for its integrit
       ['integrity', 'dlx'],
     );
     for (const { env } of calls) {
-      assert.equal(env.npm_config_store_dir, storeDir);
-      assert.equal(env.pnpm_config_store_dir, storeDir);
-      assert.equal(env.npm_config_package_import_method, 'clone-or-copy');
-      assert.equal(env.pnpm_config_package_import_method, 'clone-or-copy');
-      assert.equal(env.npm_config_ignore_scripts, undefined);
-      assert.equal(env.pnpm_config_ignore_scripts, undefined);
+      assert.equal(env['npm_config_store_dir'], storeDir);
+      assert.equal(env['pnpm_config_store_dir'], storeDir);
+      assert.equal(env['npm_config_package_import_method'], 'clone-or-copy');
+      assert.equal(env['pnpm_config_package_import_method'], 'clone-or-copy');
+      assert.equal(env['npm_config_ignore_scripts'], undefined);
+      assert.equal(env['pnpm_config_ignore_scripts'], undefined);
     }
   });
 });
@@ -588,6 +686,8 @@ test('invalid source-registry stores fail before integrity, allocation, or child
       await assert.rejects(
         startEphemeralRegistry({
           rootDir,
+          releaseDir: rootDir,
+          release: registryRelease(),
           storeDir,
           runImpl: unexpected,
           leasePortImpl: unexpected,
@@ -599,63 +699,77 @@ test('invalid source-registry stores fail before integrity, allocation, or child
   });
 });
 
+class RegistryProcess extends require('node:events').EventEmitter {
+  exitCode = null;
+  /** @type {NodeJS.Signals | null} */
+  signalCode = null;
+  /** @param {NodeJS.Signals} signal */
+  kill(signal) {
+    queueMicrotask(() => {
+      this.signalCode = signal;
+      this.emit('exit', null, signal);
+    });
+    return true;
+  }
+}
+
+/**
+ * @param {string} rootDir
+ * @param {{failSeed?:boolean, failRestart?:boolean}} [failures]
+ */
 function registryPhaseFixture(
   rootDir,
   { failSeed = false, failRestart = false } = {},
 ) {
-  const { EventEmitter } = require('node:events');
+  /** @type {{storage: string, auth: {htpasswd: {file: string}}, packages: Record<string, {proxy?: string}>}[]} */
   const configs = [];
+  /** @type {RegistryProcess[]} */
   const children = [];
   let seedVerified = false;
-  const spawnImpl = () => {
+  /** @param {string} command */
+  const spawnImpl = command => {
+    assert.equal(command, '/qualified/pnpm');
     const phase = children.length;
     configs.push(
       parse(fs.readFileSync(path.join(rootDir, 'verdaccio.yaml'), 'utf8')),
     );
-    const child = new EventEmitter();
-    child.exitCode = null;
-    child.signalCode = null;
-    child.kill = signal => {
-      queueMicrotask(() => {
-        child.signalCode = signal;
-        child.emit('exit', null, signal);
-      });
-    };
+    const child = new RegistryProcess();
     children.push(child);
     if (phase === 1) {
       assert.equal(seedVerified, true);
-      assert.equal(children[0].signalCode, 'SIGTERM');
+      assert.equal(children[0]?.signalCode, 'SIGTERM');
       if (failRestart)
         queueMicrotask(() => child.emit('error', new Error('restart failed')));
     }
     return child;
   };
-  const fetchImpl = async url => {
-    if (String(url).includes('/-/user/')) {
-      return {
-        ok: true,
-        text: async () => JSON.stringify({ token: 'fixture-token' }),
-      };
-    }
-    return { ok: true };
-  };
+  /** @type {typeof fetch} */
+  const fetchImpl = async url =>
+    Response.json(
+      String(url).includes('/-/user/') ? { token: 'fixture-token' } : {},
+    );
+  /** @type {typeof import('../lib/source-create-proof/runtime-proof/registry.mjs').publishReleaseTarballs} */
   const publishReleaseTarballsImpl = async (release, registry, token) => {
     assert.equal(token, 'fixture-token');
     assert.equal(registry.registryUrl, 'http://127.0.0.1:12345/');
-    const rules = configs[0].packages;
+    const [seed] = configs;
+    assert.ok(seed);
+    const rules = seed.packages;
     const firstMatch = Object.keys(rules).find(name =>
       ['@bleedingdev/cohort', '@bleedingdev/*', '**'].includes(name),
     );
     assert.equal(firstMatch, '@bleedingdev/cohort');
-    assert.equal(rules[firstMatch].proxy, undefined);
+    const rule = rules[firstMatch];
+    assert.ok(rule);
+    assert.equal(rule.proxy, undefined);
     if (failSeed) throw new Error('seed integrity mismatch');
     seedVerified = true;
-    fs.mkdirSync(configs[0].storage, { recursive: true });
-    fs.writeFileSync(
-      path.join(configs[0].storage, 'accepted'),
-      'verified artifact',
-    );
-    return [{ targetName: release.packages[0].targetName }];
+    fs.mkdirSync(seed.storage, { recursive: true });
+    fs.writeFileSync(path.join(seed.storage, 'accepted'), 'verified artifact');
+    const [pkg] = release.packages;
+    assert.ok(pkg);
+    const { sourceName, targetName, version, shasum, integrity } = pkg;
+    return [{ sourceName, targetName, version, shasum, integrity }];
   };
   return {
     configs,
@@ -666,8 +780,43 @@ function registryPhaseFixture(
   };
 }
 
+test('invalid publisher responses stop the seed process before writing credentials', async () => {
+  const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = await import(
+    '../lib/source-create-proof/runtime-proof/registry.mjs'
+  );
+  for (const body of ['{', 'null', '{"token":""}', '{"token":123}']) {
+    await withTempDir(async rootDir => {
+      const fixture = registryPhaseFixture(rootDir);
+      await assert.rejects(
+        startEphemeralRegistry({
+          ...fixture,
+          release: registryRelease(),
+          rootDir,
+          releaseDir: rootDir,
+          pnpmExecutable: '/qualified/pnpm',
+          runImpl: () => JSON.stringify(VERDACCIO_INTEGRITY),
+          leasePortImpl: async () => ({
+            port: 12345,
+            release: async () => 12345,
+          }),
+          fetchImpl: async url =>
+            String(url).includes('/-/user/')
+              ? new Response(body)
+              : Response.json({}),
+          publishReleaseTarballsImpl: async () =>
+            assert.fail('invalid publisher'),
+        }),
+        /Verdaccio publisher response/u,
+      );
+      assert.equal(fixture.children.length, 1);
+      assert.equal(fixture.children[0]?.signalCode, 'SIGTERM');
+      assert.equal(fs.existsSync(path.join(rootDir, '.npmrc')), false);
+    });
+  }
+});
+
 for (const failure of [undefined, 'seed', 'restart']) {
-  test(`source registry isolates seed publication and restores consumer history${failure ? `; ${failure} failure stops the active child` : ''}`, async () => {
+  test(`source registry isolates seed publication and restores consumer history${failure !== undefined ? `; ${failure} failure stops the active child` : ''}`, async () => {
     const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = await import(
       '../lib/source-create-proof/runtime-proof/registry.mjs'
     );
@@ -677,10 +826,9 @@ for (const failure of [undefined, 'seed', 'restart']) {
         failRestart: failure === 'restart',
       });
       const operation = startEphemeralRegistry({
-        release: {
-          targetScope: 'bleedingdev',
-          packages: [{ targetName: '@bleedingdev/cohort', version: '1.0.0' }],
-        },
+        release: registryRelease(),
+        releaseDir: rootDir,
+        pnpmExecutable: '/qualified/pnpm',
         rootDir,
         runImpl: () => JSON.stringify(VERDACCIO_INTEGRITY),
         leasePortImpl: async () => ({
@@ -689,7 +837,7 @@ for (const failure of [undefined, 'seed', 'restart']) {
         }),
         ...fixture,
       });
-      if (failure) {
+      if (failure !== undefined) {
         await assert.rejects(
           operation,
           failure === 'seed' ? /seed integrity mismatch/ : /restart failed/,
@@ -697,6 +845,8 @@ for (const failure of [undefined, 'seed', 'restart']) {
       } else {
         const registry = await operation;
         const [seed, consumer] = fixture.configs;
+        assert.ok(seed);
+        assert.ok(consumer);
         assert.equal(
           fs.readFileSync(path.join(consumer.storage, 'accepted'), 'utf8'),
           'verified artifact',
@@ -710,7 +860,7 @@ for (const failure of [undefined, 'seed', 'restart']) {
           unpublish: '$authenticated',
           proxy: 'npmjs',
         });
-        assert.equal(fixture.children[1].signalCode, null);
+        assert.equal(fixture.children[1]?.signalCode, null);
         await registry.stop();
       }
       assert.ok(

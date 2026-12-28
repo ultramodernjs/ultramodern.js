@@ -131,7 +131,7 @@ test('SSR qualification rejects ambiguous or consumed Fizz segments', () => {
 
 test('SSR qualification rejects the C50 empty error root even with native IDs in appended Flight', () => {
   // The actual C50 body ended here; these IDs existed only in its Flight tail.
-  const html = String.raw`<!doctype html><html><head></head><body><div id="root"><!--$!--><template></template><!--/$--></div></body></html><script>(self.__FLIGHT_DATA||=[]).push('["$","p",null,{"id":"server-composite-output","children":"server-rendered composite output"}]');</script>`;
+  const html = `<!doctype html><html><head></head><body><div id="root"><!--$!--><template></template><!--/$--></div></body></html><script>(self.__FLIGHT_DATA||=[]).push('["$","p",null,{"id":"server-composite-output","children":"server-rendered composite output"}]');</script>`;
   assert.throws(() => assertNativeSsrHtml(html), /SSR error boundary/u);
   assert.throws(
     () => assertNativeSsrHtml(html.replace('<!--$!-->', '<!--$-->')),
@@ -170,6 +170,10 @@ test('SSR qualification rejects missing body, root, native slots, and wrong serv
   }
 });
 
+/**
+ * @typedef {{url?:string, method?:string, headers?:Record<string,string>, navigation?:boolean, status?:number, response?:boolean, detached?:boolean}} Packet
+ * @param {{preload?:Packet[],click?:Packet[],errors?:['pageerror'|'console',string][],target?:string}} [options]
+ */
 function browserTrafficFixture({
   preload = [],
   click = [],
@@ -177,10 +181,11 @@ function browserTrafficFixture({
   target = '/composite',
 } = {}) {
   const origin = 'http://127.0.0.1:19100';
-  const page = new EventEmitter();
-  let location;
+  const events = new EventEmitter();
+  let location = 'about:blank';
   let actionValue = 0;
   let closed = false;
+  /** @param {Packet} packet */
   const observe = ({
     url = target,
     method = 'GET',
@@ -196,58 +201,78 @@ function browserTrafficFixture({
       headers: () => headers,
       isNavigationRequest: () => navigation,
     };
-    page.emit('request', request);
+    events.emit('request', request);
     if (response)
-      page.emit('response', {
+      events.emit('response', {
         url: request.url,
         status: () => status,
         headers: () =>
-          headers['x-rsc-action'] ? { 'content-type': 'text/x-component' } : {},
+          headers['x-rsc-action'] !== undefined
+            ? { 'content-type': 'text/x-component' }
+            : {},
         request: () => (detached ? { ...request } : request),
       });
   };
-  page.goto = async url => {
-    location = url;
-    observe({ url, headers: {}, navigation: true });
-    preload.forEach(observe);
-  };
-  page.waitForSelector = async () => {};
-  page.$eval = async (selector, evaluate) =>
-    evaluate({
-      href: new URL(target, origin).href,
-      textContent: {
-        '#server-composite-output': 'server-rendered composite output',
-        '#client-slot': 'client slot:slot-label-from-server',
-        '#client-children': 'client child slot',
-      }[selector],
-    });
-  page.click = async selector => {
-    if (selector === '[data-testid="link-composite"]') {
-      location = new URL(target, origin).href;
-      click.forEach(observe);
-      for (const [type, message] of errors) {
-        page.emit(
-          type,
-          type === 'pageerror'
-            ? new Error(message)
-            : { type: () => 'error', text: () => message },
-        );
+  const labels = new Map([
+    ['#server-composite-output', 'server-rendered composite output'],
+    ['#client-slot', 'client slot:slot-label-from-server'],
+    ['#client-children', 'client child slot'],
+  ]);
+  /** @type {Awaited<ReturnType<Parameters<typeof browserProof>[0]['newPage']>>} */
+  const page = {
+    on(event, listener) {
+      events.on(event, listener);
+    },
+    async goto(url) {
+      location = url;
+      observe({ url, headers: {}, navigation: true });
+      preload.forEach(observe);
+    },
+    async waitForSelector(selector) {
+      assert(selector === '#plain-page' || labels.has(selector));
+    },
+    async $eval(selector, evaluate) {
+      if (selector === '[data-testid="link-composite"]')
+        return evaluate({
+          href: new URL(target, origin).href,
+          textContent: 'Composite',
+        });
+      const textContent = labels.get(selector);
+      assert(textContent !== undefined, `Unexpected selector: ${selector}`);
+      return evaluate({ textContent });
+    },
+    async click(selector) {
+      if (selector === '[data-testid="link-composite"]') {
+        location = new URL(target, origin).href;
+        click.forEach(observe);
+        for (const [type, message] of errors) {
+          events.emit(
+            type,
+            type === 'pageerror'
+              ? new Error(message)
+              : { type: () => 'error', text: () => message },
+          );
+        }
+      } else {
+        assert.equal(selector, '.server-increment');
+        actionValue += 3;
+        observe({
+          method: 'POST',
+          headers: { 'x-rsc-action': 'native-action-id' },
+        });
       }
-    } else {
-      assert.equal(selector, '.server-increment');
-      actionValue += 3;
-      observe({
-        method: 'POST',
-        headers: { 'x-rsc-action': 'native-action-id' },
-      });
-    }
-  };
-  page.waitForFunction = async (_predicate, _options, expected) => {
-    if (expected !== undefined) assert.equal(String(actionValue), expected);
-  };
-  page.url = () => location;
-  page.close = async () => {
-    closed = true;
+    },
+    async waitForFunction(
+      _predicate,
+      _options = undefined,
+      expected = undefined,
+    ) {
+      if (expected !== undefined) assert.equal(String(actionValue), expected);
+    },
+    url: () => location,
+    async close() {
+      closed = true;
+    },
   };
   return {
     browser: { newPage: async () => page },
@@ -257,10 +282,10 @@ function browserTrafficFixture({
 }
 
 test('native browser proof accepts target Flight from viewport preload or click and records its delivery', async () => {
-  for (const [preload, click] of [
-    [true, false],
-    [false, true],
-    [true, true],
+  for (const { preload, click } of [
+    { preload: true, click: false },
+    { preload: false, click: true },
+    { preload: true, click: true },
   ]) {
     const fixture = browserTrafficFixture({
       target: '/composite?card=1',
@@ -287,6 +312,27 @@ test('native browser proof accepts target Flight from viewport preload or click 
   }
 });
 
+/** @param {unknown} value @returns {value is Record<string,unknown>} */
+function isRecord(value) {
+  return value !== null && typeof value === 'object';
+}
+
+/** @param {unknown} error */
+function browserFailure(error) {
+  assert(error instanceof Error && 'browserEvidence' in error);
+  const evidence = error.browserEvidence;
+  assert(isRecord(evidence));
+  const { requests, navigationRequests, errors, flightTarget } = evidence;
+  assert(Array.isArray(requests) && Array.isArray(navigationRequests));
+  return {
+    message: error.message,
+    requests,
+    navigationRequests,
+    errors,
+    flightTarget,
+  };
+}
+
 test('native browser proof cannot credit Flight for another URL, origin, method, or header', async () => {
   for (const packet of [
     { url: '/other' },
@@ -302,13 +348,11 @@ test('native browser proof cannot credit Flight for another URL, origin, method,
     await assert.rejects(
       () => browserProof(fixture.browser, fixture.origin),
       error => {
-        assert.match(error.message, /target did not request Flight/u);
-        assert.equal(error.browserEvidence.requests.length, 2);
-        assert.equal(
-          error.browserEvidence.flightTarget,
-          `${fixture.origin}/composite`,
-        );
-        assert.deepEqual(error.browserEvidence.navigationRequests, []);
+        const evidence = browserFailure(error);
+        assert.match(evidence.message, /target did not request Flight/u);
+        assert.equal(evidence.requests.length, 2);
+        assert.equal(evidence.flightTarget, `${fixture.origin}/composite`);
+        assert.deepEqual(evidence.navigationRequests, []);
         return true;
       },
     );
@@ -334,14 +378,14 @@ test('native browser proof requires a successful response belonging to each obse
     await assert.rejects(
       () => browserProof(fixture.browser, fixture.origin),
       error => {
+        const evidence = browserFailure(error);
         assert.match(
-          error.message,
+          evidence.message,
           /target Flight requests did not all succeed/u,
         );
-        assert.equal(
-          error.browserEvidence.requests[1].headers['x-rsc-tree'],
-          'true',
-        );
+        assert.partialDeepStrictEqual(evidence.requests[1], {
+          headers: { 'x-rsc-tree': 'true' },
+        });
         return true;
       },
     );
@@ -357,11 +401,11 @@ test('successful preloaded Flight does not excuse document reloads or browser ru
   await assert.rejects(
     () => browserProof(reloaded.browser, reloaded.origin),
     error => {
-      assert.match(error.message, /document reload/u);
-      assert.equal(
-        error.browserEvidence.navigationRequests[0].navigation,
-        true,
-      );
+      const evidence = browserFailure(error);
+      assert.match(evidence.message, /document reload/u);
+      assert.partialDeepStrictEqual(evidence.navigationRequests[0], {
+        navigation: true,
+      });
       return true;
     },
   );
@@ -376,14 +420,16 @@ test('successful preloaded Flight does not excuse document reloads or browser ru
   await assert.rejects(
     () => browserProof(failed.browser, failed.origin),
     error => {
-      assert.match(error.message, /Browser reported runtime errors/u);
-      assert.deepEqual(error.browserEvidence.errors, [
-        'runtime failed',
-        'console failed',
-      ]);
+      const evidence = browserFailure(error);
+      assert.match(evidence.message, /Browser reported runtime errors/u);
+      assert.deepEqual(evidence.errors, ['runtime failed', 'console failed']);
       assert.equal(
-        error.browserEvidence.requests.filter(
-          request => request.headers['x-rsc-action'],
+        evidence.requests.filter(
+          request =>
+            isRecord(request) &&
+            isRecord(request['headers']) &&
+            typeof request['headers']['x-rsc-action'] === 'string' &&
+            request['headers']['x-rsc-action'].length > 0,
         ).length,
         2,
       );
@@ -393,8 +439,31 @@ test('successful preloaded Flight does not excuse document reloads or browser ru
   assert(failed.isClosed());
 });
 
+/** @param {unknown} error */
+function failureMembership(error) {
+  assert(
+    error instanceof Error &&
+      'membership' in error &&
+      isRecord(error.membership),
+  );
+  const { before, after } = error.membership;
+  return { before, after };
+}
+
+/** @param {unknown} snapshot */
+function firstMember(snapshot) {
+  assert(isRecord(snapshot));
+  const { members } = snapshot;
+  assert(Array.isArray(members));
+  /** @type {unknown} */
+  const first = members[0];
+  assert(isRecord(first));
+  return first;
+}
+
 const groupId = 91002;
 const inspectionOptions = { effectiveUid: 501, observerPid: 91001 };
+/** @param {string[]} members */
 const processSnapshot = (...members) =>
   `91001 91001 501 S\n${members.map(member => `${member}\n`).join('')}`;
 
@@ -488,9 +557,11 @@ test('Darwin unavailable task states remain potentially live and retain group ow
         },
       }),
     error => {
+      assert(error instanceof Error);
+      const { before } = failureMembership(error);
       assert.equal(error, denied);
-      assert.equal(error.membership.before.members[0].state, '?');
-      assert.equal(error.membership.before.liveMemberCount, 1);
+      assert.equal(firstMember(before)['state'], '?');
+      assert.partialDeepStrictEqual(before, { liveMemberCount: 1 });
       return true;
     },
   );
@@ -513,6 +584,7 @@ test('invalid state diagnostics retain only the rejected numeric process row', (
         snapshotImpl: () => processSnapshot('91003 91002 501 S='),
       }),
     error => {
+      assert(error instanceof Error);
       assert.equal(
         error.message,
         'Invalid owned process inspection state: {"pid":91003,"pgid":91002,"uid":501,"state":"S="}',
@@ -536,10 +608,12 @@ test('an unavailable Darwin state cannot prove retirement after a signal', {
         },
       }),
     error => {
+      assert(error instanceof Error);
+      const { before, after } = failureMembership(error);
       assert.match(error.message, /still contains live members/u);
-      assert.equal(error.membership.before.members[0].state, '?');
-      assert.equal(error.membership.after.members[0].state, '?');
-      assert.equal(error.membership.after.liveMemberCount, 1);
+      assert.equal(firstMember(before)['state'], '?');
+      assert.equal(firstMember(after)['state'], '?');
+      assert.partialDeepStrictEqual(after, { liveMemberCount: 1 });
       return true;
     },
   );
@@ -547,20 +621,22 @@ test('an unavailable Darwin state cannot prove retirement after a signal', {
 });
 
 test('signed and unsigned uid_t presentations bind the same observer and group owner', () => {
-  for (const [printedUid, effectiveUid] of [
+  /** @type {[string, number][]} */
+  const uids = [
     ['-2147483648', 2147483648],
     ['-2', 4294967294],
     ['-1', 4294967295],
     ['4294967294', 4294967294],
     ['4294967295', 4294967295],
-  ]) {
+  ];
+  for (const [printedUid, effectiveUid] of uids) {
     const snapshot = inspectOwnedProcessGroup(groupId, {
       observerPid: 91001,
       effectiveUid,
       snapshotImpl: () =>
         `91001 91001 ${printedUid} S\n91003 91002 ${printedUid} S\n`,
     });
-    assert.equal(snapshot.members[0].uid, effectiveUid);
+    assert.equal(snapshot.members[0]?.uid, effectiveUid);
     assert.equal(snapshot.effectiveUid, effectiveUid);
     assert.equal(snapshot.liveMemberCount, 1);
   }
@@ -575,9 +651,11 @@ test('a selected signed nobody UID remains a foreign member and cannot authorize
         killImpl: () => assert.fail('Foreign members must never be signalled'),
       }),
     error => {
+      assert(error instanceof Error);
+      const { before } = failureMembership(error);
       assert.match(error.message, /foreign member/u);
-      assert.equal(error.membership.before.members[0].uid, 4294967294);
-      assert.equal(error.membership.before.effectiveUid, 501);
+      assert.equal(firstMember(before)['uid'], 4294967294);
+      assert.partialDeepStrictEqual(before, { effectiveUid: 501 });
       return true;
     },
   );
@@ -612,8 +690,10 @@ test('process group retirement retains inspection failures and never signals wit
           },
         }),
       error => {
+        assert(error instanceof Error);
+        const { before } = failureMembership(error);
         assert.match(error.message, /foreign member/u);
-        assert.equal(error.membership.before.members[0].uid, 502);
+        assert.equal(firstMember(before)['uid'], 502);
         return true;
       },
     );
@@ -644,7 +724,7 @@ test('process group retirement skips verified empty and plain-zombie groups', as
     });
     assert.equal(retirement.signaled, false);
     assert.equal(retirement.before.liveMemberCount, 0);
-    assert.equal(retirement.after, undefined);
+    assert(!('after' in retirement));
   }
 });
 
@@ -668,9 +748,11 @@ test('process group retirement retains denied signals and the preceding observed
         },
       }),
     error => {
+      assert(error instanceof Error);
+      const { before } = failureMembership(error);
       assert.equal(error, denied);
-      assert.equal(error.membership.before.liveMemberCount, 1);
-      assert.equal(error.membership.before.members[0].state, 'Zl');
+      assert.partialDeepStrictEqual(before, { liveMemberCount: 1 });
+      assert.equal(firstMember(before)['state'], 'Zl');
       return true;
     },
   );
@@ -697,23 +779,30 @@ test('process group retirement requires fresh nonlive membership after a signal 
             signals += 1;
             assert.equal(pid, -groupId);
             assert.equal(signal, 'SIGKILL');
-            if (signalCode)
+            if (signalCode !== undefined)
               throw Object.assign(new Error(signalCode), { code: signalCode });
           },
         });
       if (remainsLive) {
         await assert.rejects(retire, error => {
+          assert(error instanceof Error);
+          const { before, after } = failureMembership(error);
           assert.match(error.message, /still contains live members/u);
-          assert.equal(error.membership.before.liveMemberCount, 1);
-          assert.equal(error.membership.after.liveMemberCount, 1);
+          assert.partialDeepStrictEqual(before, {
+            liveMemberCount: 1,
+          });
+          assert.partialDeepStrictEqual(after, {
+            liveMemberCount: 1,
+          });
           return true;
         });
       } else {
         const retirement = await retire();
+        assert('after' in retirement);
         assert.equal(retirement.signaled, signalCode !== 'ESRCH');
         assert.equal(
           retirement.signalResult,
-          signalCode ? 'absent' : 'delivered',
+          signalCode !== undefined ? 'absent' : 'delivered',
         );
         assert.equal(retirement.before.liveMemberCount, 1);
         assert.equal(retirement.after.liveMemberCount, 0);
@@ -745,11 +834,13 @@ test('post-signal inspection failures retain the original authority and never re
           },
         }),
       error => {
+        assert(error instanceof Error);
+        const { before, after } = failureMembership(error);
         if (failure === 'inspection') assert.equal(error, denied);
-        assert.equal(error.membership.before.members[0].uid, 501);
+        assert.equal(firstMember(before)['uid'], 501);
         if (failure === 'foreign') {
-          assert.equal(error.membership.after.members[0].uid, 502);
-        } else assert.equal(error.membership.after, undefined);
+          assert.equal(firstMember(after)['uid'], 502);
+        } else assert.equal(after, undefined);
         return true;
       },
     );
@@ -775,6 +866,7 @@ test('delayed process exit is observed without repeating the successful signal',
   });
   assert.equal(signals, 1);
   assert.equal(snapshots, 3);
+  assert('after' in retirement);
   assert.equal(retirement.observationCount, 2);
   assert.equal(retirement.before.liveMemberCount, 1);
   assert.equal(retirement.after.liveMemberCount, 0);
@@ -790,6 +882,7 @@ test('a real detached command exit retires without signalling an empty group', {
   const [exitCode, terminatedBy] = await once(child, 'close');
   assert.equal(exitCode, 0);
   assert.equal(terminatedBy, null);
+  assert(child.pid !== undefined);
   const retirement = await retireOwnedProcessGroup(child.pid);
   assert.equal(retirement.signaled, false);
   assert.equal(retirement.before.liveMemberCount, 0);
@@ -819,6 +912,7 @@ descendant.stdio[3].once('data', ready => {
     if (child.exitCode === null && child.signalCode === null)
       child.kill('SIGKILL');
     await closed;
+    assert(child.pid !== undefined);
     await retireOwnedProcessGroup(child.pid);
   });
   const output = Buffer.concat(await Array.fromAsync(child.stdout)).toString();
@@ -827,7 +921,9 @@ descendant.stdio[3].once('data', ready => {
   assert.equal(terminatedBy, null);
   const ids = JSON.parse(output);
   assert.equal(ids.groupId, child.pid);
+  assert(child.pid !== undefined);
   const retirement = await retireOwnedProcessGroup(child.pid);
+  assert('after' in retirement);
   assert.equal(retirement.signaled, true);
   assert(
     retirement.before.members.some(
@@ -864,11 +960,12 @@ finally:
   const pidLine = new Promise((resolve, reject) => {
     let output = '';
     let settled = false;
+    /** @param {unknown} error @param {string} [line] */
     const settle = (error, line) => {
       if (settled) return;
       settled = true;
       t.signal.removeEventListener('abort', abort);
-      if (error) reject(error);
+      if (error !== undefined) reject(error);
       else resolve(line);
     };
     const abort = () =>
@@ -892,7 +989,11 @@ finally:
     try {
       childPid = Number(await pidLine);
     } catch (error) {
-      if (error.code === 'ENOENT') {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'ENOENT'
+      ) {
         await closed.catch(() => {});
         t.skip('The natural zombie control requires installed python3');
         return;
@@ -931,19 +1032,24 @@ finally:
   } finally {
     holder.stdin.end();
     const [exitCode, terminatedBy] = await closed.catch(error => {
-      if (error.code === 'ENOENT') return [null, null];
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+        return [null, null];
       throw error;
     });
-    if (holder.pid) {
+    if (holder.pid !== undefined) {
       assert.equal(exitCode, 0);
       assert.equal(terminatedBy, null);
     }
   }
 });
 
+/** @param {import('node:test').TestContext} t @param {string} url @param {http.RequestOptions & {body?:string|Buffer}} [options] */
 async function openResponse(t, url, { body, ...options } = {}) {
   const request = http.request(url, { agent: false, ...options });
-  t.after(() => request.destroy());
+  t.after(() => {
+    request.destroy();
+  });
+  /** @type {Promise<http.IncomingMessage>} */
   const response = new Promise((resolve, reject) => {
     request.once('response', resolve);
     request.once('error', reject);
@@ -952,6 +1058,7 @@ async function openResponse(t, url, { body, ...options } = {}) {
   return { request, response: await response };
 }
 
+/** @param {number} port @returns {Promise<net.Server>} */
 const bindLoopback = port =>
   new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -1027,7 +1134,9 @@ process.stdout.write('ready\\n');
   await assert.rejects(bindLoopback(lease.port), { code: 'EADDRINUSE' });
   await lease.release();
   child.stdin.end('bind\n');
-  assert.deepEqual(JSON.parse((await lines.next()).value), {
+  const result = await lines.next();
+  assert.equal(result.done, false);
+  assert.deepEqual(JSON.parse(result.value), {
     bound: true,
     port: lease.port,
   });
@@ -1044,14 +1153,15 @@ test('HTTP bridge uses the compiled origin port and releases it after native for
   await lease.release();
   const bridge = await startBridge(
     {
-      dispatchFetch(url, options) {
+      async dispatchFetch(url, options) {
         dispatchCalls++;
         assert.equal(
           url,
           'https://octane-worker-proof.invalid/snapshot?locale=en',
         );
         assert.equal(options.method, 'POST');
-        assert.equal(Buffer.from(options.body).toString(), nativeSnapshot);
+        assert(options.body !== undefined);
+        assert.equal(options.body.toString(), nativeSnapshot);
         assert.equal(
           options.headers['x-native-authority'],
           'compiled-publisher',
@@ -1085,23 +1195,29 @@ test('HTTP bridge uses the compiled origin port and releases it after native for
     nativeSnapshot,
   );
   assert.equal(dispatchCalls, 1);
-  assert.equal(bridge.evidence[0].path, '/snapshot?locale=en');
+  const [record] = bridge.evidence;
+  assert(record !== undefined && !('bridgeError' in record));
+  assert.equal(record.path, '/snapshot?locale=en');
   await bridge.close();
   closed = true;
   await assert.rejects(openResponse(t, bridge.url), { code: 'ECONNREFUSED' });
   const replacement = http.createServer();
   await new Promise((resolve, reject) => {
     replacement.once('error', reject);
-    replacement.listen(port, '127.0.0.1', resolve);
+    replacement.listen(port, '127.0.0.1', () => resolve(undefined));
   });
   await new Promise((resolve, reject) =>
-    replacement.close(error => (error ? reject(error) : resolve())),
+    replacement.close(error =>
+      error !== undefined ? reject(error) : resolve(undefined),
+    ),
   );
 });
 
 test('HTTP bridge forwards native redirects for the browser to follow', async t => {
+  /** @type {string[]} */
   const targetRequests = [];
   const target = http.createServer((incoming, outgoing) => {
+    assert(incoming.url !== undefined);
     targetRequests.push(incoming.url);
     if (incoming.url === '/en/') {
       outgoing.writeHead(302, { location: '/en' });
@@ -1112,19 +1228,30 @@ test('HTTP bridge forwards native redirects for the browser to follow', async t 
   });
   await new Promise((resolve, reject) => {
     target.once('error', reject);
-    target.listen(0, '127.0.0.1', resolve);
+    target.listen(0, '127.0.0.1', () => resolve(undefined));
   });
   t.after(async () => {
     target.closeAllConnections();
     await new Promise((resolve, reject) =>
-      target.close(error => (error ? reject(error) : resolve())),
+      target.close(error =>
+        error !== undefined ? reject(error) : resolve(undefined),
+      ),
     );
   });
-  const targetOrigin = `http://127.0.0.1:${target.address().port}`;
+  const address = target.address();
+  assert(address !== null && typeof address !== 'string');
+  const targetOrigin = `http://127.0.0.1:${address.port}`;
   const bridge = await startBridge(
     {
-      dispatchFetch(input, init) {
+      async dispatchFetch(input, options) {
         const url = new URL(input);
+        assert.equal(options.method, 'GET');
+        assert.equal(options.body, undefined);
+        const init = {
+          method: options.method,
+          signal: options.signal,
+          redirect: options.redirect,
+        };
         return fetch(`${targetOrigin}${url.pathname}${url.search}`, init);
       },
     },
@@ -1144,7 +1271,10 @@ test('HTTP bridge forwards native redirects for the browser to follow', async t 
   assert.equal(await page.text(), 'canonical page: /en');
   assert.deepEqual(targetRequests, ['/en/', '/en/', '/en']);
   assert.deepEqual(
-    bridge.evidence.map(({ path, status }) => ({ path, status })),
+    bridge.evidence.map(record => {
+      assert(!('bridgeError' in record));
+      return { path: record.path, status: record.status };
+    }),
     [
       { path: '/en/', status: 302 },
       { path: '/en/', status: 302 },
@@ -1155,21 +1285,18 @@ test('HTTP bridge forwards native redirects for the browser to follow', async t 
 
 test('HTTP bridge rejects invalid compiled origin ports before dispatch', async t => {
   for (const port of [-1, 65536, 1.5, NaN, Infinity, '8080', null]) {
-    let unexpectedBridge;
-    t.after(async () => {
-      if (unexpectedBridge) await unexpectedBridge.close();
-    });
     await assert.rejects(
       async () => {
-        unexpectedBridge = await startBridge(
+        const unexpectedBridge = await startBridge(
           {
-            dispatchFetch() {
+            async dispatchFetch() {
               assert.fail('An invalid port must not dispatch');
             },
           },
           'octane-worker-proof',
           { port },
         );
+        t.after(() => unexpectedBridge.close());
       },
       { code: 'ERR_ASSERTION' },
     );
@@ -1182,30 +1309,31 @@ test('HTTP bridge refuses an occupied compiled port without dispatching', {
   const owner = http.createServer();
   await new Promise((resolve, reject) => {
     owner.once('error', reject);
-    owner.listen(0, '127.0.0.1', resolve);
+    owner.listen(0, '127.0.0.1', () => resolve(undefined));
   });
   t.after(
     () =>
       new Promise((resolve, reject) =>
-        owner.close(error => (error ? reject(error) : resolve())),
+        owner.close(error =>
+          error !== undefined ? reject(error) : resolve(undefined),
+        ),
       ),
   );
-  const port = owner.address().port;
-  let unexpectedBridge;
-  t.after(async () => {
-    if (unexpectedBridge) await unexpectedBridge.close();
-  });
+  const address = owner.address();
+  assert(address !== null && typeof address !== 'string');
+  const { port } = address;
   await assert.rejects(
     async () => {
-      unexpectedBridge = await startBridge(
+      const unexpectedBridge = await startBridge(
         {
-          dispatchFetch() {
+          async dispatchFetch() {
             throw new Error('must not dispatch');
           },
         },
         'octane-worker-proof',
         { port },
       );
+      t.after(() => unexpectedBridge.close());
     },
     { code: 'EADDRINUSE' },
   );
@@ -1224,7 +1352,7 @@ test('HTTP bridge preserves binary action requests and native response metadata'
   let dispatchCalls = 0;
   const bridge = await startBridge(
     {
-      dispatchFetch(url, options) {
+      async dispatchFetch(url, options) {
         dispatchCalls += 1;
         assert.equal(typeof url, 'string');
         assert.equal(url, 'https://react-rsc-proof.invalid/action?value=%2F');
@@ -1274,13 +1402,15 @@ test('HTTP bridge preserves binary action requests and native response metadata'
   );
   assert.equal(dispatchCalls, 1);
   assert.equal(bridge.evidence.length, 1);
-  assert.equal(bridge.evidence[0].requestByteLength, requestBody.length);
+  const [record] = bridge.evidence;
+  assert(record !== undefined && !('bridgeError' in record));
+  assert.equal(record.requestByteLength, requestBody.length);
   assert.equal(
-    bridge.evidence[0].requestSha256,
+    record.requestSha256,
     createHash('sha256').update(requestBody).digest('hex'),
   );
-  assert.equal(bridge.evidence[0].action, 'compiled-action-id');
-  assert.equal(bridge.evidence[0].status, 207);
+  assert.equal(record.action, 'compiled-action-id');
+  assert.equal(record.status, 207);
 });
 
 test('HTTP bridge delivers stream bytes before the native response finishes', {
@@ -1288,6 +1418,7 @@ test('HTTP bridge delivers stream bytes before the native response finishes', {
 }, async t => {
   const first = Buffer.from('first-flight-chunk');
   const last = Buffer.from('last-flight-chunk');
+  /** @type {ReadableStreamDefaultController<Uint8Array>|undefined} */
   let streamController;
   const stream = new ReadableStream({
     start(controller) {
@@ -1297,7 +1428,7 @@ test('HTTP bridge delivers stream bytes before the native response finishes', {
   });
   const bridge = await startBridge(
     {
-      dispatchFetch() {
+      async dispatchFetch() {
         return new Response(stream, {
           headers: { 'content-type': 'text/x-component' },
         });
@@ -1321,18 +1452,21 @@ test('HTTP bridge delivers stream bytes before the native response finishes', {
   }
   assert.deepEqual(Buffer.concat(received), first);
   assert.equal(response.complete, false);
-  assert.equal(bridge.evidence[0].tree, 'true');
+  const [record] = bridge.evidence;
+  assert(record !== undefined && !('bridgeError' in record));
+  assert.equal(record.tree, 'true');
 
+  assert(streamController !== undefined);
   streamController.enqueue(last);
   streamController.close();
   while (true) {
     const chunk = await iterator.next();
-    if (chunk.done) break;
+    if (chunk.done === true) break;
     received.push(chunk.value);
   }
   assert.deepEqual(Buffer.concat(received), Buffer.concat([first, last]));
   assert.equal(response.complete, true);
-  assert(!bridge.evidence.some(record => record.bridgeError));
+  assert(!bridge.evidence.some(record => 'bridgeError' in record));
 });
 
 test('HTTP disconnect aborts the dispatched request and cancels its response stream', {
@@ -1340,6 +1474,7 @@ test('HTTP disconnect aborts the dispatched request and cancels its response str
 }, async t => {
   const aborted = Promise.withResolvers();
   const canceled = Promise.withResolvers();
+  /** @type {AbortSignal|undefined} */
   let dispatchSignal;
   const stream = new ReadableStream({
     start(controller) {
@@ -1351,11 +1486,15 @@ test('HTTP disconnect aborts the dispatched request and cancels its response str
   });
   const bridge = await startBridge(
     {
-      dispatchFetch(_url, options) {
+      async dispatchFetch(_url, options) {
         dispatchSignal = options.signal;
-        dispatchSignal.addEventListener('abort', () => aborted.resolve(), {
-          once: true,
-        });
+        dispatchSignal.addEventListener(
+          'abort',
+          () => aborted.resolve(undefined),
+          {
+            once: true,
+          },
+        );
         return new Response(stream);
       },
     },
@@ -1367,12 +1506,13 @@ test('HTTP disconnect aborts the dispatched request and cancels its response str
   response.once('error', () => {});
   const first = await response[Symbol.asyncIterator]().next();
   assert.equal(first.done, false);
+  assert(dispatchSignal !== undefined);
   assert.equal(dispatchSignal.aborted, false);
   request.destroy();
   await aborted.promise;
   await canceled.promise;
   assert.equal(dispatchSignal.aborted, true);
-  assert(!bridge.evidence.some(record => record.bridgeError));
+  assert(!bridge.evidence.some(record => 'bridgeError' in record));
 });
 
 test('HTTP bridge preserves HEAD and stops accepting requests after closure', {
@@ -1382,7 +1522,7 @@ test('HTTP bridge preserves HEAD and stops accepting requests after closure', {
   let closed = false;
   const bridge = await startBridge(
     {
-      dispatchFetch(_url, options) {
+      async dispatchFetch(_url, options) {
         dispatchCalls += 1;
         assert.equal(options.method, 'HEAD');
         assert.equal(Object.hasOwn(options, 'body'), false);

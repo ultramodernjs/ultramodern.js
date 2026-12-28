@@ -45,11 +45,29 @@ const valueOptions = new Set([
 ]);
 const booleanOptions = new Set(['--verify-receipt']);
 
+/**
+ * @typedef {Parameters<typeof import('../ultramodern-production-readiness/published-create-proof/acceptance-profile.mjs').runAcceptanceProfile>[0]} ProfileInput
+ * @typedef {NodeJS.ProcessEnv & {GITHUB_REPOSITORY?: string, GITHUB_RUN_ID?: string,
+ * GITHUB_RUN_ATTEMPT?: string, SUPPORT_ARTIFACT_GITHUB_TOKEN?: string}} AcceptanceEnv
+ * @typedef {ReturnType<typeof readReleaseManifest>} Release
+ * @typedef {ReturnType<typeof parseArgs>} Options
+ * @typedef {{release: Release, options: Options, runIdentity: string}} Acceptance
+ * @typedef {{supportGithubToken: string | undefined}} Credentials
+ */
+
+/** @param {string | undefined} value */
+function optionalPath(value) {
+  return value === undefined ? undefined : path.resolve(value);
+}
+
+/** @param {readonly string[]} argv */
 function parseArgs(argv) {
+  /** @type {Map<string, string>} */
   const values = new Map();
+  /** @type {Set<string>} */
   const flags = new Set();
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index];
+  const args = argv.values();
+  for (const argument of args) {
     if (argument.includes('=')) {
       throw new Error(`Unknown argument: ${argument}`);
     }
@@ -66,17 +84,16 @@ function parseArgs(argv) {
     if (values.has(argument)) {
       throw new Error(`Duplicate argument: ${argument}`);
     }
-    const value = argv[index + 1];
-    if (!value || value.startsWith('--')) {
+    const value = args.next().value;
+    if (value === undefined || value.length === 0 || value.startsWith('--')) {
       throw new Error(`${argument} requires a value`);
     }
     values.set(argument, value);
-    index += 1;
   }
 
   const explicitMode = values.get('--mode');
   const verifyFlag = flags.has('--verify-receipt');
-  if (verifyFlag && explicitMode && explicitMode !== 'verify') {
+  if (verifyFlag && explicitMode !== undefined && explicitMode !== 'verify') {
     throw new Error(
       '--verify-receipt cannot be combined with a non-verify --mode',
     );
@@ -94,7 +111,7 @@ function parseArgs(argv) {
   }
 
   const manifestValue = values.get('--manifest');
-  if (!manifestValue) {
+  if (manifestValue === undefined) {
     throw new Error('--manifest is required');
   }
   const manifestPath = path.resolve(manifestValue);
@@ -106,7 +123,7 @@ function parseArgs(argv) {
   }
 
   const receipt = values.get('--receipt');
-  if (!receipt) {
+  if (receipt === undefined) {
     throw new Error('--receipt is required');
   }
   const sourceReceipt = values.get('--source-receipt');
@@ -115,8 +132,9 @@ function parseArgs(argv) {
       '--source-receipt authenticates the complete passed source acceptance; it is required with --mode published and valid only there',
     );
   }
-  const scaleProfile = values.get('--scale-profile') ?? 'erp-10';
-  if (scaleProfile !== 'erp-10') {
+  /** @type {'erp-10'} */
+  const scaleProfile = 'erp-10';
+  if ((values.get('--scale-profile') ?? scaleProfile) !== scaleProfile) {
     throw new Error('--scale-profile must be erp-10 for release acceptance');
   }
   const storeValue = values.get('--store-dir');
@@ -181,40 +199,31 @@ function parseArgs(argv) {
   }
   return {
     continueFrom,
-    cloudflareRunLogPath: values.has('--cloudflare-run-log')
-      ? path.resolve(values.get('--cloudflare-run-log'))
-      : undefined,
+    cloudflareRunLogPath: optionalPath(values.get('--cloudflare-run-log')),
     expectedSourceRevision: values.get('--expected-source-revision'),
     expectedMode,
     expectedVersion: values.get('--expected-version'),
     manifestPath,
     mode,
-    nodeReportPath: values.has('--node-report')
-      ? path.resolve(values.get('--node-report'))
-      : undefined,
-    priorRunLogPath: values.has('--prior-run-log')
-      ? path.resolve(values.get('--prior-run-log'))
-      : undefined,
+    nodeReportPath: optionalPath(values.get('--node-report')),
+    priorRunLogPath: optionalPath(values.get('--prior-run-log')),
     projectName: defaultProjectName,
     receiptPath: path.resolve(receipt),
     registryUrl: values.get('--registry-url') ?? 'https://registry.npmjs.org/',
     releaseDir,
     runIdentity: values.get('--run-identity'),
     scaleProfile,
-    shellFinalizationPath: values.has('--shell-finalization')
-      ? path.resolve(values.get('--shell-finalization'))
-      : undefined,
-    sourceReceiptPath:
-      sourceReceipt === undefined ? undefined : path.resolve(sourceReceipt),
-    storeDir: storeValue === undefined ? undefined : path.resolve(storeValue),
-    workDir:
-      workDirValue === undefined ? undefined : path.resolve(workDirValue),
+    shellFinalizationPath: optionalPath(values.get('--shell-finalization')),
+    sourceReceiptPath: optionalPath(sourceReceipt),
+    storeDir: optionalPath(storeValue),
+    workDir: optionalPath(workDirValue),
   };
 }
 
+/** @param {Release} release @param {Options} options */
 function assertExpectedRelease(release, options) {
   if (
-    options.expectedSourceRevision &&
+    options.expectedSourceRevision !== undefined &&
     release.source.commit !== options.expectedSourceRevision.toLowerCase()
   ) {
     throw new Error(
@@ -222,7 +231,7 @@ function assertExpectedRelease(release, options) {
     );
   }
   if (
-    options.expectedVersion &&
+    options.expectedVersion !== undefined &&
     release.release.version !== options.expectedVersion
   ) {
     throw new Error(
@@ -231,8 +240,9 @@ function assertExpectedRelease(release, options) {
   }
 }
 
+/** @param {Release} release @param {string | undefined} explicit @param {AcceptanceEnv} env */
 function resolveRunIdentity(release, explicit, env = process.env) {
-  if (explicit) {
+  if (explicit !== undefined) {
     if (explicit.trim() !== explicit || explicit.length < 3) {
       throw new Error('--run-identity must be a non-empty stable identity');
     }
@@ -241,7 +251,14 @@ function resolveRunIdentity(release, explicit, env = process.env) {
   const repository = env.GITHUB_REPOSITORY;
   const runId = env.GITHUB_RUN_ID;
   const runAttempt = env.GITHUB_RUN_ATTEMPT;
-  if (!repository || !runId || !runAttempt) {
+  if (
+    repository === undefined ||
+    repository === '' ||
+    runId === undefined ||
+    runId === '' ||
+    runAttempt === undefined ||
+    runAttempt === ''
+  ) {
     throw new Error(
       '--run-identity is required outside a GitHub Actions run with GITHUB_REPOSITORY, GITHUB_RUN_ID, and GITHUB_RUN_ATTEMPT',
     );
@@ -257,6 +274,7 @@ function resolveRunIdentity(release, explicit, env = process.env) {
   return `github:${release.source.repository}:run:${runId}:attempt:${runAttempt}`;
 }
 
+/** @param {Options} options */
 function profileOptions(options) {
   const selectedProfile = scaleProfiles[options.scaleProfile];
   return assertReleaseAcceptanceProfile({
@@ -270,6 +288,7 @@ function profileOptions(options) {
   });
 }
 
+/** @param {Acceptance & {expectedMode?: string}} input */
 function verifyReceipt({
   release,
   options,
@@ -292,16 +311,18 @@ function verifyReceipt({
     });
     return verified;
   }
-  const verified = assertAcceptanceReceipt(receipt, {
+  const expectations = {
     release,
     profileId: options.scaleProfile,
     runIdentity,
     expectedMode,
-  });
+  };
+  const verified = assertAcceptanceReceipt(receipt, expectations);
   verifyAcceptanceReceiptOperationalEvidence(receipt, options.receiptPath);
   return verified;
 }
 
+/** @param {Acceptance} input */
 function verifyProducedReceipt({ release, options, runIdentity }) {
   return verifyReceipt({
     release,
@@ -311,6 +332,7 @@ function verifyProducedReceipt({ release, options, runIdentity }) {
   });
 }
 
+/** @param {ProfileInput & Credentials} input */
 async function executeAcceptanceProfile({ supportGithubToken, ...options }) {
   const { supportAdmissionRun } = await import(
     './lib/support-release-admission.mjs'
@@ -324,13 +346,18 @@ async function executeAcceptanceProfile({ supportGithubToken, ...options }) {
   });
 }
 
+/** @param {Acceptance & Credentials} input */
 async function runPrepublish({
   release,
   options,
   runIdentity,
   supportGithubToken,
 }) {
-  if (options.continueFrom) {
+  if (options.continueFrom !== undefined) {
+    if (options.workDir === undefined || options.priorRunLogPath === undefined)
+      throw new Error(
+        '--continue-from requires --work-dir and --prior-run-log',
+      );
     const { verifyInstalledSupportWorkspace } = await import(
       './lib/support-release-admission.mjs'
     );
@@ -348,12 +375,18 @@ async function runPrepublish({
       outPath: options.receiptPath,
       runIdentity,
       workDir: options.workDir,
-      storeDir: options.storeDir,
+      ...(options.storeDir === undefined ? {} : { storeDir: options.storeDir }),
       priorRunLogPath: options.priorRunLogPath,
-      nodeReportPath: options.nodeReportPath,
+      ...(options.nodeReportPath === undefined
+        ? {}
+        : { nodeReportPath: options.nodeReportPath }),
       cursor: options.continueFrom,
-      cloudflareRunLogPath: options.cloudflareRunLogPath,
-      shellFinalizationPath: options.shellFinalizationPath,
+      ...(options.cloudflareRunLogPath === undefined
+        ? {}
+        : { cloudflareRunLogPath: options.cloudflareRunLogPath }),
+      ...(options.shellFinalizationPath === undefined
+        ? {}
+        : { shellFinalizationPath: options.shellFinalizationPath }),
     });
   }
   if (options.workDir !== undefined) {
@@ -392,7 +425,7 @@ async function runPrepublish({
       release,
       releaseDir: options.releaseDir,
       rootDir: registryRoot,
-      storeDir: options.storeDir,
+      ...(options.storeDir === undefined ? {} : { storeDir: options.storeDir }),
     });
     return await executeAcceptanceProfile({
       supportGithubToken,
@@ -404,9 +437,9 @@ async function runPrepublish({
       options: profileOptions(options),
       outPath: options.receiptPath,
       runIdentity,
-      storeDir: options.storeDir,
+      ...(options.storeDir === undefined ? {} : { storeDir: options.storeDir }),
       // A supplied directory remains owned by the caller on success or failure.
-      workDir: options.workDir,
+      ...(options.workDir === undefined ? {} : { workDir: options.workDir }),
     });
   } finally {
     await registry?.stop();
@@ -414,12 +447,15 @@ async function runPrepublish({
   }
 }
 
+/** @param {Acceptance & Credentials} input */
 async function runPublished({
   release,
   options,
   runIdentity,
   supportGithubToken,
 }) {
+  if (options.sourceReceiptPath === undefined)
+    throw new Error('--source-receipt is required');
   const registryUrl = new URL(options.registryUrl).toString();
   const sourceReceipt = verifyReceipt({
     release,
@@ -445,21 +481,24 @@ async function runPublished({
     options: profileOptions(options),
     outPath: options.receiptPath,
     runIdentity,
-    storeDir: options.storeDir,
+    ...(options.storeDir === undefined ? {} : { storeDir: options.storeDir }),
   });
 }
 
+/** @param {readonly string[]} argv @param {AcceptanceEnv} env */
 async function main(argv = process.argv.slice(2), env = process.env) {
   // Only the trusted, read-only support verifier may receive this credential.
   // Remove it before registry, install, generator, build or browser children
   // can inherit process.env; retain it only in the coordinator's local state.
   const supportGithubToken = env.SUPPORT_ARTIFACT_GITHUB_TOKEN;
   delete env.SUPPORT_ARTIFACT_GITHUB_TOKEN;
-  delete process.env.SUPPORT_ARTIFACT_GITHUB_TOKEN;
+  /** @type {AcceptanceEnv} */
+  const processEnvironment = process.env;
+  delete processEnvironment.SUPPORT_ARTIFACT_GITHUB_TOKEN;
   const options = parseArgs(argv);
   const release = readReleaseManifest({ manifestPath: options.manifestPath });
   assertExpectedRelease(release, options);
-  if (options.mode === 'verify' && !options.runIdentity) {
+  if (options.mode === 'verify' && options.runIdentity === undefined) {
     throw new Error(
       '--run-identity is required for receipt verification and must identify the accepted producer run',
     );
@@ -479,7 +518,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   }
   verifyProducedReceipt({ release, options, runIdentity });
   process.stdout.write(
-    options.continueFrom
+    options.continueFrom !== undefined
       ? `ERP-10 ${options.continueFrom} continuation passed for ${release.release.version}.\n`
       : `ERP-10 exact-artifact acceptance passed for ${release.release.version}.\n`,
   );
@@ -487,7 +526,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
 ) {
   try {

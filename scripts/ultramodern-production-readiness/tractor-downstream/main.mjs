@@ -56,6 +56,18 @@ import {
   tractorAcceptanceModes,
 } from './contract.mjs';
 
+/**
+ * @typedef {NodeJS.ProcessEnv} Env
+ * @typedef {{env: Env, pnpmExecutable: string}} PackageManager
+ * @typedef {(command: string, args: readonly string[], options: {cwd: string, env: Env}) => void} RunChild
+ * @typedef {ReturnType<typeof resolveCreatePackage>} CreatePackage
+ * @typedef {{app: {id: string, kind: string, api?: unknown, moduleFederation?: {verticalRefs?: readonly string[]}}, routes: {distributedSsr: string, ssr: string}, baseUrl: string}} SmokeTarget
+ * @typedef {import('./contract.mjs').TractorCheck} Check
+ * @typedef {{schema: string, schemaVersion: number, mode: string, status: string, sourceCandidateTrustPolicyExclude: unknown, startedAt: string, finishedAt?: string, error?: string, release: {cohortDigest: string, manifestSha256: string, sourceRevision: string, version: string}, tractor: {baselineRevision?: string, applicationSourceRevision?: string}, checks: Check[]}} AcceptanceReport
+ * @typedef {import('../../ultramodern-publish/lib/source-create-proof/runtime-proof/registry.mjs').SeedRelease} SeedRelease
+ * @typedef {{env: Env, registryUrl: string, stop: () => void | Promise<void>}} Registry
+ * @typedef {{release: SeedRelease, releaseDir: string, rootDir: string, storeDir: string | undefined}} SeedOptions
+ */
 const defaultOut =
   '.modern/production-readiness/tractor-downstream-acceptance.json';
 // The ephemeral registry the source-candidate rehearsal seeds binds to loopback
@@ -71,23 +83,32 @@ const globalRegistryEnvKeys = Object.freeze([
 ]);
 const nodeBackendProofPath =
   '.codex/reports/node-backend-federation-proof/proof.json';
+/** @typedef {readonly ['pnpm', readonly string[]]} PnpmCommand */
+/** @param {readonly string[]} args */
+function pnpmCommand(args) {
+  /** @type {PnpmCommand} */
+  const command = ['pnpm', args];
+  return Object.freeze(command);
+}
+const installCommand = pnpmCommand(['install', '--frozen-lockfile']);
 const requiredCommands = Object.freeze([
-  Object.freeze(['pnpm', ['install', '--frozen-lockfile']]),
+  installCommand,
   // Installation refreshes pinned skills.
   // Run the consumer's standard formatter before its mandatory quality checks.
-  Object.freeze(['pnpm', ['format']]),
-  Object.freeze(['pnpm', ['check']]),
-  Object.freeze(['pnpm', ['build']]),
-  Object.freeze(['pnpm', ['node:proof']]),
-  Object.freeze(['pnpm', ['cloudflare:build']]),
+  pnpmCommand(['format']),
+  pnpmCommand(['check']),
+  pnpmCommand(['build']),
+  pnpmCommand(['node:proof']),
+  pnpmCommand(['cloudflare:build']),
 ]);
+/** @type {readonly {command: PnpmCommand, report: boolean}[]} */
 const executionCommands = Object.freeze([
-  Object.freeze({ command: requiredCommands[0], report: true }),
+  Object.freeze({ command: installCommand, report: true }),
   // Runs after the frozen install so `pnpm exec` resolves the playwright the
   // downstream lockfile already pinned. Operational, never reported: it
   // provisions the runtime and contributes no acceptance check id.
   Object.freeze({
-    command: Object.freeze(['pnpm', acceptancePlaywrightInstallArgs]),
+    command: pnpmCommand(acceptancePlaywrightInstallArgs),
     report: false,
   }),
   ...requiredCommands
@@ -95,6 +116,9 @@ const executionCommands = Object.freeze([
     .map(command => Object.freeze({ command, report: true })),
 ]);
 
+/**
+ * @param {{mode?: string, release?: NonNullable<Parameters<typeof createAcceptanceWorkspaceEnv>[1]>['release'], expectedPnpmVersion: string, environment?: Env, packageManagerRoot: string, registryEnv: Env, storeDir?: string | undefined, resolveExactPnpmExecutableImpl?: typeof resolveExactPnpmExecutable, runImpl?: typeof run}} options
+ */
 function createTractorPackageManagerContext({
   mode,
   release,
@@ -115,7 +139,7 @@ function createTractorPackageManagerContext({
     browsers: 'isolated',
     environment: {
       ...environment,
-      PATH: [path.dirname(process.execPath), environment.PATH]
+      PATH: [path.dirname(process.execPath), environment['PATH']]
         .filter(Boolean)
         .join(path.delimiter),
     },
@@ -127,21 +151,22 @@ function createTractorPackageManagerContext({
     workDir: packageManagerRoot,
   });
   const env = createAcceptanceWorkspaceEnv(runtime.env, {
-    mode,
-    release,
+    ...(mode === undefined ? {} : { mode }),
+    ...(release === undefined ? {} : { release }),
     registryEnv,
   });
   // Tractor's committed pnpm-workspace.yaml owns pmOnFail. Its packageManager is
   // pinned to this exact pnpm, so that policy cannot trip; overriding it would
   // leave packageManagerDependencies out of the adopted lockfile, which
   // Tractor's own frozen CI install then rejects.
-  env.pnpm_config_pm_on_fail = undefined;
+  env['pnpm_config_pm_on_fail'] = undefined;
   // An executable pnpm directory can itself contain a different node binary.
   // Keep the accepted interpreter first, including in that case.
-  env.PATH = [
+  if (env['PATH'] === undefined) throw new Error('Acceptance PATH is required');
+  env['PATH'] = [
     ...new Set([
       path.dirname(process.execPath),
-      ...env.PATH.split(path.delimiter),
+      ...env['PATH'].split(path.delimiter),
     ]),
   ].join(path.delimiter);
   return { env, pnpmExecutable: runtime.pnpmExecutable };
@@ -149,6 +174,9 @@ function createTractorPackageManagerContext({
 
 // Obtain the current policy from the exact producer, using its ordinary
 // fresh-workspace command rather than duplicating framework defaults here.
+/**
+ * @param {{createPackage: CreatePackage, packageManager: PackageManager, packageManagerRoot: string, runImpl?: RunChild}} options
+ */
 function readTractorProducerOverrides({
   createPackage,
   packageManager,
@@ -174,7 +202,7 @@ function readTractorProducerOverrides({
     );
     const overrides = policy?.overrides;
     if (
-      !overrides ||
+      overrides == null ||
       typeof overrides !== 'object' ||
       Array.isArray(overrides) ||
       Object.values(overrides).some(value => typeof value !== 'string')
@@ -243,6 +271,10 @@ function readTractorProducerOverrides({
 // nothing else, and a published acceptance may never be satisfied by one. Both
 // directions are checked here, so neither the workflow nor a hand-run CLI can
 // pair a mode with the wrong registry.
+/**
+ * @param {string} mode
+ * @param {unknown} registryUrl
+ */
 function assertAcceptanceRegistry(mode, registryUrl) {
   if (typeof registryUrl !== 'string' || registryUrl.length === 0) {
     throw new Error(
@@ -272,9 +304,12 @@ function assertAcceptanceRegistry(mode, registryUrl) {
 // globally would drag every unrelated dependency through a throwaway Verdaccio
 // proxy, so a source-mode context is refused unless it carries that user
 // config and states no global registry at all.
+/**
+ * @param {Env | undefined} registryEnv
+ */
 function assertSourceCandidateRegistryEnv(registryEnv) {
   if (
-    !registryEnv ||
+    registryEnv == null ||
     typeof registryEnv !== 'object' ||
     Array.isArray(registryEnv)
   ) {
@@ -300,6 +335,11 @@ function assertSourceCandidateRegistryEnv(registryEnv) {
   return { ...registryEnv };
 }
 
+/**
+ * @param {string} mode
+ * @param {string} registryUrl
+ * @param {Env | undefined} registryEnv
+ */
 function resolveAcceptanceRegistryEnv(mode, registryUrl, registryEnv) {
   if (mode === promotableTractorAcceptanceMode) {
     return {
@@ -315,6 +355,9 @@ function resolveAcceptanceRegistryEnv(mode, registryUrl, registryEnv) {
 // accepted manifest records. Stating that here fails a mis-provisioned
 // rehearsal on the manifest alone, before a registry is started, rather than
 // midway through the seed loop.
+/**
+ * @param {SeedRelease} release
+ */
 function assertSourceCandidateSeedRuntime(release, version = process.version) {
   const accepted = release?.tools?.node;
   if (typeof accepted !== 'string' || accepted.length === 0) {
@@ -330,6 +373,9 @@ function assertSourceCandidateSeedRuntime(release, version = process.version) {
   return accepted;
 }
 
+/**
+ * @param {string[]} argv
+ */
 function parseArgs(argv) {
   const values = new Map();
   const allowed = new Set([
@@ -342,14 +388,18 @@ function parseArgs(argv) {
   ]);
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
-    if (!allowed.has(argument) || argument.includes('=')) {
+    if (
+      argument === undefined ||
+      !allowed.has(argument) ||
+      argument.includes('=')
+    ) {
       throw new Error(`Unknown argument: ${argument}`);
     }
     if (values.has(argument)) {
       throw new Error(`Duplicate argument: ${argument}`);
     }
     const value = argv[index + 1];
-    if (!value || value.startsWith('--')) {
+    if (value === undefined || value.length === 0 || value.startsWith('--')) {
       throw new Error(`${argument} requires a value`);
     }
     values.set(argument, value);
@@ -376,6 +426,7 @@ function parseArgs(argv) {
     );
   }
   const manifestPath = path.resolve(values.get('--manifest'));
+  /** @type {string | undefined} */
   const storeDir = values.get('--store-dir');
   if (
     storeDir !== undefined &&
@@ -402,6 +453,10 @@ function parseArgs(argv) {
   };
 }
 
+/**
+ * @param {string} workspace
+ * @param {typeof run} runImpl
+ */
 function assertCleanCheckout(workspace, runImpl) {
   const status = runImpl(
     'git',
@@ -411,7 +466,7 @@ function assertCleanCheckout(workspace, runImpl) {
       stdio: 'pipe',
     },
   );
-  if (status) {
+  if (status.length > 0) {
     throw new Error(
       `Tractor downstream acceptance requires a clean disposable checkout, found: ${status}`,
     );
@@ -426,6 +481,10 @@ function assertCleanCheckout(workspace, runImpl) {
   return revision;
 }
 
+/**
+ * @param {ReturnType<typeof startServer>[]} runtimes
+ * @param {string} message
+ */
 async function stopRuntimes(runtimes, message) {
   const results = await Promise.allSettled(
     runtimes.reverse().map(runtime => runtime.stop()),
@@ -438,6 +497,11 @@ async function stopRuntimes(runtimes, message) {
   }
 }
 
+/**
+ * @param {unknown} assertions
+ * @param {string[]} requiredTypes
+ * @param {string} label
+ */
 function requirePassingAssertionTypes(assertions, requiredTypes, label) {
   if (!Array.isArray(assertions)) {
     throw new Error(`${label} did not return an assertion array`);
@@ -457,6 +521,9 @@ function requirePassingAssertionTypes(assertions, requiredTypes, label) {
   return assertions.map(assertion => assertion.type);
 }
 
+/**
+ * @param {{artifactDir: string, browser: unknown, fetchImpl?: typeof fetch, targets: SmokeTarget[], validateHttpTargetImpl?: typeof validateHttpTarget, validateNoJavaScriptSsrTargetImpl?: typeof validateNoJavaScriptSsrTarget}} options
+ */
 async function proveNodeServerRenderedSsr({
   artifactDir,
   browser,
@@ -466,7 +533,7 @@ async function proveNodeServerRenderedSsr({
   validateNoJavaScriptSsrTargetImpl = validateNoJavaScriptSsrTarget,
 }) {
   const shells = targets.filter(target => target.app.kind === 'shell');
-  if (shells.length !== 1) {
+  if (shells.length !== 1 || shells[0] === undefined) {
     throw new Error(
       'Tractor Node SSR acceptance requires exactly one shell target',
     );
@@ -493,7 +560,7 @@ async function proveNodeServerRenderedSsr({
       'ui-marker-html',
       'css-root-marker',
     ];
-    if (target.app.api) {
+    if (Boolean(target.app.api) === true) {
       requiredHttpTypes.push('effect-readiness');
     }
     const httpAssertionTypes = requirePassingAssertionTypes(
@@ -545,6 +612,9 @@ async function proveNodeServerRenderedSsr({
   };
 }
 
+/**
+ * @param {string} workspace
+ */
 function loadWorkspacePlaywright(workspace) {
   const workspaceRequire = createRequire(path.join(workspace, 'package.json'));
   return workspaceRequire('@playwright/test');
@@ -553,17 +623,23 @@ function loadWorkspacePlaywright(workspace) {
 // The subprocess env and this in-process launch must agree on where the
 // browsers were installed, so both read the same runtime-context value; the
 // shared owner restores the parent process afterwards.
+/**
+ * @param {{browserProvider?: unknown, processEnv: Env, workspace: string}} options
+ */
 function launchWorkspaceBrowser(
   { browserProvider, processEnv, workspace },
   { launchBrowserImpl = launchBrowser } = {},
 ) {
   return withAcceptancePlaywrightBrowsersPath(
-    processEnv.PLAYWRIGHT_BROWSERS_PATH,
+    processEnv['PLAYWRIGHT_BROWSERS_PATH'],
     () =>
       launchBrowserImpl(browserProvider ?? loadWorkspacePlaywright(workspace)),
   );
 }
 
+/**
+ * @param {{contract: unknown, projectDir: string}} options
+ */
 function createReleaseBoundNodeSmokeTargets(
   { contract, projectDir },
   {
@@ -579,6 +655,10 @@ function createReleaseBoundNodeSmokeTargets(
   return createSmokeTargetsImpl(releaseBoundContract, { mode: 'local' });
 }
 
+/**
+ * @param {{artifactDir: string, processEnv?: Env, projectDir: string, timeoutMs?: number}} options
+ * @param {{browserProvider?: unknown, launchBrowserImpl?: typeof launchBrowser, proveNodeServerRenderedSsrImpl?: typeof proveNodeServerRenderedSsr}} dependencies
+ */
 async function startNodeProof(
   { artifactDir, processEnv = process.env, projectDir, timeoutMs = 90_000 },
   {
@@ -592,13 +672,15 @@ async function startNodeProof(
     contract,
     projectDir,
   });
+  /** @type {{remoteLayers: SmokeTarget[][], shells: SmokeTarget[], validation: SmokeTarget[]}} */
   const startup = orderTargetsForLocalStartup(targets);
-  if (startup.shells.length !== 1) {
+  if (startup.shells.length !== 1 || startup.shells[0] === undefined) {
     throw new Error(
       'Tractor Node browser acceptance requires exactly one shell target',
     );
   }
   await assertLocalPortsAvailable(startup.validation);
+  /** @type {ReturnType<typeof startServer>[]} */
   const runtimes = [];
   try {
     for (const layer of startup.remoteLayers) {
@@ -674,6 +756,9 @@ async function startNodeProof(
   }
 }
 
+/**
+ * @param {{artifactDir: string, baseUrl: string, env: Env, platform: string, runImpl: RunChild, workspace: string}} options
+ */
 function runVisibleWorkflow({
   artifactDir,
   baseUrl,
@@ -711,19 +796,26 @@ function runVisibleWorkflow({
     assertionCount: workflow.assertions.length,
     nativeSearch: assertNativeTanStackSearch(workflow),
     platform,
-    routes: workflow.assertions.map(assertion => assertion.route),
+    routes: workflow.assertions.map(
+      /** @param {{route: string}} assertion */ assertion => assertion.route,
+    ),
     ui: assertVisibleTractorUi(workflow),
   };
 }
 
+/**
+ * @param {string} workspace
+ */
 function expectedNodeBackendAppIds(workspace) {
   const topologyPath = path.join(workspace, 'topology/reference-topology.json');
   const topology = JSON.parse(fs.readFileSync(topologyPath, 'utf8'));
   if (!Array.isArray(topology.verticals)) {
     throw new Error('Tractor reference topology is missing verticals');
   }
-  const expected = topology.verticals
-    .filter(app => app?.kind === 'vertical' && app.api)
+  /** @type {{kind: string, api?: unknown, id: string}[]} */
+  const verticals = topology.verticals;
+  const expected = verticals
+    .filter(app => app?.kind === 'vertical' && Boolean(app.api))
     .map(app => app.id);
   if (
     expected.length === 0 ||
@@ -737,6 +829,9 @@ function expectedNodeBackendAppIds(workspace) {
   return expected.sort((left, right) => left.localeCompare(right));
 }
 
+/**
+ * @param {string} workspace
+ */
 function readPassingNodeBackendProof(workspace) {
   const evidencePath = path.join(workspace, nodeBackendProofPath);
   const evidence = JSON.parse(fs.readFileSync(evidencePath, 'utf8'));
@@ -750,6 +845,7 @@ function readPassingNodeBackendProof(workspace) {
       'Tractor Node backend-federation proof was skipped or has no executed results',
     );
   }
+  /** @type {string[]} */
   const actualAppIds = [];
   for (const result of evidence.results) {
     if (
@@ -780,6 +876,9 @@ function readPassingNodeBackendProof(workspace) {
   };
 }
 
+/**
+ * @param {{workspace: string, createPackage: CreatePackage, packageManager: PackageManager, runImpl?: RunChild}} input
+ */
 function installTractorRelease({
   workspace,
   createPackage,
@@ -802,6 +901,9 @@ function installTractorRelease({
   }
 }
 
+/**
+ * @param {{workspace: string, env: Env, report: {checks: Check[]}, pnpmExecutable?: string, runImpl?: RunChild}} input
+ */
 function* executeTractorCommands({
   workspace,
   env,
@@ -831,6 +933,9 @@ function* executeTractorCommands({
   }
 }
 
+/**
+ * @param {ReturnType<typeof parseArgs> & {registryEnv?: Env}} options
+ */
 async function runTractorDownstreamAcceptance(
   options,
   {
@@ -870,6 +975,7 @@ async function runTractorDownstreamAcceptance(
     runImpl,
   });
   const env = packageManager.env;
+  /** @type {AcceptanceReport} */
   const report = {
     schema: 'bleedingdev.ultramodern.tractor-downstream-acceptance',
     schemaVersion: 1,
@@ -880,7 +986,7 @@ async function runTractorDownstreamAcceptance(
     mode,
     status: 'running',
     sourceCandidateTrustPolicyExclude: JSON.parse(
-      env.pnpm_config_trust_policy_exclude ?? '[]',
+      env['pnpm_config_trust_policy_exclude'] ?? '[]',
     ),
     startedAt: startedAt.toISOString(),
     release: {
@@ -1026,7 +1132,7 @@ async function runTractorDownstreamAcceptance(
       timeoutMs: 90_000,
     });
     try {
-      if (!workerd.baseUrl) {
+      if (typeof workerd.baseUrl !== 'string' || workerd.baseUrl.length === 0) {
         throw new Error(
           'Tractor generated workerd proof did not expose a shell URL',
         );
@@ -1055,7 +1161,7 @@ async function runTractorDownstreamAcceptance(
           platform,
           report.checks.find(
             check => check.id === `${platform}-visible-tractor-workflow`,
-          )?.detail.nativeSearch,
+          )?.detail['nativeSearch'],
         ]),
       ),
     });
@@ -1068,7 +1174,7 @@ async function runTractorDownstreamAcceptance(
           platform,
           report.checks.find(
             check => check.id === `${platform}-visible-tractor-workflow`,
-          )?.detail.ui,
+          )?.detail['ui'],
         ]),
       ),
     });
@@ -1105,8 +1211,11 @@ async function runTractorDownstreamAcceptance(
 // pnpm through the manifest and export it as an absolute path, so put that
 // exact executable's directory first when it is present; a local run keeps the
 // ambient PATH.
+/**
+ * @param {Env} environment
+ */
 function sourceCandidateRegistryPath(environment, execPath = process.execPath) {
-  const provisioned = environment.ULTRAMODERN_PNPM_EXECUTABLE;
+  const provisioned = environment['ULTRAMODERN_PNPM_EXECUTABLE'];
   if (
     provisioned !== undefined &&
     (typeof provisioned !== 'string' || !path.isAbsolute(provisioned))
@@ -1127,7 +1236,7 @@ function sourceCandidateRegistryPath(environment, execPath = process.execPath) {
     // manifest recorded instead of whatever npm the Tractor checkout's mise
     // toolchain happens to expose first.
     path.dirname(execPath),
-    environment.PATH,
+    environment['PATH'],
   ]
     .filter(Boolean)
     .join(path.delimiter);
@@ -1136,13 +1245,17 @@ function sourceCandidateRegistryPath(environment, execPath = process.execPath) {
 // The seeding window only. The Tractor workspace commands that follow keep the
 // PATH the job gave them, so the rehearsal exercises the same toolchain
 // resolution the published lane does.
+/**
+ * @template T
+ * @param {() => Promise<T>} action
+ */
 async function withSourceCandidateSeedPath(action) {
-  const inheritedPath = process.env.PATH;
-  process.env.PATH = sourceCandidateRegistryPath(process.env);
+  const inheritedPath = process.env['PATH'];
+  process.env['PATH'] = sourceCandidateRegistryPath(process.env);
   try {
     return await action();
   } finally {
-    process.env.PATH = inheritedPath;
+    process.env['PATH'] = inheritedPath;
   }
 }
 
@@ -1150,6 +1263,12 @@ async function withSourceCandidateSeedPath(action) {
 // tarballs in dependency order using the same implementation the exact-artifact
 // acceptance uses, and stops it again. The seeder is imported lazily so the
 // published lane never loads the publishing runtime at all.
+/**
+ * @template T
+ * @param {ReturnType<typeof parseArgs>} options
+ * @param {(registryUrl: string, registryEnv: Env) => T} action
+ * @param {{nodeVersion?: string, readReleaseManifestImpl?: (input: {manifestPath: string}) => SeedRelease, startEphemeralRegistryImpl?: (options: SeedOptions) => Promise<Registry>}} dependencies
+ */
 async function withSourceCandidateRegistry(
   options,
   action,

@@ -44,10 +44,12 @@ test('a gated fetch-export request survives until another request releases it', 
     token,
     candidateBinding,
   });
-  const { source } = sources.find(
-    route => route.dispatchForm === 'fetch-export',
-  );
+  const fixture = sources.find(route => route.dispatchForm === 'fetch-export');
+  assert(fetchRoute);
+  assert(fixture);
+  const { source } = fixture;
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-gate-'));
+  /** @type {import('./runtime.mjs').Provider | undefined} */
   let miniflare;
   try {
     const entry = path.join(scratch, fetchRoute.filename);
@@ -68,7 +70,8 @@ test('a gated fetch-export request survives until another request releases it', 
     }).outputFiles;
     const { Miniflare, convertV4MiniflareOptions, Log, LogLevel } =
       await import(pathToFileURL(toolchain.resolve('miniflare')).href);
-    miniflare = new Miniflare(
+    /** @type {import('./runtime.mjs').Provider} */
+    const provider = new Miniflare(
       convertV4MiniflareOptions({
         log: new Log(LogLevel.NONE),
         workers: [
@@ -82,7 +85,8 @@ test('a gated fetch-export request survives until another request releases it', 
         ],
       }),
     );
-    await miniflare.ready;
+    miniflare = provider;
+    await provider.ready;
 
     const id = 'gate_a';
     // Identity: Miniflare would otherwise gzip and hold the progressive shell.
@@ -91,14 +95,17 @@ test('a gated fetch-export request survives until another request releases it', 
       [controlHeader]: token,
       [candidateHeader]: candidateText,
     };
+    /** @param {string} [action] */
     const url = action => {
       const target = new URL(fetchRoute.urlPath, 'https://gate.invalid');
       target.searchParams.set('lifecycleRequest', id);
-      if (action) target.searchParams.set('lifecycleControl', action);
+      if (action !== undefined && action !== '')
+        target.searchParams.set('lifecycleControl', action);
       return target.href;
     };
+    /** @param {string} action @returns {Promise<{observations:import('./runtime.mjs').Observation[]}>} */
     const control = async action => {
-      const response = await miniflare.dispatchFetch(url(action), {
+      const response = await provider.dispatchFetch(url(action), {
         method: 'POST',
         headers,
       });
@@ -106,7 +113,7 @@ test('a gated fetch-export request survives until another request releases it', 
       assert.equal(response.status, 200, body);
       return JSON.parse(body);
     };
-    const gated = miniflare.dispatchFetch(url(), {
+    const gated = provider.dispatchFetch(url(), {
       method: 'POST',
       headers: { ...headers, 'x-lifecycle-request': id },
       body: 'request',
@@ -121,6 +128,7 @@ test('a gated fetch-export request survives until another request releases it', 
     await delay(250);
     await control('setup');
     const response = await gated;
+    assert(response.body);
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let html = '';
@@ -144,6 +152,7 @@ test('a gated fetch-export request survives until another request releases it', 
     for (let attempt = 0; attempt < 200; attempt += 1) {
       const { observations } = await control('observe');
       observation = observations.find(record => record.id === id);
+      assert(observation);
       if (
         observation.requestCleanups === 1 &&
         observation.waitUntilCompletions === 1
@@ -151,6 +160,7 @@ test('a gated fetch-export request survives until another request releases it', 
         break;
       await delay(25);
     }
+    assert(observation);
     assert.equal(observation.producerResolutions, 1);
     assert.equal(observation.requestCleanups, 1);
     assert.equal(observation.waitUntilCompletions, 1);

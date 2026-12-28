@@ -6,6 +6,8 @@ import {
   fileEvidence,
 } from '../react-rsc-worker-proof/contract.mjs';
 
+/** @typedef {'host'|'healthy'|'fragile'} Role */
+/** @type {Role[]} */
 const roles = ['host', 'healthy', 'fragile'];
 const shared = `const shared = Object.fromEntries(
   ['react', 'react-dom', 'react-dom/client', '@modern-js/runtime', '@modern-js/runtime/head'].map(name => [
@@ -25,6 +27,7 @@ const shared = `const shared = Object.fromEntries(
 );
 `;
 
+/** @param {number} port @param {string} origin */
 function modernConfig(port, origin) {
   // Generated apps compose over presetUltramodern, which shares the framework
   // contexts (for example the head resolver) across federated remotes.
@@ -45,8 +48,9 @@ export default defineConfig(
 `;
 }
 
+/** @param {Role} role @param {string} controlOrigin */
 function federationConfig(role, controlOrigin) {
-  const name = `lifecycle${role[0].toUpperCase()}${role.slice(1)}`;
+  const name = `lifecycle${role.charAt(0).toUpperCase()}${role.slice(1)}`;
   const composition =
     role === 'host'
       ? `remotes: {
@@ -80,6 +84,7 @@ export default createModuleFederationConfig({
 `;
 }
 
+/** @param {string} controlOrigin */
 function terminalPlugin(controlOrigin) {
   return `import { defineRuntimeConfig, type RuntimePlugin } from '@modern-js/runtime';
 
@@ -186,6 +191,7 @@ export default function FragilePage() {
 }
 `;
 
+/** @param {Role} role @param {string} controlOrigin */
 function remoteProof(role, controlOrigin) {
   return `import { Suspense, useEffect, useRef, useState } from 'react';
 import { Helmet } from '@modern-js/runtime/head';
@@ -276,6 +282,9 @@ export default function Proof({ token, gate }: Props) {
 }
 
 /** Materialize three ordinary native apps from authenticated consumer inputs. */
+/**
+ * @param {{consumer:string, inputs:ReturnType<typeof import('./contract.mjs').consumerInputs>, origins:Record<Role,string>, ports:Record<Role,number>, controlOrigin:string, release:Parameters<typeof import('./contract.mjs').consumerInputs>[0]}} options
+ */
 export function materializeFixture({
   consumer,
   inputs,
@@ -289,6 +298,7 @@ export function materializeFixture({
   assert.equal(inputs.manifest.packageManager, `pnpm@${release.tools.pnpm}`);
   assert(inputs.manifest.dependencies['@module-federation/modern-js-v3']);
   assert(/^packages: \[\]\n/mu.test(inputs.workspaceYaml));
+  /** @param {string} root @param {string} relative @param {string} contents */
   const emit = (root, relative, contents) => {
     const file = confinedPath(root, relative);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -296,6 +306,7 @@ export function materializeFixture({
     fs.writeFileSync(file, contents);
     return fileEvidence(file, consumer);
   };
+  /** @param {unknown} value */
   const json = value => `${JSON.stringify(value, null, 2)}\n`;
   emit(
     consumer,
@@ -314,7 +325,9 @@ export function materializeFixture({
       'packages:\n  - host\n  - healthy\n  - fragile\n',
     ),
   );
+  /** @type {Partial<Record<Role,string>>} */
   const roots = {};
+  /** @type {Partial<Record<Role,ReturnType<typeof fileEvidence>[]>>} */
   const fixture = {};
   for (const role of roles) {
     assert(Number.isInteger(ports[role]) && ports[role] > 0);
