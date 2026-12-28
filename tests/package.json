@@ -22,6 +22,7 @@
   "devDependencies": {
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/plugin-polyfill": "workspace:*",
+    "@modern-js/server-core": "workspace:*",
     "@modern-js/utils": "workspace:*",
     "@rstest/core": "1.0.0",
     "@scripts/rstest-config": "workspace:*",

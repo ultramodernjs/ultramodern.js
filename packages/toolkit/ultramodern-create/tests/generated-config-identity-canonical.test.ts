@@ -15,7 +15,7 @@ test('genuine initial React config remains canonical after native router identit
   const directory = fs.realpathSync.native(
     fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         'um-config-identity-canonical-',
       ),
     ),
@@ -57,7 +57,9 @@ test('genuine initial React config remains canonical after native router identit
 
     const version = app.deliveryUnit?.version;
     const finalMarker = app.deliveryUnit?.buildMarker;
-    assert.equal(typeof version, 'string');
+    assert(typeof version === 'string');
+    const withoutBindings = { ...app };
+    delete withoutBindings.routerBindings;
     assert.equal(typeof finalMarker, 'string');
     assert.equal(finalMarker, app.rendererIdentity.buildId);
     assert.equal(
@@ -66,11 +68,7 @@ test('genuine initial React config remains canonical after native router identit
     );
     assert.notEqual(
       finalMarker,
-      createBuildMarker(
-        result.packageScope,
-        { ...app, routerBindings: undefined },
-        version,
-      ),
+      createBuildMarker(result.packageScope, withoutBindings, version),
     );
     const artifact: unknown = JSON.parse(
       fs.readFileSync(

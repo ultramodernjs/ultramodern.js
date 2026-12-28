@@ -299,10 +299,13 @@ function assertPublishedIdentity(
     'preview',
   ]);
   assert.equal(app.rendererIdentity!.entryName, 'dashboard');
-  assert.deepEqual(app.rendererIdentity, app.rendererIdentities!.dashboard);
+  assert.deepEqual(app.rendererIdentity, app.rendererIdentities!['dashboard']);
+  assert(
+    app.rendererIdentities?.['dashboard'] && app.rendererIdentities['preview'],
+  );
   assert.notEqual(
-    app.rendererIdentities!.dashboard.buildId,
-    app.rendererIdentities!.preview.buildId,
+    app.rendererIdentities!['dashboard'].buildId,
+    app.rendererIdentities!['preview'].buildId,
   );
   assert.deepEqual(entry.rendererIdentity, app.rendererIdentity);
   assert.deepEqual(entry.rendererIdentities, app.rendererIdentities);

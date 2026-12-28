@@ -57,7 +57,7 @@ async function runCodeSmith(
       },
     ],
   });
-  return codesmith.core?._context.data.ultramodernResult;
+  return codesmith.core?._context.data?.['ultramodernResult'];
 }
 
 test('CodeSmith adapter creates a workspace with non-interactive config', async () => {

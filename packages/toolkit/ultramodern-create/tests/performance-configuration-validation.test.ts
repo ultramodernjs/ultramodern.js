@@ -102,8 +102,9 @@ test('performance configuration validation never claims runtime performance', ()
     );
     assert.equal(invalidReport.result, 'configuration-invalid');
     assert.equal(
-      invalidReport.apps[0].signals.find(signal => signal.id === 'bfcache')
-        .status,
+      invalidReport.apps[0].signals.find(
+        (signal: { id: string }) => signal.id === 'bfcache',
+      ).status,
       'configuration-invalid',
     );
   } finally {
@@ -123,9 +124,13 @@ test('API-only performance validation requires readiness and Node compatibility 
     __dirname,
     '../templates/workspace-scripts/ultramodern-performance-readiness.mjs',
   );
+  const routes: { apiReadiness?: string; ssr?: string; rpc?: string } = {
+    apiReadiness: '/inventory-api/inventory/readiness',
+  };
+  const api: { runtime: string; protocol?: 'rpc' } = { runtime: 'effect' };
   const cloudflare = {
     compatibilityFlags: ['nodejs_compat'],
-    routes: { apiReadiness: '/inventory-api/inventory/readiness' },
+    routes,
     qualityGates: { assets: { cacheControlRequiredForCss: true } },
   };
   const topology = {
@@ -145,7 +150,7 @@ test('API-only performance validation requires readiness and Node compatibility 
         surfaceProfile: 'api-only',
         renderer: 'none',
         path: 'verticals/inventory',
-        api: { runtime: 'effect' },
+        api,
         cloudflare,
       },
     ],
@@ -182,16 +187,19 @@ test('API-only performance validation requires readiness and Node compatibility 
       ),
     );
     assert.equal(report.result, 'configuration-valid');
-    const inventory = report.apps.find(app => app.id === 'inventory');
+    const inventory = report.apps.find(
+      (app: { id: string }) => app.id === 'inventory',
+    );
     assert.deepEqual(
       inventory.signals.find(
-        signal => signal.id === 'cloudflare-ssr-cache-hints',
+        (signal: { id: string }) => signal.id === 'cloudflare-ssr-cache-hints',
       ).evidence,
       ['api-readiness-route-present', 'ui-routes-absent', 'nodejs-compat'],
     );
     assert.deepEqual(
-      inventory.signals.find(signal => signal.id === 'save-data-behavior')
-        .evidence,
+      inventory.signals.find(
+        (signal: { id: string }) => signal.id === 'save-data-behavior',
+      ).evidence,
       ['ui-router-absent', 'runtime-save-data-behavior-not-measured'],
     );
     // A UI unit still has to declare its router.
@@ -202,31 +210,30 @@ test('API-only performance validation requires readiness and Node compatibility 
     );
     writeConfig('apps/shell', 'tanstackRouterPlugin();\n');
 
-    delete topology.verticals[0].cloudflare.routes.apiReadiness;
+    delete cloudflare.routes.apiReadiness;
     writeTopology();
     assert.throws(
       run,
       /cloudflare-ssr-cache-hints static configuration invariant failed/u,
     );
-    topology.verticals[0].cloudflare.routes.apiReadiness =
-      '/inventory-api/inventory/readiness';
-    topology.verticals[0].cloudflare.routes.ssr = '/en';
+    cloudflare.routes.apiReadiness = '/inventory-api/inventory/readiness';
+    cloudflare.routes.ssr = '/en';
     writeTopology();
     assert.throws(
       run,
       /cloudflare-ssr-cache-hints static configuration invariant failed/u,
     );
-    delete topology.verticals[0].cloudflare.routes.ssr;
-    topology.verticals[0].cloudflare.compatibilityFlags = [];
+    delete cloudflare.routes.ssr;
+    cloudflare.compatibilityFlags = [];
     writeTopology();
     assert.throws(
       run,
       /cloudflare-ssr-cache-hints static configuration invariant failed/u,
     );
 
-    topology.verticals[0].cloudflare.compatibilityFlags = ['nodejs_compat'];
-    topology.verticals[0].api.protocol = 'rpc';
-    topology.verticals[0].cloudflare.routes = {
+    cloudflare.compatibilityFlags = ['nodejs_compat'];
+    api.protocol = 'rpc';
+    cloudflare.routes = {
       rpc: '/inventory-api/inventory/rpc',
     };
     writeTopology();
@@ -243,14 +250,15 @@ test('API-only performance validation requires readiness and Node compatibility 
     assert.equal(rpcReport.result, 'configuration-valid');
     assert.deepEqual(
       rpcReport.apps
-        .find(app => app.id === 'inventory')
-        .signals.find(signal => signal.id === 'cloudflare-ssr-cache-hints')
-        .evidence,
+        .find((app: { id: string }) => app.id === 'inventory')
+        .signals.find(
+          (signal: { id: string }) =>
+            signal.id === 'cloudflare-ssr-cache-hints',
+        ).evidence,
       ['rpc-route-present', 'ui-routes-absent', 'nodejs-compat'],
     );
-    delete topology.verticals[0].cloudflare.routes.rpc;
-    topology.verticals[0].cloudflare.routes.apiReadiness =
-      '/inventory-api/inventory/readiness';
+    delete cloudflare.routes.rpc;
+    cloudflare.routes.apiReadiness = '/inventory-api/inventory/readiness';
     writeTopology();
     assert.throws(
       run,

@@ -17,14 +17,18 @@ import {
 describe('effect edge runtime', () => {
   test('dispatches direct Web Request/Response handlers with prefix-stripped context', async () => {
     const response = await dispatchEffectBffRequest(
-      (request, context) =>
-        Response.json({
+      (request, context) => {
+        if (context === undefined || !('operationContext' in context)) {
+          throw new Error('Expected a web request context');
+        }
+        return Response.json({
           requestPath: new URL(request.url).pathname,
-          contextPath: context?.path,
-          routePath: context?.operationContext.routePath,
-          mountedPath: context?.operationContext.attributes?.mountedPath,
-          env: context?.env.RUNTIME,
-        }),
+          contextPath: context.path,
+          routePath: context.operationContext.routePath,
+          mountedPath: context.operationContext.attributes?.['mountedPath'],
+          env: context.env['RUNTIME'],
+        });
+      },
       new Request('http://localhost/api/ping'),
       {
         prefix: '/api',
@@ -53,7 +57,7 @@ describe('effect edge runtime', () => {
           requestPath: new URL(request.url).pathname,
           contextPath: context.path,
           routePath: context.operationContext.routePath,
-          env: context.env.RUNTIME,
+          env: context.env['RUNTIME'],
         });
       },
       new Request('http://localhost/api/context'),
@@ -207,12 +211,13 @@ describe('effect edge runtime', () => {
 
   test('rejects an unbranded RPC factory instead of rebuilding it with a different Effect runtime', async () => {
     const group = RpcGroup.make(Rpc.make('list', { success: Schema.String }));
+    const layer = group.toLayer({ list: () => Effect.succeed('ok') });
     const runtime = defineEffectBff({
       api: HttpApi.make('UnbrandedRpcTransport'),
       layer: Layer.empty,
       rpc: {
         group,
-        layer: group.toLayer(group.of({ list: () => Effect.succeed('ok') })),
+        layer,
         path: '/rpc',
       },
     });
@@ -220,11 +225,13 @@ describe('effect edge runtime', () => {
     await expect(
       createEffectBffEdgeHandler({
         module: {
-          ...runtime,
-          createHandler: () => ({
-            handler: () => Response.json({ result: 'unvalidated' }),
-            dispose: async () => {},
-          }),
+          default: {
+            ...runtime,
+            createHandler: () => ({
+              handler: () => Response.json({ result: 'unvalidated' }),
+              dispose: () => Promise.resolve(),
+            }),
+          },
         },
         onWarning: message => warnings.push(message),
       }),

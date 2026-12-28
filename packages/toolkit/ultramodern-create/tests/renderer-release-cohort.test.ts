@@ -31,9 +31,7 @@ rstest.mock('../src/ultramodern-workspace/fs-io', () => {
 const releaseVersion = '3.9.0-ultramodern.2026100301';
 let tempRoot: string;
 
-function candidateRouterBindings(
-  renderer: ApplicationRenderer,
-): RendererRouterBindings {
+function candidateRouterBindings(renderer: ApplicationRenderer) {
   const generation = getRendererGenerationProfile(renderer);
   const provider = {
     ...resolveCandidateRendererProfile(renderer).router,
@@ -49,7 +47,7 @@ function candidateRouterBindings(
       defaultProvider: provider,
       providers: [provider],
     },
-  };
+  } satisfies RendererRouterBindings;
 }
 
 async function reconcileCapturedRouterBindings(

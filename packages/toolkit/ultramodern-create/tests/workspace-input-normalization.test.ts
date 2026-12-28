@@ -81,15 +81,19 @@ test('canonical reader preserves authored topology and explicit composition with
       'utf8',
     );
     const view = readUltramodernWorkspaceInputs(root);
+    assert(view.primaryShell);
     assert.equal(view.primaryShell.id, 'shell');
     assert.deepEqual(view.primaryShell.verticalRefs, []);
     assert.equal(view.primaryShell.port, 3120);
-    assert.equal(view.raw.topology.shell.consumerChoice, 'keep');
+    assert.equal(view.raw.topology['shell'].consumerChoice, 'keep');
     assert.deepEqual(
-      view.raw.topology.consumerTopology,
+      view.raw.topology['consumerTopology'],
       topology.consumerTopology,
     );
-    assert.deepEqual(view.raw.overlay.consumerOverlay, overlay.consumerOverlay);
+    assert.deepEqual(
+      view.raw.overlay['consumerOverlay'],
+      overlay.consumerOverlay,
+    );
     assert.equal(
       fs.readFileSync(
         path.join(root, 'topology/reference-topology.json'),
@@ -110,7 +114,7 @@ test('custom Module Federation expose path is read from native config', () => {
   const { root } = fixture();
   try {
     const expose = () =>
-      readUltramodernWorkspaceInputs(root).verticals[0].exposes?.[
+      readUltramodernWorkspaceInputs(root).verticals[0]?.exposes?.[
         './PageContacts'
       ];
     assert.equal(expose(), './src/federation/page-contacts.tsx');

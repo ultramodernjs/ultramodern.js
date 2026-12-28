@@ -52,6 +52,7 @@ test('preview inspects prepared bytes without publishing or changing file modes'
         mode: 'preview',
         inspectChanges: changes => {
           assert.equal(changes.length, 1);
+          assert(changes[0]);
           assert.equal(changes[0].before?.content.toString(), 'before');
           assert.equal(changes[0].after?.content.toString(), 'after');
           inspected = true;

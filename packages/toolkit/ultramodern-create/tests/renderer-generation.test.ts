@@ -26,6 +26,7 @@ import { getRendererGenerationProfile } from '../src/ultramodern-workspace/rende
 import type {
   ApplicationRenderer,
   UltramodernWorkspaceOptions,
+  WorkspaceRendererIdentity,
 } from '../src/ultramodern-workspace/types';
 import type { JsonRecord } from '../src/ultramodern-workspace/validation/types';
 import { validateWorkspace } from '../src/ultramodern-workspace/validation/workspace';
@@ -73,7 +74,7 @@ for (const renderer of renderers) {
       const contract = createWorkspaceValidationContract(
         config.workspace.packageScope,
         config.features.tailwind,
-        raw.topology.sharedPackages,
+        raw.topology['sharedPackages'],
         verticals,
         additionalShells,
         primaryShell,
@@ -106,7 +107,7 @@ for (const renderer of renderers) {
       mutate(
         'package.json',
         value => {
-          value.devDependencies['@tanstack/react-router'] =
+          value['devDependencies']['@tanstack/react-router'] =
             'https://example.com/react-router.tgz';
         },
         /exact support request/u,
@@ -114,18 +115,18 @@ for (const renderer of renderers) {
       mutate(
         'package.json',
         value => {
-          value.dependencies = {
+          value['dependencies'] = {
             '@tanstack/react-router':
-              value.devDependencies['@tanstack/react-router'],
+              value['devDependencies']['@tanstack/react-router'],
           };
-          delete value.devDependencies['@tanstack/react-router'];
+          delete value['devDependencies']['@tanstack/react-router'];
         },
         /tooling host @tanstack\/react-router/u,
       );
       mutate(
         'package.json',
         value => {
-          value.ultramodern.supportArtifacts.producer.runAttempt++;
+          value['ultramodern'].supportArtifacts.producer.runAttempt++;
         },
         /support-artifacts-/u,
       );
@@ -134,9 +135,9 @@ for (const renderer of renderers) {
       mutate(
         `${appDirectory}/package.json`,
         value => {
-          value.dependencies[foreign] =
+          value['dependencies'][foreign] =
             renderer === 'solid'
-              ? value.ultramodern.supportArtifacts.packages[foreign].request
+              ? value['ultramodern'].supportArtifacts.packages[foreign].request
               : '2.0.0';
         },
         /foreign renderer package/u,
@@ -144,7 +145,7 @@ for (const renderer of renderers) {
       mutate(
         'packages/shared-contracts/package.json',
         value => {
-          value.dependencies['foreign-ui'] =
+          value['dependencies']['foreign-ui'] =
             renderer === 'solid' ? 'npm:react@19.3.1' : 'npm:solid-js@2.0.0';
         },
         /foreign renderer package/u,
@@ -152,7 +153,7 @@ for (const renderer of renderers) {
       mutate(
         'pnpm-workspace.yaml',
         value => {
-          value.overrides['braces@>=3.0.0 <3.0.4'] = '0.0.0';
+          value['overrides']['braces@>=3.0.0 <3.0.4'] = '0.0.0';
         },
         /Workspace dependency override/u,
       );
@@ -237,6 +238,7 @@ for (const renderer of renderers) {
       if (renderer !== 'react') {
         const [filter, packages, operation, script] =
           localizedNavigationSharedCheckCommand;
+        assert(script);
         assert.equal(filter, '--filter');
         assert.equal(packages, './packages/*');
         assert.equal(operation, 'run');
@@ -351,7 +353,8 @@ for (const renderer of renderers) {
 
       for (const [name, version] of Object.entries(profile.dependencies)) {
         const pin = supportPins.get(name);
-        if (pin) assert.equal(pin.version, version, `${renderer}: ${name}`);
+        if (pin !== undefined)
+          assert.equal(pin.version, version, `${renderer}: ${name}`);
         assert.equal(
           manifest.dependencies[name],
           pin?.request ?? version,
@@ -360,7 +363,8 @@ for (const renderer of renderers) {
       }
       for (const [name, version] of Object.entries(profile.devDependencies)) {
         const pin = supportPins.get(name);
-        if (pin) assert.equal(pin.version, version, `${renderer}: ${name}`);
+        if (pin !== undefined)
+          assert.equal(pin.version, version, `${renderer}: ${name}`);
         assert.equal(
           manifest.devDependencies[name],
           pin?.request ?? version,
@@ -376,7 +380,10 @@ for (const renderer of renderers) {
 declare const ULTRAMODERN_SITE_URL: string;
 `,
         );
-        assert.equal(manifest.dependencies.react, profile.dependencies.react);
+        assert.equal(
+          manifest.dependencies.react,
+          profile.dependencies['react'],
+        );
         assert.equal(
           manifest.dependencies['react-dom'],
           profile.dependencies['react-dom'],
@@ -640,7 +647,6 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
     const remote = await addUltramodernVertical({
       workspaceRoot: targetDir,
       name: 'catalog',
-      renderer: 'octane',
       horizontalRemote: true,
       enableTailwind: false,
       modernVersion: '3.8.3',
@@ -741,8 +747,8 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
         process.env[app.cloudflare.publicUrlEnv] =
           `https://${app.cloudflare.workerName}.example.com`;
         for (const target of ['node', 'cloudflare']) {
-          process.env.MODERNJS_DEPLOY = target;
-          process.env.NODE_ENV =
+          process.env['MODERNJS_DEPLOY'] = target;
+          process.env['NODE_ENV'] =
             target === 'node' ? 'development' : 'production';
           const loaded = await loadUltramodernConfigFile({
             appDirectory: directory,
@@ -770,17 +776,17 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
             assert.equal(services.length, app.kind === 'shell' ? 1 : 0);
             if (app.kind === 'shell')
               assert.equal(
-                services[0].service,
+                services[0]?.service,
                 topology.verticals[0].cloudflare.workerName,
               );
           } else assert.equal(loaded.config.deploy?.worker, undefined);
         }
         delete process.env[app.cloudflare.publicUrlEnv];
-        process.env.ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN =
+        process.env['ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN'] =
           'worker-account';
         for (const target of ['cloudflare', 'node']) {
-          process.env.MODERNJS_DEPLOY = target;
-          process.env.NODE_ENV =
+          process.env['MODERNJS_DEPLOY'] = target;
+          process.env['NODE_ENV'] =
             target === 'node' ? 'development' : 'production';
           const loaded = await loadUltramodernConfigFile({
             appDirectory: directory,
@@ -796,11 +802,12 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
                 : `http://localhost:${generatedApp.port}/`,
           );
         }
-        process.env.MODERNJS_DEPLOY = 'cloudflare';
-        process.env.NODE_ENV = 'production';
-        process.env.ULTRAMODERN_ASSET_PREFIX =
+        process.env['MODERNJS_DEPLOY'] = 'cloudflare';
+        process.env['NODE_ENV'] = 'production';
+        process.env['ULTRAMODERN_ASSET_PREFIX'] =
           'https://ultramodern-assets.example.com/';
-        process.env.MODERN_ASSET_PREFIX = 'https://modern-assets.example.com/';
+        process.env['MODERN_ASSET_PREFIX'] =
+          'https://modern-assets.example.com/';
         const modernOverride = await loadUltramodernConfigFile({
           appDirectory: directory,
           env: 'production',
@@ -808,9 +815,9 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
         });
         assert.equal(
           modernOverride.config.output?.assetPrefix,
-          process.env.MODERN_ASSET_PREFIX,
+          process.env['MODERN_ASSET_PREFIX'],
         );
-        delete process.env.MODERN_ASSET_PREFIX;
+        delete process.env['MODERN_ASSET_PREFIX'];
         const ultramodernOverride = await loadUltramodernConfigFile({
           appDirectory: directory,
           env: 'production',
@@ -818,7 +825,7 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
         });
         assert.equal(
           ultramodernOverride.config.output?.assetPrefix,
-          process.env.ULTRAMODERN_ASSET_PREFIX,
+          process.env['ULTRAMODERN_ASSET_PREFIX'],
         );
       } finally {
         for (const [name, value] of priorEnvironment) {
@@ -1046,13 +1053,16 @@ export default defineConfig(async ({ env, command }) => {
         'ssr',
       ]);
       assert.equal(Object.hasOwn(app.rendererIdentities!, 'main'), false);
-      assert.deepEqual(app.rendererIdentity, app.rendererIdentities!.ssr);
+      assert.deepEqual(app.rendererIdentity, app.rendererIdentities!['ssr']);
+      assert(app.rendererIdentities?.['ssr'] && app.rendererIdentities['csr']);
       assert.notEqual(
-        app.rendererIdentities!.ssr.buildId,
-        app.rendererIdentities!.csr.buildId,
+        app.rendererIdentities!['ssr'].buildId,
+        app.rendererIdentities!['csr'].buildId,
       );
       for (const entryName of ['ssr', 'csr']) {
-        const identity = app.rendererIdentities![entryName]!;
+        const identity: WorkspaceRendererIdentity | undefined =
+          app.rendererIdentities[entryName];
+        assert(identity);
         assert.equal(identity.renderer, renderer);
         assert.equal(identity.appId, app.id);
         assert.equal(identity.entryName, entryName);
@@ -1104,11 +1114,11 @@ export default defineConfig(async ({ env, command }) => {
       );
       assert.deepEqual(
         topology.shell.rendererIdentity,
-        app.rendererIdentities!.ssr,
+        app.rendererIdentities!['ssr'],
       );
       assert.deepEqual(
         artifact.surfaces.ui.rendererIdentity,
-        app.rendererIdentities!.ssr,
+        app.rendererIdentities!['ssr'],
       );
       assert.equal(artifact.surfaces.ui.rendererIdentity.entryName, 'ssr');
       assert.equal(

@@ -102,7 +102,7 @@ function provisionApiDependencies(workspaceDir: string, scope: string) {
       `@${scope}/shared-contracts`,
       path.join(workspaceDir, 'packages/shared-contracts'),
     ],
-  ]) {
+  ] as const) {
     const destination = path.join(workspaceDir, 'node_modules', name);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.symlinkSync(
@@ -114,13 +114,13 @@ function provisionApiDependencies(workspaceDir: string, scope: string) {
 }
 
 function runGeneratedWorkspaceLint(workspaceDir: string) {
-  const externalPath = (process.env.PATH ?? process.env.Path ?? '')
+  const externalPath = (process.env['PATH'] ?? process.env['Path'] ?? '')
     .split(path.delimiter)
     .filter(entry => !/[\\/]node_modules[\\/]\.bin$/u.test(entry))
     .join(path.delimiter);
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: externalPath };
   if (process.platform === 'win32') {
-    env.Path = externalPath;
+    env['Path'] = externalPath;
   }
   return execaSync('pnpm', ['--config.verify-deps-before-run=false', 'lint'], {
     cwd: workspaceDir,

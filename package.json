@@ -63,7 +63,7 @@
     "ultramodern:build-bleedingdev-publish": "node scripts/ultramodern-publish/build-bleedingdev-packages.mjs",
     "ultramodern:source-create-proof": "node scripts/ultramodern-publish/validate-source-create-proof.mjs",
     "ultramodern:renderer-release": "node scripts/ultramodern-renderers/release.mjs",
-    "validate:typescript": "node ./scripts/with-effect-tsrs.mjs node scripts/typescript-critical.mjs",
+    "validate:typescript": "node ./scripts/with-effect-tsrs.mjs node scripts/typescript-critical.mjs && node scripts/typescript-coverage/run.mts",
     "test:publish-tooling": "node --test scripts/lib/__tests__/*.test.*js scripts/ultramodern-publish/__tests__/*.test.*js scripts/ultramodern-production-readiness/__tests__/*.test.*js",
     "test:scripts:after-build": "node --test scripts/__tests__/*.test.mjs scripts/boundary-guards/__tests__/*.test.js scripts/ultramodern-boundary-check/__tests__/*.test.js scripts/superapp-certification/__tests__/*.test.js scripts/native-compatibility/*.test.mjs scripts/ultramodern-production-readiness/__tests__/built-framework/*.test.*js scripts/ultramodern-publish/__tests__/built-framework/*.test.*js",
     "test:scripts": "pnpm run test:publish-tooling && pnpm run test:scripts:after-build && node --test scripts/ultramodern-renderers/*.test.mjs",

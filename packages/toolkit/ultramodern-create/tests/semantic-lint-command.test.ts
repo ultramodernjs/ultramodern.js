@@ -58,6 +58,7 @@ test('semantic runner uses each configured project and keeps exact semantics', (
     assert.equal(result.files, 2);
     assert.equal(result.projects.length, 2);
     assert.equal(result.diagnostics.length, 1);
+    assert(result.diagnostics[0]);
     assert.equal(result.diagnostics[0].rule, 'redundant-optional-undefined');
     assert.match(result.diagnostics[0].file, /loose[/\\]input\.ts$/u);
     assert.equal(result.diagnostics[0].line, 1);
@@ -126,6 +127,7 @@ test('semantic runner requires checked JavaScript before transferring return enf
       if (checkJs) {
         const result = lintSemanticWorkspace(root, ['input.mjs']);
         assert.equal(result.diagnostics.length, 1);
+        assert(result.diagnostics[0]);
         assert.equal(result.diagnostics[0].rule, 'missing-return-value');
       } else {
         assert.throws(

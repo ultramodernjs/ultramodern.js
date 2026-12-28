@@ -30,6 +30,7 @@ function fixture(
     authoredSharedPackages,
   );
   const app = contract.apps[0];
+  assert(app);
   const write = (relative: string, value: unknown) => {
     const file = path.join(root, relative);
     fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -19,6 +19,7 @@ test('repeated membership uses semantic array parameters, not strings', () => {
     checkArrayMembership,
   );
   assert.equal(diagnostics.length, 1);
+  assert(diagnostics[0]);
   assert.equal(diagnostics[0].rule, 'repeated-array-membership');
   assert.equal(diagnostics[0].line, 3);
   assert.match(diagnostics[0].message, /one Set before the loop/u);
@@ -142,6 +143,7 @@ test('an array created in an outer iteration can be reused by an inner loop', ()
     }
   `);
   assert.equal(diagnostics.length, 1);
+  assert(diagnostics[0]);
   assert.equal(diagnostics[0].line, 6);
 });
 

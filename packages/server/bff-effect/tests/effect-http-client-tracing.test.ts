@@ -64,34 +64,34 @@ describe('makeEffectHttpApiClient tracing', () => {
             ),
         });
         return yield* client.trace.ping();
-      }).pipe(
-        Effect.withSpan('bff-effect.trace.parent', { kind: 'server' }),
-        Effect.provide(
-          NodeSdk.layer(() => ({
-            resource: {
-              serviceName: 'bff-effect-trace-test',
-            },
-            spanProcessor,
-          })).pipe(Layer.orDie),
-        ),
-      );
+      }).pipe(Effect.withSpan('bff-effect.trace.parent', { kind: 'server' }));
+      const tracing = NodeSdk.layer(() => ({
+        resource: {
+          serviceName: 'bff-effect-trace-test',
+        },
+        spanProcessor,
+      })).pipe(Layer.orDie);
 
-      await expect(Effect.runPromise(program)).resolves.toEqual({ ok: true });
+      await expect(
+        Effect.runPromise(Effect.provide(program, tracing)),
+      ).resolves.toEqual({ ok: true });
 
       const clientSpan = finishedSpans.find(span => span.name === 'GET /ping');
       const parentSpan = finishedSpans.find(
         span => span.name === 'bff-effect.trace.parent',
       );
-      expect(clientSpan).toBeDefined();
-      expect(parentSpan).toBeDefined();
+      if (clientSpan === undefined || parentSpan === undefined)
+        throw new Error(
+          'Expected both the outbound client and its parent span',
+        );
 
-      const clientContext = clientSpan!.spanContext();
-      const parentContext = parentSpan!.spanContext();
+      const clientContext = clientSpan.spanContext();
+      const parentContext = parentSpan.spanContext();
       expect(outgoingTraceparent).toBe(
         `00-${clientContext.traceId}-${clientContext.spanId}-01`,
       );
       expect(outgoingTraceparent).not.toBe(fabricatedTraceparent);
-      expect(clientSpan!.parentSpanContext).toMatchObject({
+      expect(clientSpan.parentSpanContext).toMatchObject({
         spanId: parentContext.spanId,
         traceId: parentContext.traceId,
       });

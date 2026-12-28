@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { stripTypeScriptTypes } from 'node:module';
 import { parse } from '@babel/parser';
 import { resolveRendererAdapter } from '@modern-js/ultramodern-app-tools';
+import type { OctaneAppSources } from '../../../runtime/renderer-octane/src/plugin/create';
 
 /** The Octane adapter's create support generates these sources. */
-function generateOctaneAppSources(options: any) {
+function generateOctaneAppSources(
+  options: any,
+): Pick<OctaneAppSources, 'artifacts'> {
   const adapter = resolveRendererAdapter('octane');
   if (adapter.kind !== 'native' || !adapter.create)
     throw new Error('The octane adapter has no create support');
@@ -19,7 +22,7 @@ const options = {
   capabilities: { ssr: false, federation: false },
 };
 
-function parseNativeRoutes(result) {
+function parseNativeRoutes(result: Pick<OctaneAppSources, 'artifacts'>) {
   return result.artifacts.map(artifact => ({
     path: artifact.path,
     program: parse(artifact.content, {
@@ -33,6 +36,7 @@ test('the emitted server module preserves loader/action HTTP outcomes and reques
   const artifact = generateOctaneAppSources(options).artifacts.find(
     source => source.path === 'src/routes/page.data.ts',
   );
+  assert(artifact);
   const source = stripTypeScriptTypes(artifact.content, { mode: 'strip' });
   const { loader, action } = await import(
     `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
@@ -120,11 +124,16 @@ test('user-supplied names remain data in TypeScript JSX', () => {
   };
   const routes = parseNativeRoutes(generateOctaneAppSources(supplied));
   const home = routes.find(route => route.path === 'src/routes/page.tsx');
+  assert(home);
   const declarations = home.program.body.filter(
     node => node.type === 'VariableDeclaration',
   );
   assert.deepEqual(
-    declarations.map(node => node.declarations[0].init.value),
+    declarations.map(node => {
+      const init = node.declarations[0]?.init;
+      assert(init?.type === 'StringLiteral');
+      return init.value;
+    }),
     [supplied.appId, supplied.title],
   );
 });

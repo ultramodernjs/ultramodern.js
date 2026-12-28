@@ -43,7 +43,7 @@ const createQueue = (
 ) =>
   createBatchTransportQueue({
     baseFetch: fetch,
-    bucketRegistry,
+    ...(bucketRegistry === undefined ? {} : { bucketRegistry }),
     options: {
       flushIntervalMs: 100,
       maxBatchSize: 8,

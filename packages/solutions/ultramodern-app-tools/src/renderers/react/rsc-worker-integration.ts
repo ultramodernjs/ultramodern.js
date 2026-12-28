@@ -23,40 +23,32 @@ export function resolveReactWorkerRscOptions(
   }
 
   const options = rsc === true ? {} : rsc;
-  const environments =
+  const environments: unknown =
     'environments' in options ? options.environments : undefined;
-  if (
-    environments !== undefined &&
-    (typeof environments !== 'object' ||
-      environments === null ||
-      Array.isArray(environments))
-  ) {
-    throw new TypeError('server.rsc.environments must be an object');
-  }
   const expected = {
     server: SERVICE_WORKER_ENVIRONMENT_NAME,
     client: 'client',
   };
-  for (const role of Object.keys(environments ?? {})) {
-    if (role !== 'server' && role !== 'client') {
-      throw new TypeError(`Unsupported React RSC environment role: ${role}`);
+  if (environments !== undefined) {
+    if (
+      typeof environments !== 'object' ||
+      environments === null ||
+      Array.isArray(environments)
+    ) {
+      throw new TypeError('server.rsc.environments must be an object');
     }
-  }
-  const configured = {
-    server:
-      environments && 'server' in environments
-        ? environments.server
-        : undefined,
-    client:
-      environments && 'client' in environments
-        ? environments.client
-        : undefined,
-  };
-  for (const role of ['server', 'client'] as const) {
-    if (configured[role] !== undefined && configured[role] !== expected[role]) {
-      throw new TypeError(
-        `Cloudflare React RSC requires environments.${role} to be ${expected[role]}`,
-      );
+    for (const role of Object.keys(environments)) {
+      if (role !== 'server' && role !== 'client') {
+        throw new TypeError(`Unsupported React RSC environment role: ${role}`);
+      }
+    }
+    for (const role of ['server', 'client'] as const) {
+      const configured: unknown = Reflect.get(environments, role);
+      if (configured !== undefined && configured !== expected[role]) {
+        throw new TypeError(
+          `Cloudflare React RSC requires environments.${role} to be ${expected[role]}`,
+        );
+      }
     }
   }
   return { ...options, environments: expected };
@@ -87,9 +79,11 @@ export function createReactRscWorkerIntegrationPlugin(): CliPlugin<AppTools> {
     name: '@modern-js/react-rsc-worker-integration',
     setup(api) {
       api.modifyResolvedConfig(config => {
+        const configTarget = config.deploy?.target;
         if (
-          resolveDeployTarget({ configTarget: config.deploy?.target })
-            .target !== 'cloudflare' ||
+          resolveDeployTarget(
+            configTarget === undefined ? {} : { configTarget },
+          ).target !== 'cloudflare' ||
           !config.server?.rsc
         ) {
           return config;

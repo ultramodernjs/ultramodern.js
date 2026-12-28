@@ -187,6 +187,7 @@ test('owning config loader resolves object/sync/async selection; headless has no
       first.map(app => app.renderer),
       ['react', 'solid', 'none'],
     );
+    assert(first[1] && first[2]);
     assert.equal(first[2].rendererIdentity, undefined);
     const source = fs.readFileSync(
       path.join(f.root, 'catalog/modern.config.mjs'),
@@ -208,6 +209,7 @@ test('owning config loader resolves object/sync/async selection; headless has no
       'identity',
       first,
     );
+    assert(switched[1] && switched[2]);
     assert.equal(switched[1].renderer, 'octane');
     assert.notEqual(
       switched[1].deliveryUnit!.buildMarker,
@@ -228,10 +230,11 @@ test('owning config loader resolves object/sync/async selection; headless has no
 
 test('metadata overlaps isolated app processes, bounds active pairs and preserves input order', async () => {
   const f = fixture();
-  const originalAppEnv = process.env.MODERN_EVALUATION_APP;
+  const originalAppEnv = process.env['MODERN_EVALUATION_APP'];
   let settled: Promise<unknown> = Promise.resolve();
   try {
     const [shell, catalog, headless] = f.apps();
+    assert(shell && catalog && headless);
     const checkout = { ...catalog, id: 'checkout', directory: 'checkout' };
     for (const [id, renderer] of [
       ['shell', 'react'],
@@ -300,7 +303,7 @@ test('metadata overlaps isolated app processes, bounds active pairs and preserve
         code: 'ESRCH',
       });
     }
-    assert.equal(process.env.MODERN_EVALUATION_APP, originalAppEnv);
+    assert.equal(process.env['MODERN_EVALUATION_APP'], originalAppEnv);
   } finally {
     if (fs.existsSync(f.barriers))
       for (const id of ['shell', 'catalog', 'checkout']) f.release(id);
@@ -316,6 +319,7 @@ test.each(['shell', 'catalog'])(
     let settled: Promise<unknown> = Promise.resolve();
     try {
       const [shell, catalog] = f.apps();
+      assert(shell && catalog);
       f.gatedConfig('shell', 'react', 'first app failed');
       f.gatedConfig('catalog', 'solid', 'second app failed');
       f.write(
@@ -389,6 +393,7 @@ test('immutable artifacts reject renderer/ABI conflicts while local projection r
       'identity',
       f.apps(),
     );
+    assert(apps[1] && apps[2]);
     const immutable = JSON.parse(
       createUltramodernBuildArtifactJson('identity', apps[1]),
     );
@@ -457,7 +462,9 @@ test('immutable artifacts reject renderer/ABI conflicts while local projection r
 test('explicit multi-entry config projects every identity and its actual primary entry', async () => {
   const f = fixture();
   try {
-    assert.equal(f.apps()[0].renderer, undefined);
+    const [shell] = f.apps();
+    assert(shell);
+    assert.equal(shell.renderer, undefined);
     f.write(
       'catalog/modern.config.mjs',
       `${f.defineConfigImport}export default defineConfig({
@@ -479,6 +486,10 @@ test('explicit multi-entry config projects every identity and its actual primary
       f.apps(),
     );
     const catalog = apps[1];
+    assert(catalog);
+    assert(catalog.rendererIdentities?.['dashboard']);
+    assert(catalog.rendererIdentities['checkout']);
+    assert(catalog.routerBindings?.['dashboard']);
     assert.equal(catalog.rendererIdentity!.entryName, 'dashboard');
     assert.deepEqual(Object.keys(catalog.rendererIdentities!), [
       'dashboard',
@@ -490,11 +501,11 @@ test('explicit multi-entry config projects every identity and its actual primary
     ]);
     assert.equal(
       catalog.rendererIdentity!.buildId,
-      catalog.rendererIdentities!.dashboard.buildId,
+      catalog.rendererIdentities!['dashboard'].buildId,
     );
     assert.notEqual(
       catalog.rendererIdentity,
-      catalog.rendererIdentities!.dashboard,
+      catalog.rendererIdentities!['dashboard'],
     );
     for (const [entryName, identity] of Object.entries(
       catalog.rendererIdentities!,
@@ -518,8 +529,8 @@ test('explicit multi-entry config projects every identity and its actual primary
     assert.equal(catalog.deliveryUnit!.appId, catalog.id);
     assert.equal(catalog.deliveryUnit!.version, '1.0.0');
     assert.notEqual(
-      catalog.rendererIdentities!.dashboard.buildId,
-      catalog.rendererIdentities!.checkout.buildId,
+      catalog.rendererIdentities!['dashboard'].buildId,
+      catalog.rendererIdentities!['checkout'].buildId,
     );
     const artifact = JSON.parse(
       createUltramodernBuildArtifactJson('identity', catalog),
@@ -530,10 +541,12 @@ test('explicit multi-entry config projects every identity and its actual primary
       catalog.routerBindings,
     );
     const changedBinding = structuredClone(catalog);
+    assert(changedBinding.rendererIdentities?.['checkout']);
+    assert(changedBinding.routerBindings?.['checkout']);
     changedBinding.routerBindings = {
       ...changedBinding.routerBindings!,
       checkout: {
-        ...changedBinding.routerBindings!.checkout,
+        ...changedBinding.routerBindings['checkout'],
         owner: '@other/route-owner',
       },
     };
@@ -544,14 +557,14 @@ test('explicit multi-entry config projects every identity and its actual primary
     assert.notEqual(
       createBuildMarker('identity', {
         ...catalog,
-        rendererIdentity: catalog.rendererIdentities!.checkout,
+        rendererIdentity: catalog.rendererIdentities!['checkout'],
       }),
       createBuildMarker('identity', {
         ...changedBinding,
-        rendererIdentity: changedBinding.rendererIdentities!.checkout,
+        rendererIdentity: changedBinding.rendererIdentities!['checkout'],
       }),
     );
-    const missingBinding = { dashboard: catalog.routerBindings!.dashboard };
+    const missingBinding = { dashboard: catalog.routerBindings!['dashboard'] };
     await assert.rejects(
       reconcileWorkspaceRendererIdentities(f.root, 'identity', [catalog], {
         evaluations: new Map([
@@ -626,6 +639,7 @@ test('owning discovery includes a convention entry beside explicit secondary ent
       'identity',
       f.apps(),
     );
+    assert(apps[1]);
     assert.equal(apps[1].rendererIdentity!.entryName, 'homepage');
     assert.deepEqual(Object.keys(apps[1].rendererIdentities!).sort(), [
       'checkout',
@@ -766,20 +780,25 @@ test('checked metadata reconciles per-entry partitions without replaying authore
     );
     const apps = workspace.apps;
     const [shell, catalog, headless] = apps;
-    assert.ok(workspace.config.topology.apps[0].moduleFederation);
-    assert.deepEqual(workspace.config.topology.apps[1].moduleFederation, {
+    assert(shell && catalog && headless);
+    assert(catalog.rendererIdentities?.['dashboard']);
+    assert(catalog.rendererIdentities['checkout']);
+    const topologyApps = workspace.config.topology.apps;
+    assert(topologyApps[0] && topologyApps[1] && topologyApps[2]);
+    assert.ok(topologyApps[0].moduleFederation);
+    assert.deepEqual(topologyApps[1].moduleFederation, {
       name: 'verticalCatalog',
       role: 'remote',
       exposes: [],
       exposePaths: undefined,
       verticalRefs: undefined,
     });
-    assert.equal(workspace.config.topology.apps[2].moduleFederation, undefined);
+    assert.equal(topologyApps[2].moduleFederation, undefined);
     assert.equal(shell.rendererIdentity!.entryName, 'index');
     assert.equal(catalog.rendererIdentity!.entryName, 'dashboard');
     assert.notEqual(
-      catalog.rendererIdentities!.dashboard.buildId,
-      catalog.rendererIdentities!.checkout.buildId,
+      catalog.rendererIdentities!['dashboard'].buildId,
+      catalog.rendererIdentities!['checkout'].buildId,
     );
     assert.equal(
       catalog.rendererIdentity!.buildId,
@@ -797,7 +816,7 @@ test('checked metadata reconciles per-entry partitions without replaying authore
         ['appId', 'different-app'],
         ['packageName', '@different/package'],
         ['version', '2.0.0'],
-      ]) {
+      ] as const) {
         const changed = structuredClone(artifact);
         changed.deliveryUnit[field] = value;
         for (const surface of Object.values(changed.surfaces))
@@ -833,7 +852,7 @@ test('sync keeps a config edit made while it runs', async () => {
       true,
     );
   } finally {
-    __transactionTestHooks.beforePublish = undefined;
+    delete __transactionTestHooks.beforePublish;
     f.clean();
   }
 });

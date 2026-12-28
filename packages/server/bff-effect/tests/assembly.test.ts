@@ -39,7 +39,9 @@ describe('Effect BFF runtime assembly', () => {
     'preserves native requests, errors, and handler options with transport=%s',
     async withTransport => {
       const transport = withTransport ? Layer.empty : undefined;
-      const runtime = assembleEffectBffRuntime({ ...assembly, transport });
+      const runtime = assembleEffectBffRuntime(
+        transport === undefined ? assembly : { ...assembly, transport },
+      );
       const nativeApiLayer = HttpApiBuilder.layer(api).pipe(
         Layer.provide(handlers),
       );

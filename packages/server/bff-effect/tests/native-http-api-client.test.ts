@@ -13,7 +13,10 @@ import { createHttpApiHandler } from '../src/effect';
 import { createEffectOperationContext } from '../src/effect/operation-context';
 import { makeEffectHttpApiClient } from '../src/effect-client';
 
-class ItemMissing extends Schema.TaggedError<ItemMissing>()('ItemMissing', {
+class ItemMissing extends Schema.TaggedError<
+  ItemMissing,
+  { readonly brand: unique symbol }
+>()('ItemMissing', {
   id: Schema.String,
 }) {}
 const api = HttpApi.make('NativeClientApi').add(
@@ -21,7 +24,7 @@ const api = HttpApi.make('NativeClientApi').add(
     HttpApiEndpoint.get('read', '/items/:id', {
       params: { id: Schema.String },
       query: { count: Schema.FiniteFromString },
-      success: Schema.Struct({ id: Schema.String, count: Schema.Number }),
+      success: Schema.Struct({ id: Schema.String, count: Schema.Finite }),
       error: ItemMissing.pipe(HttpApiSchema.status(404)),
     }),
     HttpApiEndpoint.post('create', '/items', {
@@ -187,26 +190,24 @@ test('native transport supplies verifiable cross-project contracts for parameter
     layer: HttpApiBuilder.layer(api).pipe(Layer.provide(handlers)),
   });
   const violations: Array<string | null> = [];
-  const transport = rstest
-    .spyOn(globalThis, 'fetch')
-    .mockImplementation((input, init) => {
-      const request = new Request(input, init);
-      const url = new URL(request.url);
-      const observed = resolveCrossProjectRequestObservation(
-        { method: request.method, pathname: url.pathname },
-        policy,
-      );
-      const violation = evaluateCrossProjectPolicy(
-        Object.fromEntries(request.headers),
-        policy,
-        observed,
-      );
-      violations.push(violation?.reason ?? null);
-      if (violation)
-        return Promise.resolve(Response.json(violation, { status: 403 }));
-      url.pathname = url.pathname.slice('/api'.length);
-      return server.handler(new Request(url, request));
-    });
+  const transport: typeof globalThis.fetch = (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const observed = resolveCrossProjectRequestObservation(
+      { method: request.method, pathname: url.pathname },
+      policy,
+    );
+    const violation = evaluateCrossProjectPolicy(
+      Object.fromEntries(request.headers),
+      policy,
+      observed,
+    );
+    violations.push(violation?.reason ?? null);
+    if (violation !== null)
+      return Promise.resolve(Response.json(violation, { status: 403 }));
+    url.pathname = url.pathname.slice('/api'.length);
+    return server.handler(new Request(url, request));
+  };
   try {
     const client = await Effect.runPromise(
       makeEffectHttpApiClient(api, {
@@ -244,7 +245,6 @@ test('native transport supplies verifiable cross-project contracts for parameter
     ).rejects.toBeDefined();
     expect(violations).toEqual([null, 'operation_version_mismatch']);
   } finally {
-    transport.mockRestore();
     await server.dispose();
   }
 });

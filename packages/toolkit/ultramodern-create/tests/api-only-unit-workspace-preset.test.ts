@@ -28,7 +28,10 @@ function linkConfigDependencies(workspaceRoot: string) {
 
 test('a generated API-only unit builds through presetUltramodernWorkspace and passes performance readiness', async () => {
   const tempRoot = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'um-api-only-preset-'),
+    path.join(
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+      'um-api-only-preset-',
+    ),
   );
   const workspaceRoot = path.join(tempRoot, 'workspace');
   try {
@@ -75,7 +78,8 @@ test('a generated API-only unit builds through presetUltramodernWorkspace and pa
     assert.equal(loaded.config.bff?.prefix, '/tax-api');
     assert.ok(
       !loaded.config.plugins?.some(
-        plugin => plugin.name === 'ultramodern-zephyr-rspack-plugin',
+        (plugin: { name: string }) =>
+          plugin.name === 'ultramodern-zephyr-rspack-plugin',
       ),
     );
 

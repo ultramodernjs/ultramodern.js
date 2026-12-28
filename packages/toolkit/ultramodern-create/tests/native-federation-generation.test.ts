@@ -58,9 +58,8 @@ async function createOctaneConfigWorkspace(
     workspaceRoot: root,
     name: 'catalog',
     modernVersion: packageSource.modernPackageVersion,
-    renderer: 'octane',
     preset: apiProtocol ? 'full-stack' : 'ui-only',
-    apiProtocol,
+    ...(apiProtocol && { apiProtocol }),
     enableTailwind: false,
   });
   for (const name of [
@@ -186,7 +185,7 @@ for (const renderer of ['solid', 'octane'] as const) {
   test(`${renderer} writes executable native MF host and remote contracts`, () => {
     const temporary = fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         `um-native-mf-${renderer}-`,
       ),
     );
@@ -206,7 +205,9 @@ for (const renderer of ['solid', 'octane'] as const) {
       const files = snapshotWorkspace(temporary);
       const hostConfig = evaluateConfig(
         files[`${shell.directory}/module-federation.config.ts`]!,
-        { NODE_ENV: 'development' },
+        {
+          NODE_ENV: 'development',
+        },
       );
       const remoteConfig = evaluateConfig(
         files[`${catalog.directory}/module-federation.config.ts`]!,
@@ -272,7 +273,7 @@ for (const renderer of ['solid', 'octane'] as const) {
     test(`${renderer} full-stack ${apiProtocol} vertical emits its advertised API and backend contracts`, async () => {
       const temporary = fs.mkdtempSync(
         path.join(
-          process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+          process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
           `um-native-mf-api-${renderer}-`,
         ),
       );
@@ -359,7 +360,7 @@ for (const renderer of ['solid', 'octane'] as const) {
   test(`${renderer} remote assets use ${renderer === 'octane' ? 'the generated deployment preset' : 'the authenticated discovery address'}`, async () => {
     const temporary = fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         `um-native-mf-assets-${renderer}-`,
       ),
     );
@@ -456,7 +457,7 @@ for (const renderer of ['solid', 'octane'] as const) {
   test(`${renderer} add-vertical refreshes native composition and preserves authored pages`, () => {
     const temporary = fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         `um-native-mf-add-${renderer}-`,
       ),
     );
@@ -522,7 +523,10 @@ for (const renderer of ['solid', 'octane'] as const) {
 
 test('native MF configuration admits digit-leading vertical aliases as data', () => {
   const temporary = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'um-native-mf-alias-'),
+    path.join(
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+      'um-native-mf-alias-',
+    ),
   );
   try {
     const remote = createVerticalDescriptor('123-catalog', 4101, {
@@ -553,7 +557,7 @@ test('native MF configuration admits digit-leading vertical aliases as data', ()
 test('native MF rejects foreign-renderer composition before writing output', () => {
   const temporary = fs.mkdtempSync(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'um-native-mf-reject-',
     ),
   );
@@ -580,7 +584,7 @@ test('native MF rejects foreign-renderer composition before writing output', () 
 test('native shells depend on headless API units without declaring a UI remote', () => {
   const temporary = fs.mkdtempSync(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'um-native-mf-headless-',
     ),
   );

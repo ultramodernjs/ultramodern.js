@@ -47,8 +47,9 @@ async function createLauncherOptions(
     configFile,
     internalPlugins: {},
   });
+  const hasConfigFile = Boolean(runOptions.configFile);
   if (
-    !runOptions.configFile &&
+    !hasConfigFile &&
     options.configFile !== undefined &&
     fs.existsSync(configFile)
   ) {
@@ -69,7 +70,9 @@ export async function createRunOptions(
     routeConfig = command.opts<{ config?: string }>().config;
   }
   const runOptions = await createLauncherOptions(options);
-  return routeConfig ? { ...runOptions, configFile: routeConfig } : runOptions;
+  return routeConfig !== undefined && routeConfig !== ''
+    ? { ...runOptions, configFile: routeConfig }
+    : runOptions;
 }
 
 /** Run the normal framework CLI without dependency-based renderer discovery. */
@@ -93,12 +96,16 @@ export async function run(options: RunOptions): Promise<void> {
   if (process.argv[2] === 'routes-generate') {
     await generateRouteArtifacts({
       appDirectory: options.cwd ?? process.cwd(),
-      configPath: runOptions.configFile || undefined,
+      ...(typeof runOptions.configFile === 'string' &&
+      runOptions.configFile !== ''
+        ? { configPath: runOptions.configFile }
+        : {}),
       version: options.version,
     });
     return;
   }
-  await runPluginCli(runOptions);
+  const { cwd, ...launcher } = runOptions;
+  await runPluginCli(cwd === undefined ? launcher : { ...launcher, cwd });
 }
 
 export interface GenerateRouteArtifactsOptions {
@@ -118,7 +125,7 @@ export function generateRouteArtifacts(
   options: GenerateRouteArtifactsOptions,
 ): Promise<void> {
   const task = routeGenerationQueue.then(async () => {
-    const previousArgv = process.env.MODERN_ARGV;
+    const previousArgv = process.env['MODERN_ARGV'];
     let dispose: (() => Promise<unknown>) | undefined;
     let getEntrypoints:
       | (() => UltramodernConfigLoader['extendContext']['entrypoints'])
@@ -128,23 +135,26 @@ export function generateRouteArtifacts(
     let disposalFailed = false;
     let disposalError: unknown;
 
-    process.env.MODERN_ARGV = 'node ultramodern routes-generate';
+    process.env['MODERN_ARGV'] = 'node ultramodern routes-generate';
     try {
       const appDirectory = path.resolve(options.appDirectory);
+      const mode = process.env['MODERN_ENV'] || process.env['NODE_ENV'];
       loadEnv({
         cwd: appDirectory,
-        mode: process.env.MODERN_ENV || process.env.NODE_ENV,
+        ...(mode === undefined ? {} : { mode }),
         prefixes: ['MODERN_'],
       });
       const loaded = await loadUltramodernConfigFile({
         appDirectory,
-        configFile: options.configPath,
+        ...(options.configPath === undefined
+          ? {}
+          : { configFile: options.configPath }),
         command: 'routes-generate',
         env: getNodeEnv(),
       });
       const runOptions = await createLauncherOptions({
         cwd: appDirectory,
-        version: options.version ?? process.env.MODERN_JS_VERSION ?? '0.0.0',
+        version: options.version ?? process.env['MODERN_JS_VERSION'] ?? '0.0.0',
       });
       const lifecycle: CliPlugin<UltramodernConfigLoader> = {
         name: '@modern-js/ultramodern-route-generation-lifecycle',
@@ -156,13 +166,14 @@ export function generateRouteArtifacts(
       };
       const { appContext } = await routeGeneratorCli.init({
         ...runOptions,
+        cwd: appDirectory,
         configFile: false,
         config: loaded.config,
         command: 'routes-generate',
         internalPlugins: [lifecycle, ...runOptions.internalPlugins],
       });
       const entrypoints = getEntrypoints?.();
-      if (!entrypoints?.length) {
+      if (entrypoints === undefined || entrypoints.length === 0) {
         throw new Error('Route generation requires an application entry');
       }
       await appContext.hooks.generateEntryCode.call({
@@ -181,8 +192,8 @@ export function generateRouteArtifacts(
         try {
           routeGeneratorCli.dispose();
         } finally {
-          if (previousArgv === undefined) delete process.env.MODERN_ARGV;
-          else process.env.MODERN_ARGV = previousArgv;
+          if (previousArgv === undefined) delete process.env['MODERN_ARGV'];
+          else process.env['MODERN_ARGV'] = previousArgv;
         }
       }
     }

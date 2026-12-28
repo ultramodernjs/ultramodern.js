@@ -25,15 +25,32 @@ jobs:
     # Never run untrusted fork-PR code on (potentially) self-hosted runners.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: candidate
+    env:
+      TYPECHECK_EVIDENCE: ${{ github.workspace }}/type-evidence
     steps:
       - name: Print runner context
         env:
           RUNNER_CONTEXT: ${{ toJson(runner) }}
+        working-directory: .
         run: echo "$RUNNER_CONTEXT"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: candidate
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout the protected comparison revision
+        id: reference
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: reference
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || 'main-ultramodern' }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -47,6 +64,7 @@ jobs:
         with:
           version: 2026.11.8
           cache_save: false
+          working_directory: candidate
 
       - name: Record CI benchmark evidence
         shell: bash
@@ -63,5 +81,31 @@ jobs:
       - name: Build cross-project type-check dependency
         run: mise exec -- pnpm --dir tests/integration/bff-cross-project/bff-api-app build
 
-      - name: Validate critical packages with native TypeScript
+      - name: Verify the coverage controls against the built compiler and adapter
+        run: mise exec -- node --test scripts/typescript-coverage/*.test.mts
+
+      - name: Measure protected sources with their own frozen dependencies
+        working-directory: reference
+        env:
+          TYPECHECK_BASE: ${{ steps.reference.outputs.commit }}
+        run: |
+          mise trust .mise.toml
+          mise install
+          mise exec -- pnpm install --frozen-lockfile
+          mise exec -- pnpm run prepare-build
+          mise exec -- pnpm --dir tests/integration/bff-cross-project/bff-api-app build
+          mise exec -- node ../candidate/scripts/typescript-coverage/run.mts --reference
+
+      - name: Require critical projects, semantic coverage and no regressions
+        env:
+          TYPECHECK_BASE: ${{ steps.reference.outputs.commit }}
         run: mise exec -- pnpm run validate:typescript
+
+      - name: Retain every diagnostic and coverage result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: typescript-coverage
+          path: type-evidence
+          if-no-files-found: error
+          retention-days: 7

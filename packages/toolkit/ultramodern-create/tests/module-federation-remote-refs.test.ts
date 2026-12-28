@@ -83,7 +83,7 @@ test('module federation remote refs fail closed when a configured vertical is mi
 });
 
 test('module federation remote refs treat blank Cloudflare workers subdomain as missing', () => {
-  const catalog = createVerticalDescriptor('catalog', { port: 4101 });
+  const catalog = createVerticalDescriptor('catalog', 4101);
   const shellHost = {
     ...shellApp,
     verticalRefs: [catalog.id],
@@ -101,7 +101,7 @@ test('module federation remote refs treat blank Cloudflare workers subdomain as 
 });
 
 test('generated remotes use packaged address policy and preserve explicit refs', () => {
-  const catalog = createVerticalDescriptor('catalog', { port: 4101 });
+  const catalog = createVerticalDescriptor('catalog', 4101);
   const helpers = createModuleFederationRemoteUrlHelpers(
     { ...shellApp, verticalRefs: [catalog.id] },
     [catalog],
@@ -178,6 +178,7 @@ test('generated federation modules import i18n specifiers that really resolve', 
       for (const match of source.matchAll(
         /from '(@modern-js\/plugin-i18n[^']*)'/gu,
       )) {
+        assert(match[1]);
         specifiers.add(match[1]);
       }
     }

@@ -84,7 +84,7 @@ function loadGeneratedSharedContracts(workspaceDir: string) {
   ) as Record<string, any>;
   const provider = require('@modern-js/runtime-extensions/workspace-events');
   assert.equal(
-    contracts.createUltramodernWorkspaceEvent,
+    contracts['createUltramodernWorkspaceEvent'],
     provider.createUltramodernWorkspaceEvent,
     'generated contracts must expose the actual public event implementation',
   );
@@ -98,7 +98,7 @@ test('generated shared contracts expose neutral workspace event helpers', async 
     const contracts = loadGeneratedSharedContracts(workspaceDir);
     const target = new EventTarget();
     const observedPayloads: unknown[] = [];
-    const unsubscribe = contracts.onUltramodernNavigate(
+    const unsubscribe = contracts['onUltramodernNavigate'](
       target,
       (payload: unknown, event: CustomEvent) => {
         assert.equal(event.type, 'ultramodern:navigate');
@@ -110,8 +110,8 @@ test('generated shared contracts expose neutral workspace event helpers', async 
       replace: false,
       state: { from: 'shell' },
     };
-    const event = contracts.createUltramodernWorkspaceEvent(
-      contracts.ultramodernWorkspaceEventNames.navigate,
+    const event = contracts['createUltramodernWorkspaceEvent'](
+      contracts['ultramodernWorkspaceEventNames'].navigate,
       navigatePayload,
     );
 
@@ -123,7 +123,7 @@ test('generated shared contracts expose neutral workspace event helpers', async 
     assert.deepEqual(observedPayloads, [navigatePayload]);
 
     unsubscribe();
-    contracts.dispatchUltramodernNavigate(target, {
+    contracts['dispatchUltramodernNavigate'](target, {
       to: '/after-unsubscribe',
     });
     assert.deepEqual(observedPayloads, [navigatePayload]);
@@ -132,7 +132,7 @@ test('generated shared contracts expose neutral workspace event helpers', async 
       | { readonly message?: string; readonly name?: string }
       | undefined;
     try {
-      contracts.createUltramodernWorkspaceEvent('ultramodern:navigate', {
+      contracts['createUltramodernWorkspaceEvent']('ultramodern:navigate', {
         to: '',
       });
     } catch (error) {
@@ -150,7 +150,7 @@ test('generated shared contracts expose neutral workspace event helpers', async 
       'Invalid payload for UltraModern workspace event "ultramodern:navigate"',
     );
     assert.equal(
-      contracts.isUltramodernWorkspaceEventPayload(
+      contracts['isUltramodernWorkspaceEventPayload'](
         'ultramodern:performance-signal',
         {
           signalId: 'bfcache',
@@ -162,13 +162,16 @@ test('generated shared contracts expose neutral workspace event helpers', async 
       true,
     );
     assert.equal(
-      contracts.isUltramodernWorkspaceEventPayload('ultramodern:remote-ready', {
-        appId: 42,
-      }),
+      contracts['isUltramodernWorkspaceEventPayload'](
+        'ultramodern:remote-ready',
+        {
+          appId: 42,
+        },
+      ),
       false,
     );
     assert.equal(
-      contracts.isUltramodernWorkspaceEventPayload(
+      contracts['isUltramodernWorkspaceEventPayload'](
         'ultramodern:route-settled',
         {
           pathname: '/cs',

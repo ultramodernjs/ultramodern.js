@@ -202,6 +202,7 @@ interface Input {
     exact.map(diagnostic => diagnostic.line),
     [3, 4],
   );
+  assert(exact[0]);
   assert.equal(
     exact[0].start,
     source.indexOf('undefined', source.indexOf('undefined') + 1),

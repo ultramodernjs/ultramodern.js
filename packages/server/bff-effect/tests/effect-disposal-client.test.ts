@@ -4,22 +4,17 @@ import { Rpc, RpcGroup, RpcMiddleware } from 'effect/rpc';
 
 import { makeEffectRpcClient } from '../src/effect-client';
 
-const makeClientGroup = () => {
-  const middleware = RpcMiddleware.Service()('DisposalProbe', {
-    requiredForClient: true,
-  });
-  return {
-    middleware,
-    group: RpcGroup.make(Rpc.make('ping').middleware(middleware)),
-  };
-};
+class DisposalProbe extends RpcMiddleware.Service<DisposalProbe>()(
+  'DisposalProbe',
+  { requiredForClient: true },
+) {}
+const group = RpcGroup.make(Rpc.make('ping').middleware(DisposalProbe));
 
 describe('Effect RPC client disposal', () => {
   test('runs acquired finalizers once across concurrent and repeated disposal', async () => {
-    const { group, middleware } = makeClientGroup();
     const disposed = rs.fn();
     const middlewareLayer = Layer.mergeAll(
-      RpcMiddleware.layerClient(middleware, ({ next, request }) =>
+      RpcMiddleware.layerClient(DisposalProbe, ({ next, request }) =>
         next(request),
       ),
       Layer.effectDiscard(
@@ -42,12 +37,12 @@ describe('Effect RPC client disposal', () => {
   });
 
   test('preserves the construction error when client scope creation fails', async () => {
-    const { group, middleware } = makeClientGroup();
     const scopeError = new Error('scope creation failed');
-    const failingLayer = RpcMiddleware.layerClient(
-      middleware,
-      Effect.fail(scopeError),
-    );
+    const failedSetup: Effect.Effect<
+      RpcMiddleware.RpcMiddlewareClient<never, never, never>,
+      Error
+    > = Effect.fail(scopeError);
+    const failingLayer = RpcMiddleware.layerClient(DisposalProbe, failedSetup);
 
     await expect(
       Effect.runPromise(

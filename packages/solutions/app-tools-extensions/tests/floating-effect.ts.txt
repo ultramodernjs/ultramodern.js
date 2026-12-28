@@ -1,0 +1,6 @@
+// @effect-diagnostics floatingEffect:off
+import { Effect } from 'effect';
+export const run = (): number => {
+  Effect.succeed(1);
+  return 1;
+};

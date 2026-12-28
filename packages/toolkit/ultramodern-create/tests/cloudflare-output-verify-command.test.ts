@@ -66,7 +66,10 @@ test('Cloudflare command rejects conflicting selectors before loading a provider
   await expect(
     runCloudflareOutputVerify(
       ['--app', 'shell-super-app', '--output', 'missing-output'],
-      { workspaceRoot: '/nonexistent', invocationCwd: '/nonexistent' },
+      {
+        workspaceRoot: '/nonexistent',
+        invocationCwd: '/nonexistent',
+      },
     ),
   ).rejects.toThrow('Use either --app or --output, not both.');
 });
@@ -87,7 +90,7 @@ test('--require-public-urls fails an app without a public origin before verifyin
   const context = { workspaceRoot: workspaceDir, invocationCwd: workspaceDir };
   try {
     for (const name of names) delete process.env[name];
-    process.env.ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN = '  ';
+    process.env['ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN'] = '  ';
     await expect(
       runCloudflareOutputVerify(
         ['--app', 'shell-super-app', '--require-public-urls'],
@@ -97,7 +100,7 @@ test('--require-public-urls fails an app without a public origin before verifyin
       `Cloudflare deploy for shell-super-app needs ${names.join(', ')}.`,
     );
 
-    process.env.MODERN_PUBLIC_SITE_URL = 'https://shop.example';
+    process.env['MODERN_PUBLIC_SITE_URL'] = 'https://shop.example';
     // The origin check passes; output verification decides the rest.
     const outcome = await runCloudflareOutputVerify(
       ['--app', 'shell-super-app', '--require-public-urls'],
@@ -117,7 +120,10 @@ test('--require-public-urls needs --app to know the public URL env', async () =>
   await expect(
     runCloudflareOutputVerify(
       ['--output', 'missing-output', '--require-public-urls'],
-      { workspaceRoot: '/nonexistent', invocationCwd: '/nonexistent' },
+      {
+        workspaceRoot: '/nonexistent',
+        invocationCwd: '/nonexistent',
+      },
     ),
   ).rejects.toThrow('--require-public-urls needs --app, not --output');
 });

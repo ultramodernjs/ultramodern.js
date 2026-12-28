@@ -69,7 +69,9 @@ const createEnvelopeHeader = (input: {
         routePath: input.routePath,
       },
       requestMode: 'cache-first',
-      traceContext: input.traceContext,
+      ...(input.traceContext === undefined
+        ? {}
+        : { traceContext: input.traceContext }),
     }),
   );
 

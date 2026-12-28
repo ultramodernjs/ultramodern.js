@@ -75,6 +75,7 @@ const paper = rstest.hoisted(() => {
       router: '@modern-js/renderer-paper/router',
       manifest: '@modern-js/renderer-paper/manifest',
     },
+    lazyStyles: 'renderer',
     worker: { nativeDocuments: true, rsc: false },
     compiler: unusedNativeRuntime,
     artifacts: {
@@ -83,7 +84,7 @@ const paper = rstest.hoisted(() => {
       isMutableDevelopmentAsset: unusedNativeRuntime,
     },
     create: {
-      dependencies: selected => ({
+      dependencies: (selected: RendererBuildProfile) => ({
         frameworkDependencies: [
           '@modern-js/renderer-core',
           '@modern-js/renderer-paper',
@@ -97,7 +98,7 @@ const paper = rstest.hoisted(() => {
           paper: { compiler: 'paper/compiler', platform: 'web' },
         },
       }),
-      generateAppSources(options) {
+      generateAppSources(options: RendererAppSourceOptions) {
         sourceOptions.push(options);
         return {
           sourceExtension: options.sourceExtension,
@@ -179,7 +180,7 @@ test('a foreign renderer adapter uses the public SDK resolver and common writer'
 
   const tempRoot = fs.mkdtempSync(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'um-generation-registration-',
     ),
   );
@@ -285,7 +286,7 @@ export default function Page() {
 test('a misspelled renderer is rejected before the common writer creates output', () => {
   const tempRoot = fs.mkdtempSync(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'um-generation-unknown-',
     ),
   );

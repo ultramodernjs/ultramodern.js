@@ -76,7 +76,7 @@ function fixture(published: boolean) {
   for (const [owner, dependency] of [
     [create, tools],
     [tools, leaf],
-  ]) {
+  ] as const) {
     const siblingModules = path.dirname(path.dirname(root(owner)));
     const link = path.join(siblingModules, dependency);
     fs.mkdirSync(path.dirname(link), { recursive: true });

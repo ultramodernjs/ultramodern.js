@@ -4132,6 +4132,9 @@ importers:
       '@modern-js/plugin-polyfill':
         specifier: workspace:*
         version: link:../packages/server/plugin-polyfill
+      '@modern-js/server-core':
+        specifier: workspace:*
+        version: link:../packages/server/core
       '@modern-js/utils':
         specifier: workspace:*
         version: link:../packages/toolkit/utils

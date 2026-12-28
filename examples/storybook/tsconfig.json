@@ -6,7 +6,6 @@
     "declaration": false,
     "jsx": "preserve",
     "types": ["node"],
-    "baseUrl": "./",
     "allowSyntheticDefaultImports": true,
     "paths": {
       "@/*": ["./src/*"],

@@ -3,9 +3,8 @@
   "compilerOptions": {
     "declaration": false,
     "jsx": "preserve",
-    "baseUrl": "./",
     "isolatedModules": true,
-    "target": "ES5",
+    "target": "ES2015",
     "esModuleInterop": true,
     "paths": {},
     "types": ["node", "@rstest/core/globals"]

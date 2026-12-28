@@ -60,6 +60,19 @@ describe('renderer configuration materialization', () => {
     expect(factory).toHaveBeenCalledWith('react', []);
   });
 
+  it('propagates callback rejection without constructing a composition', () => {
+    const factory = createFactory();
+    const failure = new Error('authored config failed');
+    const selected = createDefineConfig(factory)(() => Promise.reject(failure));
+    return expect(
+      resolveUltramodernConfig(selected, { env: 'test', command: 'inspect' }),
+    )
+      .rejects.toBe(failure)
+      .then(() => {
+        expect(factory).not.toHaveBeenCalled();
+      });
+  });
+
   it.each([false, true])(
     'evaluates an authored callback exactly once with the exact context, async=%s',
     async asynchronous => {
@@ -176,8 +189,9 @@ describe('owning configuration loader', () => {
             appDirectory,
             env: 'development',
             command: 'dev',
-            config:
-              override === 'programmatic' ? { renderer: 'octane' } : undefined,
+            ...(override === 'programmatic'
+              ? { config: { renderer: 'octane' } }
+              : {}),
           }),
         ).rejects.toThrow(
           'Renderer changed from solid to octane after plugin selection',

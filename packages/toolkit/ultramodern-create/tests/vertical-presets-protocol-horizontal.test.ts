@@ -212,7 +212,7 @@ test('rpc protocol emits its contract and routes metadata without a REST surface
         'utf-8',
       ),
     );
-    const rpcUrl = `http://localhost:${result.assignedPorts.catalog}/catalog-api/rpc`;
+    const rpcUrl = `http://localhost:${result.assignedPorts['catalog']}/catalog-api/rpc`;
     assert.equal(overlay.apis.catalog, rpcUrl);
     const topology = JSON.parse(
       fs.readFileSync(
@@ -265,7 +265,7 @@ test('public Cloudflare proof sends the declared RPC request and reports evidenc
       ),
     ).href
   );
-  const requests: Array<{ url: string; init?: RequestInit }> = [];
+  const requests: Array<{ url: string; init: RequestInit | undefined }> = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     requests.push({ url: String(input), init });
@@ -309,6 +309,7 @@ test('public Cloudflare proof sends the declared RPC request and reports evidenc
       'https://catalog.example',
     );
     assert.equal(requests.length, 1);
+    assert(requests[0]);
     assert.equal(requests[0].url, 'https://catalog.example/catalog-api/rpc');
     assert.equal(requests[0].init?.method, 'POST');
     assert.match(String(requests[0].init?.body), /catalog-cloudflare-proof/u);

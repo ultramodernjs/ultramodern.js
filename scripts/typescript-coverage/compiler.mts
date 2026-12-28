@@ -1,0 +1,302 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { type Project, semanticOptions } from './projects.mts';
+
+export type Finding = {
+  file: string;
+  line: number;
+  column: number;
+  code: number;
+  severity: string;
+  message: string;
+  supplemental?: boolean;
+};
+
+const root = process.cwd();
+function local(path: string) {
+  return relative(root, path).split(sep).join('/');
+}
+
+export function parseOutput(
+  text: string,
+  status: number | null,
+  config: string,
+  name: string,
+) {
+  const diagnostics: Finding[] = [];
+  const files = new Set<string>();
+  const stable = text
+    .replaceAll(`${root}/`, '')
+    .replaceAll(local(config), name)
+    .replaceAll(basename(config), name);
+  for (const line of stable.split(/\r?\n/u)) {
+    const match =
+      /^(?:(.+)\((\d+),(\d+)\): )?(error|warning|message|suggestion) TS(\d+): (.*)$/u.exec(
+        line,
+      );
+    if (match !== null) {
+      const [, file, row, column, severity, code, message] = match;
+      diagnostics.push({
+        file: file ?? '<project>',
+        line: Number(row ?? 0),
+        column: Number(column ?? 0),
+        severity: severity!,
+        code: Number(code),
+        message: message!,
+      });
+    } else if (/^\s/u.test(line)) {
+      const previous = diagnostics.at(-1);
+      if (previous !== undefined) previous.message += `\n${line}`;
+    } else if (/\.[cm]?[jt]sx?$/iu.test(line)) {
+      files.add(line);
+    } else if (/\b(?:error|warning) TS\d+/u.test(line))
+      throw new Error(`Unknown diagnostic in ${name}: ${line}`);
+  }
+  if (
+    status === null ||
+    ![0, 1, 2].includes(status) ||
+    (status !== 0 &&
+      !diagnostics.some(
+        d => d.severity === 'error' || d.severity === 'warning',
+      )) ||
+    (files.size === 0 && diagnostics.length === 0)
+  ) {
+    throw new Error(
+      `${name}: unexpected compiler exit ${status}: ${text.slice(0, 1000)}`,
+    );
+  }
+  return { diagnostics, files };
+}
+
+// Keep the command identical across the two revisions. Never point several
+// parallel projects at the tsbuildinfo used by the package build.
+export async function compile(
+  project: Project,
+  executable: string,
+  cache: string,
+  index: number,
+) {
+  const result = await runCompiler(project, executable, cache, String(index));
+  if (project.roots !== undefined) return result;
+  const options = semanticOptions(project.authoredOptions, result.diagnostics);
+  if (options === undefined) return result;
+  const extra = await runCompiler(
+    {
+      ...project,
+      config: {
+        ...project.config,
+        compilerOptions: { ...project.config.compilerOptions, ...options },
+      },
+    },
+    executable,
+    cache,
+    `${index}-semantic`,
+  );
+  // Never let a supplementary pass change the actual status or mask a config
+  // error. Duplicates between the two runs are not additional occurrences.
+  const seen = new Set(result.diagnostics.map(d => JSON.stringify(d)));
+  for (const d of extra.diagnostics) {
+    if (!seen.has(JSON.stringify(d)))
+      result.diagnostics.push({ ...d, supplemental: true });
+  }
+  result.ms += extra.ms;
+  return result;
+}
+
+async function runCompiler(
+  project: Project,
+  executable: string,
+  cache: string,
+  index: string,
+) {
+  const { directory, config, name } = project;
+  const overlay = resolve(
+    directory,
+    `.type-coverage-${process.pid}-${index}.json`,
+  );
+  writeFileSync(overlay, JSON.stringify(config), { flag: 'wx' });
+  const start = performance.now();
+  try {
+    const child = spawn(
+      executable,
+      [
+        '--noEmit',
+        '--pretty',
+        'false',
+        '--listFiles',
+        '--checkers',
+        '2',
+        '--incremental',
+        '--tsBuildInfoFile',
+        join(cache, `${index}.tsbuildinfo`),
+        '-p',
+        overlay,
+      ],
+      {
+        env: {
+          ...process.env,
+          TSRS_FAST: '1',
+          GOMAXPROCS: '2',
+          RAYON_NUM_THREADS: '2',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 180_000,
+        killSignal: 'SIGKILL',
+      },
+    );
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    child.stdout.on('data', chunk => stdout.push(chunk));
+    child.stderr.on('data', chunk => stderr.push(chunk));
+    await once(child, 'close');
+    const status = child.exitCode;
+    const errors = Buffer.concat(stderr).toString().trim();
+    if (errors.length > 0) throw new Error(`${name}: ${errors.slice(0, 1500)}`);
+    const result = parseOutput(
+      Buffer.concat(stdout).toString(),
+      status,
+      overlay,
+      name,
+    );
+    const skipped = project.roots?.filter(file => !result.files.has(file));
+    if (skipped !== undefined && skipped.length > 0)
+      throw new Error(
+        `${name} skipped ${skipped.length} roots: ${skipped.slice(0, 10).join(', ')}`,
+      );
+    return {
+      ...result,
+      name,
+      status,
+      ms: Math.round(performance.now() - start),
+    };
+  } finally {
+    rmSync(overlay, { force: true });
+  }
+}
+
+export function probe(
+  file: string,
+  source: string,
+  id: number,
+  helper: string,
+) {
+  const marker = `__MissingAuditType_${id}`;
+  const js = /\.[cm]?jsx?$/iu.test(file);
+  const declaration = /\.d\.[cm]?ts$/iu.test(file);
+  const line = source.split(/\r\n?|\n|\u2028|\u2029/u).length + 1;
+  const missing = js
+    ? `/** @type {${marker}} */\nconst __audit_${id} = 0;`
+    : `type __AuditProof_${id} = ${marker};`;
+  const fx = declaration
+    ? ''
+    : `\nimport { auditLog as __fx${id} } from ${JSON.stringify(helper)};\n__fx${id}("unhandled");\nexport const __kept${id} = __fx${id}("returned");`;
+  return {
+    contents: `${source}\n${missing}${fx}\n`,
+    marker,
+    line,
+    effectLine: declaration ? null : line + (js ? 3 : 2),
+  };
+}
+
+export function verifyProbe(
+  proof: ReturnType<typeof probe>,
+  diagnostics: Finding[],
+) {
+  const type = diagnostics.some(
+    d =>
+      d.code === 2304 &&
+      d.severity === 'error' &&
+      d.line === proof.line &&
+      d.message.includes(`'${proof.marker}'`),
+  );
+  const effect =
+    proof.effectLine === null ||
+    (diagnostics.some(
+      d =>
+        d.code === 377001 &&
+        d.severity === 'error' &&
+        d.line === proof.effectLine,
+    ) &&
+      !diagnostics.some(
+        d => d.code === 377001 && d.line === Number(proof.effectLine) + 1,
+      ));
+  return { type, effect };
+}
+
+export async function withEffectProbe<T>(run: (helper: string) => Promise<T>) {
+  const dir = mkdtempSync(resolve('packages/server/bff-effect/.coverage-'));
+  const helper = join(dir, 'helper.ts');
+  try {
+    writeFileSync(helper, 'export { log as auditLog } from "effect/Effect";\n');
+    return await run(helper);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Sibling copies retain the package boundary, source directives, relative
+// imports and JSX environment. Compile them with their own real sweep options
+// and ambient types, never a synthetic permissive project.
+export async function proveSources(
+  project: Project,
+  executable: string,
+  cache: string,
+  index: number,
+  helper: string,
+) {
+  if (project.roots === undefined || project.config.files === undefined)
+    throw new Error('Expected an all-source sweep');
+  const copies = new Map<
+    string,
+    { source: string; proof: ReturnType<typeof probe> }
+  >();
+  const roots = new Set(project.roots);
+  try {
+    const files = project.config.files.map(source => {
+      if (!roots.has(source)) return source;
+      const id = copies.size;
+      const file = local(
+        join(
+          dirname(source),
+          `.proof-${process.pid}-${id}-${basename(source)}`,
+        ),
+      );
+      const specifier = relative(dirname(source), helper).split(sep).join('/');
+      const proof = probe(
+        source,
+        readFileSync(source, 'utf8'),
+        id,
+        specifier.startsWith('../') ? specifier : `./${specifier}`,
+      );
+      writeFileSync(file, proof.contents, { flag: 'wx' });
+      copies.set(file, { source, proof });
+      return file;
+    });
+    if (copies.size !== roots.size)
+      throw new Error(`Missing probes in ${project.name}`);
+    const { diagnostics } = await compile(
+      {
+        ...project,
+        name: `proof/${project.name}`,
+        config: { ...project.config, files },
+        roots: [...copies.keys()],
+      },
+      executable,
+      cache,
+      -index - 1,
+    );
+    const byFile = Map.groupBy(diagnostics, d => d.file);
+    return [...copies].map(([file, { source, proof }]) => {
+      const result = verifyProbe(proof, byFile.get(file) ?? []);
+      return {
+        source,
+        type: result.type,
+        effect: proof.effectLine === null ? null : result.effect,
+      };
+    });
+  } finally {
+    for (const file of copies.keys()) rmSync(file, { force: true });
+  }
+}

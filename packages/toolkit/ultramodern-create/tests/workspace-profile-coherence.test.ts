@@ -18,6 +18,7 @@ function assertReferencedScriptsExist(workspaceDir: string) {
     for (const match of command.matchAll(
       /node \.\/(scripts\/[\s\S]*?)(?:\s|&|$)/gu,
     )) {
+      assert(match[1]);
       const scriptPath = match[1].replace(/["']$/u, '');
       assert.equal(
         fs.existsSync(path.join(workspaceDir, scriptPath)),

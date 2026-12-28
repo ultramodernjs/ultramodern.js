@@ -257,8 +257,8 @@ describe('Effect batch queue behavior', () => {
         paths: payload.items.map(item => item.path),
         outerIdentity: IDENTITY_HEADERS.map(name => headers.get(name)),
         itemCredentials: payload.items.map(item => [
-          item.headers?.authorization ?? null,
-          item.headers?.cookie ?? null,
+          item.headers?.['authorization'] ?? null,
+          item.headers?.['cookie'] ?? null,
         ]),
         itemIdentity: payload.items.map(item =>
           IDENTITY_HEADERS.map(name => item.headers?.[name] ?? null),

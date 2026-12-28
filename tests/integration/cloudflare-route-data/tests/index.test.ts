@@ -80,7 +80,9 @@ const startWorker = async () => {
           })),
           modulesRoot: outputDirectory,
           compatibilityDate: wrangler.compatibility_date,
-          compatibilityFlags: wrangler.compatibility_flags,
+          ...(wrangler.compatibility_flags === undefined
+            ? {}
+            : { compatibilityFlags: wrangler.compatibility_flags }),
           assets: {
             binding: wrangler.assets.binding,
             directory: path.resolve(outputDirectory, wrangler.assets.directory),

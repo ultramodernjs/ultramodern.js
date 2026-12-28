@@ -418,6 +418,7 @@ for (const profile of ['ui-only', 'full-stack'] as const) {
   test(`installed workerd proof rejects a ${profile} declaration with the opposite API surface`, async () => {
     const fixture = await createWorkerdEnvelopeFixture(profile);
     try {
+      assert(fixture.topology.verticals[0]);
       fixture.topology.verticals[0].surfaceProfile =
         profile === 'ui-only' ? 'full-stack' : 'ui-only';
       fs.writeFileSync(fixture.topologyPath, JSON.stringify(fixture.topology));

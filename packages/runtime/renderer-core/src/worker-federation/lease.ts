@@ -33,7 +33,7 @@ export function workerAbortable<T>(
   signal: AbortSignal,
 ): Promise<T> {
   if (signal.aborted) {
-    void operation.catch(() => undefined);
+    void operation.catch((): void => undefined);
     return Promise.reject(workerAbortReason(signal));
   }
   return new Promise((resolve, reject) => {
@@ -52,7 +52,7 @@ export async function readWorkerFederationJsonBody(
   checkDeadline?: () => void,
 ): Promise<unknown> {
   if (signal.aborted) {
-    void body.cancel().catch(() => undefined);
+    void body.cancel().catch((): void => undefined);
     throw workerAbortReason(signal);
   }
   try {
@@ -66,12 +66,12 @@ export async function readWorkerFederationJsonBody(
         throw new WorkerFederationBodyTooLargeError();
     }
   } catch (error) {
-    void body.cancel(error).catch(() => undefined);
+    void body.cancel(error).catch((): void => undefined);
     throw error;
   }
   const reader = body.getReader();
   const onAbort = () => {
-    void reader.cancel(workerAbortReason(signal)).catch(() => undefined);
+    void reader.cancel(workerAbortReason(signal)).catch((): void => undefined);
   };
   signal.addEventListener('abort', onAbort, { once: true });
   try {
@@ -102,7 +102,7 @@ export async function readWorkerFederationJsonBody(
     checkDeadline?.();
     return result;
   } catch (error) {
-    void reader.cancel(error).catch(() => undefined);
+    void reader.cancel(error).catch((): void => undefined);
     throw error;
   } finally {
     signal.removeEventListener('abort', onAbort);

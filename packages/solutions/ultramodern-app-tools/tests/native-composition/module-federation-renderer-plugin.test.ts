@@ -58,7 +58,7 @@ const nativeConstructors = nativeRequire('@module-federation/enhanced/rspack');
 const runtimePlugin = '/owned/renderer-runtime-plugin.js';
 const roots: string[] = [];
 const compilers: Rspack.Compiler[] = [];
-const priorSSREnvironment = process.env.MF_SSR_PRJ;
+const priorSSREnvironment = process.env['MF_SSR_PRJ'];
 const compatibility: RendererFederationCompatibility = {
   profile: {
     renderer: 'react',
@@ -79,12 +79,14 @@ const compatibility: RendererFederationCompatibility = {
 afterEach(async () => {
   for (const compiler of compilers.splice(0))
     await new Promise<void>((resolve, reject) =>
-      compiler.close(error => (error ? reject(error) : resolve())),
+      compiler.close(error =>
+        error === null || error === undefined ? resolve() : reject(error),
+      ),
     );
   for (const root of roots.splice(0))
     fs.rmSync(root, { recursive: true, force: true });
-  if (priorSSREnvironment === undefined) delete process.env.MF_SSR_PRJ;
-  else process.env.MF_SSR_PRJ = priorSSREnvironment;
+  if (priorSSREnvironment === undefined) delete process.env['MF_SSR_PRJ'];
+  else process.env['MF_SSR_PRJ'] = priorSSREnvironment;
 });
 
 function completedIdentities(): RendererBuildIdentities {
@@ -129,7 +131,8 @@ async function integration(selectedCompatibility = compatibility) {
       modifier = callback;
     },
   } as unknown as CLIPluginAPI<AppTools>);
-  if (!modifier) throw new Error('Renderer MF bundler hook was not registered');
+  if (modifier === undefined)
+    throw new Error('Renderer MF bundler hook was not registered');
   return { ...result, modifier };
 }
 
@@ -210,12 +213,13 @@ async function actualChain(
       mode: 'production',
       source: { entry: { main: entry } },
       output: { target, distPath: { root: path.join(root, 'output') } },
-      html: { htmlPlugin: false },
+      tools: { htmlPlugin: false },
       plugins: [bridge],
     },
   });
   const configs = await rsbuild.initConfigs();
-  if (!chain) throw new Error('Rsbuild did not supply its native Rspack chain');
+  if (chain === undefined)
+    throw new Error('Rsbuild did not supply its native Rspack chain');
   return { root, chain, configs };
 }
 
@@ -223,10 +227,13 @@ function publicationCompiler(result: Awaited<ReturnType<typeof actualChain>>) {
   const publicationConstructor = result.chain
     .plugin('ultramodern-mf-renderer-publication')
     .get('plugin');
-  const publication = result.configs[0].plugins!.find(
+  const publication = result.configs[0]?.plugins?.find(
     plugin => plugin?.constructor === publicationConstructor,
   );
-  if (!publication)
+  if (
+    typeof publication !== 'function' &&
+    (publication === null || typeof publication !== 'object')
+  )
     throw new Error('Native publication plugin was not emitted');
   // Use the native hook implementation, without starting a compiler or replacing MF.
   const compiler = rspack({
@@ -241,9 +248,8 @@ function publicationCompiler(result: Awaited<ReturnType<typeof actualChain>>) {
 
 /** A compilation that emits the named native MF publication assets. */
 function publishing(...names: string[]): Rspack.Compilation {
-  const published = names.length
-    ? names
-    : ['mf-manifest.json', 'mf-stats.json'];
+  const published =
+    names.length > 0 ? names : ['mf-manifest.json', 'mf-stats.json'];
   return {
     assets: Object.fromEntries(published.map(name => [name, {}])),
   } as unknown as Rspack.Compilation;
@@ -271,7 +277,7 @@ describe('renderer authority at the actual native MF publication boundary', () =
         strictVersion: true,
         singleton: true,
       });
-      expect(config.shared).toMatchObject({
+      expect(config['shared']).toMatchObject({
         react: { ...redact('@tanstack/redact'), shareKey: 'react' },
         'react-dom': {
           ...redact('@tanstack/redact/dom'),
@@ -292,7 +298,7 @@ describe('renderer authority at the actual native MF publication boundary', () =
         '@tanstack/redact/server': { shareKey: 'react-dom/server' },
       });
       const shareKeys = Object.values(
-        config.shared as Record<string, { shareKey: string }>,
+        config['shared'] as Record<string, { shareKey: string }>,
       ).map(({ shareKey }) => shareKey);
       expect(shareKeys.filter(key => key.startsWith('@tanstack/'))).toEqual([]);
     },
@@ -339,7 +345,7 @@ describe('renderer authority at the actual native MF publication boundary', () =
         compatibility,
       ]);
       expect(config.runtimePlugins).toContain('/consumer/runtime.js');
-      expect(config.shared).toEqual(
+      expect(config['shared']).toEqual(
         Object.fromEntries(
           [
             'react',
@@ -411,8 +417,11 @@ describe('renderer authority at the actual native MF publication boundary', () =
       const worker = await actualChain('web', modifiers);
       const browserConfig = nativeOptions(browser.chain, 'web');
       const workerConfig = nativeOptions(worker.chain, 'web');
-      expect(inputs[1]).toBe(inputs[0]);
-      expect(inputs[0].runtimePlugins).not.toContainEqual([
+      const [original, reused] = inputs;
+      if (original?.runtimePlugins === undefined)
+        throw new Error('Expected native runtime plugins before registration');
+      expect(reused).toBe(original);
+      expect(original.runtimePlugins).not.toContainEqual([
         runtimePlugin,
         compatibility,
       ]);
@@ -422,7 +431,7 @@ describe('renderer authority at the actual native MF publication boundary', () =
         const config = nativeOptions(result.chain, 'web');
         expect(config.runtimePlugins).toEqual([
           [runtimePlugin, compatibility],
-          ...inputs[0].runtimePlugins!,
+          ...original.runtimePlugins,
         ]);
         const manifest = config.manifest as Exclude<
           NativeConfig['manifest'],
@@ -490,7 +499,7 @@ describe('renderer authority at the actual native MF publication boundary', () =
       await expect(
         compiler.hooks.emit.promise(input.compilation),
       ).rejects.toThrow('lacks finalized renderer authority');
-      if (!release)
+      if (release === undefined)
         throw new Error('Prior native additionalData was not called');
       release(replacement);
       expect(await pending).toBe(replacement);
@@ -573,6 +582,11 @@ describe('renderer authority at the actual native MF publication boundary', () =
       label: 'disabled manifest',
       config: { manifest: false },
       error: 'require native manifest publication',
+    },
+    {
+      label: 'null runtime plugins',
+      config: { runtimePlugins: null },
+      error: 'native runtimePlugins must be an array',
     },
     {
       label: 'duplicate string guard',

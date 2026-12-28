@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from '@rstest/core';
+import { expect, it, onTestFinished } from '@rstest/core';
 import { loadUltramodernConfigMetadata } from '../../src/native-composition/config-metadata';
 
 it('loads a TypeScript config whose imports read import.meta in the worker', async () => {
@@ -55,10 +55,10 @@ it.each([false, true])(
     const appDirectory = fs.mkdtempSync(
       path.join(__dirname, '..', '.config-route-metadata-'),
     );
-    const previousArgv = process.env.MODERN_ARGV;
+    const previousArgv = process.env['MODERN_ARGV'];
     // The active build's command must not make the metadata child generate
     // application entries, empty its internal directory or create a compiler.
-    process.env.MODERN_ARGV = 'node modern build';
+    process.env['MODERN_ARGV'] = 'node modern build';
     try {
       fs.mkdirSync(path.join(appDirectory, 'src'));
       fs.writeFileSync(
@@ -81,7 +81,7 @@ export default defineConfig(context => {
     name:'fixture:analyzed-public-prefix',
     setup(api) {
       api.modifyServerRoutes(({routes}) => {
-        record({command:api.getAppContext().command,argv:process.env.MODERN_ARGV});
+        record({command:api.getAppContext().command,argv:process.env['MODERN_ARGV']});
         return {routes: routes.flatMap(route => route.isApi ? [route] : [
           {...route,urlPath:'/remote'},
           ${aliases ? "{...route,urlPath:'/alias'}," : ''}
@@ -119,11 +119,37 @@ export default defineConfig(context => {
         { command: 'metadata', argv: 'node modern metadata' },
         { cleanup: true },
       ]);
-      expect(process.env.MODERN_ARGV).toBe('node modern build');
+      expect(process.env['MODERN_ARGV']).toBe('node modern build');
     } finally {
-      if (previousArgv === undefined) delete process.env.MODERN_ARGV;
-      else process.env.MODERN_ARGV = previousArgv;
+      if (previousArgv === undefined) delete process.env['MODERN_ARGV'];
+      else process.env['MODERN_ARGV'] = previousArgv;
       fs.rmSync(appDirectory, { recursive: true, force: true });
     }
   },
 );
+
+it('forwards a custom environment and reports the authored worker failure', () => {
+  const appDirectory = fs.mkdtempSync(
+    path.join(__dirname, '..', '.metadata-error-'),
+  );
+  onTestFinished(() => {
+    fs.rmSync(appDirectory, { recursive: true, force: true });
+  });
+  fs.writeFileSync(
+    path.join(appDirectory, 'package.json'),
+    JSON.stringify({ name: 'metadata-error-fixture', type: 'module' }),
+  );
+  fs.writeFileSync(
+    path.join(appDirectory, 'modern.config.ts'),
+    `export default ({ env, command }) => {
+      throw new Error('authored failure in ' + process.env.NODE_ENV + ' for ' + command + ':' + env);
+    };`,
+  );
+  return expect(
+    loadUltramodernConfigMetadata({
+      appDirectory,
+      env: 'staging',
+      command: 'build',
+    }),
+  ).rejects.toThrow('authored failure in staging for build:staging');
+});

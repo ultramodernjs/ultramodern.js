@@ -69,6 +69,7 @@ test('workspace snapshots ignore Git maintenance state and retain generated file
     const manifestPath = path.join(workspaceDir, 'package.json');
     fs.rmSync(manifestPath);
     assert.notDeepEqual(snapshotWorkspace(workspaceDir), before);
+    assert(before['package.json'] !== undefined);
     fs.writeFileSync(manifestPath, before['package.json']);
     const addedPath = path.join(workspaceDir, '.github/snapshot-probe.yml');
     fs.mkdirSync(path.dirname(addedPath), { recursive: true });
@@ -77,7 +78,7 @@ test('workspace snapshots ignore Git maintenance state and retain generated file
     fs.rmSync(addedPath);
     assert.deepEqual(snapshotWorkspace(workspaceDir), before);
   } finally {
-    __transactionTestHooks.beforePublish = undefined;
+    delete __transactionTestHooks.beforePublish;
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });
@@ -101,7 +102,7 @@ test('public dry-run plan leaves workspace unchanged and matches normal run summ
       modernVersion: '3.2.1',
     });
 
-    __transactionTestHooks.beforePublish = undefined;
+    delete __transactionTestHooks.beforePublish;
     assert.deepEqual(snapshotWorkspace(workspaceDir), before);
     assert.equal(plan.dryRun, true);
     assert.equal(plan.selectedPort, 4101);
@@ -156,11 +157,13 @@ test('public dry-run plan leaves workspace unchanged and matches normal run summ
     });
     const projected = new Map<string, any>();
     for (const mutation of plan.jsonMutations) {
-      if (!projected.has(mutation.path))
+      if (!projected.has(mutation.path)) {
+        const original = before[mutation.path];
         projected.set(
           mutation.path,
-          before[mutation.path] ? JSON.parse(before[mutation.path]) : undefined,
+          original === undefined ? undefined : JSON.parse(original),
         );
+      }
       if (mutation.pointer === '') {
         projected.set(mutation.path, mutation.value);
         continue;
@@ -169,7 +172,8 @@ test('public dry-run plan leaves workspace unchanged and matches normal run summ
         .slice(1)
         .split('/')
         .map(part => part.replaceAll('~1', '/').replaceAll('~0', '~'));
-      const key = segments.pop()!;
+      const key = segments.pop();
+      assert(key !== undefined, 'Empty JSON mutation pointer');
       const parent = segments.reduce(
         (value, segment) => value[segment],
         projected.get(mutation.path),
@@ -195,7 +199,7 @@ test('public dry-run plan leaves workspace unchanged and matches normal run summ
     assert.deepEqual(plan.apiPrefixes, result.apiPrefixes);
     assert.equal(plan.generatedContractPath, result.generatedContractPath);
   } finally {
-    __transactionTestHooks.beforePublish = undefined;
+    delete __transactionTestHooks.beforePublish;
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });
@@ -203,7 +207,9 @@ test('public dry-run plan leaves workspace unchanged and matches normal run summ
 test('CLI --dry-run prints a MicroVertical plan without writing files', async () => {
   const { tempRoot: tmpDir, workspaceDir } = await createWorkspace(
     'cli-dry-run-workspace',
-    { tempPrefix: 'um-cli-dry-run-' },
+    {
+      tempPrefix: 'um-cli-dry-run-',
+    },
   );
 
   try {

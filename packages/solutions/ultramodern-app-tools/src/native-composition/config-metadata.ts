@@ -70,7 +70,7 @@ function registerFallbackResolution(
 ) {
   const packageRoots = options.fallbackPackageRoots ?? [];
   const staged = options.stagedWorkspace;
-  if (!packageRoots.length && !staged) return undefined;
+  if (packageRoots.length === 0 && staged === undefined) return undefined;
   let resolving = false;
   return registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -81,7 +81,7 @@ function registerFallbackResolution(
         if (
           resolving ||
           !isMissingModule(error) ||
-          !parentURL?.startsWith('file:') ||
+          parentURL?.startsWith('file:') !== true ||
           specifier.startsWith('.') ||
           specifier.includes(':') ||
           path.isAbsolute(specifier) ||
@@ -95,7 +95,7 @@ function registerFallbackResolution(
         )
           throw error;
         const anchors = [
-          ...(staged && inside(staged.root, parent)
+          ...(staged !== undefined && inside(staged.root, parent)
             ? [
                 path.join(
                   staged.originalRoot,
@@ -142,7 +142,7 @@ export async function readUltramodernConfigMetadata(
   const appDirectory = path.resolve(options.appDirectory);
   const env = loadEnv({
     cwd: appDirectory,
-    mode: process.env.MODERN_ENV || options.env,
+    mode: process.env['MODERN_ENV'] || options.env,
     prefixes: ['MODERN_'],
   });
   const hooks = registerFallbackResolution(
@@ -152,12 +152,15 @@ export async function readUltramodernConfigMetadata(
   try {
     const loaded = await loadUltramodernConfigFile({
       appDirectory,
-      configFile: options.configFile,
+      ...(options.configFile === undefined
+        ? {}
+        : { configFile: options.configFile }),
       env: options.env,
-      command: options.analyzeServerRoutes ? 'metadata' : options.command,
+      command:
+        options.analyzeServerRoutes === true ? 'metadata' : options.command,
     });
     const installedAppDirectory =
-      options.stagedWorkspace &&
+      options.stagedWorkspace !== undefined &&
       (appDirectory === path.resolve(options.stagedWorkspace.root) ||
         inside(path.resolve(options.stagedWorkspace.root), appDirectory))
         ? path.resolve(
@@ -165,11 +168,11 @@ export async function readUltramodernConfigMetadata(
             path.relative(options.stagedWorkspace.root, appDirectory),
           )
         : appDirectory;
-    if (options.analyzeServerRoutes) {
+    if (options.analyzeServerRoutes === true) {
       // The native analyzer selects build/serve branches from MODERN_ARGV as
       // well as context.command. Metadata must never inherit a caller's build.
-      const previousArgv = process.env.MODERN_ARGV;
-      process.env.MODERN_ARGV = 'node modern metadata';
+      const previousArgv = process.env['MODERN_ARGV'];
+      process.env['MODERN_ARGV'] = 'node modern metadata';
       const cli = createCli<UltramodernConfigLoader>();
       let cleanup: (() => Promise<unknown>) | undefined;
       try {
@@ -191,7 +194,8 @@ export async function readUltramodernConfigMetadata(
           });
           const context = appContext.pluginAPI!.getAppContext();
           const entrypoints = context.entrypoints ?? [];
-          if (!entrypoints.length)
+          const [firstEntry] = entrypoints;
+          if (firstEntry === undefined)
             throw new Error(
               'UltraModern analyzed configuration has no application entries',
             );
@@ -202,7 +206,8 @@ export async function readUltramodernConfigMetadata(
                 (context.serverRoutes ?? [])
                   .filter(
                     route =>
-                      route.entryName === entry.entryName && !route.isApi,
+                      route.entryName === entry.entryName &&
+                      route.isApi !== true,
                   )
                   .map(route => route.urlPath),
               ),
@@ -218,7 +223,7 @@ export async function readUltramodernConfigMetadata(
             isMainEntry,
           }));
           const primary =
-            entries.find(entry => entry.isMainEntry) ?? entries[0];
+            entries.find(entry => entry.isMainEntry) ?? firstEntry;
           const renderer = loaded.config.renderer!;
           const routerBindings = await resolveEntrypointRouterBindings(
             renderer,
@@ -234,7 +239,7 @@ export async function readUltramodernConfigMetadata(
             primaryEntryName: primary.entryName,
             routerBindings,
             entryBasePaths,
-            ...(i18n ? { i18n } : {}),
+            ...(i18n !== undefined ? { i18n } : {}),
           };
         });
       } finally {
@@ -242,8 +247,8 @@ export async function readUltramodernConfigMetadata(
           await cleanup?.();
         } finally {
           cli.dispose();
-          if (previousArgv === undefined) delete process.env.MODERN_ARGV;
-          else process.env.MODERN_ARGV = previousArgv;
+          if (previousArgv === undefined) delete process.env['MODERN_ARGV'];
+          else process.env['MODERN_ARGV'] = previousArgv;
         }
       }
     }
@@ -263,7 +268,7 @@ export async function readUltramodernConfigMetadata(
 
 function workerFile(): string {
   let directory = path.dirname(
-    process.env.MODERN_LIB_FORMAT === 'esm'
+    process.env['MODERN_LIB_FORMAT'] === 'esm'
       ? fileURLToPath(import.meta.url)
       : __filename,
   );
@@ -293,16 +298,14 @@ export function loadUltramodernConfigMetadata(
 ): Promise<UltramodernConfigMetadata> {
   const appDirectory = path.resolve(options.appDirectory);
   return new Promise((resolve, reject) => {
+    // A child can run with a different environment from the host application.
+    const workerOverrides: NodeJS.Dict<string> = { NODE_ENV: options.env };
+    if (options.analyzeServerRoutes === true)
+      workerOverrides['MODERN_ARGV'] = 'node modern metadata';
     const child = fork(workerFile(), [], {
       cwd: appDirectory,
       execArgv: [],
-      env: {
-        ...process.env,
-        NODE_ENV: options.env,
-        ...(options.analyzeServerRoutes
-          ? { MODERN_ARGV: 'node modern metadata' }
-          : {}),
-      },
+      env: { ...process.env, ...workerOverrides },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     let output = '';
@@ -317,17 +320,22 @@ export function loadUltramodernConfigMetadata(
     });
     child.once('error', reject);
     child.once('close', (code, signal) => {
-      if (message && 'result' in message) resolve(message.result);
-      else if (message) {
-        const error = new Error(message.error.message);
-        error.stack = message.error.stack;
-        reject(error);
-      } else
+      if (message === undefined) {
         reject(
           new Error(
-            `Loading ${appDirectory}/modern.config exited (${signal ?? code}) without a result.${output ? `\n${output}` : ''}`,
+            `Loading ${appDirectory}/modern.config exited (${signal ?? code}) without a result.${output !== '' ? `\n${output}` : ''}`,
           ),
         );
+        return;
+      }
+      if ('result' in message) {
+        resolve(message.result);
+        return;
+      }
+      const error = new Error(message.error.message);
+      if (message.error.stack !== undefined) error.stack = message.error.stack;
+      else delete error.stack;
+      reject(error);
     });
     child.send({ ...options, appDirectory });
   });

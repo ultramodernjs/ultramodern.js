@@ -245,8 +245,8 @@ test('generates byte-identical workspaces for a fixed shell and MicroVertical sp
   );
   const auditPath = path.join(tempRoot, 'processes.jsonl');
   const preloadPath = path.join(tempRoot, 'process-audit.cjs');
-  const previousNodeOptions = process.env.NODE_OPTIONS;
-  const previousAudit = process.env.UM_GENERATION_PROCESS_AUDIT;
+  const previousNodeOptions = process.env['NODE_OPTIONS'];
+  const previousAudit = process.env['UM_GENERATION_PROCESS_AUDIT'];
   let processes: GenerationProcess[] = [];
   let capturedAt = Date.now();
   const readProcesses = () => {
@@ -312,8 +312,9 @@ if (kind && require('node:worker_threads').isMainThread) {
 }
 `,
     );
-    process.env.NODE_OPTIONS = `${previousNodeOptions ?? ''} --import=${pathToFileURL(preloadPath).href}`;
-    process.env.UM_GENERATION_PROCESS_AUDIT = auditPath;
+    process.env['NODE_OPTIONS'] =
+      `${previousNodeOptions ?? ''} --import=${pathToFileURL(preloadPath).href}`;
+    process.env['UM_GENERATION_PROCESS_AUDIT'] = auditPath;
     const firstWorkspaceDir = path.join(tempRoot, 'first');
     const secondWorkspaceDir = path.join(tempRoot, 'second');
 
@@ -335,11 +336,11 @@ if (kind && require('node:worker_threads').isMainThread) {
     } catch {
       // Diagnostic collection must not replace the original failure or cleanup.
     }
-    if (previousNodeOptions === undefined) delete process.env.NODE_OPTIONS;
-    else process.env.NODE_OPTIONS = previousNodeOptions;
+    if (previousNodeOptions === undefined) delete process.env['NODE_OPTIONS'];
+    else process.env['NODE_OPTIONS'] = previousNodeOptions;
     if (previousAudit === undefined)
-      delete process.env.UM_GENERATION_PROCESS_AUDIT;
-    else process.env.UM_GENERATION_PROCESS_AUDIT = previousAudit;
+      delete process.env['UM_GENERATION_PROCESS_AUDIT'];
+    else process.env['UM_GENERATION_PROCESS_AUDIT'] = previousAudit;
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });

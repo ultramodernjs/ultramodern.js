@@ -6,7 +6,6 @@
     "declarationDir": "./dist/types",
     "declarationMap": true,
     "jsx": "react-jsx",
-    "baseUrl": "./",
     "paths": {
       "@/*": ["./src/*"],
       "@common/*": ["./src/common/*"]

@@ -3,10 +3,9 @@
   "compilerOptions": {
     "declaration": false,
     "jsx": "react-jsx",
-    "baseUrl": "./",
     "outDir": "./dist",
     "paths": {
-      "@/*": ["wasm-basic/src/*"],
+      "@/*": ["./wasm-basic/src/*"],
       "@shared/*": ["./shared/*"],
       "@scripts/*": ["../../scripts/*"]
     }

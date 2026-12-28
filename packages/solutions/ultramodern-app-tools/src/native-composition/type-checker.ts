@@ -6,6 +6,7 @@ import {
   resolveNativeTypeCheckerCommand,
 } from '@modern-js/app-tools-extensions/native-type-checker';
 import type { Renderer } from '@modern-js/renderer-core';
+import type { ModifyBundlerChainFn } from '@rsbuild/core';
 import { resolveCandidateRendererProfile } from './renderer-profile';
 
 export const rendererTypeCheckerOptions = (renderer: Renderer) => ({
@@ -30,7 +31,7 @@ export const rendererTypeCheckerPlugin = (
       tools: {
         serverCompiler: nativeServerCompiler,
         tsChecker: rendererTypeCheckerOptions(renderer),
-        bundlerChain(chain, utils) {
+        bundlerChain(...[chain, utils]: Parameters<ModifyBundlerChainFn>) {
           const pluginId = utils.CHAIN_ID.PLUGIN.TS_CHECKER;
           if (!chain.plugins.has(pluginId)) return;
           const options = chain.plugin(pluginId).get('args')?.[0];

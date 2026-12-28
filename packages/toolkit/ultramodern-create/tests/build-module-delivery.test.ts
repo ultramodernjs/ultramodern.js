@@ -211,14 +211,18 @@ test('browser and workerd bundles preserve native JSON identity and compiler mar
         Record<string, unknown>
       >;
       if (!compiled) {
-        assert.deepEqual(result.ultramodernDeliveryUnit, artifact.deliveryUnit);
-        assert.deepEqual(result.ultramodernApiMarker, artifact.surfaces.api);
-        assert.deepEqual(result.ultramodernUiMarker, artifact.surfaces.ui);
+        assert.deepEqual(
+          result['ultramodernDeliveryUnit'],
+          artifact.deliveryUnit,
+        );
+        assert.deepEqual(result['ultramodernApiMarker'], artifact.surfaces.api);
+        assert.deepEqual(result['ultramodernUiMarker'], artifact.surfaces.ui);
       } else {
         for (const marker of markers) {
-          assert.equal(result[marker].unitId, artifact.deliveryUnit.unitId);
-          assert.equal(result[marker].buildMarker, 'compiled-marker');
-          assert.equal(result[marker].sourceRevision, 'compiled-revision');
+          assert(result[marker]);
+          assert.equal(result[marker]['unitId'], artifact.deliveryUnit.unitId);
+          assert.equal(result[marker]['buildMarker'], 'compiled-marker');
+          assert.equal(result[marker]['sourceRevision'], 'compiled-revision');
         }
       }
       await worker.dispose();

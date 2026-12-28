@@ -64,7 +64,7 @@ async function readResponseJson(
   checkDeadline: () => void,
 ): Promise<unknown> {
   const cancelBody = () => {
-    void response.body?.cancel().catch(() => undefined);
+    void response.body?.cancel().catch((): void => undefined);
   };
   if (signal.aborted) {
     cancelBody();
@@ -111,9 +111,10 @@ async function fetchJson(
   // A service binding may ignore abort. Dispose a response arriving after its lease.
   void pending.then(
     response => {
-      if (signal.aborted) void response.body?.cancel().catch(() => undefined);
+      if (signal.aborted)
+        void response.body?.cancel().catch((): void => undefined);
     },
-    () => undefined,
+    (): void => undefined,
   );
   return readResponseJson(
     await workerAbortable(pending, signal),

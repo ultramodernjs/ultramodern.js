@@ -2,7 +2,6 @@
   "compilerOptions": {
     "declaration": false,
     "jsx": "preserve",
-    "baseUrl": "./",
     "isolatedModules": true,
     "experimentalDecorators": true,
     "esModuleInterop": true,

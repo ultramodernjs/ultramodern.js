@@ -5,7 +5,9 @@ rstest.mock('../src/effect/edge-dispatcher', () => ({
   createEffectBffEdgeDispatcher: rstest.fn(options => options),
 }));
 
-afterEach(() => rstest.clearAllMocks());
+afterEach(() => {
+  rstest.clearAllMocks();
+});
 
 test('generated contracts win while caller policy and module identity are preserved', () => {
   const module = { api: {} };
@@ -14,13 +16,19 @@ test('generated contracts win while caller policy and module identity are preser
   };
   const policy = {
     enabled: false,
+    requireEnvelope: false,
+    requireOperationContext: false,
+    requireOperationContextDetails: false,
+    requireOperationSchemaHash: false,
+    requireOperationVersion: false,
+    allowUnknownOperations: false,
     expectedOperationContracts: {
       'GET:/api/ping': { schemaHash: 'stale' },
       'POST:/custom': { schemaHash: 'custom' },
     },
   };
   const factory = createEffectBffEdgeDispatcherFactory(module, generated);
-  factory({ prefix: '/api', crossProjectPolicy: policy as never });
+  factory({ prefix: '/api', crossProjectPolicy: policy });
   expect(createEffectBffEdgeDispatcher).toHaveBeenCalledWith({
     module,
     prefix: '/api',
@@ -33,7 +41,7 @@ test('generated contracts win while caller policy and module identity are preser
     },
   });
   expect(
-    rstest.mocked(createEffectBffEdgeDispatcher).mock.calls[0][0].module,
+    rstest.mocked(createEffectBffEdgeDispatcher).mock.calls[0]?.[0].module,
   ).toBe(module);
   expect(policy.expectedOperationContracts['GET:/api/ping'].schemaHash).toBe(
     'stale',

@@ -100,7 +100,7 @@ test.each(
           env: {
             ...process.env,
             TSRS_CHECKER_ASSIGNMENT:
-              process.env.TSRS_CHECKER_ASSIGNMENT || 'go',
+              process.env['TSRS_CHECKER_ASSIGNMENT'] || 'go',
           },
         },
       );
@@ -195,7 +195,7 @@ export const load = () => {
           env: {
             ...process.env,
             TSRS_CHECKER_ASSIGNMENT:
-              process.env.TSRS_CHECKER_ASSIGNMENT || 'go',
+              process.env['TSRS_CHECKER_ASSIGNMENT'] || 'go',
           },
         },
       );

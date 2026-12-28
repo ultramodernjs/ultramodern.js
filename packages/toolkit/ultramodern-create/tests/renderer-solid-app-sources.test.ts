@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { stripTypeScriptTypes } from 'node:module';
 import { parse } from '@babel/parser';
 import { resolveRendererAdapter } from '@modern-js/ultramodern-app-tools';
+import type { SolidAppSources } from '../../../runtime/renderer-solid/src/plugin/create';
 
 /** The Solid adapter's create support generates these sources. */
-function generateSolidAppSources(options: any) {
+function generateSolidAppSources(
+  options: any,
+): Pick<SolidAppSources, 'artifacts'> {
   const adapter = resolveRendererAdapter('solid');
   if (adapter.kind !== 'native' || !adapter.create)
     throw new Error('The solid adapter has no create support');
@@ -17,7 +20,7 @@ const options = {
   capabilities: { ssr: false, federation: false },
 };
 
-function parseNativeRoutes(result) {
+function parseNativeRoutes(result: Pick<SolidAppSources, 'artifacts'>) {
   return result.artifacts.map(artifact => ({
     path: artifact.path,
     program: parse(artifact.content, {
@@ -28,10 +31,11 @@ function parseNativeRoutes(result) {
 }
 
 test('emitted loaders preserve request data, not-found, errors and redirects', async () => {
-  const source = generateSolidAppSources(options).artifacts.find(
+  const artifact = generateSolidAppSources(options).artifacts.find(
     artifact => artifact.path === 'src/routes/page.data.ts',
-  ).content;
-  const javascript = stripTypeScriptTypes(source);
+  );
+  assert(artifact);
+  const javascript = stripTypeScriptTypes(artifact.content);
   const { loader } = await import(
     `data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`
   );
@@ -59,14 +63,15 @@ test('emitted loaders preserve request data, not-found, errors and redirects', a
 });
 
 test('emitted actions preserve validation, redirects, cookies and failures', async () => {
-  const source = generateSolidAppSources(options).artifacts.find(
+  const artifact = generateSolidAppSources(options).artifacts.find(
     artifact => artifact.path === 'src/routes/page.data.ts',
-  ).content;
-  const javascript = stripTypeScriptTypes(source);
+  );
+  assert(artifact);
+  const javascript = stripTypeScriptTypes(artifact.content);
   const { action } = await import(
     `data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`
   );
-  const request = values =>
+  const request = (values: Record<string, string>) =>
     new Request('http://localhost/', {
       method: 'POST',
       body: new URLSearchParams(values),
@@ -104,11 +109,16 @@ test('user-supplied names remain data in valid TypeScript JSX', () => {
   };
   const routes = parseNativeRoutes(generateSolidAppSources(supplied));
   const home = routes.find(route => route.path === 'src/routes/page.tsx');
+  assert(home);
   const declarations = home.program.body.filter(
     node => node.type === 'VariableDeclaration',
   );
   assert.deepEqual(
-    declarations.map(node => node.declarations[0].init.value),
+    declarations.map(node => {
+      const init = node.declarations[0]?.init;
+      assert(init?.type === 'StringLiteral');
+      return init.value;
+    }),
     [supplied.appId, supplied.title],
   );
 });
