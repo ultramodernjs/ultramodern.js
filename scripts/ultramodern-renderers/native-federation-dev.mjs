@@ -11,6 +11,30 @@ import { fileEvidence } from '../lib/file-evidence.mjs';
 import { readCohort } from './installed-cohort.mjs';
 import { runPackedNativeFederationProof } from './native-federation-packed.mjs';
 
+/**
+ * @typedef {import('../../tests/ultramodern-renderers/octane-federation/lifecycle.mjs').Lifecycle} Lifecycle
+ * @typedef {{sentinel:string,timeOrigin:number,location:string,historyLength:number,routerPath:string,routerKey:string}} DocumentState
+ * @typedef {{version:string,remoteCount:string,hostCount:string,label:string,owner:string,remoteRoots:number,remoteFallbacks:number,fallbackEverSeen:boolean,lifecycle:Lifecycle}} Snapshot
+ * @typedef {{before:Snapshot,after:Snapshot,document:DocumentState}} Refresh
+ * @typedef {Refresh & {renderedShape:string|null,countAfterClick:string}} BoundaryUpdate
+ * @typedef {Required<import('../../tests/ultramodern-renderers/octane-federation/lifecycle.mjs').LifecycleOptions>} Transition
+ * @typedef {keyof typeof compatibleActivationDeltas} Compatible
+ * @typedef {Compatible|'incompatibleRefresh'|'incompatibleRemoval'} RefreshName
+ * @typedef {RefreshName|'freshSSR'|'recoveredSsr'} ServerName
+ * @typedef {{status:number,expectedVersion:string,versions:string[],owners:string[],fallbackCount:number,shapes:string[],publication:{previous:{revision:string},current:{revision:string}}}} ServerResult
+ * @typedef {Record<ServerName,ServerResult> & {
+ * verdict:string, cleanupErrors?:unknown,refreshes:Record<RefreshName,Refresh>,
+ * initialCompatibleUpdate:{before:Lifecycle,after:Lifecycle,remoteCountBefore:string,remoteCountAfter:string,documentBefore:DocumentState,documentAfter:DocumentState},
+ * incompatibleUpdate:BoundaryUpdate,incompatibleRemovalUpdate:BoundaryUpdate,
+ * burstStability:{clientCompilationHash:string,clientAssetsSha256:string,serverRevision:string,compilerDebounceMs:number,stableMs:number,samples:number},
+ * navigation:{away:DocumentState,back:DocumentState},
+ * outageRecovery:{before:Snapshot,restarted:Snapshot,server:{status:number,hostDocuments:number,fallbackCount:number,staleRemoteCount:number},observedMs:number,samples:{observation:Snapshot,document:DocumentState}[]},
+ * resourceCleanup:{errorCount:number,processGroups:{alive:boolean,inspectionError?:unknown}[],registeredArtifactCount:number,releasedArtifactCount:number},
+ * hmr:{removedLifecycle:Lifecycle,beforeFinalCleanup:Lifecycle,nativeCleanup:Lifecycle}
+ * }} Observations
+ */
+
+/** @param {string} directory @param {string} filename */
 const outside = (directory, filename) => {
   const relative = path.relative(directory, filename);
   return (
@@ -21,10 +45,13 @@ const outside = (directory, filename) => {
 };
 
 const same = isDeepStrictEqual;
+/** @param {unknown} value */
 const hash = value =>
   typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
 
-/** Derive admission checks from recorded browser/server values, never PASS flags. */
+/** Derive admission checks from recorded browser/server values, never PASS flags.
+ * @param {Observations} observations
+ */
 export function validateNativeDevRefreshObservations(observations) {
   assert.equal(
     observations.verdict,
@@ -34,6 +61,7 @@ export function validateNativeDevRefreshObservations(observations) {
   const initial = observations.initialCompatibleUpdate;
   const baseline = initial.documentBefore;
   const refreshes = observations.refreshes;
+  /** @type {Compatible[]} */
   const compatibleNames = [
     'componentAndDependencyRefresh',
     'burstRefresh',
@@ -42,6 +70,7 @@ export function validateNativeDevRefreshObservations(observations) {
     'reconnectedRefresh',
   ];
   const compatible = compatibleNames.map(name => refreshes[name]);
+  /** @type {ServerName[]} */
   const names = [
     'freshSSR',
     ...compatibleNames,
@@ -62,21 +91,25 @@ export function validateNativeDevRefreshObservations(observations) {
     ...outage.samples.map(value => value.document),
     shape.document,
   ];
-  assertLifecycle(initial.before);
-  assertLifecycle(initial.after, {
+  /** @type {Transition} */
+  const initialUpdate = {
     previous: initial.before,
     transition: 'compatible',
     activations: [1, 1],
-  });
+  };
+  assertLifecycle(initial.before);
+  assertLifecycle(initial.after, initialUpdate);
   let previousLifecycle = initial.after;
   for (const name of compatibleNames) {
     const refresh = refreshes[name];
     assert.deepEqual(refresh.before.lifecycle, previousLifecycle);
-    assertLifecycle(refresh.after.lifecycle, {
+    /** @type {Transition} */
+    const compatibleUpdate = {
       previous: refresh.before.lifecycle,
       transition: 'compatible',
       activations: compatibleActivationDeltas[name],
-    });
+    };
+    assertLifecycle(refresh.after.lifecycle, compatibleUpdate);
     previousLifecycle = refresh.after.lifecycle;
   }
   assert.deepEqual(
@@ -85,38 +118,50 @@ export function validateNativeDevRefreshObservations(observations) {
     'restart begins with the browser state retained throughout the outage',
   );
   assert.deepEqual(outage.restarted, refreshes.restartedRefresh.after);
-  assertLifecycle(refreshes.reconnectedRefresh.after.lifecycle, {
+  /** @type {Transition} */
+  const reconnection = {
     previous: outage.before.lifecycle,
     transition: 'compatible',
     activations: [2, 2],
-  });
+  };
+  assertLifecycle(refreshes.reconnectedRefresh.after.lifecycle, reconnection);
   assert.deepEqual(shape.before.lifecycle, previousLifecycle);
-  assertLifecycle(shape.after.lifecycle, {
+  /** @type {Transition} */
+  const replacement = {
     previous: shape.before.lifecycle,
     transition: 'new-owner',
     activations: [1, 1],
-  });
+  };
+  assertLifecycle(shape.after.lifecycle, replacement);
   assert.deepEqual(removal.before.lifecycle, shape.after.lifecycle);
-  assertLifecycle(removal.after.lifecycle, {
+  /** @type {Transition} */
+  const declarationRemoval = {
     previous: removal.before.lifecycle,
     transition: 'new-owner',
     activations: [1, 1],
-  });
-  assertLifecycle(observations.hmr.removedLifecycle, {
+  };
+  assertLifecycle(removal.after.lifecycle, declarationRemoval);
+  /** @type {Transition} */
+  const unmount = {
     previous: removal.after.lifecycle,
     transition: 'unmounted',
     activations: [0, 0],
-  });
-  assertLifecycle(observations.hmr.beforeFinalCleanup, {
+  };
+  assertLifecycle(observations.hmr.removedLifecycle, unmount);
+  /** @type {Transition} */
+  const remount = {
     previous: observations.hmr.removedLifecycle,
     transition: 'new-owner',
     activations: [1, 1],
-  });
-  assertLifecycle(nativeCleanup, {
+  };
+  assertLifecycle(observations.hmr.beforeFinalCleanup, remount);
+  /** @type {Transition} */
+  const finalCleanup = {
     previous: observations.hmr.beforeFinalCleanup,
     transition: 'unmounted',
     activations: [0, 0],
-  });
+  };
+  assertLifecycle(nativeCleanup, finalCleanup);
   const nativeNavigation =
     navigation.away.sentinel === baseline.sentinel &&
     navigation.back.sentinel === baseline.sentinel &&
@@ -145,14 +190,16 @@ export function validateNativeDevRefreshObservations(observations) {
       hash(value.publication.current.revision) &&
       hash(value.publication.previous.revision),
   );
-  const changedRevisions = [
+  /** @type {ServerName[]} */
+  const changedNames = [
     'freshSSR',
     'componentAndDependencyRefresh',
     'burstRefresh',
     'reconnectedRefresh',
     'incompatibleRefresh',
     'incompatibleRemoval',
-  ].every(
+  ];
+  const changedRevisions = changedNames.every(
     name =>
       observations[name].publication.current.revision !==
       observations[name].publication.previous.revision,
@@ -266,7 +313,9 @@ export function validateNativeDevRefreshObservations(observations) {
   return checks;
 }
 
-/** Exercise real development servers from authenticated independently installed packs. */
+/** Exercise real development servers from authenticated independently installed packs.
+ * @param {import('./native-federation-packed.mjs').NativeProofLaunch & {binding:ReturnType<typeof import('./feature-gates.mjs').rendererFeatureBinding>,receiptPath:string,generatorConsumerRoot:string,browserDependencyRoot:string,browserExecutable:string,nativeInputs:import('./native-federation-inputs.mjs').Inputs}} context
+ */
 export async function runPackedNativeFederationDevProof(context) {
   assert.equal(
     context.renderer,
@@ -288,10 +337,10 @@ export async function runPackedNativeFederationDevProof(context) {
   const receiptPath = path.resolve(context.receiptPath);
   const log = path.resolve(context.log);
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Dev refresh evidence requires an owned release run.',
   );
-  const leaseRoot = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+  const leaseRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
   for (const filename of [receiptPath, log]) {
     assert(
       !outside(leaseRoot, filename),

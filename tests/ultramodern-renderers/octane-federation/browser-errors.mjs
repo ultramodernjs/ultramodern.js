@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
-/** Keep proof browser ownership independent of machine-wide CLI defaults. */
+/** Keep proof browser ownership independent of machine-wide CLI defaults.
+ * @param {{env:Record<string,string|undefined>,configPath:string,executable?:string,session:string}} options
+ */
 export function ownedBrowserInvocation({
   env,
   configPath,
@@ -43,20 +45,34 @@ export function ownedBrowserInvocation({
   };
 }
 
-/** Read-only diagnostics installed before native application entries execute. */
+/**
+ * @typedef {{name?:string,message?:string,stack?:string,code?:string,cause?:Description,errors?:Description[],details?:string,circular?:true,truncated?:true,type?:string,value?:string}} Description
+ * @typedef {{type:'error',message:string,filename:string,lineno:number,colno:number,error:Description}|{type:'unhandledrejection',reason:Description}} Diagnostic
+ */
+
+/** Read-only diagnostics installed before native application entries execute.
+ * @param {Pick<Window,'addEventListener'> & {__octaneMFStartupErrors?:Diagnostic[]}} [target]
+ */
 export function installBrowserErrorDiagnostics(target = globalThis) {
+  /** @type {Diagnostic[]} */
   const records = [];
   target.__octaneMFStartupErrors = records;
+  /** @param {unknown} value @returns {value is Partial<Record<'cause'|'errors'|'name'|'message'|'stack'|'code',unknown>>} */
+  const isRecord = value => value !== null && typeof value === 'object';
+  /** @param {unknown} value @param {Set<object>} [seen] @returns {Description} */
   const describe = (value, depth = 0, seen = new Set()) => {
-    if (value === null || typeof value !== 'object')
-      return { type: typeof value, value: String(value) };
+    if (!isRecord(value)) return { type: typeof value, value: String(value) };
     if (seen.has(value)) return { circular: true };
     if (depth >= 4) return { truncated: true };
     seen.add(value);
+    /** @type {Description} */
     const result = {};
-    for (const key of ['name', 'message', 'stack', 'code']) {
+    /** @type {(keyof Pick<Description,"name"|"message"|"stack"|"code">)[]} */
+    const keys = ['name', 'message', 'stack', 'code'];
+    for (const key of keys) {
       try {
-        if (typeof value[key] === 'string') result[key] = value[key];
+        const field = value[key];
+        if (typeof field === 'string') result[key] = field;
       } catch {
         result[key] = '<unreadable>';
       }
@@ -73,6 +89,7 @@ export function installBrowserErrorDiagnostics(target = globalThis) {
     }
     return result;
   };
+  /** @param {Diagnostic} value */
   const record = value => {
     if (records.length < 64) records.push(value);
   };
@@ -93,14 +110,22 @@ export function installBrowserErrorDiagnostics(target = globalThis) {
 
 export const browserErrorDiagnosticsSource = `(${installBrowserErrorDiagnostics.toString()})(globalThis);`;
 
-/** Install only on the exact blank target created by this proof's CLI session. */
+/**
+ * @typedef {EventTarget & Pick<WebSocket,'send'|'close'|'readyState'>} DiagnosticSocket
+ * @typedef {{targetInfos?:{type:string,url:string,targetId:string}[],sessionId?:string,exceptionDetails?:unknown,result?:{value?:unknown},frameTree?:{frame?:{url?:string}}}} CDPResult
+ * @typedef {(error?:unknown,value?:CDPResult)=>void} Finish
+ */
+
+/** Install only on the exact blank target created by this proof's CLI session.
+ * @param {{browser:(command:'get',key:'cdp-url')=>Promise<string>,targetURL:string,signal?:AbortSignal,WebSocketImpl?:{new(url:string):DiagnosticSocket,OPEN:number}}} options
+ */
 export async function installBrowserErrorDiagnosticsViaCDP({
   browser,
   targetURL,
   signal,
   WebSocketImpl = globalThis.WebSocket,
 }) {
-  if (!targetURL.startsWith('about:blank#') || targetURL.length < 20)
+  if (!/^about:blank#/u.test(targetURL) || targetURL.length < 20)
     throw new Error(
       'Startup diagnostics require the exact owned blank target.',
     );
@@ -116,32 +141,39 @@ export async function installBrowserErrorDiagnosticsViaCDP({
     );
   const socket = new WebSocketImpl(endpoint.href);
   let sequence = 0;
+  /** @type {string|undefined} */
   let sessionId;
   let targetId;
   let disposed = false;
+  /** @param {(finish:Finish)=>()=>void} subscribe @param {string} label @returns {Promise<CDPResult>} */
   const wait = (subscribe, label) =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => finish(new Error(`${label} timed out`)),
         5000,
       );
-      const abort = () => finish(signal.reason);
+      const abort = () => finish(signal?.reason);
       let unsubscribe = () => {};
-      function finish(error, value) {
+      /** @type {Finish} */
+      function finish(error, value = {}) {
         clearTimeout(timer);
         signal?.removeEventListener('abort', abort);
         unsubscribe();
-        if (error) reject(error);
+        if (error !== undefined) reject(error);
         else resolve(value);
       }
       unsubscribe = subscribe(finish);
       signal?.addEventListener('abort', abort, { once: true });
-      if (signal?.aborted) abort();
+      if (signal?.aborted === true) abort();
     });
+  /** @param {string} method @param {Record<string,unknown>} [params] @param {string} [attachedSession] */
   const command = (method, params = {}, attachedSession) => {
     const id = ++sequence;
     return wait(finish => {
+      /** @param {Event} event */
       const message = event => {
+        if (!(event instanceof MessageEvent)) return;
+        /** @type {{id:number,error?:unknown,result?:CDPResult}} */
         let result;
         try {
           result = JSON.parse(String(event.data));
@@ -150,12 +182,16 @@ export async function installBrowserErrorDiagnosticsViaCDP({
           return;
         }
         if (result.id !== id) return;
-        if (result.error)
+        if (result.error !== undefined)
           finish(new Error(`${method}: ${JSON.stringify(result.error)}`));
         else finish(undefined, result.result);
       };
+      /** @param {Event} event */
       const failed = event =>
-        finish(event.error ?? new Error(`${method}: CDP socket failed`));
+        finish(
+          ('error' in event ? event.error : undefined) ??
+            new Error(`${method}: CDP socket failed`),
+        );
       const closed = () => finish(new Error(`${method}: CDP socket closed`));
       socket.addEventListener('message', message);
       socket.addEventListener('error', failed);
@@ -171,7 +207,9 @@ export async function installBrowserErrorDiagnosticsViaCDP({
             id,
             method,
             params,
-            ...(attachedSession ? { sessionId: attachedSession } : {}),
+            ...(attachedSession !== undefined
+              ? { sessionId: attachedSession }
+              : {}),
           }),
         );
       } catch (error) {
@@ -186,8 +224,8 @@ export async function installBrowserErrorDiagnosticsViaCDP({
     disposed = true;
     try {
       if (
-        sessionId &&
-        !signal?.aborted &&
+        sessionId !== undefined &&
+        signal?.aborted !== true &&
         socket.readyState === WebSocketImpl.OPEN
       )
         await command('Target.detachFromTarget', { sessionId });
@@ -198,8 +236,12 @@ export async function installBrowserErrorDiagnosticsViaCDP({
   try {
     await wait(finish => {
       const opened = () => finish();
+      /** @param {Event} event */
       const failed = event =>
-        finish(event.error ?? new Error('Diagnostic CDP connection failed'));
+        finish(
+          ('error' in event ? event.error : undefined) ??
+            new Error('Diagnostic CDP connection failed'),
+        );
       socket.addEventListener('open', opened);
       socket.addEventListener('error', failed);
       return () => {
@@ -208,16 +250,22 @@ export async function installBrowserErrorDiagnosticsViaCDP({
       };
     }, 'Diagnostic CDP connection');
     const { targetInfos } = await command('Target.getTargets');
-    const targets = targetInfos.filter(
-      target => target.type === 'page' && target.url === targetURL,
-    );
-    if (targets.length !== 1)
+    const targets = [];
+    for (const target of targetInfos ?? []) {
+      if (target.type === 'page' && target.url === targetURL)
+        targets.push(target);
+    }
+    if (targets.length !== 1 || targets[0] === undefined)
       throw new Error('The exact owned diagnostic target is not unique.');
     targetId = targets[0].targetId;
     ({ sessionId } = await command('Target.attachToTarget', {
       targetId,
       flatten: true,
     }));
+    assert(
+      typeof sessionId === 'string' && sessionId.length > 0,
+      'Missing CDP session',
+    );
     // This is a separate CDP attachment: the CLI enabling its own Page domain
     // does not activate new-document scripts registered on this session.
     await command('Page.enable', {}, sessionId);
@@ -241,7 +289,11 @@ export async function installBrowserErrorDiagnosticsViaCDP({
   // both the attachment and this separate WebSocket, never the browser itself.
   dispose.snapshot = async () => {
     signal?.throwIfAborted();
-    if (disposed || !sessionId || socket.readyState !== WebSocketImpl.OPEN)
+    if (
+      disposed ||
+      sessionId === undefined ||
+      socket.readyState !== WebSocketImpl.OPEN
+    )
       throw new Error('The owned diagnostic CDP session is unavailable.');
     const observed = await command(
       'Runtime.evaluate',
@@ -251,7 +303,7 @@ export async function installBrowserErrorDiagnosticsViaCDP({
       },
       sessionId,
     );
-    if (observed.exceptionDetails)
+    if (observed.exceptionDetails !== undefined)
       throw new Error(
         `Diagnostic snapshot failed: ${JSON.stringify(observed.exceptionDetails)}`,
       );
@@ -261,7 +313,7 @@ export async function installBrowserErrorDiagnosticsViaCDP({
         const { frameTree } = await command('Page.getFrameTree', {}, sessionId);
         observedURL = frameTree?.frame?.url ?? '<missing frame URL>';
       } catch (error) {
-        observedURL = `<unavailable: ${error.message}>`;
+        observedURL = `<unavailable: ${error instanceof Error ? error.message : String(error)}>`;
       }
       throw new Error(
         `The owned diagnostic snapshot is not an error list (target ${targetId}, observed URL ${observedURL}).`,

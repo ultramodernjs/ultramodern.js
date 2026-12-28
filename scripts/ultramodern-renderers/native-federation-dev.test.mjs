@@ -9,6 +9,7 @@ import { validateNativeDevRefreshObservations } from './native-federation-dev.mj
 // Receipt-validation controls only. These fabricated observations never stand
 // in for the real browser/compiler/SSR execution required by the release runner.
 function observations() {
+  /** @param {number} number */
   const digest = number => String(number).repeat(64);
   const document = {
     sentinel: 'document',
@@ -19,6 +20,7 @@ function observations() {
     routerPath: '/',
     routerKey: 'initial',
   };
+  /** @type {import('./native-federation-dev.mjs').Lifecycle} */
   const lifecycle = {
     owners: 1,
     activations: 1,
@@ -26,6 +28,7 @@ function observations() {
     currentOwner: 1,
     effects: [{ id: 1, ownerId: 1, cleanups: 0 }],
   };
+  /** @param {typeof lifecycle} before */
   const activate = (
     before,
     { newOwner = false, count = 1, unmount = false } = {},
@@ -33,7 +36,9 @@ function observations() {
     const next = structuredClone(before);
     for (let index = 0; index < count; index++) {
       if (next.currentOwner !== null) {
-        next.effects.at(-1).cleanups++;
+        const entry = next.effects.at(-1);
+        assert(entry);
+        entry.cleanups++;
         next.cleanups++;
       }
       if (newOwner) next.owners++;
@@ -45,13 +50,16 @@ function observations() {
       });
     }
     if (unmount) {
-      next.effects.at(-1).cleanups++;
+      const entry = next.effects.at(-1);
+      assert(entry);
+      entry.cleanups++;
       next.cleanups++;
       next.currentOwner = null;
     }
     return next;
   };
   const initialAfter = activate(lifecycle);
+  /** @param {string} version @param {typeof lifecycle} [state] */
   const snapshot = (version, state = lifecycle) => ({
     version,
     remoteCount: 'Count 3',
@@ -63,6 +71,7 @@ function observations() {
     fallbackEverSeen: false,
     lifecycle: structuredClone(state),
   });
+  /** @param {string} version @param {number} before @param {number} after @returns {import('./native-federation-dev.mjs').ServerResult} */
   const ssr = (version, before, after) => ({
     status: 200,
     expectedVersion: version,
@@ -85,7 +94,6 @@ function observations() {
       documentBefore: document,
       documentAfter: structuredClone(document),
     },
-    refreshes: {},
     freshSSR: ssr('Remote native v2', 1, 2),
     componentAndDependencyRefresh: ssr('Remote native v3', 2, 3),
     burstRefresh: ssr('Remote native v5', 3, 4),
@@ -118,33 +126,30 @@ function observations() {
       registeredArtifactCount: 6,
       releasedArtifactCount: 6,
     },
-    hmr: {},
   };
   let previousLifecycle = initialAfter;
   let previousVersion = 'Remote native v2';
-  for (const [name, version] of [
-    ['componentAndDependencyRefresh', 'Remote native v3'],
-    ['burstRefresh', 'Remote native v5'],
-    ['burstStableRefresh', 'Remote native v5'],
-    ['restartedRefresh', 'Remote native v5'],
-    ['reconnectedRefresh', 'Remote native v6'],
-  ]) {
-    const nextLifecycle = activate(previousLifecycle, {
-      count:
-        name === 'burstStableRefresh' ? 0 : name === 'burstRefresh' ? 2 : 1,
-    });
-    data.refreshes[name] = {
+  /** @param {string} version @param {number} count */
+  const refresh = (version, count = 1) => {
+    const nextLifecycle = activate(previousLifecycle, { count });
+    const result = {
       before: snapshot(previousVersion, previousLifecycle),
       after: snapshot(version, nextLifecycle),
       document: structuredClone(document),
     };
     previousLifecycle = nextLifecycle;
     previousVersion = version;
-  }
+    return result;
+  };
+  const componentAndDependencyRefresh = refresh('Remote native v3');
+  const burstRefresh = refresh('Remote native v5', 2);
+  const burstStableRefresh = refresh('Remote native v5', 0);
+  const restartedRefresh = refresh('Remote native v5');
+  const reconnectedRefresh = refresh('Remote native v6');
   const shapeAfter = snapshot('Remote native v6');
   shapeAfter.remoteCount = 'Count 0';
   shapeAfter.lifecycle = activate(previousLifecycle, { newOwner: true });
-  data.incompatibleUpdate = {
+  const incompatibleUpdate = {
     before: snapshot('Remote native v6', previousLifecycle),
     after: shapeAfter,
     renderedShape: 'expanded',
@@ -152,12 +157,12 @@ function observations() {
     document: structuredClone(document),
   };
   data.incompatibleRefresh.shapes = ['expanded'];
-  data.refreshes.incompatibleRefresh = {
+  const incompatibleRefresh = {
     before: snapshot('Remote native v6', previousLifecycle),
     after: shapeAfter,
     document: structuredClone(document),
   };
-  data.incompatibleRemoval = ssr('Remote native v6', 6, 7);
+  const incompatibleRemoval = ssr('Remote native v6', 6, 7);
   const removalBefore = structuredClone(shapeAfter);
   removalBefore.remoteCount = 'Count 1';
   const removalAfter = structuredClone(removalBefore);
@@ -165,25 +170,25 @@ function observations() {
   removalAfter.lifecycle = activate(removalBefore.lifecycle, {
     newOwner: true,
   });
-  data.incompatibleRemovalUpdate = {
+  const incompatibleRemovalUpdate = {
     before: removalBefore,
     after: removalAfter,
     renderedShape: null,
     countAfterClick: 'Count 1',
     document: structuredClone(document),
   };
-  data.refreshes.incompatibleRemoval = {
+  const removalRefresh = {
     before: removalBefore,
     after: removalAfter,
     document: structuredClone(document),
   };
   const beforeOutage = snapshot(
     'Remote native v5',
-    data.refreshes.burstStableRefresh.after.lifecycle,
+    burstStableRefresh.after.lifecycle,
   );
-  data.outageRecovery = {
+  const outageRecovery = {
     before: beforeOutage,
-    restarted: structuredClone(data.refreshes.restartedRefresh.after),
+    restarted: structuredClone(restartedRefresh.after),
     server: {
       status: 200,
       hostDocuments: 1,
@@ -198,12 +203,28 @@ function observations() {
   };
   const removed = activate(removalAfter.lifecycle, { count: 0, unmount: true });
   const returned = activate(removed, { newOwner: true });
-  data.hmr = {
+  const hmr = {
     removedLifecycle: removed,
     beforeFinalCleanup: returned,
     nativeCleanup: activate(returned, { count: 0, unmount: true }),
   };
-  return data;
+  return {
+    ...data,
+    incompatibleUpdate,
+    incompatibleRemovalUpdate,
+    incompatibleRemoval,
+    outageRecovery,
+    hmr,
+    refreshes: {
+      componentAndDependencyRefresh,
+      burstRefresh,
+      burstStableRefresh,
+      restartedRefresh,
+      reconnectedRefresh,
+      incompatibleRefresh,
+      incompatibleRemoval: removalRefresh,
+    },
+  };
 }
 
 test('derives checks from complete raw observations', () => {
@@ -214,11 +235,12 @@ test('derives checks from complete raw observations', () => {
   );
 });
 
-for (const [name, corrupt] of [
+/** @type {[string,(data:ReturnType<typeof observations>)=>void][]} */
+const corruptions = [
   [
     'missing restarted graph observation',
     data => {
-      delete data.refreshes.restartedRefresh;
+      assert(Reflect.deleteProperty(data.refreshes, 'restartedRefresh'));
     },
   ],
   [
@@ -231,8 +253,11 @@ for (const [name, corrupt] of [
     'duplicate activation within the restarted graph',
     data => {
       const lifecycle = data.refreshes.restartedRefresh.after.lifecycle;
-      lifecycle.effects.at(-1).cleanups = 1;
+      const entry = lifecycle.effects.at(-1);
+      assert(entry);
+      entry.cleanups = 1;
       lifecycle.cleanups++;
+      assert(lifecycle.currentOwner !== null);
       lifecycle.effects.push({
         id: ++lifecycle.activations,
         ownerId: lifecycle.currentOwner,
@@ -249,7 +274,9 @@ for (const [name, corrupt] of [
   [
     'transient outage fallback',
     data => {
-      data.outageRecovery.samples[0].observation.fallbackEverSeen = true;
+      const entry = data.outageRecovery.samples[0];
+      assert(entry);
+      entry.observation.fallbackEverSeen = true;
     },
   ],
   [
@@ -286,7 +313,9 @@ for (const [name, corrupt] of [
   [
     'outage browser fallback',
     data => {
-      data.outageRecovery.samples[0].observation.remoteFallbacks = 1;
+      const entry = data.outageRecovery.samples[0];
+      assert(entry);
+      entry.observation.remoteFallbacks = 1;
     },
   ],
   [
@@ -311,7 +340,9 @@ for (const [name, corrupt] of [
   [
     'live process group',
     data => {
-      data.resourceCleanup.processGroups[0].alive = true;
+      const entry = data.resourceCleanup.processGroups[0];
+      assert(entry);
+      entry.alive = true;
     },
   ],
   [
@@ -347,17 +378,22 @@ for (const [name, corrupt] of [
     'duplicate cleanup during remote removal',
     data => {
       const lifecycle = data.hmr.removedLifecycle;
-      lifecycle.effects.at(-1).cleanups++;
+      const entry = lifecycle.effects.at(-1);
+      assert(entry);
+      entry.cleanups++;
       lifecycle.cleanups++;
     },
   ],
   [
     'duplicate native cleanup',
     data => {
-      data.hmr.nativeCleanup.effects[0].cleanups = 2;
+      const entry = data.hmr.nativeCleanup.effects[0];
+      assert(entry);
+      entry.cleanups = 2;
     },
   ],
-])
+];
+for (const [name, corrupt] of corruptions)
   test(`rejects ${name} despite a PASS flag`, () => {
     const data = observations();
     corrupt(data);
@@ -366,11 +402,11 @@ for (const [name, corrupt] of [
 
 test('source and published required-feature commands require native inputs before cohort validation', () => {
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Run the CLI control through owned-temp-dir',
   );
   const work = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'native-dev-release-cli-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'native-dev-release-cli-'),
   );
   try {
     for (const mode of ['source', 'published']) {

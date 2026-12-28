@@ -7,6 +7,18 @@ import { card, marker } from './card.mjs';
 import { diff } from './diff.mjs';
 import { extract, subpaths } from './extract.mjs';
 
+/** @param {import('./diff.mjs').Snapshot} result */
+function samplePaths(result) {
+  const { sample: paths } = result.packages;
+  assert.ok(paths);
+  return paths;
+}
+
+/**
+ * @param {string} declarations
+ * @param {Record<string, string>} [otherFiles]
+ * @returns {Promise<import('./diff.mjs').Snapshot>}
+ */
 async function snapshot(declarations, otherFiles = {}, fromSource = false) {
   const root = await mkdtemp(join(tmpdir(), 'modern-compat-'));
   try {
@@ -110,19 +122,23 @@ it('honors publishConfig, nested conditions, declaration targets and internal pa
 });
 it('distinguishes removed subpaths, type targets and unresolved source files', async () => {
   const a = await snapshot(before, service);
-  const paths = a.packages.sample;
+  const paths = samplePaths(a);
+  assert.ok(paths['.']);
   paths['./internal'] = paths['.'];
   const b = structuredClone(a);
-  delete b.packages.sample['./internal'];
-  b.packages.sample['.'] = {};
+  const remaining = samplePaths(b);
+  delete remaining['./internal'];
+  remaining['.'] = {};
   assert.deepEqual(
     diff(a, b).breaking.map(f => f.rule),
     ['types-entry-removed', 'subpath-removed'],
   );
   const c = structuredClone(a);
-  c.packages.sample['.'][''].available = false;
-  delete c.packages.sample['.'][''].symbols;
-  assert.equal(diff(a, c).breaking[0].rule, 'types-entry-removed');
+  const entry = samplePaths(c)['.']?.[''];
+  assert.ok(entry);
+  entry.available = false;
+  delete entry.symbols;
+  assert.equal(diff(a, c).breaking[0]?.rule, 'types-entry-removed');
   c.mode = 'source';
   assert.deepEqual(diff(a, c).breaking, []);
 });
@@ -140,7 +156,7 @@ it('accepts compatible additions, widening, reordering and private changes', asy
   export {}
   type Hidden=3
   export const added: boolean`);
-  b.packages.sample['./new'] = {};
+  samplePaths(b)['./new'] = {};
   assert.deepEqual(diff(a, b).breaking, []);
 });
 it('avoids speculation about unresolved stars, heritage and mapped types', async () => {
@@ -175,15 +191,19 @@ it('marks changes to third-party re-exports only with a changed lockfile', async
 });
 it('renders a silent clean result and a capped, bot-identifiable card', () => {
   assert.equal(card({ breaking: [] }), '');
+  /** @type {import('./diff.mjs').BreakingChange[]} */
   const breaking = Array.from({ length: 10 }, (_, i) => ({
     pkg: 'sample',
     subpath: '.',
+    rule: 'export-removed',
+    origin: 'local',
+    maybeDependencyInduced: false,
     symbol: 'item' + i,
     message: '移除了公开导出',
   }));
   const output = card({ breaking });
   assert.ok(output.startsWith(marker + '\n'));
-  assert.equal(output.match(/^- /gm).length, 8);
+  assert.equal(output.match(/^- /gm)?.length, 8);
   assert.ok(output.includes('其余 2 项请查看 Type Check 的 Job Summary'));
   assert.doesNotMatch(output, /<details>|;/);
 });
@@ -228,10 +248,17 @@ it('maps custom build entries to TSX and tags workspace re-exports', async () =>
   const dist = await snapshot(declarations, files);
   const source = await snapshot(declarations, files, true);
   assert.deepEqual(dist.packages, source.packages);
-  const entry = source.packages.sample['./react'][''];
+  const entry = samplePaths(source)['./react']?.[''];
+  assert.ok(entry);
   assert.equal(entry.available, true);
-  assert.equal(entry.symbols.Tools.origin, 'workspace');
-  assert.equal(entry.symbols.Tools.instance.run.kind, 'method');
+  assert.ok(entry.symbols);
+  const { Tools: tools } = entry.symbols;
+  assert.ok(tools);
+  assert.ok(tools.unknown !== true);
+  assert.equal(tools.origin, 'workspace');
+  assert.ok(tools.instance);
+  const { run } = tools.instance;
+  assert.equal(run?.kind, 'method');
 });
 
 it('matches emitted readonly literals and default parameters preceding required ones', async () => {
@@ -249,6 +276,7 @@ it('matches emitted readonly literals and default parameters preceding required 
 });
 
 it('expands nested wildcard declarations and honors exact overrides and exclusions', async () => {
+  /** @type {Record<string, string>} */
   const files = {
     'packages/tools/sample/package.json': JSON.stringify({
       name: 'sample',
@@ -267,11 +295,17 @@ it('expands nested wildcard declarations and honors exact overrides and exclusio
   const dist = await snapshot('export type Special = 1', files);
   const source = await snapshot('export type Special = 1', files, true);
   assert.deepEqual(source.packages, dist.packages);
-  const paths = dist.packages.sample;
+  const paths = samplePaths(dist);
   assert.deepEqual(Object.keys(paths), [
     './feature/nested/item',
     './feature/special',
   ]);
-  assert.ok(paths['./feature/nested/item'][''].symbols.Item);
-  assert.ok(paths['./feature/special'][''].symbols.Special);
+  const nested = paths['./feature/nested/item']?.['']?.symbols;
+  const special = paths['./feature/special']?.['']?.symbols;
+  assert.ok(nested);
+  assert.ok(special);
+  const { Item } = nested;
+  const { Special } = special;
+  assert.ok(Item);
+  assert.ok(Special);
 });

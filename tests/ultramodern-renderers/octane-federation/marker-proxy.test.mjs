@@ -4,19 +4,28 @@ import test from 'node:test';
 import { decodeOctaneSSRDocument } from './fixtures.mjs';
 import { createSSRMarkerProxy } from './marker-proxy.mjs';
 
+/** @typedef {ReturnType<typeof createSSRMarkerProxy>} MarkerProxy */
+/** @typedef {Omit<Parameters<typeof createSSRMarkerProxy>[0], 'target'>} ProxyOptions */
+/** @typedef {(target: string) => string} EntrySource */
+
+/** @param {import('node:http').Server} server */
 async function listen(server) {
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
+    server.listen(0, '127.0.0.1', () => resolve(undefined));
   });
-  return `http://127.0.0.1:${server.address().port}`;
+  const address = server.address();
+  assert.ok(address !== null && typeof address !== 'string');
+  return `http://127.0.0.1:${address.port}`;
 }
 
+/** @param {import('node:http').Server} server */
 async function retire(server) {
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
 }
 
+/** @param {MarkerProxy} proxy */
 async function waitForBlocked(proxy, count = 1) {
   const deadline = Date.now() + 2000;
   while (proxy.proof.blockedEntries < count) {
@@ -25,17 +34,32 @@ async function waitForBlocked(proxy, count = 1) {
   }
 }
 
+/** @param {string} entry */
 function documentWith(entry) {
   return `<html><body><div id="root"></div>${entry}</body></html>`;
 }
 
+/**
+ * @param {{
+ *   source: EntrySource,
+ *   options?: ProxyOptions | ((source: string) => ProxyOptions),
+ *   entry: (source: string) => string
+ * }} fixture
+ * @param {(context: {
+ *   proxy: MarkerProxy, url: string, target: string, bytes: Buffer,
+ *   requests: string[], originalSource: string
+ * }) => Promise<void>} inspect
+ */
 async function withAbsoluteProxy({ source, options = {}, entry }, inspect) {
   const bytes = Buffer.from(
     '/* native absolute entry */\nexport const value = "✓";\n',
   );
+  /** @type {string[]} */
   const requests = [];
+  /** @type {string} */
   let target;
   const upstream = createServer((request, response) => {
+    assert.ok(typeof request.url === 'string');
     requests.push(request.url);
     if (request.url === '/' || request.url === '/reload') {
       response
@@ -58,11 +82,12 @@ async function withAbsoluteProxy({ source, options = {}, entry }, inspect) {
     const url = await listen(proxy);
     await inspect({ proxy, url, target, bytes, requests, originalSource });
   } finally {
-    if (proxy) await retire(proxy);
+    if (proxy !== undefined) await retire(proxy);
     await retire(upstream);
   }
 }
 
+/** @param {string} source */
 const absoluteEntry = source =>
   `<script type="module" async src="${source}"></script>`;
 
@@ -120,9 +145,9 @@ test('native async entry bytes wait for the SSR marker without changing tags', a
     assert.equal(response.headers.get('content-type'), 'text/javascript');
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
     assert.equal(entryRequests, 1);
-    assert.equal(proxy.proof.deliveredEntries[0].markerCaptured, true);
+    assert.equal(proxy.proof.deliveredEntries[0]?.markerCaptured, true);
   } finally {
-    if (proxy) await retire(proxy);
+    if (proxy !== undefined) await retire(proxy);
     await retire(upstream);
   }
 });
@@ -149,12 +174,13 @@ test('cancellation retires a pending entry without forwarding native bytes', asy
     assert.equal(entryRequests, 0);
     assert.equal(proxy.proof.deliveredEntries.length, 0);
   } finally {
-    if (proxy) await retire(proxy);
+    if (proxy !== undefined) await retire(proxy);
     await retire(upstream);
   }
 });
 
 test('an admitted absolute entry redirects only after capture and retains its native URL and bytes', async () => {
+  /** @param {string} source */
   const nativeTag = source =>
     `<script data-src="/other.js" nonce='native nonce' crossorigin="anonymous" async type = "module" src = "${source.replaceAll('&', '&amp;')}" data-after='yes'></script>`;
   await withAbsoluteProxy(
@@ -164,7 +190,8 @@ test('an admitted absolute entry redirects only after capture and retains its na
     },
     async ({ proxy, url, bytes, requests, originalSource }) => {
       const document = await (await fetch(url)).text();
-      const barrier = /\ssrc = "([^"]+)"/u.exec(document)[1];
+      const barrier = /\ssrc = "([^"]+)"/u.exec(document)?.[1];
+      assert.ok(typeof barrier === 'string');
       assert.ok(barrier.startsWith(proxy.proof.markerPath));
       assert.ok(
         document.includes(
@@ -203,13 +230,15 @@ test('an admitted absolute entry redirects only after capture and retains its na
 
 test('single-quoted and unquoted absolute src values retain every other attribute', async () => {
   for (const quote of ["'", '']) {
+    /** @param {string} source */
     const nativeTag = source =>
       `<script defer type='module' async="" src=${quote}${source}${quote} data-native="yes"></script>`;
     await withAbsoluteProxy(
       { source: target => `${target}/entry.js`, entry: nativeTag },
       async ({ proxy, url, originalSource }) => {
         const document = await (await fetch(url)).text();
-        const rewritten = document.match(/<script defer[^>]*>/u)[0];
+        const rewritten = document.match(/<script defer[^>]*>/u)?.[0];
+        assert.ok(typeof rewritten === 'string');
         const original = nativeTag(originalSource).replace('</script>', '');
         assert.equal(
           rewritten.replace(
@@ -301,7 +330,7 @@ test('default relative mode still rejects a second document', async () => {
     assert.match(await second.text(), /one document per marker proxy/u);
     assert.equal(proxy.proof.additionalDocuments, 0);
   } finally {
-    if (proxy) await retire(proxy);
+    if (proxy !== undefined) await retire(proxy);
     await retire(upstream);
   }
 });
@@ -343,13 +372,14 @@ test('redirect mode preserves the current barrier for relative entries', async (
       const response = await pending;
       assert.equal(response.status, 200);
       assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
-      assert.equal(proxy.proof.deliveredEntries[0].markerCaptured, true);
+      assert.equal(proxy.proof.deliveredEntries[0]?.markerCaptured, true);
       assert.deepEqual(proxy.proof.redirectedEntries, []);
     },
   );
 });
 
 test('absolute entries reject foreign origins, wrong ports, unlisted paths, and protocol-relative sources', async () => {
+  /** @type {EntrySource[]} */
   const sources = [
     () => 'http://example.com:12345/entry.js',
     target => `http://localhost:${new URL(target).port}/entry.js`,
@@ -428,7 +458,8 @@ test('a missing marker times out an absolute barrier without issuing a redirect 
     },
     async ({ proxy, url, requests }) => {
       const document = await (await fetch(url)).text();
-      const barrier = /\ssrc="([^"]+)"/u.exec(document)[1];
+      const barrier = /\ssrc="([^"]+)"/u.exec(document)?.[1];
+      assert.ok(typeof barrier === 'string');
       const response = await fetch(url + barrier, { redirect: 'manual' });
       assert.equal(response.status, 500);
       assert.match(await response.text(), /SSR marker did not capture/u);
@@ -448,7 +479,8 @@ test('cancellation retires an absolute barrier without a redirect or native byte
     },
     async ({ proxy, url, requests }) => {
       const document = await (await fetch(url)).text();
-      const barrier = /\ssrc="([^"]+)"/u.exec(document)[1];
+      const barrier = /\ssrc="([^"]+)"/u.exec(document)?.[1];
+      assert.ok(typeof barrier === 'string');
       const pending = fetch(url + barrier, { redirect: 'manual' });
       await waitForBlocked(proxy);
       cancellation.abort(new Error('Proof retired'));
@@ -466,7 +498,8 @@ test('closing the proxy retires pending absolute barriers', async () => {
     { source: target => `${target}/entry.js`, entry: absoluteEntry },
     async ({ proxy, url, requests }) => {
       const document = await (await fetch(url)).text();
-      const barrier = /\ssrc="([^"]+)"/u.exec(document)[1];
+      const barrier = /\ssrc="([^"]+)"/u.exec(document)?.[1];
+      assert.ok(typeof barrier === 'string');
       const pending = fetch(url + barrier, { redirect: 'manual' }).catch(
         error => error,
       );
@@ -492,5 +525,5 @@ test('only a matching completed native carrier counts as remote SSR markup', () 
     `${carrier}<script data-octane-stream>$OCTRC("s1")</script>`,
   );
   assert.equal(complete.markup.includes('data-testid="native-remote"'), true);
-  assert.equal(complete.segments[0].completed, true);
+  assert.equal(complete.segments[0]?.completed, true);
 });

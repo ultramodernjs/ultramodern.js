@@ -6,6 +6,11 @@ import path from 'node:path';
 const exactVersion =
   /^(?:\d+\.){2}\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
 
+/**
+ * @typedef {{name?:string,version?:string,dependencies?:Record<string,string>,devDependencies?:Record<string,string>,peerDependencies?:Record<string,string>}} Manifest
+ * @param {Manifest} manifest
+ * @param {string} name
+ */
 function declaredRequest(manifest, name) {
   const request =
     manifest.dependencies?.[name] ??
@@ -18,20 +23,29 @@ function declaredRequest(manifest, name) {
   return request;
 }
 
+/** @param {string} owner @param {Manifest} manifest @param {string} name */
 async function resolveDependency(owner, manifest, name) {
   const request = declaredRequest(manifest, name);
   const entry = await fs.realpath(createRequire(owner).resolve(name));
   let directory = path.dirname(entry);
   for (;;) {
+    /** @type {Manifest | undefined} */
     let metadata;
     try {
       metadata = JSON.parse(
         await fs.readFile(path.join(directory, 'package.json'), 'utf8'),
       );
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+      if (
+        typeof error !== 'object' ||
+        error === null ||
+        !('code' in error) ||
+        error.code !== 'ENOENT'
+      )
+        throw error;
     }
-    if (metadata?.name) {
+    const named = Boolean(metadata?.name);
+    if (metadata !== undefined && named) {
       assert.equal(metadata.name, name, `${name} resolved to another package`);
       assert(
         typeof metadata.version === 'string' && metadata.version.length > 0,
@@ -51,12 +65,14 @@ async function resolveDependency(owner, manifest, name) {
   }
 }
 
-/** Follow the workspace plugin's declared graph instead of scanning the store. */
+/** Follow the workspace plugin's declared graph instead of scanning the store.
+ * @param {string} root */
 export async function resolveSourceFederationDependencies(root) {
   const owner = path.join(
     root,
     'packages/solutions/app-tools-extensions/package.json',
   );
+  /** @type {Manifest} */
   const ownerManifest = JSON.parse(await fs.readFile(owner, 'utf8'));
   assert.equal(ownerManifest.name, '@modern-js/app-tools-extensions');
   const plugin = await resolveDependency(
@@ -72,6 +88,7 @@ export async function resolveSourceFederationDependencies(root) {
     ),
     resolveDependency(plugin.entry, plugin.metadata, '@module-federation/node'),
   ]);
+  /** @param {typeof enhanced} dependency */
   const evidence = dependency => ({
     root: dependency.root,
     version: dependency.version,

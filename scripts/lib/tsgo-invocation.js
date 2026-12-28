@@ -6,12 +6,14 @@ const path = require('node:path');
 
 const TYPESCRIPT_PACKAGE_JSON = 'typescript/package.json';
 
+/** @param {{requireFrom: NodeJS.Require}} options */
 function resolveTsgoBin({ requireFrom }) {
-  if (!requireFrom || typeof requireFrom.resolve !== 'function') {
+  if (typeof requireFrom?.resolve !== 'function') {
     throw new Error('TypeScript resolution requires an explicit require origin');
   }
 
   const packageJsonPath = requireFrom.resolve(TYPESCRIPT_PACKAGE_JSON);
+  /** @type {{version?: unknown, bin?: string | {tsc?: unknown}}} */
   const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
   if (packageJson.version !== '7.1.2') {
     throw new Error(
@@ -23,7 +25,7 @@ function resolveTsgoBin({ requireFrom }) {
       ? packageJson.bin
       : packageJson.bin?.tsc;
 
-  if (typeof binEntry !== 'string' || !binEntry.trim()) {
+  if (typeof binEntry !== 'string' || binEntry.trim() === '') {
     throw new Error('The stable TypeScript package does not expose its tsc CLI');
   }
 
@@ -33,11 +35,11 @@ function resolveTsgoBin({ requireFrom }) {
   );
 }
 
-function createTsgoInvocation({
-  args = [],
-  platform = process.platform,
-  requireFrom,
-} = {}) {
+/**
+ * @param {{requireFrom: NodeJS.Require, args?: readonly string[], platform?: NodeJS.Platform}} options
+ */
+function createTsgoInvocation(options) {
+  const { args = [], platform = process.platform, requireFrom } = options ?? {};
   if (!Array.isArray(args)) {
     throw new Error('TypeScript args must be an array');
   }

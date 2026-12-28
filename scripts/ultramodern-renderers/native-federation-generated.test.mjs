@@ -9,10 +9,8 @@ import {
   planGeneratedNativeFederation,
 } from './native-federation-generated.mjs';
 
-assert(
-  process.env.OWNED_TEMP_DIR,
-  'Run these filesystem tests through owned-temp-dir',
-);
+const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+assert(ownedTempDir, 'Run these filesystem tests through owned-temp-dir');
 
 const ssrPlan = {
   remote: { id: 'packed-mf' },
@@ -22,15 +20,20 @@ const ssrRoute = '/remotes/packed-mf';
 const remoteMarkup =
   '<section data-testid="native-remote" data-remote-id="packed-mf"><p>Packed MF shell</p></section>';
 
+/**
+ * @param {string | {html:string}} payload
+ * @param {string|null} completionId
+ */
 function octaneSSRDocument(payload, completionId = 'mf-segment') {
   const contents = JSON.stringify(payload).replaceAll('<', '\\u003c');
   const carrier = `<div hidden data-oct-s="mf-segment"><script type="application/json" data-octane-stream>${contents}</script></div>`;
-  return completionId
+  return completionId !== null && completionId !== ''
     ? `${carrier}<script data-octane-stream>$OCTRC(${JSON.stringify(completionId)})</script>`
     : carrier;
 }
 
 for (const renderer of ['solid', 'octane']) {
+  /** @param {string} markup */
   const document = markup =>
     renderer === 'octane' ? octaneSSRDocument(markup) : markup;
 
@@ -81,7 +84,8 @@ for (const renderer of ['solid', 'octane']) {
     );
   });
 
-  for (const [name, markup] of [
+  /** @type {[string,string][]} */
+  const markupCases = [
     ['an HTML comment', `<!-- ${remoteMarkup} -->`],
     ['inert script text', `<script type="text/plain">${remoteMarkup}</script>`],
     [
@@ -90,7 +94,8 @@ for (const renderer of ['solid', 'octane']) {
         .replace('data-testid=', 'data-other-data-testid=')
         .replace('data-remote-id=', 'data-other-data-remote-id='),
     ],
-  ]) {
+  ];
+  for (const [name, markup] of markupCases) {
     test(`rejects apparent ${renderer} remote markup in ${name}`, () => {
       assert.throws(
         () =>
@@ -106,10 +111,12 @@ for (const renderer of ['solid', 'octane']) {
   }
 }
 
-for (const [name, completionId] of [
+/** @type {[string,string|null][]} */
+const completionIdCases = [
   ['an incomplete Octane carrier', null],
   ['an Octane completion for another segment', 'foreign-segment'],
-]) {
+];
+for (const [name, completionId] of completionIdCases) {
   test(`rejects ${name}`, () => {
     assert.throws(
       () =>
@@ -140,7 +147,8 @@ test('rejects a foreign carrier containing the expected native markup', () => {
   );
 });
 
-for (const [name, html] of [
+/** @type {[string,string][]} */
+const htmlCases = [
   [
     'an Octane carrier and completion inside an HTML comment',
     `<!-- ${octaneSSRDocument(remoteMarkup)} -->`,
@@ -149,7 +157,8 @@ for (const [name, html] of [
     'an actual Octane carrier with only a commented completion',
     `${octaneSSRDocument(remoteMarkup, null)}<!-- <script data-octane-stream>$OCTRC("mf-segment")</script> -->`,
   ],
-]) {
+];
+for (const [name, html] of htmlCases) {
   test(`rejects ${name}`, () => {
     assert.throws(
       () =>
@@ -216,6 +225,7 @@ test('rejects an unsupported renderer in generated SSR evidence', () => {
   );
 });
 
+/** @param {string} renderer */
 function generatedTopology(renderer) {
   return {
     workspaceRoot: path.resolve('/generated-workspace'),
@@ -223,7 +233,7 @@ function generatedTopology(renderer) {
     hostPort: 4100,
     remotePort: 4200,
     workspaceResult: {
-      createdApps: [
+      createdApps: /** @satisfies {[unknown]} */ ([
         {
           kind: 'shell',
           id: 'shell',
@@ -231,10 +241,10 @@ function generatedTopology(renderer) {
           displayName: 'Workspace shell',
           portEnv: 'SHELL_PORT',
         },
-      ],
+      ]),
     },
     verticalResult: {
-      createdApps: [
+      createdApps: /** @satisfies {[unknown]} */ ([
         {
           kind: 'vertical',
           id: 'inventory',
@@ -242,7 +252,7 @@ function generatedTopology(renderer) {
           displayName: 'Inventory',
           portEnv: 'INVENTORY_PORT',
         },
-      ],
+      ]),
     },
     topology: {
       shell: {
@@ -252,16 +262,16 @@ function generatedTopology(renderer) {
         rendererCapabilities: { federation: true },
         moduleFederation: {
           role: 'host',
-          remotes: [
+          remotes: /** @satisfies {[unknown]} */ ([
             {
               id: 'inventory',
               name: 'inventoryRemote',
               manifestEnv: 'INVENTORY_MF_MANIFEST',
             },
-          ],
+          ]),
         },
       },
-      verticals: [
+      verticals: /** @satisfies {[unknown]} */ ([
         {
           id: 'inventory',
           path: 'apps/inventory',
@@ -278,7 +288,7 @@ function generatedTopology(renderer) {
             readiness: { endpoint: '/inventory/ready' },
           },
         },
-      ],
+      ]),
     },
   };
 }
@@ -320,7 +330,8 @@ for (const renderer of ['solid', 'octane']) {
     assert.deepEqual(supplied, before);
   });
 
-  for (const [name, change, expected] of [
+  /** @type {[string,(input:ReturnType<typeof generatedTopology>)=>void,RegExp|{code:string}][]} */
+  const changeCases = [
     [
       'a remote with another renderer',
       input => {
@@ -389,7 +400,8 @@ for (const renderer of ['solid', 'octane']) {
       },
       /Generated vertical must have its real BFF contract/u,
     ],
-  ]) {
+  ];
+  for (const [name, change, expected] of changeCases) {
     test(`rejects ${name} in a generated ${renderer} plan`, () => {
       const supplied = generatedTopology(renderer);
       change(supplied);
@@ -398,22 +410,31 @@ for (const renderer of ['solid', 'octane']) {
   }
 }
 
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {string} renderer
+ */
 function installedGeneratedApp(t, renderer = 'solid') {
+  assert(ownedTempDir);
   const root = fs.realpathSync(
-    fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR, 'generated-native-mf-'),
-    ),
+    fs.mkdtempSync(path.join(ownedTempDir, 'generated-native-mf-')),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const workspaceRoot = path.join(root, 'workspace');
   const appRoot = path.join(workspaceRoot, 'apps/shell');
   const store = path.join(workspaceRoot, 'node_modules/.pnpm');
+  /** @type {Record<string,string>} */
   const roots = {};
+  /** @type {Record<string,string>} */
   const links = {};
   const artifacts = [];
+  /** @type {Record<string,string>} */
   const catalog = {};
+  /** @type {Record<string,string>} */
   const dependencies = {};
+  /** @type {Record<string,string>} */
   const devDependencies = {};
+  /** @type {Record<string,{name:string,version:string}>} */
   const packageIdentities = {};
   fs.mkdirSync(appRoot, { recursive: true });
 
@@ -534,8 +555,10 @@ test('rejects a generated catalog that selects a foreign candidate', t => {
 
 test('rejects changed candidate bytes behind a valid generated catalog', t => {
   const supplied = installedGeneratedApp(t);
+  const directory = supplied.roots['@modern-js/renderer-solid'];
+  assert(directory);
   fs.appendFileSync(
-    path.join(supplied.roots['@modern-js/renderer-solid'], 'dist/index.mjs'),
+    path.join(directory, 'dist/index.mjs'),
     'export const localPatch = true;\n',
   );
   assert.throws(
@@ -553,6 +576,8 @@ test('rejects an identical renderer linked from outside the workspace pnpm store
   const supplied = installedGeneratedApp(t);
   const name = '@modern-js/renderer-solid';
   const sourceCheckout = path.join(supplied.root, 'source-checkout/renderer');
+  assert(supplied.roots[name]);
+  assert(supplied.links[name]);
   fs.cpSync(supplied.roots[name], sourceCheckout, { recursive: true });
   fs.unlinkSync(supplied.links[name]);
   fs.symlinkSync(sourceCheckout, supplied.links[name], 'dir');

@@ -27,10 +27,8 @@ import {
   writePackedNativeFederationWorkspace,
 } from './native-federation-packed.mjs';
 
-assert(
-  process.env.OWNED_TEMP_DIR,
-  'Run these filesystem tests through owned-temp-dir',
-);
+const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+assert(ownedTempDir, 'Run these filesystem tests through owned-temp-dir');
 
 const compilerPins = {
   '@effect/tsgo': '0.67.0',
@@ -62,6 +60,7 @@ test('independent fixtures retain only the seed compiler cohort and reject inexa
 
 test('authored i18n consumers use the authenticated cohort pin when the seed has no i18n', () => {
   const context = {
+    /** @type {{i18next?:string}} */
     packageRequests: {},
     release: {
       packages: [
@@ -78,6 +77,7 @@ test('authored i18n consumers use the authenticated cohort pin when the seed has
   context.packageRequests.i18next = '^26.1.4';
   assert.throws(() => packedI18nextRequest(context), /pin i18next exactly/u);
   delete context.packageRequests.i18next;
+  assert(context.release.packages[0]);
   context.release.packages[0].packageJson.devDependencies.i18next = '^26.1.3';
   assert.throws(() => packedI18nextRequest(context), /pin i18next exactly/u);
   context.release.packages = [];
@@ -85,9 +85,8 @@ test('authored i18n consumers use the authenticated cohort pin when the seed has
 });
 
 function fixture() {
-  const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'packed-native-mf-'),
-  );
+  assert(ownedTempDir);
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'packed-native-mf-'));
   const appRoot = path.join(root, 'app');
   const store = path.join(appRoot, 'node_modules/.pnpm');
   const targetName = '@bleedingdev/modern-js-renderer-octane';
@@ -125,6 +124,9 @@ function fixture() {
   return { root, appRoot, directory, link, cohort, sourceName };
 }
 
+/** @param {ReturnType<typeof fixture>} supplied
+ * @param {string} name
+ * @param {string} version */
 function externalPackage(supplied, name, version, request = version) {
   const directory = path.join(
     supplied.appRoot,
@@ -176,9 +178,11 @@ function assertRetired(retirement) {
 
 test('retires a witnessed live installer before retiring its descendants', async () => {
   const pid = 12345;
+  assert(process.geteuid);
   const uid = process.geteuid();
   const startTime = 'Mon Oct 5 12:00:00 2026';
   let live = true;
+  /** @type {([number,NodeJS.Signals]|['retired',number])[]} */
   const events = [];
   await retirePackedNativeFederationInstaller(
     { pid, uid, startTime },
@@ -203,6 +207,7 @@ test('retires a witnessed live installer before retiring its descendants', async
 
 test('refuses a reused installer PID without signaling it', async () => {
   const pid = 12345;
+  assert(process.geteuid);
   const uid = process.geteuid();
   let signaled = false;
   await assert.rejects(
@@ -223,6 +228,7 @@ test('refuses a reused installer PID without signaling it', async () => {
 
 test('accepts a leader that exits between the group and start-time inspections', async () => {
   const pid = 12345;
+  assert(process.geteuid);
   const uid = process.geteuid();
   let live = true;
   let retired = false;
@@ -355,6 +361,7 @@ test('witnessed commands preserve arguments, status, and retired process groups'
     const processWitness = JSON.parse(fs.readFileSync(witness, 'utf8'));
     assert.equal(result.exitCode, 0);
     assert.equal(processWitness.pid, result.pid);
+    assert(process.geteuid);
     assert.equal(processWitness.uid, process.geteuid());
     assert(processWitness.startTime);
     assert.equal(fs.readFileSync(log, 'utf8').trim(), 'argument with spaces');
@@ -371,7 +378,10 @@ test('witnessed commands preserve arguments, status, and retired process groups'
           signal: new AbortController().signal,
         },
       ),
-      error => error.code === 'ERR_ASSERTION' && error.actual === 7,
+      error =>
+        error instanceof assert.AssertionError &&
+        error.code === 'ERR_ASSERTION' &&
+        error.actual === 7,
     );
   } finally {
     fs.rmSync(supplied.root, { recursive: true });
@@ -396,10 +406,14 @@ test('witness directories record the actual command child PID', async () => {
     );
     assert.deepEqual(fs.readdirSync(witnessDirectory), [`${result.pid}.json`]);
     const witness = JSON.parse(
-      fs.readFileSync(path.join(witnessDirectory, `${result.pid}.json`)),
+      fs.readFileSync(
+        path.join(witnessDirectory, `${result.pid}.json`),
+        'utf8',
+      ),
     );
     assert.equal(witness.pid, result.pid);
     assert.notEqual(witness.pid, process.pid);
+    assert(process.geteuid);
     assert.equal(witness.uid, process.geteuid());
     assert(witness.startTime);
   } finally {
@@ -407,9 +421,52 @@ test('witness directories record the actual command child PID', async () => {
   }
 });
 
+/** @param {string} workDir
+ * @param {() => void} onRegister */
+function guardianRegistration(workDir, onRegister) {
+  /**
+   * @overload
+   * @param {string} command
+   * @param {readonly string[]} args
+   * @param {import('node:child_process').ExecFileSyncOptionsWithStringEncoding} options
+   * @returns {string}
+   */
+  /**
+   * @overload
+   * @param {string} command
+   * @param {import('node:child_process').ExecFileSyncOptionsWithStringEncoding} options
+   * @returns {string}
+   */
+  /**
+   * @overload
+   * @param {string} command
+   * @param {readonly string[] | import('node:child_process').ExecFileSyncOptions} [args]
+   * @param {import('node:child_process').ExecFileSyncOptions} [options]
+   * @returns {ReturnType<typeof Buffer.alloc>}
+   */
+  /**
+   * @param {string} command
+   * @param {readonly string[] | import('node:child_process').ExecFileSyncOptions} [args]
+   * @param {import('node:child_process').ExecFileSyncOptions} [settings]
+   */
+  function register(command, args, settings) {
+    assert(Array.isArray(args));
+    assert.deepEqual(settings, { stdio: 'pipe' });
+    assert.equal(command, 'disk-guardian-artifacts');
+    assert.equal(args[0], 'register');
+    assert.equal(args.at(-1), workDir);
+    assert.equal(args[args.indexOf('--owner-pid') + 1], String(process.pid));
+
+    onRegister();
+    return Buffer.alloc(0);
+  }
+  return register;
+}
+
 test('parent cleanup retires a workspace installer recorded at numeric witness 0.json', async () => {
   const supplied = fixture();
   const copiedWitness = path.join(supplied.root, 'child-process.json');
+  /** @type {['register'|'release',string,string][]} */
   const lifecycleEvents = [];
   try {
     const proofScript = path.join(supplied.root, 'exit-before-cleanup.mjs');
@@ -439,20 +496,14 @@ process.exit(0);
       env: process.env,
       proofScript,
       contextExtras: { copiedWitness },
-      registerRoot: options =>
-        registerOwnedRoot(options, {
+      registerRoot(options) {
+        return registerOwnedRoot(options, {
           env: {},
-          registerImpl: (command, args) => {
-            assert.equal(command, 'disk-guardian-artifacts');
-            assert.equal(args[0], 'register');
-            assert.equal(args.at(-1), workDir);
-            assert.equal(
-              args[args.indexOf('--owner-pid') + 1],
-              String(process.pid),
-            );
+          registerImpl: guardianRegistration(workDir, () => {
             lifecycleEvents.push(['register', options.workDir, options.owner]);
-          },
-        }),
+          }),
+        });
+      },
       releaseRoot: (directory, owner) => {
         assert.equal(fs.existsSync(directory), true);
         lifecycleEvents.push(['release', directory, owner]);
@@ -605,10 +656,13 @@ test('uses candidate aliases and preserves maintained Octane downloads and tooli
       manifest.dependencies[supplied.sourceName],
       'npm:@bleedingdev/modern-js-renderer-octane@1.0.0',
     );
-    assert.equal(manifest.dependencies.octane, context.packageRequests.octane);
+    assert.equal(
+      manifest.dependencies['octane'],
+      context.packageRequests.octane,
+    );
     assert.equal(manifest.dependencies['@module-federation/enhanced'], '2.9.2');
     assert.equal(manifest.dependencies['@tsrx/oxc'], '0.20.0');
-    assert.equal(manifest.dependencies.i18next, '26.1.3');
+    assert.equal(manifest.dependencies['i18next'], '26.1.3');
     assert.throws(
       () =>
         packedNativeFederationManifest(
@@ -636,9 +690,9 @@ test('uses candidate aliases and preserves maintained Octane downloads and tooli
         ),
       /missing the @tsrx\/oxc dependency pin/u,
     );
-    assert.equal(manifest.devDependencies.typescript, '7.0.0-test');
+    assert.equal(manifest.devDependencies['typescript'], '7.0.0-test');
     assert.equal(manifest.devDependencies['@effect/tsgo'], '0.67.0');
-    assert.equal(manifest.devDependencies.tsrs, '0.21.0-ts7.1.0-beta');
+    assert.equal(manifest.devDependencies['tsrs'], '0.21.0-ts7.1.0-beta');
     assert.throws(
       () =>
         packedNativeFederationManifest(
@@ -692,6 +746,7 @@ test('retains an explicitly supplied core archive in real host and remote fixtur
       const packageRequests = Object.fromEntries(
         Object.keys(manifest.dependencies).map(name => [name, '1.0.0']),
       );
+      /** @type {Parameters<typeof packedNativeFederationManifest>[1] & {cohort:{artifacts: {sourceName:string,targetName:string,version:string}[]}}} */
       const context = {
         cohort: { artifacts: [] },
         packageRequests: {
@@ -800,7 +855,9 @@ test('rejects a declared Native Start binding before creating proof resources', 
 test('authenticates Start archive bytes and rejects private shared instances and mixed peer versions', () => {
   const supplied = fixture();
   try {
+    /** @type {NonNullable<Parameters<typeof verifyPackedNativeFederationInputs>[1]>} */
     const inputs = {};
+    /** @type {Record<string,string>} */
     const directories = {};
     for (const name of [
       'octane',
@@ -815,18 +872,21 @@ test('authenticates Start archive bytes and rejects private shared instances and
         '@tanstack/start-server-core': 'server',
       }[name];
       const request = name.startsWith('@tanstack/')
-        ? `https://github.com/BleedingDev/router/releases/download/${profile ? `ultramodern-start-${profile}-cccccccccccc` : 'ultramodern-router-core-bbbbbbbbbbbb'}/tanstack-${name.slice('@tanstack/'.length)}-1.0.0.tgz`
+        ? `https://github.com/BleedingDev/router/releases/download/${profile !== undefined ? `ultramodern-start-${profile}-cccccccccccc` : 'ultramodern-router-core-bbbbbbbbbbbb'}/tanstack-${name.slice('@tanstack/'.length)}-1.0.0.tgz`
         : `https://example.test/${encodeURIComponent(name)}.tgz`;
       const directory = externalPackage(supplied, name, '1.0.0', request);
       directories[name] = directory;
-      if (nativeStartSharedPeers[name])
+      const peers = Object.entries(nativeStartSharedPeers).find(
+        ([owner]) => owner === name,
+      )?.[1];
+      if (peers !== undefined)
         fs.writeFileSync(
           path.join(directory, 'package.json'),
           JSON.stringify({
             name,
             version: '1.0.0',
             peerDependencies: Object.fromEntries(
-              nativeStartSharedPeers[name].map(name => [name, '1.0.0']),
+              peers.map(name => [name, '1.0.0']),
             ),
           }),
         );
@@ -902,12 +962,15 @@ test('authenticates Start archive bytes and rejects private shared instances and
       [nativeStart, '@tanstack/start-client-core'],
       [ssrQuery, '@tanstack/router-core'],
     ]) {
+      assert(owner && peer);
+      const peerDirectory = directories[peer];
+      assert(peerDirectory);
       const privatePeer = path.join(owner, 'node_modules', peer);
       fs.mkdirSync(path.dirname(privatePeer), { recursive: true });
       const duplicate = fs.mkdtempSync(
         path.join(supplied.root, 'duplicate-peer-'),
       );
-      fs.cpSync(directories[peer], duplicate, { recursive: true });
+      fs.cpSync(peerDirectory, duplicate, { recursive: true });
       fs.symlinkSync(duplicate, privatePeer, 'dir');
       assert.throws(
         () =>
@@ -927,6 +990,8 @@ test('authenticates Start archive bytes and rejects private shared instances and
       fs.unlinkSync(privatePeer);
     }
     const client = '@tanstack/start-client-core';
+    assert(inputs[client]);
+    assert(directories[client]);
     const archived = path.join(
       path.dirname(inputs[client].archivePath),
       'package/package.json',
@@ -963,7 +1028,9 @@ test('authenticates Start archive bytes and rejects private shared instances and
 test('forwards verified native archives to both generated children and rejects altered bytes or duplicate cores', async () => {
   const supplied = fixture();
   try {
+    /** @type {NonNullable<Parameters<typeof verifyPackedNativeFederationInputs>[1]>} */
     const inputs = {};
+    /** @type {Record<string,string>} */
     const directories = {};
     for (const name of [
       'octane',
@@ -993,6 +1060,11 @@ test('forwards verified native archives to both generated children and rejects a
         integrity: `sha512-${createHash('sha512').update(fs.readFileSync(archivePath)).digest('base64')}`,
       };
     }
+    assert(directories['@octanejs/tanstack-router']);
+    assert(directories['@tanstack/router-core']);
+    assert(directories['octane']);
+    const octaneInput = inputs['octane'];
+    assert(octaneInput);
     const adapterModules = path.join(
       directories['@octanejs/tanstack-router'],
       'node_modules/@tanstack',
@@ -1048,7 +1120,7 @@ test('forwards verified native archives to both generated children and rejects a
         inputs,
       );
     }
-    const nativeFile = path.join(directories.octane, 'index.mjs');
+    const nativeFile = path.join(directories['octane'], 'index.mjs');
     fs.writeFileSync(nativeFile, 'export const native = false;\n');
     assert.throws(
       () => verifyPackedNativeFederationInputs(supplied.appRoot, inputs),
@@ -1074,7 +1146,10 @@ test('forwards verified native archives to both generated children and rejects a
       () =>
         verifyPackedNativeFederationInputs(supplied.appRoot, {
           ...inputs,
-          octane: { ...inputs.octane, integrity: `sha512-${'A'.repeat(88)}` },
+          octane: {
+            ...octaneInput,
+            integrity: `sha512-${'A'.repeat(88)}`,
+          },
         }),
       /supplied archive integrity/u,
     );
@@ -1176,6 +1251,9 @@ function packedWorkspaceFixture() {
     },
   };
   writePackedNativeFederationWorkspace(options);
+  /** @param {string} owner
+   * @param {string} dependency
+   * @param {string} target */
   const link = (owner, dependency, target) => {
     const destination = path.join(owner, 'node_modules', dependency);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -1199,6 +1277,7 @@ test('authored packed workspace keeps exact aliases, strict policy and one share
   const { supplied, options, app } = packedWorkspaceFixture();
   try {
     const roots = verifyPackedNativeFederationWorkspace(options);
+    assert(roots[0]);
     assert.equal(roots[0][supplied.sourceName], supplied.directory);
     assert.deepEqual(
       Object.keys(roots[0]).toSorted(),
@@ -1219,7 +1298,7 @@ test('authored packed workspace keeps exact aliases, strict policy and one share
     );
 
     const manifest = JSON.parse(
-      fs.readFileSync(path.join(app, 'package.json')),
+      fs.readFileSync(path.join(app, 'package.json'), 'utf8'),
     );
     assert.equal(
       manifest.dependencies[supplied.sourceName],
@@ -1311,7 +1390,7 @@ test('packed workspace verifies direct cohort request specs as well as installed
   const { supplied, options, app } = packedWorkspaceFixture();
   try {
     const filename = path.join(app, 'package.json');
-    const manifest = JSON.parse(fs.readFileSync(filename));
+    const manifest = JSON.parse(fs.readFileSync(filename, 'utf8'));
     manifest.dependencies[supplied.sourceName] = '1.0.0';
     fs.writeFileSync(filename, JSON.stringify(manifest));
     assert.throws(

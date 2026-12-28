@@ -7,9 +7,11 @@ const SERVER_ERROR = 'Server Error -';
 export function createDevOutputCapture() {
   let initialOutput = '';
   let tail = '';
+  /** @type {string | undefined} */
   let firstServerError;
   let pending = '';
   return {
+    /** @param {string | Buffer} chunk */
     append(chunk) {
       const text = String(chunk);
       initialOutput = (initialOutput + text).slice(0, INITIAL_LIMIT);

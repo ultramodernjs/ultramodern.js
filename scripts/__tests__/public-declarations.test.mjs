@@ -19,14 +19,22 @@ import { fileURLToPath } from 'node:url';
 import tsgoInvocation from '../lib/tsgo-invocation.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const temp = mkdtempSync(
-  join(process.env.TMPDIR ?? root, 'public-declarations-'),
-);
+const { TMPDIR } = process.env;
+const temp = mkdtempSync(join(TMPDIR ?? root, 'public-declarations-'));
 const modules = join(temp, 'node_modules');
+/**
+ * @param {string} file
+ * @returns {{ name: string, types?: string, publishConfig?: {types?: string}, dependencies?: Record<string, string>, peerDependencies?: Record<string, string> }}
+ */
 const manifest = file => JSON.parse(readFileSync(file, 'utf8'));
+/** @type {Map<string, string>} */
 const packages = new Map();
+/** @type {Set<string>} */
 const declared = new Set();
 
+/**
+ * @param {string} directory
+ */
 function discover(directory) {
   for (const item of readdirSync(directory, { withFileTypes: true })) {
     if (
@@ -40,12 +48,19 @@ function discover(directory) {
     else discover(child);
   }
 }
+/**
+ * @param {string} name
+ * @param {string} target
+ */
 function link(name, target) {
   const dest = join(modules, name);
   if (existsSync(dest)) return;
   mkdirSync(dirname(dest), { recursive: true });
   symlinkSync(target, dest, 'dir');
 }
+/**
+ * @param {string} name
+ */
 function stage(name) {
   if (declared.has(name)) return;
   declared.add(name);
@@ -69,7 +84,8 @@ function stage(name) {
     },
   });
   const pkg = manifest(join(source, 'package.json'));
-  if (pkg.publishConfig?.types) pkg.types = pkg.publishConfig.types;
+  if (pkg.publishConfig?.types !== undefined && pkg.publishConfig.types !== '')
+    pkg.types = pkg.publishConfig.types;
   writeFileSync(join(dest, 'package.json'), JSON.stringify(pkg));
   for (const dep of Object.keys({
     ...pkg.dependencies,
@@ -80,6 +96,9 @@ function stage(name) {
       link(dep, realpathSync(join(source, 'node_modules', dep)));
   }
 }
+/**
+ * @param {string} file
+ */
 function compile(file) {
   const invocation = tsgoInvocation.createTsgoInvocation({
     requireFrom: createRequire(import.meta.url),
@@ -108,7 +127,7 @@ function compile(file) {
     timeout: 120000,
     shell: invocation.shell,
   });
-  if (result.error) throw result.error;
+  if (result.error !== undefined) throw result.error;
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 const source = `import { chokidar, inquirer, lodash, upath } from '@modern-js/utils';

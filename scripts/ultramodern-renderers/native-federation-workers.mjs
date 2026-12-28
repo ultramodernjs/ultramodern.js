@@ -11,7 +11,9 @@ import {
   verifyInstalledPackage,
 } from './installed-cohort.mjs';
 
+/** @param {string} filename @returns {{name:string,version:string,dependencies:Record<string,string>}} */
 const readJson = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
+/** @param {string} root @param {string} filename */
 const within = (root, filename) => {
   const relative = path.relative(root, filename);
   return (
@@ -21,30 +23,40 @@ const within = (root, filename) => {
   );
 };
 
+/** @template T @param {Promise<T>} promise @param {AbortSignal|undefined} signal */
 async function awaitOwnedStartup(promise, signal) {
-  if (!signal) return promise;
+  if (signal === undefined) return promise;
   signal.throwIfAborted();
+  /** @type {(()=>void)|undefined} */
   let abort;
   try {
-    return await Promise.race([
+    /** @type {[Promise<T>,Promise<never>]} */
+    const startup = [
       promise,
       new Promise((_resolve, reject) => {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, { once: true });
       }),
-    ]);
+    ];
+    return await Promise.race(startup);
   } finally {
-    signal.removeEventListener('abort', abort);
+    if (abort !== undefined) signal.removeEventListener('abort', abort);
   }
 }
 
+/** @param {string} entry @param {string} consumerRoot */
 function installedOwner(entry, consumerRoot) {
   let directory = path.dirname(fs.realpathSync(entry));
   while (within(consumerRoot, directory)) {
     const filename = path.join(directory, 'package.json');
     if (fs.existsSync(filename)) {
       const manifest = readJson(filename);
-      if (manifest.name && manifest.version)
+      if (
+        typeof manifest.name === 'string' &&
+        manifest.name.length > 0 &&
+        typeof manifest.version === 'string' &&
+        manifest.version.length > 0
+      )
         return { directory, manifest, filename };
     }
     const parent = path.dirname(directory);
@@ -55,6 +67,8 @@ function installedOwner(entry, consumerRoot) {
 }
 
 /** Authenticate the actual public subpath owner, including transitive tooling. */
+/** @typedef {{artifacts:readonly import("./native-federation-packed.mjs").InstalledArtifact[]}} WorkerCohort
+ * @param {{request:Pick<NodeJS.Require,"resolve">,specifier:string,sourceName:string,cohort:WorkerCohort,consumerRoot:string}} options */
 export function verifyWorkerFederationModule({
   request,
   specifier,
@@ -77,6 +91,7 @@ export function verifyWorkerFederationModule({
 }
 
 /** Resolve workerd through its real installed generator and Miniflare owners. */
+/** @param {{mode:string,generatorPackageRoot:string,consumerRoot:string,cohort?:WorkerCohort}} options */
 export async function readWorkerFederationProvider({
   mode,
   generatorPackageRoot,
@@ -85,11 +100,11 @@ export async function readWorkerFederationProvider({
 }) {
   assert(['source', 'packed'].includes(mode), 'Declare the proof lane.');
   assert(
-    !process.env.MINIFLARE_WORKERD_PATH,
+    (process.env['MINIFLARE_WORKERD_PATH'] ?? '') === '',
     'Ambient workerd overrides are forbidden.',
   );
   assert(
-    !process.env.VSCODE_INSPECTOR_OPTIONS,
+    (process.env['VSCODE_INSPECTOR_OPTIONS'] ?? '') === '',
     'An inspector has no proof owner.',
   );
   const root = fs.realpathSync(consumerRoot);
@@ -120,14 +135,14 @@ export async function readWorkerFederationProvider({
   const miniflareEntry = generatorRequire.resolve('miniflare');
   const miniflare = installedOwner(miniflareEntry, root);
   assert.equal(miniflare.manifest.name, 'miniflare');
-  assert.equal(miniflare.manifest.version, generator.dependencies.miniflare);
+  assert.equal(miniflare.manifest.version, generator.dependencies['miniflare']);
   const miniflareRequire = createRequire(miniflare.filename);
   const workerdEntry = miniflareRequire.resolve('workerd');
   const workerd = installedOwner(workerdEntry, root);
   assert.equal(workerd.manifest.name, 'workerd');
   assert.equal(
     workerd.manifest.version,
-    miniflare.manifest.dependencies.workerd,
+    miniflare.manifest.dependencies['workerd'],
   );
   const workerdPublic = miniflareRequire('workerd');
   assert.equal(workerdPublic.version, workerd.manifest.version);
@@ -158,7 +173,10 @@ export async function readWorkerFederationProvider({
           owner.files,
           `Worker provider changed during acceptance: ${owner.directory}`,
         );
-      if (mode === 'packed') verifyInstalledPackage(generatorRoot, artifact);
+      if (mode === 'packed') {
+        assert(artifact);
+        verifyInstalledPackage(generatorRoot, artifact);
+      }
       assert.deepEqual(
         fileEvidence(binary, root),
         binaryFile,
@@ -169,6 +187,11 @@ export async function readWorkerFederationProvider({
 }
 
 /** Keep service calls inside workerd, using the emitted deployment coordinates. */
+/**
+ * @typedef {{outputRoot:string,wrangler:Parameters<typeof workerOptions>[1] & {vars?:Record<string,unknown>,services?:{binding:string,service:string,environment?:string,entrypoint?:string}[]}}} Deployment
+ * @typedef {{name:string,target:string,host:string,binding:string,scriptPath:string}} Fault
+ * @typedef {Omit<ReturnType<typeof workerOptions>,'assets'> & {assets?:ReturnType<typeof workerOptions>['assets'],bindings?:Record<string,unknown>,serviceBindings:Record<string,string|{name:string,entrypoint:string}>}} WorkerOptions
+ * @param {Deployment[]} applications @param {{faults?:Fault[]}} [options] */
 export function workerFederationOptions(applications, { faults = [] } = {}) {
   assert(
     applications.length >= 3,
@@ -177,7 +200,9 @@ export function workerFederationOptions(applications, { faults = [] } = {}) {
   const names = new Set(applications.map(({ wrangler }) => wrangler.name));
   const genuineNames = new Set(names);
   assert.equal(names.size, applications.length, 'Worker names must be unique.');
+  /** @type {WorkerOptions[]} */
   const workers = applications.map(({ outputRoot, wrangler }) => {
+    /** @type {[string,WorkerOptions['serviceBindings'][string]][]} */
     const services = [];
     const bindings = new Set();
     for (const service of wrangler.services ?? []) {
@@ -188,13 +213,13 @@ export function workerFederationOptions(applications, { faults = [] } = {}) {
         `Missing deployed Worker ${service.service}.`,
       );
       assert(
-        !service.environment,
+        service.environment === undefined || service.environment === '',
         'Worker acceptance requires an exact deployed service.',
       );
       bindings.add(service.binding);
       services.push([
         service.binding,
-        service.entrypoint
+        service.entrypoint !== undefined && service.entrypoint !== ''
           ? { name: service.service, entrypoint: service.entrypoint }
           : service.service,
       ]);
@@ -239,6 +264,11 @@ export function workerFederationOptions(applications, { faults = [] } = {}) {
 }
 
 /** Own real Worker isolates and unmodified HTTP bridges as one runtime. */
+/**
+ * @typedef {{ready:Promise<unknown>,dispose:()=>Promise<void>,getWorker:(name:string)=>Promise<{fetch:Parameters<typeof startBridge>[0]['dispatchFetch']}>}} Runtime
+ */
+/** @template Converted, Level, Log
+ * @param {{applications:Deployment[],provider:{Miniflare:new(options:Converted)=>Runtime,convertV4MiniflareOptions:(options:{log:Log,workers:WorkerOptions[]})=>Converted,Log:new(level:Level)=>Log,LogLevel:{ERROR:Level}},bridgeNames:string[],bridgePorts?:Record<string,number>,faults?:Fault[],signal?:AbortSignal}} options */
 export async function startWorkerFederationRuntime({
   applications,
   provider,
@@ -273,8 +303,11 @@ export async function startWorkerFederationRuntime({
     Object.keys(bridgePorts).length,
     'Compiled Worker origins must be unique.',
   );
+  /** @type {Map<string,Awaited<ReturnType<typeof startBridge>>>} */
   const bridges = new Map();
+  /** @type {Runtime|undefined} */
   let runtime;
+  /** @type {Promise<void>|undefined} */
   let cleanup;
   const dispose = () => {
     cleanup ??= (async () => {
@@ -291,7 +324,7 @@ export async function startWorkerFederationRuntime({
       } catch (error) {
         failures.push(error);
       }
-      if (failures.length)
+      if (failures.length > 0)
         throw new AggregateError(failures, 'Worker proof cleanup failed.');
     })();
     return cleanup;

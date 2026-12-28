@@ -30,11 +30,21 @@ import {
   nativeStartSharedPeers,
 } from './native-federation-inputs.mjs';
 
+/**
+ * @param {string} filename
+ */
 const readJson = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
+/**
+ * @param {string} name
+ */
 const nativeDependency = name =>
   /^(?:@module-federation\/|@octanejs\/|@solidjs\/|@tanstack\/(?:router-core|start-storage-context|start-client-core|start-server-core)$|@tsrx\/oxc$|@effect\/tsgo$|tsrs$|octane$|solid-js$|i18next$|typescript$|@types\/node$)/u.test(
     name,
   );
+/**
+ * @param {string} parent
+ * @param {string} child
+ */
 const inside = (parent, child) => {
   const relative = path.relative(parent, child);
   return (
@@ -45,7 +55,24 @@ const inside = (parent, child) => {
   );
 };
 
-/** Independent builds retain the verified seed consumer's exact compiler cohort. */
+/**
+ * @typedef {Record<string,{archivePath:string,integrity:string,request:string}>} NativeInputs
+ * @typedef {{packageRequests:Record<string,string>,release?:{packages:readonly {sourceName:string,packageJson:Record<string,unknown>}[]}}} PinContext
+ * @typedef {PinContext & {cohort:{artifacts:readonly Pick<InstalledArtifact,'sourceName'|'targetName'|'version'>[]},packageRoots:Record<string,string>}} ManifestContext
+ * @typedef {{
+ *   directory:string, applications:readonly string[],
+ *   sharedPackage:{directory:string,name:string,files:Record<string,string>},
+ *   context:ManifestContext & {
+ *     workRoot:string, cohort:{artifacts:readonly InstalledArtifact[]},
+ *     packageIdentities:Record<string,{name:string,version:string}>,
+ *     nativeInputs?:NativeInputs, allowBuilds?:Record<string,boolean>
+ *   }
+ * }} Workspace
+ */
+
+/** Independent builds retain the verified seed consumer's exact compiler cohort.
+ * @param {Record<string,unknown>} packageRequests
+ */
 export function packedCompilerRequests(packageRequests) {
   const requests = Object.fromEntries(
     ['@effect/tsgo', 'tsrs', 'typescript'].map(name => {
@@ -67,13 +94,23 @@ export function packedCompilerRequests(packageRequests) {
   return requests;
 }
 
-/** Authored i18n proofs use the consumer's pin or the authenticated cohort's pin. */
+/** Authored i18n proofs use the consumer's pin or the authenticated cohort's pin.
+ * @param {PinContext} options
+ */
 export function packedI18nextRequest({ packageRequests, release }) {
-  const request =
-    packageRequests.i18next ??
-    release?.packages.find(
+  /** @type {unknown} */
+  let request = packageRequests['i18next'];
+  if (request == null) {
+    const devDependencies = release?.packages.find(
       item => item.sourceName === '@modern-js/i18n-runtime-extensions',
-    )?.packageJson.devDependencies?.i18next;
+    )?.packageJson['devDependencies'];
+    if (
+      typeof devDependencies === 'object' &&
+      devDependencies !== null &&
+      'i18next' in devDependencies
+    )
+      request = devDependencies.i18next;
+  }
   assert(
     typeof request === 'string' && /^\d+\.\d+\.\d+$/u.test(request),
     'The consumer or authenticated i18n cohort must pin i18next exactly',
@@ -81,6 +118,9 @@ export function packedI18nextRequest({ packageRequests, release }) {
   return request;
 }
 
+/**
+ * @param {string} appRoot
+ */
 function installedStore(appRoot) {
   for (let directory = appRoot; ; directory = path.dirname(directory)) {
     const store = path.join(directory, 'node_modules/.pnpm');
@@ -100,7 +140,9 @@ function installedStore(appRoot) {
   }
 }
 
-/** Resolve the CLI from the app's authenticated install, including npm aliases. */
+/** Resolve the CLI from the app's authenticated install, including npm aliases.
+ * @param {string} appRoot
+ */
 export function installedBin(appRoot) {
   const packageRoot = fs.realpathSync(
     path.join(appRoot, 'node_modules/@modern-js/ultramodern-app-tools'),
@@ -109,6 +151,9 @@ export function installedBin(appRoot) {
   return path.join(packageRoot, bin.ultramodern);
 }
 
+/**
+ * @param {number} pid
+ */
 const processStartTime = pid =>
   execFileSync('/bin/ps', ['-p', String(pid), '-o', 'lstart='], {
     encoding: 'utf8',
@@ -116,7 +161,12 @@ const processStartTime = pid =>
     timeout: 5000,
   }).trim();
 
+/**
+ * @param {string} filename
+ * @param {number} pid
+ */
 export function recordPackedNativeFederationProcess(filename, pid) {
+  assert(process.geteuid);
   fs.writeFileSync(
     filename,
     JSON.stringify({
@@ -149,6 +199,7 @@ export function runPackedNativeFederationCommand(
     assert(path.isAbsolute(witnessDirectory));
     assert.equal(fs.realpathSync(witnessDirectory), witnessDirectory);
     const stat = fs.statSync(witnessDirectory);
+    assert(process.getuid);
     assert(
       stat.isDirectory() && stat.uid === process.getuid(),
       'Packed command witnesses require an owned physical directory',
@@ -196,6 +247,7 @@ export async function retirePackedNativeFederationInstaller(
     retireClosedGroup = retireOwnedProcessGroup,
   } = {},
 ) {
+  assert(process.geteuid);
   assert.equal(uid, process.geteuid());
   assert(typeof startTime === 'string' && startTime.length > 0);
   const inspectLeader = () => {
@@ -210,10 +262,13 @@ export async function retirePackedNativeFederationInstaller(
         observedStartTime = readStartTime(pid);
       } catch (error) {
         if (
+          typeof error === 'object' &&
+          error !== null &&
+          'status' in error &&
           error.status === 1 &&
-          !error.signal &&
-          !String(error.stdout ?? '').trim() &&
-          !String(error.stderr ?? '').trim() &&
+          !('signal' in error && Boolean(error.signal)) &&
+          (!('stdout' in error) || String(error.stdout ?? '').trim() === '') &&
+          (!('stderr' in error) || String(error.stderr ?? '').trim() === '') &&
           !inspectGroup(pid).members.some(
             member => member.pid === pid && member.live,
           )
@@ -229,12 +284,21 @@ export async function retirePackedNativeFederationInstaller(
     }
     return leader !== undefined;
   };
+  /**
+   * @param {NodeJS.Signals} name
+   */
   const signal = name => {
     if (!inspectLeader()) return;
     try {
       kill(-pid, name);
     } catch (error) {
-      if (error.code !== 'ESRCH') throw error;
+      if (
+        typeof error !== 'object' ||
+        error === null ||
+        !('code' in error) ||
+        error.code !== 'ESRCH'
+      )
+        throw error;
     }
   };
   if (inspectLeader()) {
@@ -326,12 +390,15 @@ export function verifyPackedNativeFederationDependencies({
   return roots;
 }
 
-/** Verify supplied native packs before any dev server can execute their files. */
+/** Verify supplied native packs before any dev server can execute their files.
+ * @param {string} appRoot
+ * @param {NativeInputs | null} [inputs]
+ */
 export function verifyPackedNativeFederationInputs(appRoot, inputs) {
   const manifest = readJson(path.join(appRoot, 'package.json'));
   const requests = nativeFederationPackageRequests(manifest);
   const startRequests = nativeStartArchiveRequests(requests);
-  if (!inputs) {
+  if (inputs == null) {
     assert.equal(
       Object.keys(startRequests).length,
       0,
@@ -344,7 +411,7 @@ export function verifyPackedNativeFederationInputs(appRoot, inputs) {
       Object.entries(inputs).map(([name, input]) => [name, input.request]),
     ),
   );
-  if (Object.keys(startRequests).length)
+  if (Object.keys(startRequests).length > 0)
     assert.deepEqual(
       startRequests,
       startInputs,
@@ -360,6 +427,7 @@ export function verifyPackedNativeFederationInputs(appRoot, inputs) {
       name => name !== '@tanstack/router-core',
     ),
   ]) {
+    /** @type {NativeInputs[string] | undefined} */
     const input = inputs[name];
     assert(input, `Missing exact native input: ${name}`);
     assert.equal(
@@ -369,15 +437,17 @@ export function verifyPackedNativeFederationInputs(appRoot, inputs) {
     );
     assert(path.isAbsolute(input.archivePath));
     assert.equal(fs.realpathSync(input.archivePath), input.archivePath);
+    /** @type {Buffer} */
     const bytes = fs.readFileSync(input.archivePath);
     assert.equal(
       `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
       input.integrity,
       `${name} differs from its supplied archive integrity`,
     );
+    /** @type {ReturnType<typeof inspectNpmTarball>} */
     const packed = inspectNpmTarball(bytes);
     assert.equal(packed.packageJson.name, name);
-    if (startRequests[name])
+    if ((startRequests[name] ?? '') !== '')
       assert(
         input.request.endsWith(
           `/tanstack-${name.slice('@tanstack/'.length)}-${packed.packageJson.version}.tgz`,
@@ -403,7 +473,7 @@ export function verifyPackedNativeFederationInputs(appRoot, inputs) {
     [...packedPackages].map(([name, value]) => [name, value.version]),
   );
   for (const [name, peers] of Object.entries(nativeStartSharedPeers)) {
-    if (!startRequests[name]) continue;
+    if ((startRequests[name] ?? '') === '') continue;
     assertNativeStartPeers(packedPackages.get(name), versions);
     const owner = createRequire(
       fs.realpathSync(appRequire.resolve(`${name}/package.json`)),
@@ -465,7 +535,10 @@ export function verifyPackedNativeFederationInputs(appRoot, inputs) {
     );
 }
 
-/** Read candidate metadata before any source-lane linking can run. */
+/** Read candidate metadata before any source-lane linking can run.
+ * @param {string} filename
+ * @param {string} renderer
+ */
 export async function readPackedNativeFederationContext(filename, renderer) {
   assert(['solid', 'octane'].includes(renderer));
   const input = readJson(filename);
@@ -539,15 +612,23 @@ export async function readPackedNativeFederationContext(filename, renderer) {
   };
 }
 
-/** Translate fixture declarations to the same aliases and native pins users install. */
+/** Translate fixture declarations to the same aliases and native pins users install.
+ * @param {{dependencies?:Record<string,string>,devDependencies?:Record<string,string>}} manifest
+ * @param {ManifestContext} context
+ */
 export function packedNativeFederationManifest(manifest, context) {
   const startRequests = nativeStartArchiveRequests(context.packageRequests);
   const artifacts = new Map(
     context.cohort.artifacts.map(artifact => [artifact.sourceName, artifact]),
   );
+  /**
+   * @param {string} name
+   * @param {string} [supplied]
+   */
   const request = (name, supplied) => {
     const artifact = artifacts.get(name);
-    if (artifact) return `npm:${artifact.targetName}@${artifact.version}`;
+    if (artifact !== undefined)
+      return `npm:${artifact.targetName}@${artifact.version}`;
     assert(!name.startsWith('@modern-js/'), `Packed cohort is missing ${name}`);
     if (name === 'i18next') {
       const selected = packedI18nextRequest(context);
@@ -592,7 +673,8 @@ export function packedNativeFederationManifest(manifest, context) {
     '@tanstack/router-core',
     ...Object.keys(startRequests),
   ])
-    if (context.packageRequests[name]) dependencies[name] = request(name);
+    if ((context.packageRequests[name] ?? '') !== '')
+      dependencies[name] = request(name);
   const devDependencies = Object.fromEntries(
     Object.entries(manifest.devDependencies ?? {}).map(([name, version]) => [
       name,
@@ -759,7 +841,9 @@ export async function preparePackedNativeFederationApp({
   return roots;
 }
 
-/** Author the existing shared-source workspace topology using exact packed requests. */
+/** Author the existing shared-source workspace topology using exact packed requests.
+ * @param {Workspace} options
+ */
 export function writePackedNativeFederationWorkspace({
   directory,
   applications,
@@ -774,7 +858,7 @@ export function writePackedNativeFederationWorkspace({
   const sharedRoot = path.join(workspaceRoot, 'shared');
   assert.equal(sharedPackage.directory, sharedRoot);
   assert.equal(sharedPackage.name, '@authored-worker/shared-counter');
-  assert.equal(typeof context.packageRequests.octane, 'string');
+  assert.equal(typeof context.packageRequests['octane'], 'string');
   assert(
     !fs.existsSync(sharedRoot),
     'Shared Counter package must be newly owned',
@@ -795,7 +879,7 @@ export function writePackedNativeFederationWorkspace({
     private: true,
     type: 'module',
     exports: { '.': { types: './Counter.tsx', default: './Counter.tsx' } },
-    dependencies: { octane: context.packageRequests.octane },
+    dependencies: { octane: context.packageRequests['octane'] },
   };
   fs.writeFileSync(
     path.join(sharedRoot, 'package.json'),
@@ -844,7 +928,9 @@ export function writePackedNativeFederationWorkspace({
   );
 }
 
-/** A workspace source link is allowed only for the one owned authored Counter. */
+/** A workspace source link is allowed only for the one owned authored Counter.
+ * @param {Workspace} options
+ */
 export function verifyPackedNativeFederationWorkspace({
   directory,
   applications,
@@ -871,7 +957,7 @@ export function verifyPackedNativeFederationWorkspace({
   const sharedManifest = readJson(path.join(sharedRoot, 'package.json'));
   assert.equal(sharedManifest.name, sharedPackage.name);
   assert.deepEqual(sharedManifest.dependencies, {
-    octane: context.packageRequests.octane,
+    octane: context.packageRequests['octane'],
   });
   assert.deepEqual(sharedManifest.exports, {
     '.': { types: './Counter.tsx', default: './Counter.tsx' },
@@ -936,7 +1022,9 @@ export function verifyPackedNativeFederationWorkspace({
   });
 }
 
-/** Install one explicit owned workspace, retaining standalone app isolation elsewhere. */
+/** Install one explicit owned workspace, retaining standalone app isolation elsewhere.
+ * @param {Workspace & PackedInstallation} options
+ */
 export async function preparePackedNativeFederationWorkspace(options) {
   assert(
     options.context.nativeInputs,
@@ -955,7 +1043,7 @@ export async function preparePackedNativeFederationWorkspace(options) {
  *   registerRoot?: typeof registerOwnedRoot,
  *   releaseRoot?: (directory: string, owner: string) => void,
  *   proofScript?: string, processWitnessPaths?: string[],
- *   contextExtras?: Record<string, unknown> & { nativeInputs?: unknown }
+ *   contextExtras?: Record<string, unknown> & { nativeInputs?: NativeInputs }
  * }} NativeProofLaunch
  */
 
@@ -1008,7 +1096,8 @@ export async function runPackedNativeFederationProof({
   });
   const contextPath = path.join(workDir, 'context.json');
   const witnessDirectory = path.join(workDir, 'process-witnesses');
-  const cleanupErrors = [];
+  /** @type {NonNullable<Parameters<typeof runCommand>[2]['cleanupErrors']>} */
+  const commandErrors = [];
   let failure;
   try {
     fs.mkdirSync(witnessDirectory);
@@ -1039,12 +1128,14 @@ export async function runPackedNativeFederationProof({
         },
         log,
         signal: signal ?? new AbortController().signal,
-        cleanupErrors,
+        cleanupErrors: commandErrors,
       },
     );
   } catch (error) {
     failure = error;
   } finally {
+    /** @type {(typeof commandErrors[number] | {path:string,message:unknown})[]} */
+    const cleanupErrors = commandErrors;
     const witnessPaths = [...processWitnessPaths];
     if (fs.existsSync(witnessDirectory)) {
       try {
@@ -1061,7 +1152,13 @@ export async function runPackedNativeFederationProof({
           witnessPaths.push(path.join('process-witnesses', entry.name));
         }
       } catch (error) {
-        cleanupErrors.push({ path: witnessDirectory, message: error.message });
+        cleanupErrors.push({
+          path: witnessDirectory,
+          message:
+            typeof error === 'object' && error !== null && 'message' in error
+              ? error.message
+              : undefined,
+        });
       }
     }
     for (const relativePath of witnessPaths) {
@@ -1074,16 +1171,21 @@ export async function runPackedNativeFederationProof({
       try {
         await retirePackedNativeFederationInstaller(readJson(witness));
       } catch (error) {
-        cleanupErrors.push({ path: witness, message: error.message });
+        cleanupErrors.push({
+          path: witness,
+          message:
+            typeof error === 'object' && error !== null && 'message' in error
+              ? error.message
+              : undefined,
+        });
       }
     }
-    if (cleanupErrors.length) {
+    if (cleanupErrors.length > 0) {
       const error = new Error(
         `Packed native MF process cleanup failed; retained ${workDir}`,
       );
       error.cause = failure;
-      error.cleanupErrors = cleanupErrors;
-      failure = error;
+      failure = Object.assign(error, { cleanupErrors });
     } else {
       // The caller's lease owns only the new proof tree. Installed starter
       // packages and the shared pnpm store remain outside this cleanup.
@@ -1091,7 +1193,8 @@ export async function runPackedNativeFederationProof({
         if (registration.status === 'registered') releaseRoot(workDir, owner);
         fs.rmSync(workDir, { recursive: true });
       } catch (error) {
-        failure = failure
+        const proofFailed = Boolean(failure);
+        failure = proofFailed
           ? new AggregateError(
               [failure, error],
               'Packed native MF proof and cleanup failed',
@@ -1100,5 +1203,6 @@ export async function runPackedNativeFederationProof({
       }
     }
   }
-  if (failure) throw failure;
+  const failed = Boolean(failure);
+  if (failed) throw failure;
 }

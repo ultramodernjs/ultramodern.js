@@ -22,6 +22,25 @@ import {
   verifyPackedNativeFederationDependencies,
 } from './native-federation-packed.mjs';
 
+/**
+ * @typedef {{id:string, path:string, renderer:string, rendererCapabilities:{federation:boolean}}} GeneratedApp
+ * @typedef {{kind:string, id:string, directory:string, displayName:string, portEnv:string}} Descriptor
+ * @typedef {{
+ *   workspaceRoot:string, renderer:string, hostPort:number, remotePort:number,
+ *   workspaceResult:{createdApps:Descriptor[]}, verticalResult:{createdApps:Descriptor[]},
+ *   topology:{
+ *     shell:GeneratedApp & {moduleFederation:{role:string, remotes:{id:string,name:string,manifestEnv:string}[]}},
+ *     verticals:(GeneratedApp & {
+ *       moduleFederation:{role:string, exposes:string[]},
+ *       api:{runtime:string, basePath:string, bff:{prefix:string}, readiness:{endpoint:string}}
+ *     })[]
+ *   }
+ * }} GeneratedInput
+ * @typedef {ReturnType<typeof planGeneratedNativeFederation>} GeneratedPlan
+ * @typedef {Awaited<ReturnType<typeof readPackedNativeFederationContext>>} PackedContext
+ */
+
+/** @param {string} filename */
 const readJson = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
 const requireHtml = createRequire(
   new URL('../ultramodern-production-readiness/package.json', import.meta.url),
@@ -37,7 +56,9 @@ const htmlWindow = new Window({
 });
 const htmlParser = new htmlWindow.DOMParser();
 
-/** Require real native markup, including only completed Octane stream HTML. */
+/** Require real native markup, including only completed Octane stream HTML.
+ * @param {{html:string, plan:{remote:{id:string},host:{displayName:string}}, renderer:string, route:string}} options
+ */
 export function assertGeneratedNativeFederationSSR({
   html,
   plan,
@@ -63,7 +84,7 @@ export function assertGeneratedNativeFederationSSR({
           );
           return (
             carrier.getAttribute('data-oct-s') === segment.id &&
-            payload &&
+            payload !== null &&
             JSON.parse(payload.textContent) === segment.markup
           );
         }) &&
@@ -95,7 +116,9 @@ export function assertGeneratedNativeFederationSSR({
   );
 }
 
-/** Select real generated UI/API units and their documented deployment inputs. */
+/** Select real generated UI/API units and their documented deployment inputs.
+ * @param {GeneratedInput} options
+ */
 export function planGeneratedNativeFederation({
   workspaceRoot,
   topology,
@@ -113,7 +136,7 @@ export function planGeneratedNativeFederation({
     app => app.kind === 'vertical',
   );
   assert(
-    shellDescriptor && remoteDescriptor,
+    shellDescriptor !== undefined && remoteDescriptor !== undefined,
     'Public SDK omitted the generated UI descriptors',
   );
   assert.equal(shellDescriptor.id, topology.shell.id);
@@ -125,8 +148,10 @@ export function planGeneratedNativeFederation({
     displayName: shellDescriptor.displayName,
     portEnv: shellDescriptor.portEnv,
   };
+  const vertical = topology.verticals[0];
+  assert(vertical);
   const remote = {
-    ...topology.verticals[0],
+    ...vertical,
     displayName: remoteDescriptor.displayName,
     portEnv: remoteDescriptor.portEnv,
   };
@@ -149,7 +174,7 @@ export function planGeneratedNativeFederation({
       path.resolve(workspaceRoot, app.path),
     );
     assert(
-      relative &&
+      relative !== '' &&
         relative !== '..' &&
         !relative.startsWith(`..${path.sep}`) &&
         !path.isAbsolute(relative),
@@ -162,7 +187,7 @@ export function planGeneratedNativeFederation({
   assert(remote.moduleFederation.exposes.includes('./Widget'));
   assert.equal(remote.api.runtime, 'effect');
   assert(
-    remote.api.basePath && remote.api.readiness.endpoint,
+    Boolean(remote.api.basePath) && Boolean(remote.api.readiness.endpoint),
     'Generated vertical must have its real BFF contract',
   );
   const reference = host.moduleFederation.remotes.find(
@@ -190,6 +215,10 @@ export function planGeneratedNativeFederation({
   };
 }
 
+/**
+ * @param {string} directory
+ * @param {Map<string,string>} snapshot
+ */
 function snapshotSources(directory, snapshot = new Map()) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     if (['node_modules', 'dist', '.modern', '.git'].includes(entry.name))
@@ -209,6 +238,9 @@ function snapshotSources(directory, snapshot = new Map()) {
   return snapshot;
 }
 
+/**
+ * @param {Map<string,string>} snapshot
+ */
 function assertSourcesUnchanged(snapshot) {
   for (const [filename, digest] of snapshot)
     assert.equal(
@@ -218,6 +250,11 @@ function assertSourcesUnchanged(snapshot) {
     );
 }
 
+/**
+ * @param {string} appRoot
+ * @param {string} workspaceRoot
+ * @param {{renderer:string,cohort:{artifacts:readonly import('./native-federation-packed.mjs').InstalledArtifact[]},packageIdentities:Record<string,{name:string,version:string}>}} context
+ */
 export function authenticateGeneratedNativeFederationApp(
   appRoot,
   workspaceRoot,
@@ -230,6 +267,7 @@ export function authenticateGeneratedNativeFederationApp(
   const artifacts = new Map(
     context.cohort.artifacts.map(item => [item.sourceName, item]),
   );
+  /** @type {Record<string,string>} */
   const dependencies = {
     ...manifest.dependencies,
     ...manifest.devDependencies,
@@ -278,6 +316,10 @@ export function authenticateGeneratedNativeFederationApp(
   return roots;
 }
 
+/**
+ * @param {string} appRoot
+ * @param {string} renderer
+ */
 function validateGeneratedBuild(appRoot, renderer) {
   const requireApp = createRequire(path.join(appRoot, 'package.json'));
   const sdk = requireApp('@modern-js/ultramodern-app-tools');
@@ -302,6 +344,11 @@ function validateGeneratedBuild(appRoot, renderer) {
   return { build, manifest };
 }
 
+/**
+ * @param {string} url
+ * @param {AbortSignal} signal
+ * @param {RequestInit} options
+ */
 async function readEndpoint(url, signal, options = {}) {
   const response = await fetch(url, {
     ...options,
@@ -315,6 +362,10 @@ async function readEndpoint(url, signal, options = {}) {
   return response;
 }
 
+/**
+ * @param {GeneratedPlan} plan
+ * @param {AbortSignal} signal
+ */
 async function proveBff(plan, signal) {
   const base = `${plan.remoteOrigin}${plan.remote.api.basePath}`;
   const readiness = await (
@@ -344,6 +395,11 @@ async function proveBff(plan, signal) {
   assert.deepEqual(created.marker, readiness.marker);
 }
 
+/**
+ * @param {GeneratedPlan} plan
+ * @param {PackedContext} context
+ * @param {AbortSignal} signal
+ */
 async function proveBrowser(plan, context, signal) {
   signal.throwIfAborted();
   const requireBrowser = createRequire(
@@ -371,20 +427,33 @@ async function proveBrowser(plan, context, signal) {
       proxy.once('error', reject);
       proxy.listen(0, '127.0.0.1', () => {
         proxy.off('error', reject);
-        resolve();
+        resolve(undefined);
       });
     });
-    const browserOrigin = `http://127.0.0.1:${proxy.address().port}`;
+    const address = proxy.address();
+    assert(address !== null && typeof address !== 'string');
+    const browserOrigin = `http://127.0.0.1:${address.port}`;
     const page = await browser.newPage();
+    /** @type {string[]} */
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    page.on('console', message => {
-      if (message.type() === 'error') errors.push(message.text());
-    });
+    page.on(
+      'pageerror',
+      /** @param {Error} error */ error => errors.push(error.message),
+    );
+    page.on(
+      'console',
+      /** @param {{type():string,text():string}} message */ message => {
+        if (message.type() === 'error') errors.push(message.text());
+      },
+    );
     await page.goto(`${browserOrigin}/remotes`, { waitUntil: 'networkidle' });
     assert(
-      await page.evaluate(() =>
-        Boolean(window.__ssrRemoteWidget && window.__ssrRemoteCounter),
+      await page.evaluate(
+        () =>
+          '__ssrRemoteWidget' in window &&
+          '__ssrRemoteCounter' in window &&
+          Boolean(window.__ssrRemoteWidget) &&
+          Boolean(window.__ssrRemoteCounter),
       ),
       'SSR marker did not capture the generated native widget and counter',
     );
@@ -415,6 +484,8 @@ async function proveBrowser(plan, context, signal) {
     assert(
       await page.evaluate(
         () =>
+          '__ssrRemoteWidget' in window &&
+          '__ssrRemoteCounter' in window &&
           window.__ssrRemoteWidget ===
             document.querySelector('[data-testid="native-remote"]') &&
           window.__ssrRemoteCounter ===
@@ -424,14 +495,18 @@ async function proveBrowser(plan, context, signal) {
       ),
       'Native hydration replaced server-rendered remote nodes',
     );
+    /** @type {string[]} */
     const navigations = [];
-    page.on('request', request => {
-      if (
-        request.isNavigationRequest() &&
-        request.resourceType() === 'document'
-      )
-        navigations.push(request.url());
-    });
+    page.on(
+      'request',
+      /** @param {{isNavigationRequest():boolean,resourceType():string,url():string}} request */ request => {
+        if (
+          request.isNavigationRequest() &&
+          request.resourceType() === 'document'
+        )
+          navigations.push(request.url());
+      },
+    );
     await page
       .getByRole('link', { name: plan.remote.displayName, exact: true })
       .click();
@@ -470,7 +545,9 @@ async function proveBrowser(plan, context, signal) {
     } finally {
       if (proxy.listening) {
         const closed = new Promise((resolve, reject) => {
-          proxy.close(error => (error ? reject(error) : resolve()));
+          proxy.close(error =>
+            error !== undefined ? reject(error) : resolve(undefined),
+          );
         });
         proxy.closeAllConnections();
         await closed;
@@ -479,6 +556,11 @@ async function proveBrowser(plan, context, signal) {
   }
 }
 
+/**
+ * @param {PackedContext} context
+ * @param {string} renderer
+ * @param {AbortSignal} signal
+ */
 async function proveGeneratedTopology(context, renderer, signal) {
   const requireGenerator = createRequire(
     path.join(context.generatorConsumerRoot, 'package.json'),
@@ -490,13 +572,14 @@ async function proveGeneratedTopology(context, renderer, signal) {
   });
   const sdk = requireGenerator(`${targetName}/ultramodern-workspace`);
   const workspaceRoot = path.join(context.workRoot, 'workspace');
+  const { npm_config_registry: registry } = process.env;
   const options = {
     modernVersion: context.release.release.version,
     enableTailwind: false,
     packageSource: {
       strategy: 'install',
       modernPackageVersion: context.release.release.version,
-      registry: process.env.npm_config_registry,
+      registry,
       aliasScope: context.release.targetScope,
       aliasPackageNamePrefix: 'modern-js-',
     },
@@ -545,6 +628,13 @@ async function proveGeneratedTopology(context, renderer, signal) {
     NODE_PATH: '',
     NODE_ENV: 'production',
   };
+  /**
+   * @param {string} executable
+   * @param {string[]} args
+   * @param {string} cwd
+   * @param {string} log
+   * @param {NodeJS.ProcessEnv} extraEnv
+   */
   const command = (executable, args, cwd, log, extraEnv = {}) =>
     runPackedNativeFederationCommand(executable, args, {
       witness: path.join(
@@ -556,6 +646,7 @@ async function proveGeneratedTopology(context, renderer, signal) {
       log: path.join(context.workRoot, log),
       signal,
     });
+  /** @type {ReturnType<typeof launchServer>[]} */
   const servers = [];
   let failure;
   try {
@@ -573,6 +664,12 @@ async function proveGeneratedTopology(context, renderer, signal) {
       { PORT: new URL(plan.remoteOrigin).port },
     );
     validateGeneratedBuild(plan.remoteRoot, renderer);
+    /**
+     * @param {string} appRoot
+     * @param {string} origin
+     * @param {string} name
+     * @param {Awaited<ReturnType<typeof leasePort>>} lease
+     */
     const launch = async (appRoot, origin, name, lease) => {
       await lease.release();
       const server = launchServer(process.execPath, installedBin(appRoot), {
@@ -582,6 +679,7 @@ async function proveGeneratedTopology(context, renderer, signal) {
         signal,
       });
       servers.push(server);
+      assert(server.child.pid !== undefined);
       recordPackedNativeFederationProcess(
         path.join(context.workRoot, `${name}-process.json`),
         server.child.pid,
@@ -632,22 +730,23 @@ async function proveGeneratedTopology(context, renderer, signal) {
       try {
         await server.stop();
       } catch (error) {
-        failure = failure
-          ? new AggregateError(
-              [failure, error],
-              'Generated MF acceptance and server retirement failed',
-            )
-          : error;
+        failure =
+          failure !== undefined
+            ? new AggregateError(
+                [failure, error],
+                'Generated MF acceptance and server retirement failed',
+              )
+            : error;
       }
     }
   }
-  if (failure) throw failure;
+  if (failure !== undefined) throw failure;
 }
 
 /** @param {Omit<import('./native-federation-packed.mjs').NativeProofLaunch,
  * 'proofScript' | 'contextExtras' | 'processWitnessPaths'> & {
  * generatorConsumerRoot: string, browserDependencyRoot: string, browserExecutable: string,
- * nativeInputs?: Record<string, unknown>
+ * nativeInputs?: import('./native-federation-packed.mjs').NativeInputs
  * }} options */
 export function runPackedNativeFederationGeneratedProof({
   generatorConsumerRoot,
@@ -677,10 +776,11 @@ export function runPackedNativeFederationGeneratedProof({
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const input = process.env.ULTRAMODERN_MF_PACKED_CONTEXT;
+  const { ULTRAMODERN_MF_PACKED_CONTEXT: input } = process.env;
   assert(input, 'Generated native MF must run through the packed release gate');
   const renderer = readJson(input).renderer;
   const context = await readPackedNativeFederationContext(input, renderer);

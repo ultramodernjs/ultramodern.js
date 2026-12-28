@@ -9,7 +9,8 @@ test('authenticates the exact closed source/run/attempt manifest without claimin
   await authenticateDescriptor(f.descriptor, f);
 });
 
-for (const [label, alter] of Object.entries({
+/** @type {Record<string, (target: ReturnType<typeof fixture>['descriptor']) => void>} */
+const descriptorChanges = {
   repository: d => {
     d.producer.repository = 'unit/other';
   },
@@ -32,10 +33,10 @@ for (const [label, alter] of Object.entries({
     d.producer.tag = 'latest';
   },
   cohort: d => {
-    delete d.packages.octane;
+    assert(Reflect.deleteProperty(d.packages, 'octane'));
   },
   extra: d => {
-    d.packages.extra = d.packages.octane;
+    Object.assign(d.packages, { extra: d.packages.octane });
   },
   version: d => {
     d.packages.octane.version = '0.17.0';
@@ -52,13 +53,15 @@ for (const [label, alter] of Object.entries({
   hash: d => {
     d.manifest.integrity = 'sha512-AAAA';
   },
-}))
+};
+for (const [label, alter] of Object.entries(descriptorChanges))
   test(`descriptor rejects substituted ${label}`, () => {
     const { descriptor } = fixture();
     alter(descriptor);
     assert.throws(() => validateDescriptor(descriptor));
   });
-for (const [label, alter] of Object.entries({
+/** @type {Record<string, (target: ReturnType<typeof fixture>) => void>} */
+const evidenceChanges = {
   repository: f => {
     f.evidence.repo.full_name = 'unit/other';
   },
@@ -96,7 +99,9 @@ for (const [label, alter] of Object.entries({
     f.evidence.run.conclusion = 'failure';
   },
   failedQualification: f => {
-    f.evidence.jobs.jobs[1].conclusion = 'failure';
+    const qualification = f.evidence.jobs.jobs[1];
+    assert(qualification);
+    qualification.conclusion = 'failure';
   },
   truncatedJobs: f => {
     f.evidence.jobs.total_count++;
@@ -117,10 +122,14 @@ for (const [label, alter] of Object.entries({
     f.evidence.release.assets.pop();
   },
   duplicateAsset: f => {
-    f.evidence.release.assets.push(f.evidence.release.assets[0]);
+    const [asset] = f.evidence.release.assets;
+    assert(asset);
+    f.evidence.release.assets.push(asset);
   },
   assetHash: f => {
-    f.evidence.release.assets.at(-1).digest = `sha256:${'0'.repeat(64)}`;
+    const asset = f.evidence.release.assets.at(-1);
+    assert(asset);
+    asset.digest = `sha256:${'0'.repeat(64)}`;
   },
   manifestHash: f => {
     f.payloads.set('native-artifacts.json', Buffer.from('{}'));
@@ -131,7 +140,8 @@ for (const [label, alter] of Object.entries({
   baseCoherency: f => {
     f.descriptor.packages.octane.upstream.commit = 'e'.repeat(40);
   },
-}))
+};
+for (const [label, alter] of Object.entries(evidenceChanges))
   test(`metadata authentication rejects substituted ${label}`, async () => {
     const f = fixture();
     alter(f);

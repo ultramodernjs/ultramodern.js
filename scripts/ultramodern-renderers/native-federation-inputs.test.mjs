@@ -22,22 +22,28 @@ import {
 
 // Fabricated unit controls exercise admission and staging; they never qualify
 // a release. Producer identities come from the owning protocol's test fixture.
-assert(
-  process.env.OWNED_TEMP_DIR,
-  'Run these filesystem controls through owned-temp-dir',
-);
+const ownedDirectory = process.env['OWNED_TEMP_DIR'];
+assert(ownedDirectory, 'Run these filesystem controls through owned-temp-dir');
+const ownedRoot = ownedDirectory;
+/**
+ * @typedef {ReturnType<typeof producerFixture>} ProducerFixture
+ * @typedef {ProducerFixture['descriptor']} Descriptor
+ * @typedef {Descriptor['packages']['octane']} Artifact
+ * @typedef {import('./native-federation-inputs.mjs').Transport} Transport
+ * @typedef {import('./native-federation-inputs.mjs').Blocks} Blocks
+ */
 const startNames = [
   '@octanejs/tanstack-start',
   ...Object.keys(nativeStartSharedPeers),
 ];
 
+/** @param {import('node:test').TestContext} t */
 function renderer(t) {
-  const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'native-input-control-'),
-  );
+  const root = fs.mkdtempSync(path.join(ownedRoot, 'native-input-control-'));
   t.after(() => fs.rmSync(root, { recursive: true }));
   const producer = producerFixture();
   const { packages } = producer.descriptor;
+  /** @type {string[]} */
   const requested = [];
   const rendererPackage = {
     sourceName: '@modern-js/renderer-octane',
@@ -56,15 +62,17 @@ function renderer(t) {
       ),
     },
   };
-  const fetchArtifact = (request, init) => {
-    requested.push(new URL(request).pathname.split('/').at(-1));
-    return producer.fetchArtifact(request, init);
+  /** @param {string} request */
+  const fetchArtifact = request => {
+    requested.push(path.basename(new URL(request).pathname));
+    return producer.fetchArtifact(request);
   };
   return {
     root,
     producer,
     requested,
     rendererPackage,
+    /** @param {string} directory @param {Transport} [options] */
     stage: (directory, options = {}) =>
       stageNativeFederationInputs({
         rendererPackage,
@@ -76,21 +84,28 @@ function renderer(t) {
   };
 }
 
-/** Republish one fabricated archive with a consistent manifest and release. */
+/** Republish one fabricated archive with a consistent manifest and release.
+ * @param {ProducerFixture} producer
+ * @param {string} name
+ * @param {Buffer<ArrayBuffer>} bytes */
 function republish(producer, name, bytes) {
-  const item = producer.descriptor.packages[name];
-  producer.payloads.set(
-    new URL(item.request).pathname.split('/').at(-1),
-    bytes,
-  );
+  /** @type {Record<string,Artifact>} */
+  const packages = producer.descriptor.packages;
+  const item = packages[name];
+  assert(item);
+  producer.payloads.set(path.basename(new URL(item.request).pathname), bytes);
   item.integrity = integrity(bytes);
   const manifest = manifestBytes(producer.manifest);
   producer.payloads.set(manifestFilename, manifest);
   producer.descriptor.manifest.integrity = integrity(manifest);
   producer.evidence.release.body = releaseBody(producer.descriptor);
-  for (const asset of producer.evidence.release.assets)
-    asset.digest = `sha256:${sha256(producer.payloads.get(asset.name))}`;
+  for (const asset of producer.evidence.release.assets) {
+    const payload = producer.payloads.get(asset.name);
+    assert(payload);
+    asset.digest = `sha256:${sha256(payload)}`;
+  }
 }
+/** @param {{name:string,version:string,peerDependencies:Record<string,string>}} packageJson */
 const pack = packageJson =>
   packFiles(
     new Map([
@@ -137,16 +152,20 @@ test('shared native requests reject conflicting blocks and optional Start author
 test('stages the four authenticated producer archives from the packed renderer descriptor', async t => {
   const f = renderer(t);
   const filename = await f.stage('staged');
+  /** @type {import('./native-federation-inputs.mjs').Inputs} */
   const inputs = JSON.parse(fs.readFileSync(filename, 'utf8'));
-  const { packages } = f.producer.descriptor;
+  /** @type {Record<string,Artifact>} */
+  const packages = f.producer.descriptor.packages;
   assert.deepEqual(Object.keys(inputs).sort(), Object.keys(packages).sort());
   assert.deepEqual(
     f.requested.toSorted(),
     [...f.producer.payloads.keys()].toSorted(),
   );
   for (const [name, input] of Object.entries(inputs)) {
-    assert.equal(input.request, packages[name].request);
-    assert.equal(input.integrity, packages[name].integrity);
+    const artifact = packages[name];
+    assert(artifact);
+    assert.equal(input.request, artifact.request);
+    assert.equal(input.integrity, artifact.integrity);
     assert.deepEqual(
       fs.readFileSync(input.archivePath),
       f.producer.payloads.get(path.basename(input.archivePath)),
@@ -156,7 +175,9 @@ test('stages the four authenticated producer archives from the packed renderer d
 
 test('invalid native descriptors cannot start downloads or create staging files', async t => {
   const f = renderer(t);
-  f.rendererPackage.packageJson.ultramodern.nativeArtifacts.unexpected = true;
+  Object.assign(f.rendererPackage.packageJson.ultramodern.nativeArtifacts, {
+    unexpected: true,
+  });
   await assert.rejects(
     f.stage('invalid', {
       readGithub: () => assert.fail('must not authenticate'),
@@ -168,13 +189,16 @@ test('invalid native descriptors cannot start downloads or create staging files'
 });
 
 test('typed producer v1 rejects any declared Start closure', t => {
+  /** @type {(keyof Omit<Blocks,'peerDependenciesMeta'>)[]} */
+  const blocks = [
+    'dependencies',
+    'devDependencies',
+    'optionalDependencies',
+    'peerDependencies',
+  ];
   for (const name of startNames)
-    for (const block of [
-      'dependencies',
-      'devDependencies',
-      'optionalDependencies',
-      'peerDependencies',
-    ]) {
+    for (const block of blocks) {
+      /** @type {import('./native-federation-inputs.mjs').Renderer} */
       const candidate = structuredClone(renderer(t).rendererPackage);
       candidate.packageJson[block] = {
         ...candidate.packageJson[block],
@@ -186,13 +210,11 @@ test('typed producer v1 rejects any declared Start closure', t => {
       );
     }
   const extra = structuredClone(renderer(t).rendererPackage);
-  extra.packageJson.ultramodern.nativeArtifacts.packages[
-    '@tanstack/start-client-core'
-  ] = structuredClone(
-    extra.packageJson.ultramodern.nativeArtifacts.packages[
-      '@tanstack/router-core'
-    ],
-  );
+  /** @type {Record<string,Artifact>} */
+  const packages = extra.packageJson.ultramodern.nativeArtifacts.packages;
+  const core = packages['@tanstack/router-core'];
+  assert(core);
+  packages['@tanstack/start-client-core'] = structuredClone(core);
   assert.throws(
     () => nativeFederationArtifacts(extra),
     /complete closed native cohort/u,
@@ -212,6 +234,7 @@ test('explicit Start closure guards stay separate from the typed producer', () =
     nativeStartArchiveRequests({ ...requests, octane: '1.0.0' }),
     requests,
   );
+  /** @type {Partial<typeof requests>} */
   const missing = { ...requests };
   delete missing['@tanstack/start-client-core'];
   assert.throws(
@@ -239,7 +262,8 @@ test('explicit Start closure guards stay separate from the typed producer', () =
     },
   });
   assertNativeStartPeers(client(), versions);
-  for (const [conflict, alter, error] of [
+  /** @type {[string,(packed:ReturnType<typeof client> & Blocks)=>void,RegExp][]} */
+  const conflicts = [
     [
       'version',
       packed => {
@@ -263,7 +287,8 @@ test('explicit Start closure guards stay separate from the typed producer', () =
       },
       /Expected "actual" to be strictly unequal/u,
     ],
-  ]) {
+  ];
+  for (const [conflict, alter, error] of conflicts) {
     const packed = client();
     alter(packed);
     assert.throws(
@@ -284,11 +309,13 @@ test('explicit Start closure guards stay separate from the typed producer', () =
 test('typed renderer owns exact peers without archive implementation edges', t => {
   const f = renderer(t);
   const { packages } = f.producer.descriptor;
+  /** @type {import('./native-federation-inputs.mjs').Renderer} */
   const peerOnly = structuredClone(f.rendererPackage);
   delete peerOnly.packageJson.devDependencies;
   const admitted = nativeFederationArtifacts(peerOnly);
   assert.deepEqual(admitted, nativeFederationArtifacts(f.rendererPackage));
   assert.deepEqual(Object.keys(admitted).sort(), Object.keys(packages).sort());
+  /** @param {(manifest:typeof f.rendererPackage.packageJson & Blocks)=>void} alter @param {RegExp} error */
   const rejects = (alter, error) => {
     const candidate = structuredClone(f.rendererPackage);
     alter(candidate.packageJson);
@@ -304,10 +331,10 @@ test('typed renderer owns exact peers without archive implementation edges', t =
     manifest.optionalDependencies = { octane: packages.octane.request };
   }, /optional dependency/u);
   rejects(manifest => {
-    manifest.devDependencies.octane = packages.octane.version;
+    manifest.devDependencies['octane'] = packages.octane.version;
   }, /octane differs from its packed renderer devDependencies request/u);
   rejects(manifest => {
-    manifest.peerDependencies.octane = '0.0.1';
+    manifest.peerDependencies['octane'] = '0.0.1';
   }, /octane differs from its packed renderer peer/u);
   rejects(manifest => {
     delete manifest.peerDependencies['@tanstack/router-core'];
@@ -321,6 +348,7 @@ test('typed renderer owns exact peers without archive implementation edges', t =
 
 test('rejects absent, incomplete, extra, foreign and non-canonical descriptors before staging', t => {
   const f = renderer(t);
+  /** @param {(manifest:import('./native-federation-inputs.mjs').RendererManifest,descriptor:Omit<Descriptor,'producer'> & {producer?:Descriptor['producer'],packages:Record<string,Artifact>})=>void} alter */
   const rejects = alter => {
     const candidate = structuredClone(f.rendererPackage);
     alter(
@@ -336,10 +364,12 @@ test('rejects absent, incomplete, extra, foreign and non-canonical descriptors b
     delete descriptor.producer;
   });
   rejects((_, descriptor) => {
-    delete descriptor.packages.octane;
+    /** @type {Partial<Descriptor['packages']>} */
+    const packages = descriptor.packages;
+    delete packages.octane;
   });
   rejects((_, descriptor) => {
-    descriptor.packages.unexpected = descriptor.packages.octane;
+    descriptor.packages['unexpected'] = descriptor.packages.octane;
   });
   rejects((_, descriptor) => {
     descriptor.protocol = 'ultramodern.native-artifacts.v0';
@@ -370,55 +400,55 @@ test('rejects absent, incomplete, extra, foreign and non-canonical descriptors b
   });
 });
 
-for (const failure of ['HTTP', 'bytes', 'identity', 'router peer'])
+for (const [failure, expected] of Object.entries({
+  HTTP: /HTTP 503/u,
+  bytes: /GitHub asset digest mismatch/u,
+  identity: /another package identity/u,
+  'router peer': /selected exact shared core/u,
+}))
   test(`preserves the ${failure} failure and retires only partially staged outputs`, async t => {
     const f = renderer(t);
     const callerFile = path.join(f.root, 'caller-original');
     fs.writeFileSync(callerFile, 'preserve');
-    const core = f.producer.descriptor.packages['@tanstack/router-core'];
+    /** @type {Record<string,Artifact>} */
+    const packages = f.producer.descriptor.packages;
+    const core = packages['@tanstack/router-core'];
+    const router = packages['@octanejs/tanstack-router'];
+    assert(core && router);
     const coreFile = new URL(core.request).pathname.split('/').at(-1);
     // The descriptor is fixed before staging starts; identity controls publish
     // consistent wrong bytes to prove the independent tar identity checks.
-    if (failure === 'identity')
-      republish(
-        f.producer,
-        '@tanstack/router-core',
-        f.producer.payloads.get(
-          new URL(f.producer.descriptor.packages.octane.request).pathname
-            .split('/')
-            .at(-1),
+    if (failure === 'identity') {
+      const bytes = f.producer.payloads.get(
+        path.basename(
+          new URL(f.producer.descriptor.packages.octane.request).pathname,
         ),
       );
+      assert(bytes);
+      republish(f.producer, '@tanstack/router-core', bytes);
+    }
     if (failure === 'router peer')
       republish(
         f.producer,
         '@octanejs/tanstack-router',
         pack({
           name: '@octanejs/tanstack-router',
-          version:
-            f.producer.descriptor.packages['@octanejs/tanstack-router'].version,
+          version: router.version,
           peerDependencies: { '@tanstack/router-core': '0.0.1' },
         }),
       );
-    const fetchArtifact = async (request, init) => {
-      f.requested.push(new URL(request).pathname.split('/').at(-1));
+    /** @param {string} request */
+    const fetchArtifact = async request => {
+      f.requested.push(path.basename(new URL(request).pathname));
       if (new URL(request).pathname.endsWith(`/${coreFile}`)) {
         if (failure === 'HTTP')
           return new Response('unavailable', { status: 503 });
         if (failure === 'bytes') return new Response('altered bytes');
       }
-      return f.producer.fetchArtifact(request, init);
+      return f.producer.fetchArtifact(request);
     };
     const directory = path.join(f.root, 'staged');
-    await assert.rejects(
-      f.stage('staged', { fetchArtifact }),
-      {
-        HTTP: /HTTP 503/u,
-        bytes: /GitHub asset digest mismatch/u,
-        identity: /another package identity/u,
-        'router peer': /selected exact shared core/u,
-      }[failure],
-    );
+    await assert.rejects(f.stage('staged', { fetchArtifact }), expected);
     assert.equal(fs.existsSync(directory), false);
     assert.equal(fs.readFileSync(callerFile, 'utf8'), 'preserve');
     assert(f.requested.includes(manifestFilename));
@@ -430,8 +460,11 @@ for (const failure of ['attempt', 'manifest', 'assetDigest'])
     if (failure === 'attempt') f.producer.evidence.run.run_attempt++;
     if (failure === 'manifest')
       f.producer.payloads.set(manifestFilename, Buffer.from('{}'));
-    if (failure === 'assetDigest')
-      f.producer.evidence.release.assets[0].digest = `sha256:${'0'.repeat(64)}`;
+    if (failure === 'assetDigest') {
+      const [asset] = f.producer.evidence.release.assets;
+      assert(asset);
+      asset.digest = `sha256:${'0'.repeat(64)}`;
+    }
     const directory = path.join(f.root, failure);
     await assert.rejects(f.stage(failure));
     assert.equal(fs.existsSync(directory), false);
@@ -466,13 +499,13 @@ test('interruption preserves its original error and removes only staged download
   await assert.rejects(
     f.stage('interrupted', {
       signal: cancellation.signal,
-      fetchArtifact: async (request, init) => {
+      fetchArtifact: async request => {
         // The first fetch is the authenticated manifest; interrupt an archive.
         if (++calls === 3) {
           cancellation.abort(reason);
           cancellation.signal.throwIfAborted();
         }
-        return f.producer.fetchArtifact(request, init);
+        return f.producer.fetchArtifact(request);
       },
     }),
     error => error === reason,

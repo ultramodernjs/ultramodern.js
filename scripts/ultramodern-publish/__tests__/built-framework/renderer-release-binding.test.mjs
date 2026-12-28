@@ -11,17 +11,20 @@ import { digestCanonical } from '../../../ultramodern-production-readiness/canon
 import {
   assertReleaseEnvelopeRendererBinding,
   assertRendererReleaseArtifactBinding,
-  releaseEnvelopePayload,
 } from '../../lib/renderer-release-binding.mjs';
 
 // The fixture installs the Module Federation Rspack producer, so its version
 // must be the exact recipe the release gate verifies against.
-const mfRspackRecipe = JSON.parse(
+/** @type {{id:string, upstream:{version:string}}[]} */
+const recipes = JSON.parse(
   fs.readFileSync(
     new URL('../../../ultramodern-supply/sidecars.json', import.meta.url),
     'utf8',
   ),
-).find(recipe => recipe.id === 'mf-rspack');
+);
+const mfRspackRecipe = recipes.find(recipe => recipe.id === 'mf-rspack');
+assert.ok(mfRspackRecipe);
+const rspackVersion = mfRspackRecipe.upstream.version;
 
 function rendererUi(renderer = 'react', buildId = 'release-build') {
   return {
@@ -74,6 +77,8 @@ function envelope({
   headless = false,
   buildMarker = 'release-build',
 } = {}) {
+  /** @type {{kind:string, logicalPath:string, runtime:string, byteLength:number, sha256:string}[]} */
+  const artifacts = [];
   const value = {
     schemaVersion: 5,
     kind: 'ultramodern-target-microvertical-release-envelope',
@@ -85,7 +90,7 @@ function envelope({
       releaseVersion: '1.0.0',
     },
     ...(headless ? {} : { ui: rendererUi(renderer, buildMarker) }),
-    artifacts: [],
+    artifacts,
     surfaces: {
       uiClient: headless ? [] : ['mf-manifest.json', 'static/main.js'],
       ssr: headless ? [] : ['index.js'],
@@ -99,6 +104,13 @@ function envelope({
   return seal(value);
 }
 
+/** @typedef {ReturnType<typeof rendererUi>} RendererUi
+ * @typedef {ReturnType<typeof envelope>} Envelope
+ * @typedef {ReturnType<typeof buildArtifact>} Artifact
+ * @typedef {Artifact & {surfaces:{ui: NonNullable<Artifact['surfaces']['ui']>}}} UiArtifact
+ */
+
+/** @param {Envelope} value */
 function buildArtifact(value) {
   const deliveryUnit = {
     schemaVersion: 1,
@@ -118,7 +130,7 @@ function buildArtifact(value) {
     deliveryUnit,
     surfaces: {
       api: { ...deliveryUnit, surface: 'api' },
-      ...(value.ui
+      ...(value.ui !== undefined
         ? {
             ui: {
               ...deliveryUnit,
@@ -133,25 +145,35 @@ function buildArtifact(value) {
 
 test('full router maps bind nonprimary entries and reject malformed or foreign provider evidence', () => {
   const value = envelope({ renderer: 'solid' });
-  value.ui.routerBindings.csr = structuredClone(value.ui.routerBindings.main);
-  value.ui.routerBindings.csr.owner = 'actual-csr-owner';
+  assert.ok(value.ui);
+  const csr = structuredClone(value.ui.routerBindings.main);
+  csr.owner = 'actual-csr-owner';
+  Object.assign(value.ui.routerBindings, { csr });
   const artifact = buildArtifact(value);
   assert.deepEqual(
-    assertRendererReleaseArtifactBinding(value, artifact).routerBindings,
+    assertRendererReleaseArtifactBinding(value, artifact)?.routerBindings,
     value.ui.routerBindings,
   );
   const changed = structuredClone(artifact);
-  changed.surfaces.ui.routerBindings.csr.owner = 'different-csr-owner';
+  assert.ok(changed.surfaces.ui);
+  const bindings = changed.surfaces.ui.routerBindings;
+  assert.ok(
+    'csr' in bindings &&
+      typeof bindings.csr === 'object' &&
+      bindings.csr !== null,
+  );
+  Object.assign(bindings.csr, { owner: 'different-csr-owner' });
   assert.throws(
     () => assertRendererReleaseArtifactBinding(value, changed),
     /must match/u,
   );
-  for (const change of [
+  /** @type {((ui: RendererUi) => void)[]} */
+  const mutations = [
     ui => {
-      delete ui.routerBindings;
+      Reflect.deleteProperty(ui, 'routerBindings');
     },
     ui => {
-      ui.routerBindings = {};
+      Object.assign(ui, { routerBindings: {} });
     },
     ui => {
       ui.routerBindings.main.evidence = 'plugin-presence';
@@ -160,15 +182,19 @@ test('full router maps bind nonprimary entries and reject malformed or foreign p
       ui.routerBindings.main.defaultProvider.coreName = '';
     },
     ui => {
+      assert.ok(ui.routerBindings.main.providers[0]);
       ui.routerBindings.main.providers[0].framework = 'tanstack';
     },
     ui => {
+      assert.ok(ui.routerBindings.main.providers[0]);
       ui.routerBindings.main.providers.push(
         structuredClone(ui.routerBindings.main.providers[0]),
       );
     },
-  ]) {
+  ];
+  for (const change of mutations) {
     const malformed = structuredClone(value);
+    assert.ok(malformed.ui);
     change(malformed.ui);
     assert.throws(
       () => assertReleaseEnvelopeRendererBinding(malformed),
@@ -181,18 +207,23 @@ test('headless delivery and API surface cannot carry router binding evidence', (
   const value = envelope({ headless: true });
   const artifact = buildArtifact(value);
   for (const target of [artifact.deliveryUnit, artifact.surfaces.api]) {
-    target.routerBindings = rendererUi().routerBindings;
+    Object.assign(target, { routerBindings: rendererUi().routerBindings });
     assert.throws(
       () => assertRendererReleaseArtifactBinding(value, artifact),
       /only allowed on the UI/u,
     );
-    delete target.routerBindings;
+    Reflect.deleteProperty(target, 'routerBindings');
   }
 });
 
+/** @template {object} T
+ * @param {T} value
+ */
 function seal(value) {
-  value.envelopeDigest = digestCanonical(releaseEnvelopePayload(value));
-  return value;
+  // Negative fixtures must also seal payloads outside the valid release contract.
+  const payload = { ...value };
+  Reflect.deleteProperty(payload, 'envelopeDigest');
+  return Object.assign(value, { envelopeDigest: digestCanonical(payload) });
 }
 
 test('a renderer from another app cannot satisfy the release binding', () => {
@@ -248,7 +279,7 @@ test('headless releases omit renderer metadata and UI releases require it', () =
 test('a UI-only vertical binds its renderer without a backend producer', () => {
   const value = envelope();
   value.surfaces.apiBackend = [];
-  delete value.surfaces.backendFederation;
+  Reflect.deleteProperty(value.surfaces, 'backendFederation');
   seal(value);
   assert.deepEqual(
     assertRendererReleaseArtifactBinding(value, buildArtifact(value)),
@@ -261,7 +292,7 @@ test('renderer binding accepts native Shell envelopes and rejects producer and h
     const value = envelope();
     value.kind = 'ultramodern-target-shell-release-envelope';
     value.target = target;
-    delete value.surfaces.backendFederation;
+    Reflect.deleteProperty(value.surfaces, 'backendFederation');
     seal(value);
     assert.deepEqual(
       assertRendererReleaseArtifactBinding(value, buildArtifact(value)),
@@ -293,77 +324,79 @@ test('renderer binding accepts native Shell envelopes and rejects producer and h
 });
 
 test('renderer release evidence rejects malformed fields before accepting a valid digest', () => {
+  /** @type {[(ui: RendererUi) => void, RegExp][]} */
   const cases = [
     [
-      value => {
-        value.ui.extra = true;
+      ui => {
+        Object.assign(ui, { extra: true });
       },
       /exactly/u,
     ],
     [
-      value => {
-        value.ui.rendererIdentity.extra = true;
+      ui => {
+        Object.assign(ui.rendererIdentity, { extra: true });
       },
       /exactly/u,
     ],
     [
-      value => {
-        value.ui.rendererProfile.compiler.extra = true;
+      ui => {
+        Object.assign(ui.rendererProfile.compiler, { extra: true });
       },
       /exactly/u,
     ],
     [
-      value => {
-        value.ui.rendererIdentity.renderer = 'legacy';
+      ui => {
+        ui.rendererIdentity.renderer = 'legacy';
       },
       /react, solid, or octane/u,
     ],
     [
-      value => {
-        value.ui.rendererIdentity.protocolVersion = 2;
+      ui => {
+        ui.rendererIdentity.protocolVersion = 2;
       },
       /protocolVersion/u,
     ],
     [
-      value => {
-        value.ui.rendererIdentity.buildId = 'other-build';
+      ui => {
+        ui.rendererIdentity.buildId = 'other-build';
       },
       /buildId/u,
     ],
     [
-      value => {
-        value.ui.rendererIdentity.appId = ' inventory';
+      ui => {
+        ui.rendererIdentity.appId = ' inventory';
       },
       /trimmed/u,
     ],
     [
-      value => {
-        value.ui.rendererProfile.renderer = 'solid';
+      ui => {
+        ui.rendererProfile.renderer = 'solid';
       },
       /match rendererIdentity/u,
     ],
     [
-      value => {
-        value.ui.rendererProfile.router.version = '^1.2.3';
+      ui => {
+        ui.rendererProfile.router.version = '^1.2.3';
       },
       /exact version/u,
     ],
     [
-      value => {
-        value.ui.rendererProfile.router.coreVersion = 'workspace:*';
+      ui => {
+        ui.rendererProfile.router.coreVersion = 'workspace:*';
       },
       /exact version/u,
     ],
     [
-      value => {
-        value.ui.rendererProfile.hydration.version = '0';
+      ui => {
+        ui.rendererProfile.hydration.version = '0';
       },
       /exact version/u,
     ],
   ];
   for (const [mutate, message] of cases) {
     const value = envelope();
-    mutate(value);
+    assert.ok(value.ui);
+    mutate(value.ui);
     seal(value);
     assert.throws(() => assertReleaseEnvelopeRendererBinding(value), message);
   }
@@ -371,6 +404,7 @@ test('renderer release evidence rejects malformed fields before accepting a vali
 
 test('public renderer package identities retain exact SemVer metadata and mapped names', () => {
   const value = envelope({ renderer: 'octane' });
+  assert.ok(value.ui);
   value.ui.rendererProfile = {
     renderer: 'octane',
     protocolVersion: 1,
@@ -395,15 +429,16 @@ test('public renderer package identities retain exact SemVer metadata and mapped
   const expectedRendererProfile = structuredClone(value.ui.rendererProfile);
   const artifact = buildArtifact(value);
   assert.deepEqual(
-    assertRendererReleaseArtifactBinding(value, artifact).rendererProfile,
+    assertRendererReleaseArtifactBinding(value, artifact)?.rendererProfile,
     expectedRendererProfile,
   );
   assert.deepEqual(
     assertReleaseEnvelopeRendererBinding(value, { expectedRendererProfile })
-      .routerBindings,
+      ?.routerBindings,
     value.ui.routerBindings,
   );
   const changed = structuredClone(value);
+  assert.ok(changed.ui);
   changed.ui.rendererProfile.hydration.version = '0.7.1+ultramodern.different';
   seal(changed);
   assert.notEqual(changed.envelopeDigest, value.envelopeDigest);
@@ -415,6 +450,7 @@ test('public renderer package identities retain exact SemVer metadata and mapped
     /must match the release envelope/u,
   );
   const solid = envelope({ renderer: 'solid' });
+  assert.ok(solid.ui);
   // Profile identities use the canonical source specifier; the published
   // package name is an install-transport fact and never a router identity.
   solid.ui.rendererProfile.router.name = '@modern-js/renderer-solid';
@@ -422,7 +458,7 @@ test('public renderer package identities retain exact SemVer metadata and mapped
   assert.deepEqual(
     assertReleaseEnvelopeRendererBinding(solid, {
       expectedRendererProfile: canonicalProfile,
-    }).rendererProfile,
+    })?.rendererProfile,
     canonicalProfile,
   );
   solid.ui.rendererProfile.router.name =
@@ -451,6 +487,7 @@ test('renderer package tuples reject partial, ranged, URL, and malformed SemVer 
     'https://example.test/octane.tgz',
   ]) {
     const value = envelope();
+    assert.ok(value.ui);
     value.ui.rendererProfile.compiler.version = version;
     seal(value);
     assert.throws(
@@ -460,18 +497,27 @@ test('renderer package tuples reject partial, ranged, URL, and malformed SemVer 
   }
   for (const version of ['0.0.0', '2.0.0-rc.15', '1.2.3-alpha.0+build.001']) {
     const value = envelope();
+    assert.ok(value.ui);
     value.ui.rendererProfile.compiler.version = version;
     assert.equal(
-      assertReleaseEnvelopeRendererBinding(value).rendererProfile.compiler
+      assertReleaseEnvelopeRendererBinding(value)?.rendererProfile.compiler
         .version,
       version,
     );
   }
 });
 
+/** @param {Artifact} artifact
+ * @returns {asserts artifact is UiArtifact}
+ */
+function assertUiArtifact(artifact) {
+  assert.ok(artifact.surfaces.ui);
+}
+
 test('immutable renderer evidence cannot substitute another app, entry, build, or profile', () => {
   const value = envelope();
-  for (const mutate of [
+  /** @type {((artifact: UiArtifact) => void)[]} */
+  const mutations = [
     artifact => {
       artifact.surfaces.ui.rendererIdentity.appId = 'checkout';
     },
@@ -487,8 +533,10 @@ test('immutable renderer evidence cannot substitute another app, entry, build, o
     artifact => {
       artifact.surfaces.ui.rendererProfile.hydration.version = '2';
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const artifact = buildArtifact(value);
+    assertUiArtifact(artifact);
     mutate(artifact);
     assert.throws(
       () => assertRendererReleaseArtifactBinding(value, artifact),
@@ -500,13 +548,17 @@ test('immutable renderer evidence cannot substitute another app, entry, build, o
 test('headless artifacts and API markers cannot advertise a renderer', () => {
   const value = envelope({ headless: true });
   const artifact = buildArtifact(value);
-  artifact.surfaces.api.rendererIdentity = rendererUi().rendererIdentity;
+  Object.assign(artifact.surfaces.api, {
+    rendererIdentity: rendererUi().rendererIdentity,
+  });
   assert.throws(
     () => assertRendererReleaseArtifactBinding(value, artifact),
     /only allowed on the UI surface/u,
   );
-  delete artifact.surfaces.api.rendererIdentity;
-  artifact.surfaces.ui = buildArtifact(envelope()).surfaces.ui;
+  Reflect.deleteProperty(artifact.surfaces.api, 'rendererIdentity');
+  const { ui } = buildArtifact(envelope()).surfaces;
+  assert.ok(ui);
+  artifact.surfaces.ui = ui;
   assert.throws(
     () => assertRendererReleaseArtifactBinding(value, artifact),
     /exactly api/u,
@@ -515,7 +567,8 @@ test('headless artifacts and API markers cannot advertise a renderer', () => {
 
 test('immutable delivery records use the supported schema and matching surface metadata', () => {
   const value = envelope();
-  for (const [mutate, message] of [
+  /** @type {[(artifact: UiArtifact) => void, RegExp][]} */
+  const mutations = [
     [
       artifact => {
         artifact.deliveryUnit.schemaVersion = 0;
@@ -576,8 +629,10 @@ test('immutable delivery records use the supported schema and matching surface m
       },
       /appId/u,
     ],
-  ]) {
+  ];
+  for (const [mutate, message] of mutations) {
     const artifact = buildArtifact(value);
+    assertUiArtifact(artifact);
     mutate(artifact);
     assert.throws(
       () => assertRendererReleaseArtifactBinding(value, artifact),
@@ -585,14 +640,19 @@ test('immutable delivery records use the supported schema and matching surface m
     );
   }
   const artifact = buildArtifact(value);
-  artifact.deliveryUnit.business = { domain: 'inventory' };
-  artifact.surfaces.ui.business = { domain: 'inventory' };
+  Object.assign(artifact.deliveryUnit, { business: { domain: 'inventory' } });
+  assert.ok(artifact.surfaces.ui);
+  Object.assign(artifact.surfaces.ui, { business: { domain: 'inventory' } });
   assert.deepEqual(
     assertRendererReleaseArtifactBinding(value, artifact),
     value.ui,
   );
 });
 
+/** @param {string} projectDir
+ * @param {{path:string, id:string, surfaceProfile?:string, deliveryUnit:{unitId:string,version:string,buildMarker:string}}} app
+ * @param {string} renderer
+ */
 function writeFinalizedRuntimeAuthority(projectDir, app, renderer) {
   const appRoot = path.join(projectDir, app.path);
   const dependency = path.join(
@@ -714,7 +774,7 @@ function writeFinalizedRuntimeAuthority(projectDir, app, renderer) {
     path.join(appRoot, 'shared/ultramodern-build.json'),
     JSON.stringify(source),
   );
-  if (manifest)
+  if (manifest !== undefined)
     fs.writeFileSync(
       path.join(appRoot, '.output/renderer-build.json'),
       JSON.stringify(manifest),
@@ -722,6 +782,7 @@ function writeFinalizedRuntimeAuthority(projectDir, app, renderer) {
   return { finalized, ui };
 }
 
+/** @param {import('node:test').TestContext} t */
 function runtimeFixture(
   t,
   {
@@ -731,8 +792,9 @@ function runtimeFixture(
     finalized = false,
   } = {},
 ) {
+  const { OWNED_TEMP_DIR } = process.env;
   const projectDir = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'renderer-release-'),
+    path.join(OWNED_TEMP_DIR ?? os.tmpdir(), 'renderer-release-'),
   );
   t.after(() => fs.rmSync(projectDir, { recursive: true, force: true }));
   const app = {
@@ -801,7 +863,7 @@ function runtimeFixture(
       path.join(rspackRoot, 'package.json'),
       JSON.stringify({
         name: '@module-federation/rspack',
-        version: mfRspackRecipe.upstream.version,
+        version: rspackVersion,
         exports: { './plugin': './plugin.js' },
       }),
     );
@@ -810,17 +872,18 @@ function runtimeFixture(
   const authority = finalized
     ? writeFinalizedRuntimeAuthority(projectDir, app, renderer)
     : undefined;
-  if (authority) {
+  if (authority !== undefined) {
     value = envelope({
       headless,
       renderer,
       buildMarker: authority.finalized.deliveryUnit.buildMarker,
     });
-    if (authority.ui) value.ui = authority.ui;
+    if (authority.ui !== undefined) value.ui = authority.ui;
   }
   const carrier = publicCarrier
     ? 'public/ultramodern-build.json'
     : 'ultramodern-build.json';
+  /** @type {Record<string,[string,string]>} */
   const files = {
     'api/index.js': ['nodejs', 'export const api = true;'],
     'backend-mf-manifest.json': ['module-federation-manifest', '{}'],
@@ -835,7 +898,7 @@ function runtimeFixture(
           'index.js': ['nodejs', 'export const ssr = true;'],
           'mf-manifest.json': [
             'browser',
-            JSON.stringify({ pluginVersion: mfRspackRecipe.upstream.version }),
+            JSON.stringify({ pluginVersion: rspackVersion }),
           ],
           'static/main.js': ['browser', 'export const client = true;'],
         }),
@@ -886,7 +949,7 @@ test('the executed artifact reader accepts a native full-stack Shell without a f
   const fixture = runtimeFixture(t, { finalized: true });
   fixture.app.kind = 'shell';
   fixture.value.kind = 'ultramodern-target-shell-release-envelope';
-  delete fixture.value.surfaces.backendFederation;
+  Reflect.deleteProperty(fixture.value.surfaces, 'backendFederation');
   fixture.reseal();
   const evidence = releaseIdentity(fixture.projectDir, fixture.app, 'node');
   assert.equal(evidence.schemaVersion, 5);
@@ -903,6 +966,7 @@ test('the executed artifact reader accepts a headless schema 5 release without r
 
 test('the executed artifact reader rejects renderer changes outside the sealed digest', t => {
   const fixture = runtimeFixture(t);
+  assert.ok(fixture.value.ui);
   fixture.value.ui.rendererProfile.compiler.version = '2.0.0';
   fs.writeFileSync(
     path.join(

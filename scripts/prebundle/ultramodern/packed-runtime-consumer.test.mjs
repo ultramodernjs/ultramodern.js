@@ -21,12 +21,23 @@ import tsgoInvocation from '../../lib/tsgo-invocation.js';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 
+/**
+ * @typedef {Record<string, string>} Dependencies
+ * @typedef {{name?: string, version?: string, main?: string, module?: string, types?: string, dependencies?: Dependencies, optionalDependencies?: Dependencies, peerDependencies?: Dependencies, devDependencies?: Dependencies}} Manifest
+ * @typedef {{directory: string, manifest: Manifest}} PackageInfo
+ */
+/**
+ * @param {string} file
+ * @returns {Manifest}
+ */
 function readManifest(file) {
   return JSON.parse(readFileSync(file, 'utf8'));
 }
 
 function discoverModernPackages() {
+  /** @type {Map<string, PackageInfo>} */
   const packages = new Map();
+  /** @param {string} directory */
   const visit = directory => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       if (
@@ -38,7 +49,7 @@ function discoverModernPackages() {
       const packageJson = join(child, 'package.json');
       if (existsSync(packageJson)) {
         const manifest = readManifest(packageJson);
-        if (manifest.name?.startsWith('@modern-js/'))
+        if (manifest.name?.startsWith('@modern-js/') === true)
           packages.set(manifest.name, { directory: child, manifest });
       } else visit(child);
     }
@@ -47,23 +58,24 @@ function discoverModernPackages() {
   return packages;
 }
 
+/**
+ * @param {ReadonlyMap<string, PackageInfo>} packages
+ */
 function firstPartyClosure(packages) {
   const queue = ['@modern-js/runtime', '@modern-js/plugin-tanstack'];
+  /** @type {Map<string, PackageInfo>} */
   const result = new Map();
-  while (queue.length > 0) {
-    const name = queue.shift();
+  for (const name of queue) {
     if (result.has(name)) continue;
     const packageInfo = packages.get(name);
     assert.ok(packageInfo, `missing workspace package ${name}`);
     result.set(name, packageInfo);
     for (const dependencyBlock of [
-      'dependencies',
-      'optionalDependencies',
-      'peerDependencies',
+      packageInfo.manifest.dependencies,
+      packageInfo.manifest.optionalDependencies,
+      packageInfo.manifest.peerDependencies,
     ]) {
-      for (const dependency of Object.keys(
-        packageInfo.manifest[dependencyBlock] ?? {},
-      )) {
+      for (const dependency of Object.keys(dependencyBlock ?? {})) {
         if (dependency.startsWith('@modern-js/') && packages.has(dependency))
           queue.push(dependency);
       }
@@ -72,6 +84,10 @@ function firstPartyClosure(packages) {
   return result;
 }
 
+/**
+ * @param {PackageInfo} packageInfo
+ * @param {string} tarballsDirectory
+ */
 function packPackage(packageInfo, tarballsDirectory) {
   const declaredEntries = [
     packageInfo.manifest.main,
@@ -110,15 +126,26 @@ function packPackage(packageInfo, tarballsDirectory) {
     1,
     `${packageInfo.manifest.name} pnpm pack did not create exactly one tarball`,
   );
+  assert.ok(created[0]);
   return join(tarballsDirectory, created[0]);
 }
 
+/**
+ * @param {string} name
+ * @param {string} fromDirectory
+ */
 function installedVersion(name, fromDirectory) {
   const require = createRequire(join(fromDirectory, 'package.json'));
   const manifestPath = require.resolve(`${name}/package.json`);
-  return readManifest(manifestPath).version;
+  const { version } = readManifest(manifestPath);
+  assert.ok(version, `Missing version for ${name}`);
+  return version;
 }
 
+/**
+ * @param {string} consumerDirectory
+ * @param {string} configName
+ */
 function compile(consumerDirectory, configName) {
   const invocation = tsgoInvocation.createTsgoInvocation({
     requireFrom: createRequire(import.meta.url),
@@ -136,6 +163,11 @@ function compile(consumerDirectory, configName) {
   };
 }
 
+/**
+ * @param {string} consumerDirectory
+ * @param {string} fileName
+ * @param {string} sourceFileName
+ */
 function writeCompilerConfig(consumerDirectory, fileName, sourceFileName) {
   writeFileSync(
     join(consumerDirectory, fileName),
@@ -163,7 +195,7 @@ function writeCompilerConfig(consumerDirectory, fileName, sourceFileName) {
 
 test('packed runtime registry and TanStack runtime declarations resolve for a TypeScript consumer', {
   skip:
-    !process.env.ULTRAMODERN_RELEASE_LANE &&
+    (process.env['ULTRAMODERN_RELEASE_LANE'] ?? '') === '' &&
     'release-lane only: performs a real pnpm pack + registry install',
 }, () => {
   const fixture = realpathSync(
@@ -178,6 +210,7 @@ test('packed runtime registry and TanStack runtime declarations resolve for a Ty
     mkdirSync(tarballsDirectory, { recursive: true });
     mkdirSync(consumerDirectory, { recursive: true });
 
+    /** @type {Map<string, string>} */
     const tarballs = new Map();
     for (const [name, packageInfo] of closure)
       tarballs.set(name, packPackage(packageInfo, tarballsDirectory));
@@ -191,32 +224,25 @@ test('packed runtime registry and TanStack runtime declarations resolve for a Ty
     const dependencies = { ...overrides };
     // The consumer opts out of implicit peers. Use the same authenticated
     // router pair as the owning plugin rather than registry substitutes.
-    const tanstack = packages.get('@modern-js/plugin-tanstack').manifest;
+    const tanstack = packages.get('@modern-js/plugin-tanstack');
+    assert.ok(tanstack);
     for (const name of ['@tanstack/react-router', '@tanstack/router-core']) {
-      const request = tanstack.devDependencies[name];
+      /** @type {string | undefined} */
+      const request = tanstack.manifest.devDependencies?.[name];
       assert.ok(request, `Missing router fixture dependency: ${name}`);
       dependencies[name] = request;
     }
-    dependencies.react = installedVersion(
-      'react',
-      packages.get('@modern-js/plugin-tanstack').directory,
-    );
+    dependencies['react'] = installedVersion('react', tanstack.directory);
     dependencies['react-dom'] = installedVersion(
       'react-dom',
-      packages.get('@modern-js/plugin-tanstack').directory,
+      tanstack.directory,
     );
     const devDependencies = {
-      '@types/node': installedVersion(
-        '@types/node',
-        packages.get('@modern-js/plugin-tanstack').directory,
-      ),
-      '@types/react': installedVersion(
-        '@types/react',
-        packages.get('@modern-js/plugin-tanstack').directory,
-      ),
+      '@types/node': installedVersion('@types/node', tanstack.directory),
+      '@types/react': installedVersion('@types/react', tanstack.directory),
       '@types/react-dom': installedVersion(
         '@types/react-dom',
-        packages.get('@modern-js/plugin-tanstack').directory,
+        tanstack.directory,
       ),
     };
 
@@ -263,6 +289,7 @@ test('packed runtime registry and TanStack runtime declarations resolve for a Ty
       0,
       `packed consumer install failed\n${install.stdout}\n${install.stderr}`,
     );
+    /** @type {{packages?: Record<string, {resolution?: {tarball?: string}}>}} */
     const lockfile = parse(
       readFileSync(join(consumerDirectory, 'pnpm-lock.yaml'), 'utf8'),
     );

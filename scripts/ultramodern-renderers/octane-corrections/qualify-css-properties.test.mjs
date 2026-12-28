@@ -5,29 +5,39 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cohort } from './inputs.mjs';
 import { qualifyCSSProperties } from './qualify-css-properties.mjs';
 
 // Run under owned-temp-dir. Supply real installed/extracted package directories:
 // OCTANE_CSS_CONSUMER, OCTANE_CSSTYPE_3_2_3, OCTANE_CSSTYPE_3_2_4.
 // The consumer must resolve octane, @types/react and typescript/unstable/sync.
 test('the source-only CSS correction passes real complete declarations across csstype identities', async t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run inside owned-temp-dir');
-  const consumer = fs.realpathSync(process.env.OCTANE_CSS_CONSUMER);
-  const css323 = fs.realpathSync(process.env.OCTANE_CSSTYPE_3_2_3);
-  const css324 = fs.realpathSync(process.env.OCTANE_CSSTYPE_3_2_4);
-  for (const [root, expected] of [
+  assert(process.env['OWNED_TEMP_DIR'], 'Run inside owned-temp-dir');
+  /** @param {string | undefined} directory */
+  const installedPath = directory => {
+    assert(directory);
+    return fs.realpathSync(directory);
+  };
+  const consumer = installedPath(process.env['OCTANE_CSS_CONSUMER']);
+  const css323 = installedPath(process.env['OCTANE_CSSTYPE_3_2_3']);
+  const css324 = installedPath(process.env['OCTANE_CSSTYPE_3_2_4']);
+  /** @type {[string,string][]} */
+  const versions = [
     [css323, '3.2.3'],
     [css324, '3.2.4'],
-  ])
+  ];
+  for (const [root, expected] of versions)
     assert.equal(
-      JSON.parse(fs.readFileSync(path.join(root, 'package.json'))).version,
+      JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+        .version,
       expected,
     );
   const request = createRequire(path.join(consumer, 'package.json'));
   assert.equal(
-    JSON.parse(fs.readFileSync(request.resolve('typescript/package.json')))
-      .version,
-    '7.0.2',
+    JSON.parse(
+      fs.readFileSync(request.resolve('typescript/package.json'), 'utf8'),
+    ).version,
+    cohort.typescript,
   );
   const octane = fs.realpathSync(path.join(consumer, 'node_modules/octane'));
   const installed = fs.readFileSync(
@@ -42,7 +52,7 @@ test('the source-only CSS correction passes real complete declarations across cs
   const original = installed.replace(after, before);
   assert(original.includes(before));
   const work = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'css-source-proof-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'css-source-proof-'),
   );
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
   const source = path.join(work, 'packages/octane/src/jsx-runtime.d.ts');
@@ -60,10 +70,12 @@ test('the source-only CSS correction passes real complete declarations across cs
     original.replace(before, after),
     'Only the extends clause may change; preserve the complete declaration body',
   );
-  for (const [name, octaneCss, reactCss, failure] of [
+  /** @type {[string,string,string,RegExp][]} */
+  const cases = [
     ['mixed-3.2.3-3.2.4', css323, css324, /TS2320/u],
     ['same-3.2.4-viewTransitionScope', css324, css324, /TS2430/u],
-  ]) {
+  ];
+  for (const [name, octaneCss, reactCss, failure] of cases) {
     const options = { consumer, work, octaneCss, reactCss };
     await assert.rejects(
       qualifyCSSProperties({ ...options, declarationFile: baseline }),

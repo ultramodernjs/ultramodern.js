@@ -16,7 +16,7 @@ test('public generation requires actual profile Start requests instead of inject
     import.meta.url,
   );
   const { generatedWorkerDependencies, verifyGeneratedWorkerNativeRequests } =
-    await import(moduleURL);
+    await import(moduleURL.href);
   const packageRequests = Object.fromEntries(
     [
       '@modern-js/ultramodern-app-tools',
@@ -30,7 +30,8 @@ test('public generation requires actual profile Start requests instead of inject
   const context = { cohort: { artifacts: [] }, packageRequests };
   const original = { ...packageRequests };
   assert.deepEqual(generatedWorkerDependencies(context), original);
-  delete packageRequests.i18next;
+  const pin = 'i18next';
+  delete packageRequests[pin];
   assert.equal(
     generatedWorkerDependencies({
       ...context,
@@ -45,7 +46,8 @@ test('public generation requires actual profile Start requests instead of inject
     }).i18next,
     '26.1.3',
   );
-  packageRequests.i18next = original.i18next;
+  assert(original[pin]);
+  packageRequests[pin] = original[pin];
   verifyGeneratedWorkerNativeRequests(
     { dependencies: original },
     packageRequests,
@@ -89,8 +91,10 @@ test('public generation requires actual profile Start requests instead of inject
 });
 
 test('generated proof rejects incomplete Start and mismatched native inputs before creating evidence', async t => {
+  const { OWNED_TEMP_DIR: owned } = process.env;
+  assert(owned);
   const directory = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'generated-start-preflight-'),
+    path.join(owned, 'generated-start-preflight-'),
   );
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   fs.writeFileSync(
@@ -101,7 +105,7 @@ test('generated proof rejects incomplete Start and mismatched native inputs befo
     new URL(
       './native-federation-generated-worker.mjs?preflight',
       import.meta.url,
-    )
+    ).href
   );
   await assert.rejects(
     runPackedNativeFederationGeneratedWorkerProof({
@@ -128,9 +132,10 @@ test('generated proof rejects incomplete Start and mismatched native inputs befo
 });
 
 test('generated Worker compilation receives its generated sources and installed lockfile revision', async t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run this control through owned-temp-dir');
+  const { OWNED_TEMP_DIR: owned } = process.env;
+  assert(owned, 'Run this control through owned-temp-dir');
   const directory = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'generated-worker-source-'),
+    path.join(owned, 'generated-worker-source-'),
   );
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const environment = { ...process.env };
@@ -164,13 +169,15 @@ test('generated Worker compilation receives its generated sources and installed 
     ...generatedWorkerCoordinates.remotes,
   ];
   const stopped = new Error('captured generated Worker compilation');
+  /** @type {{workspaceRoot:string,origins:string[],resultPath:string,services:{host:unknown[],remoteA:unknown[]}} | undefined} */
   let generationInput;
   let typechecked = false;
   let compiled = false;
   const key = Symbol.for('generated-worker-source-control');
-  globalThis[key] = {
+  const mocks = {
     packed: {
       ...packed,
+      /** @param {{directory:string}} options */
       installPackedNativeFederationDependencies: async ({ directory }) => {
         fs.writeFileSync(
           path.join(directory, 'pnpm-lock.yaml'),
@@ -178,12 +185,15 @@ test('generated Worker compilation receives its generated sources and installed 
         );
       },
       verifyPackedNativeFederationDependencies: () => {},
+      /** @param {string} _command @param {string[]} args */
       runPackedNativeFederationCommand: async (_command, args) => {
         if (args.includes('typecheck')) {
           typechecked = true;
           return;
         }
+        assert(args[1]);
         generationInput = JSON.parse(fs.readFileSync(args[1], 'utf8'));
+        assert(generationInput);
         const { workspaceRoot, origins, resultPath } = generationInput;
         fs.mkdirSync(path.join(workspaceRoot, 'topology'), { recursive: true });
         execFileSync('git', ['init', '--quiet'], {
@@ -219,6 +229,7 @@ test('generated Worker compilation receives its generated sources and installed 
             'node_modules/@modern-js/ultramodern-app-tools',
           );
           fs.mkdirSync(toolsRoot, { recursive: true });
+          assert(coordinates[0] && coordinates[1]);
           const services =
             app.id === coordinates[0].id
               ? generationInput.services.host
@@ -249,7 +260,7 @@ test('generated Worker compilation receives its generated sources and installed 
             applications,
             origins,
             operations: applications.map((app, index) => ({
-              operation: index ? 'vertical' : 'workspace',
+              operation: index !== 0 ? 'vertical' : 'workspace',
               warnings: [],
               createdApps: [app],
             })),
@@ -264,13 +275,16 @@ test('generated Worker compilation receives its generated sources and installed 
     worker: {
       ...worker,
       // Keep the real source preparation. Stop before expensive compilation.
+      /** @param {Parameters<typeof worker.buildCompiledWorkerApplications>[0]} options */
       buildCompiledWorkerApplications: async options => {
         assert(
           typechecked,
           'Source preparation must follow shared typechecking',
         );
+        assert(generationInput);
         assert.equal(options.sourceDirectory, generationInput.workspaceRoot);
         assert.match(options.sourceRevision, /^[a-f0-9]{40}$/u);
+        /** @param {string[]} args */
         const git = args =>
           execFileSync('git', args, {
             cwd: options.sourceDirectory,
@@ -302,7 +316,9 @@ test('generated Worker compilation receives its generated sources and installed 
           const server = net.createServer();
           await new Promise((resolve, reject) => {
             server.once('error', reject);
-            server.listen(Number(new URL(origin).port), '127.0.0.1', resolve);
+            server.listen(Number(new URL(origin).port), '127.0.0.1', () =>
+              resolve(undefined),
+            );
           });
           await new Promise(resolve => server.close(resolve));
         }
@@ -316,7 +332,7 @@ test('generated Worker compilation receives its generated sources and installed 
     import.meta.url,
   );
   const dependencies = Object.fromEntries(
-    Object.entries(globalThis[key]).map(([name, values]) => [
+    Object.entries(mocks).map(([name, values]) => [
       `./native-federation-${name}.mjs`,
       `data:text/javascript,${encodeURIComponent(
         `const dependency = globalThis[Symbol.for('generated-worker-source-control')].${name};\n${Object.keys(
@@ -330,15 +346,17 @@ test('generated Worker compilation receives its generated sources and installed 
       )}`,
     ]),
   );
+  Object.defineProperty(globalThis, key, { value: mocks, configurable: true });
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
-      if (context.parentURL === moduleURL.href && dependencies[specifier])
-        return { url: dependencies[specifier], shortCircuit: true };
+      const url = dependencies[specifier];
+      if (context.parentURL === moduleURL.href && url !== undefined)
+        return { url, shortCircuit: true };
       return nextResolve(specifier, context);
     },
   });
   try {
-    const { runGeneratedWorkerConsumer } = await import(moduleURL);
+    const { runGeneratedWorkerConsumer } = await import(moduleURL.href);
     await assert.rejects(
       runGeneratedWorkerConsumer(
         {
@@ -368,6 +386,6 @@ test('generated Worker compilation receives its generated sources and installed 
     assert(compiled);
   } finally {
     hooks.deregister();
-    delete globalThis[key];
+    Reflect.deleteProperty(globalThis, key);
   }
 });

@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
 
-/** Hook ownership survives compatible HMR; edited effect closures reactivate. */
+/** @typedef {{id: number, ownerId: number, cleanups: number}} Activation */
+/** @typedef {{owners: number, activations: number, cleanups: number, currentOwner: number | null, effects: Activation[]}} Lifecycle */
+/** @typedef {{previous?: Lifecycle, transition?: 'initial' | 'compatible' | 'new-owner' | 'unmounted', activations?: readonly [number, number]}} LifecycleOptions */
+
+/** Hook ownership survives compatible HMR; edited effect closures reactivate.
+ * @param {Lifecycle} current
+ * @param {LifecycleOptions} [options]
+ */
 export function assertLifecycle(
   current,
   { previous, transition = 'initial', activations = [1, 1] } = {},
 ) {
+  /** @param {number} value */
   const integer = value => Number.isSafeInteger(value) && value >= 0;
-  for (const key of ['owners', 'activations', 'cleanups'])
+  for (const key of /** @type {const} */ ([
+    'owners',
+    'activations',
+    'cleanups',
+  ]))
     assert.ok(
       integer(current[key]),
       `lifecycle ${key} is a nonnegative integer`,
@@ -42,14 +54,16 @@ export function assertLifecycle(
     mounted ? 1 : 0,
     'exactly one live effect per mounted owner',
   );
-  assert.equal(current.currentOwner, mounted ? live[0].ownerId : null);
-  if (mounted)
+  if (mounted) {
+    assert.ok(live[0]);
+    assert.equal(current.currentOwner, live[0].ownerId);
     assert.equal(
       live[0].id,
       current.activations,
       'all older effect closures retired',
     );
-  if (!previous) {
+  } else assert.equal(current.currentOwner, null);
+  if (previous === undefined) {
     assert.equal(transition, 'initial');
     assert.equal(current.owners, 1);
     assert.equal(current.activations, 1);
@@ -103,12 +117,14 @@ export function assertLifecycle(
   }
 }
 
-export const compatibleActivationDeltas = Object.freeze({
-  componentAndDependencyRefresh: [1, 1],
-  restartedRefresh: [1, 1],
-  // version.ts has no accept boundary. Its update bubbles to Widget's native
-  // webpack self-accept, whose retained component wrapper installs one body.
-  reconnectedRefresh: [1, 1],
-  burstRefresh: [1, 2],
-  burstStableRefresh: [0, 0],
-});
+export const compatibleActivationDeltas = Object.freeze(
+  /** @type {const} */ ({
+    componentAndDependencyRefresh: [1, 1],
+    restartedRefresh: [1, 1],
+    // version.ts has no accept boundary. Its update bubbles to Widget's native
+    // webpack self-accept, whose retained component wrapper installs one body.
+    reconnectedRefresh: [1, 1],
+    burstRefresh: [1, 2],
+    burstStableRefresh: [0, 0],
+  }),
+);

@@ -10,8 +10,10 @@ import {
   sharedCoreVersion,
 } from './shared-core-peer.mjs';
 
+/** @param {string} file */
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 /** Node's package lookup from a directory, without consulting exports maps. */
+/** @param {string} from @param {string} name */
 export function installedPackage(from, name) {
   for (let directory = path.resolve(from); ; ) {
     const candidate = path.join(directory, 'node_modules', name);
@@ -23,11 +25,12 @@ export function installedPackage(from, name) {
   }
 }
 /** The owning source tree is the exact candidate octane + adapter release. */
+/** @param {string} sourceRoot @param {{octane: {name:string, version:string}, adapter: {name:string, version:string}}} pinned */
 export function assertCandidateSource(sourceRoot, pinned) {
-  for (const [directory, item] of [
+  for (const [directory, item] of /** @type {const} */ ([
     ['packages/octane', pinned.octane],
     ['packages/tanstack-router', pinned.adapter],
-  ]) {
+  ])) {
     const manifest = readJson(path.join(sourceRoot, directory, 'package.json'));
     assert.equal(manifest.name, item.name, `${directory}: owning package`);
     assert.equal(
@@ -38,6 +41,7 @@ export function assertCandidateSource(sourceRoot, pinned) {
   }
 }
 
+/** @param {{here:string, sourcePackage:string}} options */
 export function installRouterRenderSnapshot({ here, sourcePackage }) {
   const bytes = fs.readFileSync(path.join(here, 'routerRenderSnapshot.ts.txt'));
   assert.equal(
@@ -51,6 +55,15 @@ export function installRouterRenderSnapshot({ here, sourcePackage }) {
   );
 }
 
+/**
+ * @typedef {(command:string, args:string[], cwd:string, options?:import('node:child_process').ExecFileSyncOptions) => string | Buffer | undefined} Run
+ * @param {{
+ *   work:string, sourceRoot:string, corrected:string, here:string, packedDirectory?:string|undefined,
+ *   run:Run, disk:()=>void, register:(dir:string, kind:string)=>void,
+ *   applyExactPatch:(dir:string, patch:string)=>void, verifyIntegrity:(bytes:Buffer, integrity:string)=>void,
+ *   assertSameLayout:(actual:string, expected:string)=>void
+ * }} options
+ */
 export async function qualify({
   work,
   sourceRoot,
@@ -118,7 +131,7 @@ export async function qualify({
       ),
     );
   let correctedCoreBytes = pack(core);
-  if (packedDirectory) {
+  if (packedDirectory !== undefined && packedDirectory !== '') {
     correctedCoreBytes = fs.readFileSync(
       path.join(
         packedDirectory,
@@ -136,19 +149,20 @@ export async function qualify({
     );
     assertSameLayout(transported, core);
   }
-  const adapterBytes = packedDirectory
-    ? fs.readFileSync(
-        path.join(
-          packedDirectory,
-          assetFilename('@octanejs/tanstack-router', pinned.adapter.version),
-        ),
-      )
-    : pack(corrected);
+  const adapterBytes =
+    packedDirectory !== undefined && packedDirectory !== ''
+      ? fs.readFileSync(
+          path.join(
+            packedDirectory,
+            assetFilename('@octanejs/tanstack-router', pinned.adapter.version),
+          ),
+        )
+      : pack(corrected);
   const peer = qualifySharedCorePeer({
     work,
     adapterBytes,
     coreBytes: correctedCoreBytes,
-    run: (command, args, cwd, options = {}) =>
+    run: (command, args, cwd, options) =>
       run(command, args, cwd, { ...options, stdio: 'pipe', encoding: 'utf8' }),
     disk,
     register,
@@ -237,10 +251,10 @@ export async function qualify({
   const sourcePackage = path.join(sourceRoot, 'packages/tanstack-router');
   // Source and packed adapters share one physical Core and octane runtime.
   for (const pkg of [sourcePackage, corrected])
-    for (const [name, expected] of [
+    for (const [name, expected] of /** @type {const} */ ([
       ['@tanstack/router-core', installedCore],
       ['octane', installedOctane],
-    ])
+    ]))
       assert.equal(
         installedPackage(pkg, name),
         expected,
@@ -255,10 +269,10 @@ export async function qualify({
     path.join(sourcePackage, 'src/ssr/server.ts'),
     "\nexport * from './routerRenderSnapshot';\n",
   );
-  for (const [mode, pkg] of [
+  for (const [mode, pkg] of /** @type {const} */ ([
     ['source', sourcePackage],
     ['packed', corrected],
-  ]) {
+  ])) {
     const tests = path.join(work, `${mode}-tests`);
     fs.mkdirSync(tests);
     fs.cpSync(path.join(here, 'tests'), tests, { recursive: true });

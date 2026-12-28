@@ -11,6 +11,7 @@ import {
   writeRendererFeatureReceipt,
 } from './feature-gates.mjs';
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), 'renderer-feature-gate-')),
@@ -53,11 +54,14 @@ function fixture(t) {
     },
   };
   fs.writeFileSync(acceptanceReceiptPath, JSON.stringify(acceptance));
+  const refresh = rows['dev-refresh'];
+  assert(refresh?.evidence[0]);
   return {
+    refresh,
     root,
     rows,
     binding,
-    evidence: rows['dev-refresh'].evidence[0].path,
+    evidence: refresh.evidence[0].path,
     acceptance,
     options: {
       rows,
@@ -86,10 +90,15 @@ test('requires actual evidence and every independently executed feature row', t 
 for (const status of ['skipped', 'failed', 'not-run', undefined])
   test(`rejects feature status ${status}`, t => {
     const { rows, binding } = fixture(t);
-    rows['dev-refresh'].status = status;
+    const refresh = rows['dev-refresh'];
+    assert(refresh);
     assert.throws(
       () =>
-        assertRendererFeatureRow('dev-refresh', rows['dev-refresh'], binding),
+        assertRendererFeatureRow(
+          'dev-refresh',
+          { ...refresh, status },
+          binding,
+        ),
       /did not pass/u,
     );
   });
@@ -106,13 +115,15 @@ test('generated Solid strict/browser acceptance is required independently of Wor
 test('generated Solid cannot be skipped or omit its strict compilation result', t => {
   const { rows, binding } = fixture(t);
   const solid = rows['generated-solid'];
+  assert(solid);
   solid.status = 'skipped';
   assert.throws(
     () => assertRendererFeatureRow('generated-solid', solid, binding),
     /did not pass/u,
   );
   solid.status = 'passed';
-  delete solid.checks.strictGeneratedTypes;
+  const check = 'strictGeneratedTypes';
+  delete solid.checks[check];
   assert.throws(
     () => assertRendererFeatureRow('generated-solid', solid, binding),
     /did not execute strictGeneratedTypes/u,
@@ -131,10 +142,12 @@ for (const row of ['prebuilt-worker', 'generated-worker']) {
 
   test(`${row} must execute cancellation and bounded recovery`, t => {
     const { rows, binding } = fixture(t);
+    const worker = rows[row];
+    assert(worker);
     for (const check of ['cancellation', 'boundedRecovery']) {
       const rowWithoutCheck = {
-        ...rows[row],
-        checks: { ...rows[row].checks, [check]: false },
+        ...worker,
+        checks: { ...worker.checks, [check]: false },
       };
       assert.throws(
         () => assertRendererFeatureRow(row, rowWithoutCheck, binding),
@@ -145,24 +158,25 @@ for (const row of ['prebuilt-worker', 'generated-worker']) {
 }
 
 test('a passed row cannot omit, skip or fail a required runtime assertion', t => {
-  const { rows, binding } = fixture(t);
-  delete rows['dev-refresh'].checks.noDocumentReload;
+  const { refresh, binding } = fixture(t);
+  const check = 'noDocumentReload';
+  delete refresh.checks[check];
   assert.throws(
-    () => assertRendererFeatureRow('dev-refresh', rows['dev-refresh'], binding),
+    () => assertRendererFeatureRow('dev-refresh', refresh, binding),
     /did not execute noDocumentReload/u,
   );
-  rows['dev-refresh'].checks.noDocumentReload = false;
+  refresh.checks[check] = false;
   assert.throws(
-    () => assertRendererFeatureRow('dev-refresh', rows['dev-refresh'], binding),
+    () => assertRendererFeatureRow('dev-refresh', refresh, binding),
     /failed or skipped/u,
   );
 });
 
 test('rejects stale cohort evidence and evidence changed after execution', t => {
-  const { rows, binding, evidence } = fixture(t);
+  const { refresh, binding, evidence } = fixture(t);
   assert.throws(
     () =>
-      assertRendererFeatureRow('dev-refresh', rows['dev-refresh'], {
+      assertRendererFeatureRow('dev-refresh', refresh, {
         ...binding,
         sourceRevision: 'd'.repeat(40),
       }),
@@ -170,16 +184,16 @@ test('rejects stale cohort evidence and evidence changed after execution', t => 
   );
   fs.appendFileSync(evidence, 'changed');
   assert.throws(
-    () => assertRendererFeatureRow('dev-refresh', rows['dev-refresh'], binding),
+    () => assertRendererFeatureRow('dev-refresh', refresh, binding),
     /evidence changed/u,
   );
 });
 
 test('rejects missing runtime evidence', t => {
-  const { rows, binding } = fixture(t);
-  rows['dev-refresh'].evidence = [];
+  const { refresh, binding } = fixture(t);
+  refresh.evidence = [];
   assert.throws(
-    () => assertRendererFeatureRow('dev-refresh', rows['dev-refresh'], binding),
+    () => assertRendererFeatureRow('dev-refresh', refresh, binding),
     /no runtime evidence/u,
   );
 });
@@ -194,6 +208,7 @@ test('binds features to successful ERP acceptance from the exact producer', t =>
   );
 });
 
+/** @param {import('node:test').TestContext} t */
 function publishedFixture(t) {
   const data = fixture(t);
   writeRendererFeatureReceipt(data.options);
@@ -241,7 +256,7 @@ test('published features require actual source ERP and source features plus regi
 test('published features reject a stale source feature cohort', t => {
   const { published } = publishedFixture(t);
   const source = JSON.parse(
-    fs.readFileSync(published.sourceFeatureReceiptPath),
+    fs.readFileSync(published.sourceFeatureReceiptPath, 'utf8'),
   );
   source.binding.sourceRevision = 'd'.repeat(40);
   fs.writeFileSync(published.sourceFeatureReceiptPath, JSON.stringify(source));
@@ -273,7 +288,7 @@ test('downloaded source results require all rows and the actual ERP digest', t =
   const { options } = fixture(t);
   writeRendererFeatureReceipt(options);
   verifyRendererFeatureReceipt(options);
-  const receipt = JSON.parse(fs.readFileSync(options.receiptPath));
+  const receipt = JSON.parse(fs.readFileSync(options.receiptPath, 'utf8'));
   delete receipt.rows['generated-solid'];
   fs.writeFileSync(options.receiptPath, JSON.stringify(receipt));
   assert.throws(
@@ -284,8 +299,9 @@ test('downloaded source results require all rows and the actual ERP digest', t =
 
 for (const mutation of ['outside', 'empty', 'cross-row'])
   test(`rejects ${mutation} runtime evidence`, t => {
-    const { options, rows, root } = fixture(t);
-    const evidence = rows['dev-refresh'].evidence[0];
+    const { options, rows, root, refresh } = fixture(t);
+    const evidence = refresh.evidence[0];
+    assert(evidence);
     if (mutation === 'outside') {
       evidence.path = path.join(root, 'unrelated.log');
       fs.writeFileSync(evidence.path, 'unrelated');
@@ -293,7 +309,10 @@ for (const mutation of ['outside', 'empty', 'cross-row'])
     } else if (mutation === 'empty') {
       fs.writeFileSync(evidence.path, '');
       evidence.sha256 = digestFile(evidence.path);
-    } else rows['generated-solid'].evidence = rows['dev-refresh'].evidence;
+    } else {
+      assert(rows['generated-solid']);
+      rows['generated-solid'].evidence = refresh.evidence;
+    }
     assert.throws(
       () => writeRendererFeatureReceipt(options),
       /distinct feature-row logs|nonempty/u,

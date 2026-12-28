@@ -34,16 +34,22 @@ function proof() {
     binding: { sourceRevision: 'a'.repeat(40) },
     mode: 'published',
     registryUrl: 'https://registry.npmjs.org/',
-    expectedNativeTuples: Object.fromEntries(
-      ['solid', 'octane'].map(renderer => [
-        renderer,
-        {
-          routerCore: { name: '@tanstack/router-core', version: '1.171.37' },
-          history: { name: '@tanstack/history', version: '1.162.5' },
-        },
-      ]),
-    ),
+    expectedNativeTuples: { solid: tuple(), octane: tuple() },
   };
+  function tuple() {
+    return {
+      routerCore: { name: '@tanstack/router-core', version: '1.171.37' },
+      history: { name: '@tanstack/history', version: '1.162.5' },
+    };
+  }
+  /** @param {'solid'|'octane'} renderer */
+  const browser = renderer => ({
+    strictGeneratedTypes: true,
+    nativeTuple: structuredClone(expected.expectedNativeTuples[renderer]),
+    checks: Object.fromEntries(
+      localizedNavigationChecks.map(check => [check, true]),
+    ),
+  });
   return {
     expected,
     result: {
@@ -52,20 +58,7 @@ function proof() {
       binding: structuredClone(expected.binding),
       mode: expected.mode,
       registryUrl: expected.registryUrl,
-      renderers: Object.fromEntries(
-        ['solid', 'octane'].map(renderer => [
-          renderer,
-          {
-            strictGeneratedTypes: true,
-            nativeTuple: structuredClone(
-              expected.expectedNativeTuples[renderer],
-            ),
-            checks: Object.fromEntries(
-              localizedNavigationChecks.map(check => [check, true]),
-            ),
-          },
-        ]),
-      ),
+      renderers: { solid: browser('solid'), octane: browser('octane') },
     },
   };
 }
@@ -82,7 +75,9 @@ test('accepts both independently completed strict native navigation consumers', 
     documentLifetime: true,
   });
 });
-for (const renderer of ['solid', 'octane']) {
+/** @type {('solid'|'octane')[]} */
+const renderers = ['solid', 'octane'];
+for (const renderer of renderers) {
   for (const check of localizedNavigationChecks)
     test(`rejects ${renderer} without executed ${check}`, () => {
       const { result, expected } = proof();
@@ -99,7 +94,7 @@ for (const renderer of ['solid', 'octane']) {
       () => verifyLocalizedNavigationResult(result, expected),
       /strict generated types did not pass/u,
     );
-    delete result.renderers[renderer];
+    assert(Reflect.deleteProperty(result.renderers, renderer));
     assert.throws(
       () => verifyLocalizedNavigationResult(result, expected),
       /deep-equal/u,
@@ -114,7 +109,8 @@ for (const renderer of ['solid', 'octane']) {
     );
   });
 }
-for (const [name, change] of Object.entries({
+/** @type {Record<string,(result:ReturnType<typeof proof>['result'])=>void>} */
+const changes = {
   'source replay as published': result => {
     result.mode = 'source';
   },
@@ -127,7 +123,8 @@ for (const [name, change] of Object.entries({
   'another cohort': result => {
     result.binding.sourceRevision = 'b'.repeat(40);
   },
-}))
+};
+for (const [name, change] of Object.entries(changes))
   test(`rejects ${name}`, () => {
     const { result, expected } = proof();
     change(result);
@@ -139,12 +136,12 @@ for (const [name, change] of Object.entries({
 
 test('derives distinct Solid and Octane tuples from verified packed requests and exact archive bytes', t => {
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Run filesystem controls through owned-temp-dir',
   );
   const directory = fs.mkdtempSync(
     path.join(
-      fs.realpathSync(process.env.OWNED_TEMP_DIR),
+      fs.realpathSync(process.env['OWNED_TEMP_DIR']),
       'navigation-input-controls-',
     ),
   );
@@ -152,7 +149,10 @@ test('derives distinct Solid and Octane tuples from verified packed requests and
   // Octane admission reads only the typed producer descriptor; fabricated
   // archives are bound through the owning protocol, never a flat request map.
   const { producer, descriptor: template } = nativeProducerFixture();
-  const packages = {};
+  const packages = structuredClone(template.packages);
+  /** @type {Record<string,typeof packages.octane>} */
+  const byName = packages;
+  /** @type {import('./native-federation-inputs.mjs').Inputs} */
   const nativeInputs = {};
   for (const [name, version] of Object.entries(cohort)) {
     const basename = assetFilename(name, version).slice(0, -'.tgz'.length);
@@ -180,9 +180,11 @@ test('derives distinct Solid and Octane tuples from verified packed requests and
       env: { ...process.env, COPYFILE_DISABLE: '1' },
     });
     const integrity = `sha512-${createHash('sha512').update(fs.readFileSync(archivePath)).digest('base64')}`;
-    packages[name] = { ...template.packages[name], integrity };
+    const artifact = byName[name];
+    assert(artifact);
+    artifact.integrity = integrity;
     nativeInputs[name] = {
-      request: packages[name].request,
+      request: artifact.request,
       integrity,
       archivePath,
     };
@@ -199,9 +201,12 @@ test('derives distinct Solid and Octane tuples from verified packed requests and
     peerDependencies: { ...cohort },
   };
   const coreVersion = cohort['@tanstack/router-core'];
+  /** @type {import('./native-localized-navigation.mjs').NavigationRenderer & {packageJson:{dependencies:Record<string,string>}}} */
   const solid = {
+    targetName: '@bleedingdev/modern-js-renderer-solid',
     sourceName: '@modern-js/renderer-solid',
     packageJson: {
+      name: '@bleedingdev/modern-js-renderer-solid',
       dependencies: {
         '@tanstack/router-core': '1.171.37',
         '@tanstack/history': '1.162.5',
@@ -236,6 +241,8 @@ test('derives distinct Solid and Octane tuples from verified packed requests and
     registrySelection.expectedNativeTuples.solid.routerCore.version,
     registrySelection.expectedNativeTuples.octane.routerCore.version,
   );
+  const coreInput = nativeInputs['@tanstack/router-core'];
+  assert(coreInput);
   const coreDirectory = path.join(
     directory,
     assetFilename('@tanstack/router-core', coreVersion).slice(
@@ -244,18 +251,9 @@ test('derives distinct Solid and Octane tuples from verified packed requests and
     ),
     'package',
   );
-  verifyLocalizedNavigationCore(
-    coreDirectory,
-    nativeInputs['@tanstack/router-core'],
-    true,
-  );
+  verifyLocalizedNavigationCore(coreDirectory, coreInput, true);
   assert.throws(
-    () =>
-      verifyLocalizedNavigationCore(
-        coreDirectory,
-        nativeInputs['@tanstack/router-core'],
-        false,
-      ),
+    () => verifyLocalizedNavigationCore(coreDirectory, coreInput, false),
     /unexpectedly contains the fork archive bytes/u,
   );
   const coreManifest = path.join(coreDirectory, 'package.json');
@@ -267,25 +265,15 @@ test('derives distinct Solid and Octane tuples from verified packed requests and
       description: 'same-version registry control',
     }),
   );
-  verifyLocalizedNavigationCore(
-    coreDirectory,
-    nativeInputs['@tanstack/router-core'],
-    false,
-  );
+  verifyLocalizedNavigationCore(coreDirectory, coreInput, false);
   assert.throws(
-    () =>
-      verifyLocalizedNavigationCore(
-        coreDirectory,
-        nativeInputs['@tanstack/router-core'],
-        true,
-      ),
+    () => verifyLocalizedNavigationCore(coreDirectory, coreInput, true),
     /differs from its tarball/u,
   );
-  solid.packageJson.dependencies['@tanstack/router-core'] =
-    nativeInputs['@tanstack/router-core'].request;
+  solid.packageJson.dependencies['@tanstack/router-core'] = coreInput.request;
   solid.packageJson.ultramodern = {
     nativeArtifacts: {
-      '@tanstack/router-core': packages['@tanstack/router-core'],
+      '@tanstack/router-core': byName['@tanstack/router-core'],
     },
   };
   assert.throws(() => localizedNavigationInputs(release, nativeInputs));
@@ -319,17 +307,21 @@ test('derives distinct Solid and Octane tuples from verified packed requests and
     () => localizedNavigationInputs(release, {}),
     /requires authenticated native input octane/u,
   );
-  fs.appendFileSync(nativeInputs.octane.archivePath, 'changed bytes');
+  const octaneInput = nativeInputs['octane'];
+  assert(octaneInput);
+  fs.appendFileSync(octaneInput.archivePath, 'changed bytes');
   assert.throws(
     () => localizedNavigationInputs(release, nativeInputs),
     /equal/u,
   );
 });
 
+/** @param {import('node:test').TestContext} t */
 function controlDirectory(t) {
+  assert(process.env['OWNED_TEMP_DIR']);
   const directory = fs.mkdtempSync(
     path.join(
-      fs.realpathSync(process.env.OWNED_TEMP_DIR),
+      fs.realpathSync(process.env['OWNED_TEMP_DIR']),
       'navigation-runtime-controls-',
     ),
   );
@@ -431,7 +423,13 @@ test('a failed child command and failed retirement preserve the original failure
     runLocalizedNavigationCommand(
       'control',
       [],
-      { witness, log: path.join(directory, 'missing.log') },
+      {
+        witness,
+        cwd: directory,
+        env: {},
+        signal: new AbortController().signal,
+        log: path.join(directory, 'missing.log'),
+      },
       {
         run: async () => {
           throw original;
@@ -460,7 +458,13 @@ test('successful retirement retains the exact original command error', async t =
     runLocalizedNavigationCommand(
       'control',
       [],
-      { witness, log: path.join(directory, 'missing.log') },
+      {
+        witness,
+        cwd: directory,
+        env: {},
+        signal: new AbortController().signal,
+        log: path.join(directory, 'missing.log'),
+      },
       {
         run: async () => {
           throw original;
@@ -472,7 +476,8 @@ test('successful retirement retains the exact original command error', async t =
   );
 });
 
-for (const [event, value, message] of [
+/** @type {[string,unknown,RegExp][]} */
+const failures = [
   ['pageerror', new Error('runtime failure'), /runtime failure/u],
   [
     'console',
@@ -492,7 +497,8 @@ for (const [event, value, message] of [
     { url: () => 'http://127.0.0.1:56789/chunk.js', status: () => 503 },
     /HTTP 503/u,
   ],
-])
+];
+for (const [event, value, message] of failures)
   test(`navigation observes ${event} and releases all error listeners`, () => {
     const page = new EventEmitter();
     const observer = observeLocalizedNavigationErrors(
@@ -560,6 +566,7 @@ test('navigation Puppeteer comes from its declared test owner despite another ho
       devDependencies: { puppeteer: '1.0.0' },
     }),
   );
+  /** @param {string} label @param {string} target */
   const packageCopy = (label, target) => {
     fs.mkdirSync(target, { recursive: true });
     fs.writeFileSync(
@@ -605,9 +612,11 @@ test('navigation Puppeteer comes from its declared test owner despite another ho
 });
 
 test('intentional document replacement waits for the native item and completed requests', async () => {
+  /** @type {string[]} */
   const calls = [];
   const ready = Promise.withResolvers();
   const page = {
+    /** @param {unknown} predicate @param {object} options @param {string} item */
     waitForFunction: async (predicate, options, item) => {
       assert.equal(typeof predicate, 'function');
       assert.deepEqual(options, {});
@@ -615,6 +624,7 @@ test('intentional document replacement waits for the native item and completed r
       calls.push('native-item');
       await ready.promise;
     },
+    /** @param {{idleTime:number}} options */
     waitForNetworkIdle: async options => {
       calls.push('requests-complete');
       assert.deepEqual(options, { idleTime: 500 });
@@ -623,14 +633,16 @@ test('intentional document replacement waits for the native item and completed r
   const settled = settleLocalizedNavigation(page, { item: 'blue' });
   await Promise.resolve();
   assert.deepEqual(calls, ['native-item']);
-  ready.resolve();
+  ready.resolve(undefined);
   await settled;
   assert.deepEqual(calls, ['native-item', 'requests-complete']);
 });
 
 test('intentional document replacement waits for the native about view before idle', async () => {
+  /** @type {string[]} */
   const calls = [];
   await settleLocalizedNavigation({
+    /** @param {string} selector */
     waitForSelector: async selector => {
       assert.equal(selector, '[data-testid="navigation-about"]');
       calls.push('about-view');

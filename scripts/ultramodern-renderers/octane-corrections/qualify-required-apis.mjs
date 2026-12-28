@@ -9,7 +9,7 @@ import { qualifyCSSProperties } from './qualify-css-properties.mjs';
 // Run inside owned-temp-dir with the consumer directory as the argument.
 // Missing APIs and stable-TS failures must never become successful receipts.
 assert(
-  process.env.OWNED_TEMP_DIR,
+  process.env['OWNED_TEMP_DIR'],
   'Use owned-temp-dir --run for the fixture lifecycle',
 );
 assert(process.argv[2], 'Pass the installed consumer root');
@@ -19,7 +19,7 @@ const results = [];
 try {
   const evidence = await qualifyCSSProperties({
     consumer,
-    work: process.env.OWNED_TEMP_DIR,
+    work: process.env['OWNED_TEMP_DIR'],
   });
   results.push({
     check: 'complete CSS declaration semantics and negative controls',
@@ -30,10 +30,11 @@ try {
   results.push({
     check: 'complete CSS declaration semantics and negative controls',
     status: 'FAIL',
-    error: error.stack,
+    error: error instanceof Error ? error.stack : String(error),
   });
 }
-for (const [specifier, required] of [
+/** @type {[string,string[]][]} */
+const requirements = [
   [
     'octane',
     [
@@ -58,7 +59,8 @@ for (const [specifier, required] of [
       'renderExternalSnapshot',
     ],
   ],
-]) {
+];
+for (const [specifier, required] of requirements) {
   try {
     const api = await import(pathToFileURL(request.resolve(specifier)).href);
     const missing = required.filter(name => typeof api[name] !== 'function');
@@ -69,16 +71,25 @@ for (const [specifier, required] of [
     );
     results.push({ check: specifier, status: 'PASS' });
   } catch (error) {
-    results.push({ check: specifier, status: 'FAIL', error: error.message });
+    results.push({
+      check: specifier,
+      status: 'FAIL',
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 const fixture = fs.mkdtempSync(
-  path.join(process.env.OWNED_TEMP_DIR, 'stable-ts7-'),
+  path.join(process.env['OWNED_TEMP_DIR'], 'stable-ts7-'),
 );
+/**
+ * @typedef {[number,number]} TextRange
+ * @typedef {{snapshot(file:string):{stringChildRanges:TextRange[],primitiveTextChildRanges:TextRange[]},dispose():void}} TextProject
+ */
+/** @type {TextProject | undefined} */
 let project;
 try {
   const tsManifest = JSON.parse(
-    fs.readFileSync(request.resolve('typescript/package.json')),
+    fs.readFileSync(request.resolve('typescript/package.json'), 'utf8'),
   );
   assert.equal(tsManifest.version, '7.0.2');
   fs.symlinkSync(
@@ -104,6 +115,7 @@ try {
       include: ['*.tsx'],
     }),
   );
+  /** @type {{createTextTypeProject(options:{tsconfig:string,typescript:string}):TextProject}} */
   const { createTextTypeProject } = await import(
     pathToFileURL(request.resolve('octane/compiler/typescript')).href
   );
@@ -126,7 +138,7 @@ try {
   results.push({
     check: 'stable TypeScript 7.0.2 text facts',
     status: 'FAIL',
-    error: error.stack,
+    error: error instanceof Error ? error.stack : String(error),
   });
 } finally {
   project?.dispose();

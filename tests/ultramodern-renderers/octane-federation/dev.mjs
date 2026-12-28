@@ -23,6 +23,7 @@ import {
 import {
   createOctaneFederationFixtures,
   decodeOctaneSSRDocument,
+  editWidget,
   linkOctaneFederationDependencies,
 } from './fixtures.mjs';
 import { assertLifecycle, compatibleActivationDeltas } from './lifecycle.mjs';
@@ -46,7 +47,7 @@ const packedHelpers =
       )
     : undefined;
 const packed =
-  packedHelpers === undefined
+  packedHelpers === undefined || packedInput === undefined
     ? undefined
     : {
         helpers: packedHelpers,
@@ -64,23 +65,36 @@ const sourceHelpers =
   sourceInput !== undefined && sourceInput !== ''
     ? await import('./source-dev.mjs')
     : undefined;
-const sourceContext = sourceHelpers?.readSourceDevContext(sourceInput);
+const sourceContext =
+  sourceHelpers !== undefined && sourceInput !== undefined
+    ? sourceHelpers.readSourceDevContext(sourceInput)
+    : undefined;
 if (packed !== undefined)
   assert.equal(path.resolve(temporary), path.resolve(packed.context.workRoot));
 const owner = `octane-mf-dev-${process.pid}`;
 const browserSession = `mfdev-${process.pid}-${randomUUID().slice(0, 8)}`;
 const browserConfig = path.join(temporary, `${browserSession}.json`);
+/** @type {ReturnType<typeof ownedBrowserInvocation> | undefined} */
 let browserInvocation;
 let browserTemporary;
 const cancellation = new AbortController();
+/** @typedef {{remoteUrl:string, hostUrl:string}} DevelopmentURLs
+ * @typedef {keyof typeof compatibleActivationDeltas | 'incompatibleRefresh' | 'incompatibleRemoval'} RefreshKey
+ * @typedef {import('node:child_process').ChildProcess & {log:string, outputCapture:ReturnType<typeof createDevOutputCapture>, completion?:Promise<{code:number|null, signal:NodeJS.Signals|null}>, failure?:Error, expectedStop?:boolean, retirement?:Promise<void>}} DevChild
+ * @type {DevChild[]} */
 const children = [];
 const results = {};
 let browserOpened = false;
 let disposeBrowserDiagnostics;
 let proxy;
 let portClaim;
+/** @type {DevelopmentURLs | undefined} */
 let developmentURLs;
-let remoteWidgetFile;
+const remoteDirectory = path.join(temporary, 'remote');
+const remoteWidgetFile = path.join(
+  remoteDirectory,
+  'src/components/Widget.tsx',
+);
 let remoteEdited = false;
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
   process.once(signal, () =>
@@ -88,6 +102,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
   );
 
 const guardian = resolveDiskGuardian();
+/** @param {string[]} args @param {AbortSignal} [signal] */
 const guardianCommand = (args, signal) => {
   signal?.throwIfAborted();
   assert.ok(
@@ -108,9 +123,11 @@ const artifacts = createDevArtifactOwnership({
   guardianCommand,
 });
 
+/** @param {string} directory @param {string} kind */
 const registerArtifact = (directory, kind) =>
   artifacts.register(directory, kind, cancellation.signal);
 
+/** @param {string} directory @param {Record<string,string>} files */
 async function writeApp(directory, files) {
   for (const [name, content] of Object.entries(files)) {
     const file = path.join(directory, name);
@@ -125,7 +142,7 @@ async function writeApp(directory, files) {
       registerArtifact,
       signal: cancellation.signal,
     });
-  else if (sourceContext)
+  else if (sourceContext !== undefined && sourceHelpers !== undefined)
     await sourceHelpers.prepareSourceDevApp({
       directory,
       context: sourceContext,
@@ -140,14 +157,15 @@ async function writeApp(directory, files) {
     });
 }
 
+/** @param {string} directory @param {number} port */
 async function startDev(directory, port) {
   await registerArtifact(path.join(directory, 'dist'), 'build');
-  const child = spawn(
+  const spawned = spawn(
     process.execPath,
     [
       packed !== undefined
         ? packed.helpers.installedBin(directory)
-        : sourceContext
+        : sourceContext !== undefined && sourceHelpers !== undefined
           ? sourceHelpers.installedBin(directory)
           : path.join(
               root,
@@ -167,9 +185,12 @@ async function startDev(directory, port) {
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
-  child.log = '';
-  child.outputCapture = createDevOutputCapture();
-  for (const stream of [child.stdout, child.stderr])
+  /** @type {DevChild} */
+  const child = Object.assign(spawned, {
+    log: '',
+    outputCapture: createDevOutputCapture(),
+  });
+  for (const stream of [spawned.stdout, spawned.stderr])
     stream.on('data', chunk => {
       child.outputCapture.append(chunk);
       child.log = child.outputCapture.tail;
@@ -196,7 +217,12 @@ async function startDev(directory, port) {
       throw error;
     }
   }
-  if (sourceContext && child.pid) {
+  if (
+    sourceContext !== undefined &&
+    sourceHelpers !== undefined &&
+    child.pid !== undefined &&
+    child.pid > 0
+  ) {
     try {
       sourceHelpers.recordPackedNativeFederationProcess(
         path.join(
@@ -213,8 +239,9 @@ async function startDev(directory, port) {
   return child;
 }
 
+/** @param {DevChild} child */
 async function groupAlive(child) {
-  if (!child.pid) return false;
+  if (child.pid === undefined || child.pid === 0) return false;
   if (process.platform === 'win32')
     return child.exitCode === null && child.signalCode === null;
   const group = inspectOwnedProcessGroup(child.pid);
@@ -226,16 +253,23 @@ async function groupAlive(child) {
   return group.liveMemberCount > 0;
 }
 
+/** @param {DevChild} child */
 async function stopChild(child) {
-  if (child.retirement) return child.retirement;
+  if (child.retirement !== undefined) return child.retirement;
   child.retirement = (async () => {
-    for (const signal of ['SIGTERM', 'SIGKILL']) {
-      if (!(await groupAlive(child))) break;
+    for (const signal of /** @type {const} */ (['SIGTERM', 'SIGKILL'])) {
+      if (!(await groupAlive(child)) || child.pid === undefined) break;
       try {
         if (process.platform === 'win32') child.kill(signal);
         else process.kill(-child.pid, signal);
       } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
+        if (
+          typeof error !== 'object' ||
+          error === null ||
+          !('code' in error) ||
+          error.code !== 'ESRCH'
+        )
+          throw error;
       }
       const deadline = Date.now() + 5000;
       while (await groupAlive(child)) {
@@ -253,6 +287,7 @@ async function stopChild(child) {
   return child.retirement;
 }
 
+/** @template T @param {()=>Promise<T | false>} check @param {string} label @param {number} [timeout] */
 async function waitFor(check, label, timeout = 30_000) {
   const deadline = Date.now() + timeout;
   let last;
@@ -260,23 +295,26 @@ async function waitFor(check, label, timeout = 30_000) {
     cancellation.signal.throwIfAborted();
     for (const child of children)
       if (
-        !child.expectedStop &&
-        (child.failure || child.exitCode !== null || child.signalCode !== null)
+        child.expectedStop !== true &&
+        (child.failure !== undefined ||
+          child.exitCode !== null ||
+          child.signalCode !== null)
       )
         throw child.failure ?? new Error(`Dev server exited: ${child.log}`);
     try {
       const result = await check();
-      if (result) return result;
+      if (result !== false) return result;
     } catch (error) {
       last = error;
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error(
-    `Timed out waiting for ${label}${last ? `: ${last.message}` : ''}`,
+    `Timed out waiting for ${label}${last !== undefined ? `: ${last instanceof Error ? last.message : String(last)}` : ''}`,
   );
 }
 
+/** @param {string} url @param {number} [timeout] @param {RequestInit} [options] */
 const request = (url, timeout = 2000, options = {}) =>
   fetch(url, {
     ...options,
@@ -286,6 +324,7 @@ const request = (url, timeout = 2000, options = {}) =>
     ]),
   });
 
+/** @param {string} url */
 async function verifyNodePublication(url) {
   const options = { headers: { 'accept-encoding': 'identity' } };
   const response = await request(url, 10_000, options);
@@ -323,32 +362,29 @@ async function verifyNodePublication(url) {
 async function editRemoteSource() {
   cancellation.signal.throwIfAborted();
   const source = await fs.readFile(remoteWidgetFile, 'utf8');
-  assert.equal(
-    source.split('Remote native v1').length,
-    2,
-    'one native remote marker changes',
-  );
+  const updated = editWidget(source, ['Remote native v1', 'Remote native v2']);
   cancellation.signal.throwIfAborted();
-  await fs.writeFile(
-    remoteWidgetFile,
-    source.replace('Remote native v1', 'Remote native v2'),
-  );
+  await fs.writeFile(remoteWidgetFile, updated);
   remoteEdited = true;
 }
 
+/** @param {string} markup */
 const remoteVersions = markup =>
   [
     ...markup.matchAll(
       /<span\b(?=[^>]*\bdata-testid="remote-version")[^>]*>([\s\S]*?)<\/span>/gu,
     ),
-  ].map(match =>
-    match[1]
+  ].map(match => {
+    assert.ok(match[1] !== undefined);
+    return match[1]
       .replace(/<!--[\s\S]*?-->/gu, '')
       .replace(/<[^>]*>/gu, '')
-      .trim(),
-  );
+      .trim();
+  });
 
+/** @type {Awaited<ReturnType<typeof verifyNodePublication>> | undefined} */
 let previousPublication;
+/** @param {DevelopmentURLs} urls @param {{version?:string,previous?:string|null,key?:RefreshKey|"freshSSR"|"recoveredSsr",requireRevisionChange?:boolean,shape?:string|null|undefined}} [options] */
 async function verifyFreshRemoteSSR(
   { remoteUrl, hostUrl },
   {
@@ -368,7 +404,9 @@ async function verifyFreshRemoteSSR(
       remoteVersions(markup).includes(version) &&
       (shape === null
         ? !markup.includes('data-refresh-shape=')
-        : !shape || markup.includes(`data-refresh-shape="${shape}"`))
+        : shape === undefined ||
+          shape === '' ||
+          markup.includes(`data-refresh-shape="${shape}"`))
     );
   }, 'the completed remote server compilation');
   const publication = await verifyNodePublication(results.nodePublication.url);
@@ -387,9 +425,10 @@ async function verifyFreshRemoteSSR(
       segment.completed &&
       segment.markup.includes('data-testid="remote-widget"'),
   );
-  const effectiveMarkup = completedRemoteSegments.length
-    ? completedRemoteSegments.map(segment => segment.markup).join('\n')
-    : markup;
+  const effectiveMarkup =
+    completedRemoteSegments.length > 0
+      ? completedRemoteSegments.map(segment => segment.markup).join('\n')
+      : markup;
   const observation = {
     status: response.status,
     rawFallbackCount: [...markup.matchAll(/data-testid="remote-fallback"/gu)]
@@ -421,7 +460,7 @@ async function verifyFreshRemoteSSR(
       remoteMarkup: markup.includes('data-testid="remote-widget"'),
     })),
   };
-  results[key] = observation;
+  Object.assign(results, { [key]: observation });
   assert.equal(response.status, 200, 'fresh dev SSR still answers a document');
   assert.equal(
     observation.remoteMarkup,
@@ -451,18 +490,23 @@ async function verifyFreshRemoteSSR(
   return observation;
 }
 
+/** @template {readonly Promise<unknown>[]} T @param {readonly [...T]} waiters @param {string} label */
 async function settleUpdate(waiters, label) {
   const settled = await Promise.allSettled(waiters);
-  const errors = settled
-    .filter(result => result.status === 'rejected')
-    .map(result => result.reason);
-  if (errors.length) throw new AggregateError(errors, label);
-  return settled.map(result => result.value);
+  /** @type {unknown[]} */
+  const errors = [];
+  for (const result of settled)
+    if (result.status === 'rejected') errors.push(result.reason);
+  if (errors.length > 0) throw new AggregateError(errors, label);
+  // The original promises are now fulfilled; preserve their tuple order and types.
+  return Promise.all(waiters);
 }
 
 // Sample completed client/server graphs beyond the fixture's actual Rspack
 // aggregation interval. Recheck the final browser and SSR observations afterwards.
+/** @param {string} remoteUrl */
 async function waitForStableCompilation(remoteUrl) {
+  /** @type {string | undefined} */
   let last;
   let stableSince = 0;
   let samples = 0;
@@ -478,9 +522,11 @@ async function waitForStableCompilation(remoteUrl) {
     assert.equal(assets.status, 200);
     assert.equal(entry.status, 200);
     assert.equal(nativeManifestResponse.status, 200);
-    const nativeManifest = await nativeManifestResponse.json();
-    assert.equal(nativeManifest.renderer, 'octane');
-    const clientCompilationHash = nativeManifest.nativeHydrationBuildId;
+    const nativeManifest = record(await nativeManifestResponse.json());
+    assert.equal(nativeManifest['renderer'], 'octane');
+    const clientCompilationHash = stringValue(
+      nativeManifest['nativeHydrationBuildId'],
+    );
     assert.match(clientCompilationHash ?? '', /^[a-f0-9]{8,}$/u);
     const clientAssetsSha256 = createHash('sha256')
       .update(await assets.text())
@@ -512,7 +558,9 @@ async function waitForStableCompilation(remoteUrl) {
 // can be observed. Redirects preserve their native module URLs and HMR runtime.
 // This measures exact node reuse after completion; native stream probes cover
 // bootstrap overlap with segments that are still arriving.
+/** @param {string} target @param {number} port @param {string[]} allowedEntrySources */
 async function markingProxy(target, port, allowedEntrySources) {
+  /** @type {Set<net.Socket>} */
   const sockets = new Set();
   const server = createSSRMarkerProxy({
     target,
@@ -520,6 +568,7 @@ async function markingProxy(target, port, allowedEntrySources) {
     absoluteEntries: 'redirect',
     allowedEntrySources,
   });
+  /** @param {net.Socket} socket */
   const track = socket => {
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
@@ -531,9 +580,9 @@ async function markingProxy(target, port, allowedEntrySources) {
     const upstream = track(net.connect(Number(url.port), url.hostname));
     upstream.once('connect', () => {
       upstream.write(
-        `${incoming.method} ${incoming.url} HTTP/${incoming.httpVersion}\r\n${incoming.rawHeaders.reduce((text, value, index) => text + (index % 2 ? `${value}\r\n` : `${value}: `), '')}\r\n`,
+        `${incoming.method} ${incoming.url} HTTP/${incoming.httpVersion}\r\n${incoming.rawHeaders.reduce((text, value, index) => text + (index % 2 !== 0 ? `${value}\r\n` : `${value}: `), '')}\r\n`,
       );
-      if (head.length) upstream.write(head);
+      if (head.length > 0) upstream.write(head);
       upstream.pipe(socket);
       socket.pipe(upstream);
     });
@@ -543,7 +592,7 @@ async function markingProxy(target, port, allowedEntrySources) {
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, '127.0.0.1', resolve);
+    server.listen(port, '127.0.0.1', () => resolve(undefined));
   });
   const close = async () => {
     for (const socket of sockets) socket.destroy();
@@ -553,7 +602,9 @@ async function markingProxy(target, port, allowedEntrySources) {
   return close;
 }
 
+/** @param {string[]} args */
 async function browser(...args) {
+  assert.ok(browserInvocation);
   if (args[0] === 'open') browserOpened = true;
   const { stdout } = await execute(
     'agent-browser',
@@ -567,18 +618,115 @@ async function browser(...args) {
   );
   return stdout.trim();
 }
+/** @param {unknown} value @returns {value is Record<string,unknown>} */
+function isRecord(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value */
+function record(value) {
+  assert.ok(isRecord(value));
+  return value;
+}
+
+/** @param {unknown} value @returns {readonly unknown[]} */
+function list(value) {
+  assert.ok(Array.isArray(value));
+  return value;
+}
+
+/** @param {unknown} value */
+function stringValue(value) {
+  assert.ok(typeof value === 'string');
+  return value;
+}
+
+/** @param {unknown} value @returns {value is import('./lifecycle.mjs').Lifecycle} */
+function isLifecycle(value) {
+  return (
+    isRecord(value) &&
+    typeof value['owners'] === 'number' &&
+    typeof value['activations'] === 'number' &&
+    typeof value['cleanups'] === 'number' &&
+    (value['currentOwner'] === null ||
+      typeof value['currentOwner'] === 'number') &&
+    Array.isArray(value['effects']) &&
+    value['effects'].every(
+      effect =>
+        isRecord(effect) &&
+        typeof effect['id'] === 'number' &&
+        typeof effect['ownerId'] === 'number' &&
+        typeof effect['cleanups'] === 'number',
+    )
+  );
+}
+
+/** @param {unknown} value */
+function lifecycleState(value) {
+  assert.ok(isLifecycle(value));
+  return value;
+}
+
+/** @param {unknown} value @returns {value is {historyLength:number, timeOrigin:number, location:string, sentinel:string, routerPath?:unknown, routerKey?:unknown}} */
+function isNavigationState(value) {
+  return (
+    isRecord(value) &&
+    typeof value['historyLength'] === 'number' &&
+    typeof value['timeOrigin'] === 'number' &&
+    typeof value['location'] === 'string' &&
+    typeof value['sentinel'] === 'string'
+  );
+}
+
+/** @param {unknown} value */
+function navigationState(value) {
+  assert.ok(isNavigationState(value));
+  return value;
+}
+
+/** @param {unknown} value @returns {value is {version?:string|null, remoteCount?:string|null, hostCount?:string|null, label?:string|null, owner?:string|null, refreshShape?:string|null, remoteRoots:number, remoteFallbacks:number, fallbackEverSeen?:boolean, lifecycle:import('./lifecycle.mjs').Lifecycle}} */
+function isObservation(value) {
+  return (
+    isRecord(value) &&
+    [
+      'version',
+      'remoteCount',
+      'hostCount',
+      'label',
+      'owner',
+      'refreshShape',
+    ].every(key => value[key] == null || typeof value[key] === 'string') &&
+    typeof value['remoteRoots'] === 'number' &&
+    typeof value['remoteFallbacks'] === 'number' &&
+    (value['fallbackEverSeen'] === undefined ||
+      typeof value['fallbackEverSeen'] === 'boolean') &&
+    isLifecycle(value['lifecycle'])
+  );
+}
+
+/** @param {unknown} value */
+function readObservation(value) {
+  assert.ok(isObservation(value));
+  return value;
+}
+
+/** @param {string} source @returns {Promise<unknown>} */
 const evaluate = async source =>
-  JSON.parse(JSON.parse(await browser('eval', `JSON.stringify(${source})`)));
+  JSON.parse(
+    stringValue(JSON.parse(await browser('eval', `JSON.stringify(${source})`))),
+  );
+/** @param {string} testId */
 const text = testId => browser('get', 'text', `[data-testid="${testId}"]`);
+/** @param {string} testId */
 const click = testId => browser('click', `[data-testid="${testId}"]`);
 const documentState = () =>
   evaluate(
     `({ sentinel: globalThis.__octaneMFDocumentSentinel, timeOrigin: performance.timeOrigin, location: location.href, historyLength: history.length, navigationCount: performance.getEntriesByType('navigation').length, routerPath: document.querySelector('[data-testid="remote-widget"]')?.getAttribute('data-path'), routerKey: document.querySelector('[data-testid="remote-widget"]')?.getAttribute('data-router-key') })`,
-  );
+  ).then(navigationState);
 const browserObservation = () =>
   evaluate(
     `({ version: document.querySelector('[data-testid="remote-version"]')?.textContent, remoteCount: document.querySelector('[data-testid="remote-increment"]')?.textContent, hostCount: document.querySelector('[data-testid="host-increment"]')?.textContent, label: document.querySelector('[data-testid="remote-label"]')?.textContent, owner: document.querySelector('[data-testid="remote-widget"]')?.getAttribute('data-owner'), refreshShape: document.querySelector('[data-testid="remote-widget"]')?.getAttribute('data-refresh-shape'), remoteRoots: document.querySelectorAll('[data-testid="remote-widget"]').length, remoteFallbacks: document.querySelectorAll('[data-testid="remote-fallback"]').length, fallbackEverSeen: window.__remoteFallbackSeen, lifecycle: globalThis.__octaneMFRemoteLifecycle })`,
-  );
+  ).then(readObservation);
 
 /** @type {{ reason: unknown } | undefined} */
 let failure;
@@ -591,11 +739,11 @@ try {
     executable:
       sourceContext?.browserExecutable ??
       packed?.context.browserExecutable ??
-      process.env.AGENT_BROWSER_EXECUTABLE_PATH,
+      process.env['AGENT_BROWSER_EXECUTABLE_PATH'],
     session: browserSession,
   });
   await fs.writeFile(browserConfig, '{}\n', { flag: 'wx' });
-  if (sourceContext) {
+  if (sourceContext !== undefined && sourceHelpers !== undefined) {
     results.mode = 'source-installed';
     results.installedConsumers = sourceContext.installations;
   }
@@ -606,9 +754,16 @@ try {
   portClaim = await claimPorts(3);
   const [remotePort, hostPort, proxyPort] = portClaim.ports;
   const [remoteClaim, hostClaim, proxyClaim] = portClaim.claims;
+  assert.ok(remoteClaim && hostClaim && proxyClaim);
+  assert.ok(
+    remotePort !== undefined &&
+      hostPort !== undefined &&
+      proxyPort !== undefined,
+  );
   const remoteUrl = `http://127.0.0.1:${remotePort}`;
   const hostUrl = `http://127.0.0.1:${hostPort}`;
-  developmentURLs = { remoteUrl, hostUrl };
+  const urls = { remoteUrl, hostUrl };
+  developmentURLs = urls;
   const fixtures = createOctaneFederationFixtures({
     remoteUrl,
     failures: false,
@@ -632,40 +787,46 @@ try {
       '<section>',
       '<section><Link to="/away" data-testid="host-away">Away</Link>',
     );
-  fixtures.host['src/routes/away/page.tsx'] =
+  /** @type {Record<string,string>} */
+  const hostFiles = fixtures.host;
+  hostFiles['src/routes/away/page.tsx'] =
     `import { Link, useRouter } from '@modern-js/renderer-octane/router';
 export default function Away() { const router = useRouter(); return <section data-testid="away-route" data-path={router.state.location.pathname} data-router-key={router.state.location.state.__TSR_key}><Link to="/" data-testid="host-back">Back</Link></section>; }
 `;
-  const remoteDirectory = path.join(temporary, 'remote');
   const hostDirectory = path.join(temporary, 'host');
   await writeApp(remoteDirectory, fixtures.remote);
-  await writeApp(hostDirectory, fixtures.host);
-  remoteWidgetFile = path.join(remoteDirectory, 'src/components/Widget.tsx');
+  await writeApp(hostDirectory, hostFiles);
   await remoteClaim.release();
   const initialRemoteProcess = await startDev(remoteDirectory, remotePort);
   const manifest = await waitFor(
     async () => {
       const response = await request(`${remoteUrl}/mf-manifest.json`);
-      return response.ok && response.json();
+      if (!response.ok) return false;
+      /** @type {unknown} */
+      const value = await response.json();
+      return Boolean(value) && record(value);
     },
     'the remote dev manifest',
     120_000,
   );
-  assert.equal(
-    manifest.metaData.ultramodernRenderer.profile.renderer,
-    'octane',
-  );
+  const metadata = record(manifest['metaData']);
+  const renderer = record(record(metadata['ultramodernRenderer'])['profile'])[
+    'renderer'
+  ];
+  assert.equal(renderer, 'octane');
+  const publicPath = stringValue(metadata['publicPath']);
+  const ssrRemoteEntry = record(metadata['ssrRemoteEntry']);
   results.remoteManifest = {
-    renderer: manifest.metaData.ultramodernRenderer.profile.renderer,
-    remoteEntry: manifest.metaData.remoteEntry,
-    ssrRemoteEntry: manifest.metaData.ssrRemoteEntry,
-    publicPath: manifest.metaData.publicPath,
-    ssrPublicPath: manifest.metaData.ssrPublicPath,
+    renderer,
+    remoteEntry: metadata['remoteEntry'],
+    ssrRemoteEntry,
+    publicPath,
+    ssrPublicPath: metadata['ssrPublicPath'],
   };
-  assert.equal(manifest.metaData.ssrRemoteEntry?.type, 'commonjs-module');
+  assert.equal(ssrRemoteEntry['type'], 'commonjs-module');
   const nodeEntry = new URL(
-    `${manifest.metaData.ssrRemoteEntry.path}${manifest.metaData.ssrRemoteEntry.name}`,
-    manifest.metaData.ssrPublicPath,
+    `${stringValue(ssrRemoteEntry['path'])}${stringValue(ssrRemoteEntry['name'])}`,
+    stringValue(metadata['ssrPublicPath']),
   );
   assert.equal(nodeEntry.port, String(remotePort));
   assert.ok(['localhost', '127.0.0.1'].includes(nodeEntry.hostname));
@@ -681,23 +842,27 @@ export default function Away() { const router = useRouter(); return <section dat
       // document observable instead of aborting HTTP before that deadline.
       const response = await request(hostUrl, 10_000);
       const html = await response.text();
-      if (response.status >= 500 && !results.firstSSRFailure)
-        results.firstSSRFailure = {
-          status: response.status,
-          contentType: response.headers.get('content-type'),
-          sample: html.slice(0, 4096),
-        };
+      if (response.status >= 500 && !('firstSSRFailure' in results))
+        Object.assign(results, {
+          firstSSRFailure: {
+            status: response.status,
+            contentType: response.headers.get('content-type'),
+            sample: html.slice(0, 4096),
+          },
+        });
       const decoded = decodeOctaneSSRDocument(html);
-      results.lastSSRResponse = {
-        status: response.status,
-        remoteMarkup: decoded.markup.includes('data-testid="remote-widget"'),
-        segments: decoded.segments.map(({ id, markup, completed }) => ({
-          id,
-          completed,
-          remoteMarkup: markup.includes('data-testid="remote-widget"'),
-        })),
-        sample: html.slice(0, 2000),
-      };
+      Object.assign(results, {
+        lastSSRResponse: {
+          status: response.status,
+          remoteMarkup: decoded.markup.includes('data-testid="remote-widget"'),
+          segments: decoded.segments.map(({ id, markup, completed }) => ({
+            id,
+            completed,
+            remoteMarkup: markup.includes('data-testid="remote-widget"'),
+          })),
+          sample: html.slice(0, 2000),
+        },
+      });
       return (
         response.ok &&
         decoded.markup.includes('data-testid="remote-widget"') &&
@@ -711,12 +876,14 @@ export default function Away() { const router = useRouter(); return <section dat
   assert.match(document.markup, /data-owner="host-owned"/u);
   const remoteStylesheets = [
     ...new Set(
-      (manifest.exposes ?? []).flatMap(expose => [
-        ...(expose.assets?.css?.sync ?? []),
-        ...(expose.assets?.css?.async ?? []),
-      ]),
+      list(manifest['exposes'] ?? []).flatMap(expose => {
+        const css = record(record(record(expose)['assets'] ?? {})['css'] ?? {});
+        return [...list(css['sync'] ?? []), ...list(css['async'] ?? [])].map(
+          stringValue,
+        );
+      }),
     ),
-  ].map(name => new URL(name, manifest.metaData.publicPath).href);
+  ].map(name => new URL(name, publicPath).href);
   assert.ok(remoteStylesheets.length > 0, 'the native remote publishes CSS');
   for (const href of remoteStylesheets)
     assert.ok(
@@ -741,21 +908,25 @@ export default function Away() { const router = useRouter(); return <section dat
     `${nativeHostOrigin}/renderer-assets.json`,
   );
   assert.equal(assetsResponse.status, 200);
-  const assets = await assetsResponse.json();
-  assert.equal(assets.schema, 'ultramodern-renderer-assets');
-  assert.equal(assets.version, 1);
-  assert.equal(assets.renderer, 'octane');
-  const hostAssets = assets.entries.index;
-  assert.equal(hostAssets.rendererIdentity.appId, 'octane-mf-proof-host');
-  const allowedEntrySources = hostAssets.assets
-    .filter(asset => asset.kind === 'script')
+  const assets = record(await assetsResponse.json());
+  assert.equal(assets['schema'], 'ultramodern-renderer-assets');
+  assert.equal(assets['version'], 1);
+  assert.equal(assets['renderer'], 'octane');
+  const hostAssets = record(record(assets['entries'])['index']);
+  assert.equal(
+    record(hostAssets['rendererIdentity'])['appId'],
+    'octane-mf-proof-host',
+  );
+  const allowedEntrySources = list(hostAssets['assets'])
+    .map(record)
+    .filter(asset => asset['kind'] === 'script')
     .map(asset => {
       assert.equal(
-        asset.scriptType,
+        asset['scriptType'],
         'module',
         'the native host entries use modules',
       );
-      const url = new URL(asset.href, nativeHostOrigin);
+      const url = new URL(stringValue(asset['href']), nativeHostOrigin);
       assert.equal(
         url.origin,
         nativeHostOrigin,
@@ -844,15 +1015,17 @@ export default function Away() { const router = useRouter(); return <section dat
   const sentinel = await evaluate(`(() => {
     globalThis.__octaneMFDocumentSentinel = crypto.randomUUID();
     return { sentinel: globalThis.__octaneMFDocumentSentinel, timeOrigin: performance.timeOrigin, location: location.href, navigationCount: performance.getEntriesByType('navigation').length, historyLength: history.length, routerPath: document.querySelector('[data-testid="remote-widget"]')?.getAttribute('data-path'), routerKey: document.querySelector('[data-testid="remote-widget"]')?.getAttribute('data-router-key') };
-  })()`);
+  })()`).then(navigationState);
   const beforeBrowser = await browserObservation();
   results.initialBrowser = beforeBrowser;
-  assert.equal(typeof sentinel.routerKey, 'string');
+  assert.ok(typeof sentinel.routerKey === 'string');
   assert.ok(
     sentinel.routerKey.length > 0,
     'native router publishes its history key',
   );
-  const before = await evaluate('globalThis.__octaneMFRemoteLifecycle');
+  const before = await evaluate('globalThis.__octaneMFRemoteLifecycle').then(
+    lifecycleState,
+  );
   assertLifecycle(before);
   process.stdout.write(
     `${JSON.stringify({ stage: 'hydrated-before-edit', retainedServerNode: true, owner: 'host-owned', hostCount: 2, remoteCount: 2, label: 'relabelled' })}\n`,
@@ -885,7 +1058,7 @@ export default function Away() { const router = useRouter(); return <section dat
   const updateErrors = updates
     .filter(update => update.status === 'rejected')
     .map(update => update.reason);
-  if (updateErrors.length)
+  if (updateErrors.length > 0)
     throw new AggregateError(
       updateErrors,
       'Native remote edit acceptance failed',
@@ -932,7 +1105,9 @@ export default function Away() { const router = useRouter(); return <section dat
     await browser('get', 'count', '[data-testid="remote-widget"]'),
     '1',
   );
-  const edited = await evaluate('globalThis.__octaneMFRemoteLifecycle');
+  const edited = await evaluate('globalThis.__octaneMFRemoteLifecycle').then(
+    lifecycleState,
+  );
   assertLifecycle(edited, {
     previous: before,
     transition: 'compatible',
@@ -947,7 +1122,10 @@ export default function Away() { const router = useRouter(); return <section dat
     documentAfter: await documentState(),
   };
   let retained = await browserObservation();
-  results.refreshes = {};
+  /** @type {Partial<Record<RefreshKey, {before:typeof retained,after:typeof retained,document:Awaited<ReturnType<typeof documentState>>,waiters:{target:string,value:unknown}[]}>>} */
+  const refreshes = {};
+  results.refreshes = refreshes;
+  /** @param {string} version @param {string|null} previous @param {RefreshKey} key @param {{compatible?:boolean,shape?:string|null,requireRevisionChange?:boolean,waitForActivation?:boolean}} [options] */
   const assertRetainedUpdate = async (
     version,
     previous,
@@ -974,7 +1152,7 @@ export default function Away() { const router = useRouter(); return <section dat
             return false;
           return observation;
         }, `${key} browser update`),
-        verifyFreshRemoteSSR(developmentURLs, {
+        verifyFreshRemoteSSR(urls, {
           version,
           previous,
           key,
@@ -986,7 +1164,7 @@ export default function Away() { const router = useRouter(); return <section dat
     );
     const observation = await browserObservation();
     const document = await documentState();
-    results.refreshes[key] = {
+    refreshes[key] = {
       before: baseline,
       after: observation,
       document,
@@ -1007,6 +1185,7 @@ export default function Away() { const router = useRouter(); return <section dat
       `${key} preserves document/history/native router state`,
     );
     if (compatible) {
+      assert.ok(key !== 'incompatibleRefresh' && key !== 'incompatibleRemoval');
       assert.equal(
         observation.remoteCount,
         baseline.remoteCount,
@@ -1029,10 +1208,13 @@ export default function Away() { const router = useRouter(); return <section dat
     "export const remoteVersion = 'Remote native v3';\n",
   );
   const component = await fs.readFile(remoteWidgetFile, 'utf8');
-  assert.equal(component.split('Remote native v2').length, 2);
+  const withDependency = editWidget(component, [
+    'Remote native v2',
+    '{remoteVersion}',
+  ]);
   await fs.writeFile(
     remoteWidgetFile,
-    `import { remoteVersion } from './version';\n${component.replace('Remote native v2', '{remoteVersion}')}`,
+    `import { remoteVersion } from './version';\n${withDependency}`,
   );
   await assertRetainedUpdate(
     'Remote native v3',
@@ -1148,19 +1330,19 @@ export default function Away() { const router = useRouter(); return <section dat
   // update. Wait for the new rendered shape so one source edit means one remount.
   const shapeBefore = retained;
   const previousShape = await fs.readFile(remoteWidgetFile, 'utf8');
-  assert.equal(previousShape.split('const count$ = useSignal$(0);').length, 2);
-  assert.equal(previousShape.split('data-hydrated={hydrated}').length, 2);
   await fs.writeFile(
     remoteWidgetFile,
-    previousShape
-      .replace(
+    editWidget(
+      previousShape,
+      [
         'const count$ = useSignal$(0);',
         "const refreshShape$ = useSignal$('expanded');\n  const count$ = useSignal$(0);",
-      )
-      .replace(
+      ],
+      [
         'data-hydrated={hydrated}',
         'data-refresh-shape={refreshShape$.get()} data-hydrated={hydrated}',
-      ),
+      ],
+    ),
   );
   const shapeAfter = await assertRetainedUpdate(
     'Remote native v6',
@@ -1233,7 +1415,9 @@ export default function Away() { const router = useRouter(); return <section dat
   // Reconciler deletions remove DOM before the native post-paint useEffect
   // cleanup. Observe that passive phase without forcing a runtime flush.
   const removed = await waitFor(async () => {
-    const lifecycle = await evaluate('globalThis.__octaneMFRemoteLifecycle');
+    const lifecycle = await evaluate(
+      'globalThis.__octaneMFRemoteLifecycle',
+    ).then(lifecycleState);
     return lifecycle.currentOwner === null ? lifecycle : false;
   }, 'native passive cleanup after remote removal');
   assertLifecycle(removed, {
@@ -1251,7 +1435,7 @@ export default function Away() { const router = useRouter(); return <section dat
   );
   const navigationAway = await evaluate(
     `({ sentinel: globalThis.__octaneMFDocumentSentinel, timeOrigin: performance.timeOrigin, location: location.href, historyLength: history.length, routerPath: document.querySelector('[data-testid="away-route"]')?.getAttribute('data-path'), routerKey: document.querySelector('[data-testid="away-route"]')?.getAttribute('data-router-key') })`,
-  );
+  ).then(navigationState);
   assert.equal(new URL(navigationAway.location).pathname, '/away');
   assert.equal(navigationAway.routerPath, '/away');
   assert.equal(navigationAway.sentinel, sentinel.sentinel);
@@ -1296,7 +1480,9 @@ export default function Away() { const router = useRouter(); return <section dat
     'returned route remote removal',
   );
   const finalCleanup = await waitFor(async () => {
-    const lifecycle = await evaluate('globalThis.__octaneMFRemoteLifecycle');
+    const lifecycle = await evaluate(
+      'globalThis.__octaneMFRemoteLifecycle',
+    ).then(lifecycleState);
     return lifecycle.currentOwner === null ? lifecycle : false;
   }, 'native passive cleanup after returned route removal');
   assertLifecycle(finalCleanup, {
@@ -1355,13 +1541,15 @@ export default function Away() { const router = useRouter(); return <section dat
       resources: performance.getEntriesByType('resource').map(entry => ({ name: entry.name, initiator: entry.initiatorType, responseEnd: entry.responseEnd, transferSize: entry.transferSize }))
     })`).catch(String);
     results.pageErrors = await browser('errors').catch(String);
-    results.rawBrowserErrors = disposeBrowserDiagnostics
-      ? await disposeBrowserDiagnostics.snapshot().catch(String)
-      : 'Startup diagnostics were not installed.';
+    results.rawBrowserErrors =
+      disposeBrowserDiagnostics !== undefined
+        ? await disposeBrowserDiagnostics.snapshot().catch(String)
+        : 'Startup diagnostics were not installed.';
     results.console = await browser('console').catch(String);
     results.html = await browser('get', 'html', 'body').catch(String);
     if (
-      results.ssr?.remoteMarkup &&
+      results.ssr?.remoteMarkup === true &&
+      developmentURLs !== undefined &&
       !remoteEdited &&
       !cancellation.signal.aborted
     ) {
@@ -1406,9 +1594,10 @@ export default function Away() { const router = useRouter(); return <section dat
       } catch (error) {
         results.directHostControl = { hydrated: false, error: String(error) };
       }
-      results.directHostRawErrors = disposeBrowserDiagnostics
-        ? await disposeBrowserDiagnostics.snapshot().catch(String)
-        : 'Startup diagnostics were not installed.';
+      results.directHostRawErrors =
+        disposeBrowserDiagnostics !== undefined
+          ? await disposeBrowserDiagnostics.snapshot().catch(String)
+          : 'Startup diagnostics were not installed.';
       // Initial hydration failure must not hide same-process server freshness.
       // Keep the original failure verdict while measuring the real native edit.
       try {
@@ -1474,7 +1663,7 @@ export default function Away() { const router = useRouter(); return <section dat
   const cleanupErrors = [];
   await disposeBrowserDiagnostics?.().catch(error => cleanupErrors.push(error));
   let browserRetired = !browserOpened;
-  if (browserOpened)
+  if (browserOpened && browserInvocation !== undefined)
     await execute('agent-browser', [...browserInvocation.args, 'close'], {
       env: browserInvocation.env,
       timeout: 15_000,
@@ -1484,7 +1673,7 @@ export default function Away() { const router = useRouter(); return <section dat
       },
       error => cleanupErrors.push(error),
     );
-  if (browserTemporary && browserRetired)
+  if (browserTemporary !== undefined && browserRetired)
     try {
       browserTemporary.cleanup();
     } catch (error) {
@@ -1496,7 +1685,7 @@ export default function Away() { const router = useRouter(); return <section dat
       processesRetired = false;
       cleanupErrors.push(error);
     });
-  if (sourceContext)
+  if (sourceContext !== undefined && sourceHelpers !== undefined)
     await sourceHelpers
       .retireSourceDevInstallers(sourceContext)
       .catch(error => {
@@ -1536,14 +1725,19 @@ export default function Away() { const router = useRouter(); return <section dat
     artifacts: artifacts.snapshot(),
     errorCount: cleanupErrors.length,
   };
-  if (sourceContext && processesRetired && cleanupErrors.length === 0)
+  if (
+    sourceContext !== undefined &&
+    sourceHelpers !== undefined &&
+    processesRetired &&
+    cleanupErrors.length === 0
+  )
     try {
       sourceHelpers.cleanupSourceDevContext(sourceContext);
     } catch (error) {
       cleanupErrors.push(error);
       results.resourceCleanup.errorCount = cleanupErrors.length;
     }
-  if (cleanupErrors.length) {
+  if (cleanupErrors.length > 0) {
     results.verdict = 'FAIL';
     results.cleanupErrors = cleanupErrors.map(String);
     failure = {
@@ -1554,7 +1748,7 @@ export default function Away() { const router = useRouter(); return <section dat
     };
   }
   if (packed !== undefined && failure === undefined) {
-    const receipt = process.env.ULTRAMODERN_MF_DEV_OBSERVATIONS;
+    const receipt = process.env['ULTRAMODERN_MF_DEV_OBSERVATIONS'];
     assert.ok(
       receipt,
       'Packed dev refresh must persist its actual observations.',
