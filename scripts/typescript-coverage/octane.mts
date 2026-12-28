@@ -4,6 +4,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -75,7 +76,10 @@ export async function checkOctane(files: string[]) {
           plugins: base.compilerOptions.plugins,
         },
         files: [
-          resolve(renderer, 'node_modules/@types/node/index.d.ts'),
+          // Resolve the pnpm link so Node declarations find their own undici-types.
+          await realpath(
+            resolve(renderer, 'node_modules/@types/node/index.d.ts'),
+          ),
           ...files,
         ],
         include: [],

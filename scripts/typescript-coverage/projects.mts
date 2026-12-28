@@ -77,6 +77,7 @@ function expandedPlugins() {
     schema.definitions.effectLanguageServicePluginDiagnosticSeverityDefinition
       .properties;
   for (const [rule, severity] of Object.entries(rules)) {
+    if (rule === 'preferSchemaOverJson') continue; // replaced by globalJson and globalJsonInEffect
     // Also request diagnostics disabled by default, without replacing an
     // explicit project severity or making suggestions fail the compiler.
     diagnosticSeverity[rule] ??=
