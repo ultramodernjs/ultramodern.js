@@ -1,6 +1,7 @@
 {
   "extends": "@modern-js/tsconfig/base",
   "compilerOptions": {
+    "types": ["node"],
     "declaration": false,
     "jsx": "preserve",
     "paths": {}

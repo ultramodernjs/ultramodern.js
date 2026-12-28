@@ -167,7 +167,7 @@ export const renderMatchedRouteStages = (
           ...getLoadedStyleUrls(rendered.css),
         ]),
         appliedStyleUrls,
-        nonce: context.nonce,
+        ...(context.nonce === undefined ? {} : { nonce: context.nonce }),
         crossorigin: context.crossorigin,
       },
     ),

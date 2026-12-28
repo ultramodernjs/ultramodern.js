@@ -44,12 +44,12 @@ export const createMappedUrlStrategy = (
 export const resolveMappedUrlStrategy = (
   localeDetection: unknown,
 ): I18nUrlStrategy | undefined => {
-  if (!localeDetection || typeof localeDetection !== 'object') {
+  if (localeDetection === null || typeof localeDetection !== 'object') {
     return undefined;
   }
   const localisedUrls = Reflect.get(localeDetection, 'localisedUrls');
   if (
-    !localisedUrls ||
+    localisedUrls === null ||
     typeof localisedUrls !== 'object' ||
     Object.keys(localisedUrls).length === 0
   ) {

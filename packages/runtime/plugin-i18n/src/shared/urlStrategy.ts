@@ -21,7 +21,7 @@ export interface I18nUrlStrategy {
 export const asI18nUrlStrategy = (
   candidate: unknown,
 ): I18nUrlStrategy | undefined => {
-  if (!candidate || typeof candidate !== 'object') {
+  if (candidate === null || typeof candidate !== 'object') {
     return undefined;
   }
   const strategy = candidate as Partial<I18nUrlStrategy>;

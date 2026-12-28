@@ -52,7 +52,7 @@ const DEFAULT_ORDER: readonly RequestLanguageDetector[] = [
 ];
 
 const normaliseBasePath = (basePath: string | undefined): string => {
-  if (!basePath || basePath === '/') return '';
+  if (basePath === undefined || basePath === '' || basePath === '/') return '';
   return `/${basePath.split('/').filter(Boolean).join('/')}`;
 };
 
@@ -62,7 +62,7 @@ const entryPathname = (
   basePath: string | undefined,
 ): string | undefined => {
   const base = normaliseBasePath(basePath);
-  if (!base) return pathname || '/';
+  if (base === '') return pathname !== '' ? pathname : '/';
   if (pathname === base) return '/';
   return pathname.startsWith(`${base}/`)
     ? pathname.slice(base.length)
@@ -81,7 +81,7 @@ const compatibleLanguages = (
   languages: readonly string[],
 ): string[] => {
   const value = candidate?.trim().toLowerCase();
-  if (!value) return [];
+  if (value === undefined || value === '') return [];
   const base = baseLanguage(value);
   return [
     ...languages.filter(language => language.toLowerCase() === value),
@@ -106,14 +106,14 @@ export function languageFromPathname(
   const remaining = entryPathname(pathname, basePath);
   if (remaining === undefined) return undefined;
   const first = remaining.split('/').filter(Boolean)[0];
-  if (!first) return undefined;
+  if (first === undefined) return undefined;
   return languages.find(
     language => language.toLowerCase() === first.toLowerCase(),
   );
 }
 
 const readCookie = (header: string | null, name: string): string | null => {
-  if (!header) return null;
+  if (header === null || header === '') return null;
   for (const part of header.split(';')) {
     const separator = part.indexOf('=');
     if (separator < 0) continue;
@@ -160,7 +160,7 @@ const acceptedLanguages = (
   const items = (header ?? '')
     .split(',')
     .map((item, index) => {
-      const [tag, ...parameters] = item.trim().split(';');
+      const [tag = '', ...parameters] = item.trim().split(';');
       const quality = parameters
         .map(parameter => parameter.trim())
         .find(parameter => parameter.toLowerCase().startsWith('q='));
@@ -171,7 +171,7 @@ const acceptedLanguages = (
         value === undefined ? 1 : QVALUE.test(value) ? Number(value) : NaN;
       return { tag: tag.trim(), q, index };
     })
-    .filter(item => item.tag && !Number.isNaN(item.q));
+    .filter(item => item.tag !== '' && !Number.isNaN(item.q));
   // Each supported language takes the quality of its most specific range, so
   // `en;q=0, en-US` keeps en-US while excluding the other English locales.
   const ranked = languages.flatMap((language, position) => {
@@ -180,11 +180,13 @@ const acceptedLanguages = (
       const specificity = rangeSpecificity(item.tag, language);
       if (
         specificity !== undefined &&
-        (!best || specificity > best.specificity)
+        (best === undefined || specificity > best.specificity)
       )
         best = { q: item.q, index: item.index, specificity };
     }
-    return best && best.q > 0 ? [{ language, position, ...best }] : [];
+    return best !== undefined && best.q > 0
+      ? [{ language, position, ...best }]
+      : [];
   });
   return ranked
     .sort(
@@ -228,7 +230,7 @@ export function detectRequestLanguage(
         languages,
       ).find(Boolean);
     }
-    if (language) return language;
+    if (language !== undefined && language !== '') return language;
   }
   return undefined;
 }
@@ -250,7 +252,7 @@ export function resolveRequestLanguage(
     languages,
     options.basePath,
   );
-  if (fromPath) return { kind: 'language', language: fromPath };
+  if (fromPath !== undefined) return { kind: 'language', language: fromPath };
   const detected =
     (options.detect === false
       ? undefined
@@ -281,7 +283,7 @@ export function resolveRequestLanguage(
           ? ['Cookie']
           : [],
     );
-    return vary.length
+    return vary.length > 0
       ? { kind: 'language', language: detected, vary }
       : { kind: 'language', language: detected };
   }

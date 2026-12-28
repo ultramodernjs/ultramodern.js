@@ -47,7 +47,6 @@ const createIndexRoute = (
     {
       ...routeInfo,
       index: true,
-      children: undefined,
       routeType: 'page', // Index routes are always pages
     },
     rootDir,
@@ -73,7 +72,7 @@ const createRoute = (
     type: 'nested',
     routeType: hasChildren ? 'layout' : 'page',
     origin: 'file-system',
-    component: routeInfo._component ? filename : undefined,
+    ...(routeInfo._component && { component: filename }),
   };
 };
 
@@ -100,9 +99,10 @@ export const optimizeRoute = (
       const newRoute: NestedRouteForCli = {
         ...child,
         path: routePath.replace(/\/\//g, '/'),
-        component: child.component || undefined,
         origin: 'file-system',
       };
+
+      if (!newRoute.component) delete newRoute.component;
 
       // the index is removed when the route path exists
       if (routePath.length > 0) {
@@ -139,8 +139,7 @@ export const walk = async (options: {
   }
 
   const relativeDir = path.relative(rootDir, dirname);
-  const pathSegments = relativeDir.split(path.sep);
-  const lastSegment = pathSegments[pathSegments.length - 1];
+  const lastSegment = path.basename(relativeDir);
   const isRoot = lastSegment === '';
   const isPathlessLayout = lastSegment.startsWith('__');
   const isWithoutLayoutPath = lastSegment.includes('.');
@@ -178,11 +177,8 @@ export const walk = async (options: {
 
     if (isDirectory) {
       const childRoute = await walk({
+        ...options,
         dirname: itemPath,
-        rootDir,
-        alias,
-        entryName,
-        isMainEntry,
       });
       if (childRoute && !Array.isArray(childRoute)) {
         route.children?.push(childRoute);
@@ -254,7 +250,8 @@ export const walk = async (options: {
       const pageRoute = createIndexRoute(
         {
           _component: itemPathWithAlias,
-        } as NestedRouteForCli,
+          origin: 'file-system',
+        },
         rootDir,
         itemPath,
         entryName,
@@ -339,9 +336,7 @@ export const walk = async (options: {
     delete finalRoute.path;
   }
 
-  const childRoutes = (finalRoute.children = finalRoute.children?.filter(
-    childRoute => childRoute,
-  ));
+  const childRoutes = finalRoute.children;
 
   if (
     childRoutes &&
@@ -361,12 +356,11 @@ export const walk = async (options: {
    */
   if (childRoutes && childRoutes.length === 1 && !finalRoute._component) {
     const childRoute = childRoutes[0];
-    if (childRoute.path === '*') {
+    if (childRoute?.path === '*') {
       const path = `${finalRoute.path || ''}/${childRoute.path || ''}`;
       finalRoute = {
         ...childRoute,
         path,
-        component: childRoute.component || undefined,
       };
     }
   }

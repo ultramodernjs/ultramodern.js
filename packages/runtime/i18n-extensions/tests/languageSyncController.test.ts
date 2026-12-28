@@ -66,6 +66,26 @@ describe('latest language synchronization coordinator', () => {
     binding.deactivate();
   });
 
+  test('ignores blank requests and never commits a cleared in-flight change', () => {
+    const target = { language: 'en' };
+    const { changeLanguage, pending } = deferredChanger(target);
+    const commitLanguage = rstest.fn();
+    const binding = createLatestLanguageSyncBinding<Target>();
+    binding.updateCallbacks({ changeLanguage, commitLanguage });
+    binding.activate(target);
+    binding.request('  ');
+    expect(pending).toHaveLength(0);
+    binding.request('cs');
+    binding.clearRequest();
+    const [change] = pending;
+    if (change === undefined) throw new Error('Expected a pending change');
+    change.resolve();
+    return flush().then(() => {
+      expect(commitLanguage).not.toHaveBeenCalled();
+      binding.deactivate();
+    });
+  });
+
   test('starts newer work immediately and repairs a late stale mutation', async () => {
     const target = { language: 'en' };
     const { changeLanguage, pending } = deferredChanger(target);

@@ -1,6 +1,7 @@
 {
   "extends": "@modern-js/tsconfig/base",
   "compilerOptions": {
+    "rootDir": "..",
     "declaration": false,
     "jsx": "preserve",
     "isolatedModules": true,

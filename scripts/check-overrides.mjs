@@ -32,6 +32,17 @@ const repoRoot = path.resolve(
 // separator unless a space, `|` or `@` precedes it, as in a range.
 const PARENT_SEPARATOR = /[^ |@]>/;
 
+/**
+ * @typedef {{name: string, range: string | undefined}} Selector
+ * @typedef {Record<string, string>} Dependencies
+ * @typedef {{dependencies?: Dependencies, optionalDependencies?: Dependencies, peerDependencies?: Dependencies}} Manifest
+ * @typedef {{name: string, version: string | undefined, snapshot: Manifest, peers: Dependencies}} EdgeHolder
+ */
+
+/**
+ * @param {string} spec
+ * @returns {Selector}
+ */
 function parseSpec(spec) {
   const at = spec.indexOf('@', 1);
   return at === -1
@@ -39,6 +50,9 @@ function parseSpec(spec) {
     : { name: spec.slice(0, at), range: spec.slice(at + 1) };
 }
 
+/**
+ * @param {string} key
+ */
 function parseOverrideKey(key) {
   const peer = key.endsWith(':peer');
   if (peer) key = key.slice(0, -':peer'.length);
@@ -50,18 +64,30 @@ function parseOverrideKey(key) {
           parent: parseSpec(key.slice(0, at + 1)),
           target: parseSpec(key.slice(at + 2)),
         };
-  if (peer) parsed.target.peer = true;
-  return parsed;
+  return { parent: parsed.parent, target: { ...parsed.target, peer } };
+}
+
+/** @param {Selector} selector */
+function formatSelector({ name, range }) {
+  return range === undefined || range === '' ? name : `${name}@${range}`;
 }
 
 // `name@version(peer@x)` -> { name, version } without the peer suffix.
+/**
+ * @param {string} key
+ */
 function parsePackageKey(key) {
   const { name, range } = parseSpec(key.replace(/\(.*$/, ''));
+  if (range === undefined) throw new Error(`Missing package version: ${key}`);
   return { name, version: range };
 }
 
 // Selector match with pnpm's default semver semantics: a prerelease only
 // matches a range that names a prerelease of the same version.
+/**
+ * @param {string} version
+ * @param {string | undefined} range
+ */
 function inRange(version, range) {
   return range === undefined || semver.satisfies(version, range);
 }
@@ -69,6 +95,11 @@ function inRange(version, range) {
 // Whether `version` is what the override value asks for: the exact version,
 // or inside the value's range. An `npm:bar@x` value needs the edge version
 // `bar@<x>`. Other values (`$ref`, `link:`) pass.
+/**
+ * @param {string} version
+ * @param {string} value
+ * @returns {boolean}
+ */
 function honours(version, value) {
   if (value.startsWith('npm:')) {
     const wanted = parseSpec(value.slice(4));
@@ -79,13 +110,17 @@ function honours(version, value) {
       (wanted.range === undefined || honours(actual.range, wanted.range))
     );
   }
-  if (semver.valid(value)) return version === value;
-  if (semver.validRange(value)) {
+  if (semver.valid(value) !== null) return version === value;
+  if (semver.validRange(value) !== null) {
     return semver.satisfies(version, value);
   }
   return true;
 }
 
+/**
+ * @param {Manifest} snapshot
+ * @param {string} name
+ */
 function childEdge(snapshot, name) {
   return (
     (snapshot.dependencies ?? {})[name] ??
@@ -93,16 +128,24 @@ function childEdge(snapshot, name) {
   );
 }
 
+/**
+ * @param {string} key
+ * @param {Selector | undefined} parent
+ * @param {Selector} target
+ * @param {(EdgeHolder & {version: string})[]} snapshots
+ * @param {EdgeHolder[]} importers
+ */
 function findRemovalViolations(key, parent, target, snapshots, importers) {
-  const scope = parent
-    ? snapshots.filter(
-        entry =>
-          entry.name === parent.name && inRange(entry.version, parent.range),
-      )
-    : [...importers, ...snapshots];
-  if (parent && scope.length === 0) {
+  const scope =
+    parent !== undefined
+      ? snapshots.filter(
+          entry =>
+            entry.name === parent.name && inRange(entry.version, parent.range),
+        )
+      : [...importers, ...snapshots];
+  if (parent !== undefined && scope.length === 0) {
     return [
-      `'${key}': nothing in the lockfile resolves ${parent.name}${parent.range ? `@${parent.range}` : ''}. Delete the override.`,
+      `'${key}': nothing in the lockfile resolves ${formatSelector(parent)}. Delete the override.`,
     ];
   }
   const kept = scope.filter(entry => {
@@ -115,7 +158,7 @@ function findRemovalViolations(key, parent, target, snapshots, importers) {
   });
   return kept.map(
     entry =>
-      `'${key}': ${entry.version ? `${entry.name}@${entry.version}` : entry.name} still depends on ${target.name}, which this override removes. ` +
+      `'${key}': ${entry.version !== undefined && entry.version !== '' ? `${entry.name}@${entry.version}` : entry.name} still depends on ${target.name}, which this override removes. ` +
       'Run pnpm install so the lockfile picks up the override.',
   );
 }
@@ -148,8 +191,10 @@ export function findOverrideViolations(lockfileText, importerNames) {
 
   // Workspace projects as edge holders: `version` is undefined, `name` is the
   // importer path, and every dependency field counts as an edge.
+  /** @type {EdgeHolder[]} */
   const importers = Object.entries(lockfile.importers ?? {}).map(
     ([importer, manifest]) => {
+      /** @type {Dependencies} */
       const dependencies = {};
       for (const field of [
         'dependencies',
@@ -181,34 +226,35 @@ export function findOverrideViolations(lockfileText, importerNames) {
   // pnpm picks a matching parent override before a generic one, so a generic
   // override does not judge edges that a parent override for the same target
   // already owns.
-  const parentOverrides = Object.keys(lockfile.overrides ?? {})
-    .map(parseOverrideKey)
-    .filter(({ parent, target }) => parent && !target.peer);
+  const overrideEntries = Object.entries(lockfile.overrides ?? {}).map(
+    ([key, value]) => ({ key, value: String(value), ...parseOverrideKey(key) }),
+  );
+  /** @param {EdgeHolder} entry @param {string} targetName */
   const ownedByParentOverride = (entry, targetName) =>
-    parentOverrides.some(
+    overrideEntries.some(
       ({ parent, target }) =>
+        parent !== undefined &&
+        !target.peer &&
         target.name === targetName &&
         entry.name === parent.name &&
         entry.version !== undefined &&
         inRange(entry.version, parent.range),
     );
 
-  const overrideEntries = Object.entries(lockfile.overrides ?? {}).map(
-    ([key, value]) => ({ key, value: String(value), ...parseOverrideKey(key) }),
-  );
   const rangedAliases = overrideEntries.filter(
     ({ parent, target, value }) =>
-      !parent &&
+      parent === undefined &&
       !target.peer &&
-      target.range &&
-      semver.validRange(target.range) &&
+      target.range !== undefined &&
+      target.range !== '' &&
+      semver.validRange(target.range) !== null &&
       value.startsWith('npm:'),
   );
 
   const violations = [];
   for (const { key, value, parent, target } of overrideEntries) {
     const empty = [parent, target].find(spec => spec?.range === '');
-    if (empty) {
+    if (empty !== undefined) {
       violations.push(
         `'${key}': '${empty.name}@' has an empty version selector, so pnpm applies it to nothing. ` +
           `Write '${empty.name}@<range>' for the versions it must replace, or drop the '@'.`,
@@ -218,9 +264,11 @@ export function findOverrideViolations(lockfileText, importerNames) {
 
     // pnpm matches a parent by name and version, so a versioned selector
     // that excludes the workspace package only targets registry copies.
-    const workspaceParent = parent && importerNames.get(parent.name);
+    const workspaceParent =
+      parent === undefined ? undefined : importerNames.get(parent.name);
     if (
-      workspaceParent &&
+      parent !== undefined &&
+      workspaceParent !== undefined &&
       (parent.range === undefined ||
         (workspaceParent.version !== undefined &&
           inRange(workspaceParent.version, parent.range)))
@@ -235,13 +283,13 @@ export function findOverrideViolations(lockfileText, importerNames) {
     if (target.peer) {
       const scope = snapshots.filter(
         entry =>
-          !parent ||
+          parent === undefined ||
           (entry.name === parent.name && inRange(entry.version, parent.range)),
       );
       const peers = scope.filter(entry =>
         Object.hasOwn(entry.peers, target.name),
       );
-      if (!peers.length)
+      if (peers.length === 0)
         violations.push(
           `'${key}': no matching package declares the ${target.name} peer. Delete the override.`,
         );
@@ -268,14 +316,14 @@ export function findOverrideViolations(lockfileText, importerNames) {
       continue;
     }
 
-    if (parent) {
+    if (parent !== undefined) {
       const parents = snapshots.filter(
         entry =>
           entry.name === parent.name && inRange(entry.version, parent.range),
       );
       if (parents.length === 0) {
         violations.push(
-          `'${key}': nothing in the lockfile resolves ${parent.name}${parent.range ? `@${parent.range}` : ''}. Delete the override.`,
+          `'${key}': nothing in the lockfile resolves ${formatSelector(parent)}. Delete the override.`,
         );
         continue;
       }
@@ -301,7 +349,7 @@ export function findOverrideViolations(lockfileText, importerNames) {
       }
       if (edges === 0) {
         violations.push(
-          `'${key}': no ${parent.name}${parent.range ? `@${parent.range}` : ''} in the lockfile depends on ${target.name}. Delete the override.`,
+          `'${key}': no ${formatSelector(parent)} in the lockfile depends on ${target.name}. Delete the override.`,
         );
       }
       continue;
@@ -315,14 +363,17 @@ export function findOverrideViolations(lockfileText, importerNames) {
     }
     // An aliased edge no longer records its original version. An exact
     // resolution owned by a disjoint selector isn't evidence of a stale edge.
+    const { range } = target;
     const otherAliasLines =
-      target.range &&
-      semver.validRange(target.range) &&
+      range !== undefined &&
+      range !== '' &&
+      semver.validRange(range) !== null &&
       value.startsWith('npm:')
         ? rangedAliases.filter(
             other =>
               other.target.name === target.name &&
-              !semver.intersects(other.target.range, target.range),
+              other.target.range !== undefined &&
+              !semver.intersects(other.target.range, range),
           )
         : [];
     for (const version of judged) {
@@ -332,7 +383,7 @@ export function findOverrideViolations(lockfileText, importerNames) {
       // and alias edges.
       const matches =
         target.range === undefined ||
-        (semver.valid(version)
+        (semver.valid(version) !== null
           ? inRange(version, target.range)
           : value.startsWith('npm:'));
       if (matches && !honours(version, value)) {
@@ -347,9 +398,12 @@ export function findOverrideViolations(lockfileText, importerNames) {
 }
 
 // `^<floor>`: the versions semver-compatible with the lowest one in `range`.
+/**
+ * @param {string} range
+ */
 function majorOf(range) {
   const floor = semver.minVersion(range);
-  return floor ? `^${floor.version}` : undefined;
+  return floor !== null ? `^${floor.version}` : undefined;
 }
 
 /**
@@ -364,27 +418,32 @@ export function findUnscopedOverrides(overrides) {
   for (const [key, rawValue] of Object.entries(overrides ?? {})) {
     const value = String(rawValue);
     // Removals, aliases and references replace the package, not its version.
-    if (!semver.valid(value) && !semver.validRange(value)) continue;
+    if (semver.valid(value) === null && semver.validRange(value) === null)
+      continue;
     const { parent, target } = parseOverrideKey(key);
     if (target.peer) continue;
     if (target.range === undefined) {
-      if (parent?.range) continue;
+      if (parent?.range !== undefined && parent.range !== '') continue;
       violations.push(
         `'${key}': an unranged selector forces every ${target.name} to ${value}, across majors. ` +
           `Write one '${target.name}@>=<major>.0.0 <<fixed>>' key per affected major.`,
       );
       continue;
     }
-    const major = semver.validRange(target.range) && majorOf(target.range);
-    if (!major || !semver.subset(target.range, major)) {
+    const major =
+      semver.validRange(target.range) === null
+        ? undefined
+        : majorOf(target.range);
+    if (major === undefined || !semver.subset(target.range, major)) {
       violations.push(
         `'${key}': the selector spans more than one major. Write one key per affected major.`,
       );
       continue;
     }
-    const stays = semver.valid(value)
-      ? semver.satisfies(value, major)
-      : semver.subset(value, major);
+    const stays =
+      semver.valid(value) !== null
+        ? semver.satisfies(value, major)
+        : semver.subset(value, major);
     if (!stays) {
       violations.push(
         `'${key}': ${value} is outside ${major}, the major this selector replaces. ` +
@@ -401,7 +460,7 @@ export function findUnscopedOverrides(overrides) {
  * installed package.json.
  *
  * @param {string} lockfileText pnpm-lock.yaml contents
- * @param {(name: string, version: string) => object | undefined} readManifest
+ * @param {(name: string, version: string) => Manifest | undefined} readManifest
  *   installed package.json of a registry package
  * @returns {string[]} violations, one line each
  */
@@ -417,28 +476,37 @@ export function findForcedMajors(lockfileText, readManifest) {
   const rangedAliases = Map.groupBy(
     overrides.filter(
       ({ target, value }) =>
-        target.range &&
-        semver.validRange(target.range) &&
+        target.range !== undefined &&
+        target.range !== '' &&
+        semver.validRange(target.range) !== null &&
         value.startsWith('npm:'),
     ),
     ({ target }) => target.name,
   );
   const violations = [];
+  /**
+   * @param {string} dependent
+   * @param {string} name
+   * @param {string} declared
+   * @param {unknown} edge
+   */
   const judge = (dependent, name, declared, edge) => {
     const resolved = String(edge).replace(/\(.*$/, '');
     // A ranged npm alias is also expected to stay on the dependency's API line.
-    const alias = rangedAliases
-      .get(name)
-      ?.some(({ value }) => honours(resolved, value));
+    const alias =
+      rangedAliases.get(name)?.some(({ value }) => honours(resolved, value)) ===
+      true;
     const version = alias ? parseSpec(resolved).range : resolved;
     if (
-      !semver.valid(version) ||
-      !semver.validRange(declared) ||
-      semver.satisfies(version, declared) ||
-      semver.satisfies(version, majorOf(declared))
+      version === undefined ||
+      semver.valid(version) === null ||
+      semver.validRange(declared) === null ||
+      semver.satisfies(version, declared)
     ) {
       return;
     }
+    const major = majorOf(declared);
+    if (major !== undefined && semver.satisfies(version, major)) return;
     const identity = alias ? resolved : `${name}@${resolved}`;
     violations.push(
       `${dependent} declares ${name}@${declared} but resolves ${identity}, another major. ` +
@@ -470,9 +538,9 @@ export function findForcedMajors(lockfileText, readManifest) {
     if (overridden.length === 0) continue;
     const { name, version } = parsePackageKey(key);
     const manifest = readManifest(name, version);
-    if (!manifest) {
+    if (manifest === undefined) {
       // Optional snapshots for other platforms are not installed.
-      if (!snapshot.optional) {
+      if (snapshot.optional !== true) {
         violations.push(
           `${name}@${version} is not installed, so its declared ranges cannot be checked. Run pnpm install.`,
         );
@@ -501,12 +569,13 @@ export function findForcedMajors(lockfileText, readManifest) {
 export function readInstalledManifest(root = repoRoot) {
   const store = path.join(root, 'node_modules', '.pnpm');
   const entries = readdirSync(store);
+  /** @param {string} name @param {string} version */
   return (name, version) => {
     const prefix = `${name}@${version}`.replace(/[\\/:*?"<>|#]/gu, '+');
     let entry = entries.find(
       dir => dir === prefix || dir.startsWith(`${prefix}_`),
     );
-    if (!entry && version.includes('://')) {
+    if (entry === undefined && version.includes('://')) {
       const hash = createHash('sha256')
         .update(prefix)
         .digest('hex')
@@ -518,7 +587,7 @@ export function readInstalledManifest(root = repoRoot) {
         return head.length > name.length + 1 && prefix.startsWith(head);
       });
     }
-    if (!entry) return undefined;
+    if (entry === undefined) return undefined;
     try {
       return JSON.parse(
         readFileSync(
@@ -532,13 +601,17 @@ export function readInstalledManifest(root = repoRoot) {
   };
 }
 
+/**
+ * @param {string} lockfileText
+ */
 function readImporterNames(lockfileText) {
   const names = new Map();
   for (const importer of Object.keys(parse(lockfileText).importers ?? {})) {
     const { name, version } = JSON.parse(
       readFileSync(path.join(repoRoot, importer, 'package.json'), 'utf8'),
     );
-    if (name) names.set(name, { path: importer, version });
+    if (typeof name === 'string' && name !== '')
+      names.set(name, { path: importer, version });
   }
   return names;
 }

@@ -242,9 +242,3 @@ declare module '*.xml' {
   const src: string;
   export default src;
 }
-
-declare module 'http' {
-  interface ServerResponse {
-    locals: Record<string, any>;
-  }
-}

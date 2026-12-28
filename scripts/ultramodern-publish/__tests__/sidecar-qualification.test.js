@@ -7,16 +7,20 @@ const path = require('node:path');
 const test = require('node:test');
 const load = () => import('../qualify-sidecar-bundle.mjs');
 
+/**
+ * @typedef {{sdk?: boolean, redact?: boolean, aliasConsumer?: boolean}} FixtureOptions
+ * @typedef {Parameters<typeof import('../qualify-sidecar-bundle.mjs').startSidecarRegistry>[0][number] & {packageJson: {version: string}}} FixturePackage
+ * @param {import('node:test').TestContext} t
+ * @param {FixtureOptions} [options]
+ */
 async function fixture(
   t,
   { sdk = false, redact = false, aliasConsumer = false } = {},
 ) {
+  const { OWNED_TEMP_DIR } = process.env;
   const root = fs.realpathSync(
     fs.mkdtempSync(
-      path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
-        'sidecar-qualification-test-',
-      ),
+      path.join(OWNED_TEMP_DIR ?? os.tmpdir(), 'sidecar-qualification-test-'),
     ),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -44,6 +48,7 @@ async function fixture(
         ];
   const staged = definitions.map(definition => {
     const id = definition.name.split('/')[1];
+    assert.ok(id);
     const stagedDir = path.join(root, id);
     fs.mkdirSync(stagedDir);
     const packageJson = {
@@ -69,14 +74,25 @@ async function fixture(
   });
   const output = path.join(root, 'bundle');
   fs.mkdirSync(output);
-  const { descriptor } = writeSidecarStagingManifest(output, staged, {
+  const stagingOptions = {
+    command: execFileSync,
     publishBefore: '@bleedingdev/modern-js-utils',
-  });
+  };
+  const { descriptor } = writeSidecarStagingManifest(
+    output,
+    staged,
+    stagingOptions,
+  );
+  /** @type {{packages: FixturePackage[]} | null} */
   const sidecars = verifySidecarArtifacts(output, descriptor);
+  assert.ok(sidecars);
   const registryUrl = 'http://127.0.0.1:12345/';
   const served = new Set(sidecars.packages.map(item => item.name));
+  /** @param {string} workspace */
   const install = workspace => {
+    /** @type {{lockfileVersion:number, packages: Record<string,{version:string, integrity:string, resolved:string}>}} */
     const lock = { lockfileVersion: 3, packages: {} };
+    /** @param {FixturePackage} item @param {string} relative */
     const copyPackage = (item, relative) => {
       const destination = path.join(workspace, relative);
       for (const [file, bytes] of inspectNpmTarball(item.bytes).fileContents) {
@@ -93,8 +109,11 @@ async function fixture(
     };
     for (const item of sidecars.packages)
       copyPackage(item, `node_modules/${item.name}`);
-    if (!sdk && !redact)
-      copyPackage(sidecars.packages[0], 'node_modules/braces');
+    if (!sdk && !redact) {
+      const braces = sidecars.packages[0];
+      assert.ok(braces);
+      copyPackage(braces, 'node_modules/braces');
+    }
     fs.writeFileSync(
       path.join(workspace, 'package-lock.json'),
       JSON.stringify(lock),
@@ -104,6 +123,7 @@ async function fixture(
   return { root, sidecars, registryUrl, served, install };
 }
 
+/** @param {import('node:test').TestContext} t @param {FixtureOptions} [options] */
 async function installedFixture(t, options) {
   const f = await fixture(t, options);
   const workspace = path.join(f.root, 'consumer');
@@ -116,6 +136,7 @@ test('read-only loopback registry serves only accepted metadata and snapshotted 
   const f = await fixture(t);
   const { startSidecarRegistry } = await load();
   const item = f.sidecars.packages[0];
+  assert.ok(item);
   const original = Buffer.from(item.bytes);
   const beforeStart = Date.now();
   const registry = await startSidecarRegistry(f.sidecars.packages);
@@ -199,7 +220,9 @@ test('lockfile cannot substitute npm history, a different version, or an unserve
     { link: true },
   ]) {
     const lock = structuredClone(f.lock);
-    Object.assign(lock.packages[relative], replacement);
+    const entry = lock.packages[relative];
+    assert.ok(entry);
+    Object.assign(entry, replacement);
     fs.writeFileSync(
       path.join(f.workspace, 'package-lock.json'),
       JSON.stringify(lock),
@@ -273,7 +296,11 @@ test('external linked package trees cannot satisfy packed installation', async t
 test('qualification checks accepted Node, npm, and pnpm before allocating a consumer', async () => {
   const { assertQualificationToolchain } = await load();
   const tools = { node: process.version, npm: '11.19.1', pnpm: '12.11.2' };
-  const command = tool => Buffer.from(`${tools[tool]}\n`);
+  /** @param {string} tool */
+  const command = tool => {
+    assert.ok(tool === 'node' || tool === 'npm' || tool === 'pnpm');
+    return Buffer.from(`${tools[tool]}\n`);
+  };
   assert.doesNotThrow(() => assertQualificationToolchain(tools, command));
   assert.throws(
     () => assertQualificationToolchain({ ...tools, node: 'v22.0.0' }, command),
@@ -349,9 +376,10 @@ test('parser qualification installs protected Braces and cleans up after success
         assert.ok(args.includes('--strict-peer-deps'));
         assert.ok(args.includes('--ignore-scripts'));
         assert.ok(!args.includes('--legacy-peer-deps'));
-        assert.equal(env.NODE_PATH, undefined);
+        const { NODE_PATH } = env;
+        assert.equal(NODE_PATH, undefined);
         const manifest = JSON.parse(
-          fs.readFileSync(path.join(cwd, 'package.json')),
+          fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'),
         );
         assert.deepEqual(manifest.overrides, {
           'braces@>=3.0.0 <3.0.4': 'npm:@bleedingdev/braces@3.0.4',
@@ -386,7 +414,8 @@ test('parser qualification installs protected Braces and cleans up after success
   assert.equal(fs.existsSync(path.join(f.root, 'qualification.json')), false);
 });
 
-for (const [profile, options, dependencies, failure] of [
+/** @type {[string, FixtureOptions, Record<string,string>, RegExp][]} */
+const closedProfiles = [
   [
     'mf-sdk',
     { sdk: true },
@@ -399,7 +428,8 @@ for (const [profile, options, dependencies, failure] of [
     { '@bleedingdev/tanstack-redact': '0.3.5' },
     /dist[/\\]server[/\\]stream\.js/,
   ],
-]) {
+];
+for (const [profile, options, dependencies, failure] of closedProfiles) {
   test(`${profile} installs only its closed dependency and rejects a packed stub`, async t => {
     const f = await fixture(t, options);
     const { qualifyPackedSidecars } = await load();
@@ -421,7 +451,7 @@ for (const [profile, options, dependencies, failure] of [
             if (command === 'npm') {
               if (args[0] !== 'install') return;
               const manifest = JSON.parse(
-                fs.readFileSync(path.join(cwd, 'package.json')),
+                fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'),
               );
               assert.deepEqual(manifest.dependencies, dependencies);
               workspace = cwd;
@@ -447,25 +477,39 @@ for (const [profile, options, dependencies, failure] of [
   });
 }
 
-test('qualification rejects missing, unknown or mismatched profiles before installation', async () => {
+test('qualification rejects missing, unknown or mismatched profiles before installation', async t => {
   const { qualifyPackedSidecars } = await load();
-  const sidecars = {
-    packages: [{ name: '@bleedingdev/mf-sdk', version: '2.9.3' }],
-  };
-  for (const manifest of [undefined, { profile: 'unknown' }]) {
+  const { sidecars } = await fixture(t, { sdk: true });
+  for (const verified of [
+    { sidecars },
+    { manifest: { profile: 'unknown' }, sidecars },
+  ]) {
     await assert.rejects(
-      qualifyPackedSidecars({ manifest, sidecars }),
+      qualifyPackedSidecars(verified),
       /Unknown sidecar profile/,
     );
   }
-  for (const [profile, name, version] of [
+  for (const invalid of ['null', '{"packages":{}}', '{"packages":[]}']) {
+    await assert.rejects(
+      qualifyPackedSidecars({
+        manifest: { profile: 'parser' },
+        sidecars: JSON.parse(invalid),
+      }),
+      /Expected verified sidecar packages/,
+    );
+  }
+  /** @type {[string, string, string][]} */
+  const mismatches = [
     ['mf-sdk', '@bleedingdev/mf-sdk', '2.9.3'],
     ['tanstack-redact', '@tanstack/redact', '0.2.1'],
-  ]) {
+  ];
+  const item = sidecars.packages[0];
+  assert.ok(item);
+  for (const [profile, name, version] of mismatches) {
     await assert.rejects(
       qualifyPackedSidecars({
         manifest: { profile },
-        sidecars: { packages: [{ name, version }] },
+        sidecars: { packages: [{ ...item, name, version }] },
       }),
       /closed profile/,
     );
@@ -499,6 +543,7 @@ test('unknown qualification flags cannot select a different registry or installa
 test('workspace lease covers the dependency directory and releases after registry closure', async t => {
   const f = await fixture(t);
   const { qualifyPackedSidecars } = await load();
+  /** @type {string | undefined} */
   let leased;
   let closed = false;
   let released = false;
@@ -541,6 +586,7 @@ test('workspace lease covers the dependency directory and releases after registr
     /finite install failure/,
   );
   assert.equal(released, true);
+  assert.ok(leased);
   assert.equal(fs.existsSync(leased), false);
 });
 
@@ -567,7 +613,17 @@ test('an already cancelled qualification allocates no workspace', async t => {
 
 test('Darwin zombie-only EPERM requires a complete owned process-group snapshot', async () => {
   const { qualificationGroupHasLiveMembers } = await load();
+  assert.throws(
+    () =>
+      qualificationGroupHasLiveMembers(123, {
+        kill: () => {
+          throw null;
+        },
+      }),
+    error => error === null,
+  );
   const denied = Object.assign(new Error('not signalable'), { code: 'EPERM' });
+  /** @param {string} snapshot @returns {{platform: NodeJS.Platform, uid:number, kill:()=>never, readProcessTable:()=>string}} */
   const options = snapshot => ({
     platform: 'darwin',
     uid: 501,
@@ -635,6 +691,7 @@ child.once('message', () => fs.writeFileSync(process.argv[3], JSON.stringify({ c
 setInterval(() => {}, 1000);
 `,
     );
+    /** @param {number} pid */
     const alive = pid => {
       try {
         return !execFileSync('/bin/ps', ['-p', String(pid), '-o', 'stat='], {
@@ -644,10 +701,12 @@ setInterval(() => {}, 1000);
           .trim()
           .startsWith('Z');
       } catch (error) {
-        if (error.status === 1) return false;
+        if (error instanceof Error && 'status' in error && error.status === 1)
+          return false;
         throw error;
       }
     };
+    /** @param {()=>boolean} predicate */
     const waitFor = async predicate => {
       const deadline = Date.now() + 8_000;
       while (!predicate()) {
@@ -655,6 +714,7 @@ setInterval(() => {}, 1000);
         await new Promise(resolve => setTimeout(resolve, 25));
       }
     };
+    /** @type {{child:number, grandchild:number} | undefined} */
     let childPids;
     let allocated;
     let released = false;
@@ -700,6 +760,7 @@ setInterval(() => {}, 1000);
         !(error instanceof AggregateError),
         require('node:util').inspect(error, { depth: 8 }),
       );
+      assert.ok(error instanceof Error);
       if (failure === 'timeout') assert.match(error.message, /timeout/);
       else assert.equal(error.cause, controller.signal.reason);
       return true;
@@ -707,27 +768,31 @@ setInterval(() => {}, 1000);
     try {
       await waitFor(() => fs.existsSync(readyPath));
       childPids = JSON.parse(fs.readFileSync(readyPath, 'utf8'));
+      assert.ok(childPids);
       assert.equal(alive(childPids.grandchild), true);
       if (failure === 'cancellation')
         controller.abort(new Error('cancel the owned descendant proof'));
       await rejected;
       assert.equal(released, true);
+      assert.ok(allocated);
       assert.equal(fs.existsSync(allocated), false);
     } finally {
       controller.abort();
-      if (!childPids && fs.existsSync(readyPath))
+      if (childPids === undefined && fs.existsSync(readyPath))
         childPids = JSON.parse(fs.readFileSync(readyPath, 'utf8'));
-      if (childPids) {
+      if (childPids !== undefined) {
         try {
           if (alive(childPids.child) || alive(childPids.grandchild))
             process.kill(-childPids.child, 'SIGKILL');
         } catch (error) {
+          assert.ok(error instanceof Error && 'code' in error);
           if (process.platform === 'darwin' && error.code === 'EPERM') {
             assert.equal(alive(childPids.child), false);
             assert.equal(alive(childPids.grandchild), false);
           } else assert.equal(error.code, 'ESRCH');
         }
-        await waitFor(() => !alive(childPids.grandchild));
+        const { grandchild } = childPids;
+        await waitFor(() => !alive(grandchild));
       }
       await rejected;
     }
@@ -774,6 +839,7 @@ test('cleanup preserves the original error and removes scratch after confirmed c
 test('unconfirmed registry closure retains owned scratch and reports its exact path', async t => {
   const f = await fixture(t);
   const { qualifyPackedSidecars } = await load();
+  /** @type {string | undefined} */
   let allocated;
   let released = false;
   await assert.rejects(
@@ -804,10 +870,13 @@ test('unconfirmed registry closure retains owned scratch and reports its exact p
     error => {
       assert.ok(error instanceof AggregateError);
       assert.match(error.errors[0].message, /original install failure/);
-      assert.ok(error.errors.some(item => item.message.includes(allocated)));
+      const workspace = allocated;
+      assert.ok(workspace);
+      assert.ok(error.errors.some(item => item.message.includes(workspace)));
       return true;
     },
   );
+  assert.ok(allocated);
   assert.equal(fs.existsSync(allocated), true);
   assert.equal(released, false);
 });

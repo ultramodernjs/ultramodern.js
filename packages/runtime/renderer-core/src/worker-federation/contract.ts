@@ -65,7 +65,7 @@ export function workerFederationRecord(
   label: string,
 ): Record<string, unknown> {
   if (
-    !value ||
+    value === null ||
     typeof value !== 'object' ||
     ![Object.prototype, null].includes(Object.getPrototypeOf(value))
   )
@@ -116,18 +116,29 @@ export function readWorkerFederationPath(value: unknown): string {
   return path;
 }
 
+function isPublicationUrl(url: URL): boolean {
+  return (
+    ['http:', 'https:'].includes(url.protocol) &&
+    url.username === '' &&
+    url.password === '' &&
+    url.hash === ''
+  );
+}
+
 export function readWorkerFederationManifestUrl(value: string): URL {
   const url = new URL(value);
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.hash
-  )
+  if (!isPublicationUrl(url))
     throw new Error(
       'Worker federation manifest requires an HTTP(S) publication URL.',
     );
   return url;
+}
+
+function ownEntry<T>(
+  entries: Readonly<Record<string, T>>,
+  key: string,
+): T | undefined {
+  return Object.hasOwn(entries, key) ? entries[key] : undefined;
 }
 
 export function readWorkerFederationPublication(
@@ -141,12 +152,12 @@ export function readWorkerFederationPublication(
     'publication',
   );
   if (
-    record.schema !== WORKER_FEDERATION_SCHEMA ||
-    record.schemaVersion !== WORKER_FEDERATION_VERSION
+    record['schema'] !== WORKER_FEDERATION_SCHEMA ||
+    record['schemaVersion'] !== WORKER_FEDERATION_VERSION
   )
     throw new Error('Unsupported Worker federation publication protocol.');
-  const remote = requiredString(record.remote, 'a remote');
-  const entries = workerFederationRecord(record.exposes, 'exposes');
+  const remote = requiredString(record['remote'], 'a remote');
+  const entries = workerFederationRecord(record['exposes'], 'exposes');
   if (Object.keys(entries).length === 0)
     throw new Error('Worker federation publication has no exposes.');
   const paths = new Set<string>();
@@ -166,20 +177,26 @@ export function readWorkerFederationPublication(
         ['entryName', 'boundaryId', 'paths', 'native'],
         'expose coordinate',
       );
-      const entryName = requiredString(coordinate.entryName, 'an entry name');
-      if (!Object.hasOwn(identities, entryName))
+      const entryName = requiredString(
+        coordinate['entryName'],
+        'an entry name',
+      );
+      const identity = ownEntry(identities, entryName);
+      if (identity === undefined)
         throw new Error(
           `Worker federation expose ${expose} has no built entry.`,
         );
-      const identity = identities[entryName];
       identityCacheKey(identity);
       if (identity.entryName !== entryName)
         throw new Error(
           'Worker federation entry identity conflicts with its key.',
         );
-      const rawPaths = workerFederationRecord(coordinate.paths, 'locale paths');
+      const rawPaths = workerFederationRecord(
+        coordinate['paths'],
+        'locale paths',
+      );
       const native = workerFederationRecord(
-        coordinate.native,
+        coordinate['native'],
         'native authority',
       );
       exactFields(
@@ -187,7 +204,7 @@ export function readWorkerFederationPublication(
         ['publisherBuildId', 'runtimeABI'],
         'native authority',
       );
-      if (native.runtimeABI !== 1)
+      if (native['runtimeABI'] !== 1)
         throw new Error('Unsupported native Worker federation runtime ABI.');
       if (Object.keys(rawPaths).length === 0)
         throw new Error('Worker federation expose has no locale endpoints.');
@@ -219,11 +236,11 @@ export function readWorkerFederationPublication(
         expose,
         Object.freeze({
           entryName,
-          boundaryId: requiredString(coordinate.boundaryId, 'a boundary ID'),
+          boundaryId: requiredString(coordinate['boundaryId'], 'a boundary ID'),
           paths: Object.freeze(localePaths),
           native: Object.freeze({
             publisherBuildId: requiredString(
-              native.publisherBuildId,
+              native['publisherBuildId'],
               'a native publisher build ID',
             ),
             runtimeABI: 1 as const,
@@ -264,7 +281,7 @@ export function workerFederationWireJson(value: unknown): string {
 function freezeWireValue<T>(value: T): T {
   const copy = JSON.parse(workerFederationWireJson(value)) as T;
   const freeze = (input: unknown) => {
-    if (input && typeof input === 'object') {
+    if (input !== null && typeof input === 'object') {
       Object.values(input).forEach(freeze);
       Object.freeze(input);
     }
@@ -281,23 +298,24 @@ export function readWorkerFederationStyles(options: {
 }): readonly string[] {
   const manifest = workerFederationRecord(options.manifest, 'manifest');
   const metadata = workerFederationRecord(
-    manifest.metaData,
+    manifest['metaData'],
     'manifest metadata',
   );
   const manifestUrl = readWorkerFederationManifestUrl(options.manifestUrl);
-  if (!Array.isArray(manifest.exposes))
+  if (!Array.isArray(manifest['exposes']))
     throw new Error('Worker federation manifest exposes must be an array.');
-  const selected = manifest.exposes
+  const selected = manifest['exposes']
     .map(value => workerFederationRecord(value, 'manifest expose'))
-    .filter(value => value.path === options.expose);
-  if (selected.length !== 1)
+    .filter(value => value['path'] === options.expose);
+  const [match] = selected;
+  if (selected.length !== 1 || match === undefined)
     throw new Error(
       'Worker federation styles require one exact manifest expose.',
     );
-  if (selected[0].assets === undefined) return Object.freeze([]);
-  const assets = workerFederationRecord(selected[0].assets, 'expose assets');
-  if (assets.css === undefined) return Object.freeze([]);
-  const css = workerFederationRecord(assets.css, 'expose CSS assets');
+  if (match['assets'] === undefined) return Object.freeze([]);
+  const assets = workerFederationRecord(match['assets'], 'expose assets');
+  if (assets['css'] === undefined) return Object.freeze([]);
+  const css = workerFederationRecord(assets['css'], 'expose CSS assets');
   const files = ['sync', 'async'].flatMap(kind => {
     const values = css[kind];
     if (values === undefined) return [];
@@ -306,12 +324,12 @@ export function readWorkerFederationStyles(options: {
     return values.map(value => requiredString(value, 'a CSS asset URL'));
   });
   if (files.length === 0) return Object.freeze([]);
-  if (metadata.publicPath === undefined || metadata.publicPath === 'auto')
+  if (metadata['publicPath'] === undefined || metadata['publicPath'] === 'auto')
     throw new Error(
       'Worker federation CSS requires a completed static publicPath; auto and getPublicPath cannot resolve styles in a Worker.',
     );
   const publicPath = requiredString(
-    metadata.publicPath,
+    metadata['publicPath'],
     'a completed public path',
   );
   const explicitScheme = /^[a-z][a-z0-9+.-]*:/iu;
@@ -326,12 +344,7 @@ export function readWorkerFederationStyles(options: {
   };
   assertScheme(publicPath);
   const publicUrl = new URL(publicPath, manifestUrl);
-  if (
-    !['http:', 'https:'].includes(publicUrl.protocol) ||
-    publicUrl.username ||
-    publicUrl.password ||
-    publicUrl.hash
-  )
+  if (!isPublicationUrl(publicUrl))
     throw new Error(
       'Worker federation styles require an HTTP(S) publication URL.',
     );
@@ -343,12 +356,7 @@ export function readWorkerFederationStyles(options: {
       ? file
       : `${publicPath.replace(/\/$/u, '')}/${file.replace(/^\//u, '')}`;
     const url = new URL(resolved, manifestUrl);
-    if (
-      !['http:', 'https:'].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.hash
-    )
+    if (!isPublicationUrl(url))
       throw new Error(
         'Worker federation styles require an HTTP(S) publication URL.',
       );
@@ -370,11 +378,11 @@ export function admitWorkerFederationExpose(options: {
   const url = readWorkerFederationManifestUrl(options.manifestUrl);
   const manifest = workerFederationRecord(options.manifest, 'manifest');
   const metadata = workerFederationRecord(
-    manifest.metaData,
+    manifest['metaData'],
     'manifest metadata',
   );
   const renderer = freezeWireValue(
-    options.admitRendererContract(metadata.ultramodernRenderer),
+    options.admitRendererContract(metadata['ultramodernRenderer']),
   );
   const worker = readWorkerFederationPublication(
     metadata[WORKER_FEDERATION_METADATA_KEY],
@@ -382,18 +390,20 @@ export function admitWorkerFederationExpose(options: {
   );
   if (worker.remote !== options.remote)
     throw new Error('Worker federation publication names another remote.');
-  if (!Object.hasOwn(worker.exposes, options.expose))
+  const coordinate = ownEntry(worker.exposes, options.expose);
+  if (coordinate === undefined)
     throw new Error(
       `Worker federation expose ${options.expose} is not published.`,
     );
-  const coordinate = worker.exposes[options.expose];
-  if (!Object.hasOwn(coordinate.paths, options.locale))
+  const path = ownEntry(coordinate.paths, options.locale);
+  if (path === undefined)
     throw new Error('Worker federation locale has no published endpoint.');
-  const path = coordinate.paths[options.locale];
-  const identity = readRendererIdentity(
-    renderer.identities[coordinate.entryName],
-    renderer.identities[coordinate.entryName],
-  );
+  const built = ownEntry(renderer.identities, coordinate.entryName);
+  if (built === undefined)
+    throw new Error(
+      `Worker federation expose ${options.expose} has no built entry.`,
+    );
+  const identity = readRendererIdentity(built, built);
   return Object.freeze({
     authority: Object.freeze({ origin: url.origin, renderer, worker }),
     expose: options.expose,
@@ -435,15 +445,15 @@ export function readWorkerFederationEnvelope(
     `${kind} envelope`,
   );
   if (
-    record.schema !== `ultramodern.worker-federation-${kind}` ||
-    record.schemaVersion !== 1 ||
-    record.expose !== admitted.expose ||
-    record.locale !== admitted.locale ||
-    workerFederationWireJson(record.authority) !==
+    record['schema'] !== `ultramodern.worker-federation-${kind}` ||
+    record['schemaVersion'] !== 1 ||
+    record['expose'] !== admitted.expose ||
+    record['locale'] !== admitted.locale ||
+    workerFederationWireJson(record['authority']) !==
       workerFederationWireJson(admitted.authority)
   )
     throw new Error(
       `Worker federation ${kind} conflicts with the admitted publication.`,
     );
-  return record.payload;
+  return record['payload'];
 }

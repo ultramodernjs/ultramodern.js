@@ -60,29 +60,93 @@ const integrationJobPrefix = 'integration-';
 
 class Unproven extends Error {}
 
-const unproven = message => {
+/**
+ * @typedef {{
+ *   conclusion?: unknown,
+ *   event?: unknown,
+ *   full_name?: unknown,
+ *   head_branch?: unknown,
+ *   head_repository?: unknown,
+ *   id?: unknown,
+ *   jobs?: unknown,
+ *   name?: unknown,
+ *   parents?: unknown,
+ *   path?: unknown,
+ *   ref?: unknown,
+ *   referenced_workflows?: unknown,
+ *   repository?: unknown,
+ *   run_attempt?: unknown,
+ *   run_started_at?: unknown,
+ *   sha?: unknown,
+ *   status?: unknown,
+ *   total_count?: unknown,
+ *   tree?: unknown,
+ *   workflow_id?: unknown,
+ *   workflow_runs?: unknown,
+ * }} Fields
+ * @typedef {Fields & {id: number}} Run
+ * @typedef {(pathname: string) => Promise<unknown>} GithubApi
+ * @typedef {{repository: string | undefined, runAttempt: string | undefined, runId: string | undefined, sha: string | undefined, serverUrl: string}} PublishContext
+ * @typedef {{runId: string, runAttempt: '1', testedCommit: string, tree: string, url: string, lockfileSha256: string}} Evidence
+ * @typedef {{decision: 'reuse', reason: string, evidence: Evidence} | {decision: 'run', reason: string, evidence: null}} Selection
+ */
+
+/** @param {string} message @returns {never} */
+function unproven(message) {
   throw new Unproven(message);
-};
+}
+
+/** @param {unknown} value @returns {value is Fields} */
+function isObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value @returns {value is unknown[]} */
+function isList(value) {
+  return Array.isArray(value);
+}
+
+/** @param {unknown} value @returns {value is string} */
+function isSha(value) {
+  return typeof value === 'string' && shaPattern.test(value);
+}
+
+/** @param {unknown} value @returns {value is number} */
+function isId(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+/** @param {unknown} commit */
+function treeOf(commit) {
+  if (!isObject(commit) || !isObject(commit.tree) || !isSha(commit.tree.sha)) {
+    unproven('the commit tree is unknown');
+  }
+  return commit.tree.sha;
+}
 
 // The matrix entries of the checked-out integration-test.yml. The tree check
 // makes this file byte-identical to the one the reused run executed, and the
 // workflow validator pins every entry to one platform line.
+/** @param {string} workflowText */
 export function countIntegrationMatrixJobs(workflowText) {
   return [...workflowText.matchAll(/^\s+- platform: (?:Linux|Windows)\s*$/gmu)]
     .length;
 }
 
+/** @param {Run} run @param {string} repository */
 function testedCommitOf(run, repository) {
-  const references = Array.isArray(run.referenced_workflows)
+  const references = isList(run.referenced_workflows)
     ? run.referenced_workflows
     : [];
   if (references.length !== 1) return null;
   const [reference] = references;
   if (
-    !shaPattern.test(reference?.sha ?? '') ||
+    !isObject(reference) ||
+    !isSha(reference.sha) ||
     reference.path !==
       `${repository}/.github/workflows/${toolchainWorkflowFile}@${reference.sha}` ||
-    !pullMergeRefPattern.test(reference.ref ?? '')
+    typeof reference.ref !== 'string' ||
+    !pullMergeRefPattern.test(reference.ref)
   ) {
     return null;
   }
@@ -91,17 +155,40 @@ function testedCommitOf(run, repository) {
 
 // Every run a listing reports, across pages. A listing that changes while it
 // is read, or has more pages than are inspected, is unproven.
+/**
+ * @param {GithubApi} api
+ * @param {string} pathname
+ * @param {string} label
+ * @returns {Promise<Run[]>}
+ */
 async function listRuns(api, pathname, label) {
+  /** @type {Map<number, Run>} */
   const runs = new Map();
+  let total;
   for (let page = 1; page <= maxRunPages; page += 1) {
     const listing = await api(`${pathname}&per_page=100&page=${page}`);
-    const pageRuns = Array.isArray(listing?.workflow_runs)
-      ? listing.workflow_runs
-      : [];
-    if (!Number.isSafeInteger(listing?.total_count)) {
+    if (
+      !isObject(listing) ||
+      !isList(listing.workflow_runs) ||
+      typeof listing.total_count !== 'number' ||
+      !Number.isSafeInteger(listing.total_count) ||
+      listing.total_count < 0
+    ) {
       unproven(`the Integration Test runs of ${label} could not be listed`);
     }
-    for (const run of pageRuns) runs.set(run.id, run);
+    const pageRuns = listing.workflow_runs;
+    if (total !== undefined && total !== listing.total_count) {
+      unproven(
+        `the Integration Test runs of ${label} changed while they were listed`,
+      );
+    }
+    total = listing.total_count;
+    for (const run of pageRuns) {
+      if (!isObject(run) || !isId(run.id) || runs.has(run.id)) {
+        unproven(`invalid or duplicate Integration Test run of ${label}`);
+      }
+      runs.set(run.id, { ...run, id: run.id });
+    }
     if (pageRuns.length < 100 || runs.size >= listing.total_count) {
       if (runs.size !== listing.total_count) {
         unproven(
@@ -111,7 +198,7 @@ async function listRuns(api, pathname, label) {
       return [...runs.values()];
     }
   }
-  unproven(
+  return unproven(
     `${label} has more than ${maxRunPages * 100} Integration Test runs to inspect`,
   );
 }
@@ -119,6 +206,8 @@ async function listRuns(api, pathname, label) {
 /**
  * Decide whether this publish run may reuse a pull request's Integration Test
  * run. Never throws: any failure to prove reuse is a `run` decision.
+ * @param {{api: GithubApi, context: PublishContext, expectedIntegrationJobs: number, lockfileSha256: string, now?: number}} options
+ * @returns {Promise<Selection>}
  */
 export async function selectIntegrationEvidence({
   api,
@@ -130,11 +219,15 @@ export async function selectIntegrationEvidence({
   try {
     const { repository, runAttempt, runId, sha } = context;
     if (
-      !/^[0-9a-f]{64}$/u.test(lockfileSha256 ?? '') ||
-      !repositoryPattern.test(repository ?? '') ||
-      !shaPattern.test(sha ?? '') ||
-      !idPattern.test(runId ?? '') ||
-      !idPattern.test(runAttempt ?? '')
+      typeof lockfileSha256 !== 'string' ||
+      !/^[0-9a-f]{64}$/u.test(lockfileSha256) ||
+      typeof repository !== 'string' ||
+      !repositoryPattern.test(repository) ||
+      !isSha(sha) ||
+      typeof runId !== 'string' ||
+      !idPattern.test(runId) ||
+      typeof runAttempt !== 'string' ||
+      !idPattern.test(runAttempt)
     ) {
       unproven('the publish run context is incomplete');
     }
@@ -146,25 +239,32 @@ export async function selectIntegrationEvidence({
     }
 
     const publishCommit = await api(`/repos/${repository}/git/commits/${sha}`);
-    const tree = publishCommit?.tree?.sha;
-    const parents = (publishCommit?.parents ?? []).map(parent => parent.sha);
-    if (!shaPattern.test(tree ?? '')) unproven('the publish tree is unknown');
+    const tree = treeOf(publishCommit);
+    const parents =
+      isObject(publishCommit) && isList(publishCommit.parents)
+        ? publishCommit.parents
+        : [];
+    const [base, merged] = parents;
     if (
       parents.length !== 2 ||
-      !parents.every(parent => shaPattern.test(parent))
+      !isObject(base) ||
+      !isSha(base.sha) ||
+      !isObject(merged) ||
+      !isSha(merged.sha)
     ) {
       unproven(
         `publish commit ${sha} is not a pull request merge commit, so no pull request run can have tested its tree`,
       );
     }
-    const head = parents[1];
+    const head = merged.sha;
 
     const workflow = await api(
       `/repos/${repository}/actions/workflows/integration-test.yml`,
     );
     if (
-      workflow?.path !== integrationWorkflowPath ||
-      !Number.isSafeInteger(workflow?.id)
+      !isObject(workflow) ||
+      workflow.path !== integrationWorkflowPath ||
+      !isId(workflow.id)
     ) {
       unproven('the Integration Test workflow could not be identified');
     }
@@ -179,11 +279,13 @@ export async function selectIntegrationEvidence({
     }
     // The merged head's runs name its pull request and branch. The branch
     // listing then also covers the pull request's earlier heads.
+    /** @type {Set<string>} */
     const pullRefs = new Set();
+    /** @type {Set<unknown>} */
     const branches = new Set();
     for (const run of headRuns) {
       const tested = testedCommitOf(run, repository);
-      if (!tested) {
+      if (tested === null) {
         unproven(
           `Integration Test run ${run.id} of ${head} does not record which commit it tested`,
         );
@@ -194,6 +296,7 @@ export async function selectIntegrationEvidence({
     const [pullRef] = pullRefs;
     const [branch] = branches;
     if (
+      pullRef === undefined ||
       pullRefs.size !== 1 ||
       branches.size !== 1 ||
       typeof branch !== 'string' ||
@@ -212,11 +315,12 @@ export async function selectIntegrationEvidence({
       runs.set(run.id, run);
     }
 
+    /** @type {Map<string, string>} */
     const trees = new Map();
     const sameTree = [];
     for (const run of runs.values()) {
       const tested = testedCommitOf(run, repository);
-      if (!tested) {
+      if (tested === null) {
         unproven(
           `Integration Test run ${run.id} of branch ${branch} does not record which commit it tested`,
         );
@@ -227,7 +331,7 @@ export async function selectIntegrationEvidence({
         const testedCommit = await api(
           `/repos/${repository}/git/commits/${tested.sha}`,
         );
-        trees.set(tested.sha, testedCommit?.tree?.sha);
+        trees.set(tested.sha, treeOf(testedCommit));
       }
       if (trees.get(tested.sha) === tree) sameTree.push({ run, tested });
     }
@@ -236,8 +340,10 @@ export async function selectIntegrationEvidence({
     }
     for (const { run } of sameTree) {
       if (
-        run.repository?.full_name !== repository ||
-        run.head_repository?.full_name !== repository ||
+        !isObject(run.repository) ||
+        run.repository.full_name !== repository ||
+        !isObject(run.head_repository) ||
+        run.head_repository.full_name !== repository ||
         run.event !== 'pull_request' ||
         run.path !== integrationWorkflowPath ||
         run.workflow_id !== workflow.id
@@ -263,7 +369,10 @@ export async function selectIntegrationEvidence({
 
     // Measured at decision time: a re-run of this publish keeps its
     // created_at, so the run's own timestamps would let old evidence pass.
-    const evidenceStarted = Date.parse(run.run_started_at ?? '');
+    const evidenceStarted =
+      typeof run.run_started_at === 'string'
+        ? Date.parse(run.run_started_at)
+        : NaN;
     if (!Number.isFinite(now) || !Number.isFinite(evidenceStarted)) {
       unproven('run times are unknown');
     }
@@ -277,17 +386,23 @@ export async function selectIntegrationEvidence({
     const jobs = await api(
       `/repos/${repository}/actions/runs/${run.id}/attempts/1/jobs?per_page=100`,
     );
-    const jobList = Array.isArray(jobs?.jobs) ? jobs.jobs : [];
-    if (jobs?.total_count !== jobList.length || jobList.length === 0) {
+    if (
+      !isObject(jobs) ||
+      !isList(jobs.jobs) ||
+      jobs.total_count !== jobs.jobs.length ||
+      jobs.jobs.length === 0
+    ) {
       unproven(
         `the jobs of Integration Test run ${run.id} could not be listed`,
       );
     }
     let integrationJobs = 0;
     let toolchainJobs = 0;
-    for (const job of jobList) {
-      const name = String(job?.name ?? '');
-      if (job?.status !== 'completed' || job?.run_attempt !== 1) {
+    for (const job of jobs.jobs) {
+      if (!isObject(job) || typeof job.name !== 'string')
+        unproven('invalid job');
+      const name = job.name;
+      if (job.status !== 'completed' || job.run_attempt !== 1) {
         unproven(`job ${name} of run ${run.id} did not complete on attempt 1`);
       }
       if (name === 'toolchain / Verify official Effect tsrs') {
@@ -312,9 +427,10 @@ export async function selectIntegrationEvidence({
     const caches = await api(
       `/repos/${repository}/actions/caches?ref=${encodeURIComponent(tested.ref)}&per_page=1`,
     );
-    if (caches?.total_count !== 0) {
+    if (!isObject(caches)) unproven('cache listing is unknown');
+    if (caches.total_count !== 0) {
       unproven(
-        `${tested.ref} holds ${caches?.total_count ?? 'unknown'} cache entries; the reused run could have restored a pull-request-scoped build`,
+        `${tested.ref} holds ${caches.total_count ?? 'unknown'} cache entries; the reused run could have restored a pull-request-scoped build`,
       );
     }
 
@@ -343,12 +459,17 @@ export async function selectIntegrationEvidence({
   }
 }
 
+/**
+ * @param {{apiUrl: string, token: string, fetchImpl?: typeof fetch}} options
+ * @returns {GithubApi}
+ */
 export function createGithubApi({ apiUrl, token, fetchImpl = fetch }) {
   const headers = {
     accept: 'application/vnd.github+json',
     authorization: `Bearer ${token}`,
     'x-github-api-version': '2022-11-28',
   };
+  /** @type {GithubApi} */
   const api = async pathname => {
     const response = await fetchImpl(`${apiUrl}${pathname}`, { headers });
     if (!response.ok) {
@@ -359,24 +480,26 @@ export function createGithubApi({ apiUrl, token, fetchImpl = fetch }) {
   return api;
 }
 
+/** @param {Selection} selection */
 export function renderOutputs(selection) {
-  const evidence = selection.evidence ?? {};
-  const oneLine = value => String(value ?? '').replace(/[\r\n]+/gu, ' ');
+  const evidence = selection.evidence;
+  const reason = selection.reason.replace(/[\r\n]+/gu, ' ');
   return [
     `decision=${selection.decision}`,
-    `reason=${oneLine(selection.reason)}`,
-    `run_id=${evidence.runId ?? ''}`,
-    `run_attempt=${evidence.runAttempt ?? ''}`,
-    `tested_commit=${evidence.testedCommit ?? ''}`,
-    `tree=${evidence.tree ?? ''}`,
-    `url=${evidence.url ?? ''}`,
-    `lockfile_sha256=${evidence.lockfileSha256 ?? ''}`,
+    `reason=${reason}`,
+    `run_id=${evidence?.runId ?? ''}`,
+    `run_attempt=${evidence?.runAttempt ?? ''}`,
+    `tested_commit=${evidence?.testedCommit ?? ''}`,
+    `tree=${evidence?.tree ?? ''}`,
+    `url=${evidence?.url ?? ''}`,
+    `lockfile_sha256=${evidence?.lockfileSha256 ?? ''}`,
   ].join('\n');
 }
 
+/** @param {Selection} selection */
 export function renderSummary(selection) {
-  const evidence = selection.evidence;
   if (selection.decision === 'reuse') {
+    const evidence = selection.evidence;
     return [
       '## Integration reused',
       '',
@@ -392,15 +515,33 @@ export function renderSummary(selection) {
   ].join('\n');
 }
 
+/** @param {string[]} argv @param {NodeJS.ProcessEnv} env */
 async function main(argv, env) {
   if (argv[0] !== 'select' || argv.length !== 1) {
     throw new Error('usage: integration-evidence.mjs select');
   }
-  const token = env.GH_TOKEN || env.GITHUB_TOKEN;
-  if (!token) throw new Error('GH_TOKEN is required');
-  const repository = env.GITHUB_REPOSITORY;
+  const {
+    GH_TOKEN,
+    GITHUB_API_URL,
+    GITHUB_OUTPUT,
+    GITHUB_REPOSITORY,
+    GITHUB_RUN_ATTEMPT,
+    GITHUB_RUN_ID,
+    GITHUB_SERVER_URL,
+    GITHUB_SHA,
+    GITHUB_STEP_SUMMARY,
+    GITHUB_TOKEN,
+  } = env;
+  const token =
+    GH_TOKEN !== undefined && GH_TOKEN !== '' ? GH_TOKEN : GITHUB_TOKEN;
+  if (token === undefined || token === '')
+    throw new Error('GH_TOKEN is required');
+  const repository = GITHUB_REPOSITORY;
   const api = createGithubApi({
-    apiUrl: env.GITHUB_API_URL || 'https://api.github.com',
+    apiUrl:
+      GITHUB_API_URL !== undefined && GITHUB_API_URL !== ''
+        ? GITHUB_API_URL
+        : 'https://api.github.com',
     token,
   });
   const repoRoot = path.resolve(
@@ -411,10 +552,13 @@ async function main(argv, env) {
     api,
     context: {
       repository,
-      runAttempt: env.GITHUB_RUN_ATTEMPT,
-      runId: env.GITHUB_RUN_ID,
-      serverUrl: env.GITHUB_SERVER_URL || 'https://github.com',
-      sha: env.GITHUB_SHA,
+      runAttempt: GITHUB_RUN_ATTEMPT,
+      runId: GITHUB_RUN_ID,
+      serverUrl:
+        GITHUB_SERVER_URL !== undefined && GITHUB_SERVER_URL !== ''
+          ? GITHUB_SERVER_URL
+          : 'https://github.com',
+      sha: GITHUB_SHA,
     },
     expectedIntegrationJobs: countIntegrationMatrixJobs(
       fs.readFileSync(path.join(repoRoot, integrationWorkflowPath), 'utf8'),
@@ -425,14 +569,15 @@ async function main(argv, env) {
   });
   const outputs = renderOutputs(selection);
   console.log(outputs);
-  if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `${outputs}\n`);
-  if (env.GITHUB_STEP_SUMMARY) {
-    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, renderSummary(selection));
+  if (GITHUB_OUTPUT !== undefined && GITHUB_OUTPUT !== '')
+    fs.appendFileSync(GITHUB_OUTPUT, `${outputs}\n`);
+  if (GITHUB_STEP_SUMMARY !== undefined && GITHUB_STEP_SUMMARY !== '') {
+    fs.appendFileSync(GITHUB_STEP_SUMMARY, renderSummary(selection));
   }
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   main(process.argv.slice(2), process.env).catch(error => {

@@ -61,8 +61,10 @@ export class SSRDataCollector implements Collector {
 
     return {
       data: {
-        initialData: runtimeContext.initialData,
-        i18nData: runtimeContext.__i18nData__ as Record<string, unknown>,
+        ...(runtimeContext.initialData === undefined
+          ? {}
+          : { initialData: runtimeContext.initialData }),
+        i18nData: runtimeContext['__i18nData__'] as Record<string, unknown>,
       },
       context: {
         request: {
@@ -74,7 +76,9 @@ export class SSRDataCollector implements Collector {
           headers: headers as IncomingHttpHeaders,
         },
         reporter: {
-          sessionId: reporter?.sessionId,
+          ...(reporter?.sessionId === undefined
+            ? {}
+            : { sessionId: reporter.sessionId }),
         },
       },
       mode: 'string',

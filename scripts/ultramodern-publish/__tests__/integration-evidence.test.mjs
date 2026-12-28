@@ -44,6 +44,7 @@ const context = {
   sha: publishSha,
 };
 const lockfileSha256 = 'f'.repeat(64);
+/** @param {Record<string, unknown>} [overrides] */
 const candidate = (overrides = {}) => ({
   id: 400,
   path: integrationWorkflowPath,
@@ -67,6 +68,7 @@ const candidate = (overrides = {}) => ({
   ...overrides,
 });
 // A run of an earlier head of the same branch, testing `sha` at `ref`.
+/** @param {number} id @param {string} sha @param {Record<string, unknown>} [overrides] */
 const earlier = (id, sha, overrides = {}, ref = 'refs/pull/326/merge') =>
   candidate({
     id,
@@ -96,6 +98,7 @@ const greenJobs = () => [
 ];
 
 // One page of a run listing, as GitHub pages it.
+/** @param {string} pathname @param {unknown[]} runs */
 const listingPage = (pathname, runs, totalCount = runs.length) => {
   const query = new URL(`https://api.github.test${pathname}`).searchParams;
   const size = Number(query.get('per_page') ?? 30);
@@ -106,6 +109,14 @@ const listingPage = (pathname, runs, totalCount = runs.length) => {
   };
 };
 
+/**
+ * GitHub payloads are untrusted; the selector must validate malformed samples.
+ * @param {{
+ *   runs?: unknown[], branchRuns?: unknown[], branchTotal?: number,
+ *   jobs?: unknown[], commitTrees?: Record<string, string>, parents?: unknown[],
+ *   cacheCount?: number, failing?: string | null, reusedRunId?: string
+ * }} [options]
+ */
 function fixture({
   runs = [candidate()],
   branchRuns = runs,
@@ -121,17 +132,19 @@ function fixture({
   failing = null,
   reusedRunId = '400',
 } = {}) {
+  /** @type {string[]} */
   const calls = [];
+  /** @param {string} pathname */
   const api = async pathname => {
     calls.push(pathname);
-    if (failing && pathname.includes(failing)) {
+    if (failing !== null && failing !== '' && pathname.includes(failing)) {
       throw new Error(`GET ${pathname} returned 502`);
     }
     if (pathname === `/repos/${repository}/git/commits/${publishSha}`) {
       return { tree: { sha: tree }, parents: parents.map(sha => ({ sha })) };
     }
-    const commit = /\/git\/commits\/([0-9a-f]{40})$/u.exec(pathname);
-    if (commit) return { tree: { sha: commitTrees[commit[1]] } };
+    const commit = /\/git\/commits\/([0-9a-f]{40})$/u.exec(pathname)?.[1];
+    if (commit !== undefined) return { tree: { sha: commitTrees[commit] } };
     if (
       pathname === `/repos/${repository}/actions/workflows/integration-test.yml`
     ) {
@@ -163,6 +176,7 @@ function fixture({
   return { api, calls };
 }
 
+/** @param {ReturnType<typeof fixture>} setup */
 const select = (setup, now = Date.parse('2026-11-17T18:00:00Z')) =>
   selectIntegrationEvidence({
     api: setup.api,
@@ -172,6 +186,7 @@ const select = (setup, now = Date.parse('2026-11-17T18:00:00Z')) =>
     now,
   });
 
+/** @param {ReturnType<typeof fixture>} setup @param {RegExp} pattern */
 const assertRun = async (setup, pattern) => {
   const selection = await select(setup);
   assert.equal(selection.decision, 'run');
@@ -538,4 +553,42 @@ test('an incomplete run context runs integration before any API call', async () 
   });
   assert.equal(selection.decision, 'run');
   assert.deepEqual(setup.calls, []);
+});
+
+test('an unknown earlier tree cannot rule out a failed sample', async () => {
+  await assertRun(
+    fixture({
+      branchRuns: [
+        candidate(),
+        earlier(390, earlierTested, { conclusion: 'failure' }),
+      ],
+      commitTrees: { [testedSha]: tree },
+    }),
+    /commit tree is unknown/u,
+  );
+});
+
+test('malformed run IDs and duplicate samples cannot establish a listing', async () => {
+  await assertRun(
+    fixture({ runs: [candidate({ id: '400' })] }),
+    /invalid or duplicate/u,
+  );
+  await assertRun(
+    fixture({
+      branchRuns: [candidate({ conclusion: 'failure' }), candidate()],
+      branchTotal: 1,
+    }),
+    /invalid or duplicate/u,
+  );
+});
+
+test('array values cannot stand in for commit hashes or job names', async () => {
+  await assertRun(
+    fixture({ parents: [mainParent, [prHead]] }),
+    /not a pull request merge commit/u,
+  );
+  await assertRun(
+    fixture({ jobs: greenJobs().map(job => ({ ...job, name: [job.name] })) }),
+    /invalid job/u,
+  );
 });

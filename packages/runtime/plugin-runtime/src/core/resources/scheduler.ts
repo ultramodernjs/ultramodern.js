@@ -91,7 +91,7 @@ export class ResourceStageScheduler {
 
   private reportCallbacks: ((report: ResourceStageReport) => void)[] = [];
 
-  private bundler?: BundlerRuntime;
+  private readonly bundler: BundlerRuntime | undefined;
 
   private nonce = getNonce();
 
@@ -108,7 +108,10 @@ export class ResourceStageScheduler {
   constructor(payloads: StagePayload[], bundleId?: string) {
     this.bundler = getBundlerRuntime();
     const config = payloads.find(payload => payload.c)?.c;
-    this.bundleId = config?.b ?? bundleId;
+    const owner = config?.b ?? bundleId;
+    if (owner !== undefined) {
+      this.bundleId = owner;
+    }
     if (config != null) {
       this.add({ c: config });
     }
@@ -167,11 +170,12 @@ export class ResourceStageScheduler {
       this.routeLists = { ...this.routeLists, ...payload.r };
     }
     if (payload.u != null) {
+      const stage = this.externalStage(payload.u);
       if (this.canPrefetch) {
-        this.loadExternal(payload.u);
-      } else {
+        this.loadExternal(payload.u, stage);
+      } else if (stage !== undefined) {
         // Nothing of it would be prefetched; do not download it.
-        this.skipped.add(this.externalStage(payload.u));
+        this.skipped.add(stage);
       }
     }
     for (const chunkId of payload.d ?? []) {
@@ -198,7 +202,7 @@ export class ResourceStageScheduler {
       this.pendingRoutes = routeIds;
       return;
     }
-    this.pendingRoutes = undefined;
+    delete this.pendingRoutes;
     for (const routeId of routeIds) {
       if (this.appliedRoutes.has(routeId)) {
         continue;
@@ -280,21 +284,22 @@ export class ResourceStageScheduler {
     const order = this.config.o;
     const index = order.indexOf(stage);
     for (let i = 0; i <= index; i++) {
-      if (this.arrived.has(order[i])) {
+      const current = order[i];
+      if (current === undefined || this.arrived.has(current)) {
         continue;
       }
       if (
         auto === true &&
         i < index &&
-        this.config.m?.includes(order[i]) === true
+        this.config.m?.includes(current) === true
       ) {
         if (stage === 'idle') {
-          this.released.add(order[i]);
+          this.released.add(current);
         }
         continue;
       }
-      this.arrived.set(order[i], time);
-      this.onArrived(order[i]);
+      this.arrived.set(current, time);
+      this.onArrived(current);
     }
     if (index === -1 && !UNORDERED_STAGES.includes(stage)) {
       this.arrived.set(stage, time);
@@ -454,15 +459,14 @@ export class ResourceStageScheduler {
     const order = this.config.o;
     const index = order.indexOf(stage);
     const previous = order[index - 1];
-    if (index > 0 && previous !== '' && !this.arrived.has(previous)) {
-      return;
-    }
-    if (typeof setTimeout === 'undefined') {
-      return;
-    }
     // The first stage counts from navigation start.
     const start =
-      index > 0 && previous !== '' ? this.arrived.get(previous)! : 0;
+      previous === undefined || previous === ''
+        ? 0
+        : this.arrived.get(previous);
+    if (start === undefined || typeof setTimeout === 'undefined') {
+      return;
+    }
     const delay = Math.max(0, start + timeout - now());
     this.timers.push(window.setTimeout(() => this.mark(stage), delay));
   }
@@ -686,16 +690,24 @@ export class ResourceStageScheduler {
 
   /** Earliest stage an external payload has lists for. */
   private externalStage(payload: ExternalStagePayload) {
-    const firstStage =
-      typeof payload === 'string' ? this.config.o[0] : payload[1];
-    return this.config.o.includes(firstStage) ? firstStage : this.config.o[0];
+    const order = this.config.o;
+    return typeof payload !== 'string' && order.includes(payload[1])
+      ? payload[1]
+      : order[0];
   }
 
   /** A payload too large for the HTML is fetched after first paint. */
-  private loadExternal(payload: ExternalStagePayload) {
+  private loadExternal(
+    payload: ExternalStagePayload,
+    stage: string | undefined,
+  ) {
     const url = typeof payload === 'string' ? payload : payload[0];
-    const stage = this.externalStage(payload);
-    this.pendingExternal.set(stage, (this.pendingExternal.get(stage) ?? 0) + 1);
+    if (stage !== undefined) {
+      this.pendingExternal.set(
+        stage,
+        (this.pendingExternal.get(stage) ?? 0) + 1,
+      );
+    }
 
     const load = () =>
       loadExternalPayload(
@@ -704,11 +716,13 @@ export class ResourceStageScheduler {
         this.config,
         this.nonce,
         () => {
-          const remaining = (this.pendingExternal.get(stage) ?? 1) - 1;
-          if (remaining > 0) {
-            this.pendingExternal.set(stage, remaining);
-          } else {
-            this.pendingExternal.delete(stage);
+          if (stage !== undefined) {
+            const remaining = (this.pendingExternal.get(stage) ?? 1) - 1;
+            if (remaining > 0) {
+              this.pendingExternal.set(stage, remaining);
+            } else {
+              this.pendingExternal.delete(stage);
+            }
           }
           this.pump();
         },

@@ -13,7 +13,7 @@ export function makeLegalIdentifier(str: string) {
     .replace(/-(\w)/g, (_, letter) => letter.toUpperCase())
     .replace(/[^$_a-zA-Z0-9]/g, '_');
 
-  if (/\d/.test(identifier[0]) || forbidList.has(identifier)) {
+  if (/^\d/.test(identifier) || forbidList.has(identifier)) {
     return `_${identifier}`;
   }
   return identifier || '_';

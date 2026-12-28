@@ -44,8 +44,11 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
     } = options;
     const hooks = getGlobalInternalRuntimeContext().hooks;
     const isRsc = getGlobalEnableRsc() === true;
+    const extendStream = hooks['extendStreamSSR'];
+    if (extendStream === undefined)
+      throw new Error('Missing extendStreamSSR hook');
     const extenders: StreamSSRExtender[] =
-      hooks.extendStreamSSR.call({
+      extendStream.call({
         runtimeContext,
         request,
         resource,
@@ -63,7 +66,8 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
         reportOnce(error);
     };
     const forceStream2String = Boolean(
-      typeof process !== 'undefined' && process.env?.MODERN_JS_STREAM_TO_STRING,
+      typeof process !== 'undefined' &&
+        process.env?.['MODERN_JS_STREAM_TO_STRING'],
     );
     let pendingSource: ReadableStream<Uint8Array> | undefined;
     let bodyOpen = true;
@@ -84,11 +88,13 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
       const readableOriginal = await renderSSRStream(rootElement, {
         request,
         signal: request.signal,
-        nonce: config.nonce,
+        ...(config.nonce === undefined ? {} : { nonce: config.nonce }),
         progressiveChunkSize: SHELL_PROGRESSIVE_CHUNK_SIZE,
-        rscManifest,
+        ...(rscManifest === undefined ? {} : { rscManifest }),
         rscRoot: rscRoot!,
-        routes: runtimeContext.routes,
+        ...(runtimeContext.routes === undefined
+          ? {}
+          : { routes: runtimeContext.routes }),
         onError: reportError,
         wrapHtmlRoot(root) {
           // Request-valued providers must never enter renderRsc's Flight input.
@@ -246,10 +252,11 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
       }
       lifecycle.finish({ status: 'fallback', error });
       reportError(error);
+      const helmetData = getHelmetData(extenders);
       const { shellBefore, shellAfter } = await getTemplates(htmlTemplate, {
         ...templateOptions,
         renderLevel: RenderLevel.CLIENT_RENDER,
-        helmetData: getHelmetData(extenders),
+        ...(helmetData === undefined ? {} : { helmetData }),
       });
       return observeSSRStream(
         getReadableStreamFromString(`${shellBefore}${shellAfter}`),

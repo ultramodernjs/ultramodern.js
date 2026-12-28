@@ -99,8 +99,7 @@ export function detectLocalesDirectory(
     normalizedConfig?.server?.publicDir,
   );
 
-  for (let index = 0; index < publicDirs.length; index++) {
-    const publicDir = publicDirs[index];
+  for (const [index, publicDir] of publicDirs.entries()) {
     if (path.isAbsolute(publicDir)) {
       continue;
     }
@@ -154,7 +153,7 @@ export function applyDetectedBackendPaths(
   backendOptions: BackendOptions,
   detectedLocales: DetectedLocalesDirectory | undefined,
 ): BackendOptions {
-  if (!detectedLocales) {
+  if (detectedLocales === undefined) {
     return backendOptions;
   }
 
@@ -168,19 +167,27 @@ export function applyDetectedBackendPaths(
     addPath: backendOptions.addPath ?? detectedLocales.addPath,
     serverLoadPath:
       backendOptions.serverLoadPath ?? detectedLocales.serverLoadPath,
-    serverLoadPaths:
-      backendOptions.serverLoadPath || backendOptions.serverLoadPaths
-        ? backendOptions.serverLoadPaths
-        : detectedLocales.serverLoadPaths,
     serverAddPath:
       backendOptions.serverAddPath ?? detectedLocales.serverAddPath,
-    serverAddPaths:
-      backendOptions.serverAddPath || backendOptions.serverAddPaths
-        ? backendOptions.serverAddPaths
-        : detectedLocales.serverAddPaths,
     _detectedLoadPath: detectedLocales.loadPath,
     _detectedAddPath: detectedLocales.addPath,
   };
 
+  if (
+    (backendOptions.serverLoadPath === undefined ||
+      backendOptions.serverLoadPath === '') &&
+    backendOptions.serverLoadPaths === undefined &&
+    detectedLocales.serverLoadPaths !== undefined
+  ) {
+    backendWithDetectedPaths.serverLoadPaths = detectedLocales.serverLoadPaths;
+  }
+  if (
+    (backendOptions.serverAddPath === undefined ||
+      backendOptions.serverAddPath === '') &&
+    backendOptions.serverAddPaths === undefined &&
+    detectedLocales.serverAddPaths !== undefined
+  ) {
+    backendWithDetectedPaths.serverAddPaths = detectedLocales.serverAddPaths;
+  }
   return backendWithDetectedPaths;
 }

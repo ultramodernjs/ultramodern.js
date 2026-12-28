@@ -11,14 +11,14 @@ import {
   type createSSRRenderLifecycle,
   replaceSSRTemplateChunk,
 } from '../shared';
-import { createStylesheetLinkChecker } from '../utils';
+import { createStylesheetLinkChecker, getStageContext } from '../utils';
 
 const checkIsInline = (
   chunk: string,
   enableInline: boolean | RegExp | undefined,
 ) => {
   // only production apply the inline config
-  if (process.env.NODE_ENV === 'production') {
+  if (process.env['NODE_ENV'] === 'production') {
     if (enableInline instanceof RegExp) {
       return enableInline.test(chunk);
     } else {
@@ -75,33 +75,33 @@ export async function buildShellBeforeTemplate(
     if (styledComponentsStyleTags) {
       css += styledComponentsStyleTags;
     }
-    if (process.env.MODERN_RESOURCE_STAGES) {
+    if (process.env['MODERN_RESOURCE_STAGES'] === 'true') {
       const stages = renderMatchedRouteStages(
         'stream',
         template,
         { css },
-        {
+        getStageContext(
           entryName,
           runtimeContext,
-          routeManifest: runtimeContext.routeManifest,
-          nonce: config.nonce,
-          crossorigin: config.crossorigin,
-        },
+          runtimeContext.routeManifest,
+          config,
+        ),
       );
       if (stages) {
         template = stages.template;
         css += stages.html;
       }
     }
+    const emittedAssets = css
+      .match(/href="([^"]+)"/g)
+      ?.map(item => item.slice(6, -1));
     return replaceSSRTemplateChunk(
       {
         name: 'styles',
         template,
         placeholder: CHUNK_CSS_PLACEHOLDER,
         content: css,
-        emittedAssets: css
-          .match(/href="([^"]+)"/g)
-          ?.map(item => item.replace(/^href="/, '').replace(/"$/, '')),
+        ...(emittedAssets === undefined ? {} : { emittedAssets }),
       },
       lifecycle,
     );

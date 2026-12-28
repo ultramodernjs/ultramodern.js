@@ -9,9 +9,9 @@ import semver from 'semver';
 
 // Run with owned-temp-dir --run router8 -- node <this file>. No repository install.
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const temporary = process.env.OWNED_TEMP_DIR;
+const temporary = process.env['OWNED_TEMP_DIR'];
 assert(
-  temporary && path.isAbsolute(temporary),
+  temporary !== undefined && path.isAbsolute(temporary),
   'an owned temporary directory is required',
 );
 const modules = path.join(temporary, 'node_modules');
@@ -32,6 +32,12 @@ const requireRoot = createRequire(path.join(root, 'package.json'));
 const requireRuntime = createRequire(
   path.join(root, 'packages/runtime/plugin-runtime/package.json'),
 );
+const routerVersion =
+  requireRuntime('./package.json').dependencies['react-router'];
+assert(
+  semver.valid(routerVersion) !== null,
+  'the runtime must pin react-router',
+);
 const downloaded = [];
 try {
   const fixtureRequire = createRequire(path.join(temporary, 'package.json'));
@@ -50,9 +56,10 @@ try {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.symlinkSync(source, target, 'dir');
   }
-  const queue = [['react-router', '8.5.3']];
-  while (queue.length) {
-    const [name, version] = queue.shift();
+  /** @type {[string, string][]} */
+  const queue = [['react-router', routerVersion]];
+  // The iterator also visits dependencies appended while reading each manifest.
+  for (const [name, version] of queue) {
     const target = path.join(modules, name);
     if (fs.existsSync(target)) continue;
     const response = await fetch(
@@ -77,8 +84,19 @@ try {
     downloaded.push(`${name}@${version}`);
     for (const [dependency, range] of Object.entries(
       metadata.dependencies ?? {},
-    ))
-      queue.push([dependency, semver.minVersion(range).version]);
+    )) {
+      assert.equal(
+        typeof range,
+        'string',
+        `${name}: bad range for ${dependency}`,
+      );
+      const minimum = semver.minVersion(range);
+      assert(
+        minimum !== null,
+        `${name}: no version satisfies ${dependency}@${range}`,
+      );
+      queue.push([dependency, minimum.version]);
+    }
   }
   const router = await import(
     pathToFileURL(fixtureRequire.resolve('react-router')).href
@@ -87,6 +105,7 @@ try {
   const { renderToString } = fixtureRequire('react-dom/server');
   const names = new Set();
   const types = new Set();
+  /** @param {string} directory @returns {string[]} */
   const walk = directory =>
     fs
       .readdirSync(directory, { withFileTypes: true })
@@ -108,15 +127,19 @@ try {
     const source = fs.readFileSync(file, 'utf8');
     for (const match of source.matchAll(
       /import\s+(type\s+)?\{([^}]+)\}\s+from\s+['"](?:react-router|@modern-js\/runtime-utils\/router)['"]/g,
-    ))
-      for (let item of match[2]
+    )) {
+      const [, typeOnly, imports] = match;
+      assert(imports !== undefined);
+      for (const item of imports
         .split(',')
         .map(value => value.trim())
         .filter(Boolean)) {
-        const type = match[1] || item.startsWith('type ');
-        item = item.replace(/^type\s+/, '').split(/\s+as\s+/)[0];
-        (type ? types : names).add(item);
+        const type = typeOnly !== undefined || item.startsWith('type ');
+        const [exported] = item.replace(/^type\s+/, '').split(/\s+as\s+/);
+        assert(exported !== undefined && exported !== '');
+        (type ? types : names).add(exported);
       }
+    }
   }
   for (const name of names)
     assert(name in router, `missing runtime API: ${name}`);
@@ -134,6 +157,7 @@ try {
         {
           id: 'item',
           path: 'items/:id',
+          /** @param {{params: {id?: string}}} args */
           loader: ({ params }) => ({ id: params.id }),
           element: h(Page),
         },
@@ -219,7 +243,7 @@ try {
   console.log(
     JSON.stringify(
       {
-        router: '8.5.3',
+        router: routerVersion,
         compilerVersion,
         downloaded,
         runtimeExports: names.size,

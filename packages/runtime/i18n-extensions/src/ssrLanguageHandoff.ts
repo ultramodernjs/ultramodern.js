@@ -71,7 +71,9 @@ export function createI18nSsrHandoffInlineData(
     id: options.id ?? I18N_SSR_HANDOFF_ELEMENT_ID,
     payload: serializePublicData({
       language: payload.language,
-      ...(payload.resources ? { resources: payload.resources } : {}),
+      ...(payload.resources !== undefined
+        ? { resources: payload.resources }
+        : {}),
     }),
   };
 }
@@ -88,7 +90,7 @@ export function serializeI18nSsrHandoff(
 ): string {
   return serializeInlineData({
     ...createI18nSsrHandoffInlineData(payload, options),
-    nonce: options.nonce,
+    ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
   });
 }
 
@@ -110,7 +112,7 @@ function isHandoffPayload(value: unknown): value is I18nSsrHandoffPayload {
 export function readI18nSsrHandoffFromText(
   text: string | null | undefined,
 ): I18nSsrHandoffPayload | undefined {
-  if (!text) {
+  if (text == null || text === '') {
     return undefined;
   }
   try {
@@ -130,7 +132,7 @@ export function readI18nSsrHandoff(
 ): I18nSsrHandoffPayload | undefined {
   const doc =
     options.doc ?? (typeof document === 'undefined' ? undefined : document);
-  if (!doc) {
+  if (doc === undefined) {
     return undefined;
   }
   const element = doc.getElementById(options.id ?? I18N_SSR_HANDOFF_ELEMENT_ID);

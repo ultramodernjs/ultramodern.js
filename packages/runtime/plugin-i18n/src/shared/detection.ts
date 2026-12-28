@@ -4,6 +4,9 @@ import {
 } from '../runtime/i18n/detection/config.js';
 import type { LanguageDetectorOptions } from '../runtime/i18n/instance';
 
+// RFC 9110: a weight is in [0, 1] with at most three fractional digits.
+const WEIGHT = /^q=(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/i;
+
 /**
  * Detect language from request using the same detection logic as i18next
  * This ensures consistency between server-side and client-side detection
@@ -21,9 +24,10 @@ export function detectLanguageFromRequest(
 ): string | null {
   try {
     // Merge user detection options with defaults
-    const mergedDetection = detectionOptions
-      ? mergeDetectionOptions(detectionOptions)
-      : DEFAULT_I18NEXT_DETECTION_OPTIONS;
+    const mergedDetection =
+      detectionOptions !== undefined
+        ? mergeDetectionOptions(detectionOptions)
+        : DEFAULT_I18NEXT_DETECTION_OPTIONS;
 
     // Get detection order, excluding 'path' and browser-only detectors
     const order = (mergedDetection.order || []).filter(
@@ -55,6 +59,16 @@ export function detectLanguageFromRequest(
       return value ?? null;
     };
 
+    const matchLanguage = (code: string): string | null => {
+      if (languages.length === 0 || languages.includes(code)) {
+        return code;
+      }
+      const [base] = code.split('-');
+      return base !== undefined && base !== '' && languages.includes(base)
+        ? base
+        : null;
+    };
+
     // Try each detection method in order
     for (const method of detectionOrder) {
       let detectedLang: string | null = null;
@@ -76,12 +90,17 @@ export function detectLanguageFromRequest(
             DEFAULT_I18NEXT_DETECTION_OPTIONS.lookupCookie ||
             'i18next';
           const cookieHeader = getHeader('Cookie');
-          if (cookieHeader) {
+          if (cookieHeader !== null && cookieHeader !== '') {
             const cookies = cookieHeader
               .split(';')
               .reduce((acc: Record<string, string>, item: string) => {
                 const [key, value] = item.trim().split('=');
-                if (key && value) {
+                if (
+                  key !== undefined &&
+                  key !== '' &&
+                  value !== undefined &&
+                  value !== ''
+                ) {
                   acc[key] = value;
                 }
                 return acc;
@@ -96,33 +115,29 @@ export function detectLanguageFromRequest(
             DEFAULT_I18NEXT_DETECTION_OPTIONS.lookupHeader ||
             'accept-language';
           const acceptLanguage = getHeader(lookupKey);
-          if (acceptLanguage) {
+          if (acceptLanguage !== null && acceptLanguage !== '') {
             // Parse Accept-Language header: "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7"
             const languagesList = acceptLanguage
               .split(',')
-              .map((lang: string) => {
-                const [code, q] = lang.trim().split(';');
-                return {
-                  code,
-                  baseCode: code.split('-')[0],
-                  quality: q ? parseFloat(q.split('=')[1]) : 1.0,
-                };
+              .flatMap(lang => {
+                const [code, q, extra] = lang
+                  .split(';')
+                  .map(part => part.trim());
+                if (code === undefined || code === '' || extra !== undefined) {
+                  return [];
+                }
+                if (q !== undefined && !WEIGHT.test(q)) return [];
+                const quality = q === undefined ? 1 : Number(q.slice(2));
+                return quality > 0 ? [{ code, quality }] : [];
               })
-              .sort(
-                (a: { quality: number }, b: { quality: number }) =>
-                  b.quality - a.quality,
-              );
+              .sort((a, b) => b.quality - a.quality);
 
             // Find first matching language, preferring an exact tag match
             // (e.g. 'zh-Hant-TW') over the base language code (e.g. 'zh')
             for (const lang of languagesList) {
-              if (languages.length === 0 || languages.includes(lang.code)) {
-                detectedLang = lang.code;
-                break;
-              }
-              if (languages.includes(lang.baseCode)) {
-                detectedLang = lang.baseCode;
-                break;
+              const match = matchLanguage(lang.code);
+              if (match !== null) {
+                return match;
               }
             }
           }
@@ -130,20 +145,10 @@ export function detectLanguageFromRequest(
         }
       }
 
-      // If detected and valid, return it
-      if (
-        detectedLang &&
-        (languages.length === 0 || languages.includes(detectedLang))
-      ) {
-        return detectedLang;
-      }
-
-      // Match query and cookie values like header values: exact tag first,
-      // then the supported base language (e.g. 'zh-CN' -> 'zh').
-      if (detectedLang) {
-        const baseLang = detectedLang.split('-')[0];
-        if (languages.includes(baseLang)) {
-          return baseLang;
+      if (detectedLang !== null && detectedLang !== '') {
+        const match = matchLanguage(detectedLang);
+        if (match !== null) {
+          return match;
         }
       }
     }

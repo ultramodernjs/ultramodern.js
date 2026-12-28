@@ -1,6 +1,7 @@
 import {
   admitWorkerFederationExpose,
   readWorkerFederationEnvelope,
+  readWorkerFederationPublication,
   workerFederationEnvelope,
   workerFederationWireJson,
 } from '../src/worker-federation/contract';
@@ -34,10 +35,10 @@ test('pins the complete canonical publication and the exact locale endpoint', ()
   manifest.metaData.ultramodernWorkerFederation.exposes['./Widget'].paths.en =
     '/other';
   expect(result.identity.buildId).toBe('built-remote');
-  expect(result.authority.worker.exposes['./Widget'].paths.en).toBe(
+  expect(result.authority.worker.exposes['./Widget']?.paths['en']).toBe(
     '/en/_mf/fragment/widget',
   );
-  expect(Object.isFrozen(result.authority.renderer.identities.index)).toBe(
+  expect(Object.isFrozen(result.authority.renderer.identities['index'])).toBe(
     true,
   );
 });
@@ -71,6 +72,8 @@ test.each([
   { remote: 'another-remote' },
   { expose: './Missing' },
   { locale: 'de' },
+  { locale: 'constructor' },
+  { expose: 'toString' },
 ])('rejects unpublished request coordinates %j', coordinate => {
   expect(() =>
     admitWorkerFederationExpose({
@@ -186,4 +189,16 @@ test('rejects native values that have not passed the native wire codec', () => {
   expect(() => workerFederationWireJson({ callback: () => 1 })).toThrow();
   expect(() => workerFederationWireJson({ seed: undefined })).toThrow();
   expect(() => workerFederationWireJson({ seed: Number.NaN })).toThrow();
+});
+
+test('requires a defined own built identity for the published entry', () => {
+  const publication = manifestFixture().metaData.ultramodernWorkerFederation;
+  const { identities } = admitted().authority.renderer;
+  const inherited = Object.setPrototypeOf({}, identities);
+  const missing = Object.defineProperty({}, 'index', { value: undefined });
+  for (const entries of [inherited, missing]) {
+    expect(() => readWorkerFederationPublication(publication, entries)).toThrow(
+      'no built entry',
+    );
+  }
 });

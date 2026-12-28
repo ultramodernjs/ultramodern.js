@@ -24,12 +24,15 @@ import {
 // SYNTHETIC GitHub evidence and installed layout, NOT hosted/normal-install or
 // strict-policy acceptance. Actual authenticated pinned npm bytes + reviewed
 // patches; no fake pins, package execution, installs, or qualification callbacks.
+/** @type {string} */
 let directory;
+/** @type {Awaited<ReturnType<typeof reconstructArtifact>>} */
 let canonical;
 const actualUpstream = new Map();
 // The admission seam requires an owned scratch root in OWNED_TEMP_DIR. This
 // suite creates its own under the OS temp dir and restores the caller's env.
-const callerOwnedTempDir = process.env.OWNED_TEMP_DIR;
+const ownedTempKey = 'OWNED_TEMP_DIR';
+const callerOwnedTempDir = process.env[ownedTempKey];
 const upstreamContracts = [
   {
     name: 'webpack',
@@ -81,7 +84,9 @@ const producer = {
   runAttempt: 2,
   tag: `support-artifacts-${'a'.repeat(40)}-123-2`,
 };
-async function npmFetch(url) {
+/** @type {typeof fetch} */
+const npmFetch = async url => {
+  assert(typeof url === 'string');
   assert(
     Object.values(inputs).some(input => input.upstream.request === url),
     `Unexpected npm URL ${url}`,
@@ -92,10 +97,10 @@ async function npmFetch(url) {
     upstream.set(url, Buffer.from(await response.arrayBuffer()));
   }
   return new Response(upstream.get(url));
-}
+};
 before(async () => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-support-'));
-  process.env.OWNED_TEMP_DIR = directory;
+  process.env[ownedTempKey] = directory;
   canonical = await reconstructArtifact({
     protocol: p,
     recipe: {
@@ -110,6 +115,7 @@ before(async () => {
     producer,
     directory: path.join(directory, 'canonical'),
     fetchArtifact: npmFetch,
+    signal: new AbortController().signal,
   });
   for (const input of upstreamContracts) {
     const response = await fetch(input.request);
@@ -123,15 +129,19 @@ before(async () => {
   }
 });
 after(() => {
-  if (directory) fs.rmSync(directory, { recursive: true, force: true });
-  if (callerOwnedTempDir === undefined) delete process.env.OWNED_TEMP_DIR;
-  else process.env.OWNED_TEMP_DIR = callerOwnedTempDir;
+  if (directory !== undefined)
+    fs.rmSync(directory, { recursive: true, force: true });
+  if (callerOwnedTempDir === undefined) delete process.env[ownedTempKey];
+  else process.env[ownedTempKey] = callerOwnedTempDir;
 });
+/** @param {string} dir @param {object} manifest */
 function writeManifest(dir, manifest) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(manifest));
 }
+/** @param {Buffer | undefined} bytes @param {string} dir */
 function unpack(bytes, dir) {
+  assert(bytes);
   const packed = inspectSupportTarball(bytes);
   for (const file of packed.files) {
     const absolute = path.join(dir, file.path);
@@ -154,17 +164,16 @@ function fixture(selected = [R]) {
       ];
     }),
   );
-  const f = { root, manifest, payloads };
-  f.seal = () => {
-    f.descriptor = p.descriptorFor(manifest);
+  function seal() {
+    const descriptor = p.descriptorFor(manifest);
     payloads.set(p.manifestFilename, p.manifestBytes(manifest));
-    f.release = {
+    const release = {
       tag_name: producer.tag,
       target_commitish: producer.source,
       draft: false,
       prerelease: false,
       html_url: `https://github.com/${p.repository}/releases/tag/${producer.tag}`,
-      body: releaseBody({ protocol: p, descriptor: f.descriptor }),
+      body: releaseBody({ protocol: p, descriptor }),
       assets: [...payloads].map(([name, bytes], index) => ({
         id: index + 1,
         name,
@@ -173,83 +182,93 @@ function fixture(selected = [R]) {
         browser_download_url: p.releaseUrl(producer, name),
       })),
     };
-  };
-  f.seal();
-  f.rootManifest = {
+    return { descriptor, release };
+  }
+  let sealed = seal();
+  /** @type {{
+   * name: string, version: string,
+   * ultramodern: {supportArtifacts: typeof sealed.descriptor},
+   * devDependencies: Record<string, string>, dependencies?: Record<string, string>
+   * }} */
+  const rootManifest = {
     name: '@synthetic/consumer',
     version: '1.0.0',
-    ultramodern: { supportArtifacts: f.descriptor },
+    ultramodern: { supportArtifacts: sealed.descriptor },
     devDependencies: Object.fromEntries(
-      selected.map(name => [name, f.descriptor.packages[name].request]),
+      selected.map(name => [name, sealed.descriptor.packages[name].request]),
     ),
   };
-  f.save = () => writeManifest(root, f.rootManifest);
-  f.save();
-  for (const name of selected)
-    unpack(
-      payloads.get(p.assetFilename(name, p.cohort[name])),
-      path.join(root, 'node_modules', name),
-    );
+  const save = () => writeManifest(root, rootManifest);
+  save();
+  for (const name of selected) {
+    const bytes = payloads.get(p.assetFilename(name, p.cohort[name]));
+    unpack(bytes, path.join(root, 'node_modules', name));
+  }
   const repo = { id: p.repositoryId, full_name: p.repository };
-  f.readGithub = async route => {
+  /** @param {string} route */
+  const readGithub = async route => {
     const base = `/repos/${p.repository}`;
-    const routes = new Map([
-      [`/repositories/${p.repositoryId}`, repo],
-      [
-        `${base}/actions/runs/123/attempts/2`,
-        {
-          id: 123,
-          run_attempt: 2,
-          repository: repo,
-          head_repository: repo,
+    const routes = {
+      [`/repositories/${p.repositoryId}`]: repo,
+      [`${base}/actions/runs/123/attempts/2`]: {
+        id: 123,
+        run_attempt: 2,
+        repository: repo,
+        head_repository: repo,
+        head_sha: producer.source,
+        path: p.workflow,
+        event: 'workflow_dispatch',
+        head_branch: 'main-ultramodern',
+        actor: { login: 'BleedingDev' },
+        triggering_actor: { login: 'BleedingDev' },
+        status: 'completed',
+        conclusion: 'success',
+      },
+      [`${base}/actions/runs/123/attempts/2/jobs?per_page=100`]: {
+        total_count: 2,
+        jobs: ['produce', 'qualify'].map(name => ({
+          name,
           head_sha: producer.source,
-          path: p.workflow,
-          event: 'workflow_dispatch',
-          head_branch: 'main-ultramodern',
-          actor: { login: 'BleedingDev' },
-          triggering_actor: { login: 'BleedingDev' },
           status: 'completed',
           conclusion: 'success',
-        },
-      ],
-      [
-        `${base}/actions/runs/123/attempts/2/jobs?per_page=100`,
-        {
-          total_count: 2,
-          jobs: ['produce', 'qualify'].map(name => ({
-            name,
-            head_sha: producer.source,
-            status: 'completed',
-            conclusion: 'success',
-          })),
-        },
-      ],
-      [
-        `${base}/git/ref/tags/${producer.tag}`,
-        {
-          ref: `refs/tags/${producer.tag}`,
-          object: { type: 'commit', sha: producer.source },
-        },
-      ],
-      [`${base}/releases/tags/${producer.tag}`, f.release],
-    ]);
-    assert(routes.has(route), `Unexpected synthetic GitHub route ${route}`);
-    return routes.get(route);
+        })),
+      },
+      [`${base}/git/ref/tags/${producer.tag}`]: {
+        ref: `refs/tags/${producer.tag}`,
+        object: { type: 'commit', sha: producer.source },
+      },
+      [`${base}/releases/tags/${producer.tag}`]: sealed.release,
+    };
+    assert(
+      Object.hasOwn(routes, route),
+      `Unexpected synthetic GitHub route ${route}`,
+    );
+    return routes[route];
   };
-  f.fetchArtifact = async url => {
+  /** @type {typeof fetch} */
+  const fetchArtifact = async input => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : 'url' in input
+          ? input.url
+          : input.href;
     if (url.startsWith('https://registry.npmjs.org/')) return npmFetch(url);
     const item = [...payloads].find(
       ([name]) => p.releaseUrl(producer, name) === url,
     );
-    return new Response(item?.[1] ?? 'missing', { status: item ? 200 : 404 });
+    return new Response(item?.[1] ?? 'missing', {
+      status: item !== undefined ? 200 : 404,
+    });
   };
-  f.framework = (name, peers, extra = {}) => {
+  /** @param {string} name @param {Record<string,string>} peers */
+  const framework = (name, peers, extra = {}) => {
     const dir = path.join(root, 'node_modules', name);
     writeManifest(dir, {
       name,
       version: '1.0.0',
       exports: { '.': './entry.cjs' },
-      ultramodern: { supportArtifacts: f.descriptor },
+      ultramodern: { supportArtifacts: sealed.descriptor },
       peerDependencies: peers,
       ...extra,
     });
@@ -258,12 +277,31 @@ function fixture(selected = [R]) {
       path.join(dir, 'entry.cjs'),
       'throw new Error("UNTRUSTED RUNTIME EXECUTED");',
     );
-    f.rootManifest.dependencies ??= {};
-    f.rootManifest.dependencies[name] = '1.0.0';
-    f.save();
+    rootManifest.dependencies ??= {};
+    rootManifest.dependencies[name] = '1.0.0';
+    save();
     return dir;
   };
-  return f;
+  return {
+    root,
+    signal: new AbortController().signal,
+    manifest,
+    payloads,
+    rootManifest,
+    save,
+    readGithub,
+    fetchArtifact,
+    framework,
+    get descriptor() {
+      return sealed.descriptor;
+    },
+    get release() {
+      return sealed.release;
+    },
+    seal() {
+      sealed = seal();
+    },
+  };
 }
 
 test('one selected runtime: real full archive bytes and physical owner peer; immutable static receipt', async () => {
@@ -273,20 +311,23 @@ test('one selected runtime: real full archive bytes and physical owner peer; imm
   });
   const receipt = await verifySupportConsumer(f);
   assert.deepEqual(receipt.selectedPackages, [R]);
+  const [runtime] = receipt.packages;
+  assert(runtime);
   assert.equal(
-    receipt.packages[0].files,
+    runtime.files,
     inspectSupportTarball(f.payloads.get(p.assetFilename(R, p.cohort[R])))
       .fileCount,
   );
   assert.equal(
-    receipt.packages[0].directory,
+    runtime.directory,
     fs.realpathSync(path.join(f.root, 'node_modules', R)),
   );
   assert(
     receipt.resolutions.some(item => item.owner === owner && item.name === R),
   );
-  assert(Object.isFrozen(receipt.packages[0]));
-  fs.appendFileSync(receipt.packages[0].entry, '\n ');
+  assert(Object.isFrozen(runtime));
+  assert(runtime.entry);
+  fs.appendFileSync(runtime.entry, '\n ');
   await assert.rejects(verifySupportConsumer(f), /installed bytes differ/);
 });
 test('the complete cohort or dev-only tools do not force public Redis/rstest peers', async () => {
@@ -319,11 +360,11 @@ test('the complete cohort or dev-only tools do not force public Redis/rstest pee
       item => item.name === 'rsbuild-plugin-dts' && item.owner === compiler,
     ),
   );
-  assert(
-    receipt.packages
-      .find(item => item.name === '@types/ioredis-mock')
-      .entry.endsWith('package.json'),
+  const types = receipt.packages.find(
+    item => item.name === '@types/ioredis-mock',
   );
+  assert(types?.entry);
+  assert(types.entry.endsWith('package.json'));
   assert(
     receipt.resolutions.some(
       item =>
@@ -357,11 +398,12 @@ test('correct bytes in a private duplicate still reject physical peer mismatch',
   );
   await assert.rejects(verifySupportConsumer(f), /wrong physical peer/);
 });
-for (const [label, mutate, pattern] of [
+/** @type {Array<[string, (subject: ReturnType<typeof fixture> & {selectedPackages?: string[]}) => void, RegExp]>} */
+const rejectionCases = [
   [
     'missing descriptor',
     f => {
-      delete f.descriptor;
+      assert(Reflect.deleteProperty(f, 'descriptor'));
     },
     /descriptor required/,
   ],
@@ -439,7 +481,7 @@ for (const [label, mutate, pattern] of [
     'exports mutation',
     f => {
       const file = path.join(f.root, 'node_modules', R, 'package.json');
-      const m = JSON.parse(fs.readFileSync(file));
+      const m = JSON.parse(fs.readFileSync(file, 'utf8'));
       m.exports['./evil'] = './dist/esm/index.js';
       fs.writeFileSync(file, JSON.stringify(m));
     },
@@ -469,9 +511,11 @@ for (const [label, mutate, pattern] of [
   [
     'wrong GitHub SHA256',
     f => {
-      f.release.assets.find(
+      const asset = f.release.assets.find(
         a => a.name === p.assetFilename(R, p.cohort[R]),
-      ).digest = `sha256:${'0'.repeat(64)}`;
+      );
+      assert(asset);
+      asset.digest = `sha256:${'0'.repeat(64)}`;
     },
     /GitHub asset digest mismatch/,
   ],
@@ -482,7 +526,8 @@ for (const [label, mutate, pattern] of [
     },
     /canonical request/,
   ],
-])
+];
+for (const [label, mutate, pattern] of rejectionCases)
   test(`rejects ${label}`, async () => {
     const f = fixture();
     mutate(f);
@@ -490,8 +535,10 @@ for (const [label, mutate, pattern] of [
   });
 test('explicit selected names cannot skip another actual direct support input', async () => {
   const f = fixture([R, '@rstest/core']);
-  f.selectedPackages = [R];
-  await assert.rejects(verifySupportConsumer(f), /omit actual direct/);
+  await assert.rejects(
+    verifySupportConsumer({ ...f, selectedPackages: [R] }),
+    /omit actual direct/,
+  );
 });
 test('matching installed and re-sealed release bytes cannot bypass canonical tar verification', async () => {
   const g = fixture();
@@ -506,7 +553,14 @@ test('matching installed and re-sealed release bytes cannot bypass canonical tar
   files.set('extra.js', { bytes: Buffer.from('evil'), mode: 0o644 });
   const bytes = packFiles(files);
   g.payloads.set(filename, bytes);
-  g.manifest.packages[R].integrity = p.integrity(bytes);
+  assert(R in g.manifest.packages);
+  const runtimePackage = g.manifest.packages[R];
+  assert(
+    runtimePackage !== null &&
+      typeof runtimePackage === 'object' &&
+      'integrity' in runtimePackage,
+  );
+  runtimePackage.integrity = p.integrity(bytes);
   g.seal();
   g.rootManifest.ultramodern.supportArtifacts = g.descriptor;
   g.save();
@@ -543,6 +597,7 @@ test('follows public framework aliases and import-only intermediates, not depend
   const renderer = f.framework('@synthetic/renderer', {
     [R]: p.cohort[R],
   });
+  assert(f.rootManifest.dependencies);
   delete f.rootManifest.dependencies['@synthetic/renderer'];
   fs.symlinkSync(renderer, path.join(f.root, 'node_modules/alias'));
   const importer = path.join(f.root, 'node_modules/import-only');
@@ -556,6 +611,7 @@ test('follows public framework aliases and import-only intermediates, not depend
     path.join(importer, 'entry.mjs'),
     'throw new Error("DO NOT EXECUTE");',
   );
+  assert(f.rootManifest.dependencies);
   f.rootManifest.dependencies['import-only'] = '1.0.0';
   f.save();
   const receipt = await verifySupportConsumer(f);
@@ -577,7 +633,9 @@ for (const [request, catalog] of [
         ? { exports: { '.': { import: './entry.cjs' } } }
         : {},
     );
+    assert(f.rootManifest.dependencies);
     delete f.rootManifest.dependencies[target];
+    assert(request !== undefined);
     f.rootManifest.dependencies['@modern-js/app-tools'] = request;
     fs.mkdirSync(path.join(f.root, 'node_modules/@modern-js'), {
       recursive: true,
@@ -624,6 +682,7 @@ test('workspace catalog changes during transport invalidate the receipt', async 
   const f = fixture();
   const target = '@synthetic/renderer';
   f.framework(target, { [R]: p.cohort[R] });
+  assert(f.rootManifest.dependencies);
   f.rootManifest.dependencies[target] = 'catalog:';
   f.save();
   const workspaceFile = path.join(f.root, 'pnpm-workspace.yaml');
@@ -660,6 +719,7 @@ test('pnpm-like symlinks resolve to one physical support tree from real owner lo
   fs.mkdirSync(path.dirname(peerLink), { recursive: true });
   fs.symlinkSync(physical, peerLink);
   const receipt = await verifySupportConsumer(f);
+  assert(receipt.packages[0]);
   assert.equal(receipt.packages[0].directory, physical);
   assert(
     receipt.resolutions.some(
@@ -698,6 +758,7 @@ test('workspace root must host the generator dependency on the required TanStack
       },
     },
   );
+  assert(f.rootManifest.dependencies);
   delete f.rootManifest.dependencies[rendererName];
   fs.mkdirSync(path.join(generator, 'node_modules/@modern-js'), {
     recursive: true,
@@ -763,39 +824,58 @@ test('actual owner manifest changes during transport invalidate the receipt', as
 });
 test('the default GitHub reader rejects a successful run from a different source', async () => {
   const f = fixture();
-  const { readGithub, fetchArtifact } = f;
-  delete f.readGithub;
+  const { readGithub, fetchArtifact, ...optionsWithoutReader } = f;
   let source = producer.source;
-  f.fetchArtifact = async (url, options) => {
+  /** @type {typeof fetch} */
+  const githubFetch = async (url, options) => {
+    assert(typeof url === 'string');
     if (!url.startsWith('https://api.github.com/'))
       return fetchArtifact(url, options);
     const route = url.slice('https://api.github.com'.length);
     const evidence = await readGithub(route);
-    if (route.endsWith('/attempts/2')) evidence.head_sha = source;
+    if (route.endsWith('/attempts/2')) {
+      assert(evidence && 'head_sha' in evidence);
+      evidence.head_sha = source;
+    }
     return Response.json(evidence);
   };
-  await verifySupportConsumer(f);
+  const options = { ...optionsWithoutReader, fetchArtifact: githubFetch };
+  await verifySupportConsumer(options);
   source = 'b'.repeat(40);
-  await assert.rejects(verifySupportConsumer(f));
+  await assert.rejects(verifySupportConsumer(options));
 });
 
 test('authenticated different gzip encoding accepts identical canonical tar and installed bytes', async () => {
   const f = fixture();
   const filename = p.assetFilename(R, p.cohort[R]);
   const original = f.payloads.get(filename);
+  assert(original);
   const bytes = gzipSync(gunzipSync(original), { level: 1 });
   assert(!bytes.equals(original));
   f.payloads.set(filename, bytes);
-  f.manifest.packages[R].integrity = p.integrity(bytes);
+  assert(R in f.manifest.packages);
+  const runtimePackage = f.manifest.packages[R];
+  assert(
+    runtimePackage !== null &&
+      typeof runtimePackage === 'object' &&
+      'integrity' in runtimePackage,
+  );
+  runtimePackage.integrity = p.integrity(bytes);
   f.seal();
   f.rootManifest.ultramodern.supportArtifacts = f.descriptor;
   f.save();
   const receipt = await verifySupportConsumer(f);
+  assert(receipt.packages[0]);
   assert.equal(receipt.packages[0].integrity, p.integrity(bytes));
 });
+/**
+ * @param {ReturnType<typeof fixture>} f
+ * @param {{name:string, version:string} & Record<string,unknown>} manifest
+ * @param {ReturnType<typeof inspectNpmTarball>} [packed]
+ */
 function upstreamOwner(f, manifest, packed) {
   const directory = path.join(f.root, 'node_modules', manifest.name);
-  if (packed) {
+  if (packed !== undefined) {
     for (const file of packed.files) {
       const filename = path.join(directory, file.path);
       fs.mkdirSync(path.dirname(filename), { recursive: true });
@@ -815,6 +895,7 @@ function upstreamOwner(f, manifest, packed) {
   f.save();
   return directory;
 }
+/** @param {ReturnType<typeof fixture>} f @param {string} name */
 function stubOrdinaryDependency(f, name) {
   upstreamOwner(f, { name, version: '1.0.0', main: './entry.cjs' });
 }
@@ -864,7 +945,7 @@ test('installer boundary: a nested importer uses its explicit workspace installa
   );
   await verifySupportConsumer({ ...options, workspaceRoot: f.root });
   const providerManifest = JSON.parse(
-    fs.readFileSync(path.join(provider, 'package.json')),
+    fs.readFileSync(path.join(provider, 'package.json'), 'utf8'),
   );
   providerManifest.ultramodern = { supportArtifacts: { wrong: true } };
   writeManifest(provider, providerManifest);
@@ -886,9 +967,10 @@ test('installer boundary: renamed peer without a related declared provider is ne
   for (const kind of ['absent', 'unrelated', 'plain', 'wrong-target']) {
     const { f, name, provider } = peerAliasFixture();
     const manifest = JSON.parse(
-      fs.readFileSync(path.join(provider, 'package.json')),
+      fs.readFileSync(path.join(provider, 'package.json'), 'utf8'),
     );
     if (kind === 'absent') {
+      assert(f.rootManifest.dependencies);
       delete f.rootManifest.dependencies[manifest.name];
       f.save();
     } else {
@@ -1003,6 +1085,7 @@ test('installer boundary: actual workspace siblings have exact root-direct autho
     receipt.importers.map(importer => importer.root),
     [fs.realpathSync(f.root), fs.realpathSync(sibling)],
   );
+  assert(receipt.importers[0]);
   assert(
     receipt.importers[0].owners.some(
       owner => owner.directory === sibling && owner.role === 'root-direct',
@@ -1014,7 +1097,7 @@ test('installer boundary: actual workspace siblings have exact root-direct autho
     /framework owner must use a peer/,
   );
   const siblingManifest = JSON.parse(
-    fs.readFileSync(path.join(sibling, 'package.json')),
+    fs.readFileSync(path.join(sibling, 'package.json'), 'utf8'),
   );
   siblingManifest.dependencies[R] = p.cohort[R];
   writeManifest(sibling, siblingManifest);
@@ -1088,7 +1171,8 @@ test('actual webpack resolves its declared npm events package despite Node built
   for (const name of Object.keys(webpack.packageJson.dependencies))
     if (name !== 'events') stubOrdinaryDependency(f, name);
   const installed = upstreamOwner(f, events.packageJson, events);
-  delete f.rootManifest.dependencies.events;
+  assert(f.rootManifest.dependencies);
+  delete f.rootManifest.dependencies[events.packageJson.name];
   f.save();
   await verifySupportConsumer(f);
   fs.rmSync(installed, { recursive: true, force: true });
@@ -1112,6 +1196,7 @@ test('builtin-named npm packages retain their physical dependency and peer closu
     main: './entry.cjs',
     peerDependencies: { [R]: '^1.170.46' },
   });
+  assert(f.rootManifest.dependencies);
   delete f.rootManifest.dependencies[name];
   f.save();
   const receipt = await verifySupportConsumer(f);
@@ -1313,7 +1398,7 @@ test('foreign descriptor presence commits even without edges or on dev-only tool
       version: '1.0.0',
       main: './entry.cjs',
       ultramodern: { supportArtifacts: { protocol: 'wrong' } },
-      ...(devDependencies ? { devDependencies } : {}),
+      ...(devDependencies !== undefined ? { devDependencies } : {}),
     });
     await assert.rejects(verifySupportConsumer(f), /exact support descriptor/);
   }
@@ -1406,10 +1491,13 @@ test('selected importer fetches only its payload and upstream, never unrelated s
     {},
     { devDependencies: { '@rstest/core': p.cohort['@rstest/core'] } },
   );
+  /** @type {string[]} */
   const requests = [];
-  const fetchArtifact = async (...args) => {
-    requests.push(args[0]);
-    return f.fetchArtifact(...args);
+  /** @type {typeof fetch} */
+  const fetchArtifact = async (input, init) => {
+    assert(typeof input === 'string');
+    requests.push(input);
+    return f.fetchArtifact(input, init);
   };
   const receipt = await verifySupportConsumer({ ...f, fetchArtifact });
   assert.deepEqual(receipt.selectedPackages, [R]);
@@ -1423,17 +1511,20 @@ test('source and packed admission enforce descriptors, exact peers and artifact 
   const { assertReleaseSupportOwners, verifyReleaseSupportOwners } =
     await import('../lib/support-release-admission.mjs');
   const f = fixture([R]);
-  const manifest = {
+  const sourceManifest = {
     name: '@modern-js/plugin-tanstack',
     version: '1.0.0',
     publishConfig: { access: 'public' },
     peerDependencies: { [R]: p.cohort[R] },
   };
   assert.throws(
-    () => assertReleaseSupportOwners([manifest]),
+    () => assertReleaseSupportOwners([sourceManifest]),
     /descriptor required/,
   );
-  manifest.ultramodern = { supportArtifacts: f.descriptor };
+  const manifest = {
+    ...sourceManifest,
+    ultramodern: { supportArtifacts: f.descriptor },
+  };
   assert.deepEqual(assertReleaseSupportOwners([manifest]), f.descriptor);
   const bytes = packFiles(
     new Map([
@@ -1462,11 +1553,10 @@ test('source and packed admission enforce descriptors, exact peers and artifact 
     sha256: createHash('sha256').update(bytes).digest('hex'),
     shasum: createHash('sha1').update(bytes).digest('hex'),
     integrity: p.integrity(bytes),
-    ...Object.fromEntries(
-      ['fileCount', 'unpackedSize', 'packageJsonSha256', 'fileListSha256'].map(
-        key => [key, inspected[key]],
-      ),
-    ),
+    fileCount: inspected.fileCount,
+    unpackedSize: inspected.unpackedSize,
+    packageJsonSha256: inspected.packageJsonSha256,
+    fileListSha256: inspected.fileListSha256,
   };
   assert.deepEqual(await verifyReleaseSupportOwners([item], f), f.descriptor);
   fs.appendFileSync(artifactPath, 'tampered');

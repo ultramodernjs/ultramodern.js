@@ -98,11 +98,15 @@ function detachOption(value: unknown, ancestors = new Set<object>()): unknown {
   for (const key of Reflect.ownKeys(value)) {
     if (Array.isArray(value) && key === 'length') continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (typeof key !== 'string' || !descriptor || !('value' in descriptor))
+    if (
+      typeof key !== 'string' ||
+      descriptor === undefined ||
+      !('value' in descriptor)
+    )
       throw new Error('Native i18n snapshot options cannot contain accessors');
     Object.defineProperty(copy, key, {
       value: detachOption(descriptor.value, ancestors),
-      enumerable: descriptor.enumerable,
+      enumerable: descriptor.enumerable === true,
       writable: true,
       configurable: true,
     });
@@ -130,7 +134,7 @@ function descriptorProof(
   );
   const proofs = keys.map(key => {
     const descriptor = Object.getOwnPropertyDescriptor(object, key);
-    if (!descriptor || !('value' in descriptor))
+    if (descriptor === undefined || !('value' in descriptor))
       throw new Error(
         'Native i18n snapshot provenance cannot contain accessors',
       );
@@ -175,7 +179,7 @@ function methodProof(object: object): () => boolean {
   ) {
     for (const key of Reflect.ownKeys(current)) {
       const descriptor = Object.getOwnPropertyDescriptor(current, key);
-      if (!descriptor || !('value' in descriptor)) continue;
+      if (descriptor === undefined || !('value' in descriptor)) continue;
       if (typeof descriptor.value === 'function' && !methods.has(key))
         methods.set(key, descriptor.value);
     }
@@ -184,16 +188,16 @@ function methodProof(object: object): () => boolean {
     if (Object.getPrototypeOf(object) !== prototype) return false;
     for (const [key, method] of methods) {
       let current: object | null = object;
-      while (current) {
+      while (current !== null) {
         const descriptor = Object.getOwnPropertyDescriptor(current, key);
-        if (descriptor) {
+        if (descriptor !== undefined) {
           if (!('value' in descriptor) || descriptor.value !== method)
             return false;
           break;
         }
         current = Object.getPrototypeOf(current);
       }
-      if (!current) return false;
+      if (current === null) return false;
     }
     return true;
   };
@@ -201,7 +205,7 @@ function methodProof(object: object): () => boolean {
 
 function ownValue(object: object, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(object, key);
-  if (descriptor && !('value' in descriptor))
+  if (descriptor !== undefined && !('value' in descriptor))
     throw new Error('Native i18n snapshot provenance cannot contain accessors');
   return descriptor?.value;
 }
@@ -240,7 +244,7 @@ function recordNativeSnapshotOrigin(
 ) {
   try {
     const useDescriptor = Object.getOwnPropertyDescriptor(instance, 'use');
-    if (!useDescriptor || !('value' in useDescriptor))
+    if (useDescriptor === undefined || !('value' in useDescriptor))
       throw new Error('Native plugin registration requires an own method');
     const use = instance.use;
     Object.defineProperty(instance, 'use', {
@@ -264,7 +268,7 @@ function recordNativeSnapshotOrigin(
     )?.value;
     const formatter: unknown = instance.services.formatter;
     const formats: unknown =
-      formatter && typeof formatter === 'object'
+      formatter !== null && typeof formatter === 'object'
         ? Object.getOwnPropertyDescriptor(formatter, 'formats')?.value
         : undefined;
     const proofs = [
@@ -276,10 +280,10 @@ function recordNativeSnapshotOrigin(
       ...Object.values(instance.services)
         .filter(value => typeof value === 'object' && value !== null)
         .map(value => methodProof(value)),
-      ...(translator && typeof translator === 'object'
+      ...(translator !== null && typeof translator === 'object'
         ? [methodProof(translator)]
         : []),
-      ...(formats && typeof formats === 'object'
+      ...(formats !== null && typeof formats === 'object'
         ? [descriptorProof(formats)]
         : []),
     ];
@@ -315,7 +319,7 @@ function recordNativeSnapshotOrigin(
         proofs.push(semanticProof(value, serviceFields[key] ?? []));
       return () => ownValue(services, key) === value;
     });
-    if (translator && typeof translator === 'object')
+    if (translator !== null && typeof translator === 'object')
       proofs.push(
         semanticProof(translator, [
           'options',
@@ -338,12 +342,12 @@ function recordNativeSnapshotOrigin(
         ownValue(instance, 'options') === options &&
         ownValue(instance, 'modules') === modules &&
         ownValue(services, 'formatter') === formatter &&
-        (formatter && typeof formatter === 'object'
+        (formatter !== null && typeof formatter === 'object'
           ? ownValue(formatter, 'formats') === formats
           : true) &&
         Object.getOwnPropertyDescriptor(instance, 'translator')?.value ===
           translator &&
-        (translator && typeof translator === 'object'
+        (translator !== null && typeof translator === 'object'
           ? ownValue(translator, 'language') === ownValue(instance, 'language')
           : true) &&
         links.every(proof => proof()) &&
@@ -380,13 +384,15 @@ export function getNativeI18nSnapshotSeed(instance: unknown): InitOptions {
     typeof instance === 'object' && instance !== null
       ? nativeSnapshotOrigins.get(instance)
       : undefined;
-  const services = origin ? ownValue(origin.instance, 'services') : undefined;
+  if (origin === undefined)
+    throw new Error('This i18n instance requires an explicit Worker profile');
+  const services = ownValue(origin.instance, 'services');
   const connector =
-    services && typeof services === 'object'
+    services !== null && typeof services === 'object'
       ? ownValue(services, 'backendConnector')
       : undefined;
   const state =
-    connector && typeof connector === 'object'
+    connector !== null && typeof connector === 'object'
       ? ownValue(connector, 'state')
       : undefined;
   const pending =
@@ -394,11 +400,13 @@ export function getNativeI18nSnapshotSeed(instance: unknown): InitOptions {
     Object.values(Object.getOwnPropertyDescriptors(state)).some(
       descriptor => !('value' in descriptor) || descriptor.value === 1,
     );
+  const changingLanguage = Boolean(
+    ownValue(origin.instance, 'isLanguageChangingTo'),
+  );
   if (
-    !origin ||
     ownValue(origin.instance, 'isInitialized') !== true ||
     ownValue(origin.instance, 'isInitializing') === true ||
-    ownValue(origin.instance, 'isLanguageChangingTo') ||
+    changingLanguage ||
     pending ||
     !origin.unchanged()
   )
@@ -458,10 +466,10 @@ export function createNativeI18n(
         ? loaders[language]
         : undefined;
       const load =
-        bundles && Object.hasOwn(bundles, namespace)
+        bundles !== undefined && Object.hasOwn(bundles, namespace)
           ? bundles[namespace]
           : undefined;
-      if (!load) {
+      if (load === undefined) {
         callback(null, {});
         return;
       }
@@ -497,7 +505,7 @@ export function createNativeI18n(
         ns: namespaces,
         defaultNS: defaultNamespace,
         partialBundledLanguages: true,
-        resources: resources ? { [language]: resources } : {},
+        resources: resources !== undefined ? { [language]: resources } : {},
         interpolation: { escapeValue: false, ...initOptions.interpolation },
       };
       let original: InitOptions | undefined;
@@ -509,7 +517,7 @@ export function createNativeI18n(
         // Opaque custom options remain supported by normal native rendering.
       }
       await instance.init(seed);
-      if (original && detachedSeed)
+      if (original !== undefined && detachedSeed !== undefined)
         recordNativeSnapshotOrigin(instance, original, detachedSeed);
       return instance;
     },
@@ -519,7 +527,7 @@ export function createNativeI18n(
       const rewrite = createI18nUrlRewrite({
         languages,
         getLanguage,
-        localisedUrls,
+        ...(localisedUrls === undefined ? {} : { localisedUrls }),
       });
       const unchanged = descriptorProof(rewrite);
       nativeRewriteOrigins.set(rewrite, () => {
@@ -527,12 +535,11 @@ export function createNativeI18n(
         const language = getLanguage();
         if (!languages.includes(language))
           throw new Error('Native i18n rewrite language is unsupported');
+        const urls = detachLocalisedUrls(localisedUrls);
         return {
           language,
           languages: [...languages],
-          ...(localisedUrls === undefined
-            ? {}
-            : { localisedUrls: detachLocalisedUrls(localisedUrls) }),
+          ...(urls === undefined ? {} : { localisedUrls: urls }),
         };
       });
       return rewrite;
@@ -540,7 +547,7 @@ export function createNativeI18n(
     handoff(language, instance) {
       return createI18nSsrHandoffInlineData({
         language,
-        ...(instance
+        ...(instance !== undefined
           ? {
               resources: Object.fromEntries(
                 namespaces.map(namespace => [
@@ -555,7 +562,7 @@ export function createNativeI18n(
     },
     clientHandoff() {
       const handoff = readI18nSsrHandoff();
-      if (handoff && routing.languages.includes(handoff.language))
+      if (handoff !== undefined && routing.languages.includes(handoff.language))
         return handoff;
       return { language: currentLanguage() ?? routing.fallbackLanguage };
     },
@@ -585,7 +592,7 @@ export function createNativeI18n(
             routing.languages,
             routing.basePath,
           );
-          if (language) sync.request(language);
+          if (language !== undefined) sync.request(language);
         },
       );
       // A retired entry stops listening and retrying.
@@ -604,7 +611,8 @@ export function createNativeI18n(
       };
       // The client starts in its URL's language, which a stale cookie from
       // an earlier visit may not match; persist it before any later change.
-      if (instance.language) persist(instance.language);
+      if (typeof instance.language === 'string' && instance.language !== '')
+        persist(instance.language);
       instance.on('languageChanged', persist);
       return () => instance.off('languageChanged', persist);
     },

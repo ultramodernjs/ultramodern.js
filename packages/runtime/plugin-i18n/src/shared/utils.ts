@@ -5,78 +5,26 @@ import type {
   LocaleDetectionOptions,
 } from './type';
 
-function getEntryConfig<T extends Record<string, any>>(
-  entryName: string,
-  config: T,
-  entryKey: string,
-): T | undefined {
-  const entryConfigMap = (config as any)[entryKey] as
-    | Record<string, T>
-    | undefined;
-  return entryConfigMap?.[entryName];
-}
-
-function removeEntryConfigKey<T extends Record<string, any>>(
-  config: T,
-  entryKey: string,
-): Omit<T, typeof entryKey> {
-  const { [entryKey]: _, ...rest } = config;
-  return rest;
-}
-
 export function getLocaleDetectionOptions(
   entryName: string,
   localeDetection: BaseLocaleDetectionOptions,
 ): BaseLocaleDetectionOptions {
-  const fullConfig = localeDetection as LocaleDetectionOptions;
-  const entryConfig = getEntryConfig(
-    entryName,
-    fullConfig,
-    'localeDetectionByEntry',
-  );
-
-  if (entryConfig) {
-    const globalConfig = removeEntryConfigKey(
-      fullConfig,
-      'localeDetectionByEntry',
-    );
-    return {
-      ...globalConfig,
-      ...entryConfig,
-    };
+  const config: LocaleDetectionOptions = localeDetection;
+  if (!('localeDetectionByEntry' in config)) {
+    return localeDetection;
   }
-
-  if ('localeDetectionByEntry' in fullConfig) {
-    return removeEntryConfigKey(fullConfig, 'localeDetectionByEntry');
-  }
-
-  return localeDetection;
+  const { localeDetectionByEntry, ...globalConfig } = config;
+  return { ...globalConfig, ...localeDetectionByEntry?.[entryName] };
 }
 
 export function getBackendOptions(
   entryName: string,
   backend: BaseBackendOptions,
 ): BaseBackendOptions {
-  const fullConfig = backend as BackendOptions;
-  const entryConfig = getEntryConfig(
-    entryName,
-    fullConfig,
-    'backendOptionsByEntry',
-  );
-  if (entryConfig) {
-    const globalConfig = removeEntryConfigKey(
-      fullConfig,
-      'backendOptionsByEntry',
-    );
-    return {
-      ...globalConfig,
-      ...entryConfig,
-    };
+  const config: BackendOptions = backend;
+  if (!('backendOptionsByEntry' in config)) {
+    return backend;
   }
-
-  if ('backendOptionsByEntry' in fullConfig) {
-    return removeEntryConfigKey(fullConfig, 'backendOptionsByEntry');
-  }
-
-  return backend;
+  const { backendOptionsByEntry, ...globalConfig } = config;
+  return { ...globalConfig, ...backendOptionsByEntry?.[entryName] };
 }

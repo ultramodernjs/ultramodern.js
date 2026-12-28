@@ -1,13 +1,14 @@
 // Serialized into a clean installed workspace by sidecar qualification.
+/** @param {string} [format] */
 export async function packedMfSdkProbeMain(format) {
+  /** @type {typeof import('node:assert/strict')} */
   const assert = (await import('node:assert/strict')).default;
   if (format === undefined) {
     const { spawn } = await import('node:child_process');
     for (const condition of ['CJS', 'ESM']) {
       await new Promise((resolve, reject) => {
         const env = { ...process.env };
-        delete env.NODE_PATH;
-        delete env.NODE_OPTIONS;
+        for (const key of ['NODE_PATH', 'NODE_OPTIONS']) delete env[key];
         const child = spawn(
           process.execPath,
           [
@@ -20,7 +21,9 @@ export async function packedMfSdkProbeMain(format) {
         );
         let stdout = '';
         let stderr = '';
+        /** @type {Error | undefined} */
         let failure;
+        /** @type {NodeJS.Timeout | undefined} */
         let escalation;
         const timer = setTimeout(() => {
           failure = new Error(`${condition} SDK probe timed out`);
@@ -39,7 +42,7 @@ export async function packedMfSdkProbeMain(format) {
         child.once('close', code => {
           clearTimeout(timer);
           clearTimeout(escalation);
-          if (failure || code !== 0) {
+          if (failure !== undefined || code !== 0) {
             reject(
               new Error(
                 `${condition} SDK probe failed (${code})\n${stderr}\n${stdout}`,
@@ -48,7 +51,7 @@ export async function packedMfSdkProbeMain(format) {
             );
           } else {
             process.stdout.write(stdout);
-            resolve();
+            resolve(undefined);
           }
         });
       });
@@ -105,15 +108,19 @@ export async function packedMfSdkProbeMain(format) {
   const sdk =
     format === 'CJS'
       ? installedRequire(name)
-      : await import('@bleedingdev/mf-sdk');
+      : await import(import.meta.resolve(name));
   assert.equal(typeof sdk.loadScriptNode, 'function');
 
+  /** @typedef {{name: string, mode: string, requests: number, closed: number, source: string}} Route */
+  /** @typedef {(args: [string, RequestInit]) => Promise<Response> | false | undefined} FetchHook */
+  /** @type {Map<string, Route>} */
   const routes = new Map();
   let sequence = 0;
+  /** @type {string} */
   let origin;
   const server = http.createServer((request, response) => {
-    const route = routes.get(request.url);
-    if (!route) {
+    const route = routes.get(request.url ?? '');
+    if (route === undefined) {
       response.writeHead(404).end();
       return;
     }
@@ -135,6 +142,7 @@ export async function packedMfSdkProbeMain(format) {
     );
   });
   const checks = [];
+  /** @param {string} [mode] @param {string} [source] */
   const entry = (mode = 'healthy', source) => {
     const id = `mf_sdk_probe_${format}_${process.pid}_${++sequence}`;
     const pathname = `/entry-${sequence}.js`;
@@ -149,15 +157,22 @@ export async function packedMfSdkProbeMain(format) {
     routes.set(pathname, route);
     return { route, url: `${origin}${pathname}` };
   };
+  /**
+   * @param {ReturnType<typeof entry>} fixture
+   * @param {FetchHook} fetchHook
+   * @param {'esm'} [type]
+   * @returns {Promise<unknown>}
+   */
   const load = (fixture, fetchHook, type) =>
     sdk.loadScriptNode(fixture.url, {
       attrs: {
         name: fixture.route.name,
         globalName: fixture.route.name,
-        ...(type ? { type } : {}),
+        ...(type !== undefined ? { type } : {}),
       },
-      ...(fetchHook ? { loaderHook: { fetch: fetchHook } } : {}),
+      loaderHook: { fetch: fetchHook },
     });
+  /** @returns {FetchHook} */
   const boundedFetch =
     (deadline = 250) =>
     async ([url, init]) => {
@@ -169,6 +184,14 @@ export async function packedMfSdkProbeMain(format) {
       assert.ok(response.ok, `Remote entry returned HTTP ${response.status}`);
       return response;
     };
+  /** @param {unknown} result */
+  const remoteValue = result => {
+    assert.ok(
+      typeof result === 'object' && result !== null && 'value' in result,
+    );
+    return result.value;
+  };
+  /** @param {Promise<unknown>} promise */
   const bounded = async promise => {
     let timer;
     try {
@@ -186,6 +209,7 @@ export async function packedMfSdkProbeMain(format) {
       clearTimeout(timer);
     }
   };
+  /** @param {ReturnType<typeof entry>} fixture @param {number} count */
   const waitForClosure = async (fixture, count) => {
     const deadline = Date.now() + 2_000;
     while (fixture.route.closed < count) {
@@ -193,6 +217,7 @@ export async function packedMfSdkProbeMain(format) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   };
+  /** @param {string} failure */
   const esmGraph = failure => {
     const remote = entry();
     const child = entry();
@@ -213,14 +238,18 @@ export function get() { return () => value; }`;
   try {
     await new Promise((resolve, reject) => {
       server.once('error', reject);
-      server.listen(0, '127.0.0.1', resolve);
+      server.listen(0, '127.0.0.1', () => resolve(undefined));
     });
-    origin = `http://127.0.0.1:${server.address().port}`;
+    const address = server.address();
+    assert.ok(address !== null && typeof address !== 'string');
+    origin = `http://127.0.0.1:${address.port}`;
 
     const supplied = entry('healthy', 'throw new Error("Original body ran");');
     const controller = new AbortController();
     let tuple;
+    /** @type {Response | undefined} */
     let nativeResponse;
+
     const suppliedResult = await bounded(
       load(supplied, async args => {
         tuple = args;
@@ -237,11 +266,14 @@ export function get() { return () => value; }`;
       }),
     );
     assert.deepEqual(tuple, [supplied.url, {}]);
+    assert.equal(nativeResponse?.bodyUsed, true);
     assert.deepEqual(suppliedResult, { value: 'hook-response' });
     assert.equal(supplied.route.requests, 1);
     checks.push('declared-fetch-tuple-and-returned-response');
 
-    for (const declined of [false, undefined]) {
+    /** @type {(false | undefined)[]} */
+    const declines = [false, undefined];
+    for (const declined of declines) {
       const fallback = entry();
       let calls = 0;
       assert.deepEqual(
@@ -279,7 +311,8 @@ export function get() { return () => value; }`;
               return response;
             }),
           ),
-          error => error.message.includes(reason.message),
+          error =>
+            error instanceof Error && error.message.includes(reason.message),
         );
       } finally {
         clearTimeout(timer);
@@ -287,12 +320,12 @@ export function get() { return () => value; }`;
       }
       assert.ok(aborter.signal.aborted);
       assert.equal(fixture.route.requests, 1);
-      assert.equal(globalThis[fixture.route.name], undefined);
+      assert.equal(Reflect.get(globalThis, fixture.route.name), undefined);
       if (mode === 'body-hang') assert.equal(bodyStatus, 200);
       await waitForClosure(fixture, 1);
       fixture.route.mode = 'healthy';
       assert.equal(
-        (await bounded(load(fixture, boundedFetch(1_000)))).value,
+        remoteValue(await bounded(load(fixture, boundedFetch(1_000)))),
         'healthy',
       );
       assert.equal(fixture.route.requests, 2);
@@ -304,10 +337,10 @@ export function get() { return () => value; }`;
       bounded(load(unavailable, boundedFetch())),
       /Remote entry returned HTTP 503/u,
     );
-    assert.equal(globalThis[unavailable.route.name], undefined);
+    assert.equal(Reflect.get(globalThis, unavailable.route.name), undefined);
     unavailable.route.mode = 'healthy';
     assert.equal(
-      (await bounded(load(unavailable, boundedFetch(1_000)))).value,
+      remoteValue(await bounded(load(unavailable, boundedFetch(1_000)))),
       'healthy',
     );
     assert.equal(unavailable.route.requests, 2);
@@ -324,11 +357,11 @@ export function get() { return () => value; }`;
       assert.equal(remote.route.requests, 1);
       assert.equal(child.route.requests, 1);
       assert.equal(leaf.route.requests, 1);
-      assert.equal(globalThis[remote.route.name], undefined);
+      assert.equal(Reflect.get(globalThis, remote.route.name), undefined);
       leaf.route.mode = 'healthy';
       leaf.route.source = "export const value = 'healthy';";
       const recovered = await bounded(load(remote, boundedFetch(1_000), 'esm'));
-      assert.equal(recovered.value, 'healthy');
+      assert.equal(remoteValue(recovered), 'healthy');
       assert.equal(remote.route.requests, 2);
       assert.equal(child.route.requests, 2);
       assert.equal(leaf.route.requests, 2);
@@ -344,8 +377,8 @@ export const value = 'retained';`;
     healthy.route.source = `
 export { value } from './${path.basename(new URL(stable.url).pathname)}';`;
     const retained = await bounded(load(healthy, boundedFetch(1_000), 'esm'));
-    assert.equal(retained.value, 'retained');
-    assert.equal(globalThis[evaluations], 1);
+    assert.equal(remoteValue(retained), 'retained');
+    assert.equal(Reflect.get(globalThis, evaluations), 1);
     const { remote, child, leaf } = esmGraph('headers-hang');
     remote.route.source =
       `import './${path.basename(new URL(stable.url).pathname)}';\n` +
@@ -360,12 +393,12 @@ export { value } from './${path.basename(new URL(stable.url).pathname)}';`;
     const stableRequests = stable.route.requests;
     leaf.route.mode = 'healthy';
     assert.equal(
-      (await bounded(load(remote, boundedFetch(1_000), 'esm'))).value,
+      remoteValue(await bounded(load(remote, boundedFetch(1_000), 'esm'))),
       'healthy',
     );
     assert.equal(child.route.requests, 2);
     assert.equal(stable.route.requests, stableRequests);
-    assert.equal(globalThis[evaluations], 1);
+    assert.equal(Reflect.get(globalThis, evaluations), 1);
     assert.equal(
       await bounded(load(healthy, boundedFetch(1_000), 'esm')),
       retained,
@@ -379,7 +412,9 @@ export { value } from './${path.basename(new URL(stable.url).pathname)}';`;
     server.closeAllConnections();
     if (server.listening)
       await new Promise((resolve, reject) => {
-        server.close(error => (error ? reject(error) : resolve()));
+        server.close(error =>
+          error != null ? reject(error) : resolve(undefined),
+        );
       });
   }
 }

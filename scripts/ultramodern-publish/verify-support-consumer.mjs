@@ -17,28 +17,55 @@ import {
 import { isDirectRun } from './lib/direct-run.mjs';
 import { verifySupportInputs } from './lib/support-artifact-inputs.mjs';
 
+/**
+ * @typedef {'dependencies'|'devDependencies'|'optionalDependencies'|'peerDependencies'} Block
+ * @typedef {Partial<Record<Block, Record<string,string>>> & {
+ *   name?: string, version?: string, exports?: unknown,
+ *   peerDependenciesMeta?: Record<string,{optional?: boolean}>,
+ *   ultramodern?: {sourceName?: string, supportArtifacts?: unknown}
+ * }} Manifest
+ * @typedef {ReturnType<typeof manifestAt>} Owner
+ * @typedef {{catalog?: Record<string,string>, catalogs?: Record<string,Record<string,string>>, overrides?: Record<string,string>}} Policy
+ * @typedef {Map<string,{bytes: Buffer, policy: Policy | undefined}>} Catalogs
+ * @typedef {{owner:Owner, name:string, resolved:Owner & {entry:string|null}}} Edge
+ * @typedef {Edge & {request:string|undefined}} Peer
+ */
+
 const names = Object.keys(protocol.cohort);
+/** @type {Block[]} */
 const directBlocks = [
   'dependencies',
   'devDependencies',
   'optionalDependencies',
 ];
+/** @type {Block[]} */
+const runtimeBlocks = [
+  'dependencies',
+  'optionalDependencies',
+  'peerDependencies',
+];
+/** @type {Block[]} */
+const allBlocks = [...directBlocks, 'peerDependencies'];
+/** @param {Manifest} manifest @param {Block|'peerDependenciesMeta'} block @param {string} name */
 const has = (manifest, block, name) =>
   Object.hasOwn(manifest[block] ?? {}, name);
+/** @param {Manifest} manifest */
 const supportEdges = manifest =>
   names.filter(
     name =>
       !isNativeRegistryRequest(manifest, name) &&
-      [...directBlocks, 'peerDependencies', 'peerDependenciesMeta'].some(
-        block => has(manifest, block, name),
-      ),
+      (allBlocks.some(block => has(manifest, block, name)) ||
+        has(manifest, 'peerDependenciesMeta', name)),
   );
+/** @param {Manifest} manifest */
 const frameworkOwner = manifest =>
   [manifest.name, manifest.ultramodern?.sourceName].some(
     name => typeof name === 'string' && name.startsWith('@modern-js/'),
   );
+/** @param {Manifest} manifest */
 const commitsDescriptor = manifest =>
   Object.hasOwn(manifest.ultramodern ?? {}, 'supportArtifacts');
+/** @param {string} root @param {string} directory */
 const contained = (root, directory) => {
   const relative = path.relative(root, directory);
   return (
@@ -47,15 +74,18 @@ const contained = (root, directory) => {
     !path.isAbsolute(relative)
   );
 };
+/** @param {string} root */
 export function supportWorkspaceImporters(root) {
   root = fs.realpathSync(root);
   const workspace = path.join(root, 'pnpm-workspace.yaml');
+  /** @type {unknown} */
   const patterns = fs.existsSync(workspace)
     ? (parseYaml(fs.readFileSync(workspace, 'utf8')).packages ?? [])
     : [];
   assert(Array.isArray(patterns), 'Workspace packages must be an array');
   assert(
     patterns.every(
+      /** @returns {pattern is string} */
       pattern =>
         typeof pattern === 'string' &&
         !path.isAbsolute(pattern) &&
@@ -87,17 +117,21 @@ export function supportWorkspaceImporters(root) {
     );
   return [...new Set([root, ...members])].sort();
 }
+/** @param {string} directory */
 function manifestAt(directory) {
   directory = fs.realpathSync(directory);
   const filename = path.join(directory, 'package.json');
   const bytes = fs.readFileSync(filename);
+  /** @type {Manifest} */
+  const manifest = JSON.parse(bytes.toString());
   return {
     directory: fs.realpathSync(directory),
     filename,
     bytes,
-    manifest: JSON.parse(bytes),
+    manifest,
   };
 }
+/** @param {string} entry @param {string} expectedName @param {string} filename */
 function owningManifest(entry, expectedName, filename) {
   const owner = manifestAt(path.dirname(filename));
   assert.equal(
@@ -115,6 +149,7 @@ function owningManifest(entry, expectedName, filename) {
   );
   return { ...owner, entry: resolved };
 }
+/** @param {Owner} owner @param {string} name */
 function installedManifest(owner, name) {
   assert.match(
     name,
@@ -132,6 +167,7 @@ function installedManifest(owner, name) {
   );
 }
 // Resolution only: no require(), import(), lifecycle scripts, or package execution.
+/** @param {string} directory @param {Catalogs} catalogs */
 function workspacePolicy(directory, catalogs) {
   while (true) {
     const filename = path.join(directory, 'pnpm-workspace.yaml');
@@ -140,35 +176,44 @@ function workspacePolicy(directory, catalogs) {
         const bytes = fs.readFileSync(filename);
         catalogs.set(filename, { bytes, policy: parseYaml(bytes.toString()) });
       }
-      return catalogs.get(filename).policy;
+      return catalogs.get(filename)?.policy;
     }
     const parent = path.dirname(directory);
     if (parent === directory) return undefined;
     directory = parent;
   }
 }
-const npmAlias = request =>
-  /^npm:((?:@[^/]+\/)?[^@]+)@(.+)$/u.exec(request ?? '');
+/** @param {string|undefined} request */
+function npmAlias(request) {
+  const match = /^npm:((?:@[^/]+\/)?[^@]+)@(.+)$/u.exec(request ?? '');
+  if (match === null) return null;
+  const [, name, range] = match;
+  assert(name !== undefined && range !== undefined, 'Incomplete npm alias');
+  return { name, range };
+}
+/** @param {string|undefined} selector @param {string|undefined} request */
 const intersects = (selector, request) =>
-  !selector ||
+  selector === undefined ||
+  selector === '' ||
   selector === request ||
-  (semver.validRange(selector) &&
-    semver.validRange(request) &&
+  (request !== undefined &&
+    semver.validRange(selector) !== null &&
+    semver.validRange(request) !== null &&
     semver.intersects(selector, request));
+/** @param {Owner} owner @param {string} name @param {Catalogs} catalogs @param {Policy|undefined} policy */
 function effectiveRequest(owner, name, catalogs, policy) {
   // Linked packages can belong to another installation (including a shared
   // pnpm store). Its nearest workspace, not the caller's, owns that policy.
   policy = workspacePolicy(owner.directory, catalogs) ?? policy;
-  let request = [...directBlocks, 'peerDependencies']
+  let request = allBlocks
     .map(block => owner.manifest[block]?.[name])
     .find(value => typeof value === 'string');
-  if (request?.startsWith('catalog:')) {
+  if (request?.startsWith('catalog:') === true) {
     policy ??= workspacePolicy(owner.directory, catalogs);
     assert(policy, `No pnpm workspace for ${name}`);
     const catalogName = request.slice('catalog:'.length);
-    const catalog = catalogName
-      ? policy?.catalogs?.[catalogName]
-      : policy?.catalog;
+    const catalog =
+      catalogName !== '' ? policy?.catalogs?.[catalogName] : policy?.catalog;
     request = catalog?.[name];
     assert(
       typeof request === 'string' && !request.startsWith('catalog:'),
@@ -185,18 +230,20 @@ function effectiveRequest(owner, name, catalogs, policy) {
     const delimiter = selector.search(/[^ |@]>/u);
     const parent = delimiter < 0 ? null : selector.slice(0, delimiter + 1);
     const target = delimiter < 0 ? selector : selector.slice(delimiter + 2);
-    const split = value => /^((?:@[^/]+\/)?[^@]+)(?:@(.+))?$/u.exec(value);
-    const parentMatch = parent && split(parent);
+    const split = /** @param {string} value */ value =>
+      /^((?:@[^/]+\/)?[^@]+)(?:@(.+))?$/u.exec(value);
+    const parentMatch = parent === null ? null : split(parent);
     const targetMatch = split(target.replace(/:peer$/u, ''));
     if (
-      parent &&
-      (!parentMatch ||
+      parent !== null &&
+      (parentMatch === null ||
         parentMatch[1] !== owner.manifest.name ||
-        (parentMatch[2] &&
-          !semver.satisfies(owner.manifest.version, parentMatch[2])))
+        (parentMatch[2] !== undefined &&
+          (owner.manifest.version === undefined ||
+            !semver.satisfies(owner.manifest.version, parentMatch[2]))))
     )
       continue;
-    if (!targetMatch || targetMatch[1] !== name) continue;
+    if (targetMatch === null || targetMatch[1] !== name) continue;
     if (
       target.endsWith(':peer') &&
       !has(owner.manifest, 'peerDependencies', name)
@@ -204,7 +251,7 @@ function effectiveRequest(owner, name, catalogs, policy) {
       continue;
     const range = targetMatch[2];
     if (!intersects(range, request)) continue;
-    matches.push({ parent: !!parent, range, replacement });
+    matches.push({ parent: parent !== null, range, replacement });
   }
   const scoped = matches.some(match => match.parent)
     ? matches.filter(match => match.parent)
@@ -215,6 +262,7 @@ function effectiveRequest(owner, name, catalogs, policy) {
   )[0];
   return chosen?.replacement ?? request;
 }
+/** @param {Owner} owner @param {string} name @param {string} specifier @param {Catalogs} catalogs @param {Policy|undefined} policy @param {Peer[]} [peerChecks] */
 function resolvePackage(owner, name, specifier, catalogs, policy, peerChecks) {
   const require = createRequire(owner.filename);
   let entry;
@@ -243,6 +291,7 @@ function resolvePackage(owner, name, specifier, catalogs, policy, peerChecks) {
     peerChecks,
   );
 }
+/** @param {Owner} owner @param {string} name @param {string|null} entry @param {string} candidate @param {Catalogs} catalogs @param {Policy|undefined} policy @param {Peer[]} [peerChecks] */
 function resolvedManifest(
   owner,
   name,
@@ -254,40 +303,50 @@ function resolvedManifest(
 ) {
   const request = effectiveRequest(owner, name, catalogs, policy);
   const alias = npmAlias(request);
-  let expectedName = alias?.[1] ?? name;
+  let expectedName = alias?.name ?? name;
   const actual = manifestAt(path.dirname(candidate));
   const deferredPeer =
-    peerChecks &&
+    peerChecks !== undefined &&
     !names.includes(name) &&
     expectedName === name &&
     actual.manifest.name !== name &&
     has(owner.manifest, 'peerDependencies', name) &&
     !directBlocks.some(block => has(owner.manifest, block, name));
-  if (deferredPeer) expectedName = actual.manifest.name;
+  if (deferredPeer) {
+    assert(
+      actual.manifest.name !== undefined,
+      `Wrong owning manifest for ${name}`,
+    );
+    expectedName = actual.manifest.name;
+  }
+  const publicEntry =
+    entry === null || entry === '' || isBuiltin(entry) ? null : entry;
   const resolved = owningManifest(
-    !entry || isBuiltin(entry) ? candidate : entry,
+    publicEntry ?? candidate,
     expectedName,
     candidate,
   );
-  if (alias)
+  if (alias !== null)
     assert(
-      semver.validRange(alias[2]) &&
-        semver.satisfies(resolved.manifest.version, alias[2]),
+      semver.validRange(alias.range) !== null &&
+        resolved.manifest.version !== undefined &&
+        semver.satisfies(resolved.manifest.version, alias.range),
       `${name}: installed alias version differs from installer authority`,
     );
   if (deferredPeer) peerChecks.push({ owner, name, resolved, request });
   // Node's public entry is the builtin, not the separately installed npm
   // package. Its physical manifest still owns the declared dependency graph,
   // just as an import-only package does without a CommonJS entry.
-  return !entry || isBuiltin(entry) ? { ...resolved, entry: null } : resolved;
+  return publicEntry === null ? { ...resolved, entry: null } : resolved;
 }
+/** @param {Owner} owner @param {string} name @param {Catalogs} catalogs @param {Policy|undefined} policy @param {Peer[]} [peerChecks] */
 function resolveDependency(owner, name, catalogs, policy, peerChecks) {
   // Node supplies the search paths, so this works for ordinary and pnpm-linked
   // layouts without knowing store names. Import-only / subpath-only packages
   // may hide both "." and "./package.json"; their real manifest still owns the
   // dependency edges being traversed, but is not reported as a public entry.
   const candidate = installedManifest(owner, name);
-  if (!candidate) {
+  if (candidate === undefined) {
     const optional =
       has(owner.manifest, 'optionalDependencies', name) ||
       owner.manifest.peerDependenciesMeta?.[name]?.optional === true;
@@ -301,10 +360,13 @@ function resolveDependency(owner, name, catalogs, policy, peerChecks) {
     return resolvePackage(owner, name, name, catalogs, policy, peerChecks);
   } catch (error) {
     assert(
-      ['ERR_PACKAGE_PATH_NOT_EXPORTED', 'MODULE_NOT_FOUND'].includes(
-        error.code,
-      ),
-      error.message,
+      error instanceof Error &&
+        'code' in error &&
+        typeof error.code === 'string' &&
+        ['ERR_PACKAGE_PATH_NOT_EXPORTED', 'MODULE_NOT_FOUND'].includes(
+          error.code,
+        ),
+      error instanceof Error ? error.message : String(error),
     );
     return resolvedManifest(
       owner,
@@ -317,11 +379,13 @@ function resolveDependency(owner, name, catalogs, policy, peerChecks) {
     );
   }
 }
+/** @param {string} name */
 function publicSpecifiers(name) {
   if (name === '@effect/opentelemetry')
     return [name, `${name}/NodeSdk`, `${name}/WebSdk`];
   return [name];
 }
+/** @param {Owner} owner @param {'root-direct'|'framework-peer'} [role] */
 function snapshot(owner, role = 'root-direct') {
   return {
     role,
@@ -331,8 +395,10 @@ function snapshot(owner, role = 'root-direct') {
     supportPackages: supportEdges(owner.manifest),
   };
 }
+/** @param {Owner} owner @param {Buffer} archive */
 function inspectInstalled(owner, archive) {
   const expected = inspectSupportTarball(archive);
+  /** @type {string[]} */
   const actual = [];
   function walk(relative = '') {
     for (const entry of fs.readdirSync(path.join(owner.directory, relative), {
@@ -340,7 +406,7 @@ function inspectInstalled(owner, archive) {
     })) {
       // Installed dependency links are not archive members. Nothing else may be
       // hidden here: extra runtime files and symlinks fail the exact inventory.
-      if (!relative && entry.name === 'node_modules') continue;
+      if (relative === '' && entry.name === 'node_modules') continue;
       const file = path.posix.join(relative, entry.name);
       assert(
         !entry.isSymbolicLink(),
@@ -379,8 +445,9 @@ function inspectInstalled(owner, archive) {
   assert.deepEqual(owner.manifest.exports, expected.packageJson.exports);
   return expected.fileCount;
 }
+/** @template T @param {T} value */
 function freeze(value) {
-  if (value && typeof value === 'object') {
+  if (value !== null && typeof value === 'object') {
     Object.values(value).forEach(freeze);
     Object.freeze(value);
   }
@@ -394,6 +461,7 @@ function freeze(value) {
  * All network injection is transport-only; reviewed pins,
  * policy, authenticators and archive reconstruction cannot be replaced.
  * Run through owned-temp-dir (required by verifySupportInputs).
+ * @param {{root:string, workspaceRoot?:string, descriptor:{producer:unknown, packages:Record<string,{request:string}>}, selectedPackages?:string[], fetchArtifact?: typeof fetch, readGithub?: ReturnType<typeof githubReader>, signal?:AbortSignal}} options
  */
 export async function verifySupportConsumer({
   root,
@@ -404,7 +472,7 @@ export async function verifySupportConsumer({
   readGithub,
   signal,
 }) {
-  assert(typeof root === 'string' && root, 'Consumer root required');
+  assert(typeof root === 'string' && root !== '', 'Consumer root required');
   assert(
     descriptor,
     'Support descriptor required; hosted acceptance is pending',
@@ -412,6 +480,15 @@ export async function verifySupportConsumer({
   protocol.validateDescriptor(descriptor);
   // Snapshot caller JSON before awaiting network work.
   descriptor = structuredClone(descriptor);
+  /** @param {string} name */
+  function supportRequest(name) {
+    const artifact = descriptor.packages[name];
+    assert(
+      artifact !== undefined,
+      `Missing support descriptor package: ${name}`,
+    );
+    return artifact.request;
+  }
   const consumer = manifestAt(path.resolve(root));
   const memberRoots = new Set(
     workspaceRoot === undefined
@@ -429,7 +506,7 @@ export async function verifySupportConsumer({
   );
   const selected = selectedPackages === undefined ? direct : selectedPackages;
   assert(
-    Array.isArray(selected) && selected.length,
+    Array.isArray(selected) && selected.length > 0,
     'Nonempty selected support subset required',
   );
   assert.equal(
@@ -453,9 +530,11 @@ export async function verifySupportConsumer({
   const selectedNames = [...selected].sort();
   const packedOwners = [snapshot(consumer)];
   const queue = [consumer];
+  /** @type {Map<string,Owner>} */
   const seen = new Map();
   const owners = [];
   const resolutions = [];
+  /** @type {Catalogs} */
   const catalogs = new Map();
   const policy = workspacePolicy(
     workspaceRoot === undefined
@@ -463,7 +542,9 @@ export async function verifySupportConsumer({
       : fs.realpathSync(workspaceRoot),
     catalogs,
   );
+  /** @type {Edge[]} */
   const graphEdges = [];
+  /** @type {Peer[]} */
   const peerChecks = [];
   const selectedRoots = new Map(
     selectedNames.map(name => [
@@ -473,11 +554,12 @@ export async function verifySupportConsumer({
   );
   // Only an installed upstream peer can use a range. Importers and published
   // framework owners must declare the native release exactly in every block.
+  /** @param {Owner} owner @param {string} name */
   function nativePeer(owner, name) {
     const version = nativeRegistryVersion(name);
     const range = owner.manifest.peerDependencies?.[name];
     return (
-      version &&
+      version !== undefined &&
       !selectedRoots.has(name) &&
       !memberRoots.has(owner.directory) &&
       !frameworkOwner(owner.manifest) &&
@@ -486,9 +568,10 @@ export async function verifySupportConsumer({
       !has(owner.manifest, 'optionalDependencies', name) &&
       typeof range === 'string' &&
       semver.satisfies(version, range) &&
-      installedManifest(owner, name)
+      installedManifest(owner, name) !== undefined
     );
   }
+  /** @param {Owner} owner @param {string} name @param {Owner[]} pending */
   function enqueueDependency(owner, name, pending) {
     const native =
       isNativeRegistryRequest(owner.manifest, name) || nativePeer(owner, name);
@@ -500,8 +583,12 @@ export async function verifySupportConsumer({
       policy,
       peerChecks,
     );
-    if (!resolved) return;
-    if (native || names.includes(resolved.manifest.name))
+    if (resolved === null) return;
+    if (
+      native ||
+      (resolved.manifest.name !== undefined &&
+        names.includes(resolved.manifest.name))
+    )
       assert(
         native &&
           resolved.manifest.name === name &&
@@ -511,9 +598,10 @@ export async function verifySupportConsumer({
     graphEdges.push({ owner, name, resolved });
     pending.push(resolved);
   }
-  while (queue.length) {
+  while (queue.length > 0) {
     signal?.throwIfAborted();
     const owner = queue.shift();
+    assert(owner !== undefined);
     if (seen.has(owner.directory)) continue;
     seen.set(owner.directory, owner);
     assert(
@@ -533,18 +621,19 @@ export async function verifySupportConsumer({
       name =>
         strictOwner ||
         (!nativePeer(owner, name) &&
-          ['dependencies', 'optionalDependencies', 'peerDependencies'].some(
-            block => has(owner.manifest, block, name),
-          )),
+          runtimeBlocks.some(block => has(owner.manifest, block, name))),
     );
-    if (commitsDescriptor(owner.manifest) || (strictOwner && edges.length)) {
+    if (
+      commitsDescriptor(owner.manifest) ||
+      (strictOwner && edges.length > 0)
+    ) {
       assert.deepEqual(
         owner.manifest.ultramodern?.supportArtifacts,
         descriptor,
         `${owner.manifest.name}: owner must commit to exact support descriptor`,
       );
     }
-    if (edges.length) {
+    if (edges.length > 0) {
       for (const name of edges) {
         const runtime =
           has(owner.manifest, 'dependencies', name) ||
@@ -559,11 +648,12 @@ export async function verifySupportConsumer({
               !has(owner.manifest, 'optionalDependencies', name),
             `${name}: framework owner must use a peer, not a private correction dependency`,
           );
+          /** @type {string|undefined} */
           const development = owner.manifest.devDependencies?.[name];
           if (development !== undefined)
             assert(
               development === protocol.cohort[name] ||
-                development === descriptor.packages[name].request,
+                development === supportRequest(name),
               `${name}: wrong framework development authority`,
             );
           if (runtime) {
@@ -588,28 +678,26 @@ export async function verifySupportConsumer({
                 owner.manifest.peerDependenciesMeta?.[name]?.optional ===
                   true));
           if (optionalUpstream && !selectedRoots.has(name)) continue;
+          const selectedRoot = selectedRoots.get(name);
           assert(
-            selectedRoots.has(name),
+            selectedRoot !== undefined,
             `${name}: owner closure requires a selected direct host`,
           );
           if (!strictOwner) {
-            for (const block of [
-              'dependencies',
-              'optionalDependencies',
-              'peerDependencies',
-            ]) {
+            for (const block of runtimeBlocks) {
               if (!has(owner.manifest, block, name)) continue;
-              const range = owner.manifest[block][name];
+              /** @type {string|undefined} */
+              const range = owner.manifest[block]?.[name];
               assert(
                 typeof range === 'string' &&
-                  semver.validRange(range) &&
+                  semver.validRange(range) !== null &&
                   semver.satisfies(protocol.cohort[name], range),
                 `${name}: upstream ${block} range does not admit selected support version`,
               );
             }
             if (
               optionalUpstream &&
-              !resolveDependency(owner, name, catalogs, policy)
+              resolveDependency(owner, name, catalogs, policy) === null
             )
               continue;
           }
@@ -628,7 +716,7 @@ export async function verifySupportConsumer({
             );
             assert.equal(
               resolved.directory,
-              selectedRoots.get(name).directory,
+              selectedRoot.directory,
               `${name}: wrong physical peer / duplicate support correction at ${owner.directory}`,
             );
             resolutions.push({
@@ -658,9 +746,7 @@ export async function verifySupportConsumer({
     }
     // Actual installed dependency closure, not a built-in guess about historical
     // framework package names. Transitive development edges are not installed.
-    const blocks = importer
-      ? [...directBlocks, 'peerDependencies']
-      : ['dependencies', 'optionalDependencies', 'peerDependencies'];
+    const blocks = importer ? allBlocks : runtimeBlocks;
     for (const name of new Set(
       blocks.flatMap(block => Object.keys(owner.manifest[block] ?? {})),
     )) {
@@ -671,6 +757,7 @@ export async function verifySupportConsumer({
   // actual installer context that resolves this consumer and declares the host
   // identity. Ordinary npm copies may differ physically; support hosts may not.
   // Resolve the complete graph first: provider traversal order is not authority.
+  /** @param {Peer} peer */
   const peerProven = peer =>
     graphEdges.some(edge => {
       if (edge.resolved.directory !== peer.owner.directory) return false;
@@ -683,18 +770,21 @@ export async function verifySupportConsumer({
             peer.resolved.manifest.version &&
           (memberRoots.has(candidate.owner.directory)
             ? directBlocks
-            : ['dependencies', 'optionalDependencies']
+            : runtimeBlocks.filter(block => block !== 'peerDependencies')
           ).some(block => has(candidate.owner.manifest, block, peer.name)),
       );
-      if (!providerEdge) return false;
+      if (providerEdge === undefined) return false;
       const alias = npmAlias(
         effectiveRequest(edge.owner, peer.name, catalogs, policy),
       );
       return (
-        alias?.[1] === peer.resolved.manifest.name &&
-        semver.validRange(alias[2]) &&
-        semver.satisfies(peer.resolved.manifest.version, alias[2]) &&
-        semver.validRange(peer.request) &&
+        alias !== null &&
+        alias.name === peer.resolved.manifest.name &&
+        semver.validRange(alias.range) !== null &&
+        peer.resolved.manifest.version !== undefined &&
+        semver.satisfies(peer.resolved.manifest.version, alias.range) &&
+        peer.request !== undefined &&
+        semver.validRange(peer.request) !== null &&
         semver.satisfies(peer.resolved.manifest.version, peer.request)
       );
     });
@@ -707,9 +797,10 @@ export async function verifySupportConsumer({
   ) {
     const contextQueue = [manifestAt(workspaceRoot)];
     const contextSeen = new Set();
-    while (contextQueue.length) {
+    while (contextQueue.length > 0) {
       signal?.throwIfAborted();
       const owner = contextQueue.shift();
+      assert(owner !== undefined);
       if (contextSeen.has(owner.directory)) continue;
       contextSeen.add(owner.directory);
       if (seen.has(owner.directory)) {
@@ -727,7 +818,8 @@ export async function verifySupportConsumer({
       );
       if (
         commitsDescriptor(owner.manifest) ||
-        (frameworkOwner(owner.manifest) && supportEdges(owner.manifest).length)
+        (frameworkOwner(owner.manifest) &&
+          supportEdges(owner.manifest).length > 0)
       )
         assert.deepEqual(
           owner.manifest.ultramodern?.supportArtifacts,
@@ -735,8 +827,8 @@ export async function verifySupportConsumer({
           `${owner.manifest.name}: owner must commit to exact support descriptor`,
         );
       const blocks = memberRoots.has(owner.directory)
-        ? [...directBlocks, 'peerDependencies']
-        : ['dependencies', 'optionalDependencies', 'peerDependencies'];
+        ? allBlocks
+        : runtimeBlocks;
       for (const name of new Set(
         blocks.flatMap(block => Object.keys(owner.manifest[block] ?? {})),
       )) {
@@ -750,10 +842,15 @@ export async function verifySupportConsumer({
       `Wrong owning manifest for ${peer.name}: no installed peer provider alias authority`,
     );
   // Owners came from real manifest bytes; no caller manifest projections.
+  /** @type {Map<string,Buffer>} */
   const payloads = new Map();
+  /** @type {typeof fetch} */
   const transport = async (url, options) => {
     const bytes = await readBytes(url, { ...options, fetchArtifact });
-    if (selectedNames.some(name => descriptor.packages[name].request === url))
+    if (
+      typeof url === 'string' &&
+      selectedNames.some(name => supportRequest(name) === url)
+    )
       payloads.set(url, bytes);
     return new Response(bytes);
   };
@@ -766,7 +863,10 @@ export async function verifySupportConsumer({
   });
   const packages = selectedNames.map(name => {
     const owner = selectedRoots.get(name);
-    const files = inspectInstalled(owner, payloads.get(pins[name].request));
+    assert(owner !== undefined, `Missing selected root: ${name}`);
+    const archive = payloads.get(pins[name].request);
+    assert(archive !== undefined, `Missing support archive: ${name}`);
+    const files = inspectInstalled(owner, archive);
     return {
       name,
       version: pins[name].version,
@@ -840,27 +940,32 @@ export async function verifySupportConsumer({
   });
 }
 
+/** @param {string[]} argv */
 export function parseSupportConsumerArgs(argv) {
+  /** @type {Partial<Record<'--root'|'--descriptor'|'--select',string>>} */
   const result = {};
   for (let i = 0; i < argv.length; i++) {
     const option = argv[i];
     assert(
-      ['--root', '--descriptor', '--select'].includes(option),
+      option === '--root' || option === '--descriptor' || option === '--select',
       `Unknown option: ${option}`,
     );
     assert(!Object.hasOwn(result, option), `Duplicate option: ${option}`);
     const value = argv[++i];
-    assert(value && !value.startsWith('--'), `Missing value for ${option}`);
+    assert(
+      typeof value === 'string' && value !== '' && !value.startsWith('--'),
+      `Missing value for ${option}`,
+    );
     result[option] = value;
   }
   assert(
-    result['--root'] && result['--descriptor'],
+    result['--root'] !== undefined && result['--descriptor'] !== undefined,
     'Usage: --root <installed consumer> --descriptor <JSON file> [--select <comma-separated names>]',
   );
   return {
     root: result['--root'],
     descriptorPath: result['--descriptor'],
-    ...(result['--select']
+    ...(result['--select'] !== undefined
       ? { selectedPackages: result['--select'].split(',') }
       : {}),
   };
@@ -878,7 +983,8 @@ if (isDirectRun(import.meta.url)) {
         2,
       ),
     );
-  } catch (error) {
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause));
     console.error(error.message);
     process.exitCode = 1;
   }

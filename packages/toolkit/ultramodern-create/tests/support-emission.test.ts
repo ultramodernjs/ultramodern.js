@@ -309,9 +309,6 @@ test('installed optional peers require direct physical hosts; development owners
     const verify = () =>
       verifySupportConsumer({
         root: path.join(directory, 'app'),
-        selectedPackages: undefined,
-        signal: undefined,
-        workspaceRoot: undefined,
         descriptor: support,
         readGithub: async () => {
           authenticationCalls++;

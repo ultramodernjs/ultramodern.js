@@ -1,9 +1,5 @@
 // @effect-diagnostics asyncFunction:off globalConsole:off nodeBuiltinImport:off strictBooleanExpressions:off
-import type {
-  AppNormalizedConfig,
-  AppTools,
-  AppToolsContext,
-} from '@modern-js/app-tools';
+import type { AppTools, AppToolsContext } from '@modern-js/app-tools';
 import type { CLIPluginAPI } from '@modern-js/plugin';
 import type { Entrypoint, NestedRouteForCli } from '@modern-js/types';
 import { fs } from '@modern-js/utils';
@@ -38,7 +34,7 @@ function convertRouteToInspectFormat(
   route: NestedRouteForCli,
 ): RouteInspectInfo {
   const inspectRoute: RouteInspectInfo = {
-    path: route.path ?? undefined,
+    ...(route.path != null && { path: route.path }),
     component: route._component || '',
   };
 
@@ -85,7 +81,6 @@ function convertRouteToInspectFormat(
 async function generateInspectReportForEntry(
   entrypoint: Entrypoint,
   appContext: AppToolsContext,
-  config: AppNormalizedConfig,
   api: CLIPluginAPI<AppTools>,
 ): Promise<{ entryName: string; routes: RouteInspectInfo[] }> {
   const { entryName } = entrypoint;
@@ -140,7 +135,6 @@ export async function generateRoutesInspectReport(
     console.log('🚀 Start generating route inspection report...\n');
 
     const appContext = api.getAppContext();
-    const config = api.getNormalizedConfig();
     const { entrypoints, distDirectory } = appContext;
 
     const modifiedEntrypoints = modifyEntrypoints(entrypoints);
@@ -170,7 +164,6 @@ export async function generateRoutesInspectReport(
         const report = await generateInspectReportForEntry(
           entrypoint,
           appContext,
-          config,
           api,
         );
         reports.push(report);

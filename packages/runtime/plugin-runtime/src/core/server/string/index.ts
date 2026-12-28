@@ -4,9 +4,7 @@ import { renderMatchedRouteStages } from '../../resources/server';
 import {
   getGlobalEnableRsc,
   getGlobalInternalRuntimeContext,
-  type TInternalRuntimeContext,
 } from '@modern-js/runtime/context';
-import type { StaticHandlerContext } from '@modern-js/runtime-utils/router';
 import { time } from '@modern-js/runtime-utils/time';
 import { nanoid } from '@modern-js/utils';
 import { SSR_HYDRATION_ID_PREFIX } from '@modern-js/utils/universal/constants';
@@ -38,7 +36,7 @@ import {
   replaceSSRTemplateChunk,
 } from '../shared';
 import { SSRErrors, SSRTimings, type Tracer } from '../tracer';
-import { getSSRConfigByEntry, safeReplace } from '../utils';
+import { getSSRConfigByEntry, getStageContext, safeReplace } from '../utils';
 import { LoadableCollector } from './loadable';
 import { SSRDataCollector } from './ssrData';
 import type { ChunkSet, Collector } from './types';
@@ -52,7 +50,7 @@ export const renderString: RenderString = async (
 
   const tracer: Tracer = { onError, onTiming };
 
-  const routerContext = runtimeContext.routerContext as StaticHandlerContext;
+  const { routerContext } = runtimeContext;
 
   const { htmlTemplate, entryName, loadableStats, routeManifest } = resource;
 
@@ -71,14 +69,18 @@ export const renderString: RenderString = async (
 
   const collectors: Collector[] = [];
   const lifecycle = createSSRRenderLifecycle(collectors);
+  const { enableAsyncEntry, ...assetConfig } = config;
   const loadableCollector = new LoadableCollector({
     stats: loadableStats,
-    nonce: config.nonce,
+    ...(config.nonce === undefined ? {} : { nonce: config.nonce }),
     routeManifest,
     template: htmlTemplate,
     entryName,
     chunkSet,
-    config,
+    config: {
+      ...assetConfig,
+      ...(enableAsyncEntry === undefined ? {} : { enableAsyncEntry }),
+    },
     lifecycle,
   });
   collectors.push(
@@ -89,9 +91,11 @@ export const renderString: RenderString = async (
       ssrConfig,
       ssrContext: runtimeContext.ssrContext! as SSRServerContext,
       chunkSet,
-      routerContext,
-      nonce: config.nonce,
-      useJsonScript: config.useJsonScript,
+      ...(routerContext === undefined ? {} : { routerContext }),
+      ...(config.nonce === undefined ? {} : { nonce: config.nonce }),
+      ...(config.useJsonScript === undefined
+        ? {}
+        : { useJsonScript: config.useJsonScript }),
       lifecycle,
     }),
   );
@@ -99,7 +103,10 @@ export const renderString: RenderString = async (
   const internalRuntimeContext = getGlobalInternalRuntimeContext();
   const hooks = internalRuntimeContext.hooks;
 
-  const extraCollectors = hooks.extendStringSSRCollectors.call({
+  const extendCollectors = hooks['extendStringSSRCollectors'];
+  if (extendCollectors === undefined)
+    throw new Error('Missing extendStringSSRCollectors hook');
+  const extraCollectors = extendCollectors.call({
     chunkSet,
     render: {
       runtimeContext,
@@ -130,12 +137,12 @@ export const renderString: RenderString = async (
     htmlTemplate,
     chunkSet,
     collectors,
-    runtimeContext.ssrContext?.htmlModifiers || [],
+    runtimeContext.ssrContext?.['htmlModifiers'] || [],
     tracer,
     request.signal,
     lifecycle,
     loadableCollector.stylesheetInfo,
-    process.env.MODERN_RESOURCE_STAGES
+    process.env['MODERN_RESOURCE_STAGES'] === 'true'
       ? template => {
           // After the loadable chunks, so the files they load are not
           // preloaded again.
@@ -143,13 +150,7 @@ export const renderString: RenderString = async (
             'string',
             template,
             { css: chunkSet.cssChunk, js: chunkSet.jsChunk },
-            {
-              entryName,
-              runtimeContext,
-              routeManifest,
-              nonce: config.nonce,
-              crossorigin: config.crossorigin,
-            },
+            getStageContext(entryName, runtimeContext, routeManifest, config),
           );
           if (!stages) {
             return template;

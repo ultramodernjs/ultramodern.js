@@ -11,7 +11,7 @@ export function deepMerge<T extends Record<string, any>>(
   defaultOptions: T,
   userOptions?: Partial<T>,
 ): T {
-  if (!userOptions) {
+  if (userOptions === undefined) {
     return defaultOptions;
   }
 

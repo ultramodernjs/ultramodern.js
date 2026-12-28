@@ -3,6 +3,9 @@
 import type { StaticHandlerContext } from '@modern-js/runtime-utils/router';
 import type { ServerUserConfig } from '@modern-js/server-core';
 import { isRouteErrorResponse } from '../../router/runtime/routerHelper';
+import type { TInternalRuntimeContext } from '../context';
+import type { renderMatchedRouteStages } from '../resources/server';
+import type { HandleRequestConfig } from './requestHandler';
 import type { SSRConfig } from './shared';
 
 export function attributesToString(attributes: Record<string, any>) {
@@ -93,7 +96,8 @@ export function serializeErrors(
 
 export function shouldRedactServerError() {
   return (
-    process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test'
+    process.env['NODE_ENV'] !== 'development' &&
+    process.env['NODE_ENV'] !== 'test'
   );
 }
 
@@ -166,7 +170,8 @@ export const getLinkAttributes = (linkTag: string) => {
   let match: RegExpExecArray | null;
 
   while ((match = attributeRegExp.exec(linkTag))) {
-    const [, name, doubleQuotedValue, singleQuotedValue, unquotedValue] = match;
+    const [, name = '', doubleQuotedValue, singleQuotedValue, unquotedValue] =
+      match;
     const normalizedName = name.toLowerCase();
     if (normalizedName === 'link' || attributes.has(normalizedName)) {
       continue;
@@ -227,3 +232,31 @@ export const createStylesheetLinkChecker = (template: string) => {
 /** Single-asset check exposed to SSR template observers. */
 export const hasStylesheetLink = (template: string, href: string) =>
   createStylesheetLinkChecker(template)(href);
+
+type StageContext = Parameters<typeof renderMatchedRouteStages>[3];
+
+export function getStageContext(
+  entryName: string,
+  { routes, routerContext }: TInternalRuntimeContext,
+  routeManifest: StageContext['routeManifest'],
+  { nonce, crossorigin }: HandleRequestConfig,
+): StageContext {
+  const basename = routerContext?.basename;
+  return {
+    entryName,
+    runtimeContext: {
+      ...(routes === undefined ? {} : { routes }),
+      ...(routerContext === undefined
+        ? {}
+        : {
+            routerContext: {
+              location: routerContext.location,
+              ...(basename === undefined ? {} : { basename }),
+            },
+          }),
+    },
+    ...(routeManifest === undefined ? {} : { routeManifest }),
+    ...(nonce === undefined ? {} : { nonce }),
+    ...(crossorigin === undefined ? {} : { crossorigin }),
+  };
+}

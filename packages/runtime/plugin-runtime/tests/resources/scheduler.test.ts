@@ -14,13 +14,21 @@ const g = globalThis as unknown as {
   __webpack_nonce_test__?: string;
 };
 
-const stages = stagedImport as unknown as Record<
-  string,
-  typeof stagedImport.idle
->;
+function required<T>(value: T | null | undefined, name: string): T {
+  if (value === undefined || value === null) {
+    throw new Error(`Missing ${name}`);
+  }
+  return value;
+}
+
+const stageFor = (name: string) => {
+  const declarations: Partial<Record<string, typeof stagedImport.idle>> =
+    stagedImport;
+  return required(declarations[name], name);
+};
 
 // The build sets it when `performance.resourceStages` is configured.
-process.env.MODERN_RESOURCE_STAGES = 'true';
+process.env['MODERN_RESOURCE_STAGES'] = 'true';
 
 /**
  * Start the scheduler like a page does: the HTML pushes its payloads to the
@@ -29,19 +37,20 @@ process.env.MODERN_RESOURCE_STAGES = 'true';
  * runtime pushes to.
  */
 const start = (payloads: Payload[]) => {
-  const w = window as unknown as Record<string, unknown>;
-  w.__MODERN_RS__ = payloads;
+  const page: { __MODERN_RS__: { push(payload: Payload): void } } =
+    Object.assign(window, { __MODERN_RS__: payloads });
   getResourceStageReport();
-  const global = w.__MODERN_RS__ as { push: (payload: Payload) => void };
+  const global = page.__MODERN_RS__;
   return {
-    mark: (stage: string) => stages[stage].mark(),
+    mark: (stage: string) => stageFor(stage).mark(),
     add: (payload: Payload) => global.push(payload),
     setRoutes: (routeIds: string[]) => global.push({ q: routeIds }),
-    whenDone: (stage: string) => stages[stage].ready(),
-    getReport: () => getResourceStageReport()!,
+    whenDone: (stage: string) => stageFor(stage).ready(),
+    getReport: () =>
+      required(getResourceStageReport(), 'resource stage report'),
     prefetchLoader: (loader: () => Promise<unknown>, stage: string) => {
       const element = document.createElement('div');
-      stages[stage](loader).trigger(element);
+      stageFor(stage)(loader).trigger(element);
       element.dispatchEvent(new Event('pointerenter'));
     },
   };
@@ -79,7 +88,7 @@ describe('stagedImport scheduling', () => {
   });
 
   beforeEach(() => {
-    delete (window as unknown as Record<string, unknown>).__MODERN_RS__;
+    Reflect.deleteProperty(window, '__MODERN_RS__');
     relList.supports = () => true;
     document.head.innerHTML = '';
     // Drive script completion explicitly. Happy DOM fails external scripts
@@ -202,9 +211,12 @@ describe('stagedImport scheduling', () => {
     expect(ready).toBe(false);
     expect(prefetched()).not.toContain('/p/js/last.js');
 
-    const script = document.querySelector<HTMLScriptElement>(
-      'script[src="/interactive-stages.js"]',
-    )!;
+    const script = required(
+      document.querySelector<HTMLScriptElement>(
+        'script[src="/interactive-stages.js"]',
+      ),
+      'stage script',
+    );
     scheduler.add({ s: { interactive: ['middle'] } });
     expect(prefetched()).not.toContain('/p/js/middle.js');
     script.onload?.(new Event('load'));
@@ -227,9 +239,12 @@ describe('stagedImport scheduling', () => {
         const ready = scheduler.whenDone('idle');
         scheduler.mark('idle');
         expect(prefetched()).toEqual([]);
-        const script = document.querySelector<HTMLScriptElement>(
-          'script[src="/missing-stages.js"]',
-        )!;
+        const script = required(
+          document.querySelector<HTMLScriptElement>(
+            'script[src="/missing-stages.js"]',
+          ),
+          'stage script',
+        );
         if (outcome === 'timeout') {
           rs.advanceTimersByTime(30000);
           expect(script.isConnected).toBe(false);
@@ -257,9 +272,12 @@ describe('stagedImport scheduling', () => {
         other: { s: { visible: ['other'] } },
       },
     });
-    const script = document.querySelector<HTMLScriptElement>(
-      'script[src="/route-stages.js"]',
-    )!;
+    const script = required(
+      document.querySelector<HTMLScriptElement>(
+        'script[src="/route-stages.js"]',
+      ),
+      'stage script',
+    );
     script.onload?.(new Event('load'));
     expect(prefetched()).toEqual(['/p/js/home.js']);
     finish('/p/js/home.js');
@@ -302,7 +320,7 @@ describe('stagedImport scheduling', () => {
     scheduler.mark('visible');
     expect(prefetched()).toEqual([]);
     await new Promise(resolve => setTimeout(resolve, 30));
-    expect(scheduler.getReport().stages.firstReply).toBeDefined();
+    expect(scheduler.getReport().stages['firstReply']).toBeDefined();
     expect(prefetched()).toEqual(['/p/js/r.js']);
   });
 
@@ -443,7 +461,7 @@ describe('stagedImport scheduling', () => {
     scheduler.mark('addedToCart');
     await Promise.resolve();
     expect(ready).toBe(true);
-    expect(scheduler.getReport().stages.addedToCart).toBeDefined();
+    expect(scheduler.getReport().stages['addedToCart']).toBeDefined();
   });
 
   it('keeps a stage the application marks pending when a later stage is detected', () => {
@@ -625,7 +643,7 @@ describe('stagedImport scheduling', () => {
     scheduler.mark('interactive');
     expect(prefetched()).toEqual([]);
     const element = document.createElement('input');
-    stages.interaction(() => Promise.resolve(), 'key').trigger(element);
+    stagedImport.interaction(() => Promise.resolve(), 'key').trigger(element);
     element.dispatchEvent(new Event('pointerenter'));
     expect(prefetched()).toEqual(['/p/js/panel.js']);
     // Not requested a second time when its page stage arrives.
@@ -738,12 +756,12 @@ describe('stagedImport scheduling', () => {
       return Promise.resolve();
     };
     const element = document.createElement('div');
-    stages.interaction(loader, 'k1').trigger(element);
+    stagedImport.interaction(loader, 'k1').trigger(element);
     element.dispatchEvent(new Event('pointerenter'));
     expect(prefetched()).toEqual(['/p/js/m1.js', '/p/css/m1.css']);
 
     const other = document.createElement('div');
-    stages.interaction(loader, 'k2').trigger(other);
+    stagedImport.interaction(loader, 'k2').trigger(other);
     other.dispatchEvent(new Event('pointerenter'));
     expect(called).toBe(0);
     expect(prefetched()).toEqual(['/p/js/m1.js', '/p/css/m1.css']);
@@ -751,7 +769,7 @@ describe('stagedImport scheduling', () => {
 
   it('releases every element of a declaration once one triggers', () => {
     start([{ c: manual, e: { k: { s: ['m'] } } }]);
-    const declared = stages.interaction(() => Promise.resolve(), 'k');
+    const declared = stagedImport.interaction(() => Promise.resolve(), 'k');
     const a = document.createElement('div');
     const b = document.createElement('div');
     const removeA = rs.spyOn(a, 'removeEventListener');
@@ -766,9 +784,12 @@ describe('stagedImport scheduling', () => {
 
   it('releases an element with the function trigger returns, and a removed element after trigger(null)', async () => {
     start([{ c: manual, e: { k: { s: ['m'] } } }]);
-    const declared = stages.interaction(() => Promise.resolve(), 'k');
+    const declared = stagedImport.interaction(() => Promise.resolve(), 'k');
     const a = document.createElement('div');
-    const release = declared.trigger(a) as () => void;
+    const release = declared.trigger(a);
+    if (typeof release !== 'function') {
+      throw new Error('Missing trigger cleanup');
+    }
     release();
     a.dispatchEvent(new Event('pointerenter'));
     expect(prefetched()).toEqual([]);
@@ -817,10 +838,10 @@ describe('stagedImport scheduling', () => {
     };
     try {
       start([{ c: manual, e: { k: { s: ['v'] } } }]);
-      const declared = stages.viewport(() => Promise.resolve(), 'k');
+      const declared = stagedImport.viewport(() => Promise.resolve(), 'k');
       declared.trigger(document.createElement('div'));
       declared.trigger(document.createElement('div'));
-      observers[0].callback(
+      required(observers[0], 'viewport observer').callback(
         [{ isIntersecting: true } as IntersectionObserverEntry],
         {} as IntersectionObserver,
       );
@@ -865,6 +886,27 @@ describe('stagedImport scheduling', () => {
         .querySelector('link[href="/p/js/a.js"]')
         ?.getAttribute('crossorigin'),
     ).toBe('anonymous');
+  });
+
+  it('does not report a missing stage when an external list is skipped', () => {
+    relList.supports = () => false;
+    const scheduler = start([{ c: { o: [] }, u: '/stages.js' }]);
+    expect(scheduler.getReport().skipped).toEqual([]);
+  });
+
+  it('keeps chunk zero once when its first route leaves before arrival', () => {
+    const scheduler = start([
+      { c: manual, q: ['first'] },
+      {
+        r: {
+          first: { s: { visible: ['drop', 0] } },
+          second: { s: { visible: [0, 'next'] } },
+        },
+      },
+    ]);
+    scheduler.setRoutes(['second']);
+    scheduler.mark('visible');
+    expect(prefetched()).toEqual(['/p/js/0.js', '/p/js/next.js']);
   });
 
   it('does not download an external payload when the browser cannot prefetch', () => {
@@ -917,17 +959,17 @@ describe('stagedImport scheduling', () => {
       ]);
       // A request 9.9 s after load restarts the quiet window.
       time = 9900;
-      callbacks.resource(
+      required(callbacks['resource'], 'resource observer')(
         {
           getEntries: () => [{ initiatorType: 'script' }],
         } as unknown as PerformanceObserverEntryList,
         {} as PerformanceObserver,
       );
       rs.advanceTimersByTime(99);
-      expect(scheduler.getReport().stages.idle).toBeUndefined();
+      expect(scheduler.getReport().stages['idle']).toBeUndefined();
       time = 10000;
       rs.advanceTimersByTime(1);
-      expect(scheduler.getReport().stages.idle).toBe(10000);
+      expect(scheduler.getReport().stages['idle']).toBe(10000);
     } finally {
       window.PerformanceObserver = original;
       rs.useRealTimers();

@@ -3,6 +3,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 type Template = 'app' | 'mcp-apps';
+type ProjectOptions = {
+  packageName: string;
+  version: string;
+  template: Template;
+  mf: boolean;
+  isSubproject: boolean;
+  noAgentsMd: boolean;
+};
 
 // The documented `tsconfig.server.json` layout for CommonJS projects.
 const SERVER_TSCONFIG = {
@@ -17,33 +25,24 @@ const SERVER_TSCONFIG = {
 };
 
 export function parseTemplate(args: string[]): Template {
-  const values: string[] = [];
-  for (let index = 0; index < args.length; index++) {
-    if (args[index] === '--template') values.push(args[++index] ?? '');
-    else if (args[index].startsWith('--template='))
-      values.push(args[index].slice('--template='.length));
+  const tokens = args.values();
+  let template: Template | undefined;
+  for (const arg of tokens) {
+    if (arg !== '--template' && !arg.startsWith('--template=')) continue;
+    const value =
+      arg === '--template'
+        ? tokens.next().value
+        : arg.slice('--template='.length);
+    if (template !== undefined || (value !== 'app' && value !== 'mcp-apps')) {
+      throw new Error('--template must be one of: app, mcp-apps');
+    }
+    template = value;
   }
-  if (
-    values.length > 1 ||
-    (values.length && !['app', 'mcp-apps'].includes(values[0]))
-  ) {
-    throw new Error('--template must be one of: app, mcp-apps');
-  }
-  return (values[0] ?? 'app') as Template;
+  return template ?? 'app';
 }
 
 /** Reuse the existing application template and select MCP-specific files. */
-export function createProject(
-  targetDir: string,
-  options: {
-    packageName: string;
-    version: string;
-    template: Template;
-    mf: boolean;
-    isSubproject: boolean;
-    noAgentsMd: boolean;
-  },
-) {
+export function createProject(targetDir: string, options: ProjectOptions) {
   const { template, mf } = options;
   const isMcp = template === 'mcp-apps';
   const data = {
@@ -60,26 +59,26 @@ export function createProject(
 
 function renderTemplate(
   template: string,
-  data: Record<string, string | boolean>,
+  data: Readonly<Record<string, string | boolean>>,
 ): string {
   let result = template;
 
   const ifRegex = /\{\{#if\s+(\w+)\}\}([\s\S]*?)\{\{\/if\}\}/g;
-  result = result.replace(ifRegex, (_match, condition, content) =>
-    data[condition] ? content : '',
+  result = result.replace(
+    ifRegex,
+    (_match, condition: string, content: string) =>
+      data[condition] === true ? content : '',
   );
 
   const unlessRegex = /\{\{#unless\s+(\w+)\}\}([\s\S]*?)\{\{\/unless\}\}/g;
-  result = result.replace(unlessRegex, (match, condition, content) => {
-    const value = data[condition];
-    if (!value) {
-      return content;
-    }
-    return '';
-  });
+  result = result.replace(
+    unlessRegex,
+    (_match, condition: string, content: string) =>
+      data[condition] === true ? '' : content,
+  );
 
   const varRegex = /\{\{(\w+)\}\}/g;
-  result = result.replace(varRegex, (match, key) => {
+  result = result.replace(varRegex, (match, key: string) => {
     const value = data[key];
     return value !== undefined && value !== null ? String(value) : match;
   });
@@ -90,7 +89,7 @@ function renderTemplate(
 function copyTemplate(
   src: string,
   dest: string,
-  data: Record<string, string | boolean>,
+  data: ProjectOptions & { isMcp: boolean },
 ) {
   fs.mkdirSync(dest, { recursive: true });
 

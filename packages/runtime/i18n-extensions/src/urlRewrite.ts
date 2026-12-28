@@ -75,15 +75,17 @@ export const createI18nUrlRewrite = (
   return {
     input: ({ url }) => {
       const pathname = url.pathname;
-      if (onLanguageDetected) {
+      if (onLanguageDetected !== undefined) {
         const segments = pathname.split('/').filter(Boolean);
         const firstSegment = segments[0];
-        const detected = firstSegment
-          ? languageList.find(
-              language => language.toLowerCase() === firstSegment.toLowerCase(),
-            )
-          : undefined;
-        if (detected) {
+        const detected =
+          firstSegment !== undefined
+            ? languageList.find(
+                language =>
+                  language.toLowerCase() === firstSegment.toLowerCase(),
+              )
+            : undefined;
+        if (detected !== undefined) {
           onLanguageDetected(detected);
         }
       }

@@ -13,8 +13,8 @@ const detectLanguage = (): 'zh' | 'en' => {
   const langIndex = process.argv.findIndex(
     arg => arg === '--lang' || arg === '-l',
   );
-  if (langIndex !== -1 && process.argv[langIndex + 1]) {
-    const lang = process.argv[langIndex + 1];
+  const lang = langIndex === -1 ? undefined : process.argv[langIndex + 1];
+  if (lang !== undefined && lang !== '') {
     return lang === 'zh' ? 'zh' : 'en';
   }
 
@@ -59,9 +59,7 @@ function showHelp() {
   console.log(i18n.t(localeKeys.help.example1));
   console.log(i18n.t(localeKeys.help.example2));
   console.log(i18n.t(localeKeys.help.example3));
-  if (localeKeys.help.example4) {
-    console.log(i18n.t(localeKeys.help.example4));
-  }
+  console.log(i18n.t(localeKeys.help.example4));
   console.log('');
   console.log(i18n.t(localeKeys.help.moreInfo));
   console.log('');
@@ -83,7 +81,8 @@ function promptInput(question: string): Promise<string> {
 }
 
 // flags that consume the next argument as their value
-const VALUE_FLAGS = ['--lang', '-l', '--template'];
+const isValueFlag = (arg: string | undefined) =>
+  arg === '--lang' || arg === '-l' || arg === '--template';
 // flags that stand alone
 const BOOLEAN_FLAGS = [
   '--help',
@@ -130,18 +129,16 @@ async function getProjectName(): Promise<{
   useCurrentDir: boolean;
 }> {
   const args = process.argv.slice(2);
-  // a positional argument is anything that is not a flag itself and not
-  // the value of a value-consuming flag (only --lang/-l takes a value;
-  // boolean flags must not swallow the argument that follows them)
+  // Boolean flags must not consume the project name that follows them.
   const projectNameArg = args.find(
     (arg, index) =>
-      !VALUE_FLAGS.includes(arg) &&
+      !isValueFlag(arg) &&
       !BOOLEAN_FLAGS.includes(arg) &&
       !arg.startsWith('--template=') &&
-      !(index > 0 && VALUE_FLAGS.includes(args[index - 1])),
+      !isValueFlag(args[index - 1]),
   );
 
-  if (projectNameArg) {
+  if (projectNameArg !== undefined && projectNameArg !== '') {
     return { name: projectNameArg, useCurrentDir: false };
   }
 
@@ -153,7 +150,7 @@ async function getProjectName(): Promise<{
 
   const projectName = await promptInput(i18n.t(localeKeys.prompt.projectName));
 
-  if (!projectName) {
+  if (projectName === '') {
     console.error(i18n.t(localeKeys.error.projectNameEmpty));
     process.exit(1);
   }
@@ -185,8 +182,7 @@ async function main() {
   // a project name; mutually exclusive with creating a project.
   if (args.includes('--agents-md-only')) {
     const hasProjectName = args.some(
-      (arg, index) =>
-        !arg.startsWith('-') && !VALUE_FLAGS.includes(args[index - 1]),
+      (arg, index) => !arg.startsWith('-') && !isValueFlag(args[index - 1]),
     );
     if (
       hasProjectName ||

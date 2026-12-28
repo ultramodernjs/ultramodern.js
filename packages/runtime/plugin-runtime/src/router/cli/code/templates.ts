@@ -23,11 +23,7 @@ import {
 } from '@modern-js/utils';
 import { ROUTE_MODULES } from '@modern-js/utils/universal/constants';
 import path from 'path';
-import {
-  APP_CONFIG_NAME,
-  APP_INIT_EXPORTED,
-  TEMP_LOADERS_DIR,
-} from '../constants';
+import { APP_INIT_EXPORTED, TEMP_LOADERS_DIR } from '../constants';
 import { getPathWithoutExt, parseModule, replaceWithAlias } from './utils';
 
 export const routesForServer = ({
@@ -44,10 +40,8 @@ export const routesForServer = ({
   const loadersMap: Record<
     string,
     {
-      routeId: string;
       loaderId: number;
       filePath: string;
-      clientData?: string;
       inline: boolean;
       route: NestedRouteForCli;
     }
@@ -75,9 +69,7 @@ export const routesForServer = ({
         const inline = Boolean(route.data);
         loadersMap[loader] = {
           loaderId,
-          routeId: route.id!,
           filePath: route.data || route.loader,
-          clientData: route.clientData,
           route,
           inline,
         };
@@ -104,8 +96,7 @@ export const routesForServer = ({
   let routesCode = `
   export const routes = [
   `;
-  for (let i = 0; i < routesForServerLoaderMatches.length; i++) {
-    const route = routesForServerLoaderMatches[i];
+  for (const [i, route] of routesForServerLoaderMatches.entries()) {
     if ('type' in route) {
       const keywords = ['loader', 'action'];
       const regs = keywords.map(createMatchReg);
@@ -227,7 +218,7 @@ export const fileSystemRoutes = async ({
   const loadersMap: Record<
     string,
     {
-      routeId: string;
+      routeId?: string;
       loaderId: number;
       filePath: string;
       inValidSSRRoute?: boolean;
@@ -272,7 +263,7 @@ export const fileSystemRoutes = async ({
     clientData?: string;
     action: string | false;
     inline: boolean;
-    routeId: string;
+    routeId?: string;
     inValidSSRRoute?: boolean;
   }) => {
     if (!ssrMode) {
@@ -346,10 +337,14 @@ export const fileSystemRoutes = async ({
         const inline = Boolean(route.data);
         loadersMap[loader] = {
           loaderId,
-          routeId: route.id!,
-          inValidSSRRoute: route.inValidSSRRoute,
+          ...(route.id !== undefined && { routeId: route.id }),
+          ...(route.inValidSSRRoute !== undefined && {
+            inValidSSRRoute: route.inValidSSRRoute,
+          }),
           filePath: route.data || route.loader,
-          clientData: route.clientData,
+          ...(route.clientData !== undefined && {
+            clientData: route.clientData,
+          }),
           route,
           inline,
         };
@@ -369,13 +364,13 @@ export const fileSystemRoutes = async ({
         if (route.isRoot) {
           lazyImport = createLazyImport({
             componentPath: route._component,
-            routeId: route.id,
+            ...(route.id !== undefined && { routeId: route.id }),
           });
           component = 'RootLayout';
         } else if (splitRouteChunks) {
           lazyImport = createLazyImport({
             componentPath: route._component,
-            routeId: route.id,
+            ...(route.id !== undefined && { routeId: route.id }),
             webpackChunkName: true,
           });
           // csr and streaming ssr use lazy
@@ -525,12 +520,9 @@ export const fileSystemRoutes = async ({
   for (const [key, loaderInfo] of Object.entries(loadersMap)) {
     const { route } = loaderInfo;
     const loaderRequest = `${slash(loaderInfo.filePath)}${getDataLoaderPath({
+      ...loaderInfo,
       loaderId: key,
-      clientData: loaderInfo.clientData,
       action: route.action || false,
-      inline: loaderInfo.inline,
-      routeId: loaderInfo.routeId,
-      inValidSSRRoute: loaderInfo.inValidSSRRoute,
     })}`;
     let loaderImport = loaderRequest;
 
