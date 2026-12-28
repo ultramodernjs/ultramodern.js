@@ -22,7 +22,12 @@ import { inspectNpmTarball } from './prepare-bleedingdev-packages/release-artifa
  * @typedef {import('../../ultramodern-artifacts/transport.mjs').Transfer & {readGithub?:import('../../ultramodern-artifacts/transport.mjs').Reader|undefined}} Transport
  * @typedef {{role:'root-direct'|'framework-peer',bytes:Buffer,supportPackages:string[]}} Owner
  * @typedef {Readonly<{descriptor:Descriptor}>} Authority
- * @typedef {import('../verify-support-consumer.mjs').Block} Block
+ * @typedef {'dependencies'|'devDependencies'|'optionalDependencies'|'peerDependencies'} Block
+ * @typedef {Partial<Record<Block, Record<string,string>>> & {
+ *   name?: string, version?: string, exports?: unknown,
+ *   peerDependenciesMeta?: Record<string,{optional?: boolean}>,
+ *   ultramodern?: {sourceName?: string, supportArtifacts?: unknown}
+ * }} Manifest
  */
 /** @type {WeakMap<Authority,import('../../ultramodern-artifacts/transport.mjs').Release>} */
 const authenticated = new WeakMap();

@@ -55,8 +55,8 @@ const assertPlainObject = validationKit.assertPlainObject;
 // This code-reviewed checkpoint is deliberately independent of mutable npm
 // packuments; only the listed legacy identities may bypass provenance.
 /**
- * @typedef {{version: string, publishedAt: string, integrity: string}} PinnedVersion
- * @typedef {{cutoverAnchor?: PinnedVersion & {sourceCommit: string}, grandfatheredVersions?: readonly PinnedVersion[], provenanceRequiredFromFirstVersion?: boolean}} ChronologyPolicy
+ * @typedef {import('./constants.mjs').PinnedVersion} PinnedVersion
+ * @typedef {import('./constants.mjs').ChronologyPolicy} ChronologyPolicy
  * @typedef {{dist?: {integrity?: unknown, attestations?: {provenance?: {predicateType?: unknown}}}, name?: unknown, version?: unknown}} PublishedVersion
  * @typedef {{name: unknown, versions: Record<string, PublishedVersion>, time: Record<string, string>}} RegistryMetadata
  * @typedef {ReturnType<typeof registryVersionChronology>[number]} ChronologyEntry

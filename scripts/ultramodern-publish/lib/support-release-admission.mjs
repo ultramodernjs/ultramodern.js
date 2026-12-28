@@ -18,10 +18,10 @@ import {
 } from './support-artifact-inputs.mjs';
 
 /**
- * @typedef {import('../verify-support-consumer.mjs').Manifest} Manifest
+ * @typedef {import('./support-artifact-inputs.mjs').Manifest} Manifest
  * @typedef {{githubToken?:string|undefined}} Credentials
  */
-/** @type {(import('../verify-support-consumer.mjs').Block|'peerDependenciesMeta')[]} */
+/** @type {(import('./support-artifact-inputs.mjs').Block|'peerDependenciesMeta')[]} */
 const blocks = [
   'dependencies',
   'devDependencies',

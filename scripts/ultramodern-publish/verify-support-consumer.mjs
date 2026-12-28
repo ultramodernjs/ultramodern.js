@@ -18,12 +18,8 @@ import { isDirectRun } from './lib/direct-run.mjs';
 import { verifySupportInputs } from './lib/support-artifact-inputs.mjs';
 
 /**
- * @typedef {'dependencies'|'devDependencies'|'optionalDependencies'|'peerDependencies'} Block
- * @typedef {Partial<Record<Block, Record<string,string>>> & {
- *   name?: string, version?: string, exports?: unknown,
- *   peerDependenciesMeta?: Record<string,{optional?: boolean}>,
- *   ultramodern?: {sourceName?: string, supportArtifacts?: unknown}
- * }} Manifest
+ * @typedef {import('./lib/support-artifact-inputs.mjs').Block} Block
+ * @typedef {import('./lib/support-artifact-inputs.mjs').Manifest} Manifest
  * @typedef {ReturnType<typeof manifestAt>} Owner
  * @typedef {{catalog?: Record<string,string>, catalogs?: Record<string,Record<string,string>>, overrides?: Record<string,string>}} Policy
  * @typedef {Map<string,{bytes: Buffer, policy: Policy | undefined}>} Catalogs

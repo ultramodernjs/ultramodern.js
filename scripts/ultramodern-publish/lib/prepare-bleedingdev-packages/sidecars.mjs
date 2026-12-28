@@ -39,7 +39,7 @@ const { readJsonFile } = fsKit;
 
 /**
  * @typedef {Parameters<typeof reconstructSidecarRecipe>[0]} Recipe
- * @typedef {import('./registry.mjs').ChronologyPolicy} Policy
+ * @typedef {import('./constants.mjs').ChronologyPolicy} Policy
  * @typedef {import('./release-artifacts.mjs').PackageJson} PackageJson
  * @typedef {{name:string, version:string, packageJson:Record<string,unknown>}} AliasPackage
  * @typedef {AliasPackage & {root:string, stagedDir:string}} StagedSidecar

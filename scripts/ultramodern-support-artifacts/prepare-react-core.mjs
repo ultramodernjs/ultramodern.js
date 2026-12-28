@@ -27,6 +27,15 @@ const coreUpstream = Object.freeze({
     'a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7',
 });
 
+/**
+ * @param {{
+ *   manifestUrl: string | undefined,
+ *   directory: string | undefined,
+ *   readGithub?: import('../ultramodern-artifacts/transport.mjs').Reader,
+ *   fetchArtifact?: import('../ultramodern-artifacts/transport.mjs').Transfer['fetchArtifact'],
+ *   signal?: AbortSignal,
+ * }} options
+ */
 export async function prepareReactCore({
   manifestUrl,
   directory,
@@ -34,13 +43,16 @@ export async function prepareReactCore({
   fetchArtifact = fetch,
   signal = AbortSignal.timeout(120000),
 }) {
-  assert.equal(typeof manifestUrl, 'string');
+  assert(typeof manifestUrl === 'string');
   assert.match(
     manifestUrl,
     /^https:\/\/github\.com\/ultramodernjs\/ultramodern\.js\/releases\/download\/native-renderers-[a-f0-9]{40}-[1-9][0-9]*-[1-9][0-9]*\/native-artifacts\.json$/u,
     'An exact same-repository native manifest release URL is required',
   );
-  assert(path.isAbsolute(directory), 'Absolute RUNNER_TEMP required');
+  assert(
+    typeof directory === 'string' && path.isAbsolute(directory),
+    'Absolute RUNNER_TEMP required',
+  );
   assert(fs.statSync(directory).isDirectory());
   assert.equal(
     native.sha256(
@@ -59,7 +71,7 @@ export async function prepareReactCore({
     signal,
     limit: 1024 * 1024,
   });
-  const manifest = native.validateManifest(JSON.parse(bytes));
+  const manifest = native.validateManifest(JSON.parse(bytes.toString('utf8')));
   assert(
     bytes.equals(native.manifestBytes(manifest)),
     'Noncanonical native manifest',
@@ -79,7 +91,7 @@ export async function prepareReactCore({
     'Unreviewed core source identity',
   );
   const release = await authenticateDescriptor(descriptor, {
-    readGithub,
+    ...(readGithub === undefined ? {} : { readGithub }),
     fetchArtifact,
     signal,
   });
@@ -117,10 +129,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     0,
     'Use prepare-react-core.mjs <exact-native-manifest-url>',
   );
+  const { RUNNER_TEMP: directory } = process.env;
   console.log(
     await prepareReactCore({
       manifestUrl,
-      directory: process.env.RUNNER_TEMP,
+      directory,
     }),
   );
 }
