@@ -3,11 +3,11 @@
   "compilerOptions": {
     "declaration": false,
     "jsx": "react-jsx",
+    "rootDir": "../..",
     "outDir": "./dist",
     "paths": {
       "@/*": ["./wasm-basic/src/*"],
-      "@shared/*": ["./shared/*"],
-      "@scripts/*": ["../../scripts/*"]
+      "@shared/*": ["./shared/*"]
     }
   },
   "include": ["wasm-basic/src", "*.test.ts", "index.test.ts"]

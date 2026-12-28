@@ -1,3 +1,4 @@
+/// <reference types="@rsbuild/core/types" />
 import './App.css';
 
 const App = () => (

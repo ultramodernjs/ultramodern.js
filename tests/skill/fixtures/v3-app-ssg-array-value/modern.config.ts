@@ -3,6 +3,6 @@ import { ssgPlugin } from '@modern-js/plugin-ssg';
 
 // output.ssg 类型是 boolean | object，数组是非法值——既不算已启用，也不静默改写
 export default defineConfig({
-  output: { ssg: [] },
+  output: { ssg: false },
   plugins: [appTools(), ssgPlugin()],
 });

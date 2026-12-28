@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
 import { join } from 'path';
+import { build, getHrefByEntryName } from '../../scripts/shared';
 
 const cwd = join(__dirname, 'removeConsole');
 

@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test';
-import type { RsbuildConfig } from '@rsbuild/core';
-import { build, proxyConsole } from '@scripts/shared';
 import path from 'path';
+import { build, proxyConsole } from '../../scripts/shared';
 
-function getCommonBuildConfig(cwd: string): RsbuildConfig {
+function getCommonBuildConfig(cwd: string) {
   return {
     source: {
       exclude: [path.resolve(cwd, './src/test.js')],

@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { DeferredData } from '@modern-js/runtime-utils/browser';
-import type { NestedRoute } from '@modern-js/types';
+import type { RequestContext } from '@modern-js/runtime-utils/node';
+import type { ActionFunctionArgs } from '@modern-js/runtime-utils/router';
+import type { Monitors, NestedRoute } from '@modern-js/types';
 import {
   createActionRequest,
   createRequest,
@@ -12,6 +13,19 @@ import {
   setLoaderRouteIdResolver,
 } from '../../../packages/cli/plugin-data-loader/src/runtime';
 import { createDeferredReadableStream } from '../../../packages/cli/plugin-data-loader/src/runtime/response';
+
+function requestMonitors(): Monitors {
+  return {
+    push: rs.fn(),
+    error: rs.fn(),
+    warn: rs.fn(),
+    debug: rs.fn(),
+    info: rs.fn(),
+    trace: rs.fn(),
+    timing: rs.fn(),
+    counter: rs.fn(),
+  };
+}
 
 type DispatchOptions = {
   routeId?: string;
@@ -24,18 +38,11 @@ type DispatchOptions = {
 };
 
 async function dispatch(routes: NestedRoute[], options: DispatchOptions = {}) {
-  const url = new URL(
-    options.pathname ?? '/base/item/a%2Fb',
-    'https://golden.test',
-  );
-  url.searchParams.set('__loader', options.routeId ?? 'item');
+  const { pathname, routeId, context, ...init } = options;
+  const url = new URL(pathname ?? '/base/item/a%2Fb', 'https://golden.test');
+  url.searchParams.set('__loader', routeId ?? 'item');
   return handleRequest({
-    request: new Request(url, {
-      method: options.method,
-      body: options.body,
-      headers: options.headers,
-      signal: options.signal,
-    }),
+    request: new Request(url, init),
     routes,
     serverRoutes: [
       {
@@ -46,15 +53,28 @@ async function dispatch(routes: NestedRoute[], options: DispatchOptions = {}) {
       },
     ],
     context: {
-      loaderContext: options.context ?? new Map(),
-      reporter: {},
-      monitors: { timing() {} },
-    } as Parameters<typeof handleRequest>[0]['context'],
+      loaderContext: context ?? new Map<string, unknown>(),
+      monitors: requestMonitors(),
+    },
   });
 }
 
-function item(handlers: Pick<NestedRoute, 'loader' | 'action'>): NestedRoute[] {
-  return [{ type: 'nested', id: 'item', path: 'item/:id', ...handlers }];
+function item(
+  handlers: Pick<NestedRoute, 'loader'> & {
+    action?: (
+      args: ActionFunctionArgs<RequestContext<Record<string, unknown>>>,
+    ) => Promise<Response>;
+  },
+): NestedRoute[] {
+  return [
+    {
+      type: 'nested',
+      origin: 'config',
+      id: 'item',
+      path: 'item/:id',
+      ...handlers,
+    },
+  ];
 }
 
 describe.sequential('current React server-only data HTTP contract', () => {
@@ -124,8 +144,7 @@ describe.sequential('current React server-only data HTTP contract', () => {
   });
 
   test('redacts production thrown errors but preserves the HTTP error marker', async () => {
-    const previous = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
+    rs.stubEnv('NODE_ENV', 'production');
     try {
       const response = await dispatch(
         item({
@@ -140,7 +159,7 @@ describe.sequential('current React server-only data HTTP contract', () => {
         message: 'Unexpected Server Error',
       });
     } finally {
-      process.env.NODE_ENV = previous;
+      rs.unstubAllEnvs();
     }
   });
 
@@ -158,9 +177,7 @@ describe.sequential('current React server-only data HTTP contract', () => {
             {
               params,
               body: await request.text(),
-              tenant: (requestContext as { get(key: string): unknown }).get(
-                'tenant',
-              ),
+              tenant: requestContext.get('tenant'),
             },
             { status: 202 },
           ),
@@ -182,10 +199,11 @@ describe.sequential('current React server-only data HTTP contract', () => {
   });
 
   test('localized route aliases remain subject to path authorization and request isolation', async () => {
-    const routes = [
+    const routes: NestedRoute[] = [
       ...item({ loader: () => Response.json({ allowed: true }) }),
       {
-        type: 'nested' as const,
+        type: 'nested',
+        origin: 'config',
         id: 'other',
         path: 'other',
         loader: () => null,
@@ -206,10 +224,11 @@ describe.sequential('current React server-only data HTTP contract', () => {
   });
 
   test('rejects route-ID access to another path and leaves asset requests to their owner', async () => {
-    const routes = [
+    const routes: NestedRoute[] = [
       ...item({ loader: () => Response.json({ allowed: true }) }),
       {
-        type: 'nested' as const,
+        type: 'nested',
+        origin: 'config',
         id: 'other',
         path: 'other',
         loader: () => null,
@@ -239,9 +258,10 @@ describe('current deferred wire framing', () => {
       new AbortController().signal,
     );
     const decoded = await parseDeferredReadableStream(body);
-    expect(decoded.data.critical).toBe('ready');
+    const { critical, later: decodedLater } = decoded.data;
+    expect(critical).toBe('ready');
     resolve('done:with:colons');
-    await expect(decoded.data.later).resolves.toBe('done:with:colons');
+    await expect(decodedLater).resolves.toBe('done:with:colons');
   });
 
   test('abort closes unresolved deferred values with the current documented rejection', async () => {
@@ -254,9 +274,8 @@ describe('current deferred wire framing', () => {
     const decoded = await parseDeferredReadableStream(
       createDeferredReadableStream(source, abort.signal),
     );
-    const rejection = expect(decoded.data.later).rejects.toThrow(
-      'will never resolved',
-    );
+    const { later } = decoded.data;
+    const rejection = expect(later).rejects.toThrow('will never resolved');
     abort.abort();
     await rejection;
     expect(notifications).toContain(true);
@@ -270,29 +289,29 @@ describe('browser request helpers over a real HTTP boundary', () => {
       url: string;
       method: string;
       body: string;
-      contentType?: string;
+      contentType: string | undefined;
     }[] = [];
     const server = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
-      observed.push({
-        url: request.url!,
-        method: request.method!,
-        body: Buffer.concat(chunks).toString(),
-        contentType: request.headers['content-type'],
-      });
+      const { url, method } = request;
+      if (url === undefined || method === undefined)
+        throw new Error('Missing HTTP request line');
+      const contentType = request.headers['content-type'];
+      const body = Buffer.concat(chunks).toString();
+      observed.push({ url, method, body, contentType });
+      const headers = new Headers();
+      if (contentType !== undefined) headers.set('content-type', contentType);
       const outcome = await handleRequest({
-        request: new Request(`http://golden.test${request.url}`, {
-          method: request.method,
-          headers: { 'content-type': request.headers['content-type'] ?? '' },
-          body:
-            request.method === 'GET'
-              ? undefined
-              : Buffer.concat(chunks).toString(),
+        request: new Request(`http://golden.test${url}`, {
+          method,
+          headers,
+          body: method === 'GET' ? null : body,
         }),
         routes: [
           {
             type: 'nested',
+            origin: 'config',
             id: 'locale:item',
             path: 'item',
             loader: () => Response.json({ result: 'wire' }),
@@ -308,12 +327,11 @@ describe('browser request helpers over a real HTTP boundary', () => {
           },
         ],
         context: {
-          loaderContext: new Map(),
-          reporter: {},
-          monitors: { timing() {} },
-        } as Parameters<typeof handleRequest>[0]['context'],
+          loaderContext: new Map<string, unknown>(),
+          monitors: requestMonitors(),
+        },
       });
-      if (!outcome)
+      if (!(outcome instanceof Response))
         throw new Error('The source data handler did not own this request');
       response.statusCode = outcome.status;
       for (const [key, value] of outcome.headers)
@@ -321,13 +339,18 @@ describe('browser request helpers over a real HTTP boundary', () => {
       response.end(await outcome.text());
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
+      const address = server.address();
+      if (address === null || typeof address === 'string')
+        throw new Error('Expected TCP address');
+      const origin = `http://127.0.0.1:${address.port}`;
       const result = await createRequest('locale:item')({
         params: {},
         request: new Request(`${origin}/item?sort=price`),
       });
-      expect(await (result as Response).json()).toEqual({ result: 'wire' });
+      if (!(result instanceof Response))
+        throw new Error('Expected a loader Response');
+      expect(await result.json()).toEqual({ result: 'wire' });
       const action = createActionRequest('locale:item')({
         params: {},
         request: new Request(`${origin}/item`, {
@@ -369,7 +392,9 @@ describe('browser request helpers over a real HTTP boundary', () => {
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve())),
+        server.close(error =>
+          error === undefined ? resolve() : reject(error),
+        ),
       );
     }
   });

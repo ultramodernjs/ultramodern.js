@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { build } from '@scripts/shared';
 import { join } from 'path';
+import { build } from '../../../scripts/shared';
 
 const fixtures = __dirname;
 
@@ -9,7 +9,7 @@ const getAttribute = (tag: string, name: string): string | null => {
     `(?:^|\\s)${name}\\b(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+)))?`,
     'i',
   ).exec(tag);
-  return match ? (match[1] ?? match[2] ?? match[3] ?? '') : null;
+  return match !== null ? (match[1] ?? match[2] ?? match[3] ?? '') : null;
 };
 
 const getResourceLinks = (

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
 import { join } from 'path';
+import { build, getHrefByEntryName } from '../../scripts/shared';
 
 const fixtures = __dirname;
 
@@ -141,7 +141,13 @@ for (const enabled of [false, true]) {
         .map(warning =>
           typeof warning === 'string'
             ? warning
-            : String((warning as { message?: unknown }).message ?? warning),
+            : String(
+                typeof warning === 'object' &&
+                  warning !== null &&
+                  'message' in warning
+                  ? warning.message
+                  : warning,
+              ),
         )
         .join('\n');
       expect(warningText).not.toContain(

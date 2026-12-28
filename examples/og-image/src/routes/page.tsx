@@ -1,6 +1,6 @@
 import { Helmet } from '@modern-js/runtime/head';
 import { Link } from '@modern-js/runtime/router';
-import { posts } from '@shared/posts';
+import { posts } from '../../shared/posts';
 
 export default function Index() {
   return (

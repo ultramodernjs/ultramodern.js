@@ -1,6 +1,6 @@
 import { join, resolve } from 'path';
 import { expect, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
+import { build, getHrefByEntryName } from '../../../../scripts/shared';
 
 const fixtures = resolve(__dirname, '../');
 
@@ -58,7 +58,7 @@ test('should preserve externals when target is web worker', async () => {
       file => file.includes('/static/js/index.') && file.endsWith('.js'),
     );
     expect(workerFile).toBeDefined();
-    if (!workerFile) {
+    if (workerFile === undefined) {
       throw new Error('Missing web worker output');
     }
     expect(files[workerFile]).toContain('MyReact');

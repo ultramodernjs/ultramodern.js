@@ -7,7 +7,7 @@ const app = new Koa();
 app.use(async (ctx, _next) => {
   if (ctx.path.startsWith('/static')) {
     const contentType = mime.lookup(ctx.path);
-    ctx.type = contentType;
+    ctx.type = contentType === false ? 'application/octet-stream' : contentType;
     ctx.body = fs.createReadStream(
       path.resolve(__dirname, `.output${ctx.path}`),
     );
@@ -18,4 +18,4 @@ app.use(async (ctx, _next) => {
     );
   }
 });
-app.listen(process.env.PORT || 8080);
+app.listen(process.env['PORT'] || 8080);

@@ -1,3 +1,5 @@
+/// <reference path="./modern-app-env.d.ts" />
+
 import './App.css';
 
 const App = () => (

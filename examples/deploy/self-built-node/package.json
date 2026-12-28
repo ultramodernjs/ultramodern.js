@@ -26,6 +26,7 @@
     "@biomejs/biome": "2.6.12",
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
+    "@types/mime-types": "^3.0.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

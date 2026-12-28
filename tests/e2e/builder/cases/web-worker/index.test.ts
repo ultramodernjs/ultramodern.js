@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { build } from '@scripts/shared';
 import path from 'path';
+import { build } from '../../scripts/shared';
 
 test('should build web-worker target correctly', async () => {
   const builder = await build({
@@ -17,7 +17,7 @@ test('should build web-worker target correctly', async () => {
   const jsFiles = filenames.filter(item => item.endsWith('.js'));
 
   expect(jsFiles.length).toEqual(1);
-  expect(jsFiles[0].includes('index')).toBeTruthy();
+  expect(jsFiles[0]).toContain('index');
 });
 
 test('should build web-worker target with dynamicImport correctly', async () => {
@@ -35,5 +35,5 @@ test('should build web-worker target with dynamicImport correctly', async () => 
   const jsFiles = filenames.filter(item => item.endsWith('.js'));
 
   expect(jsFiles.length).toEqual(1);
-  expect(jsFiles[0].includes('index')).toBeTruthy();
+  expect(jsFiles[0]).toContain('index');
 });

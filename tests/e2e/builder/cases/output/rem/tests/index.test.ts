@@ -1,6 +1,6 @@
 import { join, resolve } from 'path';
 import { expect, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
+import { build, getHrefByEntryName } from '../../../../scripts/shared';
 
 const fixtures = resolve(__dirname, '../');
 

@@ -1,7 +1,12 @@
-import { type BundlerChain, RUNTIME_CHUNK_NAME } from '@modern-js/builder';
+import { RUNTIME_CHUNK_NAME } from '@modern-js/builder';
 import { expect, type Page, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
+import type {
+  InlineChunkTestFunction,
+  RspackChain,
+  ToolsConfig,
+} from '@rsbuild/core';
 import path from 'path';
+import { build, getHrefByEntryName } from '../../scripts/shared';
 
 const expectRuntimeWasInlined = async (page: Page) => {
   await expect(
@@ -18,19 +23,14 @@ const expectRuntimeWasInlined = async (page: Page) => {
   ).toBe(false);
 };
 
-// use source-map for easy to test. By default, builder use hidden-source-map
 const toolsConfig = {
-  bundlerChain: (chain: BundlerChain) => {
+  bundlerChain(chain) {
     chain.devtool('source-map');
   },
-  htmlPlugin: (config: any) => {
-    // minify will remove sourcemap comment
-    if (typeof config.minify === 'object') {
-      config.minify.minifyJS = false;
-      config.minify.minifyCSS = false;
-    }
-  },
-};
+} satisfies ToolsConfig;
+
+const inlineSmallIndex: InlineChunkTestFunction = ({ size, name }) =>
+  name.includes('index') && size < 1000;
 
 test.describe('disableInlineRuntimeChunk', () => {
   let builder: Awaited<ReturnType<typeof build>>;
@@ -110,7 +110,7 @@ test('inline runtime chunk and remove source map when devtool is "hidden-source-
     runServer: true,
     builderConfig: {
       tools: {
-        bundlerChain(chain) {
+        bundlerChain(chain: RspackChain) {
           chain.devtool('hidden-source-map');
         },
       },
@@ -206,9 +206,7 @@ test('inline scripts by filename and file size', async () => {
     },
     builderConfig: {
       output: {
-        inlineScripts({ size, name }) {
-          return name.includes('index') && size < 1000;
-        },
+        inlineScripts: inlineSmallIndex,
       },
       tools: toolsConfig,
     },
@@ -259,9 +257,7 @@ test('inline styles by filename and file size', async () => {
     },
     builderConfig: {
       output: {
-        inlineStyles({ size, name }) {
-          return name.includes('index') && size < 1000;
-        },
+        inlineStyles: inlineSmallIndex,
       },
       tools: toolsConfig,
     },

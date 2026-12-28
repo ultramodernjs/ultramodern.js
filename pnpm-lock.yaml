@@ -437,6 +437,9 @@ importers:
       '@modern-js/tsconfig':
         specifier: workspace:*
         version: link:../../../packages/tsconfig
+      '@types/mime-types':
+        specifier: ^3.0.1
+        version: 3.0.1
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -1172,6 +1175,9 @@ importers:
       '@scripts/rstest-config':
         specifier: workspace:*
         version: link:../../../scripts/rstest-config
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -4130,12 +4136,36 @@ importers:
       '@modern-js/app-tools':
         specifier: workspace:*
         version: link:../packages/solutions/app-tools
+      '@modern-js/plugin-bff':
+        specifier: workspace:*
+        version: link:../packages/cli/plugin-bff
       '@modern-js/plugin-polyfill':
         specifier: workspace:*
         version: link:../packages/server/plugin-polyfill
+      '@modern-js/plugin-ssg':
+        specifier: workspace:*
+        version: link:../packages/cli/plugin-ssg
+      '@modern-js/plugin-styled-components':
+        specifier: workspace:*
+        version: link:../packages/cli/plugin-styled-components
+      '@modern-js/renderer-core':
+        specifier: workspace:*
+        version: link:../packages/runtime/renderer-core
+      '@modern-js/runtime':
+        specifier: workspace:*
+        version: link:../packages/runtime/plugin-runtime
+      '@modern-js/runtime-utils':
+        specifier: workspace:*
+        version: link:../packages/toolkit/runtime-utils
       '@modern-js/server-core':
         specifier: workspace:*
         version: link:../packages/server/core
+      '@modern-js/server-runtime':
+        specifier: workspace:*
+        version: link:../packages/server/server-runtime
+      '@modern-js/types':
+        specifier: workspace:*
+        version: link:../packages/toolkit/types
       '@modern-js/utils':
         specifier: workspace:*
         version: link:../packages/toolkit/utils

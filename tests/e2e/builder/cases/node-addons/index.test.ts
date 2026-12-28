@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { build } from '@scripts/shared';
 import path from 'path';
+import { build } from '../../scripts/shared';
 
 test('should compile Node addons correctly', async () => {
   const builder = await build({

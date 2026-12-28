@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
 import tailwindPostcss from '@tailwindcss/postcss';
+import { build, getHrefByEntryName } from '../../../scripts/shared';
 
 const expectEntryStyles = async (
   page: import('@playwright/test').Page,

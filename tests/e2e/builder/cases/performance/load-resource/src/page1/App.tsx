@@ -1,4 +1,4 @@
-// @ts-expect-error
+/// <reference types="@rsbuild/core/types" />
 import Png from './icon.png?url';
 
 const App = () => (

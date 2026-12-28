@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { dev, getHrefByEntryName, getRandomPort } from '@scripts/shared';
 import { join } from 'path';
+import { dev, getHrefByEntryName, getRandomPort } from '../../scripts/shared';
 
 const fixtures = __dirname;
 
@@ -15,7 +15,6 @@ test('writeToDisk default', async ({ page }) => {
       },
       builderConfig: {
         dev: {
-          port,
           client: {
             host: '',
             port: '',
@@ -27,6 +26,7 @@ test('writeToDisk default', async ({ page }) => {
       },
     });
 
+    expect(builder.port).toBe(port);
     await page.goto(getHrefByEntryName('main', builder.port));
 
     const locator = page.locator('#test');
@@ -47,7 +47,6 @@ test('writeToDisk false', async ({ page }) => {
       },
       builderConfig: {
         dev: {
-          port,
           writeToDisk: false,
         },
         server: {
@@ -56,6 +55,7 @@ test('writeToDisk false', async ({ page }) => {
       },
     });
 
+    expect(builder.port).toBe(port);
     await page.goto(getHrefByEntryName('main', builder.port));
 
     const locator = page.locator('#test');
@@ -76,7 +76,6 @@ test('writeToDisk true', async ({ page }) => {
       },
       builderConfig: {
         dev: {
-          port,
           writeToDisk: true,
         },
         server: {
@@ -85,6 +84,7 @@ test('writeToDisk true', async ({ page }) => {
       },
     });
 
+    expect(builder.port).toBe(port);
     await page.goto(getHrefByEntryName('main', builder.port));
 
     const test = page.locator('#test');

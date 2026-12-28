@@ -123,7 +123,7 @@ describe('pure-esm-project in dev', () => {
       path.join(appDir, 'api/lambda/module-resolution.ts'),
     );
     await copyFile(
-      path.join(__dirname, 'fixtures/ts-syntax.ts'),
+      path.join(sourceAppDir, 'api/fixtures/ts-syntax.ts'),
       path.join(appDir, 'api/lambda/ts-syntax.ts'),
     );
     port = await getPort();

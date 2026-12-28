@@ -1,5 +1,6 @@
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { expect, test } from '@rstest/core';
 import {
   createIsolatedTestApp,
   modernBuild,

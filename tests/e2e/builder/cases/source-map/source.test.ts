@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { build } from '@scripts/shared';
 import { join } from 'path';
 import sourceMap from 'source-map';
+import { build } from '../../scripts/shared';
 
 const fixtures = __dirname;
 

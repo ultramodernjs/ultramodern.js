@@ -1140,6 +1140,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/builder/package.json","owner":"bleedingdev","reason":"2026-12-28: Resolve the Node Buffer types used by the published Sass loader declarations from the builder package itself.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/cli/code.ts","owner":"bleedingdev","reason":"2026-12-28: Generate CSR, SSR and RSC bootstrap entries with only the options present, preserving custom entries and async pre-entry ordering.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/core/plugin/index.ts","owner":"bleedingdev","reason":"2026-12-28: Register renderer plugins using only the shared hooks alongside router plugins with their own runtime extensions.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/router/runtime/memory.tsx","owner":"bleedingdev","reason":"2026-12-28: Validate the active memory history index and preserve explicit false, zero and empty state through server and client routing.","dispositions":["inline-patch"]},
@@ -3928,6 +3929,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/builder/package.json` | bleedingdev | 2026-12-28: Resolve the Node Buffer types used by the published Sass loader declarations from the builder package itself. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/cli/code.ts` | bleedingdev | 2026-12-28: Generate CSR, SSR and RSC bootstrap entries with only the options present, preserving custom entries and async pre-entry ordering. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/core/plugin/index.ts` | bleedingdev | 2026-12-28: Register renderer plugins using only the shared hooks alongside router plugins with their own runtime extensions. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/router/runtime/memory.tsx` | bleedingdev | 2026-12-28: Validate the active memory history index and preserve explicit false, zero and empty state through server and client routing. | `inline-patch` |

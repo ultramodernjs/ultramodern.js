@@ -1,3 +1,5 @@
+/// <reference path="./modern-app-env.d.ts" />
+
 import './App.css';
 import Hello from './Hello';
 

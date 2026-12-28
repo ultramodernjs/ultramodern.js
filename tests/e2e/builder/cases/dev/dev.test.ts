@@ -1,7 +1,12 @@
 import { fs } from '@modern-js/utils';
 import { expect, test } from '@playwright/test';
-import { build, dev, getHrefByEntryName, getRandomPort } from '@scripts/shared';
 import { join } from 'path';
+import {
+  build,
+  dev,
+  getHrefByEntryName,
+  getRandomPort,
+} from '../../scripts/shared';
 
 const fixtures = __dirname;
 
@@ -27,7 +32,6 @@ test('default & hmr (default true)', async ({ page }) => {
       },
       builderConfig: {
         dev: {
-          port,
           client: {
             host: '',
             port: '',
@@ -39,6 +43,7 @@ test('default & hmr (default true)', async ({ page }) => {
       },
     });
 
+    expect(builder.port).toBe(port);
     await page.goto(getHrefByEntryName('main', builder.port));
 
     const locator = page.locator('#test');
@@ -79,7 +84,7 @@ test('output.distPath', async () => {
       main: join(fixtures, 'basic', 'src/index.ts'),
     },
     builderConfig: {
-      dev: {
+      server: {
         port: 3030,
       },
       output: {
@@ -119,7 +124,6 @@ test('hmr should work when setting dev.port & serverOptions.dev.client', async (
       },
       builderConfig: {
         dev: {
-          port,
           client: {
             host: '',
           },
@@ -130,8 +134,8 @@ test('hmr should work when setting dev.port & serverOptions.dev.client', async (
       },
     });
 
-    await page.goto(getHrefByEntryName('main', builder.port));
     expect(builder.port).toBe(port);
+    await page.goto(getHrefByEntryName('main', builder.port));
 
     const locator = page.locator('#test');
     await expect(locator).toHaveText('Hello Builder!');
@@ -151,9 +155,9 @@ test('hmr should work when setting dev.port & serverOptions.dev.client', async (
 });
 
 test('dev.https', async () => {
-  let builder: Awaited<ReturnType<typeof dev>> | undefined;
+  const port = await getRandomPort();
+  let builder: Awaited<ReturnType<typeof dev>>;
   try {
-    const port = await getRandomPort();
     builder = await dev({
       cwd: join(fixtures, 'basic'),
       entry: {
@@ -161,7 +165,6 @@ test('dev.https', async () => {
       },
       builderConfig: {
         dev: {
-          port,
           https: true,
         },
         server: {
@@ -169,14 +172,17 @@ test('dev.https', async () => {
         },
       },
     });
-
-    expect(builder.urls[0].startsWith('https')).toBeTruthy();
   } catch (error) {
-    const message = String((error as Error)?.message ?? error);
-    expect(message.toLowerCase()).toMatch(
-      /(devcert|certificate|https|openssl|self-signed)/,
-    );
+    const message = error instanceof Error ? error.message : String(error);
+    expect(message).toMatch(/devcert|certificate|openssl|self-signed/i);
+    return;
+  }
+
+  try {
+    expect(builder.port).toBe(port);
+    expect(builder.urls.length).toBeGreaterThan(0);
+    expect(builder.urls[0]).toMatch(/^https:\/\//);
   } finally {
-    await builder?.server.close();
+    await builder.server.close();
   }
 });

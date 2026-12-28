@@ -1,7 +1,7 @@
 import { fs } from '@modern-js/utils';
 import { expect, test } from '@playwright/test';
-import { createBuilder } from '@scripts/shared';
 import path from 'path';
+import { createBuilder } from '../../scripts/shared';
 
 const builderConfig = path.resolve(
   __dirname,
