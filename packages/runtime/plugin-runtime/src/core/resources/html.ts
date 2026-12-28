@@ -19,7 +19,7 @@ export const getPreloadCrossOrigin = (
   href: string,
   crossorigin: CrossOrigin,
 ) => {
-  if (crossorigin == null) {
+  if (crossorigin == null || crossorigin === false) {
     return undefined;
   }
   const value = crossorigin === true ? 'anonymous' : crossorigin;
@@ -138,9 +138,9 @@ export const renderRouteStages = (
   }
 
   if (overflow.length > 0) {
-    lists.visible = [
+    lists['visible'] = [
       ...new Set([
-        ...(lists.visible ?? []),
+        ...(lists['visible'] ?? []),
         ...overflow.map(group => group.id),
       ]),
     ];
@@ -151,7 +151,7 @@ export const renderRouteStages = (
     }
   }
   let html = renderPreloads(preloads, {
-    nonce: options.nonce,
+    ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
     crossorigin: options.crossorigin,
     exclude: options.loadedUrls,
   });

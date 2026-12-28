@@ -421,6 +421,9 @@ async function verifyPublishedMember(change = statement => statement) {
   const { verifyRegistryPackageDist, verifyRegistryProvenance } = await import(
     '../lib/prepare-bleedingdev-packages/registry.mjs'
   );
+  const { createRegistryPropagationDeadline } = await import(
+    '../lib/prepare-bleedingdev-packages/registry-propagation.mjs'
+  );
   const item = {
     targetName: '@bleedingdev/a',
     version: release.release.version,
@@ -495,7 +498,10 @@ async function verifyPublishedMember(change = statement => statement) {
       GITHUB_RUN_ATTEMPT: '1',
     }),
     {
-      deadline: { remainingMs: () => 1 },
+      deadline: createRegistryPropagationDeadline({
+        budgetMs: 1,
+        now: () => 0,
+      }),
       assertRegistryDistMatches: () => {},
       verifyRegistryTarball: async () => {},
       verifyRegistryProvenance: (member, dist, expected) =>
