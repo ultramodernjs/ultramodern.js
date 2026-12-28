@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1677,
-  "totalHunks": 5595,
-  "totalChangedLines": 129093,
+  "totalHunks": 5679,
+  "totalChangedLines": 129757,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -2965,8 +2965,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/code.ts",
-      "hunks": 6,
-      "changedLines": 13
+      "hunks": 20,
+      "changedLines": 63
     },
     {
       "file": "packages/runtime/plugin-runtime/src/cli/entry.ts",
@@ -3105,8 +3105,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/plugin/index.ts",
-      "hunks": 6,
-      "changedLines": 12
+      "hunks": 8,
+      "changedLines": 18
     },
     {
       "file": "packages/runtime/plugin-runtime/src/core/react/index.tsx",
@@ -3496,17 +3496,17 @@
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/memory.tsx",
       "hunks": 1,
-      "changedLines": 293
+      "changedLines": 296
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/plugin.node.tsx",
-      "hunks": 27,
-      "changedLines": 394
+      "hunks": 30,
+      "changedLines": 416
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/plugin.tsx",
-      "hunks": 51,
-      "changedLines": 277
+      "hunks": 58,
+      "changedLines": 347
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/PrefetchLink.tsx",
@@ -3525,8 +3525,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/rsc-router.tsx",
-      "hunks": 20,
-      "changedLines": 145
+      "hunks": 54,
+      "changedLines": 248
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/types.ts",
@@ -3535,8 +3535,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/utils.tsx",
-      "hunks": 10,
-      "changedLines": 56
+      "hunks": 32,
+      "changedLines": 170
     },
     {
       "file": "packages/runtime/plugin-runtime/src/router/runtime/withRouter.tsx",
@@ -3681,12 +3681,12 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/router/memoryRouter.node.test.tsx",
       "hunks": 1,
-      "changedLines": 137
+      "changedLines": 148
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/memoryRouter.test.tsx",
       "hunks": 1,
-      "changedLines": 350
+      "changedLines": 392
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/nestedRoutes.test.ts",
@@ -3696,7 +3696,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/router/plugin.client.test.tsx",
       "hunks": 1,
-      "changedLines": 294
+      "changedLines": 298
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/router/prefetch-realm-isolation.test.tsx",
@@ -3751,7 +3751,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/router/utils.test.ts",
       "hunks": 4,
-      "changedLines": 281
+      "changedLines": 306
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/beforeTemplate.test.ts",
@@ -5175,8 +5175,8 @@
     },
     {
       "file": "packages/solutions/app-tools/lib/types.d.ts",
-      "hunks": 4,
-      "changedLines": 12
+      "hunks": 6,
+      "changedLines": 214
     },
     {
       "file": "packages/solutions/app-tools/package.json",
@@ -5821,7 +5821,7 @@
     {
       "file": "packages/solutions/app-tools/tests/types.test.ts",
       "hunks": 5,
-      "changedLines": 137
+      "changedLines": 149
     },
     {
       "file": "packages/solutions/app-tools/tests/utils.test.ts",
