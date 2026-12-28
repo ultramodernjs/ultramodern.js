@@ -17,12 +17,12 @@ import { i18n, localeKeys } from './locale';
 const MARKER_NAME = 'modernjs-agent-rules';
 
 // Maps what the shared helper did to the message we print.
-const AGENTS_MESSAGES: Record<string, string> = {
+const AGENTS_MESSAGES = {
   created: localeKeys.agentsCmd.created,
   updated: localeKeys.agentsCmd.updatedBlock,
   added: localeKeys.agentsCmd.addedBlock,
   unchanged: localeKeys.agentsCmd.unchanged,
-};
+} satisfies Record<ReturnType<typeof applyAgentsMd>, string>;
 
 export function runAgentsMd(_templateDir: string, targetDir: string): void {
   if (!fs.existsSync(targetDir)) {

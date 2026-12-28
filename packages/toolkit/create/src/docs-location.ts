@@ -32,7 +32,8 @@ export function resolveVersion(cwd: string): string | null {
       fs.readFileSync(path.join(cwd, 'package.json'), 'utf-8'),
     );
     const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-    return deps[PKG] ?? null;
+    const version: unknown = deps[PKG];
+    return typeof version === 'string' ? version : null;
   } catch {
     return null;
   }
@@ -40,15 +41,17 @@ export function resolveVersion(cwd: string): string | null {
 
 function parseSemver(version: string): [number, number, number] | null {
   const match = version.match(/(\d+)\.(\d+)\.(\d+)/);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  return match === null
+    ? null
+    : [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
 function isAtLeast(version: [number, number, number], min: string): boolean {
   const floor = parseSemver(min);
-  if (!floor) {
+  if (floor === null) {
     return false;
   }
-  for (let i = 0; i < 3; i++) {
+  for (const i of [0, 1, 2] as const) {
     if (version[i] !== floor[i]) {
       return version[i] > floor[i];
     }
@@ -62,7 +65,7 @@ function isAtLeast(version: [number, number, number], min: string): boolean {
  * nothing in the project can point at docs that are not there.
  */
 export function supportsBundledDocs(version: string | null): boolean {
-  if (!version) {
+  if (version === null || version === '') {
     return false;
   }
   // Trunk builds (canary, workspace links) always carry the docs, and carry no
@@ -71,7 +74,7 @@ export function supportsBundledDocs(version: string | null): boolean {
     return true;
   }
   const semver = parseSemver(version);
-  return semver ? isAtLeast(semver, BUNDLED_SINCE) : false;
+  return semver !== null && isAtLeast(semver, BUNDLED_SINCE);
 }
 
 /** True when the project declares a dependency on Modern.js at all. */

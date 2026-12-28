@@ -1,6 +1,8 @@
 {
   "extends": "@modern-js/tsconfig/base",
   "compilerOptions": {
+    "rootDir": "..",
+    "types": ["node", "@rstest/core/globals"],
     "declaration": false,
     "jsx": "preserve",
     "paths": {},

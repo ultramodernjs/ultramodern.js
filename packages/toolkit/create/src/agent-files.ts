@@ -45,6 +45,10 @@ export function applyAgentsMd(options: {
   }
 
   const rest = content.replace(/^\s*/, '');
-  fs.writeFileSync(file, rest ? `${block}\n\n${rest}` : `${block}\n`, 'utf-8');
+  fs.writeFileSync(
+    file,
+    rest.length > 0 ? `${block}\n\n${rest}` : `${block}\n`,
+    'utf-8',
+  );
   return 'added';
 }

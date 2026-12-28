@@ -1,13 +1,7 @@
 import { type Server as NodeServer, ServerResponse } from 'node:http';
-import type {
-  Http2SecureServer,
-  Http2ServerRequest,
-  Http2ServerResponse,
-} from 'node:http2';
+import type { Http2SecureServer } from 'node:http2';
 import type { Server as NodeHttpsServer } from 'node:https';
-import { Readable } from 'node:stream';
 import type { NodeRequest, NodeResponse } from '@modern-js/types/server';
-import cloneable from 'cloneable-readable';
 import type { RequestHandler } from '../../types';
 import { isResFinalized } from './helper';
 
@@ -36,10 +30,10 @@ export const createWebRequest = (
     }
   }
 
-  const { method } = req;
+  const { method = 'GET' } = req;
 
   const controller = new AbortController();
-  const init: RequestInit = {
+  const init: RequestInit & { duplex?: 'half' } = {
     method,
     headers: headerRecord,
     signal: controller.signal,
@@ -57,59 +51,13 @@ export const createWebRequest = (
   const authority = req.headers[':authority'] ?? req.headers.host;
   const url = `${protocol}://${authority}${req.url}`;
 
-  const needsRequestBody = body || !(method === 'GET' || method === 'HEAD');
-  const cloneableReq = needsRequestBody ? cloneable(req) : null;
-
-  if (needsRequestBody) {
-    if (body) {
-      init.body = body;
-    } else {
-      const stream = cloneableReq!.clone();
-
-      init.body = Readable.toWeb(stream as any) as unknown as BodyInit;
-    }
-    (init as { duplex: 'half' }).duplex = 'half';
+  if (body !== undefined) {
+    init.body = body;
+  } else if (method !== 'GET' && method !== 'HEAD') {
+    init.body = requestBody(req);
   }
-
-  const originalRequest = new Request(url, init);
-
-  if (needsRequestBody) {
-    const interceptedMethods: Array<keyof Request> = [
-      'json',
-      'text',
-      'blob',
-      'arrayBuffer',
-      'formData',
-    ] as const;
-
-    return new Proxy(originalRequest, {
-      get(target: Request, prop: keyof Request) {
-        if (interceptedMethods.includes(prop)) {
-          return (...args: any[]) => {
-            cloneableReq!.resume();
-
-            return (target[prop] as (...args: any[]) => unknown).call(
-              target,
-              ...args,
-            );
-          };
-        }
-        const value = target[prop];
-
-        if (prop === 'body') {
-          cloneableReq!.resume();
-          return value;
-        }
-
-        if (typeof value === 'function') {
-          return (...args: any[]) => (value as any).apply(target, args);
-        }
-        return value;
-      },
-    });
-  }
-
-  return originalRequest;
+  if (init.body !== undefined) init.duplex = 'half';
+  return new Request(url, init);
 };
 
 const noop = () => {};
@@ -123,6 +71,61 @@ const createAbortError = () =>
     name: 'AbortError',
     code: 'ABORT_ERR',
   });
+
+// Do not take ownership until a web reader pulls: native middleware may pipe
+// the request instead. An iterator's return() would wait for a pending read,
+// and destroying the request on cancellation would also kill the response.
+function requestBody(req: NodeRequest) {
+  let detach: (() => void) | undefined;
+  return new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (detach === undefined) {
+          if (req.readableEnded) {
+            controller.close();
+            return;
+          }
+          if (req.destroyed) {
+            controller.error(req.errored ?? createAbortError());
+            return;
+          }
+          const onData = (chunk: Uint8Array) => {
+            req.pause();
+            controller.enqueue(chunk);
+          };
+          const onEnd = () => {
+            detach?.();
+            controller.close();
+          };
+          const onError = (error: unknown) => {
+            detach?.();
+            controller.error(error);
+          };
+          const onClose = () => onError(createAbortError());
+          detach = () => {
+            req.off('data', onData);
+            req.off('end', onEnd);
+            req.off('error', onError);
+            req.off('close', onClose);
+          };
+          req.on('end', onEnd);
+          req.on('error', onError);
+          req.on('close', onClose);
+          req.on('data', onData);
+        }
+        req.resume();
+      },
+      cancel() {
+        if (detach !== undefined) {
+          detach();
+          // Drain the unread bytes for keep-alive without retaining a reader.
+          req.resume();
+        }
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
 
 /**
  * Write the body with a reader loop, which is much cheaper than
@@ -140,13 +143,15 @@ const writeBody = async (
   res: NodeResponse,
 ) => {
   const reader = body.getReader();
+  // HTTP/1 and HTTP/2 overload write differently but both accept byte chunks.
+  const output: { write(chunk: Uint8Array): boolean } = res;
   let abortError: unknown;
   let cancelled: Promise<void> | undefined;
   let resume: (() => void) | undefined;
   let waitsForDrain = false;
   const onDrain = () => resume?.();
   const abort = (error: unknown) => {
-    if (cancelled) {
+    if (cancelled !== undefined) {
       return;
     }
     abortError = error;
@@ -162,19 +167,23 @@ const writeBody = async (
     if (isDestroyed(res)) {
       onClose();
     }
-    while (!cancelled) {
+    while (cancelled === undefined) {
       let result: ReadableStreamReadResult<Uint8Array>;
       try {
         result = await reader.read();
       } catch (error) {
-        res.destroy(error as Error);
+        res.destroy(
+          error instanceof Error
+            ? error
+            : new Error('Response body failed', { cause: error }),
+        );
         throw error;
       }
-      if (result.done || cancelled) {
+      if (result.done === true || cancelled !== undefined) {
         break;
       }
       try {
-        if (!(res as ServerResponse).write(result.value) && !cancelled) {
+        if (!output.write(result.value) && cancelled === undefined) {
           if (!waitsForDrain) {
             // Listen once per response: a compression middleware may forward
             // `drain` listeners to its own stream, where `res.off()` can't
@@ -191,7 +200,7 @@ const writeBody = async (
         abort(error);
       }
     }
-    if (cancelled) {
+    if (cancelled !== undefined) {
       await cancelled;
       throw abortError;
     }
@@ -208,7 +217,7 @@ const writeBody = async (
 };
 
 export const sendResponse = async (response: Response, res: NodeResponse) => {
-  res.statusMessage = response.statusText;
+  if (!('stream' in res)) res.statusMessage = response.statusText;
   res.statusCode = response.status;
 
   const cookies: string[] = [];
@@ -225,13 +234,13 @@ export const sendResponse = async (response: Response, res: NodeResponse) => {
   }
 
   if (
-    response.headers.get('Content-Type')?.match(/text\/event-stream/i) &&
+    /text\/event-stream/i.test(response.headers.get('Content-Type') ?? '') &&
     res instanceof ServerResponse
   ) {
     res.flushHeaders();
   }
 
-  if (response.body) {
+  if (response.body !== null) {
     await writeBody(response.body, res);
   } else {
     res.end();
@@ -246,12 +255,9 @@ export const sendResponse = async (response: Response, res: NodeResponse) => {
  * https://github.com/honojs/node-server/tree/8cea466fd05e6d2e99c28011fc0e2c2d3f3397c9?tab=readme-ov-file#license
  */
 const handleResponseError = (e: unknown, res: NodeResponse) => {
-  const err = (
-    e instanceof Error ? e : new Error('unknown error', { cause: e })
-  ) as Error & {
-    code: string;
-  };
-  if (err.code === 'ABORT_ERR' || err.code === 'ERR_STREAM_PREMATURE_CLOSE') {
+  const err = e instanceof Error ? e : new Error('unknown error', { cause: e });
+  const code = 'code' in err ? err.code : undefined;
+  if (code === 'ABORT_ERR' || code === 'ERR_STREAM_PREMATURE_CLOSE') {
     console.info('The user aborted a request.');
   } else {
     console.error(e);
@@ -264,7 +270,7 @@ const handleResponseError = (e: unknown, res: NodeResponse) => {
   }
 };
 
-const getRequestListener = (handler: RequestHandler) => {
+function getRequestListener(handler: RequestHandler) {
   return async (req: NodeRequest, res: NodeResponse) => {
     try {
       const request = createWebRequest(req, res);
@@ -291,14 +297,17 @@ const getRequestListener = (handler: RequestHandler) => {
        * ```
        */
 
-      if (!(response as any).res && !isResFinalized(res)) {
+      if (
+        !('res' in response && Boolean(response.res)) &&
+        !isResFinalized(res)
+      ) {
         await sendResponse(response, res);
       }
     } catch (error) {
       return handleResponseError(error, res);
     }
   };
-};
+}
 
 type NodeServerWrapper = (NodeServer | NodeHttpsServer | Http2SecureServer) & {
   getRequestListener: () => ReturnType<typeof getRequestListener>;
@@ -315,9 +324,9 @@ export const createNodeServer = async (
 ): Promise<NodeServerWrapper> => {
   const requestListener = getRequestListener(requestHandler);
 
-  let nodeServer;
-  if (httpsOptions) {
-    if (http2) {
+  let nodeServer: NodeServer | NodeHttpsServer | Http2SecureServer;
+  if (httpsOptions !== undefined) {
+    if (http2 === true) {
       const { createSecureServer } = await import('node:http2');
       nodeServer = createSecureServer(
         {
@@ -325,24 +334,19 @@ export const createNodeServer = async (
           maxSessionMemory: 1024,
           ...httpsOptions,
         },
-        (req: Http2ServerRequest, res: Http2ServerResponse) => {
-          return requestListener(req, res as unknown as NodeResponse);
-        },
-      ) as NodeServerWrapper;
+        requestListener,
+      );
     } else {
       const { createServer } = await import('node:https');
-      nodeServer = createServer(
-        httpsOptions,
-        requestListener,
-      ) as NodeServerWrapper;
+      nodeServer = createServer(httpsOptions, requestListener);
     }
   } else {
     const { createServer } = await import('node:http');
-    nodeServer = createServer(requestListener) as NodeServerWrapper;
+    nodeServer = createServer(requestListener);
   }
 
-  nodeServer.getRequestListener = () => requestListener;
-  nodeServer.getRequestHandler = () => requestHandler;
-
-  return nodeServer;
+  return Object.assign(nodeServer, {
+    getRequestListener: () => requestListener,
+    getRequestHandler: () => requestHandler,
+  });
 };

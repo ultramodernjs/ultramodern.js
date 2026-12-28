@@ -4,8 +4,13 @@ import { connect, createServer } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 import type { NodeResponse } from '@modern-js/types/server';
-import type { RequestHandler } from '../../src';
-import { createNodeServer, sendResponse } from '../../src/adapters/node';
+import {
+  createNodeServer,
+  createWebRequest,
+  sendResponse,
+} from '../../src/adapters/node';
+import type { NodeBindings } from '../../src/adapters/node/helper/utils';
+import type { RequestHandler } from '../../src/types';
 
 const encoder = new TextEncoder();
 
@@ -33,7 +38,9 @@ async function listen(
     close: () => {
       if ('closeAllConnections' in server) server.closeAllConnections();
       return new Promise<void>((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve())),
+        server.close(error =>
+          error !== undefined ? reject(error) : resolve(),
+        ),
       );
     },
   };
@@ -45,11 +52,14 @@ function fetchFrom(
   {
     pause = 0,
     onData,
+    postBody,
   }: {
     // Do not read the response for `pause` ms, to make the server buffer fill up.
     pause?: number;
     // Return `false` to disconnect.
     onData?: () => boolean;
+    // null sends POST headers but waits for a response before ending the upload.
+    postBody?: string | null;
   } = {},
 ) {
   return new Promise<ClientResult>(resolve => {
@@ -57,7 +67,7 @@ function fetchFrom(
     const chunks: Buffer[] = [];
     let disconnect = () => {};
     const consume = (stream: NodeJS.ReadableStream) => {
-      if (pause) {
+      if (pause > 0) {
         stream.pause();
         setTimeout(() => stream.resume(), pause);
       }
@@ -79,9 +89,10 @@ function fetchFrom(
       });
     };
 
+    const method = postBody === undefined ? 'GET' : 'POST';
     if (protocol === 'http') {
-      const req = request(url, { agent: new Agent() }, res => {
-        result.status = res.statusCode;
+      const req = request(url, { agent: new Agent(), method }, res => {
+        if (res.statusCode !== undefined) result.status = res.statusCode;
         result.headers = res.headers;
         consume(res);
       });
@@ -90,21 +101,28 @@ function fetchFrom(
         result.error = error;
         resolve(result);
       });
-      req.end();
+      if (postBody === null) {
+        req.once('response', () => req.end());
+        req.flushHeaders();
+      } else {
+        req.end(postBody);
+      }
     } else {
       const session = connect(url);
       session.on('error', error => {
         result.error = error;
       });
-      const req = session.request({ ':method': 'GET', host: 'localhost' });
+      const req = session.request({ ':method': method, host: 'localhost' });
       req.on('response', headers => {
-        result.status = headers[':status'];
+        const status = headers[':status'];
+        if (status !== undefined) result.status = status;
         result.headers = headers;
       });
       req.on('close', () => session.close());
       disconnect = () => req.close();
       consume(req);
-      req.end();
+      if (postBody === null) req.once('response', () => req.end());
+      else req.end(postBody);
     }
   });
 }
@@ -150,6 +168,78 @@ describe.each(['http', 'http2'] as const)('%s sendResponse', protocol => {
     close = server.close;
     return server.url;
   };
+
+  it.each([
+    { replacement: undefined, expected: 'wire' },
+    { replacement: '', expected: '' },
+    { replacement: 'supplied', expected: 'supplied' },
+  ])(
+    'reads the intended POST body for "$expected"',
+    ({ replacement, expected }) =>
+      serve((original, { node }: NodeBindings) => {
+        const incoming =
+          replacement === undefined
+            ? original
+            : createWebRequest(node.req, node.res, replacement);
+        return incoming.text().then(text => new Response(text));
+      })
+        .then(url => fetchFrom(url, protocol, { postBody: 'wire' }))
+        .then(result => {
+          expect(result).toMatchObject({
+            status: 200,
+            body: expected,
+            ended: true,
+          });
+        }),
+  );
+
+  it('can read both the cloned and original POST bytes', () =>
+    serve(request => {
+      const copy = request.clone();
+      return Promise.all([copy.text(), request.bytes()]).then(
+        ([text, bytes]) =>
+          new Response(`${text}:${new TextDecoder().decode(bytes)}`),
+      );
+    })
+      .then(url => fetchFrom(url, protocol, { postBody: 'payload' }))
+      .then(result => {
+        expect(result).toMatchObject({ status: 200, body: 'payload:payload' });
+      }));
+
+  it('can cancel a pending read and respond before the client uploads', () =>
+    serve(request => {
+      const reader = request.body?.getReader();
+      if (reader === undefined) throw new Error('Missing POST body');
+      const pending = reader.read();
+      // Allow the source to start pulling before cancelling the outstanding read.
+      return Promise.resolve()
+        .then(() => reader.cancel())
+        .then(() => pending)
+        .then(
+          result => new Response(result.done ? 'cancelled' : 'unexpected data'),
+        );
+    })
+      .then(url => fetchFrom(url, protocol, { postBody: null }))
+      .then(result => {
+        expect(result).toMatchObject({
+          status: 200,
+          body: 'cancelled',
+          ended: true,
+        });
+      }));
+
+  it('leaves the original stream readable by native middleware', () =>
+    serve((_, { node }: NodeBindings) => {
+      const chunks: Buffer[] = [];
+      node.req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      return once(node.req, 'end').then(
+        () => new Response(Buffer.concat(chunks)),
+      );
+    })
+      .then(url => fetchFrom(url, protocol, { postBody: 'native' }))
+      .then(result => {
+        expect(result).toMatchObject({ status: 200, body: 'native' });
+      }));
 
   it.each([
     ['a small body', () => new Response('<html>small</html>'), false],
@@ -254,7 +344,7 @@ describe.each(['http', 'http2'] as const)('%s sendResponse', protocol => {
 
     expect(result.body).toBe('first chunk');
     await expect.poll(() => cancel.mock.calls.length).toBe(1);
-    expect(cancel.mock.calls[0][0]).toMatchObject({
+    expect(cancel.mock.calls[0]?.[0]).toMatchObject({
       name: 'AbortError',
       code: 'ABORT_ERR',
     });
@@ -351,7 +441,7 @@ describe('sendResponse to a writable', () => {
       this.headers[key] = value;
     }
 
-    _write(chunk: Buffer, _: BufferEncoding, callback: () => void) {
+    override _write(chunk: Buffer, _: BufferEncoding, callback: () => void) {
       this.data += chunk.toString();
       // Keep the data buffered until `flush()` is called, like a slow socket.
       this.callbacks.push(callback);
@@ -448,7 +538,10 @@ describe('sendResponse to a writable', () => {
         );
       }
 
-      on(event: any, listener: any) {
+      override on(
+        event: string | symbol,
+        listener: (...args: unknown[]) => void,
+      ) {
         if (event === 'drain') {
           this.forwarded.on(event, listener);
           return this;

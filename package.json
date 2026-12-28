@@ -117,6 +117,7 @@
     "@swc-next/core": "0.12.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/semver": "7.8.0",
     "check-dependency-version-consistency": "6.0.1",
     "husky": "^9.1.7",
     "js-yaml": "5.6.1",
