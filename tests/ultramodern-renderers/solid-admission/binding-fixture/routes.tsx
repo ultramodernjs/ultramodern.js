@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import type { FileSystemRouteIR } from '@modern-js/renderer-core/data';
 import type { RequestSession } from '@modern-js/renderer-core/session';
 import {
@@ -44,12 +45,25 @@ export function createProbeRouter(
   };
   const leafModule = {
     component() {
-      const value = useLoaderData({ strict: false });
+      const text = useLoaderData({
+        strict: false,
+        select(value: unknown) {
+          if (
+            typeof value !== 'object' ||
+            value === null ||
+            !('text' in value) ||
+            typeof value.text !== 'string'
+          ) {
+            throw new Error('Expected probe loader text');
+          }
+          return value.text;
+        },
+      });
       const hydrated = useHydrated();
       const context = useRouteContext({ strict: false });
       return (
         <>
-          <p id="loader-value">{(value() as { text: string }).text}</p>
+          <p id="loader-value">{text()}</p>
           <p id="route-context">{context().ownerMarker}</p>
           <p id="hydration-state">{hydrated() ? 'settled' : 'unhydrated'}</p>
           <ClientOnly fallback={<span id="fallback">server-fallback</span>}>
@@ -78,7 +92,7 @@ export function createProbeRouter(
     { layout: rootModule, index: leafModule },
     {
       request: session?.request ?? privateRequest,
-      session,
+      ...(session === undefined ? {} : { session }),
       context: {
         authenticatedRequest: privateRequest,
         token: 'PRIVATE_REQUEST_TOKEN',

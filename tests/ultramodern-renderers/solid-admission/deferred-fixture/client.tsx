@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import {
   hydrateApplication,
   readSolidDocumentBootstrap,
@@ -6,13 +7,12 @@ import { ApplicationRouter } from '@modern-js/renderer-solid/router';
 import { createDeferredRouter, identity } from './routes';
 
 const bootstrap = readSolidDocumentBootstrap(document, identity);
-const { router, counters } = createDeferredRouter(
-  'client',
+const { router, counters } = createDeferredRouter(() =>
   Promise.resolve({ text: 'native-client-retry-success' }),
 );
 const transferred = router.state.matches.length;
 const root = document.getElementById('root');
-if (!root) throw new Error('Expected the owning native document root');
+if (root === null) throw new Error('Expected the owning native document root');
 const original = document.getElementById('deferred-value');
 const dispose = hydrateApplication(
   () => <ApplicationRouter router={router} />,
@@ -25,7 +25,9 @@ Object.assign(globalThis, {
     router,
     counters,
     transferred,
-    sameNode: document.getElementById('deferred-value') === original,
+    sameNode:
+      original !== null &&
+      document.getElementById('deferred-value') === original,
     dispose,
   },
 });

@@ -2,8 +2,9 @@
   "extends": "@modern-js/tsconfig/base",
   "compilerOptions": {
     "declaration": false,
-    "jsx": "preserve",
+    "jsx": "react-jsx",
     "outDir": "dist",
+    "rootDir": "../../..",
     "paths": {
       "@/*": ["./src/*"],
       "@shared/*": ["./shared/*"]

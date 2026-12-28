@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import type { DocumentAsset } from '@modern-js/renderer-core/document';
 import { createRequestSession } from '@modern-js/renderer-core/session';
 import {
@@ -30,11 +31,7 @@ export async function beginDeferredDocument(assets: readonly DocumentAsset[]) {
     reject = fail;
   });
   return runApplicationRequest(session, async () => {
-    const { router, counters } = createDeferredRouter(
-      'server',
-      authored,
-      session,
-    );
+    const { router, counters } = createDeferredRouter(() => authored, session);
     await router.load();
     const timeline = { loadedAt: Date.now(), renderingAt: 0, settledAt: 0 };
     const isTerminated = () =>

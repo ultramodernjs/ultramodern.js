@@ -35,23 +35,20 @@ export interface StaticServerOptions {
 }
 
 function isPortAvailable(port: number) {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const server = net.createServer();
+  server.once('error', () => resolve(false));
   try {
-    const server = net.createServer().listen(port);
-    return new Promise(resolve => {
-      server.on('listening', () => {
-        server.close();
-        resolve(true);
-      });
-      server.on('error', () => {
-        resolve(false);
-      });
+    server.listen(port, () => {
+      server.close(error => resolve(error === undefined));
     });
   } catch {
-    return false;
+    resolve(false);
   }
+  return promise;
 }
 
-const portMap = new Map();
+const reservedPorts = new Set<number>();
 
 /**
  * Get a random port
@@ -64,8 +61,8 @@ export async function getRandomPort(
 ) {
   let port = defaultPort;
   while (true) {
-    if (!portMap.get(port) && (await isPortAvailable(port))) {
-      portMap.set(port, 1);
+    if (!reservedPorts.has(port) && (await isPortAvailable(port))) {
+      reservedPorts.add(port);
       return port;
     }
     port++;
@@ -105,7 +102,7 @@ export const globContentJSON = async (
     const file = upath.join(entry.parentPath, entry.name);
     const { size } = await fs.stat(file);
     totalSize += size;
-    if (maxSize && totalSize > maxSize) {
+    if (maxSize !== 0 && totalSize > maxSize) {
       throw new Error('too large');
     }
     ret[file] = await fs.readFile(file, 'utf-8');
@@ -142,23 +139,16 @@ const updateConfigForTest = (
   config: BuilderConfig,
   entry?: Record<string, string>,
 ) => {
-  // make devPort random to avoid port conflict
-  config.dev = {
-    ...(config.dev || {}),
-  };
+  config.dev = { ...config.dev, progressBar: config.dev?.progressBar ?? false };
   config.source ??= {};
-
-  config.source.entry = entry;
-
-  config.dev!.progressBar = config.dev!.progressBar || false;
-
-  if (!config.performance?.buildCache) {
-    config.performance = {
-      ...(config.performance || {}),
-      buildCache: false,
-    };
+  if (entry === undefined) {
+    delete config.source.entry;
+  } else {
+    config.source.entry = entry;
   }
 
+  config.performance ??= {};
+  config.performance.buildCache ??= false;
   config.performance.printFileSize = false;
 
   // disable ts checker to make the tests faster
@@ -186,23 +176,24 @@ export async function dev({
   entry: Record<string, string>;
   builderConfig?: BuilderConfig;
 }) {
-  process.env.NODE_ENV = 'development';
+  process.env['NODE_ENV'] = 'development';
 
   updateConfigForTest(builderConfig, entry);
 
   const builder = await createBuilder(options, builderConfig);
   builder.addPlugins([
     {
+      name: 'builder-test-dev-server',
       setup(api) {
-        api.modifyRsbuildConfig((config: any) => {
-          return mergeRsbuildConfig(config, {
+        api.modifyRsbuildConfig(config =>
+          mergeRsbuildConfig(config, {
             server: {
               middlewareMode: false,
             },
-          });
-        });
+          }),
+        );
       },
-    } as RsbuildPlugin,
+    },
   ]);
   return builder.startDevServer();
 }
@@ -215,17 +206,17 @@ export async function build({
   ...options
 }: CreateBuilderOptions & {
   entry?: Record<string, string>;
-  plugins?: any[];
+  plugins?: RsbuildPlugin[];
   runServer?: boolean;
   builderConfig?: BuilderConfig;
 }) {
-  process.env.NODE_ENV = 'production';
+  process.env['NODE_ENV'] = 'production';
 
   updateConfigForTest(builderConfig, entry);
 
   const builder = await createBuilder(options, builderConfig);
 
-  if (plugins) {
+  if (plugins !== undefined) {
     builder.addPlugins(plugins);
   }
 
@@ -239,25 +230,23 @@ export async function build({
 
   const clean = async () => await fs.remove(distPath);
 
-  const unwrapOutputJSON = async (ignoreMap = true, maxSize = 4096) => {
-    return globContentJSON(distPath, {
+  const unwrapOutputJSON = (ignoreMap = true, maxSize = 4096) =>
+    globContentJSON(distPath, {
       maxSize,
       exclude: ignoreMap ? ['**/*.map'] : [],
     });
-  };
 
   const getIndexFile = async () => {
     const files = await unwrapOutputJSON();
-    const [name, content] =
-      Object.entries(files).find(
-        ([file]) => file.includes('index') && file.endsWith('.js'),
-      ) || [];
-
-    assert(name);
+    const index = Object.entries(files).find(
+      ([file]) => file.includes('index') && file.endsWith('.js'),
+    );
+    assert(index !== undefined, 'Expected emitted index JavaScript');
+    const [, content] = index;
 
     return {
-      content: content!,
-      size: content!.length / 1024,
+      content,
+      size: content.length / 1024,
     };
   };
 

@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import {
   type ImagePluginOptions,
@@ -8,7 +7,7 @@ import {
 } from '../../../../packages/runtime/plugin-image/src/cli';
 
 type Middleware = (
-  req: { url?: string },
+  req: { url?: string | undefined },
   res: unknown,
   next: (error?: unknown) => void,
 ) => void;
@@ -18,13 +17,13 @@ type SetupMiddleware = (middlewares: {
 }) => void;
 
 type ModernConfig = {
-  source?: { define?: Record<string, string> };
+  source?: { define?: { __RSBUILD_IMAGE_IPX_ASSET_PREFIX__?: string } };
   dev?: { setupMiddlewares?: SetupMiddleware[] };
-  builderPlugins: unknown[];
+  builderPlugins: BuilderPlugin[];
 };
 
 type RsbuildConfig = {
-  source?: { define?: Record<string, string> };
+  source?: { define?: { __RSBUILD_IMAGE_IPX_ASSET_PREFIX__?: string } };
   dev?: { setupMiddlewares?: unknown[] };
 };
 
@@ -53,22 +52,36 @@ function resolveModernConfig(
   command = 'dev',
 ): ModernConfig {
   let configFactory: (() => ModernConfig) | undefined;
-  imagePlugin(options).setup({
+  const plugin = imagePlugin(options);
+  if (plugin.setup === undefined) throw new Error('Missing image plugin setup');
+  plugin.setup({
     getAppContext: () => ({ command }),
     config(factory: () => ModernConfig) {
       configFactory = factory;
     },
     onAfterCreateCompiler(handler: (params: { compiler: unknown }) => void) {
-      if (compiler) handler({ compiler });
+      if (compiler !== undefined) handler({ compiler });
     },
   } as never);
   const config = configFactory?.();
-  expect(config).toBeDefined();
-  return config as ModernConfig;
+  if (config === undefined) throw new Error('Missing image config');
+  return config;
+}
+
+function resolveIpxRoute(config: ModernConfig): Middleware {
+  const handlers: Middleware[] = [];
+  config.dev?.setupMiddlewares?.[0]?.({
+    unshift: () => {},
+    push: (...h) => handlers.push(...h),
+  });
+  const [route] = handlers;
+  if (route === undefined) throw new Error('Missing IPX route');
+  return route;
 }
 
 async function resolveBuilderDevConfigs(config: ModernConfig, action = 'dev') {
-  const builderPlugin = config.builderPlugins[0] as BuilderPlugin;
+  const [builderPlugin] = config.builderPlugins;
+  if (builderPlugin === undefined) throw new Error('Missing builder plugin');
   const transformers: ConfigTransformer[] = [];
   await builderPlugin.setup({
     context: { action, distPath: '/dist' },
@@ -81,7 +94,7 @@ async function resolveBuilderDevConfigs(config: ModernConfig, action = 'dev') {
   const results: RsbuildConfig[] = [];
   for (const transform of transformers) {
     const next = await transform({}, { mergeRsbuildConfig: (_base, n) => n });
-    if (next) results.push(next);
+    if (next !== undefined) results.push(next);
   }
   return results;
 }
@@ -133,12 +146,9 @@ describe('@modern-js/image IPX route', () => {
   });
 
   test('the dev route matches a prefix given with a trailing slash', () => {
-    const [setup] =
-      resolveModernConfig({ ipx: { assetPrefix: '/_images/' } }).dev
-        ?.setupMiddlewares ?? [];
-    const handlers: Middleware[] = [];
-    setup?.({ unshift: () => {}, push: (...h) => handlers.push(...h) });
-    const [ipxRoute] = handlers;
+    const ipxRoute = resolveIpxRoute(
+      resolveModernConfig({ ipx: { assetPrefix: '/_images/' } }),
+    );
 
     const passed = { url: '/static/crab.png' };
     let nextCalls = 0;
@@ -175,19 +185,19 @@ describe('@modern-js/image IPX route', () => {
         { name: 'web', outputPath, outputFileSystem: memoryFs },
       ],
     };
-    const [setup] =
-      resolveModernConfig(undefined, compiler).dev?.setupMiddlewares ?? [];
-    const handlers: Middleware[] = [];
-    setup?.({ unshift: () => {}, push: (...h) => handlers.push(...h) });
+    const ipxRoute = resolveIpxRoute(resolveModernConfig(undefined, compiler));
     const server = http.createServer((req, res) =>
-      handlers[0](req, res, () => {
+      ipxRoute(req, res, () => {
         res.statusCode = 404;
         res.end();
       }),
     );
     await new Promise<void>(resolve => server.listen(0, resolve));
     try {
-      const { port } = server.address() as AddressInfo;
+      const address = server.address();
+      if (address === null || typeof address === 'string')
+        throw new Error('Missing TCP address');
+      const { port } = address;
       const response = await fetch(
         `http://127.0.0.1:${port}/_modern/ipx/s_20/static/crab.png`,
       );

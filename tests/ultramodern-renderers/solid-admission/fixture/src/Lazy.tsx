@@ -1,4 +1,9 @@
+/** @jsxImportSource @solidjs/web */
 import { createSignal, onCleanup } from 'solid-js';
+
+declare global {
+  var __lazyCleanup: number | undefined;
+}
 export default function Lazy() {
   const [n, setN] = createSignal(0);
   onCleanup(

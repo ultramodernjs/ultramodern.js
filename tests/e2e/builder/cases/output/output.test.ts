@@ -1,7 +1,7 @@
 import { join, dirname } from 'path';
 import { expect, test } from '@playwright/test';
 import { fs } from '@modern-js/utils';
-import { build } from '@scripts/shared';
+import { build } from '../../scripts/shared';
 
 const fixtures = __dirname;
 

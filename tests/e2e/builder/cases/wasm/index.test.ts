@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
 import path, { join } from 'path';
+import { build, getHrefByEntryName } from '../../scripts/shared';
 
 test('should allow to import wasm file', async ({ page }) => {
   const root = join(__dirname, 'wasm-basic');
@@ -20,9 +20,9 @@ test('should allow to import wasm file', async ({ page }) => {
 
   await page.goto(getHrefByEntryName('main', builder.port));
 
-  await page.waitForFunction(() => {
-    return Boolean(document.querySelector('#root')?.innerHTML);
-  });
+  await page.waitForFunction(() =>
+    Boolean(document.querySelector('#root')?.innerHTML),
+  );
 
   const locator = page.locator('#root');
   await expect(locator).toHaveText('6');
@@ -66,9 +66,9 @@ test('should allow to use new URL to get path of wasm file', async ({
 
   await page.goto(getHrefByEntryName('main', builder.port));
 
-  await page.waitForFunction(() => {
-    return Boolean(document.querySelector('#root')?.innerHTML);
-  });
+  await page.waitForFunction(() =>
+    Boolean(document.querySelector('#root')?.innerHTML),
+  );
 
   await expect(
     page.evaluate(`document.querySelector('#root').innerHTML`),

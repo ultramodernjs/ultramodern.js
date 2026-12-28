@@ -1,6 +1,7 @@
+import assert from 'node:assert/strict';
 import { expect, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
 import { join } from 'path';
+import { build, getHrefByEntryName } from '../../../scripts/shared';
 
 const fixtures = __dirname;
 
@@ -31,8 +32,10 @@ test('should minify template js & css', async ({ page }) => {
   await expect(page.evaluate(`window.b`)).resolves.toBe(2);
 
   const files = await builder.unwrapOutputJSON();
-  const content =
-    files[Object.keys(files).find(file => file.endsWith('.html'))!];
+  const content = Object.entries(files).find(([file]) =>
+    file.endsWith('.html'),
+  )?.[1];
+  assert(content !== undefined, 'Missing .html output');
 
   expect(
     content.includes('.test{font-size:146px;background-color:green}'),

@@ -1,3 +1,5 @@
+/// <reference types='@rsbuild/core/types' />
+
 import { strAdd } from '@source-code-build/utils';
 import './index.less';
 

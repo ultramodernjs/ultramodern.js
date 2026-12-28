@@ -1,12 +1,10 @@
 import { Helmet } from '@modern-js/runtime/head';
 import { useLoaderData } from '@modern-js/runtime/router';
-import { imageSize } from '@shared/posts';
+import { imageSize } from '../../../../shared/posts';
 import type { loader } from './page.data';
 
 export default function Article() {
-  const { post, canonicalUrl, imageUrl } = useLoaderData() as ReturnType<
-    typeof loader
-  >;
+  const { post, canonicalUrl, imageUrl } = useLoaderData<typeof loader>();
 
   return (
     <article>

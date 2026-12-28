@@ -1,4 +1,9 @@
+/** @jsxImportSource @solidjs/web */
 import { createSignal, onCleanup } from 'solid-js';
+
+declare global {
+  var __stableCleanup: number | undefined;
+}
 export default function Stable() {
   const [value, setValue] = createSignal(0);
   onCleanup(

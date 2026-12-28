@@ -3,10 +3,8 @@
   "compilerOptions": {
     "declaration": false,
     "jsx": "react-jsx",
-    "outDir": "./dist",
-    "paths": {
-      "@scripts/*": ["../../../scripts/*"]
-    }
+    "rootDir": "../../..",
+    "outDir": "./dist"
   },
   "include": ["src", "index.test.ts"]
 }

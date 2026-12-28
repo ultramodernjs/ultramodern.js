@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import {
   createMemoryHistory,
   createRootRoute,
@@ -10,6 +11,10 @@ import {
 import { Loading, lazy } from 'solid-js';
 import Counter from './Counter';
 import Stable from './Stable';
+
+declare global {
+  var __loaderCalls: number | undefined;
+}
 
 const Lazy = lazy(() => import('./Lazy'));
 const rootRoute = createRootRoute({
@@ -48,11 +53,11 @@ const routeTree = rootRoute.addChildren([indexRoute, secondRoute]);
 export function createAppRouter(server = false, url = '/') {
   return createRouter({
     routeTree,
-    history: server
-      ? createMemoryHistory({ initialEntries: [url] })
-      : undefined,
+    ...(server
+      ? { history: createMemoryHistory({ initialEntries: [url] }) }
+      : {}),
   });
 }
-export function App(props) {
+export function App(props: { router: ReturnType<typeof createAppRouter> }) {
   return <RouterProvider router={props.router} />;
 }

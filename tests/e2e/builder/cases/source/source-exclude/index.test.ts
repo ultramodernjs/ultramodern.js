@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { build, proxyConsole } from '@scripts/shared';
 import path from 'path';
+import { build, proxyConsole } from '../../../scripts/shared';
 
 test('should not compile specified file when source.exclude', async () => {
   const { restore } = proxyConsole();

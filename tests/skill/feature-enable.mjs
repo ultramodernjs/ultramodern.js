@@ -14,8 +14,19 @@ import compiler from '../../scripts/tsrs-dts/compiler.cjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
 const SCRIPTS = path.join(REPO, 'skills/modernjs-feature-enable/scripts');
+/**
+ * @typedef {Record<string, unknown>} Fields
+ * @typedef {{loadedStylesheets: string[], stateChanges: unknown[]}} Runtime
+ * @typedef {{plugins?: {kind: string}[], output?: {ssg?: unknown, polyfill?: unknown, note?: unknown, experimental?: {ssg?: unknown}, ssgByEntries?: {main?: unknown, home?: unknown}}}} Config
+ * @typedef {ReturnType<typeof prepare>} Fixture
+ */
+/** @type {string[]} */
 const tmpDirs = [];
 
+/**
+ * @param {string} src
+ * @param {string} dest
+ */
 function copyDir(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
   for (const e of fs.readdirSync(src, { withFileTypes: true })) {
@@ -28,8 +39,13 @@ function copyDir(src, dest) {
 
 let pass = 0;
 let fail = 0;
+/**
+ * @param {string} name
+ * @param {unknown} cond
+ */
 function check(name, cond) {
-  if (cond) {
+  const passed = Boolean(cond);
+  if (passed) {
     pass += 1;
     console.log(`  ✓ ${name}`);
   } else {
@@ -38,16 +54,66 @@ function check(name, cond) {
   }
 }
 
+/** @param {unknown} value @returns {value is Fields} */
+function isRecord(value) {
+  return typeof value === 'object' && value !== null;
+}
+
+/** @param {string} text */
+function parseReport(text) {
+  /** @type {unknown} */
+  const data = JSON.parse(text);
+  if (!isRecord(data)) throw new Error('Invalid feature-enable report');
+  const { changed, manual, tier, complete, install, deprecated } = data;
+  if (!isStringList(changed) || !isStringList(manual))
+    throw new Error('Invalid change lists');
+  if (install != null && !isRecord(install))
+    throw new Error('Invalid install report');
+  const { ok, hint } = install ?? {};
+  let staleDocs;
+  if (deprecated != null) {
+    if (!isRecord(deprecated)) throw new Error('Invalid deprecated report');
+    const { removedCommands, evidence } = deprecated;
+    if (!isStringList(removedCommands) || typeof evidence !== 'string')
+      throw new Error('Invalid deprecated commands');
+    staleDocs = { removedCommands, evidence };
+  }
+  return {
+    changed,
+    manual,
+    tier,
+    complete,
+    install: install == null ? install : { ok, hint },
+    deprecated: staleDocs,
+  };
+}
+
+/** @param {unknown} error */
+function failureOutput(error) {
+  if (!isRecord(error)) return '';
+  const { stdout } = error;
+  return typeof stdout === 'string' ? stdout : '';
+}
+
+/** @param {unknown} value @returns {value is string[]} */
+function isStringList(value) {
+  return Array.isArray(value) && value.every(item => typeof item === 'string');
+}
+
+/**
+ * @param {string} fixture
+ */
 function prepare(fixture) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'mj-feat-'));
   tmpDirs.push(work);
   copyDir(path.join(HERE, 'fixtures', fixture), work);
   return {
     work,
-    read: rel => fs.readFileSync(path.join(work, rel), 'utf8'),
-    has: rel => fs.existsSync(path.join(work, rel)),
+    read: /** @param {string} rel */ rel =>
+      fs.readFileSync(path.join(work, rel), 'utf8'),
+    has: /** @param {string} rel */ rel => fs.existsSync(path.join(work, rel)),
     report: () =>
-      JSON.parse(
+      parseReport(
         fs.readFileSync(
           path.join(work, '.agents/runs/modernjs-feature-enable/report.json'),
           'utf8',
@@ -56,14 +122,40 @@ function prepare(fixture) {
   };
 }
 
+// Only the operation-owned copy should contain an invalid or legacy config.
+/**
+ * @param {ReturnType<typeof prepare>} fixture
+ * @param {string} before
+ * @param {string} after
+ */
+function changeConfig(fixture, before, after) {
+  const file = path.join(fixture.work, 'modern.config.ts');
+  const source = fs.readFileSync(file, 'utf8');
+  if (
+    !source.includes(before) ||
+    source.indexOf(before) !== source.lastIndexOf(before)
+  ) {
+    throw new Error(`Expected exactly one ${before} in ${file}`);
+  }
+  fs.writeFileSync(
+    file,
+    source.replace(before, () => after),
+  );
+}
+
+/**
+ * @param {string} kind
+ * @returns {(...args: unknown[]) => {args: unknown[], kind: string}}
+ */
 function createPlugin(kind) {
   return (...args) => ({ args, kind });
 }
 
+/** @type {Fields} */
 const frameworkModules = {
   '@modern-js/app-tools': {
     appTools: createPlugin('app-tools'),
-    defineConfig: config => config,
+    defineConfig: /** @param {unknown} config */ config => config,
   },
   '@modern-js/plugin-bff': {
     bffPlugin: createPlugin('bff'),
@@ -76,16 +168,20 @@ const frameworkModules = {
     styledComponentsPlugin: createPlugin('styled-components'),
   },
   '@modern-js/runtime/head': {
-    Helmet: ({ children }) => children,
+    Helmet: /** @param {Fields} props */ ({ children }) => children,
   },
   '@modern-js/runtime/router': {
     Outlet: () => null,
   },
   '@modern-js/server-runtime': {
-    defineServerConfig: config => config,
+    defineServerConfig: /** @param {unknown} config */ config => config,
   },
 };
 
+/**
+ * @param {Fixture} fixture
+ * @param {string} relativePath
+ */
 function compileModule(fixture, relativePath) {
   const filename = path.join(fixture.work, relativePath);
   if (path.extname(filename) === '.js') {
@@ -118,30 +214,39 @@ function compileModule(fixture, relativePath) {
   );
 }
 
+/**
+ * @param {Fixture} fixture
+ * @param {string} relativePath
+ * @param {{moduleOverrides?: Fields, runtime?: Partial<Runtime>}} [options]
+ */
 function executeModule(
   fixture,
   relativePath,
   { moduleOverrides = {}, runtime = {} } = {},
 ) {
   const filename = path.join(fixture.work, relativePath);
+  /** @type {{exports: Fields & {default?: unknown, get?: unknown}}} */
   const moduleRecord = { exports: {} };
   const stateChanges = runtime.stateChanges ?? [];
   const loadedStylesheets = runtime.loadedStylesheets ?? [];
   const reactModule = {
-    useEffect: effect => effect(),
-    useState: initial => [
+    useEffect: /** @param {() => unknown} effect */ effect => effect(),
+    useState: /** @param {unknown} initial */ initial => [
       initial,
-      value => {
+      /** @param {unknown} value */ value => {
         stateChanges.push(value);
       },
     ],
   };
+  /** @param {unknown} type @param {unknown} props @param {unknown} key */
+  const jsx = (type, props, key) => ({ key, props, type });
   const jsxRuntime = {
     Fragment: Symbol.for('react.fragment'),
-    jsx: (type, props, key) => ({ key, props, type }),
-    jsxs: (type, props, key) => ({ key, props, type }),
+    jsx,
+    jsxs: jsx,
   };
 
+  /** @param {string} specifier */
   const requireModule = specifier => {
     if (Object.hasOwn(moduleOverrides, specifier)) {
       return moduleOverrides[specifier];
@@ -166,10 +271,13 @@ function executeModule(
     );
   };
 
+  /** @type {unknown} */
   const wrapper = new vm.Script(
     `(function (exports, require, module, __filename, __dirname) {\n${compileModule(fixture, relativePath)}\n})`,
     { filename },
   ).runInNewContext({ console, process, setTimeout });
+  if (typeof wrapper !== 'function')
+    throw new Error(`Invalid wrapper: ${filename}`);
   wrapper(
     moduleRecord.exports,
     requireModule,
@@ -178,22 +286,64 @@ function executeModule(
     path.dirname(filename),
   );
 
+  if (!isRecord(moduleRecord.exports))
+    throw new Error(`Invalid exports: ${filename}`);
   return { exports: moduleRecord.exports, loadedStylesheets, stateChanges };
 }
 
-function loadConfig(fixture, relativePath = 'modern.config.ts') {
-  const executed = executeModule(fixture, relativePath);
-  return executed.exports.default ?? executed.exports;
+/** @param {unknown} value @returns {value is Config} */
+function isConfig(value) {
+  if (!isRecord(value)) return false;
+  const { plugins, output } = value;
+  if (
+    plugins !== undefined &&
+    (!Array.isArray(plugins) ||
+      !plugins.every(plugin => {
+        if (!isRecord(plugin)) return false;
+        const { kind } = plugin;
+        return typeof kind === 'string';
+      }))
+  )
+    return false;
+  if (output === undefined) return true;
+  if (!isRecord(output)) return false;
+  const { experimental, ssgByEntries } = output;
+  return (
+    (experimental === undefined || isRecord(experimental)) &&
+    (ssgByEntries === undefined || isRecord(ssgByEntries))
+  );
 }
 
+/**
+ * @param {Fixture} fixture
+ * @param {string} [relativePath]
+ */
+function loadConfig(fixture, relativePath = 'modern.config.ts') {
+  const executed = executeModule(fixture, relativePath);
+  const config = executed.exports.default ?? executed.exports;
+  if (!isConfig(config)) throw new Error(`Invalid config: ${relativePath}`);
+  return config;
+}
+
+/**
+ * @param {Config} config
+ */
 function pluginKinds(config) {
   return (config.plugins ?? []).map(plugin => plugin.kind);
 }
 
+/**
+ * @param {Config} config
+ * @param {string} kind
+ */
 function countPlugin(config, kind) {
   return pluginKinds(config).filter(value => value === kind).length;
 }
 
+/**
+ * @param {unknown} node
+ * @returns {string}
+ */
 function collectRenderedText(node) {
   if (node === null || node === undefined || typeof node === 'boolean') {
     return '';
@@ -202,32 +352,49 @@ function collectRenderedText(node) {
     return String(node);
   }
   if (Array.isArray(node)) return node.map(collectRenderedText).join('');
-  if (typeof node.type === 'function') {
-    return collectRenderedText(node.type(node.props ?? {}));
-  }
-  return collectRenderedText(node.props?.children);
+  if (!isRecord(node)) throw new Error('Invalid JSX node');
+  const { type, props } = node;
+  if (props != null && !isRecord(props)) throw new Error('Invalid JSX props');
+  if (typeof type === 'function')
+    return collectRenderedText(type.call(node, props ?? {}));
+  const { children } = props ?? {};
+  return collectRenderedText(children);
 }
 
+/**
+ * @param {Fixture} fixture
+ * @param {string} relativePath
+ * @param {string} [apiRelativePath]
+ */
 async function executePage(fixture, relativePath, apiRelativePath) {
+  /** @type {unknown[][]} */
   const apiCalls = [];
+  /** @type {Fields} */
   const moduleOverrides = {};
-  if (apiRelativePath) {
+  if (apiRelativePath !== undefined) {
     const api = executeModule(fixture, apiRelativePath).exports;
+    const { get } = api;
+    if (typeof get !== 'function')
+      throw new Error(`Invalid API: ${apiRelativePath}`);
     const specifier = `@api/${path.basename(apiRelativePath, '.ts')}`;
     moduleOverrides[specifier] = {
       ...api,
-      get: (...args) => {
+      get: /** @param {...unknown} args */ (...args) => {
         apiCalls.push(args);
-        return api.get(...args);
+        return get.apply(api, args);
       },
     };
   }
+  /** @type {Runtime} */
   const runtime = { loadedStylesheets: [], stateChanges: [] };
   const page = executeModule(fixture, relativePath, {
     moduleOverrides,
     runtime,
   });
   const component = page.exports.default;
+  if (typeof component !== 'function')
+    throw new Error(`Invalid page: ${relativePath}`);
+  /** @type {unknown} */
   const tree = component();
   await Promise.resolve();
   await Promise.resolve();
@@ -342,7 +509,7 @@ try {
     [path.join(SCRIPTS, 'enable.mjs'), 'bff', a.work, '--json'],
     { encoding: 'utf8' },
   );
-  const reReport = JSON.parse(re);
+  const reReport = parseReport(re);
   check('幂等：第二次 enable 无 changed', reReport.changed.length === 0);
   check(
     '幂等：提示已启用、未重复改写',
@@ -363,6 +530,11 @@ try {
   // ===== 负向 1：v2 项目（semver 2.x）→ enable 中止、零改动 =====
   console.log('== guard: v2 app (semver 2.x) must abort ==');
   const v2 = prepare('v2-app-needs-migrate');
+  changeConfig(
+    v2,
+    '  plugins: [appTools()],',
+    "  runtime: { router: true },\n  plugins: [appTools({ bundler: 'rspack' })],",
+  );
   let v2Blocked = false;
   try {
     execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', v2.work], {
@@ -376,7 +548,9 @@ try {
   check('[guard] v2 项目未生成 api/（零改动）', !v2.has('api/lambda/index.ts'));
   check(
     '[guard] v2 项目未写 plugin-bff 依赖',
-    !JSON.parse(v2.read('package.json')).dependencies['@modern-js/plugin-bff'],
+    Boolean(
+      JSON.parse(v2.read('package.json')).dependencies['@modern-js/plugin-bff'],
+    ) === false,
   );
   check(
     '[guard] v2 项目无 report（未执行）',
@@ -386,6 +560,7 @@ try {
   // ===== 负向 2：workspace:* + v2-only 信号 → 按 v2 中止 =====
   console.log('== guard: workspace + v2 signal must abort ==');
   const wv2 = prepare('v2-workspace-signal');
+  changeConfig(wv2, 'appTools()', "appTools({ bundler: 'rspack' })");
   let wv2Blocked = false;
   try {
     execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', wv2.work], {
@@ -406,7 +581,7 @@ try {
   const lkPkg = JSON.parse(lk.read('package.json'));
   check(
     '[guard] link: 协议未把 app-tools 路径写给 plugin-bff',
-    !lkPkg.dependencies['@modern-js/plugin-bff'],
+    Boolean(lkPkg.dependencies['@modern-js/plugin-bff']) === false,
   );
   check(
     '[guard] link: 协议补依赖进 manual',
@@ -482,6 +657,7 @@ try {
   // ===== call 但缺绑定（半启用坏态）→ 补齐绑定、不重复加调用 =====
   console.log('== feature-enable bff (call without binding → repair) ==');
   const nb = prepare('v3-app-bff-no-binding');
+  changeConfig(nb, "import { bffPlugin } from '@modern-js/plugin-bff';\n", '');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', nb.work], {
     encoding: 'utf8',
   });
@@ -518,6 +694,7 @@ try {
     '== binding: specifier present, export missing → add to braces ==',
   );
   const sm = prepare('v3-app-bff-specifier-missing');
+  changeConfig(sm, '{ bffPlugin }', '{ other }');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', sm.work], {
     encoding: 'utf8',
   });
@@ -541,7 +718,7 @@ try {
   );
   check(
     'alias 已启用：插件部分进 manual（已启用），不重复改 config',
-    /已启用/.test(JSON.parse(alOut).manual.join('\n')),
+    /已启用/.test(parseReport(alOut).manual.join('\n')),
   );
   check(
     'alias 已启用时 BFF 运行时实例仍只有 1 个',
@@ -616,6 +793,11 @@ try {
     '== ssg: structural output.ssg (string/comment/nested untouched) ==',
   );
   const to = prepare('v3-app-ssg-tricky-output');
+  changeConfig(
+    to,
+    '  output: { ssg: false },',
+    '  output: {\n    note: "ssg: false in a string",\n    // ssg: false in a comment\n    experimental: { ssg: false },\n    ssg: false,\n  },',
+  );
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'ssg', to.work], {
     encoding: 'utf8',
   });
@@ -649,6 +831,7 @@ try {
   // B9：output.ssg 值为 undefined（非启用字面量）→ scan 未启用 + enable 翻 true
   console.log('== ssg: output.ssg undefined ≠ enabled → flip ==');
   const su = prepare('v3-app-ssg-undefined');
+  changeConfig(su, 'ssg: false', 'ssg: undefined');
   const suScan = execFileSync(
     'node',
     [path.join(SCRIPTS, 'scan.mjs'), su.work],
@@ -668,6 +851,7 @@ try {
   // B10：output 值是数组字面量（非对象）→ 同样进 manual、不下钻改写
   console.log('== ssg: output value is array literal → manual (untouched) ==');
   const oa = prepare('v3-app-ssg-output-array');
+  changeConfig(oa, 'output: { ssg: false }', 'output: [{ ssg: false }]');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'ssg', oa.work], {
     encoding: 'utf8',
   });
@@ -685,6 +869,7 @@ try {
   // B11：output.ssg 值为数组（类型非法 boolean|object）→ scan 不算已启用 + enable 进 manual
   console.log('== ssg: output.ssg array value is invalid → manual ==');
   const av = prepare('v3-app-ssg-array-value');
+  changeConfig(av, 'ssg: false', 'ssg: []');
   const avScan = execFileSync(
     'node',
     [path.join(SCRIPTS, 'scan.mjs'), av.work],
@@ -785,7 +970,7 @@ try {
   );
   check(
     'ssgByEntries 已启用文案点名 ssgByEntries（不误写 output.ssg）',
-    /ssgByEntries（已有入口启用）/.test(JSON.parse(btRe).manual.join('\n')),
+    /ssgByEntries（已有入口启用）/.test(parseReport(btRe).manual.join('\n')),
   );
 
   // ===== D. BFF 端到端示例：默认模板首页 → 安全接首页 =====
@@ -818,7 +1003,7 @@ try {
   );
   check(
     '幂等：默认页已接入后再跑 changed 为空',
-    JSON.parse(dpRe).changed.length === 0,
+    parseReport(dpRe).changed.length === 0,
   );
 
   // ===== D2. BFF：已有 api 不覆盖，复用真实函数 =====
@@ -830,7 +1015,8 @@ try {
   const eaApi = executeModule(ea, 'api/lambda/hello.ts').exports;
   check(
     '已有 API 的运行时响应未被覆盖',
-    (await eaApi.get()) === 'existing api response',
+    typeof eaApi.get === 'function' &&
+      (await eaApi.get()) === 'existing api response',
   );
   check(
     '复用已有 api 进 manual（说明未改用户 API）',
@@ -851,22 +1037,29 @@ try {
   const svServer = sv.has('server/modern.server.ts')
     ? executeModule(sv, 'server/modern.server.ts').exports.default
     : null;
+  const { middlewares, renderMiddlewares, plugins, onError } = isRecord(
+    svServer,
+  )
+    ? svServer
+    : {};
+  const validServer =
+    Array.isArray(middlewares) &&
+    Array.isArray(renderMiddlewares) &&
+    Array.isArray(plugins) &&
+    typeof onError === 'function';
   check(
     'server: 加 @modern-js/server-runtime + 可加载的 server 配置契约',
     JSON.parse(sv.read('package.json')).dependencies[
       '@modern-js/server-runtime'
-    ] &&
-      Array.isArray(svServer?.middlewares) &&
-      Array.isArray(svServer?.renderMiddlewares) &&
-      Array.isArray(svServer?.plugins) &&
-      typeof svServer?.onError === 'function',
+    ] && validServer,
   );
   check(
     'server: 骨架可执行且没有半成品 middleware handler',
-    svServer.middlewares.length === 0 &&
-      svServer.renderMiddlewares.length === 0 &&
-      svServer.plugins.length === 0 &&
-      svServer.onError(new Error('fixture'), {}) === undefined,
+    validServer &&
+      middlewares.length === 0 &&
+      renderMiddlewares.length === 0 &&
+      plugins.length === 0 &&
+      onError.call(svServer, new Error('fixture'), {}) === undefined,
   );
   const svReport = sv.report();
   check(
@@ -879,7 +1072,7 @@ try {
     [path.join(SCRIPTS, 'enable.mjs'), 'server', sv.work, '--json'],
     { encoding: 'utf8' },
   );
-  check('server 幂等：再跑不重复生成', JSON.parse(svRe).changed.length === 0);
+  check('server 幂等：再跑不重复生成', parseReport(svRe).changed.length === 0);
 
   // ===== D4. styled-components（插件式自动化）=====
   console.log('== D4. enable styled-components ==');
@@ -957,7 +1150,7 @@ try {
     [path.join(SCRIPTS, 'enable.mjs'), 'microFrontend', mf.work, '--json'],
     { encoding: 'utf8' },
   );
-  const mfReport = JSON.parse(mfOut);
+  const mfReport = parseReport(mfOut);
   check(
     'microFrontend: tier=manual、changed 为空（未改文件）',
     mfReport.tier === 'manual' && mfReport.changed.length === 0,
@@ -991,7 +1184,8 @@ try {
   const ixApi = executeModule(ix, 'api/lambda/index.ts').exports;
   check(
     'index.ts 用户 API 的运行时响应未被覆盖',
-    (await ixApi.get()) === 'index api response',
+    typeof ixApi.get === 'function' &&
+      (await ixApi.get()) === 'index api response',
   );
 
   // ===== D8. BFF 页面：自定义业务首页（非 generator 模板）不被覆盖 → 走 bff-demo =====
@@ -1044,7 +1238,7 @@ try {
     [path.join(SCRIPTS, 'enable.mjs'), 'styled-components', shc.work, '--json'],
     { encoding: 'utf8' },
   );
-  const shReport = JSON.parse(shOut);
+  const shReport = parseReport(shOut);
   check(
     'enable: 半启用态补 peer（changed 含 styled-components）',
     shReport.changed.some(c => /styled-components@/.test(c)) &&
@@ -1079,7 +1273,8 @@ try {
   const fgApi = executeModule(fg, 'api/lambda/hello.ts').exports;
   check(
     '函数式 get handler 的运行时响应被复用（未新建 bff-demo.ts）',
-    (await fgApi.get()) === 'fn-get api response' &&
+    typeof fgApi.get === 'function' &&
+      (await fgApi.get()) === 'fn-get api response' &&
       !fg.has('api/lambda/bff-demo.ts'),
   );
   check(
@@ -1109,20 +1304,24 @@ try {
     );
   } catch (e) {
     infThrew = true; // execFileSync 在非 0 退出时抛错 → 验证「失败非 0」
-    infOut = e.stdout || '';
+    infOut = failureOutput(e);
   }
   check('[install] 安装失败时进程非 0 退出（不把失败当完成）', infThrew);
   let infReport = null;
   try {
-    infReport = JSON.parse(infOut);
+    infReport = parseReport(infOut);
   } catch {
     infReport = inf.report();
   }
   check(
     '[install] report.install.ok=false 且带补救提示（approve-builds / 手动安装）',
-    infReport.install &&
+    infReport.install != null &&
       infReport.install.ok === false &&
-      /approve-builds|手动安装/.test(infReport.install.hint || ''),
+      /approve-builds|手动安装/.test(
+        typeof infReport.install.hint === 'string'
+          ? infReport.install.hint
+          : '',
+      ),
   );
   check(
     '[install] 安装失败进 manual（含 stderr），但源文件改动已落盘',
@@ -1146,17 +1345,17 @@ try {
     );
   } catch (e) {
     infRetryThrew = true;
-    infRetryOut = e.stdout || '';
+    infRetryOut = failureOutput(e);
   }
   let infRetry = null;
   try {
-    infRetry = JSON.parse(infRetryOut);
+    infRetry = parseReport(infRetryOut);
   } catch {
     infRetry = inf.report();
   }
   check(
     '[install] 重试路径：enable 已幂等仍跑 --install（install 非 null）且失败仍非 0',
-    infRetryThrew && infRetry.install && infRetry.install.ok === false,
+    infRetryThrew && infRetry.install != null && infRetry.install.ok === false,
   );
 
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`);

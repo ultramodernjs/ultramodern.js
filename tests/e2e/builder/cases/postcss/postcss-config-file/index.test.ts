@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
+import { build, getHrefByEntryName } from '../../../scripts/shared';
 
 test('should load postcss.config.ts correctly', async ({ page }) => {
   const builder = await build({

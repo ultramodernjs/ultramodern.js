@@ -1,7 +1,7 @@
 import path from 'path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
+import { build, getHrefByEntryName } from '../../../scripts/shared';
 
 const expectMissingImageWasRetried = async (page: Page) => {
   const requestUrls: string[] = [];

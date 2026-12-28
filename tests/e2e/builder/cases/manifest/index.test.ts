@@ -1,6 +1,7 @@
+import assert from 'node:assert/strict';
 import { expect, test } from '@playwright/test';
-import { build } from '@scripts/shared';
 import { join } from 'path';
+import { build } from '../../scripts/shared';
 
 const fixtures = __dirname;
 
@@ -21,12 +22,10 @@ test('enableAssetManifest', async () => {
 
   const files = await builder.unwrapOutputJSON();
 
-  const manifestContent =
-    files[
-      Object.keys(files).find(file => file.endsWith('asset-manifest.json'))!
-    ];
-
-  expect(manifestContent).toBeDefined();
+  const manifestContent = Object.entries(files).find(([file]) =>
+    file.endsWith('asset-manifest.json'),
+  )?.[1];
+  assert(manifestContent !== undefined, 'Missing asset-manifest.json output');
 
   const manifest = JSON.parse(manifestContent);
 

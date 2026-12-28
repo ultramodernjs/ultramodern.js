@@ -1,8 +1,8 @@
+import type { BuilderConfig } from '@modern-js/builder';
 import { expect, test } from '@playwright/test';
-import type { RsbuildConfig, SourceConfig } from '@rsbuild/core';
-import { build, getHrefByEntryName } from '@scripts/shared';
 import { copySync, ensureDirSync } from 'fs-extra';
 import path from 'path';
+import { build, getHrefByEntryName } from '../../../scripts/shared';
 
 export const cases: Parameters<typeof shareTest>[] = [
   [
@@ -51,29 +51,18 @@ export function copyPkgToNodeModules() {
 export function shareTest(
   msg: string,
   entry: string,
-  transformImport: SourceConfig['transformImport'],
-  otherConfigs: {
-    plugins?: any[];
-  } = {},
+  transformImport: NonNullable<
+    NonNullable<BuilderConfig['source']>['transformImport']
+  >,
 ) {
-  const setupConfig = {
-    cwd: __dirname,
-    entry: {
-      index: entry,
-    },
-  };
-  const config: RsbuildConfig = {
-    source: {
-      transformImport,
-    },
-    splitChunks: false,
-  };
-
   test(msg, async ({ page }) => {
     const builder = await build({
-      ...setupConfig,
-      ...otherConfigs,
-      builderConfig: { ...config },
+      cwd: __dirname,
+      entry: { index: entry },
+      builderConfig: {
+        source: { transformImport },
+        splitChunks: false,
+      },
       runServer: true,
     });
     const messages: string[] = [];

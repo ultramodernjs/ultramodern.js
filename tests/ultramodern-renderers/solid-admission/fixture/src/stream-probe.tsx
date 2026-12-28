@@ -1,14 +1,12 @@
+/** @jsxImportSource @solidjs/web */
 import { renderToStream } from '@solidjs/web';
 import { createMemo, Loading, onCleanup } from 'solid-js';
 export async function probeStreaming() {
-  let resolve,
-    rootCleanup = 0;
-  const source = new Promise(r => (resolve = r));
-  let firstFlush;
-  const first = new Promise(r => (firstFlush = r));
-  let finish;
-  const complete = new Promise(r => (finish = r));
-  const writes = [];
+  let rootCleanup = 0;
+  const { promise: source, resolve } = Promise.withResolvers<string>();
+  const { promise: first, resolve: firstFlush } = Promise.withResolvers<void>();
+  const { promise: complete, resolve: finish } = Promise.withResolvers<void>();
+  const writes: string[] = [];
   function Message() {
     const value = createMemo(() => source);
     return <p id="resolved">{value()}</p>;
@@ -42,13 +40,13 @@ export async function probeStreaming() {
     throw new Error('Stream did not flush early shell');
   if (!writes.join('').includes('Resolved later') || rootCleanup !== 1)
     throw new Error('Stream did not finish and cleanup exactly once');
-  let lateResolve,
-    abortedCleanup = 0;
-  const late = new Promise(r => (lateResolve = r));
+  let abortedCleanup = 0;
+  const { promise: late, resolve: lateResolve } =
+    Promise.withResolvers<string>();
   const controller = new AbortController();
-  const abandonedWrites = [];
-  let abandonFlush;
-  const abandonedFirst = new Promise(r => (abandonFlush = r));
+  const abandonedWrites: string[] = [];
+  const { promise: abandonedFirst, resolve: abandonFlush } =
+    Promise.withResolvers<void>();
   function Abandoned() {
     onCleanup(() => abortedCleanup++);
     const value = createMemo(() => late);

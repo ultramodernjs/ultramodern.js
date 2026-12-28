@@ -15,6 +15,6 @@ class Service {
   }
 }
 
-export const get = async () => ({
+export const get = () => ({
   result: `${Color.Blue}-${new Service('svc').get()}-${getUser().name}`,
 });

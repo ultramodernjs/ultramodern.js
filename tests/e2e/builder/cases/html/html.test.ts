@@ -1,7 +1,7 @@
 import { fs } from '@modern-js/utils';
 import { expect, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
 import { join } from 'path';
+import { build, getHrefByEntryName } from '../../scripts/shared';
 
 const fixtures = __dirname;
 
@@ -174,7 +174,10 @@ test('tools.htmlPlugin', async ({ page }) => {
   expect(await scripts.count()).toBeGreaterThan(0);
   expect(
     await scripts.evaluateAll(elements =>
-      elements.every(script => script.type === 'module'),
+      elements.every(
+        script =>
+          script instanceof HTMLScriptElement && script.type === 'module',
+      ),
     ),
   ).toBe(true);
 

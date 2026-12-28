@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import { RouterProvider } from '@modern-js/renderer-solid/router';
 import { hydrate } from '@solidjs/web';
 import { createProbeRouter } from './routes';
@@ -10,12 +11,12 @@ function assertImmutableMatches(
       throw new Error(
         'Native public route context was mutable at client publication',
       );
-    if (match.context.tenant && !Object.isFrozen(match.context.tenant))
+    if (!Object.isFrozen(match.context.tenant))
       throw new Error(
         'Native public nested context was mutable at client publication',
       );
     if (
-      match.loaderData &&
+      match.loaderData !== null &&
       typeof match.loaderData === 'object' &&
       !Object.isFrozen(match.loaderData)
     )

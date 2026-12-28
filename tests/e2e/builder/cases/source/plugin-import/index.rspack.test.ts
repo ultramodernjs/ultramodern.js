@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { build, getHrefByEntryName } from '@scripts/shared';
 import path from 'path';
+import { build, getHrefByEntryName } from '../../../scripts/shared';
 import { cases, copyPkgToNodeModules, shareTest } from './helper';
 
 test('should import with template config', async ({ page }) => {

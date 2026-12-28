@@ -15,11 +15,11 @@ export const loader = ({
   const post = getPublishedPosts().find(
     item => item.language === params.language && item.slug === params.slug,
   );
-  if (!post) {
+  if (post === undefined) {
     throw new Response('Not Found', { status: 404 });
   }
   const variant = request.headers.get('x-ssg-variant');
-  return variant
+  return variant !== null && variant !== ''
     ? `${post.language}: ${post.slug} (${variant})`
     : `${post.language}: ${post.slug}`;
 };
