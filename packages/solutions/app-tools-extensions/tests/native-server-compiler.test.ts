@@ -138,6 +138,8 @@ test('uses one app-bound Effect tsrs executable for native config, checks and re
     const selected = await nativeServerCompiler(from);
     providers.push(selected);
     const [adapter, ...others] = await tmp.adapters();
+    if (adapter === undefined)
+      throw new Error('Expected a native compiler adapter');
     expect(others).toEqual([]);
     const expected = resolveEffectTsrsCompiler({
       from: path.join(appDirectory, 'package.json'),
@@ -152,7 +154,8 @@ test('uses one app-bound Effect tsrs executable for native config, checks and re
     );
     // Rslib calls the adapter in its isolated worker. Check that worker's
     // policy without changing this application's environment.
-    const assignment = process.env.TSRS_CHECKER_ASSIGNMENT;
+    const assignmentKey = 'TSRS_CHECKER_ASSIGNMENT';
+    const assignment = process.env[assignmentKey];
     const workerResult = JSON.parse(
       execFileSync(
         process.execPath,
@@ -168,9 +171,9 @@ process.stdout.write(JSON.stringify({ executable, assignment: process.env.TSRS_C
     );
     expect(workerResult).toEqual({
       executable: expected,
-      assignment: selected.command.env?.TSRS_CHECKER_ASSIGNMENT,
+      assignment: selected.command.env?.[assignmentKey],
     });
-    expect(process.env.TSRS_CHECKER_ASSIGNMENT).toBe(assignment);
+    expect(process.env[assignmentKey]).toBe(assignment);
     const parsed = await selected.readConfig(tsconfigPath);
     // Numeric enums and lib filenames from the API are not valid tsconfig JSON.
     expect(parsed.compilerOptions).toMatchObject({
@@ -248,15 +251,16 @@ process.stdout.write(JSON.stringify({ executable, assignment: process.env.TSRS_C
 
 test('rejects a configured non-Effect provider rather than silently selecting stable TypeScript', async () => {
   const { appDirectory } = await fixture();
-  const previous = process.env.EFFECT_TSGO_BIN;
+  const variable = 'EFFECT_TSGO_BIN';
+  const previous = process.env[variable];
   try {
-    process.env.EFFECT_TSGO_BIN = process.execPath;
+    process.env[variable] = process.execPath;
     await expect(nativeServerCompiler(appDirectory)).rejects.toThrow(
       'EFFECT_TSGO_BIN must select the official Effect tsrs executable',
     );
   } finally {
-    if (previous === undefined) delete process.env.EFFECT_TSGO_BIN;
-    else process.env.EFFECT_TSGO_BIN = previous;
+    if (previous === undefined) delete process.env[variable];
+    else process.env[variable] = previous;
     await fs.remove(appDirectory);
   }
 });
@@ -279,10 +283,11 @@ test('preserves real TypeScript and Effect diagnostics and cleans adapters after
       },
       include: ['../api'],
     });
-    for (const [source, diagnostic] of [
+    const cases: [string, string][] = [
       ['export const broken: string = 42;', 'TS2322'],
       ['import { Effect } from "effect"; Effect.succeed(1);', 'floatingEffect'],
-    ]) {
+    ];
+    for (const [source, diagnostic] of cases) {
       await fs.writeFile(path.join(appDirectory, 'api/index.ts'), source);
       await expect(
         compile(
@@ -589,12 +594,15 @@ test('one owner compiles the BFF and server roots with the configured provider',
     for (const callback of afterBuild) await callback();
     expect(calls).toEqual([appDirectory]);
     expect(results).toHaveLength(1);
+    const [result] = results;
+    if (result === undefined)
+      throw new Error('Expected a BFF compilation result');
     for (const file of [
       'api/index.d.ts',
       'server/cache.d.ts',
       'shared/index.d.ts',
     ]) {
-      expect(results[0].emittedFiles).toContain(dist(file));
+      expect(result.emittedFiles).toContain(dist(file));
       expect(await fs.pathExists(dist(file))).toBe(true);
     }
   } finally {

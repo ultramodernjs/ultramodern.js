@@ -186,8 +186,9 @@ describe('owning configuration loader', () => {
             appDirectory,
             env: 'development',
             command: 'dev',
-            config:
-              override === 'programmatic' ? { renderer: 'octane' } : undefined,
+            ...(override === 'programmatic'
+              ? { config: { renderer: 'octane' } }
+              : {}),
           }),
         ).rejects.toThrow(
           'Renderer changed from solid to octane after plugin selection',

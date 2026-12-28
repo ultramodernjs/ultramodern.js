@@ -12,6 +12,7 @@ import {
   createRootPackageJson,
 } from '../src/ultramodern-workspace/package-json';
 import type {
+  JsonObject,
   JsonValue,
   ResolvedPackageSource,
 } from '../src/ultramodern-workspace/types';
@@ -23,9 +24,13 @@ import {
 } from '../src/ultramodern-workspace/versions';
 import { GENERATED_POSTINSTALL_SCRIPT } from '../src/ultramodern-workspace/workspace-script-plan';
 
-function record(value: JsonValue) {
-  assert(value && typeof value === 'object' && !Array.isArray(value));
-  return value as Record<string, JsonValue>;
+function isRecord(value: JsonValue | undefined): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function record(value: JsonValue | undefined) {
+  assert(isRecord(value));
+  return value;
 }
 
 test.each(['workspace', 'install'] as const)(
@@ -47,14 +52,14 @@ test.each(['workspace', 'install'] as const)(
         createAppPackage('tsrs-cohort', app, source, false),
       );
       for (const manifest of [root, generatedApp]) {
-        const dependencies = record(manifest.devDependencies);
-        assert.equal(dependencies.tsrs, TSRS_VERSION);
+        const dependencies = record(manifest['devDependencies']);
+        assert.equal(dependencies['tsrs'], TSRS_VERSION);
         assert.equal(dependencies['@effect/tsgo'], EFFECT_TSGO_VERSION);
-        assert.equal(dependencies.typescript, TYPESCRIPT_VERSION);
+        assert.equal(dependencies['typescript'], TYPESCRIPT_VERSION);
         assert.equal(dependencies['@typescript/native'], undefined);
       }
       assert.equal(
-        record(root.scripts).postinstall,
+        record(root['scripts'])['postinstall'],
         GENERATED_POSTINSTALL_SCRIPT,
       );
     }
@@ -83,15 +88,18 @@ test('fresh workspace YAML has no release-age waits and preserves compiler trust
       fs.readFileSync(path.join(workspace, 'pnpm-workspace.yaml'), 'utf8'),
     ) as Record<string, unknown>;
     assert.equal(Object.hasOwn(policy, 'minimumReleaseAgeExclude'), false);
-    assert.equal(policy.minimumReleaseAge, 0);
+    assert.equal(policy['minimumReleaseAge'], 0);
     assert.equal(Object.hasOwn(policy, 'minimumReleaseAgeStrict'), false);
     assert.equal(
       Object.hasOwn(policy, 'minimumReleaseAgeIgnoreMissingTime'),
       false,
     );
-    assert.equal(policy.trustPolicy, 'no-downgrade');
-    assert.deepEqual(policy.trustPolicyExclude, COMPILER_TRUST_EXCEPTIONS);
-    assert.equal(policy.ultramodernManagedCompilerTrustExclusions, undefined);
+    assert.equal(policy['trustPolicy'], 'no-downgrade');
+    assert.deepEqual(policy['trustPolicyExclude'], COMPILER_TRUST_EXCEPTIONS);
+    assert.equal(
+      policy['ultramodernManagedCompilerTrustExclusions'],
+      undefined,
+    );
     assert.deepEqual(
       JSON.parse(
         fs.readFileSync(
@@ -101,9 +109,9 @@ test('fresh workspace YAML has no release-age waits and preserves compiler trust
       ),
       COMPILER_TRUST_EXCEPTIONS,
     );
-    assert.equal(policy.verifyDepsBeforeRun, 'error');
-    assert.equal(policy.blockExoticSubdeps, true);
-    assert.equal(policy.strictDepBuilds, true);
+    assert.equal(policy['verifyDepsBeforeRun'], 'error');
+    assert.equal(policy['blockExoticSubdeps'], true);
+    assert.equal(policy['strictDepBuilds'], true);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -134,7 +142,7 @@ process.exit(${status});
         encoding: 'utf8',
         env: {
           ...process.env,
-          PATH: `${root}${path.delimiter}${process.env.PATH ?? ''}`,
+          PATH: `${root}${path.delimiter}${process.env['PATH'] ?? ''}`,
         },
       });
       assert.equal(result.error, undefined);
@@ -337,7 +345,9 @@ test.skipIf(process.platform === 'win32').each([
     assert.equal(result.status, status, result.stderr);
     assert.deepEqual(received, {
       args: expected,
-      ...(receivedAssignment ? { assignment: receivedAssignment } : {}),
+      ...(receivedAssignment !== undefined && receivedAssignment !== ''
+        ? { assignment: receivedAssignment }
+        : {}),
       fast: '1',
       inherited: 'preserved',
       cwd: root,
@@ -472,11 +482,10 @@ test.skipIf(process.platform === 'win32').each<{
   },
 ])(
   'invalid typecheck settings fail before the compiler runs: $message',
-  ({ packageJson, env, message }) => {
+  ({ message, ...settings }) => {
     const { result, received } = runInstalledTypecheck({
       args: ['--build', 'tsconfig.json'],
-      packageJson,
-      env,
+      ...settings,
     });
     assert.equal(result.status, 1);
     assert.match(result.stderr, message);

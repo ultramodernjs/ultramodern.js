@@ -41,17 +41,19 @@ type AdditionalData = (args: AdditionalDataArgs) => unknown | Promise<unknown>;
 /** The manifest and stats asset names native MF derives from its manifest options. */
 function nativeManifestAssetNames(manifest: Record<string, unknown>): string[] {
   const filePath =
-    typeof manifest.filePath === 'string' ? manifest.filePath : '';
+    typeof manifest['filePath'] === 'string' ? manifest['filePath'] : '';
   const fileName =
-    typeof manifest.fileName === 'string' ? manifest.fileName : '';
-  const manifestName = fileName
-    ? fileName.endsWith('.json')
-      ? fileName
-      : `${fileName}.json`
-    : 'mf-manifest.json';
-  const statsName = fileName
-    ? manifestName.replace('.json', '-stats.json')
-    : 'mf-stats.json';
+    typeof manifest['fileName'] === 'string' ? manifest['fileName'] : '';
+  const manifestName =
+    fileName.length > 0
+      ? fileName.endsWith('.json')
+        ? fileName
+        : `${fileName}.json`
+      : 'mf-manifest.json';
+  const statsName =
+    fileName.length > 0
+      ? manifestName.replace('.json', '-stats.json')
+      : 'mf-stats.json';
   return [manifestName, statsName].map(name =>
     path.posix.join(filePath.replace(/\\/gu, '/'), name),
   );
@@ -78,7 +80,7 @@ export function resolveRendererFederationCompatibility(
   const bootstrap = metadata.frameworkPackages.find(
     owner => owner.specifier === owners.bootstrap,
   );
-  if (!bootstrap)
+  if (bootstrap === undefined)
     throw rendererFederationError(
       `the installed ${renderer} bootstrap owner is absent.`,
     );
@@ -123,7 +125,7 @@ export function createRendererModuleFederationIntegration(
     setup(api) {
       api.modifyBundlerChain(chain => {
         const nativeKeys = NATIVE_PLUGINS.filter(key => chain.plugins.has(key));
-        if (!nativeKeys.length) return;
+        if (nativeKeys.length === 0) return;
         const compatibility = readRendererFederationCompatibility(
           options.resolveCompatibility?.() ??
             resolveRendererFederationCompatibility(
@@ -138,8 +140,8 @@ export function createRendererModuleFederationIntegration(
         const publications = new Set<string>();
         for (const nativeKey of nativeKeys)
           chain.plugin(nativeKey).tap(args => {
-            const wrapped = record(args[0]) && record(args[0].mfConfig);
-            const original = wrapped ? args[0].mfConfig : args[0];
+            const wrapped = record(args[0]) && record(args[0]['mfConfig']);
+            const original = wrapped ? args[0]['mfConfig'] : args[0];
             if (!record(original))
               throw rendererFederationError(
                 'native MF configuration is absent.',
@@ -148,31 +150,33 @@ export function createRendererModuleFederationIntegration(
             // this compiler's snapshot without changing the next compiler's input.
             const config = { ...original };
             if (renderer === 'react')
-              config.shared = withReactRuntimeShared(
-                config.shared,
+              config['shared'] = withReactRuntimeShared(
+                config['shared'],
                 compatibility,
               );
-            if (config.manifest === false)
+            if (config['manifest'] === false)
               throw rendererFederationError(
                 'renderer components require native manifest publication.',
               );
             if (
-              config.manifest !== undefined &&
-              config.manifest !== true &&
-              !record(config.manifest)
+              config['manifest'] !== undefined &&
+              config['manifest'] !== true &&
+              !record(config['manifest'])
             )
               throw rendererFederationError(
                 'native manifest options must be a boolean or record.',
               );
-            const manifest = record(config.manifest) ? config.manifest : {};
+            const manifest = record(config['manifest'])
+              ? config['manifest']
+              : {};
             for (const name of nativeManifestAssetNames(manifest))
               publications.add(name);
-            const previous = manifest.additionalData;
+            const previous = manifest['additionalData'];
             if (previous !== undefined && typeof previous !== 'function')
               throw rendererFederationError(
                 'native manifest additionalData must be callable.',
               );
-            config.manifest = {
+            config['manifest'] = {
               ...manifest,
               async additionalData(input: AdditionalDataArgs) {
                 const replacement =
@@ -180,23 +184,23 @@ export function createRendererModuleFederationIntegration(
                     ? undefined
                     : await (previous as AdditionalData)(input);
                 const stats = replacement ?? input.stats;
-                if (!record(stats) || !record(stats.metaData))
+                if (!record(stats) || !record(stats['metaData']))
                   throw rendererFederationError(
                     'native MF stats metadata is absent.',
                   );
                 // The private compiler discovery pass has no completed identity
                 // and never emits. The emit hook below rejects unstamped public output.
-                if (!identities) return stats;
+                if (identities === undefined) return stats;
                 if (
                   Object.hasOwn(
-                    stats.metaData,
+                    stats['metaData'],
                     RENDERER_FEDERATION_METADATA_KEY,
                   )
                 )
                   throw rendererFederationError(
                     'renderer publication metadata has duplicate ownership.',
                   );
-                stats.metaData[RENDERER_FEDERATION_METADATA_KEY] =
+                stats['metaData'][RENDERER_FEDERATION_METADATA_KEY] =
                   readRendererFederationContract({
                     schema: RENDERER_FEDERATION_SCHEMA,
                     schemaVersion: RENDERER_FEDERATION_SCHEMA_VERSION,
@@ -222,7 +226,7 @@ export function createRendererModuleFederationIntegration(
                 'renderer runtime guard has duplicate registration ownership.',
               );
             // Native node plugins must see only snapshots that passed this gate.
-            config.runtimePlugins = [
+            config['runtimePlugins'] = [
               [runtimePlugin, compatibility],
               ...runtimePlugins,
             ];

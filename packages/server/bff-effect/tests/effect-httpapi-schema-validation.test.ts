@@ -25,7 +25,9 @@ class RecommendationNotFound extends Schema.TaggedError<
 class RequestScopedValue extends Context.Service<
   RequestScopedValue,
   { value: string }
->()('RequestScopedValue') {}
+>()(
+  '@modern-js/bff-effect/tests/effect-httpapi-schema-validation.test/RequestScopedValue',
+) {}
 
 const recommendationsApi = HttpApi.make('RecommendationsContractTestApi').add(
   HttpApiGroup.make('recommendations')
@@ -114,7 +116,7 @@ const createRecommendationsHandler = () => {
             return Effect.fail(new RecommendationNotFound({ id: '' }));
           }
           const item = items.find(item => item.id === params.id);
-          return item
+          return item !== undefined
             ? Effect.succeed(item)
             : Effect.fail(new RecommendationNotFound({ id: params.id }));
         })

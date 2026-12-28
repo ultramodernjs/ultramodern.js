@@ -353,7 +353,8 @@ for (const renderer of renderers) {
 
       for (const [name, version] of Object.entries(profile.dependencies)) {
         const pin = supportPins.get(name);
-        if (pin) assert.equal(pin.version, version, `${renderer}: ${name}`);
+        if (pin !== undefined)
+          assert.equal(pin.version, version, `${renderer}: ${name}`);
         assert.equal(
           manifest.dependencies[name],
           pin?.request ?? version,
@@ -362,7 +363,8 @@ for (const renderer of renderers) {
       }
       for (const [name, version] of Object.entries(profile.devDependencies)) {
         const pin = supportPins.get(name);
-        if (pin) assert.equal(pin.version, version, `${renderer}: ${name}`);
+        if (pin !== undefined)
+          assert.equal(pin.version, version, `${renderer}: ${name}`);
         assert.equal(
           manifest.devDependencies[name],
           pin?.request ?? version,
@@ -774,7 +776,7 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
             assert.equal(services.length, app.kind === 'shell' ? 1 : 0);
             if (app.kind === 'shell')
               assert.equal(
-                services[0].service,
+                services[0]?.service,
                 topology.verticals[0].cloudflare.workerName,
               );
           } else assert.equal(loaded.config.deploy?.worker, undefined);

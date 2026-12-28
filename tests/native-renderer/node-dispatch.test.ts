@@ -10,17 +10,19 @@ import {
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { createServerBase } from '@modern-js/server-core';
+import { createNodeServer } from '@modern-js/server-core/node';
+import { rstest } from '@rstest/core';
 import type { RendererIdentity } from '../../packages/runtime/renderer-core/src/identity';
 import type {
   CachedNativeDocument,
   NativeDocumentCache,
   NativeServerManifest,
 } from '../../packages/runtime/renderer-core/src/server/types';
-import { createServerBase } from '../../packages/server/core/src';
-import { createNodeServer } from '../../packages/server/core/src/adapters/node';
 import {
   applyPlugins,
   createProdServer,
+  type ProdServerInstance,
   type ProdServerOptions,
 } from '../../packages/server/prod-server/src';
 import { createDevServer } from '../../packages/server/server/src/createDevServer';
@@ -43,6 +45,7 @@ import {
   createContext,
   initAppContext,
   initPluginAPI,
+  mergeConfig,
 } from '../../packages/toolkit/plugin/src/cli';
 
 const identity: RendererIdentity = {
@@ -54,10 +57,8 @@ const identity: RendererIdentity = {
 };
 
 const roots: string[] = [];
-const originalNodeEnv = process.env['NODE_ENV'];
 afterEach(async () => {
-  if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
-  else process.env['NODE_ENV'] = originalNodeEnv;
+  rstest.unstubAllEnvs();
   await Promise.all(
     roots.splice(0).map(root => rm(root, { recursive: true, force: true })),
   );
@@ -251,12 +252,13 @@ function serverOptions(
         {
           name: 'configured-api',
           path: '/api/ping',
-          handler: async () => Response.json({ api: true }),
+          handler: () => Promise.resolve(Response.json({ api: true })),
         },
         {
           name: 'configured-response',
           path: '/custom',
-          handler: async () => new Response('custom bytes', { status: 203 }),
+          handler: () =>
+            Promise.resolve(new Response('custom bytes', { status: 203 })),
         },
       ],
     },
@@ -264,19 +266,19 @@ function serverOptions(
   } satisfies ProdServerOptions;
 }
 
-async function listen(server: Awaited<ReturnType<typeof createNodeServer>>) {
+async function listen(server: ProdServerInstance) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
-  if (!address || typeof address === 'string')
+  if (address === null || typeof address === 'string')
     throw new Error('Expected a TCP listener');
   return `http://127.0.0.1:${address.port}`;
 }
 
-async function close(server: Awaited<ReturnType<typeof createNodeServer>>) {
+async function close(server: ProdServerInstance) {
   if ('closeAllConnections' in server) server.closeAllConnections();
   await new Promise<void>((resolve, reject) =>
-    server.close(error => (error ? reject(error) : resolve())),
+    server.close(error => (error === undefined ? resolve() : reject(error))),
   );
 }
 
@@ -342,7 +344,9 @@ async function authoredServerFixture(renderer: 'solid' | 'octane') {
       plugins,
     }),
     config,
-    normalizedConfig: config as AppNormalizedConfig,
+    normalizedConfig: mergeConfig<AppTools['config'], AppNormalizedConfig>([
+      config,
+    ]),
   });
   const api = initPluginAPI({ context, pluginManager: manager });
   context.pluginAPI = api;
@@ -359,7 +363,7 @@ async function authoredServerFixture(renderer: 'solid' | 'octane') {
     .modifyEntrypoints.call({ entrypoints: discovered });
   expect(entrypoints).toHaveLength(1);
   const [entry] = entrypoints;
-  if (!entry) throw new Error('Missing authored entry');
+  if (entry === undefined) throw new Error('Missing authored entry');
   expect(entry.customEntry).toBe(true);
   expect(entry.customServerEntry).toBe(sourceServerEntry);
   api.updateAppContext({
@@ -368,7 +372,8 @@ async function authoredServerFixture(renderer: 'solid' | 'octane') {
     ],
   });
   await api.getHooks().generateEntryCode.call({ entrypoints });
-  if (!entry.internalEntry) throw new Error('Missing generated entry path');
+  if (entry.internalEntry === undefined || entry.internalEntry === '')
+    throw new Error('Missing generated entry path');
   const generatedServerEntry = path.join(
     path.dirname(entry.internalEntry),
     'index.server.ts',
@@ -408,7 +413,7 @@ it.each([
 ] as const)(
   'rejects RSC before importing an authored %s server entry through the real %s server',
   async (renderer, mode) => {
-    process.env['NODE_ENV'] = mode;
+    rstest.stubEnv('NODE_ENV', mode);
     const {
       root,
       dist,
@@ -484,7 +489,7 @@ it.each([
 it.each(['production', 'development'] as const)(
   'preserves terminal Fetch outcomes through the real %s server',
   async mode => {
-    process.env['NODE_ENV'] = mode;
+    rstest.stubEnv('NODE_ENV', mode);
     const { root, dist } = await fixture();
     const options = serverOptions(root, dist);
     options.plugins.push({
@@ -559,7 +564,7 @@ it.each(['production', 'development'] as const)(
       ).toBe('cancel shell');
       abort.abort();
       let cancellation = '';
-      for (let retry = 0; retry < 30 && !cancellation; retry++) {
+      for (let retry = 0; retry < 30 && cancellation === ''; retry++) {
         await new Promise(resolve => setTimeout(resolve, 20));
         cancellation = await readFile(
           path.join(root, 'cancelled.txt'),
@@ -673,7 +678,7 @@ it.each(['production', 'development'] as const)(
 );
 
 it('rejects final modifyConfig RSC before resource warmup', async () => {
-  process.env['NODE_ENV'] = 'production';
+  rstest.stubEnv('NODE_ENV', 'production');
   const { root, dist } = await fixture();
   const options = serverOptions(root, dist);
   const warmupMarker = path.join(root, 'warmup.txt');
@@ -693,17 +698,14 @@ writeFileSync(${JSON.stringify(warmupMarker)}, 'warmup ran');
       }));
     },
   });
-  const server = createServerBase(options);
-  await applyPlugins(server, options);
-  await expect(server.init()).rejects.toThrow(
+  await expect(createProdServer(options)).rejects.toThrow(
     'unsupported-renderer-capability',
   );
-  await server.dispose();
   expect(await readFile(warmupMarker, 'utf-8').catch(() => '')).toBe('');
 });
 
 it('preserves two entry identities and their adjacent render middleware', async () => {
-  process.env['NODE_ENV'] = 'production';
+  rstest.stubEnv('NODE_ENV', 'production');
   const { root, dist } = await fixture();
   const options = serverOptions(root, dist);
   const secondIdentity: RendererIdentity = {
@@ -796,7 +798,7 @@ it('preserves two entry identities and their adjacent render middleware', async 
 });
 
 it('reuses one native document cache at one origin across renderer, app and hydration builds', async () => {
-  process.env['NODE_ENV'] = 'production';
+  rstest.stubEnv('NODE_ENV', 'production');
   const values = new Map<string, CachedNativeDocument>();
   let cacheWrites = 0;
   let cacheHits = 0;
@@ -804,7 +806,7 @@ it('reuses one native document cache at one origin across renderer, app and hydr
   const cache: NativeDocumentCache = {
     get(key) {
       const value = values.get(key);
-      if (value) cacheHits++;
+      if (value !== undefined) cacheHits++;
       return value;
     },
     set(key, value) {
@@ -813,9 +815,11 @@ it('reuses one native document cache at one origin across renderer, app and hydr
     },
   };
   let activeRuntime: ReturnType<typeof createServerBase> | undefined;
-  const transport = await createNodeServer((request, env) =>
-    activeRuntime!.handle(request, env),
-  );
+  const transport = await createNodeServer((request, env) => {
+    if (activeRuntime === undefined)
+      throw new Error('No active native runtime');
+    return activeRuntime.handle(request, env);
+  });
   const origin = await listen(transport);
   const expectedIdentities: RendererIdentity[] = [
     identity,
@@ -899,7 +903,7 @@ it('reuses one native document cache at one origin across renderer, app and hydr
 });
 
 it('checks immutable bundle identity before the selected handler and never reaches the React cache', async () => {
-  process.env['NODE_ENV'] = 'production';
+  rstest.stubEnv('NODE_ENV', 'production');
   const { root, dist } = await fixture({ ...identity, buildId: 'stale-build' });
   const options = serverOptions(root, dist);
   let handlerCalls = 0;
@@ -960,7 +964,7 @@ it.each([
 ] as const)(
   'refuses cache writes after configured middleware changes final wire %s',
   async policy => {
-    process.env['NODE_ENV'] = 'production';
+    rstest.stubEnv('NODE_ENV', 'production');
     const { root, dist } = await fixture();
     const options = serverOptions(root, dist);
     let cacheWrites = 0;
@@ -1096,7 +1100,7 @@ it.each([
 it.each(['route-ids', 'disabled', 'entry-disabled', 'force-csr'] as const)(
   'uses native document selection for %s without redirecting data or action requests',
   async policy => {
-    process.env['NODE_ENV'] = 'production';
+    rstest.stubEnv('NODE_ENV', 'production');
     const { root, dist } = await fixture();
     const options = serverOptions(root, dist);
     options.plugins = [
@@ -1198,7 +1202,7 @@ it.each(['route-ids', 'disabled', 'entry-disabled', 'force-csr'] as const)(
 );
 
 it('rejects RSC on unmatched paths while retaining the real host not-found response', async () => {
-  process.env['NODE_ENV'] = 'production';
+  rstest.stubEnv('NODE_ENV', 'production');
   const { root, dist } = await fixture();
   const options = serverOptions(root, dist);
   options.routes[0].urlPath = '/app';
@@ -1223,7 +1227,7 @@ it('rejects RSC on unmatched paths while retaining the real host not-found respo
 it.each(['unproven-build', 'cancel', 'stream-error'] as const)(
   'never caches a document with %s and never falls back after commit',
   async failure => {
-    process.env['NODE_ENV'] = 'production';
+    rstest.stubEnv('NODE_ENV', 'production');
     const { root, dist } = await fixture();
     const options = serverOptions(root, dist);
     let gets = 0;
@@ -1291,7 +1295,7 @@ it.each(['unproven-build', 'cancel', 'stream-error'] as const)(
         ).toBe('cancel shell');
         abort.abort();
         let cancellation = '';
-        for (let retry = 0; retry < 30 && !cancellation; retry++) {
+        for (let retry = 0; retry < 30 && cancellation === ''; retry++) {
           await new Promise(resolve => setTimeout(resolve, 20));
           cancellation = await readFile(
             path.join(root, 'cancelled.txt'),
@@ -1311,7 +1315,7 @@ it.each(['unproven-build', 'cancel', 'stream-error'] as const)(
 );
 
 it('uses the configured metadata fallback header for native CSR', async () => {
-  process.env['NODE_ENV'] = 'production';
+  rstest.stubEnv('NODE_ENV', 'production');
   const { root, dist } = await fixture();
   const options = serverOptions(root, dist);
   options.plugins = [

@@ -203,7 +203,7 @@ test('native transport supplies verifiable cross-project contracts for parameter
       observed,
     );
     violations.push(violation?.reason ?? null);
-    if (violation)
+    if (violation !== null)
       return Promise.resolve(Response.json(violation, { status: 403 }));
     url.pathname = url.pathname.slice('/api'.length);
     return server.handler(new Request(url, request));

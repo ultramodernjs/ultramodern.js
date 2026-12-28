@@ -684,7 +684,9 @@ test('Solid runtime peers stable registry Solid, never a support archive', () =>
     ),
   );
   const pins = solidProfile.dependencies;
-  assert.match(pins['solid-js'], /^\d+\.\d+\.\d+$/u);
+  const solidVersion = pins['solid-js'];
+  assert(typeof solidVersion === 'string');
+  assert.match(solidVersion, /^\d+\.\d+\.\d+$/u);
   for (const name of ['@solidjs/web', '@solidjs/signals'])
     assert.equal(pins[name], pins['solid-js']);
   assert.equal(pins['@solidjs/compiler'], solidProfile.compiler.version);

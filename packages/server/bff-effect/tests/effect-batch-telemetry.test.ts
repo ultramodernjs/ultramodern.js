@@ -17,7 +17,7 @@ const createQueue = (
     options: {
       flushIntervalMs: 100,
       maxBatchSize: 2,
-      onEvent,
+      ...(onEvent === undefined ? {} : { onEvent }),
     },
     baseFetch: async (input, init) => {
       expect(String(input)).toBe(

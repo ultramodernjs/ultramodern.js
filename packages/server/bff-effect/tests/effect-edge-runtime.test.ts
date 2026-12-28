@@ -25,8 +25,8 @@ describe('effect edge runtime', () => {
           requestPath: new URL(request.url).pathname,
           contextPath: context.path,
           routePath: context.operationContext.routePath,
-          mountedPath: context.operationContext.attributes?.mountedPath,
-          env: context.env.RUNTIME,
+          mountedPath: context.operationContext.attributes?.['mountedPath'],
+          env: context.env['RUNTIME'],
         });
       },
       new Request('http://localhost/api/ping'),
@@ -57,7 +57,7 @@ describe('effect edge runtime', () => {
           requestPath: new URL(request.url).pathname,
           contextPath: context.path,
           routePath: context.operationContext.routePath,
-          env: context.env.RUNTIME,
+          env: context.env['RUNTIME'],
         });
       },
       new Request('http://localhost/api/context'),
@@ -211,12 +211,13 @@ describe('effect edge runtime', () => {
 
   test('rejects an unbranded RPC factory instead of rebuilding it with a different Effect runtime', async () => {
     const group = RpcGroup.make(Rpc.make('list', { success: Schema.String }));
+    const layer = group.toLayer({ list: () => Effect.succeed('ok') });
     const runtime = defineEffectBff({
       api: HttpApi.make('UnbrandedRpcTransport'),
       layer: Layer.empty,
       rpc: {
         group,
-        layer: group.toLayer(group.of({ list: () => Effect.succeed('ok') })),
+        layer,
         path: '/rpc',
       },
     });
@@ -228,7 +229,7 @@ describe('effect edge runtime', () => {
             ...runtime,
             createHandler: () => ({
               handler: () => Response.json({ result: 'unvalidated' }),
-              dispose: async () => {},
+              dispose: () => Promise.resolve(),
             }),
           },
         },

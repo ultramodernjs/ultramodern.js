@@ -56,7 +56,8 @@ export function parseCacheControl(
   while (index < value.length) {
     CACHE_DIRECTIVE.lastIndex = index;
     const match = CACHE_DIRECTIVE.exec(value);
-    if (!match?.[1] || CACHE_DIRECTIVE.lastIndex === index) return undefined;
+    if (match?.[1] === undefined || CACHE_DIRECTIVE.lastIndex === index)
+      return undefined;
     directives.push({ name: match[1].toLowerCase(), value: match[2] });
     index = CACHE_DIRECTIVE.lastIndex;
   }

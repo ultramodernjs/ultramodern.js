@@ -23,7 +23,7 @@ export type RunOptions = Pick<
 };
 
 export interface CreatedRunOptions {
-  cwd: LauncherOptions['cwd'];
+  cwd?: string;
   initialLog: NonNullable<LauncherOptions['initialLog']>;
   configFile: LauncherOptions['configFile'];
   metaName: NonNullable<LauncherOptions['metaName']>;
@@ -42,13 +42,15 @@ async function createLauncherOptions(
     options.cwd ?? process.cwd(),
     options.configFile ?? 'modern.config',
   );
-  const runOptions = await createAppToolsRunOptions({
+  const { cwd, ...launcher } = await createAppToolsRunOptions({
     ...options,
     configFile,
     internalPlugins: {},
   });
+  const runOptions = cwd === undefined ? launcher : { ...launcher, cwd };
+  const hasConfigFile = Boolean(runOptions.configFile);
   if (
-    !runOptions.configFile &&
+    !hasConfigFile &&
     options.configFile !== undefined &&
     fs.existsSync(configFile)
   ) {
@@ -69,7 +71,9 @@ export async function createRunOptions(
     routeConfig = command.opts<{ config?: string }>().config;
   }
   const runOptions = await createLauncherOptions(options);
-  return routeConfig ? { ...runOptions, configFile: routeConfig } : runOptions;
+  return routeConfig !== undefined && routeConfig !== ''
+    ? { ...runOptions, configFile: routeConfig }
+    : runOptions;
 }
 
 /** Run the normal framework CLI without dependency-based renderer discovery. */
@@ -93,7 +97,10 @@ export async function run(options: RunOptions): Promise<void> {
   if (process.argv[2] === 'routes-generate') {
     await generateRouteArtifacts({
       appDirectory: options.cwd ?? process.cwd(),
-      ...(runOptions.configFile ? { configPath: runOptions.configFile } : {}),
+      ...(typeof runOptions.configFile === 'string' &&
+      runOptions.configFile !== ''
+        ? { configPath: runOptions.configFile }
+        : {}),
       version: options.version,
     });
     return;
@@ -118,7 +125,7 @@ export function generateRouteArtifacts(
   options: GenerateRouteArtifactsOptions,
 ): Promise<void> {
   const task = routeGenerationQueue.then(async () => {
-    const previousArgv = process.env.MODERN_ARGV;
+    const previousArgv = process.env['MODERN_ARGV'];
     let dispose: (() => Promise<unknown>) | undefined;
     let getEntrypoints:
       | (() => UltramodernConfigLoader['extendContext']['entrypoints'])
@@ -128,7 +135,7 @@ export function generateRouteArtifacts(
     let disposalFailed = false;
     let disposalError: unknown;
 
-    process.env.MODERN_ARGV = 'node ultramodern routes-generate';
+    process.env['MODERN_ARGV'] = 'node ultramodern routes-generate';
     try {
       const appDirectory = path.resolve(options.appDirectory);
       const mode = process.env['MODERN_ENV'] || process.env['NODE_ENV'];
@@ -147,7 +154,7 @@ export function generateRouteArtifacts(
       });
       const runOptions = await createLauncherOptions({
         cwd: appDirectory,
-        version: options.version ?? process.env.MODERN_JS_VERSION ?? '0.0.0',
+        version: options.version ?? process.env['MODERN_JS_VERSION'] ?? '0.0.0',
       });
       const lifecycle: CliPlugin<UltramodernConfigLoader> = {
         name: '@modern-js/ultramodern-route-generation-lifecycle',
@@ -165,7 +172,7 @@ export function generateRouteArtifacts(
         internalPlugins: [lifecycle, ...runOptions.internalPlugins],
       });
       const entrypoints = getEntrypoints?.();
-      if (!entrypoints?.length) {
+      if (entrypoints === undefined || entrypoints.length === 0) {
         throw new Error('Route generation requires an application entry');
       }
       await appContext.hooks.generateEntryCode.call({
@@ -184,8 +191,8 @@ export function generateRouteArtifacts(
         try {
           routeGeneratorCli.dispose();
         } finally {
-          if (previousArgv === undefined) delete process.env.MODERN_ARGV;
-          else process.env.MODERN_ARGV = previousArgv;
+          if (previousArgv === undefined) delete process.env['MODERN_ARGV'];
+          else process.env['MODERN_ARGV'] = previousArgv;
         }
       }
     }

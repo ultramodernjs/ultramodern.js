@@ -37,7 +37,7 @@ const decodeTraceChild = HttpClientResponse.schemaBodyJson(
 );
 
 const traceSpans: TraceSpanSnapshot[] = [];
-const remoteOrigin = process.env.MF_REMOTE_ORIGIN ?? 'http://localhost:3010';
+const remoteOrigin = process.env['MF_REMOTE_ORIGIN'] ?? 'http://localhost:3010';
 
 function toSpanSnapshot(span: FinishedSpan): TraceSpanSnapshot {
   const spanContext = span.spanContext();
@@ -46,12 +46,14 @@ function toSpanSnapshot(span: FinishedSpan): TraceSpanSnapshot {
     name: span.name,
     traceId: spanContext.traceId,
     spanId: spanContext.spanId,
-    ...(parentSpanId ? { parentSpanId } : {}),
+    ...(parentSpanId !== undefined && parentSpanId !== ''
+      ? { parentSpanId }
+      : {}),
   };
 }
 
 function getTraceSpans(traceId?: string) {
-  if (!traceId) {
+  if (traceId === undefined || traceId === '') {
     return [...traceSpans];
   }
   return traceSpans.filter(span => span.traceId === traceId);
@@ -135,8 +137,10 @@ const greetingsLayer = HttpApiBuilder.group(
             ? { traceparent: remoteBody.traceparent }
             : {}),
           remoteStatus,
-          ...(locale ? { locale } : {}),
-          ...(remoteLocale ? { remoteLocale } : {}),
+          ...(locale !== undefined && locale !== '' ? { locale } : {}),
+          ...(remoteLocale !== undefined && remoteLocale !== ''
+            ? { remoteLocale }
+            : {}),
         };
       }).pipe(
         Effect.withSpan('mf.host.trace.run', {

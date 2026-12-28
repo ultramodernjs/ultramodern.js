@@ -183,7 +183,8 @@ export function createWorkerFederationHandler<NativeRequest>(options: {
       checkDeadline();
       executing = true;
       const load = pinnedLoaders[admitted.expose];
-      if (!load) throw new Error('Missing published Worker federation loader.');
+      if (typeof load !== 'function')
+        throw new Error('Missing published Worker federation loader.');
       const module = await workerAbortable(load.call(pinnedLoaders), signal);
       checkDeadline();
       const snapshot = await workerAbortable(
