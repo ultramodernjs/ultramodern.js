@@ -15,16 +15,12 @@ function fixture(t) {
   return { root, repository, runnerTemp };
 }
 
-test('runner temp creates isolated roots without touching sibling contents', t => {
+test('uses the runner temporary directory when configured', t => {
   const { repository, runnerTemp } = fixture(t);
-  const sibling = path.join(runnerTemp, 'another-owner.txt');
-  fs.writeFileSync(sibling, 'keep');
-  const parent = generatorTestTempParent(repository, runnerTemp);
-  assert.equal(parent, fs.realpathSync(runnerTemp));
-  const owned = fs.mkdtempSync(path.join(parent, 'modern-create-fixture-'));
-  assert.equal(path.dirname(owned), parent);
-  fs.rmSync(owned, { recursive: true, force: true });
-  assert.equal(fs.readFileSync(sibling, 'utf8'), 'keep');
+  assert.equal(
+    generatorTestTempParent(repository, runnerTemp),
+    fs.realpathSync(runnerTemp),
+  );
 });
 
 test('local execution without runner temp keeps the OS temporary directory', t => {

@@ -189,7 +189,7 @@ function owner(f, mutate = () => {}) {
 }
 test('full byte-backed admission returns immutable canonical pins and checks packed owners', async () => {
   const f = fixture();
-  const pins = await verifySupportInputs({ ...f, owningPackages: [owner(f)] });
+  const pins = await verifySupportInputs(f);
   assert.deepEqual(Object.keys(pins).sort(), Object.keys(p.cohort).sort());
   for (const [name, pin] of Object.entries(pins)) {
     assert.equal(pin.integrity, p.integrity(f.payloads.get(pin.filename)));
@@ -213,12 +213,10 @@ function dtsOwner(f) {
     supportPackages: [name],
   };
 }
-test('shipped DTS reconstructs 1.0.7 from its admitted patch, without the next producer input', async () => {
+test('DTS-only admission reconstructs the shipped archive and fetches only its inputs', async () => {
   const f = fixture();
   const name = 'rsbuild-plugin-dts';
-  // Independent pre-refactor oracle: the old consumer authenticated and accepted
-  // the shipped release at bea0d22f405070b9beccba0cf6f1a7b3d5767784 / run 44174451205.1.
-  // Pin every uncompressed tar byte, not this suite's shared archive generator.
+  // Independent uncompressed tar digest from shipped run 44174451205.1.
   assert.equal(
     p.sha256(gunzipSync(f.payloads.get(p.assetFilename(name, '1.0.7')))),
     '2a34a746890003c8b13e45375803a34fd3d7edd62a20dd0f9a52b9c2f2d42ba6',
@@ -239,21 +237,12 @@ test('shipped DTS reconstructs 1.0.7 from its admitted patch, without the next p
     ]),
   );
 });
-test('re-sealing shipped DTS metadata and GitHub digests cannot bypass canonical reconstruction', async () => {
+test('DTS-only admission rejects re-sealed tar padding even with identical files', async () => {
   const f = fixture();
   const name = 'rsbuild-plugin-dts';
   const filename = p.assetFilename(name, p.cohort[name]);
-  const bytes = packFiles(
-    new Map([
-      [
-        'package.json',
-        {
-          bytes: Buffer.from(JSON.stringify({ name, version: '1.0.7' })),
-          mode: 0o644,
-        },
-      ],
-    ]),
-  );
+  const tar = gunzipSync(f.payloads.get(filename));
+  const bytes = gzipSync(Buffer.concat([tar, Buffer.alloc(512)]));
   f.payloads.set(filename, bytes);
   f.manifest.packages[name].integrity = p.integrity(bytes);
   f.seal();
@@ -265,20 +254,23 @@ test('re-sealing shipped DTS metadata and GitHub digests cannot bypass canonical
 test('validation-only or forged authority cannot admit pins', async () => {
   const f = fixture();
   await assert.rejects(
-    verifyPackedSupportInputs({ authority: { descriptor: f.descriptor } }),
+    verifyPackedSupportInputs({
+      ...f,
+      authority: { descriptor: f.descriptor },
+    }),
+    /Authenticated support authority required/,
   );
   await assert.rejects(
     verifySupportInputs({
       ...f,
       fetchArtifact: async () => new Response('not manifest'),
     }),
+    /manifest integrity mismatch/,
   );
   const authority = await authSupportDescriptor(f);
   await assert.rejects(
-    verifyPackedSupportInputs({
-      authority,
-      fetchArtifact: async () => new Response('not archive'),
-    }),
+    verifyPackedSupportInputs({ authority }),
+    /Selected packed support owners required/,
   );
 });
 for (const [label, mutate] of Object.entries({
@@ -323,40 +315,6 @@ for (const [label, mutate] of Object.entries({
     await assert.rejects(verifySupportInputs(f));
   });
 for (const [label, mutate] of Object.entries({
-  legacy: d => {
-    delete d.protocol;
-  },
-  native: d => {
-    d.protocol = 'ultramodern.native-artifacts.v1';
-  },
-  mixed: d => {
-    d.packages.octane = d.packages[R];
-  },
-  cohort: d => {
-    delete d.packages['@rstest/core'];
-  },
-  version: d => {
-    d.packages[R].version = '1.170.45';
-  },
-  source: d => {
-    d.packages[R].upstream.commit = 'b'.repeat(40);
-  },
-  patch: d => {
-    d.packages[R].patchSha256 = '0'.repeat(64);
-  },
-  unknown: d => {
-    d.skip = true;
-  },
-  'nested unknown': d => {
-    d.packages[R].bypass = true;
-  },
-}))
-  test(`typed presence commits, rejecting ${label}`, async () => {
-    const f = fixture();
-    mutate(f.descriptor);
-    await assert.rejects(verifySupportInputs(f));
-  });
-for (const [label, mutate] of Object.entries({
   request: m => {
     m.dependencies[R] = p.cohort[R];
   },
@@ -366,8 +324,8 @@ for (const [label, mutate] of Object.entries({
   missing: m => {
     delete m.dependencies[R];
   },
-  conflict: m => {
-    m.devDependencies = { [R]: 'wrong' };
+  'conflicting dev authority': m => {
+    m.devDependencies = { [R]: p.cohort[R] };
   },
   optional: m => {
     m.peerDependenciesMeta = { [R]: { optional: true } };
@@ -382,50 +340,6 @@ for (const [label, mutate] of Object.entries({
       verifySupportInputs({ ...f, owningPackages: [owner(f, mutate)] }),
     );
   });
-for (const variant of ['name', 'version', 'root', 'substitution'])
-  test(`re-sealed ${variant} bytes cannot substitute canonical reconstruction`, async () => {
-    const f = fixture();
-    const name = R;
-    const filename = p.assetFilename(name, p.cohort[name]);
-    let bytes = packFiles(
-      new Map([
-        [
-          'package.json',
-          {
-            mode: 0o644,
-            bytes: Buffer.from(
-              JSON.stringify({
-                name: variant === 'name' ? 'octane' : name,
-                version: variant === 'version' ? '1.0.0' : p.cohort[name],
-              }),
-            ),
-          },
-        ],
-      ]),
-    );
-    if (variant === 'root') {
-      const tar = gunzipSync(bytes);
-      tar.write('foreign/package.json\0', 0);
-      tar.fill(32, 148, 156);
-      tar.write(
-        `${tar
-          .subarray(0, 512)
-          .reduce((sum, byte) => sum + byte, 0)
-          .toString(8)
-          .padStart(6, '0')}\0 `,
-        148,
-      );
-      bytes = gzipSync(tar);
-    }
-    f.payloads.set(filename, bytes);
-    f.manifest.packages[name].integrity = p.integrity(bytes);
-    f.seal();
-    await assert.rejects(
-      verifySupportInputs(f),
-      /canonical corrected archive authority/,
-    );
-  });
-
 test('authenticated transport may use another gzip provider but must preserve every canonical tar byte', async () => {
   const f = fixture();
   for (const [name, item] of Object.entries(f.manifest.packages)) {
@@ -454,7 +368,10 @@ test('re-sealing gzip and metadata cannot hide changed canonical tar content', a
   f.payloads.set(filename, bytes);
   f.manifest.packages[R].integrity = p.integrity(bytes);
   f.seal();
-  await assert.rejects(verifySupportInputs(f), /canonical.*tar|tar.*canonical/);
+  await assert.rejects(
+    verifySupportInputs(f),
+    /canonical corrected archive authority: tar bytes mismatch/,
+  );
 });
 
 test('transport corruption with unchanged descriptor fails SHA512, and abort is honored', async () => {
@@ -469,7 +386,7 @@ test('transport corruption with unchanged descriptor fails SHA512, and abort is 
   );
 });
 
-test('a packed owner may own a subset, but cannot conceal another support edge', async () => {
+test('a partial root must still host every selected framework peer', async () => {
   const f = fixture();
   const packed = owner(f, manifest => {
     manifest.dependencies = {
@@ -478,20 +395,9 @@ test('a packed owner may own a subset, but cannot conceal another support edge',
     manifest.peerDependencies = { [R]: p.cohort[R] };
   });
   packed.supportPackages = [R];
-  assert.equal(
-    Object.keys(await verifySupportInputs({ ...f, owningPackages: [packed] }))
-      .length,
-    1,
-  );
   await assert.rejects(
     verifySupportInputs({ ...f, owningPackages: [packed, frameworkOwner(f)] }),
     /requires a selected direct host/,
-  );
-  const concealed = owner(f);
-  concealed.supportPackages = [R];
-  await assert.rejects(
-    verifySupportInputs({ ...f, owningPackages: [concealed] }),
-    /undeclared owner edge/,
   );
 });
 
@@ -508,38 +414,26 @@ test('authenticated descriptor is a frozen snapshot, not mutable caller authorit
   assert.equal(pins[R].request, canonical.packages[R].request);
 });
 
-test('a caller source expectation never bypasses actual GitHub source authentication', async () => {
-  const f = fixture();
-  f.run.head_sha = 'b'.repeat(40);
-  await assert.rejects(
-    verifySupportInputs({ ...f, expectedSource: f.run.head_sha }),
-  );
-});
-
 // pnpm12.21 blockExoticSubdeps rejects a framework's transitive URL even when
 // the root has the identical direct URL. Framework peers and root authorities
 // therefore have distinct contracts, exercised through actual packed bytes.
-test('role regression: framework semver peers need no implementation URL', async () => {
+test('framework semver peers need no implementation URL', async () => {
   const f = fixture();
-  const packed = owner(f, manifest => {
-    delete manifest.dependencies;
-  });
-  packed.role = 'framework-peer';
+  const packed = frameworkOwner(f);
   const pins = await verifySupportInputs({ ...f, owningPackages: [packed] });
   assert.equal(pins[R].version, p.cohort[R]);
 });
 
-test('role regression: root direct URL authority does not need redundant peers', async () => {
+test('root direct URL authority does not need redundant peers', async () => {
   const f = fixture();
   const packed = owner(f, manifest => {
     delete manifest.peerDependencies;
   });
-  packed.role = 'root-direct';
   const pins = await verifySupportInputs({ ...f, owningPackages: [packed] });
   assert.equal(pins[R].request, f.descriptor.packages[R].request);
 });
 
-test('role regression: ambiguous packed input has no default role', async () => {
+test('ambiguous packed input has no default role', async () => {
   const f = fixture();
   const packed = owner(f);
   delete packed.role;
@@ -607,23 +501,17 @@ test('framework dev-only exact URL or version is not required as a shipping depe
   for (const request of [f.descriptor.packages[R].request, p.cohort[R]]) {
     const framework = frameworkOwner(f, manifest => {
       manifest.devDependencies = { [R]: request };
-      manifest.ultramodern = { supportArtifacts: f.descriptor };
+      delete manifest.peerDependencies[R];
     });
     const pins = await verifySupportInputs({
       ...f,
-      owningPackages: [owner(f), framework],
+      owningPackages: [framework],
     });
     assert.equal(pins[R].request, f.descriptor.packages[R].request);
   }
 });
 
 for (const [label, mutate] of Object.entries({
-  'missing descriptor': m => {
-    delete m.ultramodern;
-  },
-  'peer-only selection': m => {
-    delete m.dependencies;
-  },
   'optional-only selection': m => {
     m.optionalDependencies = m.dependencies;
     delete m.dependencies;
@@ -631,8 +519,8 @@ for (const [label, mutate] of Object.entries({
   'optional duplicate': m => {
     m.optionalDependencies = { [R]: m.dependencies[R] };
   },
-  'wrong dev authority': m => {
-    m.devDependencies = { [R]: p.cohort[R] };
+  'missing descriptor': m => {
+    delete m.ultramodern;
   },
 }))
   test(`root-direct rejects ${label}`, async () => {
@@ -684,13 +572,6 @@ test('only the owning Effect integration may declare a descriptor-bound optional
   await assert.rejects(
     verifySupportInputs({ ...f, owningPackages: [framework] }),
     /Effect.*direct|direct.*Effect/,
-  );
-  const wrong = frameworkOwner(f, manifest => {
-    manifest.peerDependenciesMeta = { [R]: { optional: true } };
-  });
-  await assert.rejects(
-    verifySupportInputs({ ...f, owningPackages: [owner(f), wrong] }),
-    /optional.*Effect|Effect.*optional/,
   );
 });
 

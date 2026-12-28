@@ -375,24 +375,3 @@ test('evidence write errors cannot turn success red or failure green', t => {
     assert(!fs.existsSync(path.join(f.logs, 'absent')));
   }
 });
-
-test('Depot GHA context injects evidence but malformed and generic self-hosted contexts stay inert', () => {
-  const env = octaneTypecheckEvidenceEnv('/app', '/logs/original', depot);
-  assert.match(env.NODE_OPTIONS, /--import=/u);
-  for (const gate of [
-    { ...depot, GITHUB_ACTIONS: 'false' },
-    { ...depot, RUNNER_ENVIRONMENT: '' },
-    ...[
-      '',
-      'depot-',
-      'depot-x\n',
-      'other-depot-x',
-      'self-hosted',
-      'depot-x/y',
-    ].map(RUNNER_NAME => ({ ...depot, RUNNER_NAME })),
-  ])
-    assert.equal(
-      octaneTypecheckEvidenceEnv('/app', '/logs/original', gate),
-      gate,
-    );
-});

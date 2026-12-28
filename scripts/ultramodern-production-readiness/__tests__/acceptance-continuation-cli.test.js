@@ -13,7 +13,7 @@ const requiredArgs = [
 ];
 const workDir = path.resolve('acceptance/work');
 
-test('the release acceptance entrypoint loads without installed packages', () => {
+function runWithoutPackages(args) {
   const loader = `
     import { isBuiltin, registerHooks } from 'node:module';
     registerHooks({
@@ -25,22 +25,38 @@ test('the release acceptance entrypoint loads without installed packages', () =>
       },
     });
   `;
-  const cliUrl = pathToFileURL(path.resolve(__dirname, cliModule)).href;
-  const result = spawnSync(
+  return spawnSync(
     process.execPath,
-    [
-      '--import',
-      `data:text/javascript,${encodeURIComponent(loader)}`,
-      '--input-type=module',
-      '-e',
-      `const { parseArgs } = await import(${JSON.stringify(cliUrl)});
-       console.log(parseArgs(${JSON.stringify(requiredArgs)}).mode);`,
-    ],
+    ['--import', `data:text/javascript,${encodeURIComponent(loader)}`, ...args],
     { encoding: 'utf8', env: { ...process.env, NODE_PATH: '' } },
   );
+}
 
+test('the release acceptance entrypoint loads without installed packages', () => {
+  const cliUrl = pathToFileURL(path.resolve(__dirname, cliModule)).href;
+  const result = runWithoutPackages([
+    '--input-type=module',
+    '-e',
+    `const { parseArgs } = await import(${JSON.stringify(cliUrl)});
+     console.log(parseArgs(${JSON.stringify(requiredArgs)}).mode);`,
+  ]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'prepublish');
+});
+
+test('the CLI reports unsupported cursors without installed packages', () => {
+  const result = runWithoutPackages([
+    path.resolve(__dirname, cliModule),
+    ...requiredArgs,
+    '--continue-from',
+    'source-browser',
+    '--work-dir',
+    workDir,
+    '--prior-run-log',
+    'acceptance/previous/run.json',
+  ]);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /--continue-from.*source-node.*source-workerd/u);
 });
 
 test('prepublish acceptance keeps its defaults without continuation', async () => {
@@ -103,352 +119,116 @@ test('receipt verification remains valid without continuation', async () => {
   assert.equal(options.nodeReportPath, undefined);
 });
 
-test('source-node continuation resolves its prior log without requiring a node report', async () => {
-  const { parseArgs } = await import(cliModule);
-  const options = parseArgs([
-    ...requiredArgs,
-    '--continue-from',
-    'source-node',
-    '--work-dir',
-    workDir,
-    '--prior-run-log',
-    'acceptance/previous/run.json',
-  ]);
-
-  assert.equal(options.mode, 'prepublish');
-  assert.equal(options.continueFrom, 'source-node');
-  assert.equal(options.workDir, workDir);
-  assert.equal(
-    options.priorRunLogPath,
-    path.resolve('acceptance/previous/run.json'),
-  );
-  assert.equal(options.nodeReportPath, undefined);
-});
-
-test('source-node continuation resolves the supplied leaf report path', async () => {
-  const { parseArgs } = await import(cliModule);
-  const options = parseArgs([
-    ...requiredArgs,
-    '--mode',
-    'prepublish',
-    '--continue-from',
-    'source-node',
-    '--work-dir',
-    workDir,
-    '--prior-run-log',
-    'acceptance/previous/../previous/run.json',
-    '--node-report',
-    'acceptance/work/node/../node/report.json',
-  ]);
-
-  assert.equal(options.continueFrom, 'source-node');
-  assert.equal(
-    options.priorRunLogPath,
-    path.resolve('acceptance/previous/run.json'),
-  );
-  assert.equal(
-    options.nodeReportPath,
-    path.resolve('acceptance/work/node/report.json'),
-  );
-});
-
-test('continuation rejects an unsupported cursor', async () => {
-  const { parseArgs } = await import(cliModule);
-
-  assert.throws(
-    () =>
-      parseArgs([
-        ...requiredArgs,
-        '--continue-from',
-        'source-browser',
-        '--work-dir',
-        workDir,
-        '--prior-run-log',
-        'acceptance/previous/run.json',
-      ]),
-    /--continue-from.*source-node/u,
-  );
-});
-
-test('continuation rejects published acceptance', async () => {
-  const { parseArgs } = await import(cliModule);
-
-  assert.throws(
-    () =>
-      parseArgs([
-        ...requiredArgs,
-        '--mode',
-        'published',
-        '--source-receipt',
-        'acceptance/source-receipt.json',
-        '--continue-from',
-        'source-node',
-        '--prior-run-log',
-        'acceptance/previous/run.json',
-      ]),
-    /prepublish/u,
-  );
-});
-
-test('continuation rejects explicit receipt verification mode', async () => {
-  const { parseArgs } = await import(cliModule);
-
-  assert.throws(
-    () =>
-      parseArgs([
-        ...requiredArgs,
-        '--mode',
-        'verify',
-        '--continue-from',
-        'source-node',
-        '--prior-run-log',
-        'acceptance/previous/run.json',
-      ]),
-    /prepublish/u,
-  );
-});
-
-test('continuation rejects the receipt verification flag', async () => {
-  const { parseArgs } = await import(cliModule);
-
-  assert.throws(
-    () =>
-      parseArgs([
-        ...requiredArgs,
-        '--verify-receipt',
-        '--continue-from',
-        'source-node',
-        '--prior-run-log',
-        'acceptance/previous/run.json',
-      ]),
-    /prepublish/u,
-  );
-});
-
-test('continuation requires an explicit work directory', async () => {
-  const { parseArgs } = await import(cliModule);
-
-  assert.throws(
-    () =>
-      parseArgs([
-        ...requiredArgs,
-        '--continue-from',
-        'source-node',
-        '--prior-run-log',
-        'acceptance/previous/run.json',
-      ]),
-    /--work-dir/u,
-  );
-});
-
-test('continuation requires a prior run log even when a node report is supplied', async () => {
-  const { parseArgs } = await import(cliModule);
-
-  assert.throws(
-    () =>
-      parseArgs([
-        ...requiredArgs,
-        '--continue-from',
-        'source-node',
-        '--work-dir',
-        workDir,
-        '--node-report',
-        'acceptance/work/node/report.json',
-      ]),
-    /--prior-run-log/u,
-  );
-});
-
-test('prepublish acceptance rejects a prior log without continuation', async () => {
-  const { parseArgs } = await import(cliModule);
-
-  assert.throws(
-    () =>
-      parseArgs([
-        ...requiredArgs,
-        '--prior-run-log',
-        'acceptance/previous/run.json',
-      ]),
-    /--continue-from/u,
-  );
-});
-
-test('prepublish acceptance rejects a node report without continuation', async () => {
-  const { parseArgs } = await import(cliModule);
-
-  assert.throws(
-    () =>
-      parseArgs([
-        ...requiredArgs,
-        '--node-report',
-        'acceptance/work/node/report.json',
-      ]),
-    /--continue-from/u,
-  );
-});
-
-test('receipt verification rejects a prior log without continuation', async () => {
-  const { parseArgs } = await import(cliModule);
-
-  assert.throws(
-    () =>
-      parseArgs([
-        ...requiredArgs,
-        '--mode',
-        'verify',
-        '--prior-run-log',
-        'acceptance/previous/run.json',
-      ]),
-    /--continue-from/u,
-  );
-});
-
-test('receipt verification rejects a node report without continuation', async () => {
-  const { parseArgs } = await import(cliModule);
-
-  assert.throws(
-    () =>
-      parseArgs([
-        ...requiredArgs,
-        '--verify-receipt',
-        '--node-report',
-        'acceptance/work/node/report.json',
-      ]),
-    /--continue-from/u,
-  );
-});
-
-const sourceWorkerdArgs = [
+const priorLog = ['--prior-run-log', 'acceptance/previous/run.json'];
+const nodeReport = ['--node-report', 'acceptance/work/node/report.json'];
+const cloudflareLog = [
+  '--cloudflare-run-log',
+  'acceptance/work/cloudflare/../cloudflare/run.json',
+];
+const finalization = [
+  '--shell-finalization',
+  'acceptance/work/shell/../shell/finalization.json',
+];
+const nodeArgs = [
+  ...requiredArgs,
+  '--continue-from',
+  'source-node',
+  '--work-dir',
+  workDir,
+  ...priorLog,
+];
+const workerdArgs = [
   ...requiredArgs,
   '--continue-from',
   'source-workerd',
   '--work-dir',
   workDir,
-  '--prior-run-log',
-  'acceptance/previous/../previous/run.json',
-  '--node-report',
-  'acceptance/work/node/../node/report.json',
-  '--cloudflare-run-log',
-  'acceptance/work/cloudflare/../cloudflare/run.json',
-  '--shell-finalization',
-  'acceptance/work/shell/../shell/finalization.json',
+  ...priorLog,
 ];
 
-test('source-workerd continuation resolves all supplied evidence paths', async () => {
+test('source-node can run Node or reuse its report', async () => {
   const { parseArgs } = await import(cliModule);
-  const options = parseArgs(sourceWorkerdArgs);
+  const options = parseArgs(nodeArgs);
+  assert.equal(options.mode, 'prepublish');
+  assert.equal(options.continueFrom, 'source-node');
+  assert.equal(options.workDir, workDir);
+  assert.equal(options.priorRunLogPath, path.resolve(priorLog[1]));
+  assert.equal(options.nodeReportPath, undefined);
+  assert.equal(
+    parseArgs([...nodeArgs, '--mode', 'prepublish', ...nodeReport])
+      .nodeReportPath,
+    path.resolve(nodeReport[1]),
+  );
+});
 
+test('source-workerd accepts completed builds or separate shell finalization', async () => {
+  const { parseArgs } = await import(cliModule);
+  const args = [...workerdArgs, ...nodeReport, ...cloudflareLog];
+  const options = parseArgs(args);
   assert.equal(options.mode, 'prepublish');
   assert.equal(options.continueFrom, 'source-workerd');
   assert.equal(options.workDir, workDir);
-  assert.equal(
-    options.priorRunLogPath,
-    path.resolve('acceptance/previous/run.json'),
-  );
-  assert.equal(
-    options.nodeReportPath,
-    path.resolve('acceptance/work/node/report.json'),
-  );
-  assert.equal(
-    options.cloudflareRunLogPath,
-    path.resolve('acceptance/work/cloudflare/run.json'),
-  );
-  assert.equal(
-    options.shellFinalizationPath,
-    path.resolve('acceptance/work/shell/finalization.json'),
-  );
-});
-
-test('source-workerd continuation allows omitted shell finalization at parse time', async () => {
-  const { parseArgs } = await import(cliModule);
-  const flagIndex = sourceWorkerdArgs.indexOf('--shell-finalization');
-  const options = parseArgs([
-    ...sourceWorkerdArgs.slice(0, flagIndex),
-    ...sourceWorkerdArgs.slice(flagIndex + 2),
-  ]);
-
-  assert.equal(options.mode, 'prepublish');
-  assert.equal(options.continueFrom, 'source-workerd');
-  assert.equal(
-    options.nodeReportPath,
-    path.resolve('acceptance/work/node/report.json'),
-  );
-  assert.equal(
-    options.cloudflareRunLogPath,
-    path.resolve('acceptance/work/cloudflare/run.json'),
-  );
+  assert.equal(options.priorRunLogPath, path.resolve(priorLog[1]));
+  assert.equal(options.nodeReportPath, path.resolve(nodeReport[1]));
+  assert.equal(options.cloudflareRunLogPath, path.resolve(cloudflareLog[1]));
   assert.equal(options.shellFinalizationPath, undefined);
+  assert.equal(
+    parseArgs([...args, ...finalization]).shellFinalizationPath,
+    path.resolve(finalization[1]),
+  );
 });
 
-for (const flag of [
-  '--work-dir',
-  '--prior-run-log',
-  '--node-report',
-  '--cloudflare-run-log',
+for (const modeArgs of [
+  ['--mode', 'published', '--source-receipt', 'acceptance/source-receipt.json'],
+  ['--mode', 'verify'],
+  ['--verify-receipt'],
 ]) {
-  test(`source-workerd continuation requires ${flag}`, async () => {
+  test(`continuation rejects ${modeArgs.join(' ')}`, async () => {
     const { parseArgs } = await import(cliModule);
-    const flagIndex = sourceWorkerdArgs.indexOf(flag);
-    const args = [
-      ...sourceWorkerdArgs.slice(0, flagIndex),
-      ...sourceWorkerdArgs.slice(flagIndex + 2),
-    ];
-
-    assert.throws(() => parseArgs(args), new RegExp(flag, 'u'));
-  });
-}
-
-for (const [flag, evidencePath] of [
-  ['--cloudflare-run-log', 'acceptance/work/cloudflare/run.json'],
-  ['--shell-finalization', 'acceptance/work/shell/finalization.json'],
-]) {
-  test(`source-node continuation rejects ${flag}`, async () => {
-    const { parseArgs } = await import(cliModule);
-
     assert.throws(
       () =>
         parseArgs([
           ...requiredArgs,
+          ...modeArgs,
           '--continue-from',
           'source-node',
-          '--work-dir',
-          workDir,
-          '--prior-run-log',
-          'acceptance/previous/run.json',
-          '--node-report',
-          'acceptance/work/node/report.json',
-          flag,
-          evidencePath,
+          ...priorLog,
         ]),
-      /source-workerd/u,
+      /--continue-from.*prepublish/u,
     );
   });
-
-  for (const mode of ['prepublish', 'published', 'verify']) {
-    test(`${mode} acceptance rejects ${flag} without continuation`, async () => {
-      const { parseArgs } = await import(cliModule);
-
-      assert.throws(
-        () =>
-          parseArgs([
-            ...requiredArgs,
-            '--mode',
-            mode,
-            ...(mode === 'published'
-              ? ['--source-receipt', 'acceptance/source-receipt.json']
-              : []),
-            flag,
-            evidencePath,
-          ]),
-        /source-workerd/u,
-      );
-    });
-  }
 }
 
-for (const [description, modeArgs] of [
+for (const [missing, args] of [
   [
-    'published acceptance',
+    '--work-dir',
+    [...requiredArgs, '--continue-from', 'source-node', ...priorLog],
+  ],
+  [
+    '--prior-run-log',
+    [
+      ...requiredArgs,
+      '--continue-from',
+      'source-node',
+      '--work-dir',
+      workDir,
+      ...nodeReport,
+    ],
+  ],
+  ['--node-report', [...workerdArgs, ...cloudflareLog]],
+  ['--cloudflare-run-log', [...workerdArgs, ...nodeReport]],
+]) {
+  test(`continuation requires ${missing}`, async () => {
+    const { parseArgs } = await import(cliModule);
+    assert.throws(() => parseArgs(args), new RegExp(missing, 'u'));
+  });
+}
+
+for (const [mode, modeArgs] of [
+  ['prepublish', []],
+  ['verify', ['--verify-receipt']],
+  [
+    'published',
     [
       '--mode',
       'published',
@@ -456,18 +236,29 @@ for (const [description, modeArgs] of [
       'acceptance/source-receipt.json',
     ],
   ],
-  ['explicit receipt verification mode', ['--mode', 'verify']],
-  ['the receipt verification flag', ['--verify-receipt']],
 ]) {
-  test(`source-workerd continuation rejects ${description}`, async () => {
-    const { parseArgs } = await import(cliModule);
-    const workDirIndex = sourceWorkerdArgs.indexOf('--work-dir');
-    const args = [
-      ...sourceWorkerdArgs.slice(0, workDirIndex),
-      ...sourceWorkerdArgs.slice(workDirIndex + 2),
-      ...modeArgs,
-    ];
+  for (const [evidence, reason] of [
+    [priorLog, /--continue-from/u],
+    [nodeReport, /--continue-from/u],
+    [cloudflareLog, /source-workerd/u],
+    [finalization, /source-workerd/u],
+  ]) {
+    test(`${mode} rejects ${evidence[0]} without continuation`, async () => {
+      const { parseArgs } = await import(cliModule);
+      assert.throws(
+        () => parseArgs([...requiredArgs, ...modeArgs, ...evidence]),
+        reason,
+      );
+    });
+  }
+}
 
-    assert.throws(() => parseArgs(args), /prepublish/u);
+for (const evidence of [cloudflareLog, finalization]) {
+  test(`source-node rejects ${evidence[0]}`, async () => {
+    const { parseArgs } = await import(cliModule);
+    assert.throws(
+      () => parseArgs([...nodeArgs, ...evidence]),
+      /source-workerd/u,
+    );
   });
 }

@@ -63,7 +63,13 @@ const lintProbes = (
     }
     const result = spawnSync(
       biomeBin,
-      ['lint', '--vcs-enabled=false', '--reporter=github', '.'],
+      [
+        'lint',
+        '--vcs-enabled=false',
+        '--reporter=github',
+        '--max-diagnostics=none',
+        '.',
+      ],
       { cwd: root, encoding: 'utf8' },
     );
     const rulesByFile = new Map(relativePaths.map(file => [file, new Set()]));
@@ -131,12 +137,13 @@ test('the code formatter preserves Changeset front matter and generated YAML', (
 
 test('unused imports, unused variables and @ts-ignore fail lint in fork-owned code', () => {
   const guarded = [
-    'packages/toolkit/ultramodern-create/src/probe.ts',
-    'packages/server/bff-effect/src/probe.ts',
+    ...FORK_OWNED_PACKAGE_ROOTS.map(root => `${root}/src/probe.ts`),
     'tests/integration/probe/src/probe.ts',
     'scripts/probe.mjs',
   ];
-  const rulesByFile = lintProbes(guarded);
+  const upstream = 'packages/runtime/plugin-runtime/src/probe.ts';
+  const rulesByFile = lintProbes([...guarded, upstream]);
+  assert.deepEqual([...rulesByFile.get(upstream)], []);
   for (const file of guarded) {
     assert.deepEqual(
       [...rulesByFile.get(file)].sort(),
@@ -169,16 +176,6 @@ export const Parent = () => {
   assert.deepEqual([...rulesByFile.get(testSetup)], []);
 });
 
-test('upstream-owned packages keep upstream lint rules to stay shrink-only', () => {
-  const rulesByFile = lintProbes([
-    'packages/runtime/plugin-runtime/src/probe.ts',
-  ]);
-  assert.deepEqual(
-    [...rulesByFile.get('packages/runtime/plugin-runtime/src/probe.ts')],
-    [],
-  );
-});
-
 test('reassigning Module._resolveFilename fails lint in package sources', () => {
   const probe = 'packages/server/bff-core/src/probe.ts';
   const rulesByFile = lintProbes(
@@ -188,16 +185,4 @@ test('reassigning Module._resolveFilename fails lint in package sources', () => 
 `,
   );
   assert.deepEqual([...rulesByFile.get(probe)], ['plugin']);
-});
-
-test('the upstream-owned override excludes exactly the fork-owned package roots', () => {
-  const upstreamOverride = biomeConfig.overrides.find(override =>
-    override.includes.includes('packages/**'),
-  );
-  assert.ok(upstreamOverride, 'biome.json must scope upstream-owned packages');
-  assert.deepEqual(
-    upstreamOverride.includes.filter(pattern => pattern.startsWith('!')),
-    FORK_OWNED_PACKAGE_ROOTS.map(root => `!${root}/**`),
-    'Update the biome.json override when FORK_OWNED_PACKAGE_ROOTS changes',
-  );
 });

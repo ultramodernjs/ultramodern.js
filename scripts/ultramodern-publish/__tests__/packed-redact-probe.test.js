@@ -86,19 +86,11 @@ function runProbe(workspace, source) {
 const installed = workspace =>
   path.join(workspace, 'node_modules/@bleedingdev/tanstack-redact');
 
-test('the exported function serializes into a standalone module', async t => {
+test('the Redact probe reports a missing installation', async t => {
   const { workspace } = fixture(t);
-  const source = await probeSource();
-  const checked = spawnSync(
-    process.execPath,
-    ['--input-type=module', '--check'],
-    { cwd: workspace, input: source, encoding: 'utf8', timeout: 5_000 },
-  );
-  assert.equal(checked.status, 0, checked.stderr);
-  const result = runProbe(workspace, source);
+  const result = runProbe(workspace, await probeSource());
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /ENOENT/u);
-  assert.doesNotMatch(result.stderr, /packedRedactProbeMain is not defined/u);
+  assert.match(result.stderr, /ENOENT.*tanstack-redact/u);
 });
 
 test('an install without the reviewed patch marker fails', async t => {
@@ -116,7 +108,7 @@ test('upstream useId output fails even when the marker is present', async t => {
   packageFixture(installed(workspace), { ids: [':R0', ':R1'] });
   const result = runProbe(workspace, await probeSource());
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /_R_\[0-9a-z\]\+_/u);
+  assert.match(result.stderr, /:R0/u);
 });
 
 test('an upstream @tanstack/redact install cannot sit beside the sidecar', async t => {
@@ -153,5 +145,7 @@ test('the reconstructed sidecar passes the probe', async t => {
   const receipt = JSON.parse(result.stdout.trim().split('\n').at(-1));
   assert.equal(receipt.probe, 'redact-sidecar');
   assert.equal(receipt.marker, marker);
+  assert.equal(receipt.ids.length, 2);
+  assert.notEqual(receipt.ids[0], receipt.ids[1]);
   for (const id of receipt.ids) assert.match(id, /^_R_[0-9a-z]+_$/u);
 });

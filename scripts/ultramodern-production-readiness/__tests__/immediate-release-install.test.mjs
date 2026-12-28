@@ -10,7 +10,7 @@ import {
 
 const integrity = `sha512-${Buffer.alloc(64, 1).toString('base64')}`;
 
-test('arbitrary freshly published dependencies install without age approvals and remain integrity-bound', async t => {
+test('frozen install accepts a fresh release only with audited integrity and policy', async t => {
   const projectDir = fs.mkdtempSync(
     path.join(os.tmpdir(), 'immediate-release-'),
   );
@@ -61,14 +61,24 @@ test('arbitrary freshly published dependencies install without age approvals and
     }),
   };
   const audit = await auditDependencyClosure(options);
-  assert.equal(audit.closureCount, 1);
-  assert.equal(audit.closureIdentities[0].version, '42.7.9');
-  assert.ok(!Object.hasOwn(audit.digests, 'exceptionPolicySha256'));
+  assert.deepEqual(audit.closureIdentities, [
+    { name: 'arbitrary-third-party', version: '42.7.9', integrity },
+  ]);
   assert.doesNotThrow(() =>
     verifyStrictInstallInputs(projectDir, audit, { parseYamlImpl: JSON.parse }),
   );
   registryIntegrity = `sha512-${Buffer.alloc(64, 2).toString('base64')}`;
   await assert.rejects(auditDependencyClosure(options), /integrity mismatch/);
+  fs.writeFileSync(
+    path.join(projectDir, 'pnpm-workspace.yaml'),
+    JSON.stringify({ ...policy, trustPolicy: 'off' }),
+  );
+  registryIntegrity = integrity;
+  await assert.rejects(auditDependencyClosure(options), /no-downgrade/);
+  fs.writeFileSync(
+    path.join(projectDir, 'pnpm-workspace.yaml'),
+    JSON.stringify(policy),
+  );
   fs.appendFileSync(path.join(projectDir, 'pnpm-lock.yaml'), ' ');
   assert.throws(
     () =>
@@ -77,9 +87,4 @@ test('arbitrary freshly published dependencies install without age approvals and
       }),
     /differs from the audited/,
   );
-  fs.writeFileSync(
-    path.join(projectDir, 'pnpm-workspace.yaml'),
-    JSON.stringify({ ...policy, trustPolicy: 'off' }),
-  );
-  await assert.rejects(auditDependencyClosure(options), /no-downgrade/);
 });

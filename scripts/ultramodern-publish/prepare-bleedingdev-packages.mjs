@@ -4,14 +4,10 @@ import { isDirectRun } from './lib/direct-run.mjs';
 import { parseArgs } from './lib/prepare-bleedingdev-packages/options.mjs';
 import { prepareBleedingdevPackages } from './lib/prepare-bleedingdev-packages/workflow.mjs';
 
-export {
-  orderPublishItems,
-  validateFullCohortManifest,
-} from './lib/prepare-bleedingdev-packages/manifest.mjs';
+export { validateFullCohortManifest } from './lib/prepare-bleedingdev-packages/manifest.mjs';
 export {
   loadNpmPublishingRuntime,
   publishAcceptedPackage,
-  publishPackageBuffer,
   requestTrustedPublishingToken,
   validateAcceptedPackageDryRun,
 } from './lib/prepare-bleedingdev-packages/npm-buffer-publisher.mjs';

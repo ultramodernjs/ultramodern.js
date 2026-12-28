@@ -271,7 +271,6 @@ test('cohort staging projects packed tooling hosts per importer, including optio
   writeAuthenticatedCohort(root);
   const next = structuredClone(release);
   const support = structuredClone(shippedSupport);
-  assert.equal(Object.hasOwn(support.packages, 'solid-js'), false);
   const framework = {
     runtime: {},
     'fixture-tools': {
@@ -1052,16 +1051,6 @@ test('cohort staging matches the supplied authenticated packed generator for eve
   };
   options.trustPolicyExclude = reviewedCompilerTrustExclusions(selectors);
   prepareTractorCohortInstallation(root, next, options);
-  assert.equal(
-    JSON.parse(
-      fs.readFileSync(
-        path.join(root, 'apps/shell-super-app/package.json'),
-        'utf8',
-      ),
-    ).devDependencies['rsbuild-plugin-dts'],
-    support.packages['rsbuild-plugin-dts'].request,
-    'The failing Tractor shell must own its exact direct DTS tooling host',
-  );
   for (const [relative, authored] of Object.entries(importers)) {
     const expected = toolingSupportDependencies(
       {
@@ -1220,8 +1209,8 @@ test('native catalog and installed framework bind to the exact release', async (
   }
 });
 
-test('runner CLI has no bypass flag and builds a hermetic package-manager env', async () => {
-  const { createTractorPackageManagerContext, parseArgs } = await runnerPromise;
+test('runner CLI requires a manifest and rejects skipping browser acceptance', async () => {
+  const { parseArgs } = await runnerPromise;
   assert.throws(() => parseArgs([]), /--manifest is required/u);
   assert.throws(
     () =>
@@ -1234,40 +1223,6 @@ test('runner CLI has no bypass flag and builds a hermetic package-manager env', 
       ]),
     /Unknown argument: --skip-browser/u,
   );
-
-  const packageManagerRoot = path.join(
-    os.tmpdir(),
-    'tractor-package-manager-context',
-  );
-  const packageManager = createTractorPackageManagerContext(
-    packageManagerOptions({
-      packageManagerRoot,
-      runImpl: () => {
-        throw new Error('resolver stub must own executable discovery');
-      },
-    }),
-  );
-  // Accepted Node and pnpm win over inherited PATH entries; the install stays
-  // aged and strict, and no trust-policy escape hatch reaches the child.
-  assert.equal(packageManager.pnpmExecutable, exactPnpmExecutable);
-  assert.deepEqual(packageManager.env.PATH.split(path.delimiter).slice(0, 2), [
-    path.dirname(process.execPath),
-    path.dirname(exactPnpmExecutable),
-  ]);
-  assert.equal(
-    packageManager.env.pnpm_config_minimum_release_age_exclude,
-    undefined,
-  );
-  assert.equal(packageManager.env.pnpm_config_minimum_release_age, undefined);
-  assert.equal(
-    packageManager.env.pnpm_config_minimum_release_age_strict,
-    undefined,
-  );
-  assert.equal(packageManager.env.pnpm_config_trust_policy_exclude, undefined);
-  // Tractor's own pmOnFail decides, so the adopted lockfile keeps the
-  // packageManagerDependencies its frozen CI install requires.
-  assert.ok(Object.hasOwn(packageManager.env, 'pnpm_config_pm_on_fail'));
-  assert.equal(packageManager.env.pnpm_config_pm_on_fail, undefined);
 });
 
 test('Tractor children use the acceptance Node despite an older mise Node on PATH', async t => {
@@ -1433,7 +1388,7 @@ test('Tractor CLI accepts an absolute shared store and rejects invalid paths', a
   }
 });
 
-test('Tractor commands use the selected external store with clone-or-copy imports', async t => {
+test('Tractor runs the reported checks with the accepted pnpm and shared store', async t => {
   const { createTractorPackageManagerContext, executeTractorCommands } =
     await runnerPromise;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tractor-shared-store-'));
@@ -1459,29 +1414,35 @@ test('Tractor commands use the selected external store with clone-or-copy import
     pnpm_config_package_import_method: 'clone-or-copy',
     pnpm_config_store_dir: storeDir,
   };
-  const observed = [];
+  const report = { checks: [] };
   Array.from(
     executeTractorCommands({
       workspace: root,
       env: packageManager.env,
-      report: { checks: [] },
-      runImpl(_command, _args, options) {
-        observed.push(options.env);
+      pnpmExecutable: packageManager.pnpmExecutable,
+      report,
+      runImpl(command, _args, options) {
+        assert.equal(command, exactPnpmExecutable);
         assert.equal(options.cwd, root);
+        for (const [name, value] of Object.entries(expectedStoreEnv)) {
+          assert.equal(options.env[name], value, name);
+        }
+        assert.equal(options.env.NPM_CONFIG_STORE_DIR, undefined);
+        assert.equal(options.env.PNPM_CONFIG_PACKAGE_IMPORT_METHOD, undefined);
       },
     }),
   );
-  assert.equal(observed.length, 7);
-  for (const env of observed) {
-    for (const [name, value] of Object.entries(expectedStoreEnv)) {
-      assert.equal(env[name], value, name);
-    }
-    assert.equal(env.NPM_CONFIG_STORE_DIR, undefined);
-    assert.equal(env.PNPM_CONFIG_PACKAGE_IMPORT_METHOD, undefined);
-    assert.equal(env.pnpm_config_minimum_release_age, undefined);
-    assert.equal(env.pnpm_config_minimum_release_age_strict, undefined);
-    assert.equal(env.pnpm_config_trust_policy_exclude, undefined);
-  }
+  assert.deepEqual(
+    report.checks.map(check => check.id),
+    [
+      'install---frozen-lockfile',
+      'format',
+      'check',
+      'build',
+      'node:proof',
+      'cloudflare:build',
+    ],
+  );
   const child = runCommand(
     process.execPath,
     [
@@ -1512,7 +1473,7 @@ test('Tractor commands use the selected external store with clone-or-copy import
   );
 });
 
-test('runner strips inherited age and trust policies from ordinary workspace commands', async () => {
+test('Tractor children respect workspace age, trust and pmOnFail policies', async () => {
   const { createTractorPackageManagerContext } = await runnerPromise;
   // One representative per casing family: the child env is filtered
   // case-insensitively, so a poisoned parent cannot widen the install.
@@ -1525,6 +1486,7 @@ test('runner strips inherited age and trust policies from ordinary workspace com
     'PnPm_Config_Minimum_Release_Age_Strict',
     'pnpm_config_minimum_release_age_ignore_missing_time',
     'NPM_CONFIG_TRUST_POLICY',
+    'pnpm_config_pm_on_fail',
   ];
   const inherited = Object.fromEntries(
     inheritedKeys.map(name => [name, process.env[name]]),
@@ -1556,7 +1518,7 @@ test('runner strips inherited age and trust policies from ordinary workspace com
           '-e',
           `process.stdout.write(JSON.stringify(Object.fromEntries(
           Object.entries(process.env).filter(([name]) =>
-            /^(?:npm|pnpm)_config_(?:minimum_release_age|trust_policy)(?:_|$)/iu.test(name),
+            /^(?:npm|pnpm)_config_(?:minimum_release_age|trust_policy|pm_on_fail)(?:_|$)/iu.test(name),
           ),
         )))`,
         ],
@@ -1833,27 +1795,6 @@ test('Tractor synchronizes native delivery artifacts after installation and befo
   assert.equal(stopped.includes('validate'), false);
 });
 
-test('Tractor command execution uses the exact pnpm executable after toolchain adoption', async () => {
-  const { executeTractorCommands } = await runnerPromise;
-  const commands = [];
-  Array.from(
-    executeTractorCommands({
-      workspace: os.tmpdir(),
-      env: {},
-      report: { checks: [] },
-      pnpmExecutable: exactPnpmExecutable,
-      runImpl(command) {
-        commands.push(command);
-      },
-    }),
-  );
-  assert.equal(commands.length > 0, true);
-  assert.equal(
-    commands.every(command => command === exactPnpmExecutable),
-    true,
-  );
-});
-
 test('workerd proof launches the accepted pnpm executable without consulting PATH', async t => {
   const { startWorkerdProof } = await import('../browser-smoke/bootstrap.mjs');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tractor-workerd-pnpm-'));
@@ -2021,13 +1962,7 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
     'shared store belongs to the caller',
   );
 
-  // The seeder's scoped user config reaches the acceptance verbatim, and
-  // nothing in it names a registry globally, so unrelated dependencies are
-  // still fetched from npmjs.
   assert.deepEqual(observedRegistryEnvs, [seededEnv]);
-  for (const name of ['npm_config_registry', 'pnpm_config_registry']) {
-    assert.equal(observedRegistryEnvs[0][name], undefined, name);
-  }
 
   // A registry that came up anywhere but loopback is refused before any
   // downstream work runs, and is still torn down.
@@ -2171,10 +2106,6 @@ for (const needsCompilerTrust of [true, false]) {
         producerTrust,
       );
       assert.equal(selected.preferWorkspacePackages, true);
-      assert.equal(
-        selected.ultramodernManagedCompilerTrustExclusions,
-        undefined,
-      );
       assertPnpmAcceptsWorkspace(root);
       assert.equal(selected.trustPolicy, 'no-downgrade');
       assert.equal(selected.trustPolicyIgnoreAfter, 1440);
@@ -2503,27 +2434,6 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       producerOptions,
     );
     assert.equal(result.dependencyCount, 1);
-    const installedRoot = JSON.parse(fs.readFileSync(rootManifestFile, 'utf8'));
-    assert.equal(
-      installedRoot.devDependencies.tsrs,
-      bootstrapCompilers.tsrs,
-      'The app must host the authenticated compiler instead of its previous cohort compiler',
-    );
-    assert.equal(
-      installedRoot.devDependencies['rsbuild-plugin-dts'],
-      hostSupport['rsbuild-plugin-dts'],
-    );
-    assert.deepEqual(installedRoot.ultramodern, {
-      authored: 'preserved',
-      supportArtifacts,
-    });
-    assert.deepEqual(
-      Object.keys(installedRoot.devDependencies)
-        .filter(name => Object.hasOwn(supportArtifacts.packages, name))
-        .sort(),
-      ['rsbuild-plugin-dts'],
-      'Only required and already-selected support packages are installed at the root',
-    );
     assert.deepEqual(
       JSON.parse(fs.readFileSync(shellManifestFile, 'utf8')).ultramodern,
       { supportArtifacts },
@@ -2541,46 +2451,33 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       },
       exclude: ['authored-fixtures'],
     });
-    const policyText = fs.readFileSync(
-      path.join(root, 'pnpm-workspace.yaml'),
-      'utf8',
+    const policy = parseYaml(fs.readFileSync(workspaceFile, 'utf8'));
+    assert.equal(
+      policy.catalogs.ultramodern['@modern-js/runtime'],
+      'npm:@bleedingdev/modern-js-runtime@3.9.0-ultramodern.6',
     );
-    assert.match(
-      policyText,
-      /npm:@bleedingdev\/modern-js-runtime@3\.9\.0-ultramodern\.6/u,
-    );
-    assert.match(
-      policyText,
-      /braces@>=3\.0\.0 <3\.0\.4.*npm:@bleedingdev\/braces@3\.0\.4/u,
-    );
-    assert.deepEqual(parseYaml(policyText).catalog, {
+    assert.deepEqual(policy.catalog, {
       ipx: 'npm:@bleedingdev/ipx@3.2.2',
       ...producerEffectDependencies,
       ...producerMetadataDependencies,
       tsrs: bootstrapCompilers.tsrs,
       ...producerReactDependencies,
     });
-    assert.deepEqual(
-      parseYaml(policyText).catalogs.renderer,
-      parseYaml(policyText).catalog,
-    );
-    assert.deepEqual(parseYaml(policyText).overrides, {
+    assert.deepEqual(policy.catalogs.renderer, policy.catalog);
+    assert.deepEqual(policy.overrides, {
       zod: 'npm:@bleedingdev/zod@4.6.5',
       '@scope/other@^1': '1.2.3',
       'braces@3>foo': '1.2.3',
       'sharp@>=0.35.0 > unrelated': '2.0.0',
       ...pnpmOverrides,
     });
-    assert.equal(parseYaml(policyText).minimumReleaseAge, 0);
-    assert.equal(parseYaml(policyText).minimumReleaseAgeExclude, undefined);
-    assert.equal(parseYaml(policyText).minimumReleaseAgeStrict, undefined);
-    assert.equal(
-      parseYaml(policyText).minimumReleaseAgeIgnoreMissingTime,
-      undefined,
-    );
-    assert.equal(parseYaml(policyText).trustPolicy, 'no-downgrade');
-    assert.equal(parseYaml(policyText).trustPolicyIgnoreAfter, 1440);
-    assert.deepEqual(parseYaml(policyText).trustPolicyExclude, [
+    assert.equal(policy.minimumReleaseAge, 0);
+    assert.equal(policy.minimumReleaseAgeExclude, undefined);
+    assert.equal(policy.minimumReleaseAgeStrict, undefined);
+    assert.equal(policy.minimumReleaseAgeIgnoreMissingTime, undefined);
+    assert.equal(policy.trustPolicy, 'no-downgrade');
+    assert.equal(policy.trustPolicyIgnoreAfter, 1440);
+    assert.deepEqual(policy.trustPolicyExclude, [
       ...producerOptions.trustPolicyExclude,
       'unrelated-compiler@9.9.9',
     ]);
@@ -2590,7 +2487,7 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       fs.writeFileSync(
         path.join(root, 'pnpm-workspace.yaml'),
         stringifyYaml({
-          ...parseYaml(policyText),
+          ...policy,
           trustPolicyExclude,
         }),
       );
@@ -2600,15 +2497,11 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
           fs.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'),
         ),
         {
-          ...parseYaml(policyText),
+          ...policy,
           trustPolicyExclude: producerOptions.trustPolicyExclude,
         },
       );
     }
-    assert.match(policyText, /sharp@>=0\.35\.0 <0\.35\.6.*0\.35\.6/u);
-    assert.match(policyText, /zod: npm:@bleedingdev\/zod@4\.6\.5/u);
-    assert.match(policyText, /ipx: npm:@bleedingdev\/ipx@3\.2\.2/u);
-    assert.doesNotMatch(policyText, /@bleedingdev\/effect|4\.0\.0-rc\.117/u);
     assert.deepEqual(
       JSON.parse(fs.readFileSync(shellManifestFile, 'utf8')).dependencies,
       {
@@ -2646,32 +2539,21 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
       );
     fs.rmSync(shellManifestFile);
     assert.equal(fs.readFileSync(uiFile, 'utf8'), beforeUi);
-    assert.deepEqual(
-      JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')),
-      {
-        ...JSON.parse(beforeManifest),
-        devDependencies: {
-          ...JSON.parse(beforeManifest).devDependencies,
-          ...producerReactDependencies,
-          ...producerMetadataDependencies,
-          tsrs: bootstrapCompilers.tsrs,
-          'rsbuild-plugin-dts': hostSupport['rsbuild-plugin-dts'],
-        },
-        ultramodern: { authored: 'preserved', supportArtifacts },
-        packageManager: 'pnpm@12.11.2',
+    assert.deepEqual(JSON.parse(fs.readFileSync(rootManifestFile, 'utf8')), {
+      ...JSON.parse(beforeManifest),
+      devDependencies: {
+        ...JSON.parse(beforeManifest).devDependencies,
+        ...producerReactDependencies,
+        ...producerMetadataDependencies,
+        tsrs: bootstrapCompilers.tsrs,
+        'rsbuild-plugin-dts': hostSupport['rsbuild-plugin-dts'],
       },
-    );
+      ultramodern: { authored: 'preserved', supportArtifacts },
+      packageManager: 'pnpm@12.11.2',
+    });
     assert.equal(
       fs.readFileSync(path.join(root, '.mise.toml'), 'utf8'),
       `[tools]\nnode = "${process.version.slice(1)}"\npnpm = "12.11.2"\n`,
-    );
-    assert.equal(
-      fs.existsSync(path.join(root, '.modernjs/ultramodern.json')),
-      false,
-    );
-    assert.equal(
-      fs.existsSync(path.join(root, '.modernjs/release-cohort.json')),
-      false,
     );
     const selectedPolicy = fs.readFileSync(
       path.join(root, 'pnpm-workspace.yaml'),

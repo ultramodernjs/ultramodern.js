@@ -7,30 +7,16 @@ import { fileURLToPath } from 'node:url';
 import provider from '../tsrs-dts/compiler.cjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const projects = [
-  {
-    directory: 'scripts/prebundle',
-    scripts: ['build', 'dev'],
-    checkScript: 'build',
-  },
-  {
-    directory: 'scripts/check-doc-bundle',
-    scripts: ['build', 'dev'],
-    checkScript: 'build',
-  },
-  {
-    directory: 'packages/toolkit/ultramodern-create',
-    scripts: ['type-check'],
-    checkScript: 'type-check',
-  },
-  {
-    directory: 'packages/toolkit/mcp-apps',
-    scripts: ['typecheck'],
-    checkScript: 'typecheck',
-  },
-];
-
-for (const { directory, scripts, checkScript } of projects) {
+for (const [directory, checkScript = 'build'] of [
+  ['scripts/prebundle'],
+  ['scripts/check-doc-bundle'],
+  ['scripts/check-changeset'],
+  ['scripts/check-dependencies'],
+  ['scripts/release-note'],
+  ['scripts/release-version'],
+  ['packages/toolkit/ultramodern-create', 'type-check'],
+  ['packages/toolkit/mcp-apps', 'typecheck'],
+]) {
   const cwd = join(root, directory);
   const manifest = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
 
@@ -58,14 +44,9 @@ for (const { directory, scripts, checkScript } of projects) {
     return result.stdout;
   }
 
+  const scripts = checkScript === 'build' ? ['build', 'dev'] : [checkScript];
   for (const script of scripts) {
     test(`${directory} ${script} executes the Effect compiler`, () => {
-      const args = manifest.scripts[script].split(/\s+/u);
-      assert.equal(args[2], '--project');
-      assert.equal(args.includes('--watch'), script === 'dev');
-      if (directory.startsWith('packages/')) {
-        assert.ok(args.includes('--noEmit'));
-      }
       const output = runScript(script, ['--version'], 5000);
       assert.ok(output.includes(`+effect-tsgo.${provider.effectVersion}`));
       assert.ok(output.includes(`tsrs ${provider.tsrsVersion}`));

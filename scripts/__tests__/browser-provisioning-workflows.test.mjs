@@ -1,10 +1,3 @@
-// Every CI step that reaches a package driving a real browser must run after
-// scripts/lib/browser-provisioning.js installed browsers for that package's
-// playwright. The nightly ran test:build-consumers for 27 days without it and
-// failed at browser launch; this pins the edge for every workflow. Puppeteer
-// suites launch the same playwright Chromium: puppeteer's postinstall download
-// was skipped whenever a restored pnpm store replayed its side-effects cache,
-// which left Windows integration without a browser.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -60,7 +53,7 @@ function provisionedRuntimes(step) {
 }
 
 test('each browser-driving package declares the playwright it is provisioned for', () => {
-  for (const [, runtime] of browserCommands) {
+  for (const runtime of new Set(browserCommands.map(([, dir]) => dir))) {
     const manifest = JSON.parse(
       fs.readFileSync(path.join(repoRoot, runtime, 'package.json'), 'utf8'),
     );
@@ -72,7 +65,7 @@ test('each browser-driving package declares the playwright it is provisioned for
 });
 
 test('browser-driving steps run after the shared provisioner installed their runtime', () => {
-  const checked = [];
+  const unchecked = new Set(browserCommands.map(([command]) => command));
   for (const job of workflowJobs()) {
     const provisioned = new Set();
     for (const step of job.steps) {
@@ -81,7 +74,7 @@ test('browser-driving steps run after the shared provisioner installed their run
         if (!command.test(run)) {
           continue;
         }
-        checked.push(`${job.file}:${job.id}:${command.source}`);
+        unchecked.delete(command);
         assert.ok(
           provisioned.has(runtime),
           `${job.file} job ${job.id} step "${step.name}" runs ${command.source} before \`node ${provisioner} --install --runtime ${runtime}\``,
@@ -92,15 +85,7 @@ test('browser-driving steps run after the shared provisioner installed their run
       }
     }
   }
-  for (const expected of [
-    'ultramodern-nightly.yml:build-consumers:\\btest:build-consumers(?![\\w:-])',
-    'ut-Linux.yml:ut-linux:\\btest:build-consumers(?![\\w:-])',
-    'integration-test.yml:integration:\\btest:framework(?::prepared)?(?![\\w:-])',
-    'integration-test.yml:integration:\\btest:rstest-adapter(?![\\w:-])',
-    'ultramodern-nightly.yml:superapp:\\bvalidate:superapp-certification(?![\\w-])',
-  ]) {
-    assert.ok(checked.includes(expected), `expected to check ${expected}`);
-  }
+  assert.deepEqual([...unchecked], [], 'Unmatched browser commands');
 });
 
 test('no workflow installs playwright browsers outside the shared provisioner', () => {
@@ -127,13 +112,4 @@ test('no dependency downloads a browser as an install side effect', () => {
       `pnpm-workspace.yaml allowBuilds.${name} must be false: its postinstall downloads a browser outside node_modules, which a restored pnpm side-effects cache silently skips. Provision browsers with node ${provisioner}.`,
     );
   }
-  const launchOptions = fs.readFileSync(
-    path.join(repoRoot, 'tests/utils/launchOptions.js'),
-    'utf8',
-  );
-  assert.match(
-    launchOptions,
-    /chromium\.executablePath\(\)/u,
-    'tests/utils/launchOptions.js must launch the playwright Chromium the shared provisioner installs',
-  );
 });

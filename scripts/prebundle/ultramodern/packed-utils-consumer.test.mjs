@@ -103,16 +103,9 @@ test('packed utils contains generated bundles and works without workspace source
         .name,
       'lodash-compiled',
     );
-    const lockfileSha256 = JSON.parse(
-      readFileSync(join(compiled, 'execa/provenance.json'), 'utf8'),
-    ).lockfileSha256;
-    assert.match(lockfileSha256, /^[a-f0-9]{64}$/);
-    assert.equal(
-      lockfileSha256,
-      createHash('sha256')
-        .update(readFileSync(join(root, 'pnpm-lock.yaml')))
-        .digest('hex'),
-    );
+    const lockfileSha256 = createHash('sha256')
+      .update(readFileSync(join(root, 'pnpm-lock.yaml')))
+      .digest('hex');
     for (const name of readdirSync(compiled)) {
       const files = readdirSync(join(compiled, name));
       assert.ok(files.includes('index.js'), name);

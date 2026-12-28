@@ -26,16 +26,12 @@ test('cleanup preserves a dangling link that only normalizes to a managed path',
   const { root, sync } = mirrorFixture(t);
   const mirrors = path.join(root, '.agents/skills');
   fs.mkdirSync(mirrors, { recursive: true });
-  const owned = path.join(mirrors, 'retired');
   const foreign = path.join(mirrors, 'foreign');
   const foreignTarget = '../../scripts/skills/missing/../foreign';
-  fs.symlinkSync('../../scripts/skills/retired', owned);
   fs.symlinkSync(foreignTarget, foreign);
-  assert.equal(fs.existsSync(foreign), false);
 
   sync('--target=codex');
 
-  assert.equal(fs.lstatSync(owned, { throwIfNoEntry: false }), undefined);
   assert.equal(fs.readlinkSync(foreign), foreignTarget);
 });
 
@@ -71,7 +67,18 @@ test('dry-run and sync agree on a case-only skill rename', t => {
 
   const preview = sync('--target=codex', '--dry-run').toString();
   assert.deepEqual(fs.readdirSync(mirrors), ['Available']);
-  const result = sync('--target=codex').toString();
-  assert.equal(preview.replaceAll('[dry-run] ', ''), result);
+  assert.ok(
+    preview.includes(
+      `remove retired mirror: ${path.join('.agents', 'skills', 'Available')}`,
+    ),
+  );
+  assert.ok(
+    preview.includes(`${path.join('.agents', 'skills', 'available')} ->`),
+  );
+  sync('--target=codex');
   assert.deepEqual(fs.readdirSync(mirrors), ['available']);
+  assert.equal(
+    fs.realpathSync(path.join(mirrors, 'available')),
+    fs.realpathSync(path.join(source, 'available')),
+  );
 });

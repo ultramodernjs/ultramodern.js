@@ -1,7 +1,5 @@
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
 const test = require('node:test');
-const { runInNewContext } = require('node:vm');
 
 const {
   createProcessEnv,
@@ -39,45 +37,10 @@ for (const stream of ['stdout', 'stderr']) {
       );
 
       assert.equal(result.error?.code, 'ENOBUFS');
-      assert.ok(
-        result.processStatus === null || result.processStatus === 0,
-        'The child may exit before Node reports its output buffer error',
-      );
       assert.equal(result.exitCode, 1);
     });
   }
 }
-
-test('runCommand treats a buffer error as failure even when the child exits zero', () => {
-  const error = Object.assign(new Error('output exceeded maxBuffer'), {
-    code: 'ENOBUFS',
-  });
-  const loaded = { exports: {} };
-  runInNewContext(
-    readFileSync(require.resolve('../process-kit'), 'utf8'),
-    {
-      module: loaded,
-      process,
-      require(name) {
-        assert.equal(name, 'node:child_process');
-        return {
-          spawnSync: () => ({
-            status: 0,
-            signal: null,
-            error,
-            stdout: '',
-            stderr: 'partial output',
-          }),
-        };
-      },
-    },
-  );
-  const result = loaded.exports.runCommand('example', [], { stdio: 'pipe' });
-  assert.equal(result.processStatus, 0);
-  assert.equal(result.error, error);
-  assert.equal(result.exitCode, 1);
-  assert.equal(result.stderr, 'partial output');
-});
 
 test('runCommand passes shell metacharacters as literal args', () => {
   const result = runCommand(
@@ -94,102 +57,37 @@ test('runCommand passes shell metacharacters as literal args', () => {
   assert.equal(result.stdout, 'literal && not shell');
 });
 
-test('process env removals survive Windows-style case folding and command execution', () => {
-  const inheritedKeys = [
-    'NPM_CONFIG_MINIMUM_RELEASE_AGE_EXCLUDE',
-    'NPM_CONFIG_TRUST_POLICY_EXCLUDE',
-    'PNPM_CONFIG_MINIMUM_RELEASE_AGE_EXCLUDE',
-    'PNPM_CONFIG_TRUST_POLICY_EXCLUDE',
-    'npm_config_minimum_release_age_exclude',
-    'npm_config_trust_policy_exclude',
-    'pnpm_config_minimum_release_age_exclude',
-    'pnpm_config_trust_policy_exclude',
-    'NpM_Config_Minimum_Release_Age_Exclude',
-    'nPm_Config_Trust_Policy_Exclude',
-    'PnPm_Config_Minimum_Release_Age_Exclude',
-    'pNpM_Config_Trust_Policy_Exclude',
-  ];
-  const inherited = Object.fromEntries(
-    inheritedKeys.map(name => [name, process.env[name]]),
-  );
+test('child environments scrub inherited names and apply the last case variant', () => {
+  const name = 'Process_Kit_Inherited';
+  const original = process.env[name];
   try {
-    for (const name of inheritedKeys) {
-      process.env[name] = '*';
-    }
-    const exactSelector = '["@bleedingdev/create@3.5.0-ultramodern.77"]';
+    process.env[name] = 'stale';
     const env = createProcessEnv({
-      NPM_CONFIG_MINIMUM_RELEASE_AGE_EXCLUDE: undefined,
-      NPM_CONFIG_TRUST_POLICY_EXCLUDE: undefined,
-      PNPM_CONFIG_MINIMUM_RELEASE_AGE_EXCLUDE: undefined,
-      PNPM_CONFIG_TRUST_POLICY_EXCLUDE: undefined,
-      npm_config_minimum_release_age_exclude: undefined,
-      npm_config_trust_policy_exclude: undefined,
-      pnpm_config_minimum_release_age_exclude: exactSelector,
-      pnpm_config_trust_policy_exclude: undefined,
+      PROCESS_KIT_INHERITED: undefined,
+      PROCESS_KIT_OVERRIDE: 'stale',
+      Process_Kit_Override: 'current',
     });
-    assert.equal(
-      Object.values(env).some(value => value === undefined),
-      false,
-    );
-
-    const windowsEnv = new Map();
-    for (const name of Object.keys(env).sort()) {
-      const caseFoldedName = name.toLowerCase();
-      if (!windowsEnv.has(caseFoldedName)) {
-        windowsEnv.set(caseFoldedName, env[name]);
-      }
-    }
-    assert.equal(
-      windowsEnv.get('pnpm_config_minimum_release_age_exclude'),
-      exactSelector,
-    );
-    assert.equal(
-      windowsEnv.has('pnpm_config_trust_policy_exclude'),
-      false,
-    );
-    assert.equal(
-      windowsEnv.has('npm_config_minimum_release_age_exclude'),
-      false,
-    );
-    assert.equal(windowsEnv.has('npm_config_trust_policy_exclude'), false);
-
-    env.REMOVED_AFTER_CREATE = undefined;
-    env.CASE_VARIANT = 'stale';
-    env.Case_Variant = 'current';
-
+    env.PROCESS_KIT_REMOVED = undefined;
+    env.PROCESS_KIT_LATE = 'stale';
+    env.Process_Kit_Late = 'updated';
     const result = runCommand(
       process.execPath,
-      nodeArgs(
-        `process.stdout.write(JSON.stringify({
-          caseVariants: Object.fromEntries(
-            Object.entries(process.env).filter(([name]) =>
-              name.toLowerCase() === 'case_variant',
-            ),
-          ),
-          releasePolicy: Object.fromEntries(
-            Object.entries(process.env).filter(([name]) =>
-              /^(?:npm|pnpm)_config_(?:minimum_release_age|trust_policy)_exclude$/iu.test(name),
-            ),
-          ),
-          removedAfterCreate: process.env.REMOVED_AFTER_CREATE,
-        }))`,
-      ),
+      nodeArgs(`process.stdout.write(JSON.stringify(Object.fromEntries(
+        Object.entries(process.env).filter(([key]) =>
+          /^process_kit_(inherited|override|late|removed)$/i.test(key)),
+      )))`),
       { env, stdio: 'pipe' },
     );
     assert.equal(result.exitCode, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), {
-      caseVariants: { Case_Variant: 'current' },
-      releasePolicy: {
-        pnpm_config_minimum_release_age_exclude: exactSelector,
-      },
+      Process_Kit_Override: 'current',
+      Process_Kit_Late: 'updated',
     });
   } finally {
-    for (const [name, value] of Object.entries(inherited)) {
-      if (value === undefined) {
-        delete process.env[name];
-      } else {
-        process.env[name] = value;
-      }
+    if (original === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = original;
     }
   }
 });

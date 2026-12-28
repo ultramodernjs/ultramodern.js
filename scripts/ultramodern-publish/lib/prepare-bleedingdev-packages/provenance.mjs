@@ -860,7 +860,6 @@ export {
   historicalRegistryProvenanceExpectations,
   inTotoStatementV1,
   loadNpmSigstoreVerifier,
-  npmPackagePurl,
   slsaProvenanceV1,
   verifyRegistryProvenance,
   verifySigstoreBundle,

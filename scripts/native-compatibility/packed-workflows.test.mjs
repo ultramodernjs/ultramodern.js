@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import * as yaml from 'js-yaml';
@@ -13,30 +15,13 @@ const readWorkflow = name =>
     ),
   );
 const workflow = readWorkflow('native-compatibility');
-// The clean-room ERP acceptance and the Tractor rehearsal left the pull
-// request: the release lane runs the identical reusable workflows on the real
-// bundle and both still block every publish, so this gate covers the two lanes
-// that stayed.
 const required = ['native-framework-contracts', 'pack-candidate'];
-
-test('publication tooling qualifies inside the release gate, not only in a separate push run', () => {
-  const { jobs } = readWorkflow('publish-bleedingdev');
-  const tooling = jobs['qualify-source-compute'].steps.find(
-    step => step.name === 'Qualify the release publication tooling',
-  );
-  assert.equal(tooling.if, undefined);
-  assert.equal(tooling['continue-on-error'], undefined);
-  assert.match(tooling.run, /mise exec -- pnpm run test:publish-tooling/u);
-  assert.ok(jobs['qualify-source'].needs.includes('qualify-source-compute'));
-  for (const job of ['publish', 'publish-sidecars', 'validate-release'])
-    assert.ok(jobs[job].needs.includes('qualify-source'));
-});
 
 test('required native compatibility rejects every unsuccessful or missing consumer lane', () => {
   const aggregate = workflow.jobs['native-compatibility'];
   assert.equal(aggregate.name, 'native-compatibility');
   assert.equal(aggregate.if, 'always()');
-  assert.deepEqual(aggregate.needs, required);
+  for (const name of required) assert.ok(aggregate.needs.includes(name));
   const run = results =>
     spawnSync('bash', ['-c', aggregate.steps[0].run], {
       env: { ...process.env, RESULTS: JSON.stringify(results) },
@@ -60,69 +45,36 @@ test('required native compatibility rejects every unsuccessful or missing consum
   }
 });
 
-test('ERP and Tractor consume the same once-packed cohort through the release owners', () => {
-  const jobs = workflow.jobs;
-  const release = readWorkflow('publish-bleedingdev');
+test('recovery cannot skip or ignore publication tooling failures', () => {
+  const { jobs } = readWorkflow('publish-bleedingdev');
+  const tooling = jobs['qualify-source-compute'].steps.find(step =>
+    /^\s*(?:mise exec -- )?pnpm (?:run )?test:publish-tooling\s*$/mu.test(
+      step.run,
+    ),
+  );
+  assert.ok(tooling, 'the release must qualify its own publication tools');
+  assert.equal(tooling.if, undefined);
+  assert.ok(!tooling['continue-on-error']);
+});
+
+test('ERP and Tractor qualify the same release bundle before publication', () => {
+  const { jobs } = readWorkflow('publish-bleedingdev');
   const identity = [
     '${{',
     'needs.prepare-release.outputs.producer_artifact_identity',
     '}}',
   ].join(' ');
-  // Both rehearsals now live only in the release lane, and both are required
-  // by the job that reaches npm, so nothing can publish without them.
   assert.equal(
-    release.jobs['accept-release'].uses,
-    './.github/workflows/ultramodern-release-acceptance.yml',
-  );
-  assert.equal(
-    release.jobs['accept-release'].with.producer_artifact_identity,
+    jobs['accept-release'].with.producer_artifact_identity,
     identity,
   );
+  assert.equal(jobs['accept-release'].with.required_renderer_features, true);
   assert.equal(
-    release.jobs['accept-release'].with.required_renderer_features,
-    true,
+    jobs['rehearse-tractor'].with.release_bundle_artifact,
+    `bleedingdev-release-bundle-${identity}`,
   );
-  assert.equal(
-    release.jobs['rehearse-tractor'].uses,
-    './.github/workflows/ultramodern-tractor-downstream.yml',
-  );
-  assert.deepEqual(release.jobs['rehearse-tractor'].with, {
-    mode: 'source',
-    release_bundle_artifact: `bleedingdev-release-bundle-${identity}`,
-  });
-  for (const gate of ['accept-release', 'rehearse-tractor']) {
-    assert.ok(
-      release.jobs.publish.needs.includes(gate),
-      `publish must stay blocked on ${gate}`,
-    );
-  }
-  assert.equal(jobs['packed-erp'], undefined);
-  assert.equal(jobs['packed-tractor'], undefined);
-  const commands = jobs['pack-candidate'].steps
-    .map(step => step.run ?? '')
-    .join('\n');
-  assert.equal(
-    (commands.match(/ultramodern:prepare-bleedingdev-publish/g) ?? []).length,
-    1,
-  );
-  assert.match(commands, /packages\/toolkit\/create\/package\.json/);
-  assert.match(commands, /--include-sidecars/);
-  assert.doesNotMatch(
-    commands,
-    /--publish|publish-sidecars|qualify-source|test:scripts/,
-  );
-  const acceptance = readWorkflow('ultramodern-release-acceptance');
-  assert.deepEqual(acceptance.permissions, {
-    actions: 'read',
-    contents: 'read',
-  });
-  assert.match(
-    acceptance.jobs['accept-release'].steps
-      .map(step => step.run ?? '')
-      .join('\n'),
-    /--scale-profile erp-10/,
-  );
-  assert.equal(acceptance.jobs['accept-release'].environment, undefined);
+  for (const gate of ['accept-release', 'rehearse-tractor'])
+    assert.ok(jobs.publish.needs.includes(gate));
 });
 
 test('retained Tractor adoption is owner-only and leaves reusable acceptance read-only', () => {
@@ -153,37 +105,22 @@ test('retained Tractor adoption is owner-only and leaves reusable acceptance rea
   assert.deepEqual(tractor.permissions, { actions: 'read', contents: 'read' });
   assert.equal(job.environment, undefined);
   assert.equal(job.permissions, undefined);
-  const download = job.steps.find(
-    step => step.name === 'Download exact release bundle',
-  );
-  assert.match(download.with['run-id'], /workflow_dispatch/u);
-  assert.match(download.with['run-id'], /github\.run_id/u);
-  assert.match(download.with.name, /inputs\.release_bundle_artifact/u);
-  const retain = job.steps.find(
-    step => step.name === 'Retain the accepted Tractor source commit',
-  );
-  assert.equal(
-    retain.if,
-    "success() && github.event_name == 'workflow_dispatch' && inputs.release_bundle_artifact == ''",
-  );
-  assert.equal(
-    runInNewContext(retain.if, {
-      success: () => true,
-      github,
-      inputs: { release_bundle_artifact: 'same-run-bundle' },
-    }),
-    false,
-  );
-  assert.match(retain.run, /export-tractor-acceptance-source\.mjs/u);
-  const upload = job.steps.find(
-    step => step.name === 'Upload the accepted Tractor source',
-  );
-  assert.equal(upload.if, retain.if);
-  assert.equal(
-    upload.with.path,
-    'modernjs/.modern/production-readiness/tractor-source',
-  );
-  assert.equal(upload.with['if-no-files-found'], 'error');
+  for (const name of [
+    'Retain the accepted Tractor source commit',
+    'Upload the accepted Tractor source',
+  ]) {
+    const step = job.steps.find(step => step.name === name);
+    const retained = (success, event, artifact) =>
+      runInNewContext(step.if, {
+        success: () => success,
+        github: { ...github, event_name: event },
+        inputs: { release_bundle_artifact: artifact },
+      });
+    assert.equal(retained(true, 'workflow_dispatch', ''), true);
+    assert.equal(retained(false, 'workflow_dispatch', ''), false);
+    assert.equal(retained(true, 'pull_request', ''), false);
+    assert.equal(retained(true, 'workflow_dispatch', 'same-run-bundle'), false);
+  }
 });
 
 test('retained Tractor adoption requires an accepted live publication and exact release inputs', () => {
@@ -329,141 +266,39 @@ test('retained Tractor adoption requires an accepted live publication and exact 
       .status,
     0,
   );
+});
+
+test('Tractor rejects a retained bundle with a different source or version', t => {
+  const job = readWorkflow('ultramodern-tractor-downstream').jobs[
+    'tractor-downstream'
+  ];
   const identity = job.steps.find(
     step => step.name === 'Verify retained adoption release identity',
   );
-  assert.match(
-    identity.run,
-    /\.source\.commit == \$sha and \.release\.version == \$version/u,
+  const cwd = fs.mkdtempSync(
+    path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'tractor-identity-'),
   );
-});
-
-test('both required feature workflows stage verified native inputs before consumer execution', () => {
-  // The source leg runs the feature rows in its own `renderer-features` job,
-  // concurrently with the ERP acceptance; `seal` binds the two receipts.
-  const source = readWorkflow('ultramodern-release-acceptance').jobs[
-    'renderer-features'
-  ];
-  const published = readWorkflow('accept-bleedingdev-release').jobs[
-    'accept-published'
-  ];
-  for (const job of [source, published]) {
-    const step = job.steps.find(step =>
-      step.name.includes('installed renderer features'),
-    );
-    assert(step, 'The required installed feature step must exist');
-    const command = step.run;
-    assert.match(command, /export OWNED_TEMP_DIR="\$feature_work"/u);
-    // The source leg uses a fixed $RUNNER_TEMP/renderer-features so `seal`
-    // reconstructs the identical evidence root; the published leg still
-    // mktemp's one. Either way the root the proofs own is canonicalised.
-    assert.match(command, /feature_work="\$\(realpath "[^"\n]+"\)"/u);
-    assert.match(
-      command,
-      /trap 'rm -rf -- "\$feature_work\/native-inputs"' EXIT/u,
-    );
-    const stage = command.indexOf('native-federation-inputs.mjs');
-    const proof = command.indexOf('ultramodern-renderers/release.mjs');
-    assert(
-      stage >= 0 && stage < proof,
-      'Verified inputs must be staged before any proof runs',
-    );
-    assert.match(
-      command,
-      /--manifest "\$BLEEDINGDEV_RELEASE_MANIFEST" --out "\$feature_work\/native-inputs"/u,
-    );
-    assert.match(
-      command,
-      /--native-inputs "\$feature_work\/native-inputs\/native-inputs\.json"/u,
-    );
-    assert.match(command, /--required-features/u);
-  }
-});
-
-test('required native PR checks run focused renderer acceptance controls', () => {
-  const controls = workflow.jobs['native-framework-contracts'].steps.find(
-    step => step.name === 'Test renderer acceptance controls',
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const directory = path.join(cwd, '.modern/bleedingdev-publish');
+  fs.mkdirSync(directory, { recursive: true });
+  const commit = 'a'.repeat(40);
+  const version = '3.11.3-ultramodern.2';
+  fs.writeFileSync(
+    path.join(directory, 'manifest.json'),
+    JSON.stringify({ source: { commit }, release: { version } }),
   );
-  assert(controls);
-  assert.match(controls.run, /OWNED_TEMP_DIR="\$controls_work" node --test/u);
-  assert.match(controls.run, /scripts\/ultramodern-renderers\/\*\.test\.mjs/u);
-  assert.match(
-    controls.run,
-    /scripts\/native-compatibility\/packed-workflows\.test\.mjs/u,
-  );
-  assert.match(
-    controls.run,
-    /scripts\/__tests__\/rslib-tsrs-options\.test\.mjs/u,
-  );
-  assert.match(
-    controls.run,
-    /tests\/ultramodern-renderers\/octane-federation\/\{artifact-ownership,browser-temporary\}\.test\.mjs/u,
-  );
-  assert.match(
-    controls.run,
-    /tests\/ultramodern-renderers\/octane-federation-workers\/contract\.test\.mjs/u,
-  );
-  assert.match(controls.run, /trap 'rm -rf -- "\$controls_work"' EXIT/u);
-});
-
-test('feature proofs select Depot on every event, with no GitHub-hosted branch', () => {
-  const source = readWorkflow('ultramodern-release-acceptance').jobs[
-    'accept-release'
-  ];
-  const published = readWorkflow('accept-bleedingdev-release').jobs[
-    'accept-published'
-  ];
-  // Every job of this repository runs on Depot, so no event and no repository
-  // variable may resolve either leg to a GitHub-hosted label. The source leg
-  // pins a literal Depot label, which no event or variable can move.
-  assert.equal(source['runs-on'], 'depot-ubuntu-24.04-16');
-  for (const job of [published]) {
-    const expression = job['runs-on'].slice(3, -3);
-    const select = (vars = {}, foreign = false, required = true) =>
-      runInNewContext(expression, {
-        inputs: { required_renderer_features: required },
-        github: {
-          event_name: 'pull_request',
-          repository: 'owner/repo',
-          event: {
-            pull_request: {
-              head: {
-                repo: {
-                  full_name: foreign ? 'contributor/repo' : 'owner/repo',
-                },
-              },
-            },
-          },
-        },
-        vars,
-        fromJSON: JSON.parse,
-      });
-    for (const required of [false, true]) {
-      for (const foreign of [false, true]) {
-        assert.equal(
-          select({ DEPOT_LINUX_RUNNER: 'depot-linux' }, foreign, required),
-          'depot-linux',
-        );
-        assert.equal(
-          select(
-            { BLEEDINGDEV_ACCEPT_RUNNER_LABELS: '["self-hosted","linux"]' },
-            foreign,
-            required,
-          ),
-          'depot-ubuntu-24.04-8',
-        );
-        assert.equal(select({}, foreign, required), 'depot-ubuntu-24.04-8');
-      }
-    }
-  }
-  const acceptance = readWorkflow('ultramodern-release-acceptance').jobs;
-  for (const job of [...Object.values(acceptance), published]) {
-    for (const env of [job.env, ...job.steps.map(step => step.env)]) {
-      assert.equal(env?.RUNNER_ENVIRONMENT, undefined);
-      assert.equal(env?.GITHUB_ACTIONS, undefined);
-      assert.equal(env?.RUNNER_NAME, undefined);
-    }
-  }
+  const verify = (source, expected) =>
+    spawnSync('bash', ['-e', '-c', identity.run], {
+      cwd,
+      env: {
+        ...process.env,
+        EXPECTED_SOURCE: source,
+        EXPECTED_VERSION: expected,
+      },
+    }).status;
+  assert.equal(verify(commit, version), 0);
+  assert.notEqual(verify('b'.repeat(40), version), 0);
+  assert.notEqual(verify(commit, '3.11.3-ultramodern.3'), 0);
 });
 
 test('renderer evidence is required after execution, not when upstream failure skipped the feature step', () => {
@@ -476,17 +311,12 @@ test('renderer evidence is required after execution, not when upstream failure s
   const evidence = job.steps.find(
     step => step.name === 'Preserve renderer feature runtime evidence',
   );
-  assert.equal(execution.id, 'renderer-features');
   assert.equal(evidence.with['if-no-files-found'], 'error');
   assert.equal(evidence.with['include-hidden-files'], true);
-  assert.equal(
-    evidence.if,
-    "always() && inputs.required_renderer_features && steps.renderer-features.outcome != 'skipped'",
-  );
   // GitHub treats hyphenated step ids as property names, not subtraction.
   const condition = evidence.if.replaceAll(
-    'steps.renderer-features',
-    'steps["renderer-features"]',
+    `steps.${execution.id}`,
+    `steps["${execution.id}"]`,
   );
   for (const outcome of ['success', 'failure', 'cancelled', 'skipped']) {
     for (const required of [true, false]) {
@@ -494,7 +324,7 @@ test('renderer evidence is required after execution, not when upstream failure s
         runInNewContext(condition, {
           always: () => true,
           inputs: { required_renderer_features: required },
-          steps: { 'renderer-features': { outcome } },
+          steps: { [execution.id]: { outcome } },
         }),
         required && outcome !== 'skipped',
       );

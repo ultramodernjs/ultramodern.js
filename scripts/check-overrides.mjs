@@ -39,7 +39,7 @@ function parseSpec(spec) {
     : { name: spec.slice(0, at), range: spec.slice(at + 1) };
 }
 
-export function parseOverrideKey(key) {
+function parseOverrideKey(key) {
   const peer = key.endsWith(':peer');
   if (peer) key = key.slice(0, -':peer'.length);
   const at = key.search(PARENT_SEPARATOR);
@@ -532,11 +532,11 @@ export function readInstalledManifest(root = repoRoot) {
   };
 }
 
-export function readImporterNames(lockfileText, root = repoRoot) {
+function readImporterNames(lockfileText) {
   const names = new Map();
   for (const importer of Object.keys(parse(lockfileText).importers ?? {})) {
     const { name, version } = JSON.parse(
-      readFileSync(path.join(root, importer, 'package.json'), 'utf8'),
+      readFileSync(path.join(repoRoot, importer, 'package.json'), 'utf8'),
     );
     if (name) names.set(name, { path: importer, version });
   }

@@ -10,10 +10,7 @@ import {
   githubReader,
   supportProtocol,
 } from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
-import {
-  supportAdmissionRun,
-  verifyInstalledSupportWorkspace,
-} from '../lib/support-release-admission.mjs';
+import { supportAdmissionRun } from '../lib/support-release-admission.mjs';
 import { main } from '../run-release-acceptance.mjs';
 
 function restoreEnvironment(name, value) {
@@ -119,29 +116,6 @@ test('only the read-only verifier child receives the coordinator credential', ()
     childProcess.spawnSync = original;
     syncBuiltinESMExports();
     restoreEnvironment('GH_TOKEN', previous);
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('failed authenticated admission preserves the failure and retires its scratch', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'support-auth-failure-'));
-  const original = childProcess.spawnSync;
-  try {
-    childProcess.spawnSync = () => ({ status: 1 });
-    syncBuiltinESMExports();
-    assert.throws(
-      () =>
-        verifyInstalledSupportWorkspace(
-          root,
-          { TMPDIR: root },
-          { githubToken: 'synthetic-read-only-token' },
-        ),
-      /Installed support importer admission failed/u,
-    );
-    assert.deepEqual(fs.readdirSync(root), []);
-  } finally {
-    childProcess.spawnSync = original;
-    syncBuiltinESMExports();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

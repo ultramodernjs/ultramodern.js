@@ -45,7 +45,7 @@ const hash = filename =>
   crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
 const json = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
 
-export function acceptanceArtifactNames({
+function acceptanceArtifactNames({
   runId,
   producerAttempt,
   publicationAttempt,

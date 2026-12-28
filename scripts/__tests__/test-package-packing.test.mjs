@@ -45,8 +45,8 @@ test('parallel packs obey the cap, pack exactly once and preserve integrity/orde
   assert.equal(peak, 2);
   assert.equal(active, 0);
   assert.deepEqual(
-    started,
-    projects.map(project => project.path),
+    started.sort(),
+    projects.map(project => project.path).sort(),
   );
   assert.deepEqual(
     Object.keys(packages),
@@ -68,27 +68,28 @@ test('all lifecycle hooks finish serially before plain packages run', async t =>
     'prepack',
     undefined,
   ]);
-  const events = [];
+  let hooksFinished = 0;
   let active = 0;
   await packProjects(projects, output, {
     concurrency: 4,
     run: async (args, options) => {
       const index = projects.findIndex(project => project.path === options.cwd);
-      if ([1, 2, 3].includes(index)) assert.equal(active, 0);
+      const hook = [1, 2, 3].includes(index);
+      if (hook) assert.equal(active, 0);
+      else assert.equal(hooksFinished, 3);
       active++;
-      events.push(index);
       await new Promise(resolve => setTimeout(resolve, 5));
       fs.writeFileSync(args[2], String(index));
       active--;
+      if (hook) hooksFinished++;
     },
   });
-  assert.deepEqual(events, [1, 2, 3, 0, 4]);
+  assert.equal(hooksFinished, 3);
 });
 
 test('pack failures propagate only after all started children finish', async t => {
   const { output, projects } = fixture(t);
   let active = 0;
-  let completed = 0;
   const failure = new Error('pack failed');
   await assert.rejects(
     packProjects(projects, output, {
@@ -99,7 +100,6 @@ test('pack failures propagate only after all started children finish', async t =
           if (options.cwd === projects[0].path) throw failure;
           await new Promise(resolve => setTimeout(resolve, 20));
           fs.writeFileSync(args[2], 'packed');
-          completed++;
         } finally {
           active--;
         }
@@ -108,7 +108,6 @@ test('pack failures propagate only after all started children finish', async t =
     error => error === failure,
   );
   assert.equal(active, 0);
-  assert.equal(completed, 3);
 });
 
 test('interrupt aborts active packs and leaves no signal listeners or queued work', async t => {

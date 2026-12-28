@@ -5,11 +5,14 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { registerOwnedRoot } from '../ultramodern-production-readiness/react-rsc-worker-proof/lifecycle.mjs';
 import {
   inspectOwnedProcessGroup,
   retireOwnedProcessGroup,
 } from '../ultramodern-production-readiness/react-rsc-worker-proof/runtime.mjs';
+import { runPackedNativeFederationGeneratedProof } from './native-federation-generated.mjs';
+import { runPackedNativeFederationGeneratedWorkerProof } from './native-federation-generated-worker.mjs';
 import { nativeStartSharedPeers } from './native-federation-inputs.mjs';
 import {
   packedCompilerRequests,
@@ -951,7 +954,7 @@ test('authenticates Start archive bytes and rejects private shared instances and
   }
 });
 
-test('checks every supplied native byte and rejects a second physical core before dev starts', async () => {
+test('forwards verified native archives to both generated children and rejects altered bytes or duplicate cores', async () => {
   const supplied = fixture();
   try {
     const inputs = {};
@@ -992,6 +995,46 @@ test('checks every supplied native byte and rejects a second physical core befor
     const coreLink = path.join(adapterModules, 'router-core');
     fs.symlinkSync(directories['@tanstack/router-core'], coreLink, 'dir');
     verifyPackedNativeFederationInputs(supplied.appRoot, inputs);
+    // Observe the actual child context, stopping before generation or installation.
+    const capture = path.join(supplied.root, 'capture.mjs');
+    fs.writeFileSync(
+      capture,
+      `
+      import { copyFileSync } from 'node:fs';
+      copyFileSync(process.env.ULTRAMODERN_MF_PACKED_CONTEXT, process.env.CAPTURE);
+      process.exit(0);
+    `,
+    );
+    for (const [kind, run] of [
+      ['generated', runPackedNativeFederationGeneratedProof],
+      ['worker', runPackedNativeFederationGeneratedWorkerProof],
+    ]) {
+      const output = path.join(supplied.root, `${kind}.json`);
+      const proof = run({
+        renderer: 'octane',
+        consumerRoot: supplied.appRoot,
+        nativeInputs: inputs,
+        workDir: path.join(supplied.root, kind),
+        receiptPath: path.join(supplied.root, 'receipt.json'),
+        binding: { control: true },
+        log: path.join(supplied.root, `${kind}.log`),
+        env: {
+          NODE_OPTIONS: `--import=${pathToFileURL(capture).href}`,
+          CAPTURE: output,
+        },
+        registerRoot: ({ workDir }) => {
+          fs.mkdirSync(workDir);
+          return { status: 'unregistered' };
+        },
+      });
+      // A child that exits without Worker evidence must not qualify the proof.
+      if (kind === 'worker') await assert.rejects(proof, { code: 'ENOENT' });
+      else await proof;
+      assert.deepEqual(
+        JSON.parse(fs.readFileSync(output, 'utf8')).nativeInputs,
+        inputs,
+      );
+    }
     const nativeFile = path.join(directories.octane, 'index.mjs');
     fs.writeFileSync(nativeFile, 'export const native = false;\n');
     assert.throws(

@@ -897,6 +897,5 @@ export {
   verifyStrictInstallInputs,
   YAML_INTEGRITY,
   YAML_NAME,
-  YAML_SPECIFIER,
   YAML_VERSION,
 };

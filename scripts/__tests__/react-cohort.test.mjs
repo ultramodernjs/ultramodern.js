@@ -23,9 +23,7 @@ test('workspace lockfile resolves a single react at the cohort pin', () => {
   assert.deepEqual(violations, []);
 });
 
-// Shape of the lockfile before plugin-styled-components and app-tools
-// declared react: their react peers resolved to the docs site's react.
-const preFixLockfile = `
+const mixedCohort = `
 lockfileVersion: '9.0'
 importers:
   packages/cli/plugin-styled-components:
@@ -60,23 +58,20 @@ snapshots:
 `;
 
 test('names the importer and devDependency that resolve react off the pin', () => {
-  const violations = findReactCohortViolations(preFixLockfile, '19.3.0');
+  const violations = findReactCohortViolations(mixedCohort, '19.3.0');
   assert.equal(violations.length, 4, violations.join('\n'));
+  const diagnostics = violations.join('\n');
   assert.match(
-    violations[0],
-    /^packages\/cli\/plugin-styled-components: .*react@19\.2\.8.*Add "react": "\^19\.3\.0" to devDependencies/,
+    diagnostics,
+    /^packages\/cli\/plugin-styled-components: .*react@19\.2\.8.*Add "react": "\^19\.3\.0" to devDependencies/m,
   );
   assert.match(
-    violations[1],
-    /^packages\/solutions\/app-tools: @loadable\/component@5\.16\.7\(react@19\.2\.8\)/,
+    diagnostics,
+    /^packages\/solutions\/app-tools: @loadable\/component@5\.16\.7\(react@19\.2\.8\)/m,
   );
   assert.match(
-    violations[2],
-    /^packages\/solutions\/app-tools: docs-kit@1\.0\.0 > @mdx-js\/react@3\.1\.1\(react@19\.2\.8\) pulls react@19\.2\.8/,
+    diagnostics,
+    /^packages\/solutions\/app-tools: docs-kit@1\.0\.0 > @mdx-js\/react@3\.1\.1\(react@19\.2\.8\) pulls react@19\.2\.8/m,
   );
-  assert.match(violations[3], /react-dom@19\.3\.0\(react@19\.2\.8\)/);
-});
-
-test('reads the pin from ultramodern-create versions', () => {
-  assert.match(readReactCohortPin(repoRoot), /^\d+\.\d+\.\d+$/);
+  assert.match(diagnostics, /react-dom@19\.3\.0\(react@19\.2\.8\)/);
 });

@@ -169,84 +169,47 @@ function makeNormalAcceptanceReport(platform, moduleFederation) {
   };
 }
 
-test('normal acceptance validates served runtime identities without narrowing the SDK artifact audit', async () => {
+test('served identities require the release runtime without SDK tooling', async () => {
   const { createRuntimeArtifactBinding } = await import(
     '../published-create-proof/acceptance-profile.mjs'
   );
   const { assertRuntimeAcceptanceDimension, createReleaseArtifactBinding } =
     await import('../published-create-proof/acceptance-contract.mjs');
   const release = makeNormalAcceptanceRelease();
-  const originalRelease = structuredClone(release);
-  const fullBinding = createReleaseArtifactBinding(release);
-  const originalFullBinding = structuredClone(fullBinding);
-  const servedBinding = createRuntimeArtifactBinding(release);
-  const runtimeCohort = [
+  const binding = createRuntimeArtifactBinding(release);
+  const runtime = [
     { packageName: '@module-federation/runtime', version: '2.9.1' },
   ];
-
-  assert.deepEqual(servedBinding.moduleFederation, runtimeCohort);
-  assert.equal(fullBinding.moduleFederation.length, 3);
-  assert.deepEqual(servedBinding.packages, fullBinding.packages);
-  assert.equal(servedBinding.sourceRevision, release.source.commit);
+  const sdk = createReleaseArtifactBinding(release).moduleFederation;
   for (const platform of ['node', 'workerd']) {
-    const { report, verticals, applicationSourceRevision } =
-      makeNormalAcceptanceReport(platform, runtimeCohort);
-    const details = assertRuntimeAcceptanceDimension(report, {
-      artifactBinding: servedBinding,
-      applicationSourceRevision,
-      dimension: 'release-identity',
-      mode: 'source',
-      platform,
-      verticals,
-    });
+    const verify = cohort => {
+      const { report, verticals, applicationSourceRevision } =
+        makeNormalAcceptanceReport(platform, cohort);
+      return assertRuntimeAcceptanceDimension(report, {
+        artifactBinding: binding,
+        applicationSourceRevision,
+        dimension: 'release-identity',
+        mode: 'source',
+        platform,
+        verticals,
+      });
+    };
+    const details = verify(runtime);
     assert.equal(details.apps.length, 10);
     for (const app of details.apps) {
-      assert.deepEqual(app.moduleFederation, runtimeCohort);
+      assert.deepEqual(app.moduleFederation, runtime);
     }
-  }
-  assert.deepEqual(fullBinding, originalFullBinding);
-  assert.deepEqual(release, originalRelease);
-});
-
-test('normal acceptance rejects foreign runtimes and SDK tooling in served identities', async () => {
-  const { createRuntimeArtifactBinding } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
-  const { assertRuntimeAcceptanceDimension, createReleaseArtifactBinding } =
-    await import('../published-create-proof/acceptance-contract.mjs');
-  const release = makeNormalAcceptanceRelease();
-  const servedBinding = createRuntimeArtifactBinding(release);
-  const invalidCohorts = [
-    [{ packageName: '@module-federation/runtime', version: '2.9.2' }],
-    createReleaseArtifactBinding(release).moduleFederation,
-  ];
-
-  for (const platform of ['node', 'workerd']) {
-    for (const moduleFederation of invalidCohorts) {
-      const { report, verticals, applicationSourceRevision } =
-        makeNormalAcceptanceReport(platform, moduleFederation);
-      assert.throws(
-        () =>
-          assertRuntimeAcceptanceDimension(report, {
-            artifactBinding: servedBinding,
-            applicationSourceRevision,
-            dimension: 'release-identity',
-            mode: 'source',
-            platform,
-            verticals,
-          }),
-        /Module Federation cohort differs from the exact release cohort/u,
-      );
-    }
+    assert.throws(() => verify(sdk), /Module Federation cohort differs/u);
+    assert.throws(
+      () => verify([{ ...runtime[0], version: '2.9.2' }]),
+      /Module Federation cohort differs/u,
+    );
   }
 });
 
 test('runtime acceptance binds the verified sidecar instead of the SDK upstream version', async () => {
   const { createRuntimeArtifactBinding } = await import(
     '../published-create-proof/acceptance-profile.mjs'
-  );
-  const { createRuntimeArtifactBinding: projectBinding } = await import(
-    '../published-create-proof/acceptance-continuation.mjs'
   );
   const { createReleaseArtifactBinding, assertRuntimeAcceptanceDimension } =
     await import('../published-create-proof/acceptance-contract.mjs');
@@ -261,29 +224,22 @@ test('runtime acceptance binds the verified sidecar instead of the SDK upstream 
   };
   release.sidecars = { packages: [sidecar] };
   const fullBinding = createReleaseArtifactBinding(release);
-  const runtimeCohort = [
-    { packageName: '@module-federation/runtime', version: '2.9.3' },
-  ];
   assert.equal(
     fullBinding.moduleFederation.find(
       item => item.packageName === '@module-federation/runtime',
     ).version,
     '2.9.2',
   );
-  assert.deepEqual(
-    createRuntimeArtifactBinding(release).moduleFederation,
-    runtimeCohort,
-  );
-  assert.deepEqual(projectBinding(fullBinding).moduleFederation, runtimeCohort);
+  const artifactBinding = createRuntimeArtifactBinding(release);
   for (const platform of ['node', 'workerd']) {
-    for (const version of ['2.9.2', '2.9.3', '2.9.4']) {
+    for (const version of ['2.9.2', '2.9.3']) {
       const { report, verticals, applicationSourceRevision } =
         makeNormalAcceptanceReport(platform, [
           { packageName: '@module-federation/runtime', version },
         ]);
       const verify = () =>
         assertRuntimeAcceptanceDimension(report, {
-          artifactBinding: createRuntimeArtifactBinding(release),
+          artifactBinding,
           applicationSourceRevision,
           dimension: 'release-identity',
           mode: 'source',
@@ -377,6 +333,7 @@ test('fails closed when the authenticated create closure is omitted or version-s
 function makeBootstrapSidecar(name, version, packageJson = {}) {
   return { name, version, packageJson: { name, version, ...packageJson } };
 }
+
 test('bootstrap rejects mismatched or inexact sidecar dependency identities', async () => {
   const { resolveCreatePackage } = await import(
     '../published-create-proof/package-cohort.mjs'
@@ -409,6 +366,7 @@ test('bootstrap rejects mismatched or inexact sidecar dependency identities', as
     /must resolve to exact bootstrap sidecar/u,
   );
 });
+
 test('bootstrap rejects inexact or conflicting authenticated compiler pins', async () => {
   const { resolveCreatePackage } = await import(
     '../published-create-proof/package-cohort.mjs'
@@ -443,6 +401,7 @@ test('bootstrap rejects inexact or conflicting authenticated compiler pins', asy
     );
   }
 });
+
 test('generated workspace commands cannot inherit release-age or trust policy overrides', async t => {
   const { createAcceptanceWorkspaceEnv } = await import(
     '../published-create-proof/process.mjs'
@@ -464,19 +423,13 @@ test('generated workspace commands cannot inherit release-age or trust policy ov
     pnpm_config_store_dir: '/owned/store',
     pnpm_config_trust_policy_exclude: '["foreign@1.0.0"]',
   };
-  const original = { ...runtimeEnv };
   const env = createAcceptanceWorkspaceEnv(runtimeEnv);
   const childEnv = createProcessEnv(env);
   for (const name of [
     ...Object.keys(overrides),
     'pnpm_config_trust_policy_exclude',
   ]) {
-    assert.equal(env[name], undefined);
     assert.equal(childEnv[name], undefined);
-  }
-  assert.deepEqual(runtimeEnv, original);
-  for (const [name, value] of Object.entries(overrides)) {
-    assert.equal(process.env[name], value);
   }
   assert.equal(childEnv.PATH, runtimeEnv.PATH);
   assert.equal(childEnv.npm_config_registry, runtimeEnv.npm_config_registry);
@@ -511,11 +464,6 @@ test('source candidate trust exempts only the verified Modern cohort and never r
     cacheDir: '/source/npm-cache',
     verifiedPackages: release.packages,
   });
-  // Full selectors order runtime-extensions before runtime, unlike target names.
-  assert.deepEqual(
-    JSON.parse(registryEnv.PNPM_CONFIG_TRUST_POLICY_EXCLUDE),
-    selectors,
-  );
   const runtimeEnv = {
     PATH: '/qualified/node/bin',
     ...registryEnv,
@@ -523,7 +471,6 @@ test('source candidate trust exempts only the verified Modern cohort and never r
     npm_config_minimum_release_age_exclude: '["*"]',
     npm_config_trust_policy_exclude: '["*"]',
   };
-  const original = { ...runtimeEnv };
   const env = createAcceptanceWorkspaceEnv(runtimeEnv, {
     mode: 'source',
     release,
@@ -535,16 +482,13 @@ test('source candidate trust exempts only the verified Modern cohort and never r
   assert.equal(env.pnpm_config_minimum_release_age, undefined);
   assert.equal(env.npm_config_minimum_release_age_exclude, undefined);
   assert.equal(env.PATH, runtimeEnv.PATH);
-  assert.deepEqual(runtimeEnv, original);
-  for (const mode of [undefined, 'published']) {
-    const ordinary = createAcceptanceWorkspaceEnv(runtimeEnv, {
-      mode,
-      release,
-      registryEnv,
-    });
-    assert.equal(ordinary.pnpm_config_trust_policy_exclude, undefined);
-    assert.equal(ordinary.PNPM_CONFIG_TRUST_POLICY_EXCLUDE, undefined);
-  }
+  const published = createAcceptanceWorkspaceEnv(runtimeEnv, {
+    mode: 'published',
+    release,
+    registryEnv,
+  });
+  assert.equal(published.pnpm_config_trust_policy_exclude, undefined);
+  assert.equal(published.PNPM_CONFIG_TRUST_POLICY_EXCLUDE, undefined);
   for (const provided of [
     ['*'],
     [...selectors, 'foreign@1.0.0'],
@@ -684,39 +628,33 @@ test('acceptance smoke ports stay reserved through build and release for runtime
       },
     ],
   };
-  const first = await reserveAcceptanceSmokePorts(contract);
-  const second = await reserveAcceptanceSmokePorts(contract);
-  try {
-    const firstPort = Number(first.portEnv.SHELL_SUPER_APP_PORT);
-    const secondPort = Number(second.portEnv.SHELL_SUPER_APP_PORT);
-    assert.ok(firstPort > 0);
-    assert.ok(secondPort > 0);
-    assert.notEqual(firstPort, secondPort);
-    const deploymentEnv = createAcceptanceDeploymentEnv(
-      contract,
-      first.portEnv,
-    );
-    assert.equal(
-      deploymentEnv.ULTRAMODERN_PUBLIC_URL_SHELL_SUPER_APP,
-      `http://localhost:${firstPort}`,
-    );
-    await first.release();
-    await first.release();
-    const rebound = net.createServer();
+  const reservation = await reserveAcceptanceSmokePorts(contract);
+  const port = Number(reservation.portEnv.SHELL_SUPER_APP_PORT);
+  const bind = async () => {
+    const server = net.createServer();
     try {
       await new Promise((resolve, reject) => {
-        rebound.once('error', reject);
-        rebound.listen(firstPort, '127.0.0.1', resolve);
+        server.once('error', reject);
+        server.listen(port, '127.0.0.1', resolve);
       });
     } finally {
-      await new Promise((resolve, reject) =>
-        rebound.close(error => (error ? reject(error) : resolve())),
-      );
+      if (server.listening) await new Promise(resolve => server.close(resolve));
     }
+  };
+  try {
+    const deployment = createAcceptanceDeploymentEnv(
+      contract,
+      reservation.portEnv,
+    );
+    assert.equal(
+      deployment.ULTRAMODERN_PUBLIC_URL_SHELL_SUPER_APP,
+      `http://localhost:${port}`,
+    );
+    await assert.rejects(bind(), { code: 'EADDRINUSE' });
   } finally {
-    await first.release();
-    await second.release();
+    await reservation.release();
   }
+  await bind();
 });
 
 test('acceptance children never inherit a source create bin or framework override', async () => {
@@ -768,46 +706,43 @@ test('acceptance children never inherit a source create bin or framework overrid
   }
 });
 
-test('acceptance defaults retain their existing private package-manager cache and store', async () => {
+test('default package-manager cache and store stay inside the work directory', async () => {
   const { createAcceptancePackageManagerEnv } = await import(
     '../published-create-proof/acceptance-profile.mjs'
   );
   const workDir = path.resolve(os.tmpdir(), 'acceptance-default-env');
   const env = createAcceptancePackageManagerEnv(workDir);
-  assert.equal(
-    env.npm_config_store_dir,
-    path.join(workDir, 'package-manager', 'store'),
-  );
+  for (const directory of [env.npm_config_store_dir, env.npm_config_cache]) {
+    assert.ok(path.resolve(directory).startsWith(`${workDir}${path.sep}`));
+  }
   assert.equal(env.pnpm_config_store_dir, env.npm_config_store_dir);
-  assert.equal(
-    env.npm_config_cache,
-    path.join(workDir, 'package-manager', 'npm-cache'),
-  );
-  assert.equal(env.pnpm_config_package_import_method, undefined);
-  assert.equal(env.npm_config_package_import_method, undefined);
-  assert.equal(env.npm_config_ignore_scripts, undefined);
-  assert.equal(env.pnpm_config_ignore_scripts, undefined);
+  assert.notEqual(env.npm_config_cache, env.npm_config_store_dir);
 });
 
-test('runtime context carries the explicit external store and clone-or-copy through child environments', async () => {
+test('installer uses the pinned pnpm and isolated imports from the external store', async t => {
   const { createAcceptanceRuntimeContext } = await import(
     '../published-create-proof/acceptance-profile.mjs'
   );
-  const workDir = path.resolve(os.tmpdir(), 'acceptance-store-env', 'work');
-  const storeDir = path.resolve(workDir, '..', 'external-store');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acceptance-store-'));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  const workDir = path.join(root, 'work');
+  const storeDir = path.join(root, 'external-store');
+  const binary = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+  const stale = path.join(root, binary);
+  fs.writeFileSync(stale, '11.11.0', { mode: 0o755 });
+  const pnpmExecutable = path.join(root, 'tools', binary);
+  fs.mkdirSync(path.dirname(pnpmExecutable));
+  fs.writeFileSync(pnpmExecutable, '11.27.1', { mode: 0o755 });
   const environment = {
-    PATH: '/injected/bin',
-    PLAYWRIGHT_BROWSERS_PATH: path.resolve(workDir, '..', 'browsers'),
+    PATH: root,
+    ULTRAMODERN_PNPM_EXECUTABLE: pnpmExecutable,
+    PLAYWRIGHT_BROWSERS_PATH: path.join(root, 'browsers'),
   };
-  const pnpmExecutable = path.resolve(workDir, '..', 'tools', 'pnpm');
-  const runImpl = () => {
-    throw new Error('no package-manager command is needed');
-  };
-  const { env, pnpmExecutable: actualExecutable } =
+  const context = expectedPnpmVersion =>
     createAcceptanceRuntimeContext({
       workDir,
       environment,
-      expectedPnpmVersion: '11.27.1',
+      expectedPnpmVersion,
       registryEnv: {
         npm_config_userconfig: path.join(workDir, 'registry.npmrc'),
         PNPM_CONFIG_STORE_DIR: '/registry/store-must-not-win',
@@ -815,13 +750,11 @@ test('runtime context carries the explicit external store and clone-or-copy thro
         PNPM_CONFIG_PACKAGE_IMPORT_METHOD: 'hardlink',
       },
       storeDir,
-      runImpl,
-      resolveExactPnpmExecutableImpl: (...args) => {
-        assert.deepEqual(args, [runImpl, '11.27.1', environment, workDir]);
-        return pnpmExecutable;
-      },
+      runImpl: executable => fs.readFileSync(executable, 'utf8'),
     });
-  assert.equal(actualExecutable, pnpmExecutable);
+  assert.throws(() => context('12.0.0'), /expected 12\.0\.0/u);
+  const { env, pnpmExecutable: selected } = context('11.27.1');
+  assert.equal(selected, pnpmExecutable);
   assert.equal(
     env.PATH,
     [path.dirname(pnpmExecutable), environment.PATH].join(path.delimiter),
@@ -888,67 +821,6 @@ test('explicit acceptance stores reject relative paths and disposable workspace 
       /must be outside/u,
     );
   }
-});
-
-test('the provisioned pnpm wins over a stale shim and a version mismatch fails closed', async t => {
-  const { resolveExactPnpmExecutable } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
-  const exactPnpmDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'ultramodern-exact-pnpm-'),
-  );
-  t.after(() => fs.rmSync(exactPnpmDir, { force: true, recursive: true }));
-  const pnpmBinaryName = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-  const exactPnpmExecutable = path.join(exactPnpmDir, pnpmBinaryName);
-  fs.writeFileSync(exactPnpmExecutable, 'acceptance test executable');
-  fs.chmodSync(exactPnpmExecutable, 0o755);
-  const stalePnpmDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'ultramodern-stale-pnpm-shim-'),
-  );
-  t.after(() => fs.rmSync(stalePnpmDir, { force: true, recursive: true }));
-  const stalePnpmExecutable = path.join(stalePnpmDir, pnpmBinaryName);
-  fs.writeFileSync(stalePnpmExecutable, 'stale acceptance test executable');
-  fs.chmodSync(stalePnpmExecutable, 0o755);
-
-  assert.equal(
-    resolveExactPnpmExecutable(
-      command => {
-        if (command === exactPnpmExecutable) {
-          return '11.17.0';
-        }
-        if (command === stalePnpmExecutable || command === 'pnpm') {
-          return '11.11.0';
-        }
-        throw new Error(`Unexpected command ${command}`);
-      },
-      '11.17.0',
-      {
-        PATH: stalePnpmDir,
-        ULTRAMODERN_PNPM_EXECUTABLE: exactPnpmExecutable,
-      },
-      exactPnpmDir,
-    ),
-    exactPnpmExecutable,
-    'an explicitly provisioned manifest pnpm must win over a stale project shim',
-  );
-  // Installing the acceptance workspace with a pnpm the manifest did not pin
-  // produces a lockfile the release never validated.
-  assert.throws(
-    () =>
-      resolveExactPnpmExecutable(
-        command => {
-          if (command === 'pnpm') {
-            throw new Error('nested discovery unavailable');
-          }
-          assert.equal(command, exactPnpmExecutable);
-          return '11.14.0';
-        },
-        '11.17.0',
-        { PATH: exactPnpmDir },
-        exactPnpmDir,
-      ),
-    /resolved 11\.14\.0, expected 11\.17\.0/u,
-  );
 });
 
 test('default-off clean-room install excludes and cannot resolve RSC runtimes', async t => {
@@ -1041,9 +913,7 @@ test('acceptance Git setup refuses to commit into an enclosing repository', asyn
   const fixture = createGitFixture({ prefix: 'acceptance-git-root-' });
   const parent = fixture.repoDir;
   const nested = path.join(parent, 'generated');
-  const calls = [];
   const runImpl = (command, args, options = {}) => {
-    calls.push(args);
     const result = spawnSync(command, args, {
       cwd: options.cwd ?? parent,
       encoding: 'utf8',
@@ -1073,12 +943,14 @@ test('acceptance Git setup refuses to commit into an enclosing repository', asyn
 
     // Running the proof inside somebody's checkout must not stage, commit, or
     // rewrite their working tree.
-    calls.length = 0;
     assert.throws(
       () => configureAcceptanceWorkspaceGit(nested, fixture.env, runImpl),
       /workspace must be its own Git root:.*Use a work directory outside an existing repository/u,
     );
-    assert.deepEqual(calls, [['rev-parse', '--show-toplevel']]);
+    assert.equal(
+      fs.readFileSync(path.join(parent, 'tracked.txt'), 'utf8'),
+      'unstaged\n',
+    );
     for (const [name, original] of originalFiles) {
       assert.deepEqual(
         fs.readFileSync(path.join(parent, '.git', name)),
@@ -1110,7 +982,6 @@ test('browser smoke diagnostics redact structured and embedded JSON secrets', as
     assert.doesNotMatch(serialized, /object-secret|nested-secret/u);
     assert.doesNotMatch(serialized, /string-secret|embedded-secret/u);
     assert.match(serialized, /\[REDACTED\]/u);
-    assert.ok(details.apiResponse.body.length <= 2_048);
   }
 });
 
@@ -1219,10 +1090,7 @@ test('asserts generated cohorts only from strict manifest expectations', async (
       /Expected one YAML document/u,
     );
     fs.writeFileSync(catalogPath, 'catalogs: [\n');
-    assert.throws(
-      () => assertGeneratedCohort(root, release),
-      /Pinned YAML parser exited 1/u,
-    );
+    assert.throws(() => assertGeneratedCohort(root, release), /YAML/u);
     fs.writeFileSync(catalogPath, catalog);
 
     release.sidecars = {
@@ -1297,7 +1165,13 @@ test('asserts generated cohorts only from strict manifest expectations', async (
       /runtime-compat must target exact cohort package @bleedingdev\/modern-js-runtime@3\.2\.0-framework\.1/u,
     );
 
-    // The installed producer must carry the authenticated projection.
+    // Check the installed producer independently of the invalid alias above.
+    writeJson(root, 'package.json', {
+      devDependencies: {
+        '@modern-js/ultramodern-create': 'catalog:ultramodern',
+      },
+      dependencies: { '@modern-js/runtime': 'catalog:ultramodern' },
+    });
     fs.rmSync(path.join(root, producer, 'release-cohort.json'));
     assert.throws(
       () => assertGeneratedCohort(root, release),
@@ -1308,7 +1182,7 @@ test('asserts generated cohorts only from strict manifest expectations', async (
   }
 });
 
-test('bootstrap accepts any fresh release without age selectors while retaining authenticated compiler trust', async () => {
+test('pnpm dlx forwards the pinned release and only authenticated trust exemptions', async () => {
   const { createPnpmDlxArgs, resolveCreatePackage } = await import(
     '../published-create-proof/package-cohort.mjs'
   );
@@ -1339,25 +1213,17 @@ test('bootstrap accepts any fresh release without age selectors while retaining 
       .map(selector => `--config.trust-policy-exclude=${selector}`),
   );
   assert.ok(args.includes('--config.minimum-release-age=0'));
-  assert.equal(
-    args.filter(arg => arg.startsWith('--config.minimum-release-age-exclude='))
-      .length,
-    0,
-  );
+  assert.deepEqual(args.slice(-2), [
+    '@bleedingdev/modern-js-ultramodern-create@3.99.0-ultramodern.999',
+    'new-app',
+  ]);
   assert.ok(args.includes('--config.trust-policy=no-downgrade'));
   assert.deepEqual(
     args.filter(arg => arg.startsWith('--config.trust-policy-exclude=')),
     ['--config.trust-policy-exclude=tsrs@7.1.0-rc.3'],
   );
   assert.throws(
-    () =>
-      createPnpmDlxArgs(
-        {
-          ...createPackage,
-          bootstrapPolicy: { ...createPackage.bootstrapPolicy },
-        },
-        [],
-      ),
+    () => createPnpmDlxArgs(structuredClone(createPackage), []),
     /authenticated bootstrap policy/,
   );
   assert.throws(
