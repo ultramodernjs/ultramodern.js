@@ -13,6 +13,7 @@ const topologyRelativePath = 'topology/reference-topology.json';
 const overlayRelativePath = 'topology/local-overlays/development.json';
 
 export class BrowserSmokeError extends Error {
+  /** @param {string} message */
   constructor(message, details = {}) {
     super(message);
     this.name = 'BrowserSmokeError';
@@ -20,6 +21,7 @@ export class BrowserSmokeError extends Error {
   }
 }
 
+/** @param {string[]} argv */
 export function parseArgs(argv) {
   rejectInlineOptionValues(argv, [
     '--project-dir',
@@ -96,8 +98,9 @@ export function parseArgs(argv) {
     },
   });
 
+  /** @type {Record<string,string>} */
   const publicUrls = {};
-  for (const entry of parsed.publicUrlEntries) {
+  for (const entry of parsed['publicUrlEntries']) {
     const separatorIndex = entry.indexOf('=');
     if (separatorIndex === -1) {
       throw new Error('--public-url must be appId=url');
@@ -106,84 +109,107 @@ export function parseArgs(argv) {
       separatorIndex + 1,
     );
   }
-  parsed.timeoutMs = Number.parseInt(parsed.timeoutMs, 10);
+  parsed['timeoutMs'] = Number.parseInt(parsed['timeoutMs'], 10);
   const { publicUrlEntries, ...resolvedOptions } = parsed;
 
-  if (!parsed.projectDir) {
+  if (typeof parsed['projectDir'] !== 'string' || parsed['projectDir'] === '') {
     throw new Error('--project-dir is required');
   }
-  if (!['local', 'public'].includes(parsed.mode)) {
+  if (!['local', 'public'].includes(parsed['mode'])) {
     throw new Error('--mode must be local or public');
   }
   if (
-    parsed.artifactMode !== undefined &&
-    !['source', 'published'].includes(parsed.artifactMode)
+    parsed['artifactMode'] !== undefined &&
+    !['source', 'published'].includes(parsed['artifactMode'])
   ) {
     throw new Error('--artifact-mode must be source or published');
   }
   if (
-    parsed.platform !== undefined &&
-    !['node', 'workerd'].includes(parsed.platform)
+    parsed['platform'] !== undefined &&
+    !['node', 'workerd'].includes(parsed['platform'])
   ) {
     throw new Error('--platform must be node or workerd');
   }
-  if ((parsed.artifactMode === undefined) !== (parsed.platform === undefined)) {
+  if (
+    (parsed['artifactMode'] === undefined) !==
+    (parsed['platform'] === undefined)
+  ) {
     throw new Error(
       '--artifact-mode and --platform must be provided together for strict release smoke',
     );
   }
-  if (!['node', 'workerd'].includes(parsed.shellRuntime)) {
+  if (!['node', 'workerd'].includes(parsed['shellRuntime'])) {
     throw new Error('--shell-runtime must be node or workerd');
   }
-  if (!Number.isInteger(parsed.timeoutMs) || parsed.timeoutMs <= 0) {
+  if (!Number.isInteger(parsed['timeoutMs']) || parsed['timeoutMs'] <= 0) {
     throw new Error('--timeout-ms must be a positive integer');
   }
-  if (parsed.backendReport && !parsed.continueFrom) {
+  const hasReport =
+    typeof parsed['backendReport'] === 'string' &&
+    parsed['backendReport'] !== '';
+  const hasContinuation =
+    typeof parsed['continueFrom'] === 'string' && parsed['continueFrom'] !== '';
+  if (hasReport && !hasContinuation) {
     throw new Error('--backend-report requires --continue-from');
   }
   if (
-    parsed.continueFrom &&
-    (parsed.mode !== 'local' ||
-      parsed.artifactMode !== 'source' ||
-      parsed.platform !== 'node' ||
-      parsed.shellRuntime !== 'node')
+    hasContinuation &&
+    (parsed['mode'] !== 'local' ||
+      parsed['artifactMode'] !== 'source' ||
+      parsed['platform'] !== 'node' ||
+      parsed['shellRuntime'] !== 'node')
   ) {
     throw new Error('--continue-from requires local source/node release smoke');
   }
 
   return {
     ...resolvedOptions,
-    artifactDir: path.resolve(repoRoot, parsed.artifactDir),
-    out: path.resolve(repoRoot, parsed.out),
+    artifactDir: path.resolve(repoRoot, parsed['artifactDir']),
+    out: path.resolve(repoRoot, parsed['out']),
     publicUrls,
-    projectDir: path.resolve(parsed.projectDir),
-    ...(parsed.continueFrom
-      ? { continueFrom: path.resolve(parsed.continueFrom) }
+    projectDir: path.resolve(parsed['projectDir']),
+    ...(hasContinuation
+      ? { continueFrom: path.resolve(parsed['continueFrom']) }
       : {}),
-    ...(parsed.backendReport
-      ? { backendReport: path.resolve(parsed.backendReport) }
+    ...(hasReport
+      ? { backendReport: path.resolve(parsed['backendReport']) }
       : {}),
   };
 }
 
+/**
+ * @typedef {{config?:{source?:{siteUrl?:{defaultLocalhostPort?:number,envFallbackOrder?:readonly string[]}}}}} PortApp
+ * @typedef {{ssr?:string, effectReadiness?:string, apiReadiness?:string, locale?:string, mfManifest?:string,rpc?:string}} Routes
+ * @typedef {{id?:string,method?:string,route:string,body?:unknown,expect?:Record<string,unknown>}} JsonCheck
+ * @typedef {{publicUrlEnv?:string,workerName?:string,routes?:Routes,distributedSsrProofRoutes?:string[],jsonSmokeChecks?:JsonCheck[],security?:{enabled?:boolean,contentSecurityPolicy?:{mode?:string}}}} Cloudflare
+ * @typedef {{deploy?:{cloudflare?:Cloudflare},i18n?:{namespace?:string}}} RoutedApp
+ * @typedef {{id:string,kind:string,domain?:string,api?:{prefix:string,stem:string,protocol?:string}}} NamespaceApp
+ * @typedef {NamespaceApp & RoutedApp & {surfaceProfile?:string,package:string,version:string,path:string,port:number,portEnv:string,packageSuffix:string,moduleFederation?:{role?:string,verticalRefs?:readonly string[],remotes?:{id:string}[]},deliveryUnit?:{buildMarker?:string,appId?:string,packageName?:string,version?:string,unitId?:string}}} TopologyApp
+ */
+
+/** @param {PortApp} app */
 export function appPort(app) {
   return app.config?.source?.siteUrl?.defaultLocalhostPort;
 }
 
+/** @param {PortApp} app */
 export function appPortEnv(app) {
   return app.config?.source?.siteUrl?.envFallbackOrder?.find(name =>
     String(name).endsWith('_PORT'),
   );
 }
 
+/** @param {RoutedApp} app */
 export function appPublicUrlEnv(app) {
   return app.deploy?.cloudflare?.publicUrlEnv;
 }
 
+/** @param {string|undefined} selector */
 export function expectedAppIdFromRootSelector(selector) {
   return selector?.match(/data-app-id="([^"]+)"/u)?.[1];
 }
 
+/** @param {RoutedApp} app */
 export function routesForApp(app) {
   const cloudflareRoutes = app.deploy?.cloudflare?.routes ?? {};
   const distributedSsrProofRoutes = Array.isArray(
@@ -203,6 +229,7 @@ export function routesForApp(app) {
   };
 }
 
+/** @param {unknown} value */
 export function toKebabCase(value) {
   return String(value)
     .trim()
@@ -214,26 +241,30 @@ export function toKebabCase(value) {
     .replace(/^-+|-+$/gu, '');
 }
 
+/** @param {unknown} value */
 export function toEnvSegment(value) {
   return toKebabCase(value).replace(/-/gu, '_').toUpperCase();
 }
 
+/** @param {unknown} value */
 export function normalizeRelativePath(value) {
   return String(value ?? '')
     .replace(/\\/gu, '/')
     .replace(/^\.\/+/u, '');
 }
 
+/** @param {NamespaceApp} app */
 export function appNamespace(app) {
   return app.kind === 'shell' ? 'shell' : (app.domain ?? app.id);
 }
 
+/** @param {NamespaceApp} app @returns {Routes} */
 export function createCloudflareRoutes(app) {
   return {
     ssr: '/en',
     mfManifest: '/mf-manifest.json',
     locale: `/locales/en/${appNamespace(app)}.json`,
-    ...(app.api
+    ...(app.api !== undefined
       ? {
           apiReadiness: `${app.api.prefix}/${app.api.stem}/readiness`,
           effectReadiness: `${app.api.prefix}/${app.api.stem}/readiness`,
@@ -242,6 +273,7 @@ export function createCloudflareRoutes(app) {
   };
 }
 
+/** @param {{workspace:{packageScope?:string}}} config @param {TopologyApp} app */
 function createSmokeContractApp(config, app) {
   if (
     app.surfaceProfile !== undefined &&
@@ -256,11 +288,11 @@ function createSmokeContractApp(config, app) {
       : path.basename(process.cwd());
   const deliveryUnit = app.deliveryUnit;
   if (
-    !deliveryUnit ||
+    deliveryUnit === null ||
     typeof deliveryUnit !== 'object' ||
     Array.isArray(deliveryUnit) ||
     typeof deliveryUnit.buildMarker !== 'string' ||
-    !deliveryUnit.buildMarker.trim()
+    deliveryUnit.buildMarker.trim() === ''
   )
     throw new BrowserSmokeError(
       `${app.id} requires a stamped deliveryUnit.buildMarker.`,
@@ -337,6 +369,11 @@ function createSmokeContractApp(config, app) {
   };
 }
 
+/**
+ * @template { {apps:readonly unknown[],sourcePath?:string} } T
+ * @param {T} contract
+ * @param {{sourcePath?:string|undefined}} options
+ */
 export function normalizeSmokeContract(contract, options = {}) {
   if (Array.isArray(contract?.apps)) {
     return {
@@ -349,12 +386,14 @@ export function normalizeSmokeContract(contract, options = {}) {
   );
 }
 
+/** @param {string} projectDir */
 export function readSmokeContract(projectDir) {
   const contractPath = path.join(projectDir, topologyRelativePath);
   const topology = readJsonFile(contractPath);
   const overlay = readJsonFile(path.join(projectDir, overlayRelativePath));
   if (
-    !topology?.shell ||
+    typeof topology?.shell !== 'object' ||
+    topology.shell === null ||
     !Array.isArray(topology.verticals) ||
     (topology.shells !== undefined && !Array.isArray(topology.shells))
   )
@@ -377,26 +416,28 @@ export function readSmokeContract(projectDir) {
     if (
       entry?.kind !== kind ||
       typeof entry.id !== 'string' ||
-      !entry.id ||
+      entry.id === '' ||
       ids.has(entry.id)
     )
       throw new BrowserSmokeError(
         'Reference topology app identity or kind is invalid.',
       );
     ids.add(entry.id);
+    /** @type {unknown} */
+    const appPath = entry.path;
     if (
-      typeof entry.path !== 'string' ||
-      !entry.path ||
-      path.isAbsolute(entry.path) ||
-      entry.path.split(/[\\/]/u).includes('..')
+      typeof appPath !== 'string' ||
+      appPath === '' ||
+      path.isAbsolute(appPath) ||
+      appPath.split(/[\\/]/u).includes('..')
     )
       throw new BrowserSmokeError(
         `${entry.id} requires a safe explicit topology path.`,
       );
-    const appRoot = fs.realpathSync(path.join(projectDir, entry.path));
+    const appRoot = fs.realpathSync(path.join(projectDir, appPath));
     const relative = path.relative(workspace, appRoot);
     if (
-      !relative ||
+      relative === '' ||
       relative === '..' ||
       relative.startsWith(`..${path.sep}`) ||
       path.isAbsolute(relative)
@@ -410,10 +451,10 @@ export function readSmokeContract(projectDir) {
     const manifest = readJsonFile(path.join(appRoot, 'package.json'));
     if (
       typeof manifest.name !== 'string' ||
-      !manifest.name ||
+      manifest.name === '' ||
       (entry.package !== undefined && entry.package !== manifest.name) ||
       typeof manifest.version !== 'string' ||
-      !manifest.version
+      manifest.version === ''
     )
       throw new BrowserSmokeError(
         `${entry.id} package identity must match its app manifest.`,
@@ -437,11 +478,11 @@ export function readSmokeContract(projectDir) {
           }
         : undefined;
     if (
-      api &&
+      api !== undefined &&
       (typeof api.prefix !== 'string' ||
         !api.prefix.startsWith('/') ||
         typeof api.stem !== 'string' ||
-        !api.stem)
+        api.stem === '')
     )
       throw new BrowserSmokeError(`${entry.id} Effect API route is invalid.`);
     return {

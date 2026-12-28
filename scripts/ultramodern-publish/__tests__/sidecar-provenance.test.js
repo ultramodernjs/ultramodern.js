@@ -17,6 +17,10 @@ const item = {
   integrity: `sha512-${Buffer.alloc(64, 1).toString('base64')}`,
 };
 
+/**
+ * @param {string} attempt
+ * @param {{exact?: boolean | string, commit?: string, workflow?: string, sha512?: string, run?: string, fetchStatus?: number, sourceCount?: number}} [options]
+ */
 async function verify(
   attempt,
   {
@@ -26,12 +30,14 @@ async function verify(
     sha512 = Buffer.alloc(64, 1).toString('hex'),
     run = env.GITHUB_RUN_ID,
     fetchStatus = 200,
+    sourceCount = 1,
   } = {},
 ) {
   const { createRegistryProvenanceExpectation, verifyRegistryProvenance } =
     await import('../lib/prepare-bleedingdev-packages/provenance.mjs');
   const expectation = createRegistryProvenanceExpectation({ source }, env);
-  expectation.invocation.exactAttempt = exact;
+  assert.ok(expectation.invocation);
+  Object.assign(expectation.invocation, { exactAttempt: exact });
   const statement = {
     _type: 'https://in-toto.io/Statement/v1',
     predicateType: slsaProvenanceV1,
@@ -53,10 +59,11 @@ async function verify(
           },
         },
         resolvedDependencies: [
-          {
+          { uri: `git+https://github.com/other/repo@${env.GITHUB_REF}` },
+          ...Array.from({ length: sourceCount }, () => ({
             uri: `git+https://github.com/${source.repository}@${env.GITHUB_REF}`,
             digest: { gitCommit: commit },
-          },
+          })),
         ],
       },
       runDetails: {
@@ -134,6 +141,15 @@ test('a matching attempt cannot substitute another commit, workflow, run or tarb
   await assert.rejects(verify('2', { run: '98765' }), /expected 12345/);
 });
 
+test('source selection rejects missing and duplicate matches before checking the digest', async () => {
+  for (const sourceCount of [0, 2]) {
+    await assert.rejects(
+      verify('2', { sourceCount, commit: 'invalid' }),
+      new RegExp(`exactly once; found ${sourceCount}`),
+    );
+  }
+});
+
 test('only an absent attestation endpoint is classified as provenance propagation', async () => {
   const { RegistryProvenancePendingError } = await import(
     '../lib/prepare-bleedingdev-packages/provenance.mjs'
@@ -147,6 +163,7 @@ test('only an absent attestation endpoint is classified as provenance propagatio
   await assert.rejects(
     verify('2', { fetchStatus: 503 }),
     error =>
+      error instanceof Error &&
       !(error instanceof RegistryProvenancePendingError) &&
       /HTTP 503/u.test(error.message),
   );

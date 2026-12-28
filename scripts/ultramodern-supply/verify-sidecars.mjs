@@ -6,19 +6,43 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import inventory from '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/patch-inventory.ts';
-import {
+
+import { packageMetadataRepository } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/constants.mjs';
+
+const workspace = new URL(
+  '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/',
+  import.meta.url,
+);
+/** @type {typeof import('../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/patch-inventory.js')} */
+const { default: inventory } = await import(
+  new URL('patch-inventory.ts', workspace).href
+);
+/** @type {typeof import('../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.js')} */
+const {
   MODULE_FEDERATION_NODE_VERSION,
   MODULE_FEDERATION_VERSION,
   ULTRAMODERN_PACKAGE_PINS,
   ULTRAMODERN_SIDECAR_OVERRIDES,
-} from '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
-import { packageMetadataRepository } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/constants.mjs';
+} = await import(new URL('versions.ts', workspace).href);
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+/**
+ * @typedef {Record<string, string>} Pins
+ * @typedef {Partial<Record<'dependencies'|'optionalDependencies'|'peerDependencies'|'devDependencies', Pins>>} Blocks
+ * @typedef {Blocks & {name:string}} Manifest
+ * @typedef {{name:string, version:string}} Identity
+ * @typedef {{upstream:Identity, fork:Identity}} AliasTarget
+ * @typedef {{inventory:string}|{path:string, sha256?:string}} Patch
+ * @typedef {AliasTarget & {id:string, manifestChanges:Blocks, patch?:Patch|null}} Recipe
+ * @typedef {Recipe & {upstream:{integrity:string, tarball?:string}, license:string, artifacts:readonly string[]}} ArtifactRecipe
+ * @typedef {{artifactsDir?:string|undefined,materializeTo?:string|undefined}} OutputOptions
+ * @typedef {{block:string,name:string,specifier:string,target:Recipe}} Edge
+ */
+/** @type {ArtifactRecipe[]} */
 const recipes = JSON.parse(
   fs.readFileSync(new URL('./sidecars.json', import.meta.url), 'utf8'),
 );
+/** @type {Array<'dependencies'|'optionalDependencies'|'peerDependencies'>} */
 const consumerBlocks = [
   'dependencies',
   'optionalDependencies',
@@ -66,6 +90,10 @@ export const unpublishedForkEdges = [
 /**
  * Whether `consumer`'s `dependency` edge may still be the upstream `specifier`.
  * A lockfile version may carry its peer suffix, e.g. `2.2.11(core-js@3.50.0)`.
+ * @param {string} consumer
+ * @param {string} dependency
+ * @param {string} specifier
+ * @param {Pick<Recipe,"upstream">} recipe
  */
 export const isUnpublishedForkEdge = (
   consumer,
@@ -88,6 +116,8 @@ export const isUnpublishedForkEdge = (
  * recipe. Only exact aliases of the recipe's fork version count. A repository
  * patch never makes a consumer: it patches the upstream identity, not the
  * published fork. devDependencies never make a consumer either.
+ * @param {Recipe[]} recipeList
+ * @param {{generatorPins:Pins[],publishedManifests:Manifest[]}} options
  */
 export function assertRecipeConsumers(
   recipeList,
@@ -96,20 +126,20 @@ export function assertRecipeConsumers(
   const byFork = new Map(
     recipeList.map(item => [`${item.fork.name}@${item.fork.version}`, item]),
   );
+  /** @type {Set<Recipe>} */
   const reached = new Set();
-  const pending = [];
+  /** @param {Recipe|undefined} recipe */
   const reach = recipe => {
-    if (recipe && !reached.has(recipe)) {
-      reached.add(recipe);
-      pending.push(recipe);
-    }
+    if (recipe !== undefined) reached.add(recipe);
   };
+  /** @param {Pins|undefined} dependencies */
   const reachSpecifiers = dependencies => {
     for (const specifier of Object.values(dependencies ?? {})) {
       const [, fork, version] = forkSpecifier.exec(String(specifier)) ?? [];
       reach(byFork.get(`${fork}@${version}`));
     }
   };
+  /** @param {Blocks} manifest */
   const reachBlocks = manifest => {
     for (const block of consumerBlocks) reachSpecifiers(manifest[block]);
   };
@@ -120,7 +150,7 @@ export function assertRecipeConsumers(
     for (const block of consumerBlocks) {
       for (const [name, specifier] of Object.entries(manifest[block] ?? {})) {
         const candidates = recipesByUpstream.get(name);
-        if (!candidates) continue;
+        if (candidates === undefined) continue;
         const expected = candidates.map(
           recipe => `npm:${recipe.fork.name}@${recipe.fork.version}`,
         );
@@ -128,7 +158,7 @@ export function assertRecipeConsumers(
           isUnpublishedForkEdge(manifest.name, name, specifier, recipe),
         );
         assert.ok(
-          expected.includes(specifier) || unpublished,
+          expected.includes(specifier) || unpublished !== undefined,
           `${manifest.name} ${block}.${name} is ${specifier}; declare ${expected.join(' or ')} in source`,
         );
         // A listed unpublished fork edge is the recipe's declared consumer
@@ -139,15 +169,17 @@ export function assertRecipeConsumers(
   }
   for (const pins of generatorPins) reachSpecifiers(pins);
   for (const manifest of publishedManifests) reachBlocks(manifest);
-  while (pending.length) reachBlocks(pending.pop().manifestChanges);
+  for (const recipe of reached) reachBlocks(recipe.manifestChanges);
   const orphan = recipeList.find(item => !reached.has(item));
   assert.ok(
-    !orphan,
+    orphan === undefined,
     `sidecar ${orphan?.id} has no runtime consumer; delete the recipe or wire a consumer`,
   );
 }
 
-/** Check the repository recipes against the generator's runtime pins and the published cohort manifests. */
+/** Check the repository recipes against the generator's runtime pins and the published cohort manifests.
+ * @param {Manifest[]} publishedManifests
+ */
 export function assertRepositoryRecipeConsumers(publishedManifests) {
   assertModuleFederationRelease(recipes);
   // These active recipe roots are qualified independently. Candidate profiles
@@ -183,6 +215,9 @@ export function assertRepositoryRecipeConsumers(publishedManifests) {
 
 // Fork publication versions are immutable correction identities; only their
 // upstream source releases must follow the generator's MF release pins.
+/**
+ * @param {Pick<Recipe,"upstream">[]} recipeList
+ */
 export function assertModuleFederationRelease(recipeList) {
   for (const { upstream } of recipeList) {
     if (!upstream.name.startsWith('@module-federation/')) continue;
@@ -204,14 +239,17 @@ export function assertModuleFederationRelease(recipeList) {
  * deleting a recipe fails here instead of publishing a dangling alias. A
  * runtime, optional or peer alias is a graph edge; any other manifest change
  * is a correction the recipe carries itself, like a patch.
+ * @param {Recipe[]} recipeList
+ * @param {Pins[]} generatorPins
  */
 function recipeGraph(recipeList, generatorPins) {
   const byFork = new Map(
     recipeList.map(item => [`${item.fork.name}@${item.fork.version}`, item]),
   );
+  /** @param {string} owner @param {string} specifier */
   const resolve = (owner, specifier) => {
     const [, fork, version] = forkSpecifier.exec(String(specifier)) ?? [];
-    if (!fork) return undefined;
+    if (fork === undefined) return undefined;
     const target = byFork.get(`${fork}@${version}`);
     assert.ok(
       target,
@@ -222,7 +260,9 @@ function recipeGraph(recipeList, generatorPins) {
   for (const pins of generatorPins)
     for (const [name, specifier] of Object.entries(pins))
       resolve(`generator pin ${name}`, specifier);
+  /** @type {Map<Recipe, Edge[]>} */
   const edges = new Map();
+  /** @type {Set<Recipe>} */
   const corrections = new Set();
   for (const recipe of recipeList) {
     const aliases = [];
@@ -232,8 +272,8 @@ function recipeGraph(recipeList, generatorPins) {
           `sidecar ${recipe.id} ${block}.${name}`,
           specifier,
         );
-        if (!target) corrections.add(recipe);
-        else if (consumerBlocks.includes(block))
+        if (target === undefined) corrections.add(recipe);
+        else if (consumerBlocks.some(key => key === block))
           aliases.push({ block, name, specifier, target });
       }
     }
@@ -246,24 +286,30 @@ function recipeGraph(recipeList, generatorPins) {
  * Split the recipes into those that still carry or reach a correction and the
  * retirable rest, treating the `upstreamed` recipes' patches as already
  * shipped by upstream.
+ * @param {Recipe[]} recipeList
+ * @param {{generatorPins:Pins[],upstreamed:Set<Recipe>}} options
  */
 function partitionRecipes(recipeList, { generatorPins, upstreamed }) {
   const { corrections, edges } = recipeGraph(recipeList, generatorPins);
+  /** @type {Map<Recipe, Recipe[]>} */
   const parents = new Map(recipeList.map(item => [item, []]));
   for (const [recipe, aliases] of edges)
-    for (const { target } of aliases) parents.get(target).push(recipe);
+    for (const { target } of aliases) {
+      const list = parents.get(target);
+      assert.ok(list);
+      list.push(recipe);
+    }
   const required = new Set(
     recipeList.filter(
-      item => corrections.has(item) || (item.patch && !upstreamed.has(item)),
+      item =>
+        corrections.has(item) || (item.patch != null && !upstreamed.has(item)),
     ),
   );
-  const pending = [...required];
-  while (pending.length) {
-    for (const parent of parents.get(pending.pop())) {
-      if (!required.has(parent)) {
-        required.add(parent);
-        pending.push(parent);
-      }
+  for (const item of required) {
+    const list = parents.get(item);
+    assert.ok(list);
+    for (const parent of list) {
+      required.add(parent);
     }
   }
   return {
@@ -277,6 +323,8 @@ function partitionRecipes(recipeList, { generatorPins, upstreamed }) {
  * A recipe without a patch exists only to rewire a runtime dependency onto a
  * corrected recipe. Reject any recipe that neither carries a correction nor
  * reaches one through its runtime aliases, and any alias whose recipe is gone.
+ * @param {Recipe[]} recipeList
+ * @param {{generatorPins?:Pins[]}} options
  */
 export function assertRecipeGraph(recipeList, { generatorPins = [] } = {}) {
   const [orphan] = partitionRecipes(recipeList, {
@@ -284,7 +332,7 @@ export function assertRecipeGraph(recipeList, { generatorPins = [] } = {}) {
     upstreamed: new Set(),
   }).retirable;
   assert.ok(
-    !orphan,
+    orphan === undefined,
     `sidecar ${orphan?.id} has no patched descendant; delete recipe`,
   );
 }
@@ -293,6 +341,9 @@ export function assertRecipeGraph(recipeList, { generatorPins = [] } = {}) {
  * Report what upstream releases make retirable: each upstreamed patch, every
  * recipe that no longer reaches a correction, and every alias a remaining
  * recipe must drop.
+ * @param {Recipe[]} recipeList
+ * @param {Map<Recipe,string>} upstreamed
+ * @param {{generatorPins?:Pins[]}} options
  */
 export function assertNoUpstreamedPatches(
   recipeList,
@@ -307,24 +358,32 @@ export function assertNoUpstreamedPatches(
     ([recipe, version]) =>
       `sidecar ${recipe.id} patch is already present in ${recipe.upstream.name}@${version}${required.has(recipe) ? '; drop the patch, the recipe still rewires to a patched recipe' : ''}`,
   );
-  if (retirable.length)
+  if (retirable.length > 0)
     lines.push(
       `retirable sidecars: ${retirable.map(item => item.id).join(', ')}; delete these recipes and move their consumers to the upstream release`,
     );
-  for (const recipe of required)
-    for (const { block, name, specifier, target } of edges.get(recipe))
+  for (const recipe of required) {
+    const aliases = edges.get(recipe);
+    assert.ok(aliases);
+    for (const { block, name, specifier, target } of aliases)
       if (!required.has(target))
         lines.push(
           `sidecar ${recipe.id} must drop ${block}.${name} ${specifier} when ${target.id} is retired`,
         );
-  assert.ok(!lines.length, lines.join('\n'));
+  }
+  assert.ok(lines.length === 0, lines.join('\n'));
 }
 
+/**
+ * @param {Recipe} recipe
+ */
 function recipePatch(recipe) {
   let patch = recipe.patch;
-  if (patch.inventory) {
+  assert.ok(patch);
+  if ('inventory' in patch) {
+    const key = patch.inventory;
     patch = inventory.find(
-      item => `${item.packageName}@${item.version}` === patch.inventory,
+      item => `${item.packageName}@${item.version}` === key,
     );
     assert.ok(patch, `${recipe.id}: missing canonical patch`);
   }
@@ -337,16 +396,24 @@ function recipePatch(recipe) {
   return patchBytes;
 }
 
+/**
+ * @param {string} left
+ * @param {string} right
+ */
 function compareVersions(left, right) {
+  /** @param {string} version */
   const parse = version => {
-    const [core, pre] = version.split('+')[0].split(/-(.*)/su);
+    const [release = ''] = version.split('+');
+    const [core = '', pre] = release.split(/-(.*)/su);
     return { core: core.split('.').map(Number), pre: pre?.split('.') };
   };
   const a = parse(left);
   const b = parse(right);
   for (let index = 0; index < 3; index++)
-    if (a.core[index] !== b.core[index]) return a.core[index] - b.core[index];
-  if (!a.pre || !b.pre) return (a.pre ? -1 : 0) + (b.pre ? 1 : 0);
+    if (a.core[index] !== b.core[index])
+      return Number(a.core[index]) - Number(b.core[index]);
+  if (a.pre === undefined || b.pre === undefined)
+    return (a.pre !== undefined ? -1 : 0) + (b.pre !== undefined ? 1 : 0);
   for (let index = 0; index < Math.max(a.pre.length, b.pre.length); index++) {
     const [x, y] = [a.pre[index], b.pre[index]];
     if (x === undefined || y === undefined) return x === undefined ? -1 : 1;
@@ -363,15 +430,17 @@ function compareVersions(left, right) {
  * Whether `version` lies inside a published manifest's declared dependency
  * range. Only the exact, caret and tilde forms that reviewed upstream
  * artifacts declare are understood; any other range fails closed.
+ * @param {string} version
+ * @param {string} range
  */
 export function satisfiesDeclaredRange(version, range) {
   const match = /^([\^~]?)(\d+)\.(\d+)\.(\d+)$/u.exec(String(range));
   assert.ok(match, `unsupported declared dependency range ${range}`);
   const [, operator, ...floor] = match;
   const lower = floor.join('.');
-  if (!operator) return version === lower;
+  if (operator === '') return version === lower;
   const candidate = /^(\d+)\.(\d+)\.(\d+)$/u.exec(version);
-  if (!candidate) return false;
+  if (candidate === null) return false;
   const [major, minor] = floor.map(Number);
   const [candidateMajor, candidateMinor] = candidate.slice(1).map(Number);
   if (operator === '^' && major === 0 && minor === 0) return version === lower;
@@ -386,6 +455,7 @@ export function satisfiesDeclaredRange(version, range) {
  * Fetch the newest registry release of the recipe's upstream major.minor
  * (prereleases only when the pin is one), authenticated by its packument
  * integrity. Returns undefined when the pin is already that release.
+ * @param {Recipe} recipe
  */
 async function fetchLatestTarball(recipe) {
   const { name, version } = recipe.upstream;
@@ -403,7 +473,8 @@ async function fetchLatestTarball(recipe) {
         (version.includes('-') || !candidate.includes('-')),
     )
     .sort((left, right) => compareVersions(right, left));
-  if (!latest || compareVersions(latest, version) <= 0) return undefined;
+  if (latest === undefined || compareVersions(latest, version) <= 0)
+    return undefined;
   const { tarball, integrity } = packument.versions[latest].dist;
   const tarballResponse = await fetch(tarball, {
     signal: AbortSignal.timeout(30_000),
@@ -424,6 +495,8 @@ async function fetchLatestTarball(recipe) {
 /**
  * Extract `name` inside `directory`. tar runs there with a relative archive
  * name: Git Bash's GNU tar on Windows reads `C:\...` as a remote `host:path`.
+ * @param {string} directory
+ * @param {string} name
  */
 function extractTarball(directory, name) {
   execFileSync('tar', ['-xzf', name], { cwd: directory, stdio: 'pipe' });
@@ -432,17 +505,19 @@ function extractTarball(directory, name) {
 /**
  * Map each patched recipe whose patch reverse-applies with zero fuzz to the
  * newest upstream release of its major.minor, i.e. upstream already ships it.
+ * @param {Recipe[]} recipeList
  */
 export async function findUpstreamedPatches(
   recipeList,
   { latestTarball = fetchLatestTarball } = {},
 ) {
+  /** @type {Map<Recipe,string>} */
   const upstreamed = new Map();
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ultramodern-upstream-'));
   try {
-    for (const recipe of recipeList.filter(item => item.patch)) {
+    for (const recipe of recipeList.filter(item => item.patch != null)) {
       const latest = await latestTarball(recipe);
-      if (!latest) continue;
+      if (latest === undefined) continue;
       const directory = path.join(temp, recipe.id);
       fs.mkdirSync(directory);
       fs.writeFileSync(path.join(directory, 'upstream.tgz'), latest.bytes);
@@ -455,7 +530,14 @@ export async function findUpstreamedPatches(
         });
         upstreamed.set(recipe, latest.version);
       } catch (error) {
-        if (error.status === undefined) throw error;
+        if (
+          !(
+            error instanceof Error &&
+            'status' in error &&
+            typeof error.status === 'number'
+          )
+        )
+          throw error;
       }
     }
   } finally {
@@ -464,6 +546,10 @@ export async function findUpstreamedPatches(
   return upstreamed;
 }
 
+/**
+ * @param {string} directory
+ * @returns {string[]}
+ */
 function nestedNodeModules(directory) {
   return fs
     .readdirSync(directory, { withFileTypes: true })
@@ -476,8 +562,11 @@ function nestedNodeModules(directory) {
     });
 }
 
+/**
+ * @param {string} url
+ */
 async function fetchPinnedTarball(url) {
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; ; attempt++) {
     let response;
     let bytes;
     try {
@@ -486,17 +575,26 @@ async function fetchPinnedTarball(url) {
       });
       if (response.ok) bytes = Buffer.from(await response.arrayBuffer());
     } catch (error) {
+      const cause = error instanceof Error ? error.cause : undefined;
+      const code =
+        cause !== null && typeof cause === 'object' && 'code' in cause
+          ? cause.code
+          : undefined;
+      const reason =
+        code ??
+        (error instanceof Error && 'code' in error ? error.code : undefined);
       const transient =
-        error.name === 'TimeoutError' ||
-        [
-          'ETIMEDOUT',
-          'ECONNRESET',
-          'EAI_AGAIN',
-          'ENETUNREACH',
-          'ECONNREFUSED',
-          'UND_ERR_CONNECT_TIMEOUT',
-          'UND_ERR_SOCKET',
-        ].includes(error.cause?.code ?? error.code);
+        (error instanceof Error && error.name === 'TimeoutError') ||
+        (typeof reason === 'string' &&
+          [
+            'ETIMEDOUT',
+            'ECONNRESET',
+            'EAI_AGAIN',
+            'ENETUNREACH',
+            'ECONNREFUSED',
+            'UND_ERR_CONNECT_TIMEOUT',
+            'UND_ERR_SOCKET',
+          ].includes(reason));
       if (!transient || attempt === 3) {
         throw new Error(
           `Upstream tarball fetch failed for ${url} after ${attempt} attempt(s)`,
@@ -506,6 +604,7 @@ async function fetchPinnedTarball(url) {
       continue;
     }
     assert.ok(response.ok, `upstream fetch failed: ${response.status}`);
+    assert.ok(bytes);
     return bytes;
   }
 }
@@ -513,6 +612,8 @@ async function fetchPinnedTarball(url) {
 /**
  * Reconstruct a recipe from its pinned tarball in an owned temporary directory,
  * or into `materializeTo` when given.
+ * @param {string} id
+ * @param {OutputOptions} options
  */
 export async function verifySidecar(id, { artifactsDir, materializeTo } = {}) {
   const recipe = recipes.find(item => item.id === id);
@@ -527,6 +628,10 @@ export async function verifySidecar(id, { artifactsDir, materializeTo } = {}) {
 // Internal producer API: callers supply the already validated, source-bound recipe.
 // No CLI or environment option can select an alternate recipe file. Every alias
 // the recipe projects must name one of `aliasTargets`, the caller's reviewed set.
+/**
+ * @param {ArtifactRecipe} recipe
+ * @param {OutputOptions & {aliasTargets?:readonly AliasTarget[]}} options
+ */
 export async function reconstructSidecarRecipe(
   recipe,
   { aliasTargets = [], artifactsDir, materializeTo } = {},
@@ -541,10 +646,11 @@ export async function reconstructSidecarRecipe(
   try {
     const target = materializeTo ?? path.join(temp, 'reconstructed');
     let bytes;
-    if (artifactsDir) {
+    if (artifactsDir !== undefined) {
       // Explicit offline input must exist and is held to the same integrity check.
       bytes = fs.readFileSync(path.join(artifactsDir, `${id}.tgz`));
     } else {
+      assert.ok(recipe.upstream.tarball);
       bytes = await fetchPinnedTarball(recipe.upstream.tarball);
     }
     const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
@@ -571,7 +677,7 @@ export async function reconstructSidecarRecipe(
     assert.equal(upstream.name, recipe.upstream.name);
     assert.equal(upstream.version, recipe.upstream.version);
     assert.equal(upstream.license, recipe.license);
-    if (recipe.patch) {
+    if (recipe.patch != null) {
       // -E removes the files an upstream PR deletes; GNU and BSD patch both
       // otherwise leave them behind empty.
       execFileSync('patch', ['-p1', '-E', '--fuzz=0', '--batch'], {
@@ -609,7 +715,7 @@ export async function reconstructSidecarRecipe(
           `${id}: recipe changes absent upstream ${key}.${dependencyName}`,
         );
         const [, fork, version] = forkSpecifier.exec(String(specifier)) ?? [];
-        if (!fork) continue;
+        if (fork === undefined) continue;
         // An alias swaps bytes, never the API line the upstream manifest declared.
         const target = aliasTargets.find(
           item => item.fork.name === fork && item.fork.version === version,
@@ -643,7 +749,7 @@ export async function reconstructSidecarRecipe(
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
   const args = process.argv.slice(2);
@@ -661,8 +767,11 @@ if (
     assertRecipeGraph(recipes, { generatorPins });
     const offline = args.indexOf('--artifacts');
     const artifactsDir = offline < 0 ? undefined : args.splice(offline, 2)[1];
-    assert.ok(offline < 0 || artifactsDir, '--artifacts requires a directory');
-    for (const id of args.length ? args : recipes.map(item => item.id))
+    assert.ok(
+      offline < 0 || (artifactsDir !== undefined && artifactsDir.length > 0),
+      '--artifacts requires a directory',
+    );
+    for (const id of args.length > 0 ? args : recipes.map(item => item.id))
       await verifySidecar(id, { artifactsDir });
   }
 }

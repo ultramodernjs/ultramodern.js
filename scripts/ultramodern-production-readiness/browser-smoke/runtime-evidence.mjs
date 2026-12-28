@@ -12,15 +12,6 @@ import {
 } from '../../ultramodern-publish/lib/renderer-release-binding.mjs';
 
 const PROMOTABLE_SOURCE_REVISION_PATTERN = /^(?:[a-f\d]{40}|[a-f\d]{64})$/u;
-const dimensions = [
-  'ssr',
-  'browser-mf',
-  'api',
-  'backend',
-  'backend-driven-ui',
-  'failure-isolation',
-  'release-identity',
-];
 const dependencyBlocks = [
   'dependencies',
   'devDependencies',
@@ -35,11 +26,33 @@ const workerRuntimeManifestProbe = [
   'process.stdout.write(JSON.stringify(entry.modernWorkerManifest));',
 ].join('\n');
 
+/**
+ * @typedef {Record<string, unknown>} Fields
+ * @typedef {{id:string,method?:string,route:string,body?:unknown,expect?:unknown}} Check
+ * @typedef {{id:string, surfaceProfile?:string, api?:{protocol?:string,bff?:{prefix?:string}},deploy?:{cloudflare?:{routes?:{rpc?:string,mfManifest?:string,ssr?:string},jsonSmokeChecks?:Check[]}}}} ApiApp
+ * @typedef {ApiApp & {path:string,kind?:string,domain?:string,deliveryUnit?:unknown,marker?:{build?:string,appId?:string}}} App
+ * @typedef {{apps:(ApiApp & {kind:string,path?:string,deliveryUnit?:unknown})[]}} Contract
+ * @typedef {{projectDir:string,platform?:string|undefined,contract:unknown}} Binding
+ * @typedef {{type:string,status:string}} Assertion
+ * @typedef {{appId:string,assertions:unknown[]}} Result
+ * @typedef {{artifactMode?:string|undefined,platform?:string|undefined}} Mode
+ * @typedef {{root:string}} Root
+ * @typedef {{envelope:{identity:Fields,envelopeDigest:string,artifacts:{logicalPath:string,kind:string,byteLength?:number,sha256?:string}[],surfaces:{uiClient:string[],apiBackend:string[],ssr:string[]}}}} WorkerLocation
+ */
+
+/** @param {unknown} value @param {string} label @returns {Fields[]} */
+function records(value, label) {
+  if (!Array.isArray(value) || !value.every(isRecord))
+    throw new Error(`${label} must be an array of objects`);
+  return value;
+}
+
+/** @param {unknown} value @returns {string} */
 function canonical(value) {
   if (Array.isArray(value)) {
     return `[${value.map(canonical).join(',')}]`;
   }
-  if (value && typeof value === 'object') {
+  if (isRecord(value)) {
     return `{${Object.keys(value)
       .sort()
       .map(key => `${JSON.stringify(key)}:${canonical(value[key])}`)
@@ -48,14 +61,26 @@ function canonical(value) {
   return JSON.stringify(value);
 }
 
+/**
+ * @param {string|Uint8Array} bytes
+ */
 function sha256(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Fields}
+ */
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/**
+ * @param {unknown} value
+ * @param {string[]} expected
+ * @param {string} label
+ */
 function assertExactKeys(value, expected, label) {
   if (!isRecord(value)) {
     throw new Error(`${label} must be an object`);
@@ -67,6 +92,10 @@ function assertExactKeys(value, expected, label) {
   }
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function assertNonEmptyString(value, label) {
   if (
     typeof value !== 'string' ||
@@ -78,26 +107,32 @@ function assertNonEmptyString(value, label) {
   return value;
 }
 
+/**
+ * @param {App} app
+ */
 function configuredDeliveryUnit(app) {
   if (!isRecord(app.deliveryUnit)) {
     throw new Error(`${app.id} strict release binding requires deliveryUnit`);
   }
   return {
     buildMarker: assertNonEmptyString(
-      app.deliveryUnit.buildMarker,
+      app.deliveryUnit['buildMarker'],
       `${app.id} deliveryUnit.buildMarker`,
     ),
     unitId: assertNonEmptyString(
-      app.deliveryUnit.unitId,
+      app.deliveryUnit['unitId'],
       `${app.id} deliveryUnit.unitId`,
     ),
     version: assertNonEmptyString(
-      app.deliveryUnit.version,
+      app.deliveryUnit['version'],
       `${app.id} deliveryUnit.version`,
     ),
   };
 }
 
+/**
+ * @param {string} projectDir
+ */
 function promotableProjectRevision(projectDir) {
   let revision;
   let status;
@@ -127,6 +162,10 @@ function promotableProjectRevision(projectDir) {
   return revision;
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function assertLogicalPath(value, label) {
   const logicalPath = assertNonEmptyString(value, label);
   if (
@@ -140,6 +179,10 @@ function assertLogicalPath(value, label) {
   return logicalPath;
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function assertSortedUniquePaths(value, label, allowEmpty = false) {
   if (!Array.isArray(value) || (!allowEmpty && value.length === 0)) {
     throw new Error(`${label} must be a non-empty array`);
@@ -157,6 +200,10 @@ function assertSortedUniquePaths(value, label, allowEmpty = false) {
   return paths;
 }
 
+/**
+ * @param {string} root
+ * @param {string} candidate
+ */
 function isInside(root, candidate) {
   const relative = path.relative(root, candidate);
   return (
@@ -167,20 +214,31 @@ function isInside(root, candidate) {
   );
 }
 
+/**
+ * @param {string} specifier
+ */
 function exactVersion(specifier) {
   const alias = /^npm:(?:@[^/]+\/[^@]+|[^@]+)@(?<version>.+)$/u.exec(specifier);
-  return alias?.groups?.version ?? specifier;
+  return alias?.groups?.['version'] ?? specifier;
 }
 
+/**
+ * @param {string} projectDir
+ * @param {App} app
+ */
 function readModuleFederationCohort(projectDir, app) {
   const packageJson = readAppPackageJson(projectDir, app);
+  /** @type {Map<string,string>} */
   const versions = new Map();
   for (const blockName of dependencyBlocks) {
     for (const [packageName, specifier] of Object.entries(
       packageJson[blockName] ?? {},
     )) {
       if (packageName === '@module-federation/runtime') {
-        versions.set(packageName, exactVersion(specifier));
+        versions.set(
+          packageName,
+          exactVersion(assertNonEmptyString(specifier, packageName)),
+        );
       }
     }
   }
@@ -195,12 +253,20 @@ function readModuleFederationCohort(projectDir, app) {
   return cohort;
 }
 
+/**
+ * @param {string} projectDir
+ * @param {App} app
+ */
 function readAppPackageJson(projectDir, app) {
   return JSON.parse(
     fs.readFileSync(path.join(projectDir, app.path, 'package.json'), 'utf8'),
   );
 }
 
+/**
+ * @param {string} projectDir
+ * @param {App} app
+ */
 function readModuleFederationManifestProducer(projectDir, app) {
   const appRequire = createRequire(
     path.join(projectDir, app.path, 'package.json'),
@@ -237,15 +303,22 @@ function readModuleFederationManifestProducer(projectDir, app) {
             'utf8',
           ),
         );
-        const producers = recipes.filter(recipe => recipe.id === 'mf-rspack');
+        const producers = records(recipes, 'sidecar recipes').filter(
+          recipe => recipe['id'] === 'mf-rspack',
+        );
+        const fork = producers[0]?.['fork'];
+        const upstream = producers[0]?.['upstream'];
         if (
           producers.length !== 1 ||
-          producers[0].upstream.name !== '@module-federation/rspack' ||
+          !isRecord(fork) ||
+          !isRecord(upstream) ||
+          typeof upstream['version'] !== 'string' ||
+          upstream['name'] !== '@module-federation/rspack' ||
           !(
-            (manifest.name === producers[0].fork.name &&
-              manifest.version === producers[0].fork.version) ||
-            (manifest.name === producers[0].upstream.name &&
-              manifest.version === producers[0].upstream.version)
+            (manifest.name === fork['name'] &&
+              manifest.version === fork['version']) ||
+            (manifest.name === upstream['name'] &&
+              manifest.version === upstream['version'])
           )
         ) {
           throw new Error(
@@ -253,8 +326,8 @@ function readModuleFederationManifestProducer(projectDir, app) {
           );
         }
         return {
-          packageName: producers[0].upstream.name,
-          version: producers[0].upstream.version,
+          packageName: upstream['name'],
+          version: upstream['version'],
         };
       }
     }
@@ -268,6 +341,11 @@ function readModuleFederationManifestProducer(projectDir, app) {
   }
 }
 
+/**
+ * @param {string} root
+ * @param {string} logicalPath
+ * @param {string} label
+ */
 function readRegularJson(root, logicalPath, label) {
   const segments = assertLogicalPath(logicalPath, label).split('/');
   const rootStat = fs.lstatSync(root);
@@ -286,6 +364,12 @@ function readRegularJson(root, logicalPath, label) {
   return JSON.parse(fs.readFileSync(filename, 'utf8'));
 }
 
+/**
+ * @param {string} projectDir
+ * @param {App} app
+ * @param {string} sourceRevision
+ * @param {string|undefined} platform
+ */
 function finalizedBuildArtifact(projectDir, app, sourceRevision, platform) {
   const appRoot = path.join(projectDir, app.path);
   const appRequire = createRequire(path.join(appRoot, 'package.json'));
@@ -316,7 +400,7 @@ function finalizedBuildArtifact(projectDir, app, sourceRevision, platform) {
     throw new Error(
       `${app.id} finalized build requires a promotable source revision`,
     );
-  if (!source.surfaces.ui) {
+  if (source.surfaces.ui === undefined) {
     if (app.kind === 'shell')
       throw new Error(
         `${app.id} finalized shell requires its declared UI artifact`,
@@ -369,7 +453,7 @@ function finalizedBuildArtifact(projectDir, app, sourceRevision, platform) {
     );
   const primaryEntryName = source.surfaces.ui.rendererIdentity.entryName;
   const primary = manifest.entries[primaryEntryName];
-  if (!primary)
+  if (!isRecord(primary))
     throw new Error(
       `${app.id} finalized renderer has no configured primary entry`,
     );
@@ -411,12 +495,14 @@ function finalizedBuildArtifact(projectDir, app, sourceRevision, platform) {
   );
 }
 
-function assertFinalizedBuildCarriers(location, app, expected) {
-  for (const artifact of location.envelope.artifacts.filter(item =>
-    ['ultramodern-build.json', 'public/ultramodern-build.json'].includes(
-      item.logicalPath,
-    ),
-  )) {
+/**
+ * @param {Root} location
+ * @param {App} app
+ * @param {unknown} expected
+ * @param {readonly {logicalPath:string}[]} carriers
+ */
+function assertFinalizedBuildCarriers(location, app, expected, carriers) {
+  for (const artifact of carriers) {
     const built = JSON.parse(
       fs.readFileSync(artifactPath(location, artifact.logicalPath), 'utf8'),
     );
@@ -427,6 +513,11 @@ function assertFinalizedBuildCarriers(location, app, expected) {
   }
 }
 
+/**
+ * @param {string} projectDir
+ * @param {App} app
+ * @param {string|undefined} platform
+ */
 function envelopeLocation(projectDir, app, platform) {
   const appRoot = path.join(projectDir, app.path);
   const expectedTarget = platform === 'workerd' ? 'cloudflare' : 'node';
@@ -461,17 +552,27 @@ function envelopeLocation(projectDir, app, platform) {
   };
 }
 
+/**
+ * @param {Root} location
+ * @param {string} logicalPath
+ */
 function artifactPath(location, logicalPath) {
   return path.join(location.root, logicalPath);
 }
 
+/**
+ * @param {Root} location
+ * @param {string} appId
+ * @param {unknown} value
+ * @param {number} index
+ */
 function readAndVerifyEnvelopeArtifact(location, appId, value, index) {
   const label = `${appId} artifacts[${index}]`;
   const artifact = value;
   if (!isRecord(artifact)) {
     throw new Error(`${label} must be an object`);
   }
-  const kind = assertNonEmptyString(artifact.kind, `${label}.kind`);
+  const kind = assertNonEmptyString(artifact['kind'], `${label}.kind`);
   const expectedKeys =
     kind === 'file'
       ? ['kind', 'logicalPath', 'runtime', 'byteLength', 'sha256']
@@ -485,16 +586,16 @@ function readAndVerifyEnvelopeArtifact(location, appId, value, index) {
             'targetLogicalPath',
           ]
         : undefined;
-  if (!expectedKeys) {
+  if (expectedKeys === undefined) {
     throw new Error(`${label}.kind must be file or symbolic-link`);
   }
   assertExactKeys(artifact, expectedKeys, label);
 
   const logicalPath = assertLogicalPath(
-    artifact.logicalPath,
+    artifact['logicalPath'],
     `${label}.logicalPath`,
   );
-  const runtime = assertNonEmptyString(artifact.runtime, `${label}.runtime`);
+  const runtime = assertNonEmptyString(artifact['runtime'], `${label}.runtime`);
   const realRoot = fs.realpathSync(location.root);
   const lexicalPath = path.resolve(realRoot, ...logicalPath.split('/'));
   if (!isInside(realRoot, lexicalPath)) {
@@ -531,22 +632,30 @@ function readAndVerifyEnvelopeArtifact(location, appId, value, index) {
       );
     }
     if (
-      !Number.isSafeInteger(artifact.byteLength) ||
-      artifact.byteLength < 0 ||
-      !/^[a-f\d]{64}$/u.test(artifact.sha256)
+      typeof artifact['byteLength'] !== 'number' ||
+      typeof artifact['sha256'] !== 'string' ||
+      !Number.isSafeInteger(artifact['byteLength']) ||
+      artifact['byteLength'] < 0 ||
+      !/^[a-f\d]{64}$/u.test(artifact['sha256'])
     ) {
       throw new Error(`${appId} artifact metadata is invalid`);
     }
     const bytes = fs.readFileSync(lexicalPath);
     if (
-      bytes.byteLength !== artifact.byteLength ||
-      sha256(bytes) !== artifact.sha256
+      bytes.byteLength !== artifact['byteLength'] ||
+      sha256(bytes) !== artifact['sha256']
     ) {
       throw new Error(
         `${appId} release envelope artifact mismatch for ${logicalPath}`,
       );
     }
-    return { ...artifact, kind, logicalPath, runtime };
+    return {
+      byteLength: artifact['byteLength'],
+      sha256: artifact['sha256'],
+      kind,
+      logicalPath,
+      runtime,
+    };
   }
 
   if (!lexicalStat.isSymbolicLink()) {
@@ -555,25 +664,25 @@ function readAndVerifyEnvelopeArtifact(location, appId, value, index) {
     );
   }
   if (
-    typeof artifact.linkTarget !== 'string' ||
-    artifact.linkTarget.length === 0
+    typeof artifact['linkTarget'] !== 'string' ||
+    artifact['linkTarget'].length === 0
   ) {
     throw new Error(`${label}.linkTarget must be a non-empty string`);
   }
-  if (fs.readlinkSync(lexicalPath) !== artifact.linkTarget) {
+  if (fs.readlinkSync(lexicalPath) !== artifact['linkTarget']) {
     throw new Error(
       `${appId} symbolic-link artifact linkTarget mismatch for ${logicalPath}`,
     );
   }
   const targetKind =
-    artifact.targetKind === 'file' || artifact.targetKind === 'directory'
-      ? artifact.targetKind
+    artifact['targetKind'] === 'file' || artifact['targetKind'] === 'directory'
+      ? artifact['targetKind']
       : undefined;
-  if (!targetKind) {
+  if (targetKind === undefined) {
     throw new Error(`${label}.targetKind must be file or directory`);
   }
   const targetLogicalPath = assertLogicalPath(
-    artifact.targetLogicalPath,
+    artifact['targetLogicalPath'],
     `${label}.targetLogicalPath`,
   );
   let realTarget;
@@ -632,18 +741,23 @@ function readAndVerifyEnvelopeArtifact(location, appId, value, index) {
     kind,
     logicalPath,
     runtime,
-    linkTarget: artifact.linkTarget,
+    linkTarget: artifact['linkTarget'],
     targetKind,
     targetLogicalPath,
   };
 }
 
+/**
+ * @param {ReturnType<typeof envelopeLocation>} location
+ * @param {string} appId
+ */
 function verifyEnvelope(location, appId, apiOnly = false) {
   const { envelope } = location;
-  assertReleaseEnvelopeRendererBinding(envelope, {
+  const bindingOptions = {
     label: `${appId} release envelope`,
     expectedAppId: appId,
-  });
+  };
+  assertReleaseEnvelopeRendererBinding(envelope, bindingOptions);
   assertExactKeys(
     envelope.identity,
     ['unitId', 'buildMarker', 'sourceRevision', 'releaseVersion'],
@@ -660,7 +774,10 @@ function verifyEnvelope(location, appId, apiOnly = false) {
       `${appId} release identity.${field}`,
     );
   }
-  if (!/^[a-f\d]{64}$/u.test(envelope.envelopeDigest)) {
+  if (
+    typeof envelope.envelopeDigest !== 'string' ||
+    !/^[a-f\d]{64}$/u.test(envelope.envelopeDigest)
+  ) {
     throw new Error(`${appId} release envelope digest is invalid`);
   }
   const envelopeDigest = envelope.envelopeDigest;
@@ -671,8 +788,9 @@ function verifyEnvelope(location, appId, apiOnly = false) {
   if (!Array.isArray(envelope.artifacts) || envelope.artifacts.length === 0) {
     throw new Error(`${appId} release envelope has no artifacts`);
   }
-  const artifacts = envelope.artifacts.map((artifact, index) =>
-    readAndVerifyEnvelopeArtifact(location, appId, artifact, index),
+  const artifacts = records(envelope.artifacts, 'artifacts').map(
+    (artifact, index) =>
+      readAndVerifyEnvelopeArtifact(location, appId, artifact, index),
   );
   const artifactLogicalPaths = artifacts.map(artifact => artifact.logicalPath);
   const sortedArtifactPaths = [...artifactLogicalPaths].sort((left, right) =>
@@ -721,18 +839,20 @@ function verifyEnvelope(location, appId, apiOnly = false) {
       `${appId} surfaces.apiBackend`,
       !apiOnly,
     ),
-    backendManifest: envelope.surfaces.backendFederation
-      ? assertLogicalPath(
-          envelope.surfaces.backendFederation.manifest,
-          `${appId} surfaces.backendFederation.manifest`,
-        )
-      : undefined,
-    backendContainer: envelope.surfaces.backendFederation
-      ? assertLogicalPath(
-          envelope.surfaces.backendFederation.container,
-          `${appId} surfaces.backendFederation.container`,
-        )
-      : undefined,
+    backendManifest:
+      envelope.surfaces.backendFederation !== undefined
+        ? assertLogicalPath(
+            envelope.surfaces.backendFederation.manifest,
+            `${appId} surfaces.backendFederation.manifest`,
+          )
+        : undefined,
+    backendContainer:
+      envelope.surfaces.backendFederation !== undefined
+        ? assertLogicalPath(
+            envelope.surfaces.backendFederation.container,
+            `${appId} surfaces.backendFederation.container`,
+          )
+        : undefined,
   };
   if (apiOnly && (surfaces.uiClient.length > 0 || surfaces.ssr.length > 0)) {
     throw new Error(
@@ -766,9 +886,10 @@ function verifyEnvelope(location, appId, apiOnly = false) {
       JSON.parse(
         fs.readFileSync(artifactPath(location, artifact.logicalPath), 'utf8'),
       ),
-      { label: `${appId} ${artifact.logicalPath}`, expectedAppId: appId },
+      { ...bindingOptions, label: `${appId} ${artifact.logicalPath}` },
     );
   }
+  /** @type {Record<string,string>} */
   const expectedRuntimes = {
     uiClient: 'browser',
     ssr: envelope.target === 'node' ? 'nodejs' : 'workerd',
@@ -780,14 +901,16 @@ function verifyEnvelope(location, appId, apiOnly = false) {
     uiClient: surfaces.uiClient,
     ssr: surfaces.ssr,
     apiBackend: surfaces.apiBackend,
-    backendManifest: surfaces.backendManifest ? [surfaces.backendManifest] : [],
-    backendContainer: surfaces.backendContainer
-      ? [surfaces.backendContainer]
-      : [],
+    backendManifest:
+      surfaces.backendManifest !== undefined ? [surfaces.backendManifest] : [],
+    backendContainer:
+      surfaces.backendContainer !== undefined
+        ? [surfaces.backendContainer]
+        : [],
   })) {
     for (const logicalPath of logicalPaths) {
       const artifact = artifactByPath.get(logicalPath);
-      if (!artifact) {
+      if (artifact === undefined) {
         throw new Error(
           `${appId} surface ${surface} references unbound artifact ${logicalPath}`,
         );
@@ -804,8 +927,16 @@ function verifyEnvelope(location, appId, apiOnly = false) {
       }
     }
   }
+  return { buildCarriers, surfaces, artifacts };
 }
 
+/**
+ * @param {Root} location
+ * @param {string} logicalPath
+ * @param {string} appId
+ * @param {ReturnType<typeof readModuleFederationCohort>} configuredCohort
+ * @param {ReturnType<typeof readModuleFederationManifestProducer>} producer
+ */
 function manifestModuleFederationCohort(
   location,
   logicalPath,
@@ -833,27 +964,46 @@ function manifestModuleFederationCohort(
   return configuredCohort;
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} key
+ */
 function jsonPathValue(value, key) {
-  return String(key)
-    .split('.')
-    .reduce((current, segment) => current?.[segment], value);
+  for (const segment of key.split('.')) {
+    if (Array.isArray(value) && /^(?:0|[1-9]\d*)$/u.test(segment))
+      value = value[Number(segment)];
+    else if (isRecord(value) && Object.hasOwn(value, segment))
+      value = value[segment];
+    else return undefined;
+  }
+  return value;
 }
 
+/**
+ * @param {unknown} response
+ * @param {ApiApp} app
+ * @param {Fields} identity
+ * @param {string} label
+ * @param {Omit<Check,"id">} check
+ */
 function verifyWorkerdResponse(response, app, identity, label, check) {
   if (
     !isRecord(response) ||
-    typeof response.bodyBase64 !== 'string' ||
-    !Number.isSafeInteger(response.byteLength) ||
-    typeof response.sha256 !== 'string' ||
-    response.status < 200 ||
-    response.status >= 300
+    typeof response['bodyBase64'] !== 'string' ||
+    !Number.isSafeInteger(response['byteLength']) ||
+    typeof response['sha256'] !== 'string' ||
+    typeof response['status'] !== 'number' ||
+    !Number.isInteger(response['status']) ||
+    response['status'] < 200 ||
+    response['status'] >= 300
   ) {
     throw new Error(`${app.id} ${label} API response evidence is invalid`);
   }
-  const bytes = Buffer.from(response.bodyBase64, 'base64');
+  const bytes = Buffer.from(response['bodyBase64'], 'base64');
   if (
-    bytes.byteLength !== response.byteLength ||
-    sha256(bytes) !== response.sha256
+    bytes.toString('base64') !== response['bodyBase64'] ||
+    bytes.byteLength !== response['byteLength'] ||
+    sha256(bytes) !== response['sha256']
   ) {
     throw new Error(`${app.id} ${label} API response digest mismatch`);
   }
@@ -864,36 +1014,52 @@ function verifyWorkerdResponse(response, app, identity, label, check) {
       typeof rpcRoute !== 'string' ||
       !rpcRoute.startsWith('/') ||
       check?.route !== rpcRoute ||
-      String(check.method).toUpperCase() !== 'POST' ||
-      check.body?.jsonrpc !== '2.0' ||
-      check.body?.id === undefined ||
+      typeof check.method !== 'string' ||
+      check.method.toUpperCase() !== 'POST' ||
+      !isRecord(check.body) ||
+      check.body['jsonrpc'] !== '2.0' ||
+      (typeof check.body['id'] !== 'string' &&
+        typeof check.body['id'] !== 'number') ||
       body?.jsonrpc !== '2.0' ||
-      body.id !== check.body.id ||
+      body.error !== undefined ||
+      body.id !== check.body['id'] ||
       !isRecord(check.expect) ||
       Object.keys(check.expect).length === 0 ||
       Object.entries(check.expect).some(
         ([key, expected]) =>
           JSON.stringify(jsonPathValue(body, key)) !== JSON.stringify(expected),
       ) ||
-      response.releaseMarker !== undefined
+      response['releaseMarker'] !== undefined
     ) {
       throw new Error(
         `${app.id} ${label} RPC response is not bound to its declared POST smoke check`,
       );
     }
-    return;
+    return response['sha256'];
   }
+  const marker = response['releaseMarker'];
   if (
-    response.releaseMarker?.appId !== app.id ||
-    response.releaseMarker?.build !== identity.buildMarker ||
-    response.releaseMarker?.version !== identity.releaseVersion
+    !isRecord(marker) ||
+    typeof identity['buildMarker'] !== 'string' ||
+    typeof identity['releaseVersion'] !== 'string' ||
+    marker['appId'] !== app.id ||
+    marker['build'] !== identity['buildMarker'] ||
+    marker['version'] !== identity['releaseVersion']
   ) {
     throw new Error(
       `${app.id} ${label} API response is not tied to its release identity`,
     );
   }
+  return response['sha256'];
 }
 
+/**
+ * @param {Fields} proof
+ * @param {ApiApp} app
+ * @param {string} worker
+ * @param {string} envelopeDigest
+ * @param {Fields} [shellBinding]
+ */
 function assertWorkerdApiProofTarget(
   proof,
   app,
@@ -901,20 +1067,24 @@ function assertWorkerdApiProofTarget(
   envelopeDigest,
   shellBinding,
 ) {
-  const target = shellBinding ? proof.bindingTarget : proof.directTarget;
+  const target =
+    shellBinding !== undefined ? proof['bindingTarget'] : proof['directTarget'];
   if (
-    target?.appId !== app.id ||
-    target.envelopeDigest !== envelopeDigest ||
-    target.worker !== worker
+    !isRecord(target) ||
+    target['appId'] !== app.id ||
+    target['envelopeDigest'] !== envelopeDigest ||
+    target['worker'] !== worker
   ) {
     throw new Error(
       `${app.id} API proof target is not tied to its Miniflare worker identity`,
     );
   }
-  if (shellBinding) {
+  if (shellBinding !== undefined) {
     if (
-      proof.binding !== shellBinding.binding ||
-      proof.directTarget !== undefined
+      typeof shellBinding['binding'] !== 'string' ||
+      shellBinding['binding'].length === 0 ||
+      proof['binding'] !== shellBinding['binding'] ||
+      proof['directTarget'] !== undefined
     ) {
       throw new Error(
         `${app.id} service binding does not match its deployed worker configuration`,
@@ -924,15 +1094,20 @@ function assertWorkerdApiProofTarget(
   }
   if (
     app.surfaceProfile !== 'api-only' ||
-    proof.binding !== undefined ||
-    proof.bindingTarget !== undefined ||
-    proof.throughShell !== undefined
+    proof['binding'] !== undefined ||
+    proof['bindingTarget'] !== undefined ||
+    proof['throughShell'] !== undefined
   ) {
     throw new Error(`${app.id} API proof omitted a required service binding`);
   }
   return 'direct';
 }
 
+/**
+ * @param {string} projectDir
+ * @param {App} app
+ * @param {WorkerLocation} location
+ */
 function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
   const reportPath = path.join(
     projectDir,
@@ -954,19 +1129,27 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
       `${app.id} workerd execution correlation report is invalid`,
     );
   }
-  const execution = report.executions.find(item => item.appId === app.id);
-  if (!execution) {
-    throw new Error(`${app.id} workerd execution metadata is missing`);
+  const executions = records(report.executions, 'executions').filter(
+    item => item['appId'] === app.id,
+  );
+  const execution = executions[0];
+  if (execution === undefined || executions.length !== 1) {
+    throw new Error(
+      `${app.id} workerd execution metadata is missing or ambiguous`,
+    );
   }
+  const { modulesRoot, envelopeDigest, identity, worker, modules, main } =
+    execution;
   const expectedRoot = path.posix.join(app.path, '.output');
   if (
-    execution.modulesRoot !== expectedRoot ||
-    execution.envelopeDigest !== location.envelope.envelopeDigest ||
-    !isDeepStrictEqual(execution.identity, location.envelope.identity) ||
-    typeof execution.worker !== 'string' ||
-    execution.worker.length === 0 ||
-    !Array.isArray(execution.modules) ||
-    execution.modules.length === 0
+    modulesRoot !== expectedRoot ||
+    envelopeDigest !== location.envelope.envelopeDigest ||
+    !isDeepStrictEqual(identity, location.envelope.identity) ||
+    typeof worker !== 'string' ||
+    worker.length === 0 ||
+    typeof main !== 'string' ||
+    !Array.isArray(modules) ||
+    modules.length === 0
   ) {
     throw new Error(`${app.id} workerd execution identity is invalid`);
   }
@@ -976,25 +1159,36 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
       artifact,
     ]),
   );
-  for (const module of execution.modules) {
-    const artifact = artifactByPath.get(module.logicalPath);
+  /** @type {Set<string>} */
+  const selectedPaths = new Set();
+  for (const module of records(modules, 'modules')) {
+    const logicalPath = assertLogicalPath(
+      module['logicalPath'],
+      'workerd module',
+    );
+    const artifact = artifactByPath.get(logicalPath);
     if (
-      !artifact ||
+      artifact === undefined ||
+      selectedPaths.has(logicalPath) ||
       artifact.kind !== 'file' ||
-      module.byteLength !== artifact.byteLength ||
-      module.sha256 !== artifact.sha256 ||
-      typeof module.type !== 'string'
+      typeof artifact.byteLength !== 'number' ||
+      !Number.isSafeInteger(artifact.byteLength) ||
+      artifact.byteLength < 0 ||
+      typeof artifact.sha256 !== 'string' ||
+      !/^[a-f\d]{64}$/u.test(artifact.sha256) ||
+      module['byteLength'] !== artifact.byteLength ||
+      module['sha256'] !== artifact.sha256 ||
+      typeof module['type'] !== 'string' ||
+      module['type'].length === 0
     ) {
       throw new Error(
-        `${app.id} selected workerd module ${String(module.logicalPath)} is not envelope-bound`,
+        `${app.id} selected workerd module ${logicalPath} is not envelope-bound`,
       );
     }
+    selectedPaths.add(logicalPath);
   }
-  const selectedPaths = new Set(
-    execution.modules.map(module => module.logicalPath),
-  );
   if (
-    !selectedPaths.has(execution.main) ||
+    !selectedPaths.has(main) ||
     !location.envelope.surfaces.ssr.every(logicalPath =>
       selectedPaths.has(logicalPath),
     ) ||
@@ -1008,12 +1202,12 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
   }
   if (
     app.surfaceProfile === 'api-only' &&
-    (execution.main !== 'server/index.mjs' ||
+    (main !== 'server/index.mjs' ||
       location.envelope.surfaces.uiClient.length !== 0 ||
       location.envelope.surfaces.ssr.length !== 0 ||
       [...selectedPaths].some(
         logicalPath =>
-          logicalPath !== execution.main &&
+          logicalPath !== main &&
           !location.envelope.surfaces.apiBackend.includes(logicalPath),
       ))
   ) {
@@ -1028,48 +1222,73 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
       'utf8',
     ),
   );
-  const shellBindings = [topology.shell, ...(topology.shells ?? [])]
-    .filter(Boolean)
-    .map(shell => {
-      const wrangler = JSON.parse(
-        fs.readFileSync(
-          path.join(projectDir, shell.path, '.output/wrangler.json'),
-          'utf8',
-        ),
+  const shellBindings = records(
+    [
+      ...(topology.shell === undefined ? [] : [topology.shell]),
+      ...records(topology.shells ?? [], 'shells'),
+    ],
+    'topology shells',
+  ).map(shell => {
+    const { id, path: shellPath, verticalRefs, cloudflare } = shell;
+    if (
+      typeof id !== 'string' ||
+      id.length === 0 ||
+      typeof shellPath !== 'string' ||
+      (verticalRefs !== undefined && !Array.isArray(verticalRefs)) ||
+      (cloudflare !== undefined && !isRecord(cloudflare))
+    )
+      throw new Error('Invalid workerd shell configuration');
+    const wrangler = JSON.parse(
+      fs.readFileSync(
+        path.join(projectDir, shellPath, '.output/wrangler.json'),
+        'utf8',
+      ),
+    );
+    const bindings = records(wrangler.services ?? [], 'services').filter(
+      service => service['service'] === worker,
+    );
+    if (bindings.length > 1) {
+      throw new Error(`${id} has ambiguous service bindings for ${app.id}`);
+    }
+    if (verticalRefs?.includes(app.id) === true && bindings.length === 0) {
+      throw new Error(
+        `${id} is missing its declared ${app.id} service binding`,
       );
-      const bindings = (wrangler.services ?? []).filter(
-        service => service.service === execution.worker,
-      );
-      if (bindings.length > 1) {
-        throw new Error(
-          `${shell.id} has ambiguous service bindings for ${app.id}`,
-        );
-      }
-      if (shell.verticalRefs?.includes(app.id) && bindings.length === 0) {
-        throw new Error(
-          `${shell.id} is missing its declared ${app.id} service binding`,
-        );
-      }
-      return { shell, binding: bindings[0] };
-    });
+    }
+    return { shell: { id, cloudflare }, binding: bindings[0] };
+  });
 
-  const apiProofs = report.apiProofs.filter(item => item.appId === app.id);
+  const apiProofs = records(report.apiProofs, 'apiProofs').filter(
+    item => item['appId'] === app.id,
+  );
   const expectedChecks = app.deploy?.cloudflare?.jsonSmokeChecks ?? [];
+  /** @param {Fields} check */
   const checkKey = check =>
     JSON.stringify({
-      id: check.id,
-      method: String(check.method ?? 'GET').toUpperCase(),
-      route: check.route,
+      id: assertNonEmptyString(check['id'], 'check id'),
+      method: assertNonEmptyString(
+        check['method'] ?? 'GET',
+        'check method',
+      ).toUpperCase(),
+      route: assertNonEmptyString(check['route'], 'check route'),
     });
   const expectedProofs = shellBindings.flatMap(({ shell, binding }) => {
-    const shellChecks = (shell.cloudflare?.jsonSmokeChecks ?? []).filter(
-      check =>
-        typeof app.api?.bff?.prefix === 'string' &&
-        (check.route === app.api.bff.prefix ||
-          check.route?.startsWith(
-            `${app.api.bff.prefix.replace(/\/+$/u, '')}/`,
-          )),
-    );
+    const shellChecks = records(
+      shell.cloudflare?.['jsonSmokeChecks'] ?? [],
+      'shell checks',
+    )
+      .map(check => ({
+        ...check,
+        route: assertNonEmptyString(check['route'], 'check route'),
+      }))
+      .filter(
+        check =>
+          typeof app.api?.bff?.prefix === 'string' &&
+          (check.route === app.api.bff.prefix ||
+            check.route?.startsWith(
+              `${app.api.bff.prefix.replace(/\/+$/u, '')}/`,
+            )),
+      );
     const uniqueChecks = new Map(
       [...expectedChecks, ...shellChecks].map(check => [
         checkKey(check),
@@ -1082,7 +1301,7 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
     .map(({ shell, check }) => JSON.stringify([shell.id, checkKey(check)]))
     .sort();
   const actualKeys = apiProofs
-    .map(proof => JSON.stringify([proof.shellId, checkKey(proof)]))
+    .map(proof => JSON.stringify([proof['shellId'], checkKey(proof)]))
     .sort();
   if (
     expectedKeys.length === 0 ||
@@ -1095,10 +1314,13 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
   }
   for (const { shell, binding, check } of expectedProofs) {
     const proof = apiProofs.find(
-      item => item.shellId === shell.id && checkKey(item) === checkKey(check),
+      item =>
+        item['shellId'] === shell.id && checkKey(item) === checkKey(check),
     );
-    verifyWorkerdResponse(
-      proof.direct,
+    if (proof === undefined)
+      throw new Error(`${app.id} missing workerd API proof`);
+    const directDigest = verifyWorkerdResponse(
+      proof['direct'],
       app,
       location.envelope.identity,
       'direct',
@@ -1107,19 +1329,19 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
     const targetMode = assertWorkerdApiProofTarget(
       proof,
       app,
-      execution.worker,
+      worker,
       location.envelope.envelopeDigest,
       binding,
     );
     if (targetMode === 'service-binding') {
-      verifyWorkerdResponse(
-        proof.throughShell,
+      const shellDigest = verifyWorkerdResponse(
+        proof['throughShell'],
         app,
         location.envelope.identity,
         'service-binding',
         check,
       );
-      if (proof.direct.sha256 !== proof.throughShell.sha256) {
+      if (directDigest !== shellDigest) {
         throw new Error(
           `${app.id} direct and service-binding API response digests differ`,
         );
@@ -1128,13 +1350,18 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
   }
   return {
     apiProofCount: apiProofs.length,
-    main: execution.main,
-    moduleCount: execution.modules.length,
-    modulesRoot: execution.modulesRoot,
-    worker: execution.worker,
+    main,
+    moduleCount: modules.length,
+    modulesRoot,
+    worker,
   };
 }
 
+/**
+ * @param {string} projectDir
+ * @param {App} app
+ * @param {string|undefined} platform
+ */
 function releaseIdentity(
   projectDir,
   app,
@@ -1143,7 +1370,11 @@ function releaseIdentity(
 ) {
   const deliveryUnit = configuredDeliveryUnit(app);
   const location = envelopeLocation(projectDir, app, platform);
-  verifyEnvelope(location, app.id, app.surfaceProfile === 'api-only');
+  const verified = verifyEnvelope(
+    location,
+    app.id,
+    app.surfaceProfile === 'api-only',
+  );
   const packageJson = readAppPackageJson(projectDir, app);
   if (
     typeof packageJson.version !== 'string' ||
@@ -1180,30 +1411,36 @@ function releaseIdentity(
       `${app.id} release envelope build marker differs from its finalized build identity`,
     );
   }
-  assertFinalizedBuildCarriers(location, app, expectedBuild);
+  assertFinalizedBuildCarriers(
+    location,
+    app,
+    expectedBuild,
+    verified.buildCarriers,
+  );
   const apiOnly = app.surfaceProfile === 'api-only';
-  const frontendManifest = location.envelope.surfaces.uiClient.find(
+  const frontendManifest = verified.surfaces.uiClient.find(
     logicalPath =>
       logicalPath ===
       (platform === 'workerd' ? 'public/mf-manifest.json' : 'mf-manifest.json'),
   );
-  if (!frontendManifest && !apiOnly) {
+  if (frontendManifest === undefined && !apiOnly) {
     throw new Error(
       `${app.id} release envelope does not bind its executed mf-manifest.json`,
     );
   }
-  const moduleFederation = apiOnly
-    ? undefined
-    : manifestModuleFederationCohort(
-        location,
-        frontendManifest,
-        app.id,
-        readModuleFederationCohort(projectDir, app),
-        readModuleFederationManifestProducer(projectDir, app),
-      );
+  const moduleFederation =
+    frontendManifest === undefined
+      ? undefined
+      : manifestModuleFederationCohort(
+          location,
+          frontendManifest,
+          app.id,
+          readModuleFederationCohort(projectDir, app),
+          readModuleFederationManifestProducer(projectDir, app),
+        );
   const identity = {
     buildMarker: location.envelope.identity.buildMarker,
-    ...(moduleFederation ? { moduleFederation } : {}),
+    ...(moduleFederation !== undefined ? { moduleFederation } : {}),
     releaseVersion: location.envelope.identity.releaseVersion,
     sourceRevision: location.envelope.identity.sourceRevision,
   };
@@ -1215,14 +1452,21 @@ function releaseIdentity(
       fs.realpathSync(projectDir),
       location.envelopePath,
     ),
-    ...(location.envelope.ui ? { ui: location.envelope.ui } : {}),
+    ...(location.envelope.ui !== undefined ? { ui: location.envelope.ui } : {}),
     ...(platform === 'workerd' && verifyRuntime
       ? {
-          workerd: verifyWorkerdRuntimeCorrelation(projectDir, app, location),
+          workerd: verifyWorkerdRuntimeCorrelation(projectDir, app, {
+            envelope: {
+              identity: location.envelope.identity,
+              envelopeDigest: location.envelope.envelopeDigest,
+              artifacts: verified.artifacts,
+              surfaces: verified.surfaces,
+            },
+          }),
         }
       : {}),
     surfaces: {
-      ...(location.envelope.surfaces.apiBackend.length > 0
+      ...(verified.surfaces.apiBackend.length > 0
         ? {
             api: { ...identity },
             backend: { ...identity },
@@ -1233,6 +1477,11 @@ function releaseIdentity(
   };
 }
 
+/**
+ * @param {string} projectDir
+ * @param {App} app
+ * @param {Fields} identity
+ */
 function verifyShellWorkerdIdentity(projectDir, app, identity) {
   const outputRoot = path.join(projectDir, app.path, '.output');
   const location = envelopeLocation(projectDir, app, 'workerd');
@@ -1251,12 +1500,12 @@ function verifyShellWorkerdIdentity(projectDir, app, identity) {
   const reservesApiIdentity = app.surfaceProfile !== 'ui-only';
   if (
     location.envelope.kind !== SHELL_RELEASE_ENVELOPE_KIND ||
-    !location.envelope.ui ||
+    !isRecord(location.envelope.ui) ||
     location.envelope.surfaces.uiClient.length === 0 ||
     location.envelope.surfaces.ssr.length === 0 ||
     (app.surfaceProfile === 'ui-only' && hasApiArtifacts) ||
     (app.api !== undefined && !hasApiArtifacts) ||
-    location.envelope.surfaces.backendFederation
+    location.envelope.surfaces.backendFederation !== undefined
   )
     throw new Error(
       `${app.id} Cloudflare shell envelope surfaces differ from its declared application surface profile`,
@@ -1284,37 +1533,37 @@ function verifyShellWorkerdIdentity(projectDir, app, identity) {
   }
   const expectedSurfaces = reservesApiIdentity ? ['api', 'ui'] : ['ui'];
   if (
-    !isRecord(stamped.surfaces) ||
-    canonical(Object.keys(stamped.surfaces).sort()) !==
+    !isRecord(stamped['surfaces']) ||
+    canonical(Object.keys(stamped['surfaces']).sort()) !==
       canonical(expectedSurfaces)
   )
     throw new Error(
       `${app.id} Cloudflare worker manifest surfaces differ from its declared application surface profile`,
     );
   for (const surface of expectedSurfaces) {
-    if (!isRecord(stamped.surfaces?.[surface])) {
+    const stamp = stamped['surfaces'][surface];
+    if (!isRecord(stamp)) {
       throw new Error(
         `${app.id} Cloudflare worker manifest ${surface} delivery-unit surface is missing`,
       );
     }
     for (const field of ['unitId', 'buildMarker', 'sourceRevision']) {
-      if (stamped.surfaces[surface][field] !== identity[field]) {
+      if (stamp[field] !== identity[field]) {
         throw new Error(
           `${app.id} Cloudflare worker manifest ${surface} deliveryUnit.${field} differs from its promoted shell identity`,
         );
       }
     }
-    if (stamped.surfaces[surface].surface !== surface) {
+    if (stamp['surface'] !== surface) {
       throw new Error(
         `${app.id} Cloudflare worker manifest ${surface} surface discriminator is invalid`,
       );
     }
   }
+  const ui = stamped['surfaces']['ui'];
+  if (!isRecord(ui)) throw new Error(`${app.id} missing UI stamp`);
   for (const field of ['rendererIdentity', 'rendererProfile', 'routerBindings'])
-    if (
-      canonical(stamped.surfaces.ui[field]) !==
-      canonical(location.envelope.ui[field])
-    )
+    if (canonical(ui[field]) !== canonical(location.envelope.ui[field]))
       throw new Error(
         `${app.id} Cloudflare worker manifest UI ${field} differs from its verified release envelope`,
       );
@@ -1354,13 +1603,71 @@ function verifyShellWorkerdIdentity(projectDir, app, identity) {
   }
 }
 
+/** @param {unknown} contract */
+function strictApps(contract) {
+  if (!isRecord(contract) || !Array.isArray(contract['apps'])) {
+    throw new Error('Browser smoke contract must contain apps');
+  }
+  return records(contract['apps'], 'Browser smoke apps').map(raw => {
+    const { id, path, kind, domain, surfaceProfile, deliveryUnit, marker } =
+      raw;
+    if (
+      typeof id !== 'string' ||
+      typeof path !== 'string' ||
+      typeof kind !== 'string' ||
+      (domain !== undefined && typeof domain !== 'string') ||
+      (surfaceProfile !== undefined && typeof surfaceProfile !== 'string')
+    )
+      throw new Error('Invalid browser smoke app');
+    if (!isRecord(deliveryUnit))
+      throw new Error(`${id} strict release binding requires deliveryUnit`);
+    if (!isRecord(marker))
+      throw new Error(
+        `${id} generated smoke marker differs from its delivery-unit build marker`,
+      );
+    return {
+      ...raw,
+      id,
+      path,
+      kind,
+      ...(domain === undefined ? {} : { domain }),
+      ...(surfaceProfile === undefined ? {} : { surfaceProfile }),
+      deliveryUnit: {
+        ...deliveryUnit,
+        packageName: assertNonEmptyString(
+          deliveryUnit['packageName'],
+          `${id} deliveryUnit.packageName`,
+        ),
+        ...configuredDeliveryUnit({ id, path, deliveryUnit }),
+      },
+      marker: {
+        ...marker,
+        build: assertNonEmptyString(marker['build'], `${id} marker.build`),
+        appId: assertNonEmptyString(
+          marker['appId'] ?? id,
+          `${id} marker.appId`,
+        ),
+      },
+    };
+  });
+}
+
+/** @template T @param {T[]} apps @returns {asserts apps is [T,...T[]]} */
+function requireApps(apps) {
+  if (apps.length === 0)
+    throw new Error('Browser smoke contract must contain apps');
+}
+
+/**
+ * @param {Binding & {expectedSourceRevisions:unknown}} options
+ */
 function bindContractToExpectedReleaseIdentities({
   contract,
   expectedSourceRevisions,
   platform,
   projectDir,
 }) {
-  if (!isRecord(contract) || !Array.isArray(contract.apps)) {
+  if (!isRecord(contract)) {
     throw new Error('Browser smoke contract must contain apps');
   }
   if (!isRecord(expectedSourceRevisions)) {
@@ -1369,121 +1676,130 @@ function bindContractToExpectedReleaseIdentities({
     );
   }
   const packageScope = assertNonEmptyString(
-    contract.workspace?.packageScope,
+    isRecord(contract['workspace'])
+      ? contract['workspace']['packageScope']
+      : undefined,
     'Strict release contract workspace.packageScope',
   );
   const unitIds = new Set();
-  return {
-    ...contract,
-    apps: contract.apps.map(app => {
-      const sourceRevision = assertNonEmptyString(
-        expectedSourceRevisions[app.id],
-        `${app.id} expected release source revision`,
+  const apps = strictApps(contract).map(app => {
+    const sourceRevision = assertNonEmptyString(
+      expectedSourceRevisions[app.id],
+      `${app.id} expected release source revision`,
+    );
+    if (!PROMOTABLE_SOURCE_REVISION_PATTERN.test(sourceRevision)) {
+      throw new Error(
+        `${app.id} expected release source revision is not promotable`,
       );
-      if (!PROMOTABLE_SOURCE_REVISION_PATTERN.test(sourceRevision)) {
+    }
+    const deliveryUnit = app.deliveryUnit;
+    const expectedUnitId = `${packageScope}/${app.domain ?? app.id}`;
+    if (deliveryUnit.unitId !== expectedUnitId) {
+      throw new Error(
+        `${app.id} deliveryUnit.unitId must be canonical ${expectedUnitId}`,
+      );
+    }
+    if (unitIds.has(deliveryUnit.unitId)) {
+      throw new Error(
+        `${app.id} deliveryUnit.unitId ${deliveryUnit.unitId} is not unique`,
+      );
+    }
+    unitIds.add(deliveryUnit.unitId);
+    if (app.marker.build !== deliveryUnit.buildMarker) {
+      throw new Error(
+        `${app.id} generated smoke marker differs from its delivery-unit build marker`,
+      );
+    }
+    if (app.kind === 'shell') {
+      const packageJson = readAppPackageJson(projectDir, app);
+      if (packageJson.version !== deliveryUnit.version) {
         throw new Error(
-          `${app.id} expected release source revision is not promotable`,
+          `${app.id} delivery-unit version ${deliveryUnit.version} differs from its package version ${String(packageJson.version)}`,
         );
       }
-      const deliveryUnit = configuredDeliveryUnit(app);
-      const expectedUnitId = `${packageScope}/${app.domain ?? app.id}`;
-      if (deliveryUnit.unitId !== expectedUnitId) {
-        throw new Error(
-          `${app.id} deliveryUnit.unitId must be canonical ${expectedUnitId}`,
-        );
-      }
-      if (unitIds.has(deliveryUnit.unitId)) {
-        throw new Error(
-          `${app.id} deliveryUnit.unitId ${deliveryUnit.unitId} is not unique`,
-        );
-      }
-      unitIds.add(deliveryUnit.unitId);
-      if (app.marker?.build !== deliveryUnit.buildMarker) {
-        throw new Error(
-          `${app.id} generated smoke marker differs from its delivery-unit build marker`,
-        );
-      }
-      if (app.kind === 'shell') {
-        const packageJson = readAppPackageJson(projectDir, app);
-        if (packageJson.version !== deliveryUnit.version) {
-          throw new Error(
-            `${app.id} delivery-unit version ${deliveryUnit.version} differs from its package version ${String(packageJson.version)}`,
-          );
-        }
-        const expectedBuild = finalizedBuildArtifact(
-          projectDir,
-          app,
-          sourceRevision,
-          platform,
-        );
-        // Executed HTTP and browser markers must match the actual compiler
-        // expectation. Cloudflare also binds its staged envelope and worker.
-        const identity = {
-          buildMarker: expectedBuild.deliveryUnit.buildMarker,
-          releaseVersion: deliveryUnit.version,
-          sourceRevision,
-          unitId: deliveryUnit.unitId,
-        };
-        if (platform === 'workerd') {
-          verifyShellWorkerdIdentity(projectDir, app, identity);
-        }
-        return {
-          ...app,
-          marker: {
-            ...app.marker,
-            appId: app.marker?.appId ?? app.id,
-            build: identity.buildMarker,
-            buildMarker: identity.buildMarker,
-            releaseVersion: identity.releaseVersion,
-            sourceRevision: identity.sourceRevision,
-          },
-        };
-      }
-      if (app.kind !== 'vertical') {
-        throw new Error(`${app.id} has unsupported strict release kind`);
-      }
-      const release = releaseIdentity(projectDir, app, platform, {
-        verifyRuntime: false,
-      });
-      const identity =
-        app.surfaceProfile === 'api-only'
-          ? release.surfaces.api
-          : release.surfaces.frontend;
-      if (identity.sourceRevision !== sourceRevision) {
-        throw new Error(
-          `${app.id} release envelope source revision differs from its expected deployed revision`,
-        );
+      const expectedBuild = finalizedBuildArtifact(
+        projectDir,
+        app,
+        sourceRevision,
+        platform,
+      );
+      // Executed HTTP and browser markers must match the actual compiler
+      // expectation. Cloudflare also binds its staged envelope and worker.
+      const identity = {
+        buildMarker: expectedBuild.deliveryUnit.buildMarker,
+        releaseVersion: deliveryUnit.version,
+        sourceRevision,
+        unitId: deliveryUnit.unitId,
+      };
+      if (platform === 'workerd') {
+        verifyShellWorkerdIdentity(projectDir, app, identity);
       }
       return {
         ...app,
         marker: {
           ...app.marker,
-          appId: app.marker?.appId ?? app.id,
           build: identity.buildMarker,
           buildMarker: identity.buildMarker,
           releaseVersion: identity.releaseVersion,
           sourceRevision: identity.sourceRevision,
         },
       };
-    }),
-  };
+    }
+    if (app.kind !== 'vertical') {
+      throw new Error(`${app.id} has unsupported strict release kind`);
+    }
+    const release = releaseIdentity(projectDir, app, platform, {
+      verifyRuntime: false,
+    });
+    const identity =
+      app.surfaceProfile === 'api-only'
+        ? release.surfaces.api
+        : release.surfaces.frontend;
+    if (identity === undefined || identity.sourceRevision !== sourceRevision) {
+      throw new Error(
+        `${app.id} release envelope source revision differs from its expected deployed revision`,
+      );
+    }
+    return {
+      ...app,
+      marker: {
+        ...app.marker,
+        build: identity.buildMarker,
+        buildMarker: identity.buildMarker,
+        releaseVersion: identity.releaseVersion,
+        sourceRevision: identity.sourceRevision,
+      },
+    };
+  });
+  requireApps(apps);
+  return { ...contract, apps };
 }
 
+/**
+ * @param {Binding} options
+ */
 function bindContractToReleaseIdentity({ contract, platform, projectDir }) {
-  if (!isRecord(contract) || !Array.isArray(contract.apps)) {
+  if (!isRecord(contract))
     throw new Error('Browser smoke contract must contain apps');
-  }
+  const apps = records(contract['apps'], 'Browser smoke apps');
   const sourceRevision = promotableProjectRevision(projectDir);
   return bindContractToExpectedReleaseIdentities({
     contract,
     expectedSourceRevisions: Object.fromEntries(
-      contract.apps.map(app => [app.id, sourceRevision]),
+      apps.map(app => [
+        assertNonEmptyString(app['id'], 'app id'),
+        sourceRevision,
+      ]),
     ),
     platform,
     projectDir,
   });
 }
 
+/**
+ * @param {string} projectDir
+ * @param {App} app
+ */
 function readNodeBackendArtifactEvidence(projectDir, app) {
   const identity = releaseIdentity(projectDir, app, 'node');
   return {
@@ -1492,10 +1808,13 @@ function readNodeBackendArtifactEvidence(projectDir, app) {
     envelopeDigest: identity.envelopeDigest,
     envelopePath: identity.envelopePath,
     identity: identity.surfaces.backend,
-    ...(identity.ui ? { ui: identity.ui } : {}),
+    ...(identity.ui !== undefined ? { ui: identity.ui } : {}),
   };
 }
 
+/**
+ * @param {Mode & {assertions:Assertion[],verticalIds:string[]}} options
+ */
 function dimensionEvidence({
   artifactMode,
   assertions,
@@ -1522,16 +1841,35 @@ function dimensionEvidence({
   };
 }
 
+/**
+ * @param {Result[]} results
+ * @param {string[]} appIds
+ * @param {string[]} types
+ */
 function resultAssertions(results, appIds, types) {
   return results
     .filter(result => appIds.includes(result.appId))
     .flatMap(result =>
-      result.assertions
-        .filter(assertion => types.includes(assertion.type))
-        .map(assertion => ({ appId: result.appId, ...assertion })),
+      records(result.assertions, 'runtime assertions').flatMap(assertion => {
+        const { type, status, appId } = assertion;
+        if (
+          typeof type !== 'string' ||
+          typeof status !== 'string' ||
+          (appId !== undefined && appId !== result.appId)
+        )
+          throw new Error(`${result.appId} invalid runtime assertion`);
+        return types.includes(type)
+          ? [{ ...assertion, type, status, appId: result.appId }]
+          : [];
+      }),
     );
 }
 
+/**
+ * @param {(Assertion & {appId:string})[]} assertions
+ * @param {string[]} appIds
+ * @param {string} type
+ */
 function requireAppCoverage(assertions, appIds, type) {
   const covered = new Set(
     assertions
@@ -1545,6 +1883,9 @@ function requireAppCoverage(assertions, appIds, type) {
   }));
 }
 
+/**
+ * @param {Mode & {contract:Contract,projectDir:string,results:Result[]}} options
+ */
 function createRuntimeEvidence({
   artifactMode,
   contract,
@@ -1557,8 +1898,6 @@ function createRuntimeEvidence({
   );
   const verticalIds = verticalApps.map(app => app.id);
   const allAppIds = (contract.apps ?? []).map(app => app.id);
-  const evidence = {};
-
   const ssrAssertions = resultAssertions(results, allAppIds, [
     'ssr-route',
     'ui-marker-html',
@@ -1566,7 +1905,7 @@ function createRuntimeEvidence({
     'no-js-distributed-ssr-route',
     'no-js-shell-composition-boundary',
   ]);
-  evidence.ssr = dimensionEvidence({
+  const ssr = dimensionEvidence({
     artifactMode,
     assertions: [
       ...ssrAssertions,
@@ -1583,7 +1922,7 @@ function createRuntimeEvidence({
     'shell-hydration-dom-identity',
     'shell-composition-boundary',
   ]);
-  evidence['browser-mf'] = dimensionEvidence({
+  const browserMf = dimensionEvidence({
     artifactMode,
     assertions: [
       ...browserMfAssertions,
@@ -1602,7 +1941,7 @@ function createRuntimeEvidence({
   const apiAssertions = resultAssertions(results, verticalIds, [
     'effect-readiness',
   ]);
-  evidence.api = dimensionEvidence({
+  const api = dimensionEvidence({
     artifactMode,
     assertions: [
       ...apiAssertions,
@@ -1622,7 +1961,7 @@ function createRuntimeEvidence({
           assertion => assertion.type === 'backend-federation-network',
         )
       : backendAssertions;
-  evidence.backend = dimensionEvidence({
+  const backend = dimensionEvidence({
     artifactMode,
     assertions: [
       ...backendAssertions,
@@ -1636,9 +1975,10 @@ function createRuntimeEvidence({
     verticalIds,
   });
 
-  for (const dimension of ['backend-driven-ui', 'failure-isolation']) {
+  /** @param {string} dimension */
+  function verticalEvidence(dimension) {
     const assertions = resultAssertions(results, verticalIds, [dimension]);
-    evidence[dimension] = dimensionEvidence({
+    return dimensionEvidence({
       artifactMode,
       assertions: [
         ...assertions,
@@ -1657,7 +1997,8 @@ function createRuntimeEvidence({
   const apps = [];
   for (const app of verticalApps) {
     try {
-      const identity = releaseIdentity(projectDir, app, platform);
+      const path = assertNonEmptyString(app.path, `${app.id} app path`);
+      const identity = releaseIdentity(projectDir, { ...app, path }, platform);
       apps.push(identity);
       identityAssertions.push({
         appId: app.id,
@@ -1675,7 +2016,7 @@ function createRuntimeEvidence({
       });
     }
   }
-  evidence['release-identity'] = {
+  const releaseIdentityEvidence = {
     ...dimensionEvidence({
       artifactMode,
       assertions: identityAssertions,
@@ -1685,9 +2026,15 @@ function createRuntimeEvidence({
     apps,
   };
 
-  return Object.fromEntries(
-    dimensions.map(dimension => [dimension, evidence[dimension]]),
-  );
+  return {
+    ssr,
+    'browser-mf': browserMf,
+    api,
+    backend,
+    'backend-driven-ui': verticalEvidence('backend-driven-ui'),
+    'failure-isolation': verticalEvidence('failure-isolation'),
+    'release-identity': releaseIdentityEvidence,
+  };
 }
 
 export {

@@ -535,7 +535,7 @@ test('rejects native package identity and version drift from the bootstrap insta
       packageIdentities: { octane: { name: 'octane', version: '0.7.1' } },
     };
     assert.equal(
-      verifyPackedNativeFederationDependencies(input).octane,
+      verifyPackedNativeFederationDependencies(input)['octane'],
       directory,
     );
     fs.writeFileSync(

@@ -31,38 +31,42 @@ import { createDevOutputCapture } from './process-output.mjs';
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const temporaryInput = process.env.OWNED_TEMP_DIR;
+const temporaryInput = process.env['OWNED_TEMP_DIR'];
 assert.ok(
   temporaryInput,
   'Run through owned-temp-dir so the apps have an owner.',
 );
 const temporary = await fs.realpath(temporaryInput);
 const compilerDebounceMs = 100;
-const packedHelpers = process.env.ULTRAMODERN_MF_PACKED_CONTEXT
-  ? await import(
-      '../../../scripts/ultramodern-renderers/native-federation-packed.mjs'
-    )
-  : undefined;
-const packedContext = packedHelpers
-  ? await packedHelpers.readPackedNativeFederationContext(
-      process.env.ULTRAMODERN_MF_PACKED_CONTEXT,
-      'octane',
-    )
-  : undefined;
+const packedInput = process.env['ULTRAMODERN_MF_PACKED_CONTEXT'];
+const packedHelpers =
+  packedInput !== undefined && packedInput !== ''
+    ? await import(
+        '../../../scripts/ultramodern-renderers/native-federation-packed.mjs'
+      )
+    : undefined;
+const packed =
+  packedHelpers === undefined
+    ? undefined
+    : {
+        helpers: packedHelpers,
+        context: await packedHelpers.readPackedNativeFederationContext(
+          packedInput,
+          'octane',
+        ),
+      };
+const sourceInput = process.env['ULTRAMODERN_MF_SOURCE_DEV_CONTEXT'];
 assert(
-  !(packedContext && process.env.ULTRAMODERN_MF_SOURCE_DEV_CONTEXT),
+  packed === undefined || sourceInput === undefined || sourceInput === '',
   'Source dev validation cannot claim a packed release cohort.',
 );
-const sourceHelpers = process.env.ULTRAMODERN_MF_SOURCE_DEV_CONTEXT
-  ? await import('./source-dev.mjs')
-  : undefined;
-const sourceContext = sourceHelpers
-  ? sourceHelpers.readSourceDevContext(
-      process.env.ULTRAMODERN_MF_SOURCE_DEV_CONTEXT,
-    )
-  : undefined;
-if (packedContext)
-  assert.equal(path.resolve(temporary), path.resolve(packedContext.workRoot));
+const sourceHelpers =
+  sourceInput !== undefined && sourceInput !== ''
+    ? await import('./source-dev.mjs')
+    : undefined;
+const sourceContext = sourceHelpers?.readSourceDevContext(sourceInput);
+if (packed !== undefined)
+  assert.equal(path.resolve(temporary), path.resolve(packed.context.workRoot));
 const owner = `octane-mf-dev-${process.pid}`;
 const browserSession = `mfdev-${process.pid}-${randomUUID().slice(0, 8)}`;
 const browserConfig = path.join(temporary, `${browserSession}.json`);
@@ -113,11 +117,11 @@ async function writeApp(directory, files) {
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, content);
   }
-  if (packedContext)
-    await packedHelpers.preparePackedNativeFederationApp({
+  if (packed !== undefined)
+    await packed.helpers.preparePackedNativeFederationApp({
       directory,
       renderer: 'octane',
-      context: packedContext,
+      context: packed.context,
       registerArtifact,
       signal: cancellation.signal,
     });
@@ -141,8 +145,8 @@ async function startDev(directory, port) {
   const child = spawn(
     process.execPath,
     [
-      packedContext
-        ? packedHelpers.installedBin(directory)
+      packed !== undefined
+        ? packed.helpers.installedBin(directory)
         : sourceContext
           ? sourceHelpers.installedBin(directory)
           : path.join(
@@ -177,11 +181,11 @@ async function startDev(directory, port) {
     child.once('close', (code, signal) => resolve({ code, signal }));
   });
   children.push(child);
-  if (packedContext && child.pid) {
+  if (packed !== undefined && child.pid !== undefined && child.pid > 0) {
     try {
-      packedHelpers.recordPackedNativeFederationProcess(
+      packed.helpers.recordPackedNativeFederationProcess(
         path.join(
-          packedContext.workRoot,
+          packed.context.workRoot,
           'process-witnesses',
           `${child.pid}.json`,
         ),
@@ -576,6 +580,7 @@ const browserObservation = () =>
     `({ version: document.querySelector('[data-testid="remote-version"]')?.textContent, remoteCount: document.querySelector('[data-testid="remote-increment"]')?.textContent, hostCount: document.querySelector('[data-testid="host-increment"]')?.textContent, label: document.querySelector('[data-testid="remote-label"]')?.textContent, owner: document.querySelector('[data-testid="remote-widget"]')?.getAttribute('data-owner'), refreshShape: document.querySelector('[data-testid="remote-widget"]')?.getAttribute('data-refresh-shape'), remoteRoots: document.querySelectorAll('[data-testid="remote-widget"]').length, remoteFallbacks: document.querySelectorAll('[data-testid="remote-fallback"]').length, fallbackEverSeen: window.__remoteFallbackSeen, lifecycle: globalThis.__octaneMFRemoteLifecycle })`,
   );
 
+/** @type {{ reason: unknown } | undefined} */
 let failure;
 try {
   if (usesHostedBrowserTemporary())
@@ -585,7 +590,7 @@ try {
     configPath: browserConfig,
     executable:
       sourceContext?.browserExecutable ??
-      packedContext?.browserExecutable ??
+      packed?.context.browserExecutable ??
       process.env.AGENT_BROWSER_EXECUTABLE_PATH,
     session: browserSession,
   });
@@ -1319,7 +1324,7 @@ export default function Away() { const router = useRouter(); return <section dat
   );
   results.verdict = 'PASS';
 } catch (error) {
-  failure = error;
+  failure = { reason: error };
   results.verdict = 'FAIL';
   results.failure = String(error);
   if (browserOpened && !cancellation.signal.aborted) {
@@ -1541,12 +1546,14 @@ export default function Away() { const router = useRouter(); return <section dat
   if (cleanupErrors.length) {
     results.verdict = 'FAIL';
     results.cleanupErrors = cleanupErrors.map(String);
-    failure = new AggregateError(
-      [...(failure ? [failure] : []), ...cleanupErrors],
-      'The Octane dev proof did not retire all owned resources.',
-    );
+    failure = {
+      reason: new AggregateError(
+        [...(failure === undefined ? [] : [failure.reason]), ...cleanupErrors],
+        'The Octane dev proof did not retire all owned resources.',
+      ),
+    };
   }
-  if (packedContext && !failure) {
+  if (packed !== undefined && failure === undefined) {
     const receipt = process.env.ULTRAMODERN_MF_DEV_OBSERVATIONS;
     assert.ok(
       receipt,
@@ -1558,4 +1565,4 @@ export default function Away() { const router = useRouter(); return <section dat
   }
   process.stdout.write(`${JSON.stringify(results, null, 2)}\n`);
 }
-if (failure) throw failure;
+if (failure !== undefined) throw failure.reason;

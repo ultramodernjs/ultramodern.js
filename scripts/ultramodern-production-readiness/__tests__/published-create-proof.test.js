@@ -629,6 +629,9 @@ test('acceptance production builds and runtime proofs use the same explicit loca
   const buildEnv = createAcceptanceBuildEnv(deploymentEnv, {});
   const { targets } = createSmokeTargets(contract, { env: deploymentEnv });
   for (const target of targets) {
+    assert.ok(target.publicUrlEnv);
+    assert.ok(target.portEnv);
+    assert.ok(target.port !== undefined);
     assert.equal(buildEnv[target.publicUrlEnv], target.baseUrl);
     assert.equal(buildEnv[target.portEnv], String(target.port));
   }

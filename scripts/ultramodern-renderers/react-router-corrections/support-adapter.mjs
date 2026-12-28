@@ -8,13 +8,15 @@ import { isolatedEnvironment } from './proof.mjs';
 import { qualifyReactRouter } from './qualify.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const inputs = JSON.parse(fs.readFileSync(path.join(here, 'inputs.json')));
+const inputs = JSON.parse(
+  fs.readFileSync(path.join(here, 'inputs.json'), 'utf8'),
+);
 const patchSha256 =
   '186e54be20a0d481731091924921ec409a15968fa13de5bfc3888a0ddbaf18d9';
 
 /** Packed qualification has no registry or synthesized-core fallback. */
 export function readCoreArchive(
-  filename = process.env.SUPPORT_REACT_CORE_ARCHIVE,
+  filename = process.env['SUPPORT_REACT_CORE_ARCHIVE'],
 ) {
   assert(
     filename && path.isAbsolute(filename),
@@ -24,6 +26,7 @@ export function readCoreArchive(
   return fs.readFileSync(filename);
 }
 
+/** @param {{correctionRequired: boolean, gates?: object, corePatchSha256?: string, artifacts?: Awaited<ReturnType<typeof qualifyReactRouter>>['artifacts']}} result */
 export function sourceEvidence(result, { packed = false } = {}) {
   assert.equal(result.correctionRequired, true);
   assert.deepEqual(result.gates, {
@@ -37,8 +40,10 @@ export function sourceEvidence(result, { packed = false } = {}) {
     actualTransportedPayloads: packed,
   });
   assert.equal(result.corePatchSha256, inputs.corePatchSha256);
+  assert(result.artifacts);
   assert.equal(result.artifacts.length, 1);
   const [artifact] = result.artifacts;
+  assert(artifact);
   assert.equal(artifact.name, '@tanstack/react-router');
   assert.equal(artifact.version, '1.170.46');
   assert.equal(artifact.upstream.integrity, inputs.identities[0].integrity);
@@ -61,18 +66,23 @@ export function sourceEvidence(result, { packed = false } = {}) {
 }
 
 /**
+ * @typedef {{node?: string, pnpm?: string, storeDirectory: string, sourceRepository?: string | undefined}} ReactToolchain
+ */
+/**
+ * @param {{workDirectory: string, toolchain: Partial<ReactToolchain>, log?: (message: string) => void} & ({reactArchiveBytes?: never, coreArchiveBytes?: never} | {reactArchiveBytes: Buffer, coreArchiveBytes?: Buffer})} options
  * Reuses owning normal/frozen/runtime/strict-TS gates against supplied archive bytes.
  * Core is independently reconstructed from signed npm bytes + the reviewed patch by
  * the owning qualifier, then compared file-for-file (including modes) to the input.
  */
-export async function qualifyReactSupport({
-  workDirectory,
-  toolchain,
-  reactArchiveBytes,
-  coreArchiveBytes,
-  log = console.log,
-}) {
-  const packed = reactArchiveBytes !== undefined;
+export async function qualifyReactSupport(options) {
+  const {
+    workDirectory,
+    toolchain,
+    reactArchiveBytes,
+    log = console.log,
+  } = options;
+  let { coreArchiveBytes } = options;
+  const packed = Object.hasOwn(options, 'reactArchiveBytes');
   if (packed) {
     assert(Buffer.isBuffer(reactArchiveBytes));
     coreArchiveBytes ??= readCoreArchive();
@@ -80,11 +90,13 @@ export async function qualifyReactSupport({
   } else {
     assert.equal(coreArchiveBytes, undefined);
   }
+  assert(toolchain.storeDirectory && path.isAbsolute(toolchain.storeDirectory));
   assert(path.isAbsolute(workDirectory));
   const work = fs.mkdtempSync(path.join(workDirectory, 'support-react-'));
   const env = isolatedEnvironment(work);
   const owner = `support-react-${process.pid}-${path.basename(work)}`;
   const guardian = '/Users/satan/bin/disk-guardian-artifacts';
+  /** @type {{register(directory: string): void, release(directory: string): void} | undefined} */
   const lifecycle =
     process.platform === 'darwin'
       ? {
@@ -114,9 +126,11 @@ export async function qualifyReactSupport({
       : undefined;
   try {
     let sourceRepository =
-      toolchain.sourceRepository ?? process.env.SUPPORT_REACT_SOURCE_REPOSITORY;
-    if (!sourceRepository) {
+      toolchain.sourceRepository ??
+      process.env['SUPPORT_REACT_SOURCE_REPOSITORY'];
+    if (sourceRepository === undefined || sourceRepository === '') {
       sourceRepository = path.join(work, 'source');
+      /** @param {string[]} args */
       const run = args =>
         execFileSync('git', args, {
           env,
@@ -139,18 +153,17 @@ export async function qualifyReactSupport({
       workDirectory: work,
       toolchain: { ...toolchain, sourceRepository },
       lifecycle,
-      ...(packed
+      payloads: packed
         ? {
-            payloads: {
-              '@tanstack/react-router': reactArchiveBytes,
-              '@tanstack/router-core': coreArchiveBytes,
-            },
+            '@tanstack/react-router': reactArchiveBytes,
+            '@tanstack/router-core': coreArchiveBytes,
           }
-        : {}),
+        : undefined,
       log,
     });
     const evidence = sourceEvidence(result, { packed });
     if (packed) {
+      assert(result.artifacts?.[0]);
       assert(result.artifacts[0].archiveBytes.equals(reactArchiveBytes));
       assert(result.coreBytes.equals(coreArchiveBytes));
     }

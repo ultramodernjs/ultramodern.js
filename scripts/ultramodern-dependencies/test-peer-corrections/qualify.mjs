@@ -8,10 +8,17 @@ import { authenticateArchive } from './authenticate.mjs';
 import { corrections, versions } from './inputs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+/** @type {{name: string, tarball: string, version: string, integrity: string, signatures: {keyid: string, sig: string}[]}[]} */
 const identities = JSON.parse(
-  fs.readFileSync(new URL('./registry-identities.json', import.meta.url)),
+  fs.readFileSync(
+    new URL('./registry-identities.json', import.meta.url),
+    'utf8',
+  ),
 );
-const names = Object.keys(corrections);
+const names = Object.keys(corrections).filter(
+  /** @returns {name is keyof typeof corrections} */
+  name => Object.hasOwn(corrections, name),
+);
 const environmentKeys = new Set([
   'PATH',
   'HOME',
@@ -34,9 +41,17 @@ const environmentKeys = new Set([
  * toolchain.storeDirectory is an external pnpm store (required). Optional
  * payloads is an exact name->Uint8Array map of transported corrected archives.
  * All returned bytes have passed real runtime/type/install gates. No root deps.
- * Optional run({command,args,cwd,env,timeout}) returns {status,stdout,stderr}.
+ * Optional toolchain.run({command,args,cwd,env,timeout}) returns {status,stdout,stderr}.
  * Optional lifecycle.register/release(path,{kind}) only manages local ownership;
  * this function always removes its own unique scratch subtree in finally.
+ * @typedef {{command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeout: number}} Invocation
+ * @typedef {{status: number | null, error?: Error | undefined, stdout?: string, stderr?: string}} Outcome
+ * @typedef {(directory: string, options: {kind: 'dependencies'}) => void | Promise<void>} Ownership
+ */
+/**
+ * @param {{workDirectory: string, toolchain: {storeDirectory: string, node?: string, git?: string, pnpm?: string, run?: (options: Invocation) => Outcome | Promise<Outcome>},
+ * payloads?: Record<keyof typeof corrections, Uint8Array>, lifecycle?: {register?: Ownership, release?: Ownership},
+ * log?: (message: string) => void, fetchBytes?: (url: string) => Promise<Uint8Array>}} options
  */
 export async function qualifyPeerCorrections({
   workDirectory,
@@ -81,6 +96,7 @@ export async function qualifyPeerCorrections({
   const fixture = path.join(temporary, 'fixture');
   const node = toolchain.node ?? process.execPath;
   const pnpm = toolchain.pnpm ?? 'pnpm';
+  /** @type {(options: Invocation) => Outcome | Promise<Outcome>} */
   const runner =
     toolchain.run ??
     (options =>
@@ -89,6 +105,7 @@ export async function qualifyPeerCorrections({
         encoding: 'utf8',
         maxBuffer: 8 * 1024 * 1024,
       }));
+  /** @param {string} command @param {string[]} args */
   async function run(command, args, cwd = fixture, allowFailure = false) {
     const result = await runner({
       command,
@@ -105,9 +122,9 @@ export async function qualifyPeerCorrections({
         TMPDIR: temporary,
       },
     });
-    assert(!result.error, String(result.error));
+    assert(result.error === undefined, String(result.error));
     const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
-    if (output) log(output);
+    if (output !== '') log(output);
     if (!allowFailure)
       assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${output}`);
     return { status: result.status, output };
@@ -126,8 +143,10 @@ export async function qualifyPeerCorrections({
       '12.31.0',
       'pinned pnpm toolchain required',
     );
+    /** @type {Array<(typeof identities)[number] & {archiveBytes: Buffer, authentication: {scheme: string, keyid: string}}>} */
     const upstreams = [];
     const originals = new Map();
+    /** @type {Record<string, string>} */
     const dependencies = {};
     for (const identity of identities) {
       const bytes = Buffer.from(await fetchBytes(identity.tarball));
@@ -235,8 +254,10 @@ export async function qualifyPeerCorrections({
     const artifacts = [];
     for (const name of names) {
       const original = originals.get(name);
-      const patched = new Map(original);
-      patched.modes = original.modes;
+      /** @type {Map<string, Buffer> & {modes: Map<string, number>}} */
+      const patched = Object.assign(new Map(original), {
+        modes: original.modes,
+      });
       const originalText = original.get('package.json').toString();
       const metadata = JSON.parse(originalText);
       let correctedText = originalText;
@@ -292,11 +313,13 @@ export async function qualifyPeerCorrections({
         .filter(([name]) => /(^|\/)(license|licence|notice)(\.|$)/i.test(name))
         .map(([path, bytes]) => ({ path, bytes }));
       assert(licenses.length > 0, `${name}: license bytes required`);
+      const upstream = upstreams.find(i => i.name === name);
+      assert(upstream);
       artifacts.push({
         name,
         version: versions[name],
         archiveBytes,
-        upstream: upstreams.find(i => i.name === name),
+        upstream,
         patchBytes,
         licenses,
       });
@@ -340,15 +363,16 @@ export async function qualifyPeerCorrections({
   }
 }
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
   assert(
-    process.env.OWNED_TEMP_DIR && process.env.PEER_CORRECTIONS_STORE,
+    process.env['OWNED_TEMP_DIR'] && process.env['PEER_CORRECTIONS_STORE'],
     'set OWNED_TEMP_DIR and external PEER_CORRECTIONS_STORE',
   );
   await qualifyPeerCorrections({
-    workDirectory: process.env.OWNED_TEMP_DIR,
-    toolchain: { storeDirectory: process.env.PEER_CORRECTIONS_STORE },
+    workDirectory: process.env['OWNED_TEMP_DIR'],
+    toolchain: { storeDirectory: process.env['PEER_CORRECTIONS_STORE'] },
   });
 }

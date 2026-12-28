@@ -36,6 +36,42 @@ const releaseCohortProjectionPath =
 const tarballsDirectory = 'tarballs';
 const verifiedReleaseArtifactsBrand = Symbol('verifiedReleaseArtifacts');
 
+/**
+ * @typedef {{name:string, version:string}} Identity
+ * @typedef {{sourceName:string, targetName:string, version:string}} CohortPackage
+ * @typedef {CohortPackage & {packageDir:string}} StagedPackage
+ * @typedef {{size:number, fileCount:number, unpackedSize:number, sha256:string, shasum:string, integrity:string, fileListSha256:string, packageJsonSha256:string, tarballPath:string}} Tarball
+ * @typedef {CohortPackage & Tarball} ReleasePackage
+ * @typedef {Identity & Tarball & {root:string}} SidecarPackage
+ * @typedef {{manifestPath:string, sha256:string}} Descriptor
+ * @typedef {{schema:string, schemaVersion:number, publishBefore:string, publishOrder:string[], packages:SidecarPackage[]}} SidecarManifest
+ * @typedef {Readonly<{manifest:SidecarManifest, manifestBytes:Buffer, manifestPath:string, packages:(SidecarPackage & {artifactPath:string, bytes:Buffer, packageJson:PackageJson})[]}>} VerifiedSidecars
+ * @typedef {Record<string,string>} Aliases
+ * @typedef {{repository:string, commit:string}} Source
+ * @typedef {{aliases:Aliases, packages:readonly CohortPackage[], sidecarPackages?:readonly Identity[], source:Source, tag:string, version:string}} ProjectionInput
+ * @typedef {ReturnType<typeof createReleaseCohortProjection>} Projection
+ * @typedef {{aliases:Aliases, packages:ReleasePackage[], schema:string, schemaVersion:number, cohortDigest:string, cohortProjection:{sha256:string}, release:{version:string, tag:string}, source:Source, tools:ReturnType<typeof resolveToolVersions>, sidecars:Descriptor|null, publishOrder:string[], dependencyGraph:Record<string,string[]>}} Manifest
+ * @typedef {{aliases?:Aliases, sourceNames?:Iterable<string>, source?:Source, version?:string, tag?:string}} ExpectedRelease
+ * @typedef {Identity & Record<string,unknown> & {publishConfig?:{access?:unknown, registry?:unknown}, repository?:string|{url?:unknown}, bin?:string|Record<string,string>, dependencies?:Record<string,string>, optionalDependencies?:Record<string,string>, peerDependencies?:Record<string,string>}} PackageJson
+ * @typedef {{mode:number, path:string, size:number}} PackedFile
+ * @typedef {Identity & {filename:string, files:PackedFile[], entryCount:number, size:number, unpackedSize:number, shasum:string, integrity:string}} PackOutput
+ * @typedef {(command:string, args:string[], options:{cwd:string, encoding:'utf8', stdio:['ignore','pipe','pipe']}) => string|Buffer} Runner
+ */
+
+/** @satisfies {(keyof Tarball)[]} */
+const digestFields = ['sha256', 'packageJsonSha256', 'fileListSha256'];
+/** @satisfies {(keyof Tarball & keyof ReturnType<typeof inspectNpmTarball>)[]} */
+const inspectionFields = [
+  'fileCount',
+  'unpackedSize',
+  'packageJsonSha256',
+  'fileListSha256',
+];
+
+/**
+ * @param {string} left
+ * @param {string} right
+ */
 function compareCanonicalStrings(left, right) {
   if (left === right) {
     return 0;
@@ -43,6 +79,10 @@ function compareCanonicalStrings(left, right) {
   return left < right ? -1 : 1;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {unknown}
+ */
 function canonicalValue(value, label = 'value') {
   if (
     value === null ||
@@ -62,32 +102,48 @@ function canonicalValue(value, label = 'value') {
       canonicalValue(item, `${label}[${index}]`),
     );
   }
-  if (value && typeof value === 'object') {
+  if (typeof value === 'object') {
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) {
       throw new Error(`${label} must contain only plain JSON objects`);
     }
     return Object.fromEntries(
-      Object.keys(value)
-        .sort(compareCanonicalStrings)
-        .map(key => [key, canonicalValue(value[key], `${label}.${key}`)]),
+      Object.entries(value)
+        .sort(([left], [right]) => compareCanonicalStrings(left, right))
+        .map(([key, item]) => [key, canonicalValue(item, `${label}.${key}`)]),
     );
   }
   throw new Error(`${label} contains a non-JSON value`);
 }
 
+/**
+ * @param {unknown} value
+ */
 function canonicalJson(value, indentation = 0) {
   return JSON.stringify(canonicalValue(value), null, indentation);
 }
 
+/**
+ * @param {string} algorithm
+ * @param {string|Buffer} value
+ * @param {crypto.BinaryToTextEncoding} [encoding]
+ */
 function hashBuffer(algorithm, value, encoding = 'hex') {
   return crypto.createHash(algorithm).update(value).digest(encoding);
 }
 
+/**
+ * @param {string|Buffer} value
+ */
 function sha256(value) {
   return hashBuffer('sha256', value);
 }
 
+/**
+ * @param {object} value
+ * @param {string[]} expectedKeys
+ * @param {string} label
+ */
 function assertExactKeys(value, expectedKeys, label) {
   assertPlainObject(value, label);
   const actual = Object.keys(value).sort(compareCanonicalStrings);
@@ -101,6 +157,10 @@ function assertExactKeys(value, expectedKeys, label) {
   }
 }
 
+/**
+ * @param {number} value
+ * @param {string} label
+ */
 function assertSafeInteger(value, label, { positive = false } = {}) {
   const minimum = positive ? 1 : 0;
   if (!Number.isSafeInteger(value) || value < minimum) {
@@ -108,6 +168,11 @@ function assertSafeInteger(value, label, { positive = false } = {}) {
   }
 }
 
+/**
+ * @param {string[]|undefined} values
+ * @param {string} label
+ * @returns {asserts values is string[]}
+ */
 function assertSortedUnique(values, label) {
   if (!Array.isArray(values)) {
     throw new Error(`${label} must be an array`);
@@ -121,16 +186,27 @@ function assertSortedUnique(values, label) {
   }
 }
 
+/**
+ * @param {Iterable<string>} values
+ */
 function normalizeExpectedNames(values) {
   return [...values].sort(compareCanonicalStrings);
 }
 
+/**
+ * @param {unknown} actual
+ * @param {unknown} expected
+ * @param {string} label
+ */
 function assertSameJson(actual, expected, label) {
   if (canonicalJson(actual) !== canonicalJson(expected)) {
     throw new Error(`${label} does not match the accepted release identity`);
   }
 }
 
+/**
+ * @param {string} tarballPath
+ */
 function validateRelativeTarballPath(
   tarballPath,
   {
@@ -150,6 +226,7 @@ function validateRelativeTarballPath(
   if (
     segments.length !== 2 ||
     segments[0] !== directory ||
+    segments[1] === undefined ||
     !segments[1].endsWith('.tgz')
   ) {
     throw new Error(
@@ -158,6 +235,9 @@ function validateRelativeTarballPath(
   }
 }
 
+/**
+ * @param {Manifest} manifest
+ */
 function cohortIdentity(manifest) {
   return {
     aliases: manifest.aliases,
@@ -174,6 +254,9 @@ function cohortIdentity(manifest) {
   };
 }
 
+/**
+ * @param {ProjectionInput} input
+ */
 function createReleaseCohortProjection({
   aliases,
   packages,
@@ -215,6 +298,11 @@ function createReleaseCohortProjection({
   };
 }
 
+/**
+ * @param {Projection} projection
+ * @param {Manifest} manifest
+ * @param {ReturnType<typeof verifySidecarArtifacts>} verifiedSidecars
+ */
 function validateReleaseCohortProjection(projection, manifest, verifiedSidecars) {
   assertExactKeys(
     projection,
@@ -246,10 +334,17 @@ function validateReleaseCohortProjection(projection, manifest, verifiedSidecars)
   return projection;
 }
 
+/**
+ * @param {Manifest} manifest
+ */
 function computeCohortDigest(manifest) {
   return sha256(canonicalJson(cohortIdentity(manifest)));
 }
 
+/**
+ * @param {Manifest} manifest
+ * @param {ExpectedRelease} [expected]
+ */
 function validateReleaseManifest(manifest, expected = {}) {
   assertExactKeys(
     manifest,
@@ -315,7 +410,7 @@ function validateReleaseManifest(manifest, expected = {}) {
   }
 
   assertExactKeys(manifest.tools, ['node', 'npm', 'pnpm'], 'tools');
-  for (const tool of ['node', 'npm', 'pnpm']) {
+  for (const tool of /** @satisfies {(keyof Manifest['tools'])[]} */ (['node', 'npm', 'pnpm'])) {
     assertNonEmptyString(manifest.tools[tool], `tools.${tool}`);
   }
 
@@ -338,6 +433,7 @@ function validateReleaseManifest(manifest, expected = {}) {
   }
   const sourceNames = [];
   const targetNames = [];
+  /** @type {string[]} */
   const tarballPaths = [];
   for (const [index, item] of manifest.packages.entries()) {
     const label = `packages[${index}]`;
@@ -359,12 +455,12 @@ function validateReleaseManifest(manifest, expected = {}) {
       ],
       label,
     );
-    for (const field of [
+    for (const field of /** @satisfies {(keyof ReleasePackage)[]} */ ([
       'sourceName',
       'targetName',
       'version',
       'tarballPath',
-    ]) {
+    ])) {
       assertNonEmptyString(item[field], `${label}.${field}`);
     }
     if (!item.sourceName.startsWith('@modern-js/')) {
@@ -388,11 +484,7 @@ function validateReleaseManifest(manifest, expected = {}) {
     assertSafeInteger(item.unpackedSize, `${label}.unpackedSize`, {
       positive: true,
     });
-    for (const field of [
-      'sha256',
-      'packageJsonSha256',
-      'fileListSha256',
-    ]) {
+    for (const field of digestFields) {
       if (!/^[a-f0-9]{64}$/u.test(item[field])) {
         throw new Error(`${label}.${field} must be a SHA-256 hex digest`);
       }
@@ -417,17 +509,17 @@ function validateReleaseManifest(manifest, expected = {}) {
   }
   assertSameJson(sourceNames, aliasSourceNames, 'Release package source names');
 
-  if (expected.sourceNames) {
+  if (expected.sourceNames !== undefined) {
     assertSameJson(
       sourceNames,
       normalizeExpectedNames(expected.sourceNames),
       'Release manifest package cohort',
     );
   }
-  if (expected.aliases) {
+  if (expected.aliases !== undefined) {
     assertSameJson(manifest.aliases, expected.aliases, 'Release aliases');
   }
-  if (expected.source) {
+  if (expected.source !== undefined) {
     assertSameJson(manifest.source, expected.source, 'Release source');
   }
   if (
@@ -498,9 +590,13 @@ function validateReleaseManifest(manifest, expected = {}) {
   return manifest;
 }
 
+/**
+ * @param {Buffer} field
+ * @param {string} label
+ */
 function parseTarNumber(field, label) {
-  if ((field[0] & 0x80) !== 0) {
-    let value = BigInt(field[0] & 0x7f);
+  if ((field.readUInt8(0) & 0x80) !== 0) {
+    let value = BigInt(field.readUInt8(0) & 0x7f);
     for (const byte of field.subarray(1)) {
       value = (value << 8n) | BigInt(byte);
     }
@@ -523,6 +619,9 @@ function parseTarNumber(field, label) {
   return Number.parseInt(text, 8);
 }
 
+/**
+ * @param {Buffer} field
+ */
 function readTarString(field) {
   const nullIndex = field.indexOf(0);
   return field.subarray(0, nullIndex === -1 ? field.length : nullIndex).toString(
@@ -530,18 +629,25 @@ function readTarString(field) {
   );
 }
 
+/**
+ * @param {Buffer} header
+ */
 function validateTarChecksum(header) {
   const expected = parseTarNumber(header.subarray(148, 156), 'tar checksum');
   let actual = 0;
   for (let index = 0; index < header.length; index += 1) {
-    actual += index >= 148 && index < 156 ? 32 : header[index];
+    actual += index >= 148 && index < 156 ? 32 : header.readUInt8(index);
   }
   if (actual !== expected) {
     throw new Error(`Invalid tar header checksum ${expected}; computed ${actual}`);
   }
 }
 
+/**
+ * @param {Buffer} contents
+ */
 function parsePaxRecords(contents) {
+  /** @type {Record<string,string>} */
   const records = {};
   let offset = 0;
   while (offset < contents.length) {
@@ -573,6 +679,9 @@ function parsePaxRecords(contents) {
   return records;
 }
 
+/**
+ * @param {unknown} archivePath
+ */
 function validateArchivePath(archivePath, { directory = false } = {}) {
   if (
     typeof archivePath !== 'string' ||
@@ -597,6 +706,9 @@ function validateArchivePath(archivePath, { directory = false } = {}) {
   return packagePath;
 }
 
+/**
+ * @param {Buffer} tarballBytes
+ */
 function inspectNpmTarball(tarballBytes) {
   let tarBytes;
   try {
@@ -610,10 +722,13 @@ function inspectNpmTarball(tarballBytes) {
   }
 
   const files = [];
+  /** @type {Map<string,Buffer>} */
   const fileContents = new Map();
   const seenPaths = new Set();
   let packageJsonBytes;
+  /** @type {Record<string,string>} */
   let globalPax = {};
+  /** @type {Record<string,string>} */
   let nextPax = {};
   let longPath;
   let offset = 0;
@@ -631,10 +746,11 @@ function inspectNpmTarball(tarballBytes) {
     validateTarChecksum(header);
     const headerName = readTarString(header.subarray(0, 100));
     const prefix = readTarString(header.subarray(345, 500));
-    const fallbackPath = prefix ? `${prefix}/${headerName}` : headerName;
+    const fallbackPath = prefix !== '' ? `${prefix}/${headerName}` : headerName;
     const size = parseTarNumber(header.subarray(124, 136), 'tar entry size');
     const mode = parseTarNumber(header.subarray(100, 108), 'tar entry mode');
-    const type = String.fromCharCode(header[156] || 48);
+    const typeByte = header.readUInt8(156);
+    const type = String.fromCharCode(typeByte === 0 ? 48 : typeByte);
     const contentStart = offset + 512;
     const contentEnd = contentStart + size;
     if (contentEnd > tarBytes.length) {
@@ -658,7 +774,7 @@ function inspectNpmTarball(tarballBytes) {
     }
 
     const pax = { ...globalPax, ...nextPax };
-    const archivePath = pax.path ?? longPath ?? fallbackPath;
+    const archivePath = pax['path'] ?? longPath ?? fallbackPath;
     nextPax = {};
     longPath = undefined;
 
@@ -687,13 +803,14 @@ function inspectNpmTarball(tarballBytes) {
   if (!reachedEnd) {
     throw new Error('npm tarball is missing its end marker');
   }
-  if (!packageJsonBytes) {
+  if (packageJsonBytes === undefined) {
     throw new Error('npm tarball is missing package/package.json');
   }
 
   files.sort((left, right) =>
     compareCanonicalStrings(left.path, right.path),
   );
+  /** @type {unknown} */
   let packageJson;
   try {
     packageJson = JSON.parse(packageJsonBytes.toString('utf8'));
@@ -705,6 +822,7 @@ function inspectNpmTarball(tarballBytes) {
     );
   }
 
+  assertPackedManifest(packageJson);
   return {
     fileCount: files.length,
     fileContents,
@@ -717,14 +835,61 @@ function inspectNpmTarball(tarballBytes) {
   };
 }
 
-function readNpmTarballFile(tarballBytes, packagePath) {
-  const contents = inspectNpmTarball(tarballBytes).fileContents.get(packagePath);
-  if (!contents) {
+/**
+ * @param {unknown} value
+ * @returns {asserts value is PackageJson}
+ */
+function assertPackedManifest(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('npm tarball package.json must be an object');
+  }
+  if (!('name' in value) || !('version' in value)) {
+    throw new Error('npm tarball package.json must contain name and version');
+  }
+  assertNonEmptyString(value.name, 'npm tarball package.json name');
+  assertNonEmptyString(value.version, 'npm tarball package.json version');
+  if ('publishConfig' in value) {
+    assertPlainObject(value.publishConfig, 'npm tarball publishConfig');
+  }
+  if ('repository' in value && typeof value.repository !== 'string') {
+    assertPlainObject(value.repository, 'npm tarball repository');
+  }
+  for (const [field, entries] of Object.entries(value)) {
+    if (field === 'bin' && typeof entries === 'string') continue;
+    if (
+      field !== 'bin' &&
+      field !== 'dependencies' &&
+      field !== 'devDependencies' &&
+      field !== 'optionalDependencies' &&
+      field !== 'peerDependencies'
+    ) continue;
+    if (entries === null || typeof entries !== 'object' || Array.isArray(entries)) {
+      throw new Error(`npm tarball ${field} must be an object`);
+    }
+    for (const [name, specifier] of Object.entries(entries)) {
+      if (typeof specifier !== 'string') {
+        throw new Error(`npm tarball ${field}.${name} must be a string`);
+      }
+    }
+  }
+}
+
+/**
+ * @param {{fileContents:ReadonlyMap<string,Buffer>}} inspection
+ * @param {string} packagePath
+ */
+function readNpmTarballFile(inspection, packagePath) {
+  const contents = inspection.fileContents.get(packagePath);
+  if (contents === undefined) {
     throw new Error(`npm tarball is missing ${packagePath}`);
   }
   return contents;
 }
 
+/**
+ * @param {CohortPackage} item
+ * @param {ReturnType<typeof inspectNpmTarball>} inspection
+ */
 function validatePackedPackageJson(item, inspection) {
   const { packageJson } = inspection;
   if (packageJson.name !== item.targetName) {
@@ -800,6 +965,12 @@ function validatePackedPackageJson(item, inspection) {
   }
 }
 
+/**
+ * @template {ReleasePackage} T
+ * @param {T} item
+ * @param {Buffer} bytes
+ * @param {string} [artifactPath]
+ */
 function verifyPackageArtifactBytes(item, bytes, artifactPath) {
   if (!Buffer.isBuffer(bytes)) {
     throw new Error(`${item.targetName} tarball bytes must be a Buffer`);
@@ -824,12 +995,7 @@ function verifyPackageArtifactBytes(item, bytes, artifactPath) {
   }
 
   const inspection = inspectNpmTarball(bytes);
-  for (const field of [
-    'fileCount',
-    'unpackedSize',
-    'packageJsonSha256',
-    'fileListSha256',
-  ]) {
+  for (const field of inspectionFields) {
     if (inspection[field] !== item[field]) {
       throw new Error(
         `${item.targetName} tarball ${field} mismatch: expected ${item[field]}, found ${inspection[field]}`,
@@ -844,6 +1010,10 @@ function verifyPackageArtifactBytes(item, bytes, artifactPath) {
   };
 }
 
+/**
+ * @param {ReleasePackage} item
+ * @param {string} artifactPath
+ */
 function readVerifiedPackageArtifactBytes(item, artifactPath) {
   const bytes = readRegularFile(
     artifactPath,
@@ -853,18 +1023,41 @@ function readVerifiedPackageArtifactBytes(item, artifactPath) {
   return bytes;
 }
 
+/**
+ * @param {ReleasePackage} item
+ * @param {string} artifactPath
+ */
 function verifyPackageArtifact(item, artifactPath) {
   const bytes = readRegularFile(
     artifactPath,
     `${item.targetName} release tarball`,
   );
-  return verifyPackageArtifactBytes(item, bytes, artifactPath);
+  return verifyPackageArtifactBytes({ ...item, artifactPath }, bytes);
 }
 
+/**
+ * @overload
+ * @param {string} outDir
+ * @param {Descriptor} descriptor
+ * @param {{repository?:string, commit?:string}} [source]
+ * @returns {VerifiedSidecars}
+ */
+/**
+ * @overload
+ * @param {string} outDir
+ * @param {Descriptor|null} descriptor
+ * @param {{repository?:string, commit?:string}} [source]
+ * @returns {VerifiedSidecars|null}
+ */
+/**
+ * @param {string} outDir
+ * @param {Descriptor|null} descriptor
+ * @param {{repository?:string, commit?:string}} [source]
+ */
 function verifySidecarArtifacts(outDir, descriptor, { repository } = {}) {
   if (descriptor === null) {
     for (const relativePath of [sidecarManifestFile, sidecarTarballsDirectory]) {
-      if (fs.lstatSync(path.join(outDir, relativePath), { throwIfNoEntry: false })) {
+      if (fs.lstatSync(path.join(outDir, relativePath), { throwIfNoEntry: false }) !== undefined) {
         throw new Error(
           `Release manifest declares no sidecars but ${relativePath} is present`,
         );
@@ -878,6 +1071,7 @@ function verifySidecarArtifacts(outDir, descriptor, { repository } = {}) {
   if (sha256(manifestBytes) !== descriptor.sha256) {
     throw new Error('Sidecar manifest SHA-256 mismatch');
   }
+  /** @type {SidecarManifest} */
   let manifest;
   try {
     manifest = JSON.parse(manifestBytes.toString('utf8'));
@@ -916,7 +1110,9 @@ function verifySidecarArtifacts(outDir, descriptor, { repository } = {}) {
     throw new Error('Sidecar manifest publishOrder must be an array');
   }
 
+  /** @type {string[]} */
   const names = [];
+  /** @type {string[]} */
   const tarballPaths = [];
   const packages = manifest.packages.map((item, index) => {
     const label = `Sidecar packages[${index}]`;
@@ -938,7 +1134,7 @@ function verifySidecarArtifacts(outDir, descriptor, { repository } = {}) {
       ],
       label,
     );
-    for (const field of ['name', 'root', 'tarballPath', 'version']) {
+    for (const field of /** @satisfies {(keyof SidecarPackage)[]} */ (['name', 'root', 'tarballPath', 'version'])) {
       assertNonEmptyString(item[field], `${label}.${field}`);
     }
     if (!item.name.startsWith(`${sidecarScope}/`)) {
@@ -951,10 +1147,10 @@ function verifySidecarArtifacts(outDir, descriptor, { repository } = {}) {
       directory: sidecarTarballsDirectory,
       label: `${label}.tarballPath`,
     });
-    for (const field of ['size', 'fileCount', 'unpackedSize']) {
+    for (const field of /** @satisfies {('size'|'fileCount'|'unpackedSize')[]} */ (['size', 'fileCount', 'unpackedSize'])) {
       assertSafeInteger(item[field], `${label}.${field}`, { positive: true });
     }
-    for (const field of ['sha256', 'packageJsonSha256', 'fileListSha256']) {
+    for (const field of digestFields) {
       if (!/^[a-f0-9]{64}$/u.test(item[field])) {
         throw new Error(`${label}.${field} must be a SHA-256 hex digest`);
       }
@@ -985,12 +1181,7 @@ function verifySidecarArtifacts(outDir, descriptor, { repository } = {}) {
       throw new Error(`${item.name} sidecar tarball npm integrity mismatch`);
     }
     const inspection = inspectNpmTarball(bytes);
-    for (const field of [
-      'fileCount',
-      'unpackedSize',
-      'packageJsonSha256',
-      'fileListSha256',
-    ]) {
+    for (const field of inspectionFields) {
       if (inspection[field] !== item[field]) {
         throw new Error(`${item.name} sidecar tarball ${field} mismatch`);
       }
@@ -1004,7 +1195,8 @@ function verifySidecarArtifacts(outDir, descriptor, { repository } = {}) {
       );
     }
     if (repository !== undefined) {
-      const url = inspection.packageJson.repository?.url;
+      const source = inspection.packageJson.repository;
+      const url = typeof source === 'object' ? source.url : undefined;
       const packageRepository =
         typeof url === 'string'
           ? url.replace(/^git\+/u, '').replace(/\.git$/u, '')
@@ -1029,7 +1221,7 @@ function verifySidecarArtifacts(outDir, descriptor, { repository } = {}) {
 
   const tarballsDir = path.join(outDir, sidecarTarballsDirectory);
   const tarballsStat = fs.lstatSync(tarballsDir, { throwIfNoEntry: false });
-  if (!tarballsStat?.isDirectory() || tarballsStat.isSymbolicLink()) {
+  if (tarballsStat?.isDirectory() !== true || tarballsStat.isSymbolicLink()) {
     throw new Error('Sidecar tarballs directory is missing or unsafe');
   }
   const expectedTarballs = tarballPaths
@@ -1049,6 +1241,11 @@ function verifySidecarArtifacts(outDir, descriptor, { repository } = {}) {
   return Object.freeze({ manifest, manifestBytes, manifestPath, packages });
 }
 
+/**
+ * @param {string|Buffer} stdout
+ * @param {string} sourceName
+ * @returns {PackOutput}
+ */
 function parseNpmPackOutput(stdout, sourceName) {
   let value;
   try {
@@ -1066,6 +1263,11 @@ function parseNpmPackOutput(stdout, sourceName) {
   return value[0];
 }
 
+/**
+ * @param {StagedPackage} item
+ * @param {string} tarballsDir
+ * @param {Runner} [command]
+ */
 function packStagedPackage(
   item,
   tarballsDir,
@@ -1127,7 +1329,7 @@ function packStagedPackage(
           compareCanonicalStrings(left.path, right.path),
         )
     : undefined;
-  if (!npmFiles || canonicalJson(npmFiles) !== canonicalJson(inspection.files)) {
+  if (npmFiles === undefined || canonicalJson(npmFiles) !== canonicalJson(inspection.files)) {
     throw new Error(`npm pack file list mismatch for ${item.targetName}`);
   }
 
@@ -1140,12 +1342,12 @@ function packStagedPackage(
     size: bytes.length,
     unpackedSize: inspection.unpackedSize,
   };
-  for (const field of [
+  for (const field of /** @satisfies {(keyof PackOutput & keyof typeof computed)[]} */ ([
     'size',
     'unpackedSize',
     'shasum',
     'integrity',
-  ]) {
+  ])) {
     if (metadata[field] !== computed[field]) {
       throw new Error(
         `npm pack ${field} mismatch for ${item.targetName}: reported ${String(
@@ -1180,6 +1382,11 @@ function packStagedPackage(
   return manifestItem;
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {Runner} [runner]
+ */
 function commandText(command, args, runner = execFileSync) {
   return String(
     runner(command, args, {
@@ -1190,6 +1397,9 @@ function commandText(command, args, runner = execFileSync) {
   ).trim();
 }
 
+/**
+ * @param {string} value
+ */
 function normalizeRepositoryIdentity(value) {
   assertNonEmptyString(value, 'Source repository identity');
   if (/^[^/\s]+\/[^/\s]+$/u.test(value)) {
@@ -1198,15 +1408,20 @@ function normalizeRepositoryIdentity(value) {
   const match = /github\.com(?::|\/)(?<identity>[^/\s]+\/[^/\s]+?)(?:\.git)?$/u.exec(
     value,
   );
-  if (!match?.groups?.identity) {
+  const identity = match?.groups?.['identity'];
+  if (identity === undefined || identity === '') {
     throw new Error(`Cannot derive GitHub repository identity from ${value}`);
   }
-  return match.groups.identity;
+  return identity;
 }
 
+/**
+ * @param {{env?:NodeJS.ProcessEnv, runner?:Runner}} [options]
+ */
 function resolveSourceIdentity({ env = process.env, runner = execFileSync } = {}) {
+  const configured = env['GITHUB_REPOSITORY'];
   const repository = normalizeRepositoryIdentity(
-    env.GITHUB_REPOSITORY ||
+    configured !== undefined && configured !== '' ? configured :
       commandText('git', ['remote', 'get-url', 'bleedingdev'], runner),
   );
   const commit = commandText(
@@ -1217,6 +1432,9 @@ function resolveSourceIdentity({ env = process.env, runner = execFileSync } = {}
   return { commit, repository };
 }
 
+/**
+ * @param {Runner} [runner]
+ */
 function resolveToolVersions(runner = execFileSync) {
   return {
     node: process.version,
@@ -1225,6 +1443,10 @@ function resolveToolVersions(runner = execFileSync) {
   };
 }
 
+/**
+ * @param {string} filePath
+ * @param {string} label
+ */
 function readRegularFile(filePath, label) {
   let fd;
   try {
@@ -1258,6 +1480,10 @@ function readRegularFile(filePath, label) {
   }
 }
 
+/**
+ * @param {string} outDir
+ * @param {ExpectedRelease} [expected]
+ */
 function verifyReleaseArtifacts(outDir, expected = {}) {
   const resolvedOutDir = path.resolve(outDir);
   const manifestPath = path.join(resolvedOutDir, releaseManifestFile);
@@ -1272,6 +1498,7 @@ function verifyReleaseArtifacts(outDir, expected = {}) {
     throw new Error('Detached release manifest SHA-256 mismatch');
   }
 
+  /** @type {Manifest} */
   let manifest;
   try {
     manifest = JSON.parse(manifestBytes.toString('utf8'));
@@ -1307,7 +1534,7 @@ function verifyReleaseArtifacts(outDir, expected = {}) {
 
   const tarballsDir = path.join(resolvedOutDir, tarballsDirectory);
   const tarballsStat = fs.lstatSync(tarballsDir, { throwIfNoEntry: false });
-  if (!tarballsStat?.isDirectory() || tarballsStat.isSymbolicLink()) {
+  if (tarballsStat?.isDirectory() !== true || tarballsStat.isSymbolicLink()) {
     throw new Error('Release tarballs directory is missing or unsafe');
   }
   const expectedTarballs = manifest.packages
@@ -1346,19 +1573,21 @@ function verifyReleaseArtifacts(outDir, expected = {}) {
   const createPackages = packages.filter(
     item => item.sourceName === ultramodernCreateSourceName,
   );
-  if (createPackages.length !== 1) {
+  const [createPackage] = createPackages;
+  if (createPackages.length !== 1 || createPackage === undefined) {
     throw new Error(
       `Release manifest must contain exactly one ${ultramodernCreateSourceName} package, found ${createPackages.length}`,
     );
   }
   const createTarballBytes = readVerifiedPackageArtifactBytes(
-    createPackages[0],
-    path.resolve(resolvedOutDir, createPackages[0].tarballPath),
+    createPackage,
+    path.resolve(resolvedOutDir, createPackage.tarballPath),
   );
   const projectionBytes = readNpmTarballFile(
-    createTarballBytes,
+    inspectNpmTarball(createTarballBytes),
     releaseCohortProjectionPath,
   );
+  /** @type {Projection} */
   let projection;
   try {
     projection = JSON.parse(projectionBytes.toString('utf8'));
@@ -1419,14 +1648,26 @@ function verifyReleaseArtifacts(outDir, expected = {}) {
   return Object.freeze(verified);
 }
 
+/**
+ * @param {unknown} value
+ */
 function assertVerifiedReleaseArtifacts(value) {
-  if (!value || value[verifiedReleaseArtifactsBrand] !== true) {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !(verifiedReleaseArtifactsBrand in value) ||
+    value[verifiedReleaseArtifactsBrand] !== true
+  ) {
     throw new Error(
       'Publishing requires release artifacts returned by verifyReleaseArtifacts',
     );
   }
 }
 
+/**
+ * @param {string} outDir
+ * @param {Manifest} manifest
+ */
 function writeReleaseManifest(outDir, manifest) {
   const manifestBytes = Buffer.from(`${canonicalJson(manifest, 2)}\n`, 'utf8');
   fs.writeFileSync(path.join(outDir, releaseManifestFile), manifestBytes);
@@ -1440,6 +1681,9 @@ function writeReleaseManifest(outDir, manifest) {
   );
 }
 
+/**
+ * @param {{aliases:Aliases, command?:Runner, outDir:string, packages:StagedPackage[], sidecars?:Descriptor|null, source?:Source, tag:string, tools?:ReturnType<typeof resolveToolVersions>, version:string}} input
+ */
 function createReleaseArtifacts({
   aliases,
   command = execFileSync,
@@ -1469,10 +1713,8 @@ function createReleaseArtifacts({
     packages,
     stagingManifest,
   );
-  const publishOrder = orderPublishItems(packages, {
-    ...stagingManifest,
-    dependencyGraph,
-  }).map(item => item.targetName);
+  const orderedManifest = { ...stagingManifest, dependencyGraph };
+  const publishOrder = orderPublishItems(packages, orderedManifest).map(item => item.targetName);
 
   const tarballsDir = path.join(resolvedOutDir, tarballsDirectory);
   fs.rmSync(tarballsDir, { force: true, recursive: true });
@@ -1497,13 +1739,14 @@ function createReleaseArtifacts({
   const createPackages = packages.filter(
     item => item.sourceName === ultramodernCreateSourceName,
   );
-  if (createPackages.length !== 1) {
+  const [createPackage] = createPackages;
+  if (createPackages.length !== 1 || createPackage === undefined) {
     throw new Error(
       `Staged release package cohort must contain exactly one ${ultramodernCreateSourceName} package, found ${createPackages.length}`,
     );
   }
   const projectionPath = path.join(
-    path.resolve(repoRoot, createPackages[0].packageDir),
+    path.resolve(repoRoot, createPackage.packageDir),
     releaseCohortProjectionPath,
   );
   if (fs.existsSync(projectionPath)) {

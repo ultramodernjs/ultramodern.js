@@ -4,31 +4,55 @@ import { readNodeBackendArtifactEvidence } from '../browser-smoke/runtime-eviden
 import { readJsonFile } from './constants.mjs';
 import { createSharedContractVersionAssertion } from './topology.mjs';
 
+/** @typedef {Record<string, unknown>} Fields */
+/** @param {unknown} value @returns {value is Fields} */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+/** @param {unknown} value @returns {value is Fields[]} */
+function records(value) {
+  return Array.isArray(value) && value.every(isRecord);
+}
+/** @param {unknown} value @param {string} key */
+function field(value, key) {
+  return isRecord(value) ? value[key] : undefined;
+}
+/** @param {boolean} condition @param {string} message @returns {asserts condition} */
 function assertCondition(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
 }
 
+/** @param {string} projectDir @param {string} relativePath */
 function readRequiredJson(projectDir, relativePath) {
   const filePath = path.join(projectDir, relativePath);
   assertCondition(
     fs.existsSync(filePath),
     `Required acceptance artifact is missing: ${relativePath}`,
   );
-  return readJsonFile(filePath);
+  /** @type {unknown} */
+  const data = readJsonFile(filePath);
+  assertCondition(
+    isRecord(data),
+    `Required acceptance artifact must be an object: ${relativePath}`,
+  );
+  return data;
 }
 
+/** @param {unknown} value */
 function appId(value) {
   return typeof value === 'string'
     ? value
-    : (value?.id ?? value?.name ?? value?.alias);
+    : (field(value, 'id') ?? field(value, 'name') ?? field(value, 'alias'));
 }
 
+/** @param {readonly string[]} values */
 function sorted(values) {
   return [...values].sort((left, right) => left.localeCompare(right));
 }
 
+/** @param {unknown} value */
 function containsSkippedProof(value) {
   if (value === 'skipped') {
     return true;
@@ -36,17 +60,23 @@ function containsSkippedProof(value) {
   if (Array.isArray(value)) {
     return value.some(containsSkippedProof);
   }
-  if (!value || typeof value !== 'object') {
+  if (!isRecord(value)) {
     return false;
   }
-  if (value.skipped === true || value.status === 'skipped') {
+  if (value['skipped'] === true || value['status'] === 'skipped') {
     return true;
   }
   return Object.values(value).some(containsSkippedProof);
 }
 
+/** @param {unknown} actual @param {readonly string[]} expected @param {string} label */
 function assertSameIds(actual, expected, label) {
-  const actualIds = sorted(actual.filter(Boolean));
+  assertCondition(
+    Array.isArray(actual) &&
+      actual.every(id => typeof id === 'string' && id.length > 0),
+    `${label}: invalid app IDs`,
+  );
+  const actualIds = sorted(actual);
   const expectedIds = sorted(expected);
   assertCondition(
     JSON.stringify(actualIds) === JSON.stringify(expectedIds),
@@ -54,6 +84,7 @@ function assertSameIds(actual, expected, label) {
   );
 }
 
+/** @param {string} projectDir */
 function readWorkspaceAcceptanceArtifacts(projectDir) {
   const topology = readRequiredJson(
     projectDir,
@@ -64,76 +95,90 @@ function readWorkspaceAcceptanceArtifacts(projectDir) {
     'topology/local-overlays/development.json',
   );
   assertCondition(
-    topology?.shell &&
-      Array.isArray(topology.verticals) &&
-      (topology.shells === undefined || Array.isArray(topology.shells)),
+    isRecord(topology['shell']) &&
+      records(topology['verticals']) &&
+      (topology['shells'] === undefined || records(topology['shells'])),
     'Reference topology must declare a shell, verticals and optional shells',
   );
-  const records = [
-    topology.shell,
-    ...topology.verticals,
-    ...(topology.shells ?? []),
+  const { shell, verticals } = topology;
+  const entries = [
+    topology['shell'],
+    ...topology['verticals'],
+    ...(topology['shells'] ?? []),
   ];
   const ids = new Set();
   const paths = new Set();
   const ports = new Set();
   const workspaceRoot = fs.realpathSync(projectDir);
-  const apps = records.map((app, index) => {
+  const apps = entries.map((app, index) => {
     assertCondition(
-      typeof app?.id === 'string' && app.id.length > 0 && !ids.has(app.id),
+      typeof app?.['id'] === 'string' &&
+        app['id'].length > 0 &&
+        !ids.has(app['id']),
       'Reference topology app IDs must be unique non-empty strings',
     );
-    ids.add(app.id);
-    const kind =
-      index === 0 || index > topology.verticals.length ? 'shell' : 'vertical';
+    ids.add(app['id']);
+    const kind = index === 0 || index > verticals.length ? 'shell' : 'vertical';
     assertCondition(
-      app.kind === kind,
-      `${app.id} topology kind must be ${kind}`,
+      app['kind'] === kind,
+      `${app['id']} topology kind must be ${kind}`,
     );
     assertCondition(
-      typeof app.path === 'string' &&
-        app.path.length > 0 &&
-        !path.isAbsolute(app.path) &&
-        !app.path.split(/[\\/]/u).includes('..'),
-      `${app.id} topology path must be workspace-relative`,
+      typeof app['path'] === 'string' &&
+        app['path'].length > 0 &&
+        !path.isAbsolute(app['path']) &&
+        !app['path'].split(/[\\/]/u).includes('..'),
+      `${app['id']} topology path must be workspace-relative`,
     );
-    const appRoot = fs.realpathSync(path.join(projectDir, app.path));
+    const appRoot = fs.realpathSync(path.join(projectDir, app['path']));
     const relative = path.relative(workspaceRoot, appRoot);
     assertCondition(
-      relative &&
+      relative.length > 0 &&
         relative !== '..' &&
         !relative.startsWith(`..${path.sep}`) &&
         !path.isAbsolute(relative) &&
         !paths.has(appRoot),
-      `${app.id} topology path must be unique and inside workspace`,
+      `${app['id']} topology path must be unique and inside workspace`,
     );
     paths.add(appRoot);
-    const manifest = readJsonFile(path.join(appRoot, 'package.json'));
+    const manifest = readRequiredJson(appRoot, 'package.json');
     assertCondition(
-      typeof manifest.name === 'string' &&
-        manifest.name.length > 0 &&
-        (app.package === undefined || app.package === manifest.name),
-      `${app.id} topology package identity must match its manifest`,
+      typeof manifest['name'] === 'string' &&
+        manifest['name'].length > 0 &&
+        (app['package'] === undefined || app['package'] === manifest['name']),
+      `${app['id']} topology package identity must match its manifest`,
     );
-    const port = overlay?.ports?.[app.id];
+    const port = field(overlay['ports'], app['id']);
     assertCondition(
-      Number.isInteger(port) && port > 0 && port <= 65535 && !ports.has(port),
-      `${app.id} must have a unique development overlay port`,
+      typeof port === 'number' &&
+        Number.isInteger(port) &&
+        port > 0 &&
+        port <= 65535 &&
+        !ports.has(port),
+      `${app['id']} must have a unique development overlay port`,
     );
     ports.add(port);
-    return { ...app, package: manifest.name, port };
+    return {
+      ...app,
+      id: app['id'],
+      path: app['path'],
+      kind,
+      package: manifest['name'],
+      port,
+    };
   });
   return {
     projectDir,
-    topology,
+    topology: { ...topology, shell, verticals },
     overlay,
     apps,
   };
 }
 
+/** @param {string} projectDir */
 function assertWorkspaceCheckContract(projectDir) {
   const packageJson = readRequiredJson(projectDir, 'package.json');
-  const check = packageJson.scripts?.check;
+  const check = field(packageJson['scripts'], 'check');
   assertCondition(
     typeof check === 'string',
     'Generated workspace is missing scripts.check',
@@ -154,7 +199,7 @@ function assertWorkspaceCheckContract(projectDir) {
     !check.includes('pnpm node:proof'),
     'Generated pnpm check must remain a static gate and cannot require live Node servers',
   );
-  const nodeProof = packageJson.scripts?.['node:proof'];
+  const nodeProof = field(packageJson['scripts'], 'node:proof');
   assertCondition(
     typeof nodeProof === 'string' &&
       nodeProof.includes(
@@ -164,12 +209,13 @@ function assertWorkspaceCheckContract(projectDir) {
     'Generated node:proof must read already-built live outputs without regenerating backend federation artifacts',
   );
   assertCondition(
-    packageJson.scripts?.['ultramodern:check'] === undefined,
+    field(packageJson['scripts'], 'ultramodern:check') === undefined,
     'Generated workspace must not define deprecated ultramodern:check',
   );
   return { command: check, requiredCommands };
 }
 
+/** @param {ReturnType<typeof readWorkspaceAcceptanceArtifacts>} artifacts @param {readonly string[]} verticalNames */
 function assertTopologyAcceptance(artifacts, verticalNames) {
   const topologyVerticals = artifacts.topology?.verticals;
   assertCondition(
@@ -177,7 +223,7 @@ function assertTopologyAcceptance(artifacts, verticalNames) {
     'Reference topology verticals must be an array',
   );
   assertSameIds(
-    topologyVerticals.map(vertical => vertical.id),
+    topologyVerticals.map(vertical => vertical['id']),
     verticalNames,
     'Reference topology vertical ids',
   );
@@ -185,7 +231,7 @@ function assertTopologyAcceptance(artifacts, verticalNames) {
   const verticals = artifacts.apps.filter(app => app.kind === 'vertical');
   const shells = artifacts.apps.filter(app => app.kind === 'shell');
   assertCondition(
-    shells.length >= 1,
+    shells[0] !== undefined,
     'Reference topology must contain a shell',
   );
   assertSameIds(
@@ -200,12 +246,17 @@ function assertTopologyAcceptance(artifacts, verticalNames) {
   };
 }
 
+/** @param {ReturnType<typeof readWorkspaceAcceptanceArtifacts>} artifacts @param {readonly string[]} verticalNames */
 function assertModuleFederationAcceptance(artifacts, verticalNames) {
   const topology = artifacts.topology;
   const shellRemotes =
-    topology.shell?.moduleFederation?.remotes ??
-    topology.shell?.verticalRefs ??
+    field(topology.shell['moduleFederation'], 'remotes') ??
+    topology.shell?.['verticalRefs'] ??
     [];
+  assertCondition(
+    Array.isArray(shellRemotes),
+    'Shell Module Federation remotes must be an array',
+  );
   assertSameIds(
     shellRemotes.map(appId),
     verticalNames,
@@ -214,24 +265,26 @@ function assertModuleFederationAcceptance(artifacts, verticalNames) {
 
   for (const vertical of topology.verticals) {
     assertCondition(
-      typeof vertical.moduleFederation?.name === 'string' &&
-        vertical.moduleFederation.name.length > 0,
-      `${vertical.id} Module Federation name is missing`,
+      isRecord(vertical['moduleFederation']) &&
+        typeof vertical['moduleFederation']['name'] === 'string' &&
+        vertical['moduleFederation']['name'].length > 0,
+      `${vertical['id']} Module Federation name is missing`,
     );
     assertCondition(
-      typeof vertical.moduleFederation?.manifestUrl === 'string' &&
-        vertical.moduleFederation.manifestUrl.length > 0,
-      `${vertical.id} Module Federation manifestUrl is missing`,
+      typeof vertical['moduleFederation']?.['manifestUrl'] === 'string' &&
+        vertical['moduleFederation']['manifestUrl'].length > 0,
+      `${vertical['id']} Module Federation manifestUrl is missing`,
     );
     assertCondition(
-      Array.isArray(vertical.moduleFederation?.exposes) &&
-        vertical.moduleFederation.exposes.length > 0,
-      `${vertical.id} Module Federation exposes are missing`,
+      Array.isArray(vertical['moduleFederation']?.['exposes']) &&
+        vertical['moduleFederation']['exposes'].length > 0,
+      `${vertical['id']} Module Federation exposes are missing`,
     );
   }
 
   const sharedContract = createSharedContractVersionAssertion({
     topology,
+    generatedContract: undefined,
   });
   assertCondition(
     sharedContract.status === 'pass',
@@ -244,32 +297,38 @@ function assertModuleFederationAcceptance(artifacts, verticalNames) {
   };
 }
 
+/** @param {ReturnType<typeof readWorkspaceAcceptanceArtifacts>} artifacts @param {readonly string[]} verticalNames */
 function assertApiAcceptance(artifacts, verticalNames) {
   const readinessRoutes = [];
   for (const vertical of artifacts.topology.verticals) {
     assertCondition(
-      typeof vertical.api?.bff?.prefix === 'string' &&
-        vertical.api.bff.prefix.length > 0,
-      `${vertical.id} API prefix is missing`,
+      isRecord(vertical['api']) &&
+        isRecord(vertical['api']['bff']) &&
+        typeof vertical['api']['bff']['prefix'] === 'string' &&
+        vertical['api']['bff']['prefix'].length > 0,
+      `${vertical['id']} API prefix is missing`,
     );
     assertCondition(
-      typeof vertical.api?.readiness?.endpoint === 'string' &&
-        vertical.api.readiness.endpoint.startsWith('/') &&
-        vertical.api.readiness.endpoint.length > 1,
-      `${vertical.id} API readiness endpoint is missing`,
+      isRecord(vertical['api']['readiness']) &&
+        typeof vertical['api']['readiness']['endpoint'] === 'string' &&
+        vertical['api']['readiness']['endpoint'].startsWith('/') &&
+        vertical['api']['readiness']['endpoint'].length > 1,
+      `${vertical['id']} API readiness endpoint is missing`,
     );
-    const readiness =
-      vertical.backendFederation?.versionBoundary?.api?.readiness;
+    const readiness = field(
+      field(field(vertical['backendFederation'], 'versionBoundary'), 'api'),
+      'readiness',
+    );
     assertCondition(
       typeof readiness === 'string' && readiness.length > 0,
-      `${vertical.id} API readiness contract is missing`,
+      `${vertical['id']} API readiness contract is missing`,
     );
     assertCondition(
       readiness ===
-        `${vertical.api.bff.prefix}${vertical.api.readiness.endpoint}`,
-      `${vertical.id} API readiness route differs from its topology prefix and endpoint`,
+        `${vertical['api']['bff']['prefix']}${vertical['api']['readiness']['endpoint']}`,
+      `${vertical['id']} API readiness route differs from its topology prefix and endpoint`,
     );
-    readinessRoutes.push({ appId: vertical.id, route: readiness });
+    readinessRoutes.push({ appId: vertical['id'], route: readiness });
   }
   assertSameIds(
     readinessRoutes.map(item => item.appId),
@@ -282,11 +341,15 @@ function assertApiAcceptance(artifacts, verticalNames) {
   };
 }
 
+/** @param {ReturnType<typeof readWorkspaceAcceptanceArtifacts>} artifacts @param {readonly string[]} verticalNames */
 function assertBackendAcceptance(artifacts, verticalNames) {
   const appsById = new Map(artifacts.apps.map(app => [app.id, app]));
   const results = verticalNames.map(vertical => {
     const app = appsById.get(vertical);
-    assertCondition(app, `${vertical} backend topology is missing`);
+    assertCondition(
+      app !== undefined,
+      `${vertical} backend topology is missing`,
+    );
     return readNodeBackendArtifactEvidence(artifacts.projectDir, app);
   });
   return {
@@ -301,44 +364,59 @@ function assertBackendAcceptance(artifacts, verticalNames) {
   };
 }
 
+/** @param {unknown} report @param {readonly string[]} verticalNames */
 function assertBrowserRuntimeAcceptance(report, verticalNames) {
   assertCondition(
-    report.shellRuntime === 'workerd',
+    isRecord(report) && report['shellRuntime'] === 'workerd',
     'Browser shell runtime must be workerd',
   );
   assertCondition(
-    report.status !== 'skipped',
+    report['status'] !== 'skipped',
     'Browser/runtime proof must not be skipped',
   );
   assertCondition(
-    report.status === 'pass',
-    `Browser/runtime proof status is ${report.status}`,
+    report['status'] === 'pass',
+    `Browser/runtime proof status is ${report['status']}`,
   );
   assertCondition(
-    Array.isArray(report.skipped) && report.skipped.length === 0,
+    Array.isArray(report['skipped']) && report['skipped'].length === 0,
     'Browser/runtime proof must not contain skipped targets',
   );
   assertCondition(
-    Array.isArray(report.results) && report.results.length > 0,
+    records(report['results']) && report['results'].length > 0,
     'Browser/runtime proof results must be non-empty',
   );
   assertCondition(
-    !containsSkippedProof(report.results),
+    !containsSkippedProof(report['results']),
     'Browser/runtime proof results must not contain skipped evidence',
   );
-  const resultById = new Map(
-    report.results.map(result => [result.appId, result]),
-  );
+  const results = report['results'].map(result => {
+    assertCondition(
+      typeof result['appId'] === 'string' && result['appId'].length > 0,
+      'Browser/runtime proof app ID is missing',
+    );
+    assertCondition(
+      records(result['assertions']) && result['assertions'].length > 0,
+      `${result['appId']} browser/runtime assertions are empty`,
+    );
+    return {
+      appId: result['appId'],
+      status: result['status'],
+      assertions: result['assertions'],
+    };
+  });
+  const resultById = new Map(results.map(result => [result.appId, result]));
   assertCondition(
-    resultById.size === report.results.length,
+    resultById.size === results.length,
     'Browser/runtime proof contains duplicate app targets',
   );
-  const shellResults = report.results.filter(
+  const shellResults = results.filter(
     result => !verticalNames.includes(result.appId),
   );
   assertCondition(
-    shellResults.length === 1 &&
-      report.results.length === verticalNames.length + 1,
+    shellResults[0] !== undefined &&
+      shellResults.length === 1 &&
+      results.length === verticalNames.length + 1,
     `Browser/runtime proof must contain one shell plus all ${verticalNames.length} vertical targets`,
   );
   for (const vertical of verticalNames) {
@@ -347,33 +425,30 @@ function assertBrowserRuntimeAcceptance(report, verticalNames) {
       `${vertical} browser/runtime proof is missing`,
     );
   }
-  for (const result of report.results) {
+  for (const result of results) {
     assertCondition(
       result.status === 'pass',
       `${result.appId} browser/runtime result did not pass`,
     );
-    assertCondition(
-      Array.isArray(result.assertions) && result.assertions.length > 0,
-      `${result.appId} browser/runtime assertions are empty`,
-    );
     const failed = result.assertions.filter(
-      assertion => assertion.status !== 'pass',
+      assertion => assertion['status'] !== 'pass',
     );
     assertCondition(
       failed.length === 0,
       `${result.appId} browser/runtime assertion(s) did not pass: ${failed
-        .map(assertion => assertion.type)
+        .map(assertion => assertion['type'])
         .join(', ')}`,
     );
     assertCondition(
-      result.assertions.some(assertion => assertion.type === 'mf-manifest'),
+      result.assertions.some(assertion => assertion['type'] === 'mf-manifest'),
       `${result.appId} browser/runtime proof lacks an MF manifest assertion`,
     );
     for (const requiredType of ['stylesheet-evidence']) {
       assertCondition(
         result.assertions.some(
           assertion =>
-            assertion.type === requiredType && assertion.status === 'pass',
+            assertion['type'] === requiredType &&
+            assertion['status'] === 'pass',
         ),
         `${result.appId} browser/runtime proof lacks required ${requiredType} evidence`,
       );
@@ -381,84 +456,94 @@ function assertBrowserRuntimeAcceptance(report, verticalNames) {
     if (verticalNames.includes(result.appId)) {
       assertCondition(
         result.assertions.some(
-          assertion => assertion.type === 'effect-readiness',
+          assertion => assertion['type'] === 'effect-readiness',
         ),
         `${result.appId} browser/runtime proof lacks an API readiness assertion`,
       );
       const localizedNavigation = result.assertions.find(
         assertion =>
-          assertion.type === 'localized-router-navigation' &&
-          assertion.status === 'pass',
+          assertion['type'] === 'localized-router-navigation' &&
+          assertion['status'] === 'pass',
       );
       assertCondition(
-        localizedNavigation,
+        localizedNavigation !== undefined,
         `${result.appId} browser/runtime proof lacks required localized-router-navigation evidence`,
       );
-      const source = localizedNavigation?.source;
-      const target = localizedNavigation?.target;
+      const source = localizedNavigation?.['source'];
+      const target = localizedNavigation?.['target'];
       assertCondition(
-        localizedNavigation?.documentContinuityPreserved === true &&
-          source?.pathname === '/en' &&
-          source?.htmlLang === 'en' &&
-          typeof source?.text === 'string' &&
-          source.text.length > 0 &&
-          typeof source?.navigationLabel === 'string' &&
-          source.navigationLabel.length > 0 &&
-          target?.pathname === '/cs' &&
-          target?.htmlLang === 'cs' &&
-          typeof target?.text === 'string' &&
-          target.text.length > 0 &&
-          target.text !== source.text &&
-          typeof target?.navigationLabel === 'string' &&
-          target.navigationLabel.length > 0 &&
-          target.navigationLabel !== source.navigationLabel,
+        localizedNavigation?.['documentContinuityPreserved'] === true &&
+          isRecord(source) &&
+          source['pathname'] === '/en' &&
+          source?.['htmlLang'] === 'en' &&
+          typeof source?.['text'] === 'string' &&
+          source['text'].length > 0 &&
+          typeof source?.['navigationLabel'] === 'string' &&
+          source['navigationLabel'].length > 0 &&
+          isRecord(target) &&
+          target['pathname'] === '/cs' &&
+          target?.['htmlLang'] === 'cs' &&
+          typeof target?.['text'] === 'string' &&
+          target['text'].length > 0 &&
+          target['text'] !== source['text'] &&
+          typeof target?.['navigationLabel'] === 'string' &&
+          target['navigationLabel'].length > 0 &&
+          target['navigationLabel'] !== source['navigationLabel'],
         `${result.appId} browser/runtime localized-router-navigation evidence is incomplete`,
       );
     }
   }
   const shellBoundary = shellResults[0].assertions.find(
-    assertion => assertion.type === 'shell-composition-boundary',
+    assertion => assertion['type'] === 'shell-composition-boundary',
   );
   assertCondition(
-    shellBoundary?.status === 'pass',
+    shellBoundary?.['status'] === 'pass',
     `${shellResults[0].appId} browser/runtime proof lacks a passing shell composition boundary assertion`,
   );
   assertSameIds(
-    shellBoundary.declaredRemoteIds ?? [],
+    shellBoundary['declaredRemoteIds'] ?? [],
     verticalNames,
     'Shell declared browser boundary ids',
   );
+  assertCondition(
+    records(shellBoundary['matchedRemoteBoundaries']),
+    'Shell rendered boundary ids must be an array',
+  );
   assertSameIds(
-    (shellBoundary.matchedRemoteBoundaries ?? []).map(item => item.remoteId),
+    shellBoundary['matchedRemoteBoundaries'].map(item => item['remoteId']),
     verticalNames,
     'Shell rendered browser boundary ids',
   );
   const noJavaScriptShellBoundary = shellResults[0].assertions.find(
-    assertion => assertion.type === 'no-js-shell-composition-boundary',
+    assertion => assertion['type'] === 'no-js-shell-composition-boundary',
   );
   assertCondition(
-    noJavaScriptShellBoundary?.status === 'pass',
+    noJavaScriptShellBoundary?.['status'] === 'pass',
     `${shellResults[0].appId} browser/runtime proof lacks a passing no-JS shell composition boundary assertion`,
   );
   assertSameIds(
-    noJavaScriptShellBoundary.declaredRemoteIds ?? [],
+    noJavaScriptShellBoundary['declaredRemoteIds'] ?? [],
     verticalNames,
     'Shell declared no-JS SSR boundary ids',
   );
+  assertCondition(
+    records(noJavaScriptShellBoundary['matchedRemoteBoundaries']),
+    'Shell rendered boundary ids must be an array',
+  );
   assertSameIds(
-    (noJavaScriptShellBoundary.matchedRemoteBoundaries ?? []).map(
-      item => item.remoteId,
+    noJavaScriptShellBoundary['matchedRemoteBoundaries'].map(
+      item => item['remoteId'],
     ),
     verticalNames,
     'Shell rendered no-JS SSR boundary ids',
   );
   return {
-    appCount: report.results.length,
-    assertionCount: report.results.reduce(
+    appCount: results.length,
+    assertionCount: results.reduce(
       (count, result) => count + result.assertions.length,
       0,
     ),
-    appIds: report.results.map(result => result.appId),
+    appIds: results.map(result => result.appId),
     shellId: shellResults[0].appId,
   };
 }

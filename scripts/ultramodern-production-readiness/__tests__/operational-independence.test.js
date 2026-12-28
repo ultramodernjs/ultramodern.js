@@ -316,7 +316,7 @@ test('cross-target coherence accepts distinct markers from separately verified t
       field,
     );
   }
-  /** @type {Array<(ui:NonNullable<typeof cloudflareFixture.envelope.ui>)=>void>} */
+  /** @type {Array<(ui:NonNullable<typeof cloudflare.envelope.ui>)=>void>} */
   const mutations = [
     ui => {
       ui.rendererIdentity.appId = 'foreign';
@@ -331,16 +331,17 @@ test('cross-target coherence accepts distinct markers from separately verified t
       ui.rendererProfile.router.coreVersion = '99.0.0';
     },
     ui => {
-      ui.routerBindings.main.owner = '@foreign/router-owner';
+      const { main } = ui.routerBindings;
+      assert.ok(main);
+      main.owner = '@foreign/router-owner';
     },
   ];
   for (const mutate of mutations) {
     const foreign = structuredClone(cloudflare);
-    const ui = structuredClone(cloudflareFixture.envelope.ui);
+    const ui = foreign.envelope.ui;
     assert.ok(ui);
-    assert.deepEqual(foreign.envelope.ui, ui);
+    assert.deepEqual(ui, cloudflareFixture.envelope.ui);
     mutate(ui);
-    foreign.envelope.ui = ui;
     assert.throws(
       () => assertCrossTargetIdentity(node, foreign),
       /identities do not match/u,

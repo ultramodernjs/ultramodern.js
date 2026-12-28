@@ -224,7 +224,16 @@ async function runTractorAcceptanceFixture({
   const release = readReleaseManifest({ manifestPath });
   resolveCreatePackage(release);
   const packedManifest = release.createPackage.packageJson;
-  const descriptor = packedManifest.ultramodern.supportArtifacts;
+  const metadata = packedManifest['ultramodern'];
+  assert(
+    metadata !== null &&
+      typeof metadata === 'object' &&
+      'supportArtifacts' in metadata,
+  );
+  const descriptor = supportArtifactsDescriptor();
+  assert.deepEqual(metadata.supportArtifacts, descriptor);
+  const tsgo = packedManifest.dependencies?.['@effect/tsgo'];
+  assert(typeof tsgo === 'string' && tsgo.trim().length > 0);
   const workspace = path.join(root, 'tractor');
   const outPath = path.join(root, 'tractor-downstream-acceptance.json');
   const pnpmExecutable = path.join(root, 'bin/pnpm');
@@ -245,7 +254,7 @@ async function runTractorAcceptanceFixture({
         devDependencies: {
           effect: '4.2.2',
           '@effect/opentelemetry': '4.2.2',
-          '@effect/tsgo': packedManifest.dependencies['@effect/tsgo'],
+          '@effect/tsgo': tsgo,
           'rsbuild-plugin-dts':
             descriptor.packages['rsbuild-plugin-dts'].request,
           react: '19.3.0',
@@ -297,6 +306,7 @@ async function runTractorAcceptanceFixture({
     }
     return '';
   };
+  /** @param {string} baseUrl */
   const runtime = baseUrl => async () => ({ baseUrl, stop: async () => {} });
 
   const registry =

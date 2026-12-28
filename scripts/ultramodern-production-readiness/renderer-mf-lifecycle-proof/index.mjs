@@ -379,9 +379,7 @@ export async function runProof(provided) {
     for (const role of roles) {
       const root = roots[role];
       const requireApp = createRequire(path.join(root, 'package.json'));
-      /** @type {{sourceName:string,targetName:string}[]} */
-      const packages = release.packages;
-      const sdkArtifact = packages.find(
+      const sdkArtifact = release.packages.find(
         item => item.sourceName === '@modern-js/ultramodern-app-tools',
       );
       assert(sdkArtifact);

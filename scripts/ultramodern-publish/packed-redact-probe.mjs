@@ -1,5 +1,6 @@
 // Serialized into a clean installed workspace by sidecar qualification.
 export async function packedRedactProbeMain() {
+  /** @type {typeof import('node:assert/strict')} */
   const assert = (await import('node:assert/strict')).default;
   const fs = (await import('node:fs')).default;
   const path = (await import('node:path')).default;

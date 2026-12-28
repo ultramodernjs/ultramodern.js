@@ -314,6 +314,7 @@ function releaseFixture(
       targetName,
       version,
       artifactPath,
+      tarballPath: `${name}.tgz`,
       size: bytes.length,
       sha256: digest('sha256'),
       shasum: digest('sha1'),
@@ -327,7 +328,7 @@ function releaseFixture(
     readVerifiedPackageArtifactBytes(record, artifactPath);
     return record;
   });
-  let verifiedSidecars;
+  let verifiedSidecars = null;
   if (sidecars.length > 0) {
     const records = sidecars.map(packageJson => {
       const name = packageJson.name.split('/')[1];
@@ -814,8 +815,11 @@ test('consumer inputs authenticate mapped tar bytes and retain their exact pins 
     );
     assert.equal(workspace.overrides[item.targetName], item.version);
   }
-  for (const block of ['dependencies', 'devDependencies']) {
-    for (const [name, specifier] of Object.entries(inputs.manifest[block])) {
+  for (const block of [
+    inputs.manifest.dependencies,
+    inputs.manifest.devDependencies,
+  ]) {
+    for (const [name, specifier] of Object.entries(block)) {
       if (!name.startsWith('@modern-js/')) continue;
       const item = release.packages.find(
         candidate => candidate.sourceName === name,
@@ -823,6 +827,7 @@ test('consumer inputs authenticate mapped tar bytes and retain their exact pins 
       assert.equal(specifier, `npm:${item.targetName}@${item.version}`);
     }
   }
+  assert(release.createPackage !== undefined);
   const inspection = inspectNpmTarball(
     readVerifiedPackageArtifactBytes(
       release.createPackage,
@@ -851,6 +856,7 @@ test('consumer inputs authenticate mapped tar bytes and retain their exact pins 
     'react-router': '7.18.4',
   });
   assert.equal(inputs.manifest.devDependencies['rsbuild-plugin-rsc'], '0.1.1');
+  assert(inspection.packageJson.dependencies !== undefined);
   for (const name of ['react', 'react-dom']) {
     assert.equal(
       inputs.manifest.dependencies[name],
@@ -906,6 +912,7 @@ test('consumer inputs resolve exact prepared sidecars and their dependencies fro
   const before = structuredClone(template);
   const inputs = releaseConsumerInputs(release, template);
   const workspace = parse(inputs.workspaceYaml);
+  assert(release.sidecars !== null);
   for (const item of release.sidecars.packages) {
     assert.equal(
       workspace.overrides[`${item.name}@${item.version}`],
@@ -1022,6 +1029,7 @@ test('consumer registry transport retains bare package selectors without file ov
   });
   const inputs = releaseConsumerInputs(release, template);
   const workspace = parse(inputs.workspaceYaml);
+  assert(release.sidecars !== null);
   const names = new Set([
     ...release.packages.flatMap(item => [item.sourceName, item.targetName]),
     ...release.sidecars.packages.map(item => item.name),
@@ -1048,6 +1056,8 @@ test('consumer sidecar transport rejects changed manifests and archive bytes', t
     const { release, template } = releaseFixture(t, {
       sidecars: [{ name: '@bleedingdev/rsbuild-core', version: '2.2.11' }],
     });
+    assert(release.sidecars !== null);
+    assert(release.sidecars.packages[0] !== undefined);
     const file =
       target === 'manifest'
         ? release.sidecars.manifestPath
@@ -1081,8 +1091,8 @@ test('consumer pins come from authenticated tar bytes instead of caller packageJ
     })),
   };
   const inputs = releaseConsumerInputs(forged, template);
-  assert.equal(inputs.manifest.dependencies.react, '19.3.0');
-  assert.equal(inputs.exactPackages.react, '19.3.0');
+  assert.equal(inputs.manifest.dependencies['react'], '19.3.0');
+  assert.equal(inputs.exactPackages['react'], '19.3.0');
 });
 
 test('consumer inputs pin exact and single-caret React declarations to the same numeric base', t => {

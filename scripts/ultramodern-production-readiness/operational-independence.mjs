@@ -25,6 +25,7 @@ import {
 import { boundFailureEvidence } from './browser-smoke/log-tail.mjs';
 import { bindContractToExpectedReleaseIdentities } from './browser-smoke/runtime-evidence.mjs';
 import {
+  assertLocalTargetPorts,
   createSmokeTargets,
   orderTargetsForLocalStartup,
 } from './browser-smoke/targets.mjs';
@@ -35,6 +36,7 @@ import {
 } from './published-create-proof/acceptance-contract.mjs';
 
 /**
+ * @typedef {import('./published-create-proof/process.mjs').EnvOverrides} EnvOverrides
  * @typedef {ReturnType<typeof assertIdentity>} Identity
  * @typedef {ReturnType<typeof readAndVerifyReleaseArtifact>} Artifact
  * @typedef {{expectedAppId?: string, expectedRendererIdentity?: unknown, expectedRendererProfile?: unknown, forbiddenIdentity?: Identity | undefined}} EnvelopeOptions
@@ -47,7 +49,7 @@ import {
  * @typedef {{baselineRevision:string,changedRevision:string,changedAppId:string}} RevisionSelection
  * @typedef {{expectedApiValue:string,expectedUiValue:string,identity:Identity}} Expectations
  * @typedef {Expectations & {apps:Apps, artifactDir:string,baselineRevision:string,changedRevision:string,processEnv:NodeJS.ProcessEnv,workspace:string}} ServedInput
- * @typedef {ReturnType<typeof createSmokeTargets>['targets'][number]} SmokeTarget
+ * @typedef {ReturnType<typeof smokeTargets>[number]} SmokeTarget
  * @typedef {{server:ReturnType<typeof startServer>,target:SmokeTarget}} ServerRecord
  * @typedef {{env?:NodeJS.ProcessEnv|undefined,allowedExitCodes?:number[]|undefined}} ProcessOptions
  * @typedef {(command:string,args:string[],options:{cwd:string,env:NodeJS.ProcessEnv})=>void} BuildRunner
@@ -1300,6 +1302,7 @@ function smokeTargets(
     env: processEnv,
     mode: 'local',
   });
+  assertLocalTargetPorts(targets);
   return targets;
 }
 
@@ -1594,7 +1597,7 @@ function runProcess(command, args, options = {}) {
   };
 }
 
-/** @param {Record<string, string | undefined>} packageManagerEnv */
+/** @param {EnvOverrides} packageManagerEnv */
 function createOperationalProcessEnv(packageManagerEnv = {}) {
   const env = { ...process.env, ...packageManagerEnv };
   delete env['ULTRAMODERN_SOURCE_REVISION'];
@@ -1893,7 +1896,7 @@ function writeEvidence(outputPath, evidence) {
 // Snapshots the C0 artifacts an acceptance build just produced. The proof
 // never rebuilds C0: it compares C1 against exactly these bytes, so the
 // snapshot must be taken on a clean C0 checkout before anything else runs.
-/** @param {{workspace:string,target:string,ids:AppIds,packageManagerEnv?:Record<string, string | undefined>}} input */
+/** @param {{workspace:string,target:string,ids:AppIds,packageManagerEnv?:EnvOverrides}} input */
 function captureOperationalBaseline({
   workspace,
   target,
@@ -2126,7 +2129,7 @@ function currentCheckout(workspace, env) {
 // shell and sibling C0 bytes captured by captureOperationalBaseline to be
 // untouched, and serve C1 beside the C0 siblings. The checkout is restored
 // before returning, so the caller keeps building at C0 afterwards.
-/** @param {{baseline:ReturnType<typeof captureOperationalBaseline>,changedRef:string,expectedApiValue:string,expectedUiValue:string,packageManagerEnv?:Record<string, string | undefined>,run?:BuildRunner|undefined}} input */
+/** @param {{baseline:ReturnType<typeof captureOperationalBaseline>,changedRef:string,expectedApiValue:string,expectedUiValue:string,packageManagerEnv?:EnvOverrides,run?:BuildRunner|undefined}} input */
 async function proveOperationalTarget({
   baseline,
   changedRef,

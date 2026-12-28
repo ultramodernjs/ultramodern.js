@@ -73,7 +73,7 @@ const stageRelease = async () => {
   const staged = await Promise.all(
     collectSidecarPackages(sidecarFixtureRoot(), {
       roots: stagedSidecarRoots,
-    }).map((/** @type {{name:string,dir:string,root:string}} */ sidecar) =>
+    }).map(sidecar =>
       stageSidecarPackage(sidecar, stageDir, { repoRoot: releaseDir }),
     ),
   );
@@ -89,32 +89,22 @@ const stageRelease = async () => {
   return { descriptor, releaseDir };
 };
 
-/** @param {string} releaseDir */
-const acceptedSidecarRelease = async releaseDir => {
-  const { inspectNpmTarball } = await import(
+/** @param {Awaited<ReturnType<typeof stageRelease>>} staged */
+const acceptedSidecarRelease = async ({ descriptor, releaseDir }) => {
+  const { verifySidecarArtifacts } = await import(
     '../lib/prepare-bleedingdev-packages/release-artifacts.mjs'
   );
-  /** @type {Omit<import('../publish-sidecars.mjs').StagingManifest,'packages'> & {packages:(import('../publish-sidecars.mjs').Entry & {tarballPath:string})[]}} */
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(releaseDir, 'sidecars.json'), 'utf8'),
-  );
-  /** @type {Sidecar[]} */
-  const packages = manifest.packages.map(entry => {
-    const bytes = fs.readFileSync(path.join(releaseDir, entry.tarballPath));
-    const inspection = inspectNpmTarball(bytes);
-    return {
-      ...entry,
-      artifactPath: path.join(releaseDir, entry.tarballPath),
-      bytes,
-      packageJson: inspection.packageJson,
-    };
-  });
-  return {
+  const sidecars = verifySidecarArtifacts(releaseDir, descriptor);
+  assert.ok(sidecars);
+  /** @satisfies {import('../publish-sidecars.mjs').Release} */
+  const release = {
     manifest: {
+      source: releaseSource,
       tools: { node: process.version, npm: '11.10.1', pnpm: '11.24.0' },
     },
-    sidecars: { manifest, packages },
+    sidecars,
   };
+  return release;
 };
 
 const stagedMfCli = () => ({
@@ -317,9 +307,9 @@ test('immutable sidecar verification rejects manifest and archive tampering', as
 
 test('the CLI reads the staged lane from the release bundle and fails closed on drift', async t => {
   const { readStagedSidecars } = await importCli();
-  const { releaseDir } = await stageRelease();
+  const { descriptor, releaseDir } = await stageRelease();
   t.after(() => fs.rmSync(releaseDir, { recursive: true, force: true }));
-  const accepted = await acceptedSidecarRelease(releaseDir);
+  const accepted = await acceptedSidecarRelease({ descriptor, releaseDir });
 
   const read = readStagedSidecars(releaseDir, {
     verifyRelease: () => accepted,
@@ -840,9 +830,10 @@ test('a dist-tag on a different real version is terminal, never retried', async 
 
 test('the trusted-publishing lane refuses to bootstrap a package npm cannot create', async t => {
   const { publishSidecars } = await importCli();
-  const { releaseDir } = await stageRelease();
+  const { descriptor, releaseDir } = await stageRelease();
   t.after(() => fs.rmSync(releaseDir, { recursive: true, force: true }));
-  const accepted = await acceptedSidecarRelease(releaseDir);
+  const accepted = await acceptedSidecarRelease({ descriptor, releaseDir });
+  /** @satisfies {Dependencies} */
   const unavailable = {
     readPackument: async () => null,
     readSidecars: () => ({

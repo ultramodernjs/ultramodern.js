@@ -26,10 +26,16 @@ import {
 } from './sidecar-bundle.mjs';
 import { sidecarProfileRecipes } from './sidecar-profiles.mjs';
 
+/**
+ * @param {string} out
+ * @param {{env?: Parameters<typeof assertSidecarProducerContext>[0], profile?: string}} [options]
+ */
 export async function prepareSidecarBundle(
   out,
   { env = process.env, profile = 'parser' } = {},
 ) {
+  /** @typedef {typeof import('./sidecar-profiles.mjs').sidecarProfiles} Profiles */
+  /** @type {Profiles[keyof Profiles]} */
   const selected = sidecarProfile(profile);
   const output = resolveSidecarOutput(out);
   if (fs.existsSync(output))
@@ -78,6 +84,7 @@ if (isDirectRun(import.meta.url)) {
       valueOptions: new Set(['--out', '--profile']),
       booleanOptions: new Set(),
     });
+    /** @type {Record<string, unknown>} */
     const options = cliKit.parseCliArgs(argv, {
       defaults: {
         out: path.join(repoRoot, '.modern', 'bleedingdev-sidecars', 'bundle'),
@@ -85,9 +92,10 @@ if (isDirectRun(import.meta.url)) {
       },
       options: { out: {}, profile: {} },
     });
-    const accepted = await prepareSidecarBundle(options.out, {
-      profile: options.profile,
-    });
+    const { out, profile } = options;
+    if (typeof out !== 'string' || typeof profile !== 'string')
+      throw new Error('Expected string --out and --profile values');
+    const accepted = await prepareSidecarBundle(out, { profile });
     console.log(
       `Prepared ${accepted.sidecars.packages.length} source-bound sidecars: ${accepted.bundleSha256}`,
     );

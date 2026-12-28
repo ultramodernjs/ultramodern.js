@@ -27,10 +27,9 @@ const registryHost = '127.0.0.1';
 
 /**
  * @typedef {{registryUrl:string}} RegistryEndpoint
- * @typedef {{sourceName:string, targetName:string, version:string, integrity:string, shasum:string}} PublishedPackage
- * @typedef {PublishedPackage & {artifactPath:string}} SeedPackage
+ * @typedef {Parameters<typeof readVerifiedPackageArtifactBytes>[0] & {artifactPath:string}} SeedPackage
  * @typedef {import('../../../publish-sidecars.mjs').Tools} Tools
- * @typedef {{targetScope:string, release:{tag:string}, tools:Tools, packages:readonly SeedPackage[], publishOrder:readonly string[], sidecars?:object|null}} SeedRelease
+ * @typedef {{targetScope:string|undefined, release:{tag:string}, tools:Tools, packages:readonly SeedPackage[], publishOrder:readonly string[], sidecars?:object|null}} SeedRelease
  * @typedef {{stdio:'pipe', env?:Record<string, string | undefined>}} IntegrityOptions
  * @typedef {import('node:events').EventEmitter & {exitCode:number|null, signalCode:NodeJS.Signals|null, kill:(signal:NodeJS.Signals)=>boolean, stdout?:NodeJS.ReadableStream|null, stderr?:NodeJS.ReadableStream|null}} RegistryChild
  * @typedef {{cwd:string, env:NodeJS.ProcessEnv, stdio:['ignore','pipe','pipe']}} LaunchOptions
@@ -469,6 +468,8 @@ async function startEphemeralRegistry({
   publishReleaseTarballsImpl = publishReleaseTarballs,
   publishStagedSidecarsImpl = publishStagedSidecars,
 }) {
+  const { targetScope } = release;
+  assert(targetScope, 'Registry seed requires a release target scope');
   const packageManagerEnv =
     storeDir === undefined
       ? undefined
@@ -494,7 +495,7 @@ async function startEphemeralRegistry({
       createVerdaccioConfig({
         storageDir,
         htpasswdPath,
-        scope: release.targetScope,
+        scope: targetScope,
         sidecarNames,
         cohortNames,
       }),
@@ -551,12 +552,7 @@ async function startEphemeralRegistry({
     await portLease.release();
     const seedChild = await startChild();
     const token = await createRegistryUser(registryUrl, fetchImpl);
-    writeRegistryUserConfig(
-      userConfigPath,
-      registryUrl,
-      token,
-      release.targetScope,
-    );
+    writeRegistryUserConfig(userConfigPath, registryUrl, token, targetScope);
     const registry = {
       registryUrl,
       userConfigPath,

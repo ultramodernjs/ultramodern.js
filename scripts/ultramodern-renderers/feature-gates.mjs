@@ -58,6 +58,10 @@ export const rendererFeatureBinding = cohort => ({
   frameworkCohortDigest: cohort.cohortDigest,
 });
 export function normalizeRegistryUrl(value) {
+  assert(
+    typeof value === 'string' && value.trim().length > 0,
+    'Invalid acceptance registry URL',
+  );
   const url = new URL(value);
   assert(
     ['https:', 'http:'].includes(url.protocol) &&
@@ -70,7 +74,11 @@ export function normalizeRegistryUrl(value) {
   url.pathname = `${url.pathname.replace(/\/+$/u, '')}/`;
   return url.href;
 }
-/** Bind acceptance to the registry actually selected by its execution mode. */
+/**
+ * Bind acceptance to the registry actually selected by its execution mode.
+ * @param {string} mode
+ * @param {{sourceRegistry?: {registryUrl: string} | undefined, publishedRegistryUrl?: string}} [options]
+ */
 export function rendererAcceptanceRegistryUrl(
   mode,
   { sourceRegistry, publishedRegistryUrl } = {},
@@ -204,7 +212,12 @@ function assertErpBinding(acceptance, binding, mode, runIdentity) {
     'ERP cohort mismatch',
   );
 }
-/** Verify downloaded immutable metadata without rerunning or inventing runtime observations. */
+/**
+ * Verify downloaded immutable metadata without rerunning or inventing runtime observations.
+ * @param {{receiptPath: string, acceptanceReceiptPath: string, runIdentity: string,
+ *   binding: {sourceRevision: string, releaseVersion: string, manifestSha256: string, frameworkCohortDigest: string},
+ *   mode?: string, registryUrl?: string}} options
+ */
 export function verifyRendererFeatureReceipt({
   receiptPath,
   acceptanceReceiptPath,
@@ -213,6 +226,14 @@ export function verifyRendererFeatureReceipt({
   runIdentity,
   registryUrl,
 }) {
+  assert(
+    mode === 'source' || mode === 'published',
+    'Unknown feature acceptance mode',
+  );
+  assert(
+    typeof runIdentity === 'string' && runIdentity.trim().length > 0,
+    'Producer run identity is required',
+  );
   const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
   assert.equal(
     receipt.schema,

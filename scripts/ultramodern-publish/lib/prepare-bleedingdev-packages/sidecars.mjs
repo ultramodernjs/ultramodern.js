@@ -21,6 +21,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import fsKit from '../../../lib/fs-kit.js';
 import {
+  reconstructSidecarRecipe,
+  verifySidecar,
+} from '../../../ultramodern-supply/verify-sidecars.mjs';
+import {
   repoRoot as defaultRepoRoot,
   sidecarManifestFile,
   sidecarManifestSchema,
@@ -29,29 +33,47 @@ import {
   sidecarStagingDirectory,
   sidecarTarballsDirectory,
 } from './constants.mjs';
-import {
-  canonicalJson,
-  inspectNpmTarball,
-} from './release-artifacts.mjs';
-import { verifySidecar, reconstructSidecarRecipe } from '../../../ultramodern-supply/verify-sidecars.mjs';
+import { canonicalJson, inspectNpmTarball } from './release-artifacts.mjs';
 
 const { readJsonFile } = fsKit;
+
+/**
+ * @typedef {Parameters<typeof reconstructSidecarRecipe>[0]} Recipe
+ * @typedef {import('./constants.mjs').ChronologyPolicy} Policy
+ * @typedef {import('./release-artifacts.mjs').PackageJson} PackageJson
+ * @typedef {{name:string, version:string, packageJson:Record<string,unknown>}} AliasPackage
+ * @typedef {AliasPackage & {root:string, stagedDir:string}} StagedSidecar
+ * @typedef {{name:string, version:string, root:string, packageJson:PackageJson, bin:ReturnType<typeof normalizeSidecarBin>}} Sidecar
+ * @typedef {Sidecar & ({recipeOnly:true, reviewedRecipe?:Recipe, dir:undefined, packageJsonPath:undefined} | {recipeOnly?:false, reviewedRecipe?:never, dir:string, packageJsonPath:string})} SourceSidecar
+ */
+
+/** @type {(Recipe & {provenance?:Policy})[]} */
 const recipes = JSON.parse(
-  fs.readFileSync(new URL('../../../ultramodern-supply/sidecars.json', import.meta.url), 'utf8'),
+  fs.readFileSync(
+    new URL('../../../ultramodern-supply/sidecars.json', import.meta.url),
+    'utf8',
+  ),
 );
 const recipeByRoot = new Map(
   recipes
-    .filter(recipe => recipe.artifacts.length === 1 && recipe.artifacts[0] === '*')
+    .filter(
+      recipe => recipe.artifacts.length === 1 && recipe.artifacts[0] === '*',
+    )
     .map(recipe => [`packages/sidecar/${recipe.id}`, recipe]),
 );
 
-const SIDECAR_PACKAGE_ROOTS = recipes.map(recipe => `packages/sidecar/${recipe.id}`);
+const SIDECAR_PACKAGE_ROOTS = recipes.map(
+  recipe => `packages/sidecar/${recipe.id}`,
+);
 
 // The code-reviewed registry chronology each sidecar name must satisfy before a
 // published version is reused: the same schema as the cohort's policies.
+/**
+ * @param {string} name
+ */
 function sidecarProvenancePolicy(name) {
   const recipe = recipes.find(candidate => candidate.fork.name === name);
-  if (!recipe?.provenance) {
+  if (typeof recipe?.provenance !== 'object' || recipe.provenance === null) {
     throw new Error(
       `${name} has no provenance policy in scripts/ultramodern-supply/sidecars.json`,
     );
@@ -77,12 +99,19 @@ const dependencyBlockNames = [
   'peerDependencies',
 ];
 
+/** @param {string} name */
 const stagedDirectoryName = name => name.replaceAll('/', '__');
 
+/**
+ * @param {string} name
+ */
 function unscopedName(name) {
   return name.slice(sidecarScope.length + 1);
 }
 
+/**
+ * @param {unknown} binPath
+ */
 function normalizeBinPath(binPath) {
   return typeof binPath === 'string' && binPath.startsWith('./')
     ? binPath.slice(2)
@@ -93,6 +122,7 @@ function normalizeBinPath(binPath) {
  * Mirror of npm-normalize-package-bin for the cases a sidecar can hit: a
  * string bin becomes `{ [basename(name)]: value }`. This is the reason a
  * sidecar name may never carry the cohort prefix.
+ * @param {{name:string, bin?:unknown}} packageJson
  */
 function normalizeSidecarBin(packageJson) {
   const { bin, name } = packageJson;
@@ -118,6 +148,10 @@ function normalizeSidecarBin(packageJson) {
   );
 }
 
+/**
+ * @param {unknown} name
+ * @param {string} root
+ */
 function assertSidecarName(name, root) {
   if (typeof name !== 'string' || !name.startsWith(`${sidecarScope}/`)) {
     throw new Error(
@@ -140,6 +174,10 @@ function assertSidecarName(name, root) {
   }
 }
 
+/**
+ * @param {string} name
+ * @param {unknown} version
+ */
 function assertSidecarVersion(name, version) {
   if (typeof version !== 'string' || !stableVersionPattern.test(version)) {
     throw new Error(
@@ -151,14 +189,18 @@ function assertSidecarVersion(name, version) {
   }
 }
 
+/**
+ * @param {PackageJson} packageJson
+ * @param {string} root
+ */
 function assertSidecarBin(packageJson, root) {
   const expectedBinName = sidecarBinNames.get(packageJson.name);
   const normalizedBin = normalizeSidecarBin(packageJson);
-  if (!expectedBinName) {
+  if (expectedBinName === undefined) {
     return normalizedBin;
   }
 
-  if (!normalizedBin) {
+  if (normalizedBin === undefined) {
     throw new Error(
       `Sidecar ${packageJson.name} at ${root} must keep the upstream '${expectedBinName}' bin`,
     );
@@ -186,10 +228,14 @@ function assertSidecarBin(packageJson, root) {
   return normalizedBin;
 }
 
+/**
+ * @param {PackageJson} packageJson
+ * @param {string} root
+ */
 function assertSidecarDependencies(packageJson, root) {
   for (const blockName of dependencyBlockNames) {
     const block = packageJson[blockName];
-    if (!block || typeof block !== 'object' || Array.isArray(block)) {
+    if (block === null || typeof block !== 'object' || Array.isArray(block)) {
       continue;
     }
 
@@ -211,6 +257,11 @@ function assertSidecarDependencies(packageJson, root) {
   }
 }
 
+/**
+ * @param {string} repoRoot
+ * @param {string} root
+ * @returns {{dir:string, packageJson:PackageJson, packageJsonPath:string}}
+ */
 function readSidecarManifest(repoRoot, root) {
   const dir = path.resolve(repoRoot, root);
   const packageJsonPath = path.join(dir, 'package.json');
@@ -225,69 +276,86 @@ function readSidecarManifest(repoRoot, root) {
 /**
  * Read every sidecar package root and enforce the fail-closed invariants that
  * keep a sidecar publishable to strict npm consumers.
+ * @param {string} [repoRoot]
+ * @param {{roots?:readonly string[], reviewedRecipes?:readonly Recipe[]}} [options]
  */
 function collectSidecarPackages(
   repoRoot = defaultRepoRoot,
   { roots = SIDECAR_PACKAGE_ROOTS, reviewedRecipes } = {},
 ) {
-  const selectedRecipes = reviewedRecipes ? new Map(reviewedRecipes.map(recipe => [`packages/sidecar/${recipe.id}`, recipe])) : recipeByRoot;
-  const sidecars = roots.map(root => {
-    const recipe = repoRoot === defaultRepoRoot ? selectedRecipes.get(root) : undefined;
-    if (recipe) {
-      const packageJson = {
-        name: recipe.fork.name,
-        version: recipe.fork.version,
-        license: recipe.license,
-        publishConfig: { registry: 'https://registry.npmjs.org/', access: 'public' },
-        ...recipe.manifestChanges,
-      };
+  const selectedRecipes =
+    reviewedRecipes !== undefined
+      ? new Map(
+          reviewedRecipes.map(recipe => [
+            `packages/sidecar/${recipe.id}`,
+            recipe,
+          ]),
+        )
+      : recipeByRoot;
+  const sidecars = roots.map(
+    /** @returns {SourceSidecar} */ root => {
+      const recipe =
+        repoRoot === defaultRepoRoot ? selectedRecipes.get(root) : undefined;
+      if (recipe !== undefined) {
+        const packageJson = {
+          name: recipe.fork.name,
+          version: recipe.fork.version,
+          license: recipe.license,
+          publishConfig: {
+            registry: 'https://registry.npmjs.org/',
+            access: 'public',
+          },
+          ...recipe.manifestChanges,
+        };
+        assertSidecarName(packageJson.name, root);
+        assertSidecarVersion(packageJson.name, packageJson.version);
+        assertSidecarDependencies(packageJson, root);
+        return {
+          bin: undefined,
+          dir: undefined,
+          name: packageJson.name,
+          packageJson,
+          packageJsonPath: undefined,
+          recipeOnly: true,
+          ...(reviewedRecipes !== undefined ? { reviewedRecipe: recipe } : {}),
+          root,
+          version: packageJson.version,
+        };
+      }
+      const { dir, packageJson, packageJsonPath } = readSidecarManifest(
+        repoRoot,
+        root,
+      );
+
       assertSidecarName(packageJson.name, root);
       assertSidecarVersion(packageJson.name, packageJson.version);
+
+      const isPrivate = Boolean(packageJson['private']);
+      if (isPrivate) {
+        throw new Error(
+          `Sidecar ${packageJson.name} at ${root} must not be private`,
+        );
+      }
+      if (packageJson.publishConfig?.access !== 'public') {
+        throw new Error(
+          `Sidecar ${packageJson.name} at ${root} must declare publishConfig.access "public"`,
+        );
+      }
+
+      const bin = assertSidecarBin(packageJson, root);
       assertSidecarDependencies(packageJson, root);
+
       return {
-        bin: undefined,
-        dir: undefined,
+        bin,
+        dir,
         name: packageJson.name,
         packageJson,
-        packageJsonPath: undefined,
-        recipeOnly: true,
-        ...(reviewedRecipes ? { reviewedRecipe: recipe } : {}),
+        packageJsonPath,
         root,
         version: packageJson.version,
       };
-    }
-    const { dir, packageJson, packageJsonPath } = readSidecarManifest(
-      repoRoot,
-      root,
-    );
-
-    assertSidecarName(packageJson.name, root);
-    assertSidecarVersion(packageJson.name, packageJson.version);
-
-    if (packageJson.private) {
-      throw new Error(
-        `Sidecar ${packageJson.name} at ${root} must not be private`,
-      );
-    }
-    if (packageJson.publishConfig?.access !== 'public') {
-      throw new Error(
-        `Sidecar ${packageJson.name} at ${root} must declare publishConfig.access "public"`,
-      );
-    }
-
-    const bin = assertSidecarBin(packageJson, root);
-    assertSidecarDependencies(packageJson, root);
-
-    return {
-      bin,
-      dir,
-      name: packageJson.name,
-      packageJson,
-      packageJsonPath,
-      root,
-      version: packageJson.version,
-    };
-  });
+    },
+  );
 
   const seen = new Set();
   for (const sidecar of sidecars) {
@@ -300,11 +368,14 @@ function collectSidecarPackages(
   return sidecars;
 }
 
+/**
+ * @param {Record<string,unknown>} packageJson
+ */
 function sidecarAliasEntries(packageJson) {
   const entries = [];
   for (const blockName of dependencyBlockNames) {
     const block = packageJson[blockName];
-    if (!block || typeof block !== 'object' || Array.isArray(block)) {
+    if (block === null || typeof block !== 'object' || Array.isArray(block)) {
       continue;
     }
     for (const [dependencyName, specifier] of Object.entries(block)) {
@@ -312,8 +383,8 @@ function sidecarAliasEntries(packageJson) {
         continue;
       }
       const match = aliasSpecifierPattern.exec(specifier);
-      const target = match?.groups?.target ?? dependencyName;
-      if (!target || !target.startsWith(`${sidecarScope}/`)) {
+      const target = match?.groups?.['target'] ?? dependencyName;
+      if (!target.startsWith(`${sidecarScope}/`)) {
         continue;
       }
       entries.push({
@@ -321,7 +392,7 @@ function sidecarAliasEntries(packageJson) {
         dependencyName,
         specifier,
         target,
-        version: match?.groups?.version ?? specifier,
+        version: match?.groups?.['version'] ?? specifier,
       });
     }
   }
@@ -330,13 +401,17 @@ function sidecarAliasEntries(packageJson) {
 
 /**
  * Order sidecars so a sidecar publishes after everything it aliases.
+ * @template {AliasPackage} T
+ * @param {readonly T[]} sidecars
  */
 function sidecarPublishOrder(sidecars) {
   const byName = new Map(sidecars.map(sidecar => [sidecar.name, sidecar]));
+  /** @type {T[]} */
   const ordered = [];
   const visited = new Set();
   const visiting = new Set();
 
+  /** @param {T} sidecar */
   const visit = sidecar => {
     if (visited.has(sidecar.name)) {
       return;
@@ -347,7 +422,7 @@ function sidecarPublishOrder(sidecars) {
     visiting.add(sidecar.name);
     for (const entry of sidecarAliasEntries(sidecar.packageJson)) {
       const dependency = byName.get(entry.target);
-      if (dependency && dependency !== sidecar) {
+      if (dependency !== undefined && dependency !== sidecar) {
         visit(dependency);
       }
     }
@@ -369,6 +444,9 @@ function sidecarPublishOrder(sidecars) {
  * Stage a committed sidecar verbatim, or reconstruct a recipe-only sidecar
  * from its authenticated upstream artifact. Neither path applies cohort
  * name/version rewriting or consumer overrides.
+ * @param {SourceSidecar} sidecar
+ * @param {string} stageDir
+ * @param {{repoRoot?:string, aliasTargets?:readonly Recipe[]}} [options]
  */
 async function stageSidecarPackage(
   sidecar,
@@ -377,9 +455,16 @@ async function stageSidecarPackage(
 ) {
   const packageDir = path.join(stageDir, stagedDirectoryName(sidecar.name));
   fs.rmSync(packageDir, { force: true, recursive: true });
-  if (sidecar.recipeOnly) {
-    if (sidecar.reviewedRecipe) await reconstructSidecarRecipe(sidecar.reviewedRecipe, { aliasTargets, materializeTo: packageDir });
-    else await verifySidecar(path.basename(sidecar.root), { materializeTo: packageDir });
+  if (sidecar.recipeOnly === true) {
+    if (sidecar.reviewedRecipe !== undefined)
+      await reconstructSidecarRecipe(sidecar.reviewedRecipe, {
+        aliasTargets,
+        materializeTo: packageDir,
+      });
+    else
+      await verifySidecar(path.basename(sidecar.root), {
+        materializeTo: packageDir,
+      });
   } else {
     fs.mkdirSync(packageDir, { recursive: true });
     fs.cpSync(sidecar.dir, packageDir, {
@@ -393,13 +478,17 @@ async function stageSidecarPackage(
 
   const stagedPackageJsonPath = path.join(packageDir, 'package.json');
   const stagedBytes = fs.readFileSync(stagedPackageJsonPath);
-  const stagedPackageJson = JSON.parse(stagedBytes);
-  if (sidecar.recipeOnly) {
+  /** @type {PackageJson} */
+  const stagedPackageJson = JSON.parse(stagedBytes.toString('utf8'));
+  if (sidecar.recipeOnly === true) {
     assertSidecarName(stagedPackageJson.name, sidecar.root);
     assertSidecarVersion(stagedPackageJson.name, stagedPackageJson.version);
     assertSidecarBin(stagedPackageJson, sidecar.root);
     assertSidecarDependencies(stagedPackageJson, sidecar.root);
-    if (stagedPackageJson.name !== sidecar.name || stagedPackageJson.version !== sidecar.version) {
+    if (
+      stagedPackageJson.name !== sidecar.name ||
+      stagedPackageJson.version !== sidecar.version
+    ) {
       throw new Error(`Reconstructed sidecar ${sidecar.name} identity changed`);
     }
   } else if (!stagedBytes.equals(fs.readFileSync(sidecar.packageJsonPath))) {
@@ -418,19 +507,28 @@ async function stageSidecarPackage(
   };
 }
 
-/** Stage every sidecar under `<outDir>/sidecars`; shared by release staging and the test harness. */
+/**
+ * Stage every sidecar under `<outDir>/sidecars`; shared by release staging and the test harness.
+ * @param {readonly SourceSidecar[]} sidecars
+ * @param {string} outDir
+ */
 async function stageSidecarPackages(sidecars, outDir) {
   const stageDir = path.join(outDir, sidecarStagingDirectory);
   fs.mkdirSync(stageDir, { recursive: true });
   const staged = [];
   // A reviewed bundle reconstructs its aliases only from its own closed recipe set.
-  const aliasTargets = sidecars.flatMap(sidecar => (sidecar.reviewedRecipe ? [sidecar.reviewedRecipe] : []));
+  const aliasTargets = sidecars.flatMap(sidecar =>
+    sidecar.reviewedRecipe !== undefined ? [sidecar.reviewedRecipe] : [],
+  );
   for (const sidecar of sidecars) {
     staged.push(await stageSidecarPackage(sidecar, stageDir, { aliasTargets }));
   }
   return staged;
 }
 
+/**
+ * @param {Buffer} bytes
+ */
 function sidecarArtifactDigests(bytes) {
   return {
     integrity: `sha512-${crypto.createHash('sha512').update(bytes).digest('base64')}`,
@@ -439,6 +537,11 @@ function sidecarArtifactDigests(bytes) {
   };
 }
 
+/**
+ * @param {StagedSidecar} sidecar
+ * @param {string} tarballsDir
+ * @param {{command?:typeof execFileSync, outDir?:string}} [options]
+ */
 function packStagedSidecar(
   sidecar,
   tarballsDir,
@@ -517,12 +620,9 @@ function packStagedSidecar(
     size: bytes.length,
     unpackedSize: inspection.unpackedSize,
   };
-  for (const field of [
-    'integrity',
-    'shasum',
-    'size',
-    'unpackedSize',
-  ]) {
+  /** @type {(keyof typeof computed)[]} */
+  const digestFields = ['integrity', 'shasum', 'size', 'unpackedSize'];
+  for (const field of digestFields) {
     if (metadata[field] !== computed[field]) {
       throw new Error(
         `npm pack ${field} mismatch for ${sidecar.name}: reported ${String(metadata[field])}, computed ${computed[field]}`,
@@ -552,6 +652,9 @@ function packStagedSidecar(
  * run actually stages, at exactly that version. The cohort collector forces
  * the cohort version onto package versions but never touches alias TARGETS,
  * so this is the only seam that keeps those literals honest.
+ * @param {readonly {name?:string, targetName?:string, packageJson?:Record<string,unknown>}[]} stagedManifests
+ * @param {readonly AliasPackage[]} sidecars
+ * @param {{cohortTargetNames?:ReadonlySet<string>}} [options]
  */
 function validateAliasConsistency(
   stagedManifests,
@@ -561,7 +664,7 @@ function validateAliasConsistency(
   const byName = new Map(sidecars.map(sidecar => [sidecar.name, sidecar]));
   const manifests = [
     ...stagedManifests.map(item => ({
-      name: item.name ?? item.targetName ?? item.packageJson?.name,
+      name: item.name ?? item.targetName ?? item.packageJson?.['name'],
       packageJson: item.packageJson ?? item,
     })),
     ...sidecars.map(sidecar => ({
@@ -577,7 +680,7 @@ function validateAliasConsistency(
       }
 
       const sidecar = byName.get(entry.target);
-      if (!sidecar) {
+      if (sidecar === undefined) {
         throw new Error(
           [
             `${manifest.name} ${entry.blockName}.${entry.dependencyName} aliases ${entry.specifier}, which is neither a staged sidecar nor a cohort package.`,
@@ -604,6 +707,9 @@ function validateAliasConsistency(
  * Record the sidecar publication lane for the CI step that publishes sidecars
  * BEFORE the cohort (the aliases in @modern-js/image only resolve once the
  * sidecar versions exist on the registry).
+ * @param {string} outDir
+ * @param {readonly StagedSidecar[]} stagedSidecars
+ * @param {{command?:typeof execFileSync, publishBefore?:string}} [options]
  */
 function writeSidecarStagingManifest(
   outDir,
@@ -628,7 +734,9 @@ function writeSidecarStagingManifest(
   });
   const manifest = {
     packages,
-    ...(publishBefore ? { publishBefore } : {}),
+    ...(publishBefore !== undefined && publishBefore.length > 0
+      ? { publishBefore }
+      : {}),
     publishOrder: ordered.map(sidecar => sidecar.name),
     schema: sidecarManifestSchema,
     schemaVersion: sidecarManifestSchemaVersion,
@@ -648,14 +756,14 @@ function writeSidecarStagingManifest(
 }
 
 export {
-  sidecarProvenancePolicy,
-  SIDECAR_PACKAGE_ROOTS,
   collectSidecarPackages,
   normalizeSidecarBin,
   packStagedSidecar,
+  SIDECAR_PACKAGE_ROOTS,
   sidecarAliasEntries,
   sidecarManifestSchema,
   sidecarManifestSchemaVersion,
+  sidecarProvenancePolicy,
   sidecarPublishOrder,
   stageSidecarPackage,
   stageSidecarPackages,

@@ -3,6 +3,11 @@ import fsKit from '../../../lib/fs-kit.js';
 
 const { repoRoot } = fsKit;
 
+/**
+ * @typedef {{version: string, publishedAt: string, integrity: string}} PinnedVersion
+ * @typedef {{cutoverAnchor?: PinnedVersion & {sourceCommit: string}, grandfatheredVersions?: readonly PinnedVersion[], provenanceRequiredFromFirstVersion?: boolean}} ChronologyPolicy
+ */
+
 // Rekor can stay slow for minutes; its client then retries an entry it
 // already logged and fails with 409 before npm sees the publish.
 const npmPublishAttempts = 6;

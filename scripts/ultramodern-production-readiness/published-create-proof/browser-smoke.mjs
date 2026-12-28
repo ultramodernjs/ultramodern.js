@@ -54,6 +54,12 @@ function ensureBrowserSmokeRuntime() {
   return runtimeDir;
 }
 
+/**
+ * @typedef {Record<string, string | undefined>} Environment
+ * @typedef {Record<string, unknown>} Fields
+ * @param {string} runtimeDir
+ * @param {Environment} [packageManagerEnv]
+ */
 function createBrowserSmokeEnvironment(runtimeDir, packageManagerEnv = {}) {
   return {
     ...packageManagerEnv,
@@ -74,6 +80,12 @@ function createBrowserSmokeEnvironment(runtimeDir, packageManagerEnv = {}) {
 const sensitiveFailureKeyPattern =
   /(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|authorization|cookie)/iu;
 
+/** @param {unknown} value @returns {value is Fields} */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** @param {unknown} value @param {number} [space] */
 function serializeFailureValue(value, space) {
   if (typeof value === 'string') {
     return value;
@@ -86,6 +98,7 @@ function serializeFailureValue(value, space) {
   );
 }
 
+/** @param {unknown} value @param {number} [maxChars] */
 function boundFailureDetail(value, maxChars) {
   if (value === undefined) {
     return undefined;
@@ -100,7 +113,9 @@ function boundFailureDetail(value, maxChars) {
   return boundFailureEvidence(serializeFailureValue(value), maxChars);
 }
 
+/** @param {Fields} details */
 function createBrowserSmokeFailureDetails(details) {
+  /** @type {Fields} */
   const boundedDetails = {};
   for (const [key, value] of Object.entries(details)) {
     if (value === undefined) {
@@ -110,13 +125,14 @@ function createBrowserSmokeFailureDetails(details) {
       boundedDetails[key] = '[REDACTED]';
     } else if (key === 'logTail') {
       boundedDetails[key] = boundCombinedLogTail(value);
-    } else if (key === 'apiResponse' && value && typeof value === 'object') {
+    } else if (key === 'apiResponse' && isRecord(value)) {
+      const { status, url, body } = value;
       boundedDetails[key] = {
-        status: boundFailureDetail(value.status),
-        url: boundFailureDetail(value.url),
-        ...(value.body === undefined
+        status: boundFailureDetail(status),
+        url: boundFailureDetail(url),
+        ...(body === undefined
           ? {}
-          : { body: boundFailureDetail(value.body, 2_048) }),
+          : { body: boundFailureDetail(body, 2_048) }),
       };
     } else {
       boundedDetails[key] = boundFailureDetail(value);
@@ -125,24 +141,29 @@ function createBrowserSmokeFailureDetails(details) {
   return boundedDetails;
 }
 
+/** @param {Fields} details */
 function createBrowserSmokeFailureEvidence(details) {
+  /** @type {Fields} */
   const evidence = {};
   for (const key of ['appId', 'phase', 'apiPrefix', 'currentUrl']) {
     if (details[key] !== undefined) {
       evidence[key] = details[key];
     }
   }
-  if (details.apiResponse && typeof details.apiResponse === 'object') {
-    const body = details.apiResponse.body;
-    evidence.apiResponse = {
-      status: details.apiResponse.status,
-      url: details.apiResponse.url,
-      ...(body === undefined
-        ? {}
-        : {
-            body: boundFailureEvidence(serializeFailureValue(body), 2_048),
-          }),
-    };
+  const { apiResponse } = details;
+  if (isRecord(apiResponse)) {
+    const { status, url, body } = apiResponse;
+    Object.assign(evidence, {
+      apiResponse: {
+        status,
+        url,
+        ...(body === undefined
+          ? {}
+          : {
+              body: boundFailureEvidence(serializeFailureValue(body), 2_048),
+            }),
+      },
+    });
   }
   for (const key of [
     'cause',
@@ -160,6 +181,11 @@ function createBrowserSmokeFailureEvidence(details) {
   return serializeFailureValue(evidence, 2);
 }
 
+/**
+ * @param {string} projectDir
+ * @param {{mode: string, artifactMode?: string, artifactRoot?: string, packageManagerEnv?: Environment, platform?: string, requirePublicUrls?: boolean, shellRuntime?: string}} options
+ * @param {{ensureBrowserSmokeRuntimeImpl?: () => string, readJsonFileImpl?: (file: string) => unknown, runImpl?: (command: string, args: string[], options: {env: Environment}) => void}} [dependencies]
+ */
 function runBrowserSmoke(
   projectDir,
   {
@@ -188,7 +214,6 @@ function runBrowserSmoke(
   const out = path.join(artifactRoot, `${artifactKey}-summary.json`);
   const runtimeDir = ensureBrowserSmokeRuntimeImpl();
   const args = [
-    'node',
     browserSmokeScript,
     '--project-dir',
     projectDir,
@@ -220,7 +245,7 @@ function runBrowserSmoke(
   const reportPath = path.resolve(repoRoot, out);
   fs.rmSync(reportPath, { force: true });
   try {
-    runImpl(args[0], args.slice(1), {
+    runImpl('node', args, {
       env: createBrowserSmokeEnvironment(runtimeDir, packageManagerEnv),
     });
   } catch (cause) {
@@ -228,43 +253,45 @@ function runBrowserSmoke(
       throw cause;
     }
     const report = readJsonFileImpl(reportPath);
-    const rawDetails =
-      report?.errorDetails && typeof report.errorDetails === 'object'
-        ? {
-            ...report.errorDetails,
-            ...(report.errorDetails.logTail
-              ? {
-                  logTail: boundCombinedLogTail(report.errorDetails.logTail),
-                }
-              : {}),
-            reportPath,
-          }
-        : { reportPath };
-    const details = createBrowserSmokeFailureDetails(rawDetails);
+    const { error: headline, errorDetails } = isRecord(report) ? report : {};
+    const details = createBrowserSmokeFailureDetails({
+      ...(isRecord(errorDetails) ? errorDetails : {}),
+      reportPath,
+    });
+    const message =
+      typeof headline === 'string' && headline !== ''
+        ? headline
+        : cause instanceof Error
+          ? cause.message
+          : String(cause);
     const error = new Error(
-      formatFailureWithLogEvidence(
-        report?.error ||
-          (cause instanceof Error ? cause.message : String(cause)),
-        {
-          ...details,
-          failureEvidence: createBrowserSmokeFailureEvidence(details),
-        },
-      ),
+      formatFailureWithLogEvidence(message, {
+        ...details,
+        failureEvidence: createBrowserSmokeFailureEvidence(details),
+      }),
       { cause },
     );
     error.name = 'BrowserSmokeAcceptanceError';
-    error.details = details;
-    throw error;
+    throw Object.assign(error, { details });
   }
   const report = readJsonFileImpl(reportPath);
-  if (['source', 'published'].includes(releaseAcceptanceMode)) {
-    return {
-      ...report,
-      artifactMode: releaseAcceptanceMode,
-      platform: runtimePlatform,
-    };
+  const { artifactDir: reportedDir } = isRecord(report) ? report : {};
+  if (
+    !isRecord(report) ||
+    typeof reportedDir !== 'string' ||
+    reportedDir === ''
+  ) {
+    throw new Error(
+      `Missing browser smoke artifact directory in ${reportPath}`,
+    );
   }
-  return report;
+  return {
+    ...report,
+    artifactDir: reportedDir,
+    ...(['source', 'published'].includes(releaseAcceptanceMode)
+      ? { artifactMode: releaseAcceptanceMode, platform: runtimePlatform }
+      : {}),
+  };
 }
 
 export {

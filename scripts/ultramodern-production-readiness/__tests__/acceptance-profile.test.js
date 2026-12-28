@@ -14,6 +14,7 @@ const proofRoot = path.resolve(__dirname, '../published-create-proof');
 const profileUrl = pathToFileURL(
   path.join(proofRoot, 'acceptance-profile.mjs'),
 ).href;
+/** @param {string} relative */
 const moduleUrl = relative =>
   pathToFileURL(path.resolve(proofRoot, relative)).href;
 
@@ -79,7 +80,7 @@ registerHooks({
     const resolved = nextResolve(specifier, context);
     const replacement =
       context.parentURL === profileUrl && replacements.get(resolved.url);
-    return replacement
+    return typeof replacement === 'string'
       ? {
           url: `data:text/javascript,${encodeURIComponent(replacement)}`,
           shortCircuit: true,
@@ -88,6 +89,7 @@ registerHooks({
   },
 });
 
+/** @param {string} root @param {string} mode */
 async function fixture(root, mode) {
   const receiptApi = await import(
     '../published-create-proof/acceptance-receipt.mjs'
@@ -146,7 +148,10 @@ async function fixture(root, mode) {
     receiptApi,
     evidencePath: path.join(root, 'seed.operational.json'),
   });
-  globalThis.acceptanceOperationalEvidence = JSON.parse(evidenceSource);
+  assert.ok(evidenceSource);
+  Object.assign(globalThis, {
+    acceptanceOperationalEvidence: JSON.parse(evidenceSource),
+  });
   const closureIdentities = [
     {
       name: '@babel/core',
@@ -171,38 +176,38 @@ async function fixture(root, mode) {
   };
 }
 
-for (const [mode, diagnostic] of [
-  ['source', false],
-  ['published', true],
-]) {
+for (const [mode, diagnostic] of Object.entries({
+  source: false,
+  published: true,
+})) {
   test(`${mode}${diagnostic ? ' diagnostic' : ''} executes full consumer checks and records both runtime platforms`, async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), `erp-${mode}-runner-`));
     t.after(() => fs.rmSync(root, { force: true, recursive: true }));
-    const previousDiagnostics = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+    const previousDiagnostics = process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
     if (diagnostic) {
-      process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = path.join(
+      process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'] = path.join(
         root,
         'diagnostics',
       );
       fs.mkdirSync(path.join(root, 'diagnostics/C0-node'), {
         recursive: true,
       });
-    } else delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+    } else delete process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
     t.after(() => {
       if (previousDiagnostics === undefined)
-        delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
-      else process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = previousDiagnostics;
+        delete process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
+      else process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'] = previousDiagnostics;
     });
-    const previousBrowserPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
-    process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(
+    const previousBrowserPath = process.env['PLAYWRIGHT_BROWSERS_PATH'];
+    process.env['PLAYWRIGHT_BROWSERS_PATH'] = path.join(
       root,
       'provisioned-browsers',
     );
     t.after(() => {
       if (previousBrowserPath === undefined)
-        delete process.env.PLAYWRIGHT_BROWSERS_PATH;
-      else process.env.PLAYWRIGHT_BROWSERS_PATH = previousBrowserPath;
-      delete globalThis.acceptanceOperationalEvidence;
+        delete process.env['PLAYWRIGHT_BROWSERS_PATH'];
+      else process.env['PLAYWRIGHT_BROWSERS_PATH'] = previousBrowserPath;
+      Reflect.deleteProperty(globalThis, 'acceptanceOperationalEvidence');
     });
     const { release, audit, receiptApi, verticals } = await fixture(root, mode);
     const { runAcceptanceProfile } = await import(profileUrl);
@@ -211,11 +216,15 @@ for (const [mode, diagnostic] of [
     const projectDir = path.join(workDir, 'consumer');
     const outPath = path.join(root, 'receipt.json');
     let revision = '1'.repeat(40);
+    /** @type {string | undefined} */
     let failCommand;
+    /** @type {string | undefined} */
     let badBrowser;
+    /** @type {string | undefined} */
     let badPlatform;
-    let badOperational;
+    let badOperational = false;
     const provenTargets = new Set();
+    /** @param {string} relative @param {unknown} source */
     function write(relative, source) {
       const file = path.join(projectDir, relative);
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -224,6 +233,7 @@ for (const [mode, diagnostic] of [
         typeof source === 'string' ? source : JSON.stringify(source),
       );
     }
+    /** @param {string} command @param {string[]} args @param {{env?: NodeJS.ProcessEnv}} options */
     const runImpl = (command, args, options = {}) => {
       if (args.length === 1 && args[0] === '--version')
         return command === 'npm' ? '11.0.0' : release.tools.pnpm;
@@ -263,10 +273,15 @@ for (const [mode, diagnostic] of [
         if (args.includes('test: rotate inventory operational identity'))
           revision = '2'.repeat(40);
         if (args[0] === 'rev-list') return `${revision} ${'1'.repeat(40)}`;
-        if (args[0] === 'switch') revision = args.at(-1);
+        if (args[0] === 'switch') {
+          const ref = args.at(-1);
+          assert.ok(ref);
+          revision = ref;
+        }
       }
       if (
         command === 'pnpm' &&
+        args[0] !== undefined &&
         ['install', 'check', 'build', 'cloudflare:build'].includes(args[0])
       ) {
         if (args[0] === 'check') {
@@ -281,12 +296,13 @@ for (const [mode, diagnostic] of [
             'existing pnpm check must see the generated observer only in diagnostic mode',
           );
         }
+        assert.ok(options.env);
         assert.equal(
-          options.env.PLAYWRIGHT_BROWSERS_PATH,
-          process.env.PLAYWRIGHT_BROWSERS_PATH,
+          options.env['PLAYWRIGHT_BROWSERS_PATH'],
+          process.env['PLAYWRIGHT_BROWSERS_PATH'],
         );
         assert.equal(
-          options.env.pnpm_config_trust_policy_exclude,
+          options.env['pnpm_config_trust_policy_exclude'],
           mode === 'source'
             ? JSON.stringify([
                 `${release.createPackage.targetName}@${release.release.version}`,
@@ -337,11 +353,13 @@ for (const [mode, diagnostic] of [
       workDir,
       runImpl,
       auditDependencyClosureImpl: async () => audit,
+      /** @param {{baseline: {target: string}}} input */
       proveOperationalTargetImpl: async ({ baseline }) => {
         provenTargets.add(baseline.target);
         if (badOperational) throw new Error('Operational proof failed');
         return {};
       },
+      /** @param {string} _projectDir @param {{platform: string, artifactMode: string}} invocation */
       browserSmokeImpl: async (_projectDir, invocation) => {
         const { platform, artifactMode } = invocation;
         const failure = platform === badPlatform ? badBrowser : undefined;
@@ -422,14 +440,17 @@ for (const [mode, diagnostic] of [
     );
     receiptApi.verifyAcceptanceReceiptOperationalEvidence(receipt, outPath);
 
+    /** @param {RegExp} pattern @param {string} [resultId] */
     async function expectFailure(pattern, resultId) {
       revision = '1'.repeat(40);
       await assert.rejects(runAcceptanceProfile(input), pattern);
+      /** @type {{passed: boolean, error: string, results: {id:string, status:string, error:string}[]}} */
       const failed = readReceipt();
       assert.equal(failed.passed, false);
       assert.match(failed.error, pattern);
-      if (resultId) {
+      if (resultId !== undefined) {
         const result = failed.results.find(row => row.id === resultId);
+        assert.ok(result);
         assert.equal(result.status, 'fail');
         assert.match(result.error, pattern);
       }
@@ -437,6 +458,7 @@ for (const [mode, diagnostic] of [
     }
 
     // Only failed Cloudflare builds have diagnostic-specific output.
+    /** @type {[string, string][]} */
     const stages = diagnostic
       ? []
       : [
@@ -536,7 +558,8 @@ test('diagnostic replay rejects bundles that do not match their producer', async
   assert.equal(provenance.sourceCommit, commit);
   assert.equal(provenance.toolsCommit, 'b'.repeat(40));
   assert.equal(provenance.runIdentity, 'github:owner/repo:run:11:attempt:2');
-  for (const [field, value] of [
+  /** @type {[string, unknown][]} */
+  const artifactMutations = [
     ['id', 99],
     ['expired', true],
     ['name', 'different-artifact'],
@@ -548,21 +571,24 @@ test('diagnostic replay rejects bundles that do not match their producer', async
       'workflow_run',
       { ...fixture.artifact.workflow_run, head_repository_id: 99 },
     ],
-  ])
+  ];
+  for (const [field, value] of artifactMutations)
     assert.throws(() =>
       diagnosticProducer({
         ...fixture,
         artifact: { ...fixture.artifact, [field]: value },
       }),
     );
-  for (const [field, value] of [
+  /** @type {[string, unknown][]} */
+  const runMutations = [
     ['path', '.github/workflows/native-compatibility.yml'],
     ['head_branch', 'other'],
     ['event', 'pull_request'],
     ['status', 'in_progress'],
     ['run_attempt', 1],
     ['head_repository', { full_name: 'fork/repo' }],
-  ])
+  ];
+  for (const [field, value] of runMutations)
     assert.throws(() =>
       diagnosticProducer({
         ...fixture,
@@ -601,26 +627,27 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
   const original =
     'import { defineRuntimeConfig } from "@modern-js/runtime"; export default defineRuntimeConfig({router: {framework: "tanstack"}});';
   fs.writeFileSync(filename, original);
-  const previous = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
-  delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+  const previous = process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
+  delete process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
   installDiagnosticObserver(root);
   assert.equal(fs.readFileSync(filename, 'utf8'), original);
   try {
-    process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = path.join(
+    process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'] = path.join(
       root,
       'diagnostics',
     );
     installDiagnosticObserver(root, {}, () => {});
   } finally {
     if (previous === undefined)
-      delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
-    else process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = previous;
+      delete process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
+    else process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'] = previous;
   }
   assert.match(
     fs.readFileSync(filename, 'utf8'),
     /plugins: \[erpDiagnosticObserver\]/,
   );
   // Load the checked-in native source graph, not ignored local build outputs.
+  /** @param {string} relative */
   const nativeUrl = relative =>
     pathToFileURL(path.resolve(__dirname, '../../..', relative)).href;
   const stateModule = nativeUrl(
@@ -651,14 +678,17 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
   ]);
   const nativeLoader = registerHooks({
     resolve(specifier, context, next) {
-      if (nativeModules.has(context.parentURL)) {
+      if (
+        context.parentURL !== undefined &&
+        nativeModules.has(context.parentURL)
+      ) {
         const candidate =
           specifier === '@modern-js/utils/universal/constants'
             ? constantsModule
             : specifier.startsWith('.')
               ? new URL(`${specifier}.ts`, context.parentURL).href
               : undefined;
-        if (nativeModules.has(candidate))
+        if (candidate !== undefined && nativeModules.has(candidate))
           return { url: candidate, shortCircuit: true };
       }
       return next(specifier, context);
@@ -700,6 +730,7 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
   const { createSSRRenderLifecycle } = await import(lifecycleModule);
   await new Promise(resolve => setImmediate(resolve));
   const messages = [];
+  /** @type {string[]} */
   const lines = [];
   const originalError = console.error;
   console.error = (...args) => {
@@ -997,12 +1028,15 @@ test('both generated diagnostic files pass native workspace formatting and stric
     "import { defineRuntimeConfig } from '@modern-js/runtime';\n\nexport default defineRuntimeConfig({\n  router: { framework: 'tanstack' },\n});\n",
   );
   const { installDiagnosticObserver } = await import(profileUrl);
-  const previous = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
-  process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = path.join(root, 'diagnostics');
+  const previous = process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
+  process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'] = path.join(
+    root,
+    'diagnostics',
+  );
   try {
     installDiagnosticObserver(
       root,
-      { PATH: process.env.PATH },
+      { PATH: process.env['PATH'] },
       (_command, args, options) => {
         const formatted = spawnSync(
           process.execPath,
@@ -1020,8 +1054,8 @@ test('both generated diagnostic files pass native workspace formatting and stric
     );
   } finally {
     if (previous === undefined)
-      delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
-    else process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = previous;
+      delete process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
+    else process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'] = previous;
   }
   const formatted = spawnSync(
     process.execPath,
@@ -1093,7 +1127,7 @@ test('diagnostic workflow uses explicit inputs even when its normal caller is wo
   fs.mkdirSync(scriptDir, { recursive: true });
   fs.writeFileSync(
     path.join(scriptDir, 'run-release-acceptance.mjs'),
-    `console.log(JSON.stringify({ args: process.argv.slice(2), diagnostics: process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR }));`,
+    `console.log(JSON.stringify({ args: process.argv.slice(2), diagnostics: process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'] }));`,
   );
   for (const diagnosticIdentity of ['', 'github:owner/repo:run:11:attempt:2']) {
     const env = {
@@ -1105,7 +1139,7 @@ test('diagnostic workflow uses explicit inputs even when its normal caller is wo
       ACCEPTANCE_WORK_DIR: root,
       RUNNER_TEMP: root,
     };
-    delete env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
+    Reflect.deleteProperty(env, 'ULTRAMODERN_ERP_DIAGNOSTICS_DIR');
     const actual = JSON.parse(
       execFileSync('/bin/bash', ['-e', '-c', coordinator.run], {
         cwd: root,
@@ -1120,13 +1154,13 @@ test('diagnostic workflow uses explicit inputs even when its normal caller is wo
     );
     assert.equal(
       actual.args[actual.args.indexOf('--receipt') + 1],
-      diagnosticIdentity
+      diagnosticIdentity !== ''
         ? path.join(diagnosticDirectory, 'diagnostic-receipt.json')
         : path.join(root, 'canonical.json'),
     );
     assert.equal(
       actual.diagnostics,
-      diagnosticIdentity ? diagnosticDirectory : undefined,
+      diagnosticIdentity !== '' ? diagnosticDirectory : undefined,
     );
   }
   const normal = {

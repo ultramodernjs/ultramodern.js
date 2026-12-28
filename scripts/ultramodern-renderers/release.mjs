@@ -156,49 +156,53 @@ if (opts['tractor-revision'] && !opts['tractor-source'])
   throw new Error('--tractor-revision needs --tractor-source');
 if (!['source', 'published'].includes(opts['acceptance-mode']))
   throw new Error('--acceptance-mode must be source or published');
-if (opts['emit-rows'] && opts.rows)
+if (opts['emit-rows'] !== undefined && opts.rows !== undefined)
   throw new Error('Pass at most one of --emit-rows or --rows');
-if (opts['emit-rows']) {
+if (opts['emit-rows'] !== undefined) {
   if (!opts['required-features'])
     throw new Error('--emit-rows needs --required-features');
   // The sealing job reconstructs this exact directory, so it cannot be a
   // temporary one this process invents.
-  if (!opts['work-dir']) throw new Error('--emit-rows needs --work-dir');
-  for (const option of ['acceptance-receipt', 'feature-receipt'])
-    if (opts[option])
-      throw new Error(`--emit-rows writes no receipt; drop --${option}`);
+  if (opts['work-dir'] === undefined || opts['work-dir'].trim().length === 0)
+    throw new Error('--emit-rows needs --work-dir');
+  if (opts['acceptance-receipt'] !== undefined)
+    throw new Error('--emit-rows writes no receipt; drop --acceptance-receipt');
+  if (opts['feature-receipt'] !== undefined)
+    throw new Error('--emit-rows writes no receipt; drop --feature-receipt');
 }
-if (opts.rows) {
+/** @param {Exclude<keyof typeof opts, 'required-features'>} option */
+function requiredFeatureOption(option) {
+  const value = opts[option];
+  if (value === undefined || value.trim().length === 0) {
+    const flag = opts.rows !== undefined ? '--rows' : '--required-features';
+    throw new Error(`${flag} needs --${option}`);
+  }
+  return value;
+}
+if (opts.rows !== undefined) {
+  requiredFeatureOption('rows');
   if (opts['required-features'])
     throw new Error('--rows seals executed rows and runs none of them');
   if (opts['acceptance-mode'] !== 'source')
     throw new Error('--rows seals source acceptance only');
-  for (const option of [
-    'cohort-dir',
-    'acceptance-receipt',
-    'feature-receipt',
-    'run-identity',
-    'work-dir',
-  ])
-    if (!opts[option]) throw new Error(`--rows needs --${option}`);
+  requiredFeatureOption('work-dir');
+}
+if (opts.rows !== undefined || opts['required-features']) {
+  requiredFeatureOption('cohort-dir');
+  requiredFeatureOption('run-identity');
+  if (opts['emit-rows'] === undefined) {
+    requiredFeatureOption('acceptance-receipt');
+    requiredFeatureOption('feature-receipt');
+  } else requiredFeatureOption('emit-rows');
 }
 if (opts['required-features']) {
-  for (const option of [
-    'cohort-dir',
-    'native-inputs',
-    'run-identity',
-    ...(opts['emit-rows'] ? [] : ['acceptance-receipt', 'feature-receipt']),
-  ])
-    if (!opts[option]) throw new Error(`--required-features needs --${option}`);
+  requiredFeatureOption('native-inputs');
   if (!['solid', 'octane'].every(renderer => renderers.includes(renderer)))
     throw new Error('Required renderer features need Solid and Octane');
-  if (
-    opts['acceptance-mode'] === 'published' &&
-    (!opts['source-feature-receipt'] || !opts['source-acceptance-receipt'])
-  )
-    throw new Error(
-      'Published renderer features need --source-feature-receipt',
-    );
+  if (opts['acceptance-mode'] === 'published') {
+    requiredFeatureOption('source-feature-receipt');
+    requiredFeatureOption('source-acceptance-receipt');
+  }
 }
 
 const workDir = fs.realpathSync(
@@ -515,27 +519,27 @@ async function accept() {
           cwd: workDir,
           encoding: 'utf8',
         }).trim();
-        registry =
-          opts['acceptance-mode'] === 'published'
-            ? {
-                env: {
-                  npm_config_registry: new URL(opts['registry-url']).href,
-                  pnpm_config_registry: new URL(opts['registry-url']).href,
-                },
-              }
-            : await startEphemeralRegistry({
-                release,
-                releaseDir: release.artifactRoot,
-                rootDir: path.join(workDir, 'registry'),
-                storeDir,
-              });
-        acceptanceRegistryUrl = rendererAcceptanceRegistryUrl(
-          opts['acceptance-mode'],
-          {
-            sourceRegistry: registry,
+        if (opts['acceptance-mode'] === 'published') {
+          acceptanceRegistryUrl = rendererAcceptanceRegistryUrl('published', {
             publishedRegistryUrl: opts['registry-url'],
-          },
-        );
+          });
+          registry = {
+            env: {
+              npm_config_registry: acceptanceRegistryUrl,
+              pnpm_config_registry: acceptanceRegistryUrl,
+            },
+          };
+        } else {
+          registry = await startEphemeralRegistry({
+            release,
+            releaseDir: release.artifactRoot,
+            rootDir: path.join(workDir, 'registry'),
+            storeDir,
+          });
+          acceptanceRegistryUrl = rendererAcceptanceRegistryUrl('source', {
+            sourceRegistry: registry,
+          });
+        }
         Object.assign(
           env,
           createRendererAcceptanceEnv(env, {
@@ -1021,13 +1025,13 @@ async function accept() {
             Object.keys(requiredRendererFeatureRows).sort(),
             'Every renderer feature row must execute exactly once',
           );
-          const file = path.resolve(opts['emit-rows']);
+          const file = path.resolve(requiredFeatureOption('emit-rows'));
           fs.mkdirSync(path.dirname(file), { recursive: true });
           writeJson(file, {
             schema: rendererFeatureRowsSchema,
             schemaVersion: 1,
             mode: opts['acceptance-mode'],
-            runIdentity: opts['run-identity'],
+            runIdentity: requiredFeatureOption('run-identity'),
             registryUrl: acceptanceRegistryUrl,
             evidenceRoot: logs,
             binding,
@@ -1037,35 +1041,41 @@ async function accept() {
       else
         await step('renderer feature acceptance receipt', async () => {
           assertAcceptanceReceipt(
-            readJson(path.resolve(opts['acceptance-receipt'])),
+            readJson(path.resolve(requiredFeatureOption('acceptance-receipt'))),
             {
               release,
               expectedMode: opts['acceptance-mode'],
-              runIdentity: opts['run-identity'],
+              runIdentity: requiredFeatureOption('run-identity'),
             },
           );
           if (opts['acceptance-mode'] === 'published') {
             assertAcceptanceReceipt(
-              readJson(path.resolve(opts['source-acceptance-receipt'])),
+              readJson(
+                path.resolve(
+                  requiredFeatureOption('source-acceptance-receipt'),
+                ),
+              ),
               {
                 release,
                 expectedMode: 'source',
-                runIdentity: opts['run-identity'],
+                runIdentity: requiredFeatureOption('run-identity'),
               },
             );
           }
           writeRendererFeatureReceipt({
-            receiptPath: path.resolve(opts['feature-receipt']),
+            receiptPath: path.resolve(requiredFeatureOption('feature-receipt')),
             registryUrl: acceptanceRegistryUrl,
             evidenceRoot: logs,
             sourceAcceptanceReceiptPath:
               opts['source-acceptance-receipt'] &&
-              path.resolve(opts['source-acceptance-receipt']),
+              path.resolve(requiredFeatureOption('source-acceptance-receipt')),
             rows,
             binding,
             mode: opts['acceptance-mode'],
-            runIdentity: opts['run-identity'],
-            acceptanceReceiptPath: path.resolve(opts['acceptance-receipt']),
+            runIdentity: requiredFeatureOption('run-identity'),
+            acceptanceReceiptPath: path.resolve(
+              requiredFeatureOption('acceptance-receipt'),
+            ),
             sourceFeatureReceiptPath:
               opts['source-feature-receipt'] &&
               path.resolve(opts['source-feature-receipt']),
@@ -1146,11 +1156,14 @@ async function accept() {
  */
 async function sealRendererFeatures() {
   const release = readReleaseManifest({
-    manifestPath: path.join(path.resolve(opts['cohort-dir']), 'manifest.json'),
+    manifestPath: path.resolve(
+      requiredFeatureOption('cohort-dir'),
+      'manifest.json',
+    ),
   });
   const cohort = readCohort(release.manifestPath);
   await step('renderer feature acceptance receipt', () => {
-    const executed = readJson(path.resolve(opts.rows));
+    const executed = readJson(path.resolve(requiredFeatureOption('rows')));
     assert.equal(
       executed.schema,
       rendererFeatureRowsSchema,
@@ -1186,22 +1199,24 @@ async function sealRendererFeatures() {
       `Restore the renderer feature evidence under ${executed.evidenceRoot}, not ${logs}`,
     );
     assertAcceptanceReceipt(
-      readJson(path.resolve(opts['acceptance-receipt'])),
+      readJson(path.resolve(requiredFeatureOption('acceptance-receipt'))),
       {
         release,
         expectedMode: opts['acceptance-mode'],
-        runIdentity: opts['run-identity'],
+        runIdentity: requiredFeatureOption('run-identity'),
       },
     );
     writeRendererFeatureReceipt({
-      receiptPath: path.resolve(opts['feature-receipt']),
+      receiptPath: path.resolve(requiredFeatureOption('feature-receipt')),
       registryUrl: executed.registryUrl,
       evidenceRoot: executed.evidenceRoot,
       rows: executed.rows,
       binding: executed.binding,
       mode: executed.mode,
       runIdentity: executed.runIdentity,
-      acceptanceReceiptPath: path.resolve(opts['acceptance-receipt']),
+      acceptanceReceiptPath: path.resolve(
+        requiredFeatureOption('acceptance-receipt'),
+      ),
     });
   });
 }

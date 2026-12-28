@@ -12,8 +12,9 @@ import {
 } from '../ultramodern-artifacts/transport.mjs';
 import { bindSupportProtocol } from './protocol-policy.mjs';
 
+/** @template T @param {T} value @returns {T} */
 function freeze(value) {
-  if (value && typeof value === 'object') {
+  if (value !== null && typeof value === 'object') {
     Object.values(value).forEach(freeze);
     Object.freeze(value);
   }
@@ -25,6 +26,7 @@ function freeze(value) {
 export const admittedDescriptor = freeze(
   structuredClone(createManifest.ultramodern.supportArtifacts),
 );
+/** @type {Record<string,string>} */
 const patchInventory = {
   '@effect/opentelemetry': 'patches/@effect__opentelemetry@4.1.4.patch',
   '@rstest/core':
@@ -44,15 +46,19 @@ assert.deepEqual(
 );
 export const inputs = freeze(
   Object.fromEntries(
-    Object.entries(admittedDescriptor.packages).map(([name, artifact]) => [
-      name,
-      {
-        version: artifact.version,
-        patchPath: patchInventory[name],
-        patchSha256: artifact.patchSha256,
-        upstream: artifact.upstream,
-      },
-    ]),
+    Object.entries(admittedDescriptor.packages).map(([name, artifact]) => {
+      const patchPath = patchInventory[name];
+      assert(patchPath !== undefined);
+      return [
+        name,
+        {
+          version: artifact.version,
+          patchPath,
+          patchSha256: artifact.patchSha256,
+          upstream: artifact.upstream,
+        },
+      ];
+    }),
   ),
 );
 const cohort = Object.fromEntries(
@@ -83,12 +89,15 @@ export function admittedSupportPackages() {
   );
 }
 
+/** @param {Omit<Parameters<typeof reader>[0],'protocol'>} [options] */
 export const githubReader = (options = {}) =>
   reader({
     ...options,
-    token: options.token ?? process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN,
+    token:
+      options.token ?? process.env['GH_TOKEN'] ?? process.env['GITHUB_TOKEN'],
     protocol: supportProtocol,
   });
+/** @param {Omit<Parameters<typeof authenticate>[0],'protocol'|'readGithub'> & {token?:string|null|undefined,readGithub?:import('../ultramodern-artifacts/transport.mjs').Reader|undefined}} options */
 export const authenticateDescriptor = options =>
   authenticate({
     ...options,
@@ -98,15 +107,19 @@ export const authenticateDescriptor = options =>
 
 export { nativeRegistryVersion };
 
+/** @typedef {'dependencies'|'devDependencies'|'peerDependencies'|'optionalDependencies'} Block */
+/** @param {Partial<Record<Block, Record<string,unknown>>>} manifest @param {string} name */
 export function isNativeRegistryRequest(manifest, name) {
   const version = nativeRegistryVersion(name);
-  if (!version) return false;
-  const requests = [
+  if (version === undefined || version === '') return false;
+  /** @type {Block[]} */
+  const blocks = [
     'dependencies',
     'devDependencies',
     'peerDependencies',
     'optionalDependencies',
-  ]
+  ];
+  const requests = blocks
     .map(block => manifest[block]?.[name])
     .filter(request => request !== undefined);
   return requests.length > 0 && requests.every(request => request === version);

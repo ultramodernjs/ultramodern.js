@@ -16,6 +16,7 @@ import {
 } from '../ultramodern-artifacts/reconstruct.mjs';
 import { buildEnvironment } from '../ultramodern-dependencies/otel-corrections/portable.mjs';
 import { authenticateArchive } from '../ultramodern-dependencies/test-peer-corrections/authenticate.mjs';
+import identity from './dts-plugin-registry.json' with { type: 'json' };
 import {
   inputs,
   inspectSupportTarball,
@@ -24,9 +25,6 @@ import {
 
 const name = 'rsbuild-plugin-dts';
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const identity = JSON.parse(
-  fs.readFileSync(new URL('./dts-plugin-registry.json', import.meta.url)),
-);
 // Exact consumer toolchain; Rslib and its own plugin dependency stay unpatched.
 const fixtureDependencies = Object.freeze({
   '@rslib/core': '1.1.4',
@@ -68,6 +66,11 @@ const localPackages = {
   },
 };
 
+/**
+ * @param {string} directory
+ * @param {string} [relative]
+ * @param {Map<string, Buffer>} [files]
+ */
 function readTree(directory, relative = '', files = new Map()) {
   for (const entry of fs.readdirSync(path.join(directory, relative), {
     withFileTypes: true,
@@ -81,6 +84,10 @@ function readTree(directory, relative = '', files = new Map()) {
   }
   return files;
 }
+/**
+ * @param {string} directory
+ * @param {Record<string, string | object>} files
+ */
 function writeFiles(directory, files) {
   for (const [file, content] of Object.entries(files)) {
     const absolute = path.join(directory, file);
@@ -93,26 +100,35 @@ function writeFiles(directory, files) {
 }
 // pnpm links dependency bins under an installed package's own node_modules;
 // npm archives cannot contain that directory, so everything else must match.
+/** @param {string} directory */
 function installedDigests(directory) {
   const files = readTree(directory);
   for (const file of files.keys())
     if (file.startsWith('node_modules/')) files.delete(file);
   return digests(files);
 }
+/** @param {ReadonlyMap<string, Buffer>} files */
 const digests = files =>
   Object.fromEntries(
     [...files]
-      .map(([file, bytes]) => [file, protocol.sha256(bytes)])
-      .sort(([a], [b]) => (a < b ? -1 : 1)),
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([file, bytes]) => [file, protocol.sha256(bytes)]),
   );
 
 // Rebuild the corrected npm layout with the generic release mechanism: exact
 // authenticated bytes plus the canonical patch, no offset or fuzz.
+/**
+ * @param {{files: readonly {path: string, mode: number}[], fileContents: ReadonlyMap<string, Buffer>}} original
+ * @param {Buffer} patch
+ * @param {string} directory
+ */
 function reconstruct(original, patch, directory) {
   for (const file of original.files) {
     const absolute = path.join(directory, file.path);
     fs.mkdirSync(path.dirname(absolute), { recursive: true });
-    fs.writeFileSync(absolute, original.fileContents.get(file.path), {
+    const bytes = original.fileContents.get(file.path);
+    assert(Buffer.isBuffer(bytes), `missing archive file: ${file.path}`);
+    fs.writeFileSync(absolute, bytes, {
       flag: 'wx',
       mode: file.mode & 0o777,
     });
@@ -133,6 +149,10 @@ function reconstruct(original, patch, directory) {
 }
 
 // The adapter only exposes the version and path of the official Effect tsrs compiler.
+/**
+ * @typedef {(command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) => {status: number, output: string}} Run
+ * @param {{fixture: string, directory: string, run: Run, env: NodeJS.ProcessEnv}} options
+ */
 async function nativeAdapter({ fixture, directory, run, env }) {
   const { resolveOfficialTsrs } = await import(
     '../../packages/solutions/app-tools-extensions/src/build-config/internal-effect-discovery.ts'
@@ -167,25 +187,37 @@ async function nativeAdapter({ fixture, directory, run, env }) {
  * the real Effect tsrs TypeScript 7.1 adapter, that the registry plugin fails
  * on typescript/sync while the corrected plugin emits declarations and still
  * reports compiler and declaration-emit diagnostics.
+ * @param {{
+ *   workDirectory: string,
+ *   toolchain: {storeDirectory: string, node?: string, pnpm?: string},
+ *   payload?: Buffer | undefined,
+ *   run?: (command: string, args: string[], options: import('node:child_process').SpawnSyncOptionsWithStringEncoding) => Pick<import('node:child_process').SpawnSyncReturns<string>, 'error' | 'status' | 'stdout' | 'stderr'>,
+ *   log?: (output: string) => void,
+ *   fetchBytes?: (url: string) => Promise<Uint8Array>
+ * }} options
  */
-export async function qualifyDtsPlugin({
-  workDirectory,
-  toolchain,
-  payload,
-  run: spawn = spawnSync,
-  log = console.log,
-  fetchBytes = async url => {
-    const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
-    assert(response.ok, `fetch ${url}: ${response.status}`);
-    return Buffer.from(await response.arrayBuffer());
-  },
-}) {
+export async function qualifyDtsPlugin(options) {
+  const {
+    workDirectory,
+    toolchain,
+    payload,
+    run: spawn = spawnSync,
+    log = console.log,
+    fetchBytes = async url => {
+      const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+      assert(response.ok, `fetch ${url}: ${response.status}`);
+      return Buffer.from(await response.arrayBuffer());
+    },
+  } = options;
   assert(path.isAbsolute(workDirectory), 'absolute workDirectory required');
   assert(
-    toolchain && path.isAbsolute(toolchain.storeDirectory),
+    path.isAbsolute(toolchain.storeDirectory),
     'external storeDirectory required',
   );
-  assert(payload === undefined || Buffer.isBuffer(payload));
+  assert(
+    !Object.hasOwn(options, 'payload') || Buffer.isBuffer(payload),
+    'packed qualification requires archive bytes',
+  );
   const input = inputs[name];
   assert.equal(input.version, protocol.cohort[name]);
   assert.equal(identity.name, name);
@@ -213,6 +245,7 @@ export async function qualifyDtsPlugin({
     CI: 'true',
     TMPDIR: temporary,
   };
+  /** @type {Run} */
   const run = (command, args, cwd, env = environment) => {
     const result = spawn(command, args, {
       cwd,
@@ -221,11 +254,15 @@ export async function qualifyDtsPlugin({
       timeout: 300000,
       maxBuffer: 32 * 1024 * 1024,
     });
-    assert(!result.error, String(result.error));
+    assert.equal(result.error, undefined, String(result.error));
+    assert(
+      typeof result.status === 'number',
+      `${command} did not exit normally`,
+    );
     const output = stripVTControlCharacters(
       `${result.stdout ?? ''}${result.stderr ?? ''}`,
     );
-    if (output) log(output);
+    if (output.length > 0) log(output);
     return { status: result.status, output };
   };
   try {
@@ -248,7 +285,7 @@ export async function qualifyDtsPlugin({
     assert.equal(original.packageJson.name, name);
     assert.equal(original.packageJson.version, input.version);
     const licenseBytes = original.fileContents.get(input.upstream.licensePath);
-    assert(licenseBytes, 'npm license required');
+    assert(Buffer.isBuffer(licenseBytes), 'npm license required');
     assert.equal(protocol.sha256(licenseBytes), input.upstream.licenseSha256);
     const corrected = reconstruct(
       original,
@@ -256,7 +293,7 @@ export async function qualifyDtsPlugin({
       path.join(temporary, 'corrected'),
     );
     const archive = payload ?? corrected.archive;
-    if (payload) {
+    if (payload !== undefined) {
       // The caller authenticates the compressed asset. Reconstruction compares
       // the canonical tar bytes, since gzip encoding varies by host.
       const options = { maxOutputLength: 128 * 1024 * 1024 };
@@ -306,7 +343,7 @@ export async function qualifyDtsPlugin({
       fixtureRequire.resolve('@rslib/core/package.json'),
     );
     assert.equal(
-      JSON.parse(fs.readFileSync(rslibManifest)).version,
+      JSON.parse(fs.readFileSync(rslibManifest, 'utf8')).version,
       fixtureDependencies['@rslib/core'],
     );
     const rslibRequire = createRequire(rslibManifest);
@@ -319,6 +356,7 @@ export async function qualifyDtsPlugin({
       raw: fs.realpathSync(rslibRequire.resolve(name)),
       corrected: fs.realpathSync(fixtureRequire.resolve(name)),
     };
+    /** @param {string} entry */
     const packageDirectory = entry => path.resolve(entry, '../..');
     assert.notEqual(
       packageDirectory(plugins.raw),
@@ -341,6 +379,10 @@ export async function qualifyDtsPlugin({
       run,
       env: environment,
     });
+    /**
+     * @param {keyof typeof plugins} plugin
+     * @param {keyof typeof cases} caseName
+     */
     const build = (plugin, caseName) => {
       const app = path.join(fixture, 'cases', caseName);
       fs.rmSync(app, { recursive: true, force: true });
@@ -418,7 +460,7 @@ export async function qualifyDtsPlugin({
       /error TS2883: The inferred type of 'value' cannot be named [^\n]*dts-inner/u,
     );
     log(
-      `PASS ${name}@${input.version}: authenticated npm source, exact patch, raw typescript/sync failure, corrected ${payload ? 'transported' : 'reconstructed'} declarations and diagnostics`,
+      `PASS ${name}@${input.version}: authenticated npm source, exact patch, raw typescript/sync failure, corrected ${payload !== undefined ? 'transported' : 'reconstructed'} declarations and diagnostics`,
     );
     return {
       sourceArchiveBytes,

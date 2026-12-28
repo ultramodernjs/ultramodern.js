@@ -17,7 +17,9 @@ import { readRecipes } from './recipes.mjs';
 import { reconstruct } from './reconstruct.mjs';
 import { verifyPayloads } from './release.mjs';
 
-/** Bounded real React acceptance, not a substitute for the other five owning suites. */
+/** Bounded real React acceptance, not a substitute for the other five owning suites.
+ * @param {{workDirectory: string, toolchain: import('../ultramodern-renderers/react-router-corrections/support-adapter.mjs').ReactToolchain}} options
+ */
 export async function proveReactSupport({ workDirectory, toolchain }) {
   assert(path.isAbsolute(workDirectory));
   const work = fs.mkdtempSync(path.join(workDirectory, 'support-v2-proof-'));
@@ -86,6 +88,7 @@ export async function proveReactSupport({ workDirectory, toolchain }) {
     const env = isolatedEnvironment(coreWork);
     const core = await prepare({
       work: coreWork,
+      /** @param {string} command @param {string[]} args @param {string} cwd @param {import('node:child_process').ExecFileSyncOptions} options */
       run: (command, args, cwd, options = {}) =>
         execFileSync(command, args, { cwd, env, stdio: 'pipe', ...options }),
     });
@@ -93,12 +96,14 @@ export async function proveReactSupport({ workDirectory, toolchain }) {
     // callback must preserve these exact supplied bytes, not rebuild a replacement.
     const coreFile = path.join(work, 'actual-core.tgz');
     fs.writeFileSync(coreFile, core.coreBytes);
+    const reactArchiveBytes = payloads.get(
+      p.assetFilename('@tanstack/react-router', '1.170.46'),
+    );
+    assert(Buffer.isBuffer(reactArchiveBytes));
     await qualifyReactSupport({
       workDirectory: work,
       toolchain,
-      reactArchiveBytes: payloads.get(
-        p.assetFilename('@tanstack/react-router', '1.170.46'),
-      ),
+      reactArchiveBytes,
       coreArchiveBytes: readCoreArchive(coreFile),
     });
     console.log(
@@ -108,8 +113,7 @@ export async function proveReactSupport({ workDirectory, toolchain }) {
         packages: Object.keys(manifest.packages),
         assets: payloads.size,
         patchSha256: input.patchSha256,
-        actualReactIntegrity:
-          manifest.packages['@tanstack/react-router'].integrity,
+        actualReactIntegrity: p.integrity(reactArchiveBytes),
         actualCoreIntegrity: p.integrity(core.coreBytes),
         otherOwningSuites: 'not run by this bounded proof',
         hostedAuthentication: 'not run; local producer identity is a fixture',
@@ -121,18 +125,18 @@ export async function proveReactSupport({ workDirectory, toolchain }) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir --run');
+  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir --run');
   assert(
-    process.env.SUPPORT_PNPM_STORE,
+    process.env['SUPPORT_PNPM_STORE'],
     'Explicit external pnpm store required',
   );
   await proveReactSupport({
-    workDirectory: process.env.OWNED_TEMP_DIR,
+    workDirectory: process.env['OWNED_TEMP_DIR'],
     toolchain: {
       node: process.execPath,
-      pnpm: process.env.SUPPORT_PNPM_BINARY ?? 'pnpm',
-      storeDirectory: process.env.SUPPORT_PNPM_STORE,
-      sourceRepository: process.env.SUPPORT_REACT_SOURCE_REPOSITORY,
+      pnpm: process.env['SUPPORT_PNPM_BINARY'] ?? 'pnpm',
+      storeDirectory: process.env['SUPPORT_PNPM_STORE'],
+      sourceRepository: process.env['SUPPORT_REACT_SOURCE_REPOSITORY'],
     },
   });
 }

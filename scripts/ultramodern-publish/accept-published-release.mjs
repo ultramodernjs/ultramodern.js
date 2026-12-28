@@ -20,6 +20,18 @@ import {
   readReleaseEvidence,
 } from './publish-outcome.mjs';
 
+/**
+ * @typedef {{runId: unknown, producerAttempt: unknown, publicationAttempt: unknown}} Attempts
+ * @typedef {{repository: {id: number}, head_repository: {id: number}, path: string, event: string, head_branch: string, head_sha: string, actor: {login: string}, triggering_actor: {login: string}, run_attempt: number}} Executor
+ * @typedef {Executor & {id: number, repository: {full_name: string}, status?: string, conclusion?: string | null}} PublishedRun
+ * @typedef {{name: string, status: string, conclusion: string | null, run_id: number, run_attempt: number, head_sha: string}} Job
+ * @typedef {{name: string, expired: boolean, digest?: string | undefined, workflow_run: {id: number, head_sha: string, repository_id: number, head_repository_id: number}}} Artifact
+ * @typedef {{source: {repository: string, commit: string}, release: {tag: string, version: string}, manifestSha256: string, cohortDigest: string}} Release
+ * @typedef {Record<'acceptanceReceiptSha256' | 'cohortDigest' | 'dryRun' | 'manifestSha256' | 'producerArtifactIdentity' | 'producerRunAttempt' | 'producerRunIdentity' | 'publicationRunAttempt' | 'release' | 'releaseRunId' | 'schema' | 'schemaVersion' | 'source', unknown>} PublishedIdentity
+ * @typedef {{jobs: Job, artifacts: Artifact}} PageItem
+ * @typedef {ReturnType<typeof authorize>} Context
+ * @typedef {Partial<Record<'BLEEDINGDEV_RELEASE_DIR' | 'GITHUB_OUTPUT' | 'GITHUB_REF' | 'GITHUB_REPOSITORY' | 'GITHUB_REPOSITORY_ID' | 'GITHUB_RUN_ATTEMPT' | 'GITHUB_RUN_ID' | 'GITHUB_SHA' | 'ORIGINAL_RUN_ID' | 'PRODUCER_RUN_ATTEMPT' | 'PUBLICATION_RUN_ATTEMPT' | 'TRACTOR_ARTIFACT_NAME' | 'TRACTOR_REPORT_SHA256', string | undefined>> & Record<string, string | undefined>} Environment
+ */
 const repository = 'ultramodernjs/ultramodern.js';
 const repositoryId = 1151231350;
 const publicationWorkflow = '.github/workflows/publish-bleedingdev.yml';
@@ -30,6 +42,7 @@ const owner = 'BleedingDev';
 // acceptance run is github-actions[bot]'s. Only that job holds actions: write
 // (workflow-security), and the original run is authenticated below.
 const dispatchers = [owner, 'github-actions[bot]'];
+/** @type {[string, string]} */
 const publicationJobs = [
   'Publish the qualified stable sidecars',
   'Publish accepted @bleedingdev tarballs',
@@ -37,14 +50,27 @@ const publicationJobs = [
 const reconcileJob = 'Reconcile the staged sidecars with the registry';
 const tractorJob =
   'Accept the exact published cohort in Tractor / Exact cohort passes Tractor Node and workerd acceptance';
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 const positive = (value, label) => {
   assert.match(String(value), /^[1-9]\d*$/u, label);
   return String(value);
 };
+/**
+ * @param {string} filename
+ */
 const hash = filename =>
   crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
+/**
+ * @param {string} filename
+ */
 const json = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
 
+/**
+ * @param {Attempts} options
+ */
 function acceptanceArtifactNames({
   runId,
   producerAttempt,
@@ -61,6 +87,9 @@ function acceptanceArtifactNames({
   };
 }
 
+/**
+ * @param {Attempts} expected
+ */
 function originalAttempts(expected) {
   const runId = positive(expected.runId, 'Original run');
   const producerAttempt = positive(
@@ -81,6 +110,11 @@ function originalAttempts(expected) {
   return { runId, producerAttempt, publicationAttempt };
 }
 
+/**
+ * @param {Job} job
+ * @param {PublishedRun} run
+ * @param {string} runId
+ */
 function assertPassedOriginalJob(job, run, runId) {
   assert.equal(job.status, 'completed', `Original job: ${job.name}`);
   assert.equal(
@@ -99,6 +133,12 @@ function assertPassedOriginalJob(job, run, runId) {
 // re-run a publish-sidecars that already passed or was skipped, so its latest
 // execution up to the publication attempt decides; a skipped one is accepted
 // only beside a passed reconcile-sidecars, read the same way.
+/**
+ * @param {PublishedRun} run
+ * @param {Job[]} jobs
+ * @param {Artifact[]} artifacts
+ * @param {Attempts} expected
+ */
 export function assertPublishedRun(run, jobs, artifacts, expected) {
   const { runId, producerAttempt, publicationAttempt } =
     originalAttempts(expected);
@@ -126,7 +166,9 @@ export function assertPublishedRun(run, jobs, artifacts, expected) {
     1,
     `Missing or duplicate original job: ${publishJob}`,
   );
+  assert(published[0]);
   assertPassedOriginalJob(published[0], run, runId);
+  /** @param {string} name */
   const latestUpToPublication = name => {
     const executions = jobs.filter(
       job =>
@@ -142,6 +184,7 @@ export function assertPublishedRun(run, jobs, artifacts, expected) {
       1,
       `Missing or duplicate original job: ${name}`,
     );
+    assert(latest[0]);
     return latest[0];
   };
   const sidecars = latestUpToPublication(sidecarsJob);
@@ -166,7 +209,9 @@ export function assertPublishedRun(run, jobs, artifacts, expected) {
     1,
     `Missing or duplicate original artifact: ${names.identity}`,
   );
+  assert(found[0]);
   assert.equal(found[0].expired, false);
+  assert(typeof found[0].digest === 'string');
   assert.match(found[0].digest, /^sha256:[a-f0-9]{64}$/u);
   assert.equal(String(found[0].workflow_run?.id), runId);
   assert.equal(found[0].workflow_run?.head_sha, run.head_sha);
@@ -175,6 +220,10 @@ export function assertPublishedRun(run, jobs, artifacts, expected) {
   return names;
 }
 
+/**
+ * @param {Executor} executor
+ * @param {Environment} environment
+ */
 export function assertAcceptanceExecutor(executor, environment) {
   assert.equal(executor.repository?.id, repositoryId);
   assert.equal(executor.head_repository?.id, repositoryId);
@@ -204,6 +253,10 @@ export function assertAcceptanceExecutor(executor, environment) {
 // are not this run's for every member and are not required here: a stricter
 // rule would refuse exactly the cohorts the runbook tells the owner to finish
 // that way. This run's identity is authenticated through the API (authorize).
+/**
+ * @param {Parameters<typeof createRegistryProvenanceExpectation>[0]} release
+ * @param {Environment} environment
+ */
 export function publishedRegistryExpectation(release, environment) {
   return createRegistryProvenanceExpectation(release, {
     GITHUB_REPOSITORY: environment.GITHUB_REPOSITORY,
@@ -216,6 +269,10 @@ export function publishedRegistryExpectation(release, environment) {
 // accepted bytes with trusted provenance at `latest`, then until the cached
 // install metadata that pnpm reads lists them too: the published checks that
 // follow install through that cache, which can lag the origin by minutes.
+/**
+ * @param {Parameters<typeof validateRegistryCohort>[0] & {release: {tag: string}}} release
+ * @param {ReturnType<typeof createRegistryProvenanceExpectation>} expectation
+ */
 export async function verifyPublishedCohort(
   release,
   expectation,
@@ -233,6 +290,11 @@ export async function verifyPublishedCohort(
   return dists;
 }
 
+/**
+ * @param {PublishedIdentity} identity
+ * @param {Release} release
+ * @param {Attempts & {receiptSha256: string}} expected
+ */
 export function assertOriginalPublishedIdentity(identity, release, expected) {
   const { runId, producerAttempt, publicationAttempt } =
     originalAttempts(expected);
@@ -260,6 +322,9 @@ export function assertOriginalPublishedIdentity(identity, release, expected) {
   assert.equal(identity.acceptanceReceiptSha256, expected.receiptSha256);
 }
 
+/**
+ * @param {{artifactName: string, artifacts: Artifact[], jobs: Job[], baseline: string, runId: string, runAttempt: string, sourceCommit: string}} options
+ */
 export function assertAcceptedTractorExecution({
   artifactName,
   artifacts,
@@ -285,6 +350,7 @@ export function assertAcceptedTractorExecution({
   const matching = jobs.filter(job => job.name === tractorJob);
   assert.equal(matching.length, 1, 'Missing or duplicate Tractor job');
   const job = matching[0];
+  assert(job);
   assert.equal(job.status, 'completed');
   assert.equal(job.conclusion, 'success');
   assert.equal(String(job.run_id), runId);
@@ -292,7 +358,9 @@ export function assertAcceptedTractorExecution({
   assert.equal(job.head_sha, sourceCommit);
   const found = artifacts.filter(artifact => artifact.name === artifactName);
   assert.equal(found.length, 1, 'Missing or duplicate Tractor artifact');
+  assert(found[0]);
   assert.equal(found[0].expired, false);
+  assert(typeof found[0].digest === 'string');
   assert.match(found[0].digest, /^sha256:[a-f0-9]{64}$/u);
   assert.equal(String(found[0].workflow_run?.id), runId);
   assert.equal(found[0].workflow_run?.head_sha, sourceCommit);
@@ -301,17 +369,37 @@ export function assertAcceptedTractorExecution({
   return Number(tractorAttempt);
 }
 
+/**
+ * @param {string} endpoint
+ * @returns {PublishedRun}
+ */
 const api = endpoint =>
   JSON.parse(execFileSync('gh', ['api', endpoint], { encoding: 'utf8' }));
-const pages = endpoint =>
-  JSON.parse(
+/**
+ * @param {string} endpoint
+ * @template {keyof PageItem} K
+ * @param {K} key
+ * @returns {PageItem[K][]}
+ */
+function pages(endpoint, key) {
+  /** @type {Record<K, PageItem[K][]>[]} */
+  const results = JSON.parse(
     execFileSync('gh', ['api', '--paginate', '--slurp', endpoint], {
       encoding: 'utf8',
     }),
   );
+  return results.flatMap(page => page[key]);
+}
+/**
+ * @param {string} ancestor
+ * @param {string} descendant
+ */
 const isAncestor = (ancestor, descendant) =>
   execFileSync('git', ['merge-base', '--is-ancestor', ancestor, descendant]);
 
+/**
+ * @param {Environment} environment
+ */
 function authorize(environment) {
   assert.equal(environment.GITHUB_REPOSITORY, repository);
   assert.equal(environment.GITHUB_REPOSITORY_ID, String(repositoryId));
@@ -330,17 +418,24 @@ function authorize(environment) {
   const run = api(`repos/${repository}/actions/runs/${expected.runId}`);
   const jobs = pages(
     `repos/${repository}/actions/runs/${expected.runId}/jobs?filter=all&per_page=100`,
-  ).flatMap(page => page.jobs);
+    'jobs',
+  );
   const artifacts = pages(
     `repos/${repository}/actions/runs/${expected.runId}/artifacts?per_page=100`,
-  ).flatMap(page => page.artifacts);
+    'artifacts',
+  );
   const names = assertPublishedRun(run, jobs, artifacts, expected);
   return { ...expected, run, names };
 }
 
 // Only the job that checks out this run's own HEAD with full history runs
 // this: the acceptance tooling must descend from the release.
+/**
+ * @param {Context} context
+ * @param {Environment} environment
+ */
 function assertToolingDescendsFromRelease(context, environment) {
+  assert(environment.GITHUB_SHA);
   isAncestor(context.run.head_sha, environment.GITHUB_SHA);
 }
 
@@ -350,6 +445,10 @@ function assertToolingDescendsFromRelease(context, environment) {
 // the pre-publication rehearsal used. That is reported, never refused: a
 // refusal could not be cleared by any re-run, because every acceptance run
 // starts at main's HEAD.
+/**
+ * @param {string} releaseBaseline
+ * @param {string} headBaseline
+ */
 export function describeTractorBaseline(releaseBaseline, headBaseline) {
   for (const revision of [releaseBaseline, headBaseline]) {
     assert.match(revision, /^[a-f0-9]{40}$/u);
@@ -359,6 +458,9 @@ export function describeTractorBaseline(releaseBaseline, headBaseline) {
     : `::notice title=Tractor baseline advanced::The pre-publication rehearsal used Tractor ${releaseBaseline}; published Tractor runs at main's reviewed pin ${headBaseline}, and the outcome records that one.`;
 }
 
+/**
+ * @param {Context} context
+ */
 function reportTractorBaseline(context) {
   const pin = 'scripts/ultramodern-publish/tractor-baseline-revision';
   console.log(
@@ -371,7 +473,12 @@ function reportTractorBaseline(context) {
   );
 }
 
+/**
+ * @param {Context} context
+ * @param {string} releaseDir
+ */
 function evidence(context, releaseDir, { published = false } = {}) {
+  /** @param {string} filename */
   const at = filename => path.join(releaseDir, filename);
   const release = readReleaseManifest({ manifestPath: at('manifest.json') });
   assert.equal(release.source.repository, repository);
@@ -407,8 +514,13 @@ function evidence(context, releaseDir, { published = false } = {}) {
   return { release, options };
 }
 
+/**
+ * @param {string | undefined} command
+ * @param {Environment} environment
+ */
 export async function main(command, environment = process.env) {
   const context = authorize(environment);
+  /** @param {Record<string, string>} fields */
   const output = fields => {
     assert(environment.GITHUB_OUTPUT);
     fs.appendFileSync(
@@ -453,9 +565,8 @@ export async function main(command, environment = process.env) {
   });
   const acceptanceRunId = positive(environment.GITHUB_RUN_ID, 'Acceptance run');
   const artifactName = environment.TRACTOR_ARTIFACT_NAME;
-  assert.equal(
-    typeof artifactName,
-    'string',
+  assert(
+    typeof artifactName === 'string',
     'Actual Tractor artifact name is required',
   );
   const tractorAttempt = positive(
@@ -468,19 +579,27 @@ export async function main(command, environment = process.env) {
       'utf8',
     )
     .trim();
+  assert(environment.GITHUB_SHA);
+  assert(environment.GITHUB_RUN_ATTEMPT);
   const tractorRunAttempt = assertAcceptedTractorExecution({
     artifactName,
     artifacts: pages(
       `repos/${repository}/actions/runs/${acceptanceRunId}/artifacts?per_page=100`,
-    ).flatMap(page => page.artifacts),
+      'artifacts',
+    ),
     jobs: pages(
       `repos/${repository}/actions/runs/${acceptanceRunId}/attempts/${tractorAttempt}/jobs?per_page=100`,
-    ).flatMap(page => page.jobs),
+      'jobs',
+    ),
     baseline,
     runId: acceptanceRunId,
     runAttempt: environment.GITHUB_RUN_ATTEMPT,
     sourceCommit: environment.GITHUB_SHA,
   });
+  assert(
+    environment.TRACTOR_REPORT_SHA256,
+    'Tractor report SHA-256 is required',
+  );
   const outcome = createPublishOutcome({
     ...options,
     outPath: path.join(releaseDir, 'publish-outcome.json'),

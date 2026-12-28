@@ -175,9 +175,14 @@ function createAcceptancePackageManagerEnv(
 }
 
 /**
+ * @typedef {{release?: {version: string}, packages?: readonly {targetName: string, version?: string}[], createPackage?: never}} RegistryCohort
+ * @typedef {RegistryCohort | import('./package-cohort.mjs').BootstrapRelease} WorkspaceRelease
+ */
+
+/**
  * @template {EnvOverrides} Runtime
  * @param {Runtime} runtimeEnv
- * @param {{mode?: string, release?: {release?: {version: string}, packages?: readonly {targetName: string, version?: string}[]}, registryEnv?: EnvOverrides}} [policy]
+ * @param {{mode?: string, release?: WorkspaceRelease, registryEnv?: EnvOverrides}} [policy]
  */
 function createAcceptanceWorkspaceEnv(
   runtimeEnv,
@@ -245,8 +250,12 @@ function createAcceptanceWorkspaceEnv(
         'Source candidate trust exclusions must equal the exact authenticated release cohort',
       );
     }
+    const compilerExclusions =
+      release.createPackage === undefined
+        ? []
+        : authenticatedCompilerTrustExclusions(release);
     env.pnpm_config_trust_policy_exclude = JSON.stringify(
-      [...selectors, ...authenticatedCompilerTrustExclusions(release)].sort(),
+      [...selectors, ...compilerExclusions].sort(),
     );
   }
   return { ...runtimeEnv, ...env };

@@ -6,6 +6,18 @@ import { assertStableSidecarVersion } from '../../ultramodern-publish/lib/prepar
 import { readJsonFile } from './constants.mjs';
 import { parseYamlFile } from './dependency-closure-audit.mjs';
 
+/**
+ * @typedef {{sourceName:string,targetName:string}} Member
+ * @typedef {{aliases:Readonly<Record<string,string>>,publishOrder:readonly string[],packages?:readonly Member[]}} Manifest
+ * @typedef {{name?:string,version?:string,dependencies?:Record<string,unknown>,optionalDependencies?:Record<string,unknown>,ultramodern?:{frameworkVersion:string}}} PackedManifest
+ * @typedef {Member & {version:string,packageJson:PackedManifest}} Observation
+ * @typedef {{name:string,version:string}} Sidecar
+ * @typedef {Omit<Manifest,'packages'> & {release:{version:string},createPackage:Observation,packages:readonly Observation[],dependencyGraph:Readonly<Record<string,readonly string[]>>,sidecars?:{packages:readonly (Sidecar & {packageJson:PackedManifest})[]}|null}} BootstrapRelease
+ * @typedef {Manifest & {release:{version:string},createPackage:{targetName:string},cohortProjection?:{sha256:string,value:object},sidecars?:{packages:readonly Sidecar[]}|null}} GeneratedRelease
+ * @typedef {ReturnType<typeof expectedReleaseCohort>} Cohort
+ * @typedef {Readonly<{exactSpecifier:string,compilerSelectors:readonly string[]}>} Policy
+ * @typedef {ReturnType<typeof resolveCreatePackage>} CreatePackage
+ */
 const releaseCohortPath = 'release-cohort.json';
 const retiredMetadataPaths = Object.freeze([
   '.modernjs/ultramodern.json',
@@ -19,18 +31,23 @@ const dependencyBlocks = Object.freeze([
   'optionalDependencies',
   'peerDependencies',
 ]);
+/** @type {readonly ('dependencies'|'optionalDependencies')[]} */
 const bootstrapDependencyBlocks = Object.freeze([
   'dependencies',
   'optionalDependencies',
 ]);
 const ultramodernCreateSourceName = '@modern-js/ultramodern-create';
+/** @type {WeakMap<Policy,readonly string[]>} */
 const authenticatedBootstrapTrustCohorts = new WeakMap();
+/**
+ * @param {PackedManifest} packageJson
+ */
 function compilerBootstrapSelectors(packageJson) {
   const selectors = [];
   for (const compiler of ['@effect/tsgo', 'tsrs']) {
     const versions = bootstrapDependencyBlocks.flatMap(blockName =>
       Object.hasOwn(packageJson[blockName] ?? {}, compiler)
-        ? [packageJson[blockName][compiler]]
+        ? [packageJson[blockName]?.[compiler]]
         : [],
     );
     if (versions.length === 0) continue;
@@ -49,20 +66,33 @@ function compilerBootstrapSelectors(packageJson) {
   return selectors;
 }
 
+/**
+ * @param {boolean} condition
+ * @param {string} message
+ * @returns {asserts condition}
+ */
 function assertCondition(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string,unknown>}
+ */
 function isPlainObject(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return false;
   }
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
 
+/**
+ * @param {string} projectDir
+ * @param {GeneratedRelease} release
+ */
 function assertInstalledProducerCohort(projectDir, release) {
   assertCondition(
     isPlainObject(release?.cohortProjection) &&
@@ -88,7 +118,7 @@ function assertInstalledProducerCohort(projectDir, release) {
   const filePath = path.join(installedRoot, releaseCohortPath);
   const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
   assertCondition(
-    stat?.isFile() && !stat.isSymbolicLink(),
+    stat?.isFile() === true && !stat.isSymbolicLink(),
     `Installed producer authenticated release cohort is missing or unsafe: ${releaseCohortPath}`,
   );
   const bytes = fs.readFileSync(filePath);
@@ -107,6 +137,9 @@ function assertInstalledProducerCohort(projectDir, release) {
   );
 }
 
+/**
+ * @param {string} sourceName
+ */
 function sourcePackageSuffix(sourceName) {
   const separator = sourceName.lastIndexOf('/');
   assertCondition(
@@ -116,26 +149,34 @@ function sourcePackageSuffix(sourceName) {
   return sourceName.slice(separator + 1);
 }
 
+/**
+ * @param {string} sourceName
+ * @param {string} targetName
+ */
 function targetAliasParts(sourceName, targetName) {
   const match = /^@(?<scope>[^/]+)\/(?<name>[^/]+)$/u.exec(targetName);
   assertCondition(
-    match?.groups,
+    match?.groups?.['name'] !== undefined &&
+      match.groups['scope'] !== undefined,
     `Release alias target must be an exact scoped package name: ${targetName}`,
   );
   const suffix = sourcePackageSuffix(sourceName);
   assertCondition(
-    match.groups.name.endsWith(suffix),
+    match.groups['name'].endsWith(suffix),
     `Release alias ${sourceName} -> ${targetName} does not preserve the source package suffix`,
   );
   return {
-    aliasScope: match.groups.scope,
-    aliasPackageNamePrefix: match.groups.name.slice(
+    aliasScope: match.groups['scope'],
+    aliasPackageNamePrefix: match.groups['name'].slice(
       0,
-      match.groups.name.length - suffix.length,
+      match.groups['name'].length - suffix.length,
     ),
   };
 }
 
+/**
+ * @param {Manifest} release
+ */
 function expectedReleaseCohort(release) {
   assertCondition(
     isPlainObject(release?.aliases),
@@ -181,6 +222,10 @@ function expectedReleaseCohort(release) {
     );
   }
 
+  assertCondition(
+    aliasProfile !== undefined,
+    'Strict release manifest aliases must not be empty',
+  );
   if (release.packages !== undefined) {
     assertCondition(
       Array.isArray(release.packages),
@@ -207,6 +252,11 @@ function expectedReleaseCohort(release) {
   });
 }
 
+/**
+ * @param {PackedManifest} packageJson
+ * @param {BootstrapRelease} release
+ * @param {Cohort} cohort
+ */
 function exactBootstrapDependencyTargets(packageJson, release, cohort) {
   const targets = new Set();
   const knownTargets = new Set(cohort.targetNames);
@@ -221,10 +271,14 @@ function exactBootstrapDependencyTargets(packageJson, release, cohort) {
               specifier,
             )?.groups
           : undefined;
-      const targetName = sourceAliasTarget ?? npmAlias?.target;
-      if (!targetName || !knownTargets.has(targetName)) {
+      const targetName = sourceAliasTarget ?? npmAlias?.['target'];
+      if (
+        targetName === undefined ||
+        targetName === '' ||
+        !knownTargets.has(targetName)
+      ) {
         assertCondition(
-          !targetName?.startsWith('@bleedingdev/modern-js-'),
+          targetName?.startsWith('@bleedingdev/modern-js-') !== true,
           `${blockName}.${dependencyName} targets omitted release package ${targetName}`,
         );
         continue;
@@ -242,11 +296,17 @@ function exactBootstrapDependencyTargets(packageJson, release, cohort) {
   return [...targets].sort((left, right) => left.localeCompare(right));
 }
 
+/**
+ * @param {BootstrapRelease} release
+ * @param {Cohort} cohort
+ * @param {Observation} createPackage
+ */
 function resolveBootstrapPolicy(release, cohort, createPackage) {
   assertCondition(
     isPlainObject(release?.dependencyGraph),
     'Strict release manifest dependencyGraph is required for bootstrap policy',
   );
+  const observations = release.packages;
   assertCondition(
     Array.isArray(release?.packages),
     'Strict release manifest package observations are required for bootstrap policy',
@@ -263,8 +323,9 @@ function resolveBootstrapPolicy(release, cohort, createPackage) {
     'Strict release manifest dependencyGraph must enumerate the exact release cohort',
   );
 
+  /** @type {Map<string,Observation>} */
   const packagesByTarget = new Map();
-  for (const item of release.packages) {
+  for (const item of observations) {
     assertCondition(
       isPlainObject(item) &&
         typeof item.sourceName === 'string' &&
@@ -294,6 +355,15 @@ function resolveBootstrapPolicy(release, cohort, createPackage) {
     'Strict release manifest package observations must enumerate the exact release cohort for bootstrap policy',
   );
 
+  /** @param {string} targetName */
+  const packedManifest = targetName => {
+    const item = packagesByTarget.get(targetName);
+    assertCondition(
+      item !== undefined,
+      `Missing bootstrap package ${targetName}`,
+    );
+    return item.packageJson;
+  };
   for (const targetName of expectedTargets) {
     const graphDependencies = release.dependencyGraph[targetName];
     assertCondition(
@@ -307,9 +377,8 @@ function resolveBootstrapPolicy(release, cohort, createPackage) {
         new Set(graphDependencies).size === graphDependencies.length,
       `Strict release manifest dependencyGraph.${targetName} is malformed`,
     );
-    const packageObservation = packagesByTarget.get(targetName);
     const packedDependencies = exactBootstrapDependencyTargets(
-      packageObservation.packageJson,
+      packedManifest(targetName),
       release,
       cohort,
     );
@@ -323,6 +392,7 @@ function resolveBootstrapPolicy(release, cohort, createPackage) {
 
   const reachableTargets = new Set();
   const visiting = new Set();
+  /** @param {string} targetName */
   const visit = targetName => {
     assertCondition(
       !visiting.has(targetName),
@@ -332,7 +402,12 @@ function resolveBootstrapPolicy(release, cohort, createPackage) {
       return;
     }
     visiting.add(targetName);
-    for (const dependency of release.dependencyGraph[targetName]) {
+    const dependencies = release.dependencyGraph[targetName];
+    assertCondition(
+      dependencies !== undefined,
+      `Missing bootstrap graph entry ${targetName}`,
+    );
+    for (const dependency of dependencies) {
       visit(dependency);
     }
     visiting.delete(targetName);
@@ -344,9 +419,10 @@ function resolveBootstrapPolicy(release, cohort, createPackage) {
   // after verifying sidecars.json and every corresponding tarball's bytes.
   const sidecarRecords = release.sidecars?.packages ?? [];
   assertCondition(
-    Array.isArray(sidecarRecords),
+    Array.isArray(release.sidecars?.packages ?? []),
     'Strict release manifest sidecar observations must be an array',
   );
+  /** @type {Map<string,Sidecar & {packageJson:PackedManifest}>} */
   const sidecarsByName = new Map();
   for (const item of sidecarRecords) {
     assertCondition(
@@ -364,6 +440,7 @@ function resolveBootstrapPolicy(release, cohort, createPackage) {
     sidecarsByName.set(item.name, item);
   }
   const reachableSidecars = new Set();
+  /** @param {PackedManifest} packageJson */
   const visitSidecars = packageJson => {
     for (const blockName of bootstrapDependencyBlocks) {
       for (const [dependencyName, specifier] of Object.entries(
@@ -375,20 +452,22 @@ function resolveBootstrapPolicy(release, cohort, createPackage) {
                 specifier,
               )?.groups
             : undefined;
-        const targetName = npmAlias?.target ?? dependencyName;
+        const targetName = npmAlias?.['target'] ?? dependencyName;
         const sidecar = sidecarsByName.get(targetName);
-        if (!sidecar) {
+        if (sidecar === undefined) {
           assertCondition(
-            !release.sidecars ||
+            release.sidecars === undefined ||
+              release.sidecars === null ||
               !targetName.startsWith('@bleedingdev/') ||
               packagesByTarget.has(targetName),
             `${blockName}.${dependencyName} targets omitted bootstrap sidecar ${targetName}`,
           );
           continue;
         }
-        const expectedSpecifier = npmAlias
-          ? `npm:${sidecar.name}@${sidecar.version}`
-          : sidecar.version;
+        const expectedSpecifier =
+          npmAlias !== undefined
+            ? `npm:${sidecar.name}@${sidecar.version}`
+            : sidecar.version;
         assertCondition(
           specifier === expectedSpecifier,
           `${blockName}.${dependencyName} must resolve to exact bootstrap sidecar ${expectedSpecifier}, found ${String(specifier)}`,
@@ -400,23 +479,25 @@ function resolveBootstrapPolicy(release, cohort, createPackage) {
     }
   };
   for (const targetName of reachableTargets) {
-    visitSidecars(packagesByTarget.get(targetName).packageJson);
+    visitSidecars(packedManifest(targetName));
   }
   const policy = Object.freeze({
     exactSpecifier: `${createPackage.targetName}@${createPackage.version}`,
     compilerSelectors: Object.freeze(
-      compilerBootstrapSelectors(
-        packagesByTarget.get(createPackage.targetName).packageJson,
-      ),
+      compilerBootstrapSelectors(packedManifest(createPackage.targetName)),
     ),
   });
   authenticatedBootstrapTrustCohorts.set(
     policy,
-    release.packages.map(item => `${item.targetName}@${item.version}`).sort(),
+    observations.map(item => `${item.targetName}@${item.version}`).sort(),
   );
   return policy;
 }
 
+/**
+ * @param {BootstrapRelease} release
+ * @param {string} [requestedSpecifier]
+ */
 function resolveCreatePackage(release, requestedSpecifier) {
   const cohort = expectedReleaseCohort(release);
   const createPackage = release?.createPackage;
@@ -464,10 +545,13 @@ function resolveCreatePackage(release, requestedSpecifier) {
   });
 }
 
+/**
+ * @param {CreatePackage} createPackage
+ */
 function assertBootstrapPolicy(createPackage) {
   const policy = createPackage?.bootstrapPolicy;
   assertCondition(
-    policy &&
+    policy !== undefined &&
       authenticatedBootstrapTrustCohorts.has(policy) &&
       policy.exactSpecifier === createPackage.exactSpecifier &&
       `${createPackage.packageName}@${createPackage.version}` ===
@@ -479,18 +563,30 @@ function assertBootstrapPolicy(createPackage) {
 
 // Only this reviewed compiler release
 // needs the bootstrap-approver workaround, and only when the producer pins it.
+/**
+ * @param {ReadonlyArray<string>} bootstrapSelectors
+ */
 function reviewedCompilerTrustExclusions(bootstrapSelectors) {
   return bootstrapSelectors.includes('tsrs@7.1.0-rc.3')
     ? ['tsrs@7.1.0-rc.3']
     : [];
 }
 
+/**
+ * @param {BootstrapRelease|null|undefined} release
+ */
 function authenticatedCompilerTrustExclusions(release) {
-  if (!release?.createPackage) return [];
+  if (release?.createPackage === undefined || release.createPackage === null)
+    return [];
   const policy = resolveCreatePackage(release).bootstrapPolicy;
   return reviewedCompilerTrustExclusions(policy.compilerSelectors);
 }
 
+/**
+ * @param {CreatePackage} createPackage
+ * @param {ReadonlyArray<string>} forwardedArgs
+ * @param {Record<string,string|undefined>} [environment]
+ */
 function createPnpmDlxArgs(createPackage, forwardedArgs, environment = {}) {
   const policy = assertBootstrapPolicy(createPackage);
   const compilerTrust = reviewedCompilerTrustExclusions(
@@ -498,18 +594,22 @@ function createPnpmDlxArgs(createPackage, forwardedArgs, environment = {}) {
   );
   let trustExclusions = compilerTrust;
   if (
-    compilerTrust.length &&
-    environment.pnpm_config_trust_policy_exclude !== undefined
+    compilerTrust.length > 0 &&
+    environment['pnpm_config_trust_policy_exclude'] !== undefined
   ) {
     let provided;
     try {
-      provided = JSON.parse(environment.pnpm_config_trust_policy_exclude);
+      provided = JSON.parse(environment['pnpm_config_trust_policy_exclude']);
     } catch {
       throw new Error(
         'Bootstrap trust requires exact authenticated source cohort selectors',
       );
     }
     const cohort = authenticatedBootstrapTrustCohorts.get(policy);
+    assertCondition(
+      cohort !== undefined,
+      'Bootstrap policy is not authenticated',
+    );
     const withCompiler = [...cohort, ...compilerTrust].sort();
     assertCondition(
       [cohort, withCompiler, compilerTrust].some(
@@ -523,7 +623,7 @@ function createPnpmDlxArgs(createPackage, forwardedArgs, environment = {}) {
   return [
     '--pm-on-fail=ignore',
     '--config.minimum-release-age=0',
-    ...(compilerTrust.length
+    ...(compilerTrust.length > 0
       ? [
           '--config.trust-policy=no-downgrade',
           '--config.trust-policy-ignore-after=1440',
@@ -539,11 +639,13 @@ function createPnpmDlxArgs(createPackage, forwardedArgs, environment = {}) {
   ];
 }
 
+/**
+ * @param {string} root
+ */
 function packageJsonFiles(root) {
   const files = [];
   const queue = [root];
-  while (queue.length > 0) {
-    const current = queue.shift();
+  for (const current of queue) {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       if (['.git', '.output', 'dist', 'node_modules'].includes(entry.name)) {
         continue;
@@ -559,6 +661,9 @@ function packageJsonFiles(root) {
   return files.sort();
 }
 
+/**
+ * @param {string} projectDir
+ */
 function assertNoRetiredMetadata(projectDir) {
   for (const retiredPath of retiredMetadataPaths) {
     const filePath = path.join(projectDir, retiredPath);
@@ -570,6 +675,10 @@ function assertNoRetiredMetadata(projectDir) {
   }
 }
 
+/**
+ * @param {string} projectDir
+ * @param {GeneratedRelease} release
+ */
 function assertGeneratedCohort(projectDir, release) {
   assertNoRetiredMetadata(projectDir);
   assertInstalledProducerCohort(projectDir, release);
@@ -583,17 +692,22 @@ function assertGeneratedCohort(projectDir, release) {
     isPlainObject(workspace),
     'Generated pnpm-workspace.yaml must be a mapping',
   );
+  /** @param {string} sourceName @param {unknown} request */
   const resolveRequest = (sourceName, request) => {
     if (typeof request !== 'string' || !request.startsWith('catalog:'))
       return request;
     const catalogName = request.slice('catalog:'.length);
-    const catalog = catalogName
-      ? workspace.catalogs?.[catalogName]
-      : workspace.catalog;
-    const resolved = catalog?.[sourceName];
+    const catalogs = workspace['catalogs'];
+    const catalog =
+      catalogName === ''
+        ? workspace['catalog']
+        : isPlainObject(catalogs)
+          ? catalogs[catalogName]
+          : undefined;
+    const resolved = isPlainObject(catalog) ? catalog[sourceName] : undefined;
     assertCondition(
       typeof resolved === 'string',
-      `Generated pnpm catalog ${catalogName || 'default'} omits ${sourceName}`,
+      `Generated pnpm catalog ${catalogName === '' ? 'default' : catalogName} omits ${sourceName}`,
     );
     return resolved;
   };
@@ -633,11 +747,11 @@ function assertGeneratedCohort(projectDir, release) {
           : undefined;
         if (dependencyName.startsWith('@modern-js/')) {
           assertCondition(
-            exactSourceName,
+            exactSourceName !== undefined,
             `${relative} declares ${dependencyName} outside strict release aliases/publishOrder`,
           );
         }
-        if (exactSourceName) {
+        if (exactSourceName !== undefined) {
           const expectedSpecifier = `npm:${expected.aliases[exactSourceName]}@${release.release.version}`;
           assertCondition(
             specifier === expectedSpecifier,
@@ -648,26 +762,26 @@ function assertGeneratedCohort(projectDir, release) {
           observed.add(exactSourceName);
           continue;
         }
-        const npmAlias =
+        const aliasTarget =
           typeof specifier === 'string'
             ? /^npm:(?<target>@[^/]+\/[^@]+|[^@]+)@(?<version>.+)$/u.exec(
                 specifier,
-              )?.groups
+              )?.groups?.['target']
             : undefined;
-        if (npmAlias && targetNames.has(npmAlias.target)) {
-          const expectedSpecifier = `npm:${npmAlias.target}@${release.release.version}`;
+        if (aliasTarget !== undefined && targetNames.has(aliasTarget)) {
+          const expectedSpecifier = `npm:${aliasTarget}@${release.release.version}`;
           assertCondition(
             specifier === expectedSpecifier,
-            `${relative} ${blockName}.${dependencyName} must target exact cohort package ${npmAlias.target}@${release.release.version}, found ${String(
+            `${relative} ${blockName}.${dependencyName} must target exact cohort package ${aliasTarget}@${release.release.version}, found ${String(
               specifier,
             )}`,
           );
         }
-        if (npmAlias && sidecarVersions.has(npmAlias.target)) {
-          const expectedSpecifier = `npm:${npmAlias.target}@${sidecarVersions.get(npmAlias.target)}`;
+        if (aliasTarget !== undefined && sidecarVersions.has(aliasTarget)) {
+          const expectedSpecifier = `npm:${aliasTarget}@${sidecarVersions.get(aliasTarget)}`;
           assertCondition(
             specifier === expectedSpecifier,
-            `${relative} ${blockName}.${dependencyName} must target exact verified sidecar ${npmAlias.target}@${sidecarVersions.get(npmAlias.target)}, found ${String(specifier)}`,
+            `${relative} ${blockName}.${dependencyName} must target exact verified sidecar ${aliasTarget}@${sidecarVersions.get(aliasTarget)}, found ${String(specifier)}`,
           );
         }
         if (
@@ -675,10 +789,11 @@ function assertGeneratedCohort(projectDir, release) {
           specifier.startsWith('npm:@bleedingdev/')
         ) {
           assertCondition(
-            targetNames.has(npmAlias?.target) ||
-              sidecarVersions.has(npmAlias?.target),
+            aliasTarget !== undefined &&
+              (targetNames.has(aliasTarget) ||
+                sidecarVersions.has(aliasTarget)),
             `${relative} ${blockName}.${dependencyName} aliases an unknown BleedingDev cohort target ${String(
-              npmAlias?.target,
+              aliasTarget,
             )}`,
           );
         }

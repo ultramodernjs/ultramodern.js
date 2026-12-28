@@ -25,6 +25,12 @@ import { authenticateDescriptor } from './transport.mjs';
 // Gzip output varies between Node providers' zlib builds. Require exact old/new
 // compressed bytes in the SAME runtime, and pin ALL uncompressed tar bytes across
 // runtimes. Only the two proven archive-integrity fields may vary in the goldens.
+/**
+ * @typedef {keyof typeof canonicalTarSha256} Stage
+ * @typedef {Map<string,Buffer>} Archives
+ * @typedef {import('./transport.mjs').Manifest} Manifest
+ */
+/** @param {'manifest'|'reconstruction'} kind */
 function readGolden(kind) {
   const bytes = fs.readFileSync(
     new URL(`./native-${kind}.golden`, import.meta.url),
@@ -42,21 +48,28 @@ function readGolden(kind) {
 const historical = bindArtifactProtocol({
   ...artifactPolicy(native),
   cohort: Object.fromEntries(
-    Object.entries(JSON.parse(readGolden('manifest')).packages).map(
-      ([name, item]) => [name, item.version],
-    ),
+    Object.entries(
+      JSON.parse(readGolden('manifest').toString('utf8')).packages,
+    ).map(([name, item]) => [name, item.version]),
   ),
 });
 
+/**
+ * @param {Manifest} golden
+ * @param {string} name
+ * @param {Stage} stage
+ */
 function controlFiles(golden, name, stage) {
+  const item = golden.packages[name];
+  assert(item !== undefined);
   const pkg = {
     name,
-    version: golden.packages[name].version,
+    version: item.version,
     ...(name === '@octanejs/tanstack-router'
       ? {
           peerDependencies: {
             '@tanstack/router-core':
-              golden.packages['@tanstack/router-core'].version,
+              golden.packages['@tanstack/router-core']?.version,
           },
         }
       : {}),
@@ -74,9 +87,18 @@ function controlFiles(golden, name, stage) {
   ]);
 }
 
+/**
+ * @param {Buffer} bytes
+ * @param {Manifest} golden
+ * @param {string} name
+ * @param {Stage} stage
+ */
 function assertArchiveParity(bytes, golden, name, stage) {
   const reference = historicalPackFiles(controlFiles(golden, name, stage));
-  const pinned = canonicalTarSha256[stage][name];
+  const pinned = Object.entries(canonicalTarSha256[stage]).find(
+    ([key]) => key === name,
+  )?.[1];
+  assert(pinned !== undefined);
   assert.equal(
     native.sha256(gunzipSync(reference)),
     pinned,
@@ -94,6 +116,13 @@ function assertArchiveParity(bytes, golden, name, stage) {
   );
 }
 
+/**
+ * @param {Buffer} bytes
+ * @param {Buffer} goldenBytes
+ * @param {Archives} archives
+ * @param {Archives} upstreamArchives
+ * @param {Stage} stage
+ */
 function assertGoldenParity(
   bytes,
   goldenBytes,
@@ -101,7 +130,7 @@ function assertGoldenParity(
   upstreamArchives,
   stage,
 ) {
-  const expected = JSON.parse(goldenBytes);
+  const expected = JSON.parse(goldenBytes.toString('utf8'));
   const names = Object.keys(expected.packages);
   assert.deepEqual([...archives.keys()].sort(), [...names].sort());
   assert.deepEqual([...upstreamArchives.keys()].sort(), [...names].sort());
@@ -110,6 +139,7 @@ function assertGoldenParity(
     // substitution. No other fields are removed, replaced or ignored.
     const archive = archives.get(name);
     const upstream = upstreamArchives.get(name);
+    assert(archive !== undefined && upstream !== undefined);
     assertArchiveParity(archive, expected, name, stage);
     assertArchiveParity(upstream, expected, name, 'fixture');
     expected.packages[name].integrity = native.integrity(archive);
@@ -123,6 +153,9 @@ function assertGoldenParity(
   );
 }
 
+/**
+ * @param {ReturnType<typeof fixture>} f
+ */
 function fixtureArchives(f) {
   return new Map(
     Object.entries(f.manifest.packages).map(([name, item]) => [
@@ -143,8 +176,10 @@ test('native manifest preserves historical bytes except proven provider-local ar
 });
 
 test('actual reconstruction preserves four historical archives and strict manifest parity', async t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir');
-  const root = fs.mkdtempSync(path.join(process.env.OWNED_TEMP_DIR, 'golden-'));
+  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir');
+  const root = fs.mkdtempSync(
+    path.join(process.env['OWNED_TEMP_DIR'], 'golden-'),
+  );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const f = fixture(historical);
   const patch = Buffer.from(
@@ -174,21 +209,24 @@ test('actual reconstruction preserves four historical archives and strict manife
     directory,
     fetchArtifact: url => {
       const name = Object.keys(recipe.packages).find(
-        name => recipe.packages[name].upstream.request === url,
+        name => recipe.packages[name]?.upstream.request === url,
       );
-      return f.fetchArtifact(f.manifest.packages[name].request);
+      assert(name !== undefined);
+      const item = f.manifest.packages[name];
+      assert(item !== undefined);
+      return f.fetchArtifact(item.request);
     },
   });
   const golden = readGolden('reconstruction');
   const manifestBytes = fs.readFileSync(
     path.join(directory, native.manifestFilename),
   );
-  const manifest = JSON.parse(manifestBytes);
+  const manifest = JSON.parse(manifestBytes.toString('utf8'));
   assert.deepEqual(
     fs.readdirSync(directory).sort(),
     [
       native.manifestFilename,
-      ...Object.entries(JSON.parse(golden).packages).map(
+      ...Object.entries(JSON.parse(golden.toString('utf8')).packages).map(
         ([name, { version }]) => native.assetFilename(name, version),
       ),
     ].sort(),
@@ -212,18 +250,22 @@ test('actual reconstruction preserves four historical archives and strict manife
 
 test('golden parity rejects fabricated content, metadata, inventory and compressed-byte mutations', () => {
   const goldenBytes = readGolden('manifest');
-  const golden = JSON.parse(goldenBytes);
+  const golden = JSON.parse(goldenBytes.toString('utf8'));
   const f = fixture(historical);
   const archives = fixtureArchives(f);
   const name = Object.keys(golden.packages)[0];
+  assert(name !== undefined);
+  /** @type {Record<string,(files:ReturnType<typeof controlFiles>)=>void>} */
   const mutations = {
     content(files) {
-      files.get('index.js').bytes = Buffer.from(
-        'export const control = false;\n',
-      );
+      const entry = files.get('index.js');
+      assert(entry !== undefined);
+      entry.bytes = Buffer.from('export const control = false;\n');
     },
     mode(files) {
-      files.get('index.js').mode = 0o755;
+      const entry = files.get('index.js');
+      assert(entry !== undefined);
+      entry.mode = 0o755;
     },
     inventory(files) {
       files.set('extra.js', { bytes: Buffer.from('extra'), mode: 0o644 });
@@ -237,6 +279,7 @@ test('golden parity rejects fabricated content, metadata, inventory and compress
     const manifest = structuredClone(f.manifest);
     // Update the digest honestly: failure must be due to archive parity, not a
     // stale digest or corrupt gzip. These are deliberately fabricated controls.
+    assert(manifest.packages[name] !== undefined);
     manifest.packages[name].integrity = native.integrity(altered.get(name));
     assert.throws(
       () =>
@@ -251,12 +294,12 @@ test('golden parity rejects fabricated content, metadata, inventory and compress
       label,
     );
   }
+  const original = archives.get(name);
+  assert(original !== undefined);
   const recompressed = new Map(archives);
-  recompressed.set(
-    name,
-    gzipSync(gunzipSync(archives.get(name)), { level: 1 }),
-  );
+  recompressed.set(name, gzipSync(gunzipSync(original), { level: 1 }));
   const manifest = structuredClone(f.manifest);
+  assert(manifest.packages[name] !== undefined);
   manifest.packages[name].integrity = native.integrity(recompressed.get(name));
   assert.throws(
     () =>
@@ -275,6 +318,7 @@ test('golden parity rejects fabricated content, metadata, inventory and compress
     historicalPackFiles(controlFiles(golden, name, 'reconstructed')),
   );
   const upstreamManifest = structuredClone(f.manifest);
+  assert(upstreamManifest.packages[name] !== undefined);
   upstreamManifest.packages[name].upstream.integrity = native.integrity(
     changedUpstream.get(name),
   );
@@ -290,6 +334,7 @@ test('golden parity rejects fabricated content, metadata, inventory and compress
     /actual tar pin/u,
   );
   const changedProvenance = structuredClone(f.manifest);
+  assert(changedProvenance.packages[name] !== undefined);
   changedProvenance.packages[name].patchSha256 = 'd'.repeat(64);
   assert.throws(() =>
     assertGoldenParity(
@@ -322,6 +367,7 @@ function otherProtocol(overrides = {}) {
     tagPrefix: 'unit-other',
     releaseTitle: 'Unit other artifacts',
     reconstructionPrefix: 'unit-other-',
+    /** @param {{authority:string,integrity:string}} value */
     validateUpstream(value) {
       native.exactKeys(value, ['authority', 'integrity'], 'unit npm authority');
       assert.equal(value.authority, 'authenticated-npm-source');
@@ -371,10 +417,11 @@ test('trusted npm-source authority can omit Git commit without relaxing native u
     'unit-control': { sourceBytes: Buffer.from('actual unit npm source') },
   };
   const other = otherProtocol({
-    async verifySourceQualification(recipe, proof) {
+    /** @param {typeof recipe} recipeInput @param {typeof evidence} proof */
+    async verifySourceQualification(recipeInput, proof) {
       assert.equal(
         native.integrity(proof['unit-control'].sourceBytes),
-        recipe.packages['unit-control'].upstream.integrity,
+        recipeInput.packages['unit-control'].upstream.integrity,
       );
     },
   });

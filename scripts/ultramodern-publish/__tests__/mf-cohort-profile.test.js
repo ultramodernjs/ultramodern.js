@@ -20,7 +20,7 @@ test('closed sidecar profiles reject incomplete, duplicate, or changed inputs', 
   for (const bad of [
     packages.slice(1),
     [...packages, packages[0]],
-    packages.map((p, index) => (index ? p : { ...p, version: '2.9.4' })),
+    packages.map((p, index) => (index === 0 ? { ...p, version: '2.9.4' } : p)),
   ]) {
     assert.throws(
       () => assertSidecarProfileDependencies('mf-cohort', bad),

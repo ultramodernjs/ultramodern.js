@@ -118,14 +118,14 @@ const sidecarRecipesUrl = new URL(
  * @typedef {Identity & {integrity:string, shasum:string}} Entry
  * @typedef {Entry & {packageJson:Identity & {bin?:string|Record<string,string>,dependencies?:Record<string,string>} & Record<string, unknown>, bytes:Buffer}} Sidecar
  * @typedef {{node:string,npm:string,pnpm:string}} Tools
- * @typedef {{tools:Tools,source?:object|undefined,profile?:string|undefined}} ReleaseManifest
+ * @typedef {SourceOptions & {tools:Tools,profile?:string|undefined}} ReleaseManifest
  * @typedef {{publishBefore:string,publishOrder:string[],packages:Entry[]}} StagingManifest
  * @typedef {{manifest:ReleaseManifest,sidecars?:{manifest:StagingManifest,packages: Sidecar[]}|null}} Release
  * @typedef {{mode?:string,qualification?:string,verifyRelease?:(dir:string)=>Release}} StageOptions
  * @typedef {{tag:string,out:string,dryRun:boolean,checkStaging:boolean} & StageOptions} PublishOptions
  * @typedef {PublishOptions & {mode:string,profile?:string|undefined,githubOutput?:string,checkRegistry:boolean}} CliOptions
  * @typedef {{name?:string,'dist-tags'?:Record<string,unknown>,versions?:Record<string,{dist?:Record<string,unknown>}>,time?:Record<string,string>}} Packument
- * @typedef {{source?:object|undefined}} SourceOptions
+ * @typedef {Parameters<typeof createRegistryProvenanceExpectation>[0]} SourceOptions
  * @typedef {ReturnType<typeof createRegistryPropagationDeadline>} Deadline
  * @typedef {{
  * readRecipes?:()=>Identity[],
@@ -268,10 +268,14 @@ function readStagedSidecars(
     qualification,
   } = {},
 ) {
-  const release =
-    mode === 'sidecars'
-      ? verifySidecarQualification(releaseDir, qualification)
-      : verifyRelease(releaseDir);
+  let release;
+  if (mode === 'sidecars') {
+    if (qualification === undefined)
+      throw new Error('Independent sidecars require --qualification');
+    release = verifySidecarQualification(releaseDir, qualification);
+  } else {
+    release = verifyRelease(releaseDir);
+  }
   if (release.sidecars == null) {
     throw new Error(
       `Missing accepted ${sidecarManifestFile} in ${releaseDir}; stage the release with --include-sidecars before publishing sidecars`,

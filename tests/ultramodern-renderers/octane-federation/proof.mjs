@@ -35,23 +35,29 @@ import { createSSRMarkerProxy } from './marker-proxy.mjs';
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const temporary = process.env.OWNED_TEMP_DIR;
+const temporary = process.env['OWNED_TEMP_DIR'];
 assert.ok(temporary, 'Run through owned-temp-dir so the apps have an owner.');
-const packedHelpers = process.env.ULTRAMODERN_MF_PACKED_CONTEXT
-  ? await import(
-      '../../../scripts/ultramodern-renderers/native-federation-packed.mjs'
-    )
-  : undefined;
-const packedContext = packedHelpers
-  ? await packedHelpers.readPackedNativeFederationContext(
-      process.env.ULTRAMODERN_MF_PACKED_CONTEXT,
-      'octane',
-    )
-  : undefined;
-if (packedContext)
-  assert.equal(path.resolve(temporary), path.resolve(packedContext.workRoot));
+const packedInput = process.env['ULTRAMODERN_MF_PACKED_CONTEXT'];
+const packedHelpers =
+  packedInput !== undefined && packedInput !== ''
+    ? await import(
+        '../../../scripts/ultramodern-renderers/native-federation-packed.mjs'
+      )
+    : undefined;
+const packed =
+  packedHelpers === undefined
+    ? undefined
+    : {
+        helpers: packedHelpers,
+        context: await packedHelpers.readPackedNativeFederationContext(
+          packedInput,
+          'octane',
+        ),
+      };
+if (packed !== undefined)
+  assert.equal(path.resolve(temporary), path.resolve(packed.context.workRoot));
 const appTools =
-  packedContext?.appToolsRoot ??
+  packed?.context.appToolsRoot ??
   path.join(root, 'packages/solutions/ultramodern-app-tools');
 let browserSession = `octane-mf-proof-${process.pid}`;
 const openedSessions = new Set();
@@ -130,11 +136,12 @@ function nodeProcess(directory, arguments_, env) {
 }
 
 async function recordPackedChild(child) {
-  if (!packedContext || !child.pid) return;
+  if (packed === undefined || typeof child.pid !== 'number' || child.pid <= 0)
+    return;
   try {
-    packedHelpers.recordPackedNativeFederationProcess(
+    packed.helpers.recordPackedNativeFederationProcess(
       path.join(
-        packedContext.workRoot,
+        packed.context.workRoot,
         'process-witnesses',
         `${child.pid}.json`,
       ),
@@ -229,11 +236,11 @@ async function writeApp(directory, files) {
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, content);
   }
-  if (packedContext)
-    await packedHelpers.preparePackedNativeFederationApp({
+  if (packed !== undefined)
+    await packed.helpers.preparePackedNativeFederationApp({
       directory,
       renderer: 'octane',
-      context: packedContext,
+      context: packed.context,
       registerArtifact,
     });
   else
@@ -250,8 +257,8 @@ async function ultramodern(directory, command, env) {
   const child = nodeProcess(
     directory,
     [
-      packedHelpers
-        ? packedHelpers.installedBin(directory)
+      packed !== undefined
+        ? packed.helpers.installedBin(directory)
         : path.join(appTools, 'bin/ultramodern.mjs'),
       command,
     ],
@@ -667,8 +674,8 @@ async function startHost(directory, port) {
   const child = nodeProcess(
     directory,
     [
-      packedHelpers
-        ? packedHelpers.installedBin(directory)
+      packed !== undefined
+        ? packed.helpers.installedBin(directory)
         : path.join(appTools, 'bin/ultramodern.mjs'),
       'serve',
     ],

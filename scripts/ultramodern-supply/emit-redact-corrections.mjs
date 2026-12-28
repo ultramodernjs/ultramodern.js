@@ -9,7 +9,11 @@ import { pathToFileURL } from 'node:url';
 const [upstream, corrected, baselineDeclarations, declarations, esbuildModule] =
   process.argv.slice(2).map(value => path.resolve(value));
 assert.ok(
-  esbuildModule,
+  upstream !== undefined &&
+    corrected !== undefined &&
+    baselineDeclarations !== undefined &&
+    declarations !== undefined &&
+    esbuildModule !== undefined,
   'Usage: node emit-redact-corrections.mjs <upstream-package> <corrected-package> <upstream-declarations> <corrected-declarations> <esbuild-module>',
 );
 for (const directory of [
@@ -23,11 +27,15 @@ for (const directory of [
     `Missing input: ${directory}`,
   );
 }
-const { transform, version } = await import(pathToFileURL(esbuildModule));
+const { transform, version } = await import(pathToFileURL(esbuildModule).href);
 assert.equal(version, '0.28.2', 'Use the reviewed artifact emitter version');
 
-function extensions(source, relative) {
-  return source.replace(
+/**
+ * @param {string} source
+ * @param {string} relative
+ */
+const extensions = (source, relative) =>
+  source.replace(
     /(from\s*|import\s*\()(['"])(\.[^'"]+)\2/gu,
     (match, prefix, quote, specifier) => {
       const base = path.resolve(
@@ -43,11 +51,13 @@ function extensions(source, relative) {
       return match;
     },
   );
-}
 
 let modules = 0;
 for (const relative of fs
-  .readdirSync(path.join(corrected, 'src'), { recursive: true })
+  .readdirSync(path.join(corrected, 'src'), {
+    recursive: true,
+    encoding: 'utf8',
+  })
   .filter(name => name.endsWith('.ts'))) {
   const sourcePath = path.join(corrected, 'src', relative);
   const original = path.join(upstream, 'src', relative);
@@ -81,7 +91,7 @@ for (const relative of fs
 }
 let publicTypes = 0;
 for (const relative of fs
-  .readdirSync(declarations, { recursive: true })
+  .readdirSync(declarations, { recursive: true, encoding: 'utf8' })
   .filter(name => name.endsWith('.d.ts'))) {
   const emitted = fs.readFileSync(path.join(declarations, relative), 'utf8');
   const baseline = path.join(baselineDeclarations, relative);

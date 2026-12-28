@@ -14,6 +14,7 @@ const authorizationPattern =
 const jsonSecretPropertyPattern =
   /"([^"\n]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|authorization|cookie)[^"\n]*)"\s*:\s*(?:"(?:\\.|[^"\\\n])*"|[^,}\s]+)/giu;
 
+/** @param {unknown} value */
 function redactLogText(value) {
   return String(value)
     .replace(ansiEscapePattern, '')
@@ -24,6 +25,7 @@ function redactLogText(value) {
     .replace(authorizationPattern, '$1[REDACTED]');
 }
 
+/** @param {unknown} value */
 export function boundCombinedLogTail(
   value,
   maxChars = combinedLogTailMaxChars,
@@ -42,6 +44,7 @@ export function createCombinedLogTailCollector(
   const rawTailMaxChars = maxChars * 2;
   let rawTail = '';
   return {
+    /** @param {string | Buffer} chunk */
     append(chunk) {
       rawTail = `${rawTail}${String(chunk)}`.slice(-rawTailMaxChars);
     },
@@ -51,6 +54,7 @@ export function createCombinedLogTailCollector(
   };
 }
 
+/** @param {string | undefined} logPath */
 export function readCombinedLogTail(
   logPath,
   maxChars = combinedLogTailMaxChars,
@@ -71,6 +75,7 @@ export function readCombinedLogTail(
   }
 }
 
+/** @param {unknown} value */
 export function boundFailureEvidence(
   value,
   maxChars = failureEvidenceMaxChars,
@@ -83,6 +88,10 @@ export function boundFailureEvidence(
   return `${redacted.slice(0, retainedChars)}${messageTruncationMarker}`;
 }
 
+/**
+ * @param {string} message
+ * @param {{failureEvidence?:unknown, logPath?:string | undefined, logTail?:string}} [details]
+ */
 export function formatFailureWithLogEvidence(
   message,
   { failureEvidence, logPath, logTail } = {},

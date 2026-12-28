@@ -11,15 +11,18 @@ const repoRoot = path.resolve(__dirname, '../../..');
 const makeTempDir = () =>
   fs.mkdtempSync(path.join(os.tmpdir(), 'modern-prepare-publish-'));
 
+/** @param {string} directory */
 const removeDir = directory => {
   fs.rmSync(directory, { recursive: true, force: true });
 };
 
+/** @param {string} filePath @param {unknown} value */
 const writeJson = (filePath, value) => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
 };
 
+/** @param {string} filePath */
 const writeFile = (filePath, contents = 'fixture\n') => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, contents);
@@ -46,6 +49,7 @@ const trustedWorkflow = {
 
 // These mocked publications exercise registry behavior in a release context,
 // independently of the pull-request workflow running this test file.
+/** @param {import('node:test').TestContext} t */
 const mockTrustedWorkflowEnvironment = t => {
   t.mock.property(process, 'env', {
     ...process.env,
@@ -61,11 +65,14 @@ const mockTrustedWorkflowEnvironment = t => {
   });
 };
 
+/** @typedef {Awaited<ReturnType<typeof createArtifactFixture>>['releaseArtifacts']['packages'][number]} FixtureArtifact */
+/** @param {FixtureArtifact} item */
 const npmPurl = item => {
   const [scope, name] = item.targetName.slice(1).split('/');
   return `pkg:npm/%40${scope}/${name}@${item.version}`;
 };
 
+/** @param {FixtureArtifact} item */
 const provenanceStatement = item => ({
   _type: 'https://in-toto.io/Statement/v1',
   predicateType: slsaProvenanceV1,
@@ -95,6 +102,7 @@ const provenanceStatement = item => ({
   },
 });
 
+/** @param {ReturnType<typeof provenanceStatement>} statement */
 const provenanceDocument = statement => ({
   attestations: [
     {
@@ -112,11 +120,12 @@ const provenanceDocument = statement => ({
   ],
 });
 
-const provenanceResponse = document => ({
-  ok: true,
-  status: 200,
-  json: async () => document,
-});
+/** @param {ReturnType<typeof provenanceDocument>} document */
+const provenanceResponse = document => {
+  const response = new Response();
+  response.json = async () => document;
+  return response;
+};
 
 const provenanceDist = {
   attestations: {
@@ -125,12 +134,14 @@ const provenanceDist = {
   },
 };
 
+/** @param {{certificateIdentity: string, issuer: string}} expectation */
 const sigstoreVerificationResult = expectation => ({
   certificateIdentity: expectation.certificateIdentity,
   issuer: expectation.issuer,
   verifierVersion: 'fixture-sigstore',
 });
 
+/** @param {FixtureArtifact} item */
 const registryTarballUrl = item => {
   const packageBaseName = item.targetName.slice(
     item.targetName.lastIndexOf('/') + 1,
@@ -138,6 +149,7 @@ const registryTarballUrl = item => {
   return `https://registry.npmjs.org/${item.targetName}/-/${packageBaseName}-${item.version}.tgz`;
 };
 
+/** @param {FixtureArtifact} item */
 const registryDistFor = item => ({
   ...structuredClone(provenanceDist),
   integrity: item.integrity,
@@ -145,12 +157,8 @@ const registryDistFor = item => ({
   tarball: registryTarballUrl(item),
 });
 
-const tarballResponse = bytes => ({
-  arrayBuffer: async () =>
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  ok: true,
-  status: 200,
-});
+/** @param {Uint8Array} bytes */
+const tarballResponse = bytes => new Response(Uint8Array.from(bytes));
 
 // `@modern-js/ultramodern-create` ships a template workspace the packer must
 // keep; if staging drops these files consumers scaffold a broken project.
@@ -167,6 +175,10 @@ const createTemplateRequiredFiles = [
 
 // Builds a real staged cohort and packs it through the production
 // `createReleaseArtifacts`, so the tests below verify real tarball bytes.
+/**
+ * @param {{sourceName: string, targetName: string, dependencies: Record<string, string>}[]} [extraDefinitions]
+ * @param {{name: string, version: string, repository?: string, dependencies?: Record<string, string>}[]} [sidecarDefinitions]
+ */
 const createArtifactFixture = async (
   extraDefinitions = [],
   sidecarDefinitions = [],
@@ -202,9 +214,15 @@ const createArtifactFixture = async (
     },
     ...extraDefinitions,
   ];
-  for (const definition of extraDefinitions) {
-    aliases[definition.sourceName] = definition.targetName;
-  }
+  Object.assign(
+    aliases,
+    Object.fromEntries(
+      extraDefinitions.map(({ sourceName, targetName }) => [
+        sourceName,
+        targetName,
+      ]),
+    ),
+  );
   const packages = definitions.map(definition => {
     const packageDir = path.join(
       root,
@@ -334,7 +352,9 @@ test('packed cohort projects every verified sidecar and rejects incomplete or al
         /Release cohort projection does not match/,
       );
     }
+    assert.ok(sidecars);
     const sidecar = sidecars.packages[0];
+    assert.ok(sidecar);
     fs.appendFileSync(sidecar.artifactPath, 'tampered');
     assert.throws(
       () => verifyReleaseArtifacts(fixture.releaseArtifacts.outDir),
@@ -421,19 +441,19 @@ test('parseArgs confines destructive preparation to its owned output tree', asyn
     );
   }
 
-  assert.equal(
-    parseArgs(['--version', '3.2.0-ultramodern.1']).out,
-    ownedOutput,
-  );
-  assert.equal(
-    parseArgs([
-      '--version',
-      '3.2.0-ultramodern.1',
-      '--out',
-      path.join(ownedOutput, 'candidate'),
-    ]).out,
-    path.join(ownedOutput, 'candidate'),
-  );
+  const { out: defaultOutput } = parseArgs([
+    '--version',
+    '3.2.0-ultramodern.1',
+  ]);
+  assert.equal(defaultOutput, ownedOutput);
+  const candidate = path.join(ownedOutput, 'candidate');
+  const { out: explicitOutput } = parseArgs([
+    '--version',
+    '3.2.0-ultramodern.1',
+    '--out',
+    candidate,
+  ]);
+  assert.equal(explicitOutput, candidate);
 });
 
 test('rewritten manifests name their canonical source package', async () => {
@@ -457,11 +477,13 @@ test('rewritten manifests name their canonical source package', async () => {
     new Set([renderer.name]),
   );
   assert.equal(renderer.name, '@bleedingdev/modern-js-renderer-solid');
+  assert.ok('ultramodern' in renderer);
   assert.deepEqual(renderer.ultramodern, {
     sourceName: '@modern-js/renderer-solid',
   });
   const create = { name: '@modern-js/ultramodern-create', version: '0.0.0' };
   rewritePackageJson(create, create.name, options, new Set([create.name]));
+  assert.ok('ultramodern' in create);
   assert.deepEqual(create.ultramodern, {
     sourceName: '@modern-js/ultramodern-create',
     frameworkVersion: '3.2.0-ultramodern.1',
@@ -477,15 +499,18 @@ test('verifyRegistryTarball answers an unpinned, forbidden or mismatched body wi
   );
   const fixture = await createArtifactFixture();
   const artifact = fixture.releaseArtifacts.packages[0];
+  assert.ok(artifact);
   const bytes = fs.readFileSync(artifact.artifactPath);
   const tampered = Buffer.from(bytes);
-  tampered[0] ^= 0xff;
+  tampered.writeUInt8(tampered.readUInt8(0) ^ 0xff, 0);
   // Every case below is decisive on its first read. The deadline is deliberately
   // unexpired, so reaching the wait at all is the failure.
-  const liveDeadline = () =>
-    createRegistryPropagationDeadline({ now: () => 0 });
   const neverWaits = async () => {
     throw new Error('a decisive registry answer must never be retried');
+  };
+  const decisiveRead = {
+    deadline: createRegistryPropagationDeadline({ now: () => 0 }),
+    wait: neverWaits,
   };
 
   try {
@@ -509,11 +534,10 @@ test('verifyRegistryTarball answers an unpinned, forbidden or mismatched body wi
             )}`,
           },
           {
-            deadline: liveDeadline(),
+            ...decisiveRead,
             fetchImpl: async () => {
               throw new Error('must not fetch an unpinned registry URL');
             },
-            wait: neverWaits,
           },
         ),
       /not the pinned npm endpoint/,
@@ -521,9 +545,8 @@ test('verifyRegistryTarball answers an unpinned, forbidden or mismatched body wi
     await assert.rejects(
       () =>
         verifyRegistryTarball(artifact, registryDistFor(artifact), {
-          deadline: liveDeadline(),
+          ...decisiveRead,
           fetchImpl: async () => tarballResponse(tampered),
-          wait: neverWaits,
         }),
       /Registry tarball byte mismatch.*sha256.*shasum.*integrity/,
     );
@@ -532,12 +555,11 @@ test('verifyRegistryTarball answers an unpinned, forbidden or mismatched body wi
     await assert.rejects(
       () =>
         verifyRegistryTarball(artifact, registryDistFor(artifact), {
-          deadline: liveDeadline(),
+          ...decisiveRead,
           fetchImpl: async () => {
             forbiddenRequests += 1;
-            return { ok: false, status: 403 };
+            return new Response(null, { status: 403 });
           },
-          wait: neverWaits,
         }),
       /returned HTTP 403/,
     );
@@ -557,25 +579,29 @@ test('one propagation deadline bounds the tarball wait of a whole publish set', 
     );
   const fixture = await createArtifactFixture();
   const artifact = fixture.releaseArtifacts.packages[0];
+  assert.ok(artifact);
   const bytes = fs.readFileSync(artifact.artifactPath);
   try {
     let clockMs = 0;
+    /** @param {number} ms */
     const wait = async ms => {
       clockMs += ms;
     };
     const deadline = createRegistryPropagationDeadline({ now: () => clockMs });
 
+    const propagation = { deadline, wait };
     const statuses = [404, 503, 429];
     const verified = await verifyRegistryTarball(
       artifact,
       registryDistFor(artifact),
       {
-        deadline,
+        ...propagation,
         fetchImpl: async () => {
           const status = statuses.shift();
-          return status ? { ok: false, status } : tarballResponse(bytes);
+          return status === undefined
+            ? tarballResponse(bytes)
+            : new Response(null, { status });
         },
-        wait,
       },
     );
     assert.equal(verified.integrity, artifact.integrity);
@@ -586,9 +612,8 @@ test('one propagation deadline bounds the tarball wait of a whole publish set', 
     await assert.rejects(
       () =>
         verifyRegistryTarball(artifact, registryDistFor(artifact), {
-          deadline,
-          fetchImpl: async () => ({ ok: false, status: 404 }),
-          wait,
+          ...propagation,
+          fetchImpl: async () => new Response(null, { status: 404 }),
         }),
       /returned HTTP 404/,
     );
@@ -600,10 +625,10 @@ test('one propagation deadline bounds the tarball wait of a whole publish set', 
     await assert.rejects(
       () =>
         verifyRegistryTarball(artifact, registryDistFor(artifact), {
-          deadline,
+          ...propagation,
           fetchImpl: async () => {
             lateRequests += 1;
-            return { ok: false, status: 404 };
+            return new Response(null, { status: 404 });
           },
           wait: async () => {
             throw new Error('a spent set deadline must not wait again');
@@ -617,15 +642,20 @@ test('one propagation deadline bounds the tarball wait of a whole publish set', 
   }
 });
 
-test('the published cohort verifies every member against one shared deadline', async () => {
-  const { validateRegistryCohort } = await import(
-    '../prepare-bleedingdev-packages.mjs'
-  );
+test('the published cohort verifies every member against one shared deadline', async t => {
+  mockTrustedWorkflowEnvironment(t);
+  const { createRegistryProvenanceExpectation, validateRegistryCohort } =
+    await import('../prepare-bleedingdev-packages.mjs');
   const fixture = await createArtifactFixture();
   try {
+    /** @type {{remainingMs: () => number}[]} */
     const deadlines = [];
     const expectations = new Set();
-    const provenanceExpectation = { invocation: { exactAttempt: true } };
+    const provenanceExpectation = createRegistryProvenanceExpectation(
+      fixture.releaseArtifacts.manifest,
+    );
+    assert.ok(provenanceExpectation.invocation);
+    provenanceExpectation.invocation.exactAttempt = true;
     const verified = await validateRegistryCohort(
       fixture.releaseArtifacts.manifest,
       { provenanceExpectation, publishConcurrency: 8, tag: 'latest' },
@@ -683,6 +713,7 @@ test('publishPackage outlasts a slow Rekor that answers 409 for its own retried 
   );
   const fixture = await createArtifactFixture();
   const artifact = fixture.releaseArtifacts.packages[0];
+  assert.ok(artifact);
   const bytes = fs.readFileSync(artifact.artifactPath);
   const tlogConflict = () =>
     Object.assign(
@@ -693,6 +724,7 @@ test('publishPackage outlasts a slow Rekor that answers 409 for its own retried 
     );
   try {
     let calls = 0;
+    /** @type {number[]} */
     const waits = [];
     const published = await publishPackage(
       artifact,
@@ -703,7 +735,9 @@ test('publishPackage outlasts a slow Rekor that answers 409 for its own retried 
           calls += 1;
           if (calls < 6) throw tlogConflict();
         },
-        wait: async delay => waits.push(delay),
+        wait: async delay => {
+          waits.push(delay);
+        },
       },
     );
     assert.equal(published, artifact.targetName);
@@ -759,6 +793,7 @@ test('verifyRegistryProvenance validates npm DSSE SLSA subject bytes and trusted
   const artifact = fixture.releaseArtifacts.packages.find(
     item => item.sourceName === '@modern-js/runtime',
   );
+  assert.ok(artifact);
   const expectation = createRegistryProvenanceExpectation(
     fixture.releaseArtifacts.manifest,
     {
@@ -766,8 +801,13 @@ test('verifyRegistryProvenance validates npm DSSE SLSA subject bytes and trusted
       GITHUB_REPOSITORY: 'BleedingDev/ultramodern.js',
     },
   );
-  const document = provenanceDocument(provenanceStatement(artifact));
+  const statement = provenanceStatement(artifact);
+  const document = provenanceDocument(statement);
+  const [subject] = statement.subject;
+  const [attestation] = document.attestations;
+  assert.ok(subject && attestation);
   const fetchCalls = [];
+  /** @type {{bundle: unknown, expectation: typeof expectation}[]} */
   const sigstoreCalls = [];
 
   try {
@@ -787,13 +827,11 @@ test('verifyRegistryProvenance validates npm DSSE SLSA subject bytes and trusted
 
     assert.equal(result.subject, npmPurl(artifact));
     assert.equal(result.sourceCommit, releaseSource.commit);
-    assert.equal(
-      result.subjectSha512,
-      provenanceStatement(artifact).subject[0].digest.sha512,
-    );
+    assert.equal(result.subjectSha512, subject.digest.sha512);
     assert.equal(fetchCalls.length, 1);
     assert.equal(sigstoreCalls.length, 1);
-    assert.equal(sigstoreCalls[0].bundle, document.attestations[0].bundle);
+    assert.ok(sigstoreCalls[0]);
+    assert.equal(sigstoreCalls[0].bundle, attestation.bundle);
     assert.equal(sigstoreCalls[0].expectation, expectation);
     assert.deepEqual(expectation, {
       certificateIdentity:
@@ -817,8 +855,13 @@ test('buffer publisher exchanges GitHub OIDC and sends only accepted bytes to li
   );
   const fixture = await createArtifactFixture();
   const artifact = fixture.releaseArtifacts.packages[0];
+  assert.ok(artifact);
   const acceptedBytes = fs.readFileSync(artifact.artifactPath);
+  /** @type {Request[]} */
   const requests = [];
+  /** @typedef {{name: string, version: string}} PublishedManifest */
+  /** @typedef {{access: string, defaultTag: string, provenance: boolean, timeout: number, "//registry.npmjs.org/:_authToken": string}} PublishOptions */
+  /** @type {{bytes: Uint8Array, manifest: PublishedManifest, options: PublishOptions} | undefined} */
   let published;
 
   try {
@@ -841,20 +884,17 @@ test('buffer publisher exchanges GitHub OIDC and sends only accepted bytes to li
           GITHUB_ACTIONS: 'true',
         },
         fetchImpl: async (url, options) => {
-          requests.push({ options, url: new URL(url).href });
-          return requests.length === 1
-            ? {
-                ok: true,
-                json: async () => ({ value: 'github.oidc.token' }),
-              }
-            : {
-                ok: true,
-                json: async () => ({ token: 'npm-publish-token' }),
-              };
+          requests.push(new Request(url, options));
+          return Response.json(
+            requests.length === 1
+              ? { value: 'github.oidc.token' }
+              : { token: 'npm-publish-token' },
+          );
         },
         loadRuntime: () => ({
           libnpmpublishVersion: '11.2.0',
           npmVersion: '11.17.0',
+          /** @param {PublishedManifest} manifest @param {Uint8Array} bytes @param {PublishOptions} options */
           publish: async (manifest, bytes, options) => {
             published = {
               bytes,
@@ -867,20 +907,23 @@ test('buffer publisher exchanges GitHub OIDC and sends only accepted bytes to li
     );
 
     assert.equal(requests.length, 2);
-    assert.match(requests[0].url, /audience=npm%3Aregistry\.npmjs\.org/u);
+    const [oidc, exchange] = requests;
+    assert.ok(oidc && exchange);
+    assert.match(oidc.url, /audience=npm%3Aregistry\.npmjs\.org/u);
     assert.equal(
-      requests[0].options.headers.authorization,
+      oidc.headers.get('authorization'),
       'Bearer github-request-token',
     );
-    assert.equal(requests[1].options.method, 'POST');
+    assert.equal(exchange.method, 'POST');
     assert.equal(
-      new URL(requests[1].url).pathname,
+      new URL(exchange.url).pathname,
       `/-/npm/v1/oidc/token/exchange/package/${artifact.targetName.replace('/', '%2f')}`,
     );
     assert.equal(
-      requests[1].options.headers.authorization,
+      exchange.headers.get('authorization'),
       'Bearer github.oidc.token',
     );
+    assert.ok(published);
     assert.deepEqual(published.bytes, acceptedBytes);
     assert.equal(published.manifest.name, artifact.targetName);
     assert.equal(published.manifest.version, artifact.version);
@@ -898,9 +941,8 @@ test('buffer publisher exchanges GitHub OIDC and sends only accepted bytes to li
 });
 
 test('registry preflight rejects a non-forward candidate before publication', async () => {
-  const { preflightRegistryPackages } = await import(
-    '../prepare-bleedingdev-packages.mjs'
-  );
+  const { createRegistryProvenanceExpectation, preflightRegistryPackages } =
+    await import('../prepare-bleedingdev-packages.mjs');
   const targetName = '@bleedingdev/modern-js-create';
   const version = '3.5.0-ultramodern.102';
 
@@ -909,7 +951,13 @@ test('registry preflight rejects a non-forward candidate before publication', as
       preflightRegistryPackages(
         [{ targetName, version }],
         { dryRun: false, tag: 'latest', version },
-        {},
+        createRegistryProvenanceExpectation(
+          { source: releaseSource },
+          {
+            GITHUB_REF: trustedWorkflow.ref,
+            GITHUB_REPOSITORY: releaseSource.repository,
+          },
+        ),
         {
           lookupRegistryDistTag: async () => '3.5.0-ultramodern.103',
           lookupRegistryPackageDist: async () => null,
@@ -930,7 +978,9 @@ test('trusted publishing rejects the entire absent cohort before the first regis
     '../prepare-bleedingdev-packages.mjs'
   );
   const fixture = await createArtifactFixture();
+  /** @type {string[]} */
   const exchangeRequests = [];
+  /** @type {string[]} */
   const registryMutations = [];
 
   try {
@@ -958,6 +1008,7 @@ test('trusted publishing rejects the entire absent cohort before the first regis
                   'https://pipelines.actions.githubusercontent.com/example/oidc?api-version=2.0',
                 GITHUB_ACTIONS: 'true',
               },
+              /** @param {string | URL} url */
               fetchImpl: async url => {
                 const requestUrl = new URL(url);
                 if (
@@ -984,6 +1035,7 @@ test('trusted publishing rejects the entire absent cohort before the first regis
           },
         ),
       error => {
+        assert.ok(error instanceof Error);
         assert.match(error.message, /returned HTTP 403/u);
         assert.match(
           error.message,
@@ -1029,6 +1081,7 @@ const createPoolFixture = () =>
     })),
   ]);
 const createTarget = '@bleedingdev/modern-js-ultramodern-create';
+/** @param {number} publishConcurrency */
 const poolOptions = (publishConcurrency, dryRun = true) => ({
   dryRun,
   publishConcurrency,
@@ -1037,10 +1090,13 @@ const poolOptions = (publishConcurrency, dryRun = true) => ({
 });
 // Records every upload's start and end; `behaviour[targetName]` replaces the
 // default acceptance after 5 ms.
+/** @param {Record<string, () => Promise<void>>} [behaviour] */
 const recordUploads = (behaviour = {}) => {
+  /** @type {['start' | 'end' | 'fail', string][]} */
   const events = [];
   const inFlight = new Set();
   let maxInFlight = 0;
+  /** @param {{targetName: string}} artifact */
   const publishPackage = async artifact => {
     events.push(['start', artifact.targetName]);
     inFlight.add(artifact.targetName);
@@ -1059,6 +1115,7 @@ const recordUploads = (behaviour = {}) => {
     events.push(['end', artifact.targetName]);
     return artifact.targetName;
   };
+  /** @param {string} kind @param {string} targetName */
   const indexOf = (kind, targetName) =>
     events.findIndex(
       ([eventKind, name]) => eventKind === kind && name === targetName,
@@ -1078,12 +1135,8 @@ const absentRegistry = {
 };
 // A promise the test settles by hand, so an upload ends exactly when asked.
 const gate = () => {
-  let open;
-  let fail;
-  const promise = new Promise((resolve, reject) => {
-    open = resolve;
-    fail = reject;
-  });
+  /** @type {PromiseWithResolvers<void>} */
+  const { promise, resolve: open, reject: fail } = Promise.withResolvers();
   return { fail, open, wait: () => promise };
 };
 const utilsTarget = '@bleedingdev/modern-js-utils';
@@ -1129,6 +1182,7 @@ test('the cohort uploads each member once npm accepted its dependencies, at most
         [utilsTarget, runtimeTarget],
         [runtimeTarget, pluginATarget],
       ]) {
+        assert.ok(dependency !== undefined && consumer !== undefined);
         assert.ok(
           uploads.indexOf('end', dependency) <
             uploads.indexOf('start', consumer),
@@ -1169,6 +1223,7 @@ test('a failed upload leaves no consumer of it on npm: nothing starts after it, 
     // anything else, and the failure surfaces.
     const failingUtils = gate();
     const held = gate();
+    /** @type {Record<string, typeof held.wait>} */
     const behaviour = { [utilsTarget]: failingUtils.wait };
     for (const name of manifest.publishOrder) {
       if (name !== utilsTarget) {
@@ -1215,16 +1270,24 @@ test('a rerun after a failed upload reuses what npm accepted and uploads only th
     fixture.releaseArtifacts.packages.map(item => [item.targetName, item]),
   );
   // The fake registry keeps the integrity npm accepted for each target.
+  /** @type {Map<string, string>} */
   const npm = new Map();
   const registry = {
+    /** @param {string} name */
     lookupRegistryDistTag: async name =>
       npm.has(name) ? '3.2.0-ultramodern.1' : '3.1.0-ultramodern.previous',
-    lookupRegistryPackageDist: async name =>
-      npm.has(name)
-        ? { ...registryDistFor(artifacts.get(name)), integrity: npm.get(name) }
-        : null,
+    /** @param {string} name */
+    lookupRegistryPackageDist: async name => {
+      const integrity = npm.get(name);
+      if (integrity === undefined) return null;
+      const artifact = artifacts.get(name);
+      assert.ok(artifact);
+      return { ...registryDistFor(artifact), integrity };
+    },
     preflightTrustedPublishingPackages: async () => {},
+    /** @type {import('../lib/prepare-bleedingdev-packages/registry.mjs').DistCheck} */
     verifyRegistryPackageDist: async (item, dist) => {
+      assert.ok('integrity' in item && typeof item.integrity === 'string');
       assert.equal(
         dist.integrity,
         item.integrity,
@@ -1232,7 +1295,9 @@ test('a rerun after a failed upload reuses what npm accepted and uploads only th
       );
     },
   };
+  /** @param {import('../lib/prepare-bleedingdev-packages/registry.mjs').PublishArtifact} artifact */
   const accept = artifact => {
+    assert.ok(typeof artifact.integrity === 'string');
     npm.set(artifact.targetName, artifact.integrity);
     return artifact.targetName;
   };
@@ -1261,7 +1326,9 @@ test('a rerun after a failed upload reuses what npm accepted and uploads only th
     // What the failed attempt left on npm is installable: every package it
     // placed has each of its cohort dependencies there too.
     for (const name of placed) {
-      for (const dependency of manifest.dependencyGraph[name]) {
+      const dependencies = manifest.dependencyGraph[name];
+      assert.ok(dependencies);
+      for (const dependency of dependencies) {
         assert.ok(
           npm.has(dependency),
           `${name} is on npm without ${dependency}`,
@@ -1271,6 +1338,7 @@ test('a rerun after a failed upload reuses what npm accepted and uploads only th
 
     const readBack = () =>
       assert.fail('live publish must not poll npm after acceptance');
+    /** @type {string[]} */
     const second = [];
     await publishManifestPackages(
       fixture.releaseArtifacts,
@@ -1304,9 +1372,11 @@ test('dry-run validates the staged package without credentials or publication', 
   const fixture = await createArtifactFixture();
   t.after(() => removeDir(fixture.root));
   const artifact = fixture.releaseArtifacts.packages[0];
+  assert.ok(artifact);
   t.mock.method(globalThis, 'fetch', () =>
     assert.fail('unexpected network request'),
   );
+  /** @type {ReturnType<typeof validateAcceptedPackageDryRun> | undefined} */
   let validated;
   await publishPackage(
     artifact,
@@ -1323,6 +1393,7 @@ test('dry-run validates the staged package without credentials or publication', 
       },
     },
   );
+  assert.ok(validated);
   assert.deepEqual(validated.manifest, {
     name: artifact.targetName,
     version: artifact.version,
@@ -1365,6 +1436,7 @@ test('a coherent registry package passes byte and provenance checks without wait
   const fixture = await createArtifactFixture();
   try {
     const artifact = fixture.releaseArtifacts.packages[0];
+    assert.ok(artifact);
     const dist = registryDistFor(artifact);
     const bytes = fs.readFileSync(artifact.artifactPath);
     let provenanceChecks = 0;
@@ -1372,13 +1444,26 @@ test('a coherent registry package passes byte and provenance checks without wait
       artifact,
       api.createRegistryProvenanceExpectation(
         fixture.releaseArtifacts.manifest,
-        {},
+        {
+          GITHUB_REF: trustedWorkflow.ref,
+          GITHUB_REPOSITORY: releaseSource.repository,
+        },
       ),
       {
         wait: () => assert.fail('unexpected propagation wait'),
         lookupRegistryPackageDist: async () => dist,
-        verifyRegistryProvenance: async () => {
+        verifyRegistryProvenance: async (item, metadata, expectation) => {
           provenanceChecks += 1;
+          return api.verifyRegistryProvenance(
+            item,
+            metadata,
+            expectation,
+            async () =>
+              provenanceResponse(
+                provenanceDocument(provenanceStatement(artifact)),
+              ),
+            async () => sigstoreVerificationResult(expectation),
+          );
         },
         verifyRegistryTarball: (item, metadata, options) =>
           api.verifyRegistryTarball(item, metadata, {

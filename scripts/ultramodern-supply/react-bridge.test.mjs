@@ -134,12 +134,14 @@ function readStandaloneSidecars(manifestPath) {
     assert.equal(hash('sha1'), item.shasum);
     assert.equal(`sha512-${hash('sha512', 'base64')}`, item.integrity);
     const inspection = inspectNpmTarball(bytes);
-    for (const field of [
+    /** @satisfies {(keyof typeof inspection)[]} */
+    const inspectionFields = [
       'fileCount',
       'unpackedSize',
       'packageJsonSha256',
       'fileListSha256',
-    ]) {
+    ];
+    for (const field of inspectionFields) {
       assert.equal(inspection[field], item[field]);
     }
     assert.equal(inspection.packageJson.name, item.name);

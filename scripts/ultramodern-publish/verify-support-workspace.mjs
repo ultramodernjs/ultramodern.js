@@ -14,6 +14,7 @@ import {
 
 export { supportWorkspaceImporters } from './verify-support-consumer.mjs';
 
+/** @param {Pick<Parameters<typeof verifySupportConsumer>[0], 'root'|'fetchArtifact'|'readGithub'|'signal'>} options */
 export async function verifySupportWorkspace({
   root,
   fetchArtifact,
@@ -39,7 +40,7 @@ export async function verifySupportWorkspace({
     );
     if (commits) {
       protocol.validateDescriptor(manifest.ultramodern.supportArtifacts);
-      if (descriptor)
+      if (descriptor !== undefined)
         assert.deepEqual(
           manifest.ultramodern.supportArtifacts,
           descriptor,
@@ -47,7 +48,7 @@ export async function verifySupportWorkspace({
         );
       descriptor = manifest.ultramodern.supportArtifacts;
     }
-    if (selected.length) {
+    if (selected.length > 0) {
       selectedImporters.push({
         importer,
         descriptor: manifest.ultramodern?.supportArtifacts,
@@ -64,9 +65,9 @@ export async function verifySupportWorkspace({
         root: importer,
         workspaceRoot: root,
         descriptor: importerDescriptor,
-        fetchArtifact,
-        readGithub,
-        signal,
+        ...(fetchArtifact === undefined ? {} : { fetchArtifact }),
+        ...(readGithub === undefined ? {} : { readGithub }),
+        ...(signal === undefined ? {} : { signal }),
       }),
     ),
   );
@@ -84,7 +85,9 @@ export async function verifySupportWorkspace({
 if (isDirectRun(import.meta.url)) {
   try {
     assert(
-      process.argv.length === 4 && process.argv[2] === '--root',
+      process.argv.length === 4 &&
+        process.argv[2] === '--root' &&
+        process.argv[3] !== undefined,
       'Usage: --root <installed workspace>',
     );
     console.log(
@@ -95,7 +98,9 @@ if (isDirectRun(import.meta.url)) {
       ),
     );
   } catch (error) {
-    console.error(error.message);
+    process.stderr.write(
+      `${error instanceof Error ? error.message : String(error)}\n`,
+    );
     process.exitCode = 1;
   }
 }

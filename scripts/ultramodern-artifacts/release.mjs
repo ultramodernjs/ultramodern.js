@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import { inspectNpmTarball } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { artifactPolicy } from './protocol.mjs';
-import { releaseBody, verifyRelease, verifySource } from './transport.mjs';
+import {
+  assertRecord,
+  releaseBody,
+  verifyRef,
+  verifyRelease,
+  verifySource,
+} from './transport.mjs';
 
+/**
+ * @typedef {{protocol: import('./transport.mjs').Protocol, descriptor: import('./transport.mjs').Descriptor, payloads:ReadonlyMap<string,Buffer>}} Payloads
+ * @typedef {(method:string,route:string,body?:object,options?:{optional?:boolean,bytes?:boolean})=>Promise<unknown>} Writer
+ */
+/** @param {Payloads} options */
 export function verifyPayloads({ protocol, descriptor, payloads }) {
   const policy = artifactPolicy(protocol);
   const inspectArchive = policy.inspectNpmTarball ?? inspectNpmTarball;
@@ -14,13 +25,9 @@ export function verifyPayloads({ protocol, descriptor, payloads }) {
     manifestBytes,
   } = protocol;
   validateDescriptor(descriptor);
-  const expected = new Map([
-    [manifestFilename, descriptor.manifest.integrity],
-    ...Object.entries(descriptor.packages).map(([name, item]) => [
-      assetFilename(name, item.version),
-      item.integrity,
-    ]),
-  ]);
+  const expected = new Map([[manifestFilename, descriptor.manifest.integrity]]);
+  for (const [name, item] of Object.entries(descriptor.packages))
+    expected.set(assetFilename(name, item.version), item.integrity);
   assert.deepEqual(
     [...payloads.keys()].sort(),
     [...expected.keys()].sort(),
@@ -48,7 +55,9 @@ export function verifyPayloads({ protocol, descriptor, payloads }) {
     assert.equal(pkg.version, item.version);
   }
 }
-/** The only writer. No asset replacement, release deletion, mutable latest, or npm credentials. */
+/** The only writer. No asset replacement, release deletion, mutable latest, or npm credentials.
+ * @param {Payloads & {api:Writer}} options
+ */
 export async function publishArtifactRelease({
   protocol,
   descriptor,
@@ -66,7 +75,7 @@ export async function publishArtifactRelease({
   });
   const { producer } = descriptor;
   const base = `/repos/${repository}`;
-  let release = await api(
+  let initial = await api(
     'GET',
     `${base}/releases/tags/${producer.tag}`,
     undefined,
@@ -78,14 +87,12 @@ export async function publishArtifactRelease({
     undefined,
     { optional: true },
   );
-  if (ref) {
-    assert(release, 'Refuse a pre-existing unauthenticated tag');
-    assert.equal(ref.ref, `refs/tags/${producer.tag}`);
-    assert.equal(ref.object?.type, 'commit');
-    assert.equal(ref.object.sha, producer.source);
+  if (ref !== null && ref !== undefined) {
+    assert(initial, 'Refuse a pre-existing unauthenticated tag');
+    verifyRef(ref, producer);
   }
-  if (!release) {
-    release = await api('POST', `${base}/releases`, {
+  if (initial === null || initial === undefined) {
+    initial = await api('POST', `${base}/releases`, {
       tag_name: producer.tag,
       target_commitish: producer.source,
       name: producer.tag,
@@ -94,14 +101,16 @@ export async function publishArtifactRelease({
       prerelease: false,
     });
   }
-  assert(Number.isSafeInteger(release.id) && release.id > 0);
-  verifyRelease({
+  assertRecord(initial);
+  const draft = initial['draft'] === true;
+  let release = verifyRelease({
     protocol,
-    release,
+    release: initial,
     descriptor,
-    draft: release.draft,
-    partial: release.draft,
+    draft,
+    partial: draft,
   });
+  assert(release.id !== undefined);
   // Authentication is both metadata and bytes; a body marker alone cannot resume.
   for (const asset of release.assets) {
     const bytes = await api(
@@ -128,18 +137,29 @@ export async function publishArtifactRelease({
       `${base}/releases/${release.id}/assets?name=${encodeURIComponent(filename)}`,
       bytes,
     );
-    assert.equal(asset.name, filename);
-    assert.equal(asset.digest, `sha256:${sha256(bytes)}`);
+    assertRecord(asset);
+    assert(
+      typeof asset['id'] === 'number' &&
+        Number.isSafeInteger(asset['id']) &&
+        asset['id'] > 0,
+    );
+    assert.equal(asset['name'], filename);
+    assert.equal(asset['digest'], `sha256:${sha256(bytes)}`);
     const remote = await api(
       'GET',
-      `${base}/releases/assets/${asset.id}`,
+      `${base}/releases/assets/${asset['id']}`,
       undefined,
       { bytes: true },
     );
     assert.deepEqual(remote, bytes, 'Uploaded asset readback differs');
   }
-  release = await api('GET', `${base}/releases/${release.id}`);
-  verifyRelease({ protocol, release, descriptor, draft: true });
+  release = verifyRelease({
+    protocol,
+    release: await api('GET', `${base}/releases/${release.id}`),
+    descriptor,
+    draft: true,
+  });
+  assert(release.id !== undefined);
   // Refuse races or unexpected new assets before publishing.
   for (const asset of release.assets) {
     const bytes = await api(
@@ -151,13 +171,11 @@ export async function publishArtifactRelease({
     assert.deepEqual(bytes, payloads.get(asset.name));
     assert.equal(asset.digest, `sha256:${sha256(bytes)}`);
   }
-  release = await api('PATCH', `${base}/releases/${release.id}`, {
+  const published = await api('PATCH', `${base}/releases/${release.id}`, {
     draft: false,
   });
-  verifyRelease({ protocol, release, descriptor });
+  release = verifyRelease({ protocol, release: published, descriptor });
   const publishedRef = await api('GET', `${base}/git/ref/tags/${producer.tag}`);
-  assert.equal(publishedRef.ref, `refs/tags/${producer.tag}`);
-  assert.equal(publishedRef.object?.type, 'commit');
-  assert.equal(publishedRef.object.sha, producer.source);
+  verifyRef(publishedRef, producer);
   return release;
 }

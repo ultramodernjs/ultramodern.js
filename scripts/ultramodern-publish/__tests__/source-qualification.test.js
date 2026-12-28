@@ -579,7 +579,7 @@ test('a source registry cannot leak a port lease when writing its configuration 
       startEphemeralRegistry({
         rootDir,
         releaseDir: rootDir,
-        release: registryRelease(),
+        release: await registryRelease(rootDir),
         runImpl: () => JSON.stringify(VERDACCIO_INTEGRITY),
         leasePortImpl: async () => {
           bound = true;
@@ -599,18 +599,51 @@ test('a source registry cannot leak a port lease when writing its configuration 
   });
 });
 
-function registryRelease() {
+/** @param {string} rootDir */
+async function registryRelease(rootDir) {
+  const { createHash } = require('node:crypto');
+  const { packFiles } = await import(
+    '../../ultramodern-artifacts/reconstruct.mjs'
+  );
+  const { inspectNpmTarball } = await import(
+    '../lib/prepare-bleedingdev-packages/release-artifacts.mjs'
+  );
   const targetName = '@bleedingdev/cohort';
+  const version = '1.0.0';
+  const bytes = packFiles(
+    new Map([
+      [
+        'package.json',
+        {
+          bytes: Buffer.from(JSON.stringify({ name: targetName, version })),
+          mode: 0o644,
+        },
+      ],
+    ]),
+  );
+  const { fileCount, unpackedSize, packageJsonSha256, fileListSha256 } =
+    inspectNpmTarball(bytes);
+  const tarballPath = 'tarballs/cohort.tgz';
+  const artifactPath = path.join(rootDir, tarballPath);
+  fs.mkdirSync(path.dirname(artifactPath), { recursive: true });
+  fs.writeFileSync(artifactPath, bytes);
   return {
     targetScope: 'bleedingdev',
     packages: [
       {
         targetName,
-        version: '1.0.0',
+        version,
         sourceName: '@modern-js/cohort',
-        integrity: 'fixture-integrity',
-        shasum: 'fixture-shasum',
-        artifactPath: 'cohort.tgz',
+        integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
+        shasum: createHash('sha1').update(bytes).digest('hex'),
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+        size: bytes.length,
+        fileCount,
+        unpackedSize,
+        packageJsonSha256,
+        fileListSha256,
+        tarballPath,
+        artifactPath,
       },
     ],
     publishOrder: [targetName],
@@ -631,7 +664,7 @@ test('the source registry uses the same explicit external store for its integrit
     const stopped = new Error('stop before creating a registry child');
     await assert.rejects(
       startEphemeralRegistry({
-        release: registryRelease(),
+        release: await registryRelease(rootDir),
         releaseDir: rootDir,
         rootDir,
         storeDir,
@@ -687,7 +720,7 @@ test('invalid source-registry stores fail before integrity, allocation, or child
         startEphemeralRegistry({
           rootDir,
           releaseDir: rootDir,
-          release: registryRelease(),
+          release: await registryRelease(rootDir),
           storeDir,
           runImpl: unexpected,
           leasePortImpl: unexpected,
@@ -790,7 +823,7 @@ test('invalid publisher responses stop the seed process before writing credentia
       await assert.rejects(
         startEphemeralRegistry({
           ...fixture,
-          release: registryRelease(),
+          release: await registryRelease(rootDir),
           rootDir,
           releaseDir: rootDir,
           pnpmExecutable: '/qualified/pnpm',
@@ -826,7 +859,7 @@ for (const failure of [undefined, 'seed', 'restart']) {
         failRestart: failure === 'restart',
       });
       const operation = startEphemeralRegistry({
-        release: registryRelease(),
+        release: await registryRelease(rootDir),
         releaseDir: rootDir,
         pnpmExecutable: '/qualified/pnpm',
         rootDir,
@@ -851,7 +884,7 @@ for (const failure of [undefined, 'seed', 'restart']) {
           fs.readFileSync(path.join(consumer.storage, 'accepted'), 'utf8'),
           'verified artifact',
         );
-        assert.ok(seed.auth.htpasswd.file);
+        assert.ok(seed.auth.htpasswd.file.length > 0);
         assert.equal(consumer.auth.htpasswd.file, seed.auth.htpasswd.file);
         assert.equal(consumer.packages['@bleedingdev/cohort'], undefined);
         assert.deepEqual(consumer.packages['@bleedingdev/*'], {

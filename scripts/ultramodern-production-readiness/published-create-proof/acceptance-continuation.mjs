@@ -50,7 +50,7 @@ import {
 } from './source-node-attribution.mjs';
 
 /**
- * @typedef {{source:{commit:string},release:object,manifestSha256:string,cohortDigest:string,packages:{sourceName:string}[]}} Release
+ * @typedef {{source:{commit:string},release:object,manifestSha256:string,cohortDigest:string,packages:readonly {sourceName:string}[]}} Release
  * @typedef {ReturnType<typeof readRuntimeReport>} Descriptor
  * @typedef {{path:string,sha256:string,byteLength:number}} Pin
  * @typedef {{appId:string,baseUrl:string,status:string,assertions:{type:string,status:string,actual:unknown,expected:unknown}[]}} TargetResult
@@ -794,19 +794,17 @@ function assertAcceptanceContinuation(
         assertCondition(
           'apps' in expectedDetails &&
             Array.isArray(expectedDetails.apps) &&
-            expectedDetails.apps.every(
-              /** @param {Identity & {appId:string}} app */ app => {
-                const output = outputs.find(
-                  candidate => candidate.appId === app.appId,
-                );
-                return (
-                  output !== undefined &&
-                  app.buildMarker === output.identity.buildMarker &&
-                  app.sourceRevision === output.identity.sourceRevision &&
-                  app.releaseVersion === output.identity.releaseVersion
-                );
-              },
-            ),
+            expectedDetails.apps.every(app => {
+              const output = outputs.find(
+                candidate => candidate.appId === app.appId,
+              );
+              return (
+                output !== undefined &&
+                app.buildMarker === output.identity.buildMarker &&
+                app.sourceRevision === output.identity.sourceRevision &&
+                app.releaseVersion === output.identity.releaseVersion
+              );
+            }),
           `${platform} native release identity differs from its verified target outputs`,
         );
       }
@@ -855,7 +853,7 @@ function readInstalledPolicyEnvironment(
   return createAcceptedNodeProofEnvironment(projectDir, environment, context);
 }
 
-/** @param {{release:Release & {tools:{pnpm:string}},options:{projectName:string,verticals:string[]},outPath:string,runIdentity:string,workDir:string,storeDir?:string,priorRunLogPath:string,nodeReportPath?:string,cursor?:string,cloudflareRunLogPath?:string,shellFinalizationPath?:string,environment?:NodeJS.ProcessEnv,runImpl?:typeof run}} input */
+/** @param {{release:Release & Parameters<typeof import('./package-cohort.mjs').assertGeneratedCohort>[1] & {tools:{pnpm:string}},options:{projectName:string,verticals:string[]},outPath:string,runIdentity:string,workDir:string,storeDir?:string,priorRunLogPath:string,nodeReportPath?:string,cursor?:string,cloudflareRunLogPath?:string,shellFinalizationPath?:string,environment?:NodeJS.ProcessEnv,runImpl?:typeof run}} input */
 async function runAcceptanceContinuation({
   release,
   options,

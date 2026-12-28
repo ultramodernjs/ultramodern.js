@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import processKit from '../../lib/process-kit.js';
 
+/** @param {string} cwd @param {string[]} args */
 function runGit(cwd, args) {
   const result = spawnSync('git', args, {
     cwd,
@@ -10,13 +11,14 @@ function runGit(cwd, args) {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
-  if (result.error) {
+  if (result.error !== undefined) {
     throw result.error;
   }
 
   return result;
 }
 
+/** @param {string} output */
 function formatDirtyEntries(output) {
   const entries = output.split('\0').filter(Boolean);
   const visible = entries.slice(0, 20).map(entry => JSON.stringify(entry));
@@ -26,6 +28,7 @@ function formatDirtyEntries(output) {
   return visible.join('\n');
 }
 
+/** @param {string} cwd @param {{expectedCommit?: string}} [options] */
 function assertCleanCommittedSource(cwd, { expectedCommit } = {}) {
   const head = runGit(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']);
   if (head.status !== 0) {
@@ -34,7 +37,11 @@ function assertCleanCommittedSource(cwd, { expectedCommit } = {}) {
     );
   }
   const commit = head.stdout.trim().toLowerCase();
-  if (expectedCommit && commit !== expectedCommit) {
+  if (
+    expectedCommit !== undefined &&
+    expectedCommit !== '' &&
+    commit !== expectedCommit
+  ) {
     throw new Error(
       `Release source HEAD changed during artifact preparation: expected ${expectedCommit}, found ${commit}.`,
     );

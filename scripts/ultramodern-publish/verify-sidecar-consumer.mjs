@@ -62,16 +62,25 @@ import {
   repoRoot,
   sidecarScope,
 } from './lib/prepare-bleedingdev-packages/constants.mjs';
-import { readNpmTarballFile } from './lib/prepare-bleedingdev-packages/release-artifacts.mjs';
+import { inspectNpmTarball } from './lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import { sidecarRegistryDecision } from './lib/prepare-bleedingdev-packages/sidecar-publication.mjs';
 import {
   collectSidecarPackages,
   sidecarPublishOrder,
+  stageSidecarPackage,
   validateAliasConsistency,
 } from './lib/prepare-bleedingdev-packages/sidecars.mjs';
 
 const { parseCliArgs } = cliKit;
 const { isPlainObject } = validationKit;
+
+/**
+ * @typedef {{ cwd: string, env: NodeJS.ProcessEnv, label: string }} CommandOptions
+ * @typedef {{ registry: URL, authToken: string | null, fetchImpl?: typeof fetch }} RegistryOptions
+ * @typedef {{ coreName: string, imageName: string, imageVersion: string, sharpVersionPattern: string }} ProofConfig
+ * @typedef {{ fs: typeof fs, path: typeof path }} PackageIO
+ * @typedef {{ problems?: string[], dependencies?: Record<string, DependencyTree> }} DependencyTree
+ */
 
 const cohortImageSourceName = '@modern-js/image';
 const cohortImageTargetName = '@bleedingdev/modern-js-image';
@@ -130,6 +139,10 @@ const registryConfigKeys = Object.freeze([
   `${sidecarScope}:registry`,
 ]);
 
+/**
+ * @param {string} child
+ * @param {string} parent
+ */
 function pathIsInside(child, parent) {
   const relative = path.relative(parent, child);
   return (
@@ -138,6 +151,9 @@ function pathIsInside(child, parent) {
   );
 }
 
+/**
+ * @param {URL} url
+ */
 function normalizeRegistryUrl(url) {
   if (!url.pathname.endsWith('/')) {
     url.pathname = `${url.pathname}/`;
@@ -150,6 +166,7 @@ function normalizeRegistryUrl(url) {
  * `--allow-nonlocal-registry` escape hatch is the kind of thing that gets
  * pasted into a shell next to a real token, and nothing this proof does needs
  * a registry that is not on this machine.
+ * @param {string} value
  */
 function assertLocalRegistry(value) {
   let url;
@@ -188,9 +205,10 @@ function assertLocalRegistry(value) {
  * it and only ever deletes that child. The root must be outside the repository
  * so the working tree and its lockfile are unreachable, and it must not be a
  * shared temp root that other processes also write into.
+ * @param {unknown} value
  */
 function assertOwnedScratchRoot(value, { tmpdir = os.tmpdir() } = {}) {
-  if (!value) {
+  if (typeof value !== 'string' || value.length === 0) {
     throw new Error(
       '--scratch-dir is required: name an artifact directory this proof may create and delete inside.',
     );
@@ -241,6 +259,9 @@ function assertOwnedScratchRoot(value, { tmpdir = os.tmpdir() } = {}) {
   return resolved;
 }
 
+/**
+ * @param {string[]} argv
+ */
 function parseArgs(argv) {
   rejectInlineOptionSyntax(argv, {
     booleanOptions: cliBooleanOptions,
@@ -262,18 +283,26 @@ function parseArgs(argv) {
     },
   });
 
-  if (!options.registry) {
+  const { registry, scratchDir, authToken, keep } = options;
+  if (typeof registry !== 'string' || registry.length === 0) {
     throw new Error(
       'Missing --registry <loopback registry URL>, for example --registry http://127.0.0.1:4873',
     );
   }
   return {
-    ...options,
-    registry: assertLocalRegistry(options.registry),
-    scratchRoot: assertOwnedScratchRoot(options.scratchDir),
+    authToken: typeof authToken === 'string' ? authToken : null,
+    keep: keep === true,
+    registry: assertLocalRegistry(registry),
+    scratchDir,
+    scratchRoot: assertOwnedScratchRoot(scratchDir),
   };
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {CommandOptions} options
+ */
 function run(command, args, { cwd, env, label }) {
   try {
     return String(
@@ -285,12 +314,15 @@ function run(command, args, { cwd, env, label }) {
       }),
     );
   } catch (error) {
-    const detail = [error?.stdout, error?.stderr]
+    const detail = [
+      error instanceof Error && 'stdout' in error ? error.stdout : undefined,
+      error instanceof Error && 'stderr' in error ? error.stderr : undefined,
+    ]
       .map(value => (typeof value === 'string' ? value.trim() : ''))
       .filter(Boolean)
       .join('\n');
     throw new Error(
-      `${label} failed:\n${detail || String(error?.message ?? error)}`,
+      `${label} failed:\n${detail || String(error instanceof Error ? error.message : error)}`,
     );
   }
 }
@@ -307,6 +339,7 @@ function run(command, args, { cwd, env, label }) {
  * right where the value belongs). Those lines are dropped, and ANY remaining
  * ambiguity - zero value lines, or more than one - returns null so the caller
  * refuses to publish rather than parsing a warning as a registry.
+ * @param {unknown} raw
  */
 function extractNpmConfigValue(raw) {
   const lines = String(raw ?? '')
@@ -319,9 +352,12 @@ function extractNpmConfigValue(raw) {
           line,
         ),
     );
-  return lines.length === 1 ? lines[0] : null;
+  return lines.length === 1 ? (lines[0] ?? null) : null;
 }
 
+/**
+ * @param {unknown} raw
+ */
 function normalizeRegistryConfigValue(raw) {
   const value = extractNpmConfigValue(raw);
   if (value === null || value === 'undefined' || value === 'null') {
@@ -339,6 +375,9 @@ function normalizeRegistryConfigValue(raw) {
  * registry. `npm publish --registry <local>` is NOT sufficient on its own: a
  * scoped `@bleedingdev:registry` in any .npmrc npm can see wins over the
  * default registry for scoped packages.
+ * @param {string} key
+ * @param {unknown} raw
+ * @param {string} approvedHref
  */
 function assertRegistryConfigValue(key, raw, approvedHref) {
   const normalized = normalizeRegistryConfigValue(raw);
@@ -361,6 +400,12 @@ function assertRegistryConfigValue(key, raw, approvedHref) {
   return normalized;
 }
 
+/**
+ * @param {string} cwd
+ * @param {NodeJS.ProcessEnv} env
+ * @param {URL} registry
+ * @param {string} _label
+ */
 function assertEffectiveRegistries(cwd, env, registry, _label) {
   for (const key of registryConfigKeys) {
     const raw = run('npm', ['config', 'get', key], {
@@ -385,6 +430,12 @@ const scratchNpmrcFileNames = Object.freeze({
   user: 'npmrc-user',
 });
 
+/**
+ * @param {string} dir
+ * @param {URL} registry
+ * @param {string|null} authToken
+ * @param {{fileName?: string}} [options]
+ */
 function writeScratchNpmrc(
   dir,
   registry,
@@ -400,7 +451,7 @@ function writeScratchNpmrc(
     'audit=false',
     'fund=false',
   ];
-  if (authToken) {
+  if (typeof authToken === 'string' && authToken.length > 0) {
     lines.push(`${authKey}=${authToken}`);
   }
   fs.mkdirSync(dir, { recursive: true });
@@ -413,8 +464,12 @@ function writeScratchNpmrc(
  * The three config roles npm reads for this run - project (the cwd `.npmrc`),
  * user, and global - as three DISTINCT files carrying identical local pins, so
  * no ambient .npmrc can supply a registry and npm never double-loads one path.
+ * @param {string} dir
+ * @param {URL} registry
+ * @param {string|null} authToken
  */
 function writeScratchNpmrcSet(dir, registry, authToken) {
+  /** @param {string} fileName */
   const write = fileName =>
     writeScratchNpmrc(dir, registry, authToken, { fileName });
   return {
@@ -432,34 +487,50 @@ function writeScratchNpmrcSet(dir, registry, authToken) {
  * Remove ONLY `publishConfig.registry`, preserving `access` and every other
  * field. Local-proof-only: this rewrites the scratch copy, never the
  * repository manifest the sidecar publishes from in CI.
+ * @param {unknown} packageJson
+ * @param {string} label
  */
 function sanitizePublishManifest(packageJson, label) {
-  if (!isPlainObject(packageJson)) {
+  if (
+    typeof packageJson !== 'object' ||
+    packageJson === null ||
+    !isPlainObject(packageJson)
+  ) {
     throw new Error(`${label} manifest is not an object`);
   }
-  const sanitized = { ...packageJson };
-  const publishConfig = sanitized.publishConfig;
-  if (publishConfig !== undefined) {
-    if (!isPlainObject(publishConfig)) {
-      throw new Error(`${label} publishConfig must be an object`);
-    }
-    const { registry: _removed, ...rest } = publishConfig;
-    sanitized.publishConfig = rest;
+  const publishConfig =
+    'publishConfig' in packageJson ? packageJson.publishConfig : undefined;
+  if (publishConfig !== undefined && !isPlainObject(publishConfig)) {
+    throw new Error(`${label} publishConfig must be an object`);
   }
-  if (sanitized.publishConfig?.access !== 'public') {
+  if (
+    typeof publishConfig !== 'object' ||
+    publishConfig === null ||
+    !('access' in publishConfig) ||
+    publishConfig.access !== 'public'
+  ) {
     throw new Error(
       `${label} must keep publishConfig.access "public" after sanitizing publishConfig.registry`,
     );
   }
-  return sanitized;
+  const sanitized = { ...publishConfig };
+  if ('registry' in sanitized) {
+    delete sanitized.registry;
+  }
+  return { ...packageJson, publishConfig: sanitized };
 }
 
+/**
+ * @param {string} tarballPath
+ * @param {string} label
+ */
 function assertPackedManifestHasNoRegistry(tarballPath, label) {
   const bytes = fs.readFileSync(tarballPath);
-  const manifest = JSON.parse(
-    readNpmTarballFile(bytes, 'package.json').toString('utf8'),
-  );
-  if (Object.hasOwn(manifest.publishConfig ?? {}, 'registry')) {
+  const manifest = inspectNpmTarball(bytes).packageJson;
+  if (
+    manifest.publishConfig !== undefined &&
+    Object.hasOwn(manifest.publishConfig, 'registry')
+  ) {
     throw new Error(
       [
         `${label} tarball still declares publishConfig.registry ${String(manifest.publishConfig.registry)}.`,
@@ -477,31 +548,30 @@ function assertPackedManifestHasNoRegistry(tarballPath, label) {
 }
 
 /**
- * Copy a package into scratch and strip its publish target. The repository copy
- * is never touched.
+ * Strip the publish target only from the staged copy.
+ * @param {Awaited<ReturnType<typeof stageSidecarPackage>>} staged
  */
-function stageSanitizedPackage(sourceDir, stageDir, { name, version }) {
-  fs.rmSync(stageDir, { force: true, recursive: true });
-  fs.mkdirSync(stageDir, { recursive: true });
-  fs.cpSync(sourceDir, stageDir, {
-    recursive: true,
-    filter: source => {
-      const base = path.basename(source);
-      return base !== 'node_modules' && base !== '.git';
-    },
-  });
-  const manifestPath = path.join(stageDir, 'package.json');
-  const packageJson = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+function sanitizeStagedSidecar({
+  name,
+  version,
+  packageJson,
+  packageJsonPath,
+}) {
   if (packageJson.name !== name || packageJson.version !== version) {
     throw new Error(
-      `Staged ${sourceDir} as ${String(packageJson.name)}@${String(packageJson.version)}, expected ${name}@${version}`,
+      `Staged ${packageJsonPath} as ${String(packageJson.name)}@${String(packageJson.version)}, expected ${name}@${version}`,
     );
   }
   const sanitized = sanitizePublishManifest(packageJson, `${name}@${version}`);
-  fs.writeFileSync(manifestPath, `${JSON.stringify(sanitized, null, 2)}\n`);
-  return { packageJson: sanitized, stageDir };
+  fs.writeFileSync(packageJsonPath, `${JSON.stringify(sanitized, null, 2)}\n`);
 }
 
+/**
+ * @param {string} packageDir
+ * @param {string} tarballsDir
+ * @param {string} label
+ * @param {NodeJS.ProcessEnv} env
+ */
 function packDirectory(packageDir, tarballsDir, label, env) {
   fs.mkdirSync(tarballsDir, { recursive: true });
   const stdout = run(
@@ -558,6 +628,7 @@ function proofImageVersion(
  * Stage the cohort image package exactly as the publisher would: the fork
  * name, a per-run proof version, and the `npm:@bleedingdev/...` aliases its
  * source manifest declares. Nothing is written inside the repository.
+ * @param {string} stageDir
  */
 function stageCohortImagePackage(
   stageDir,
@@ -565,7 +636,7 @@ function stageCohortImagePackage(
 ) {
   const sourceDir = path.join(repoRoot, cohortImageSourceDir);
   const distDir = path.join(sourceDir, 'dist');
-  if (!fs.statSync(distDir, { throwIfNoEntry: false })?.isDirectory()) {
+  if (fs.statSync(distDir, { throwIfNoEntry: false })?.isDirectory() !== true) {
     throw new Error(
       [
         `${cohortImageSourceName} has no dist/; build it first (root command):`,
@@ -617,16 +688,20 @@ function stageCohortImagePackage(
 /**
  * Read a packument from the local registry in the shape
  * `sidecarRegistryDecision` consumes. A 404 means "never published".
+ * @param {string} name
+ * @param {RegistryOptions} options
  */
 async function readRegistryPackument(
   name,
   { registry, authToken, fetchImpl = globalThis.fetch },
 ) {
   const url = new URL(encodeURIComponent(name), registry);
-  const headers = { accept: 'application/json' };
-  if (authToken) {
-    headers.authorization = `Bearer ${authToken}`;
-  }
+  const headers = {
+    accept: 'application/json',
+    ...(typeof authToken === 'string' && authToken.length > 0
+      ? { authorization: `Bearer ${authToken}` }
+      : {}),
+  };
   const response = await fetchImpl(url, { headers });
   if (response.status === 404) {
     return null;
@@ -643,6 +718,8 @@ async function readRegistryPackument(
  * Publish one packed tarball, re-asserting the effective registry immediately
  * beforehand so nothing between argument parsing and the publish itself can
  * redirect it.
+ * @param {{tarball: string}} packed
+ * @param {CommandOptions & {registry: URL}} options
  */
 function publishPacked(packed, { cwd, env, registry, label }) {
   assertEffectiveRegistries(cwd, env, registry, label);
@@ -679,6 +756,9 @@ function publishPacked(packed, { cwd, env, registry, label }) {
  *
  * Stringified into the generated proof script, so it takes its `fs`/`path` and
  * refers to nothing in this module's scope.
+ * @param {string} entryPath
+ * @param {string} expectedName
+ * @param {PackageIO} io
  */
 function resolvePackageFromEntry(entryPath, expectedName, io) {
   const { fs: fsImpl, path: pathImpl } = io;
@@ -712,16 +792,17 @@ function resolvePackageFromEntry(entryPath, expectedName, io) {
  * The proof body. Stringified into the generated script, so every dependency
  * arrives through `io` and `config`, and `resolvePackageFromEntry` is resolved
  * as a free identifier defined alongside it in that script.
+ * @param {ProofConfig} config
+ * @param {PackageIO & {assert: typeof import('node:assert/strict'), createRequire: typeof import('node:module').createRequire, pathToFileURL: typeof import('node:url').pathToFileURL}} io
  */
 async function consumerProofMain(config, io) {
-  const {
-    assert,
-    createRequire,
-    fs: fsImpl,
-    path: pathImpl,
-    pathToFileURL,
-  } = io;
+  const { createRequire, fs: fsImpl, path: pathImpl, pathToFileURL } = io;
+  /** @type {{ name: string, detail: string }[]} */
   const results = [];
+  /**
+   * @param {string} name
+   * @param {string} detail
+   */
   const record = (name, detail) => {
     results.push({ detail, name });
   };
@@ -732,7 +813,7 @@ async function consumerProofMain(config, io) {
   );
   const imageEntry = consumerRequire.resolve(config.imageName);
   const image = resolvePackageFromEntry(imageEntry, config.imageName, walkIo);
-  assert.equal(image.manifest.version, config.imageVersion);
+  io.assert.equal(image.manifest.version, config.imageVersion);
   record(
     'cohort image package installed',
     `${image.manifest.name}@${image.manifest.version}`,
@@ -744,7 +825,7 @@ async function consumerProofMain(config, io) {
 
   const coreEntry = imageRequire.resolve('@rsbuild-image/core');
   const core = resolvePackageFromEntry(coreEntry, config.coreName, walkIo);
-  assert.equal(
+  io.assert.equal(
     image.manifest.dependencies['@rsbuild-image/core'],
     core.manifest.version,
   );
@@ -755,7 +836,7 @@ async function consumerProofMain(config, io) {
 
   const ipxEntry = imageRequire.resolve('ipx');
   const ipx = resolvePackageFromEntry(ipxEntry, 'ipx', walkIo);
-  assert.match(
+  io.assert.match(
     ipx.manifest.version,
     /^4\./u,
     `ipx must resolve on 4.x, found ${ipx.manifest.version}`,
@@ -771,7 +852,7 @@ async function consumerProofMain(config, io) {
     'sharp',
     walkIo,
   );
-  assert.match(
+  io.assert.match(
     sharp.manifest.version,
     new RegExp(config.sharpVersionPattern, 'u'),
     `sharp must resolve on 0.35, found ${sharp.manifest.version}`,
@@ -785,7 +866,7 @@ async function consumerProofMain(config, io) {
     'image-size',
     walkIo,
   );
-  assert.match(
+  io.assert.match(
     imageSize.manifest.version,
     /^2\.(?:0\.(?:[3-9]|\d{2,})|[1-9]\d*\.\d+)$/u,
     `image-size must resolve at 2.0.3 or newer, found ${imageSize.manifest.version}`,
@@ -794,7 +875,7 @@ async function consumerProofMain(config, io) {
 
   // 4. CJS: ipx and the core shared subpath.
   const ipxCjs = imageRequire('ipx');
-  assert.equal(
+  io.assert.equal(
     typeof ipxCjs.createIPX,
     'function',
     'ipx CJS entry must export createIPX',
@@ -802,13 +883,13 @@ async function consumerProofMain(config, io) {
   record('ipx CJS import', `${Object.keys(ipxCjs).length} exports`);
 
   const sharedPath = imageRequire.resolve('@rsbuild-image/core/shared');
-  assert.ok(
+  io.assert.ok(
     fsImpl.existsSync(sharedPath),
     'core shared entry does not exist on disk',
   );
   const sharedCjs = imageRequire('@rsbuild-image/core/shared');
-  assert.ok(
-    sharedCjs && typeof sharedCjs === 'object',
+  io.assert.ok(
+    sharedCjs !== null && typeof sharedCjs === 'object',
     'core shared entry must export a namespace',
   );
   record(
@@ -830,7 +911,7 @@ async function consumerProofMain(config, io) {
   const probe = await import(pathToFileURL(probePath).href);
 
   const createIPX = probe.ipx.createIPX ?? probe.ipx.default?.createIPX;
-  assert.equal(
+  io.assert.equal(
     typeof createIPX,
     'function',
     'ipx ESM entry must export createIPX',
@@ -838,11 +919,11 @@ async function consumerProofMain(config, io) {
   record('ipx ESM import', 'createIPX present');
 
   const sharedEsm = probe.coreShared;
-  assert.ok(
-    sharedEsm && typeof sharedEsm === 'object',
+  io.assert.ok(
+    sharedEsm !== null && typeof sharedEsm === 'object',
     'core shared ESM entry must export a namespace',
   );
-  assert.ok(
+  io.assert.ok(
     Object.keys(sharedEsm).length > 0,
     'core shared ESM namespace is empty',
   );
@@ -854,6 +935,9 @@ async function consumerProofMain(config, io) {
   return results;
 }
 
+/**
+ * @param {ProofConfig} config
+ */
 function buildConsumerProofSource(config) {
   return [
     "'use strict';",
@@ -881,6 +965,10 @@ function buildConsumerProofSource(config) {
   ].join('\n');
 }
 
+/**
+ * @param {string} consumerDir
+ * @param {NodeJS.ProcessEnv} env
+ */
 function assertNoInvalidPeerEdges(consumerDir, env) {
   let stdout;
   try {
@@ -895,15 +983,22 @@ function assertNoInvalidPeerEdges(consumerDir, env) {
   } catch (error) {
     // npm ls exits non-zero when the tree has problems; the JSON still carries
     // them, so read it rather than discarding the diagnosis.
-    stdout = typeof error?.stdout === 'string' ? error.stdout : '';
-    if (!stdout) {
+    stdout =
+      error instanceof Error &&
+      'stdout' in error &&
+      typeof error.stdout === 'string'
+        ? error.stdout
+        : '';
+    if (stdout === '') {
       throw new Error(
-        `npm ls failed with no output: ${String(error?.message ?? error)}`,
+        `npm ls failed with no output: ${String(error instanceof Error ? error.message : error)}`,
       );
     }
   }
   const tree = JSON.parse(stdout);
+  /** @type {string[]} */
   const problems = [];
+  /** @param {DependencyTree} node */
   const walk = node => {
     for (const problem of node?.problems ?? []) {
       problems.push(problem);
@@ -934,6 +1029,8 @@ function assertNoInvalidPeerEdges(consumerDir, env) {
 /**
  * Only the unique child this run created may be removed. The scratch root the
  * caller named is never deleted.
+ * @param {string} workDir
+ * @param {string} scratchRoot
  */
 function assertRemovableWorkDir(workDir, scratchRoot) {
   const resolvedWork = path.resolve(workDir);
@@ -955,12 +1052,14 @@ function assertRemovableWorkDir(workDir, scratchRoot) {
  * Remove the unique run directory exactly once, on normal exit, on error, and
  * on SIGINT/SIGTERM. Signal handlers re-raise the signal after cleaning up so
  * the caller still observes a signal death, not a silent exit.
+ * @param {string} workDir
+ * @param {{scratchRoot: string, keep?: boolean, processRef?: Pick<NodeJS.Process, 'pid'|'on'|'off'|'kill'>, remove?: (dir: string)=>void, signals?: NodeJS.Signals[]}} options
  */
-function createScratchCleanup(workDir, options = {}) {
+function createScratchCleanup(workDir, options) {
   const {
     keep = false,
     processRef = process,
-    remove = dir => {
+    remove = /** @param {string} dir */ dir => {
       fs.rmSync(dir, { force: true, recursive: true });
     },
     scratchRoot,
@@ -981,6 +1080,7 @@ function createScratchCleanup(workDir, options = {}) {
     return true;
   };
 
+  /** @type {Map<NodeJS.Signals, () => void>} */
   const handlers = new Map();
   const dispose = () => {
     for (const [signal, handler] of handlers) {
@@ -1011,6 +1111,9 @@ function createScratchCleanup(workDir, options = {}) {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * @param {RegistryOptions & {scratchRoot: string, keep: boolean}} options
+ */
 async function verifySidecarConsumer(options) {
   const workDir = path.join(
     options.scratchRoot,
@@ -1059,13 +1162,14 @@ async function verifySidecarConsumer(options) {
 
     const reused = [];
     for (const sidecar of sidecars) {
-      const staged = stageSanitizedPackage(
-        sidecar.dir,
-        path.join(workDir, 'sidecars', sidecar.name.replaceAll('/', '__')),
-        { name: sidecar.name, version: sidecar.version },
+      const staged = await stageSidecarPackage(
+        sidecar,
+        path.join(workDir, 'sidecars'),
+        { repoRoot },
       );
+      sanitizeStagedSidecar(staged);
       const packed = packDirectory(
-        staged.stageDir,
+        staged.stagedDir,
         tarballsDir,
         sidecar.name,
         env,

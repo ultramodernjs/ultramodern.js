@@ -115,18 +115,19 @@ function fixture() {
     ref: `refs/tags/${producer.tag}`,
     object: { type: 'commit', sha: source },
   };
-  const f = { manifest, payloads, repo, run, jobs, ref, downloads: [] };
-  f.seal = () => {
-    f.descriptor = p.descriptorFor(manifest);
-    f.owningPackages = [owner(f)];
+  /** @type {string[]} */
+  const downloads = [];
+  function evidence() {
+    const descriptor = p.descriptorFor(manifest);
+    const owningPackages = [owner({ descriptor })];
     payloads.set(p.manifestFilename, p.manifestBytes(manifest));
-    f.release = {
+    const release = {
       tag_name: producer.tag,
       target_commitish: source,
       draft: false,
       prerelease: false,
       html_url: `https://github.com/${p.repository}/releases/tag/${producer.tag}`,
-      body: releaseBody({ protocol: p, descriptor: f.descriptor }),
+      body: releaseBody({ protocol: p, descriptor }),
       assets: [...payloads].map(([name, bytes], index) => ({
         id: index + 1,
         name,
@@ -135,21 +136,40 @@ function fixture() {
         browser_download_url: p.releaseUrl(producer, name),
       })),
     };
+    return { descriptor, owningPackages, release };
+  }
+  const f = {
+    manifest,
+    payloads,
+    repo,
+    run,
+    jobs,
+    ref,
+    downloads,
+    ...evidence(),
+    seal() {
+      Object.assign(f, evidence());
+    },
+    readGithub,
+    fetchArtifact,
   };
-  f.seal();
-  f.readGithub = async route => {
+  /** @param {string} route */
+  async function readGithub(route) {
     const base = `/repos/${p.repository}`;
-    const routes = new Map([
+    /** @type {[string,unknown][]} */
+    const entries = [
       [`/repositories/${p.repositoryId}`, f.repo],
       [`${base}/actions/runs/123/attempts/2`, f.run],
       [`${base}/actions/runs/123/attempts/2/jobs?per_page=100`, f.jobs],
       [`${base}/git/ref/tags/${producer.tag}`, f.ref],
       [`${base}/releases/tags/${producer.tag}`, f.release],
-    ]);
+    ];
+    const routes = new Map(entries);
     assert(routes.has(route), `Unexpected GitHub route ${route}`);
     return routes.get(route);
-  };
-  f.fetchArtifact = async url => {
+  }
+  /** @param {string} url */
+  async function fetchArtifact(url) {
     f.downloads.push(url);
     if (url.startsWith('https://registry.npmjs.org/'))
       return upstreamFetch(url);
@@ -157,9 +177,10 @@ function fixture() {
       ([name]) => p.releaseUrl(producer, name) === url,
     );
     return new Response(entry?.[1] ?? 'missing', { status: entry ? 200 : 404 });
-  };
+  }
   return f;
 }
+/** @returns {import('../lib/support-artifact-inputs.mjs').Owner} */
 function owner(f, mutate = () => {}) {
   const manifest = {
     name: '@unit/packed-owner',
@@ -196,7 +217,7 @@ test('full byte-backed admission returns immutable canonical pins and checks pac
     assert(f.downloads.includes(pin.request));
     assert(Object.isFrozen(pin) && Object.isFrozen(pin.upstream));
     assert.throws(() => {
-      pin.upstream.request = 'https://evil.invalid';
+      Object.assign(pin.upstream, { request: 'https://evil.invalid' });
     });
     assert.equal(pin.version, p.cohort[name]);
   }
@@ -226,6 +247,7 @@ test('DTS-only admission reconstructs the shipped archive and fetches only its i
     owningPackages: [dtsOwner(f)],
   });
   assert.deepEqual(Object.keys(pins), [name]);
+  assert(pins[name] !== undefined && inputs[name] !== undefined);
   assert.equal(pins[name].version, '1.0.7');
   assert.equal(pins[name].patchSha256, inputs[name].patchSha256);
   assert.deepEqual(
@@ -411,6 +433,7 @@ test('authenticated descriptor is a frozen snapshot, not mutable caller authorit
     owningPackages: f.owningPackages,
     fetchArtifact: f.fetchArtifact,
   });
+  assert(pins[R] !== undefined);
   assert.equal(pins[R].request, canonical.packages[R].request);
 });
 
@@ -421,6 +444,7 @@ test('framework semver peers need no implementation URL', async () => {
   const f = fixture();
   const packed = frameworkOwner(f);
   const pins = await verifySupportInputs({ ...f, owningPackages: [packed] });
+  assert(pins[R] !== undefined);
   assert.equal(pins[R].version, p.cohort[R]);
 });
 
@@ -430,6 +454,7 @@ test('root direct URL authority does not need redundant peers', async () => {
     delete manifest.peerDependencies;
   });
   const pins = await verifySupportInputs({ ...f, owningPackages: [packed] });
+  assert(pins[R] !== undefined);
   assert.equal(pins[R].request, f.descriptor.packages[R].request);
 });
 
@@ -507,6 +532,7 @@ test('framework dev-only exact URL or version is not required as a shipping depe
       ...f,
       owningPackages: [framework],
     });
+    assert(pins[R] !== undefined);
     assert.equal(pins[R].request, f.descriptor.packages[R].request);
   }
 });
@@ -568,6 +594,7 @@ test('only the owning Effect integration may declare a descriptor-bound optional
     ...f,
     owningPackages: [owner(f), framework],
   });
+  assert(pins[name] !== undefined);
   assert.equal(pins[name].request, f.descriptor.packages[name].request);
   await assert.rejects(
     verifySupportInputs({ ...f, owningPackages: [framework] }),

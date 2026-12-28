@@ -1,21 +1,34 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   MICROVERTICAL_RELEASE_ENVELOPE_KIND as releaseEnvelopeKind,
-  MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION as releaseEnvelopeSchemaVersion,
   releaseEnvelopePayload,
+  MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION as releaseEnvelopeSchemaVersion,
   SHELL_RELEASE_ENVELOPE_KIND as shellReleaseEnvelopeKind,
 } from '../../../packages/solutions/app-tools-extensions/src/release-envelope/contract.mjs';
-const renderers = ['react', 'solid', 'octane'];
+
+/** @typedef {Record<string, unknown>} Fields */
 const sourceRevisionPattern = /^(?:[a-f\d]{40}|[a-f\d]{64})$/u;
 const exactPackageVersion =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ * @returns {asserts value is Fields}
+ */
 function assertRecord(value, label) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`${label} must be an object.`);
   }
-  return value;
 }
 
+/**
+ * @template {string} K
+ * @param {unknown} value
+ * @param {K[]} expected
+ * @param {string} label
+ * @returns {asserts value is Record<K, unknown>}
+ */
 function assertExactKeys(value, expected, label) {
   assertRecord(value, label);
   if (Reflect.ownKeys(value).some(field => typeof field !== 'string'))
@@ -30,15 +43,28 @@ function assertExactKeys(value, expected, label) {
   }
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function assertString(value, label) {
-  if (typeof value !== 'string' || !value || value.trim() !== value) {
+  if (typeof value !== 'string' || value === '' || value.trim() !== value) {
     throw new Error(`${label} must be a non-empty trimmed string.`);
   }
   return value;
 }
 
+/**
+ * @param {{renderer:unknown,protocolVersion:unknown}} value
+ * @param {string} label
+ * @returns {asserts value is {renderer:'react'|'solid'|'octane',protocolVersion:1}}
+ */
 function assertRendererProtocol(value, label) {
-  if (!renderers.includes(value.renderer)) {
+  if (
+    value.renderer !== 'react' &&
+    value.renderer !== 'solid' &&
+    value.renderer !== 'octane'
+  ) {
     throw new Error(`${label}.renderer must be react, solid, or octane.`);
   }
   if (value.protocolVersion !== 1) {
@@ -46,6 +72,10 @@ function assertRendererProtocol(value, label) {
   }
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function rendererIdentity(value, label) {
   assertExactKeys(
     value,
@@ -62,31 +92,39 @@ function rendererIdentity(value, label) {
   };
 }
 
-function rendererPackage(
-  value,
-  label,
-  { router = false, hydration = false } = {},
-) {
-  const fields = router
-    ? ['name', 'version', 'coreName', 'coreVersion']
-    : ['name', 'version'];
-  assertExactKeys(value, fields, label);
-  const result = { name: assertString(value.name, `${label}.name`) };
-  if (router)
-    result.coreName = assertString(value.coreName, `${label}.coreName`);
-  for (const field of router ? ['version', 'coreVersion'] : ['version']) {
-    const version = assertString(value[field], `${label}.${field}`);
-    if (
-      !exactPackageVersion.test(version) &&
-      !(hydration && /^[1-9]\d*$/u.test(version))
-    ) {
-      throw new Error(`${label}.${field} must be an exact version.`);
-    }
-    result[field] = version;
-  }
-  return result;
+/** @param {unknown} value @param {string} label @param {boolean} [hydration] */
+function packageVersion(value, label, hydration = false) {
+  const version = assertString(value, label);
+  if (
+    !exactPackageVersion.test(version) &&
+    !(hydration && /^[1-9]\d*$/u.test(version))
+  )
+    throw new Error(`${label} must be an exact version.`);
+  return version;
+}
+/** @param {unknown} value @param {string} label @param {boolean} [hydration] */
+function rendererPackage(value, label, hydration = false) {
+  assertExactKeys(value, ['name', 'version'], label);
+  return {
+    name: assertString(value.name, `${label}.name`),
+    version: packageVersion(value.version, `${label}.version`, hydration),
+  };
+}
+/** @param {unknown} value @param {string} label */
+function routerPackage(value, label) {
+  assertExactKeys(value, ['name', 'version', 'coreName', 'coreVersion'], label);
+  return {
+    name: assertString(value.name, `${label}.name`),
+    coreName: assertString(value.coreName, `${label}.coreName`),
+    version: packageVersion(value.version, `${label}.version`),
+    coreVersion: packageVersion(value.coreVersion, `${label}.coreVersion`),
+  };
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function rendererProfile(value, label) {
   assertExactKeys(
     value,
@@ -98,32 +136,28 @@ function rendererProfile(value, label) {
     renderer: value.renderer,
     protocolVersion: value.protocolVersion,
     compiler: rendererPackage(value.compiler, `${label}.compiler`),
-    hydration: rendererPackage(value.hydration, `${label}.hydration`, {
-      hydration: true,
-    }),
-    router: rendererPackage(value.router, `${label}.router`, { router: true }),
+    hydration: rendererPackage(value.hydration, `${label}.hydration`, true),
+    router: routerPackage(value.router, `${label}.router`),
   };
 }
 
-function canonical(value) {
-  if (Array.isArray(value)) {
-    return `[${value.map(canonical).join(',')}]`;
-  }
-  if (value && typeof value === 'object') {
-    return `{${Object.keys(value)
-      .sort()
-      .map(field => `${JSON.stringify(field)}:${canonical(value[field])}`)
-      .join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
+/**
+ * @param {unknown} value
+ * @param {unknown} expected
+ * @param {string} label
+ */
 function assertSame(value, expected, label) {
-  if (canonical(value) !== canonical(expected)) {
+  if (!isDeepStrictEqual(value, expected)) {
     throw new Error(`${label} must match the release envelope.`);
   }
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} entryName
+ * @param {string} renderer
+ * @param {string} label
+ */
 function routerBindings(value, entryName, renderer, label) {
   assertRecord(value, label);
   if (
@@ -135,8 +169,10 @@ function routerBindings(value, entryName, renderer, label) {
     throw new Error(
       `${label} must include the primary rendererIdentity.entryName.`,
     );
+  /** @type {Record<string, {owner:string,evidence:string,defaultProvider:ReturnType<typeof provider>,providers:ReturnType<typeof provider>[]}>} */
   const result = {};
   const frameworks = ['react-router', 'tanstack', 'solid', 'octane'];
+  /** @param {unknown} input @param {string} location */
   const provider = (input, location) => {
     assertRecord(input, location);
     if (
@@ -149,7 +185,10 @@ function routerBindings(value, entryName, renderer, label) {
       ['framework', 'name', 'version', 'coreName', 'coreVersion'],
       location,
     );
-    if (!frameworks.includes(input.framework))
+    if (
+      typeof input.framework !== 'string' ||
+      !frameworks.includes(input.framework)
+    )
       throw new Error(`${location}.framework is invalid.`);
     if (
       !(renderer === 'react'
@@ -162,7 +201,7 @@ function routerBindings(value, entryName, renderer, label) {
     const { framework, ...identity } = input;
     return {
       framework,
-      ...rendererPackage(identity, location, { router: true }),
+      ...routerPackage(identity, location),
     };
   };
   for (const key of Reflect.ownKeys(value)) {
@@ -170,6 +209,7 @@ function routerBindings(value, entryName, renderer, label) {
       throw new Error(`${label} contains an invalid entry name.`);
     assertString(key, `${label} entry name`);
     const location = `${label}.${key}`;
+    /** @type {unknown} */
     const binding = value[key];
     assertRecord(binding, location);
     if (
@@ -184,6 +224,7 @@ function routerBindings(value, entryName, renderer, label) {
     );
     const owner = assertString(binding.owner, `${location}.owner`);
     if (
+      typeof binding.evidence !== 'string' ||
       !['owned-default', 'file-routes', 'provider-registry'].includes(
         binding.evidence,
       )
@@ -208,7 +249,7 @@ function routerBindings(value, entryName, renderer, label) {
       new Set(providers.map(item => item.framework)).size !== providers.length
     )
       throw new Error(`${location}.providers frameworks must be unique.`);
-    if (!providers.some(item => canonical(item) === canonical(defaultProvider)))
+    if (!providers.some(item => isDeepStrictEqual(item, defaultProvider)))
       throw new Error(
         `${location}.defaultProvider must exactly match a registered provider.`,
       );
@@ -232,6 +273,13 @@ function routerBindings(value, entryName, renderer, label) {
   return result;
 }
 
+/**
+ * @param {unknown} identityValue
+ * @param {unknown} profileValue
+ * @param {unknown} bindingsValue
+ * @param {string} buildMarker
+ * @param {string} label
+ */
 function rendererEvidence(
   identityValue,
   profileValue,
@@ -246,12 +294,10 @@ function rendererEvidence(
       `${label}.rendererIdentity.buildId must match the release buildMarker.`,
     );
   }
-  for (const field of ['renderer', 'protocolVersion']) {
-    if (profile[field] !== identity[field]) {
-      throw new Error(
-        `${label}.rendererProfile.${field} must match rendererIdentity.`,
-      );
-    }
+  if (profile.renderer !== identity.renderer) {
+    throw new Error(
+      `${label}.rendererProfile.renderer must match rendererIdentity.`,
+    );
   }
   return {
     rendererIdentity: identity,
@@ -265,6 +311,10 @@ function rendererEvidence(
   };
 }
 
+/**
+ * @param {unknown} envelope
+ * @param {{label?:string,expectedAppId?:string|undefined,expectedRendererIdentity?:unknown,expectedRendererProfile?:unknown}} options
+ */
 function assertReleaseEnvelopeRendererBinding(
   envelope,
   {
@@ -276,8 +326,9 @@ function assertReleaseEnvelopeRendererBinding(
 ) {
   assertRecord(envelope, label);
   if (
-    envelope.schemaVersion !== releaseEnvelopeSchemaVersion ||
-    ![releaseEnvelopeKind, shellReleaseEnvelopeKind].includes(envelope.kind)
+    envelope['schemaVersion'] !== releaseEnvelopeSchemaVersion ||
+    (envelope['kind'] !== releaseEnvelopeKind &&
+      envelope['kind'] !== shellReleaseEnvelopeKind)
   ) {
     throw new Error(`${label} has an unsupported release envelope schema.`);
   }
@@ -295,50 +346,78 @@ function assertReleaseEnvelopeRendererBinding(
     ],
     label,
   );
-  if (!['node', 'cloudflare'].includes(envelope.target)) {
+  if (envelope['target'] !== 'node' && envelope['target'] !== 'cloudflare') {
     throw new Error(`${label}.target must be node or cloudflare.`);
   }
   assertExactKeys(
-    envelope.identity,
+    envelope['identity'],
     ['unitId', 'buildMarker', 'sourceRevision', 'releaseVersion'],
     `${label}.identity`,
   );
-  for (const field of ['unitId', 'sourceRevision', 'releaseVersion']) {
-    assertString(envelope.identity[field], `${label}.identity.${field}`);
-  }
-  if (!sourceRevisionPattern.test(envelope.identity.sourceRevision)) {
+  assertString(envelope['identity'].unitId, `${label}.identity.unitId`);
+  const sourceRevision = assertString(
+    envelope['identity'].sourceRevision,
+    `${label}.identity.sourceRevision`,
+  );
+  assertString(
+    envelope['identity'].releaseVersion,
+    `${label}.identity.releaseVersion`,
+  );
+  if (!sourceRevisionPattern.test(sourceRevision)) {
     throw new Error(
       `${label}.identity.sourceRevision must be an exact lowercase Git object ID.`,
     );
   }
   const buildMarker = assertString(
-    envelope.identity.buildMarker,
+    envelope['identity'].buildMarker,
     `${label}.identity.buildMarker`,
   );
-  assertRecord(envelope.surfaces, `${label}.surfaces`);
-  const hasBackendFederation = Object.hasOwn(envelope.surfaces, 'backendFederation');
+  assertRecord(envelope['surfaces'], `${label}.surfaces`);
+  const hasBackendFederation = Object.hasOwn(
+    envelope['surfaces'],
+    'backendFederation',
+  );
   assertExactKeys(
-    envelope.surfaces,
-    ['uiClient', 'ssr', 'apiBackend', ...(hasBackendFederation ? ['backendFederation'] : [])],
+    envelope['surfaces'],
+    [
+      'uiClient',
+      'ssr',
+      'apiBackend',
+      ...(hasBackendFederation ? ['backendFederation'] : []),
+    ],
     `${label}.surfaces`,
   );
-  for (const field of ['uiClient', 'ssr', 'apiBackend']) {
-    if (!Array.isArray(envelope.surfaces[field])) {
+  const surfaces = envelope['surfaces'];
+  /** @param {'uiClient'|'ssr'|'apiBackend'} field */
+  const hasSurface = field => {
+    const files = surfaces[field];
+    if (!Array.isArray(files))
       throw new Error(`${label}.surfaces.${field} must be an array.`);
-    }
-  }
-  if ((envelope.surfaces.uiClient.length > 0) !== (envelope.surfaces.ssr.length > 0))
-    throw new Error(`${label} UI/client and SSR surfaces must be declared together.`);
-  const hasApi = envelope.surfaces.apiBackend.length > 0;
-  const shellConsumer = envelope.kind === shellReleaseEnvelopeKind;
+    return files.length > 0;
+  };
+  const hasUi = hasSurface('uiClient');
+  const hasSsr = hasSurface('ssr');
+  const hasApi = hasSurface('apiBackend');
+  if (hasUi !== hasSsr)
+    throw new Error(
+      `${label} UI/client and SSR surfaces must be declared together.`,
+    );
+  const shellConsumer = envelope['kind'] === shellReleaseEnvelopeKind;
   if (shellConsumer && hasBackendFederation)
-    throw new Error(`${label} Shell cannot declare a backend federation producer.`);
+    throw new Error(
+      `${label} Shell cannot declare a backend federation producer.`,
+    );
   if (!shellConsumer && hasApi !== hasBackendFederation)
-    throw new Error(`${label} API/backend and backend federation surfaces must be declared together.`);
+    throw new Error(
+      `${label} API/backend and backend federation surfaces must be declared together.`,
+    );
   if (hasBackendFederation)
-    assertExactKeys(envelope.surfaces.backendFederation, ['manifest', 'container'], `${label}.surfaces.backendFederation`);
-  const hasUi =
-    envelope.surfaces.uiClient.length > 0 || envelope.surfaces.ssr.length > 0;
+    assertExactKeys(
+      envelope['surfaces']['backendFederation'],
+      ['manifest', 'container'],
+      `${label}.surfaces.backendFederation`,
+    );
+
   if (shellConsumer && !hasUi)
     throw new Error(`${label} Shell must declare UI/client and SSR surfaces.`);
   if (!hasUi && !hasApi)
@@ -358,14 +437,14 @@ function assertReleaseEnvelopeRendererBinding(
     return undefined;
   }
   assertExactKeys(
-    envelope.ui,
+    envelope['ui'],
     ['rendererIdentity', 'rendererProfile', 'routerBindings'],
     `${label}.ui`,
   );
   const ui = rendererEvidence(
-    envelope.ui.rendererIdentity,
-    envelope.ui.rendererProfile,
-    envelope.ui.routerBindings,
+    envelope['ui'].rendererIdentity,
+    envelope['ui'].rendererProfile,
+    envelope['ui'].routerBindings,
     buildMarker,
     `${label}.ui`,
   );
@@ -394,6 +473,11 @@ function assertReleaseEnvelopeRendererBinding(
   return ui;
 }
 
+/**
+ * @param {unknown} envelope
+ * @param {unknown} artifact
+ * @param {{label?:string,expectedAppId?:string|undefined}} options
+ */
 function assertRendererReleaseArtifactBinding(
   envelope,
   artifact,
@@ -413,37 +497,36 @@ function assertRendererReleaseArtifactBinding(
       `${label} has an unsupported immutable build artifact schema.`,
     );
   }
-  const deliveryUnit = assertRecord(
-    artifact.deliveryUnit,
-    `${label}.deliveryUnit`,
-  );
+  const deliveryUnit = artifact.deliveryUnit;
+  assertRecord(deliveryUnit, `${label}.deliveryUnit`);
   assertExactKeys(
     artifact.surfaces,
-    ['api', ...(ui ? ['ui'] : [])],
+    ['api', ...(ui !== undefined ? ['ui'] : [])],
     `${label}.surfaces`,
   );
+  assertRecord(envelope, 'release envelope');
+  const identity = envelope['identity'];
+  assertRecord(identity, 'release envelope.identity');
   const releaseFields = {
-    unitId: envelope.identity.unitId,
-    buildMarker: envelope.identity.buildMarker,
-    build: envelope.identity.buildMarker,
-    sourceRevision: envelope.identity.sourceRevision,
-    version: envelope.identity.releaseVersion,
+    unitId: identity['unitId'],
+    buildMarker: identity['buildMarker'],
+    build: identity['buildMarker'],
+    sourceRevision: identity['sourceRevision'],
+    version: identity['releaseVersion'],
   };
-  for (const [name, marker] of [
+  const api = artifact.surfaces['api'];
+  assertRecord(api, `${label}.surfaces.api`);
+  /** @type {[string, Fields][]} */
+  const markers = [
     ['deliveryUnit', deliveryUnit],
-    [
-      'surfaces.api',
-      assertRecord(artifact.surfaces.api, `${label}.surfaces.api`),
-    ],
-    ...(ui
-      ? [
-          [
-            'surfaces.ui',
-            assertRecord(artifact.surfaces.ui, `${label}.surfaces.ui`),
-          ],
-        ]
-      : []),
-  ]) {
+    ['surfaces.api', api],
+  ];
+  if (ui !== undefined) {
+    const marker = artifact.surfaces['ui'];
+    assertRecord(marker, `${label}.surfaces.ui`);
+    markers.push(['surfaces.ui', marker]);
+  }
+  for (const [name, marker] of markers) {
     for (const [field, expected] of Object.entries({
       schemaVersion: 1,
       kind: 'microvertical-delivery-unit',
@@ -471,14 +554,14 @@ function assertRendererReleaseArtifactBinding(
       }
     }
     if (
-      marker.appId !== deliveryUnit.appId ||
-      (expectedAppId !== undefined && marker.appId !== expectedAppId)
+      marker['appId'] !== deliveryUnit['appId'] ||
+      (expectedAppId !== undefined && marker['appId'] !== expectedAppId)
     ) {
       throw new Error(`${label}.${name}.appId must match the release appId.`);
     }
     if (
       name.startsWith('surfaces.') &&
-      marker.surface !== name.slice('surfaces.'.length)
+      marker['surface'] !== name.slice('surfaces.'.length)
     ) {
       throw new Error(
         `${label}.${name}.surface must match its artifact surface.`,
@@ -490,27 +573,25 @@ function assertRendererReleaseArtifactBinding(
     'rendererProfile',
     'routerBindings',
   ]) {
-    if (
-      Object.hasOwn(deliveryUnit, field) ||
-      Object.hasOwn(artifact.surfaces.api, field)
-    ) {
+    if (Object.hasOwn(deliveryUnit, field) || Object.hasOwn(api, field)) {
       throw new Error(`${label}.${field} is only allowed on the UI surface.`);
     }
   }
-  if (!ui) {
+  if (ui === undefined) {
     return undefined;
   }
-  const marker = assertRecord(artifact.surfaces.ui, `${label}.surfaces.ui`);
+  const marker = artifact.surfaces['ui'];
+  assertRecord(marker, `${label}.surfaces.ui`);
   const artifactUi = rendererEvidence(
-    marker.rendererIdentity,
-    marker.rendererProfile,
-    marker.routerBindings,
-    envelope.identity.buildMarker,
+    marker['rendererIdentity'],
+    marker['rendererProfile'],
+    marker['routerBindings'],
+    ui.rendererIdentity.buildId,
     `${label}.surfaces.ui`,
   );
   if (
-    marker.appId !== artifactUi.rendererIdentity.appId ||
-    deliveryUnit.appId !== artifactUi.rendererIdentity.appId
+    marker['appId'] !== artifactUi.rendererIdentity.appId ||
+    deliveryUnit['appId'] !== artifactUi.rendererIdentity.appId
   ) {
     throw new Error(
       `${label}.surfaces.ui.rendererIdentity.appId must match the artifact appId.`,

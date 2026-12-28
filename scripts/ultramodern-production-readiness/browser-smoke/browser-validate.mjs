@@ -4,10 +4,25 @@ import fsKit from '../../lib/fs-kit.js';
 import { BrowserSmokeError } from './contract.mjs';
 import { assertion, assertPass, joinUrl } from './http-validate.mjs';
 
+/** @import { Browser, ConsoleMessage, Page, Response, Route } from 'playwright' */
+/**
+ * @typedef {{id:string, alias?:string, name?:string, manifestUrl?:string, entry?:string}} Remote
+ * @typedef {{moduleFederation?:{remotes?:Remote[], verticalRefs?:readonly string[]}}} FederationApp
+ * @typedef {{app:{id:string},baseUrl:string,routes:{mfManifest:string}}} Deployment
+ * @typedef {{baseUrl:string,app:FederationApp & {id:string,kind:string, marker?:{build:string}, styling?:{federation?:{rootSelector?:string}}}, routes:{ssr:string, distributedSsr?:string}}} SsrTarget
+ * @typedef {SsrTarget & Deployment & {app:{api?:{prefix:string}}}} SmokeTarget
+ * @typedef {{status:number,url:string}} ResponseEvidence
+ * @typedef {ResponseEvidence & {kind:string}} FederationResponse
+ * @typedef {{boundary:Element,initialOuterHtml:string,nodes:Node[],observer:MutationObserver,removals:Node[]}} IdentityRecord
+ * @typedef {Window & {__modernHydrationIdentityProbe?:{records:IdentityRecord[]}}} ProbeWindow
+ */
 const { writeJsonFile } = fsKit;
 const fatalConsoleTypes = new Set(['error']);
 const distributedSsrBoundarySelector = '[data-modern-distributed-ssr-boundary]';
 
+/**
+ * @param {Response} response
+ */
 async function readBrowserResponseBody(response) {
   try {
     return await response.json();
@@ -20,14 +35,22 @@ async function readBrowserResponseBody(response) {
   }
 }
 
+/**
+ * @param {string} runtime
+ */
 function distributedSsrServerBoundarySelector(runtime) {
   return runtime === 'workerd'
     ? `${distributedSsrBoundarySelector}[data-modern-distributed-ssr-status="ready"]`
     : distributedSsrBoundarySelector;
 }
 
+/**
+ * @param {unknown} responseJson
+ */
 export function extractBackendDrivenTitle(responseJson) {
+  /** @type {string[]} */
   const titles = [];
+  /** @param {unknown} value */
   const visit = value => {
     if (Array.isArray(value)) {
       for (const item of value) {
@@ -35,11 +58,11 @@ export function extractBackendDrivenTitle(responseJson) {
       }
       return;
     }
-    if (!value || typeof value !== 'object') {
+    if (value === null || typeof value !== 'object') {
       return;
     }
 
-    if (Array.isArray(value.items)) {
+    if ('items' in value && Array.isArray(value.items)) {
       const title = value.items.at(0)?.title;
       if (typeof title === 'string' && title.trim().length > 0) {
         titles.push(title.trim());
@@ -55,6 +78,9 @@ export function extractBackendDrivenTitle(responseJson) {
   return uniqueTitles.length === 1 ? uniqueTitles[0] : undefined;
 }
 
+/**
+ * @param {ConsoleMessage} message
+ */
 function serializeConsoleMessage(message) {
   return {
     location: message.location?.(),
@@ -63,6 +89,9 @@ function serializeConsoleMessage(message) {
   };
 }
 
+/**
+ * @param {{type:string,text?:string,location?:{url?:string}}} message
+ */
 export function isFatalConsoleMessage(message) {
   if (!fatalConsoleTypes.has(message.type)) {
     return false;
@@ -83,6 +112,10 @@ export function isFatalConsoleMessage(message) {
   return true;
 }
 
+/**
+ * @param {{baseUrl:string}} target
+ * @param {string} url
+ */
 function isSameOriginAsset(target, url) {
   try {
     return new URL(url).origin === new URL(target.baseUrl).origin;
@@ -91,7 +124,11 @@ function isSameOriginAsset(target, url) {
   }
 }
 
+/**
+ * @param {Iterable<unknown>} stylesheetHrefs
+ */
 export function findDuplicateStylesheetHrefs(stylesheetHrefs) {
+  /** @type {Map<string,number>} */
   const counts = new Map();
   for (const href of stylesheetHrefs) {
     if (typeof href !== 'string' || href.length === 0) {
@@ -104,12 +141,19 @@ export function findDuplicateStylesheetHrefs(stylesheetHrefs) {
     .map(([href, count]) => ({ count, href }));
 }
 
+/**
+ * @param {Remote} remote
+ */
 export function remoteBoundaryCandidates(remote) {
   return [remote?.id, remote?.alias, remote?.name]
-    .filter(value => typeof value === 'string' && value.length > 0)
+    .filter(value => typeof value === 'string')
+    .filter(value => value.length > 0)
     .filter((value, index, values) => values.indexOf(value) === index);
 }
 
+/**
+ * @param {FederationApp} app
+ */
 function remoteFederationOrigins(app) {
   return new Set(
     (app.moduleFederation?.remotes ?? [])
@@ -126,6 +170,11 @@ function remoteFederationOrigins(app) {
   );
 }
 
+/**
+ * @param {string | URL} url
+ * @param {FederationApp} app
+ * @param {Iterable<string>} observedRemoteOrigins
+ */
 export function federationAssetKind(url, app, observedRemoteOrigins = []) {
   let parsed;
   try {
@@ -154,6 +203,11 @@ export function federationAssetKind(url, app, observedRemoteOrigins = []) {
   return undefined;
 }
 
+/**
+ * @param {URL} actual
+ * @param {URL} expected
+ * @param {string} runtime
+ */
 function sameFederationOrigin(actual, expected, runtime) {
   if (actual.origin === expected.origin) return true;
   const loopbackHosts = new Set(['localhost', '127.0.0.1']);
@@ -166,6 +220,12 @@ function sameFederationOrigin(actual, expected, runtime) {
   );
 }
 
+/**
+ * @param {Remote[]} remotes
+ * @param {Deployment[]} targets
+ * @param {FederationResponse[]} responses
+ * @param {string} runtime
+ */
 export function remoteFederationNetworkEvidence(
   remotes,
   targets,
@@ -178,11 +238,11 @@ export function remoteFederationNetworkEvidence(
     const target = targetsById.get(remote.id);
     let configuredManifestUrl;
     try {
-      configuredManifestUrl = new URL(remote.manifestUrl);
+      configuredManifestUrl = new URL(remote.manifestUrl ?? '');
     } catch {
       // Leave the configured URL visible in failure evidence below.
     }
-    if (!target || !configuredManifestUrl) {
+    if (target === undefined || configuredManifestUrl === undefined) {
       return {
         manifestUrl: remote.manifestUrl,
         remoteId: remote.id,
@@ -235,16 +295,22 @@ export function remoteFederationNetworkEvidence(
   });
 }
 
+/**
+ * @param {Page} page
+ * @param {string} runtime
+ */
 async function installHydrationIdentityProbe(page, runtime) {
   return page.evaluate(selector => {
     const records = [...document.querySelectorAll(selector)].map(boundary => {
+      /** @type {Node[]} */
       const nodes = [boundary];
       const walker = document.createTreeWalker(boundary, NodeFilter.SHOW_ALL);
       let node = walker.nextNode();
-      while (node) {
+      while (node !== null) {
         nodes.push(node);
         node = walker.nextNode();
       }
+      /** @type {Node[]} */
       const removals = [];
       const observer = new MutationObserver(mutations => {
         for (const mutation of mutations) {
@@ -262,7 +328,9 @@ async function installHydrationIdentityProbe(page, runtime) {
         removals,
       };
     });
-    window.__modernHydrationIdentityProbe = { records };
+    /** @type {ProbeWindow} */
+    const probeWindow = window;
+    probeWindow.__modernHydrationIdentityProbe = { records };
 
     return {
       boundaryCount: records.length,
@@ -274,6 +342,10 @@ async function installHydrationIdentityProbe(page, runtime) {
   }, distributedSsrServerBoundarySelector(runtime));
 }
 
+/**
+ * @param {{boundaryCount:number,connectedNodeCount:number,nodeCount:number,removedNodeCount:number,readyBoundaryCount:number,provenanceBoundaryCount:number}} evidence
+ * @param {string} runtime
+ */
 function isHydrationIdentityPreserved(evidence, runtime) {
   return (
     evidence.boundaryCount > 0 &&
@@ -285,9 +357,15 @@ function isHydrationIdentityPreserved(evidence, runtime) {
   );
 }
 
+/**
+ * @param {Page} page
+ * @param {string} runtime
+ */
 async function readHydrationIdentityProbe(page, runtime) {
   const evidence = await page.evaluate(() => {
-    const records = window.__modernHydrationIdentityProbe?.records ?? [];
+    /** @type {ProbeWindow} */
+    const probeWindow = window;
+    const records = probeWindow.__modernHydrationIdentityProbe?.records ?? [];
     let connectedNodeCount = 0;
     let nodeCount = 0;
     let provenanceBoundaryCount = 0;
@@ -300,12 +378,11 @@ async function readHydrationIdentityProbe(page, runtime) {
       record.observer.disconnect();
       nodeCount += record.nodes.length;
       removedNodeCount += record.removals.length;
-      connectedNodeCount += record.nodes.filter(node => {
-        return (
+      connectedNodeCount += record.nodes.filter(
+        node =>
           node.isConnected &&
-          (node === record.boundary || record.boundary.contains(node))
-        );
-      }).length;
+          (node === record.boundary || record.boundary.contains(node)),
+      ).length;
       const ready =
         record.boundary.isConnected &&
         record.boundary.getAttribute('data-modern-distributed-ssr-status') ===
@@ -319,7 +396,11 @@ async function readHydrationIdentityProbe(page, runtime) {
       const digest = record.boundary.getAttribute(
         'data-modern-distributed-ssr-digest',
       );
-      if (buildMarker && /^[a-f\d]{64}$/u.test(digest ?? '')) {
+      if (
+        buildMarker !== null &&
+        buildMarker.length > 0 &&
+        /^[a-f\d]{64}$/u.test(digest ?? '')
+      ) {
         provenanceBoundaryCount += 1;
       }
       boundaries.push({
@@ -366,24 +447,29 @@ async function readHydrationIdentityProbe(page, runtime) {
   };
 }
 
+/**
+ * @param {Page} page
+ * @param {FederationApp} app
+ */
 async function collectShellRemoteBoundaries(
   page,
   app,
   { runtime = 'node', withinDistributedSsr = false } = {},
 ) {
   const remotes =
-    app.moduleFederation.remotes?.length > 0
+    app.moduleFederation?.remotes !== undefined &&
+    app.moduleFederation.remotes.length > 0
       ? app.moduleFederation.remotes
-      : app.moduleFederation.verticalRefs.map(id => ({ id }));
+      : (app.moduleFederation?.verticalRefs ?? []).map(id => ({ id }));
   const matchedRemoteBoundaries = [];
   const triedRemoteBoundaries = [];
 
   for (const remote of remotes) {
     const boundaryCandidates = remoteBoundaryCandidates(remote);
     const boundaryCounts = await Promise.all(
-      boundaryCandidates.map(async boundaryId => [
+      boundaryCandidates.map(async boundaryId => ({
         boundaryId,
-        await page
+        count: await page
           .locator(
             `${
               withinDistributedSsr
@@ -396,17 +482,17 @@ async function collectShellRemoteBoundaries(
             }[data-modern-boundary-id="${boundaryId}"]`,
           )
           .count(),
-      ]),
+      })),
     );
-    const matchedBoundary = boundaryCounts.find(([, count]) => count > 0);
+    const matchedBoundary = boundaryCounts.find(({ count }) => count > 0);
     triedRemoteBoundaries.push({
-      matchedBoundaryId: matchedBoundary?.[0],
+      matchedBoundaryId: matchedBoundary?.boundaryId,
       remoteId: remote.id,
       triedBoundaryIds: boundaryCandidates,
     });
-    if (matchedBoundary) {
+    if (matchedBoundary !== undefined) {
       matchedRemoteBoundaries.push({
-        boundaryId: matchedBoundary[0],
+        boundaryId: matchedBoundary.boundaryId,
         remoteId: remote.id,
       });
     }
@@ -415,11 +501,17 @@ async function collectShellRemoteBoundaries(
   return { matchedRemoteBoundaries, remotes, triedRemoteBoundaries };
 }
 
+/**
+ * @param {Page} page
+ * @param {FederationApp} app
+ * @param {string} runtime
+ */
 async function waitForEveryShellRemoteBoundary(page, app, runtime) {
   const remotes =
-    app.moduleFederation.remotes?.length > 0
+    app.moduleFederation?.remotes !== undefined &&
+    app.moduleFederation.remotes.length > 0
       ? app.moduleFederation.remotes
-      : app.moduleFederation.verticalRefs.map(id => ({ id }));
+      : (app.moduleFederation?.verticalRefs ?? []).map(id => ({ id }));
   const expectations = remotes.map(remote => ({
     boundaryIds: remoteBoundaryCandidates(remote),
     remoteId: remote.id,
@@ -440,7 +532,7 @@ async function waitForEveryShellRemoteBoundary(page, app, runtime) {
             const key = wrapper.getAttribute(
               'data-modern-distributed-ssr-boundary',
             );
-            if (!key?.startsWith(`${expectation.remoteId}::`)) {
+            if (key === null || !key.startsWith(`${expectation.remoteId}::`)) {
               return false;
             }
             if (
@@ -478,10 +570,15 @@ async function waitForEveryShellRemoteBoundary(page, app, runtime) {
       runtime,
       withinDistributedSsr: true,
     })),
-    ...(waitFailure ? { waitFailure } : {}),
+    ...(waitFailure !== undefined && waitFailure.length > 0
+      ? { waitFailure }
+      : {}),
   };
 }
 
+/**
+ * @param {Page} page
+ */
 async function waitForHydrationStyles(page) {
   if (typeof page.waitForLoadState === 'function') {
     await page
@@ -497,6 +594,10 @@ async function waitForHydrationStyles(page) {
   }
 }
 
+/**
+ * @param {Page} page
+ * @param {string} runtime
+ */
 export async function triggerRemoteBoundaryHydration(page, runtime) {
   const boundarySelector = distributedSsrServerBoundarySelector(runtime);
   const controlSelector =
@@ -524,10 +625,15 @@ export async function triggerRemoteBoundaryHydration(page, runtime) {
   return target;
 }
 
+/**
+ * @param {Page} page
+ */
 async function collectStylesheetLinks(page) {
   return page.$$eval('link[rel~="stylesheet"]', links =>
     links.map(link => {
       const parentElement = link.parentElement;
+      if (!(link instanceof HTMLLinkElement))
+        throw new TypeError('Expected stylesheet link');
       const normalizedHref = link.href;
       return {
         dataChunk: link.getAttribute('data-chunk') ?? undefined,
@@ -535,12 +641,13 @@ async function collectStylesheetLinks(page) {
         href: normalizedHref,
         normalizedHref,
         outerHTML: link.outerHTML,
-        parent: parentElement
-          ? {
-              id: parentElement.id,
-              tagName: parentElement.tagName.toLowerCase(),
-            }
-          : undefined,
+        parent:
+          parentElement !== null
+            ? {
+                id: parentElement.id,
+                tagName: parentElement.tagName.toLowerCase(),
+              }
+            : undefined,
         rawHref: link.getAttribute('href') ?? undefined,
         rel: link.getAttribute('rel') ?? link.rel ?? '',
       };
@@ -548,6 +655,11 @@ async function collectStylesheetLinks(page) {
   );
 }
 
+/**
+ * @param {SsrTarget} target
+ * @param {Pick<Browser,'newContext'>} browser
+ * @param {{appArtifactDir:string,runtime?:string}} options
+ */
 export async function validateNoJavaScriptSsrTarget(
   target,
   browser,
@@ -562,7 +674,9 @@ export async function validateNoJavaScriptSsrTarget(
     },
   });
   const page = await context.newPage();
+  /** @type {ResponseEvidence[]} */
   const failedResponses = [];
+  /** @type {Awaited<ReturnType<typeof collectStylesheetLinks>>} */
   let stylesheetLinks = [];
 
   page.on('response', response => {
@@ -616,7 +730,7 @@ export async function validateNoJavaScriptSsrTarget(
     }
 
     const rootSelector = app.styling?.federation?.rootSelector;
-    if (rootSelector) {
+    if (rootSelector !== undefined && rootSelector.length > 0) {
       const rootCount = await page.locator(rootSelector).count();
       assertions.push(
         assertion(
@@ -635,7 +749,7 @@ export async function validateNoJavaScriptSsrTarget(
 
     if (
       app.kind === 'shell' &&
-      app.moduleFederation?.verticalRefs?.length > 0
+      (app.moduleFederation?.verticalRefs?.length ?? 0) > 0
     ) {
       const { matchedRemoteBoundaries, remotes, triedRemoteBoundaries } =
         await collectShellRemoteBoundaries(page, app, {
@@ -711,6 +825,11 @@ export async function validateNoJavaScriptSsrTarget(
   }
 }
 
+/**
+ * @param {SmokeTarget} target
+ * @param {Browser} browser
+ * @param {{artifactDir:string,runtime?:string,targets?:Deployment[]}} options
+ */
 export async function validateBrowserTarget(
   target,
   browser,
@@ -727,17 +846,28 @@ export async function validateBrowserTarget(
     },
   });
   const page = await context.newPage();
+  /** @type {ReturnType<typeof serializeConsoleMessage>[]} */
   const consoleMessages = [];
+  /** @type {{phase:string,url:string,name:string,message:string,stack:string|undefined}[]} */
   const pageErrors = [];
+  /** @type {ResponseEvidence[]} */
   const failedResponses = [];
+  /** @type {FederationResponse[]} */
   const federationResponses = [];
+  /** @type {Set<string>} */
   const observedRemoteOrigins = new Set();
+  /** @type {Awaited<ReturnType<typeof collectStylesheetLinks>>} */
   let preFederationHydrationStylesheetLinks = [];
+  /** @type {Awaited<ReturnType<typeof collectStylesheetLinks>>} */
   let stylesheetLinks = [];
   let hydrationIdentity;
+  /** @type {((route:Route)=>Promise<void>)|undefined} */
   let federationRouteHandler;
+  /** @type {((url:URL)=>boolean)|undefined} */
   let federationRouteMatcher;
+  /** @type {(()=>void)|undefined} */
   let releaseFederationAssets;
+  /** @type {{kind:ReturnType<typeof federationAssetKind>,url:string}[]} */
   const interceptedFederationRequests = [];
   let backendDrivenUiResponse;
   let activePhase = 'initial-navigation';
@@ -759,7 +889,7 @@ export async function validateBrowserTarget(
     const status = response.status();
     const url = response.url();
     const assetKind = federationAssetKind(url, app, observedRemoteOrigins);
-    if (assetKind) {
+    if (assetKind !== undefined) {
       federationResponses.push({ kind: assetKind, status, url });
       if (assetKind === 'manifest' || assetKind === 'remote-entry') {
         observedRemoteOrigins.add(new URL(url).origin);
@@ -775,17 +905,17 @@ export async function validateBrowserTarget(
     const shellWithRemotes =
       app.kind === 'shell' &&
       (app.moduleFederation?.verticalRefs?.length ?? 0) > 0;
+    const apiPrefix = app.api?.prefix;
     const backendDrivenUiResponsePromise =
       app.kind === 'vertical' &&
-      typeof app.api?.prefix === 'string' &&
+      typeof apiPrefix === 'string' &&
       typeof page.waitForResponse === 'function'
         ? page.waitForResponse(
             response => {
               try {
                 const pathname = new URL(response.url()).pathname;
                 return (
-                  pathname === app.api.prefix ||
-                  pathname.startsWith(`${app.api.prefix}/`)
+                  pathname === apiPrefix || pathname.startsWith(`${apiPrefix}/`)
                 );
               } catch {
                 return false;
@@ -795,11 +925,8 @@ export async function validateBrowserTarget(
           )
         : undefined;
     if (shellWithRemotes) {
-      let release;
-      const federationGate = new Promise(resolve => {
-        release = resolve;
-      });
-      releaseFederationAssets = release;
+      const { promise: federationGate, resolve } = Promise.withResolvers();
+      releaseFederationAssets = () => resolve(undefined);
       federationRouteMatcher = url =>
         Boolean(federationAssetKind(url, app, observedRemoteOrigins));
       federationRouteHandler = async route => {
@@ -831,7 +958,7 @@ export async function validateBrowserTarget(
       state: shellWithRemotes ? 'attached' : 'visible',
       timeout: 15_000,
     });
-    if (shellWithRemotes) {
+    if (releaseFederationAssets !== undefined) {
       await page.waitForSelector(
         distributedSsrServerBoundarySelector(runtime),
         { state: 'attached', timeout: 15_000 },
@@ -929,13 +1056,13 @@ export async function validateBrowserTarget(
       `${app.id} browser UI marker mismatch`,
     );
 
-    if (backendDrivenUiResponsePromise) {
+    if (backendDrivenUiResponsePromise !== undefined) {
       let response;
       try {
         response = await backendDrivenUiResponsePromise;
       } catch (error) {
         throw new BrowserSmokeError(`${app.id} API response was not observed`, {
-          apiPrefix: app.api.prefix,
+          apiPrefix,
           appId: app.id,
           cause: {
             message: error instanceof Error ? error.message : String(error),
@@ -959,14 +1086,14 @@ export async function validateBrowserTarget(
           backendDrivenUiResponse.status < 400,
         `${app.id} API returned HTTP ${backendDrivenUiResponse.status}`,
         {
-          apiPrefix: app.api.prefix,
+          apiPrefix,
           apiResponse: backendDrivenUiResponse,
           appId: app.id,
           phase: activePhase,
         },
       );
       const expectedValue = extractBackendDrivenTitle(responseBody);
-      backendDrivenUiResponse.expectedValue = expectedValue;
+      backendDrivenUiResponse = { ...backendDrivenUiResponse, expectedValue };
       assertPass(
         expectedValue,
         `${app.id} API response did not contain exactly one list item title`,
@@ -983,7 +1110,8 @@ export async function validateBrowserTarget(
             .querySelector('[data-testid="api-status"]')
             ?.textContent?.trim();
           return Boolean(
-            text &&
+            text !== undefined &&
+              text.length > 0 &&
               !['pending', 'unavailable', 'empty'].includes(text.toLowerCase()),
           );
         },
@@ -1014,7 +1142,7 @@ export async function validateBrowserTarget(
     }
 
     const rootSelector = app.styling?.federation?.rootSelector;
-    if (rootSelector) {
+    if (rootSelector !== undefined && rootSelector.length > 0) {
       const rootCount = await page.locator(rootSelector).count();
       assertions.push(
         assertion('browser-css-root-marker', rootCount > 0 ? 'pass' : 'fail', {
@@ -1053,14 +1181,17 @@ export async function validateBrowserTarget(
           `${app.id} exposed no explicit non-navigation remote control for selective hydration`,
         );
         const hydrationResponse = await exposedChunkResponse;
-        selectiveHydrationTrigger.networkConsequence = {
-          kind: federationAssetKind(
-            hydrationResponse.url(),
-            app,
-            observedRemoteOrigins,
-          ),
-          status: hydrationResponse.status(),
-          url: hydrationResponse.url(),
+        selectiveHydrationTrigger = {
+          ...selectiveHydrationTrigger,
+          networkConsequence: {
+            kind: federationAssetKind(
+              hydrationResponse.url(),
+              app,
+              observedRemoteOrigins,
+            ),
+            status: hydrationResponse.status(),
+            url: hydrationResponse.url(),
+          },
         };
         assertPass(
           selectiveHydrationTrigger.networkConsequence.kind ===
@@ -1130,7 +1261,7 @@ export async function validateBrowserTarget(
 
     if (
       app.kind === 'shell' &&
-      app.moduleFederation?.verticalRefs?.length > 0
+      (app.moduleFederation?.verticalRefs?.length ?? 0) > 0
     ) {
       const { matchedRemoteBoundaries, remotes, triedRemoteBoundaries } =
         await collectShellRemoteBoundaries(page, app, {
@@ -1250,7 +1381,10 @@ export async function validateBrowserTarget(
       const documentContinuityPreserved = await page.evaluate(
         operation =>
           operation === 'read-localized-navigation-continuity' &&
-          window.__ultramodernLocalizedNavigationDocument === document,
+          Object.getOwnPropertyDescriptor(
+            window,
+            '__ultramodernLocalizedNavigationDocument',
+          )?.value === document,
         'read-localized-navigation-continuity',
       );
       const target = {
@@ -1356,7 +1490,10 @@ export async function validateBrowserTarget(
     return assertions;
   } finally {
     releaseFederationAssets?.();
-    if (federationRouteMatcher && federationRouteHandler) {
+    if (
+      federationRouteMatcher !== undefined &&
+      federationRouteHandler !== undefined
+    ) {
       await page
         .unroute(federationRouteMatcher, federationRouteHandler)
         .catch(() => {});
@@ -1384,7 +1521,7 @@ export async function validateBrowserTarget(
     );
     if (
       app.kind === 'shell' &&
-      app.moduleFederation?.verticalRefs?.length > 0
+      (app.moduleFederation?.verticalRefs?.length ?? 0) > 0
     ) {
       writeJsonFile(
         path.join(appArtifactDir, 'hydration-identity.json'),
@@ -1400,7 +1537,7 @@ export async function validateBrowserTarget(
         { atomic: false },
       );
     }
-    if (backendDrivenUiResponse) {
+    if (backendDrivenUiResponse !== undefined) {
       writeJsonFile(
         path.join(appArtifactDir, 'backend-driven-ui.json'),
         backendDrivenUiResponse,

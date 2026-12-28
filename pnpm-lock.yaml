@@ -4120,6 +4120,10 @@ importers:
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
+    devDependencies:
+      playwright:
+        specifier: ^1.66.1
+        version: 1.66.1
 
   tests:
     devDependencies:

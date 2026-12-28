@@ -85,7 +85,7 @@ import { addVertical, createWorkspace } from './workspace.mjs';
  * @typedef {{apps: readonly {id:string,kind:string,config:{source:{siteUrl:{defaultLocalhostPort:number,envFallbackOrder:readonly string[]}}},deploy:{cloudflare:{publicUrlEnv:string}}}[]}} LocalDeployment
  * @typedef {{name?: string, version?: string, integrity?: string}} RegistryTool
  * @typedef {{mode: string, registryUrl: string}} Registry
- * @typedef {Registry & {release: Release & Parameters<typeof verifyRegistryCohort>[0]['release'], outPath: string, options: {
+ * @typedef {Registry & {release: Release & Parameters<typeof assertGeneratedCohort>[1] & Parameters<typeof verifyRegistryCohort>[0]['release'], outPath: string, options: {
  *   createPackage?: string, selectedProfile: {id: string, verticalCount: number},
  *   verticals: readonly string[], projectName: string, deployCloudflare: boolean
  * }}} Profile
@@ -1763,7 +1763,7 @@ async function acceptBuiltWorkspace({
 }
 
 /**
- * @param {Profile & {registryEnv?: Env, registryTool?: RegistryTool, runIdentity: string,
+ * @param {Profile & {release: Parameters<typeof resolveCreatePackage>[0], registryEnv?: Env, registryTool?: RegistryTool, runIdentity: string,
  * runImpl?: typeof run, browserSmokeImpl?: typeof runBrowserSmoke, auditDependencyClosureImpl?: typeof auditDependencyClosure,
  * proveOperationalTargetImpl?: typeof proveOperationalTarget, now?: DateConstructor, workDir?: string, storeDir?: string}} input
  */

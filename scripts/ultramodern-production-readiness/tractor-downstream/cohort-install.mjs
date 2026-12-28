@@ -28,8 +28,8 @@ import { collectPackageJsonFiles } from './contract.mjs';
  * @typedef {{packages: Record<string, Pin>}} Descriptor
  * @typedef {{dependencies?: Selections, devDependencies?: Selections, optionalDependencies?: Selections, peerDependencies?: Selections, ultramodern?: {nativeArtifacts?: Descriptor, supportArtifacts?: Descriptor}}} Manifest
  * @typedef {{aliases: Selections, release: {version: string}, cohortProjection?: {value: unknown}}} Cohort
- * @typedef {{sourceName: string, artifactPath: string}} Archive
- * @typedef {Cohort & {createPackage?: Archive, packages?: Archive[], tools: {node: string, pnpm: string}, sidecars?: null | {packages: {name: string, version: string}[]}}} Bundle
+ * @typedef {Parameters<typeof readVerifiedPackageArtifactBytes>[0] & {artifactPath:string}} Archive
+ * @typedef {Cohort & {publishOrder: readonly string[], createPackage?: Archive, packages?: readonly Archive[], tools: {node: string, pnpm: string}, sidecars?: null | {packages: readonly {name: string, version: string}[]}}} Bundle
  * @typedef {{pnpmOverrides?: Selections, pnpmPackageExtensions?: Record<string, unknown>, trustPolicy?: string, trustPolicyIgnoreAfter?: number, trustPolicyExclude?: readonly string[] | undefined, producerEffectDependencies?: Selections | undefined, producerReactDependencies?: Selections | undefined}} ProducerPolicy
  */
 const dependencyBlocks = [
@@ -74,26 +74,34 @@ export function assertTractorReactDependencies(dependencies) {
   return dependencies;
 }
 
-// Match the native Effect pair to the release source and the compiler to the packed producer.
 /**
- * @param {Selections | undefined} dependencies
- * @param {readonly string[]} compilerSelectors
- * @param {Manifest} packedManifest
+ * @param {unknown} metadata
+ * @returns {Descriptor}
  */
-function admitTractorEffectDependencies(
-  dependencies,
-  compilerSelectors,
-  packedManifest,
-) {
-  const descriptor = packedManifest.ultramodern?.supportArtifacts;
+function readSupportDescriptor(metadata) {
   try {
-    shippedSupportProtocol.validateDescriptor(descriptor);
+    if (
+      metadata === null ||
+      typeof metadata !== 'object' ||
+      !('supportArtifacts' in metadata)
+    ) {
+      throw new Error('Missing support artifact descriptor');
+    }
+    return shippedSupportProtocol.validateDescriptor(metadata.supportArtifacts);
   } catch (cause) {
     throw new Error(
       'Release create package must ship a valid support artifact descriptor for its Effect selection',
       { cause },
     );
   }
+}
+
+// Match the native Effect pair to the release source and the compiler to the packed producer.
+/**
+ * @param {Selections | undefined} dependencies
+ * @param {readonly string[]} compilerSelectors
+ */
+function admitTractorEffectDependencies(dependencies, compilerSelectors) {
   const compilerPrefix = '@effect/tsgo@';
   const compiler = compilerSelectors.filter(selector =>
     selector.startsWith(compilerPrefix),
@@ -179,10 +187,14 @@ function readPackedToolingManifests(release, createManifest) {
       const packed = inspectNpmTarball(
         readVerifiedPackageArtifactBytes(item, item.artifactPath),
       );
+      const metadata = packed.packageJson['ultramodern'];
       if (
         packed.packageJson.name !== release.aliases[name] ||
         packed.packageJson.version !== release.release.version ||
-        packed.packageJson.ultramodern?.sourceName !== name
+        metadata === null ||
+        typeof metadata !== 'object' ||
+        !('sourceName' in metadata) ||
+        metadata.sourceName !== name
       ) {
         throw new Error(
           `Packed framework owner ${name} differs from the cohort`,
@@ -384,12 +396,14 @@ export function prepareTractorCohortInstallation(
   );
   /** @type {string[]} */
   const compilerSelectors = compilerBootstrapSelectors(packed.packageJson);
+  const supportArtifacts = readSupportDescriptor(
+    packed.packageJson['ultramodern'],
+  );
   /** @type {Record<string, string | undefined>} */
   const nativeDependencies = {
     ...admitTractorEffectDependencies(
       producerEffectDependencies,
       compilerSelectors,
-      packed.packageJson,
     ),
     ...admitMetadataDependencies(packed.packageJson),
     // Adopt the same compiler identities that the authenticated bootstrap
@@ -402,8 +416,6 @@ export function prepareTractorCohortInstallation(
     ),
     ...reactDependencies,
   };
-  /** @type {Descriptor} */
-  const supportArtifacts = packed.packageJson.ultramodern.supportArtifacts;
   /** @type {Record<string, Pin>} */
   const admittedArtifacts = {};
   for (const [name, artifact] of Object.entries(supportArtifacts.packages)) {

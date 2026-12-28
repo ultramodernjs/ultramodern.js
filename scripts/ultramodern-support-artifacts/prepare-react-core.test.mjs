@@ -8,6 +8,9 @@ import * as native from '../ultramodern-renderers/native-artifacts/protocol.mjs'
 import { releaseBody } from '../ultramodern-renderers/native-artifacts/transport.mjs';
 import { prepareReactCore } from './prepare-react-core.mjs';
 
+const { OWNED_TEMP_DIR: tempDir } = process.env;
+assert(tempDir !== undefined && tempDir.length > 0, 'Use owned-temp-dir --run');
+
 // Synthetic GitHub controls, never an accepted release receipt.
 function control() {
   const value = fixture();
@@ -17,12 +20,14 @@ function control() {
         '../ultramodern-renderers/router-corrections/provenance.json',
         import.meta.url,
       ),
+      'utf8',
     ),
   );
   const license = Buffer.from(
     'MIT License\n\nCopyright (c) 2021-present Tanner Linsley\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the "Software"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n',
   );
   const core = value.manifest.packages['@tanstack/router-core'];
+  assert(core !== undefined);
   core.patchSha256 = provenance.patchSha256;
   core.upstream = {
     request:
@@ -65,10 +70,7 @@ function control() {
 }
 
 test('native input authentication downloads exact bytes outside support assets', async t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir --run');
-  const directory = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'core-control-'),
-  );
+  const directory = fs.mkdtempSync(path.join(tempDir, 'core-control-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const c = control();
   const target = await prepareReactCore({
@@ -82,12 +84,15 @@ test('native input authentication downloads exact bytes outside support assets',
   assert.deepEqual(fs.readdirSync(directory), ['support-react-core.tgz']);
 });
 
-for (const [label, mutate] of Object.entries({
+/** @type {Record<string, (c: ReturnType<typeof control>) => void>} */
+const mutations = {
   'wrong source run': c => {
     c.evidence.run.head_sha = 'b'.repeat(40);
   },
   'failed owning qualification': c => {
-    c.evidence.jobs.jobs[1].conclusion = 'failure';
+    const job = c.evidence.jobs.jobs[1];
+    assert(job !== undefined);
+    job.conclusion = 'failure';
   },
   'draft release': c => {
     c.evidence.release.draft = true;
@@ -96,14 +101,17 @@ for (const [label, mutate] of Object.entries({
     c.evidence.release.assets.pop();
   },
   'core GitHub SHA256': c => {
-    c.evidence.release.assets.find(a => a.name === c.filename).digest =
-      `sha256:${'b'.repeat(64)}`;
+    const asset = c.evidence.release.assets.find(a => a.name === c.filename);
+    assert(asset !== undefined);
+    asset.digest = `sha256:${'b'.repeat(64)}`;
   },
   'altered actual archive': c => {
     c.payloads.set(c.filename, Buffer.from('altered'));
   },
   'unreviewed patch': c => {
-    c.manifest.packages['@tanstack/router-core'].patchSha256 = 'b'.repeat(64);
+    const core = c.manifest.packages['@tanstack/router-core'];
+    assert(core !== undefined);
+    core.patchSha256 = 'b'.repeat(64);
     c.payloads.set(native.manifestFilename, native.manifestBytes(c.manifest));
   },
   'noncanonical manifest': c => {
@@ -112,23 +120,20 @@ for (const [label, mutate] of Object.entries({
       Buffer.from(JSON.stringify(c.manifest)),
     );
   },
-})) {
+};
+for (const [label, mutate] of Object.entries(mutations)) {
   test(`native core preparation rejects ${label} before saving input`, async () => {
     const c = control();
     mutate(c);
     await assert.rejects(
       prepareReactCore({
         manifestUrl: c.descriptor.manifest.request,
-        directory: process.env.OWNED_TEMP_DIR,
+        directory: tempDir,
         readGithub: c.readGithub,
         fetchArtifact: c.fetchArtifact,
       }),
     );
-    assert(
-      !fs.existsSync(
-        path.join(process.env.OWNED_TEMP_DIR, 'support-react-core.tgz'),
-      ),
-    );
+    assert(!fs.existsSync(path.join(tempDir, 'support-react-core.tgz')));
   });
 }
 
@@ -142,7 +147,7 @@ test('only an explicit same-repository immutable manifest URL may be fetched', a
     await assert.rejects(
       prepareReactCore({
         manifestUrl,
-        directory: process.env.OWNED_TEMP_DIR,
+        directory: tempDir,
         fetchArtifact() {
           throw new Error('URL validation must precede fetch');
         },

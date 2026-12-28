@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBytes } from '../ultramodern-artifacts/transport.mjs';
-import { inspectNpmTarball } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
+import {
+  inspectNpmTarball,
+  readNpmTarballFile,
+} from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 import * as native from '../ultramodern-renderers/native-artifacts/protocol.mjs';
 import { authenticateDescriptor } from '../ultramodern-renderers/native-artifacts/transport.mjs';
 
@@ -24,6 +27,15 @@ const coreUpstream = Object.freeze({
     'a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7',
 });
 
+/**
+ * @param {{
+ *   manifestUrl: string | undefined,
+ *   directory: string | undefined,
+ *   readGithub?: import('../ultramodern-artifacts/transport.mjs').Reader,
+ *   fetchArtifact?: import('../ultramodern-artifacts/transport.mjs').Transfer['fetchArtifact'],
+ *   signal?: AbortSignal,
+ * }} options
+ */
 export async function prepareReactCore({
   manifestUrl,
   directory,
@@ -31,13 +43,16 @@ export async function prepareReactCore({
   fetchArtifact = fetch,
   signal = AbortSignal.timeout(120000),
 }) {
-  assert.equal(typeof manifestUrl, 'string');
+  assert(typeof manifestUrl === 'string');
   assert.match(
     manifestUrl,
     /^https:\/\/github\.com\/ultramodernjs\/ultramodern\.js\/releases\/download\/native-renderers-[a-f0-9]{40}-[1-9][0-9]*-[1-9][0-9]*\/native-artifacts\.json$/u,
     'An exact same-repository native manifest release URL is required',
   );
-  assert(path.isAbsolute(directory), 'Absolute RUNNER_TEMP required');
+  assert(
+    typeof directory === 'string' && path.isAbsolute(directory),
+    'Absolute RUNNER_TEMP required',
+  );
   assert(fs.statSync(directory).isDirectory());
   assert.equal(
     native.sha256(
@@ -56,7 +71,7 @@ export async function prepareReactCore({
     signal,
     limit: 1024 * 1024,
   });
-  const manifest = native.validateManifest(JSON.parse(bytes));
+  const manifest = native.validateManifest(JSON.parse(bytes.toString('utf8')));
   assert(
     bytes.equals(native.manifestBytes(manifest)),
     'Noncanonical native manifest',
@@ -76,7 +91,7 @@ export async function prepareReactCore({
     'Unreviewed core source identity',
   );
   const release = await authenticateDescriptor(descriptor, {
-    readGithub,
+    ...(readGithub === undefined ? {} : { readGithub }),
     fetchArtifact,
     signal,
   });
@@ -89,6 +104,7 @@ export async function prepareReactCore({
   const asset = release.assets.find(
     item => item.name === native.assetFilename(coreName, core.version),
   );
+  assert(asset !== undefined, 'Missing core release asset');
   assert.equal(
     asset.digest,
     `sha256:${native.sha256(archive)}`,
@@ -98,7 +114,7 @@ export async function prepareReactCore({
   assert.equal(inspected.packageJson.name, coreName);
   assert.equal(inspected.packageJson.version, core.version);
   assert.equal(
-    native.sha256(inspected.fileContents.get('LICENSE')),
+    native.sha256(readNpmTarballFile(inspected, 'LICENSE')),
     coreUpstream.licenseSha256,
   );
   const destination = path.join(directory, 'support-react-core.tgz');
@@ -113,10 +129,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     0,
     'Use prepare-react-core.mjs <exact-native-manifest-url>',
   );
+  const { RUNNER_TEMP: directory } = process.env;
   console.log(
     await prepareReactCore({
       manifestUrl,
-      directory: process.env.RUNNER_TEMP,
+      directory,
     }),
   );
 }

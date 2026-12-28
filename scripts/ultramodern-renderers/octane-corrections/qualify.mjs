@@ -101,11 +101,12 @@ export async function qualify({
   const coreManifest = readJson(path.join(core, 'package.json'));
   assert.equal(coreManifest.name, '@tanstack/router-core');
   assert.equal(coreManifest.version, sharedCoreVersion);
+  /** @param {string} directory */
   const pack = directory =>
     packFiles(
       new Map(
         fs
-          .readdirSync(directory, { recursive: true })
+          .readdirSync(directory, { recursive: true, encoding: 'utf8' })
           .filter(file => fs.lstatSync(path.join(directory, file)).isFile())
           .map(file => [
             file,
