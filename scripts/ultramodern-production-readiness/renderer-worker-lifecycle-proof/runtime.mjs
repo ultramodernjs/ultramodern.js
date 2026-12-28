@@ -11,17 +11,31 @@ import {
   validateToken,
 } from './contract.mjs';
 
-const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+/**
+ * @typedef {import('./contract.mjs').Route} Route
+ * @typedef {import('./contract.mjs').Candidate} Candidate
+ * @typedef {{ready:Promise<unknown>,dispose():Promise<void>,dispatchFetch(url:string,init:RequestInit):Promise<Response>}} Provider
+ * @typedef {{id:string,mapAlreadyOwned:boolean,events:{sequence:number,type:string}[],snapshots:{phase:string,owner:unknown,binding:unknown,bindingsIdentity:boolean,contextIdentity:boolean,executionContext:boolean,method:string,requestHeader:string|null,nativeRequestHeader?:unknown,nativeLoaderContextIdentity?:boolean}[],setupReleased:boolean,deferredReleased:boolean,producerStarts:number,producerResolutions:number,producerCancellationCalls:number,producerCleanups:number,requestSignalAborts:number,sourceCancels:number,sourceErrors:number,sourceCompletions:number,requestCleanups:number,nativeTerminals:{status:string}[],renderErrors:string[],waitUntilCompletions:number}} Observation
+ * @typedef {ReturnType<typeof byteEvidence>} Bytes
+ * @typedef {{id:string,url:string,chunks:Bytes[],status?:number,statusText?:string,headers?:string[][],setCookies?:string[],progressiveShell?:Bytes,completedBody?:Bytes,abortReads?:{error?:string,done?:boolean,body?:Bytes}[],abortDeliveryTerminal?:string,cancellation?:string,ownershipCleanupError?:string,ownershipCleanup?:string}} ResponseEvidence
+ * @typedef {{id:string,controller:AbortController,evidence:ResponseEvidence,reader?:ReadableStreamDefaultReader<Uint8Array>}} Owned
+ * @typedef {Owned & {response:Promise<Response>}} Dispatch
+ * @typedef {Dispatch & {reader:ReadableStreamDefaultReader<Uint8Array>}} Open
+ * @typedef {Route & {diagnostics:{url:string,status:number,headers:string[][],body:Bytes}[],responses:ResponseEvidence[],observations:Observation[]}} Form
+ * @typedef {Candidate & {schema:string,schemaVersion:number,status:string,token:string,workerName:string,dispatchForms:Form[],assertionCount:number,failure?:{name:string,message:string}}} Evidence
+ */
 
+/** @param {Buffer} bytes */
 function byteEvidence(bytes) {
   return {
     byteLength: bytes.length,
-    sha256: sha256(bytes),
+    sha256: createHash('sha256').update(bytes).digest('hex'),
     base64: bytes.toString('base64'),
     text: bytes.toString('utf8'),
   };
 }
 
+/** @param {string} html */
 function nativeMarkup(html) {
   return html
     .replace(
@@ -31,10 +45,12 @@ function nativeMarkup(html) {
     .replace(/<!--[\s\S]*?-->/gu, '');
 }
 
+/** @template T @param {string} label @param {Promise<T>} promise @param {number} timeoutMs */
 async function bounded(label, promise, timeoutMs) {
   let timer;
   try {
-    return await Promise.race([
+    /** @type {[Promise<T>, Promise<never>]} */
+    const pending = [
       promise,
       new Promise((_, reject) => {
         timer = setTimeout(
@@ -43,7 +59,8 @@ async function bounded(label, promise, timeoutMs) {
           timeoutMs,
         );
       }),
-    ]);
+    ];
+    return await Promise.race(pending);
   } finally {
     clearTimeout(timer);
   }
@@ -54,6 +71,7 @@ async function bounded(label, promise, timeoutMs) {
  * calling producer. This helper creates no provider, build, bridge, or process.
  * Its receipts are additive: the producer retains the existing C2 executions.
  */
+/** @param {{miniflare:Provider,miniflareClass?:abstract new (...args:never[])=>Provider,workerName:string,token:string,candidateBinding:Candidate,routes?:Route[],timeoutMs?:number,onObservation?:(evidence:Evidence)=>unknown}} options */
 export async function verifyWorkerLifecycle({
   miniflare,
   miniflareClass,
@@ -95,6 +113,7 @@ export async function verifyWorkerLifecycle({
   );
   assert(onObservation === undefined || typeof onObservation === 'function');
   const candidateText = JSON.stringify(candidate);
+  /** @type {Evidence} */
   const evidence = {
     schema: 'bleedingdev.ultramodern.renderer-worker-lifecycle-proof',
     schemaVersion: 1,
@@ -105,21 +124,25 @@ export async function verifyWorkerLifecycle({
     dispatchForms: [],
     assertionCount: 0,
   };
+  /** @type {Set<Owned>} */
   const active = new Set();
+  /** @param {unknown} actual @param {unknown} expected @param {string} [message] */
   const equal = (actual, expected, message) => {
     assert.deepEqual(actual, expected, message);
     evidence.assertionCount += 1;
   };
-  const check = (condition, message) => {
+  /** @param {unknown} condition @param {string} message @returns {asserts condition} */
+  function check(condition, message) {
     assert(condition, message);
     evidence.assertionCount += 1;
-  };
+  }
   const publish = async () => {
     await onObservation?.(evidence);
   };
   // Miniflare's entry worker gzips compressible responses for clients that
   // accept gzip, and workerd's encoder holds bytes until the body ends. Ask
   // for identity so progressive SSR bytes reach the reader as they stream.
+  /** @param {string} [id] */
   const headers = id => ({
     'accept-encoding': 'identity',
     // Node's fetch user agent reads as a bot, and native SSR answers bots
@@ -128,15 +151,21 @@ export async function verifyWorkerLifecycle({
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
     [controlHeader]: token,
     [candidateHeader]: candidateText,
-    ...(id ? { 'x-lifecycle-request': id } : {}),
+    ...(id !== undefined && id !== '' ? { 'x-lifecycle-request': id } : {}),
   });
+  /** @param {Route} route @param {string} [id] @param {string} [action] */
   const urlFor = (route, id, action) => {
     const url = new URL(route.urlPath, `https://${workerName}.invalid`);
-    if (id) url.searchParams.set('lifecycleRequest', id);
-    if (action) url.searchParams.set('lifecycleControl', action);
+    if (id !== undefined && id !== '')
+      url.searchParams.set('lifecycleRequest', id);
+    if (action !== undefined && action !== '')
+      url.searchParams.set('lifecycleControl', action);
     return url.href;
   };
 
+  /** @overload @param {Route} route @param {Form} form @returns {Promise<Observation[]>} */
+  /** @overload @param {Route} route @param {Form} form @param {'setup'|'deferred'} action @param {string} id @returns {Promise<void>} */
+  /** @param {Route} route @param {Form} form @param {string} [action] @param {string} [id] */
   async function diagnostic(route, form, action = 'observe', id) {
     const url = urlFor(route, id, action);
     const response = await bounded(
@@ -171,26 +200,31 @@ export async function verifyWorkerLifecycle({
     equal(observation.token, token);
     equal(observation.dispatchForm, route.dispatchForm);
     await publish();
-    return observation;
+    if (action !== 'observe') return;
+    assert(Array.isArray(observation.observations));
+    return observation.observations;
   }
 
+  /** @param {Route} route @param {Form} form @param {(records:Observation[])=>boolean} predicate @param {string} label */
   async function observeUntil(route, form, predicate, label) {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const packet = await diagnostic(route, form);
-      if (predicate(packet.observations)) return packet.observations;
+      if (predicate(packet)) return packet;
       check(Date.now() < deadline, `Real workerd did not observe ${label}`);
       await delay(25);
     }
   }
 
+  /** @param {Route} route @param {Form} form @param {string} id @returns {Dispatch} */
   function dispatch(route, form, id) {
     const controller = new AbortController();
+    /** @type {ResponseEvidence} */
     const responseEvidence = { id, url: urlFor(route, id), chunks: [] };
     const operation = { id, controller, evidence: responseEvidence };
     active.add(operation);
     form.responses.push(responseEvidence);
-    operation.response = bounded(
+    const response = bounded(
       `response ${id}`,
       miniflare.dispatchFetch(responseEvidence.url, {
         method: 'POST',
@@ -204,10 +238,11 @@ export async function verifyWorkerLifecycle({
       timeoutMs,
     );
     // A failed pending dispatch remains observable without unhandled rejection noise.
-    operation.response.catch(() => {});
-    return operation;
+    response.catch(() => {});
+    return Object.assign(operation, { response });
   }
 
+  /** @param {Dispatch} operation @param {Route} route @returns {Promise<Open>} */
   async function open(operation, route) {
     const response = await operation.response;
     operation.evidence.status = response.status;
@@ -254,9 +289,10 @@ export async function verifyWorkerLifecycle({
       id: operation.id,
     });
     check(response.body, 'The actual worker returned no native SSR body');
-    operation.reader = response.body.getReader();
+    return Object.assign(operation, { reader: response.body.getReader() });
   }
 
+  /** @param {Open} operation */
   async function readShell(operation) {
     let bytes = Buffer.alloc(0);
     const shell = token + ':' + operation.id + ':shell:α🌐</p>';
@@ -270,7 +306,8 @@ export async function verifyWorkerLifecycle({
         operation.reader.read(),
         timeoutMs,
       );
-      equal(result.done, false, 'Native SSR ended before its shell');
+      assert.equal(result.done, false, 'Native SSR ended before its shell');
+      evidence.assertionCount += 1;
       const chunk = Buffer.from(result.value);
       operation.evidence.chunks.push(byteEvidence(chunk));
       bytes = Buffer.concat([bytes, chunk]);
@@ -293,6 +330,7 @@ export async function verifyWorkerLifecycle({
     await publish();
   }
 
+  /** @param {Open} operation */
   async function finish(operation) {
     for (;;) {
       const result = await bounded(
@@ -335,6 +373,7 @@ export async function verifyWorkerLifecycle({
     await publish();
   }
 
+  /** @param {Open} operation */
   async function observeAbortDelivery(operation) {
     operation.evidence.abortReads = [];
     for (;;) {
@@ -346,6 +385,7 @@ export async function verifyWorkerLifecycle({
           timeoutMs,
         );
       } catch (error) {
+        if (!(error instanceof Error)) throw error;
         operation.evidence.abortReads.push({ error: error.message });
         if (error.message.startsWith('Worker lifecycle deadline exceeded:'))
           throw error;
@@ -354,7 +394,7 @@ export async function verifyWorkerLifecycle({
       }
       operation.evidence.abortReads.push({
         done: result.done,
-        ...(result.value
+        ...(result.value !== undefined
           ? { body: byteEvidence(Buffer.from(result.value)) }
           : {}),
       });
@@ -373,6 +413,7 @@ export async function verifyWorkerLifecycle({
     }
   }
 
+  /** @param {Observation} observation @param {boolean} completed @param {string} dispatchForm */
   function assertSnapshots(observation, completed, dispatchForm) {
     equal(
       observation.mapAlreadyOwned,
@@ -440,6 +481,7 @@ export async function verifyWorkerLifecycle({
         );
   }
 
+  /** @param {Route} route @param {Observation} observation @param {boolean} completed */
   function assertSettled(route, observation, completed) {
     assertSnapshots(observation, completed, route.dispatchForm);
     equal(observation.producerStarts, 1);
@@ -490,6 +532,7 @@ export async function verifyWorkerLifecycle({
 
   try {
     for (const route of routeInputs) {
+      /** @type {Form} */
       const form = {
         ...route,
         diagnostics: [],
@@ -497,8 +540,8 @@ export async function verifyWorkerLifecycle({
         observations: [],
       };
       evidence.dispatchForms.push(form);
-      const first = dispatch(route, form, 'overlap_a');
-      const second = dispatch(route, form, 'overlap_b');
+      const pendingFirst = dispatch(route, form, 'overlap_a');
+      const pendingSecond = dispatch(route, form, 'overlap_b');
       const beforeRelease = await observeUntil(
         route,
         form,
@@ -512,13 +555,13 @@ export async function verifyWorkerLifecycle({
         equal(observation.setupReleased, false);
         equal(observation.requestCleanups, 0);
       }
-      await diagnostic(route, form, 'setup', second.id);
-      await open(second, route);
+      await diagnostic(route, form, 'setup', pendingSecond.id);
+      const second = await open(pendingSecond, route);
       await readShell(second);
-      await diagnostic(route, form, 'setup', first.id);
-      await open(first, route);
+      await diagnostic(route, form, 'setup', pendingFirst.id);
+      const first = await open(pendingFirst, route);
       await readShell(first);
-      const held = (await diagnostic(route, form)).observations;
+      const held = await diagnostic(route, form);
       for (const observation of held) {
         assertSnapshots(observation, false, route.dispatchForm);
         equal(observation.producerStarts, 1);
@@ -549,9 +592,10 @@ export async function verifyWorkerLifecycle({
           1,
         'second delivered response cleanup',
       );
-      const stillHeld = (await diagnostic(route, form)).observations.find(
+      const stillHeld = (await diagnostic(route, form)).find(
         record => record.id === first.id,
       );
+      assert(stillHeld);
       equal(
         stillHeld.producerCleanups,
         0,
@@ -579,15 +623,20 @@ export async function verifyWorkerLifecycle({
       );
       for (const observation of completed)
         assertSettled(route, observation, true);
-      const completionSequence = id =>
-        completed
+      /** @param {string} id */
+      const completionSequence = id => {
+        const event = completed
           .find(record => record.id === id)
-          .events.find(event => event.type === 'producer-resolved').sequence;
+          ?.events.find(event => event.type === 'producer-resolved');
+        assert(event, `Missing producer resolution for ${id}`);
+        return event.sequence;
+      };
       check(
         completionSequence(second.id) < completionSequence(first.id),
         'Deferred overlap did not preserve controlled completion order',
       );
       for (const operation of [first, second]) {
+        assert(operation.evidence.completedBody);
         const other = operation === first ? second : first;
         check(
           !nativeMarkup(operation.evidence.completedBody.text).includes(
@@ -598,19 +647,20 @@ export async function verifyWorkerLifecycle({
       }
 
       for (const cancellation of ['request-abort', 'body-cancel']) {
-        const operation = dispatch(route, form, cancellation);
+        const pendingOperation = dispatch(route, form, cancellation);
         await observeUntil(
           route,
           form,
-          records => records.some(record => record.id === operation.id),
+          records => records.some(record => record.id === pendingOperation.id),
           `${cancellation} request entry`,
         );
-        await diagnostic(route, form, 'setup', operation.id);
-        await open(operation, route);
+        await diagnostic(route, form, 'setup', pendingOperation.id);
+        const operation = await open(pendingOperation, route);
         await readShell(operation);
-        const before = (await diagnostic(route, form)).observations.find(
+        const before = (await diagnostic(route, form)).find(
           record => record.id === operation.id,
         );
+        assert(before);
         equal(before.producerCleanups, 0);
         equal(before.requestCleanups, 0);
         equal(before.producerResolutions, 0);
@@ -645,6 +695,7 @@ export async function verifyWorkerLifecycle({
           `${cancellation} reaching the active workerd producer and cleanup`,
         );
         const observation = records.find(record => record.id === operation.id);
+        assert(observation);
         assertSettled(route, observation, false);
         equal(
           observation.deferredReleased,
@@ -667,7 +718,7 @@ export async function verifyWorkerLifecycle({
         active.delete(operation);
         await publish();
       }
-      form.observations = (await diagnostic(route, form)).observations;
+      form.observations = await diagnostic(route, form);
       equal(form.observations.length, 4);
       for (const observation of form.observations)
         assertSettled(
@@ -681,16 +732,17 @@ export async function verifyWorkerLifecycle({
     return evidence;
   } catch (error) {
     evidence.status = 'failed';
-    evidence.failure = { name: error.name, message: error.message };
-    error.workerLifecycleEvidence = evidence;
+    const cause = error instanceof Error ? error : new Error(String(error));
+    evidence.failure = { name: cause.name, message: cause.message };
+    Object.assign(cause, { workerLifecycleEvidence: evidence });
     await publish();
-    throw error;
+    throw cause;
   } finally {
     for (const operation of active) {
       operation.controller.abort(
         new Error('Worker lifecycle helper ownership cleanup'),
       );
-      if (operation.reader) {
+      if (operation.reader !== undefined) {
         try {
           await bounded(
             'owned response cleanup',
@@ -700,7 +752,8 @@ export async function verifyWorkerLifecycle({
             timeoutMs,
           );
         } catch (error) {
-          operation.evidence.ownershipCleanupError = error.message;
+          operation.evidence.ownershipCleanupError =
+            error instanceof Error ? error.message : String(error);
         }
         try {
           operation.reader.releaseLock();

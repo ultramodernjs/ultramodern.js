@@ -1,12 +1,12 @@
 // Consumer: run-release-acceptance.mjs source-mode exact-tarball registry.
+import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import crypto from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { leasePort } from '../../../../ultramodern-production-readiness/renderer-mf-lifecycle-proof/port-lease.mjs';
-import { createAcceptancePackageManagerEnv } from '../../../../ultramodern-production-readiness/published-create-proof/process.mjs';
 import { createProcessEnv } from '../../../../ultramodern-production-readiness/published-create-proof/constants.mjs';
+import { createAcceptancePackageManagerEnv } from '../../../../ultramodern-production-readiness/published-create-proof/process.mjs';
+import { leasePort } from '../../../../ultramodern-production-readiness/renderer-mf-lifecycle-proof/port-lease.mjs';
 import { readStagedSidecars } from '../../../publish-sidecars.mjs';
 import {
   assertAcceptedPublishToolchain,
@@ -25,20 +25,27 @@ const VERDACCIO_INTEGRITY =
 const VERDACCIO_UPSTREAM = 'https://registry.npmjs.org/';
 const registryHost = '127.0.0.1';
 
-function assert(condition, message) {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
-
-function runChecked(command, args, options = {}) {
+/**
+ * @typedef {{registryUrl:string}} RegistryEndpoint
+ * @typedef {{sourceName:string, targetName:string, version:string, integrity:string, shasum:string}} PublishedPackage
+ * @typedef {PublishedPackage & {artifactPath:string}} SeedPackage
+ * @typedef {import('../../../publish-sidecars.mjs').Tools} Tools
+ * @typedef {{targetScope:string, release:{tag:string}, tools:Tools, packages:readonly SeedPackage[], publishOrder:readonly string[], sidecars?:object|null}} SeedRelease
+ * @typedef {{stdio:'pipe', env?:NodeJS.ProcessEnv}} IntegrityOptions
+ * @typedef {import('node:events').EventEmitter & {exitCode:number|null, signalCode:NodeJS.Signals|null, kill:(signal:NodeJS.Signals)=>boolean, stdout?:NodeJS.ReadableStream|null, stderr?:NodeJS.ReadableStream|null}} RegistryChild
+ * @typedef {{cwd:string, env:NodeJS.ProcessEnv, stdio:['ignore','pipe','pipe']}} LaunchOptions
+ * @typedef {(command:string,args:string[],options:IntegrityOptions)=>string} IntegrityProbe
+ * @param {string} command
+ * @param {string[]} args
+ * @param {IntegrityOptions} options
+ */
+function runChecked(command, args, options) {
   const result = spawnSync(command, args, {
-    cwd: options.cwd,
     encoding: 'utf8',
     env: createProcessEnv(options.env ?? {}),
-    stdio: options.stdio ?? 'pipe',
+    stdio: options.stdio,
   });
-  if (result.error) {
+  if (result.error !== undefined) {
     throw new Error(
       `${command} ${args.join(' ')} failed to start: ${result.error.message}`,
     );
@@ -54,6 +61,7 @@ function runChecked(command, args, options = {}) {
   return result.stdout?.trim() ?? '';
 }
 
+/** @param {{storageDir:string,htpasswdPath:string,scope:string,sidecarNames?:readonly string[],cohortNames?:readonly string[]}} options */
 function createVerdaccioConfig({
   storageDir,
   htpasswdPath,
@@ -103,6 +111,7 @@ function createVerdaccioConfig({
   ].join('\n');
 }
 
+/** @param {string} configPath @param {number} port */
 function verdaccioDlxArgs(configPath, port) {
   return [
     'dlx',
@@ -114,6 +123,7 @@ function verdaccioDlxArgs(configPath, port) {
   ];
 }
 
+/** @param {IntegrityProbe} runImpl @param {NodeJS.ProcessEnv|undefined} env */
 function assertVerdaccioDistributionIntegrity(runImpl = runChecked, env) {
   const output = runImpl(
     'npm',
@@ -139,13 +149,16 @@ function assertVerdaccioDistributionIntegrity(runImpl = runChecked, env) {
   );
 }
 
+/** @param {string} registryUrl @param {typeof fetch} fetchImpl @param {AbortSignal} signal */
 async function waitForRegistry(registryUrl, fetchImpl = fetch, signal) {
   const deadline = Date.now() + 60_000;
   let lastError;
   while (Date.now() < deadline) {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     try {
-      const response = await fetchImpl(new URL('-/ping', registryUrl), { signal });
+      const response = await fetchImpl(new URL('-/ping', registryUrl), {
+        signal,
+      });
       if (response.ok) {
         return;
       }
@@ -162,6 +175,7 @@ async function waitForRegistry(registryUrl, fetchImpl = fetch, signal) {
   );
 }
 
+/** @param {string} registryUrl @param {typeof fetch} fetchImpl */
 async function createRegistryUser(registryUrl, fetchImpl = fetch) {
   const username = 'ultramodern-acceptance';
   const response = await fetchImpl(
@@ -184,6 +198,7 @@ async function createRegistryUser(registryUrl, fetchImpl = fetch) {
       `Could not create the ephemeral Verdaccio publisher (HTTP ${response.status}): ${body}`,
     );
   }
+  /** @type {unknown} */
   let parsed;
   try {
     parsed = JSON.parse(body);
@@ -191,7 +206,11 @@ async function createRegistryUser(registryUrl, fetchImpl = fetch) {
     throw new Error('Verdaccio publisher response was not valid JSON');
   }
   assert(
-    typeof parsed.token === 'string' && parsed.token.length > 0,
+    parsed !== null &&
+      typeof parsed === 'object' &&
+      'token' in parsed &&
+      typeof parsed.token === 'string' &&
+      parsed.token.length > 0,
     'Verdaccio publisher response did not include an authentication token',
   );
   return parsed.token;
@@ -202,6 +221,7 @@ async function createRegistryUser(registryUrl, fetchImpl = fetch) {
 // instead of proxying through Verdaccio. The acceptance profile hard-asserts
 // the cohort's lockfile tarball provenance after install, so a silently
 // ignored scope override cannot fall through to npmjs unnoticed.
+/** @param {{userConfigPath:string,cacheDir:string,verifiedPackages?:readonly Pick<SeedPackage, 'targetName'|'version'>[]}} options */
 function createRegistryEnv({
   userConfigPath,
   cacheDir,
@@ -222,6 +242,7 @@ function createRegistryEnv({
   };
 }
 
+/** @param {string} filePath @param {string} registryUrl @param {string} token @param {string} scope */
 function writeRegistryUserConfig(filePath, registryUrl, token, scope) {
   const url = new URL(registryUrl);
   const authKey = `${url.host}${url.pathname}`.replace(/\/?$/u, '/');
@@ -242,6 +263,7 @@ function writeRegistryUserConfig(filePath, registryUrl, token, scope) {
 // Transport-only replacement for the seed loop's per-package `npm view`
 // subprocess: one packument GET against the ephemeral registry. The two
 // post-publish assertions on the returned dist stay unchanged.
+/** @param {string} specifier @param {RegistryEndpoint} registry @param {typeof fetch} [fetchImpl] */
 async function readRegistryDistFromPackument(
   specifier,
   registry,
@@ -260,15 +282,44 @@ async function readRegistryDistFromPackument(
     response.ok,
     `Registry packument for ${specifier} returned HTTP ${response.status}`,
   );
+  /** @type {unknown} */
   const packument = await response.json();
-  const dist = packument?.versions?.[version]?.dist;
+  const missing = `Registry packument for ${specifier} is missing dist metadata`;
   assert(
-    dist && typeof dist === 'object',
-    `Registry packument for ${specifier} is missing dist metadata`,
+    packument !== null &&
+      typeof packument === 'object' &&
+      'versions' in packument,
+    missing,
   );
-  return dist;
+  const { versions } = packument;
+  assert(
+    versions !== null &&
+      typeof versions === 'object' &&
+      !Array.isArray(versions),
+    missing,
+  );
+  /** @type {unknown} */
+  const entry = Object.getOwnPropertyDescriptor(versions, version)?.value;
+  assert(
+    entry !== null && typeof entry === 'object' && 'dist' in entry,
+    missing,
+  );
+  const { dist } = entry;
+  assert(
+    dist !== null &&
+      typeof dist === 'object' &&
+      'integrity' in dist &&
+      typeof dist.integrity === 'string' &&
+      dist.integrity.trim().length > 0 &&
+      'shasum' in dist &&
+      typeof dist.shasum === 'string' &&
+      dist.shasum.trim().length > 0,
+    missing,
+  );
+  return { integrity: dist.integrity, shasum: dist.shasum };
 }
 
+/** @param {SeedRelease} release @param {RegistryEndpoint} registry @param {string} authToken */
 async function publishReleaseTarballs(
   release,
   registry,
@@ -324,6 +375,7 @@ async function publishReleaseTarballs(
   return published;
 }
 
+/** @param {string} releaseDir @param {Tools} acceptedTools @param {RegistryEndpoint} registry @param {string} authToken */
 async function publishStagedSidecars(
   releaseDir,
   acceptedTools,
@@ -372,11 +424,13 @@ async function publishStagedSidecars(
   return published;
 }
 
+/** @param {RegistryChild} child */
 async function stopChild(child) {
   if (child.exitCode !== null || child.signalCode !== null) {
     return;
   }
   child.kill('SIGTERM');
+  /** @type {NodeJS.Timeout | undefined} */
   let timer;
   try {
     await Promise.race([
@@ -394,11 +448,20 @@ async function stopChild(child) {
   }
 }
 
+/** @param {{
+ * release:SeedRelease,releaseDir:string,rootDir:string,storeDir?:string|undefined,pnpmExecutable?:string,
+ * fetchImpl?:typeof fetch,runImpl?:IntegrityProbe,
+ * spawnImpl?:(command:string,args:string[],options:LaunchOptions)=>RegistryChild,
+ * leasePortImpl?:(host:string)=>Promise<{port:number,release:()=>Promise<number>}>,
+ * publishReleaseTarballsImpl?:typeof publishReleaseTarballs,
+ * publishStagedSidecarsImpl?:typeof publishStagedSidecars
+ * }} options */
 async function startEphemeralRegistry({
   release,
   releaseDir,
   rootDir,
   storeDir,
+  pnpmExecutable = 'pnpm',
   fetchImpl = fetch,
   runImpl = runChecked,
   spawnImpl = spawn,
@@ -413,20 +476,18 @@ async function startEphemeralRegistry({
           storeDir,
         });
   assertVerdaccioDistributionIntegrity(runImpl, packageManagerEnv);
-  // Verdaccio's port is written into its config and its consumers' .npmrc
-  // before the child starts, so the lease stays bound across that staging and
-  // is given up in the statement before the child binds it.
-  const portLease = await leasePortImpl(registryHost);
-  const { port } = portLease;
   const configPath = path.join(rootDir, 'verdaccio.yaml');
   const storageDir = path.join(rootDir, 'storage');
   const htpasswdPath = path.join(rootDir, 'htpasswd');
   const userConfigPath = path.join(rootDir, '.npmrc');
   const cacheDir = path.join(rootDir, 'npm-cache');
   fs.mkdirSync(rootDir, { recursive: true });
-  const sidecarNames = release.sidecars
+  const hasSidecars =
+    release.sidecars !== null && release.sidecars !== undefined;
+  const sidecarNames = hasSidecars
     ? readStagedSidecars(releaseDir).sidecars.map(sidecar => sidecar.name)
     : [];
+  /** @param {string[]} cohortNames */
   const writeConfig = cohortNames =>
     fs.writeFileSync(
       configPath,
@@ -438,40 +499,41 @@ async function startEphemeralRegistry({
         cohortNames,
       }),
     );
-  writeConfig((release.packages ?? []).map(item => item.targetName));
+  // File staging does not use a port. Allocate only when ready to launch.
+  writeConfig(release.packages.map(item => item.targetName));
+  const portLease = await leasePortImpl(registryHost);
+  const { port } = portLease;
   const registryUrl = `http://${registryHost}:${port}/`;
+  /** @type {RegistryChild | undefined} */
   let child;
   const startChild = async () => {
-    await portLease.release();
-    const startedChild = spawnImpl('pnpm', verdaccioDlxArgs(configPath, port), {
-      cwd: rootDir,
-      env: createProcessEnv(packageManagerEnv ?? {}),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const startedChild = spawnImpl(
+      pnpmExecutable,
+      verdaccioDlxArgs(configPath, port),
+      {
+        cwd: rootDir,
+        env: createProcessEnv(packageManagerEnv ?? {}),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     child = startedChild;
-    const output = [];
+    let output = '';
     for (const stream of [startedChild.stdout, startedChild.stderr]) {
       stream?.on('data', chunk => {
-        output.push(String(chunk));
-        if (output.join('').length > 65_536) {
-          output.splice(0, output.length - 1);
-        }
+        output = (output + String(chunk)).slice(-65_536);
       });
     }
     const readiness = new AbortController();
-    let onExit;
-    let onError;
-    const exited = new Promise((_, reject) => {
-      onExit = (code, signal) =>
-        reject(
-          new Error(
-            `Verdaccio exited before readiness (code ${code}, signal ${signal})\n${output.join('')}`,
-          ),
-        );
-      onError = reject;
-      startedChild.once('exit', onExit);
-      startedChild.once('error', onError);
-    });
+    const { promise: exited, reject } = Promise.withResolvers();
+    /** @param {number|null} code @param {NodeJS.Signals|null} signal */
+    const onExit = (code, signal) =>
+      reject(
+        new Error(
+          `Verdaccio exited before readiness (code ${code}, signal ${signal})\n${output}`,
+        ),
+      );
+    startedChild.once('exit', onExit);
+    startedChild.once('error', reject);
     try {
       await Promise.race([
         waitForRegistry(registryUrl, fetchImpl, readiness.signal),
@@ -479,14 +541,15 @@ async function startEphemeralRegistry({
       ]);
     } finally {
       readiness.abort();
-      // An intentional seed-phase stop must not reject a stale readiness race.
       startedChild.removeListener('exit', onExit);
-      startedChild.removeListener('error', onError);
+      startedChild.removeListener('error', reject);
     }
+    return startedChild;
   };
 
   try {
-    await startChild();
+    await portLease.release();
+    const seedChild = await startChild();
     const token = await createRegistryUser(registryUrl, fetchImpl);
     writeRegistryUserConfig(
       userConfigPath,
@@ -504,17 +567,21 @@ async function startEphemeralRegistry({
         specifier: VERDACCIO_SPECIFIER,
         integrity: VERDACCIO_INTEGRITY,
       },
-      stop: () => stopChild(child),
     };
     // Stdout-only seed timing so the seed phase is attributable in job logs;
     // never routed into the receipt. Sidecars publish first because the staged
     // cohort image package aliases them by exact registry version.
     const seedStartedAt = Date.now();
     console.log('[registry] seed start');
-    registry.sidecars = release.sidecars
-      ? await publishStagedSidecarsImpl(releaseDir, release.tools, registry, token)
+    const sidecars = hasSidecars
+      ? await publishStagedSidecarsImpl(
+          releaseDir,
+          release.tools,
+          registry,
+          token,
+        )
       : [];
-    registry.published = await publishReleaseTarballsImpl(
+    const published = await publishReleaseTarballsImpl(
       release,
       registry,
       token,
@@ -522,19 +589,24 @@ async function startEphemeralRegistry({
     );
     // Publishing with an uplink would conflict with already published releases.
     // Once accepted bytes are local, restore history for the consumer install.
-    await stopChild(child);
+    await stopChild(seedChild);
     writeConfig([]);
-    await startChild();
-    registry.env = createRegistryEnv({
+    const consumerChild = await startChild();
+    const env = createRegistryEnv({
       userConfigPath,
       cacheDir,
       verifiedPackages: release.packages,
     });
     console.log(`[registry] seed end (${Date.now() - seedStartedAt}ms)`);
-    return registry;
+    return {
+      ...registry,
+      env,
+      sidecars,
+      published,
+      stop: () => stopChild(consumerChild),
+    };
   } catch (error) {
-    await portLease.release();
-    if (child) await stopChild(child);
+    if (child !== undefined) await stopChild(child);
     throw error;
   }
 }
@@ -546,7 +618,6 @@ export {
   publishReleaseTarballs,
   publishStagedSidecars,
   readRegistryDistFromPackument,
-  runChecked,
   startEphemeralRegistry,
   VERDACCIO_INTEGRITY,
   VERDACCIO_SPECIFIER,

@@ -460,6 +460,7 @@ async function accept() {
   // The publish preparer only writes under .modern/bleedingdev-publish; a
   // cohort this run builds is removed again when the run ends.
   let ownedCohortRoot;
+  /** @type {ReturnType<typeof readReleaseManifest>} */
   let release;
   let cohort;
   let storeDir;
@@ -468,7 +469,7 @@ async function accept() {
   const apps = {};
   const env = { ...process.env };
   try {
-    await step('cohort', async () => {
+    const cohortReady = await step('cohort', async () => {
       if (!cohortDir) {
         ownedCohortRoot = path.join(
           root,
@@ -524,7 +525,7 @@ async function accept() {
               }
             : await startEphemeralRegistry({
                 release,
-                releaseDir: cohortDir,
+                releaseDir: release.artifactRoot,
                 rootDir: path.join(workDir, 'registry'),
                 storeDir,
               });
@@ -576,7 +577,7 @@ async function accept() {
           ],
         );
       },
-      Boolean(release),
+      cohortReady,
     );
 
     // Each renderer's chain runs beside the others, and every feature row
@@ -971,53 +972,41 @@ async function accept() {
     );
     const nativeArchiveContext = renderer =>
       renderer === 'octane' && nativeInputs ? { nativeInputs } : {};
-    const nativeFederationProofs = [
-      {
-        label: 'mf',
-        folder: 'mf',
-        run: runPackedNativeFederationProof,
-        context: renderer => ({
-          contextExtras: nativeArchiveContext(renderer),
-        }),
-      },
-      {
-        label: 'generated mf',
-        folder: 'generated-mf',
-        run: runPackedNativeFederationGeneratedProof,
-        context: renderer => ({
-          ...nativeArchiveContext(renderer),
-          generatorConsumerRoot: createRoot,
-          browserDependencyRoot: playwrightRoot(),
-          browserExecutable: browserExecutable(),
-        }),
-      },
-    ];
     for (const renderer of renderers.filter(name => name !== 'react'))
-      for (const nativeProof of nativeFederationProofs)
+      for (const folder of ['mf', 'generated-mf'])
         await step(
-          `${renderer} ${nativeProof.label}`,
+          `${renderer} ${folder === 'mf' ? 'mf' : 'generated mf'}`,
           async () => {
             const { allowBuilds } = parseYaml(
               fs.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'),
             );
+            const options = {
+              renderer,
+              consumerRoot: apps[renderer].appRoot,
+              manifestPath: release.manifestPath,
+              pnpmExecutable: execFileSync('which', ['pnpm'], {
+                encoding: 'utf8',
+              }).trim(),
+              workDir: path.join(workDir, `${folder}-${renderer}`),
+              log: path.join(logs, `${renderer}-${folder}.log`),
+              env,
+              signal: nativeFederationCancellation.signal,
+              allowBuilds,
+            };
+            const archive = nativeArchiveContext(renderer);
             await awaitNativeFederation(
-              nativeProof.run({
-                ...nativeProof.context(renderer),
-                renderer,
-                consumerRoot: apps[renderer].appRoot,
-                manifestPath: release.manifestPath,
-                pnpmExecutable: execFileSync('which', ['pnpm'], {
-                  encoding: 'utf8',
-                }).trim(),
-                workDir: path.join(
-                  workDir,
-                  `${nativeProof.folder}-${renderer}`,
-                ),
-                log: path.join(logs, `${renderer}-${nativeProof.folder}.log`),
-                env,
-                signal: nativeFederationCancellation.signal,
-                allowBuilds,
-              }),
+              folder === 'mf'
+                ? runPackedNativeFederationProof({
+                    ...options,
+                    contextExtras: archive,
+                  })
+                : runPackedNativeFederationGeneratedProof({
+                    ...options,
+                    ...archive,
+                    generatorConsumerRoot: createRoot,
+                    browserDependencyRoot: playwrightRoot(),
+                    browserExecutable: browserExecutable(),
+                  }),
             );
           },
           Boolean(apps[renderer]) && runners.includes('mf'),
@@ -1140,7 +1129,7 @@ async function accept() {
           { env, log: 'tractor' },
         );
       },
-      Boolean(release && opts['tractor-source']),
+      Boolean(cohortReady && opts['tractor-source']),
     );
   } finally {
     await stopAll();

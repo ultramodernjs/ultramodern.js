@@ -787,17 +787,27 @@ export function packedWorkerProofContext(context) {
   return { ...context };
 }
 
-/** The original proof and all process cleanup must pass before an acceptance receipt exists. */
-export async function runPackedNativeFederationWorkerProof({
-  receiptPath,
-  binding,
-  generatorConsumerRoot,
-  browserDependencyRoot,
-  browserExecutable,
-  nativeInputs,
-  ...options
-}) {
-  assert.equal(options.renderer, 'octane');
+/** The original proof and all process cleanup must pass before an acceptance receipt exists.
+ * @param {(import('./native-federation-packed.mjs').NativeProofLaunch & {
+ *   receiptPath: string, binding: unknown, generatorConsumerRoot: string,
+ *   browserDependencyRoot: string, browserExecutable: string, nativeInputs: unknown
+ * }) | {renderer: 'octane'}} launch
+ */
+export async function runPackedNativeFederationWorkerProof(launch) {
+  assert.equal(launch.renderer, 'octane');
+  assert(
+    'nativeInputs' in launch,
+    'Packed Worker proof requires authenticated native archives',
+  );
+  const {
+    receiptPath,
+    binding,
+    generatorConsumerRoot,
+    browserDependencyRoot,
+    browserExecutable,
+    nativeInputs,
+    ...options
+  } = launch;
   const nativeContext = packedWorkerProofContext({ nativeInputs });
   verifyPackedNativeFederationInputs(options.consumerRoot, nativeInputs);
   assert(

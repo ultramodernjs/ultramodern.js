@@ -644,6 +644,11 @@ async function proveGeneratedTopology(context, renderer, signal) {
   if (failure) throw failure;
 }
 
+/** @param {Omit<import('./native-federation-packed.mjs').NativeProofLaunch,
+ * 'proofScript' | 'contextExtras' | 'processWitnessPaths'> & {
+ * generatorConsumerRoot: string, browserDependencyRoot: string, browserExecutable: string,
+ * nativeInputs?: Record<string, unknown>
+ * }} options */
 export function runPackedNativeFederationGeneratedProof({
   generatorConsumerRoot,
   browserDependencyRoot,
@@ -658,7 +663,7 @@ export function runPackedNativeFederationGeneratedProof({
       generatorConsumerRoot,
       browserDependencyRoot,
       browserExecutable,
-      ...(nativeInputs ? { nativeInputs } : {}),
+      ...(nativeInputs !== undefined ? { nativeInputs } : {}),
     },
     processWitnessPaths: [
       'workspace/packed-mf-install-process.json',

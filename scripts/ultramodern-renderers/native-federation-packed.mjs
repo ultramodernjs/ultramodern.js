@@ -125,7 +125,14 @@ export function recordPackedNativeFederationProcess(filename, pid) {
   );
 }
 
-/** Keep a private command group recoverable if its proof is killed. */
+/** Keep a private command group recoverable if its proof is killed.
+ * @param {string} command
+ * @param {string[]} args
+ * @param {Parameters<typeof runCommand>[2] & (
+ *   { witness: string, witnessDirectory?: never } |
+ *   { witnessDirectory: string, witness?: never }
+ * )} options
+ */
 export function runPackedNativeFederationCommand(
   command,
   args,
@@ -135,7 +142,7 @@ export function runPackedNativeFederationCommand(
     Boolean(witness) !== Boolean(witnessDirectory),
     'Select one packed command witness path or directory',
   );
-  if (witnessDirectory) {
+  if (witnessDirectory !== undefined) {
     assert(path.isAbsolute(witnessDirectory));
     assert.equal(fs.realpathSync(witnessDirectory), witnessDirectory);
     const stat = fs.statSync(witnessDirectory);
@@ -154,7 +161,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 const startTime = execFileSync('/bin/ps', ['-p', String(process.pid), '-o', 'lstart='], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).trim();
-const witness = ${witnessDirectory ? "path.join(process.argv[1], String(process.pid) + '.json')" : 'process.argv[1]'};
+const witness = ${witnessDirectory !== undefined ? "path.join(process.argv[1], String(process.pid) + '.json')" : 'process.argv[1]'};
 fs.writeFileSync(witness, JSON.stringify({ pid: process.pid, uid: process.geteuid(), startTime }), { flag: 'wx' });
 const result = spawnSync(process.argv[2], process.argv.slice(3), { stdio: 'inherit' });
 if (result.error) throw result.error;
@@ -168,7 +175,15 @@ process.exitCode = result.status ?? 1;
   );
 }
 
-/** Retire an installer even if its proof was interrupted before cleanup. */
+/** Retire an installer even if its proof was interrupted before cleanup.
+ * @param {{pid:number, uid:number, startTime:string}} witness
+ * @param {{
+ *   inspectGroup?: (pid:number) => {members: {pid:number, uid:number, live:boolean}[]},
+ *   readStartTime?: (pid:number) => string,
+ *   kill?: (pid:number, signal:NodeJS.Signals) => void,
+ *   retireClosedGroup?: (pid:number) => Promise<void> | ReturnType<typeof retireOwnedProcessGroup>
+ * }} options
+ */
 export async function retirePackedNativeFederationInstaller(
   { pid, uid, startTime },
   {
@@ -185,7 +200,7 @@ export async function retirePackedNativeFederationInstaller(
     const leader = group.members.find(
       member => member.pid === pid && member.live,
     );
-    if (leader) {
+    if (leader !== undefined) {
       assert.equal(leader.uid, uid);
       let observedStartTime;
       try {
@@ -200,7 +215,7 @@ export async function retirePackedNativeFederationInstaller(
             member => member.pid === pid && member.live,
           )
         )
-          return undefined;
+          return false;
         throw error;
       }
       assert.equal(
@@ -209,7 +224,7 @@ export async function retirePackedNativeFederationInstaller(
         'Packed MF installer PID now belongs to another process',
       );
     }
-    return leader;
+    return leader !== undefined;
   };
   const signal = name => {
     if (!inspectLeader()) return;
@@ -907,7 +922,21 @@ export async function preparePackedNativeFederationWorkspace(options) {
   return verifyPackedNativeFederationWorkspace(options);
 }
 
-/** Run the existing native behavior proof using only installed candidate packages. */
+/**
+ * @typedef {{
+ *   renderer: string, consumerRoot: string, manifestPath: string,
+ *   pnpmExecutable: string, workDir: string, log: string, env: NodeJS.ProcessEnv,
+ *   signal?: AbortSignal, allowBuilds?: Record<string, boolean>,
+ *   registerRoot?: typeof registerOwnedRoot,
+ *   releaseRoot?: (directory: string, owner: string) => void,
+ *   proofScript?: string, processWitnessPaths?: string[],
+ *   contextExtras?: Record<string, unknown> & { nativeInputs?: unknown }
+ * }} NativeProofLaunch
+ */
+
+/** Run the existing native behavior proof using only installed candidate packages.
+ * @param {NativeProofLaunch} options
+ */
 export async function runPackedNativeFederationProof({
   renderer,
   consumerRoot,

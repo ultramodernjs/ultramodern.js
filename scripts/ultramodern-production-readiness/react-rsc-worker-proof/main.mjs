@@ -7,10 +7,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assertSupportedNodeVersion } from '../../ultramodern-node-policy/check-node-version.mjs';
 import { readReleaseManifest } from '../../ultramodern-publish/lib/source-create-proof/release-manifest.mjs';
-import {
-  runChecked,
-  startEphemeralRegistry,
-} from '../../ultramodern-publish/lib/source-create-proof/runtime-proof/registry.mjs';
+import { startEphemeralRegistry } from '../../ultramodern-publish/lib/source-create-proof/runtime-proof/registry.mjs';
 import {
   checkInstalledCohort,
   readCohort,
@@ -44,8 +41,15 @@ const fixtureRoot = fileURLToPath(new URL('./fixture/', import.meta.url));
 const harnessRequire = createRequire(
   new URL('../../../tests/package.json', import.meta.url),
 );
+/** @param {unknown} reason */
+function asError(reason) {
+  return reason instanceof Error ? reason : new Error(String(reason));
+}
+
+/** @param {string} file */
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 
+/** @param {string} entry @param {string} expectedName @param {string} consumerRoot */
 function packageRoot(entry, expectedName, consumerRoot) {
   let directory = path.dirname(fs.realpathSync(entry));
   while (directory !== path.dirname(directory)) {
@@ -59,6 +63,12 @@ function packageRoot(entry, expectedName, consumerRoot) {
   throw new Error(`Installed public package root not found: ${expectedName}`);
 }
 
+/**
+ * @typedef {{name:string,message:string,code:unknown,signal:unknown,pid:number|undefined,exitCode?:number|null,terminatedBy?:NodeJS.Signals|null,membership?:unknown}} CleanupError
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{cwd:string,env:NodeJS.ProcessEnv,log:string,signal:AbortSignal,cleanupErrors?:CleanupError[]}} options
+ */
 export async function runCommand(
   command,
   args,
@@ -73,22 +83,26 @@ export async function runCommand(
       detached: process.platform !== 'win32',
       stdio: ['ignore', descriptor, descriptor],
     });
+    /** @type {Error|undefined} */
     let cancellation;
     let escalation;
     let terminationFailed = false;
     const previousCleanupErrorCount = cleanupErrors.length;
+    /** @param {NodeJS.Signals} signalName */
     const terminate = signalName => {
       if (terminationFailed) return false;
       try {
         if (process.platform === 'win32') child.kill(signalName);
-        else if (child.pid) process.kill(-child.pid, signalName);
-      } catch (error) {
-        if (error.code !== 'ESRCH') {
+        else if (child.pid !== undefined && child.pid > 0)
+          process.kill(-child.pid, signalName);
+      } catch (reason) {
+        const error = asError(reason);
+        if (!('code' in error) || error.code !== 'ESRCH') {
           terminationFailed = true;
           cleanupErrors.push({
             name: error.name,
             message: error.message,
-            code: error.code,
+            code: 'code' in error ? error.code : undefined,
             signal: signalName,
             pid: child.pid,
           });
@@ -97,21 +111,23 @@ export async function runCommand(
       }
       return true;
     };
-    let rejectCommand;
-    const completed = new Promise((resolve, reject) => {
-      rejectCommand = reject;
-      child.once('error', reject);
-      child.once('close', (status, terminatedBy) => {
-        if (cancellation) reject(cancellation);
-        else if (terminatedBy)
-          reject(
-            new Error(
-              `Owned command terminated by ${terminatedBy}: ${args.join(' ')}`,
-            ),
-          );
-        else resolve(status);
-      });
+    const {
+      promise: completed,
+      resolve,
+      reject: rejectCommand,
+    } = Promise.withResolvers();
+    child.once('error', rejectCommand);
+    child.once('close', (status, terminatedBy) => {
+      if (cancellation !== undefined) rejectCommand(cancellation);
+      else if (terminatedBy !== null)
+        rejectCommand(
+          new Error(
+            `Owned command terminated by ${terminatedBy}: ${args.join(' ')}`,
+          ),
+        );
+      else resolve(status);
     });
+    /** @param {Error} reason */
     const cancel = reason => {
       cancellation ??= reason;
       if (!terminate('SIGTERM')) rejectCommand(cancellation);
@@ -121,7 +137,7 @@ export async function runCommand(
         }, 3000);
     };
     const abort = () =>
-      cancel(signal.reason ?? new Error('Owned command interrupted'));
+      cancel(asError(signal.reason ?? new Error('Owned command interrupted')));
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
     const deadline = setTimeout(
@@ -156,7 +172,7 @@ export async function runCommand(
       clearTimeout(escalation);
       signal.removeEventListener('abort', abort);
       if (process.platform === 'win32') terminate('SIGKILL');
-      else if (child.pid) {
+      else if (child.pid !== undefined && child.pid > 0) {
         try {
           processGroupCleanup = terminationFailed
             ? {
@@ -165,17 +181,18 @@ export async function runCommand(
                 previousTerminationFailure: true,
               }
             : await retireOwnedProcessGroup(child.pid);
-        } catch (error) {
+        } catch (reason) {
+          const error = asError(reason);
           terminationFailed = true;
           cleanupErrors.push({
             name: error.name,
             message: error.message,
-            code: error.code,
-            signal: error.cleanupSignal,
+            code: 'code' in error ? error.code : undefined,
+            signal: 'cleanupSignal' in error ? error.cleanupSignal : undefined,
             pid: child.pid,
             exitCode: child.exitCode,
             terminatedBy: child.signalCode,
-            membership: error.membership,
+            membership: 'membership' in error ? error.membership : undefined,
           });
         }
       }
@@ -191,13 +208,36 @@ export async function runCommand(
       exitCode: code,
       durationMs: Date.now() - started,
       pid: child.pid,
-      ...(processGroupCleanup ? { processGroupCleanup } : {}),
+      ...(processGroupCleanup !== undefined ? { processGroupCleanup } : {}),
     };
   } finally {
     fs.closeSync(descriptor);
   }
 }
 
+/**
+ * @typedef {{version:string,integrity:string,shasum:string}} PublishedArtifact
+ * @typedef {PublishedArtifact & {sourceName:string,targetName:string}} PublishedPackage
+ * @typedef {PublishedArtifact & {name:string}} PublishedSidecar
+ * @typedef {Awaited<ReturnType<typeof startEphemeralRegistry>>} Registry
+ * @typedef {Awaited<ReturnType<typeof startBridge>>} Bridge
+ * @typedef {ReturnType<typeof fileEvidence>} FileEvidence
+ * @typedef {{
+ * registry?: {url:string,tool:Registry['tool'],published:PublishedPackage[],sidecars:PublishedSidecar[]},
+ * pnpm?:{executable:string,version:string,storeDir:string},
+ * cohortResolution?:ReturnType<typeof assertCohortResolutionProvenance>,
+ * wrangler?:FileEvidence,workerModules?:FileEvidence[],assets?:FileEvidence[],
+ * rendererBuild?:FileEvidence & {value:unknown}, installedCohortPackages?:ReturnType<typeof checkInstalledCohort>,lockfile?:FileEvidence,
+ * generator?:{name:string,version:string},miniflare?:{name:string,version:string,entry:string,generator:string},
+ * ssr?:{status:number,byteLength:number,sha256:string,rendererIdentity?:unknown},http?:Bridge['evidence'],
+ * browser?:Awaited<ReturnType<typeof browserProof>>,nativeFailures?:Awaited<ReturnType<typeof nativeFailureProof>>,
+ * failure?:{name:string,message:string,cleanupErrors?:CleanupError[]},browserFailure?:unknown,
+ * cleanup?:{status:'fulfilled'|'rejected',error?:string}[],completedAt?:string,
+ * commands:Awaited<ReturnType<typeof runCommand>>[]
+ * }} ProofEvidence
+ */
+
+/** @param {ReturnType<typeof parseArgs>} options */
 export async function runProof(options) {
   assertSupportedNodeVersion();
   const release = readReleaseManifest({ manifestPath: options.manifestPath });
@@ -232,14 +272,21 @@ export async function runProof(options) {
   );
   const tempRoot = path.join(options.workDir, 'runtime-temp');
   fs.mkdirSync(tempRoot);
-  const previousTempDirectory = process.env.TMPDIR;
-  process.env.TMPDIR = tempRoot;
+  const tempKey = 'TMPDIR';
+  const previousTempDirectory = process.env[tempKey];
+  process.env[tempKey] = tempRoot;
   const controller = new AbortController();
+  /** @type {(Parameters<typeof browserProof>[0] & {close():Promise<void>})|undefined} */
   let browser;
+  /** @type {(Parameters<typeof startBridge>[0] & {ready:Promise<unknown>,dispose():Promise<void>})|undefined} */
   let miniflare;
+  /** @type {(Bridge)|undefined} */
   let bridge;
+  /** @type {(Registry)|undefined} */
   let registry;
+  /** @type {(Error)|undefined} */
   let failure;
+  /** @type {CleanupError[]} */
   const commandCleanupErrors = [];
   let browserCleanup;
   let bridgeCleanup;
@@ -247,11 +294,16 @@ export async function runProof(options) {
   let registryCleanup;
   const cleanup = () =>
     Promise.allSettled([
-      browser ? (browserCleanup ??= browser.close()) : undefined,
-      bridge ? (bridgeCleanup ??= bridge.close()) : undefined,
-      miniflare ? (workerCleanup ??= miniflare.dispose()) : undefined,
-      registry ? (registryCleanup ??= registry.stop()) : undefined,
+      browser !== undefined ? (browserCleanup ??= browser.close()) : undefined,
+      bridge !== undefined ? (bridgeCleanup ??= bridge.close()) : undefined,
+      miniflare !== undefined
+        ? (workerCleanup ??= miniflare.dispose())
+        : undefined,
+      registry !== undefined
+        ? (registryCleanup ??= registry.stop())
+        : undefined,
     ]);
+  /** @param {unknown} reason */
   const interrupt = reason => {
     controller.abort(
       reason instanceof Error
@@ -266,7 +318,7 @@ export async function runProof(options) {
     () => interrupt(new Error('React RSC workerd proof exceeded 20 minutes')),
     20 * 60_000,
   );
-  const receipt = {
+  const header = {
     schema: 'bleedingdev.ultramodern.react-rsc-workerd-proof',
     schemaVersion: 1,
     status: 'running',
@@ -286,10 +338,12 @@ export async function runProof(options) {
       registration,
     },
     ...fixtureSources,
-    commands: [],
   };
+  /** @type {typeof header & ProofEvidence} */
+  const receipt = { ...header, commands: [] };
   try {
-    const checked = (command, args, config) =>
+    /** @param {string} command @param {readonly string[]} args @param {{cwd?:string,env?:NodeJS.ProcessEnv}} [config] */
+    const checked = (command, args, config = {}) =>
       execFileSync(command, args, {
         cwd: config.cwd,
         env: config.env,
@@ -308,12 +362,33 @@ export async function runProof(options) {
       releaseDir: release.artifactRoot,
       rootDir: path.join(options.workDir, 'registry'),
       storeDir: options.storeDir,
-      runImpl: (command, args, config) =>
-        runChecked(command === 'pnpm' ? pnpm : command, args, config),
-      spawnImpl: (command, args, config) =>
-        spawn(command === 'pnpm' ? pnpm : command, args, config),
+      pnpmExecutable: pnpm,
     });
     controller.signal.throwIfAborted();
+    /** @type {readonly PublishedPackage[]} */
+    const packages = release.packages;
+    const byTarget = new Map(packages.map(item => [item.targetName, item]));
+    assert(Array.isArray(registry.published));
+    assert(Array.isArray(registry.sidecars));
+    assert.equal(registry.published.length, packages.length);
+    assert.deepEqual(
+      registry.published,
+      release.publishOrder.map(targetName => {
+        const item = byTarget.get(targetName);
+        assert(item);
+        const { sourceName, version, integrity, shasum } = item;
+        return { sourceName, targetName, version, integrity, shasum };
+      }),
+    );
+    /** @type {readonly PublishedSidecar[]} */
+    const sidecars = release.sidecars?.packages ?? [];
+    assert.equal(registry.sidecars.length, sidecars.length);
+    for (const { name, version, integrity, shasum } of sidecars) {
+      assert.deepEqual(
+        registry.sidecars.find(item => item.name === name),
+        { name, version, integrity, shasum },
+      );
+    }
     receipt.registry = {
       url: registry.registryUrl,
       tool: registry.tool,
@@ -327,14 +402,15 @@ export async function runProof(options) {
       process.env,
       { storeDir: options.storeDir },
     );
+    const managerPath = packageManagerEnv['PATH'];
+    assert(typeof managerPath === 'string' && managerPath.length > 0);
+    /** @type {NodeJS.ProcessEnv} */
     const env = {
       ...process.env,
       ...packageManagerEnv,
       CI: 'true',
       FORCE_COLOR: '0',
-      PATH: [path.dirname(process.execPath), packageManagerEnv.PATH]
-        .filter(Boolean)
-        .join(path.delimiter),
+      PATH: [path.dirname(process.execPath), managerPath].join(path.delimiter),
       npm_config_store_dir: options.storeDir,
       pnpm_config_store_dir: options.storeDir,
       npm_config_cache: path.join(options.workDir, 'npm-cache'),
@@ -358,7 +434,8 @@ export async function runProof(options) {
       version: release.tools.pnpm,
       storeDir: options.storeDir,
     };
-    for (const [label, args] of [
+    /** @type {[string,string[]][]} */
+    const steps = [
       [
         'lockfile',
         [
@@ -373,7 +450,8 @@ export async function runProof(options) {
         'install',
         ['install', '--frozen-lockfile', '--store-dir', options.storeDir],
       ],
-    ]) {
+    ];
+    for (const [label, args] of steps) {
       receipt.commands.push(
         await runCommand(pnpm, args, {
           cwd: consumer,
@@ -385,26 +463,30 @@ export async function runProof(options) {
       );
     }
     controller.signal.throwIfAborted();
+    const { sidecars: stagedSidecars, ...cohortRelease } = release;
     receipt.cohortResolution = assertCohortResolutionProvenance(
       consumer,
-      release,
+      stagedSidecars === null
+        ? cohortRelease
+        : { ...cohortRelease, sidecars: stagedSidecars },
       registry.registryUrl,
     );
     const require = createRequire(path.join(consumer, 'package.json'));
-    const toolsArtifact = release.packages.find(
+
+    const toolsArtifact = packages.find(
       item => item.sourceName === '@modern-js/ultramodern-app-tools',
     );
-    const tools = packageRoot(
-      require.resolve('@modern-js/ultramodern-app-tools'),
-      toolsArtifact.targetName,
-      consumer,
-    );
+    assert(toolsArtifact, 'Release missing ultramodern-app-tools');
+    const toolsEntry = require.resolve('@modern-js/ultramodern-app-tools');
+    const tools = packageRoot(toolsEntry, toolsArtifact.targetName, consumer);
     assert.equal(tools.manifest.version, release.release.version);
     const cli = confinedPath(tools.directory, tools.manifest.bin.ultramodern);
-    for (const [label, args] of [
+    /** @type {[string,string[]][]} */
+    const buildSteps = [
       ['build', ['build']],
       ['deploy', ['deploy', '--skip-build']],
-    ]) {
+    ];
+    for (const [label, args] of buildSteps) {
       const commandEvidence = await runCommand(
         process.execPath,
         [cli, ...args],
@@ -427,9 +509,9 @@ export async function runProof(options) {
       fileEvidence(module.path, outputRoot),
     );
     receipt.assets = ordinaryFiles(optionsForWorker.assets.directory).map(
-      file => fileEvidence(file, outputRoot),
+      /** @param {string} file */ file => fileEvidence(file, outputRoot),
     );
-    const publicTools = require('@modern-js/ultramodern-app-tools');
+    const publicTools = require(toolsEntry);
     const buildManifestPath = path.join(
       consumer,
       'dist',
@@ -485,6 +567,7 @@ export async function runProof(options) {
         workers: [optionsForWorker],
       }),
     );
+    assert(miniflare);
     await miniflare.ready;
     controller.signal.throwIfAborted();
     bridge = await startBridge(miniflare, wrangler.name);
@@ -512,7 +595,9 @@ export async function runProof(options) {
       1,
       'Real workerd HTML must carry one built renderer identity',
     );
-    const htmlIdentity = JSON.parse(identities[0][1]);
+    const identityJson = identities[0]?.[1];
+    assert(typeof identityJson === 'string');
+    const htmlIdentity = JSON.parse(identityJson);
     assert.deepEqual(
       htmlIdentity,
       buildManifest.entries[htmlIdentity.entryName],
@@ -524,6 +609,7 @@ export async function runProof(options) {
     );
     assert.deepEqual(JSON.parse(identityHeader), htmlIdentity);
     receipt.ssr.rendererIdentity = htmlIdentity;
+    /** @type {{launchOptions:{args:string[]}}} */
     const { launchOptions } = harnessRequire('./utils/launchOptions.js');
     const puppeteer = harnessRequire('puppeteer');
     browser = await puppeteer.launch({
@@ -537,6 +623,7 @@ export async function runProof(options) {
       ),
     });
     controller.signal.throwIfAborted();
+    assert(browser);
     receipt.browser = await browserProof(browser, bridge.url);
     receipt.nativeFailures = await nativeFailureProof(
       bridge.url,
@@ -545,7 +632,7 @@ export async function runProof(options) {
     );
     receipt.http = bridge.evidence;
     assert(
-      !bridge.evidence.some(record => record.bridgeError),
+      !bridge.evidence.some(record => 'bridgeError' in record),
       'Workerd HTTP bridge reported an error',
     );
     const authenticatedAgain = readReleaseManifest({
@@ -557,18 +644,22 @@ export async function runProof(options) {
       receipt.frameworkCohortDigest,
     );
     controller.signal.throwIfAborted();
-  } catch (error) {
+  } catch (reason) {
+    const error = asError(reason);
     failure = error;
     receipt.failure = { name: error.name, message: error.message };
-    if (error.browserEvidence) receipt.browserFailure = error.browserEvidence;
-    if (commandCleanupErrors.length)
+    if ('browserEvidence' in error)
+      receipt.browserFailure = error.browserEvidence;
+    if (commandCleanupErrors.length > 0)
       receipt.failure.cleanupErrors = commandCleanupErrors;
   } finally {
     clearTimeout(deadline);
     const cleanupResults = await cleanup();
     receipt.cleanup = cleanupResults.map(result => ({
       status: result.status,
-      ...(result.status === 'rejected' ? { error: result.reason.message } : {}),
+      ...(result.status === 'rejected'
+        ? { error: asError(result.reason).message }
+        : {}),
     }));
     if (cleanupResults.some(result => result.status === 'rejected')) {
       failure ??= new Error('Owned workerd/browser/HTTP cleanup failed');
@@ -576,19 +667,20 @@ export async function runProof(options) {
     }
     process.removeListener('SIGINT', interrupt);
     process.removeListener('SIGTERM', interrupt);
-    if (previousTempDirectory === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = previousTempDirectory;
-    receipt.status = failure ? 'failed' : 'passed';
+    if (previousTempDirectory === undefined) delete process.env[tempKey];
+    else process.env[tempKey] = previousTempDirectory;
+    receipt.status = failure !== undefined ? 'failed' : 'passed';
     receipt.completedAt = new Date().toISOString();
     fs.mkdirSync(path.dirname(options.receipt), { recursive: true });
     fs.writeFileSync(options.receipt, `${JSON.stringify(receipt, null, 2)}\n`);
   }
-  if (failure) throw failure;
+  if (failure !== undefined) throw failure;
   return receipt;
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   try {
@@ -596,7 +688,8 @@ if (
     process.stdout.write(
       `React RSC workerd proof passed for ${receipt.releaseVersion}.\n`,
     );
-  } catch (error) {
+  } catch (reason) {
+    const error = asError(reason);
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;
   }

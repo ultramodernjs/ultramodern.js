@@ -13,6 +13,7 @@ const requiredArgs = [
 ];
 const workDir = path.resolve('acceptance/work');
 
+/** @param {string[]} args */
 function runWithoutPackages(args) {
   const loader = `
     import { isBuiltin, registerHooks } from 'node:module';
@@ -119,12 +120,16 @@ test('receipt verification remains valid without continuation', async () => {
   assert.equal(options.nodeReportPath, undefined);
 });
 
+/** @type {[string,string]} */
 const priorLog = ['--prior-run-log', 'acceptance/previous/run.json'];
+/** @type {[string,string]} */
 const nodeReport = ['--node-report', 'acceptance/work/node/report.json'];
+/** @type {[string,string]} */
 const cloudflareLog = [
   '--cloudflare-run-log',
   'acceptance/work/cloudflare/../cloudflare/run.json',
 ];
+/** @type {[string,string]} */
 const finalization = [
   '--shell-finalization',
   'acceptance/work/shell/../shell/finalization.json',
@@ -199,7 +204,7 @@ for (const modeArgs of [
   });
 }
 
-for (const [missing, args] of [
+for (const [missing, args] of /** @satisfies {[string,string[]][]} */ ([
   [
     '--work-dir',
     [...requiredArgs, '--continue-from', 'source-node', ...priorLog],
@@ -217,14 +222,14 @@ for (const [missing, args] of [
   ],
   ['--node-report', [...workerdArgs, ...cloudflareLog]],
   ['--cloudflare-run-log', [...workerdArgs, ...nodeReport]],
-]) {
+])) {
   test(`continuation requires ${missing}`, async () => {
     const { parseArgs } = await import(cliModule);
     assert.throws(() => parseArgs(args), new RegExp(missing, 'u'));
   });
 }
 
-for (const [mode, modeArgs] of [
+for (const [mode, modeArgs] of /** @satisfies {[string,string[]][]} */ ([
   ['prepublish', []],
   ['verify', ['--verify-receipt']],
   [
@@ -236,13 +241,13 @@ for (const [mode, modeArgs] of [
       'acceptance/source-receipt.json',
     ],
   ],
-]) {
-  for (const [evidence, reason] of [
+])) {
+  for (const [evidence, reason] of /** @satisfies {[string[],RegExp][]} */ ([
     [priorLog, /--continue-from/u],
     [nodeReport, /--continue-from/u],
     [cloudflareLog, /source-workerd/u],
     [finalization, /source-workerd/u],
-  ]) {
+  ])) {
     test(`${mode} rejects ${evidence[0]} without continuation`, async () => {
       const { parseArgs } = await import(cliModule);
       assert.throws(

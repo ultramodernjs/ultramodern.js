@@ -12,6 +12,13 @@ const test = require('node:test');
 
 const repoRoot = path.resolve(__dirname, '../../..');
 const cohortAliasConsumer = '@bleedingdev/modern-js-image';
+/**
+ * @typedef {import('../publish-sidecars.mjs').Dependencies} Dependencies
+ * @typedef {import('../publish-sidecars.mjs').Packument} Packument
+ * @typedef {import('../publish-sidecars.mjs').Sidecar} Sidecar
+ * @typedef {{id:string,fork:{name:string,version:string}}} Recipe
+ */
+/** @type {[string]} */
 const stagedSidecarRoots = ['packages/sidecar/mf-cli'];
 
 const importPublication = () =>
@@ -66,23 +73,32 @@ const stageRelease = async () => {
   const staged = await Promise.all(
     collectSidecarPackages(sidecarFixtureRoot(), {
       roots: stagedSidecarRoots,
-    }).map(sidecar =>
+    }).map((/** @type {{name:string,dir:string,root:string}} */ sidecar) =>
       stageSidecarPackage(sidecar, stageDir, { repoRoot: releaseDir }),
     ),
   );
-  const { descriptor } = writeSidecarStagingManifest(releaseDir, staged, {
+  const stagingOptions = {
+    command: require('node:child_process').execFileSync,
     publishBefore: cohortAliasConsumer,
-  });
+  };
+  const { descriptor } = writeSidecarStagingManifest(
+    releaseDir,
+    staged,
+    stagingOptions,
+  );
   return { descriptor, releaseDir };
 };
 
+/** @param {string} releaseDir */
 const acceptedSidecarRelease = async releaseDir => {
   const { inspectNpmTarball } = await import(
     '../lib/prepare-bleedingdev-packages/release-artifacts.mjs'
   );
+  /** @type {Omit<import('../publish-sidecars.mjs').StagingManifest,'packages'> & {packages:(import('../publish-sidecars.mjs').Entry & {tarballPath:string})[]}} */
   const manifest = JSON.parse(
     fs.readFileSync(path.join(releaseDir, 'sidecars.json'), 'utf8'),
   );
+  /** @type {Sidecar[]} */
   const packages = manifest.packages.map(entry => {
     const bytes = fs.readFileSync(path.join(releaseDir, entry.tarballPath));
     const inspection = inspectNpmTarball(bytes);
@@ -102,6 +118,7 @@ const acceptedSidecarRelease = async releaseDir => {
 };
 
 const stagedMfCli = () => ({
+  bytes: Buffer.from('accepted-ipx'),
   name: '@bleedingdev/mf-cli',
   version: '3.2.0',
   integrity: `sha512-${Buffer.from('accepted-ipx').toString('base64')}`,
@@ -126,6 +143,7 @@ const stagedMfCli = () => ({
   },
 });
 
+/** @param {Sidecar} sidecar */
 const packumentFor = (sidecar, { tag = '3.2.0', overrides = {} } = {}) => ({
   name: sidecar.name,
   'dist-tags': { latest: tag },
@@ -163,6 +181,7 @@ test('an unpublished sidecar version is published; a byte-identical one is reuse
   );
 
   // The re-run case: the exact version exists and resolves identically.
+  /** @param {string} repository */
   const reuse = await sidecarRegistryDecision(sidecar, packumentFor(sidecar));
   assert.equal(reuse.action, 'reuse');
   assert.equal(reuse.currentTag, '3.2.0');
@@ -238,6 +257,7 @@ test('immutable sidecar verification rejects manifest and archive tampering', as
         fs.readFileSync(path.join(tarballsDir, fileName)),
       ]),
   );
+  /** @param {Buffer} bytes */
   const sha256 = bytes =>
     crypto.createHash('sha256').update(bytes).digest('hex');
   const restore = () => {
@@ -260,6 +280,7 @@ test('immutable sidecar verification rejects manifest and archive tampering', as
     restore();
 
     const [firstTarball] = tarballs.keys();
+    assert.ok(firstTarball);
     fs.appendFileSync(path.join(tarballsDir, firstTarball), 'tampered');
     assert.throws(
       () => verifySidecarArtifacts(releaseDir, descriptor),
@@ -275,7 +296,7 @@ test('immutable sidecar verification rejects manifest and archive tampering', as
     restore();
 
     // A re-signed manifest still cannot claim bytes the tarball does not hold.
-    const identityDrift = JSON.parse(manifestBytes);
+    const identityDrift = JSON.parse(manifestBytes.toString('utf8'));
     identityDrift.packages[0].version = '9.9.9';
     const identityDriftBytes = Buffer.from(
       `${JSON.stringify(identityDrift, null, 2)}\n`,
@@ -344,11 +365,13 @@ test('the CLI reads the staged lane from the release bundle and fails closed on 
 // Post-publish propagation: only a registry that has not caught up is retried
 // ---------------------------------------------------------------------------
 
+/** @param {Sidecar} sidecar */
 const untaggedPackument = sidecar => ({
   ...packumentFor(sidecar),
   'dist-tags': {},
 });
 
+/** @param {(Packument|null)[]} reads */
 const stubReads = reads => {
   const queue = [...reads];
   return async () => (queue.length > 1 ? queue.shift() : queue[0]);
@@ -357,6 +380,7 @@ const stubReads = reads => {
 test('a missing dist-tag and an unindexed version are retried until they settle', async () => {
   const { awaitPublishedSidecar } = await importCli();
   const sidecar = stagedMfCli();
+  /** @type {number[]} */
   const waits = [];
 
   // Exactly the sequence a fresh publish walks through: the packument is not
@@ -384,8 +408,10 @@ test('a missing dist-tag and an unindexed version are retried until they settle'
   );
 });
 
+/** @param {Sidecar} sidecar */
 const priorReleaseOnly = sidecar => {
   const prior = packumentFor(sidecar).versions[sidecar.version];
+  assert.ok(prior);
   return {
     name: sidecar.name,
     'dist-tags': { latest: '3.1.0' },
@@ -470,6 +496,7 @@ test('a sidecar that never propagates fails after the whole shared schedule', as
   assert.equal(waitedMs, registryPropagationBudgetMs);
 });
 
+/** @param {import('node:test').TestContext} t */
 const withTrustedPublishEnv = t => {
   const trustedEnv = {
     GITHUB_ACTIONS: 'true',
@@ -491,6 +518,7 @@ const withTrustedPublishEnv = t => {
   });
 };
 
+/** @param {string} name @param {Record<string,string>} [dependencies] */
 const namedSidecar = (name, dependencies = { sharp: '^0.35.3' }) => {
   const base = stagedMfCli();
   return {
@@ -500,19 +528,27 @@ const namedSidecar = (name, dependencies = { sharp: '^0.35.3' }) => {
   };
 };
 
+/** @param {Sidecar} sidecar */
 const publishedPackumentFor = (sidecar, overrides = {}) =>
   packumentFor(sidecar, {
     overrides: {
       bin: sidecar.packageJson.bin,
       dependencies: sidecar.packageJson.dependencies,
       dist: {
-        ...packumentFor(sidecar).versions[sidecar.version].dist,
+        ...(
+          packumentFor(sidecar).versions[sidecar.version] ??
+          assert.fail('Missing fixture version')
+        ).dist,
         attestations: { provenance: {} },
       },
       ...overrides,
     },
   });
 
+/**
+ * @param {{sidecars:Sidecar[],readPackument:NonNullable<Dependencies['readPackument']>,onPublish:(name:string)=>unknown,requestToken?:(name:string)=>Promise<string>}} input
+ * @returns {Dependencies}
+ */
 const sidecarLaneDependencies = ({
   sidecars,
   readPackument,
@@ -560,13 +596,12 @@ test('sidecars publish in alias order while their propagation waits overlap', as
   const sidecars = [first, independent, aliasing];
   const byName = new Map(sidecars.map(sidecar => [sidecar.name, sidecar]));
 
+  /** @type {string[]} */
   const events = [];
   const publishedNames = new Set();
   const verified = new Set();
-  let releaseFirst;
-  const firstMayPropagate = new Promise(resolve => {
-    releaseFirst = resolve;
-  });
+  const { promise: firstMayPropagate, resolve: releaseFirst } =
+    Promise.withResolvers();
   const result = await publishSidecars(
     publishOptions,
     sidecarLaneDependencies({
@@ -575,7 +610,8 @@ test('sidecars publish in alias order while their propagation waits overlap', as
       // published: a lane that waited per sidecar, or per alias level, would
       // never get there.
       readPackument: async name => {
-        const sidecar = byName.get(name);
+        const sidecar =
+          byName.get(name) ?? assert.fail(`Unexpected package ${name}`);
         if (!publishedNames.has(name)) return priorReleaseOnly(sidecar);
         if (name === first.name) await firstMayPropagate;
         verified.add(name);
@@ -584,7 +620,7 @@ test('sidecars publish in alias order while their propagation waits overlap', as
       onPublish: name => {
         events.push(`publish ${name}`);
         publishedNames.add(name);
-        if (name === aliasing.name) releaseFirst();
+        if (name === aliasing.name) releaseFirst(undefined);
       },
     }),
   );
@@ -619,8 +655,12 @@ test('every published sidecar verifies its tarball against the lane deadline', a
     sidecars,
     readPackument: async name =>
       publishedNames.has(name)
-        ? publishedPackumentFor(byName.get(name))
-        : priorReleaseOnly(byName.get(name)),
+        ? publishedPackumentFor(
+            byName.get(name) ?? assert.fail(`Unexpected package ${name}`),
+          )
+        : priorReleaseOnly(
+            byName.get(name) ?? assert.fail(`Unexpected package ${name}`),
+          ),
     onPublish: name => publishedNames.add(name),
   });
   dependencies.verifyFreshTarball = async (item, _dist, { deadline }) => {
@@ -660,8 +700,10 @@ test('the dry run writes exactly one publish or reuse decision for reconcile-sid
   const second = namedSidecar('@bleedingdev/ipx-second');
   const sidecars = [first, second];
   const byName = new Map(sidecars.map(sidecar => [sidecar.name, sidecar]));
+  /** @param {NonNullable<Dependencies['readPackument']>} readPackument */
   const decide = async readPackument => {
     fs.writeFileSync(output, '');
+    /** @type {string[]} */
     const published = [];
     const result = await publishSidecars(
       { ...publishOptions, dryRun: true },
@@ -678,15 +720,23 @@ test('the dry run writes exactly one publish or reuse decision for reconcile-sid
 
   // Every sidecar already on npm with the accepted bytes: nothing to publish.
   assert.equal(
-    await decide(async name => publishedPackumentFor(byName.get(name))),
+    await decide(async name =>
+      publishedPackumentFor(
+        byName.get(name) ?? assert.fail(`Unexpected package ${name}`),
+      ),
+    ),
     'decision=reuse\n',
   );
   // One version missing: the publisher must run.
   assert.equal(
     await decide(async name =>
       name === second.name
-        ? priorReleaseOnly(byName.get(name))
-        : publishedPackumentFor(byName.get(name)),
+        ? priorReleaseOnly(
+            byName.get(name) ?? assert.fail(`Unexpected package ${name}`),
+          )
+        : publishedPackumentFor(
+            byName.get(name) ?? assert.fail(`Unexpected package ${name}`),
+          ),
     ),
     'decision=publish\n',
   );
@@ -709,6 +759,7 @@ for (const settlesDuring of ['registry read', 'token exchange']) {
     const second = namedSidecar('@bleedingdev/ipx-second');
     const sidecars = [first, second];
     const byName = new Map(sidecars.map(sidecar => [sidecar.name, sidecar]));
+    /** @type {string[]} */
     const publishedNames = [];
     await assert.rejects(
       publishSidecars(
@@ -716,7 +767,8 @@ for (const settlesDuring of ['registry read', 'token exchange']) {
         sidecarLaneDependencies({
           sidecars,
           readPackument: async name => {
-            const sidecar = byName.get(name);
+            const sidecar =
+              byName.get(name) ?? assert.fail(`Unexpected package ${name}`);
             if (!publishedNames.includes(name)) {
               // Real registry reads take I/O time, during which the first
               // sidecar's verification can settle.
@@ -750,7 +802,9 @@ for (const settlesDuring of ['registry read', 'token exchange']) {
 test('a dist-tag on a different real version is terminal, never retried', async () => {
   const { awaitPublishedSidecar } = await importCli();
   const sidecar = stagedMfCli();
+  /** @type {number[]} */
   const waits = [];
+  /** @param {number} ms */
   const wait = async ms => {
     waits.push(ms);
   };
@@ -829,6 +883,7 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
     /mutually exclusive/u,
   );
 
+  /** @type {string[]} */
   const reads = [];
   const recipes = () => [
     { name: '@bleedingdev/mf-cli', version: '3.2.2' },
@@ -845,6 +900,7 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
       readRecipes: recipes,
     }),
     error =>
+      error instanceof Error &&
       /^@bleedingdev\/new-sidecar does not exist on the registry, so the trusted-publishing lane cannot create it\.$/mu.test(
         error.message,
       ) &&
@@ -856,6 +912,7 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
   assert.deepEqual(reads, ['@bleedingdev/mf-cli', '@bleedingdev/new-sidecar']);
 
   // The default recipe source is the committed sidecars.json.
+  /** @type {string[]} */
   const checked = [];
   const result = await checkSidecarRegistry({
     readPackument: async name => {
@@ -868,7 +925,7 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
       path.join(repoRoot, 'scripts/ultramodern-supply/sidecars.json'),
       'utf8',
     ),
-  ).map(recipe => recipe.fork.name);
+  ).map((/** @type {Recipe} */ recipe) => recipe.fork.name);
   assert.deepEqual(result.checked, committed);
   assert.deepEqual(checked, committed);
 });
@@ -876,11 +933,13 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
 test('bundle-free sidecar registry checks read only their closed profile', async () => {
   const { checkSidecarRegistry, parseArgs } = await importCli();
   const parserNames = ['@bleedingdev/braces'];
-  for (const [profile, expected] of [
+  /** @type {[string,string[]][]} */
+  const profiles = [
     ['mf-sdk', ['@bleedingdev/mf-sdk']],
     ['tanstack-redact', ['@bleedingdev/tanstack-redact']],
     ['parser', parserNames],
-  ]) {
+  ];
+  for (const [profile, expected] of profiles) {
     const options = parseArgs([
       '--mode',
       'sidecars',
@@ -888,6 +947,7 @@ test('bundle-free sidecar registry checks read only their closed profile', async
       profile,
       '--check-registry',
     ]);
+    /** @type {string[]} */
     const reads = [];
     const result = await checkSidecarRegistry(
       {
@@ -928,11 +988,13 @@ test('registry preflight rejects mixed CLI inputs before output resolution', asy
       ]),
     /Unknown sidecar profile/u,
   );
-  for (const [option, value] of [
+  /** @type {[string,string][]} */
+  const incompatible = [
     ['--out', '/outside-owned-output'],
     ['--qualification', '/outside-owned-receipt'],
     ['--tag', 'latest'],
-  ])
+  ];
+  for (const [option, value] of incompatible)
     assert.throws(
       () => parseArgs([...preflight, option, value]),
       /--check-registry is bundle-free/u,
@@ -967,12 +1029,19 @@ test('SDK registry preflight rejects recipe drift before any network read', asyn
   const recipes = JSON.parse(fs.readFileSync(recipesPath, 'utf8'));
   const originalRead = fs.readFileSync;
   let selectedRecipes = recipes;
-  t.mock.method(fs, 'readFileSync', (file, ...args) => {
-    const filePath =
-      file instanceof URL ? require('node:url').fileURLToPath(file) : file;
-    if (filePath === recipesPath) return JSON.stringify(selectedRecipes);
-    return originalRead.call(fs, file, ...args);
-  });
+  t.mock.method(
+    fs,
+    'readFileSync',
+    (
+      /** @type {import('node:fs').PathOrFileDescriptor} */ file,
+      /** @type {Parameters<typeof fs.readFileSync>[1]} */ options,
+    ) => {
+      const filePath =
+        file instanceof URL ? require('node:url').fileURLToPath(file) : file;
+      if (filePath === recipesPath) return JSON.stringify(selectedRecipes);
+      return originalRead(file, options);
+    },
+  );
   let reads = 0;
   const dependencies = {
     readPackument: async () => {
@@ -980,7 +1049,8 @@ test('SDK registry preflight rejects recipe drift before any network read', asyn
       throw new Error('Invalid profile reached the network');
     },
   };
-  for (const [mutate, expected] of [
+  /** @type {[(values:Recipe[])=>Recipe[],RegExp][]} */
+  const mutations = [
     [
       values =>
         values.map(recipe =>
@@ -1006,7 +1076,8 @@ test('SDK registry preflight rejects recipe drift before any network read', asyn
       values => values.filter(recipe => recipe.id !== 'mf-sdk'),
       /Closed mf-sdk recipe drift/u,
     ],
-  ]) {
+  ];
+  for (const [mutate, expected] of mutations) {
     selectedRecipes = mutate(structuredClone(recipes));
     await assert.rejects(
       checkSidecarRegistry(dependencies, {
@@ -1055,14 +1126,19 @@ const releaseSource = {
 };
 const slsaProvenanceV1 = 'https://slsa.dev/provenance/v1';
 
+/** @param {Sidecar} sidecar */
 const chronologyPackument = (sidecar, { attested = false } = {}) => {
   const packument = packumentFor(sidecar);
   const publishedAt = '2026-09-25T11:17:45.181Z';
   if (attested) {
-    packument.versions[sidecar.version].dist.attestations = {
-      provenance: { predicateType: slsaProvenanceV1 },
-      url: 'https://registry.npmjs.org/-/npm/v1/attestations/fixture',
-    };
+    const version = packument.versions[sidecar.version];
+    assert.ok(version);
+    Object.assign(version.dist, {
+      attestations: {
+        provenance: { predicateType: slsaProvenanceV1 },
+        url: 'https://registry.npmjs.org/-/npm/v1/attestations/fixture',
+      },
+    });
   }
   return {
     ...packument,
@@ -1074,6 +1150,7 @@ const chronologyPackument = (sidecar, { attested = false } = {}) => {
   };
 };
 
+/** @param {Sidecar} sidecar */
 const grandfatheredPolicy = (sidecar, overrides = {}) => ({
   grandfatheredVersions: [
     {
@@ -1086,6 +1163,7 @@ const grandfatheredPolicy = (sidecar, overrides = {}) => ({
 });
 
 // A signed statement for `repository`; the bundle signature itself is stubbed.
+/** @param {Sidecar} sidecar @param {string} repository */
 const attestationFetch = (sidecar, repository) => async () => ({
   ok: true,
   status: 200,
@@ -1141,6 +1219,7 @@ const attestationFetch = (sidecar, repository) => async () => ({
   }),
 });
 
+/** @param {unknown} _bundle @param {{certificateIdentity:string,issuer:string}} expectation */
 const acceptingBundleVerifier = async (_bundle, expectation) => ({
   certificateIdentity: expectation.certificateIdentity,
   issuer: expectation.issuer,
@@ -1189,6 +1268,7 @@ test('reuse accepts this repository publish workflow provenance and rejects anot
       .update('accepted-ipx')
       .digest('base64')}`,
   };
+  /** @param {string} repository */
   const reuse = repository =>
     assertSidecarReuseProvenance(
       sidecar,
@@ -1214,7 +1294,7 @@ test('both cohort and sidecar first-version policies reject missing provenance',
   const cohortName = '@bleedingdev/modern-js-ultramodern-create';
   const cohort = { ...stagedMfCli(), name: cohortName };
   const packument = chronologyPackument(cohort);
-  packument.versions[cohort.version].name = cohortName;
+  assert.equal(packument.versions[cohort.version]?.name, cohortName);
   const missing =
     /3\.2\.0 is missing SLSA v1 provenance; this identity requires provenance from its first published version/u;
   await assert.rejects(
@@ -1226,7 +1306,7 @@ test('both cohort and sidecar first-version policies reject missing provenance',
         sourceCommit: releaseSource.commit,
         sourceRepository: releaseSource.repository,
       },
-      { fetchImpl: async () => ({ ok: true, json: async () => packument }) },
+      { fetchImpl: async () => Response.json(packument) },
     ),
     missing,
   );
@@ -1266,7 +1346,8 @@ for (const state of ['indexed', 'missing tag']) {
       state === 'indexed' ? [settled, changed] : [settled, initial, changed],
     );
     dependencies.verifyReuse = async (_candidate, packument) => {
-      if (packument.time) throw new Error('untrusted registry update');
+      if (packument.time !== undefined)
+        throw new Error('untrusted registry update');
     };
     await assert.rejects(
       publishSidecars(publishOptions, dependencies),
@@ -1278,6 +1359,7 @@ for (const state of ['indexed', 'missing tag']) {
 test('reuse provenance re-reads a fresh version until it verifies, never an old one', async () => {
   const { awaitSidecarReuseProvenance } = await importCli();
   const sidecar = { ...stagedMfCli(), version: '9.9.9' };
+  /** @param {ReturnType<typeof packumentFor>} packument @param {string} publishedAt */
   const withTime = (packument, publishedAt) => ({
     ...packument,
     time: { created: publishedAt, modified: publishedAt, '9.9.9': publishedAt },
@@ -1285,10 +1367,16 @@ test('reuse provenance re-reads a fresh version until it verifies, never an old 
   const now = new Date().toISOString();
   const unattested = withTime(packumentFor(sidecar), now);
   const attested = withTime(packumentFor(sidecar), now);
-  attested.versions['9.9.9'].dist.attestations = {
-    provenance: { predicateType: slsaProvenanceV1 },
-  };
+  const version = attested.versions['9.9.9'];
+  assert.ok(version);
+  Object.assign(version.dist, {
+    attestations: {
+      provenance: { predicateType: slsaProvenanceV1 },
+    },
+  });
+  /** @type {Packument[]} */
   const verified = [];
+  /** @type {number[]} */
   const waits = [];
   await awaitSidecarReuseProvenance(
     sidecar,
@@ -1306,7 +1394,9 @@ test('reuse provenance re-reads a fresh version until it verifies, never an old 
           throw new Error('registry provenance returned HTTP 404');
         }
       },
-      wait: async ms => waits.push(ms),
+      wait: async ms => {
+        waits.push(ms);
+      },
     },
   );
   assert.deepEqual(verified, [unattested, attested, attested]);
@@ -1350,6 +1440,7 @@ test('a reuse provenance read that briefly returns no packument keeps polling', 
   const { awaitSidecarReuseProvenance } = await importCli();
   const sidecar = stagedMfCli();
   const settled = packumentFor(sidecar);
+  /** @type {Packument[]} */
   const verified = [];
   await awaitSidecarReuseProvenance(
     sidecar,
@@ -1369,6 +1460,7 @@ test('all new-version authorizations pass before the first irreversible publicat
   withTrustedPublishEnv(t);
   const first = namedSidecar('@bleedingdev/ipx-first');
   const second = namedSidecar('@bleedingdev/ipx-second');
+  /** @type {string[]} */
   const published = [];
   const dependencies = sidecarLaneDependencies({
     sidecars: [first, second],
@@ -1405,7 +1497,7 @@ test('a later missing package or unclassified manifest stops the entire lane bef
     publishSidecars(publishOptions, dependencies),
     /Bootstrap @bleedingdev\/ipx-second/,
   );
-  second.packageJson.unspecifiedConsumerField = true;
+  Object.assign(second.packageJson, { unspecifiedConsumerField: true });
   await assert.rejects(
     publishSidecars(publishOptions, dependencies),
     /does not classify/,
@@ -1440,6 +1532,7 @@ test('fresh publication verifies exact source/run provenance and registry bytes 
   const { verifyFreshSidecar } = await importCli();
   withTrustedPublishEnv(t);
   const sidecar = stagedMfCli();
+  /** @type {string[]} */
   const events = [];
   await verifyFreshSidecar(
     sidecar,
@@ -1551,6 +1644,7 @@ for (const state of ['indexed', 'missing tag', 'unindexed tagged version']) {
     const first = namedSidecar('@bleedingdev/ipx-first');
     const second = namedSidecar('@bleedingdev/mf-cli');
     let secondReads = 0;
+    /** @type {string[]} */
     const events = [];
     const dependencies = sidecarLaneDependencies({
       sidecars: [first, second],

@@ -10,6 +10,8 @@ import {
   validateToken,
 } from './contract.mjs';
 
+/** @typedef {{token:string,candidateBinding:import('./contract.mjs').Candidate,dispatchForm:string,entryName:string,runtimeSpecifier:string,runtimeExtensionsSpecifier:string,cloudflareSpecifier:string}} Fixture */
+/** @param {Pick<Fixture,'token'|'candidateBinding'|'dispatchForm'>} input */
 function diagnosticSource({ token, candidateBinding, dispatchForm }) {
   return (
     `const token = ${JSON.stringify(token)};
@@ -297,6 +299,7 @@ function nativeResponse(body: ReadableStream<Uint8Array>, state: State): Respons
   );
 }
 
+/** @param {Fixture} input */
 function fetchSource(input) {
   return (
     `import { Suspense } from 'react';
@@ -323,6 +326,7 @@ export default {
   );
 }
 
+/** @param {Fixture} options */
 function requestSource({
   runtimeSpecifier,
   runtimeExtensionsSpecifier,
@@ -404,6 +408,7 @@ export const requestHandler = async (
   );
 }
 
+/** @param {{runtimeSpecifier:string,runtimeExtensionsSpecifier?:string,cloudflareSpecifier?:string,token:string,candidateBinding:import('./contract.mjs').Candidate,routes?:import('./contract.mjs').Route[]}} options */
 export function createWorkerLifecycleSources({
   runtimeSpecifier,
   runtimeExtensionsSpecifier = '@modern-js/runtime-extensions',

@@ -10,24 +10,35 @@ const { writeJsonFile } = require('../../lib/fs-kit');
 const { createGitFixture } = require('../../lib/git-fixture');
 const { createProcessEnv } = require('../../lib/process-kit');
 
+/**
+ * @param {string} root
+ * @param {string} relativePath
+ * @param {unknown} value
+ */
 function writeJson(root, relativePath, value) {
   writeJsonFile(path.join(root, relativePath), value, { atomic: false });
 }
 
+/** @param {unknown} value @returns {unknown} */
 function canonicalValue(value) {
   if (Array.isArray(value)) {
     return value.map(canonicalValue);
   }
-  if (value && typeof value === 'object') {
+  if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map(key => [key, canonicalValue(value[key])]),
+      Object.entries(value)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, entry]) => [key, canonicalValue(entry)]),
     );
   }
   return value;
 }
 
+/**
+ * @param {string} root
+ * @param {string} relativePath
+ * @param {unknown} value
+ */
 function writeCanonicalJson(root, relativePath, value) {
   const bytes = Buffer.from(
     `${JSON.stringify(canonicalValue(value), null, 2)}\n`,
@@ -47,6 +58,11 @@ function makeBootstrapRelease(version = '3.4.0-ultramodern.2') {
     '@modern-js/runtime': '@bleedingdev/modern-js-runtime',
     '@modern-js/utils': '@bleedingdev/modern-js-utils',
   };
+  /**
+   * @param {string} sourceName
+   * @param {Record<string,string>} [dependencies]
+   * @returns {{dependencies: Record<string,string>, optionalDependencies?: Record<string,string>, ultramodern?: {frameworkVersion:string}}}
+   */
   const packageJson = (sourceName, dependencies = {}) => ({
     dependencies,
     ...(sourceName === '@modern-js/ultramodern-create'
@@ -84,9 +100,11 @@ function makeBootstrapRelease(version = '3.4.0-ultramodern.2') {
       version,
     },
   ];
+  const [createPackage] = packages;
+  assert.ok(createPackage);
   return {
     aliases,
-    createPackage: packages[0],
+    createPackage,
     dependencyGraph: {
       [aliases['@modern-js/ultramodern-create']]: [
         aliases['@modern-js/i18n-utils'],
@@ -103,21 +121,33 @@ function makeBootstrapRelease(version = '3.4.0-ultramodern.2') {
 
 function makeNormalAcceptanceRelease() {
   const release = makeBootstrapRelease();
-  release.source = { commit: 'a'.repeat(40) };
-  for (const item of release.packages) {
-    item.integrity = `sha512-${crypto
+  const packages = release.packages.map(item => ({
+    ...item,
+    integrity: `sha512-${crypto
       .createHash('sha512')
       .update(item.targetName)
-      .digest('base64')}`;
-  }
-  Object.assign(release.createPackage.packageJson.dependencies, {
+      .digest('base64')}`,
+  }));
+  const [createPackage] = packages;
+  assert.ok(createPackage);
+  Object.assign(createPackage.packageJson.dependencies, {
     '@module-federation/runtime': 'npm:@bleedingdev/mf-runtime@2.9.1',
     '@module-federation/dts-plugin': 'npm:@bleedingdev/mf-dts-plugin@2.9.1',
     '@module-federation/modern-js-v3': 'npm:@bleedingdev/mf-modern-js-v3@2.9.1',
   });
-  return release;
+  return {
+    ...release,
+    packages,
+    createPackage,
+    source: { commit: 'a'.repeat(40) },
+  };
 }
 
+/**
+ * @typedef {readonly {packageName:string, version:string}[]} Cohort
+ * @param {string} platform
+ * @param {Cohort} moduleFederation
+ */
 function makeNormalAcceptanceReport(platform, moduleFederation) {
   const verticals = Array.from(
     { length: 10 },
@@ -182,6 +212,7 @@ test('served identities require the release runtime without SDK tooling', async 
   ];
   const sdk = createReleaseArtifactBinding(release).moduleFederation;
   for (const platform of ['node', 'workerd']) {
+    /** @param {Cohort} cohort */
     const verify = cohort => {
       const { report, verticals, applicationSourceRevision } =
         makeNormalAcceptanceReport(platform, cohort);
@@ -195,13 +226,17 @@ test('served identities require the release runtime without SDK tooling', async 
       });
     };
     const details = verify(runtime);
+    assert.ok('apps' in details && Array.isArray(details.apps));
     assert.equal(details.apps.length, 10);
     for (const app of details.apps) {
       assert.deepEqual(app.moduleFederation, runtime);
     }
     assert.throws(() => verify(sdk), /Module Federation cohort differs/u);
     assert.throws(
-      () => verify([{ ...runtime[0], version: '2.9.2' }]),
+      () =>
+        verify([
+          { packageName: '@module-federation/runtime', version: '2.9.2' },
+        ]),
       /Module Federation cohort differs/u,
     );
   }
@@ -213,21 +248,21 @@ test('runtime acceptance binds the verified sidecar instead of the SDK upstream 
   );
   const { createReleaseArtifactBinding, assertRuntimeAcceptanceDimension } =
     await import('../published-create-proof/acceptance-contract.mjs');
-  const release = makeNormalAcceptanceRelease();
-  release.createPackage.packageJson.dependencies['@module-federation/runtime'] =
+  const base = makeNormalAcceptanceRelease();
+  base.createPackage.packageJson.dependencies['@module-federation/runtime'] =
     '2.9.2';
   const sidecar = {
     name: '@bleedingdev/mf-runtime',
     version: '2.9.3',
-    integrity: release.createPackage.integrity,
+    integrity: base.createPackage.integrity,
     packageJson: { name: '@bleedingdev/mf-runtime', version: '2.9.3' },
   };
-  release.sidecars = { packages: [sidecar] };
+  const release = { ...base, sidecars: { packages: [sidecar] } };
   const fullBinding = createReleaseArtifactBinding(release);
   assert.equal(
     fullBinding.moduleFederation.find(
       item => item.packageName === '@module-federation/runtime',
-    ).version,
+    )?.version,
     '2.9.2',
   );
   const artifactBinding = createRuntimeArtifactBinding(release);
@@ -267,6 +302,7 @@ test('normal acceptance rejects missing or invalid packed runtime declarations',
   const { createRuntimeArtifactBinding } = await import(
     '../published-create-proof/acceptance-profile.mjs'
   );
+  /** @type {Array<[(release: ReturnType<typeof makeNormalAcceptanceRelease>) => void, RegExp]>} */
   const cases = [
     [
       release => {
@@ -294,7 +330,9 @@ test('normal acceptance rejects missing or invalid packed runtime declarations',
     ],
     [
       release => {
-        release.packages[1].packageJson.optionalDependencies = {
+        const dependency = release.packages[1];
+        assert.ok(dependency);
+        dependency.packageJson.optionalDependencies = {
           '@module-federation/runtime': 'npm:@bleedingdev/mf-runtime@2.9.2',
         };
       },
@@ -321,15 +359,18 @@ test('fails closed when the authenticated create closure is omitted or version-s
   );
 
   const wrongVersion = makeBootstrapRelease();
-  wrongVersion.packages.find(
+  const dependency = wrongVersion.packages.find(
     item => item.sourceName === '@modern-js/i18n-utils',
-  ).version = '3.4.0-ultramodern.1';
+  );
+  assert.ok(dependency);
+  dependency.version = '3.4.0-ultramodern.1';
   assert.throws(
     () => resolveCreatePackage(wrongVersion),
     /must use release version 3\.4\.0-ultramodern\.2/u,
   );
 });
 
+/** @param {string} name @param {string} version @param {object} [packageJson] */
 function makeBootstrapSidecar(name, version, packageJson = {}) {
   return { name, version, packageJson: { name, version, ...packageJson } };
 }
@@ -344,12 +385,12 @@ test('bootstrap rejects mismatched or inexact sidecar dependency identities', as
     'npm:@bleedingdev/jiti@*',
   ]) {
     const release = makeBootstrapRelease();
-    release.createPackage.packageJson.dependencies.jiti = specifier;
-    release.sidecars = {
+    release.createPackage.packageJson.dependencies['jiti'] = specifier;
+    const sidecars = {
       packages: [makeBootstrapSidecar('@bleedingdev/jiti', '2.7.0')],
     };
     assert.throws(
-      () => resolveCreatePackage(release),
+      () => resolveCreatePackage({ ...release, sidecars }),
       /must resolve to exact bootstrap sidecar/u,
     );
   }
@@ -358,11 +399,11 @@ test('bootstrap rejects mismatched or inexact sidecar dependency identities', as
     dependencies: { '@bleedingdev/jiti': '^2.7.0' },
   });
   release.createPackage.packageJson.dependencies[parent.name] = parent.version;
-  release.sidecars = {
+  const sidecars = {
     packages: [parent, makeBootstrapSidecar('@bleedingdev/jiti', '2.7.0')],
   };
   assert.throws(
-    () => resolveCreatePackage(release),
+    () => resolveCreatePackage({ ...release, sidecars }),
     /must resolve to exact bootstrap sidecar/u,
   );
 });
@@ -476,19 +517,21 @@ test('source candidate trust exempts only the verified Modern cohort and never r
     release,
     registryEnv,
   });
-  assert.deepEqual(JSON.parse(env.pnpm_config_trust_policy_exclude), selectors);
-  assert.equal(env.PNPM_CONFIG_TRUST_POLICY_EXCLUDE, undefined);
-  assert.equal(env.npm_config_trust_policy_exclude, undefined);
-  assert.equal(env.pnpm_config_minimum_release_age, undefined);
-  assert.equal(env.npm_config_minimum_release_age_exclude, undefined);
-  assert.equal(env.PATH, runtimeEnv.PATH);
+  const exclusions = env.pnpm_config_trust_policy_exclude;
+  assert.ok(exclusions !== undefined);
+  assert.deepEqual(JSON.parse(exclusions), selectors);
+  assert.equal(env['PNPM_CONFIG_TRUST_POLICY_EXCLUDE'], undefined);
+  assert.equal(env['npm_config_trust_policy_exclude'], undefined);
+  assert.equal(env['pnpm_config_minimum_release_age'], undefined);
+  assert.equal(env['npm_config_minimum_release_age_exclude'], undefined);
+  assert.equal(env['PATH'], runtimeEnv.PATH);
   const published = createAcceptanceWorkspaceEnv(runtimeEnv, {
     mode: 'published',
     release,
     registryEnv,
   });
   assert.equal(published.pnpm_config_trust_policy_exclude, undefined);
-  assert.equal(published.PNPM_CONFIG_TRUST_POLICY_EXCLUDE, undefined);
+  assert.equal(published['PNPM_CONFIG_TRUST_POLICY_EXCLUDE'], undefined);
   for (const provided of [
     ['*'],
     [...selectors, 'foreign@1.0.0'],
@@ -590,12 +633,12 @@ test('acceptance production builds and runtime proofs use the same explicit loca
     assert.equal(buildEnv[target.portEnv], String(target.port));
   }
   assert.equal(
-    buildEnv.ULTRAMODERN_PUBLIC_URL_ANALYTICS,
+    buildEnv['ULTRAMODERN_PUBLIC_URL_ANALYTICS'],
     'http://localhost:4030',
   );
-  assert.equal(buildEnv.NODE_ENV, 'production');
+  assert.equal(buildEnv['NODE_ENV'], 'production');
   assert.equal(
-    buildEnv.npm_config_registry,
+    buildEnv['npm_config_registry'],
     packageManagerEnv.npm_config_registry,
   );
   assert.equal(
@@ -629,13 +672,13 @@ test('acceptance smoke ports stay reserved through build and release for runtime
     ],
   };
   const reservation = await reserveAcceptanceSmokePorts(contract);
-  const port = Number(reservation.portEnv.SHELL_SUPER_APP_PORT);
+  const port = Number(reservation.portEnv['SHELL_SUPER_APP_PORT']);
   const bind = async () => {
     const server = net.createServer();
     try {
       await new Promise((resolve, reject) => {
         server.once('error', reject);
-        server.listen(port, '127.0.0.1', resolve);
+        server.listen(port, '127.0.0.1', () => resolve(undefined));
       });
     } finally {
       if (server.listening) await new Promise(resolve => server.close(resolve));
@@ -647,7 +690,7 @@ test('acceptance smoke ports stay reserved through build and release for runtime
       reservation.portEnv,
     );
     assert.equal(
-      deployment.ULTRAMODERN_PUBLIC_URL_SHELL_SUPER_APP,
+      deployment['ULTRAMODERN_PUBLIC_URL_SHELL_SUPER_APP'],
       `http://localhost:${port}`,
     );
     await assert.rejects(bind(), { code: 'EADDRINUSE' });
@@ -663,15 +706,15 @@ test('acceptance children never inherit a source create bin or framework overrid
   );
   const inherited = {
     MODERN_CREATE_ULTRAMODERN_FRAMEWORK_VERSION:
-      process.env.MODERN_CREATE_ULTRAMODERN_FRAMEWORK_VERSION,
-    ULTRAMODERN_CREATE_BIN: process.env.ULTRAMODERN_CREATE_BIN,
-    ZE_CI_TOKEN: process.env.ZE_CI_TOKEN,
+      process.env['MODERN_CREATE_ULTRAMODERN_FRAMEWORK_VERSION'],
+    ULTRAMODERN_CREATE_BIN: process.env['ULTRAMODERN_CREATE_BIN'],
+    ZE_CI_TOKEN: process.env['ZE_CI_TOKEN'],
   };
   try {
-    process.env.MODERN_CREATE_ULTRAMODERN_FRAMEWORK_VERSION =
+    process.env['MODERN_CREATE_ULTRAMODERN_FRAMEWORK_VERSION'] =
       'inherited-framework-override';
-    process.env.ULTRAMODERN_CREATE_BIN = '/inherited/source-create-bin.js';
-    process.env.ZE_CI_TOKEN = 'inherited-zephyr-token';
+    process.env['ULTRAMODERN_CREATE_BIN'] = '/inherited/source-create-bin.js';
+    process.env['ZE_CI_TOKEN'] = 'inherited-zephyr-token';
     const effectiveEnv = createProcessEnv(
       createAcceptancePackageManagerEnv('/tmp/acceptance'),
     );
@@ -680,9 +723,9 @@ test('acceptance children never inherit a source create bin or framework overrid
       [
         '-e',
         `process.stdout.write(JSON.stringify({
-          frameworkOverride: process.env.MODERN_CREATE_ULTRAMODERN_FRAMEWORK_VERSION,
-          sourceCreateBin: process.env.ULTRAMODERN_CREATE_BIN,
-          zephyrToken: process.env.ZE_CI_TOKEN,
+          frameworkOverride: process.env['MODERN_CREATE_ULTRAMODERN_FRAMEWORK_VERSION'],
+          sourceCreateBin: process.env['ULTRAMODERN_CREATE_BIN'],
+          zephyrToken: process.env['ZE_CI_TOKEN'],
         }))`,
       ],
       { encoding: 'utf8', env: effectiveEnv },
@@ -712,11 +755,15 @@ test('default package-manager cache and store stay inside the work directory', a
   );
   const workDir = path.resolve(os.tmpdir(), 'acceptance-default-env');
   const env = createAcceptancePackageManagerEnv(workDir);
-  for (const directory of [env.npm_config_store_dir, env.npm_config_cache]) {
+  for (const directory of [
+    env['npm_config_store_dir'],
+    env['npm_config_cache'],
+  ]) {
+    assert.ok(directory !== undefined);
     assert.ok(path.resolve(directory).startsWith(`${workDir}${path.sep}`));
   }
-  assert.equal(env.pnpm_config_store_dir, env.npm_config_store_dir);
-  assert.notEqual(env.npm_config_cache, env.npm_config_store_dir);
+  assert.equal(env['pnpm_config_store_dir'], env['npm_config_store_dir']);
+  assert.notEqual(env['npm_config_cache'], env['npm_config_store_dir']);
 });
 
 test('installer uses the pinned pnpm and isolated imports from the external store', async t => {
@@ -738,6 +785,7 @@ test('installer uses the pinned pnpm and isolated imports from the external stor
     ULTRAMODERN_PNPM_EXECUTABLE: pnpmExecutable,
     PLAYWRIGHT_BROWSERS_PATH: path.join(root, 'browsers'),
   };
+  /** @param {string} expectedPnpmVersion */
   const context = expectedPnpmVersion =>
     createAcceptanceRuntimeContext({
       workDir,
@@ -756,14 +804,17 @@ test('installer uses the pinned pnpm and isolated imports from the external stor
   const { env, pnpmExecutable: selected } = context('11.27.1');
   assert.equal(selected, pnpmExecutable);
   assert.equal(
-    env.PATH,
+    env['PATH'],
     [path.dirname(pnpmExecutable), environment.PATH].join(path.delimiter),
   );
   assert.equal(
-    env.PLAYWRIGHT_BROWSERS_PATH,
+    env['PLAYWRIGHT_BROWSERS_PATH'],
     environment.PLAYWRIGHT_BROWSERS_PATH,
   );
-  assert.equal(env.npm_config_userconfig, path.join(workDir, 'registry.npmrc'));
+  assert.equal(
+    env['npm_config_userconfig'],
+    path.join(workDir, 'registry.npmrc'),
+  );
   const child = spawnSync(
     process.execPath,
     [
@@ -782,8 +833,8 @@ test('installer uses the pinned pnpm and isolated imports from the external stor
     npm_config_package_import_method: 'clone-or-copy',
     pnpm_config_package_import_method: 'clone-or-copy',
   });
-  assert.equal(env.npm_config_ignore_scripts, undefined);
-  assert.equal(env.pnpm_config_ignore_scripts, undefined);
+  assert.equal(env['npm_config_ignore_scripts'], undefined);
+  assert.equal(env['pnpm_config_ignore_scripts'], undefined);
 });
 
 test('explicit acceptance stores reject relative paths and disposable workspace descendants', async () => {
@@ -913,6 +964,11 @@ test('acceptance Git setup refuses to commit into an enclosing repository', asyn
   const fixture = createGitFixture({ prefix: 'acceptance-git-root-' });
   const parent = fixture.repoDir;
   const nested = path.join(parent, 'generated');
+  /**
+   * @param {string} command
+   * @param {readonly string[]} args
+   * @param {{cwd?:string, env?: NodeJS.ProcessEnv}} [options]
+   */
   const runImpl = (command, args, options = {}) => {
     const result = spawnSync(command, args, {
       cwd: options.cwd ?? parent,
@@ -920,7 +976,11 @@ test('acceptance Git setup refuses to commit into an enclosing repository', asyn
       env: options.env ?? fixture.env,
       stdio: 'pipe',
     });
-    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.equal(
+      result.status,
+      0,
+      result.stderr.length > 0 ? result.stderr : result.stdout,
+    );
     return result.stdout.trim();
   };
   try {
@@ -1052,7 +1112,7 @@ test('asserts generated cohorts only from strict manifest expectations', async (
       name: '@bleedingdev/modern-js-ultramodern-create',
       version,
     });
-    release.cohortProjection = {
+    const cohortBinding = {
       sha256: writeCanonicalJson(
         root,
         `${producer}/release-cohort.json`,
@@ -1060,6 +1120,7 @@ test('asserts generated cohorts only from strict manifest expectations', async (
       ),
       value: cohortProjection,
     };
+    Object.assign(release, { cohortProjection: cohortBinding });
 
     assert.equal(assertGeneratedCohort(root, release).observedPackageCount, 2);
 
@@ -1093,9 +1154,11 @@ test('asserts generated cohorts only from strict manifest expectations', async (
     assert.throws(() => assertGeneratedCohort(root, release), /YAML/u);
     fs.writeFileSync(catalogPath, catalog);
 
-    release.sidecars = {
-      packages: [{ name: '@bleedingdev/mf-bridge-react', version: '1.0.0' }],
-    };
+    Object.assign(release, {
+      sidecars: {
+        packages: [{ name: '@bleedingdev/mf-bridge-react', version: '1.0.0' }],
+      },
+    });
     writeJson(root, 'package.json', {
       devDependencies: {
         '@modern-js/ultramodern-create': 'catalog:ultramodern',
@@ -1187,7 +1250,7 @@ test('pnpm dlx forwards the pinned release and only authenticated trust exemptio
     '../published-create-proof/package-cohort.mjs'
   );
   const release = makeBootstrapRelease('3.99.0-ultramodern.999');
-  release.createPackage.packageJson.dependencies.tsrs = '7.1.0-rc.3';
+  release.createPackage.packageJson.dependencies['tsrs'] = '7.1.0-rc.3';
   const createPackage = resolveCreatePackage(release);
   const args = createPnpmDlxArgs(createPackage, ['new-app']);
   const { createAcceptanceWorkspaceEnv } = await import(

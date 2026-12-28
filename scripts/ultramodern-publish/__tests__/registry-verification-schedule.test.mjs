@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  preflightRegistryPackages,
+  validateRegistryCohort,
+} from '../lib/prepare-bleedingdev-packages/registry.mjs';
 import { pollRegistryPropagation } from '../lib/prepare-bleedingdev-packages/registry-propagation.mjs';
 import {
   lookupRegistryDistTag,
@@ -10,6 +14,41 @@ import {
 } from '../lib/prepare-bleedingdev-packages/registry-read.mjs';
 
 const pkg = '@bleedingdev/modern-js-runtime';
+
+test('registry preflight cannot treat a rejected lookup as an absent tag or package', async () => {
+  const version = '1.0.1';
+  for (const phase of ['tag', 'package']) {
+    await assert.rejects(
+      preflightRegistryPackages(
+        [{ targetName: pkg, version }],
+        { tag: 'latest', dryRun: true, version },
+        {},
+        {
+          lookupRegistryDistTag: async () =>
+            phase === 'tag' ? Promise.reject(undefined) : '1.0.0',
+          lookupRegistryPackageDist: async () =>
+            phase === 'package' ? Promise.reject('') : null,
+        },
+      ),
+      /Registry publish preflight failed for 1\.0\.1/u,
+    );
+  }
+});
+
+test('a rejected verifier with a falsey reason still fails the published cohort', async () => {
+  const version = '1.0.1';
+  await assert.rejects(
+    validateRegistryCohort(
+      { packages: [{ targetName: pkg, version }], release: { version } },
+      { tag: 'latest', provenanceExpectation: {} },
+      {
+        verifyRegistryPackage: async () => Promise.reject(null),
+        verifyRegistryDistTag: async () => assert.fail('unverified member'),
+      },
+    ),
+    /Registry cohort validation failed for 1\.0\.1/u,
+  );
+});
 
 test('a version published after 14 minutes is detected within 20 seconds', async () => {
   let elapsed = 0;
@@ -57,6 +96,7 @@ test('a terminal propagation failure never waits or retries', async () => {
 
 test('exhausted propagation reports both the initial and final pending states', async () => {
   const outcome = await pollRegistryPropagation(
+    /** @param {number} attempt */
     async attempt => ({
       detail: attempt === 1 ? 'version absent' : 'tag stale',
       settled: false,
@@ -72,28 +112,32 @@ test('exhausted propagation reports both the initial and final pending states', 
 });
 
 test('registry readers drain concurrent work before reporting the first input failure', async () => {
+  /** @type {number[]} */
   const completed = [];
-  let release;
-  const pending = mapWithConcurrency([0, 1, 2], 2, async index => {
-    if (index === 0) throw new Error('first package');
-    if (index === 1)
-      await new Promise(resolve => {
-        release = resolve;
-      });
-    completed.push(index);
-  });
+  /** @type {PromiseWithResolvers<void>} */
+  const gate = Promise.withResolvers();
+  const pending = mapWithConcurrency(
+    [0, 1, 2],
+    2,
+    /** @param {number} index */ async index => {
+      if (index === 0) throw new Error('first package');
+      if (index === 1) await gate.promise;
+      completed.push(index);
+    },
+  );
   let settled = false;
   const rejected = assert.rejects(pending, /first package/).then(() => {
     settled = true;
   });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(settled, false);
-  release();
+  gate.resolve();
   await rejected;
   assert.deepEqual(completed.sort(), [1, 2]);
 });
 
 test('only optional npm dist reads treat a missing version as absent', async () => {
+  /** @param {string | Error} output */
   const read = (output, optional = false) =>
     resolveRegistryPackageDist(pkg, '1.0.0', {
       optional,
@@ -116,11 +160,14 @@ test('only optional npm dist reads treat a missing version as absent', async () 
 
 test('preflight distinguishes missing packages from persistent throttling', async () => {
   for (const status of [404, 429]) {
+    /** @type {number[]} */
     const delays = [];
     await assert.rejects(
       lookupRegistryPackument(pkg, {
         fetchImpl: async () => ({ ok: false, status }),
-        wait: async ms => delays.push(ms),
+        wait: /** @param {number} ms */ async ms => {
+          delays.push(ms);
+        },
       }),
       status === 404 ? /HTTP 404/ : /stayed throttled/,
     );
@@ -138,6 +185,7 @@ test('post-publish registry lookups read the origin, not a cached packument', as
     'dist-tags': { latest: '1.0.1' },
     versions: { ...stale.versions, '1.0.1': { dist: freshDist } },
   };
+  /** @param {string | URL} url */
   const fetchImpl = async url => {
     const request = new URL(url);
     assert.equal(request.origin, 'https://registry.npmjs.org');

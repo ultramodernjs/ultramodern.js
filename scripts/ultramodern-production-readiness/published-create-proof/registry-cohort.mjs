@@ -8,18 +8,42 @@ import {
 } from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/registry-read.mjs';
 import { runAsync } from './process.mjs';
 
-function parseJsonOutput(output, label) {
+/**
+ * @typedef {{sourceName:string, targetName:string, version:string, sha256:string, shasum:string, integrity:string, size:number}} RegistryArtifact
+ * @param {string} output
+ * @param {string} specifier
+ */
+function packedFilename(output, specifier) {
+  /** @type {unknown} */
+  let result;
   try {
-    return JSON.parse(output);
+    result = JSON.parse(output);
   } catch (error) {
     throw new Error(
-      `${label} did not return valid JSON: ${
+      `npm pack ${specifier} did not return valid JSON: ${
         error instanceof Error ? error.message : String(error)
       }`,
     );
   }
+  /** @type {unknown} */
+  const entry = Array.isArray(result) && result.length === 1 ? result[0] : null;
+  if (
+    entry === null ||
+    typeof entry !== 'object' ||
+    !('filename' in entry) ||
+    typeof entry.filename !== 'string' ||
+    !entry.filename.endsWith('.tgz') ||
+    path.basename(entry.filename) !== entry.filename
+  ) {
+    throw new Error(`${specifier} npm pack must return exactly one tarball`);
+  }
+  return entry.filename;
 }
 
+/**
+ * @param {{release: {packages: readonly RegistryArtifact[]}, registryUrl:string,
+ *   env?: NodeJS.ProcessEnv, workDir:string, runImpl?:typeof runAsync}} options
+ */
 async function verifyRegistryCohort({
   release,
   registryUrl,
@@ -27,13 +51,18 @@ async function verifyRegistryCohort({
   workDir,
   runImpl = runAsync,
 }) {
+  if (!Array.isArray(release.packages) || release.packages.length === 0) {
+    throw new Error('Registry cohort verification requires release packages');
+  }
   const downloadsDir = path.join(workDir, 'registry-downloads');
   fs.mkdirSync(downloadsDir, { recursive: true });
 
+  /** @param {RegistryArtifact} item */
   async function verifyPackage(item) {
     const specifier = `${item.targetName}@${item.version}`;
     const packageDir = path.join(downloadsDir, item.sha256.slice(0, 16));
     fs.mkdirSync(packageDir, { recursive: true });
+    const options = { cwd: packageDir, env };
     const packOutput = await runImpl(
       'npm',
       [
@@ -46,13 +75,9 @@ async function verifyRegistryCohort({
         '--registry',
         registryUrl,
       ],
-      { cwd: packageDir, env, stdio: 'pipe' },
+      options,
     );
-    const packResult = parseJsonOutput(packOutput, `npm pack ${specifier}`);
-    const filename = packResult[0]?.filename;
-    if (packResult.length !== 1 || typeof filename !== 'string') {
-      throw new Error(`${specifier} npm pack must return exactly one tarball`);
-    }
+    const filename = packedFilename(packOutput, specifier);
     const downloadedTarball = path.join(packageDir, filename);
     if (!fs.existsSync(downloadedTarball)) {
       throw new Error(
@@ -68,9 +93,10 @@ async function verifyRegistryCohort({
       item.version,
       {
         registryUrl,
-        cwd: packageDir,
-        env,
-        run: async (...args) => ({ stdout: await runImpl(...args) }),
+        ...options,
+        run: async (command, args) => ({
+          stdout: await runImpl(command, args, options),
+        }),
       },
     );
     assertRegistryDistMatches(item, dist);

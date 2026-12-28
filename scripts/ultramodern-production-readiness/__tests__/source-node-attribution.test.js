@@ -55,6 +55,7 @@ function fixture() {
     for (const app of [...batch].reverse())
       lines.push(`${app.path} build: Done`);
   }
+  assert.ok(apps[10]);
   lines.push(
     `$ ${apps[10].buildScript}`,
     'ready   built in 0.33s (server)',
@@ -91,18 +92,22 @@ test('attributes eleven native Node chains without claiming acceptance statuses'
     options.apps.map(app => app.id),
   );
   for (const command of result.commands) {
-    assert.equal(
-      command.command,
-      options.apps.find(app => app.id === command.appId).buildScript,
-    );
+    const app = options.apps.find(candidate => candidate.id === command.appId);
+    assert.ok(app);
+    assert.equal(command.command, app.buildScript);
+    assert.ok(command.outputLines[1]);
+    assert.ok(command.outputLines[0]);
     assert.ok(command.startLine < command.outputLines[0].line);
     assert.ok(command.outputLines[1].line < command.completedBy.line);
     assert.equal(Object.hasOwn(command, 'status'), false);
   }
+  assert.ok(result.commands[0]);
   assert.equal(result.commands[0].completedBy.kind, 'pnpm-done');
+  assert.ok(result.commands[10]);
   assert.equal(result.commands[10].completedBy.kind, 'subsequent-root-command');
 });
 
+/** @param {string} text */
 function coloredLog(text) {
   return text
     .split('\n')
@@ -137,6 +142,7 @@ test('rejects missing Done and compilation-only output', async () => {
 test('rejects duplicate command and completion evidence', async () => {
   const { parsePriorNodeBuildAttribution } = await attributionModule;
   const { options, logText } = fixture();
+  assert.ok(options.apps[4]);
   const start = `verticals/inventory build$ ${options.apps[4].buildScript}\n`;
   assert.throws(
     () =>
@@ -241,6 +247,7 @@ test('rejects failed or premature commands before the browser boundary', async (
 test('rejects reversed evidence and unexpected app coverage', async () => {
   const { parsePriorNodeBuildAttribution } = await attributionModule;
   const { options, logText } = fixture();
+  assert.ok(options.apps[4]);
   const start = `verticals/inventory build$ ${options.apps[4].buildScript}`;
   assert.throws(
     () =>
@@ -283,13 +290,17 @@ test('log readers retain original bytes and attribute ANSI/CRLF logs at the same
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'build-attribution-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const logPath = path.join(root, 'prior.log');
-  for (const [input, read, parse] of [
-    [fixture(), readPriorNodeBuildAttribution, parsePriorNodeBuildAttribution],
-    [
-      cloudflareFixture(),
-      readPriorCloudflareBuildAttribution,
-      parsePriorCloudflareBuildAttribution,
-    ],
+  for (const { input, read, parse } of [
+    {
+      input: fixture(),
+      read: readPriorNodeBuildAttribution,
+      parse: parsePriorNodeBuildAttribution,
+    },
+    {
+      input: cloudflareFixture(),
+      read: readPriorCloudflareBuildAttribution,
+      parse: parsePriorCloudflareBuildAttribution,
+    },
   ]) {
     const { options, logText } = input;
     const raw = coloredLog(logText);
@@ -370,6 +381,7 @@ function cloudflareFixture() {
     for (const app of [...batch].reverse())
       lines.push(`${app.path} cloudflare:build: Done`);
   }
+  assert.ok(options.apps[10]);
   lines.push(
     `$ ${options.apps[10].buildScript}`,
     'ready   built in 0.32s (server)',
@@ -400,6 +412,8 @@ test('attributes ten verified Cloudflare remotes and a failed compiled shell wit
     command: options.rootBuildScript,
     line: 1,
   });
+  assert.ok(result.shellAttempt);
+  assert.ok(options.apps[10]);
   assert.equal(result.shellAttempt.command, options.apps[10].buildScript);
   assert.equal(result.shellAttempt.compilerLines.length, 6);
   assert.match(
@@ -411,6 +425,7 @@ test('attributes ten verified Cloudflare remotes and a failed compiled shell wit
   assert.equal(Object.hasOwn(result.shellAttempt, 'completedBy'), false);
   for (const command of result.commands) {
     assert.equal(command.completedBy.kind, 'pnpm-done');
+    assert.ok(command.outputLines[0]);
     assert.ok(command.startLine < command.outputLines[0].line);
     assert.ok(command.outputLines[0].line < command.completedBy.line);
   }
@@ -443,6 +458,7 @@ test('Cloudflare compilation alone cannot replace Done or output verification', 
 test('Cloudflare attribution rejects duplicate, unexpected or changed remote commands', async () => {
   const { parsePriorCloudflareBuildAttribution } = await attributionModule;
   const { options, logText } = cloudflareFixture();
+  assert.ok(options.apps[4]);
   const start = `verticals/inventory cloudflare:build$ ${options.apps[4].buildScript}\n`;
   assert.throws(
     () =>
@@ -552,6 +568,7 @@ function completedCloudflareFixture() {
     ),
   );
   const shell = options.apps.find(app => app.kind === 'shell');
+  assert.ok(shell);
   const lines = [
     '$ pnpm format:check && pnpm lint && pnpm typecheck',
     nodePrefix.trimEnd(),
@@ -582,6 +599,8 @@ test('attributes all eleven completed Cloudflare commands inside a normal source
   const shell = result.commands.find(
     command => command.appId === 'custom-shell',
   );
+  assert.ok(shell);
+  assert.ok(result.rootCompletion);
   assert.equal(shell.completedBy.kind, 'subsequent-root-command');
   assert.equal(
     shell.completedBy.text,
@@ -596,6 +615,11 @@ test('attributes all eleven completed Cloudflare commands inside a normal source
           line.startsWith('[ultramodern-browser-smoke] pass:'),
         ),
   );
+  assert.ok(result.rootCompletion.verifiedApps[0]);
+  assert.ok(result.rootCompletion.verifiedApps[10]);
+  assert.ok(shell.outputLines[0]);
+  assert.ok(result.rootCompletion.verifiedApps[0]);
+  assert.ok(result.rootCompletion.verifiedApps[10]);
   assert.ok(shell.outputLines[0].line < result.rootCompletion.mfTypes.line);
   assert.ok(
     result.rootCompletion.outputVerify.line <

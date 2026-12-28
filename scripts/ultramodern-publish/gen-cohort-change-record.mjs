@@ -15,6 +15,12 @@ import { fileURLToPath } from 'node:url';
 import processKit from '../lib/process-kit.js';
 import { readReleaseManifest } from './lib/source-create-proof/release-manifest.mjs';
 
+/**
+ * @typedef {{targetVersion?: string | undefined, targetCommit?: string | undefined}} Boundary
+ * @typedef {Readonly<Record<string, string>>} Aliases
+ * @typedef {{id: string, packages: {name: string, bump: string}[], summary: string, sha: string, fork: boolean, type: string}} Entry
+ * @typedef {{version: string, commit?: string | undefined, repository?: string | undefined}} Identity
+ */
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 // Fork-owned commit identities. Everything else is inherited upstream work.
@@ -24,6 +30,9 @@ const FORK_AUTHORS = new Set([
   'debug@ultramodern.local',
 ]);
 
+/**
+ * @param {string} summary
+ */
 const classify = summary =>
   /^feat/i.test(summary)
     ? 'Features'
@@ -54,6 +63,9 @@ const CJK = /[　-〿㐀-䶿一-鿿豈-﫿＀-￯]/;
 // the next paragraph (or line) is its Chinese translation. Long English
 // summaries are hard-wrapped, so the whole first paragraph is joined rather
 // than only its first line, then cut at the first translated line.
+/**
+ * @param {string} body
+ */
 export function extractSummary(body) {
   const lines = body.split('\n').map(line => line.trimEnd());
   const start = lines.findIndex(Boolean);
@@ -61,8 +73,9 @@ export function extractSummary(body) {
     return '';
   }
   const paragraph = [];
-  for (let index = start; index < lines.length && lines[index]; index += 1) {
-    paragraph.push(lines[index].trim());
+  for (const line of lines.slice(start)) {
+    if (line === '') break;
+    paragraph.push(line.trim());
   }
   const translated = paragraph.findIndex(line => CJK.test(line));
   // translated === 0 means the changeset is Chinese-only; keep it verbatim.
@@ -81,6 +94,10 @@ const RELEASE_TAG_PREFIX = 'ultramodern-v';
 // in the release step, which executes after npm publish is already irreversible.
 export const MAX_RELEASE_BODY_CHARS = 120_000;
 
+/**
+ * @param {string[]} args
+ * @param {string} rootDir
+ */
 const git = (args, rootDir) => {
   try {
     return execFileSync('git', args, {
@@ -95,6 +112,11 @@ const git = (args, rootDir) => {
 };
 
 // `git merge-base --is-ancestor` signals through the exit code, not stdout.
+/**
+ * @param {string} candidate
+ * @param {string} descendant
+ * @param {string} rootDir
+ */
 const isAncestor = (candidate, descendant, rootDir) => {
   try {
     execFileSync(
@@ -112,10 +134,15 @@ const isAncestor = (candidate, descendant, rootDir) => {
   }
 };
 
+/**
+ * @param {string} rootDir
+ * @param {Boundary} [options]
+ */
 const resolvePreviousRelease = (rootDir, options = {}) => {
-  const targetTag = options.targetVersion
-    ? `${RELEASE_TAG_PREFIX}${options.targetVersion}`
-    : '';
+  const targetTag =
+    options.targetVersion !== undefined && options.targetVersion !== ''
+      ? `${RELEASE_TAG_PREFIX}${options.targetVersion}`
+      : '';
   const tags = git(
     [
       'tag',
@@ -137,8 +164,9 @@ const resolvePreviousRelease = (rootDir, options = {}) => {
     }
     const commit = git(['rev-parse', `${tag}^{commit}`], rootDir);
     if (
-      !commit ||
-      (options.targetCommit &&
+      commit === '' ||
+      (options.targetCommit !== undefined &&
+        options.targetCommit !== '' &&
         !isAncestor(commit, options.targetCommit, rootDir))
     ) {
       continue;
@@ -156,11 +184,17 @@ const resolvePreviousRelease = (rootDir, options = {}) => {
  * The commit of the most recent fork release, used as the "since" boundary.
  * Returns '' on the first release (no fork tag yet), which includes the whole
  * queued backlog by design.
+ * @param {string} [rootDir]
+ * @param {Boundary} [options]
  */
 export function resolvePreviousReleaseCommit(rootDir = repoRoot, options = {}) {
   return resolvePreviousRelease(rootDir, options).commit;
 }
 
+/**
+ * @param {string} [rootDir]
+ * @param {Boundary & {since?: string}} [options]
+ */
 export async function collectChangesetEntries(
   rootDir = repoRoot,
   options = {},
@@ -185,12 +219,12 @@ export async function collectChangesetEntries(
   for (const file of files.sort()) {
     const raw = await readFile(path.join(dir, file), 'utf8');
     const parsed = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
-    if (!parsed) {
+    if (parsed?.[1] === undefined || parsed[2] === undefined) {
       continue;
     }
     const packages = [
       ...parsed[1].matchAll(/['"]([^'"]+)['"]\s*:\s*(major|minor|patch)/g),
-    ].map(([, name, bump]) => ({ name, bump }));
+    ].map(([, name = '', bump = '']) => ({ name, bump }));
     const summary = extractSummary(parsed[2]);
     let sha = '';
     let email = '';
@@ -217,7 +251,7 @@ export async function collectChangesetEntries(
       // A changeset added in the working tree has no add-commit yet.
     }
     // Already reachable from the previous release => already published.
-    if (since && sha && isAncestor(sha, since, rootDir)) {
+    if (since !== '' && sha !== '' && isAncestor(sha, since, rootDir)) {
       continue;
     }
     entries.push({
@@ -234,6 +268,10 @@ export async function collectChangesetEntries(
   return entries;
 }
 
+/**
+ * @param {Entry} entry
+ * @param {Aliases | undefined} aliases
+ */
 const renderNames = (entry, aliases) =>
   entry.packages
     .map(
@@ -243,6 +281,9 @@ const renderNames = (entry, aliases) =>
     )
     .join(', ');
 
+/**
+ * @param {Entry} entry
+ */
 const entryBump = entry =>
   entry.packages.some(pkg => pkg.bump === 'major')
     ? 'major'
@@ -250,11 +291,19 @@ const entryBump = entry =>
       ? 'minor'
       : 'patch';
 
+/**
+ * @param {Entry} entry
+ * @param {Aliases | undefined} aliases
+ */
 const renderEntry = (entry, aliases) =>
   `- **${entryBump(entry)}** ${entry.summary} (${renderNames(entry, aliases)})${
-    entry.sha ? ` [\`${entry.sha}\`]` : ''
+    entry.sha !== '' ? ` [\`${entry.sha}\`]` : ''
   }\n`;
 
+/**
+ * @param {Entry[]} entries
+ * @param {Identity & {aliases?: Aliases | undefined, previousVersion?: string}} options
+ */
 export function renderCohortChangeRecord(
   entries,
   { aliases, version, commit, repository, previousVersion },
@@ -273,10 +322,11 @@ export function renderCohortChangeRecord(
   let out = `# @bleedingdev/modern-js-* — ${version}\n\n`;
   out +=
     'Cohort release: every `@bleedingdev/modern-js-*` package publishes at this exact version.\n\n';
-  out += `- Source commit: \`${commit ?? 'unknown'}\`${repository ? ` (${repository})` : ''}\n`;
-  out += previousVersion
-    ? `- Changes since: \`${previousVersion}\`\n`
-    : '- Changes since: first UltraModern release (full queued backlog)\n';
+  out += `- Source commit: \`${commit ?? 'unknown'}\`${repository !== undefined && repository !== '' ? ` (${repository})` : ''}\n`;
+  out +=
+    previousVersion !== undefined && previousVersion !== ''
+      ? `- Changes since: \`${previousVersion}\`\n`
+      : '- Changes since: first UltraModern release (full queued backlog)\n';
   out += `- Change records: ${entries.length} (UltraModern ${fork.length} / inherited upstream ${upstream.length})\n`;
   out += `- Highest bump requested: ${highest}\n\n`;
 
@@ -288,10 +338,12 @@ export function renderCohortChangeRecord(
     out += '\n';
   }
 
-  for (const [heading, group] of [
+  /** @type {[string, Entry[]][]} */
+  const groups = [
     ['UltraModern changes', fork],
     ['Inherited from upstream Modern.js', upstream],
-  ]) {
+  ];
+  for (const [heading, group] of groups) {
     if (group.length === 0) {
       continue;
     }
@@ -311,6 +363,9 @@ export function renderCohortChangeRecord(
   return out;
 }
 
+/**
+ * @param {string[]} argv
+ */
 function parseArgs(argv) {
   const options = { githubOutput: '', manifest: '', out: '' };
   const seen = new Set();
@@ -318,7 +373,9 @@ function parseArgs(argv) {
     const name = argv[index];
     const value = argv[index + 1];
     if (
-      !['--github-output', '--manifest', '--out'].includes(name) ||
+      (name !== '--github-output' &&
+        name !== '--manifest' &&
+        name !== '--out') ||
       value === undefined ||
       value.startsWith('--') ||
       seen.has(name)
@@ -326,38 +383,45 @@ function parseArgs(argv) {
       throw new Error(`Unknown or incomplete argument: ${name ?? '<missing>'}`);
     }
     seen.add(name);
-    options[name === '--github-output' ? 'githubOutput' : name.slice(2)] =
-      value;
+    options[
+      name === '--github-output'
+        ? 'githubOutput'
+        : name === '--manifest'
+          ? 'manifest'
+          : 'out'
+    ] = value;
   }
-  if (!options.manifest) {
+  if (options.manifest === '') {
     throw new Error('--manifest is required');
   }
-  if (!options.out) {
+  if (options.out === '') {
     throw new Error('--out is required');
   }
   return options;
 }
 
-export async function generateCohortChangeRecord({
-  rootDir = repoRoot,
-  version,
-  out,
-  commit,
-  repository,
-  release,
-}) {
+/**
+ * @param {{rootDir?: string, out: string} & ((Identity & {release?: undefined}) | (Partial<Identity> & {release: ReturnType<typeof readReleaseManifest>}))} options
+ */
+export async function generateCohortChangeRecord(options) {
+  const { rootDir = repoRoot, out, release } = options;
   const aliases = release?.aliases;
-  if (release) {
+  if (release !== undefined) {
     const checkoutCommit = git(['rev-parse', 'HEAD'], rootDir);
     if (checkoutCommit !== release.source.commit) {
       throw new Error(
-        `release manifest source ${release.source.commit} does not match change-record checkout ${checkoutCommit || '<missing>'}`,
+        `release manifest source ${release.source.commit} does not match change-record checkout ${checkoutCommit === '' ? '<missing>' : checkoutCommit}`,
       );
     }
-    version = release.release.version;
-    commit = release.source.commit;
-    repository = release.source.repository;
   }
+  const { version, commit, repository } =
+    options.release === undefined
+      ? options
+      : {
+          version: options.release.release.version,
+          commit: options.release.source.commit,
+          repository: options.release.source.repository,
+        };
   const previousRelease = resolvePreviousRelease(rootDir, {
     targetCommit: commit,
     targetVersion: version,
@@ -365,11 +429,13 @@ export async function generateCohortChangeRecord({
   let entries = await collectChangesetEntries(rootDir, {
     since: previousRelease.commit,
   });
-  if (aliases) {
+  if (aliases !== undefined) {
     entries = entries
       .map(entry => ({
         ...entry,
-        packages: entry.packages.filter(pkg => aliases[pkg.name]),
+        packages: entry.packages.filter(
+          pkg => aliases[pkg.name] !== undefined && aliases[pkg.name] !== '',
+        ),
       }))
       .filter(entry => entry.packages.length > 0);
   }
@@ -405,7 +471,7 @@ async function main() {
     out,
     release,
   });
-  if (githubOutput) {
+  if (githubOutput !== '') {
     const outputs = {
       source_commit: release.source.commit,
       source_repository: release.source.repository,
@@ -434,7 +500,8 @@ async function main() {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   main().catch(error => {

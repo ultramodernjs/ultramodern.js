@@ -9,10 +9,12 @@ async function loadProof() {
   return import('../operational-independence.mjs');
 }
 
+/** @param {string | Uint8Array} bytes */
 function digest(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
+/** @param {string} sourceRevision @param {string} buildMarker */
 function createIdentity(sourceRevision, buildMarker) {
   return {
     unitId: 'proof/catalog',
@@ -22,6 +24,7 @@ function createIdentity(sourceRevision, buildMarker) {
   };
 }
 
+/** @param {unknown} value @returns {string} */
 function canonical(value) {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);
@@ -29,12 +32,13 @@ function canonical(value) {
   if (Array.isArray(value)) {
     return `[${value.map(canonical).join(',')}]`;
   }
-  return `{${Object.keys(value)
-    .sort()
-    .map(key => `${JSON.stringify(key)}:${canonical(value[key])}`)
+  return `{${Object.entries(value)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`)
     .join(',')}}`;
 }
 
+/** @param {string} envelopePath @param {ReturnType<typeof createEnvelopeFixture>['envelope']} envelope */
 function reseal(envelopePath, envelope) {
   const payload = {
     schemaVersion: envelope.schemaVersion,
@@ -49,6 +53,7 @@ function reseal(envelopePath, envelope) {
   fs.writeFileSync(envelopePath, `${JSON.stringify(envelope, null, 2)}\n`);
 }
 
+/** @param {import('node:test').TestContext} t @param {string} name */
 function makeRoot(t, name) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -56,6 +61,7 @@ function makeRoot(t, name) {
 }
 
 // A real `node` release tree plus envelope/carrier metadata re-derived from bytes.
+/** @param {string} root */
 function createEnvelopeFixture(
   root,
   {
@@ -67,7 +73,7 @@ function createEnvelopeFixture(
     identity = createIdentity('a'.repeat(40), buildMarker),
   } = {},
 ) {
-  const ui = {
+  const renderer = {
     rendererIdentity: {
       renderer: 'react',
       appId,
@@ -88,13 +94,19 @@ function createEnvelopeFixture(
       },
     },
   };
-  const provider = { framework: 'tanstack', ...ui.rendererProfile.router };
-  ui.routerBindings = {
-    main: {
-      owner: '@fixture/tanstack-router-owner',
-      evidence: 'file-routes',
-      defaultProvider: provider,
-      providers: [provider],
+  const provider = {
+    framework: 'tanstack',
+    ...renderer.rendererProfile.router,
+  };
+  const ui = {
+    ...renderer,
+    routerBindings: {
+      main: {
+        owner: '@fixture/tanstack-router-owner',
+        evidence: 'file-routes',
+        defaultProvider: provider,
+        providers: [provider],
+      },
     },
   };
   const deliveryUnit = {
@@ -109,6 +121,7 @@ function createEnvelopeFixture(
     unitId: identity.unitId,
     version: identity.releaseVersion,
   };
+  /** @type {Record<string,string>} */
   const runtimes = {
     'public/client.js': 'browser',
     'server/ssr.js': 'nodejs',
@@ -118,6 +131,7 @@ function createEnvelopeFixture(
     'node_modules/@bleedingdev/runtime/package.json': 'nodejs-deployment',
     'ultramodern-build.json': 'release-identity-metadata',
   };
+  /** @type {Record<string,string>} */
   const files = {
     'public/client.js': `export const identity=${JSON.stringify(identity)};`,
     'server/ssr.js': `export const identity=${JSON.stringify(identity)};`,
@@ -152,14 +166,17 @@ function createEnvelopeFixture(
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, source);
   }
+  /** @type {Array<{logicalPath:string,runtime:string} & ({kind:'file',byteLength:number,sha256:string}|{kind:'symbolic-link',linkTarget:string,targetKind:string,targetLogicalPath:string})>} */
   const artifacts = Object.keys(files)
     .sort()
     .map(logicalPath => {
       const bytes = fs.readFileSync(path.join(root, logicalPath));
+      const runtime = runtimes[logicalPath];
+      assert.ok(runtime);
       return {
-        kind: 'file',
+        kind: /** @type {const} */ ('file'),
         logicalPath,
-        runtime: runtimes[logicalPath],
+        runtime,
         byteLength: bytes.byteLength,
         sha256: digest(bytes),
       };
@@ -217,6 +234,7 @@ function createEnvelopeFixture(
     left.logicalPath.localeCompare(right.logicalPath),
   );
   const envelope = {
+    envelopeDigest: '',
     schemaVersion: 5,
     kind: 'ultramodern-target-microvertical-release-envelope',
     target,
@@ -257,12 +275,22 @@ test('cross-target coherence accepts distinct markers from separately verified t
     target: 'cloudflare',
     buildMarker: '6'.repeat(64),
   });
-  const node = { envelope: readAndVerifyEnvelope(nodeRoot, 'node') };
-  const cloudflare = {
-    envelope: readAndVerifyEnvelope(cloudflareRoot, 'cloudflare'),
-  };
+  const nodeEnvelope = readAndVerifyEnvelope(nodeRoot, 'node');
+  const cloudflareEnvelope = readAndVerifyEnvelope(
+    cloudflareRoot,
+    'cloudflare',
+  );
+  assert.ok(nodeEnvelope);
+  assert.ok(cloudflareEnvelope);
+  const node = { envelope: nodeEnvelope };
+  const cloudflare = { envelope: cloudflareEnvelope };
 
-  for (const name of ['uiClient', 'ssr', 'apiBackend', 'backendFederation']) {
+  for (const name of /** @type {const} */ ([
+    'uiClient',
+    'ssr',
+    'apiBackend',
+    'backendFederation',
+  ])) {
     assert.ok(node.envelope.surfaces[name].carrierPaths.length > 0, name);
   }
   const binding = assertCrossTargetIdentity(node, cloudflare);
@@ -270,11 +298,16 @@ test('cross-target coherence accepts distinct markers from separately verified t
   assert.deepEqual(binding.nodeIdentity, nodeFixture.identity);
   assert.deepEqual(binding.cloudflareIdentity, cloudflareFixture.identity);
   assert.equal(Object.hasOwn(binding.identity, 'buildMarker'), false);
+  assert.ok(binding.renderer);
   assert.equal(
     Object.hasOwn(binding.renderer.rendererIdentity, 'buildId'),
     false,
   );
-  for (const field of ['sourceRevision', 'unitId', 'releaseVersion']) {
+  for (const field of /** @type {const} */ ([
+    'sourceRevision',
+    'unitId',
+    'releaseVersion',
+  ])) {
     const foreign = structuredClone(cloudflare);
     foreign.envelope.identity[field] = `foreign-${field}`;
     assert.throws(
@@ -283,7 +316,8 @@ test('cross-target coherence accepts distinct markers from separately verified t
       field,
     );
   }
-  for (const mutate of [
+  /** @type {Array<(ui:NonNullable<typeof cloudflareFixture.envelope.ui>)=>void>} */
+  const mutations = [
     ui => {
       ui.rendererIdentity.appId = 'foreign';
     },
@@ -299,9 +333,14 @@ test('cross-target coherence accepts distinct markers from separately verified t
     ui => {
       ui.routerBindings.main.owner = '@foreign/router-owner';
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const foreign = structuredClone(cloudflare);
-    mutate(foreign.envelope.ui);
+    const ui = structuredClone(cloudflareFixture.envelope.ui);
+    assert.ok(ui);
+    assert.deepEqual(foreign.envelope.ui, ui);
+    mutate(ui);
+    foreign.envelope.ui = ui;
     assert.throws(
       () => assertCrossTargetIdentity(node, foreign),
       /identities do not match/u,
@@ -309,6 +348,7 @@ test('cross-target coherence accepts distinct markers from separately verified t
   }
   const wrongOwnMarker = structuredClone(cloudflareFixture.envelope);
   wrongOwnMarker.identity.buildMarker = nodeFixture.identity.buildMarker;
+  assert.ok(wrongOwnMarker.ui);
   wrongOwnMarker.ui.rendererIdentity.buildId = nodeFixture.identity.buildMarker;
   reseal(cloudflareFixture.envelopePath, wrongOwnMarker);
   assert.throws(
@@ -325,15 +365,16 @@ test('operational process environment preserves exact pnpm and scrubs build iden
     ULTRAMODERN_SOURCE_REVISION: 'forbidden-source-override',
     MODERNJS_DEPLOY: 'cloudflare',
   });
-  assert.equal(env.PATH, '/exact/pnpm/bin');
-  assert.equal(env.npm_config_registry, 'http://registry.example.test');
-  assert.equal(env.ULTRAMODERN_SOURCE_REVISION, undefined);
-  assert.equal(env.MODERNJS_DEPLOY, undefined);
+  assert.equal(env['PATH'], '/exact/pnpm/bin');
+  assert.equal(env['npm_config_registry'], 'http://registry.example.test');
+  assert.equal(env['ULTRAMODERN_SOURCE_REVISION'], undefined);
+  assert.equal(env['MODERNJS_DEPLOY'], undefined);
 });
 
 test('baseline build coverage fails closed on a missing or wrong-target MicroVertical envelope', async t => {
   const { assertBaselineBuildCoverage } = await loadProof();
   const root = makeRoot(t, 'operational-baseline-coverage');
+  /** @param {string} appPath */
   const envelopeOf = appPath =>
     path.join(
       root,
@@ -374,11 +415,11 @@ test('baseline build coverage fails closed on a missing or wrong-target MicroVer
       ports: { 'shell-super-app': 3000, catalog: 3001, checkout: 3002 },
     }),
   );
-  for (const [appPath, name] of [
+  for (const [appPath, name] of /** @type {const} */ ([
     ['apps/shell', '@fixture/shell'],
     ['verticals/catalog', '@fixture/catalog'],
     ['verticals/checkout', '@fixture/checkout'],
-  ]) {
+  ])) {
     fs.mkdirSync(path.join(root, appPath), { recursive: true });
     fs.writeFileSync(
       path.join(root, appPath, 'package.json'),
@@ -412,6 +453,7 @@ test('final-envelope verification accepts v5 UI-only output with paired UI and S
   const fixture = createEnvelopeFixture(root, { apiEnabled: false });
 
   const evidence = readAndVerifyEnvelope(root, 'node');
+  assert.ok(evidence);
 
   assert.deepEqual(evidence.identity, fixture.identity);
   assert.ok(evidence.ui);
@@ -419,7 +461,10 @@ test('final-envelope verification accepts v5 UI-only output with paired UI and S
     'public/client.js',
   ]);
   assert.deepEqual(evidence.surfaces.ssr.carrierPaths, ['server/ssr.js']);
-  for (const surfaceName of ['apiBackend', 'backendFederation']) {
+  for (const surfaceName of /** @type {const} */ ([
+    'apiBackend',
+    'backendFederation',
+  ])) {
     assert.equal(evidence.surfaces[surfaceName].artifactCount, 0);
     assert.deepEqual(evidence.surfaces[surfaceName].carrierPaths, []);
   }
@@ -431,10 +476,11 @@ test('final-envelope verification accepts v5 API-only output without UI metadata
   const fixture = createEnvelopeFixture(root, { uiEnabled: false });
 
   const evidence = readAndVerifyEnvelope(root, 'node');
+  assert.ok(evidence);
 
   assert.deepEqual(evidence.identity, fixture.identity);
   assert.equal(Object.hasOwn(evidence, 'ui'), false);
-  for (const surfaceName of ['uiClient', 'ssr']) {
+  for (const surfaceName of /** @type {const} */ (['uiClient', 'ssr'])) {
     assert.equal(evidence.surfaces[surfaceName].artifactCount, 0);
     assert.deepEqual(evidence.surfaces[surfaceName].carrierPaths, []);
   }
@@ -447,7 +493,7 @@ test('final-envelope verification accepts v5 API-only output without UI metadata
 
 test('final-envelope verification rejects incomplete or inconsistent v5 surface pairs', async t => {
   const { readAndVerifyEnvelope } = await loadProof();
-  for (const [failure, message] of [
+  for (const [failure, message] of /** @type {const} */ ([
     [
       'missing-ssr',
       'envelope UI/client and SSR surfaces must be declared together.',
@@ -465,7 +511,7 @@ test('final-envelope verification rejects incomplete or inconsistent v5 surface 
       'envelope API/backend and backend federation surfaces must be declared together.',
     ],
     ['empty-release', 'envelope must declare a UI or API/backend surface.'],
-  ]) {
+  ])) {
     const root = makeRoot(t, `operational-invalid-surfaces-${failure}`);
     const fixture = createEnvelopeFixture(root);
     if (failure === 'missing-ssr') fixture.envelope.surfaces.ssr = [];
@@ -489,17 +535,23 @@ test('final-envelope verification rejects incomplete or inconsistent v5 surface 
 
 test('final-envelope verification rejects carriers declared for absent executable surfaces', async t => {
   const { readAndVerifyEnvelope } = await loadProof();
-  for (const surfaceName of ['apiBackend', 'backendFederation']) {
+  for (const surfaceName of /** @type {const} */ ([
+    'apiBackend',
+    'backendFederation',
+  ])) {
     const root = makeRoot(t, `operational-undeclared-carrier-${surfaceName}`);
     const fixture = createEnvelopeFixture(root, { apiEnabled: false });
     const carrierPath = path.join(
       root,
       'release/microvertical-release-identity-carriers.json',
     );
+    /** @type {{carriers:{logicalPath:string,surfaces:string[]}[]}} */
     const carriers = JSON.parse(fs.readFileSync(carrierPath, 'utf8'));
-    carriers.carriers.find(
+    const client = carriers.carriers.find(
       carrier => carrier.logicalPath === 'public/client.js',
-    ).surfaces = [surfaceName, 'uiClient'];
+    );
+    assert.ok(client);
+    client.surfaces = [surfaceName, 'uiClient'];
     const bytes = Buffer.from(`${JSON.stringify(carriers, null, 2)}\n`);
     fs.writeFileSync(carrierPath, bytes);
     const artifact = fixture.envelope.artifacts.find(
@@ -507,6 +559,7 @@ test('final-envelope verification rejects carriers declared for absent executabl
         item.logicalPath ===
         'release/microvertical-release-identity-carriers.json',
     );
+    assert.ok(artifact?.kind === 'file');
     artifact.byteLength = bytes.byteLength;
     artifact.sha256 = digest(bytes);
     reseal(fixture.envelopePath, fixture.envelope);
@@ -532,12 +585,12 @@ test('a valid release cannot be reused as the changed build', async t => {
 
 test('final-envelope verification rejects a different immutable renderer profile even when all hashes are resealed', async t => {
   const { readAndVerifyEnvelope } = await loadProof();
-  for (const [component, field] of [
+  for (const [component, field] of /** @type {const} */ ([
     ['compiler', 'version'],
     ['hydration', 'version'],
     ['router', 'version'],
     ['router', 'coreVersion'],
-  ]) {
+  ])) {
     const root = makeRoot(t, `operational-renderer-${component}-${field}`);
     const fixture = createEnvelopeFixture(root);
     const buildArtifactPath = path.join(root, 'ultramodern-build.json');
@@ -550,6 +603,7 @@ test('final-envelope verification rejects a different immutable renderer profile
     const boundArtifact = fixture.envelope.artifacts.find(
       artifact => artifact.logicalPath === 'ultramodern-build.json',
     );
+    assert.ok(boundArtifact?.kind === 'file');
     boundArtifact.byteLength = bytes.byteLength;
     boundArtifact.sha256 = digest(bytes);
     reseal(fixture.envelopePath, fixture.envelope);
@@ -603,7 +657,7 @@ test('final-envelope verification rejects a fresh decoy beside a stale compiled 
   const fixture = createEnvelopeFixture(root);
   const stalePath = 'public/stale-client.js';
   fs.writeFileSync(path.join(root, stalePath), 'export const stale = true;');
-  const envelope = JSON.parse(fs.readFileSync(fixture.envelopePath, 'utf8'));
+  const envelope = fixture.envelope;
   const staleBytes = fs.readFileSync(path.join(root, stalePath));
   envelope.artifacts.push({
     kind: 'file',
@@ -627,20 +681,21 @@ test('final-envelope verification rejects a fresh decoy beside a stale compiled 
 
 test('final-envelope verification rejects hostile symbolic-link targets and metadata', async t => {
   const { readAndVerifyEnvelope } = await loadProof();
-  for (const [failure, expected] of [
+  for (const [failure, expected] of /** @type {const} */ ([
     ['outside-root', /outside artifactRoot/],
     ['private-release', /private release metadata/],
     ['ancestor', /ancestor directory/],
     ['target-kind', /targetKind/],
-  ]) {
+  ])) {
     const root = makeRoot(t, `operational-independence-${failure}`);
     const fixture = createEnvelopeFixture(root);
     const aliasPath = path.join(root, 'node_modules/@modern-js/runtime');
-    const envelope = JSON.parse(fs.readFileSync(fixture.envelopePath, 'utf8'));
+    const envelope = fixture.envelope;
     const aliasArtifact = envelope.artifacts.find(
       artifact => artifact.logicalPath === 'node_modules/@modern-js/runtime',
     );
 
+    assert.ok(aliasArtifact?.kind === 'symbolic-link');
     if (failure === 'target-kind') {
       aliasArtifact.targetKind = 'file';
     } else {
@@ -663,6 +718,7 @@ test('final-envelope verification rejects hostile symbolic-link targets and meta
   }
 });
 
+/** @param {string} cwd @param {string[]} args */
 function gitIn(cwd, args) {
   return require('node:child_process')
     .execFileSync(
@@ -681,6 +737,7 @@ function gitIn(cwd, args) {
     .trim();
 }
 
+/** @param {string} root @param {string} logicalPath @param {string} contents */
 function writeFile(root, logicalPath, contents) {
   const filePath = path.join(root, logicalPath);
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -707,11 +764,11 @@ test('operational proof fails when the sibling differs from its C0 build snapsho
     'topology/local-overlays/development.json',
     JSON.stringify({ ports: { shell: 3000, catalog: 3001, checkout: 3002 } }),
   );
-  for (const [appPath, name] of [
+  for (const [appPath, name] of /** @type {const} */ ([
     ['apps/shell', '@fixture/shell'],
     ['verticals/catalog', '@fixture/catalog'],
     ['verticals/checkout', '@fixture/checkout'],
-  ]) {
+  ])) {
     writeFile(root, `${appPath}/package.json`, JSON.stringify({ name }));
   }
   writeFile(root, '.gitignore', '.output/\n');
@@ -720,6 +777,7 @@ test('operational proof fails when the sibling differs from its C0 build snapsho
   gitIn(root, ['commit', '--quiet', '-m', 'C0']);
   const c0 = gitIn(root, ['rev-parse', 'HEAD']);
 
+  /** @param {string} appPath */
   const outputOf = appPath => path.join(root, appPath, '.output');
   writeFile(root, 'apps/shell/.output/index.js', 'served');
   createEnvelopeFixture(outputOf('verticals/catalog'), {
@@ -750,18 +808,19 @@ test('operational proof fails when the sibling differs from its C0 build snapsho
   const c1 = gitIn(root, ['rev-parse', 'HEAD']);
   gitIn(root, ['switch', '--quiet', '--detach', c0]);
 
+  /** @type {string[]} */
   const builds = [];
   const diagnosticDir = fs.realpathSync(makeRoot(t, 'erp-proof-failure-'));
-  const oldDiagnostic = process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
-  const oldTemporary = process.env.RUNNER_TEMP;
-  process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = diagnosticDir;
-  process.env.RUNNER_TEMP = fs.realpathSync(os.tmpdir());
+  const oldDiagnostic = process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
+  const oldTemporary = process.env['RUNNER_TEMP'];
+  process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'] = diagnosticDir;
+  process.env['RUNNER_TEMP'] = fs.realpathSync(os.tmpdir());
   t.after(() => {
     if (oldDiagnostic === undefined)
-      delete process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR;
-    else process.env.ULTRAMODERN_ERP_DIAGNOSTICS_DIR = oldDiagnostic;
-    if (oldTemporary === undefined) delete process.env.RUNNER_TEMP;
-    else process.env.RUNNER_TEMP = oldTemporary;
+      delete process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'];
+    else process.env['ULTRAMODERN_ERP_DIAGNOSTICS_DIR'] = oldDiagnostic;
+    if (oldTemporary === undefined) delete process.env['RUNNER_TEMP'];
+    else process.env['RUNNER_TEMP'] = oldTemporary;
   });
   await assert.rejects(
     proveOperationalTarget({
@@ -783,7 +842,10 @@ test('operational proof fails when the sibling differs from its C0 build snapsho
   assert.equal(gitIn(root, ['rev-parse', 'HEAD']), c0);
   assert.equal(
     JSON.parse(
-      fs.readFileSync(path.join(diagnosticDir, 'C1-node/snapshot.json')),
+      fs.readFileSync(
+        path.join(diagnosticDir, 'C1-node/snapshot.json'),
+        'utf8',
+      ),
     ).kind,
     'erp-runtime-diagnostic',
   );
@@ -795,7 +857,7 @@ test('diagnostic runtime snapshot retains nested deploy bytes while excluding cr
   const workspace = path.join(root, 'workspace');
   const app = { id: 'inventory', path: 'verticals/inventory' };
   const output = `${app.path}/.output`;
-  for (const [relative, body] of [
+  for (const [relative, body] of /** @type {const} */ ([
     ['index.js', 'genuine-entry'],
     ['route.json', '{"routes":[]}'],
     ['html/index.html', '<!--<?- html ?>-->'],
@@ -804,7 +866,7 @@ test('diagnostic runtime snapshot retains nested deploy bytes while excluding cr
     ['.env', 'ENV_TOKEN=private'],
     ['node_modules/dependency/.npmrc', '//registry/:_authToken=private'],
     ['node_modules/.cache/private', 'private'],
-  ])
+  ]))
     writeFile(workspace, `${output}/${relative}`, body);
   writeFile(
     workspace,
@@ -881,8 +943,8 @@ test('diagnostic response structure exposes only SSR enums and fixed tag counts'
     const body = `<html><body><div title="prefix><main>attribute-secret">${script}</div></body></html>`;
     const summary = diagnosticResponseStructure(body);
     assert.deepEqual(summary.ssr, { mode: 'string', renderLevel: 0 });
-    assert.equal(summary.tags.main, 0);
-    assert.equal(summary.tags.div, 2);
+    assert.equal(summary.tags['main'], 0);
+    assert.equal(summary.tags['div'], 2);
     assert.equal(summary.sha256, digest(body));
     assert.doesNotMatch(
       JSON.stringify(summary),
@@ -902,10 +964,12 @@ test('diagnostic HTTP observation preserves the real response and original trans
     reply.end(body);
   });
   await new Promise(resolve =>
-    server.listen({ host: '127.0.0.1', port: 0 }, resolve),
+    server.listen({ host: '127.0.0.1', port: 0 }, () => resolve(undefined)),
   );
   t.after(() => new Promise(resolve => server.close(resolve)));
-  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const address = server.address();
+  assert.ok(address !== null && typeof address !== 'string');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
   const observed = diagnosticFetch({ baseUrl, routes: { ssr: '/en' } }, root);
   const response = await observed(`${baseUrl}/en`);
   assert.equal(response.status, 200);

@@ -1509,6 +1509,10 @@ test('provider resolution rejects a changed Miniflare dependency pin before impo
   );
 });
 
+/**
+ * @param {{launchFailure?: Error, closeFailure?: Error, cleanupFailure?: Error,
+ *   platform?: NodeJS.Platform, environment?: NodeJS.ProcessEnv}} [options]
+ */
 function workerBrowserControl({
   launchFailure,
   closeFailure,
@@ -1528,13 +1532,13 @@ function workerBrowserControl({
   const browser = {
     async close() {
       events.push('close');
-      if (closeFailure) throw closeFailure;
+      if (closeFailure !== undefined) throw closeFailure;
     },
   };
   const chromium = {
     async launch(options) {
       events.push(['launch', options]);
-      if (launchFailure) throw launchFailure;
+      if (launchFailure !== undefined) throw launchFailure;
       return browser;
     },
   };
@@ -1544,6 +1548,8 @@ function workerBrowserControl({
     createTemporary(input) {
       events.push(['temporary', input]);
       return {
+        directory: '/job/b-ABCDEF',
+        lease: undefined,
         env: {
           TMPDIR: '/job/b-ABCDEF',
           TMP: '/job/b-ABCDEF',
@@ -1551,7 +1557,7 @@ function workerBrowserControl({
         },
         cleanup() {
           events.push('cleanup');
-          if (cleanupFailure) throw cleanupFailure;
+          if (cleanupFailure !== undefined) throw cleanupFailure;
         },
       };
     },
@@ -1600,7 +1606,9 @@ test('Worker browser uses the short witnessed hosted child environment and clean
 });
 
 test('Worker browser preserves non-Linux launch behavior without a hosted lease', async () => {
-  for (const platform of ['darwin', 'win32']) {
+  /** @type {NodeJS.Platform[]} */
+  const platforms = ['darwin', 'win32'];
+  for (const platform of platforms) {
     const control = workerBrowserControl({ platform });
     const lifetime = await openWorkerFixtureBrowser(
       control.chromium,

@@ -3,12 +3,18 @@ import path from 'node:path';
 import { createProcessEnv, repoRoot, runCommand } from './constants.mjs';
 import { authenticatedCompilerTrustExclusions } from './package-cohort.mjs';
 
+/**
+ * @param {string} command
+ * @param {readonly string[]} args
+ * @param {{cwd?: string, env?: NodeJS.ProcessEnv, stdio?: string}} [options]
+ * @returns {string}
+ */
 function run(command, args, options = {}) {
-  const result = runCommand(command, args, {
-    cwd: options.cwd || repoRoot,
-    env: createProcessEnv(options.env || {}),
+  const result = runCommand(command, [...args], {
+    cwd: options.cwd ?? repoRoot,
+    env: createProcessEnv(options.env ?? {}),
     encoding: 'utf-8',
-    stdio: options.stdio || 'inherit',
+    stdio: options.stdio ?? 'inherit',
   });
   if (result.exitCode !== 0) {
     throw new Error(`Command failed: ${[command, ...args].join(' ')}`);
@@ -20,19 +26,25 @@ function run(command, args, options = {}) {
 // concurrency; spawnSync blocks the event loop, so a pool built on run()
 // executes strictly serially. maxBuffer covers `npm pack --json` /
 // `npm view --json` output captured by the registry cohort proof.
+/**
+ * @param {string} command
+ * @param {readonly string[]} args
+ * @param {{cwd?: string, env?: NodeJS.ProcessEnv}} [options]
+ * @returns {Promise<string>}
+ */
 function runAsync(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     execFile(
       command,
       args,
       {
-        cwd: options.cwd || repoRoot,
-        env: createProcessEnv(options.env || {}),
+        cwd: options.cwd ?? repoRoot,
+        env: createProcessEnv(options.env ?? {}),
         encoding: 'utf-8',
         maxBuffer: 16 * 1024 * 1024,
       },
       (error, stdout) => {
-        if (error) {
+        if (error !== null) {
           reject(new Error(`Command failed: ${[command, ...args].join(' ')}`));
           return;
         }
@@ -42,6 +54,10 @@ function runAsync(command, args, options = {}) {
   });
 }
 
+/**
+ * @param {string} root
+ * @param {{storeDir?: string | undefined}} [options]
+ */
 function createCleanPnpmDlxEnv(root, { storeDir } = {}) {
   if (
     storeDir !== undefined &&
@@ -68,10 +84,18 @@ function createCleanPnpmDlxEnv(root, { storeDir } = {}) {
   };
 }
 
+/** @param {string} workDir */
 function acceptancePackageManagerRoot(workDir) {
   return path.join(workDir, 'package-manager');
 }
 
+/**
+ * @param {string} workDir
+ * @param {NodeJS.ProcessEnv} [registryEnv]
+ * @param {string} [pnpmExecutable]
+ * @param {NodeJS.ProcessEnv} [environment]
+ * @param {{storeDir?: string | undefined}} [options]
+ */
 function createAcceptancePackageManagerEnv(
   workDir,
   registryEnv = {},
@@ -99,6 +123,7 @@ function createAcceptancePackageManagerEnv(
       );
     }
   }
+  /** @type {NodeJS.ProcessEnv} */
   const env = {
     ...packageManagerEnv,
     ...registryEnv,
@@ -113,12 +138,14 @@ function createAcceptancePackageManagerEnv(
     ZE_CI_TOKEN: undefined,
   };
   if (storeDir !== undefined) {
-    for (const name of [
+    /** @type {(keyof typeof packageManagerEnv)[]} */
+    const storeKeys = [
       'npm_config_store_dir',
       'pnpm_config_store_dir',
       'npm_config_package_import_method',
       'pnpm_config_package_import_method',
-    ]) {
+    ];
+    for (const name of storeKeys) {
       for (const inheritedName of Object.keys(env)) {
         if (inheritedName.toLowerCase() === name) {
           delete env[inheritedName];
@@ -136,7 +163,7 @@ function createAcceptancePackageManagerEnv(
     // The PATH the caller injected, never the ambient parent PATH: a runtime
     // context is only hermetic if its own environment decides what the child
     // can execute.
-    env.PATH = [path.dirname(pnpmExecutable), environment.PATH]
+    env['PATH'] = [path.dirname(pnpmExecutable), environment['PATH']]
       .filter(Boolean)
       .join(path.delimiter);
   }
@@ -146,11 +173,17 @@ function createAcceptancePackageManagerEnv(
   return env;
 }
 
+/**
+ * @template {NodeJS.ProcessEnv} Runtime
+ * @param {Runtime} runtimeEnv
+ * @param {{mode?: string, release?: {release?: {version: string}, packages?: readonly {targetName: string, version?: string}[]}, registryEnv?: NodeJS.ProcessEnv}} [policy]
+ */
 function createAcceptanceWorkspaceEnv(
   runtimeEnv,
   { mode, release, registryEnv = {} } = {},
 ) {
-  const env = { ...runtimeEnv, pnpm_config_pm_on_fail: 'ignore' };
+  /** @type {NodeJS.ProcessEnv & {pnpm_config_pm_on_fail: string | undefined, pnpm_config_trust_policy_exclude?: string | undefined, PATH?: string | undefined}} */
+  const env = { pnpm_config_pm_on_fail: 'ignore' };
   // Commands merge their environment with process.env again. Undefined values
   // remove inherited overrides so the generated workspace owns its policy.
   for (const name of new Set([
@@ -198,7 +231,9 @@ function createAcceptanceWorkspaceEnv(
     }
     let provided;
     try {
-      provided = JSON.parse(registryEnv.PNPM_CONFIG_TRUST_POLICY_EXCLUDE);
+      const encoded = registryEnv['PNPM_CONFIG_TRUST_POLICY_EXCLUDE'];
+      if (encoded === undefined) throw new Error('Missing trust exclusions');
+      provided = JSON.parse(encoded);
     } catch {
       throw new Error(
         'Source candidate trust requires exact registry-provided cohort selectors',
@@ -213,9 +248,10 @@ function createAcceptanceWorkspaceEnv(
       [...selectors, ...authenticatedCompilerTrustExclusions(release)].sort(),
     );
   }
-  return env;
+  return { ...runtimeEnv, ...env };
 }
 
+/** @param {number} value */
 function roundDurationMs(value) {
   return Math.round(value * 100) / 100;
 }

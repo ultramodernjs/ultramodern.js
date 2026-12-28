@@ -32,6 +32,7 @@ const producerReactDependencies = {
 };
 // Stable Solid is a registry package; support artifacts never host it.
 const registrySolid = '2.0.0';
+/** @type {typeof import('../published-create-proof/package-cohort.mjs').resolveCreatePackage} */
 let resolveBootstrapCreatePackage;
 test.before(async () => {
   const { resolveCreatePackage } = await import(
@@ -1118,26 +1119,28 @@ const bootstrapSpecifier = `@bleedingdev/modern-js-ultramodern-create@${bootstra
 const bootstrapExclude = [bootstrapSpecifier];
 const exactPnpmExecutable = '/opt/pnpm-11.17.0/bin/pnpm';
 
+function bootstrapCreatePackage() {
+  const sourceName = '@modern-js/ultramodern-create';
+  const targetName = '@bleedingdev/modern-js-ultramodern-create';
+  const item = {
+    sourceName,
+    targetName,
+    version: bootstrapVersion,
+    packageJson: { ultramodern: { frameworkVersion: bootstrapVersion } },
+  };
+  return resolveBootstrapCreatePackage({
+    aliases: { [sourceName]: targetName },
+    publishOrder: [targetName],
+    release: { version: bootstrapVersion },
+    createPackage: item,
+    packages: [item],
+    dependencyGraph: { [targetName]: [] },
+  });
+}
+
+/** @param {{packageManagerRoot: string, storeDir?: string, registryEnv?: NodeJS.ProcessEnv}} overrides */
 function packageManagerOptions(overrides) {
   return {
-    createPackage: (() => {
-      const sourceName = '@modern-js/ultramodern-create';
-      const targetName = '@bleedingdev/modern-js-ultramodern-create';
-      const item = {
-        sourceName,
-        targetName,
-        version: bootstrapVersion,
-        packageJson: { ultramodern: { frameworkVersion: bootstrapVersion } },
-      };
-      return resolveBootstrapCreatePackage({
-        aliases: { [sourceName]: targetName },
-        publishOrder: [targetName],
-        release: { version: bootstrapVersion },
-        createPackage: item,
-        packages: [item],
-        dependencyGraph: { [targetName]: [] },
-      });
-    })(),
     expectedPnpmVersion: '11.17.0',
     registryEnv: {
       npm_config_registry: 'https://registry.npmjs.org/',
@@ -1237,11 +1240,10 @@ test('Tractor children use the acceptance Node despite an older mise Node on PAT
     { mode: 0o755 },
   );
   const { env } = createTractorPackageManagerContext({
-    createPackage: packageManagerOptions().createPackage,
     expectedPnpmVersion: '12.11.2',
     environment: {
       ...process.env,
-      PATH: `${staleBin}${path.delimiter}${process.env.PATH}`,
+      PATH: `${staleBin}${path.delimiter}${process.env['PATH']}`,
     },
     packageManagerRoot: root,
     registryEnv: { npm_config_registry: 'https://registry.npmjs.org/' },
@@ -1267,7 +1269,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
     npm_config_registry: 'https://registry.npmjs.org/',
   };
   const options = {
-    createPackage: packageManagerOptions().createPackage,
+    createPackage: bootstrapCreatePackage(),
     packageManager: { pnpmExecutable: exactPnpmExecutable, env },
     packageManagerRoot: root,
   };
@@ -1278,6 +1280,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
       assert.equal(childOptions.env, env);
       assert.equal(args[args.indexOf('dlx') + 2], bootstrapSpecifier);
       const workspace = args[args.indexOf('dlx') + 3];
+      assert.ok(workspace);
       assert.equal(path.isAbsolute(workspace), true);
       assert.equal(path.dirname(workspace), childOptions.cwd);
       assert.equal(path.dirname(childOptions.cwd), root);
@@ -1330,6 +1333,7 @@ test('Tractor obtains native policy from the exact generator and cleans its temp
           ...options,
           runImpl(_command, args) {
             const workspace = args[args.indexOf('dlx') + 3];
+            assert.ok(workspace);
             fs.mkdirSync(workspace);
             fs.writeFileSync(
               path.join(workspace, 'pnpm-workspace.yaml'),
@@ -1414,6 +1418,7 @@ test('Tractor runs the reported checks with the accepted pnpm and shared store',
     pnpm_config_package_import_method: 'clone-or-copy',
     pnpm_config_store_dir: storeDir,
   };
+  /** @type {{checks: import('../tractor-downstream/contract.mjs').TractorCheck[]}} */
   const report = { checks: [] };
   Array.from(
     executeTractorCommands({
@@ -1427,8 +1432,11 @@ test('Tractor runs the reported checks with the accepted pnpm and shared store',
         for (const [name, value] of Object.entries(expectedStoreEnv)) {
           assert.equal(options.env[name], value, name);
         }
-        assert.equal(options.env.NPM_CONFIG_STORE_DIR, undefined);
-        assert.equal(options.env.PNPM_CONFIG_PACKAGE_IMPORT_METHOD, undefined);
+        assert.equal(options.env['NPM_CONFIG_STORE_DIR'], undefined);
+        assert.equal(
+          options.env['PNPM_CONFIG_PACKAGE_IMPORT_METHOD'],
+          undefined,
+        );
       },
     }),
   );
@@ -1571,14 +1579,18 @@ test('Node acceptance rejects hydrated CSR without authoritative no-JS distribut
       routes: { distributedSsr: '/en/tractors/CL-08-GR', ssr: '/en' },
     },
   ];
+  /** @typedef {(typeof targets)[number]} FixtureTarget */
+  /** @param {string} type */
   const pass = type => ({ status: 'pass', type });
-  const validateHttpTargetImpl = async target => [
+  const validateHttpTargetImpl = async (
+    /** @type {FixtureTarget} */ target,
+  ) => [
     pass('ssr-route'),
     pass('ui-marker-html'),
     pass('css-root-marker'),
-    ...(target.app.api ? [pass('effect-readiness')] : []),
+    ...(target.app.api !== undefined ? [pass('effect-readiness')] : []),
   ];
-  const validNoJavaScriptSsr = async target =>
+  const validNoJavaScriptSsr = async (/** @type {FixtureTarget} */ target) =>
     target.app.kind === 'shell'
       ? [
           pass('no-js-distributed-ssr-route'),
@@ -1592,6 +1604,7 @@ test('Node acceptance rejects hydrated CSR without authoritative no-JS distribut
           pass('no-js-ssr-failed-responses'),
         ];
 
+  /** @param {{targets?: FixtureTarget[], validateHttpTargetImpl?: typeof validateHttpTargetImpl, validateNoJavaScriptSsrTargetImpl?: typeof validNoJavaScriptSsr}} overrides */
   const prove = overrides =>
     proveNodeServerRenderedSsr({
       artifactDir: root,
@@ -1609,7 +1622,9 @@ test('Node acceptance rejects hydrated CSR without authoritative no-JS distribut
     await assert.rejects(
       () =>
         prove({
-          validateNoJavaScriptSsrTargetImpl: async target =>
+          validateNoJavaScriptSsrTargetImpl: async (
+            /** @type {FixtureTarget} */ target,
+          ) =>
             target.app.kind === 'shell'
               ? [
                   pass('no-js-distributed-ssr-route'),
@@ -1625,10 +1640,12 @@ test('Node acceptance rejects hydrated CSR without authoritative no-JS distribut
     await assert.rejects(
       () =>
         prove({
-          validateHttpTargetImpl: async target => [
+          validateHttpTargetImpl: async (
+            /** @type {FixtureTarget} */ target,
+          ) => [
             pass('ssr-route'),
             pass('css-root-marker'),
-            ...(target.app.api ? [pass('effect-readiness')] : []),
+            ...(target.app.api !== undefined ? [pass('effect-readiness')] : []),
           ],
         }),
       /missing required ui-marker-html evidence/u,
@@ -1636,6 +1653,7 @@ test('Node acceptance rejects hydrated CSR without authoritative no-JS distribut
 
     // Proving SSR on the shell's own landing route instead of a federated one.
     const csrOnlyTargets = structuredClone(targets);
+    assert.ok(csrOnlyTargets[1]);
     csrOnlyTargets[1].routes.distributedSsr = csrOnlyTargets[1].routes.ssr;
     await assert.rejects(
       () => prove({ targets: csrOnlyTargets }),
@@ -1655,6 +1673,7 @@ test('Node backend proof requires every API-bearing MicroVertical exactly once a
     root,
     '.codex/reports/node-backend-federation-proof/proof.json',
   );
+  /** @param {unknown} proof */
   const writeProof = proof =>
     fs.writeFileSync(evidencePath, `${JSON.stringify(proof)}\n`);
   try {
@@ -1724,7 +1743,9 @@ test('Node backend proof requires every API-bearing MicroVertical exactly once a
 
 test('Tractor stops on formatter failure without reporting format or running checks/builds', async () => {
   const { executeTractorCommands } = await runnerPromise;
+  /** @type {{checks: import('../tractor-downstream/contract.mjs').TractorCheck[]}} */
   const report = { checks: [] };
+  /** @type {string[][]} */
   const calls = [];
   const failure = new Error('consumer formatter rejected a source file');
   const iterator = executeTractorCommands({
@@ -1753,10 +1774,11 @@ test('Tractor stops on formatter failure without reporting format or running che
 
 test('Tractor synchronizes native delivery artifacts after installation and before validation', async () => {
   const { installTractorRelease } = await runnerPromise;
+  /** @type {(string|undefined)[]} */
   const calls = [];
   const options = {
     workspace: '/tractor',
-    createPackage: packageManagerOptions().createPackage,
+    createPackage: bootstrapCreatePackage(),
     packageManager: {
       pnpmExecutable: exactPnpmExecutable,
       env: { PATH: '/accepted/node' },
@@ -1779,6 +1801,7 @@ test('Tractor synchronizes native delivery artifacts after installation and befo
     'sync-delivery-unit',
     'validate',
   ]);
+  /** @type {(string|undefined)[]} */
   const stopped = [];
   assert.throws(
     () =>
@@ -1831,6 +1854,7 @@ test('source-candidate rehearsal is bound to a loopback ephemeral registry', asy
     runTractorDownstreamAcceptance,
   } = await runnerPromise;
   const manifestPath = path.join(os.tmpdir(), 'release', 'manifest.json');
+  /** @param {string[]} extra */
   const argv = (...extra) => [
     '--manifest',
     manifestPath,
@@ -1885,6 +1909,10 @@ test('source-candidate rehearsal is bound to a loopback ephemeral registry', asy
   await assert.rejects(
     runTractorDownstreamAcceptance({
       manifestPath: path.join(os.tmpdir(), 'absent', 'manifest.json'),
+      workspace: '/absent',
+      outPath: '/absent/report.json',
+      releaseDir: '/absent',
+      storeDir: undefined,
       mode: 'source',
       registryUrl: 'https://registry.npmjs.org/',
     }),
@@ -1899,13 +1927,19 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
 
   const releaseVersion = '3.8.2-ultramodern.15';
   const rehearsalRelease = {
+    targetScope: 'bleedingdev',
+    publishOrder: ['@bleedingdev/modern-js-ultramodern-create'],
     packages: [
       {
+        sourceName: '@modern-js/ultramodern-create',
+        artifactPath: path.join(root, 'create.tgz'),
+        integrity: 'fixture',
+        shasum: 'fixture',
         targetName: '@bleedingdev/modern-js-ultramodern-create',
         version: releaseVersion,
       },
     ],
-    release: { version: releaseVersion },
+    release: { version: releaseVersion, tag: 'fixture' },
     tools: { node: process.version, npm: '11.10.1', pnpm: '11.17.0' },
   };
   const storeDir = path.join(root, 'shared store');
@@ -1927,8 +1961,10 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
     npm_config_userconfig: path.join(root, '.npmrc'),
   };
 
+  /** @type {import('../tractor-downstream/main.mjs').SeedOptions[]} */
   const starts = [];
   let stopped = 0;
+  /** @type {NodeJS.ProcessEnv[]} */
   const observedRegistryEnvs = [];
   const returned = await withSourceCandidateRegistry(
     options,
@@ -1954,6 +1990,7 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
   );
   assert.equal(returned, 'accepted');
   assert.equal(starts.length, 1);
+  assert.ok(starts[0]);
   assert.equal(starts[0].storeDir, storeDir);
   assert.equal(stopped, 1);
   assert.equal(fs.existsSync(starts[0].rootDir), false);
@@ -1966,6 +2003,7 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
 
   // A registry that came up anywhere but loopback is refused before any
   // downstream work runs, and is still torn down.
+  /** @type {string | undefined} */
   let escapedRootDir;
   let escapedStops = 0;
   await assert.rejects(
@@ -1985,8 +2023,10 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
     /must target the loopback ephemeral registry/u,
   );
   assert.equal(escapedStops, 1);
+  assert.ok(escapedRootDir);
   assert.equal(fs.existsSync(escapedRootDir), false);
 
+  /** @type {string | undefined} */
   let retainedRootDir;
   const shutdownFailure = new Error('registry process did not retire');
   await assert.rejects(
@@ -1995,7 +2035,7 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
       startEphemeralRegistryImpl: async started => {
         retainedRootDir = started.rootDir;
         t.after(() =>
-          fs.rmSync(retainedRootDir, { force: true, recursive: true }),
+          fs.rmSync(started.rootDir, { force: true, recursive: true }),
         );
         assert.equal(started.storeDir, storeDir);
         return {
@@ -2009,6 +2049,7 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
     }),
     error => error === shutdownFailure,
   );
+  assert.ok(retainedRootDir);
   assert.equal(fs.existsSync(retainedRootDir), true);
   assert.equal(
     fs.readFileSync(sharedStoreSentinel, 'utf8'),
@@ -2041,7 +2082,11 @@ test('source-candidate rehearsal tears down its registry and refuses an escaped 
       readReleaseManifestImpl: () => rehearsalRelease,
       startEphemeralRegistryImpl: async () => {
         driftedStarts += 1;
-        return { registryUrl: 'http://127.0.0.1:4873/', stop: () => {} };
+        return {
+          env: seededEnv,
+          registryUrl: 'http://127.0.0.1:4873/',
+          stop: () => {},
+        };
       },
     }),
     new RegExp(

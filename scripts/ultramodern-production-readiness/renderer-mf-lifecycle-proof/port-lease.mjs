@@ -26,13 +26,16 @@ import path from 'node:path';
  * never keep its process alive.
  */
 export async function leasePort(host = '127.0.0.1') {
-  const server = net.createServer();
+  const server = net.createServer(socket => socket.destroy());
   server.unref();
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, host, resolve);
+    server.listen(0, host, () => resolve(undefined));
   });
-  const { port } = server.address();
+  const address = server.address();
+  assert(address !== null && typeof address !== 'string');
+  const { port } = address;
+  /** @type {Promise<number> | undefined} */
   let closing;
   return {
     port,
@@ -42,7 +45,9 @@ export async function leasePort(host = '127.0.0.1') {
     /** Unbind, so the next statement can hand this port to its child. */
     release() {
       return (closing ??= new Promise((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve(port))),
+        server.close(error =>
+          error !== undefined ? reject(error) : resolve(port),
+        ),
       ));
     },
   };
@@ -52,9 +57,12 @@ export async function leasePort(host = '127.0.0.1') {
  * Hold `count` distinct loopback ports at once. Distinctness is the kernel's:
  * every socket stays bound while the next is opened, so no two leases in a set
  * - or across concurrent sets in sibling processes - can carry one port.
+ *
+ * @param {number} count
  */
 export async function leasePorts(count, host = '127.0.0.1') {
   assert(Number.isSafeInteger(count) && count > 0);
+  /** @type {Awaited<ReturnType<typeof leasePort>>[]} */
   const leases = [];
   try {
     while (leases.length < count) leases.push(await leasePort(host));
@@ -96,6 +104,7 @@ const claimDirectory = () =>
     process.platform === 'win32' ? os.tmpdir() : '/tmp',
     'ultramodern-port-claims',
   );
+/** @type {Set<string>} */
 const ownedClaims = new Set();
 let exitHookInstalled = false;
 
@@ -122,16 +131,21 @@ export function ephemeralPortFloor() {
     .trim()
     .split(/\s+/u)
     .map(Number);
-  assert(Number.isSafeInteger(first), 'Unreadable ephemeral port range');
+  assert(
+    first !== undefined && Number.isSafeInteger(first),
+    'Unreadable ephemeral port range',
+  );
   return first;
 }
 
+/** @param {string} file */
 function claimOwnerAlive(file) {
   let pid;
   try {
     pid = Number(fs.readFileSync(file, 'utf8'));
   } catch (error) {
-    if (error.code === 'ENOENT') return true; // freed meanwhile; skip it
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+      return true; // freed meanwhile; skip it
     throw error;
   }
   // A claim still being written has no pid yet; it is not stale.
@@ -140,21 +154,29 @@ function claimOwnerAlive(file) {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return error.code !== 'ESRCH';
+    return !(
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'ESRCH'
+    );
   }
 }
 
+/** @param {string} file */
 function writeClaim(file) {
   try {
     fs.writeFileSync(file, `${process.pid}`, { flag: 'wx' });
     return true;
   } catch (error) {
-    if (error.code === 'EEXIST') return false;
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST')
+      return false;
     throw error;
   }
 }
 
-/** Create the port's claim file, or take over one whose owner died. */
+/** Create the port's claim file, or take over one whose owner died.
+ * @param {number} port
+ */
 function claimFile(port) {
   const file = path.join(claimDirectory(), String(port));
   if (writeClaim(file)) return file;
@@ -178,6 +200,8 @@ function dropOwnedClaims() {
 /**
  * Claim `port` if no claimer owns it and nothing is bound to it; otherwise
  * return undefined. See claimPort for what a claim is.
+ *
+ * @param {number} port
  */
 export async function claimPortAt(port, host = '127.0.0.1') {
   assert(Number.isSafeInteger(port) && port > 0 && port <= 65535);
@@ -187,26 +211,35 @@ export async function claimPortAt(port, host = '127.0.0.1') {
     process.on('exit', dropOwnedClaims);
   }
   const file = claimFile(port);
-  if (!file) return undefined;
-  const server = net.createServer();
+  if (file === undefined) return undefined;
+  const server = net.createServer(socket => socket.destroy());
   server.unref();
   try {
     await new Promise((resolve, reject) => {
       server.once('error', reject);
-      server.listen(port, host, resolve);
+      server.listen(port, host, () => resolve(undefined));
     });
   } catch (error) {
     fs.rmSync(file, { force: true });
     // Bound by a process that does not claim: not ours to take.
-    if (error.code === 'EADDRINUSE') return undefined;
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'EADDRINUSE'
+    )
+      return undefined;
     throw error;
   }
   ownedClaims.add(file);
+  /** @type {Promise<number> | undefined} */
   let closing;
+  /** @type {Promise<number> | undefined} */
   let freeing;
   const release = () =>
     (closing ??= new Promise((resolve, reject) =>
-      server.close(error => (error ? reject(error) : resolve(port))),
+      server.close(error =>
+        error !== undefined ? reject(error) : resolve(port),
+      ),
     ));
   return {
     port,
@@ -241,14 +274,17 @@ export async function claimPort(host = '127.0.0.1') {
   const start = randomInt(size);
   for (let offset = 0; offset < size; offset += 1) {
     const claim = await claimPortAt(floor + ((start + offset) % size), host);
-    if (claim) return claim;
+    if (claim !== undefined) return claim;
   }
   throw new Error(`Every claimable port in ${floor}-${ceiling} is taken`);
 }
 
-/** Claim `count` distinct ports; `free()` gives every one back. */
+/** Claim `count` distinct ports; `free()` gives every one back.
+ * @param {number} count
+ */
 export async function claimPorts(count, host = '127.0.0.1') {
   assert(Number.isSafeInteger(count) && count > 0);
+  /** @type {Awaited<ReturnType<typeof claimPort>>[]} */
   const claims = [];
   try {
     while (claims.length < count) claims.push(await claimPort(host));

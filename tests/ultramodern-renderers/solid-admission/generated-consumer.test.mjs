@@ -95,9 +95,9 @@ test('removes inherited Node hooks from every consumer command', () => {
     NODE_PATH: '/other/node_modules',
     KEEP: 'yes',
   });
-  assert.equal(env.NODE_OPTIONS, undefined);
-  assert.equal(env.NODE_PATH, undefined);
-  assert.equal(env.KEEP, 'yes');
+  assert.equal(env['NODE_OPTIONS'], undefined);
+  assert.equal(env['NODE_PATH'], undefined);
+  assert.equal(env['KEEP'], 'yes');
 });
 
 test('executes the installed native compiler through its public bin metadata despite private subpath exports', async () => {

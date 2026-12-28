@@ -1,10 +1,13 @@
+const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const path = require('node:path');
 
+/** @param {string} value */
 function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
+/** @param {string} projectDirectory @param {string} platform @param {object} report @param {string} provenance */
 function reportDescriptor(projectDirectory, platform, report, provenance) {
   const text = `${JSON.stringify(report, null, 2)}\n`;
   return {
@@ -16,6 +19,7 @@ function reportDescriptor(projectDirectory, platform, report, provenance) {
   };
 }
 
+/** @param {string} filePath @param {string} text */
 function fileDescriptor(filePath, text) {
   return {
     path: filePath,
@@ -24,6 +28,7 @@ function fileDescriptor(filePath, text) {
   };
 }
 
+/** @param {{cursor?:string,projectDirectory?:string,nodeReportProvenance?:string,moduleFederationDependencies?:Record<string,string>,runtimeSidecarVersion?:string,workerdBuildMarkers?:Record<string,string>,cloudflareBuildCompleted?:boolean,releasePackageCount?:number,observedPackageCount?:number}} [options] */
 async function createAcceptanceContinuationFixture({
   cursor = 'source-node',
   projectDirectory = path.resolve(__dirname, 'retained-erp-10'),
@@ -60,6 +65,8 @@ async function createAcceptanceContinuationFixture({
     .createHash('sha512')
     .update('continuation candidate tarball')
     .digest('base64')}`;
+  /** @typedef {{name:string,version:string,integrity:string,packageJson:{name:string,version:string}}} Sidecar */
+  /** @type {{source:{commit:string,repository:string},release:{tag:string,version:string},manifestSha256:string,cohortDigest:string,packages:{sourceName:string,targetName:string,version:string,integrity:string,packageJson:{name:string,version:string,dependencies?:Record<string,string>}}[],sidecars?:{packages:Sidecar[]}}} */
   const release = {
     source: {
       commit: 'b'.repeat(40),
@@ -93,7 +100,7 @@ async function createAcceptanceContinuationFixture({
       packageJson: { name: targetName, version: releaseVersion },
     });
   }
-  if (runtimeSidecarVersion) {
+  if (runtimeSidecarVersion !== undefined && runtimeSidecarVersion.length > 0) {
     release.sidecars = {
       packages: [
         {
@@ -202,18 +209,25 @@ async function createAcceptanceContinuationFixture({
     output.releaseEnvelope.ui.rendererIdentity.buildId = buildMarker;
     return output;
   });
+  /** @type {Partial<Record<'node'|'workerd', ReturnType<typeof reportDescriptor>>>} */
   const runtimeReports = {};
   const runtimeDetails = new Map();
   const identityDetails = new Map();
-  for (const platform of ['node', 'workerd']) {
+  for (const platform of /** @type {const} */ (['node', 'workerd'])) {
     const outputsByAppId = new Map(
       (platform === 'node' ? nodeOutputs : workerdOutputs).map(output => [
         output.appId,
         output,
       ]),
     );
+    /** @param {string} appId */
+    const markerFor = appId => {
+      const output = outputsByAppId.get(appId);
+      assert.ok(output);
+      return output.identity.buildMarker;
+    };
     const results = appIds.map((appId, index) => {
-      const marker = outputsByAppId.get(appId).identity.buildMarker;
+      const marker = markerFor(appId);
       return {
         appId,
         baseUrl: `http://127.0.0.1:${4100 + index}/`,
@@ -248,7 +262,7 @@ async function createAcceptanceContinuationFixture({
             ? {
                 apps: verticals.map(appId => {
                   const identity = {
-                    buildMarker: outputsByAppId.get(appId).identity.buildMarker,
+                    buildMarker: markerFor(appId),
                     sourceRevision: applicationSourceRevision,
                     releaseVersion: '0.1.0',
                     moduleFederation: runtimeArtifacts.moduleFederation,
@@ -297,7 +311,6 @@ async function createAcceptanceContinuationFixture({
         dimension,
         mode: 'source',
         platform,
-        release,
         verticals,
       });
       runtimeDetails.set(`${platform}-${dimension}`, details);
@@ -322,6 +335,7 @@ async function createAcceptanceContinuationFixture({
     );
   }
   const shell = apps.find(app => app.kind === 'shell');
+  assert.ok(shell);
   priorLines.push(
     `$ ${shell.buildScript}`,
     'Static directory: .output/static',
@@ -351,6 +365,9 @@ async function createAcceptanceContinuationFixture({
       },
     },
   };
+  assert.ok(runtimeReports.node && runtimeReports.workerd);
+  /** @type {{priorRunLog:ReturnType<typeof fileDescriptor> & {text:string,attribution:ReturnType<typeof parsePriorCloudflareBuildAttribution>},shellFinalization?:ReturnType<typeof reportDescriptor>,outputs:typeof workerdOutputs}|undefined} */
+  let cloudflare;
   const record = {
     schema: acceptanceContinuationSchema,
     schemaVersion: 1,
@@ -401,7 +418,10 @@ async function createAcceptanceContinuationFixture({
       },
       nodeOutputs,
     },
-    runtimeReports,
+    runtimeReports: {
+      node: runtimeReports.node,
+      workerd: runtimeReports.workerd,
+    },
     runtimeOutputs: { workerd: workerdOutputs },
     results: requiredContinuationResultIds(cursor).map(id => ({
       id,
@@ -409,7 +429,13 @@ async function createAcceptanceContinuationFixture({
       details:
         id === 'operational-independence'
           ? operationalDetails
-          : { ...runtimeDetails.get(id), durationMs: 1 },
+          : {
+              ...runtimeDetails.get(id),
+              durationMs: 1,
+              ...(id === 'cloudflare-output'
+                ? { originalAggregateBuildSucceeded: cloudflareBuildCompleted }
+                : {}),
+            },
     })),
   };
   if (cursor === 'source-workerd') {
@@ -434,6 +460,7 @@ async function createAcceptanceContinuationFixture({
       );
     }
     const cloudflareShell = cloudflareApps.find(app => app.kind === 'shell');
+    assert.ok(cloudflareShell);
     cloudflareLines.push(
       `$ ${cloudflareShell.buildScript}`,
       'ready built in 0.1s (server)',
@@ -475,6 +502,7 @@ async function createAcceptanceContinuationFixture({
     const shellOutput = workerdOutputs.find(
       output => output.appId === 'shell-super-app',
     );
+    assert.ok(shellOutput);
     const appDirectory = path.join(projectDirectory, shellOutput.path);
     const distDirectory = path.join(appDirectory, 'dist-cloudflare');
     const outputDirectory = path.join(appDirectory, '.output');
@@ -621,7 +649,7 @@ async function createAcceptanceContinuationFixture({
         preservedCallerWork: true,
       },
     };
-    record.reusedEvidence.cloudflare = {
+    cloudflare = {
       priorRunLog: cloudflareLog,
       ...(cloudflareBuildCompleted
         ? {}
@@ -641,11 +669,18 @@ async function createAcceptanceContinuationFixture({
           }),
       outputs: workerdOutputs,
     };
-    record.results.find(
-      result => result.id === 'cloudflare-output',
-    ).details.originalAggregateBuildSucceeded = cloudflareBuildCompleted;
   }
-  return { record, release, runIdentity };
+  return {
+    record: {
+      ...record,
+      reusedEvidence: {
+        ...record.reusedEvidence,
+        ...(cloudflare === undefined ? {} : { cloudflare }),
+      },
+    },
+    release,
+    runIdentity,
+  };
 }
 
 module.exports = { createAcceptanceContinuationFixture };

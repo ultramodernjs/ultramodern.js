@@ -52,13 +52,11 @@ test('frozen install accepts a fresh release only with audited integrity and pol
     registryUrl: 'https://registry.npmjs.org/',
     parseYamlImpl: JSON.parse,
     verifyYamlTool: false,
-    fetchImpl: async () => ({
-      ok: true,
-      json: async () => ({
+    fetchImpl: async () =>
+      Response.json({
         versions: { '42.7.9': { dist: { integrity: registryIntegrity } } },
         time: { '42.7.9': new Date().toISOString() },
       }),
-    }),
   };
   const audit = await auditDependencyClosure(options);
   assert.deepEqual(audit.closureIdentities, [

@@ -54,6 +54,24 @@ test('published CLI authenticates source acceptance and verifies full published 
   };
   const runIdentity =
     'github:BleedingDev/ultramodern.js:run:44928844954:attempt:1';
+  /** @typedef {ReturnType<typeof receiptApi.createAcceptanceReceipt>} Receipt */
+  /** @param {Receipt} receipt @param {string} id */
+  function resultFor(receipt, id) {
+    const result = receipt.results.find(entry => entry.id === id);
+    assert.ok(result);
+    return result;
+  }
+  /** @param {Receipt} receipt @param {string} id */
+  function detailsFor(receipt, id) {
+    const result = resultFor(receipt, id);
+    assert.ok(
+      'details' in result &&
+        typeof result.details === 'object' &&
+        result.details !== null,
+    );
+    return result.details;
+  }
+  /** @param {'source'|'published'} mode @param {string} receiptPath */
   async function writeReceipt(mode, receiptPath) {
     const receipt = receiptApi.createAcceptanceReceipt({
       release,
@@ -99,13 +117,20 @@ test('published CLI authenticates source acceptance and verifies full published 
       ),
     });
     if (mode === 'published') {
-      const closure = receipt.results.find(
-        result => result.id === 'dependency-closure-audit',
-      ).details.closureIdentities;
-      closure[0].version = '1.0.1';
-      receipt.binding.supplyChain.closureSha256 = sha256(
-        canonicalJson(closure),
+      const details = detailsFor(receipt, 'dependency-closure-audit');
+      assert.ok(
+        'closureIdentities' in details &&
+          Array.isArray(details.closureIdentities),
       );
+      const closure = details.closureIdentities;
+      const first = closure[0];
+      assert.ok(
+        typeof first === 'object' && first !== null && 'version' in first,
+      );
+      first.version = '1.0.1';
+      Object.assign(receipt.binding.supplyChain, {
+        closureSha256: sha256(canonicalJson(closure)),
+      });
     }
     fs.writeFileSync(receiptPath, JSON.stringify(receipt));
     return receipt;
@@ -114,9 +139,10 @@ test('published CLI authenticates source acceptance and verifies full published 
   const publishedPath = path.join(root, 'published.json');
   const source = await writeReceipt('source', sourcePath);
   const sourceBytes = fs.readFileSync(sourcePath);
+  /** @type {'support'|'runtime'|'operational'|undefined} */
   let producedFailure;
-  globalThis.releaseAcceptanceCliRelease = release;
-  globalThis.releaseAcceptanceCliProfile = async options => {
+  /** @param {Required<Pick<Parameters<typeof import('../../ultramodern-production-readiness/published-create-proof/acceptance-profile.mjs').runAcceptanceProfile>[0], 'mode'|'runImpl'|'outPath'>>} options */
+  async function releaseAcceptanceCliProfile(options) {
     assert.equal(options.mode, 'published');
     const install = { cwd: project };
     options.runImpl(
@@ -129,9 +155,9 @@ test('published CLI authenticates source acceptance and verifies full published 
     }
     const published = await writeReceipt('published', options.outPath);
     if (producedFailure === 'runtime') {
-      published.results.find(
-        result => result.id === 'workerd-browser-mf',
-      ).details.assertionCount = 0;
+      const details = detailsFor(published, 'workerd-browser-mf');
+      assert.ok('assertionCount' in details);
+      details.assertionCount = 0;
       fs.writeFileSync(options.outPath, JSON.stringify(published));
     }
     if (producedFailure === 'operational') {
@@ -140,10 +166,14 @@ test('published CLI authenticates source acceptance and verifies full published 
       );
     }
     return published;
-  };
+  }
+  Object.assign(globalThis, {
+    releaseAcceptanceCliRelease: release,
+    releaseAcceptanceCliProfile,
+  });
   t.after(() => {
-    delete globalThis.releaseAcceptanceCliRelease;
-    delete globalThis.releaseAcceptanceCliProfile;
+    Reflect.deleteProperty(globalThis, 'releaseAcceptanceCliRelease');
+    Reflect.deleteProperty(globalThis, 'releaseAcceptanceCliProfile');
   });
   const modules = new Map([
     [
@@ -174,7 +204,7 @@ test('published CLI authenticates source acceptance and verifies full published 
       const resolved = nextResolve(specifier, context);
       if (context.parentURL !== cli.href) return resolved;
       const source = modules.get(resolved.url);
-      return source
+      return source !== undefined
         ? {
             url: `data:text/javascript,${encodeURIComponent(source)}`,
             shortCircuit: true,
@@ -183,7 +213,7 @@ test('published CLI authenticates source acceptance and verifies full published 
     },
   });
   t.after(() => hook.deregister());
-  const { main, parseArgs } = await import(cli);
+  const { main, parseArgs } = await import('../run-release-acceptance.mjs');
   const base = [
     '--manifest',
     path.join(root, 'manifest.json'),
@@ -209,13 +239,14 @@ test('published CLI authenticates source acceptance and verifies full published 
   );
   const argv = [...publishedArgs, '--source-receipt', sourcePath];
   assert.equal(await main(argv), 0);
-  const published = JSON.parse(fs.readFileSync(publishedPath));
+  const published = JSON.parse(fs.readFileSync(publishedPath, 'utf8'));
   assert.notEqual(
     published.binding.supplyChain.closureSha256,
     source.binding.supplyChain.closureSha256,
   );
   fs.rmSync(publishedPath);
-  for (const [mutate, error] of [
+  /** @type {[(receipt: Receipt) => void, RegExp][]} */
+  const mutations = [
     [
       receipt => {
         receipt.binding.runIdentity = 'different-run';
@@ -230,12 +261,12 @@ test('published CLI authenticates source acceptance and verifies full published 
     ],
     [
       receipt => {
-        receipt.results.find(result => result.id === 'node-ssr').status =
-          'not-run';
+        resultFor(receipt, 'node-ssr').status = 'not-run';
       },
       /did not pass/u,
     ],
-  ]) {
+  ];
+  for (const [mutate, error] of mutations) {
     const bad = structuredClone(source);
     mutate(bad);
     fs.writeFileSync(sourcePath, JSON.stringify(bad));
@@ -255,10 +286,12 @@ test('published CLI authenticates source acceptance and verifies full published 
   );
   assert.equal(fs.existsSync(publishedPath), false);
   fs.writeFileSync(sourceEvidence, operationalBytes);
-  for (const [failure, error] of [
+  /** @type {['runtime'|'operational', RegExp][]} */
+  const failures = [
     ['runtime', /assertion count/u],
     ['operational', /Operational-independence evidence is missing/u],
-  ]) {
+  ];
+  for (const [failure, error] of failures) {
     producedFailure = failure;
     await assert.rejects(main(argv), error);
   }
@@ -274,6 +307,7 @@ test('published CLI authenticates source acceptance and verifies full published 
       const child = t.mock.method(
         childProcess,
         'spawnSync',
+        /** @param {string} command @param {string[]} args @param {import('node:child_process').SpawnSyncOptions & {env:{GH_TOKEN:string}}} options */
         (command, args, options) => {
           assert.equal(options.cwd, project);
           assert.equal(options.env.GH_TOKEN, token);

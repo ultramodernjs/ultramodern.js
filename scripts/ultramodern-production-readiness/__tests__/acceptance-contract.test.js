@@ -1,11 +1,31 @@
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
+/** @param {string} prefix */
 function tempRoot(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+const provenanceFixture = {
+  source: { commit: 'a'.repeat(40), repository: 'BleedingDev/modern.js' },
+  manifestSha256: 'b'.repeat(64),
+};
+
+/**
+ * @param {string} stdout
+ * @returns {import('../published-create-proof/dependency-closure-audit.mjs').YamlRunner}
+ */
+function yamlProcess(stdout) {
+  return (command, args, options) => {
+    assert.equal(command, 'pnpm');
+    assert.equal(args[0], 'dlx');
+    assert.equal(options.encoding, 'utf8');
+    return { status: 0, stdout, stderr: '' };
+  };
 }
 
 test('source and published ERP-10 require the same complete runtime acceptance', async () => {
@@ -60,10 +80,7 @@ test('pinned YAML file parsing keeps lockfile document merging by default', asyn
     packages: { 'effect@3.19.0': {} },
     snapshots: { 'effect@3.19.0': {} },
   };
-  const spawnImpl = () => ({
-    status: 0,
-    stdout: JSON.stringify([packageManager, workspace]),
-  });
+  const spawnImpl = yamlProcess(JSON.stringify([packageManager, workspace]));
   assert.deepEqual(parseYamlFile('pnpm-lock.yaml', spawnImpl), {
     importers: {
       '.': {
@@ -90,8 +107,9 @@ test('single-document YAML file parsing preserves mappings and parser errors', a
       '@modern-js/runtime': 'npm:@bleedingdev/modern-js-runtime@1.0.0',
     },
   };
+  /** @param {string} stdout */
   const parseOutput = stdout =>
-    parseYamlFile('pnpm-workspace.yaml', () => ({ status: 0, stdout }), {
+    parseYamlFile('pnpm-workspace.yaml', yamlProcess(stdout), {
       singleDocument: true,
     });
   assert.deepEqual(parseOutput(JSON.stringify(workspace)), workspace);
@@ -112,6 +130,10 @@ test('acceptance topology binds app manifests, federation remotes and API routes
   } = await import('../published-create-proof/acceptance-assertions.mjs');
   const root = tempRoot('acceptance-canonical-topology-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  /**
+   * @param {string} relative
+   * @param {object} value
+   */
   const write = (relative, value) => {
     const file = path.join(root, relative);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -205,44 +227,45 @@ test('runtime cross-target coherence preserves separate native markers and rejec
   const { runtimeIdentityBinding } = await import(
     '../published-create-proof/acceptance-contract.mjs'
   );
-  const node = {
-    apps: [
-      {
-        appId: 'inventory',
-        unitId: 'acceptance/inventory',
-        sourceRevision: 'a'.repeat(40),
-        releaseVersion: '0.1.0',
-        moduleFederation: { runtime: '2.9.1', enhanced: '2.9.1' },
-        buildMarker: '3'.repeat(64),
-      },
-    ],
+  const app = {
+    appId: 'inventory',
+    unitId: 'acceptance/inventory',
+    sourceRevision: 'a'.repeat(40),
+    releaseVersion: '0.1.0',
+    moduleFederation: { runtime: '2.9.1', enhanced: '2.9.1' },
+    buildMarker: '3'.repeat(64),
   };
-  const workerd = structuredClone(node);
-  workerd.apps[0].buildMarker = '6'.repeat(64);
+  const node = { apps: [app] };
+  const workerApp = { ...app, buildMarker: '6'.repeat(64) };
+  const workerd = { apps: [workerApp] };
   const binding = runtimeIdentityBinding(node, workerd);
   assert.equal(binding.node[0].buildMarker, '3'.repeat(64));
   assert.equal(binding.workerd[0].buildMarker, '6'.repeat(64));
-  const foreignUnit = structuredClone(workerd);
-  foreignUnit.apps[0].unitId = 'foreign/inventory';
+  const foreignUnit = { apps: [{ ...workerApp, unitId: 'foreign/inventory' }] };
   assert.throws(
     () => runtimeIdentityBinding(node, foreignUnit),
     /release identities differ/u,
   );
-  const foreignMf = structuredClone(workerd);
-  foreignMf.apps[0].moduleFederation.runtime = '2.9.2';
+  const foreignMf = {
+    apps: [
+      {
+        ...workerApp,
+        moduleFederation: { ...workerApp.moduleFederation, runtime: '2.9.2' },
+      },
+    ],
+  };
   assert.throws(
     () => runtimeIdentityBinding(node, foreignMf),
     /release identities differ/u,
   );
-  const absentUnit = structuredClone(workerd);
-  delete absentUnit.apps[0].unitId;
+  const { unitId: _unitId, ...withoutUnit } = workerApp;
+  const absentUnit = { apps: [withoutUnit] };
   assert.throws(
     () => runtimeIdentityBinding(node, absentUnit),
     /release identities differ/u,
   );
   for (const marker of ['', undefined, ' padded ']) {
-    const malformed = structuredClone(workerd);
-    malformed.apps[0].buildMarker = marker;
+    const malformed = { apps: [{ ...workerApp, buildMarker: marker }] };
     assert.throws(
       () => runtimeIdentityBinding(node, malformed),
       /build markers must each be present/u,
@@ -277,6 +300,86 @@ test('artifact binding rejects non-exact Module Federation provenance', async ()
   );
 });
 
+test('registry proof binds npm pack and dist to the same artifact and registry', async t => {
+  const { verifyRegistryCohort } = await import(
+    '../published-create-proof/registry-cohort.mjs'
+  );
+  const workDir = tempRoot('acceptance-registry-proof-');
+  t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
+  const registryUrl = 'https://registry.example.test/';
+  const env = { npm_config_cache: path.join(workDir, 'cache') };
+  const bytes = Buffer.from('candidate');
+  const identity = {
+    sourceName: '@modern-js/runtime',
+    targetName: '@bleedingdev/modern-js-runtime',
+    version: '3.5.0-ultramodern.50',
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    shasum: createHash('sha1').update(bytes).digest('hex'),
+    integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
+  };
+  const release = { packages: [{ ...identity, size: bytes.length }] };
+  const options = { registryUrl, release, workDir, env };
+  const specifier = `${identity.targetName}@${identity.version}`;
+  const filename = 'candidate.tgz';
+  let packResult = JSON.stringify([{ filename }]);
+  let dist = { shasum: identity.shasum, integrity: identity.integrity };
+  /** @type {NonNullable<Parameters<typeof verifyRegistryCohort>[0]['runImpl']>} */
+  const runImpl = async (command, args, context) => {
+    assert.equal(command, 'npm');
+    assert.equal(context?.env, env);
+    const cwd = context?.cwd;
+    assert.ok(cwd !== undefined);
+    if (args[0] === 'pack') {
+      assert.deepEqual(args, [
+        'pack',
+        specifier,
+        '--json',
+        '--ignore-scripts',
+        '--pack-destination',
+        cwd,
+        '--registry',
+        registryUrl,
+      ]);
+      fs.writeFileSync(path.join(cwd, filename), bytes);
+      return packResult;
+    }
+    assert.deepEqual(args, [
+      'view',
+      specifier,
+      'dist',
+      '--json',
+      '--registry',
+      registryUrl,
+    ]);
+    return JSON.stringify(dist);
+  };
+  assert.deepEqual(await verifyRegistryCohort({ ...options, runImpl }), {
+    packageCount: 1,
+    packages: [identity],
+  });
+  dist = { ...dist, shasum: '0'.repeat(40) };
+  await assert.rejects(
+    verifyRegistryCohort({ ...options, runImpl }),
+    /identity mismatch.*shasum/u,
+  );
+  for (const result of [
+    [],
+    [{ filename }, { filename }],
+    [{ filename: '../foreign.tgz' }],
+    { 0: { filename }, length: 1 },
+  ]) {
+    packResult = JSON.stringify(result);
+    await assert.rejects(
+      verifyRegistryCohort({ ...options, runImpl }),
+      /exactly one tarball/u,
+    );
+  }
+  await assert.rejects(
+    verifyRegistryCohort({ ...options, runImpl, release: { packages: [] } }),
+    /requires release packages/u,
+  );
+});
+
 // Guards publishing a cohort whose registry bytes are not the bytes that were
 // verified: consumers would install a tarball nobody proved.
 test('registry cohort verification fails closed when downloaded bytes differ', async () => {
@@ -288,6 +391,7 @@ test('registry cohort verification fails closed when downloaded bytes differ', a
     integrity: 'sha512-Y2FuZGlkYXRl',
     sha256: 'b'.repeat(64),
     shasum: 'c'.repeat(40),
+    size: Buffer.byteLength('stale'),
     sourceName: '@modern-js/runtime',
     targetName: '@bleedingdev/modern-js-runtime',
     version: '3.5.0-ultramodern.50',
@@ -299,7 +403,10 @@ test('registry cohort verification fails closed when downloaded bytes differ', a
         registryUrl: 'https://registry.npmjs.org/',
         workDir: root,
         async runImpl(_command, args) {
-          const destination = args[args.indexOf('--pack-destination') + 1];
+          const index = args.indexOf('--pack-destination');
+          assert.notEqual(index, -1);
+          const destination = args[index + 1];
+          assert.ok(destination !== undefined);
           fs.writeFileSync(path.join(destination, 'stale.tgz'), 'stale');
           return JSON.stringify([{ filename: 'stale.tgz' }]);
         },
@@ -320,6 +427,7 @@ test('cohort resolution provenance rejects stale revisions and foreign tarball o
   );
   const root = tempRoot('acceptance-cohort-provenance-');
   const release = {
+    ...provenanceFixture,
     packages: [
       {
         targetName: '@bleedingdev/modern-js-runtime',
@@ -340,11 +448,13 @@ test('cohort resolution provenance rejects stale revisions and foreign tarball o
     targetScope: 'bleedingdev',
   };
   const registryUrl = 'http://127.0.0.1:4879/';
+  /** @param {Record<string, {resolution: {integrity: string, tarball?: string}}>} packages */
   const writeLock = packages =>
     fs.writeFileSync(
       path.join(root, 'pnpm-lock.yaml'),
       JSON.stringify({ lockfileVersion: '9.0', packages }),
     );
+  /** @param {string} filePath */
   const parseJsonLock = filePath =>
     JSON.parse(fs.readFileSync(filePath, 'utf8'));
   const provenance = () =>
@@ -414,20 +524,20 @@ test('published consumer provenance permits third-party tarballs from npm withou
   );
   const root = tempRoot('published-cohort-provenance-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runtime = {
+    targetName: '@bleedingdev/modern-js-runtime',
+    integrity: 'sha512-Y2FuZGlkYXRl',
+  };
   const release = {
+    ...provenanceFixture,
     targetScope: 'bleedingdev',
     release: { version: '3.11.3-ultramodern.10' },
-    packages: [
-      {
-        targetName: '@bleedingdev/modern-js-runtime',
-        integrity: 'sha512-Y2FuZGlkYXRl',
-      },
-    ],
+    packages: [runtime],
   };
   const cohortKey = '@bleedingdev/modern-js-runtime@3.11.3-ultramodern.10';
   const lock = {
     packages: {
-      [cohortKey]: { resolution: { integrity: release.packages[0].integrity } },
+      [cohortKey]: { resolution: { integrity: runtime.integrity } },
       'external@1.0.0': {
         resolution: {
           integrity: 'sha512-ZXh0ZXJuYWw=',
@@ -436,6 +546,7 @@ test('published consumer provenance permits third-party tarballs from npm withou
       },
     },
   };
+  /** @param {'source' | 'published'} mode */
   const check = mode =>
     assertCohortResolutionProvenance(
       root,

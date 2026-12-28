@@ -11,6 +11,7 @@ import {
 
 export { confinedPath, fileEvidence, sha256 };
 
+/** @param {string[]} argv */
 export function parseArgs(argv) {
   const required = new Map([
     ['--manifest', 'manifestPath'],
@@ -26,25 +27,37 @@ export function parseArgs(argv) {
     ['--owner', 'owner'],
     ['--owner-pid', 'ownerPid'],
   ]);
+  /** @type {Record<string,string>} */
   const options = {};
   for (let index = 0; index < argv.length; index += 2) {
     const key = argv[index];
     const value = argv[index + 1];
-    assert(required.has(key), `Unknown argument: ${key}`);
-    assert(value && !value.startsWith('--'), `${key} requires a value`);
-    const field = required.get(key);
+    const field = key === undefined ? undefined : required.get(key);
+    assert(field !== undefined, `Unknown argument: ${key}`);
+    assert(
+      value !== undefined && value.length > 0 && !value.startsWith('--'),
+      `${key} requires a value`,
+    );
     assert(!(field in options), `Duplicate argument: ${key}`);
     options[field] = value;
   }
   for (const [flag, field] of required)
     assert(field in options, `${flag} is required`);
-  assert(/^[1-9]\d*$/u.test(options.ownerPid));
-  options.ownerPid = Number(options.ownerPid);
-  return validateOptions(options);
+  const { ownerPid } = options;
+  assert(typeof ownerPid === 'string' && /^[1-9]\d*$/u.test(ownerPid));
+  return validateOptions({ ...options, ownerPid: Number(ownerPid) });
 }
 
-export function validateOptions(options) {
-  for (const field of [
+/**
+ * @typedef {import('./index.mjs').Options} Options
+ * @typedef {'manifestPath'|'expectedSourceRevision'|'expectedVersion'} SuppliedByBinding
+ * @typedef {Partial<Omit<Options, SuppliedByBinding>> & Partial<Record<SuppliedByBinding, string|undefined>>} Candidate
+ * @param {Candidate} options
+ * @returns {asserts options is Options}
+ */
+function assertOptions(options) {
+  /** @type {(keyof Options)[]} */
+  const paths = [
     'manifestPath',
     'qualifiedNode',
     'pnpmExecutable',
@@ -53,7 +66,8 @@ export function validateOptions(options) {
     'browserExecutable',
     'workDir',
     'receiptPath',
-  ]) {
+  ];
+  for (const field of paths) {
     assert(
       typeof options[field] === 'string' && path.isAbsolute(options[field]),
       `${field} must be absolute`,
@@ -65,14 +79,24 @@ export function validateOptions(options) {
     );
   }
   assert(
-    /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(options.expectedSourceRevision),
+    typeof options.expectedSourceRevision === 'string' &&
+      /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(options.expectedSourceRevision),
   );
   assert(
     typeof options.expectedVersion === 'string' &&
       options.expectedVersion.length > 0,
   );
   assert(typeof options.owner === 'string' && options.owner.length > 0);
-  assert(Number.isSafeInteger(options.ownerPid) && options.ownerPid > 1);
+  assert(
+    typeof options.ownerPid === 'number' &&
+      Number.isSafeInteger(options.ownerPid) &&
+      options.ownerPid > 1,
+  );
+}
+
+/** @param {Candidate} options */
+export function validateOptions(options) {
+  assertOptions(options);
   confinedPath(
     options.workDir,
     path.relative(options.workDir, options.receiptPath),
@@ -80,6 +104,7 @@ export function validateOptions(options) {
   return options;
 }
 
+/** @param {ReturnType<typeof import('../../ultramodern-publish/lib/source-create-proof/release-manifest.mjs').readReleaseManifest>} release */
 export function consumerInputs(release) {
   const template = JSON.parse(
     fs.readFileSync(
@@ -118,21 +143,27 @@ export function consumerInputs(release) {
   assert(native);
   assert.equal(version, native.version);
   const inputs = releaseConsumerInputs(release, template);
-  inputs.nativeDependency = {
+  const nativeDependency = {
     canonicalName: native.packageName,
     declaredSpecifier: specifier,
     version,
     owner: release.createPackage.targetName,
     ownerArtifactSha256: release.createPackage.sha256,
   };
-  return inputs;
+  return { ...inputs, nativeDependency };
 }
 
+/** @param {string} file @param {unknown} value */
 export function writeJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { flag: 'wx' });
 }
 
+/**
+ * @param {string} html
+ * @param {string} token
+ * @param {{deferred?:boolean, origins?: {host:string,healthy:string,fragile:string}, expectedRemoteCss?:string[]}} options
+ */
 export function assertRequestHtml(
   html,
   token,
@@ -165,14 +196,17 @@ export function assertRequestHtml(
     ...head.matchAll(
       /<link\b(?=[^>]*\brel="stylesheet")[^>]*\bhref="([^"]+)"/gu,
     ),
-  ].map(match => match[1]);
+  ].map(match => {
+    assert(match[1] !== undefined);
+    return match[1];
+  });
   assert(hrefs.length > 0, 'Native head must include CSS assets');
   assert.equal(
     new Set(hrefs).size,
     hrefs.length,
     'Native head must deduplicate identical CSS URLs',
   );
-  if (origins) {
+  if (origins !== undefined) {
     const local = hrefs
       .map((href, index) => ({ href, index }))
       .filter(item => item.href.startsWith(origins.host));
@@ -192,13 +226,15 @@ export function assertRequestHtml(
         Math.min(...remote.map(item => item.index)),
       'Native head must place host CSS before remote CSS',
     );
-    for (const role of ['healthy', 'fragile'])
+    /** @type {('healthy'|'fragile')[]} */
+    const remoteRoles = ['healthy', 'fragile'];
+    for (const role of remoteRoles)
       assert(
         remote.some(item => item.href.startsWith(origins[role])),
         `Actual ${role} remote CSS must appear in native SSR head`,
       );
   }
-  if (expectedRemoteCss) {
+  if (expectedRemoteCss !== undefined) {
     assert(
       expectedRemoteCss.length > 0,
       'Expected remote CSS must come from the actual built manifests',

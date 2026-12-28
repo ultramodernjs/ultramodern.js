@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { candidateFields } from './contract.mjs';
 
+/** @param {string | Uint8Array} bytes */
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 /**
@@ -23,9 +25,10 @@ export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
  * and it is the machine's state, not an opt-out.
  */
 export function resolveDiskGuardian(env = process.env) {
-  if (env.DISK_GUARDIAN_ARTIFACTS) return env.DISK_GUARDIAN_ARTIFACTS;
-  for (const directory of (env.PATH ?? '').split(path.delimiter)) {
-    if (!directory) continue;
+  const configured = env['DISK_GUARDIAN_ARTIFACTS'];
+  if (configured !== undefined && configured !== '') return configured;
+  for (const directory of (env['PATH'] ?? '').split(path.delimiter)) {
+    if (directory === '') continue;
     const candidate = path.join(directory, 'disk-guardian-artifacts');
     try {
       fs.accessSync(candidate, fs.constants.X_OK);
@@ -37,6 +40,7 @@ export function resolveDiskGuardian(env = process.env) {
 
 const guardian = resolveDiskGuardian();
 
+/** @param {string} file */
 export function sourceEvidence(file) {
   const bytes = fs.readFileSync(file);
   return {
@@ -46,6 +50,7 @@ export function sourceEvidence(file) {
   };
 }
 
+/** @param {string} file @param {unknown} value */
 export function atomicJson(file, value) {
   assert(path.isAbsolute(file));
   const temporary = `${file}.${process.pid}.tmp`;
@@ -59,6 +64,7 @@ export function atomicJson(file, value) {
   }
 }
 
+/** @param {string} root @param {string} file */
 export function within(root, file) {
   const relative = path.relative(root, file);
   return (
@@ -69,13 +75,9 @@ export function within(root, file) {
   );
 }
 
+/** @param {import('./contract.mjs').Candidate} value @param {import('./contract.mjs').Candidate} binding */
 export function assertBinding(value, binding) {
-  for (const field of [
-    'sourceRevision',
-    'releaseVersion',
-    'manifestSha256',
-    'frameworkCohortDigest',
-  ])
+  for (const field of candidateFields)
     assert.equal(
       value[field],
       binding[field],
@@ -89,9 +91,10 @@ export function assertBinding(value, binding) {
  */
 const registered = new Map();
 
+/** @param {string} directory @param {{owner:string,ownerPid:number,kind:string}} options */
 export function registerArtifact(directory, { owner, ownerPid, kind }) {
   fs.mkdirSync(directory, { recursive: true });
-  if (!guardian) return false;
+  if (guardian === undefined) return false;
   registered.set(directory, owner);
   const result = spawnSync(
     guardian,
@@ -111,14 +114,15 @@ export function registerArtifact(directory, { owner, ownerPid, kind }) {
   );
   if (result.status !== 0)
     process.stderr.write(
-      `[release] disk-guardian register failed for ${directory}: ${result.stderr || result.stdout}\n`,
+      `[release] disk-guardian register failed for ${directory}: ${result.stderr !== '' && result.stderr != null ? result.stderr : result.stdout}\n`,
     );
   return result.status === 0;
 }
 
+/** @param {string} directory @param {string} owner */
 function releaseArtifact(directory, owner) {
   registered.delete(directory);
-  if (!guardian) return;
+  if (guardian === undefined) return;
   spawnSync(guardian, ['release', directory, '--owner', owner], {
     encoding: 'utf8',
     timeout: 30_000,
@@ -126,23 +130,27 @@ function releaseArtifact(directory, owner) {
 }
 
 /** Releases and removes an owned leaf created by one probe. */
+/** @param {string} root @param {{owner?:string}} [options] */
 export async function removeOwnedLeaf(root, { owner } = {}) {
   assert(path.isAbsolute(root));
-  if (owner) releaseArtifact(root, owner);
+  if (owner !== undefined && owner !== '') releaseArtifact(root, owner);
   fs.rmSync(root, { recursive: true, force: true });
   return { path: root, removed: !fs.existsSync(root) };
 }
 
+/** @param {number} pid */
 function groupAlive(pid) {
   try {
     process.kill(-pid, 0);
     return true;
   } catch (error) {
-    if (error.code === 'ESRCH') return false;
+    if (error instanceof Error && 'code' in error && error.code === 'ESRCH')
+      return false;
     throw error;
   }
 }
 
+/** @param {Promise<unknown>} completion @param {number} duration */
 async function waitBounded(completion, duration) {
   let timeout;
   try {
@@ -158,13 +166,17 @@ async function waitBounded(completion, duration) {
   }
 }
 
+/** @param {import('node:child_process').ChildProcess} child @param {Promise<unknown>} closed */
 async function stopChild(child, closed, graceMs = 4000) {
-  if (!child?.pid) return;
+  if (child.pid === undefined) return;
   if (groupAlive(child.pid)) {
     try {
       process.kill(-child.pid, 'SIGTERM');
     } catch (error) {
-      if (error.code !== 'ESRCH') throw error;
+      if (
+        !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+      )
+        throw error;
     }
   }
   await waitBounded(closed, graceMs);
@@ -172,7 +184,10 @@ async function stopChild(child, closed, graceMs = 4000) {
     try {
       process.kill(-child.pid, 'SIGKILL');
     } catch (error) {
-      if (error.code !== 'ESRCH') throw error;
+      if (
+        !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+      )
+        throw error;
     }
   }
   await waitBounded(closed, 2000);
@@ -184,11 +199,8 @@ async function stopChild(child, closed, graceMs = 4000) {
   );
 }
 
-export function launch(
-  command,
-  args,
-  { cwd, log, env = process.env, signal } = {},
-) {
+/** @param {string} command @param {string[]} args @param {{cwd:string,log:string,env?:NodeJS.ProcessEnv,signal?:AbortSignal}} options */
+export function launch(command, args, { cwd, log, env = process.env, signal }) {
   const descriptor = fs.openSync(log, 'wx');
   let child;
   try {
@@ -202,7 +214,9 @@ export function launch(
   } finally {
     fs.closeSync(descriptor);
   }
+  /** @type {unknown} */
   let failure;
+  /** @type {Promise<{code:number|null,signal?:NodeJS.Signals|null,error?:string}>} */
   const closed = new Promise(resolve => {
     child.once('error', error => {
       failure = error;
@@ -213,16 +227,19 @@ export function launch(
     );
   });
   const abort = () => {
-    if (child.pid) {
+    if (child.pid !== undefined) {
       try {
         process.kill(-child.pid, 'SIGTERM');
       } catch (error) {
-        if (error.code !== 'ESRCH') failure ??= error;
+        if (
+          !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+        )
+          failure ??= error;
       }
     }
   };
   signal?.addEventListener('abort', abort, { once: true });
-  if (signal?.aborted) abort();
+  if (signal?.aborted === true) abort();
   return {
     child,
     closed,

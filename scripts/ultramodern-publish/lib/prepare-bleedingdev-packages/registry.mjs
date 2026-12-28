@@ -1,56 +1,69 @@
-import {
-  assertRegistryDistMatches,
-  fetchRegistryPackageMetadata,
-  pinnedRegistryTarballUrl,
-  isRegistryNotFoundError,
-  isRegistryMetadataNotFoundError,
-  isThrottledRegistryMetadataError,
-  isTransientNpmPublishError,
-  lookupRegistryDistTag,
-  lookupRegistryPackageDist,
-  lookupRegistryPackument,
-  mapWithConcurrency,
-  readRegistryInstallView,
-  registryPackumentDist,
-  registryPackumentDistTag,
-  verifyRegistryTarball,
-} from './registry-read.mjs';
 // Consumer: publish-bleedingdev.yml preflight, publish, and exact registry verification.
 import fs from 'node:fs';
 import path from 'node:path';
+import validationKit from '../../../lib/validation-kit.js';
+import { run, sleep } from './commands.mjs';
 import {
   npmPublishAttempts,
   npmPublishRetryDelayMs,
   ultramodernCreateSourceName,
 } from './constants.mjs';
-import { run, sleep } from './commands.mjs';
-import {
-  createRegistryPropagationDeadline,
-  pollRegistryPropagation,
-} from './registry-propagation.mjs';
 import {
   preflightTrustedPublishingPackages,
   publishAcceptedPackage,
   validateAcceptedPackageDryRun,
 } from './npm-buffer-publisher.mjs';
 import {
-  assertVerifiedReleaseArtifacts,
-  readVerifiedPackageArtifactBytes,
-  verifyPackageArtifact,
-  verifyPackageArtifactBytes,
-} from './release-artifacts.mjs';
-import {
   createRegistryProvenanceExpectation,
   historicalRegistryProvenanceExpectations,
   slsaProvenanceV1,
   verifyRegistryProvenance,
 } from './provenance.mjs';
-import validationKit from '../../../lib/validation-kit.js';
+import {
+  createRegistryPropagationDeadline,
+  pollRegistryPropagation,
+} from './registry-propagation.mjs';
+import {
+  assertRegistryDistMatches,
+  fetchRegistryPackageMetadata,
+  isRegistryMetadataNotFoundError,
+  isRegistryNotFoundError,
+  isThrottledRegistryMetadataError,
+  isTransientNpmPublishError,
+  lookupRegistryDistTag,
+  lookupRegistryPackageDist,
+  lookupRegistryPackument,
+  mapWithConcurrency,
+  pinnedRegistryTarballUrl,
+  readRegistryInstallView,
+  registryPackumentDist,
+  registryPackumentDistTag,
+  verifyRegistryTarball,
+} from './registry-read.mjs';
+import {
+  assertVerifiedReleaseArtifacts,
+  readVerifiedPackageArtifactBytes,
+  verifyPackageArtifact,
+  verifyPackageArtifactBytes,
+} from './release-artifacts.mjs';
 
-const { assertNonEmptyString, assertPlainObject } = validationKit;
+/** @type {(value: unknown, label: string) => asserts value is string} */
+const assertNonEmptyString = validationKit.assertNonEmptyString;
+/** @type {(value: unknown, label: string) => asserts value is Record<string, unknown>} */
+const assertPlainObject = validationKit.assertPlainObject;
 
 // This code-reviewed checkpoint is deliberately independent of mutable npm
 // packuments; only the listed legacy identities may bypass provenance.
+/**
+ * @typedef {{version: string, publishedAt: string, integrity: string}} PinnedVersion
+ * @typedef {{cutoverAnchor?: PinnedVersion & {sourceCommit: string}, grandfatheredVersions?: readonly PinnedVersion[], provenanceRequiredFromFirstVersion?: boolean}} ChronologyPolicy
+ * @typedef {{dist?: {integrity?: unknown, attestations?: {provenance?: {predicateType?: unknown}}}, name?: unknown, version?: unknown}} PublishedVersion
+ * @typedef {{name: unknown, versions: Record<string, PublishedVersion>, time: Record<string, string>}} RegistryMetadata
+ * @typedef {ReturnType<typeof registryVersionChronology>[number]} ChronologyEntry
+ * @typedef {ReturnType<typeof createRegistryProvenanceExpectation>} ProvenanceExpectation
+ * @typedef {{fetchImpl?: typeof fetch, verifyRegistryProvenance?: typeof verifyRegistryProvenance, bundleVerifier?: Parameters<typeof verifyRegistryProvenance>[4], wait?: typeof sleep}} ChronologyDependencies
+ * @type {Readonly<Record<string, ChronologyPolicy>>}
+ */
 const registrySourceChronologyPolicies = Object.freeze({
   '@bleedingdev/modern-js-create': Object.freeze({
     cutoverAnchor: Object.freeze({
@@ -77,6 +90,9 @@ const registrySourceChronologyPolicies = Object.freeze({
 const maxRegistryConcurrency = 8;
 const chronologyVerificationConcurrency = 8;
 
+/**
+ * @param {{publishConcurrency?: number}} options
+ */
 function resolveRegistryConcurrency(options) {
   const requested = Number(options?.publishConcurrency);
   if (!Number.isInteger(requested) || requested < 1) {
@@ -85,6 +101,10 @@ function resolveRegistryConcurrency(options) {
   return Math.min(requested, maxRegistryConcurrency);
 }
 
+/**
+ * @param {string} packageName
+ * @param {string} packDir
+ */
 function packSourcePackage(packageName, packDir) {
   const before = new Set(fs.readdirSync(packDir));
   run(
@@ -98,7 +118,7 @@ function packSourcePackage(packageName, packDir) {
   const created = after.filter(
     name => !before.has(name) && name.endsWith('.tgz'),
   );
-  if (created.length !== 1) {
+  if (created.length !== 1 || created[0] === undefined) {
     throw new Error(
       `Expected one pack artifact for ${packageName}, got ${created.length}`,
     );
@@ -106,6 +126,10 @@ function packSourcePackage(packageName, packDir) {
   return path.join(packDir, created[0]);
 }
 
+/**
+ * @param {string} tarball
+ * @param {string} targetDir
+ */
 function extractTarball(tarball, targetDir) {
   fs.rmSync(targetDir, { recursive: true, force: true });
   fs.mkdirSync(targetDir, { recursive: true });
@@ -113,10 +137,18 @@ function extractTarball(tarball, targetDir) {
   return path.join(targetDir, 'package');
 }
 
+/**
+ * @param {string} packageName
+ * @param {string} version
+ */
 async function packageExists(packageName, version) {
   return (await lookupRegistryPackageDist(packageName, version)) !== null;
 }
 
+/**
+ * @param {string | undefined} value
+ * @param {string} label
+ */
 function parseRegistryTimestamp(value, label) {
   assertNonEmptyString(value, label);
   const timestamp = Date.parse(value);
@@ -129,9 +161,12 @@ function parseRegistryTimestamp(value, label) {
   return timestamp;
 }
 
+/**
+ * @param {string} packageName
+ */
 function registrySourceChronologyPolicy(packageName) {
   const policy = registrySourceChronologyPolicies[packageName];
-  if (!policy) {
+  if (policy === undefined) {
     throw new Error(
       `${packageName} has no independently maintained registry provenance chronology policy`,
     );
@@ -139,6 +174,12 @@ function registrySourceChronologyPolicy(packageName) {
   return policy;
 }
 
+/**
+ * @param {ChronologyEntry} entry
+ * @param {PinnedVersion} expected
+ * @param {string} packageName
+ * @param {string} label
+ */
 function assertPinnedRegistryChronologyEntry(
   entry,
   expected,
@@ -166,6 +207,10 @@ function assertPinnedRegistryChronologyEntry(
   }
 }
 
+/**
+ * @param {RegistryMetadata} metadata
+ * @param {string} packageName
+ */
 function registryVersionChronology(metadata, packageName) {
   assertPlainObject(metadata, `${packageName} registry metadata`);
   if (metadata.name !== packageName) {
@@ -195,11 +240,11 @@ function registryVersionChronology(metadata, packageName) {
     );
   }
   const created = parseRegistryTimestamp(
-    metadata.time.created,
+    metadata.time['created'],
     `${packageName} registry creation time`,
   );
   const modified = parseRegistryTimestamp(
-    metadata.time.modified,
+    metadata.time['modified'],
     `${packageName} registry modification time`,
   );
   if (created > modified) {
@@ -239,16 +284,21 @@ function registryVersionChronology(metadata, packageName) {
       left.timestamp - right.timestamp ||
       left.originalIndex - right.originalIndex,
   );
-  for (let index = 1; index < entries.length; index += 1) {
-    if (entries[index - 1].timestamp === entries[index].timestamp) {
+  let previousTimestamp;
+  for (const entry of entries) {
+    if (previousTimestamp === entry.timestamp) {
       throw new Error(
-        `${packageName} registry version chronology is ambiguous at ${entries[index].publishedAt}`,
+        `${packageName} registry version chronology is ambiguous at ${entry.publishedAt}`,
       );
     }
+    previousTimestamp = entry.timestamp;
   }
   return entries;
 }
 
+/**
+ * @param {PublishedVersion} published
+ */
 function declaresSlsaV1Provenance(published) {
   return (
     published?.dist?.attestations?.provenance?.predicateType ===
@@ -261,11 +311,14 @@ const registryProvenanceStatusPattern =
 
 // A throttled attestation response carries no information about whether the
 // version is provenanced, so it must never be reported as missing provenance.
+/**
+ * @param {unknown} error
+ */
 function isThrottledRegistryProvenanceError(error) {
   const match = registryProvenanceStatusPattern.exec(
     error instanceof Error ? error.message : '',
   );
-  return match ? Number(match[1]) === 429 : false;
+  return match?.[1] === '429';
 }
 
 const registryProvenanceRetryAttempts = 4;
@@ -273,6 +326,9 @@ const registryProvenanceRetryDelayMs = 1000;
 
 // Bounded backoff for throttled attestation reads; anything still throttled
 // after the last attempt propagates so the chronology gate stays fail-closed.
+/** @template T
+ * @param {() => Promise<T>} operation
+ */
 async function retryThrottledProvenance(operation, wait = sleep) {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -289,7 +345,14 @@ async function retryThrottledProvenance(operation, wait = sleep) {
   }
 }
 
+/**
+ * @param {Partial<ProvenanceExpectation>} expectation
+ */
 function historicalProvenanceExpectation(expectation) {
+  assertPlainObject(
+    expectation.source,
+    'Registry provenance source expectation',
+  );
   return {
     certificateIdentity: expectation.certificateIdentity,
     issuer: expectation.issuer,
@@ -305,6 +368,8 @@ function historicalProvenanceExpectation(expectation) {
  * from the trusted repository and workflow for every later version. Shared by
  * the cohort source-commit gate and sidecar reuse; returns the per-version
  * evidence so each caller applies its own identity rule.
+ * @param {{expectation: ProvenanceExpectation, metadata: RegistryMetadata, packageName: string, policy: ChronologyPolicy}} request
+ * @param {ChronologyDependencies} [dependencies]
  */
 async function verifyRegistryProvenanceChronology(
   { expectation, metadata, packageName, policy },
@@ -318,7 +383,7 @@ async function verifyRegistryProvenanceChronology(
   const { cutoverAnchor, grandfatheredVersions = [] } = policy;
   if (
     provenanceRequiredFromFirstVersion &&
-    (cutoverAnchor || grandfatheredVersions.length > 0)
+    (cutoverAnchor != null || grandfatheredVersions.length > 0)
   ) {
     throw new Error(
       `${packageName} provenance policy cannot both require provenance from the first version and grandfather earlier versions`,
@@ -326,7 +391,7 @@ async function verifyRegistryProvenanceChronology(
   }
   const chronology = registryVersionChronology(metadata, packageName);
   const cutoverIndex = grandfatheredVersions.length;
-  if (cutoverAnchor) {
+  if (cutoverAnchor != null) {
     const anchorIndex = chronology.findIndex(
       entry => entry.version === cutoverAnchor.version,
     );
@@ -340,62 +405,72 @@ async function verifyRegistryProvenanceChronology(
         `${packageName} registry chronology before ${cutoverAnchor.version} is not independently authorized`,
       );
     }
-  } else if (chronology.length < cutoverIndex) {
+  }
+  const missingVersion = grandfatheredVersions[chronology.length];
+  if (missingVersion !== undefined) {
     throw new Error(
-      `${packageName} registry chronology is missing grandfathered version ${grandfatheredVersions[chronology.length].version}`,
+      `${packageName} registry chronology is missing grandfathered version ${missingVersion.version}`,
     );
   }
-  for (const [index, grandfatheredVersion] of grandfatheredVersions.entries()) {
+  for (const [index, entry] of chronology.entries()) {
+    const grandfatheredVersion = grandfatheredVersions[index];
+    if (grandfatheredVersion === undefined) break;
     assertPinnedRegistryChronologyEntry(
-      chronology[index],
+      entry,
       grandfatheredVersion,
       packageName,
       'grandfathered version',
     );
   }
-  if (cutoverAnchor) {
+  const firstVerified = chronology[cutoverIndex];
+  if (cutoverAnchor != null && firstVerified !== undefined) {
     assertPinnedRegistryChronologyEntry(
-      chronology[cutoverIndex],
+      firstVerified,
       cutoverAnchor,
       packageName,
       'provenance cutover anchor',
     );
-    if (!declaresSlsaV1Provenance(chronology[cutoverIndex].published)) {
+    if (!declaresSlsaV1Provenance(firstVerified.published)) {
       throw new Error(
         `${packageName}@${cutoverAnchor.version} authenticated provenance cutover anchor is missing its SLSA v1 declaration`,
       );
     }
   }
+  /** @param {ChronologyEntry} entry */
   const missingProvenance = entry =>
-    cutoverAnchor
+    cutoverAnchor != null
       ? `${packageName}@${entry.version} is missing SLSA v1 provenance after the ${cutoverAnchor.version} cutover`
       : provenanceRequiredFromFirstVersion
         ? `${packageName}@${entry.version} is missing SLSA v1 provenance; this identity requires provenance from its first published version`
         : `${packageName}@${entry.version} is missing SLSA v1 provenance and is not a grandfathered version`;
-  const firstVerified = chronology[cutoverIndex];
-  if (firstVerified && !declaresSlsaV1Provenance(firstVerified.published)) {
+  if (
+    firstVerified !== undefined &&
+    !declaresSlsaV1Provenance(firstVerified.published)
+  ) {
     throw new Error(missingProvenance(firstVerified));
   }
 
   const discoveryExpectations =
     historicalRegistryProvenanceExpectations(expectation);
-  const results = await mapWithConcurrency(
+  const outcomes = await mapWithConcurrency(
     chronology.slice(cutoverIndex),
     chronologyVerificationConcurrency,
+    /** @param {ChronologyEntry} entry */
     async entry => {
       try {
         if (!declaresSlsaV1Provenance(entry.published)) {
           throw new Error(missingProvenance(entry));
         }
+        const { dist } = entry.published;
         assertPlainObject(
-          entry.published.dist,
+          dist,
           `${packageName}@${entry.version} registry dist metadata`,
         );
         let evidence;
         const identityErrors = [];
         for (const historicalExpectation of discoveryExpectations) {
           const versionExpectation =
-            cutoverAnchor && entry.version === cutoverAnchor.version
+            cutoverAnchor != null && entry.version === cutoverAnchor.version
               ? {
                   ...historicalExpectation,
                   source: {
@@ -409,11 +484,11 @@ async function verifyRegistryProvenanceChronology(
               () =>
                 provenanceVerifier(
                   {
-                    integrity: entry.published.dist.integrity,
+                    integrity: dist.integrity,
                     targetName: packageName,
                     version: entry.version,
                   },
-                  entry.published.dist,
+                  dist,
                   versionExpectation,
                   fetchImpl,
                   dependencies.bundleVerifier,
@@ -447,12 +522,16 @@ async function verifyRegistryProvenanceChronology(
   );
   // Assertions replay in chronology order so the reported failure is the
   // earliest one, exactly as a serial walk would report it.
-  for (const { entry, error, evidence } of results) {
-    if (error) {
-      throw error;
+  const results = outcomes.map(outcome => {
+    if ('error' in outcome) throw outcome.error;
+    const { entry, evidence } = outcome;
+    if (evidence === undefined) {
+      throw new Error(
+        `${packageName}@${entry.version} has no verified provenance`,
+      );
     }
     if (
-      cutoverAnchor &&
+      cutoverAnchor != null &&
       entry.version === cutoverAnchor.version &&
       evidence.sourceCommit !== cutoverAnchor.sourceCommit
     ) {
@@ -460,10 +539,15 @@ async function verifyRegistryProvenanceChronology(
         `${packageName}@${cutoverAnchor.version} provenance cutover anchor authenticated unexpected source commit ${String(evidence.sourceCommit)}`,
       );
     }
-  }
+    return { entry, evidence };
+  });
   return { chronology, cutoverIndex, results };
 }
 
+/**
+ * @param {{env?: NodeJS.ProcessEnv, packageName: string, requestedVersion: string, sourceCommit: string, sourceRepository: string}} request
+ * @param {ChronologyDependencies} [dependencies]
+ */
 async function assertRegistrySourceCommitUnpublished(
   request,
   dependencies = {},
@@ -521,6 +605,10 @@ async function assertRegistrySourceCommitUnpublished(
       dependencies,
     );
   const cutoverEntry = chronology[cutoverIndex];
+  if (cutoverEntry === undefined)
+    throw new Error(
+      `${packageName} registry chronology has no authenticated version`,
+    );
   const requestedIndex = chronology.findIndex(
     entry => entry.version === requestedVersion,
   );
@@ -555,18 +643,24 @@ async function assertRegistrySourceCommitUnpublished(
   };
 }
 
+/**
+ * @typedef {ReturnType<typeof createRegistryPropagationDeadline>} Deadline
+ * @typedef {{tarball?: unknown, attestations?: unknown, integrity?: unknown, shasum?: unknown}} RegistryDist
+ * @typedef {(...args: Parameters<typeof verifyRegistryPackageDist>) => Promise<unknown>} DistCheck
+ * @typedef {(item: RegistryCandidate, dist: RegistryDist, options: {deadline: Deadline | undefined, wait?: typeof sleep}) => Promise<unknown>} TarballVerifier
+ */
 // `deadline` is the publish set's shared propagation deadline; this function
 // only forwards it, so the tarball wait of every member of one set is bounded
 // together.
 /**
  * @param {RegistryCandidate} item
- * @param {unknown} dist
- * @param {unknown} provenanceExpectation
+ * @param {RegistryDist} dist
+ * @param {Partial<ProvenanceExpectation>} provenanceExpectation
  * @param {{
  *   deadline?: ReturnType<typeof createRegistryPropagationDeadline>,
  *   assertRegistryDistMatches?: typeof assertRegistryDistMatches,
  *   verifyRegistryProvenance?: typeof verifyRegistryProvenance,
- *   verifyRegistryTarball?: typeof verifyRegistryTarball
+ *   verifyRegistryTarball?: TarballVerifier
  * }} [overrides]
  */
 async function verifyRegistryPackageDist(
@@ -596,6 +690,11 @@ async function verifyRegistryPackageDist(
 // `registry.deadline` is the publish set's propagation deadline. A caller that
 // verifies one package on its own (not as part of a set) is its own set and
 // gets its own.
+/**
+ * @param {RegistryCandidate} item
+ * @param {Partial<ProvenanceExpectation>} provenanceExpectation
+ * @param {NonNullable<Parameters<typeof verifyRegistryPackageDist>[3]> & {lookupRegistryPackageDist?: typeof lookupRegistryPackageDist, verifyRegistryPackageDist?: DistCheck, wait?: typeof sleep}} [overrides]
+ */
 async function verifyRegistryPackage(
   item,
   provenanceExpectation,
@@ -620,7 +719,8 @@ async function verifyRegistryPackage(
   // attempt: a dist without .attestations is exactly what a lagging publish
   // looks like and only a fresh lookup can observe it appear.
   let tarballVerified = false;
-  const verifyTarballOnce = async (tarballItem, dist, ...rest) => {
+  /** @type {TarballVerifier} */
+  const verifyTarballOnce = async (tarballItem, dist, options) => {
     // Only the byte download is safe to memoize; the dist is re-resolved every
     // attempt, so each one must still prove its tarball URL is the pinned npm
     // endpoint before the memo can vouch for the bytes behind it.
@@ -628,7 +728,7 @@ async function verifyRegistryPackage(
     if (tarballVerified) {
       return;
     }
-    await verifyTarball(tarballItem, dist, ...rest);
+    await verifyTarball(tarballItem, dist, options);
     tarballVerified = true;
   };
 
@@ -672,6 +772,11 @@ async function verifyRegistryPackage(
   );
 }
 
+/**
+ * @param {string} packageName
+ * @param {string} tag
+ * @param {string} version
+ */
 async function verifyRegistryDistTag(packageName, tag, version) {
   const resolvedVersion = await lookupRegistryDistTag(packageName, tag);
   if (resolvedVersion !== version) {
@@ -694,6 +799,10 @@ const ultramodernVersionPattern = /^(\d+\.\d+\.\d+)-ultramodern\.([1-9]\d*)$/;
  * base. Those exact versions are immutable and pinned to the crashed run's
  * provenance, so they burn their revision for the whole cohort and the
  * recovery cohort publishes at the next free revision instead.
+ * @param {Pick<typeof import('semver'), 'gt'>} semver
+ * @param {string} targetName
+ * @param {string} candidate
+ * @param {string} currentTag
  */
 function assertBaseRevisionReset(
   semver,
@@ -704,13 +813,17 @@ function assertBaseRevisionReset(
 ) {
   const candidateMatch = ultramodernVersionPattern.exec(candidate);
   const currentMatch = ultramodernVersionPattern.exec(currentTag);
-  if (!candidateMatch || !currentMatch) {
+  if (candidateMatch === null || currentMatch === null) {
     return;
   }
 
   const [, candidateBase, candidateRevision] = candidateMatch;
   const [, currentBase] = currentMatch;
-  if (!semver.gt(candidateBase, currentBase)) {
+  if (
+    candidateBase === undefined ||
+    currentBase === undefined ||
+    !semver.gt(candidateBase, currentBase)
+  ) {
     return;
   }
 
@@ -733,17 +846,25 @@ function assertBaseRevisionReset(
  * not a remnant — it is this cohort partially placed (a converge re-run after
  * a mid-cohort crash), so that revision stays claimable by the rest of the
  * cohort instead of forcing an endless revision escalation.
+ * @param {Pick<typeof import('semver'), 'gt'>} semver
+ * @param {string} targetName
+ * @param {string} candidate
+ * @param {string} currentTag
+ */
+/**
+ * @param {string} cohortVersion
+ * @param {Iterable<string | undefined>} currentTags
  */
 function nextBaseChangeRevision(cohortVersion, currentTags) {
   const cohortMatch = ultramodernVersionPattern.exec(cohortVersion ?? '');
-  if (!cohortMatch) {
+  if (cohortMatch === null) {
     return '1';
   }
   const [, cohortBase, cohortRevision] = cohortMatch;
   let burned = 0;
   for (const tag of currentTags) {
     const tagMatch = ultramodernVersionPattern.exec(tag ?? '');
-    if (!tagMatch || tagMatch[1] !== cohortBase) {
+    if (tagMatch === null || tagMatch[1] !== cohortBase) {
       continue;
     }
     if (tag === cohortVersion) {
@@ -761,7 +882,8 @@ function nextBaseChangeRevision(cohortVersion, currentTags) {
 /**
  * @param {readonly RegistryCandidate[]} publishItems
  * @param {{ version: string, tag: string, dryRun: boolean, publishConcurrency?: number }} options
- * @param {unknown} provenanceExpectation
+ * @param {Partial<ProvenanceExpectation>} provenanceExpectation
+ * @param {{deadline?: Deadline, lookupRegistryDistTag?: typeof lookupRegistryDistTag, lookupRegistryPackageDist?: typeof lookupRegistryPackageDist, lookupRegistryPackument?: typeof lookupRegistryPackument, verifyRegistryPackageDist?: DistCheck}} [overrides]
  */
 async function preflightRegistryPackages(
   publishItems,
@@ -780,7 +902,9 @@ async function preflightRegistryPackages(
 ) {
   const failures = [];
   const { default: semver } = await import('semver');
+  /** @type {Map<string, {exists: boolean, currentTag: string | undefined, dist: unknown}>} */
   const states = new Map();
+  /** @type {Map<string, string | undefined>} */
   const currentTags = new Map();
   const concurrency = resolveRegistryConcurrency(options);
   /** @param {RegistryCandidate} item @param {unknown} error */
@@ -846,7 +970,9 @@ async function preflightRegistryPackages(
   // tag is known, so this barrier stays between the two phases.
   for (const [index, item] of publishItems.entries()) {
     const result = tagResults[index];
-    if (result.error) {
+    if (result === undefined)
+      throw new Error(`Missing tag result for ${item.targetName}`);
+    if ('error' in result) {
       failures.push(describeFailure(item, result.error));
       continue;
     }
@@ -929,10 +1055,12 @@ async function preflightRegistryPackages(
   );
   for (const [index, item] of publishItems.entries()) {
     const result = stateResults[index];
-    if (result.skipped === true) {
+    if (result === undefined)
+      throw new Error(`Missing preflight result for ${item.targetName}`);
+    if ('skipped' in result) {
       continue;
     }
-    if (result.error) {
+    if ('error' in result) {
       failures.push(describeFailure(item, result.error));
       continue;
     }
@@ -952,6 +1080,15 @@ async function preflightRegistryPackages(
   return states;
 }
 
+/**
+ * @typedef {RegistryCandidate & {artifactPath: string}} PublishArtifact
+ * @typedef {{tag: string, dryRun: boolean, acceptedTools?: unknown, provenanceExpectation?: ProvenanceExpectation}} PackageOptions
+ * @typedef {{lookupRegistryPackageDist?: typeof lookupRegistryPackageDist, verifyRegistryPackageDist?: DistCheck, assertRegistryDistMatches?: typeof assertRegistryDistMatches, verifyRegistryProvenance?: typeof verifyRegistryProvenance, verifyRegistryTarball?: TarballVerifier}} VerificationOverrides
+ * @typedef {(artifact: PublishArtifact, bytes: Buffer, options: PackageOptions) => unknown} PublishAction
+ * @param {PublishArtifact} artifact
+ * @param {PackageOptions} options
+ * @param {{registry?: VerificationOverrides, propagationDeadline?: Deadline, artifactReader?: typeof readVerifiedPackageArtifactBytes, publishAcceptedPackage?: PublishAction, validateAcceptedPackageDryRun?: PublishAction, wait?: typeof sleep}} [overrides]
+ */
 async function publishPackage(artifact, options, overrides = {}) {
   const registry = {
     assertRegistryDistMatches,
@@ -1000,7 +1137,7 @@ async function publishPackage(artifact, options, overrides = {}) {
         verifyPackageArtifactBytes(artifact, acceptedBytes);
       }
     } catch (error) {
-      if (!options.dryRun && options.provenanceExpectation) {
+      if (!options.dryRun && options.provenanceExpectation != null) {
         const dist = await registry.lookupRegistryPackageDist(
           artifact.targetName,
           artifact.version,
@@ -1053,6 +1190,12 @@ const cohortVerificationFailureBudget = 3;
 // each verified dist so the caller can authenticate the exact signed
 // invocation. The caller supplies the expectation of the run that published,
 // never of the run that verifies.
+/**
+ * @typedef {{packages: readonly RegistryCandidate[], release: {version: string}}} Cohort
+ * @param {Cohort} manifest
+ * @param {{tag: string, provenanceExpectation?: object, publishConcurrency?: number}} options
+ * @param {{deadline?: Deadline, verifyRegistryDistTag: typeof verifyRegistryDistTag, verifyRegistryPackage: (item: RegistryCandidate, expectation: object, options: {deadline: Deadline}) => Promise<unknown>}} [registry]
+ */
 async function validateRegistryCohort(
   manifest,
   options,
@@ -1072,6 +1215,7 @@ async function validateRegistryCohort(
   const outcomes = await mapWithConcurrency(
     manifest.packages,
     resolveRegistryConcurrency(options),
+    /** @param {RegistryCandidate} item */
     async item => {
       // Every member keeps its full packument read schedule, but once this many
       // have definitively failed the cohort cannot become coherent, so the
@@ -1105,14 +1249,17 @@ async function validateRegistryCohort(
   );
 
   const failures = [];
+  const verified = new Map();
   let unverified = 0;
   for (const [index, item] of manifest.packages.entries()) {
     const outcome = outcomes[index];
-    if (outcome.unverified) {
+    if (outcome === undefined)
+      throw new Error(`Missing verification result for ${item.targetName}`);
+    if (outcome.unverified === true) {
       unverified += 1;
       continue;
     }
-    if (outcome.error) {
+    if ('error' in outcome) {
       failures.push(
         `${item.targetName}@${manifest.release.version}: ${
           outcome.error instanceof Error
@@ -1120,6 +1267,8 @@ async function validateRegistryCohort(
             : String(outcome.error)
         }`,
       );
+    } else {
+      verified.set(item.targetName, outcome.dist);
     }
   }
 
@@ -1137,12 +1286,7 @@ async function validateRegistryCohort(
       ].join('\n'),
     );
   }
-  return new Map(
-    manifest.packages.map((item, index) => [
-      item.targetName,
-      outcomes[index].dist,
-    ]),
-  );
+  return verified;
 }
 
 // Consumer: accept-bleedingdev-release.yml, after validateRegistryCohort has
@@ -1150,6 +1294,11 @@ async function validateRegistryCohort(
 // up to its max-age, so the published checks start only once that copy lists
 // the version at `tag` for every member. The reads are cheap and run for all
 // members at once, so the cohort waits out one schedule, not one per slot.
+/**
+ * @param {Cohort} manifest
+ * @param {{tag: string}} options
+ * @param {{readInstallView?: typeof readRegistryInstallView, wait?: typeof sleep}} [overrides]
+ */
 async function awaitRegistryInstallView(
   manifest,
   { tag },
@@ -1159,6 +1308,7 @@ async function awaitRegistryInstallView(
   const outcomes = await mapWithConcurrency(
     manifest.packages,
     manifest.packages.length,
+    /** @param {RegistryCandidate} item */
     async item => ({
       item,
       outcome: await pollRegistryPropagation(
@@ -1167,7 +1317,7 @@ async function awaitRegistryInstallView(
       ),
     }),
   );
-  const pending = outcomes.filter(({ outcome }) => !outcome.settled);
+  const pending = outcomes.filter(({ outcome }) => outcome.settled === false);
   if (pending.length > 0) {
     throw new Error(
       [
@@ -1182,6 +1332,24 @@ async function awaitRegistryInstallView(
 // npm is accept-bleedingdev-release.yml's first job, under the same provenance
 // predicate as this run, so it waits on npm's propagation once, outside the
 // run that publishes.
+/**
+ * @typedef {Readonly<Record<string, readonly string[]>>} DependencyGraph
+ * @typedef {{release: {version: string, tag: string}, publishOrder: readonly string[], dependencyGraph: DependencyGraph, aliases?: Readonly<Record<string, string>>, tools: unknown}} PublishManifest
+ * @param {{manifest: PublishManifest, packages: readonly PublishArtifact[]}} releaseArtifacts
+ * @param {Parameters<typeof preflightRegistryPackages>[1]} options
+ * @param {VerificationOverrides & {
+ *   lookupRegistryDistTag?: typeof lookupRegistryDistTag,
+ *   lookupRegistryPackument?: typeof lookupRegistryPackument,
+ *   preflightTrustedPublishingPackages?: typeof preflightTrustedPublishingPackages,
+ *   preflightRegistryPackages?: typeof preflightRegistryPackages,
+ *   publishPackage?: typeof publishPackage,
+ *   verifyPackageArtifact?: typeof verifyPackageArtifact,
+ *   validateRegistryCohort?: typeof validateRegistryCohort,
+ *   verifyRegistryDistTag?: typeof verifyRegistryDistTag,
+ *   verifyRegistryPackage?: typeof verifyRegistryPackage,
+ *   trustedPublishing?: object
+ * }} [overrides]
+ */
 async function publishManifestPackages(
   releaseArtifacts,
   options,
@@ -1218,7 +1386,7 @@ async function publishManifestPackages(
   );
   const publishItems = manifest.publishOrder.map(targetName => {
     const artifact = artifactsByTarget.get(targetName);
-    if (!artifact) {
+    if (artifact === undefined) {
       throw new Error(`Verified release is missing artifact ${targetName}`);
     }
     return artifact;
@@ -1239,7 +1407,7 @@ async function publishManifestPackages(
     },
   );
   const absentPublishItems = publishItems.filter(
-    item => !preflight.get(item.targetName)?.exists,
+    item => preflight.get(item.targetName)?.exists !== true,
   );
   if (!options.dryRun && absentPublishItems.length > 0) {
     await registry.preflightTrustedPublishingPackages(
@@ -1262,9 +1430,10 @@ async function publishManifestPackages(
   console.log(
     `Publishing ${publishItems.length} immutable package artifact(s): ${members.length} at concurrency ${concurrency}, each once npm accepted its dependencies${create.length > 0 ? `, then ${createTarget}` : ''}`,
   );
+  /** @param {PublishArtifact} artifact */
   const publishOne = async artifact => {
     const state = preflight.get(artifact.targetName);
-    if (!state) {
+    if (state === undefined) {
       throw new Error(
         `Registry preflight omitted ${artifact.targetName}@${artifact.version}`,
       );
@@ -1314,18 +1483,27 @@ async function publishManifestPackages(
 // returned successfully, at most `limit` at a time; among the items that are
 // ready, the earliest in `items` starts first. After the first failure no item
 // starts; the ones already running finish and that first error is thrown.
+/**
+ * @param {readonly PublishArtifact[]} items
+ * @param {DependencyGraph} graph
+ * @param {number} limit
+ * @param {(item: PublishArtifact) => Promise<void>} publish
+ * @returns {Promise<void>}
+ */
 function publishAfterDependencies(items, graph, limit, publish) {
   const waiting = [...items];
   const accepted = new Set();
   let running = 0;
+  /** @type {{error: unknown} | undefined} */
   let failure;
   return new Promise((resolve, reject) => {
     const startReady = () => {
-      for (let index = 0; index < waiting.length; ) {
-        if (failure || running >= limit) {
+      for (let index = 0; ; ) {
+        if (failure !== undefined || running >= limit) {
           break;
         }
         const item = waiting[index];
+        if (item === undefined) break;
         if (!(graph[item.targetName] ?? []).every(name => accepted.has(name))) {
           index += 1;
           continue;
@@ -1348,7 +1526,7 @@ function publishAfterDependencies(items, graph, limit, publish) {
       if (running > 0) {
         return;
       }
-      if (failure) {
+      if (failure !== undefined) {
         reject(failure.error);
       } else if (waiting.length > 0) {
         reject(
@@ -1367,8 +1545,8 @@ function publishAfterDependencies(items, graph, limit, publish) {
 }
 
 export {
-  assertRegistrySourceCommitUnpublished,
   assertRegistryDistMatches,
+  assertRegistrySourceCommitUnpublished,
   awaitRegistryInstallView,
   createRegistryProvenanceExpectation,
   extractTarball,
@@ -1378,8 +1556,8 @@ export {
   lookupRegistryPackageDist,
   lookupRegistryPackument,
   mapWithConcurrency,
-  packSourcePackage,
   packageExists,
+  packSourcePackage,
   preflightRegistryPackages,
   publishManifestPackages,
   publishPackage,

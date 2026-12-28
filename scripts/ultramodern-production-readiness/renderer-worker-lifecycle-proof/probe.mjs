@@ -35,13 +35,28 @@ import {
   within,
 } from './support.mjs';
 
+/**
+ * @typedef {import('./contract.mjs').Candidate} Candidate
+ * @typedef {{manifestPath:string,sourceRevision:string,manifestSha256:string,cohortDigest:string}} Selection
+ * @typedef {{sourceName:string,targetName:string,name:string,version:string,sha256:string,files:{path:string,size:number,sha256:string}[]}} Artifact
+ * @typedef {{binding:Candidate,artifacts:Selection,applicationRoot:string,consumerRoot:string,generatorPackageRoot:string,generatorConsumerRoot:string,kind?:string}} Consumer
+ * @typedef {Consumer & {workDir:string,receiptPath:string,qualifiedNode:string,owner:string,ownerPid:number,signal?:AbortSignal,env?:NodeJS.ProcessEnv}} Options
+ * @typedef {ReturnType<typeof sourceEvidence>} Source
+ * @typedef {Candidate & {schema:string,schemaVersion:number,status:string,executions:{dispatchForm:string}[],producer:Source,owner:{name:string,pid:number,root:string},command?:{command:string,args:string[],cwd:string,exitCode?:number,log:Source},nativeDiagnosticReadError?:string,error?:{name:string,message:string,stack?:string | undefined},cleanup?:{path:string,removed:boolean,registryPruned?:boolean,registrationRequired?:boolean,error?:string}}} Receipt
+ * @typedef {{nameForCondition?:string|null,modules?:BuildModule[]}} BuildModule
+ * @typedef {{modules?:BuildModule[],children?:{modules?:BuildModule[]}[]}} Stats
+ * @typedef {{stats:{toJson(options:Record<string,boolean>):Stats},close():Promise<void>}} Build
+ * @typedef {{name:string,version:string,dependencies:Record<string,string>,optionalDependencies?:Record<string,string>,peerDependencies:Record<string,string>}} Manifest
+ */
 const script = fileURLToPath(import.meta.url);
 
+/** @param {string} file @param {string} consumerRoot */
 function packageAt(file, consumerRoot) {
   let directory = path.dirname(fs.realpathSync(file));
   for (;;) {
     const manifestPath = path.join(directory, 'package.json');
     if (fs.existsSync(manifestPath)) {
+      /** @type {Manifest} */
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
       if (
         typeof manifest.name === 'string' &&
@@ -64,10 +79,11 @@ function packageAt(file, consumerRoot) {
   }
 }
 
-function authenticatePackage(record, artifacts, packedArtifact) {
-  const artifact =
-    packedArtifact ??
-    artifacts.artifacts.find(item => item.targetName === record.manifest.name);
+/** @param {ReturnType<typeof packageAt>} record @param {{artifacts:Artifact[]}} artifacts */
+function authenticatePackage(record, artifacts) {
+  const artifact = artifacts.artifacts.find(
+    item => item.targetName === record.manifest.name,
+  );
   assert(
     artifact,
     `Installed framework owner is absent from C2 artifacts: ${record.manifest.name}`,
@@ -90,6 +106,7 @@ function authenticatePackage(record, artifacts, packedArtifact) {
  * package behind an unpublished fork edge) so the proof can check that the
  * build did not change it.
  */
+/** @param {ReturnType<typeof packageAt>} record */
 function recordInstalledOwner(record) {
   const files = readInstalledPackageFiles(record.directory);
   return {
@@ -102,6 +119,7 @@ function recordInstalledOwner(record) {
   };
 }
 
+/** @param {string} runtime @param {string} token */
 function requestWorker(runtime, token) {
   return `import { registerPlugin } from ${JSON.stringify(`${runtime}/plugin`)};
 import { setGlobalContext } from ${JSON.stringify(`${runtime}/context`)};
@@ -140,6 +158,7 @@ export const requestHandler: Awaited<typeof nativePromise> = async (request, opt
 `;
 }
 
+/** @param {string} token */
 function fetchWorker(token) {
   return `import { renderToReadableStream } from 'react-dom/server.edge';
 const token = ${JSON.stringify(token)};
@@ -165,6 +184,7 @@ export default {
 `;
 }
 
+/** @param {ReturnType<typeof fileEvidence>[]} files @param {string} root */
 function assertExecutedBytes(files, root) {
   for (const file of files)
     assert.deepEqual(
@@ -174,6 +194,7 @@ function assertExecutedBytes(files, root) {
     );
 }
 
+/** @param {Consumer & {leaf:string,resultPath:string,reactRuntime:string}} input */
 async function executeWorker(input) {
   const {
     applicationRoot,
@@ -187,6 +208,7 @@ async function executeWorker(input) {
     reactRuntime,
   } = input;
   const runtimeConfig = workerRuntimeConfig(reactRuntime);
+  /** @type {Selection & {release:{version:string},artifacts:Artifact[]}} */
   const artifacts = readCohort(supplied.manifestPath);
   assertBinding(
     {
@@ -197,8 +219,9 @@ async function executeWorker(input) {
     },
     binding,
   );
-  for (const field of ['sourceRevision', 'manifestSha256', 'cohortDigest'])
-    assert.equal(supplied[field], artifacts[field]);
+  assert.equal(supplied.sourceRevision, artifacts.sourceRevision);
+  assert.equal(supplied.manifestSha256, artifacts.manifestSha256);
+  assert.equal(supplied.cohortDigest, artifacts.cohortDigest);
   const require = createRequire(path.join(applicationRoot, 'package.json'));
   const applicationManifest = JSON.parse(
     fs.readFileSync(path.join(applicationRoot, 'package.json'), 'utf8'),
@@ -214,9 +237,13 @@ async function executeWorker(input) {
   const originalConfigurationSource = sourceEvidence(originalConfigurationPath);
   const originalTsconfigPath = path.join(applicationRoot, 'tsconfig.json');
   const originalTsconfigSource = sourceEvidence(originalTsconfigPath);
+  /** @type {Map<string,ReturnType<typeof authenticatePackage>>} */
   const ownerBindings = new Map();
+  /** @type {{canonical:string,specifier:string,declarationOwner:string,entry:string}[]} */
   const publicRequests = [];
+  /** @type {ReturnType<typeof publicEntry> | undefined} */
   let sdk;
+  /** @param {string} canonical @returns {{requestName:string,specifier:string,entry:string,record:ReturnType<typeof packageAt>,require:NodeJS.Require}} */
   function publicEntry(canonical, subpath = '') {
     const members = artifacts.artifacts.filter(
       item => item.sourceName === canonical,
@@ -227,6 +254,7 @@ async function executeWorker(input) {
       `One authenticated public owner is required for ${canonical}`,
     );
     const artifact = members[0];
+    assert(artifact);
     const requests = [canonical, artifact.targetName].filter(request =>
       ['dependencies', 'optionalDependencies', 'devDependencies'].some(block =>
         Object.hasOwn(applicationManifest[block] ?? {}, request),
@@ -239,7 +267,7 @@ async function executeWorker(input) {
     let ownerRequire = require;
     let declarationOwner = path.join(applicationRoot, 'package.json');
     let requestName = requests[0];
-    if (!requestName) {
+    if (requestName === undefined || requestName === '') {
       assert(
         sdk,
         `The application must declare its actual public SDK slot for ${canonical}`,
@@ -311,18 +339,22 @@ async function executeWorker(input) {
   );
   assert.equal(builderArtifacts.length, 1);
   const builderArtifact = builderArtifacts[0];
+  assert(builderArtifact);
   assert(
     [
       builderArtifact.version,
       `npm:${builderArtifact.targetName}@${builderArtifact.version}`,
-    ].includes(appTools.record.manifest.dependencies?.['@modern-js/builder']),
+    ].includes(
+      appTools.record.manifest.dependencies?.['@modern-js/builder'] ?? '',
+    ),
     'Installed app-tools must declare the authenticated builder dependency',
   );
+  const builderEntry = appToolsRequire.resolve('@modern-js/builder');
   const builder = {
     specifier: '@modern-js/builder',
-    entry: appToolsRequire.resolve('@modern-js/builder'),
+    entry: builderEntry,
+    record: packageAt(builderEntry, consumerRoot),
   };
-  builder.record = packageAt(builder.entry, consumerRoot);
   assert.equal(builder.record.manifest.name, builderArtifact.targetName);
   ownerBindings.set(
     builder.record.directory,
@@ -337,6 +369,7 @@ async function executeWorker(input) {
     'The candidate must authenticate one public generator owner',
   );
   const generatorArtifact = generatorArtifacts[0];
+  assert(generatorArtifact);
   const generatorSelfRequire = createRequire(
     path.join(generatorPackageRoot, 'package.json'),
   );
@@ -362,7 +395,7 @@ async function executeWorker(input) {
   assert.equal(miniflarePackage.manifest.name, 'miniflare');
   assert.equal(
     miniflarePackage.manifest.version,
-    generator.record.manifest.dependencies.miniflare,
+    generator.record.manifest.dependencies['miniflare'],
   );
   const miniflareRequire = createRequire(miniflarePackage.manifestPath);
   const workerdEntry = miniflareRequire.resolve('workerd');
@@ -370,7 +403,7 @@ async function executeWorker(input) {
   assert.equal(workerdPackage.manifest.name, 'workerd');
   assert.equal(
     workerdPackage.manifest.version,
-    miniflarePackage.manifest.dependencies.workerd,
+    miniflarePackage.manifest.dependencies['workerd'],
   );
   const workerdPublic = miniflareRequire('workerd');
   const workerdBinary = workerdPublic.default;
@@ -381,11 +414,11 @@ async function executeWorker(input) {
     'The installed workerd binary escapes the authenticated generator consumer',
   );
   assert(
-    !process.env.MINIFLARE_WORKERD_PATH,
+    (process.env['MINIFLARE_WORKERD_PATH'] ?? '') === '',
     'An ambient workerd override cannot certify the installed host',
   );
   assert(
-    !process.env.VSCODE_INSPECTOR_OPTIONS,
+    (process.env['VSCODE_INSPECTOR_OPTIONS'] ?? '') === '',
     'Detached inspector watchdogs are outside this worker ownership contract',
   );
   const { createCloudflarePreset } = cloudflare.require(cloudflare.specifier);
@@ -572,12 +605,14 @@ async function executeWorker(input) {
     define: { 'process.env.MODERN_SSR_ENV': 'edge' },
     assetEmission: 'native Rsbuild output.copy',
   });
-  const authoredSources = ordinaryFiles(sources).map(file =>
-    fileEvidence(file, sources),
-  );
-  const authoredAssets = ordinaryFiles(assetSources).map(file =>
-    fileEvidence(file, assetSources),
-  );
+  /** @param {string} root */
+  function collectEvidence(root) {
+    /** @type {string[]} */
+    const files = ordinaryFiles(root);
+    return files.map(file => fileEvidence(file, root));
+  }
+  const authoredSources = collectEvidence(sources);
+  const authoredAssets = collectEvidence(assetSources);
   const environments = getCloudflareBuilderEnvironments({
     appContext: {
       apiOnly: false,
@@ -629,7 +664,9 @@ async function executeWorker(input) {
     environments[SERVICE_WORKER_ENVIRONMENT_NAME].output.module,
     true,
   );
+  /** @type {Build | undefined} */
   let buildResult;
+  /** @type {import('./runtime.mjs').Provider | undefined} */
   let miniflare;
   let primary;
   let receipt;
@@ -650,6 +687,7 @@ async function executeWorker(input) {
       },
     });
     buildResult = await host.build();
+    assert(buildResult);
     assertExecutedBytes(authoredSources, sources);
     assertExecutedBytes(authoredAssets, distDirectory);
     const stats = buildResult.stats.toJson({
@@ -657,14 +695,20 @@ async function executeWorker(input) {
       modules: true,
       nestedModules: true,
     });
+    /** @type {Map<string,Source & {package:string,effectivePackage:string,version:string}>} */
     const compiledInputs = new Map();
+    /** @param {BuildModule} module */
     function visitModule(module) {
       if (
         typeof module.nameForCondition === 'string' &&
         path.isAbsolute(module.nameForCondition)
       ) {
         const filename = module.nameForCondition.split('?')[0];
-        if (fs.existsSync(filename) && !within(leaf, filename)) {
+        if (
+          filename !== undefined &&
+          fs.existsSync(filename) &&
+          !within(leaf, filename)
+        ) {
           const record = packageAt(filename, consumerRoot);
           const evidence = sourceEvidence(fs.realpathSync(filename));
           compiledInputs.set(evidence.path, {
@@ -734,9 +778,7 @@ async function executeWorker(input) {
       ...workerOptions(outputRoot, wrangler),
       bindings: wrangler.vars,
     };
-    const executed = ordinaryFiles(outputRoot).map(file =>
-      fileEvidence(file, outputRoot),
-    );
+    const executed = collectEvidence(outputRoot);
     const { Miniflare, convertV4MiniflareOptions, Log, LogLevel } =
       await import(pathToFileURL(miniflareEntry).href);
     assert.equal(typeof Miniflare, 'function');
@@ -747,17 +789,20 @@ async function executeWorker(input) {
         workers: [workerConfig],
       }),
     );
+    assert(miniflare);
     await miniflare.ready;
     const executions = [];
     let assertionCount = 0;
+    /** @param {unknown} actual @param {unknown} expected @param {string} [message] */
     const equal = (actual, expected, message) => {
       assert.equal(actual, expected, message);
       assertionCount += 1;
     };
-    const check = (condition, message) => {
+    /** @param {unknown} condition @param {string} [message] @returns {asserts condition} */
+    function check(condition, message) {
       assert(condition, message);
       assertionCount += 1;
-    };
+    }
     for (const [dispatchForm, entry, marker] of [
       ['fetch-export', 'c2Fetch', 'c2-native-fetch-export'],
       ['request-handler', 'c2Request', 'c2-native-request-handler'],
@@ -869,17 +914,21 @@ async function executeWorker(input) {
         routes: authored.sources.map(({ source, ...route }) => route),
       });
     } catch (error) {
+      const cause = error instanceof Error ? error : new Error(String(error));
       atomicJson(resultPath, {
         schema: 'c2-worker-dispatch-proof',
         schemaVersion: 1,
         status: 'failed',
         ...binding,
         executions,
-        workerLifecycle: error.workerLifecycleEvidence ?? workerLifecycle,
+        workerLifecycle:
+          'workerLifecycleEvidence' in cause
+            ? cause.workerLifecycleEvidence
+            : workerLifecycle,
         workerLifecycleError: {
-          name: error.name,
-          message: error.message,
-          stack: error.stack,
+          name: cause.name,
+          message: cause.message,
+          stack: cause.stack,
         },
         observations: {
           runtime: 'workerd',
@@ -957,9 +1006,7 @@ async function executeWorker(input) {
       },
       compiledRuntime,
       nativeCompiler: {
-        ...(rsbuildForkDeclared
-          ? { packedOwner: rsbuildOwner }
-          : { upstreamOwner: rsbuildOwner }),
+        upstreamOwner: rsbuildOwner,
         name: rsbuildPackage.manifest.name,
         version: rsbuildPackage.manifest.version,
         entry: sourceEvidence(rsbuildEntry),
@@ -1003,16 +1050,17 @@ async function executeWorker(input) {
       }
     }
   }
-  if (primary || cleanupFailures.length)
+  if (primary !== undefined || cleanupFailures.length > 0)
     throw new AggregateError(
-      [...(primary ? [primary] : []), ...cleanupFailures],
+      [...(primary !== undefined ? [primary] : []), ...cleanupFailures],
       'Native worker dispatch proof failed',
-      primary ? { cause: primary } : undefined,
+      primary !== undefined ? { cause: primary } : undefined,
     );
   atomicJson(resultPath, receipt);
 }
 
 /** Owns a fresh leaf and child group; never alters the six acceptance apps. */
+/** @param {Options & {reactRuntime:'react'|'redact'}} options */
 async function runWorkerDispatchRuntimeProbe(options) {
   const {
     workDir,
@@ -1082,6 +1130,7 @@ async function runWorkerDispatchRuntimeProbe(options) {
   let nativeStopped = false;
   let runtimeDeadline;
   let failure;
+  /** @type {Receipt} */
   let receipt = {
     schema: 'c2-worker-dispatch-proof',
     schemaVersion: 1,
@@ -1112,9 +1161,10 @@ async function runWorkerDispatchRuntimeProbe(options) {
       cwd: applicationRoot,
       env: childEnv,
       log: path.join(workDir, `${path.basename(leaf)}-runtime.log`),
-      signal,
+      ...(signal === undefined ? {} : { signal }),
     });
-    const result = await Promise.race([
+    /** @type {[typeof nativeHandle.closed, Promise<never>]} */
+    const pending = [
       nativeHandle.closed,
       new Promise((_, reject) => {
         runtimeDeadline = setTimeout(
@@ -1127,14 +1177,16 @@ async function runWorkerDispatchRuntimeProbe(options) {
           600_000,
         );
       }),
-    ]);
-    if (nativeHandle.failure) throw nativeHandle.failure;
+    ];
+    const result = await Promise.race(pending);
+    if (nativeHandle.failure !== undefined) throw nativeHandle.failure;
     assert.equal(
       result.code,
       0,
       `Native worker failed (${result.code ?? result.signal}); ${nativeHandle.log}`,
     );
     signal?.throwIfAborted();
+    /** @type {Candidate & {status:string,compiledRuntime:{runtime:string},executions:Receipt['executions'],schema:string,schemaVersion:number}} */
     const native = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
     assert.equal(native.status, 'passed');
     assert.equal(native.compiledRuntime.runtime, reactRuntime);
@@ -1157,7 +1209,8 @@ async function runWorkerDispatchRuntimeProbe(options) {
       },
     };
   } catch (error) {
-    failure = error;
+    const cause = error instanceof Error ? error : new Error(String(error));
+    failure = cause;
     if (fs.existsSync(resultPath)) {
       try {
         const native = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
@@ -1167,36 +1220,40 @@ async function runWorkerDispatchRuntimeProbe(options) {
           ...native,
           producer: receipt.producer,
           owner: receipt.owner,
-          command: nativeHandle
-            ? {
-                command: qualifiedNode,
-                args: [script, '--worker', inputPath],
-                cwd: applicationRoot,
-                log: sourceEvidence(nativeHandle.log),
-              }
-            : undefined,
+          command:
+            nativeHandle !== undefined
+              ? {
+                  command: qualifiedNode,
+                  args: [script, '--worker', inputPath],
+                  cwd: applicationRoot,
+                  log: sourceEvidence(nativeHandle.log),
+                }
+              : undefined,
         };
       } catch (diagnosticError) {
-        receipt.nativeDiagnosticReadError = diagnosticError.message;
+        receipt.nativeDiagnosticReadError =
+          diagnosticError instanceof Error
+            ? diagnosticError.message
+            : String(diagnosticError);
       }
     }
     receipt.status = 'failed';
     receipt.error = {
-      name: error.name,
-      message: error.message,
-      stack: error.stack,
+      name: cause.name,
+      message: cause.message,
+      stack: cause.stack,
     };
   } finally {
     clearTimeout(runtimeDeadline);
-    if (nativeHandle) {
+    if (nativeHandle !== undefined) {
       try {
         await nativeHandle.stop();
         nativeStopped = true;
       } catch (error) {
         failure = new AggregateError(
-          [...(failure ? [failure] : []), error],
+          [...(failure !== undefined ? [failure] : []), error],
           'Native worker process group did not stop',
-          failure ? { cause: failure } : undefined,
+          failure !== undefined ? { cause: failure } : undefined,
         );
       }
     }
@@ -1205,7 +1262,7 @@ async function runWorkerDispatchRuntimeProbe(options) {
       // Miniflare's workerd spawn inherits this group; inspector watchdogs are
       // disabled in the owned child. No detached browser host is launched here.
       assert(
-        !nativeHandle || nativeStopped,
+        nativeHandle === undefined || nativeStopped,
         'Cannot remove worker outputs while a native owner may survive',
       );
       if (registrationAttempted)
@@ -1225,25 +1282,26 @@ async function runWorkerDispatchRuntimeProbe(options) {
         path: leaf,
         removed: !fs.existsSync(leaf),
         registryPruned: false,
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       };
       failure = new AggregateError(
-        [...(failure ? [failure] : []), error],
+        [...(failure !== undefined ? [failure] : []), error],
         'Worker proof cleanup failed',
-        failure ? { cause: failure } : undefined,
+        failure !== undefined ? { cause: failure } : undefined,
       );
     }
   }
-  if (signal?.aborted) {
+  if (signal?.aborted === true) {
     receipt.status = 'failed';
     failure ??= signal.reason ?? new Error('Worker proof interrupted');
   }
   atomicJson(receiptPath, receipt);
-  if (failure) throw failure;
+  if (failure !== undefined) throw failure;
   return receipt;
 }
 
 /** Both variants execute the complete dispatch and lifecycle contract. */
+/** @param {Options} options */
 export async function runWorkerDispatchProbe(options) {
   assert(
     path.isAbsolute(options.workDir) &&
@@ -1259,6 +1317,7 @@ export async function runWorkerDispatchProbe(options) {
     redact: `${options.receiptPath}.redact-default.json`,
     react: `${options.receiptPath}.react-compatibility.json`,
   };
+  /** @type {Candidate & {schema:string,schemaVersion:number,status:string,executions:Receipt['executions'],runtimeReceipts:typeof runtimeReceipts,realReactCompatibility?:Receipt,error?:{name:string,message:string}}} */
   let receipt = {
     schema: 'c2-worker-dispatch-proof',
     schemaVersion: 1,
@@ -1285,7 +1344,8 @@ export async function runWorkerDispatchProbe(options) {
     receipt.status = 'passed';
   } catch (error) {
     receipt.status = 'failed';
-    receipt.error = { name: error.name, message: error.message };
+    const cause = error instanceof Error ? error : new Error(String(error));
+    receipt.error = { name: cause.name, message: cause.message };
     atomicJson(options.receiptPath, receipt);
     throw error;
   }
@@ -1295,8 +1355,10 @@ export async function runWorkerDispatchProbe(options) {
 
 if (
   process.argv[2] === '--worker' &&
+  process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === script
 ) {
+  assert(process.argv[3]);
   executeWorker(JSON.parse(fs.readFileSync(process.argv[3], 'utf8'))).catch(
     error => {
       for (const cause of [
