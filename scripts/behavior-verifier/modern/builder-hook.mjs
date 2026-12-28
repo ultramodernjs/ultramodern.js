@@ -17,10 +17,15 @@ const builders = new Set(
   ].map(file => realPath(fileURLToPath(new URL(file, builderDir)))),
 );
 
+/** @param {string} file */
 export function targetsBuilder(file) {
   return builders.has(realPath(file));
 }
 
+/**
+ * @param {string} source
+ * @param {string} file
+ */
 export function instrumentBuilder(source, file) {
   // Register last so the post hook follows framework/user post hooks too.
   const anchor = '...rsbuildConfig.plugins || []';
@@ -33,6 +38,10 @@ export function instrumentBuilder(source, file) {
   );
 }
 
+/**
+ * @param {string} dir
+ * @param {{modern: {testFile:string}, control: import('./adapter.mjs').Control}} binding
+ */
 export function checkControlBuild(dir, { modern: { testFile }, control }) {
   for (const name of readdirSync(dir).sort()) {
     if (!/^modern-(build|dev)-\d+\.log$/.test(name)) continue;
@@ -49,7 +58,7 @@ export function checkControlBuild(dir, { modern: { testFile }, control }) {
         /^(?:error\s+)?compile errors?\b/i.test(line) ||
         /^modern build exited with code [1-9]\d*$/.test(line),
     );
-    if (failure) {
+    if (failure !== undefined) {
       const detail = lines.find(line => /^[×✖]\s+\S/.test(line));
       throw gateError('CONTROL_OFF_UNBUILDABLE', {
         testFile,

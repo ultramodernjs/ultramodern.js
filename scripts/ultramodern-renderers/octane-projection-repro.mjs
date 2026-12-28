@@ -5,6 +5,183 @@ import { pathToFileURL } from 'node:url';
 import { isSupportedHostedJob } from './hosted-job.mjs';
 import { captureResolvedOctaneCompilerInputs } from './octane-compiler-inputs.mjs';
 
+/**
+ * @typedef {{
+ *   code:number,
+ *   text:string,
+ *   fileName?:string|undefined,
+ *   category?:number,
+ *   pos?:number,
+ *   end?:number,
+ *   relatedInformation?:readonly Diagnostic[]
+ * }} Diagnostic
+ * @typedef {{
+ *   configFilePath?:string,
+ *   strict?:boolean,
+ *   noCheck?:boolean,
+ *   module?:number,
+ *   moduleResolution?:number,
+ *   skipLibCheck?:boolean,
+ *   skipDefaultLibCheck?:boolean,
+ *   noEmit?:boolean
+ * }} Options
+ * @typedef {{text:string|undefined}} Source
+ * @typedef {Record<Phase,(files?:string[])=>readonly Diagnostic[]> & {
+ *   getSourceFileNames():readonly string[],
+ *   getSourceFile(file:string):Source|undefined,
+ *   getCompilerOptions():Options,
+ *   getConfigFileNames?():readonly string[],
+ *   getConfigSourceFile?(file:string):Source|undefined
+ * }} CompilerProgram
+ * @typedef {{
+ *   currentDirectory?:string,
+ *   parsedCommandLine:{fileNames:readonly string[],projectReferences?:readonly {path:string}[],errors?:readonly Diagnostic[]}
+ * }} Metadata
+ * @typedef {Metadata & {program:CompilerProgram}} Project
+ * @typedef {{
+ *   getConfiguredProject(file:string):Project|undefined,
+ *   getProjects?():readonly Metadata[]
+ * }} Snapshot
+ * @typedef {{
+ *   close():void,
+ *   createSourceFileFromFile(file:string):{sourceFile:{text:string},dispose():void},
+ *   createSnapshot(options:{openProjects:string[]}):Snapshot
+ * }} Owner
+ * @typedef {{files:Record<string,string>}} Layer
+ * @typedef {{
+ *   fileSystem:Layer,
+ *   createPrograms:[{rootFiles:string[],compilerOptions:Options,options:{configFileParsingDiagnostics:readonly Diagnostic[]}}]
+ * }} Request
+ * @typedef {{
+ *   close():void,
+ *   createSnapshot(options:Request):{operation:{createdPrograms:readonly (CompilerProgram & {id:string})[]},getProject(id:string):Project|undefined}
+ * }} Compiler
+ * @typedef {{
+ *   cwd:string,
+ *   tsserverPath:string,
+ *   fs:{readFile:(file:string)=>symbol|undefined,fileExists:symbol,directoryExists:symbol,getAccessibleEntries:symbol,realpath:symbol,stat:symbol,writeFile:symbol,removeFile:symbol}
+ * }} OwnerOptions
+ * @typedef {'getConfigFileParsingDiagnostics'|'getProgramDiagnostics'|'getGlobalDiagnostics'|'getSyntacticDiagnostics'|'getBindDiagnostics'|'getSemanticDiagnostics'} Phase
+ * @typedef {Partial<Record<Phase, readonly Diagnostic[]>>} Raw
+ * @typedef {{fileName:string,code:2536,text:string}} Target
+ * @typedef {{name?:string,message:string}} Failure
+ * @typedef {{path:string,content:string}} Config
+ * @typedef {ReturnType<typeof graphOf>} Frozen
+ * @typedef {ReturnType<typeof liveGraphOf>} Visible
+ * @typedef {{compiler:{path:string,sha256:string}}} Inputs
+ * @typedef {{
+ *   files:string[],
+ *   diagnostics:readonly {code:number|string,text:string}[],
+ *   compilerVersion?:string
+ * }} Checked
+ * @typedef {{
+ *   API:new(options:OwnerOptions)=>Compiler,
+ *   serverFS:{useOS:symbol,noop:symbol},
+ *   createFileSystemLayer:(entries:[string,string][])=>Layer,
+ *   inputs:Inputs
+ * }} ReplayLoad
+ * @typedef {{
+ *   API:{prototype:Owner},
+ *   checkOctaneProject:(options:{project:string,cwd:string})=>Checked,
+ *   inputs?:Inputs
+ * }} WrapperLoad
+ * @typedef {ReplayLoad & WrapperLoad} Load
+ * @typedef {{
+ *   status:'captured'|'error'|'incomplete'|'no-raw-semantic-failure',
+ *   rawDiagnosticsByPhase:Raw,
+ *   openProjects?:string[],
+ *   graph?:Frozen|Visible,
+ *   error?:Failure
+ * }} Capture
+ * @typedef {{
+ *   status:'not-run'|'checked'|'graph-matched'|'graph-mismatch'|'capture-only'|'error',
+ *   rawDiagnosticsByPhase?:Raw,
+ *   proofGap?:string,
+ *   graphIdentity?:string,
+ *   expectedGraphIdentity?:string,
+ *   roots?:string[],
+ *   compilerOptions?:Frozen['compilerOptions'],
+ *   sourceOrder?:string[],
+ *   error?:Failure,
+ *   closeError?:Failure|undefined
+ * }} Replay
+ * @typedef {{
+ *   phase:string,
+ *   rawDiagnosticsByPhase:Raw,
+ *   error?:Failure,
+ *   closeError?:Failure|undefined,
+ *   graphIdentity?:string
+ * }} Run
+ * @typedef {Run & {
+ *   order:string,
+ *   status:'error'|'captured'|'graph-matched'|'graph-mismatch',
+ *   fileOrderHash?:string,
+ *   fileOrder?:string[],
+ *   sourceOrderHash?:string,
+ *   orderedAttempted?:boolean,
+ *   orderedSemanticDiagnostics?:readonly Diagnostic[],
+ *   targetPairPresent?:boolean,
+ *   errorPhase?:string,
+ *   wrapper?:Checked & {status:'checked'},
+ *   visibleInputs?:Visible|undefined,
+ *   captureStatus?:Capture['status'],
+ *   captureError?:Failure|undefined,
+ *   loadedProjects?:{currentDirectory?:string|undefined,roots:readonly string[],projectReferences:Frozen['projectReferences']}[]
+ * }} Arm
+ * @typedef {{
+ *   status:'inconclusive'|'target-pair-order-dependent'|'no-target-pair-difference',
+ *   arms:Arm[],
+ *   proofGap:string
+ * }} Comparison
+ * @typedef {{
+ *   schemaVersion:1,
+ *   status:'inconclusive'|'live-target-pair-order-dependent'|'no-target-pair-difference',
+ *   inputs:Inputs|undefined,
+ *   arms:Arm[],
+ *   closure:{status:'incomplete',scope:string,reason:string},
+ *   proofGaps:string[],
+ *   reason?:string,
+ *   targets?:Target[]
+ * }} LiveComparison
+ * @typedef {Run & {
+ *   kind:'removal'|'confirmation',
+ *   roots:string[],
+ *   rootCount:number,
+ *   rootHash:string,
+ *   status:'inconclusive'|'reproducing'|'nonreproducing',
+ *   sourceOrder?:string[],
+ *   sourceCount?:number,
+ *   sourceOrderHash?:string
+ * }} Attempt
+ * @typedef {{
+ *   status:'skipped'|'not-reduced'|'inconclusive'|'reduced-witness',
+ *   maxTrials:number,
+ *   attempts:Attempt[],
+ *   reason?:string,
+ *   targets?:Target[],
+ *   baselineGraphIdentity?:string,
+ *   proofGap?:string,
+ *   stopReason?:'trial-budget'|'trial-error'|'unconfirmed-candidate'|'single-root'|'scheduled-removals-exhausted',
+ *   witness?:{roots:string[],rootCount:number,graphIdentity:string,confirmationAttempt:number}
+ * }} Reduction
+ * @typedef {{
+ *   schemaVersion:1,
+ *   wrapper:{status:'not-run'}|{status:'error',error:Failure}|(Checked & {status:'checked'}),
+ *   captures:Capture[],
+ *   replay:Replay,
+ *   rootReduction:Reduction,
+ *   proofGaps:string[],
+ *   captureError?:Failure|undefined,
+ *   closeError?:Failure|undefined,
+ *   captureOrigin?:'original-public-cli',
+ *   original?:{status:'observing'|'closed',exitCode?:number},
+ *   command?:{pid:number,ppid:number,executable:string,argv:string[],cwd:string,installedBin:string,appRoot:string},
+ *   inputs?:Inputs,
+ *   traversalComparison?:Comparison
+ * }} Projection
+ */
+
+/** @type {Phase[]} */
 const phases = [
   'getConfigFileParsingDiagnostics',
   'getProgramDiagnostics',
@@ -16,18 +193,35 @@ const phases = [
 const maxFiles = 4096;
 const maxBytes = 32 * 1024 * 1024;
 const maxRootTrials = 12;
+/** @param {unknown} value */
 const hash = value =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
+/** @template T @param {T} value @returns {T} */
 const copy = value => JSON.parse(JSON.stringify(value));
+/** @param {unknown} error */
 const errorInfo = error => ({
-  name: error?.name ?? 'Error',
-  message: error?.message ?? String(error),
+  name:
+    error !== null &&
+    typeof error === 'object' &&
+    'name' in error &&
+    typeof error.name === 'string'
+      ? error.name
+      : 'Error',
+  message:
+    error !== null &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof error.message === 'string'
+      ? error.message
+      : String(error),
 });
 
 // Bind the search to the native baseline pair, not just any TS2536 result.
+/** @param {readonly Diagnostic[]} diagnostics */
 function routerTargets(diagnostics = []) {
   return diagnostics
     .filter(
+      /** @param {Diagnostic} diagnostic @returns {diagnostic is Target} */
       diagnostic =>
         diagnostic.code === 2536 &&
         /\/@tanstack\/router-core\/dist\/esm\/link\.d\.ts$/u.test(
@@ -36,9 +230,16 @@ function routerTargets(diagnostics = []) {
         typeof diagnostic.text === 'string' &&
         diagnostic.text.length > 0,
     )
-    .map(({ fileName, code, text }) => ({ fileName, code, text }));
+    .map(
+      /** @returns {Target} */ ({ fileName, code, text }) => ({
+        fileName,
+        code,
+        text,
+      }),
+    );
 }
 
+/** @param {readonly Diagnostic[]} diagnostics @param {Target[]} targets */
 function preservesTargets(diagnostics, targets) {
   const remaining = diagnostics.map(({ fileName, code, text }) =>
     hash({ fileName, code, text }),
@@ -52,6 +253,7 @@ function preservesTargets(diagnostics, targets) {
 }
 
 // Do not even ask a compiler to read credential-like inputs.
+/** @param {string} file */
 function allowed(file, config = false) {
   const parts = file.replaceAll('\\', '/').split('/');
   return (
@@ -60,6 +262,7 @@ function allowed(file, config = false) {
   );
 }
 
+/** @param {Project} project @param {Config} config */
 function graphOf(project, config) {
   const program = project.program;
   const sourceOrder = [...program.getSourceFileNames()];
@@ -104,9 +307,11 @@ function graphOf(project, config) {
 
 // Only explicit fields naming the generated config are incidental. Source and
 // config contents stay byte-significant, even when they mention that path.
+/** @param {{bytes?:number,openProjects:string[],compilerOptions:Frozen['compilerOptions'],configs:Config[]}} graph @param {string} configFile */
 function liveInputIdentity(graph, configFile) {
   const generated =
     /(?:^|[/\\])\.octane-typecheck-[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\.json$/iu;
+  /** @param {string|undefined} value */
   const normalizeConfigPath = value =>
     generated.test(configFile) && value === configFile
       ? '<generated-octane-config>'
@@ -126,22 +331,29 @@ function liveInputIdentity(graph, configFile) {
   });
 }
 
+/** @param {Project} project @param {readonly string[]} openProjects @param {string} configFile */
 function liveGraphOf(project, openProjects, configFile) {
   const program = project.program;
   const sourceOrder = [...program.getSourceFileNames()];
+  if (
+    program.getConfigFileNames === undefined ||
+    program.getConfigSourceFile === undefined
+  )
+    throw new Error('Snapshot config API unavailable');
   const configNames = [...program.getConfigFileNames()];
   if (!configNames.includes(configFile))
     throw new Error('Snapshot config closure omits the effective config');
   if (sourceOrder.length + configNames.length > maxFiles)
     throw new Error(`Visible source/config graph exceeds ${maxFiles} files`);
   let bytes = 0;
+  /** @param {string} file @param {boolean} config */
   function read(file, config) {
     if (!allowed(file, config))
       throw new Error(
         `Excluded ${config ? 'config' : 'source'} input: ${file}`,
       );
     const content = (
-      config ? program.getConfigSourceFile(file) : program.getSourceFile(file)
+      config ? program.getConfigSourceFile?.(file) : program.getSourceFile(file)
     )?.text;
     if (typeof content !== 'string')
       throw new Error(
@@ -172,6 +384,33 @@ function liveGraphOf(project, openProjects, configFile) {
   return { ...graph, bytes, identity: liveInputIdentity(graph, configFile) };
 }
 
+/** @param {Record<string,unknown>} load @returns {load is Record<string,unknown> & Load} */
+function isCompilerLoad(load) {
+  const { API, checkOctaneProject, createFileSystemLayer, serverFS, inputs } =
+    load;
+  return (
+    typeof API === 'function' &&
+    typeof checkOctaneProject === 'function' &&
+    typeof createFileSystemLayer === 'function' &&
+    typeof serverFS === 'object' &&
+    serverFS !== null &&
+    'useOS' in serverFS &&
+    typeof serverFS.useOS === 'symbol' &&
+    'noop' in serverFS &&
+    typeof serverFS.noop === 'symbol' &&
+    typeof inputs === 'object' &&
+    inputs !== null &&
+    'compiler' in inputs &&
+    typeof inputs.compiler === 'object' &&
+    inputs.compiler !== null &&
+    'path' in inputs.compiler &&
+    typeof inputs.compiler.path === 'string' &&
+    'sha256' in inputs.compiler &&
+    typeof inputs.compiler.sha256 === 'string'
+  );
+}
+
+/** @param {string} appRoot @returns {Promise<Load>} */
 async function installed(appRoot) {
   if (!isSupportedHostedJob(process.env))
     throw new Error('Octane projection reproduction is hosted-only');
@@ -179,15 +418,20 @@ async function installed(appRoot) {
   const renderer = inputs.packages['@modern-js/renderer-octane'];
   const request = createRequire(renderer.manifest.path);
   const client = path.join(renderer.root, 'dist/esm-node/typecheck.mjs');
-  return {
+  /** @type {Record<string,unknown>} */
+  const load = {
     inputs,
     ...(await import(pathToFileURL(client).href)),
     ...(await import(pathToFileURL(request.resolve('tsrs/sync')).href)),
     ...(await import(pathToFileURL(request.resolve('tsrs/fs')).href)),
   };
+  if (!isCompilerLoad(load))
+    throw new Error('Installed Octane compiler API unavailable');
+  return load;
 }
 
 /** Shared raw observer: no extra diagnostics; freeze only at API close. */
+/** @returns {Projection} */
 export function octaneProjectionResult() {
   return {
     schemaVersion: 1,
@@ -209,6 +453,7 @@ export function octaneProjectionResult() {
   };
 }
 
+/** @param {WrapperLoad['API']} API @param {Projection} result @param {{failureOnly?:boolean,onClose?:()=>void,liveArm?:Arm}} [options] */
 export function observeOctaneProjection(
   API,
   result,
@@ -218,13 +463,17 @@ export function observeOctaneProjection(
     API.prototype,
     'createSnapshot',
   );
-  if (!descriptor?.get || !descriptor.configurable) {
+  if (descriptor?.get === undefined || descriptor.configurable !== true) {
     result.captureError = {
       message: 'Installed API lacks the supported createSnapshot getter',
     };
     return { dispose() {}, closeAll() {} };
   }
+  /** @type {Array<()=>void>} */
   const restore = [];
+  const originalDescriptor = descriptor;
+  const getSnapshot = descriptor.get;
+  /** @type {Array<()=>void>} */
   const close = [];
   let disposed = false;
   function dispose() {
@@ -232,7 +481,12 @@ export function observeOctaneProjection(
     disposed = true;
     for (const undo of [
       ...restore.reverse(),
-      () => Object.defineProperty(API.prototype, 'createSnapshot', descriptor),
+      () =>
+        Object.defineProperty(
+          API.prototype,
+          'createSnapshot',
+          originalDescriptor,
+        ),
     ]) {
       try {
         undo();
@@ -241,6 +495,7 @@ export function observeOctaneProjection(
       }
     }
   }
+  /** @param {object} object @param {string} name @param {unknown} value */
   function hook(object, name, value) {
     const previous = Object.getOwnPropertyDescriptor(object, name);
     Object.defineProperty(object, name, {
@@ -249,16 +504,21 @@ export function observeOctaneProjection(
       value,
     });
     restore.push(() => {
-      if (previous) Object.defineProperty(object, name, previous);
-      else delete object[name];
+      if (previous !== undefined) Object.defineProperty(object, name, previous);
+      else if (!Reflect.deleteProperty(object, name))
+        throw new Error(`Cannot restore ${name}`);
     });
   }
   try {
     Object.defineProperty(API.prototype, 'createSnapshot', {
       ...descriptor,
+      /** @this {Owner} */
       get() {
-        const create = descriptor.get.call(this);
-        return options => {
+        /** @type {Owner['createSnapshot']} */
+        const create = getSnapshot.call(this);
+        if (typeof create !== 'function')
+          throw new Error('Snapshot creator unavailable');
+        return (/** @type {{openProjects:string[]}} */ options) => {
           const snapshot = create(options);
           try {
             if (result.captures.length >= 1) {
@@ -295,19 +555,25 @@ export function observeOctaneProjection(
             };
             hook(this, 'close', closeOnce);
             close.push(closeOnce);
+            /** @type {Capture} */
             const capture = { status: 'error', rawDiagnosticsByPhase: {} };
             result.captures.push(capture);
             try {
               const [configFile] = options.openProjects ?? [];
-              if (!configFile || !allowed(configFile, true))
+              if (
+                configFile === undefined ||
+                configFile === '' ||
+                !allowed(configFile, true)
+              )
                 throw new Error('Snapshot has no safe effective config');
               const project = snapshot.getConfiguredProject(configFile);
-              if (!project) throw new Error('Effective project did not load');
+              if (project === undefined)
+                throw new Error('Effective project did not load');
               capture.openProjects = [...options.openProjects];
               // Freeze after the wrapper's diagnostic requests, before close.
               // Source fetches must not precede its semantic check.
               freeze = () => {
-                if (liveArm) {
+                if (liveArm !== undefined) {
                   if (
                     !phases.every(phase =>
                       Array.isArray(capture.rawDiagnosticsByPhase[phase]),
@@ -338,7 +604,7 @@ export function observeOctaneProjection(
                     capture.status = 'captured';
                     // Metadata only; never open reference projects or flatten
                     // their roots into the main program.
-                    if (snapshot.getProjects)
+                    if (typeof snapshot.getProjects === 'function')
                       liveArm.loadedProjects = snapshot
                         .getProjects()
                         .map(item => ({
@@ -356,9 +622,9 @@ export function observeOctaneProjection(
                 }
                 if (
                   failureOnly &&
-                  !capture.rawDiagnosticsByPhase.getSemanticDiagnostics?.some(
+                  capture.rawDiagnosticsByPhase.getSemanticDiagnostics?.some(
                     diagnostic => diagnostic.category === 1,
-                  )
+                  ) !== true
                 ) {
                   capture.status = 'no-raw-semantic-failure';
                   return;
@@ -381,48 +647,59 @@ export function observeOctaneProjection(
                   capture.error = errorInfo(error);
                 }
               };
-              const realSemantic = liveArm
-                ? project.program.getSemanticDiagnostics
-                : undefined;
+              const realSemantic =
+                liveArm !== undefined
+                  ? project.program.getSemanticDiagnostics
+                  : undefined;
               for (const phase of phases) {
                 const method = project.program[phase];
-                hook(project.program, phase, (...args) => {
-                  try {
-                    if (liveArm) liveArm.phase = phase;
-                    if (
-                      liveArm &&
-                      phase === 'getGlobalDiagnostics' &&
-                      !liveArm.orderedAttempted
-                    ) {
-                      liveArm.orderedAttempted = true;
-                      liveArm.phase = 'observe-source-file-list';
-                      const files = [...project.program.getSourceFileNames()];
-                      if (files.length > maxFiles)
-                        throw new Error(
-                          `Source list exceeds ${maxFiles} files`,
-                        );
-                      liveArm.sourceOrderHash = hash(files);
-                      if (liveArm.order === 'reverse') files.reverse();
-                      liveArm.fileOrder = [...files];
-                      liveArm.fileOrderHash = hash(files);
-                      liveArm.phase = 'ordered-semantics';
-                      liveArm.orderedSemanticDiagnostics = copy(
-                        realSemantic.call(project.program, files),
-                      );
-                      liveArm.phase = phase;
-                    }
-                    const diagnostics = method.apply(project.program, args);
+                hook(
+                  project.program,
+                  phase,
+                  (
+                    /** @type {Parameters<CompilerProgram['getSemanticDiagnostics']>} */ ...args
+                  ) => {
                     try {
-                      capture.rawDiagnosticsByPhase[phase] = copy(diagnostics);
+                      if (liveArm !== undefined) liveArm.phase = phase;
+                      if (
+                        liveArm !== undefined &&
+                        phase === 'getGlobalDiagnostics' &&
+                        liveArm.orderedAttempted !== true
+                      ) {
+                        liveArm.orderedAttempted = true;
+                        liveArm.phase = 'observe-source-file-list';
+                        const files = [...project.program.getSourceFileNames()];
+                        if (files.length > maxFiles)
+                          throw new Error(
+                            `Source list exceeds ${maxFiles} files`,
+                          );
+                        liveArm.sourceOrderHash = hash(files);
+                        if (liveArm.order === 'reverse') files.reverse();
+                        liveArm.fileOrder = [...files];
+                        liveArm.fileOrderHash = hash(files);
+                        liveArm.phase = 'ordered-semantics';
+                        if (typeof realSemantic !== 'function')
+                          throw new Error('Semantic diagnostics unavailable');
+                        liveArm.orderedSemanticDiagnostics = copy(
+                          realSemantic.call(project.program, files),
+                        );
+                        liveArm.phase = phase;
+                      }
+                      const diagnostics = method.apply(project.program, args);
+                      try {
+                        capture.rawDiagnosticsByPhase[phase] =
+                          copy(diagnostics);
+                      } catch (error) {
+                        capture.error = errorInfo(error);
+                      }
+                      return diagnostics;
                     } catch (error) {
-                      capture.error = errorInfo(error);
+                      if (liveArm !== undefined)
+                        liveArm.errorPhase = liveArm.phase;
+                      throw error;
                     }
-                    return diagnostics;
-                  } catch (error) {
-                    if (liveArm) liveArm.errorPhase = liveArm.phase;
-                    throw error;
-                  }
-                });
+                  },
+                );
               }
             } catch (error) {
               capture.error = errorInfo(error);
@@ -454,8 +731,10 @@ export function observeOctaneProjection(
 }
 
 /** Two live, reference-aware research runs, never acceptance or frozen replay. */
+/** @param {string} appRoot @param {WrapperLoad} [load] */
 export async function probeOctaneLiveTraversal(appRoot, load) {
   load ??= await installed(appRoot);
+  /** @type {LiveComparison} */
   const comparison = {
     schemaVersion: 1,
     status: 'inconclusive',
@@ -475,6 +754,7 @@ export async function probeOctaneLiveTraversal(appRoot, load) {
     ],
   };
   for (const order of ['forward', 'reverse']) {
+    /** @type {Arm} */
     const arm = {
       order,
       status: 'error',
@@ -502,17 +782,20 @@ export async function probeOctaneLiveTraversal(appRoot, load) {
     }
     const capture = observed.captures[0];
     arm.rawDiagnosticsByPhase = capture?.rawDiagnosticsByPhase ?? {};
-    arm.visibleInputs = capture?.graph;
+    arm.visibleInputs =
+      capture?.graph !== undefined && 'configs' in capture.graph
+        ? capture.graph
+        : undefined;
     arm.captureStatus = capture?.status ?? 'incomplete';
     arm.captureError = capture?.error ?? observed.captureError;
     arm.closeError = observed.closeError;
     if (
-      !arm.error &&
-      !arm.captureError &&
-      !arm.closeError &&
+      arm.error === undefined &&
+      arm.captureError === undefined &&
+      arm.closeError === undefined &&
       arm.wrapper?.status === 'checked' &&
       capture?.status === 'captured' &&
-      arm.orderedAttempted &&
+      arm.orderedAttempted === true &&
       Array.isArray(arm.orderedSemanticDiagnostics) &&
       phases.every(phase => Array.isArray(arm.rawDiagnosticsByPhase[phase]))
     ) {
@@ -523,6 +806,11 @@ export async function probeOctaneLiveTraversal(appRoot, load) {
   if (!comparison.arms.every(arm => arm.status === 'captured'))
     return comparison;
   const [forward, reverse] = comparison.arms;
+  if (
+    forward?.visibleInputs === undefined ||
+    reverse?.visibleInputs === undefined
+  )
+    return comparison;
   if (forward.visibleInputs.identity !== reverse.visibleInputs.identity) {
     comparison.reason = 'visible-input-mismatch';
     return comparison;
@@ -545,6 +833,7 @@ export async function probeOctaneLiveTraversal(appRoot, load) {
   for (const arm of comparison.arms)
     arm.targetPairPresent =
       targets.length === 2 &&
+      arm.orderedSemanticDiagnostics !== undefined &&
       preservesTargets(arm.orderedSemanticDiagnostics, targets);
   comparison.status =
     forward.targetPairPresent !== reverse.targetPairPresent
@@ -554,6 +843,7 @@ export async function probeOctaneLiveTraversal(appRoot, load) {
 }
 
 /** Explicit diagnostic retry/control, never original-process evidence. */
+/** @param {string} appRoot @param {Load} [load] */
 export async function probeOctaneProjection(appRoot, load) {
   load ??= await installed(appRoot);
   const result = { ...octaneProjectionResult(), inputs: load.inputs };
@@ -574,16 +864,19 @@ export async function probeOctaneProjection(appRoot, load) {
 }
 
 /** Replays a frozen capture, without re-running the renderer wrapper. */
+/** @param {string} appRoot @param {ReplayLoad} load @param {Projection} result */
 export function replayOctaneProjection(appRoot, load, result) {
   const { API, serverFS, createFileSystemLayer, inputs } = load;
   const capture = result.captures[0];
-  const graph = capture?.graph;
+  const captured = capture?.graph;
   if (
-    !graph ||
+    captured === undefined ||
+    !('config' in captured) ||
+    capture === undefined ||
     capture.status !== 'captured' ||
-    capture.error ||
-    result.captureError ||
-    graph.projectReferences.length
+    capture.error !== undefined ||
+    result.captureError !== undefined ||
+    captured.projectReferences.length > 0
   ) {
     result.replay = {
       status: 'capture-only',
@@ -592,6 +885,7 @@ export function replayOctaneProjection(appRoot, load, result) {
     };
     return result;
   }
+  const graph = captured;
   // No source/config fallback, no emit/removal. Only package metadata may read
   // from the host. A mismatch below remains a mismatch, never a passing repro.
   function newReplayAPI() {
@@ -613,11 +907,14 @@ export function replayOctaneProjection(appRoot, load, result) {
       },
     });
   }
+  /** @param {Compiler} api @param {string[]} roots */
   function replaySnapshot(api, roots) {
     return api.createSnapshot({
       fileSystem: createFileSystemLayer([
         [graph.config.path, graph.config.content],
-        ...graph.files.map(file => [file.path, file.content]),
+        ...graph.files.map(
+          /** @returns {[string,string]} */ file => [file.path, file.content],
+        ),
       ]),
       createPrograms: [
         {
@@ -637,13 +934,17 @@ export function replayOctaneProjection(appRoot, load, result) {
     api = newReplayAPI();
     const snapshot = replaySnapshot(api, graph.roots);
     const program = snapshot.operation.createdPrograms[0];
-    if (!program) throw new Error('Native replay returned no program');
+    if (program === undefined)
+      throw new Error('Native replay returned no program');
     // Synthetic programs expose their project through the snapshot too.
     const project = snapshot.getProject(program.id);
-    if (!project) throw new Error('Native replay returned no project');
-    result.replay = { status: 'checked', rawDiagnosticsByPhase: {} };
+    if (project === undefined)
+      throw new Error('Native replay returned no project');
+    /** @type {Raw} */
+    const rawDiagnosticsByPhase = {};
+    result.replay = { status: 'checked', rawDiagnosticsByPhase };
     for (const phase of phases)
-      result.replay.rawDiagnosticsByPhase[phase] = copy(program[phase]());
+      rawDiagnosticsByPhase[phase] = copy(program[phase]());
     const actual = graphOf(project, graph.config);
     const sameGraph = actual.identity === graph.identity;
     result.replay = {
@@ -675,11 +976,12 @@ export function replayOctaneProjection(appRoot, load, result) {
     result.captureOrigin === 'original-public-cli' &&
     result.original?.status === 'closed' &&
     result.replay.status === 'graph-matched' &&
-    !result.replay.closeError &&
-    !result.closeError &&
+    result.replay.closeError === undefined &&
+    result.closeError === undefined &&
     capturedTargets.length === 2 &&
     new Set(capturedTargets.map(hash)).size === 2
   ) {
+    /** @type {Comparison} */
     const comparison = {
       status: 'inconclusive',
       arms: [],
@@ -690,6 +992,7 @@ export function replayOctaneProjection(appRoot, load, result) {
     for (const order of ['forward', 'reverse']) {
       const files = [...graph.sourceOrder];
       if (order === 'reverse') files.reverse();
+      /** @type {Arm} */
       const arm = {
         order,
         fileOrderHash: hash(files),
@@ -704,9 +1007,11 @@ export function replayOctaneProjection(appRoot, load, result) {
         arm.phase = 'create-snapshot';
         const snapshot = replaySnapshot(native, graph.roots);
         const program = snapshot.operation.createdPrograms[0];
-        if (!program) throw new Error('Ordered replay returned no program');
+        if (program === undefined)
+          throw new Error('Ordered replay returned no program');
         const project = snapshot.getProject(program.id);
-        if (!project) throw new Error('Ordered replay returned no project');
+        if (project === undefined)
+          throw new Error('Ordered replay returned no project');
         // getGlobalDiagnostics secretly runs semantics. It must not warm the
         // checker before the explicit, sequential file-array request.
         for (const phase of phases.filter(
@@ -725,10 +1030,11 @@ export function replayOctaneProjection(appRoot, load, result) {
           arm.orderedSemanticDiagnostics,
           capturedTargets,
         );
-        for (const phase of [
-          'getGlobalDiagnostics',
-          'getSemanticDiagnostics',
-        ]) {
+        for (const phase of phases.filter(
+          name =>
+            name === 'getGlobalDiagnostics' ||
+            name === 'getSemanticDiagnostics',
+        )) {
           arm.phase = phase;
           arm.rawDiagnosticsByPhase[phase] = copy(program[phase]());
         }
@@ -752,8 +1058,8 @@ export function replayOctaneProjection(appRoot, load, result) {
     }
     if (comparison.arms.every(arm => arm.status === 'graph-matched'))
       comparison.status =
-        comparison.arms[0].targetPairPresent !==
-        comparison.arms[1].targetPairPresent
+        comparison.arms[0]?.targetPairPresent !==
+        comparison.arms[1]?.targetPairPresent
           ? 'target-pair-order-dependent'
           : 'no-target-pair-difference';
   }
@@ -764,8 +1070,8 @@ export function replayOctaneProjection(appRoot, load, result) {
   );
   if (
     result.replay.status !== 'graph-matched' ||
-    result.replay.closeError ||
-    result.closeError ||
+    result.replay.closeError !== undefined ||
+    result.closeError !== undefined ||
     (result.captureOrigin === 'original-public-cli'
       ? result.original?.status !== 'closed'
       : result.wrapper.status !== 'checked') ||
@@ -785,7 +1091,9 @@ export function replayOctaneProjection(appRoot, load, result) {
   const frozenFiles = new Map(
     graph.files.map(file => [file.path, file.sha256]),
   );
+  /** @param {string[]} roots @param {Attempt['kind']} kind */
   function trial(roots, kind) {
+    /** @type {Attempt} */
     const attempt = {
       kind,
       roots: [...roots],
@@ -802,9 +1110,11 @@ export function replayOctaneProjection(appRoot, load, result) {
       attempt.phase = 'create-snapshot';
       const snapshot = replaySnapshot(native, roots);
       const program = snapshot.operation.createdPrograms[0];
-      if (!program) throw new Error('Native root trial returned no program');
+      if (program === undefined)
+        throw new Error('Native root trial returned no program');
       const project = snapshot.getProject(program.id);
-      if (!project) throw new Error('Native root trial returned no project');
+      if (project === undefined)
+        throw new Error('Native root trial returned no project');
       for (const phase of phases) {
         attempt.phase = phase;
         attempt.rawDiagnosticsByPhase[phase] = copy(program[phase]());
@@ -818,12 +1128,14 @@ export function replayOctaneProjection(appRoot, load, result) {
       if (
         hash(actual.roots) !== hash(roots) ||
         hash(actual.compilerOptions) !== hash(graph.compilerOptions) ||
-        actual.projectReferences.length ||
+        actual.projectReferences.length > 0 ||
         hash(actual.configFileParsingDiagnostics) !==
           hash(graph.configFileParsingDiagnostics) ||
         actual.files.some(file => frozenFiles.get(file.path) !== file.sha256)
       )
         throw new Error('Root trial escaped the frozen inputs/options closure');
+      if (attempt.rawDiagnosticsByPhase.getSemanticDiagnostics === undefined)
+        throw new Error('Missing root trial semantic diagnostics');
       attempt.status = preservesTargets(
         attempt.rawDiagnosticsByPhase.getSemanticDiagnostics,
         targets,
@@ -863,7 +1175,7 @@ export function replayOctaneProjection(appRoot, load, result) {
         (_, index) => index < start || index >= start + size,
       );
       const candidateHash = hash(candidate);
-      if (!candidate.length || attemptedRoots.has(candidateHash)) {
+      if (candidate.length === 0 || attemptedRoots.has(candidateHash)) {
         start += size;
         continue;
       }
@@ -881,6 +1193,7 @@ export function replayOctaneProjection(appRoot, load, result) {
       const confirmation = trial(candidate, 'confirmation');
       if (
         confirmation.status !== 'reproducing' ||
+        confirmation.graphIdentity === undefined ||
         confirmation.graphIdentity !== observed.graphIdentity
       ) {
         reduction.status = 'inconclusive';

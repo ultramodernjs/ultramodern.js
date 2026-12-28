@@ -9,6 +9,18 @@ import { verifyTestToolchain } from './check-test-toolchain.mjs';
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 export const runnerEvidencePrefix = 'CI_BENCHMARK_EVIDENCE ';
 
+/**
+ * @typedef {{cpus: () => {model: string}[], totalmem: () => number, platform: () => string, type: () => string, release: () => string, arch: () => string}} RunnerHost
+ * @typedef {(command: string, args: string[], options: import('node:child_process').ExecFileSyncOptionsWithStringEncoding) => string | Buffer} RunCommand
+ * @typedef {(file: string) => Buffer | string} ReadFile
+ * @typedef {{cwd?: string, env?: Record<string, string | null | undefined>, nodeVersion?: string, pnpmVersion?: string | undefined, host?: RunnerHost, run?: RunCommand, readFile?: ReadFile}} EvidenceOptions
+ */
+
+/**
+ * @param {unknown} value
+ * @param {string} label
+ * @param {RegExp} pattern
+ */
 function requiredText(value, label, pattern) {
   if (typeof value !== 'string' || !pattern.test(value)) {
     throw new Error(`Cannot record CI benchmark evidence: invalid ${label}`);
@@ -18,6 +30,10 @@ function requiredText(value, label, pattern) {
 
 // Runner-provided descriptions may contain line breaks or control characters.
 // Keep each description bounded and printable without dumping any environment.
+/**
+ * @param {unknown} value
+ * @param {string} label
+ */
 function description(value, label) {
   if (typeof value !== 'string') {
     throw new Error(`Cannot record CI benchmark evidence: missing ${label}`);
@@ -26,7 +42,7 @@ function description(value, label) {
     .replace(/[\u0000-\u001f\u007f-\u009f]/gu, ' ')
     .replace(/\s+/gu, ' ')
     .trim();
-  if (!text || text.length > 512) {
+  if (text === '' || text.length > 512) {
     throw new Error(`Cannot record CI benchmark evidence: invalid ${label}`);
   }
   return text;
@@ -35,6 +51,9 @@ function description(value, label) {
 // Native Depot runs may omit this GitHub-only reference or provide a different
 // shape. Preserve it as optional observed metadata, never as revision proof;
 // comparisons authenticate workflow path/revision through the run/job APIs.
+/**
+ * @param {unknown} value
+ */
 function optionalWorkflowRef(value) {
   if (value === undefined || value === null || value === '') return null;
   return requiredText(
@@ -44,6 +63,12 @@ function optionalWorkflowRef(value) {
   );
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {RunCommand} run
+ */
 function commandText(command, args, cwd, run) {
   try {
     return String(
@@ -64,6 +89,11 @@ function commandText(command, args, cwd, run) {
   }
 }
 
+/**
+ * @param {string} relative
+ * @param {string} cwd
+ * @param {ReadFile} readFile
+ */
 function requiredFile(relative, cwd, readFile) {
   try {
     return readFile(path.join(cwd, relative));
@@ -72,6 +102,9 @@ function requiredFile(relative, cwd, readFile) {
   }
 }
 
+/**
+ * @param {ReadFile} readFile
+ */
 function linuxDistribution(readFile) {
   let contents;
   try {
@@ -79,6 +112,7 @@ function linuxDistribution(readFile) {
   } catch {
     return undefined;
   }
+  /** @type {Record<string, string>} */
   const selected = {};
   const names = new Map([
     ['ID', 'id'],
@@ -87,13 +121,19 @@ function linuxDistribution(readFile) {
   ]);
   for (const line of contents.split('\n')) {
     const match = /^(ID|VERSION_ID|PRETTY_NAME)=(.*)$/u.exec(line);
-    if (!match) continue;
+    if (match === null || match[1] === undefined || match[2] === undefined)
+      continue;
+    const key = names.get(match[1]);
+    if (key === undefined) continue;
     const value = match[2].replace(/^(["'])(.*)\1$/u, '$2');
-    selected[names.get(match[1])] = description(value, `OS ${match[1]}`);
+    selected[key] = description(value, `OS ${match[1]}`);
   }
-  return Object.keys(selected).length ? selected : undefined;
+  return Object.keys(selected).length > 0 ? selected : undefined;
 }
 
+/**
+ * @param {EvidenceOptions} options
+ */
 export function collectRunnerEvidence({
   cwd = repoRoot,
   env = process.env,
@@ -108,7 +148,11 @@ export function collectRunnerEvidence({
     'checkout commit',
     /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u,
   );
-  requiredText(pnpmVersion, 'pnpm version', /^\d+\.\d+\.\d+$/u);
+  const verifiedPnpm = requiredText(
+    pnpmVersion,
+    'pnpm version',
+    /^\d+\.\d+\.\d+$/u,
+  );
   requiredText(nodeVersion, 'Node.js version', /^\d+\.\d+\.\d+$/u);
   const lockfile = requiredFile('pnpm-lock.yaml', cwd, readFile);
   const miseConfig = requiredFile('.mise.toml', cwd, readFile);
@@ -123,12 +167,13 @@ export function collectRunnerEvidence({
   }
   let tools;
   try {
-    tools = verifyTestToolchain({
+    const versions = {
       nodeVersion,
-      pnpmVersion,
+      pnpmVersion: verifiedPnpm,
       miseConfig: String(miseConfig),
       packageManager,
-    });
+    };
+    tools = verifyTestToolchain(versions);
   } catch {
     throw new Error(
       'Cannot record CI benchmark evidence: Node.js and pnpm must match exact .mise.toml pins and packageManager',
@@ -147,6 +192,7 @@ export function collectRunnerEvidence({
     );
   }
   const platform = description(host.platform(), 'OS platform');
+  /** @type {{platform: string, type: string, release: string, architecture: string, distribution?: Record<string, string>}} */
   const operatingSystem = {
     platform,
     type: description(host.type(), 'OS type'),
@@ -155,34 +201,41 @@ export function collectRunnerEvidence({
   };
   if (platform === 'linux') {
     const distribution = linuxDistribution(readFile);
-    if (distribution) operatingSystem.distribution = distribution;
+    if (distribution !== undefined) operatingSystem.distribution = distribution;
   }
+  const {
+    ImageOS,
+    ImageVersion,
+    GITHUB_SHA,
+    GITHUB_REPOSITORY,
+    GITHUB_REPOSITORY_ID,
+    GITHUB_WORKFLOW_REF,
+  } = env;
   const image = {};
-  if (env.ImageOS !== undefined)
-    image.os = description(env.ImageOS, 'runner image OS');
-  if (env.ImageVersion !== undefined)
-    image.version = description(env.ImageVersion, 'runner image version');
+  if (ImageOS !== undefined) image.os = description(ImageOS, 'runner image OS');
+  if (ImageVersion !== undefined)
+    image.version = description(ImageVersion, 'runner image version');
   return {
     schema: 'ultramodern.ci.runner-evidence',
     schemaVersion: 1,
     checkedOutCommit,
     github: {
       eventSha: requiredText(
-        env.GITHUB_SHA,
+        GITHUB_SHA,
         'GitHub event SHA',
         /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u,
       ),
       repository: requiredText(
-        env.GITHUB_REPOSITORY,
+        GITHUB_REPOSITORY,
         'GitHub repository',
         /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u,
       ),
       repositoryId: requiredText(
-        env.GITHUB_REPOSITORY_ID,
+        GITHUB_REPOSITORY_ID,
         'GitHub repository ID',
         /^[1-9][0-9]*$/u,
       ),
-      workflowRef: optionalWorkflowRef(env.GITHUB_WORKFLOW_REF),
+      workflowRef: optionalWorkflowRef(GITHUB_WORKFLOW_REF),
     },
     tools,
     runner: {
@@ -194,7 +247,7 @@ export function collectRunnerEvidence({
         ].sort(),
       },
       memoryBytes,
-      ...(Object.keys(image).length ? { image } : {}),
+      ...(Object.keys(image).length > 0 ? { image } : {}),
     },
     inputs: {
       lockfileSha256: createHash('sha256').update(lockfile).digest('hex'),
@@ -203,6 +256,10 @@ export function collectRunnerEvidence({
   };
 }
 
+/**
+ * @param {EvidenceOptions} options
+ * @param {(line: string) => void} log
+ */
 export function emitRunnerEvidence(options = {}, log = console.log) {
   const evidence = collectRunnerEvidence(options);
   log(`${runnerEvidencePrefix}${JSON.stringify(evidence)}`);
@@ -210,7 +267,8 @@ export function emitRunnerEvidence(options = {}, log = console.log) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   try {
@@ -220,7 +278,11 @@ if (
       );
     }
     emitRunnerEvidence({ pnpmVersion: process.argv[2] });
-  } catch (error) {
+  } catch (cause) {
+    const error =
+      cause instanceof Error
+        ? cause
+        : new Error('Cannot record CI benchmark evidence');
     console.error(error.message);
     process.exitCode = 1;
   }

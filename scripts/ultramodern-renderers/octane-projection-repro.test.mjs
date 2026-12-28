@@ -11,6 +11,7 @@ import {
   replayOctaneProjection,
 } from './octane-projection-repro.mjs';
 
+/** @type {Phase[]} */
 const phases = [
   'getConfigFileParsingDiagnostics',
   'getProgramDiagnostics',
@@ -20,6 +21,73 @@ const phases = [
   'getSemanticDiagnostics',
 ];
 
+/**
+ * @typedef {'getConfigFileParsingDiagnostics'|'getProgramDiagnostics'|'getGlobalDiagnostics'|'getSyntacticDiagnostics'|'getBindDiagnostics'|'getSemanticDiagnostics'} Phase
+ * @typedef {(typeof livePair)[number]} Diagnostic
+ * @typedef {(diagnostics: Diagnostic[]) => Diagnostic[]} Transform
+ * @typedef {{
+ *   throwWrapper?: boolean,
+ *   throwCapture?: boolean,
+ *   throwReplay?: boolean,
+ *   mismatch?: boolean,
+ *   references?: boolean,
+ *   targetPair?: boolean,
+ *   wrapperPasses?: boolean,
+ *   throwTrialClose?: boolean,
+ *   escapeTrial?: boolean,
+ *   mutateTrialInputs?: boolean,
+ *   orderedError?: boolean,
+ *   orderedMismatch?: boolean,
+ *   orderedCloseError?: boolean,
+ *   rootCount?: number,
+ *   throwTrialPhase?: string,
+ *   replayDiagnostics?: Transform,
+ *   trialDiagnostics?: (input: {trial: number, roots: string[], diagnostics: Diagnostic[]}) => Diagnostic[],
+ *   trialSourceOrder?: (input: {trial: number, order: string[]}) => string[],
+ *   trialSourceText?: (input: {trial: number, file: string}) => string,
+ *   orderedDiagnostics?: (files: string[], diagnostics: Diagnostic[]) => Diagnostic[]
+ * }} FixtureOptions
+ * @typedef {{openProjects: string[]}} Open
+ * @typedef {import('./octane-projection-repro.mjs').Request} Replay
+ * @typedef {{cwd:string, tsserverPath?:string, fs?:{writeFile:symbol,removeFile:symbol,readFile:(file:string)=>symbol|undefined}}} OwnerOptions
+ * @typedef {{project:string,cwd:string}} CheckOptions
+ */
+
+/** @template T
+ * @param {T | undefined} value
+ */
+function required(value) {
+  if (value === undefined) assert.fail('Missing expected evidence');
+  return value;
+}
+
+/** @template T
+ * @param {readonly T[]} values
+ * @param {number} index
+ */
+function item(values, index) {
+  const value = values[index];
+  if (value === undefined) assert.fail(`Missing item ${index}`);
+  return value;
+}
+
+/** @template T
+ * @param {(phase: Phase) => T} method
+ */
+function diagnosticMethods(method) {
+  return {
+    getConfigFileParsingDiagnostics: method('getConfigFileParsingDiagnostics'),
+    getProgramDiagnostics: method('getProgramDiagnostics'),
+    getGlobalDiagnostics: method('getGlobalDiagnostics'),
+    getSyntacticDiagnostics: method('getSyntacticDiagnostics'),
+    getBindDiagnostics: method('getBindDiagnostics'),
+    getSemanticDiagnostics: method('getSemanticDiagnostics'),
+  };
+}
+
+/** @param {import('node:test').TestContext} t
+ * @param {FixtureOptions} [options]
+ */
 function fixture(
   t,
   {
@@ -45,10 +113,9 @@ function fixture(
     orderedCloseError,
   } = {},
 ) {
-  assert(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'projection-repro-'),
-  );
+  const { OWNED_TEMP_DIR } = process.env;
+  assert(OWNED_TEMP_DIR, 'Run through owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(OWNED_TEMP_DIR, 'projection-repro-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const configPath = path.join(root, '.octane-typecheck-virtual.json');
   const projected = path.join(root, 'z.tsrx.tsx');
@@ -95,128 +162,143 @@ function fixture(
     root,
     'node_modules/@tanstack/router-core/dist/esm/link.d.ts',
   );
-  const nativeDiagnostics = targetPair
-    ? [
-        'first synthetic RouterCore index error',
-        'second synthetic RouterCore index error',
-      ].map(text => ({ ...nativeDiagnostic, fileName: targetFile, text }))
-    : [nativeDiagnostic];
-  if (targetPair) {
+  const nativeDiagnostics =
+    targetPair === true
+      ? [
+          'first synthetic RouterCore index error',
+          'second synthetic RouterCore index error',
+        ].map(text => ({ ...nativeDiagnostic, fileName: targetFile, text }))
+      : [nativeDiagnostic];
+  if (targetPair === true) {
     sourceOrder.push(targetFile);
     contents.set(targetFile, '// Fake RouterCore declaration source\n');
   }
+  /** @type {API[]} */
   const instances = [];
+  /** @type {{program: Record<Phase, DiagnosticMethod>, methods: DiagnosticMethod[]}[]} */
   const programs = [];
   let leases = 0;
   const serverFS = { useOS: Symbol('OS'), noop: Symbol('noop') };
+  /** @typedef {(...args: [string[]?]) => Diagnostic[]} DiagnosticMethod */
+  /** @param {boolean} replay
+   * @param {Open | Replay} snapshotOptions */
   function projectFor(replay, snapshotOptions) {
     const trial = instances.length - 2;
-    const trialRoots = snapshotOptions.createPrograms?.[0].rootFiles;
-    const instance = instances.at(-1);
+    if (trial > 0) assert('createPrograms' in snapshotOptions);
+    const trialRoots =
+      'createPrograms' in snapshotOptions
+        ? snapshotOptions.createPrograms[0].rootFiles
+        : roots;
+    const instance = item(instances, instances.length - 1);
     let semanticChecked = false;
     const program = {
       id: replay ? 'synthetic' : configPath,
       getSourceFileNames: () => {
-        if (instance.ordered && orderedMismatch)
+        if (instance.ordered && orderedMismatch === true)
           return [...sourceOrder].reverse();
-        if (mismatch && replay) return [...sourceOrder].reverse();
+        if (mismatch === true && replay) return [...sourceOrder].reverse();
         const order =
           trial > 0
             ? sourceOrder.filter(
                 file => !roots.includes(file) || trialRoots.includes(file),
               )
             : sourceOrder;
-        return trial > 0 && trialSourceOrder
+        return trial > 0 && trialSourceOrder !== undefined
           ? trialSourceOrder({ trial, order })
           : order;
       },
-      getSourceFile: file => {
+      getSourceFile: /** @param {string} file */ file => {
         assert(
           semanticChecked,
           'Source observation must follow semantic diagnostics',
         );
         assert(!file.includes('.env'), 'Sensitive source must never be read');
         assert(
-          !instances.at(-1).closed,
+          !item(instances, instances.length - 1).closed,
           'Source must be frozen while API is alive',
         );
-        if (throwCapture && !replay) throw new Error('capture broke');
+        if (throwCapture === true && !replay) throw new Error('capture broke');
         return {
           text:
-            trial > 0 && trialSourceText
+            trial > 0 && trialSourceText !== undefined
               ? trialSourceText({ trial, file })
-              : replay
+              : 'fileSystem' in snapshotOptions
                 ? snapshotOptions.fileSystem.files[file]
                 : contents.get(file),
         };
       },
       getCompilerOptions: () =>
-        trial > 0
+        trial > 0 && 'createPrograms' in snapshotOptions
           ? {
               ...snapshotOptions.createPrograms[0].compilerOptions,
-              ...(escapeTrial ? { noCheck: true } : {}),
+              ...(escapeTrial === true ? { noCheck: true } : {}),
             }
           : compilerOptions,
-      ...Object.fromEntries(
-        phases.map(phase => [
-          phase,
-          (...args) => {
-            instance.calls ??= [];
-            instance.calls.push([phase, ...args]);
-            if (trial > 0 && phase === throwTrialPhase)
-              throw new Error('trial phase broke');
-            if (phase === 'getSemanticDiagnostics') {
-              semanticChecked = true;
-              if (Array.isArray(args[0])) {
-                instance.ordered = true;
-                if (orderedError) throw new Error('ordered request broke');
-                return orderedDiagnostics
-                  ? orderedDiagnostics(args[0], nativeDiagnostics)
-                  : nativeDiagnostics;
-              }
-              if (!replay && wrapperPasses) return [];
-              if (trial > 0 && trialDiagnostics)
-                return trialDiagnostics({
-                  roots: trialRoots,
-                  trial,
-                  diagnostics: nativeDiagnostics,
-                });
-              return replay && replayDiagnostics
-                ? replayDiagnostics(nativeDiagnostics)
+      ...diagnosticMethods(phase => {
+        /** @type {DiagnosticMethod} */
+        const diagnose = (...args) => {
+          instance.calls.push([phase, ...args]);
+          if (trial > 0 && phase === throwTrialPhase)
+            throw new Error('trial phase broke');
+          if (phase === 'getSemanticDiagnostics') {
+            semanticChecked = true;
+            if (Array.isArray(args[0])) {
+              instance.ordered = true;
+              if (orderedError === true)
+                throw new Error('ordered request broke');
+              return orderedDiagnostics !== undefined
+                ? orderedDiagnostics(args[0], nativeDiagnostics)
                 : nativeDiagnostics;
             }
-            return [];
-          },
-        ]),
-      ),
+            if (!replay && wrapperPasses === true) return [];
+            if (trial > 0 && trialDiagnostics !== undefined)
+              return trialDiagnostics({
+                roots: trialRoots,
+                trial,
+                diagnostics: nativeDiagnostics,
+              });
+            return replay && replayDiagnostics !== undefined
+              ? replayDiagnostics(nativeDiagnostics)
+              : nativeDiagnostics;
+          }
+          return [];
+        };
+        return diagnose;
+      }),
     };
     programs.push({ program, methods: phases.map(phase => program[phase]) });
     return {
       program,
       parsedCommandLine: {
-        fileNames: replay ? snapshotOptions.createPrograms[0].rootFiles : roots,
+        fileNames: trialRoots,
         errors: [],
-        projectReferences: references
-          ? [{ path: '/reference/tsconfig.json' }]
-          : [],
+        projectReferences:
+          references === true ? [{ path: '/reference/tsconfig.json' }] : [],
       },
     };
   }
   class API {
+    closed = false;
+    ordered = false;
+    /** @type {[Phase,string[]?][]} */
+    calls = [];
+    /** @type {Open | Replay | undefined} */
+    snapshotOptions;
+    /** @param {OwnerOptions} options */
     constructor(options) {
       this.options = options;
       instances.push(this);
     }
     get createSnapshot() {
-      return options => {
-        const replay = Boolean(options.createPrograms);
+      return /** @param {Open | Replay} options */ options => {
+        const replay = 'createPrograms' in options;
         this.snapshotOptions = options;
-        if (replay && throwReplay) throw new Error('replay broke');
+        if (replay && throwReplay === true) throw new Error('replay broke');
         if (replay && instances.length > 2) {
           const settings = options.createPrograms[0];
           assert.notEqual(settings.rootFiles, roots);
           assert.notEqual(settings.compilerOptions, compilerOptions);
-          if (mutateTrialInputs) {
+          if (mutateTrialInputs === true) {
             settings.rootFiles.reverse();
             settings.compilerOptions.strict = false;
           }
@@ -225,7 +307,7 @@ function fixture(
         }
         const project = projectFor(replay, options);
         return {
-          getConfiguredProject: file => {
+          getConfiguredProject: /** @param {string} file */ file => {
             assert.equal(file, configPath);
             return project;
           },
@@ -234,6 +316,7 @@ function fixture(
         };
       };
     }
+    /** @param {string} file */
     createSourceFileFromFile(file) {
       assert.equal(file, configPath);
       leases++;
@@ -245,9 +328,9 @@ function fixture(
     close() {
       assert(!this.closed, 'API must close exactly once');
       this.closed = true;
-      if (this.ordered && orderedCloseError)
+      if (this.ordered && orderedCloseError === true)
         throw new Error('ordered close broke');
-      if (throwTrialClose && instances.indexOf(this) > 1)
+      if (throwTrialClose === true && instances.indexOf(this) > 1)
         throw new Error('trial close broke');
     }
   }
@@ -259,10 +342,12 @@ function fixture(
     API,
     serverFS,
     inputs: { compiler: { path: '/effect-enabled-tsrs', sha256: 'pinned' } },
-    createFileSystemLayer: entries => ({
-      kind: 'layer',
-      files: Object.fromEntries(entries),
-    }),
+    createFileSystemLayer:
+      /** @param {Iterable<[string,string]>} entries */ entries => ({
+        kind: 'layer',
+        files: Object.fromEntries(entries),
+      }),
+    /** @param {CheckOptions} options */
     checkOctaneProject(options) {
       assert.deepEqual(options, { project: 'tsconfig.json', cwd: root });
       const api = new API({ cwd: root });
@@ -270,11 +355,11 @@ function fixture(
         const snapshot = api.createSnapshot({ openProjects: [configPath] });
         const program = snapshot.getConfiguredProject(configPath).program;
         for (const phase of phases) program[phase]();
-        if (throwWrapper)
+        if (throwWrapper === true)
           throw new Error('wrapper broke after native diagnostics');
         return {
           files: roots,
-          diagnostics: wrapperPasses ? [] : [mappedDiagnostic],
+          diagnostics: wrapperPasses === true ? [] : [mappedDiagnostic],
         };
       } finally {
         api.close();
@@ -322,7 +407,8 @@ test('freezes actual virtual contents/options/root order and retains native and 
   const result = await probeOctaneProjection(f.root, f.load);
   f.checkCleanup();
   assert.equal(f.instances.length, 2);
-  const graph = result.captures[0].graph;
+  const graph = required(item(result.captures, 0).graph);
+  assert('config' in graph);
   assert.deepEqual(graph.roots, f.roots);
   assert.deepEqual(graph.sourceOrder, f.sourceOrder);
   assert.deepEqual(graph.compilerOptions, f.compilerOptions);
@@ -336,7 +422,9 @@ test('freezes actual virtual contents/options/root order and retains native and 
       file.sha256,
       createHash('sha256').update(file.content).digest('hex'),
     );
-  const replay = f.instances[1];
+  const replay = item(f.instances, 1);
+  assert(replay.options.fs);
+  assert(replay.snapshotOptions && 'createPrograms' in replay.snapshotOptions);
   assert.equal(replay.options.tsserverPath, '/effect-enabled-tsrs');
   assert.equal(replay.options.fs.writeFile, f.load.serverFS.noop);
   assert.equal(replay.options.fs.removeFile, f.load.serverFS.noop);
@@ -356,12 +444,14 @@ test('freezes actual virtual contents/options/root order and retains native and 
   assert.equal(replay.snapshotOptions.fileSystem.files[f.configPath], f.config);
   assert.equal(result.replay.status, 'graph-matched');
   assert.equal(result.replay.graphIdentity, graph.identity);
+  assert.equal(result.wrapper.status, 'checked');
   assert.deepEqual(result.wrapper.diagnostics, [f.mappedDiagnostic]);
-  assert.deepEqual(result.replay.rawDiagnosticsByPhase.getSemanticDiagnostics, [
-    f.nativeDiagnostic,
-  ]);
   assert.deepEqual(
-    result.captures[0].rawDiagnosticsByPhase.getSemanticDiagnostics,
+    required(result.replay.rawDiagnosticsByPhase).getSemanticDiagnostics,
+    [f.nativeDiagnostic],
+  );
+  assert.deepEqual(
+    item(result.captures, 0).rawDiagnosticsByPhase.getSemanticDiagnostics,
     [f.nativeDiagnostic],
   );
   assert.match(
@@ -380,16 +470,17 @@ for (const failure of ['throwWrapper', 'throwCapture', 'throwReplay'])
       assert.equal(result.wrapper.status, 'error');
       assert.match(result.wrapper.error.message, /wrapper broke/u);
       assert.deepEqual(
-        result.captures[0].rawDiagnosticsByPhase.getSemanticDiagnostics,
+        item(result.captures, 0).rawDiagnosticsByPhase.getSemanticDiagnostics,
         [f.nativeDiagnostic],
       );
     } else if (failure === 'throwCapture') {
-      assert.equal(result.captures[0].status, 'error');
+      assert.equal(item(result.captures, 0).status, 'error');
       assert.equal(result.replay.status, 'capture-only');
+      assert.equal(result.wrapper.status, 'checked');
       assert.deepEqual(result.wrapper.diagnostics, [f.mappedDiagnostic]);
     } else {
       assert.equal(result.replay.status, 'error');
-      assert.match(result.replay.error.message, /replay broke/u);
+      assert.match(required(result.replay.error).message, /replay broke/u);
     }
   });
 
@@ -400,11 +491,12 @@ test('a changed source order is not accepted as the same graph', async t => {
   assert.equal(result.replay.status, 'graph-mismatch');
   assert.notEqual(
     result.replay.graphIdentity,
-    result.captures[0].graph.identity,
+    required(item(result.captures, 0).graph).identity,
   );
-  assert.deepEqual(result.replay.rawDiagnosticsByPhase.getSemanticDiagnostics, [
-    f.nativeDiagnostic,
-  ]);
+  assert.deepEqual(
+    required(result.replay.rawDiagnosticsByPhase).getSemanticDiagnostics,
+    [f.nativeDiagnostic],
+  );
 });
 
 test('project references remain capture-only with an explicit proof gap', async t => {
@@ -413,7 +505,7 @@ test('project references remain capture-only with an explicit proof gap', async 
   f.checkCleanup();
   assert.equal(f.instances.length, 1);
   assert.equal(result.replay.status, 'capture-only');
-  assert.match(result.replay.proofGap, /reference\/config closure/u);
+  assert.match(required(result.replay.proofGap), /reference\/config closure/u);
 });
 
 test('sensitive source names are rejected before reading their contents', async t => {
@@ -422,10 +514,13 @@ test('sensitive source names are rejected before reading their contents', async 
   const result = await probeOctaneProjection(f.root, f.load);
   f.checkCleanup();
   assert.equal(result.replay.status, 'capture-only');
-  assert.match(result.captures[0].error.message, /Excluded source input/u);
-  assert.equal(result.captures[0].graph, undefined);
+  assert.match(
+    required(item(result.captures, 0).error).message,
+    /Excluded source input/u,
+  );
+  assert.equal(item(result.captures, 0).graph, undefined);
   assert.deepEqual(
-    result.captures[0].rawDiagnosticsByPhase.getSemanticDiagnostics,
+    item(result.captures, 0).rawDiagnosticsByPhase.getSemanticDiagnostics,
     [f.nativeDiagnostic],
   );
 });
@@ -436,11 +531,15 @@ test('over-budget graphs are capture-only, never truncated replay inputs', async
   const result = await probeOctaneProjection(f.root, f.load);
   f.checkCleanup();
   assert.equal(result.replay.status, 'capture-only');
-  assert.match(result.captures[0].error.message, /exceeds 4096 files/u);
-  assert.equal(result.captures[0].graph, undefined);
+  assert.match(
+    required(item(result.captures, 0).error).message,
+    /exceeds 4096 files/u,
+  );
+  assert.equal(item(result.captures, 0).graph, undefined);
 });
 
-for (const [name, options] of [
+/** @type {[string,FixtureOptions][]} */
+const skipCases = [
   ['missing pair', {}],
   ['graph mismatch', { targetPair: true, mismatch: true }],
   ['capture error', { targetPair: true, throwCapture: true }],
@@ -462,7 +561,8 @@ for (const [name, options] of [
         diagnostics.map(diagnostic => ({ ...diagnostic, text: 'different' })),
     },
   ],
-])
+];
+for (const [name, options] of skipCases)
   test(`root reduction skips ${name} without opening trial APIs`, async t => {
     const f = fixture(t, options);
     const result = await probeOctaneProjection(f.root, f.load);
@@ -472,27 +572,29 @@ for (const [name, options] of [
     assert(f.instances.length <= 2);
   });
 
-for (const [name, change] of [
+/** @type {[string,(diagnostics:Diagnostic[])=>void][]} */
+const captureCases = [
   ['one captured target', diagnostics => diagnostics.pop()],
   [
     'duplicate captured target',
     diagnostics => {
-      diagnostics[1] = { ...diagnostics[0] };
+      diagnostics[1] = { ...item(diagnostics, 0) };
     },
   ],
   [
     'unrelated TS2536 file',
     diagnostics => {
-      diagnostics[1].fileName = '/other/link.d.ts';
+      item(diagnostics, 1).fileName = '/other/link.d.ts';
     },
   ],
   [
     'non-TS2536 captured error',
     diagnostics => {
-      diagnostics[1].code = 1000;
+      item(diagnostics, 1).code = 1000;
     },
   ],
-])
+];
+for (const [name, change] of captureCases)
   test(`root reduction skips ${name} even when replay matches`, async t => {
     const f = fixture(t, { targetPair: true });
     change(f.nativeDiagnostics);
@@ -512,18 +614,19 @@ test('reduces a failing native replay even when the wrapper retry passed', async
   });
   const result = await probeOctaneProjection(f.root, f.load);
   f.checkCleanup();
+  assert.equal(result.wrapper.status, 'checked');
   assert.deepEqual(result.wrapper.diagnostics, []);
   assert.deepEqual(
-    result.captures[0].rawDiagnosticsByPhase.getSemanticDiagnostics,
+    item(result.captures, 0).rawDiagnosticsByPhase.getSemanticDiagnostics,
     [],
   );
   assert.equal(result.replay.status, 'graph-matched');
   assert.deepEqual(
-    result.replay.rawDiagnosticsByPhase.getSemanticDiagnostics,
+    required(result.replay.rawDiagnosticsByPhase).getSemanticDiagnostics,
     f.nativeDiagnostics,
   );
   assert.equal(result.rootReduction.status, 'reduced-witness');
-  assert.equal(result.rootReduction.witness.rootCount, 1);
+  assert.equal(required(result.rootReduction.witness).rootCount, 1);
 });
 
 test('retains a smaller witness only after a fresh exact-pair confirmation', async t => {
@@ -543,10 +646,16 @@ test('retains a smaller witness only after a fresh exact-pair confirmation', asy
       text,
     })),
   );
+  assert(reduction.witness);
   assert.equal(reduction.witness.rootCount, 1);
-  const confirmation =
-    reduction.attempts[reduction.witness.confirmationAttempt - 1];
-  const removal = reduction.attempts[reduction.witness.confirmationAttempt - 2];
+  const confirmation = item(
+    reduction.attempts,
+    reduction.witness.confirmationAttempt - 1,
+  );
+  const removal = item(
+    reduction.attempts,
+    reduction.witness.confirmationAttempt - 2,
+  );
   assert.equal(confirmation.kind, 'confirmation');
   assert.equal(removal.kind, 'removal');
   assert.equal(confirmation.status, 'reproducing');
@@ -562,11 +671,15 @@ test('retains a smaller witness only after a fresh exact-pair confirmation', asy
     );
     assert(attempt.rootCount < originalRoots.length);
     assert.equal(attempt.phase, 'complete');
-    assert.equal(attempt.sourceCount, attempt.sourceOrder.length);
-    assert.match(attempt.sourceOrderHash, /^[a-f0-9]{64}$/u);
+    assert.equal(attempt.sourceCount, required(attempt.sourceOrder).length);
+    assert.match(required(attempt.sourceOrderHash), /^[a-f0-9]{64}$/u);
     assert.match(attempt.rootHash, /^[a-f0-9]{64}$/u);
   }
+  const baseline = item(f.instances, 1).snapshotOptions;
+  assert(baseline && 'fileSystem' in baseline);
   for (const api of f.instances.slice(2)) {
+    assert(api.options.fs);
+    assert(api.snapshotOptions && 'createPrograms' in api.snapshotOptions);
     assert.equal(api.options.tsserverPath, '/effect-enabled-tsrs');
     assert.equal(api.options.fs.writeFile, f.load.serverFS.noop);
     assert.equal(api.options.fs.removeFile, f.load.serverFS.noop);
@@ -578,32 +691,45 @@ test('retains a smaller witness only after a fresh exact-pair confirmation', asy
     );
     assert.deepEqual(
       api.snapshotOptions.fileSystem.files,
-      f.instances[1].snapshotOptions.fileSystem.files,
+      baseline.fileSystem.files,
     );
     assert.notEqual(
       api.snapshotOptions.createPrograms[0].compilerOptions,
-      result.captures[0].graph.compilerOptions,
+      required(item(result.captures, 0).graph).compilerOptions,
     );
   }
   assert.deepEqual(f.roots, originalRoots);
   assert.deepEqual(f.compilerOptions, originalOptions);
   assert.deepEqual(f.sourceOrder, originalOrder);
-  assert.deepEqual(result.captures[0].graph.roots, originalRoots);
-  assert.deepEqual(result.captures[0].graph.sourceOrder, originalOrder);
-  assert.deepEqual(result.captures[0].graph.compilerOptions, originalOptions);
-  for (const record of [result.captures[0], result.replay])
+  assert.deepEqual(
+    required(item(result.captures, 0).graph).roots,
+    originalRoots,
+  );
+  assert.deepEqual(
+    required(item(result.captures, 0).graph).sourceOrder,
+    originalOrder,
+  );
+  assert.deepEqual(
+    required(item(result.captures, 0).graph).compilerOptions,
+    originalOptions,
+  );
+  for (const record of [item(result.captures, 0), result.replay])
     assert.deepEqual(
-      record.rawDiagnosticsByPhase.getSemanticDiagnostics,
+      required(record.rawDiagnosticsByPhase).getSemanticDiagnostics,
       f.nativeDiagnostics,
     );
   assert.equal(result.replay.status, 'graph-matched');
-  assert.match(reduction.proofGap, /not a fix, global minimum/u);
+  assert.match(required(reduction.proofGap), /not a fix, global minimum/u);
 });
 
-for (const [name, change] of [
+/** @type {[string,Transform][]} */
+const trialCases = [
   ['empty diagnostics', () => []],
   ['one target only', diagnostics => diagnostics.slice(0, 1)],
-  ['duplicate first target', diagnostics => [diagnostics[0], diagnostics[0]]],
+  [
+    'duplicate first target',
+    diagnostics => [item(diagnostics, 0), item(diagnostics, 0)],
+  ],
   [
     'different text',
     diagnostics => diagnostics.map(d => ({ ...d, text: 'other' })),
@@ -617,7 +743,8 @@ for (const [name, change] of [
     'different code',
     diagnostics => diagnostics.map(d => ({ ...d, code: 1000 })),
   ],
-])
+];
+for (const [name, change] of trialCases)
   test(`does not accept ${name} as a reduced witness`, async t => {
     const f = fixture(t, {
       targetPair: true,
@@ -648,7 +775,7 @@ test('stops after twelve fresh trials, including confirmations', async t => {
   assert.equal(result.rootReduction.attempts.length, 12);
   assert.equal(result.rootReduction.stopReason, 'trial-budget');
   assert.equal(f.instances.length, 14);
-  assert.equal(result.rootReduction.witness.confirmationAttempt, 12);
+  assert.equal(required(result.rootReduction.witness).confirmationAttempt, 12);
 });
 
 test('nonreproducing removals exhaust the budget without a witness or green retry', async t => {
@@ -687,7 +814,7 @@ test('an intermittent candidate is inconclusive, never retried until green', asy
   );
   assert.equal(result.replay.status, 'graph-matched');
   assert.deepEqual(
-    result.replay.rawDiagnosticsByPhase.getSemanticDiagnostics,
+    required(result.replay.rawDiagnosticsByPhase).getSemanticDiagnostics,
     f.nativeDiagnostics,
   );
 });
@@ -709,7 +836,7 @@ test('a previously nonreproducing subset is not retried after other reductions',
     removals.length,
   );
   assert.equal(result.rootReduction.status, 'reduced-witness');
-  assert.equal(result.rootReduction.witness.rootCount, 3);
+  assert.equal(required(result.rootReduction.witness).rootCount, 3);
 });
 
 for (const phase of ['create-snapshot', ...phases])
@@ -720,8 +847,11 @@ for (const phase of ['create-snapshot', ...phases])
     const reduction = result.rootReduction;
     assert.equal(reduction.status, 'inconclusive');
     assert.equal(reduction.attempts.length, 1);
-    assert.equal(reduction.attempts[0].phase, phase);
-    assert.match(reduction.attempts[0].error.message, /trial .*broke/u);
+    assert.equal(item(reduction.attempts, 0).phase, phase);
+    assert.match(
+      required(item(reduction.attempts, 0).error).message,
+      /trial .*broke/u,
+    );
     assert.equal(result.replay.status, 'graph-matched');
   });
 
@@ -730,9 +860,9 @@ test('a close error is inconclusive and retains the trial diagnostics', async t 
   const result = await probeOctaneProjection(f.root, f.load);
   f.checkCleanup();
   assert.equal(result.rootReduction.status, 'inconclusive');
-  const [attempt] = result.rootReduction.attempts;
+  const attempt = item(result.rootReduction.attempts, 0);
   assert.equal(attempt.status, 'inconclusive');
-  assert.match(attempt.closeError.message, /trial close broke/u);
+  assert.match(required(attempt.closeError).message, /trial close broke/u);
   assert.deepEqual(
     attempt.rawDiagnosticsByPhase.getSemanticDiagnostics,
     f.nativeDiagnostics,
@@ -744,11 +874,17 @@ test('a trial outside the frozen options closure is inconclusive', async t => {
   const result = await probeOctaneProjection(f.root, f.load);
   f.checkCleanup();
   assert.equal(result.rootReduction.status, 'inconclusive');
-  const [attempt] = result.rootReduction.attempts;
+  const attempt = item(result.rootReduction.attempts, 0);
   assert.equal(attempt.phase, 'observe-graph');
-  assert.match(attempt.error.message, /frozen inputs\/options closure/u);
+  assert.match(
+    required(attempt.error).message,
+    /frozen inputs\/options closure/u,
+  );
   assert.equal(result.rootReduction.witness, undefined);
-  assert.equal(result.captures[0].graph.compilerOptions.noCheck, false);
+  assert.equal(
+    required(item(result.captures, 0).graph).compilerOptions.noCheck,
+    false,
+  );
 });
 
 test('changed source contents cannot become a reduced witness', async t => {
@@ -760,7 +896,7 @@ test('changed source contents cannot become a reduced witness', async t => {
   f.checkCleanup();
   assert.equal(result.rootReduction.status, 'inconclusive');
   assert.match(
-    result.rootReduction.attempts[0].error.message,
+    required(item(result.rootReduction.attempts, 0).error).message,
     /frozen inputs\/options closure/u,
   );
   assert.equal(result.rootReduction.witness, undefined);
@@ -777,8 +913,14 @@ test('native trial mutation cannot change the original graph or options', async 
   const result = await probeOctaneProjection(f.root, f.load);
   f.checkCleanup();
   assert.equal(result.rootReduction.status, 'inconclusive');
-  assert.deepEqual(result.captures[0].graph.roots, originalRoots);
-  assert.deepEqual(result.captures[0].graph.compilerOptions, originalOptions);
+  assert.deepEqual(
+    required(item(result.captures, 0).graph).roots,
+    originalRoots,
+  );
+  assert.deepEqual(
+    required(item(result.captures, 0).graph).compilerOptions,
+    originalOptions,
+  );
   assert.deepEqual(result.replay.roots, originalRoots);
   assert.deepEqual(result.replay.compilerOptions, originalOptions);
   assert.deepEqual(f.roots, originalRoots);
@@ -794,7 +936,7 @@ test('sensitive trial source names are rejected before source observation', asyn
   f.checkCleanup();
   assert.equal(result.rootReduction.status, 'inconclusive');
   assert.match(
-    result.rootReduction.attempts[0].error.message,
+    required(item(result.rootReduction.attempts, 0).error).message,
     /Excluded source input/u,
   );
   assert.equal(result.rootReduction.witness, undefined);
@@ -815,30 +957,33 @@ test('fresh confirmation must reproduce the same reduced source graph', async t 
   assert.equal(reduction.attempts.length, 2);
   assert(reduction.attempts.every(attempt => attempt.status === 'reproducing'));
   assert.notEqual(
-    reduction.attempts[0].sourceOrderHash,
-    reduction.attempts[1].sourceOrderHash,
+    item(reduction.attempts, 0).sourceOrderHash,
+    item(reduction.attempts, 1).sourceOrderHash,
   );
   assert.equal(reduction.witness, undefined);
 });
 
 test('both default loaders reject local and generic runners before loading installed packages', async () => {
-  const keys = ['GITHUB_ACTIONS', 'RUNNER_ENVIRONMENT', 'RUNNER_NAME'];
+  const actions = 'GITHUB_ACTIONS';
+  const environment = 'RUNNER_ENVIRONMENT';
+  const runner = 'RUNNER_NAME';
+  const keys = [actions, environment, runner];
   const before = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   try {
-    process.env.RUNNER_ENVIRONMENT = 'self-hosted';
+    process.env[environment] = 'self-hosted';
     for (const probe of [probeOctaneProjection, probeOctaneLiveTraversal]) {
-      process.env.RUNNER_NAME = 'depot-control-123';
-      process.env.GITHUB_ACTIONS = 'false';
+      process.env[runner] = 'depot-control-123';
+      process.env[actions] = 'false';
       await assert.rejects(
         probe('/not-an-installed-depot-app'),
         /hosted-only/u,
       );
-      process.env.GITHUB_ACTIONS = 'true';
+      process.env[actions] = 'true';
       // A nonexistent app reaches filesystem validation, never a real compiler.
       await assert.rejects(probe('/not-an-installed-depot-app'), {
         code: 'ENOENT',
       });
-      process.env.RUNNER_NAME = 'generic';
+      process.env[runner] = 'generic';
       await assert.rejects(
         probe('/not-an-installed-depot-app'),
         /hosted-only/u,
@@ -853,6 +998,7 @@ test('both default loaders reject local and generic runners before loading insta
 
 test('original observation reuses native reduction without a second wrapper call', t => {
   const f = fixture(t, { targetPair: true, rootCount: 5 });
+  /** @type {ReturnType<typeof octaneProjectionResult> & {original: {status:'observing'|'closed', exitCode?:number}}} */
   const result = {
     ...octaneProjectionResult(),
     captureOrigin: 'original-public-cli',
@@ -876,10 +1022,12 @@ test('original observation reuses native reduction without a second wrapper call
   assert.equal(result.wrapper.status, 'not-run');
   assert.equal(result.original.status, 'closed');
   assert.equal(result.rootReduction.status, 'reduced-witness');
-  assert.equal(result.rootReduction.witness.rootCount, 1);
+  assert.equal(required(result.rootReduction.witness).rootCount, 1);
 });
 
+/** @param {ReturnType<typeof fixture>} f */
 function replayOriginal(f) {
+  /** @type {ReturnType<typeof octaneProjectionResult> & {original: {status:'observing'|'closed', exitCode?:number}}} */
   const result = {
     ...octaneProjectionResult(),
     captureOrigin: 'original-public-cli',
@@ -905,29 +1053,34 @@ test('two fixed cold traversal arms run even when baseline native replay passes'
     targetPair: true,
     replayDiagnostics: () => [],
     orderedDiagnostics: (files, diagnostics) =>
-      files[0].endsWith('a.ts') ? diagnostics : [],
+      item(files, 0).endsWith('a.ts') ? diagnostics : [],
   });
   const originalOrder = [...f.sourceOrder];
   const originalRoots = [...f.roots];
   const result = replayOriginal(f);
   f.checkCleanup();
   assert.equal(
-    result.traversalComparison.status,
+    required(result.traversalComparison).status,
     'target-pair-order-dependent',
   );
-  assert.equal(result.traversalComparison.arms.length, 2);
+  assert.equal(required(result.traversalComparison).arms.length, 2);
   assert.deepEqual(
-    result.traversalComparison.arms.map(arm => arm.targetPairPresent),
+    required(result.traversalComparison).arms.map(arm => arm.targetPairPresent),
     [true, false],
   );
   const arms = f.instances.filter(instance => instance.ordered);
   assert.equal(arms.length, 2);
   assert.equal(f.instances.length, 4, 'Original + baseline + exactly two arms');
   for (const [index, instance] of arms.entries()) {
+    assert(instance.options.fs);
+    assert(
+      instance.snapshotOptions && 'createPrograms' in instance.snapshotOptions,
+    );
     const ordered = instance.calls.find(
       ([phase, files]) =>
         phase === 'getSemanticDiagnostics' && Array.isArray(files),
     );
+    assert(ordered);
     assert.deepEqual(
       ordered[1],
       index === 0 ? originalOrder : [...originalOrder].reverse(),
@@ -952,14 +1105,14 @@ test('two fixed cold traversal arms run even when baseline native replay passes'
   }
   assert.deepEqual(f.sourceOrder, originalOrder);
   assert.deepEqual(f.roots, originalRoots);
-  assert.equal(result.original.exitCode, 1);
+  assert.equal(required(result.original).exitCode, 1);
   assert.equal(result.replay.status, 'graph-matched');
   assert.deepEqual(
-    result.replay.rawDiagnosticsByPhase.getSemanticDiagnostics,
+    required(result.replay.rawDiagnosticsByPhase).getSemanticDiagnostics,
     [],
   );
   assert.deepEqual(
-    result.captures[0].rawDiagnosticsByPhase.getSemanticDiagnostics,
+    item(result.captures, 0).rawDiagnosticsByPhase.getSemanticDiagnostics,
     f.nativeDiagnostics,
   );
   assert.equal(result.rootReduction.status, 'skipped');
@@ -976,7 +1129,7 @@ for (const diagnostics of ['both-fail', 'both-pass'])
     const result = replayOriginal(f);
     f.checkCleanup();
     assert.equal(
-      result.traversalComparison.status,
+      required(result.traversalComparison).status,
       'no-target-pair-difference',
     );
     assert.equal(f.instances.length, 4);
@@ -992,12 +1145,12 @@ for (const failure of ['orderedError', 'orderedMismatch', 'orderedCloseError'])
     });
     const result = replayOriginal(f);
     f.checkCleanup();
-    assert.equal(result.traversalComparison.status, 'inconclusive');
-    assert.equal(result.traversalComparison.arms.length, 2);
+    assert.equal(required(result.traversalComparison).status, 'inconclusive');
+    assert.equal(required(result.traversalComparison).arms.length, 2);
     assert.equal(f.instances.length, 4);
-    assert.equal(result.original.exitCode, 1);
+    assert.equal(required(result.original).exitCode, 1);
     assert.deepEqual(
-      result.captures[0].rawDiagnosticsByPhase.getSemanticDiagnostics,
+      item(result.captures, 0).rawDiagnosticsByPhase.getSemanticDiagnostics,
       f.nativeDiagnostics,
     );
   });
@@ -1027,11 +1180,42 @@ const liveUnrelated = {
   text: 'keep unrelated raw failure',
   category: 1,
 };
+/** @param {string[]} value */
 const liveDigest = value =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
+/**
+ * @typedef {(index:number)=>Diagnostic[]} LiveDiagnostics
+ * @typedef {(files?:string[])=>{code:number,text:string}[]} LiveMethod
+ * @param {{
+ *   arbitraryUuid?: boolean,
+ *   beforeSnapshotThrow?: boolean,
+ *   captureThrow?: boolean,
+ *   changedConfig?: boolean,
+ *   changedCwd?: boolean,
+ *   changedOptions?: boolean,
+ *   changedRefs?: boolean,
+ *   changedRoots?: boolean,
+ *   changedSource?: boolean,
+ *   changedSourceOrder?: boolean,
+ *   closeThrow?: boolean,
+ *   configPathText?: boolean,
+ *   credentialConfig?: boolean,
+ *   credentialSource?: boolean,
+ *   driftSourceOrder?: boolean,
+ *   missingConfig?: boolean,
+ *   missingConfigList?: boolean,
+ *   orderedThrow?: boolean,
+ *   tooManyBytes?: boolean,
+ *   tooManyFiles?: boolean,
+ *   wrapperThrow?: boolean,
+ *   mode?:string, sourceConfigPath?:string, throwPhase?:string, diagnostics?:LiveDiagnostics
+ * }} [settings]
+ */
 function liveFixture(settings = {}) {
+  /** @type {API[]} */
   const instances = [];
+  /** @type {Record<Phase, LiveMethod>[]} */
   const programs = [];
   const roots = ['/app/z.ts', '/app/a.ts'];
   const sources = [...roots].reverse();
@@ -1039,53 +1223,65 @@ function liveFixture(settings = {}) {
     { path: '/ref-one/tsconfig.json' },
     { path: '/ref-two/tsconfig.json' },
   ];
+  /** @type {LiveMethod[][]} */
   const originals = [];
   class API {
+    /** @type {string[] | undefined} */
+    ordered;
+    /** @type {(string | [string,string[]])[]} */
+    calls = [];
     constructor() {
       this.index = instances.length;
-      this.calls = [];
       this.closes = 0;
       instances.push(this);
     }
     get createSnapshot() {
-      return options => {
+      return /** @param {Open} options */ options => {
         this.open = structuredClone(options);
         const config = `/app/.octane-typecheck-00000000-0000-4000-8000-${String(this.index).padStart(12, '0')}.json`;
         assert.deepEqual(options, { openProjects: [config] });
         const configs = [config, '/config/extends.json'];
-        if (settings.credentialConfig) configs.push('/app/.env.secret.json');
+        if (settings.credentialConfig === true)
+          configs.push('/app/.env.secret.json');
         this.config = config;
         this.finished = false;
         const program = {
           getSourceFileNames: () => {
             this.calls.push('file-list');
-            if (settings.changedSourceOrder && this.index === 1)
+            if (settings.changedSourceOrder === true && this.index === 1)
               return [...sources].reverse();
-            if (settings.driftSourceOrder && this.finished)
+            if (settings.driftSourceOrder === true && this.finished === true)
               return [...sources].reverse();
-            return settings.tooManyFiles
+            return settings.tooManyFiles === true
               ? Array.from({ length: 4096 }, (_, i) => `/app/f${i}.ts`)
               : [
                   ...sources,
-                  ...(settings.credentialSource ? ['/app/.env.ts'] : []),
+                  ...(settings.credentialSource === true
+                    ? ['/app/.env.ts']
+                    : []),
                 ];
           },
           getCompilerOptions: () => ({
             strict: true,
             configFilePath: config,
-            ...(settings.changedOptions && this.index === 1
+            ...(settings.changedOptions === true && this.index === 1
               ? { noCheck: true }
               : {}),
           }),
           getConfigFileNames: () => {
             assert(this.finished, 'config list after later wrapper semantics');
-            return settings.missingConfigList ? configs.slice(1) : configs;
+            return settings.missingConfigList === true
+              ? configs.slice(1)
+              : configs;
           },
-          getConfigSourceFile: file => {
-            assert(this.finished && !this.closes);
+          getConfigSourceFile: /** @param {string} file */ file => {
+            assert(this.finished && this.closes === 0);
             assert(!file.includes('.env'), 'reject credential before fetch');
             this.calls.push(`config:${file}`);
-            if (settings.missingConfig && file.endsWith('extends.json'))
+            if (
+              settings.missingConfig === true &&
+              file.endsWith('extends.json')
+            )
               return undefined;
             return {
               text:
@@ -1094,89 +1290,94 @@ function liveFixture(settings = {}) {
                       files: roots,
                       references: refs,
                       extends: '/config/extends.json',
-                      ...(settings.configPathText
+                      ...(settings.configPathText === true
                         ? { unrelatedPath: `${config}.backup` }
                         : {}),
                     })
-                  : `{"compilerOptions":{"strict":true},"virtualOverlayOnly":${settings.changedConfig && this.index === 1 ? 'false' : 'true'}}`,
+                  : `{"compilerOptions":{"strict":true},"virtualOverlayOnly":${settings.changedConfig === true && this.index === 1 ? 'false' : 'true'}}`,
             };
           },
-          getSourceFile: file => {
+          getSourceFile: /** @param {string} file */ file => {
             assert(
-              this.finished && !this.closes,
+              this.finished && this.closes === 0,
               'source text after all diagnostics before close',
             );
             assert(!file.includes('.env'), 'reject credential before fetch');
             this.calls.push(`text:${file}`);
-            if (settings.captureThrow) throw new Error('source fetch failed');
+            if (settings.captureThrow === true)
+              throw new Error('source fetch failed');
             if (settings.sourceConfigPath !== undefined)
               return {
                 text: `export type UnrelatedPath = ${JSON.stringify(config + settings.sourceConfigPath)};\n`,
               };
             return {
-              text: settings.tooManyBytes
-                ? 'x'.repeat(16 * 1024 * 1024)
-                : `// ${file} ${settings.changedSource && this.index === 1 ? 'changed' : 'stable'} ${settings.arbitraryUuid ? `00000000-0000-4000-8000-${String(this.index).padStart(12, '0')}` : ''}\n`,
+              text:
+                settings.tooManyBytes === true
+                  ? 'x'.repeat(16 * 1024 * 1024)
+                  : `// ${file} ${settings.changedSource === true && this.index === 1 ? 'changed' : 'stable'} ${settings.arbitraryUuid === true ? `00000000-0000-4000-8000-${String(this.index).padStart(12, '0')}` : ''}\n`,
             };
           },
-          ...Object.fromEntries(
-            phases.map(phase => [
-              phase,
-              files => {
-                this.calls.push(files ? ['ordered', [...files]] : phase);
-                if (
-                  settings.throwPhase === phase &&
-                  (!settings.orderedThrow || files)
-                )
-                  throw new Error(`failed ${phase}`);
-                if (phase === 'getSemanticDiagnostics' && files) {
-                  assert.equal(
-                    this.ordered,
-                    undefined,
-                    'one ordered request per owner',
-                  );
-                  this.ordered = [...files];
-                  if (settings.diagnostics)
-                    return settings.diagnostics(this.index);
-                  return [
-                    ...(settings.mode === 'both' ||
-                    (settings.mode !== 'neither' && this.index === 0)
-                      ? livePair
-                      : []),
-                    liveUnrelated,
-                  ];
-                }
-                if (phase === 'getGlobalDiagnostics') {
-                  assert(this.ordered, 'ordered request precedes real globals');
-                  return [{ code: 77, text: 'real globals retained' }];
-                }
-                if (phase === 'getSemanticDiagnostics') {
-                  this.finished = true;
-                  return [liveUnrelated];
-                }
-                return [];
-              },
-            ]),
+          ...diagnosticMethods(
+            phase => /** @param {string[]} [files] */ files => {
+              this.calls.push(
+                files !== undefined ? ['ordered', [...files]] : phase,
+              );
+              if (
+                settings.throwPhase === phase &&
+                (settings.orderedThrow !== true || files !== undefined)
+              )
+                throw new Error(`failed ${phase}`);
+              if (phase === 'getSemanticDiagnostics' && files !== undefined) {
+                assert.equal(
+                  this.ordered,
+                  undefined,
+                  'one ordered request per owner',
+                );
+                this.ordered = [...files];
+                if (settings.diagnostics !== undefined)
+                  return settings.diagnostics(this.index);
+                return [
+                  ...(settings.mode === 'both' ||
+                  (settings.mode !== 'neither' && this.index === 0)
+                    ? livePair
+                    : []),
+                  liveUnrelated,
+                ];
+              }
+              if (phase === 'getGlobalDiagnostics') {
+                assert(this.ordered, 'ordered request precedes real globals');
+                return [{ code: 77, text: 'real globals retained' }];
+              }
+              if (phase === 'getSemanticDiagnostics') {
+                this.finished = true;
+                return [liveUnrelated];
+              }
+              return [];
+            },
           ),
         };
         programs.push(program);
         originals.push(phases.map(phase => program[phase]));
         const project = {
           currentDirectory:
-            settings.changedCwd && this.index === 1 ? '/elsewhere' : '/app',
+            settings.changedCwd === true && this.index === 1
+              ? '/elsewhere'
+              : '/app',
           program,
           parsedCommandLine: {
             fileNames:
-              settings.changedRoots && this.index === 1
+              settings.changedRoots === true && this.index === 1
                 ? [...roots].reverse()
                 : roots,
             projectReferences:
-              settings.changedRefs && this.index === 1 ? refs.slice(1) : refs,
+              settings.changedRefs === true && this.index === 1
+                ? refs.slice(1)
+                : refs,
             errors: [],
           },
         };
         return {
-          getConfiguredProject: file => {
+          getConfiguredProject: /** @param {string} file */ file => {
             assert.equal(file, config, 'never open reference projects');
             return project;
           },
@@ -1200,6 +1401,7 @@ function liveFixture(settings = {}) {
         };
       };
     }
+    /** @returns {never} */
     createSourceFileFromFile() {
       assert.fail(
         'live config capture must use snapshot program, not independent host parsing',
@@ -1207,7 +1409,7 @@ function liveFixture(settings = {}) {
     }
     close() {
       assert.equal(++this.closes, 1);
-      if (settings.closeThrow) throw new Error('close failed');
+      if (settings.closeThrow === true) throw new Error('close failed');
     }
   }
   const descriptor = Object.getOwnPropertyDescriptor(
@@ -1216,17 +1418,18 @@ function liveFixture(settings = {}) {
   );
   const load = {
     API,
+    /** @param {CheckOptions} options */
     checkOctaneProject(options) {
       assert.deepEqual(options, { project: 'tsconfig.json', cwd: '/app' });
       const api = new API();
       try {
-        if (settings.beforeSnapshotThrow)
+        if (settings.beforeSnapshotThrow === true)
           throw new Error('wrapper early failure');
         const config = `/app/.octane-typecheck-00000000-0000-4000-8000-${String(api.index).padStart(12, '0')}.json`;
         const snapshot = api.createSnapshot({ openProjects: [config] });
         const program = snapshot.getConfiguredProject(config).program;
         const diagnostics = phases.flatMap(phase => program[phase]());
-        if (settings.wrapperThrow) throw new Error('wrapper failed');
+        if (settings.wrapperThrow === true) throw new Error('wrapper failed');
         return { diagnostics, files: roots };
       } finally {
         api.close();
@@ -1271,11 +1474,14 @@ test('live reference-aware orders preserve real wrapper opening and retain raw p
     livePair.map(({ fileName, code, text }) => ({ fileName, code, text })),
   );
   assert.equal(
-    result.arms[0].visibleInputs.identity,
-    result.arms[1].visibleInputs.identity,
+    required(item(result.arms, 0).visibleInputs).identity,
+    required(item(result.arms, 1).visibleInputs).identity,
   );
   for (const [i, arm] of result.arms.entries()) {
-    const order = i ? [...f.sources].reverse() : f.sources;
+    assert(arm.visibleInputs);
+    assert(arm.loadedProjects);
+    assert(arm.wrapper);
+    const order = i !== 0 ? [...f.sources].reverse() : f.sources;
     assert.deepEqual(arm.fileOrder, order);
     assert.equal(arm.fileOrderHash, liveDigest(order));
     assert.deepEqual(arm.visibleInputs.roots, f.roots);
@@ -1287,12 +1493,12 @@ test('live reference-aware orders preserve real wrapper opening and retain raw p
     assert.equal(arm.visibleInputs.openProjects.length, 1);
     assert.equal(arm.visibleInputs.currentDirectory, '/app');
     assert.match(
-      arm.visibleInputs.configs[1].content,
+      item(arm.visibleInputs.configs, 1).content,
       /"virtualOverlayOnly":true/u,
     );
     assert.equal(arm.visibleInputs.configs.length, 2);
     assert.deepEqual(arm.orderedSemanticDiagnostics, [
-      ...(i ? [] : livePair),
+      ...(i !== 0 ? [] : livePair),
       liveUnrelated,
     ]);
     assert.deepEqual(arm.rawDiagnosticsByPhase.getSemanticDiagnostics, [
@@ -1305,7 +1511,7 @@ test('live reference-aware orders preserve real wrapper opening and retain raw p
       { code: 77, text: 'real globals retained' },
       liveUnrelated,
     ]);
-    assert.deepEqual(f.instances[i].calls.slice(0, 9), [
+    assert.deepEqual(item(f.instances, i).calls.slice(0, 9), [
       'getConfigFileParsingDiagnostics',
       'getProgramDiagnostics',
       'file-list',
@@ -1347,20 +1553,22 @@ test('reverse-only target pair is also order dependent', async () => {
   );
 });
 
-for (const [name, diagnostics] of [
+/** @type {[string,LiveDiagnostics][]} */
+const liveCases = [
   ['one target', index => (index === 0 ? livePair.slice(0, 1) : [])],
-  ['duplicate target', () => [livePair[0], livePair[0]]],
+  ['duplicate target', () => [item(livePair, 0), item(livePair, 0)]],
   [
     'different target texts',
     index => livePair.map(item => ({ ...item, text: `${item.text} ${index}` })),
   ],
-]) {
+];
+for (const [name, diagnostics] of liveCases) {
   test(`${name} cannot substitute for one unique exact target pair`, async () => {
     const f = liveFixture({ diagnostics });
     const result = await probeOctaneLiveTraversal('/app', f.load);
     f.cleanup();
     assert.equal(result.status, 'inconclusive');
-    assert.match(result.reason, /unique observed/u);
+    assert.match(required(result.reason), /unique observed/u);
     assert.deepEqual(
       result.arms.map(arm => arm.orderedSemanticDiagnostics),
       [diagnostics(0), diagnostics(1)],
@@ -1374,8 +1582,8 @@ for (const suffix of ['', '.backup'])
     const result = await probeOctaneLiveTraversal('/app', f.load);
     f.cleanup();
     assert.notEqual(
-      result.arms[0].visibleInputs.files[0].sha256,
-      result.arms[1].visibleInputs.files[0].sha256,
+      item(required(item(result.arms, 0).visibleInputs).files, 0).sha256,
+      item(required(item(result.arms, 1).visibleInputs).files, 0).sha256,
     );
     assert.equal(result.status, 'inconclusive');
     assert.equal(result.reason, 'visible-input-mismatch');
@@ -1419,19 +1627,32 @@ for (const setting of [
     f.cleanup();
     assert.equal(result.status, 'inconclusive');
     assert(
-      result.arms.every(arm => arm.error || arm.captureError || arm.closeError),
+      result.arms.every(
+        arm =>
+          arm.error !== undefined ||
+          arm.captureError !== undefined ||
+          arm.closeError !== undefined,
+      ),
     );
     if (setting === 'tooManyBytes')
-      assert.match(result.arms[0].captureError.message, /33554432 bytes/u);
+      assert.match(
+        required(item(result.arms, 0).captureError).message,
+        /33554432 bytes/u,
+      );
     if (setting === 'tooManyFiles')
-      assert.match(result.arms[0].captureError.message, /4096 files/u);
+      assert.match(
+        required(item(result.arms, 0).captureError).message,
+        /4096 files/u,
+      );
   });
 
-for (const [throwPhase, orderedThrow] of [
+/** @type {[Phase,boolean][]} */
+const throwCases = [
   ['getSemanticDiagnostics', true],
   ['getGlobalDiagnostics', false],
   ['getProgramDiagnostics', false],
-])
+];
+for (const [throwPhase, orderedThrow] of throwCases)
   test(`throwing ${orderedThrow ? 'ordered-semantics' : throwPhase} preserves phase, skips text capture and restores hooks`, async () => {
     const f = liveFixture({ throwPhase, orderedThrow });
     const result = await probeOctaneLiveTraversal('/app', f.load);
@@ -1443,7 +1664,7 @@ for (const [throwPhase, orderedThrow] of [
         orderedThrow ? 'ordered-semantics' : throwPhase,
       );
       assert.equal(arm.captureStatus, 'incomplete');
-      assert.match(arm.error.message, /failed/u);
+      assert.match(required(arm.error).message, /failed/u);
     }
     assert(
       f.instances.every(

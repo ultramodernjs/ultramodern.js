@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
+/** @type {{scripts: {'build:required': string, 'prepare-build': string, 'prepare-build:local': string}}} */
 const { scripts } = JSON.parse(
   fs.readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'),
 );

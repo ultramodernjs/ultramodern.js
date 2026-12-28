@@ -22,22 +22,33 @@ const sample = rows.filter(
 );
 assert.equal(rows.length - sample.length, fullWindow ? 35 : 13);
 assert.equal(sample.length, count);
+/**
+ * @typedef {ReturnType<typeof analyze>} Result
+ * @typedef {[string, import('./rules.mjs').Tier, boolean, string[]]} Anchor
+ * @type {Map<string, {pr:string,title:string,result:Result}>}
+ */
 const results = new Map();
+/** @param {Result} r */
 function checkResult(r) {
   assert.equal(
     r.score,
     Object.values(r.scoreBreakdown).reduce((a, b) => a + b, 0),
   );
-  const [min, max] = {
+  /** @type {Record<import('./rules.mjs').Tier, [number, number]>} */
+  const bounds = {
     'low-effort': [0, 25],
     standard: [26, 65],
     deep: [70, 100],
-  }[r.tier];
+  };
+  const [min, max] = bounds[r.tier];
   assert(r.score >= min && r.score <= max && Number.isInteger(r.score));
   assert.equal(r.shouldComment, r.tier === 'low-effort' || r.alerts.length > 0);
 }
 for (const row of sample) {
-  const [, sha, title, pr] = /^(\w+) (.*) \(#(\d+)\)$/.exec(row);
+  const match = /^(\w+) (.*) \(#(\d+)\)$/.exec(row);
+  assert(match, row);
+  const [, sha, title, pr] = match;
+  assert(sha !== undefined && title !== undefined && pr !== undefined, row);
   const result = analyze({ commit: sha });
   checkResult(result);
   results.set(sha.slice(0, 10), { pr, title, result });
@@ -46,6 +57,7 @@ const all = [...results.values()];
 const low = all.filter(x => x.result.tier === 'low-effort');
 assert.equal(all.length, count);
 assert.equal(new Set(all.map(x => x.pr)).size, count);
+/** @param {number} n */
 const percent = n =>
   `${n} / ${all.length} (${((100 * n) / all.length).toFixed(1)}%)`;
 console.log(`基线 ${baseline}，剔除 ${rows.length - sample.length} 条发版`);
@@ -76,10 +88,15 @@ for (const commit of ['eda048d027', '310e37f558', '74c4a0322d', '4c37f8c199']) {
     r.score,
     `评论=${r.shouldComment}`,
     r.renovate ? 'Renovate' : '常规源码',
-    r.alerts.length ? JSON.stringify(r.alerts) : '',
+    r.alerts.length > 0 ? JSON.stringify(r.alerts) : '',
   );
 }
 console.log('回滚原件 low-effort：0/4\n\n锚点验收');
+/** @param {string} sha @returns {Anchor} */
+const lowAnchor = sha => [sha, 'low-effort', true, []];
+/** @param {string} sha @returns {Anchor} */
+const standardAnchor = sha => [sha, 'standard', false, []];
+/** @type {Anchor[]} */
 const anchors = [
   ['132992725b', 'deep', true, ['.github/workflows/diff.yml:46', 'test:build']],
   ['2c7fdfd30e', 'deep', true, ['webpack', '@tailwindcss/node']],
@@ -91,29 +108,35 @@ const anchors = [
     ['pnpm-lock.yaml:2711', 'tests/integration/alias-set'],
   ],
   ...['6e904a84a1', 'e54c5ee741', '6847546f4d', 'b93aead055', 'bfb65af61e'].map(
-    c => [c, 'low-effort', true, []],
+    lowAnchor,
   ),
   ...['96ac6d108f', '6706929f50', 'c87cfe21f9', '6a50ea0215', 'b1c101883c'].map(
-    c => [c, 'standard', false, []],
+    standardAnchor,
   ),
   ...(fullWindow
     ? [
-        ...['917a941d19', 'c2914eadfe'].map(c => [c, 'standard', false, []]),
+        ...['917a941d19', 'c2914eadfe'].map(standardAnchor),
         ...[
           'b73b60cb42',
           '2e79d8dc4b',
           '288fbb71b4',
           'dd0764cabe',
           'a31e6aea20',
-        ].map(c => [c, 'low-effort', true, []]),
+        ].map(lowAnchor),
       ]
     : []),
   ['38f430ec35', 'standard', false, []],
   ['4207c9e2cf', 'deep', false, []],
-  ...['12a4d73320', '65fbaa613d'].map(c => [c, 'standard', false, []]),
+  ...['12a4d73320', '65fbaa613d'].map(standardAnchor),
 ];
+/** @param {string} sha */
+function lookup(sha) {
+  const entry = results.get(sha);
+  assert(entry, sha);
+  return entry;
+}
 for (const [sha, tier, comment, needles] of anchors) {
-  const { pr, result: r } = results.get(sha);
+  const { pr, result: r } = lookup(sha);
   assert.equal(r.tier, tier, sha);
   assert.equal(r.shouldComment, comment, sha);
   for (const needle of needles)
@@ -127,7 +150,7 @@ for (const sha of [
   '132992725b',
   '2c7fdfd30e',
 ]) {
-  const { pr, result } = results.get(sha);
+  const { pr, result } = lookup(sha);
   console.log(`\n#${pr}\n${render(result)}`);
 }
 

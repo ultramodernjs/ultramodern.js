@@ -17,8 +17,20 @@ const nativeRendererJobs = new Set([
 ]);
 const nativeRendererRunner = 'ubuntu-24.04';
 
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function isMapping(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value */
+function mapping(value) {
+  assert(isMapping(value), 'Expected a workflow mapping');
+  return value;
+}
+
+/** @param {unknown} value @param {string} label */
 function assertRunner(value, label, { npmOidc = false } = {}) {
-  assert.equal(typeof value, 'string', `${label}: runner must be explicit`);
+  assert(typeof value === 'string', `${label}: runner must be explicit`);
   if (npmOidc) {
     assert.equal(
       value,
@@ -68,13 +80,25 @@ function parseWorkflows() {
   );
 }
 
+/** @param {Record<string, unknown>} job */
+function runnerEntries(job) {
+  const { strategy } = job;
+  if (!isMapping(strategy)) return undefined;
+  const { matrix } = strategy;
+  return isMapping(matrix) ? matrix['include'] : undefined;
+}
+
 // Throws on the first policy violation; returns the exception jobs it admitted.
+/** @param {Record<string, unknown>} parsed */
 function admitRunners(parsed) {
+  /** @type {Set<string>} */
   const admitted = new Set();
   for (const [name, workflow] of Object.entries(parsed)) {
-    for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+    const { jobs } = mapping(workflow);
+    for (const [id, raw] of Object.entries(mapping(jobs ?? {}))) {
+      const job = mapping(raw);
       const label = `${name}:${id}`;
-      if (job.uses) continue;
+      if (typeof job['uses'] === 'string' && job['uses'].length > 0) continue;
       if (npmOidcJobs.has(label)) {
         assertRunner(job['runs-on'], label, { npmOidc: true });
         admitted.add(label);
@@ -86,12 +110,13 @@ function admitRunners(parsed) {
         );
         admitted.add(label);
       } else if (job['runs-on'] === '${{ matrix.runner }}') {
-        const entries = job.strategy?.matrix?.include;
+        const entries = runnerEntries(job);
         assert(
-          Array.isArray(entries) && entries.length,
+          Array.isArray(entries) && entries.length > 0,
           `${label}: missing runner matrix`,
         );
-        for (const entry of entries) assertRunner(entry.runner, label);
+        for (const entry of entries)
+          assertRunner(mapping(entry)['runner'], label);
       } else {
         assertRunner(job['runs-on'], label);
       }
@@ -108,6 +133,7 @@ test('every regular job selects Depot except the reviewed npm and native rendere
 });
 
 test('runner exceptions admit only the exact reviewed jobs and runner', () => {
+  /** @param {string} runner */
   const hosted = runner => ({ 'runs-on': runner });
   const cases = [
     {
@@ -184,11 +210,20 @@ test('native provider comparisons are manual-only, not automatic duplicates of r
   assert.ok(files.length > 0);
   for (const file of files) {
     const workflow = yaml.load(fs.readFileSync(new URL(file, native), 'utf8'));
-    assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch'], file);
-    for (const [id, job] of Object.entries(workflow.jobs)) {
+    assert.deepEqual(
+      Object.keys(mapping(mapping(workflow)['on'])),
+      ['workflow_dispatch'],
+      file,
+    );
+    for (const [id, raw] of Object.entries(
+      mapping(mapping(workflow)['jobs']),
+    )) {
+      const job = mapping(raw);
       if (job['runs-on'] === `\${{ matrix.runner }}`) {
-        for (const entry of job.strategy.matrix.include)
-          assertRunner(entry.runner, `${file}:${id}`);
+        const entries = runnerEntries(job);
+        assert(Array.isArray(entries));
+        for (const entry of entries)
+          assertRunner(mapping(entry)['runner'], `${file}:${id}`);
       } else {
         assertRunner(job['runs-on'], `${file}:${id}`);
       }

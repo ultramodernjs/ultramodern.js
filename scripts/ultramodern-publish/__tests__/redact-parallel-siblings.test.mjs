@@ -10,9 +10,21 @@ import { reconstructSidecarRecipe } from '../../ultramodern-supply/verify-sideca
 import { sidecarProfileRecipes } from '../sidecar-profiles.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'redact-siblings-'));
-const load = file => import(pathToFileURL(path.join(root, 'dist', file)));
+/** @typedef {import('react').ReactNode} Child */
+/** @typedef {{name:string, children?:Child}} ItemProps */
+/** @typedef {PromiseWithResolvers<void> & {name:string, done:boolean}} Entry */
+/** @typedef {{signal?: AbortSignal, onError?: (error: Error) => void}} RenderOptions */
+/** @typedef {(items: Pick<ReturnType<typeof source>, 'Item'>) => Child} Build */
+/** @param {string} file */
+const load = file => import(pathToFileURL(path.join(root, 'dist', file)).href);
+/** @type {typeof import('react').createElement} */
 let h;
+/** @type {typeof import('react')} */
 let react;
+/** @type {{
+ * renderToReadableStream(tree: Child, options?: RenderOptions): Promise<ReadableStream<Uint8Array> & {allReady: Promise<void>}>,
+ * renderToString(tree: Child): string
+ * }} */
 let server;
 
 before(async () => {
@@ -30,19 +42,24 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
  * the renderer has nothing left to do; `render` releases one round at a time.
  */
 function source({ ready = false } = {}) {
+  /** @type {Map<string, Entry>} */
   const entries = new Map();
+  /** @type {string[][]} */
   const rounds = [];
+  /** @type {Entry[]} */
   let requested = [];
+  /** @param {string} name */
   function read(name) {
     if (ready) return;
     let entry = entries.get(name);
-    if (!entry) {
+    if (entry === undefined) {
       entry = { name, done: false, ...Promise.withResolvers() };
       entries.set(name, entry);
       requested.push(entry);
     }
     if (!entry.done) throw entry.promise;
   }
+  /** @param {ItemProps} props */
   function Item({ name, children }) {
     read(name);
     return h('i', null, name, children);
@@ -58,11 +75,13 @@ function source({ ready = false } = {}) {
     }
     await idle();
   }
+  /** @param {Child} tree
+   * @param {RenderOptions} [options] */
   async function render(tree, options) {
     const pending = server.renderToReadableStream(tree, options);
     pending.catch(() => {});
     await idle();
-    while (requested.length) {
+    while (requested.length > 0) {
       rounds.push(requested.map(entry => entry.name).sort());
       await release();
     }
@@ -74,6 +93,8 @@ function source({ ready = false } = {}) {
 }
 
 /** Suspending must not change the HTML a render with ready data produces. */
+/** @param {Build} build
+ * @param {string[][]} rounds */
 async function assertSameHtml(build, rounds) {
   const ready = source({ ready: true });
   const expected = await ready.render(build(ready));
@@ -84,6 +105,7 @@ async function assertSameHtml(build, rounds) {
 }
 
 test('suspended siblings start in one round at the root and in a boundary', async () => {
+  /** @type {Build} */
   const tree = ({ Item }) =>
     h(
       'main',
@@ -153,8 +175,10 @@ test('context, select, useId, text separators and stylesheet order survive the e
   const Theme = react.createContext('default');
   const html = await assertSameHtml(
     ({ Item }) => {
+      /** @param {{name:string}} props */
       const Label = ({ name }) =>
         h('b', { id: react.useId(), title: react.useContext(Theme) }, name);
+      /** @param {{href:string}} props */
       const Styled = ({ href }) =>
         h('link', { rel: 'stylesheet', href, precedence: 'app' });
       return h(
@@ -196,7 +220,7 @@ test('context, select, useId, text separators and stylesheet order survive the e
   assert.match(html, /one<!-- -->two<i>/u);
   assert.match(html, /four<!-- -->five/u);
   assert.match(html, /title="dark"[^>]*>x.*title="default"[^>]*>y/u);
-  assert.equal(html.match(/selected=""/gu).length, 2);
+  assert.equal(html.match(/selected=""/gu)?.length, 2);
 });
 
 test('text rendered by a discarded sibling does not leak into the fallback', async () => {
@@ -212,11 +236,15 @@ test('text rendered by a discarded sibling does not leak into the fallback', asy
 });
 
 test('errors after a wait are reported once, by the retry, in tree order', async () => {
+  /** @type {string[]} */
   const errors = [];
   const { Item, render, rounds } = source();
+  /** @param {{name:string}} props */
   const Bad = ({ name }) => {
     throw new Error(name);
   };
+  /** @param {string} fallback
+   * @param {...Child} children */
   const boundary = (fallback, ...children) =>
     h(react.Suspense, { fallback }, ...children);
   const html = await render(
@@ -232,7 +260,7 @@ test('errors after a wait are reported once, by the retry, in tree order', async
   );
   assert.deepEqual(rounds, [['a', 'b']]);
   assert.deepEqual(errors, ['first', 'second', 'third']);
-  assert.equal(html.match(/<!--\$E\d+-->/gu).length, 3);
+  assert.equal(html.match(/<!--\$E\d+-->/gu)?.length, 3);
 });
 
 test('an error in front of every wait surfaces without starting its siblings', async () => {
@@ -251,6 +279,7 @@ test('an error in front of every wait surfaces without starting its siblings', a
 
 test('a sibling that never settles does not hide an earlier error', async () => {
   const { read, Item, entries, idle, release } = source();
+  /** @type {string[]} */
   const errors = [];
   const Guard = () => {
     read('guard');
@@ -267,18 +296,23 @@ test('a sibling that never settles does not hide an earlier error', async () => 
   );
   await idle();
   assert.deepEqual([...entries.keys()].sort(), ['guard', 'never']);
-  await release([entries.get('guard')]);
+  const entry = entries.get('guard');
+  assert.ok(entry);
+  await release([entry]);
   await stream.allReady;
   assert.deepEqual(errors, ['denied']);
   assert.match(await new Response(stream).text(), /<!--\$E0-->wait/u);
 });
 
 test('abort ends siblings that never settle and reports the reason once', async () => {
-  for (const wrap of [
+  /** @type {((children: Child[]) => Child)[]} */
+  const wrappers = [
     children => h(react.Suspense, { fallback: 'wait' }, ...children),
     children => h('main', null, ...children),
-  ]) {
+  ];
+  for (const wrap of wrappers) {
     const { Item, idle } = source();
+    /** @type {Error[]} */
     const errors = [];
     const controller = new AbortController();
     const pending = server.renderToReadableStream(
@@ -299,12 +333,17 @@ test('abort ends siblings that never settle and reports the reason once', async 
 
 test('early sibling rejections reach onError once in tree order', async () => {
   const { Item, entries, idle, release } = source();
+  /** @type {string[]} */
   const errors = [];
+  /** @typedef {PromiseWithResolvers<never> & {error?: Error}} Failure */
+  /** @type {Record<string, Failure>} */
   const failure = {};
   // Throws a bare promise nobody else observes, then its error.
+  /** @param {{slot:string}} props */
   const Fails = ({ slot }) => {
-    const state = (failure[slot] ??= { ...Promise.withResolvers() });
-    if (state.error) throw state.error;
+    /** @type {Failure} */
+    const state = (failure[slot] ??= Promise.withResolvers());
+    if (state.error !== undefined) throw state.error;
     throw state.promise;
   };
   const stream = await server.renderToReadableStream(
@@ -318,12 +357,16 @@ test('early sibling rejections reach onError once in tree order', async () => {
     { onError: error => errors.push(error.message) },
   );
   for (const slot of ['inner', 'outer']) {
-    failure[slot].error = new Error(slot);
-    failure[slot].reject(failure[slot].error);
+    const state = failure[slot];
+    assert.ok(state);
+    state.error = new Error(slot);
+    state.reject(state.error);
   }
   await idle();
   assert.deepEqual(errors, []);
-  await release([entries.get('a')]);
+  const entry = entries.get('a');
+  assert.ok(entry);
+  await release([entry]);
   await stream.allReady;
   assert.deepEqual(errors, ['inner', 'outer']);
 });
@@ -345,8 +388,10 @@ test('renderToString still stops at the first suspension, which it never retries
 });
 
 test('a page whose siblings suspended together hydrates in place', async t => {
+  /** @param {{name:string}} props */
   const Field = ({ name }) =>
     h('label', { id: react.useId() }, name, h('input', { name }));
+  /** @type {Build} */
   const build = ({ Item }) =>
     h(
       'main',
@@ -384,14 +429,17 @@ test('a page whose siblings suspended together hydrates in place', async t => {
       get: () => window[key],
     });
   t.after(() => {
-    for (const key of installed) delete globalThis[key];
+    for (const key of installed)
+      assert.ok(Reflect.deleteProperty(globalThis, key));
     window.close();
   });
+  /** @type {typeof import('react-dom/client')} */
   const { hydrateRoot } = await load('dom/client.js');
   const container = window.document.createElement('div');
   window.document.body.append(container);
   container.innerHTML = html;
   const inputs = [...container.querySelectorAll('input')];
+  /** @type {unknown[]} */
   const errors = [];
   const tree = hydrateRoot(container, build(source({ ready: true })), {
     onRecoverableError: error => errors.push(error),

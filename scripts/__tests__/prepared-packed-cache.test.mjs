@@ -21,16 +21,22 @@ const generatedTracked = [
   'packages/runtime/plugin-runtime/static/modern-run-router-data-fn.js',
   'packages/runtime/plugin-runtime/static/modern-run-window-fn.js',
 ];
+/** @type {Array<'packages' | 'sidecars'>} */
+const groups = ['packages', 'sidecars'];
+/** @param {string | Buffer} bytes */
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
+/** @param {string} name */
 function packageArchive(name, version = '1.0.0') {
   const bytes = Buffer.from(JSON.stringify({ name, version }));
   return packFiles(new Map([['package.json', { bytes, mode: 0o644 }]]));
 }
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t, { generated = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prepared-packed-cache-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  /** @param {string} file @param {string | Buffer} contents */
   const write = (file, contents) => {
     const destination = path.join(root, file);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -52,8 +58,9 @@ function fixture(t, { generated = false } = {}) {
   return { root, write, inputs };
 }
 
-function prepare(fixture) {
-  const { root, write, inputs } = fixture;
+/** @param {ReturnType<typeof fixture>} workspace */
+function prepare(workspace) {
+  const { root, write, inputs } = workspace;
   const baseline = inputs();
   write('.ci-build-cache/inputs.json', JSON.stringify(baseline));
   write('packages/example/dist/index.js', 'compiled');
@@ -86,8 +93,14 @@ function prepare(fixture) {
 test('packed snapshots relocate with complete metadata and verified tarballs', t => {
   const source = prepare(fixture(t));
   // Package versions can be inferred from tracked source, unlike sidecars.
-  delete source.manifest.packages['@modern-js/example'].version;
-  fs.writeFileSync(source.manifestPath, JSON.stringify(source.manifest));
+  const { integrity, tarball } = source.manifest.packages['@modern-js/example'];
+  fs.writeFileSync(
+    source.manifestPath,
+    JSON.stringify({
+      ...source.manifest,
+      packages: { '@modern-js/example': { integrity, tarball } },
+    }),
+  );
   snapshotBuild(source.root + path.sep, source.baseline, source.manifestPath);
   const root = fixture(t).root + path.sep;
   const { key } = buildInputs(root, environment, toolchain);
@@ -102,7 +115,7 @@ test('packed snapshots relocate with complete metadata and verified tarballs', t
   restoreBuild(root, key);
   const relocatedPath = restorePackedManifest(root, key);
   const relocated = JSON.parse(fs.readFileSync(relocatedPath, 'utf8'));
-  for (const group of ['packages', 'sidecars']) {
+  for (const group of groups) {
     for (const [name, expected] of Object.entries(source.manifest[group])) {
       const actual = relocated[group][name];
       assert.equal(actual.version, '1.0.0');
@@ -116,16 +129,21 @@ test('packed snapshots relocate with complete metadata and verified tarballs', t
   assert.equal(verifyCurrentPreparedBuild(root, environment, toolchain), 1);
 });
 
+/** @param {Record<string, unknown>} manifest @param {string} property */
+function withoutProperty(manifest, property) {
+  return Object.fromEntries(
+    Object.entries(manifest).filter(([key]) => key !== property),
+  );
+}
+
 for (const property of ['packages', 'sidecars', 'allowBuilds']) {
   test(`snapshot and restore require ${property} metadata`, t => {
     const prepared = prepare(fixture(t));
-    if (property === 'sidecars') {
-      prepared.manifest.sidecars = {};
-      fs.writeFileSync(
-        prepared.manifestPath,
-        JSON.stringify(prepared.manifest),
-      );
-    }
+    const manifest =
+      property === 'sidecars'
+        ? { ...prepared.manifest, sidecars: {} }
+        : prepared.manifest;
+    fs.writeFileSync(prepared.manifestPath, JSON.stringify(manifest));
     const snapshot = snapshotBuild(
       prepared.root,
       prepared.baseline,
@@ -141,26 +159,26 @@ for (const property of ['packages', 'sidecars', 'allowBuilds']) {
         {},
       );
     }
-    delete prepared.manifest[property];
-    prepared.write(
-      '.ci-build-cache/packed/packages.json',
-      JSON.stringify(prepared.manifest),
+    fs.writeFileSync(
+      prepared.manifestPath,
+      JSON.stringify(withoutProperty(manifest, property)),
     );
     assert.throws(
       () =>
         snapshotBuild(prepared.root, prepared.baseline, prepared.manifestPath),
       /Packed prerequisite manifest is incomplete/u,
     );
-    delete snapshot.packed.manifest[property];
-    snapshot.packed.digest = digest(
-      JSON.stringify({
-        archives: snapshot.packed.archives,
-        manifest: snapshot.packed.manifest,
-      }),
-    );
+    assert.ok(snapshot.packed);
+    const packed = {
+      archives: snapshot.packed.archives,
+      manifest: withoutProperty(snapshot.packed.manifest, property),
+    };
     prepared.write(
       '.ci-build-cache/snapshot/manifest.json',
-      JSON.stringify(snapshot),
+      JSON.stringify({
+        ...snapshot,
+        packed: { ...packed, digest: digest(JSON.stringify(packed)) },
+      }),
     );
     fs.rmSync(path.join(prepared.root, 'packages/example/dist'), {
       recursive: true,
@@ -187,10 +205,13 @@ for (const mutation of ['corrupt', 'missing']) {
     fs.rmSync(path.join(prepared.root, 'packages/example/dist'), {
       recursive: true,
     });
+    assert.ok(snapshot.packed);
+    const entry = snapshot.packed.manifest.packages['@modern-js/example'];
+    assert.ok(entry);
     const archive = path.join(
       prepared.root,
       '.ci-build-cache/snapshot/packed',
-      snapshot.packed.manifest.packages['@modern-js/example'].tarball,
+      entry.tarball,
     );
     if (mutation === 'corrupt') fs.writeFileSync(archive, 'corrupted gzip');
     else fs.unlinkSync(archive);
@@ -202,6 +223,23 @@ for (const mutation of ['corrupt', 'missing']) {
   });
 }
 
+test('restore rejects false packed metadata before installing outputs', t => {
+  const { root, baseline, manifestPath, write } = prepare(fixture(t));
+  const snapshot = snapshotBuild(root, baseline, manifestPath);
+  assert.ok(snapshot.packed);
+  write(
+    '.ci-build-cache/snapshot/manifest.json',
+    JSON.stringify({ ...snapshot, packed: false }),
+  );
+  const dist = path.join(root, 'packages/example/dist');
+  fs.rmSync(dist, { recursive: true });
+  assert.throws(
+    () => restoreBuild(root, baseline.key),
+    /Packed cache manifest is invalid/u,
+  );
+  assert.equal(fs.existsSync(dist), false);
+});
+
 test('packed metadata mutation rejects restore before any output copy', t => {
   const prepared = prepare(fixture(t));
   const snapshot = snapshotBuild(
@@ -209,7 +247,11 @@ test('packed metadata mutation rejects restore before any output copy', t => {
     prepared.baseline,
     prepared.manifestPath,
   );
-  snapshot.packed.manifest.allowBuilds.esbuild = false;
+  assert.ok(snapshot.packed);
+  snapshot.packed.manifest.allowBuilds = {
+    ...prepared.manifest.allowBuilds,
+    esbuild: false,
+  };
   prepared.write(
     '.ci-build-cache/snapshot/manifest.json',
     JSON.stringify(snapshot),
@@ -286,7 +328,7 @@ test('snapshot accepts a preparation path through an ancestor symlink', {
   const alias = `${prepared.root}-alias`;
   fs.symlinkSync(prepared.root, alias);
   t.after(() => fs.unlinkSync(alias));
-  for (const group of ['packages', 'sidecars']) {
+  for (const group of groups) {
     for (const entry of Object.values(prepared.manifest[group])) {
       entry.tarball = path.join(
         alias,
@@ -305,14 +347,19 @@ test('snapshot accepts a preparation path through an ancestor symlink', {
   );
 });
 
-for (const [group, name, archiveName, version] of [
+/** @type {Array<['packages', '@modern-js/example', string, string] | ['sidecars', '@bleedingdev/example', string, string]>} */
+const identities = [
   ['packages', '@modern-js/example', '@modern-js/wrong', '1.0.0'],
   ['packages', '@modern-js/example', '@modern-js/example', '2.0.0'],
   ['sidecars', '@bleedingdev/example', '@bleedingdev/example', '2.0.0'],
-]) {
+];
+for (const [group, name, archiveName, version] of identities) {
   test(`snapshot rejects archive identity ${archiveName}@${version}`, t => {
     const prepared = prepare(fixture(t));
-    const entry = prepared.manifest[group][name];
+    const entry =
+      group === 'packages'
+        ? prepared.manifest.packages[name]
+        : prepared.manifest.sidecars[name];
     const bytes = packageArchive(archiveName, version);
     fs.writeFileSync(entry.tarball, bytes);
     entry.integrity = digest(bytes);

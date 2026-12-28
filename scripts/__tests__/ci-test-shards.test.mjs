@@ -18,18 +18,52 @@ const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../..',
 );
-const tempRoot = process.env.OWNED_TEMP_DIR ?? os.tmpdir();
+const { OWNED_TEMP_DIR: tempRoot = os.tmpdir() } = process.env;
 const workflow = yaml.load(
   readFileSync(
     path.join(repoRoot, '.github/workflows/integration-test.yml'),
     'utf8',
   ),
 );
-const integration = workflow.jobs.integration;
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function isMapping(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value @param {string[]} keys */
+function field(value, ...keys) {
+  for (const key of keys) {
+    assert.ok(isMapping(value), key);
+    value = value[key];
+  }
+  return value;
+}
+
+/** @param {unknown} value */
+function text(value) {
+  assert.ok(typeof value === 'string');
+  return value;
+}
+
+/** @param {unknown} value @returns {unknown[]} */
+function sequence(value) {
+  assert.ok(Array.isArray(value));
+  return value;
+}
+
+const integration = field(workflow, 'jobs', 'integration');
+const steps = sequence(field(integration, 'steps')).map(step => ({
+  uses: text(field(step, 'uses') ?? ''),
+  run: text(field(step, 'run') ?? ''),
+  if: text(field(step, 'if') ?? ''),
+  path: field(field(step, 'with') ?? {}, 'path'),
+  continueOnError: field(step, 'continue-on-error'),
+}));
 const run = promisify(execFile);
 
 // Generator suites run every `*.test.ts` in their fixture directory. Windows
 // excludes runtime fixtures in tests/rstest.config.mts, so mirror that rule.
+/** @param {string} generator */
 function generatorTestFiles(generator) {
   const excludedOnWindows =
     process.platform === 'win32' ? ['runtime.test.ts'] : [];
@@ -44,13 +78,12 @@ function generatorTestFiles(generator) {
 }
 
 test('core jobs make the pinned consumer manifests available before testing', t => {
-  const { steps } = integration;
   const checkout = steps.findIndex(step =>
-    step.uses?.startsWith('actions/checkout@'),
+    step.uses.startsWith('actions/checkout@'),
   );
   const fetch = steps.findIndex(step =>
     step.run
-      ?.split('\n')
+      .split('\n')
       .some(
         line =>
           line.includes('git fetch') &&
@@ -61,18 +94,20 @@ test('core jobs make the pinned consumer manifests available before testing', t 
   const core = steps.findIndex(
     step =>
       step.if === "matrix.suite == 'framework'" &&
-      step.run?.includes('test:framework:prepared'),
+      step.run.includes('test:framework:prepared'),
   );
   assert.ok(checkout >= 0 && checkout < fetch && fetch < core);
+  assert.ok(steps[fetch] !== undefined);
   assert.equal(
     steps[fetch].if,
     "matrix.suite == 'framework' && matrix.framework_suite == 'core'",
   );
-  assert.ok(!steps[fetch]['continue-on-error']);
+  assert.equal(steps[fetch].continueOnError ?? false, false);
 
   // The consumer must work with just the pinned tree, without its ancestry.
   const cwd = mkdtempSync(path.join(tempRoot, 'modernjs-native-history-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  /** @param {string[]} args */
   const git = args =>
     execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 60_000 });
   git(['init', '--quiet']);
@@ -87,17 +122,20 @@ test('core jobs make the pinned consumer manifests available before testing', t 
 });
 
 test('framework jobs run their selected suite and upload timings even on failure', () => {
-  const { steps } = integration;
   assert.match(
-    integration.env.MODERN_TEST_FRAMEWORK_SUITE,
+    text(field(integration, 'env', 'MODERN_TEST_FRAMEWORK_SUITE')),
     /matrix\.framework_suite/u,
   );
   const upload = steps.findIndex(
     step =>
-      step.uses?.startsWith('actions/upload-artifact@') &&
-      step.with.path === 'tests/.rstest-reports/',
+      step.uses.startsWith('actions/upload-artifact@') &&
+      step.path === 'tests/.rstest-reports/',
   );
-  assert.ok(upload >= 0 && steps[upload].if.includes('always()'));
+  assert.ok(
+    upload >= 0 &&
+      steps[upload] !== undefined &&
+      steps[upload].if.includes('always()'),
+  );
   for (const suite of [
     'framework',
     'framework-generator-workspace',
@@ -106,18 +144,17 @@ test('framework jobs run their selected suite and upload timings even on failure
     const condition = `matrix.suite == '${suite}'`;
     const index = steps.findIndex(
       step =>
-        step.if === condition && step.run?.includes('test:framework:prepared'),
+        step.if === condition && step.run.includes('test:framework:prepared'),
     );
     assert.ok(index >= 0 && index < upload, suite);
     assert.ok(steps[upload].if.includes(condition), suite);
+    assert.ok(steps[index] !== undefined);
     assert.match(steps[index].run, /--reporters blob/u);
     if (suite === 'framework') {
       assert.ok(
         steps
           .slice(0, index)
-          .some(step =>
-            step.run?.includes('browser-provisioning.js --install'),
-          ),
+          .some(step => step.run.includes('browser-provisioning.js --install')),
       );
       assert.match(
         steps[index].run,
@@ -135,16 +172,18 @@ const rstestBin = path.join(
   JSON.parse(readFileSync(rstestPackage, 'utf8')).bin.rstest,
 );
 
+/** @param {string} [shard] @param {string} [suite] */
 async function listFiles(shard, suite) {
   const directory = mkdtempSync(path.join(tempRoot, 'modernjs-shard-list-'));
   const output = path.join(directory, 'files.json');
   const args = [rstestBin, 'list', '--filesOnly', '--json', output];
-  if (shard) args.push('--shard', shard);
+  if (shard !== undefined && shard !== '') args.push('--shard', shard);
   const env = { ...process.env };
+  const selector = 'MODERN_TEST_FRAMEWORK_SUITE';
   // Default discovery must remain the complete suite even if this regression
   // runs inside a matrix job that selected a framework subset.
-  delete env.MODERN_TEST_FRAMEWORK_SUITE;
-  if (suite !== undefined) env.MODERN_TEST_FRAMEWORK_SUITE = suite;
+  delete env[selector];
+  if (suite !== undefined) env[selector] = suite;
   try {
     await run(process.execPath, args, {
       cwd: path.join(repoRoot, 'tests'),
@@ -153,8 +192,8 @@ async function listFiles(shard, suite) {
       maxBuffer: 4 * 1024 * 1024,
     });
     // Sharding prints a banner even in JSON mode. The file contains only JSON.
-    return JSON.parse(readFileSync(output, 'utf8'))
-      .map(entry => entry.file)
+    return sequence(JSON.parse(readFileSync(output, 'utf8')))
+      .map(entry => text(field(entry, 'file')))
       .sort();
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -162,12 +201,20 @@ async function listFiles(shard, suite) {
 }
 
 test('native core shards and generator runners run every discovered file exactly once', async () => {
-  const jobs = integration.strategy.matrix.include.filter(job =>
-    job.suite.startsWith('framework'),
-  );
+  const jobs = sequence(field(integration, 'strategy', 'matrix', 'include'))
+    .map(job => {
+      const shard = field(job, 'shard');
+      return {
+        suite: text(field(job, 'suite')),
+        platform: field(job, 'platform'),
+        framework_suite: field(job, 'framework_suite'),
+        shard: shard === undefined ? undefined : text(shard),
+      };
+    })
+    .filter(job => job.suite.startsWith('framework'));
   const coreShards = [
     ...new Set(
-      jobs.filter(job => job.suite === 'framework').map(job => job.shard),
+      jobs.filter(job => job.suite === 'framework').map(job => text(job.shard)),
     ),
   ];
   for (const platform of ['Linux', 'Windows']) {

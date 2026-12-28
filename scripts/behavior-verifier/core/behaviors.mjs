@@ -1,42 +1,45 @@
 import assert from 'node:assert/strict';
 
+/** @param {string} line @param {string | undefined} fence */
 function stepFence(line, fence) {
-  if (fence) {
+  if (fence !== undefined) {
     const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
-    return {
-      inFence: true,
-      fence: close?.startsWith(fence) ? undefined : fence,
-    };
+    return close?.startsWith(fence) === true ? undefined : fence;
   }
   const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-  if (open && (open[1][0] === '~' || !open[2].includes('`')))
-    return { inFence: false, opened: true, fence: open[1] };
-  return { inFence: false, opened: false, fence: undefined };
+  if (
+    open !== null &&
+    (open[1]?.startsWith('~') === true || open[2]?.includes('`') === false)
+  )
+    return open[1];
+  return undefined;
 }
 
+/** @param {string} markdown */
 export function loadBehaviorDoc(markdown) {
   const lines = markdown.split(/\r?\n/);
-  const titleLine = lines.findIndex(line => line.trim());
-  const title = /^ {0,3}#[ \t]+(.+)$/.exec(lines[titleLine] ?? '')?.[1].trim();
+  const titleLine = lines.findIndex(line => line.trim() !== '');
+  const title = /^ {0,3}#[ \t]+(.+)$/.exec(lines[titleLine] ?? '')?.[1]?.trim();
   assert.ok(title, 'Expected a non-empty # title');
-  const formLine = lines.findIndex((line, i) => i > titleLine && line.trim());
+  const formLine = lines.findIndex(
+    (line, i) => i > titleLine && line.trim() !== '',
+  );
   const form = /^ {0,3}- 适用形态：(.*)$/
     .exec(lines[formLine] ?? '')?.[1]
-    .trim();
+    ?.trim();
   assert.ok(form, 'Expected a non-empty 适用形态');
 
+  /** @type {Map<string, string[]>} */
   const sections = new Map();
+  /** @type {string[] | undefined} */
   let body;
+  /** @type {string | undefined} */
   let fence;
   for (const line of lines.slice(formLine + 1)) {
     const trimmed = line.trim();
-    const state = stepFence(line, fence);
-    fence = state.fence;
-    if (state.inFence) {
-      body.push(line);
-      continue;
-    }
-    if (state.opened) {
+    const inFence = fence !== undefined;
+    fence = stepFence(line, fence);
+    if (inFence || fence !== undefined) {
       assert.ok(body, `Unexpected text before sections: ${line}`);
       body.push(line);
     } else if (/^ {0,3}#{1,6}(?:\s|$)/.test(line)) {
@@ -53,16 +56,20 @@ export function loadBehaviorDoc(markdown) {
       sections.set(heading, body);
     } else {
       assert.ok(!/^ {0,3}- 适用形态：/.test(line), 'Duplicate 适用形态');
-      assert.ok(body || !trimmed, `Unexpected text before sections: ${line}`);
+      assert.ok(
+        body !== undefined || trimmed === '',
+        `Unexpected text before sections: ${line}`,
+      );
       body?.push(line);
     }
   }
+  /** @param {string} heading */
   function content(heading) {
     const lines = sections.get(heading) ?? [];
-    const first = lines.findIndex(line => line.trim());
+    const first = lines.findIndex(line => line.trim() !== '');
     assert.ok(first >= 0, `Missing or empty behavior section: ${heading}`);
     return lines
-      .slice(first, lines.findLastIndex(line => line.trim()) + 1)
+      .slice(first, lines.findLastIndex(line => line.trim() !== '') + 1)
       .join('\n');
   }
   return {
@@ -73,6 +80,9 @@ export function loadBehaviorDoc(markdown) {
   };
 }
 
+/** @typedef {Omit<ReturnType<typeof loadBehaviorDoc>, 'title'> & {id: string}} Behavior */
+
+/** @param {ReadonlyMap<string, Behavior>} behaviors */
 export function matchingBehaviors(behaviors, pattern = '') {
   const selected = [];
   for (const [title, entry] of behaviors) {
@@ -83,6 +93,7 @@ export function matchingBehaviors(behaviors, pattern = '') {
   return selected;
 }
 
+/** @param {ReadonlyMap<string, Behavior>} behaviors @param {object} bindings */
 export function selectBehaviors(behaviors, bindings, pattern = '') {
   const selected = matchingBehaviors(behaviors, pattern);
   assert.ok(selected.length, 'No matching behavior');

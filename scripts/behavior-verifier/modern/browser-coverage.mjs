@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const require = createRequire(
+const requireFromTests = createRequire(
   new URL('../../../tests/package.json', import.meta.url),
 );
 
@@ -11,31 +11,38 @@ const require = createRequire(
 const SILENT_MAC_FLAGS = ['--disable-crash-reporter', '--disable-breakpad'];
 
 export async function browserOptions() {
-  const { launchOptions } = require('./utils/modernTestUtils');
+  /** @type {typeof import("../../../tests/utils/modernTestUtils.js")} */
+  const { launchOptions } = requireFromTests('./utils/modernTestUtils');
   if (process.platform === 'darwin') {
     const args = [...(launchOptions.args ?? [])];
     for (const flag of SILENT_MAC_FLAGS) {
       if (!args.includes(flag)) args.push(flag);
     }
+    /** @satisfies {import('puppeteer').LaunchOptions} */
+    const overrides = { headless: 'shell', pipe: true, args };
     // Preserve the fork's lazy Playwright executablePath until launch.
     return Object.assign(
       Object.defineProperties(
         {},
         Object.getOwnPropertyDescriptors(launchOptions),
       ),
-      {
-        headless: 'shell',
-        pipe: true,
-        args,
-      },
+      overrides,
     );
   }
   return launchOptions;
 }
 
+/**
+ * @param {string} app
+ * @param {string} visit
+ * @param {NodeJS.ProcessEnv} env
+ * @param {Awaited<ReturnType<typeof browserOptions>>} options
+ */
 export async function capture(app, visit, env, options) {
-  const puppeteer = require('puppeteer');
-  const { killApp, getPort } = require('./utils/modernTestUtils');
+  /** @type {typeof import('puppeteer')} */
+  const puppeteer = requireFromTests('puppeteer');
+  /** @type {typeof import("../../../tests/utils/modernTestUtils.js")} */
+  const { killApp, getPort } = requireFromTests('./utils/modernTestUtils');
   const port = await getPort();
   const cli = fileURLToPath(
     new URL(
@@ -45,16 +52,22 @@ export async function capture(app, visit, env, options) {
   );
   const server = spawn(process.execPath, [cli, 'dev'], {
     cwd: app,
-    env: { ...process.env, ...env, PORT: port, NODE_ENV: 'development' },
+    env: {
+      ...process.env,
+      ...env,
+      PORT: String(port),
+      NODE_ENV: 'development',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let browser;
   try {
     await new Promise((resolve, reject) => {
       let log = '';
+      /** @param {Buffer} chunk */
       const started = chunk => {
         log = (log + chunk).slice(-8192);
-        if (/> Local:/i.test(log)) resolve();
+        if (/> Local:/i.test(log)) resolve(undefined);
       };
       server.stdout.on('data', started);
       server.stderr.on('data', started);
@@ -72,12 +85,13 @@ export async function capture(app, visit, env, options) {
     const response = await page.goto(`http://localhost:${port}${visit}`, {
       waitUntil: 'networkidle0',
     });
+    assert.ok(response, 'Navigation returned no response');
     assert.ok(response.ok(), `Navigation failed: ${response.status()}`);
     const scripts = await page.coverage.stopJSCoverage();
     const entries = [];
     for (const script of scripts) {
       const ref = script.text.match(/\/\/[#@] sourceMappingURL=(\S+)\s*$/)?.[1];
-      if (!ref) continue;
+      if (ref === undefined || ref === '') continue;
       const url = new URL(ref, script.url);
       if (url.protocol !== 'data:' && url.origin !== new URL(page.url()).origin)
         continue;
@@ -90,7 +104,12 @@ export async function capture(app, visit, env, options) {
     try {
       await browser?.close();
     } finally {
-      if (server.exitCode === null && server.pid) await killApp(server);
+      if (
+        server.exitCode === null &&
+        server.pid !== undefined &&
+        server.pid !== 0
+      )
+        await killApp(server);
     }
   }
 }

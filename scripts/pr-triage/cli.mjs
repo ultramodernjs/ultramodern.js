@@ -23,7 +23,7 @@ function options() {
       rules: { type: 'string' },
       json: { type: 'boolean' },
       markdown: { type: 'boolean' },
-      help: { type: 'boolean' },
+      help: { type: 'boolean', default: false },
     },
   });
   if (values.help) return values;
@@ -32,15 +32,19 @@ function options() {
     if (token.kind !== 'option') continue;
     if (seen.has(token.name)) throw new Error(`重复的参数 --${token.name}`);
     seen.add(token.name);
-    if (typeof token.value === 'string' && !token.value.trim())
+    if (typeof token.value === 'string' && token.value.trim() === '')
       throw new Error(`--${token.name} 需要非空的值`);
   }
-  if (values.commit && (values.base || values.head))
+  if (
+    values.commit !== undefined &&
+    (values.base !== undefined || values.head !== undefined)
+  )
     throw new Error('--commit 与 --base 或 --head 不能同时使用');
-  if (values.head && !values.base) throw new Error('--head 需要搭配 --base');
-  if (!values.commit && !values.base)
+  if (values.head !== undefined && values.base === undefined)
+    throw new Error('--head 需要搭配 --base');
+  if (values.commit === undefined && values.base === undefined)
     throw new Error('请指定 --commit 或 --base');
-  if (values.markdown && values.json)
+  if (values.markdown === true && values.json === true)
     throw new Error('--json 与 --markdown 只能选一个');
   return values;
 }
@@ -51,12 +55,13 @@ try {
   else {
     const result = analyze(values);
     console.log(
-      values.markdown
+      values.markdown === true
         ? render(result, { rulesPath: values.rules })
         : JSON.stringify(result, null, 2),
     );
   }
 } catch (error) {
+  if (!(error instanceof Error)) throw error;
   console.error(`pr-triage：${error.message.trimEnd()}\n用法见 --help。`);
   process.exitCode = 1;
 }

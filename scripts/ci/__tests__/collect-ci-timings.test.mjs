@@ -24,7 +24,52 @@ const sample = {
   },
 };
 
+/**
+ * @template T
+ * @param {readonly T[]} items
+ */
+function first(items) {
+  const item = items[0];
+  assert.ok(item !== undefined);
+  return item;
+}
+
+function makeJob(id = 1) {
+  return {
+    id,
+    run_id: 101,
+    run_attempt: 1,
+    head_sha: sha,
+    name: `job-${id}`,
+    status: 'completed',
+    conclusion: 'success',
+    created_at: '2026-10-11T00:00:01Z',
+    started_at: '2026-10-11T00:00:11Z',
+    /** @type {string | null} */
+    completed_at: '2026-10-11T00:00:31Z',
+    labels: ['ubuntu-24.04'],
+    runner_name: 'GitHub Actions 1',
+    runner_group_name: 'Default',
+    html_url: `https://github.com/${repository}/actions/runs/101/job/${id}`,
+    steps: [
+      {
+        number: 1,
+        name: 'Tests',
+        status: 'completed',
+        conclusion: 'success',
+        started_at: '2026-10-11T00:00:12Z',
+        completed_at: '2026-10-11T00:00:30Z',
+      },
+    ],
+  };
+}
+
+/**
+ * @typedef {{[K in keyof typeof sample]?: (typeof sample)[K] | undefined} & {collectEvidence?: boolean, testedSha?: string, jobNames?: string[]}} SampleChanges
+ * @param {{runChanges?: {id?: number, run_attempt?: number, repository?: {full_name: string}, event?: string, status?: string, conclusion?: string | null}, jobs?: ReturnType<typeof makeJob>[], sampleChanges?: SampleChanges, logs?: (request: {repository: string, jobId: number}) => Promise<string>}} [options]
+ */
 function fixture({ runChanges = {}, jobs, sampleChanges = {}, logs } = {}) {
+  /** @type {string[]} */
   const calls = [];
   const run = {
     id: 101,
@@ -42,33 +87,8 @@ function fixture({ runChanges = {}, jobs, sampleChanges = {}, logs } = {}) {
     html_url: `https://github.com/${repository}/actions/runs/101`,
     ...runChanges,
   };
-  const makeJob = (id = 1) => ({
-    id,
-    run_id: 101,
-    run_attempt: 1,
-    head_sha: sha,
-    name: `job-${id}`,
-    status: 'completed',
-    conclusion: 'success',
-    created_at: '2026-10-11T00:00:01Z',
-    started_at: '2026-10-11T00:00:11Z',
-    completed_at: '2026-10-11T00:00:31Z',
-    labels: ['ubuntu-24.04'],
-    runner_name: 'GitHub Actions 1',
-    runner_group_name: 'Default',
-    html_url: `https://github.com/${repository}/actions/runs/101/job/${id}`,
-    steps: [
-      {
-        number: 1,
-        name: 'Tests',
-        status: 'completed',
-        conclusion: 'success',
-        started_at: '2026-10-11T00:00:12Z',
-        completed_at: '2026-10-11T00:00:30Z',
-      },
-    ],
-  });
   const rawJobs = jobs ?? [makeJob()];
+  /** @param {string} endpoint */
   const api = async endpoint => {
     calls.push(endpoint);
     if (!endpoint.includes('/jobs?')) return run;
@@ -85,6 +105,7 @@ function fixture({ runChanges = {}, jobs, sampleChanges = {}, logs } = {}) {
     run,
     rawJobs,
     makeJob,
+    /** @param {SampleChanges} [changes] */
     collect: changes =>
       collectCiTimings({
         repository,
@@ -97,15 +118,17 @@ function fixture({ runChanges = {}, jobs, sampleChanges = {}, logs } = {}) {
 
 test('keeps public sources and raw metadata and computes wall clock from actual final job completion', async () => {
   const api = fixture();
-  const result = (await api.collect()).samples[0];
+  const result = first((await api.collect()).samples);
   assert.equal(result.workflowTotals.endToEndSeconds, 31);
   assert.equal(result.workflowTotals.runnerSeconds, 20);
-  assert.equal(result.jobs[0].queueSeconds, 10);
-  assert.equal(result.jobs[0].steps[0].executionSeconds, 18);
+  assert.equal(first(result.jobs).queueSeconds, 10);
+  assert.equal(first(first(result.jobs).steps).executionSeconds, 18);
   assert.equal(result.updatedAt, '2099-01-01T00:00:00Z');
-  assert.deepEqual(result.jobs[0].runner.labels, ['ubuntu-24.04']);
-  assert.equal(result.jobs[0].runner.name, 'GitHub Actions 1');
-  assert.match(result.jobs[0].url, /\/job\/1$/u);
+  assert.deepEqual(first(result.jobs).runner.labels, ['ubuntu-24.04']);
+  assert.equal(first(result.jobs).runner.name, 'GitHub Actions 1');
+  const { url } = first(result.jobs);
+  assert.ok(url !== null);
+  assert.match(url, /\/job\/1$/u);
   assert.equal(result.testedSha, sha);
 });
 
@@ -113,11 +136,13 @@ function recordedEvidence() {
   return {
     schema: 'ultramodern.ci.runner-evidence',
     schemaVersion: 1,
+    /** @type {string | null} */
     checkedOutCommit: 'b'.repeat(40),
     github: {
       repository,
       repositoryId: '1151231350',
       eventSha: 'b'.repeat(40),
+      /** @type {string | null | undefined} */
       workflowRef: `${repository}/.github/workflows/ut-Linux.yml@refs/heads/benchmark`,
     },
     tools: sample.toolchain,
@@ -157,13 +182,15 @@ test('cache markers record the exact bounded isolation protocol without promotin
   assert.deepEqual(extracted.cacheRecords, [cache]);
   assert.equal(JSON.stringify(extracted).includes('not-in-output'), false);
   const api = fixture({ logs: async () => log });
-  const result = (
-    await api.collect({
-      collectEvidence: true,
-      cacheState: 'unknown',
-      cacheEvidence: undefined,
-    })
-  ).samples[0];
+  const result = first(
+    (
+      await api.collect({
+        collectEvidence: true,
+        cacheState: 'unknown',
+        cacheEvidence: undefined,
+      })
+    ).samples,
+  );
   assert.equal(result.cacheState, 'unknown');
   assert.equal(result.cacheEvidence, null);
   assert.equal(result.cacheEvidenceComplete, true);
@@ -192,15 +219,18 @@ test('cache markers record the exact bounded isolation protocol without promotin
 });
 
 test('extracts bounded runner evidence without returning full logs or unknown JSON fields', () => {
-  const evidence = recordedEvidence();
-  evidence.secret = 'do-not-print-this';
-  evidence.runner.secret = 'do-not-print-this';
+  const record = recordedEvidence();
+  const evidence = {
+    ...record,
+    secret: 'do-not-print-this',
+    runner: { ...record.runner, secret: 'do-not-print-this' },
+  };
   const parsed = extractCiEvidence(
     `unrelated secret log\n2026-10-11T00:00:00Z CI_BENCHMARK_EVIDENCE ${JSON.stringify(evidence)}\n`,
     { repository },
   );
   assert.equal(parsed.records.length, 1);
-  assert.equal(parsed.records[0].runner.cpu.logicalCount, 4);
+  assert.equal(first(parsed.records).runner.cpu.logicalCount, 4);
   assert.equal(JSON.stringify(parsed).includes('do-not-print-this'), false);
   assert.equal(JSON.stringify(parsed).includes('unrelated secret log'), false);
   assert.throws(
@@ -227,9 +257,10 @@ test('job logs prove PR checkout, toolchain and input hashes without guessing th
     logs: async () =>
       `CI_BENCHMARK_EVIDENCE ${JSON.stringify(evidence)}\nCache restored from key: pnpm-store-Linux-key\n`,
   });
-  const result = (
-    await api.collect({ collectEvidence: true, cacheState: 'unknown' })
-  ).samples[0];
+  const result = first(
+    (await api.collect({ collectEvidence: true, cacheState: 'unknown' }))
+      .samples,
+  );
   assert.equal(result.testedSha, evidence.checkedOutCommit);
   assert.equal(result.headSha, sha);
   assert.deepEqual(result.toolchain, evidence.tools);
@@ -252,8 +283,13 @@ test('missing native workflowRef remains optional while checkout and other evide
     const api = fixture({
       logs: async () => `CI_BENCHMARK_EVIDENCE ${JSON.stringify(evidence)}`,
     });
-    const result = (await api.collect({ collectEvidence: true })).samples[0];
-    assert.equal(result.evidence[0].records[0].github.workflowRef, null);
+    const result = first(
+      (await api.collect({ collectEvidence: true })).samples,
+    );
+    assert.equal(
+      first(first(result.evidence).records).github.workflowRef,
+      null,
+    );
     assert.equal(result.evidenceComplete, true);
     assert.equal(result.testedSha, evidence.checkedOutCommit);
     assert.deepEqual(result.toolchain, evidence.tools);
@@ -286,9 +322,10 @@ test('historical checkout logs can prove merge SHA without inventing missing ins
     logs: async () =>
       `2026-10-11T00:00:00Z [command]/usr/bin/git log -1 --format=%H\n2026-10-11T00:00:01Z ${commit}\n`,
   });
-  const result = (
-    await api.collect({ collectEvidence: true, toolchain: undefined })
-  ).samples[0];
+  const result = first(
+    (await api.collect({ collectEvidence: true, toolchain: undefined }))
+      .samples,
+  );
   assert.equal(result.testedSha, commit);
   assert.equal(result.toolchain, null);
   assert.equal(result.inputHashes, null);
@@ -303,7 +340,7 @@ test('partial log evidence cannot validate all selected benchmark jobs', async (
         : 'no evidence',
   });
   api.rawJobs.push(api.makeJob(2));
-  const result = (await api.collect({ collectEvidence: true })).samples[0];
+  const result = first((await api.collect({ collectEvidence: true })).samples);
   assert.equal(result.evidenceComplete, false);
   assert.match(
     compareCiSamples(result, result).reasons.join(';'),
@@ -313,6 +350,8 @@ test('partial log evidence cannot validate all selected benchmark jobs', async (
 
 function nativeFixture() {
   const runId = 'native-run';
+  /** @typedef {{runId: string} | {jobId: string} | {attemptId: string, pageToken?: string}} RequestBody */
+  /** @type {{method: string, body: RequestBody}[]} */
   const calls = [];
   const run = {
     orgId: '882f0kcw25',
@@ -359,6 +398,7 @@ function nativeFixture() {
     orgId: run.orgId,
     runId,
     status: 'finished',
+    /** @type {{workflowId: string, workflowPath: string, status?: string, jobs: {jobId: string}[]}[]} */
     workflows: [
       {
         workflowId: detail.workflowId,
@@ -368,7 +408,9 @@ function nativeFixture() {
       },
     ],
   };
+  /** @type {{lines: {body?: string}[], nextPageToken?: string}[]} */
   let pages = [];
+  /** @param {string} method @param {RequestBody} body */
   const api = async (method, body) => {
     calls.push({ method, body });
     if (method === 'GetRun') return run;
@@ -382,9 +424,11 @@ function nativeFixture() {
     run,
     detail,
     status,
+    /** @param {typeof pages} value */
     setPages: value => {
       pages = value;
     },
+    /** @param {{collectEvidence?: boolean}} [extra] */
     collect: extra =>
       collectDepotCiTimings({
         repository,
@@ -405,22 +449,25 @@ function nativeFixture() {
 
 test('native Depot timestamps distinguish scheduling, startup and execution without inventing hardware or step times', async () => {
   const api = nativeFixture();
-  const result = (await api.collect()).samples[0];
+  const result = first((await api.collect()).samples);
   assert.equal(result.source, 'native-depot-ci');
   assert.equal(result.workflowPath, 'type-check.yml');
   assert.equal(result.requestedWorkflowPath, '.depot/workflows/type-check.yml');
   assert.equal(result.workflowTotals.endToEndSeconds, 31);
   assert.equal(result.workflowTotals.runnerSeconds, 20);
-  assert.equal(result.jobs[0].attempts[0].schedulingSeconds, 6);
-  assert.equal(result.jobs[0].attempts[0].startupSeconds, 3);
-  assert.equal(result.jobs[0].configuredRunner.cpus, undefined);
+  const { attempts, configuredRunner } = first(result.jobs);
+  const attempt = first(attempts);
+  assert.equal(attempt.schedulingSeconds, 6);
+  assert.equal(attempt.startupSeconds, 3);
+  assert.ok(configuredRunner != null);
+  assert.equal(configuredRunner['cpus'], undefined);
   assert.equal(result.stepTimingAvailable, false);
   assert.equal(
     result.url,
     'https://depot.dev/orgs/882f0kcw25/workflows/native-workflow',
   );
   assert.equal(
-    result.jobs[0].url,
+    first(result.jobs).url,
     'https://depot.dev/orgs/882f0kcw25/workflows/native-workflow/jobs/native-job?attempt=attempt-1',
   );
   assert.equal(JSON.stringify(result).includes('/ci/runs/'), false);
@@ -432,17 +479,19 @@ test('native Depot timestamps distinguish scheduling, startup and execution with
 });
 
 test('native links reject invalid workflow, job and attempt IDs', async () => {
-  for (const mutate of [
+  /** @type {((value: ReturnType<typeof nativeFixture>) => void)[]} */
+  const mutations = [
     api => {
-      api.status.workflows[0].workflowId = '../injected';
+      first(api.status.workflows).workflowId = '../injected';
     },
     api => {
-      api.status.workflows[0].jobs[0].jobId = 'injected?secret';
+      first(first(api.status.workflows).jobs).jobId = 'injected?secret';
     },
     api => {
       api.detail.currentAttemptId = 'injected&secret';
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const api = nativeFixture();
     mutate(api);
     await assert.rejects(
@@ -459,7 +508,7 @@ test('native runs with multiple workflows use the validated dashboard link', asy
     workflowPath: 'type-check.yml',
     jobs: [],
   });
-  const result = (await api.collect()).samples[0];
+  const result = first((await api.collect()).samples);
   assert.equal(result.url, 'https://depot.dev/orgs/882f0kcw25/workflows');
 });
 
@@ -481,7 +530,8 @@ test('CLI rejects a source flag beside an input manifest instead of silently ign
 });
 
 test('native collection rejects mismatched organization, repository, job identity and SHA', async () => {
-  for (const mutate of [
+  /** @type {((value: ReturnType<typeof nativeFixture>) => void)[]} */
+  const mutations = [
     api => {
       api.run.orgId = 'wrong-org';
     },
@@ -494,7 +544,8 @@ test('native collection rejects mismatched organization, repository, job identit
     api => {
       api.detail.sha = 'b'.repeat(40);
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const api = nativeFixture();
     mutate(api);
     await assert.rejects(api.collect(), /does not match/u);
@@ -504,9 +555,9 @@ test('native collection rejects mismatched organization, repository, job identit
 test('native runner seconds sum retry attempts rather than including the gap between attempts', async () => {
   const api = nativeFixture();
   api.detail.currentAttempt = 2;
-  api.detail.attempts[0].attempt = 2;
+  first(api.detail.attempts).attempt = 2;
   api.detail.attempts.unshift({
-    ...api.detail.attempts[0],
+    ...first(api.detail.attempts),
     attemptId: 'attempt-old',
     attempt: 1,
     status: 'failed',
@@ -514,8 +565,8 @@ test('native runner seconds sum retry attempts rather than including the gap bet
     startedAt: '2026-10-11T00:00:02Z',
     finishedAt: '2026-10-11T00:00:07Z',
   });
-  const result = (await api.collect()).samples[0];
-  assert.equal(result.jobs[0].executionSeconds, 25);
+  const result = first((await api.collect()).samples);
+  assert.equal(first(result.jobs).executionSeconds, 25);
   assert.equal(result.workflowTotals.runnerSeconds, 25);
 });
 
@@ -536,7 +587,7 @@ test('native log pages extract evidence using pinned attempt IDs and never retur
     },
     { lines: [{ body: `CI_BENCHMARK_EVIDENCE ${JSON.stringify(record)}` }] },
   ]);
-  const result = (await api.collect({ collectEvidence: true })).samples[0];
+  const result = first((await api.collect({ collectEvidence: true })).samples);
   assert.deepEqual(result.toolchain, record.tools);
   assert.deepEqual(result.inputHashes, record.inputs);
   assert.equal(result.cacheState, 'unknown');
@@ -559,7 +610,7 @@ test('native cancelled samples retain their conclusion and cannot be compared as
   api.run.status = 'cancelled';
   api.detail.jobStatus = 'cancelled';
   api.detail.jobConclusion = 'cancelled';
-  const result = (await api.collect()).samples[0];
+  const result = first((await api.collect()).samples);
   assert.equal(result.conclusion, 'cancelled');
   assert.equal(result.workflowTotals.successful, false);
   assert.equal(compareCiSamples(result, result).comparable, false);
@@ -568,7 +619,7 @@ test('native cancelled samples retain their conclusion and cannot be compared as
 test('fetches every attempt-specific jobs page and sums parallel runner seconds separately from wall clock', async () => {
   const api = fixture();
   for (let id = 2; id <= 101; id++) api.rawJobs.push(api.makeJob(id));
-  const result = (await api.collect()).samples[0];
+  const result = first((await api.collect()).samples);
   assert.equal(result.jobs.length, 101);
   assert.equal(result.workflowTotals.runnerSeconds, 2020);
   assert.equal(result.workflowTotals.endToEndSeconds, 31);
@@ -583,10 +634,10 @@ test('reruns explicitly select their own attempt and are ineligible for first-ru
     runChanges: { run_attempt: 2 },
     sampleChanges: { attempt: 2 },
   });
-  api.rawJobs[0].run_attempt = 2;
-  const result = (await api.collect()).samples[0];
+  first(api.rawJobs).run_attempt = 2;
+  const result = first((await api.collect()).samples);
   assert.equal(result.attempt, 2);
-  assert.match(api.calls[0], /\/attempts\/2$/u);
+  assert.match(first(api.calls), /\/attempts\/2$/u);
   assert.match(
     compareCiSamples(result, result).reasons.join(';'),
     /rerun attempt/u,
@@ -605,46 +656,46 @@ test('rejects mismatched run identities, attempt identities and duplicate job pa
     );
   }
   const api = fixture();
-  api.rawJobs[0].run_attempt = 2;
+  first(api.rawJobs).run_attempt = 2;
   await assert.rejects(api.collect(), /different run or attempt/u);
-  api.rawJobs[0].run_attempt = 1;
+  first(api.rawJobs).run_attempt = 1;
   api.rawJobs.push(api.makeJob(1));
   await assert.rejects(api.collect(), /missing or duplicate/u);
 });
 
 test('missing, malformed and negative timestamps produce null durations with explicit issues', async () => {
   const api = fixture();
-  const job = api.rawJobs[0];
+  const job = first(api.rawJobs);
   job.created_at = '2026-02-31T00:00:00Z';
   job.started_at = 'not-a-date';
   job.completed_at = null;
-  let result = (await api.collect()).samples[0];
-  assert.equal(result.jobs[0].queueSeconds, null);
-  assert.equal(result.jobs[0].executionSeconds, null);
-  assert.match(result.jobs[0].issues.join(';'), /malformed/u);
-  assert.match(result.jobs[0].issues.join(';'), /missing/u);
+  let result = first((await api.collect()).samples);
+  assert.equal(first(result.jobs).queueSeconds, null);
+  assert.equal(first(result.jobs).executionSeconds, null);
+  assert.match(first(result.jobs).issues.join(';'), /malformed/u);
+  assert.match(first(result.jobs).issues.join(';'), /missing/u);
   assert.equal(result.workflowTotals.runnerSeconds, null);
   job.created_at = '2026-10-11T00:00:21Z';
   job.started_at = '2026-10-11T00:00:11Z';
   job.completed_at = '2026-10-11T00:00:01Z';
-  result = (await api.collect()).samples[0];
-  assert.match(result.jobs[0].issues.join(';'), /negative/u);
-  assert.equal(result.jobs[0].executionSeconds, null);
+  result = first((await api.collect()).samples);
+  assert.match(first(result.jobs).issues.join(';'), /negative/u);
+  assert.equal(first(result.jobs).executionSeconds, null);
 });
 
 test('incomplete jobs do not use provisional start timestamps as measured waits', async () => {
   const api = fixture({
     runChanges: { status: 'in_progress', conclusion: null },
   });
-  Object.assign(api.rawJobs[0], {
+  Object.assign(first(api.rawJobs), {
     status: 'queued',
     conclusion: null,
-    started_at: api.rawJobs[0].created_at,
+    started_at: first(api.rawJobs).created_at,
     completed_at: null,
   });
-  const result = (await api.collect()).samples[0];
-  assert.equal(result.jobs[0].queueSeconds, null);
-  assert.equal(result.jobs[0].executionSeconds, null);
+  const result = first((await api.collect()).samples);
+  assert.equal(first(result.jobs).queueSeconds, null);
+  assert.equal(first(result.jobs).executionSeconds, null);
   assert.equal(result.workflowTotals.complete, false);
   assert.equal(result.workflowTotals.endToEndSeconds, null);
   assert.match(
@@ -656,8 +707,8 @@ test('incomplete jobs do not use provisional start timestamps as measured waits'
 for (const conclusion of ['failure', 'cancelled', 'skipped', 'timed_out']) {
   test(`${conclusion} jobs retain their result and cannot support speedup claims`, async () => {
     const api = fixture({ runChanges: { conclusion } });
-    api.rawJobs[0].conclusion = conclusion;
-    const result = (await api.collect()).samples[0];
+    first(api.rawJobs).conclusion = conclusion;
+    const result = first((await api.collect()).samples);
     assert.equal(result.workflowTotals.conclusions[conclusion], 1);
     assert.equal(result.workflowTotals.successful, false);
     assert.equal(compareCiSamples(result, result).comparable, false);
@@ -666,23 +717,24 @@ for (const conclusion of ['failure', 'cancelled', 'skipped', 'timed_out']) {
 
 test('PR source head SHA is distinct from the tested merge SHA', async () => {
   const api = fixture({ runChanges: { event: 'pull_request' } });
-  const unknown = (await api.collect()).samples[0];
+  const unknown = first((await api.collect()).samples);
   assert.equal(unknown.headSha, sha);
   assert.equal(unknown.testedSha, null);
   assert.equal(compareCiSamples(unknown, unknown).comparable, false);
   const testedSha = 'b'.repeat(40);
-  const explicit = (await api.collect({ testedSha })).samples[0];
+  const explicit = first((await api.collect({ testedSha })).samples);
   assert.equal(explicit.testedSha, testedSha);
   assert.equal(explicit.headSha, sha);
 });
 
 test('paired comparison requires identical tested SHA, job and step coverage and metadata', async () => {
-  const before = (await fixture().collect()).samples[0];
+  const before = first((await fixture().collect()).samples);
   const after = structuredClone(before);
   after.runId = '102';
   after.provider = 'depot-github-actions';
   assert.equal(compareCiSamples(before, after).comparable, true);
-  for (const mutate of [
+  /** @type {((value: typeof after) => void)[]} */
+  const mutations = [
     value => {
       value.testedSha = 'b'.repeat(40);
     },
@@ -696,15 +748,16 @@ test('paired comparison requires identical tested SHA, job and step coverage and
       value.toolchain = null;
     },
     value => {
-      value.jobs[0].name = 'different test suite';
+      first(value.jobs).name = 'different test suite';
     },
     value => {
-      value.jobs[0].steps[0].name = 'different test command';
+      first(first(value.jobs).steps).name = 'different test command';
     },
     value => {
-      value.jobs[0].issues.push('missing queue timestamp');
+      first(value.jobs).issues.push('missing queue timestamp');
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const changed = structuredClone(after);
     mutate(changed);
     assert.equal(compareCiSamples(before, changed).comparable, false);
@@ -718,7 +771,7 @@ test('Linux subset timing retains the complete workflow separately', async () =>
   windows.name = 'Windows suite';
   windows.completed_at = '2026-10-11T00:02:00Z';
   api.rawJobs.push(windows);
-  const result = (await api.collect({ jobNames: ['job-1'] })).samples[0];
+  const result = first((await api.collect({ jobNames: ['job-1'] })).samples);
   assert.equal(result.jobs.length, 2);
   assert.equal(result.workflowTotals.endToEndSeconds, 120);
   assert.equal(result.selectedTotals.endToEndSeconds, 31);
@@ -727,7 +780,9 @@ test('Linux subset timing retains the complete workflow separately', async () =>
 });
 
 test('GitHub bridge delivery timing cannot be claimed as native Depot execution', async () => {
-  const result = (await fixture().collect({ provider: 'depot-ci' })).samples[0];
+  const result = first(
+    (await fixture().collect({ provider: 'depot-ci' })).samples,
+  );
   assert.match(result.timingKind, /native Depot execution is not measured/u);
   assert.equal(compareCiSamples(result, result).comparable, false);
 });
@@ -743,13 +798,15 @@ test('provider and cache state must be supplied instead of guessed from timings'
 
 test('uncontrolled pilot samples remain collectable without becoming comparisons', async () => {
   const api = fixture({ runChanges: { event: 'pull_request' } });
-  const result = (
-    await api.collect({
-      cacheState: 'unknown',
-      cacheEvidence: undefined,
-      toolchain: undefined,
-    })
-  ).samples[0];
+  const result = first(
+    (
+      await api.collect({
+        cacheState: 'unknown',
+        cacheEvidence: undefined,
+        toolchain: undefined,
+      })
+    ).samples,
+  );
   assert.equal(result.cacheState, 'unknown');
   assert.equal(result.toolchain, null);
   assert.equal(result.cacheEvidence, null);

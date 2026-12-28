@@ -15,6 +15,7 @@ const repoRoot = path.resolve(
   '../..',
 );
 
+/** @param {...string} pathspecs */
 function trackedFiles(...pathspecs) {
   return execFileSync('git', ['ls-files', '-z', '--', ...pathspecs], {
     cwd: repoRoot,

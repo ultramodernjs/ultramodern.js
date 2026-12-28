@@ -3,32 +3,41 @@ import path from 'node:path';
 import { loadBehaviorDoc } from '../core/behaviors.mjs';
 import { repo } from './workspace.mjs';
 
+/** @typedef {{suite?: unknown, cwd?: string, repoRoot?: string}} SuiteOptions */
+/** @typedef {{id: string, form: string, must: string, mustNot: string}} Behavior */
+
+/** @param {SuiteOptions} [options] */
 export function resolveSuiteDir({
   suite,
   cwd = process.cwd(),
   repoRoot = repo,
 } = {}) {
   if (suite === undefined) return path.join(repoRoot, 'tests/behaviors');
-  if (typeof suite !== 'string' || !suite.trim())
+  if (typeof suite !== 'string' || suite.trim() === '')
     throw new Error('Expected a non-empty path for --suite');
   return path.resolve(cwd, suite);
 }
 
+/** @param {string} file @returns {import('./adapter.mjs').Binding} */
 function readJson(file) {
   const text = readFileSync(file, 'utf8');
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(`Invalid JSON in ${file}: ${error.message}`, {
-      cause: error,
-    });
+    throw new Error(
+      `Invalid JSON in ${file}: ${error instanceof Error ? error.message : String(error)}`,
+      {
+        cause: error,
+      },
+    );
   }
 }
 
 // Match actual directory entries so a search string cannot traverse outside
 // the suite, follow links or match an ID with different casing.
+/** @param {string} dir @param {string} [pattern] */
 function findPair(dir, pattern) {
-  if (!pattern || pattern === 'README') return;
+  if (pattern === undefined || pattern === '' || pattern === 'README') return;
   const parts = pattern.split('/');
   const name = parts.pop();
   for (const part of parts) {
@@ -42,14 +51,21 @@ function findPair(dir, pattern) {
     return files.filter(
       entry => entry.name === `${name}.md` || entry.name === `${name}.json`,
     );
+  return undefined;
 }
 
+/**
+ * @param {SuiteOptions} [options]
+ * @param {string} [pattern]
+ */
 export function loadSuite(options = {}, pattern) {
   const dir = resolveSuiteDir(options);
   const files =
     findPair(dir, pattern) ??
     readdirSync(dir, { recursive: true, withFileTypes: true });
+  /** @type {Set<string>} */
   const docs = new Set();
+  /** @type {Set<string>} */
   const objects = new Set();
   for (const entry of files) {
     if (entry.isDirectory()) continue;
@@ -67,7 +83,9 @@ export function loadSuite(options = {}, pattern) {
     if (!docs.has(id))
       throw new Error(`Orphan binding: ${id}.json has no matching ${id}.md`);
   }
+  /** @type {Map<string, Behavior>} */
   const behaviors = new Map();
+  /** @type {Record<string, import('./adapter.mjs').Binding>} */
   const bindings = Object.create(null);
   for (const id of [...docs].sort()) {
     const file = path.join(dir, `${id}.md`);
@@ -75,7 +93,10 @@ export function loadSuite(options = {}, pattern) {
     try {
       doc = loadBehaviorDoc(readFileSync(file, 'utf8'));
     } catch (error) {
-      throw new Error(`${file}: ${error.message}`, { cause: error });
+      throw new Error(
+        `${file}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
     }
     const { title, ...entry } = doc;
     if (behaviors.has(title)) throw new Error(`Duplicate behavior: ${title}`);

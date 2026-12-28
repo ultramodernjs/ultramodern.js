@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,6 +25,13 @@ import {
 import { matchPrimitive } from './primitives.mjs';
 import { defaultRules, loadRules, matches } from './rules.mjs';
 import { commandLiterals, inspectCode, proseOnly } from './source.mjs';
+
+/**
+ * @import {Tree, Manifest, ChangedFile, HunkRanges} from './git.mjs'
+ * @import {PrimitiveRule, Fields} from './rules.mjs'
+ * @typedef {Record<string, Manifest>} Manifests
+ * @typedef {Record<string, string>} Contents
+ */
 
 describe('先按路径和清单定档', () => {
   it('控制文件只在规定位置生效', () => {
@@ -56,13 +64,14 @@ describe('先按路径和清单定档', () => {
       only: true,
       removed: ['b'],
     });
-    for (const [a, b] of [
+    /** @type {[string, string][]} */
+    const invalid = [
       ['', '[]'],
       [old, ''],
       [old, '["a","d"]'],
       [old, '["c","a"]'],
-    ])
-      expect(allowlistDelta(a, b).only).toBe(false);
+    ];
+    for (const [a, b] of invalid) expect(allowlistDelta(a, b).only).toBe(false);
   });
   it('从 Git 版本的工作区配置取包含和排除模式', () => {
     expect(
@@ -80,6 +89,7 @@ describe('先按路径和清单定档', () => {
       exports: { default: './b', import: './a' },
       scripts: { test: 't', build: 'b' },
     };
+    /** @param {Manifest} manifest @param {boolean} published */
     const fake = (manifest, published) => ({
       read: () => '',
       manifest: () => manifest,
@@ -95,6 +105,7 @@ describe('先按路径和清单定档', () => {
         { path: 'tests/p/package.json' },
       ]).contracts,
     ).toEqual([]);
+    /** @param {Manifest} x @param {Manifest} y */
     const root = (x, y) =>
       manifestDelta(fake(x, false), fake(y, false), [{ path: 'package.json' }])
         .contracts;
@@ -128,6 +139,7 @@ describe('先按路径和清单定档', () => {
   });
   it('只认准确的命令、包名、目录和完整脚本名', () => {
     const missing = [{ key: 'test:build', pkg: '@m/p', dir: 'packages/p' }];
+    /** @param {string} cmd */
     const calls = cmd => scriptCalls(cmd, 'scripts/check.sh', missing);
     for (const cmd of [
       'pnpm --filter "@m/p" run test:build',
@@ -171,8 +183,10 @@ describe('两种锁文件字节证明和两种解析警报', () => {
     ).toBe(false);
     expect(retirementOnly(old, start, new Set(['tests/out']))).toBe(false);
   });
+  /** @param {number} peer @param {number} version @param {number} dep */
   const text = (peer, version, dep) =>
     `importers:\n  packages/a:\n    dependencies:\n      x:\n        specifier: ^1\n        version: ${version}(peer@${peer})\n\nsnapshots:\n  webpack@5(peer@${peer}):\n    dependencies:\n      d: ${dep}(peer@${peer})\n`;
+  /** @type {Parameters<typeof lockAlerts>[2]} */
   const opts = {
     targetDirs: new Set(['tests']),
     isCore: n => n === 'webpack',
@@ -257,12 +271,17 @@ describe('按改动行检查源码和文档', () => {
     ).toBe(false));
 });
 
+/** @param {Manifests} manifests @param {Contents} contents @returns {Tree} */
 function snapshot(manifests, contents) {
   return {
+    rev: 'fixture',
     workspaces: new Set(Object.keys(manifests)),
-    paths: new Map(Object.keys(contents).map(p => [p, { mode: '100644' }])),
-    manifest: dir => manifests[dir],
-    published: dir => Boolean(manifests[dir] && !manifests[dir].private),
+    paths: new Map(
+      Object.keys(contents).map(p => [p, { mode: '100644', oid: p }]),
+    ),
+    manifest: dir => manifests[dir] ?? null,
+    published: dir =>
+      manifests[dir] !== undefined && manifests[dir].private !== true,
     read: p => contents[p] ?? '',
   };
 }
@@ -341,18 +360,22 @@ describe('两个版本的工作区反向依赖图', () => {
 });
 
 // Synthetic whole-file replacements use the real AST and the same rule as Git diffs.
+/** @param {Manifests} manifests @param {Contents} oldFiles @param {Contents} newFiles */
 function classify(manifests, oldFiles, newFiles) {
   const base = snapshot(manifests, oldFiles),
     head = snapshot(manifests, newFiles);
+  /** @type {ChangedFile[]} */
   const files = [...new Set([...base.paths.keys(), ...head.paths.keys()])].map(
     path => ({
       path,
+      binary: false,
       status: !base.paths.has(path) ? 'A' : !head.paths.has(path) ? 'D' : 'M',
       added: head.read(path).split('\n').filter(Boolean).length,
       removed: base.read(path).split('\n').filter(Boolean).length,
     }),
   );
-  const ranges = text => (text ? [[1, text.split('\n').length]] : []);
+  /** @param {string} text @returns {HunkRanges["after"]} */
+  const ranges = text => (text !== '' ? [[1, text.split('\n').length]] : []);
   const { only, removed } = allowlistDelta(
     base.read(allowlist),
     head.read(allowlist),
@@ -390,6 +413,7 @@ describe('单叶包准入和纯测试结构条件', () => {
         { ...source, [test]: spec.replace('leaf', id), [note]: patch },
       );
       expect(rule).toMatchObject({ id: 'leaf-package', testAssertions: 1 });
+      assert(rule !== undefined);
       const card = render({
         tier: 'low-effort',
         label: 'review: low-effort',
@@ -423,7 +447,9 @@ describe('单叶包准入和纯测试结构条件', () => {
     ).toBeUndefined();
   });
   it('源码增删合计最多 40 行，必须属于发布包', () => {
-    const lines = n => Array(n).fill('work()').join('\n');
+    /** @param {number} n */
+    const lines = n => Array.from({ length: n }, () => 'work()').join('\n');
+    /** @param {number} n */
     const edit = n =>
       classify(manifests, { [src]: lines(20) }, { [src]: lines(n) });
     expect(edit(20)?.id).toBe('leaf-package');
@@ -535,14 +561,14 @@ describe('真实 Git 对象与输出契约', () => {
     expect(facts.length).toBeGreaterThanOrEqual(1);
     expect(facts.length).toBeLessThanOrEqual(2);
     expect([title, ...facts].join('\n')).toContain(evidence);
-    if (r.rule.budget) expect(r.reachablePackages).toEqual([]);
+    if (r.rule.budget !== undefined) expect(r.reachablePackages).toEqual([]);
   });
   it('按目录列出改动包及其下游，卡片指到具体源码符号', () => {
     const r = analyze({ commit: 'b1c101883c' });
     expect(r.tier).toBe('standard');
     expect(render(r)).toContain('container.ts:19` 改了 `calculateSize');
     expect(r.reachablePackages).toHaveLength(14);
-    expect(r.reachablePackages[0].path).toEqual([
+    expect(r.reachablePackages[0]?.path).toEqual([
       '@modern-js/runtime-utils',
       '@modern-js/plugin-data-loader',
       '@modern-js/app-tools',
@@ -572,17 +598,21 @@ describe('真实 Git 对象与输出契约', () => {
       analyze({ commit: '96ac6d108f', author: 'app/renovate' }),
     ).toMatchObject({ tier: 'deep', renovate: true, shouldComment: false });
   });
-  it.each([
+  /** @type {[import('./rules.mjs').Tier, number, number][]} */
+  const bounds = [
     ['low-effort', 5, 25],
     ['standard', 30, 65],
     ['deep', 70, 100],
-  ])('规模再大也不会越出 %s 档', (tier, min, max) => {
+  ];
+  it.each(bounds)('规模再大也不会越出 %s 档', (tier, min, max) => {
     for (const n of [0, 1, 40, 100000]) {
       const r = scoreFor(
         tier,
         n,
         n * 25,
-        Array.from({ length: n ? 4 : 0 }, (_, i) => ({ code: String(i) })),
+        Array.from({ length: n !== 0 ? 4 : 0 }, (_, i) => ({
+          code: String(i),
+        })),
       );
       expect(r.score).toBeGreaterThanOrEqual(min);
       expect(r.score).toBeLessThanOrEqual(max);
@@ -594,6 +624,7 @@ describe('真实 Git 对象与输出契约', () => {
 });
 
 describe('declarative triage rules', () => {
+  /** @param {PrimitiveRule["type"]} type @param {Partial<PrimitiveRule>} selectors @returns {PrimitiveRule} */
   const custom = (type, selectors = {}) => ({
     id: 'custom-review',
     enabled: true,
@@ -605,6 +636,7 @@ describe('declarative triage rules', () => {
     facts: ['Changed {fileCount} files'],
     ...selectors,
   });
+  /** @param {PrimitiveRule} rule */
   const withRule = rule => {
     const rules = structuredClone(defaultRules);
     rules.rules.unshift(rule);
@@ -626,7 +658,8 @@ describe('declarative triage rules', () => {
     expect(matches('docs/skills.md', defaultRules.paths.excluded)).toBe(false);
   });
 
-  it.each([
+  /** @type {[string, Fields][]} */
+  const invalidRules = [
     ['unknown key', { extra: true }],
     ['tier', { tier: 'high' }],
     ['regex', { type: 'diff', addedRegex: '(' }],
@@ -659,14 +692,22 @@ describe('declarative triage rules', () => {
       nodeTypes: 'ast',
       dependencies: 'manifest',
       fields: 'manifest',
-    }).map(([key, type]) => ['empty ' + key, { type, [key]: [] }]),
-  ])('rejects invalid custom rule %s', (_name, change) => {
+    }).map(
+      /** @returns {[string, Fields]} */ ([key, type]) => [
+        'empty ' + key,
+        { type, [key]: [] },
+      ],
+    ),
+  ];
+  it.each(invalidRules)('rejects invalid custom rule %s', (_name, change) => {
+    const raw = { ...custom('path', { files: ['**'] }), ...change };
     expect(() =>
-      loadRules(withRule(custom('path', { files: ['**'], ...change }))),
+      loadRules({ ...defaultRules, rules: [raw, ...defaultRules.rules] }),
     ).toThrow();
   });
 
-  it.each([
+  /** @type {[PrimitiveRule['type'], Partial<PrimitiveRule>, string, string][]} */
+  const cases = [
     [
       'path',
       { files: ['tests/**/*.ts'], statuses: ['M'], match: 'all' },
@@ -701,7 +742,8 @@ describe('declarative triage rules', () => {
       '{totalLines} lines',
       '20 lines',
     ],
-  ])(
+  ];
+  it.each(cases)(
     'runs a custom %s rule and renders its evidence',
     (type, selectors, template, evidence) => {
       const rules = withRule(
@@ -726,7 +768,8 @@ describe('declarative triage rules', () => {
   );
 
   it('validates literal command roots, positive card limits and unique alert codes', () => {
-    const rules = withRule(custom('stats', { minFiles: 1 }));
+    const spec = custom('stats', { minFiles: 1 });
+    const rules = withRule(spec);
     for (const path of [
       '.github/workflows/**',
       '.github/@(workflows|actions)',
@@ -737,12 +780,14 @@ describe('declarative triage rules', () => {
       expect(() => loadRules(rules)).toThrow(/commandRoots/);
     }
     rules.paths.commandRoots = ['.github/workflows', 'scripts'];
-    for (const key of ['maxFacts', 'listLimit']) {
+    /** @type {('maxFacts'|'listLimit')[]} */
+    const limits = ['maxFacts', 'listLimit'];
+    for (const key of limits) {
       rules.card[key] = 0;
       expect(() => loadRules(rules)).toThrow(key);
       rules.card[key] = 1;
     }
-    rules.rules.push({ ...rules.rules[0], id: 'another-review' });
+    rules.rules.push({ ...spec, id: 'another-review' });
     expect(() => loadRules(rules)).toThrow(/duplicate alert code/);
   });
 
@@ -790,6 +835,7 @@ describe('declarative triage rules', () => {
     const rules = withRule(spec);
     const result = analyze({ commit: '132992725b', rules });
     expect(result.rule.id).toBe('static-alert');
+    assert(spec.alert !== undefined);
     expect(result.alerts.map(a => a.code)).toContain(spec.alert.code);
     const lines = render(result, { rules }).split('\n');
     expect(lines[1]).toContain(rules.alerts['broken-script'].title);
@@ -825,6 +871,21 @@ describe('declarative triage rules', () => {
     }
   });
 
+  /** @param {string} path @returns {ChangedFile} */
+  const modified = path => ({
+    path,
+    status: 'M',
+    added: 1,
+    removed: 1,
+    binary: false,
+  });
+  const metrics = {
+    fileCount: 1,
+    totalLines: 2,
+    added: 1,
+    removed: 1,
+    reachablePackages: 0,
+  };
   it('validates list separators and renders separate Markdown code spans', () => {
     const spec = custom('path', { files: ['**'], facts: ['{few:files}'] });
     const rules = withRule(spec);
@@ -839,7 +900,11 @@ describe('declarative triage rules', () => {
         label: 'deep',
         score: 70,
         alerts: [],
-        rule: { id: spec.id, vars: { files: ['alpha', 'beta'] } },
+        rule: {
+          id: spec.id,
+          title: spec.title,
+          vars: { file: 'alpha', count: 2, files: ['alpha', 'beta'] },
+        },
       },
       { rules },
     );
@@ -864,9 +929,13 @@ describe('declarative triage rules', () => {
         tier: 'deep',
         label: 'deep',
         score: 70,
-        files: [{ path: 'a`b' }],
+        files: [modified('a`b')],
         alerts: [],
-        rule: { id: spec.id, vars: { file: 'x\ny' } },
+        rule: {
+          id: spec.id,
+          title: spec.title,
+          vars: { files: ['x\ny'], count: 1, file: 'x\ny' },
+        },
       },
       { rules },
     );
@@ -874,18 +943,23 @@ describe('declarative triage rules', () => {
   });
 
   it('subtracts AST occurrences per file and records the evidence side', () => {
+    /** @param {string} before @param {string} after @param {PrimitiveRule["direction"]} [direction] */
     const scan = (before, after, direction) => {
       const path = 'sample.js';
       return matchPrimitive(
-        { type: 'ast', calls: ['eval'], direction },
+        custom('ast', {
+          calls: ['eval'],
+          ...(direction === undefined ? {} : { direction }),
+        }),
         {
           config: defaultRules,
-          files: [{ path }],
+          metrics,
+          files: [modified(path)],
           base: snapshot({}, { [path]: before }),
           head: snapshot({}, { [path]: after }),
           rangesFor: () => ({
-            before: before ? [[1, 1]] : [],
-            after: after ? [[1, 1]] : [],
+            before: before !== '' ? [[1, 1]] : [],
+            after: after !== '' ? [[1, 1]] : [],
           }),
         },
       );
@@ -916,12 +990,14 @@ describe('declarative triage rules', () => {
     const original = 'run(\n  arg\n)';
     const commented = 'run(\n  // note\n  arg\n)';
     const path = 'example.js';
+    /** @param {string} oldText @param {string} newText @param {HunkRanges["before"]} before @param {HunkRanges["after"]} after @param {NonNullable<PrimitiveRule["direction"]>} direction */
     const scan = (oldText, newText, before, after, direction) =>
       matchPrimitive(
-        { type: 'ast', nodeTypes: ['CallExpression'], direction },
+        custom('ast', { nodeTypes: ['CallExpression'], direction }),
         {
           config: defaultRules,
-          files: [{ path }],
+          metrics,
+          files: [modified(path)],
           base: snapshot({}, { [path]: oldText }),
           head: snapshot({}, { [path]: newText }),
           rangesFor: () => ({ before, after }),
@@ -936,6 +1012,7 @@ describe('declarative triage rules', () => {
     });
     for (const call of ['other(arg)', 'run(arg)']) {
       const mixed = commented + '\n' + call;
+      /** @type {HunkRanges["after"]} */
       const lines = [
         [2, 2],
         [5, 5],
@@ -975,15 +1052,19 @@ describe('declarative triage rules', () => {
   });
 
   it('uses ordered exports and the configured publication policy in manifest rules', () => {
+    /** @param {string} dir @param {string[]} publishedDirs */
     const scan = (dir, publishedDirs) => {
       const config = structuredClone(defaultRules);
       config.paths.publishedDirs = publishedDirs;
+      /** @param {Record<string,string>} exports */
       const tree = exports => snapshot({ [dir]: { name: 'app', exports } }, {});
       return matchPrimitive(
-        { type: 'manifest', fields: ['exports'], publishedOnly: true },
+        custom('manifest', { fields: ['exports'], publishedOnly: true }),
         {
           config,
-          files: [{ path: dir + '/package.json' }],
+          metrics,
+          rangesFor: () => ({ before: [], after: [] }),
+          files: [modified(dir + '/package.json')],
           base: tree({ import: 'a', default: 'b' }),
           head: tree({ default: 'b', import: 'a' }),
         },
@@ -1007,6 +1088,7 @@ describe('declarative triage rules', () => {
     });
     delete deep.alert;
     const rules = withRule(deep);
+    /** @type {PrimitiveRule} */
     const low = { ...deep, id: 'low', tier: 'low-effort', comment: true };
     rules.rules.push(low);
     const run = () => analyze({ commit: '6e904a84a1', rules });
@@ -1030,6 +1112,7 @@ describe('declarative triage rules', () => {
 
   it('keeps the first static alert title and prioritizes hard alert facts', () => {
     const rules = structuredClone(defaultRules);
+    /** @type {ReturnType<typeof analyze>["alerts"]} */
     const alerts = [
       { code: 'retired-importer', severity: 'soft', dir: 'old', line: 1 },
       {
@@ -1038,6 +1121,7 @@ describe('declarative triage rules', () => {
         file: 'call',
         line: 2,
         key: 'build',
+        dir: 'packages/pkg',
         pkg: 'pkg',
       },
     ];
@@ -1046,7 +1130,7 @@ describe('declarative triage rules', () => {
         tier: 'deep',
         label: 'deep',
         score: 70,
-        rule: { id: 'static-alert' },
+        rule: { id: 'static-alert', title: 'Static alert' },
         alerts,
       },
       { rules },
@@ -1077,21 +1161,20 @@ describe('declarative triage rules', () => {
   });
 
   it('uses selectors and honours disabled rules', () => {
-    const rules = withRule(
-      custom('path', {
-        files: ['tests/**'],
-        exclude: ['**/modern.config.ts'],
-        match: 'all',
-      }),
-    );
+    const selector = custom('path', {
+      files: ['tests/**'],
+      exclude: ['**/modern.config.ts'],
+      match: 'all',
+    });
+    const rules = withRule(selector);
     const classify = () => analyze({ commit: '6e904a84a1', rules });
     expect(classify().tier).toBe('low-effort');
-    rules.rules[0].match = 'any';
-    rules.rules[0].statuses = ['D'];
+    selector.match = 'any';
+    selector.statuses = ['D'];
     expect(classify().tier).toBe('low-effort');
-    rules.rules[0].statuses = ['M'];
+    selector.statuses = ['M'];
     expect(classify().tier).toBe('deep');
-    rules.rules[0].enabled = false;
+    selector.enabled = false;
     expect(classify().tier).toBe('low-effort');
   });
 

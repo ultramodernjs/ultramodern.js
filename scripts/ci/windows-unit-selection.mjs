@@ -26,6 +26,7 @@ export const windowsLanes = [...windowsOrdinaryLanes, ...windowsGeneratorLanes];
 // This table is what makes the lanes cost-weighted. rstest --shard orders
 // files by hash and splits by count, which produced 5.57, 4.67, 4.10 and
 // 1.93 min lanes out of the same 15.90 min of ordinary work in that run.
+/** @type {Record<string, number>} */
 export const windowsUnitTimings = {
   'packages/toolkit/ultramodern-create/tests/add-shell.test.ts': 103.9,
   'packages/toolkit/ultramodern-create/tests/workspace-integration.test.ts': 74.3,
@@ -208,14 +209,34 @@ export const windowsUnitTimings = {
 export const windowsUnmeasuredFileSeconds = 0.2;
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+/**
+ * @typedef {Pick<import('@rstest/core/api').ListedTest, 'project' | 'testPath'>} TestFile
+ * @typedef {import('@rstest/core').RstestConfig} Config
+ * @typedef {(options: {cwd: string, path: string}) => Promise<{content: Config & {name?: string}}>} LoadConfig
+ */
+/** @param {TestFile} file */
 const identity = file => JSON.stringify([file.project, file.testPath]);
+/**
+ * @param {string} root
+ * @param {string} file
+ */
 const relativeFile = (root, file) =>
   path.relative(root, file).split(path.sep).join('/');
+/**
+ * @param {string} file
+ */
 const posixPath = file => file.split(path.sep).join('/');
 
+/**
+ * @param {string} file
+ */
 const windowsFileSeconds = file =>
   windowsUnitTimings[file] ?? windowsUnmeasuredFileSeconds;
 
+/**
+ * @param {string} root
+ * @param {TestFile} entry
+ */
 const isGeneratorFile = (root, entry) =>
   generatorFiles.includes(relativeFile(root, entry.testPath));
 
@@ -224,32 +245,53 @@ const isGeneratorFile = (root, entry) =>
 // runner derives the same lanes from the same baseline. A file is one unit of
 // work even when several projects discover it, because a lane excludes paths
 // and that excludes every project's copy of the file.
+/**
+ * @param {string} root
+ * @param {TestFile[]} ordinary
+ */
 export function assignWindowsOrdinaryLanes(root, ordinary) {
+  /** @type {Map<string, TestFile[]>} */
   const files = new Map();
   for (const entry of ordinary) {
     const file = relativeFile(root, entry.testPath);
     const group = files.get(file);
-    if (group) group.push(entry);
+    if (group !== undefined) group.push(entry);
     else files.set(file, [entry]);
   }
-  const lanes = new Map(windowsOrdinaryLanes.map(lane => [lane, []]));
-  const seconds = new Map(windowsOrdinaryLanes.map(lane => [lane, 0]));
-  const heaviestFirst = [...files.keys()].sort(
-    (left, right) =>
-      windowsFileSeconds(right) - windowsFileSeconds(left) ||
-      (left < right ? -1 : left > right ? 1 : 0),
-  );
-  for (const file of heaviestFirst) {
-    let cheapest = windowsOrdinaryLanes[0];
-    for (const lane of windowsOrdinaryLanes) {
-      if (seconds.get(lane) < seconds.get(cheapest)) cheapest = lane;
-    }
-    lanes.get(cheapest).push(...files.get(file));
-    seconds.set(cheapest, seconds.get(cheapest) + windowsFileSeconds(file));
+  /** @type {{lane: string, files: TestFile[], seconds: number}[]} */
+  const assignments = windowsOrdinaryLanes.map(lane => ({
+    lane,
+    files: [],
+    seconds: 0,
+  }));
+  const heaviestFirst = [...files].sort(([left], [right]) => {
+    const difference = windowsFileSeconds(right) - windowsFileSeconds(left);
+    return difference !== 0
+      ? difference
+      : left < right
+        ? -1
+        : left > right
+          ? 1
+          : 0;
+  });
+  for (const [file, group] of heaviestFirst) {
+    const cheapest = assignments.reduce((best, next) =>
+      next.seconds < best.seconds ? next : best,
+    );
+    cheapest.files.push(...group);
+    cheapest.seconds += windowsFileSeconds(file);
   }
-  return { lanes, seconds };
+  return {
+    lanes: new Map(assignments.map(({ lane, files }) => [lane, files])),
+    seconds: new Map(assignments.map(({ lane, seconds }) => [lane, seconds])),
+  };
 }
 
+/**
+ * @param {string} root
+ * @param {TestFile[]} baseline
+ * @param {string} lane
+ */
 export function selectWindowsUnitFiles(root, baseline, lane) {
   if (!windowsLanes.includes(lane))
     throw new Error(`Unknown Windows lane: ${lane}`);
@@ -264,13 +306,20 @@ export function selectWindowsUnitFiles(root, baseline, lane) {
       entry => relativeFile(root, entry.testPath) === file,
     );
   }
-  return assignWindowsOrdinaryLanes(
+  const selected = assignWindowsOrdinaryLanes(
     root,
     baseline.filter(entry => !isGeneratorFile(root, entry)),
   ).lanes.get(lane);
+  if (selected === undefined) throw new Error(`Unknown Windows lane: ${lane}`);
+  return selected;
 }
 
 // Modelled cost of a lane: what the assignment balanced, in seconds.
+/**
+ * @param {string} root
+ * @param {TestFile[]} baseline
+ * @param {string} lane
+ */
 export function windowsLaneSeconds(root, baseline, lane) {
   const files = new Set(
     selectWindowsUnitFiles(root, baseline, lane).map(entry =>
@@ -283,6 +332,10 @@ export function windowsLaneSeconds(root, baseline, lane) {
   );
 }
 
+/**
+ * @param {TestFile[]} baseline
+ * @param {TestFile[][]} lanes
+ */
 export function assertWindowsCoverage(baseline, lanes) {
   const expected = new Set(baseline.map(identity));
   if (expected.size !== baseline.length)
@@ -299,10 +352,15 @@ export function assertWindowsCoverage(baseline, lanes) {
     }
   }
   const missing = [...expected].filter(key => !actual.has(key));
-  if (missing.length)
+  if (missing.length > 0)
     throw new Error(`Missing Windows test identities: ${missing.join(', ')}`);
 }
 
+/**
+ * @template {Pick<Config, 'exclude'>} T
+ * @param {T} project
+ * @param {string[]} files
+ */
 export function excludeUnselected(project, files) {
   // CLI --exclude replaces project excludes and would rediscover other lanes.
   const exclude = project.exclude;
@@ -313,10 +371,19 @@ export function excludeUnselected(project, files) {
   return {
     ...project,
     exclude:
-      Array.isArray(exclude) || !exclude ? patterns : { ...exclude, patterns },
+      Array.isArray(exclude) || exclude == null
+        ? patterns
+        : { ...exclude, patterns },
   };
 }
 
+/**
+ * @param {string} root
+ * @param {Config} base
+ * @param {LoadConfig} loadConfig
+ * @param {string} lane
+ * @param {TestFile[]} baseline
+ */
 export async function windowsUnitConfig(
   root,
   base,
@@ -347,9 +414,10 @@ export async function windowsUnitConfig(
         cwd: projectRoot,
         path: configPath,
       });
-      const name = JSON.parse(
+      /** @type {{name: string}} */
+      const { name } = JSON.parse(
         fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'),
-      ).name;
+      );
       // Pinned Rstest resolves nested inline leaves without inheriting the
       // containing file's defaults. Retain leaf extends objects so its native
       // resolver applies the same explicit common config and child overrides.
@@ -361,7 +429,11 @@ export async function windowsUnitConfig(
         },
       ];
       for (const project of leaves) {
-        if (typeof project !== 'object' || project.projects) {
+        if (
+          typeof project !== 'object' ||
+          project === null ||
+          ('projects' in project && Boolean(project.projects))
+        ) {
           throw new Error(`Unsupported nested Windows project in ${file}`);
         }
         projects.push(
@@ -370,17 +442,19 @@ export async function windowsUnitConfig(
       }
     }
   }
-  if (!projects.length)
+  if (projects.length === 0)
     throw new Error('Windows selection resolved no projects');
   return { ...base, root: base.root ?? root, projects };
 }
 
+/** @param {string} root */
 export async function loadWindowsUnitInputs(root) {
   const require = createRequire(path.join(root, 'package.json'));
   // Load the exact Rsbuild dependency of pinned Rstest; no additional loader.
   const rstestRequire = createRequire(
     require.resolve('@rstest/core/package.json'),
   );
+  /** @type {[typeof import('@rstest/core/api'), {loadConfig: LoadConfig}]} */
   const [{ createRstest }, { loadConfig }] = await Promise.all([
     import(pathToFileURL(require.resolve('@rstest/core/api')).href),
     import(pathToFileURL(rstestRequire.resolve('@rsbuild/core')).href),
@@ -392,6 +466,9 @@ export async function loadWindowsUnitInputs(root) {
   return { createRstest, loadConfig, base };
 }
 
+/**
+ * @param {string} root
+ */
 export async function verifyWindowsUnitSelection(root) {
   const { createRstest, loadConfig, base } = await loadWindowsUnitInputs(root);
   const original = await createRstest({ cwd: root, config: base });
@@ -432,7 +509,8 @@ export async function verifyWindowsUnitSelection(root) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   if (process.argv.length !== 3 || process.argv[2] !== '--verify')

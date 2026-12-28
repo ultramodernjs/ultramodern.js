@@ -13,15 +13,28 @@ const { createRsbuild } = require('@rsbuild/core');
 const cjs = pathToFileURL(
   require.resolve('@module-federation/modern-js-v3/config-plugin'),
 );
-const selected = chunk => chunk.selected;
+/** @typedef {NonNullable<import('@rsbuild/core').Rspack.Configuration['optimization']>['splitChunks']} SplitChunks */
+
+/** @param {import('@rsbuild/core').Rspack.Chunk} chunk */
+const selected = chunk => 'selected' in chunk && chunk.selected === true;
+
+/** @param {unknown} accepts */
+function checkFilter(accepts) {
+  assert.ok(typeof accepts === 'function');
+  assert.equal(accepts({ canBeInitial: () => true, selected: true }), false);
+  assert.equal(accepts({ canBeInitial: () => false, selected: true }), true);
+  assert.equal(accepts({ canBeInitial: () => false, selected: false }), false);
+}
 
 for (const format of ['cjs', 'esm', 'esm-node']) {
   test(`${format}: federated SSR restricts client split chunks without widening custom filters`, async () => {
-    const { patchBundlerConfig } = await import(
+    const url =
       format === 'cjs'
         ? cjs
-        : new URL(`../../${format}/cli/configPlugin.mjs`, cjs)
-    );
+        : new URL(`../../${format}/cli/configPlugin.mjs`, cjs);
+    /** @type {typeof import('@module-federation/modern-js-v3/config-plugin')} */
+    const { patchBundlerConfig } = await import(url.href);
+    /** @param {NonNullable<SplitChunks>} splitChunks */
     async function configure(
       splitChunks,
       { enableSSR = true, isServer = false } = {},
@@ -44,10 +57,10 @@ for (const format of ['cjs', 'esm', 'esm-node']) {
         },
       });
       const [config] = await rsbuild.initConfigs();
-      return config.optimization.splitChunks;
+      return config?.optimization?.splitChunks;
     }
 
-    const { chunks, cacheGroups, fallbackCacheGroup } = await configure({
+    const result = await configure({
       chunks: selected,
       cacheGroups: {
         vendor: { chunks: 'all', enforce: true },
@@ -57,35 +70,30 @@ for (const format of ['cjs', 'esm', 'esm-node']) {
       },
       fallbackCacheGroup: { chunks: selected },
     });
-    assert.equal(cacheGroups.vendor.chunks, 'async');
-    assert.equal(cacheGroups.vendor.enforce, true);
-    assert.equal(cacheGroups.initial.chunks, 'async');
-    assert.equal(cacheGroups.disabled, false);
-    for (const accepts of [
-      chunks,
-      cacheGroups.local.chunks,
-      fallbackCacheGroup.chunks,
-    ]) {
-      assert.equal(
-        accepts({ canBeInitial: () => true, selected: true }),
-        false,
-      );
-      assert.equal(
-        accepts({ canBeInitial: () => false, selected: true }),
-        true,
-      );
-      assert.equal(
-        accepts({ canBeInitial: () => false, selected: false }),
-        false,
-      );
-    }
+    assert.ok(result !== undefined && result !== false);
+    const { chunks, cacheGroups, fallbackCacheGroup } = result;
+    assert.ok(cacheGroups !== undefined);
+    const { vendor, initial, local, disabled } = cacheGroups;
+    assert.ok(typeof vendor === 'object');
+    assert.ok(typeof initial === 'object');
+    assert.ok(typeof local === 'object');
+    assert.equal(vendor.chunks, 'async');
+    assert.equal(vendor.enforce, true);
+    assert.equal(initial.chunks, 'async');
+    assert.equal(disabled, false);
+    checkFilter(chunks);
+    checkFilter(local.chunks);
+    checkFilter(fallbackCacheGroup?.chunks);
     assert.equal(await configure(false), false);
     for (const options of [{ enableSSR: false }, { isServer: true }]) {
       const config = await configure(
         { cacheGroups: { vendor: { chunks: 'all' } } },
         options,
       );
-      assert.equal(config.cacheGroups.vendor.chunks, 'all');
+      assert.ok(config !== undefined && config !== false);
+      const { vendor: group } = config.cacheGroups ?? {};
+      assert.ok(typeof group === 'object');
+      assert.equal(group.chunks, 'all');
     }
   });
 }

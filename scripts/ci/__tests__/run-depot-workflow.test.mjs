@@ -18,10 +18,32 @@ const options = {
   pollMs: 1,
 };
 
+/**
+ * @param {unknown} value
+ * @returns {value is Body}
+ */
+function isBody(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @typedef {Parameters<typeof runDepotWorkflow>[0]} Options
+ * @typedef {NonNullable<Options['fetchImpl']>} Fetch
+ * @typedef {'Run' | 'GetRun' | 'GetRunStatus' | 'CancelRun'} Method
+ * @typedef {Partial<Record<'workflow' | 'runId', unknown>>} Body
+ * @typedef {(body: Body, request: Parameters<Fetch>[1]) => unknown} Handler
+ * @typedef {{jobId: string, jobKey: string, jobDisplayName?: string, status: string, attempts: [{attempt: number, status: string}]}} Job
+ * @typedef {{workflowId?: string | null, workflowPath: string, status: string, errorMessage?: string, jobs: [Job]}} Workflow
+ * @typedef {{orgId: string, runId: string, status: string, workflows: [Workflow]}} Snapshot
+ * @param {Partial<Record<Method, Handler>>} overrides
+ */
 function fixture(overrides = {}) {
+  /** @type {{method: Method, body: Body}[]} */
   const calls = [];
+  /** @type {string[]} */
   const logs = [];
   const identity = { orgId, runId, repo: repository, sha, status: 'finished' };
+  /** @type {Snapshot} */
   const snapshot = {
     orgId,
     runId,
@@ -43,6 +65,7 @@ function fixture(overrides = {}) {
       },
     ],
   };
+  /** @type {Record<Method, Handler>} */
   const handlers = {
     Run: () => ({ orgId, runId }),
     GetRun: () => identity,
@@ -50,6 +73,7 @@ function fixture(overrides = {}) {
     CancelRun: () => ({ runId, status: 'cancelled' }),
     ...overrides,
   };
+  /** @type {Fetch} */
   const fetchImpl = async (url, request) => {
     assert.equal(
       url.startsWith('https://api.depot.dev/depot.ci.v1.CIService/'),
@@ -60,16 +84,25 @@ function fixture(overrides = {}) {
     assert.equal(request.headers.Authorization, 'Bearer private-token');
     assert.equal(request.headers['Connect-Protocol-Version'], '1');
     const method = url.split('/').at(-1);
+    assert(
+      method === 'Run' ||
+        method === 'GetRun' ||
+        method === 'GetRunStatus' ||
+        method === 'CancelRun',
+    );
+    /** @type {unknown} */
     const body = JSON.parse(request.body);
+    assert(isBody(body));
     calls.push({ method, body });
     const value = await handlers[method](body, request);
-    return { ok: true, json: async () => value };
+    return { ok: true, status: 200, json: async () => value };
   };
   return {
     calls,
     logs,
     identity,
     snapshot,
+    /** @param {Partial<Options>} [extra] */
     run: extra =>
       runDepotWorkflow({
         ...options,
@@ -117,7 +150,7 @@ test('accepts only the exact full workflow path or basename and exact job key fo
         api.calls.some(call => call.method === 'CancelRun'),
         false,
       );
-      assert.equal(api.calls[0].body.workflow, workflow);
+      assert.equal(api.calls[0]?.body.workflow, workflow);
     }
   }
 });
@@ -141,7 +174,7 @@ test('rejects malformed workflow IDs before logging a URL', async () => {
       api.logs.some(value => value.includes('https://')),
       false,
     );
-    assert.equal(api.calls.at(-1).method, 'CancelRun');
+    assert.equal(api.calls.at(-1)?.method, 'CancelRun');
   }
 });
 
@@ -180,19 +213,21 @@ test('rejects a workflow ID that changes while waiting for jobs', async () => {
     },
   });
   await assert.rejects(api.run(), /workflow ID changed/);
-  assert.equal(api.calls.at(-1).method, 'CancelRun');
+  assert.equal(api.calls.at(-1)?.method, 'CancelRun');
   assert.equal(
     api.logs.some(value => value.includes('/another-workflow')),
     false,
   );
 });
 
-for (const [field, value, message] of [
+/** @type {['orgId' | 'runId' | 'repo' | 'sha', string, RegExp][]} */
+const mismatches = [
   ['orgId', 'another-org', /organization/],
   ['runId', 'another-run', /run ID/],
   ['repo', 'attacker/repository', /repository/],
   ['sha', 'b'.repeat(40), /commit SHA/],
-]) {
+];
+for (const [field, value, message] of mismatches) {
   test(`rejects a mismatched ${field} and only cancels its own returned run`, async () => {
     const api = fixture();
     api.identity[field] = value;
@@ -214,11 +249,12 @@ test('cancels its own created run even if Run returns the wrong organization', a
     api.calls.map(call => call.method),
     ['Run', 'CancelRun'],
   );
-  assert.deepEqual(api.calls.at(-1).body, { runId: 'foreign-run' });
+  assert.deepEqual(api.calls.at(-1)?.body, { runId: 'foreign-run' });
 });
 
 test('rejects nested status from a different run and a different workflow', async () => {
-  for (const mutate of [
+  /** @type {((value: Snapshot) => void)[]} */
+  const mutations = [
     value => {
       value.runId = 'foreign-run';
     },
@@ -231,7 +267,8 @@ test('rejects nested status from a different run and a different workflow', asyn
     value => {
       value.workflows.push(structuredClone(value.workflows[0]));
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const api = fixture();
     mutate(api.snapshot);
     await assert.rejects(api.run(), /does not match|Unexpected/);
@@ -255,7 +292,7 @@ test('rejects workflow path aliases, traversal and an alternate basename', async
     const api = fixture();
     api.snapshot.workflows[0].workflowPath = workflowPath;
     await assert.rejects(api.run(), /workflow path does not match/);
-    assert.equal(api.calls.at(-1).method, 'CancelRun');
+    assert.equal(api.calls.at(-1)?.method, 'CancelRun');
   }
 });
 
@@ -264,32 +301,38 @@ for (const status of ['failed', 'cancelled', 'skipped', 'unexpected']) {
     const api = fixture();
     api.snapshot.workflows[0].jobs[0].status = status;
     await assert.rejects(api.run(), /Depot job/);
-    assert.equal(api.calls.at(-1).method, 'CancelRun');
+    assert.equal(api.calls.at(-1)?.method, 'CancelRun');
   });
 }
 
 test('rejects an empty successful run, missing attempts, and unsuccessful latest attempts', async () => {
-  for (const mutate of [
-    value => {
-      value.workflows = [];
+  const { snapshot } = fixture();
+  const selected = snapshot.workflows[0];
+  const job = selected.jobs[0];
+  for (const malformed of [
+    { ...snapshot, workflows: [] },
+    { ...snapshot, workflows: [{ ...selected, jobs: [] }] },
+    {
+      ...snapshot,
+      workflows: [{ ...selected, jobs: [{ ...job, attempts: [] }] }],
     },
-    value => {
-      value.workflows[0].jobs = [];
+    {
+      ...snapshot,
+      workflows: [
+        {
+          ...selected,
+          jobs: [{ ...job, attempts: [{ attempt: 1, status: 'failed' }] }],
+        },
+      ],
     },
-    value => {
-      value.workflows[0].jobs[0].attempts = [];
-    },
-    value => {
-      value.workflows[0].jobs[0].attempts[0].status = 'failed';
-    },
-    value => {
-      value.workflows[0].errorMessage = 'secret server detail';
+    {
+      ...snapshot,
+      workflows: [{ ...selected, errorMessage: 'secret server detail' }],
     },
   ]) {
-    const api = fixture();
-    mutate(api.snapshot);
+    const api = fixture({ GetRunStatus: () => malformed });
     await assert.rejects(api.run());
-    assert.equal(api.calls.at(-1).method, 'CancelRun');
+    assert.equal(api.calls.at(-1)?.method, 'CancelRun');
     assert.equal(api.logs.join('\n').includes('secret server detail'), false);
   }
 });
@@ -331,18 +374,19 @@ test('API failures do not expose response or credential text', async () => {
     },
   });
   await assert.rejects(api.run(), error => {
+    assert(error instanceof Error);
     assert.equal(error.message, 'Depot GetRun request failed');
     return true;
   });
   assert.equal(api.logs.join('\n').includes(options.token), false);
-  assert.equal(api.calls.at(-1).method, 'CancelRun');
+  assert.equal(api.calls.at(-1)?.method, 'CancelRun');
 });
 
 test('rejects a successful workflow whose required job key is missing', async () => {
   const api = fixture();
   api.snapshot.workflows[0].jobs[0].jobKey = 'unrelated-job';
   await assert.rejects(api.run(), /Required Depot job keys/);
-  assert.equal(api.calls.at(-1).method, 'CancelRun');
+  assert.equal(api.calls.at(-1)?.method, 'CancelRun');
 });
 
 test('rejects required keys prefixed with another workflow or a path alias', async () => {
@@ -356,21 +400,24 @@ test('rejects required keys prefixed with another workflow or a path alias', asy
     const api = fixture();
     api.snapshot.workflows[0].jobs[0].jobKey = jobKey;
     await assert.rejects(api.run(), /Required Depot job keys/);
-    assert.equal(api.calls.at(-1).method, 'CancelRun');
+    assert.equal(api.calls.at(-1)?.method, 'CancelRun');
   }
 });
 
 test('dependency checks require the dependency job', async () => {
   for (const keys of [['unrelated'], ['check']]) {
-    const api = fixture();
-    const selected = api.snapshot.workflows[0];
+    const { snapshot } = fixture();
+    const selected = snapshot.workflows[0];
     selected.workflowPath = '.depot/workflows/check-dependencies.yml';
-    selected.jobs = keys.map((jobKey, index) => ({
+    const jobs = keys.map((jobKey, index) => ({
       jobId: `job-${index}`,
       jobKey: `check-dependencies.yml:${jobKey}`,
       status: 'finished',
       attempts: [{ attempt: 1, status: 'finished' }],
     }));
+    const api = fixture({
+      GetRunStatus: () => ({ ...snapshot, workflows: [{ ...selected, jobs }] }),
+    });
     const run = api.run({ workflow: selected.workflowPath });
     if (keys.includes('check')) await run;
     else
@@ -379,6 +426,7 @@ test('dependency checks require the dependency job', async () => {
 });
 
 test('integration requires every Linux suite without assuming matrix key suffixes', async () => {
+  /** @type {[string, ...string[]]} */
   const names = [
     'integration-Linux (framework 1/6)',
     'integration-Linux (framework 2/6)',
@@ -398,16 +446,19 @@ test('integration requires every Linux suite without assuming matrix key suffixe
     [...names.slice(0, 9), names[0]],
     names,
   ]) {
-    const api = fixture();
-    const selected = api.snapshot.workflows[0];
+    const { snapshot } = fixture();
+    const selected = snapshot.workflows[0];
     selected.workflowPath = '.depot/workflows/integration-test.yml';
-    selected.jobs = selectedNames.map((jobDisplayName, index) => ({
+    const jobs = selectedNames.map((jobDisplayName, index) => ({
       jobId: `job-${index}`,
       jobKey: `matrix-key-format-${index}`,
       jobDisplayName,
       status: 'finished',
       attempts: [{ attempt: 1, status: 'finished' }],
     }));
+    const api = fixture({
+      GetRunStatus: () => ({ ...snapshot, workflows: [{ ...selected, jobs }] }),
+    });
     const run = api.run({ workflow: selected.workflowPath });
     if (selectedNames === names) await run;
     else
@@ -424,17 +475,15 @@ test('queued protobuf snapshots may omit empty workflows, jobs and attempts', as
         polls++;
         return snapshot;
       }
-      snapshot.workflows = [{ workflowPath: workflow, status: 'queued' }];
+      const selected = { workflowPath: workflow, status: 'queued' };
       if (polls === 1) {
         polls++;
-        return snapshot;
+        return { ...snapshot, workflows: [selected] };
       }
-      snapshot.workflows[0].jobs = [
-        { jobId: 'job-1', jobKey: 'type-check', status: 'queued' },
-      ];
+      const jobs = [{ jobId: 'job-1', jobKey: 'type-check', status: 'queued' }];
       if (polls === 2) {
         polls++;
-        return snapshot;
+        return { ...snapshot, workflows: [{ ...selected, jobs }] };
       }
       polls++;
       return api.snapshot;
@@ -449,33 +498,28 @@ test('queued protobuf snapshots may omit empty workflows, jobs and attempts', as
 });
 
 test('finished snapshots cannot omit repeated fields, and pending fields must be arrays when present', async () => {
-  for (const mutate of [
-    value => {
-      delete value.workflows;
-    },
-    value => {
-      delete value.workflows[0].jobs;
-    },
-    value => {
-      delete value.workflows[0].jobs[0].attempts;
-    },
-    value => {
-      value.status = 'queued';
-      value.workflows = null;
-    },
-    value => {
-      value.workflows[0].status = 'queued';
-      value.workflows[0].jobs = {};
-    },
-    value => {
-      value.workflows[0].jobs[0].status = 'queued';
-      value.workflows[0].jobs[0].attempts = 'bad';
+  const { snapshot } = fixture();
+  const selected = snapshot.workflows[0];
+  const job = selected.jobs[0];
+  const { workflows, ...runFields } = snapshot;
+  const { jobs, ...workflowFields } = selected;
+  const { attempts, ...jobFields } = job;
+  for (const malformed of [
+    runFields,
+    { ...snapshot, workflows: [workflowFields] },
+    { ...snapshot, workflows: [{ ...selected, jobs: [jobFields] }] },
+    { ...snapshot, status: 'queued', workflows: null },
+    { ...snapshot, workflows: [{ ...selected, status: 'queued', jobs: {} }] },
+    {
+      ...snapshot,
+      workflows: [
+        { ...selected, jobs: [{ ...job, status: 'queued', attempts: 'bad' }] },
+      ],
     },
   ]) {
-    const api = fixture();
-    mutate(api.snapshot);
+    const api = fixture({ GetRunStatus: () => malformed });
     await assert.rejects(api.run(), /missing or malformed/);
-    assert.equal(api.calls.at(-1).method, 'CancelRun');
+    assert.equal(api.calls.at(-1)?.method, 'CancelRun');
   }
 });
 

@@ -13,8 +13,13 @@ const checkout = 'a'.repeat(40);
 const eventSha = 'b'.repeat(40);
 const mise = '[tools]\nnode = "26.12.0"\npnpm = "12.11.2"\n';
 const lockfile = "lockfileVersion: '9.0'\n";
+/** @param {string} text */
 const hash = text => createHash('sha256').update(text).digest('hex');
 
+/**
+ * @import {RunnerHost, RunCommand, EvidenceOptions} from '../record-runner-evidence.mjs'
+ * @param {{env?: EvidenceOptions['env'], host?: Partial<RunnerHost>, files?: Record<string, string | undefined>, run?: (command: string, args: string[]) => string}} overrides
+ */
 function fixture({ env = {}, host = {}, files = {}, run } = {}) {
   const fileContents = new Map([
     [path.join(cwd, 'package.json'), '{"packageManager":"pnpm@12.11.2"}'],
@@ -26,8 +31,10 @@ function fixture({ env = {}, host = {}, files = {}, run } = {}) {
     ],
     ...Object.entries(files),
   ]);
+  /** @type {{command: string, args: string[], options: Parameters<RunCommand>[2]}[]} */
   const calls = [];
-  return {
+  /** @satisfies {{calls: typeof calls, options: EvidenceOptions}} */
+  const result = {
     calls,
     options: {
       cwd,
@@ -57,18 +64,20 @@ function fixture({ env = {}, host = {}, files = {}, run } = {}) {
         ...host,
       },
       readFile: file => {
-        if (!fileContents.has(file) || fileContents.get(file) === undefined)
+        const contents = fileContents.get(file);
+        if (contents === undefined)
           throw new Error(`secret-read-error:${file}`);
-        return Buffer.from(fileContents.get(file));
+        return Buffer.from(contents);
       },
       run: (command, args, options) => {
         calls.push({ command, args, options });
-        if (run) return run(command, args);
+        if (run !== undefined) return run(command, args);
         if (command === 'git') return `${checkout}\n`;
         throw new Error('Unexpected subprocess');
       },
     },
   };
+  return result;
 }
 
 test('runner evidence records the actual checkout separately from the event SHA and uses measured hardware', () => {
@@ -120,12 +129,15 @@ test('one JSON line contains only explicit fields and sanitizes runner descripti
   const { options } = fixture({
     env: { ImageVersion: '20261001\n::notice::\u0000release' },
   });
+  /** @type {string[]} */
   const lines = [];
   emitRunnerEvidence(options, line => lines.push(line));
   assert.equal(lines.length, 1);
-  assert.ok(lines[0].startsWith(runnerEvidencePrefix));
-  assert.equal(lines[0].includes('\n'), false);
-  const evidence = JSON.parse(lines[0].slice(runnerEvidencePrefix.length));
+  const [line] = lines;
+  assert.ok(line !== undefined);
+  assert.ok(line.startsWith(runnerEvidencePrefix));
+  assert.equal(line.includes('\n'), false);
+  const evidence = JSON.parse(line.slice(runnerEvidencePrefix.length));
   assert.equal(evidence.runner.image.version, '20261001 ::notice:: release');
   for (const secret of [
     'secret-depot-token',
@@ -133,7 +145,7 @@ test('one JSON line contains only explicit fields and sanitizes runner descripti
     'secret-github-token',
     'do-not-log',
   ])
-    assert.equal(lines[0].includes(secret), false);
+    assert.equal(line.includes(secret), false);
   assert.equal('env' in evidence, false);
 });
 
@@ -172,6 +184,7 @@ test('invalid GitHub metadata or failed subprocesses cannot leak captured secret
     assert.throws(
       () => collectRunnerEvidence(options),
       error => {
+        assert.ok(error instanceof Error);
         assert.equal(error.message.includes('secret'), false);
         assert.match(error.message, /Cannot record CI benchmark evidence/);
         return true;
@@ -198,6 +211,7 @@ test('missing or mismatched required toolchain and input files fail before any e
     fixture({ host: { totalmem: () => 0 } }).options,
   ];
   for (const options of cases) {
+    /** @type {string[]} */
     const lines = [];
     assert.throws(
       () => emitRunnerEvidence(options, line => lines.push(line)),
@@ -262,6 +276,7 @@ test('native Depot workflow references are optional observed metadata rather tha
     assert.throws(
       () => collectRunnerEvidence(options),
       error => {
+        assert.ok(error instanceof Error);
         assert.equal(error.message.includes('secret'), false);
         assert.match(error.message, /invalid GitHub workflow reference/);
         return true;

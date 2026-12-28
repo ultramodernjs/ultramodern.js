@@ -260,6 +260,9 @@ importers:
       '@effect/tsgo':
         specifier: 0.80.0
         version: 0.80.0
+      '@jridgewell/trace-mapping':
+        specifier: ^0.3.31
+        version: 0.3.31
       '@modern-js/app-tools':
         specifier: workspace:*
         version: link:packages/solutions/app-tools
@@ -272,6 +275,12 @@ importers:
       '@modern-js/ultramodern-create':
         specifier: workspace:*
         version: link:packages/toolkit/ultramodern-create
+      '@module-federation/modern-js-v3':
+        specifier: npm:@bleedingdev/mf-modern-js-v3@2.9.6
+        version: '@bleedingdev/mf-modern-js-v3@2.9.6(@rsbuild/core@2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0))(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(react-dom@19.3.1(react@19.3.1))(react-router-dom@7.18.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))'
+      '@rsbuild/core':
+        specifier: 2.3.10
+        version: 2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0)
       '@rspack/core':
         specifier: 2.3.7
         version: 2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24)
@@ -314,6 +323,9 @@ importers:
       oxlint:
         specifier: 1.99.0
         version: 1.99.0
+      puppeteer:
+        specifier: ^26.3.0
+        version: 26.3.0
       tsrs:
         specifier: 7.1.0
         version: 7.1.0
@@ -19382,6 +19394,28 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  '@bleedingdev/mf-enhanced@2.9.5(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))':
+    dependencies:
+      '@module-federation/bridge-react-webpack-plugin': 2.9.3
+      '@module-federation/cli': '@bleedingdev/mf-cli@2.9.5(typescript@7.1.2)'
+      '@module-federation/dts-plugin': '@bleedingdev/mf-dts-plugin@2.9.5(typescript@7.1.2)'
+      '@module-federation/error-codes': 2.9.3
+      '@module-federation/managers': 2.9.3
+      '@module-federation/manifest': '@bleedingdev/mf-manifest@2.9.5(typescript@7.1.2)'
+      '@module-federation/rspack': '@bleedingdev/mf-rspack@2.9.5(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)'
+      '@module-federation/runtime-tools': '@bleedingdev/mf-runtime-tools@2.9.5'
+      '@module-federation/sdk': '@bleedingdev/mf-sdk@2.9.5'
+      '@module-federation/webpack-bundler-runtime': '@bleedingdev/mf-webpack-bundler-runtime@2.9.5'
+      schema-utils: 4.5.0
+      tapable: 2.3.0
+    optionalDependencies:
+      typescript: 7.1.2
+      webpack: 5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29)
+    transitivePeerDependencies:
+      - '@rspack/core'
+      - bufferutil
+      - utf-8-validate
+
   '@bleedingdev/mf-manifest@2.9.5(typescript@7.1.2)':
     dependencies:
       '@module-federation/dts-plugin': '@bleedingdev/mf-dts-plugin@2.9.5(typescript@7.1.2)'
@@ -19416,6 +19450,29 @@ snapshots:
       - utf-8-validate
       - webpack
 
+  '@bleedingdev/mf-modern-js-v3@2.9.6(@rsbuild/core@2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0))(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(react-dom@19.3.1(react@19.3.1))(react-router-dom@7.18.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))':
+    dependencies:
+      '@module-federation/bridge-react': '@bleedingdev/mf-bridge-react@2.9.5(react-dom@19.3.1(react@19.3.1))(react-router-dom@7.18.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)'
+      '@module-federation/cli': '@bleedingdev/mf-cli@2.9.5(typescript@7.1.2)'
+      '@module-federation/enhanced': '@bleedingdev/mf-enhanced@2.9.5(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))'
+      '@module-federation/node': '@bleedingdev/mf-node@2.7.54(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))'
+      '@module-federation/rsbuild-plugin': '@bleedingdev/mf-rsbuild-plugin@2.9.5(@rsbuild/core@2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0))(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))'
+      '@module-federation/runtime': '@bleedingdev/mf-runtime@2.9.5'
+      '@module-federation/sdk': '@bleedingdev/mf-sdk@2.9.5'
+      '@swc/helpers': 0.5.17
+      jiti: 2.4.2
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+    optionalDependencies:
+      react-router-dom: 7.18.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      typescript: 7.1.2
+    transitivePeerDependencies:
+      - '@rsbuild/core'
+      - '@rspack/core'
+      - bufferutil
+      - utf-8-validate
+      - webpack
+
   '@bleedingdev/mf-node@2.7.54(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))':
     dependencies:
       '@module-federation/enhanced': '@bleedingdev/mf-enhanced@2.9.5(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))'
@@ -19433,10 +19490,42 @@ snapshots:
       - utf-8-validate
       - vue-tsc
 
+  '@bleedingdev/mf-node@2.7.54(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))':
+    dependencies:
+      '@module-federation/enhanced': '@bleedingdev/mf-enhanced@2.9.5(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))'
+      '@module-federation/runtime': '@bleedingdev/mf-runtime@2.9.5'
+      '@module-federation/sdk': '@bleedingdev/mf-sdk@2.9.5'
+      encoding: 0.1.13
+      node-fetch: 2.7.0(encoding@0.1.13)
+      tapable: 2.3.0
+    optionalDependencies:
+      webpack: 5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29)
+    transitivePeerDependencies:
+      - '@rspack/core'
+      - bufferutil
+      - typescript
+      - utf-8-validate
+      - vue-tsc
+
   '@bleedingdev/mf-rsbuild-plugin@2.9.5(@rsbuild/core@2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0))(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))':
     dependencies:
       '@module-federation/enhanced': '@bleedingdev/mf-enhanced@2.9.5(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))'
       '@module-federation/node': '@bleedingdev/mf-node@2.7.54(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))'
+      '@module-federation/sdk': '@bleedingdev/mf-sdk@2.9.5'
+    optionalDependencies:
+      '@rsbuild/core': 2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0)
+    transitivePeerDependencies:
+      - '@rspack/core'
+      - bufferutil
+      - typescript
+      - utf-8-validate
+      - vue-tsc
+      - webpack
+
+  '@bleedingdev/mf-rsbuild-plugin@2.9.5(@rsbuild/core@2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0))(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))':
+    dependencies:
+      '@module-federation/enhanced': '@bleedingdev/mf-enhanced@2.9.5(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))'
+      '@module-federation/node': '@bleedingdev/mf-node@2.7.54(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(typescript@7.1.2)(webpack@5.114.4(@swc/core@1.16.32(@swc/helpers@0.5.24))(clean-css@5.3.3)(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@8.0.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@4.1.0)(uglify-js@2.8.29))'
       '@module-federation/sdk': '@bleedingdev/mf-sdk@2.9.5'
     optionalDependencies:
       '@rsbuild/core': 2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0)
@@ -23410,7 +23499,7 @@ snapshots:
 
   '@swc/helpers@0.5.17':
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
 
   '@swc/helpers@0.5.24': {}
 

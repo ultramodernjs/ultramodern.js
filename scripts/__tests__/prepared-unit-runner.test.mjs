@@ -11,9 +11,14 @@ import {
 } from '../ci/prepared-build-cache.mjs';
 import { runPreparedUnitTests } from '../ci/run-prepared-unit-tests.mjs';
 
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {{prepared?: boolean, unitScripts?: Partial<Record<'test:ut'|'pretest:ut'|'posttest:ut', string>>}} [options]
+ */
 function fixture(t, { prepared = true, unitScripts = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prepared-unit-runner-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  /** @param {string} file @param {string} contents */
   const write = (file, contents) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), contents);
@@ -51,6 +56,7 @@ if (process.env.RUNNER_TEST_HOLD === 'true') {
 }
 `,
   );
+  /** @type {NodeJS.ProcessEnv} */
   const environment = { ...process.env, CI: 'true', npm_execpath: entry };
   const toolchain = { pnpm: '12.11.2' };
   if (prepared) {
@@ -68,6 +74,7 @@ if (process.env.RUNNER_TEST_HOLD === 'true') {
     write,
     environment,
     toolchain,
+    /** @param {Parameters<typeof runPreparedUnitTests>[1]} args @param {NodeJS.ProcessEnv} [changes] */
     run: (args, changes = {}) =>
       runPreparedUnitTests(root, args, {
         environment: { ...environment, ...changes },
@@ -146,6 +153,7 @@ test('restored outputs cannot bypass custom unit flags or lifecycle hooks', asyn
 });
 
 test('stale, incomplete or corrupt preparation always uses the original unit path', async t => {
+  /** @type {[string, (f: ReturnType<typeof fixture>) => void | NodeJS.ProcessEnv][]} */
   const cases = [
     [
       'malformed saved inputs',
@@ -162,9 +170,8 @@ test('stale, incomplete or corrupt preparation always uses the original unit pat
     ],
     [
       'runtime changed',
-      f => ({
-        NODE_ENV:
-          f.environment.NODE_ENV === 'production' ? 'test' : 'production',
+      ({ environment: { NODE_ENV } }) => ({
+        NODE_ENV: NODE_ENV === 'production' ? 'test' : 'production',
       }),
     ],
   ];
@@ -219,7 +226,7 @@ process.exitCode = await runPreparedUnitTests(process.argv[2], ['--shard=1/4'], 
         stdout += data;
         if (stdout.includes('runner-child-ready')) {
           clearTimeout(timeout);
-          resolve();
+          resolve(undefined);
         }
       });
       child.once('error', error => {

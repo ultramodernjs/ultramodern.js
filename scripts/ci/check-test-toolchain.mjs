@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** @param {{nodeVersion?: string, pnpmVersion?: string | undefined, miseConfig?: string, packageManager?: string}} [options] */
 export function verifyTestToolchain({
   nodeVersion = process.versions.node,
   pnpmVersion,
@@ -18,12 +19,16 @@ export function verifyTestToolchain({
   const section = sections.indexOf('tools');
   assert.ok(section > 0, 'Missing mise tools configuration');
   const tools = sections[section + 1];
+  assert.ok(tools !== undefined, 'Missing mise tools configuration');
+  /** @param {'node' | 'pnpm'} name */
   const pin = name => {
     const matches = [
       ...tools.matchAll(/^\s*(\w+)\s*=\s*"(\d+\.\d+\.\d+)"\s*$/gmu),
     ].filter(match => match[1] === name);
     assert.equal(matches.length, 1, `Expected one exact mise ${name} version`);
-    return matches[0][2];
+    const version = matches[0]?.[2];
+    assert.ok(version !== undefined, `Missing mise ${name} version`);
+    return version;
   };
   const node = pin('node');
   const pnpm = pin('pnpm');
@@ -42,7 +47,8 @@ export function verifyTestToolchain({
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1].length > 0 &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const versions = verifyTestToolchain({ pnpmVersion: process.argv[2] });

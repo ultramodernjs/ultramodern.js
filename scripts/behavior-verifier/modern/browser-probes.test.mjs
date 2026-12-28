@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import {
   copyFileSync,
@@ -18,9 +19,10 @@ import { readSafetyEvidence } from './adapter.mjs';
 import { browserOptions } from './browser-coverage.mjs';
 import { repo } from './workspace.mjs';
 
-const probe =
-  process.env.BEHAVIOR_VERIFIER_SKIP_BROWSER_PROBES === '1' ? it.skip : it;
+const { BEHAVIOR_VERIFIER_SKIP_BROWSER_PROBES } = process.env;
+const probe = BEHAVIOR_VERIFIER_SKIP_BROWSER_PROBES === '1' ? it.skip : it;
 const require = createRequire(path.join(repo, 'tests/package.json'));
+/** @param {string} f */
 const read = f => readFileSync(f, 'utf8');
 const script = `function interact() { window.clicks = (window.clicks || 0) + 1 }
 document.querySelector('button').addEventListener('click', interact)`;
@@ -34,6 +36,13 @@ const map = {
 
 // Load a fresh copy of the actual CJS shim just as prepare() does. Only the
 // probe's own directory is writable. The server never contacts another origin.
+/**
+ * @template {{close(): void | Promise<void>}} [B=Awaited<ReturnType<typeof import('puppeteer').launch>>]
+ * @param {'hits'|'safety'|'timing'|'coverage'} mode
+ * @param {(context: {browser: B, origin: string, close(): Promise<void>, marker: string, coverage: string, safety: string}) => void | Promise<void>} fn
+ * @param {boolean} [connect]
+ * @param {B} [fakeBrowser]
+ */
 async function withBrowser(mode, fn, connect = false, fakeBrowser) {
   const dir = mkdtempSync(path.join(tmpdir(), 'verifier-chromium-'));
   const safety = path.join(dir, 'safety.jsonl');
@@ -53,6 +62,7 @@ async function withBrowser(mode, fn, connect = false, fakeBrowser) {
     (mode === 'hits' ? wrapMutation(script, spec) : script) +
     '\n//# sourceMappingURL=/button.map';
   const server = createServer((req, res) => {
+    assert(req.url !== undefined);
     const { pathname } = new URL(req.url, 'http://localhost');
     if (pathname === '/button.js') {
       res.setHeader('Content-Type', 'text/javascript');
@@ -100,9 +110,10 @@ async function withBrowser(mode, fn, connect = false, fakeBrowser) {
   const previous = Object.fromEntries(
     Object.keys(env).map(k => [k, process.env[k]]),
   );
+  /** @type {B | undefined} */
   let browser;
   async function close() {
-    if (browser) {
+    if (browser !== undefined) {
       const b = browser;
       browser = undefined;
       await b.close();
@@ -123,7 +134,7 @@ async function withBrowser(mode, fn, connect = false, fakeBrowser) {
     // Puppeteer 26 has read-only ESM exports. Substitute only the acquisition
     // boundary in the simulated CDP and cleanup probes, never the real probes.
     let real = require.resolve('puppeteer');
-    if (fakeBrowser) {
+    if (fakeBrowser !== undefined) {
       real = path.join(dir, 'acquire.cjs');
       writeFileSync(real, 'module.exports = {};');
       require(real)[connect ? 'connect' : 'launch'] = async () => fakeBrowser;
@@ -138,13 +149,19 @@ async function withBrowser(mode, fn, connect = false, fakeBrowser) {
     );
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
+    /** @type {{connect(): Promise<B>, launch(options: Awaited<ReturnType<typeof browserOptions>> | Record<string, never>): Promise<B>}} */
+    const acquisition = require(shim);
     browser = connect
-      ? await require(shim).connect()
-      : await require(shim).launch(fakeBrowser ? {} : await browserOptions());
+      ? await acquisition.connect()
+      : await acquisition.launch(
+          fakeBrowser !== undefined ? {} : await browserOptions(),
+        );
     expect(read(env.BEHAVIOR_BROWSER_USED_FILE)).toBe('1');
+    const address = server.address();
+    assert(address !== null && typeof address !== 'string');
     await fn({
       browser,
-      origin: `http://127.0.0.1:${server.address().port}`,
+      origin: `http://127.0.0.1:${address.port}`,
       close,
       marker,
       coverage,
@@ -172,36 +189,43 @@ probe(
   async () =>
     withBrowser('safety', async ({ browser, origin, safety, close }) => {
       const [first] = await browser.pages();
+      assert(first);
       await first.goto(origin);
       const next = await browser.newPage();
-      const target = browser.waitForTarget(t => t.url() === `${origin}/popup`);
+      const target = browser.waitForTarget(
+        /** @param {{url(): string}} t */ t => t.url() === `${origin}/popup`,
+      );
       await first.evaluate(() => window.open('/popup', '_blank') !== null);
       const popup = await (await target).page();
-      for (const [label, page] of [
-        ['initial', first],
-        ['new', next],
-        ['popup', popup],
-      ]) {
+      assert(popup);
+      for (const [label, page] of Object.entries({
+        initial: first,
+        new: next,
+        popup,
+      })) {
         await page.goto(`${origin}/${label}`);
-        await page.evaluate(async label => {
-          console.error(`Hydration failed: ${label}`);
-          console.error('Hydration failed: allowed-error');
-          setTimeout(() => {
-            throw Error('allowed-error');
-          }, 0);
-          setTimeout(() => {
-            throw Error(`uncaught-${label}`);
-          }, 0);
-          for (const route of [
-            `404/${label}`,
-            `500/${label}`,
-            '404/ignored-url',
-            '500/allowed-request',
-          ])
-            await fetch(`/status/${route}`);
-          // Cross a timer turn so both scheduled throws have been delivered.
-          await new Promise(resolve => setTimeout(resolve, 0));
-        }, label);
+        await page.evaluate(
+          /** @param {string} label */ async label => {
+            console.error(`Hydration failed: ${label}`);
+            console.error('Hydration failed: allowed-error');
+            setTimeout(() => {
+              throw Error('allowed-error');
+            }, 0);
+            setTimeout(() => {
+              throw Error(`uncaught-${label}`);
+            }, 0);
+            for (const route of [
+              `404/${label}`,
+              `500/${label}`,
+              '404/ignored-url',
+              '500/allowed-request',
+            ])
+              await fetch(`/status/${route}`);
+            // Cross a timer turn so both scheduled throws have been delivered.
+            await new Promise(resolve => setTimeout(resolve, 0));
+          },
+          label,
+        );
       }
       await close();
       const records = read(safety)
@@ -233,7 +257,9 @@ probe('reports each global rejection once, even if later handled', async () =>
       paths.map(async pathname => {
         const page = await browser.newPage();
         await page.goto(origin + pathname);
-        await page.waitForFunction(() => window.observed === true);
+        await page.waitForFunction(
+          () => 'observed' in window && window.observed === true,
+        );
         await page.close();
       }),
     );
@@ -262,18 +288,24 @@ probe.each(['page', 'browser'])(
       const page = await browser.newPage();
       await page.goto(origin);
       await page.click('button');
-      expect(await page.evaluate(() => window.clicks)).toBe(1);
+      expect(
+        await page.evaluate(() =>
+          'clicks' in window ? window.clicks : undefined,
+        ),
+      ).toBe(1);
       if (teardown === 'page') await page.close();
       else await close();
+      /** @type {Array<{url:string, map: typeof map, rawScriptCoverage: import('node:inspector').Profiler.ScriptCoverage}>} */
       const entries = readdirSync(coverage).flatMap(name =>
         JSON.parse(read(path.join(coverage, name))),
       );
       const entry = entries.find(e => e.url === `${origin}/button.js`);
+      assert(entry);
       expect(entry.map).toEqual(map);
       expect(
         entry.rawScriptCoverage.functions.find(
           f => f.functionName === 'interact',
-        ).ranges[0].count,
+        )?.ranges[0]?.count,
       ).toBe(1);
     }),
 );
@@ -282,19 +314,36 @@ probe(
   async () =>
     withBrowser('hits', async ({ browser, origin, marker, safety, close }) => {
       const page = await browser.newPage();
+      /** @type {string[]} */
       const errors = [];
-      page.on('pageerror', e => errors.push(String(e)));
-      page.on('console', msg => {
-        if (msg.type() === 'error') errors.push(msg.text());
-      });
+      page.on(
+        'pageerror',
+        /** @param {unknown} e */ e => errors.push(String(e)),
+      );
+      page.on(
+        'console',
+        /** @param {{type(): string, text(): string}} msg */ msg => {
+          if (msg.type() === 'error') errors.push(msg.text());
+        },
+      );
       await page.goto(origin);
       expect(readHitCount(marker, 'button')).toBe(0);
       for (const n of [19, 7]) {
-        await page.evaluate(times => {
-          for (let i = 0; i < times; i++)
-            document.querySelector('button').click();
-        }, n);
-        expect(await page.evaluate(() => window.clicks)).toBe(2 * n);
+        await page.evaluate(
+          /** @param {number} times */ times => {
+            for (let i = 0; i < times; i++) {
+              const button = document.querySelector('button');
+              if (button === null) throw Error('Missing button');
+              button.click();
+            }
+          },
+          n,
+        );
+        expect(
+          await page.evaluate(() =>
+            'clicks' in window ? window.clicks : undefined,
+          ),
+        ).toBe(2 * n);
         if (n === 19) await page.reload();
       }
       await page.close();
@@ -356,8 +405,11 @@ it('instruments connected pages and continues documents without delay', async ()
         requestId: 'doc',
       });
       const [pause] = session.listeners('Fetch.requestPaused');
+      assert(pause);
+      /** @type {{setTimeout(callback: () => void, ms: number): {unref(): void}}} */
+      const timers = globalThis;
       const timer = rs
-        .spyOn(globalThis, 'setTimeout')
+        .spyOn(timers, 'setTimeout')
         .mockImplementation(resolve => {
           resolve();
           return { unref() {} };
@@ -402,6 +454,7 @@ it.each([
     close: rs.fn(),
     disconnect: rs.fn(),
   });
+  assert(cleanup === 'close' || cleanup === 'disconnect');
   browser[cleanup].mockRejectedValue(new Error('cleanup failed'));
   await expect(
     withBrowser('timing', () => {}, method === 'connect', browser),

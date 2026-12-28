@@ -13,8 +13,12 @@ export const rstestCli = path.join(
   'node_modules/@rstest/core/bin/rstest.js',
 );
 
+/**
+ * @param {import('node:child_process').ChildProcess} child
+ * @param {boolean} timedOut
+ */
 async function stopTestProcesses(child, timedOut) {
-  if (!child.pid) return;
+  if (child.pid === undefined || child.pid === 0) return;
   if (process.platform === 'win32') {
     if (timedOut) child.kill('SIGKILL');
     return;
@@ -29,10 +33,24 @@ async function stopTestProcesses(child, timedOut) {
     }
     process.kill(-child.pid, 'SIGKILL');
   } catch (error) {
-    if (error.code !== 'ESRCH' && error.code !== 'EPERM') throw error;
+    if (
+      typeof error !== 'object' ||
+      error === null ||
+      !('code' in error) ||
+      (error.code !== 'ESRCH' && error.code !== 'EPERM')
+    )
+      throw error;
   }
 }
 
+/**
+ * @param {string} testRoot
+ * @param {string} testFile
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {string} [testNamePattern]
+ * @param {boolean} [bail]
+ * @returns {Promise<{passed: number, failed: number, output: string}>}
+ */
 export async function runTest(
   testRoot,
   testFile,
@@ -42,7 +60,8 @@ export async function runTest(
 ) {
   const resultFile = path.join(testRoot, `rstest-result-${randomUUID()}.json`);
   const args = ['run', testFile, '--retry', '0'];
-  if (testNamePattern) args.push('--testNamePattern', testNamePattern);
+  if (testNamePattern !== undefined && testNamePattern !== '')
+    args.push('--testNamePattern', testNamePattern);
   if (bail) args.push('--bail', '1');
   const child = spawn(process.execPath, [rstestCli, ...args], {
     detached: process.platform !== 'win32',
@@ -68,8 +87,10 @@ export async function runTest(
   child.stdout.setEncoding('utf8').on('data', chunk => (stdout += chunk));
   child.stderr.setEncoding('utf8').on('data', chunk => (stderr += chunk));
   const closed = new Promise(resolve => child.once('close', resolve));
+  /** @type {NodeJS.Timeout | undefined} */
   let timer;
   let timedOut = false;
+  /** @type {number | null} */
   let status;
   try {
     status = await new Promise((resolve, reject) => {
@@ -100,6 +121,7 @@ export async function runTest(
     existsSync(resultFile),
     `Missing rstest result (exit ${status})\n${output}`,
   );
+  /** @type {{passed: number, failed: number, total: number, filesFailed: number}} */
   const {
     passed,
     failed: failedTests,

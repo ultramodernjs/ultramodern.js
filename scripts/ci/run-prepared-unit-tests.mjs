@@ -8,9 +8,10 @@ const repoRoot = path.resolve(
   fileURLToPath(new URL('../../', import.meta.url)),
 );
 
+/** @param {NodeJS.ProcessEnv} environment */
 function pnpmEntry(environment) {
-  const entry = environment.npm_execpath;
-  if (!entry || !path.isAbsolute(entry)) {
+  const { npm_execpath: entry } = environment;
+  if (entry === undefined || entry === '' || !path.isAbsolute(entry)) {
     throw new Error('Run prepared unit tests with pnpm run test:ut:prepared');
   }
   const resolved = fs.realpathSync(entry);
@@ -48,6 +49,11 @@ function pnpmEntry(environment) {
   );
 }
 
+/**
+ * @param {string} root
+ * @param {string[]} args
+ * @param {{environment?: NodeJS.ProcessEnv, toolchain?: Parameters<typeof verifyCurrentPreparedBuild>[2]}} [options]
+ */
 export async function runPreparedUnitTests(
   root,
   args,
@@ -82,20 +88,29 @@ export async function runPreparedUnitTests(
       detached: process.platform !== 'win32',
     },
   );
+  /** @type {NodeJS.Signals | undefined} */
   let interrupted;
+  /** @type {Promise<void> | undefined} */
   let termination;
+  /** @type {NodeJS.Timeout | undefined} */
   let forceTimer;
+  /** @param {NodeJS.Signals} signal */
   const killGroup = signal => {
+    if (child.pid === undefined || child.pid === 0) return;
     try {
       process.kill(-child.pid, signal);
     } catch (error) {
-      if (error.code !== 'ESRCH') throw error;
+      if (
+        !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+      )
+        throw error;
     }
   };
+  /** @param {NodeJS.Signals} signal */
   const forward = signal => {
-    if (interrupted) return;
+    if (interrupted !== undefined) return;
     interrupted = signal;
-    if (!child.pid) return;
+    if (child.pid === undefined || child.pid === 0) return;
     if (process.platform === 'win32') {
       termination = new Promise(resolve => {
         const killer = spawn(
@@ -103,8 +118,8 @@ export async function runPreparedUnitTests(
           ['/pid', String(child.pid), '/T', '/F'],
           { stdio: 'ignore' },
         );
-        killer.once('error', resolve);
-        killer.once('close', resolve);
+        killer.once('error', () => resolve());
+        killer.once('close', () => resolve());
       });
     } else {
       killGroup(signal);
@@ -120,8 +135,8 @@ export async function runPreparedUnitTests(
       child.once('error', reject);
       child.once('close', (code, signal) => resolve({ code, signal }));
     });
-    if (interrupted) {
-      if (process.platform !== 'win32' && child.pid) killGroup('SIGKILL');
+    if (interrupted !== undefined) {
+      if (process.platform !== 'win32') killGroup('SIGKILL');
       await termination;
       return interrupted === 'SIGINT' ? 130 : 143;
     }
@@ -134,7 +149,8 @@ export async function runPreparedUnitTests(
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   process.exitCode = await runPreparedUnitTests(

@@ -23,16 +23,19 @@ import { appendConfig, configuredTempDirs } from './static-rules.mjs';
 
 export const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const tests = path.join(repo, 'tests');
-const require = createRequire(path.join(tests, 'package.json'));
+const requireFromTests = createRequire(path.join(tests, 'package.json'));
 // Exact leaf modules only: never expose the checkout's entire scripts tree.
 export const sharedScripts = [
   'scripts/ultramodern-production-readiness/renderer-mf-lifecycle-proof/port-lease.mjs',
   'scripts/lib/tsgo-invocation.js',
 ];
 
+/** @param {string} file */
 const read = file => readFileSync(file, 'utf8');
+/** @param {string} file */
 const remove = file => rmSync(file, { recursive: true, force: true });
 
+/** @param {{buildInRepo?: boolean} | undefined} [modern] */
 export function createRunDirectory(modern) {
   return mkdtempSync(
     modern?.buildInRepo === true
@@ -41,14 +44,16 @@ export function createRunDirectory(modern) {
   );
 }
 
+/** @param {{app: string, snapshot: string, configFile?: string | undefined}} context */
 export function resetApp({ app, snapshot, configFile }) {
   const modules = path.join(app, 'node_modules');
   const dirs = [path.join(modules, '.modern-js'), path.join(modules, '.cache')];
-  const configs = configFile
-    ? [configFile]
-    : readdirSync(app).filter(name =>
-        /^modern\.config\.[cm]?[jt]s$/.test(name),
-      );
+  const configs =
+    configFile !== undefined && configFile !== ''
+      ? [configFile]
+      : readdirSync(app).filter(name =>
+          /^modern\.config\.[cm]?[jt]s$/.test(name),
+        );
   for (const name of configs) {
     const file = path.join(app, name);
     if (!existsSync(file)) continue;
@@ -66,7 +71,7 @@ export function resetApp({ app, snapshot, configFile }) {
       parent = path.dirname(parent)
     ) {
       assert.ok(
-        !lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink(),
+        lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink() !== true,
         `Cannot reset tempDir through a dependency link: ${dir}`,
       );
     }
@@ -83,29 +88,38 @@ export function resetApp({ app, snapshot, configFile }) {
   }
 }
 
+/** @param {string} file */
 export function isOutputDir(file) {
   const name = path.basename(file);
   return (
     (name === '.output' || name === 'dist' || name.startsWith('dist-')) &&
-    statSync(file, { throwIfNoEntry: false })?.isDirectory()
+    statSync(file, { throwIfNoEntry: false })?.isDirectory() === true
   );
 }
 
+/** @param {string} scope */
 function materializeScope(scope) {
-  if (!lstatSync(scope, { throwIfNoEntry: false })?.isSymbolicLink()) return;
+  if (lstatSync(scope, { throwIfNoEntry: false })?.isSymbolicLink() !== true)
+    return;
   const original = realpathSync(scope);
   const packages = readdirSync(original).flatMap(name => {
     const source = path.join(original, name);
-    return statSync(source, { throwIfNoEntry: false })?.isDirectory()
-      ? [[name, realpathSync(source)]]
+    return statSync(source, { throwIfNoEntry: false })?.isDirectory() === true
+      ? [{ name, target: realpathSync(source) }]
       : [];
   });
   remove(scope);
   mkdirSync(scope);
-  for (const [name, target] of packages)
+  for (const { name, target } of packages)
     symlinkSync(target, path.join(scope, name), 'junction');
 }
 
+/**
+ * @param {string} source
+ * @param {string} dest
+ * @param {string} fixture
+ * @param {string} isolatedFixture
+ */
 function linkFixtureDependencies(source, dest, fixture, isolatedFixture) {
   const manifest = path.join(source, 'package.json');
   if (!existsSync(manifest)) return;
@@ -127,11 +141,14 @@ function linkFixtureDependencies(source, dest, fixture, isolatedFixture) {
       existsSync(path.join(isolatedFixture, relative));
     if (local) target = path.join(isolatedFixture, relative);
     const link = path.join(dest, 'node_modules', name);
-    if (lstatSync(link, { throwIfNoEntry: false }) && !local) continue;
+    if (lstatSync(link, { throwIfNoEntry: false }) !== undefined && !local)
+      continue;
     const parent = path.dirname(link);
     // createIsolatedTestApp links entire scopes. Before redirecting a workspace
     // sibling, materialize its scope locally rather than editing that link.
-    if (lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    if (
+      lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink() === true
+    ) {
       const original = realpathSync(parent);
       remove(parent);
       mkdirSync(parent);
@@ -148,6 +165,12 @@ function linkFixtureDependencies(source, dest, fixture, isolatedFixture) {
   }
 }
 
+/**
+ * @typedef {{appDir: string, testFile: string, fixtureRoot?: string, configFile?: string, testNamePattern?: string, buildInRepo?: boolean}} WorkspaceSettings
+ * @typedef {{ignoreUrls?: string[], allowErrors?: string[]}} SafetySettings
+ * @param {string} temp
+ * @param {{modern: WorkspaceSettings, safety?: SafetySettings}} binding
+ */
 export async function prepare(temp, { modern, safety }) {
   const fixture = path.resolve(repo, modern.fixtureRoot ?? modern.appDir);
   const sourceApp = path.resolve(repo, modern.appDir);
@@ -162,9 +185,9 @@ export async function prepare(temp, { modern, safety }) {
   const testRoot = path.join(temp, 'tests');
   const parentDir = path.dirname(app);
   mkdirSync(parentDir, { recursive: true });
-  for (const [source, dest] of [
-    [repo, temp],
-    [tests, testRoot],
+  for (const { source, dest } of [
+    { source: repo, dest: temp },
+    { source: tests, dest: testRoot },
   ]) {
     const modules = path.join(dest, 'node_modules');
     mkdirSync(modules);
@@ -185,14 +208,15 @@ export async function prepare(temp, { modern, safety }) {
   for (const file of sharedScripts) {
     cpSync(path.join(repo, file), path.join(temp, file));
   }
-  const { createIsolatedTestApp } = require('./utils/modernTestUtils');
+  /** @type {typeof import("../../../tests/utils/modernTestUtils.js")} */
+  const { createIsolatedTestApp } = requireFromTests('./utils/modernTestUtils');
   const options = await browserOptions();
   const utils = path.join(testRoot, 'utils');
   cpSync(path.join(tests, 'utils'), utils, {
     recursive: true,
     dereference: true,
   });
-  if (options.pipe) {
+  if ('pipe' in options && options.pipe === true) {
     const file = path.join(utils, 'launchOptions.js');
     writeFileSync(
       file,
@@ -215,7 +239,7 @@ export async function prepare(temp, { modern, safety }) {
   writeFileSync(
     path.join(shim, 'settings.json'),
     JSON.stringify({
-      real: require.resolve('puppeteer'),
+      real: requireFromTests.resolve('puppeteer'),
       ignoreUrls: safety?.ignoreUrls ?? [],
       allowErrors: safety?.allowErrors ?? [],
     }),
@@ -240,6 +264,7 @@ export async function prepare(temp, { modern, safety }) {
   });
   renameSync(isolated.appDir, app);
   const isolatedFixture = path.join(temp, path.relative(repo, fixture));
+  /** @param {string} src */
   const copyHelper = src =>
     cpSync(src, path.join(temp, path.relative(repo, src)), {
       recursive: true,
@@ -285,7 +310,7 @@ export async function prepare(temp, { modern, safety }) {
 
   // Deployment tracing does not follow pnpm package links through a linked
   // scope, even though Node can resolve the packages from the build copy.
-  if (modern.buildInRepo) {
+  if (modern.buildInRepo === true) {
     const modules = path.join(app, 'node_modules');
     for (const name of readdirSync(modules)) {
       if (name.startsWith('@')) materializeScope(path.join(modules, name));
@@ -312,6 +337,10 @@ export async function prepare(temp, { modern, safety }) {
   };
 }
 
+/**
+ * @param {string} app
+ * @param {string} snapshot
+ */
 export function snapshotApp(app, snapshot) {
   mkdirSync(snapshot);
   for (const entry of readdirSync(app)) {
@@ -323,6 +352,7 @@ export function snapshotApp(app, snapshot) {
   }
 }
 
+/** @param {unknown} file */
 export function isSafeRelativePath(file) {
   return (
     typeof file === 'string' &&
@@ -332,6 +362,13 @@ export function isSafeRelativePath(file) {
   );
 }
 
+/**
+ * @typedef {{type: 'removeFile', file: string} | {type: 'configReplace', file?: string, from: string, to: string} | {type: 'none' | 'routeDiff'}} WorkspaceControl
+ * @param {string} app
+ * @param {WorkspaceControl} control
+ * @param {string} [configFile]
+ * @returns {(mode: 'on' | 'off') => void}
+ */
 export function switchControl(app, control, configFile = 'modern.config.ts') {
   if (control.type === 'removeFile') {
     const file = path.join(app, control.file);
