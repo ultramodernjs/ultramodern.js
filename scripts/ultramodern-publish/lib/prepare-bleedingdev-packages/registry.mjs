@@ -558,6 +558,17 @@ async function assertRegistrySourceCommitUnpublished(
 // `deadline` is the publish set's shared propagation deadline; this function
 // only forwards it, so the tarball wait of every member of one set is bounded
 // together.
+/**
+ * @param {RegistryCandidate} item
+ * @param {unknown} dist
+ * @param {unknown} provenanceExpectation
+ * @param {{
+ *   deadline?: ReturnType<typeof createRegistryPropagationDeadline>,
+ *   assertRegistryDistMatches?: typeof assertRegistryDistMatches,
+ *   verifyRegistryProvenance?: typeof verifyRegistryProvenance,
+ *   verifyRegistryTarball?: typeof verifyRegistryTarball
+ * }} [overrides]
+ */
 async function verifyRegistryPackageDist(
   item,
   dist,
@@ -743,6 +754,15 @@ function nextBaseChangeRevision(cohortVersion, currentTags) {
   return String(burned + 1);
 }
 
+/**
+ * @typedef {{ targetName: string, version: string }} RegistryCandidate
+ */
+
+/**
+ * @param {readonly RegistryCandidate[]} publishItems
+ * @param {{ version: string, tag: string, dryRun: boolean, publishConcurrency?: number }} options
+ * @param {unknown} provenanceExpectation
+ */
 async function preflightRegistryPackages(
   publishItems,
   options,
@@ -763,6 +783,7 @@ async function preflightRegistryPackages(
   const states = new Map();
   const currentTags = new Map();
   const concurrency = resolveRegistryConcurrency(options);
+  /** @param {RegistryCandidate} item @param {unknown} error */
   const describeFailure = (item, error) =>
     `${item.targetName}@${item.version}: ${
       error instanceof Error ? error.message : String(error)
@@ -776,8 +797,9 @@ async function preflightRegistryPackages(
       : undefined;
   // `undefined`: no packument, fall back to the npm-view lookups. `null`: the
   // package itself is absent from the registry.
+  /** @param {string} packageName */
   const readPackument = async packageName => {
-    if (!packumentLookup) {
+    if (packumentLookup === undefined) {
       return undefined;
     }
     try {
@@ -796,6 +818,7 @@ async function preflightRegistryPackages(
   const tagResults = await mapWithConcurrency(
     publishItems,
     concurrency,
+    /** @param {RegistryCandidate} item */
     async item => {
       try {
         const packument = await readPackument(item.targetName);
@@ -836,6 +859,7 @@ async function preflightRegistryPackages(
   const stateResults = await mapWithConcurrency(
     publishItems,
     concurrency,
+    /** @param {RegistryCandidate} item */
     async item => {
       if (!currentTags.has(item.targetName)) {
         return { skipped: true };
@@ -870,7 +894,10 @@ async function preflightRegistryPackages(
           );
         }
         if (currentTag !== undefined) {
-          if (!semver.valid(item.version) || !semver.valid(currentTag)) {
+          if (
+            semver.valid(item.version) === null ||
+            semver.valid(currentTag) === null
+          ) {
             throw new Error(
               `${item.targetName} cannot compare candidate ${item.version} with current ${options.tag} ${currentTag} as strict semantic versions`,
             );
@@ -902,7 +929,7 @@ async function preflightRegistryPackages(
   );
   for (const [index, item] of publishItems.entries()) {
     const result = stateResults[index];
-    if (result.skipped) {
+    if (result.skipped === true) {
       continue;
     }
     if (result.error) {
@@ -910,7 +937,7 @@ async function preflightRegistryPackages(
       continue;
     }
     states.set(item.targetName, result.state);
-    if (result.notice) {
+    if (result.notice !== undefined) {
       console.log(result.notice);
     }
   }

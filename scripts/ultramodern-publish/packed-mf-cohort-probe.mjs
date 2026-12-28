@@ -1,11 +1,15 @@
 // Serialized into the strict, clean packed installation. No repository imports.
+/** @param {() => Promise<void>} sdkProbe */
 export async function packedMfCohortProbeMain(sdkProbe) {
+  /** @type {typeof import('node:assert/strict')} */
   const assert = (await import('node:assert/strict')).default;
   const fs = (await import('node:fs')).default;
   const path = (await import('node:path')).default;
   const http = (await import('node:http')).default;
   const net = (await import('node:net')).default;
   const vm = await import('node:vm');
+  const { once } = await import('node:events');
+  const { promisify } = await import('node:util');
   const { createRequire } = await import('node:module');
   const { pathToFileURL } = await import('node:url');
   const root = fs.realpathSync(process.cwd());
@@ -26,13 +30,27 @@ export async function packedMfCohortProbeMain(sdkProbe) {
     'sdk',
     'webpack-bundler-runtime',
   ];
+  /** @param {import('node:net').Server} server */
+  const port = server => {
+    const address = server.address();
+    assert.ok(address !== null && typeof address !== 'string');
+    return address.port;
+  };
+  /** @param {string} suffix */
   const expectedVersion = suffix =>
     suffix === 'node'
       ? '2.7.54'
       : suffix === 'modern-js-v3'
         ? '2.9.6'
         : '2.9.5';
+  /** @type {Map<string, string>} */
   const roots = new Map();
+  /** @param {string} suffix */
+  const packageRoot = suffix => {
+    const directory = roots.get(suffix);
+    assert.ok(directory !== undefined, `Missing package root: ${suffix}`);
+    return directory;
+  };
   for (const suffix of suffixes) {
     const name = `@bleedingdev/mf-${suffix}`;
     const directory = path.join(root, 'node_modules', name);
@@ -91,7 +109,7 @@ export async function packedMfCohortProbeMain(sdkProbe) {
     fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
   );
   const enhancedRequire = createRequire(
-    path.join(roots.get('enhanced'), 'package.json'),
+    path.join(packageRoot('enhanced'), 'package.json'),
   );
   const expectedWebpack = consumer.dependencies?.webpack;
   assert.ok(expectedWebpack, 'Missing Webpack qualification pin');
@@ -101,22 +119,24 @@ export async function packedMfCohortProbeMain(sdkProbe) {
     expectedWebpack,
     'Webpack qualification',
   );
-  const load = file => import(pathToFileURL(file));
+  /** @param {string} file */
+  const load = file => import(pathToFileURL(file).href);
+  /** @param {string} name */
   const loadInstalled = name => import(import.meta.resolve(name));
   // Real top-level APIs of both runtime formats, including reset of stale containers.
   for (const extension of ['cjs', 'js']) {
     const core =
       extension === 'cjs'
         ? installedRequire(
-            path.join(roots.get('runtime-core'), 'dist/index.cjs'),
+            path.join(packageRoot('runtime-core'), 'dist/index.cjs'),
           )
-        : await load(path.join(roots.get('runtime-core'), 'dist/index.js'));
+        : await load(path.join(packageRoot('runtime-core'), 'dist/index.js'));
     const helpers =
       extension === 'cjs'
         ? installedRequire(
-            path.join(roots.get('runtime-core'), 'dist/helpers.cjs'),
+            path.join(packageRoot('runtime-core'), 'dist/helpers.cjs'),
           )
-        : await load(path.join(roots.get('runtime-core'), 'dist/helpers.js'));
+        : await load(path.join(packageRoot('runtime-core'), 'dist/helpers.js'));
     const runtime =
       extension === 'cjs'
         ? installedRequire('@bleedingdev/mf-runtime')
@@ -129,14 +149,14 @@ export async function packedMfCohortProbeMain(sdkProbe) {
     instance.moduleCache.set('stale', {
       remoteInfo: { entryGlobalName: `old_remote_${extension}` },
     });
-    globalThis[`old_remote_${extension}`] = {};
-    globalThis[instance.name] = {};
+    assert.ok(Reflect.set(globalThis, `old_remote_${extension}`, {}));
+    assert.ok(Reflect.set(globalThis, instance.name, {}));
     helpers.default.global.setGlobalFederationInstance(instance);
     helpers.default.global.setPreloaded('packed', true);
     helpers.default.global.resetFederationRuntime();
     assert.equal(instance.moduleCache.size, 0);
-    assert.equal(globalThis[instance.name], undefined);
-    assert.equal(globalThis[`old_remote_${extension}`], undefined);
+    assert.equal(Reflect.get(globalThis, instance.name), undefined);
+    assert.equal(Reflect.get(globalThis, `old_remote_${extension}`), undefined);
     assert.equal(helpers.default.global.getPreloaded('packed'), undefined);
   }
   // Forward the runtime's public fetch hook to the actual canonical Node entry loader.
@@ -154,15 +174,16 @@ export async function packedMfCohortProbeMain(sdkProbe) {
         : 'unavailable',
     );
   });
-  await new Promise(resolve => entryServer.listen(0, '127.0.0.1', resolve));
+  await once(entryServer.listen(0, '127.0.0.1'), 'listening');
   try {
+    /** @type {string[]} */
     const observed = [];
     const host = new core.ModuleFederation({
       name: 'packed_fetch',
       remotes: [
         {
           name: 'packed_remote',
-          entry: `http://127.0.0.1:${entryServer.address().port}/entry.js`,
+          entry: `http://127.0.0.1:${port(entryServer)}/entry.js`,
           type: 'commonjs-module',
           entryGlobalName: 'packed_remote',
         },
@@ -170,6 +191,7 @@ export async function packedMfCohortProbeMain(sdkProbe) {
       plugins: [
         {
           name: 'packed-fetch-hook',
+          /** @param {string} url @param {RequestInit} init @param {{name: string}} remoteInfo */
           async fetch(url, init, remoteInfo) {
             observed.push(remoteInfo.name);
             const response = await fetch(url, init);
@@ -189,10 +211,10 @@ export async function packedMfCohortProbeMain(sdkProbe) {
     assert.deepEqual(observed, ['packed_remote', 'packed_remote']);
   } finally {
     entryServer.closeAllConnections();
-    await new Promise(resolve => entryServer.close(resolve));
+    await promisify(entryServer.close.bind(entryServer))();
   }
   // DTS-disabled public metadata must not load the DTS toolchain eagerly.
-  const manifestRoot = roots.get('manifest');
+  const manifestRoot = packageRoot('manifest');
   for (const extension of ['js', 'mjs']) {
     const utils =
       extension === 'js'
@@ -212,11 +234,20 @@ export async function packedMfCohortProbeMain(sdkProbe) {
     ['rsbuild-plugin', 'pluginModuleFederation'],
   ]) {
     const api = installedRequire(`@bleedingdev/mf-${name}`);
+    assert.ok(symbol !== undefined);
     assert.equal(typeof api[symbol], 'function', `${name} public ${symbol}`);
   }
+  /** @typedef {{hasErrors(): boolean, toString(options: {all: false, errors: true}): string, compilation: {assets: object}}} Stats */
+  /** @typedef {{outputPath: string, run(callback: (error: Error | null, result?: Stats) => void): void, close(callback: (error?: Error | null) => void): void}} Compiler */
+  /** @param {Compiler} compiler */
+  const run = async compiler => {
+    const result = await promisify(compiler.run.bind(compiler))();
+    assert.ok(result !== undefined, 'Missing compiler stats');
+    return result;
+  };
   // Exercise the actual enhanced/Rspack option path, not a disconnected copy.
   for (const owner of ['enhanced', 'rspack']) {
-    const from = createRequire(path.join(roots.get(owner), 'package.json'));
+    const from = createRequire(path.join(packageRoot(owner), 'package.json'));
     const bundler =
       owner === 'enhanced' ? qualifiedWebpack : from('@rspack/core');
     if (owner === 'enhanced') {
@@ -294,6 +325,7 @@ export async function packedMfCohortProbeMain(sdkProbe) {
         'import("remote/Button"); import("react");\n',
       );
     const compile = owner === 'enhanced' ? bundler : bundler.rspack;
+    /** @type {Compiler} */
     const compiler = compile({
       mode: 'none',
       context: root,
@@ -303,11 +335,7 @@ export async function packedMfCohortProbeMain(sdkProbe) {
     });
     try {
       if (owner === 'enhanced') {
-        const stats = await new Promise((resolve, reject) =>
-          compiler.run((error, result) =>
-            error ? reject(error) : resolve(result),
-          ),
-        );
+        const stats = await run(compiler);
         assert.equal(
           stats.hasErrors(),
           false,
@@ -322,12 +350,13 @@ export async function packedMfCohortProbeMain(sdkProbe) {
         assert.match(emitted, /https:\/\/example\.invalid\/remoteEntry\.js/u);
         assert.match(emitted, /federation/u);
       }
+      /** @type {{runtimePlugins: string[]}} */
       const options = plugin._options;
       const registered = options.runtimePlugins.find(file =>
         file.includes('inject-external-runtime-core-plugin'),
       );
       assert.ok(
-        registered && registered.startsWith(roots.get(owner)),
+        registered !== undefined && registered.startsWith(packageRoot(owner)),
         'Injection must be registered from its owning package',
       );
       const embeddedRoot = path.dirname(path.dirname(registered));
@@ -366,16 +395,14 @@ export async function packedMfCohortProbeMain(sdkProbe) {
         globalRef._FEDERATION_RUNTIME_CORE_FROM = oldFrom;
       }
     } finally {
-      await new Promise((resolve, reject) =>
-        compiler.close(error => (error ? reject(error) : resolve())),
-      );
+      await promisify(compiler.close.bind(compiler))();
     }
   }
   // Keep manifest generation at its enabled default. The injection-only fixture
   // above intentionally disables it and cannot qualify package self-identity.
   {
     const from = createRequire(
-      path.join(roots.get('enhanced'), 'package.json'),
+      path.join(packageRoot('enhanced'), 'package.json'),
     );
     const webpack = from('webpack');
     const Plugin = installedRequire(
@@ -385,7 +412,7 @@ export async function packedMfCohortProbeMain(sdkProbe) {
     // and reject unrelated names without changing installed package bytes.
     const implementation = fs.readFileSync(
       path.join(
-        roots.get('enhanced'),
+        packageRoot('enhanced'),
         'dist/src/lib/container/ModuleFederationPlugin.js',
       ),
       'utf8',
@@ -405,18 +432,20 @@ export async function packedMfCohortProbeMain(sdkProbe) {
         path.join(fixture, 'package.json'),
         JSON.stringify({ name, version }),
       );
+      /** @returns {unknown} */
       const resolveVersion = () =>
         vm.runInNewContext(`(${lookup[0]})()`, {
           __dirname: fixture,
           node_fs: { default: fs },
           node_path: { default: path },
         });
-      if (accepted) assert.equal(resolveVersion(), version);
+      if (accepted === true) assert.equal(resolveVersion(), version);
       else assert.throws(resolveVersion, /Unable to resolve/u);
     }
     const entry = path.join(root, 'manifest-compat-entry.js');
     const outputPath = path.join(root, 'manifest-enabled-enhanced');
     fs.writeFileSync(entry, 'export const identity = "manifest-default";\n');
+    /** @type {Compiler} */
     const compiler = webpack({
       mode: 'none',
       context: root,
@@ -432,11 +461,7 @@ export async function packedMfCohortProbeMain(sdkProbe) {
       ],
     });
     try {
-      const stats = await new Promise((resolve, reject) =>
-        compiler.run((error, result) =>
-          error ? reject(error) : resolve(result),
-        ),
-      );
+      const stats = await run(compiler);
       assert.equal(
         stats.hasErrors(),
         false,
@@ -447,31 +472,38 @@ export async function packedMfCohortProbeMain(sdkProbe) {
       );
       assert.equal(manifest.metaData.pluginVersion, '2.9.5');
       assert.equal(manifest.name, 'manifest_enabled_enhanced');
+      /** @type {unknown} */
+      const exposes = manifest.exposes;
       assert.ok(
-        manifest.exposes.some(exposed => exposed.name === 'identity'),
+        Array.isArray(exposes) &&
+          exposes.some(exposed => exposed?.name === 'identity'),
         'Default manifest must retain the actual exposed module',
       );
     } finally {
-      await new Promise((resolve, reject) =>
-        compiler.close(error => (error ? reject(error) : resolve())),
-      );
+      await promisify(compiler.close.bind(compiler))();
     }
   }
   const node = installedRequire('@bleedingdev/mf-node');
   assert.equal(typeof node.NodeFederationPlugin, 'function');
   const chunkRuntime = installedRequire(
-    path.join(roots.get('node'), 'dist/src/runtimePlugin.js'),
+    path.join(packageRoot('node'), 'dist/src/runtimePlugin.js'),
   );
-  const previousWebpack = globalThis.__webpack_require__;
+  const previousWebpack = Object.getOwnPropertyDescriptor(
+    globalThis,
+    '__webpack_require__',
+  );
   let readyCalls = 0;
   let resolved = 0;
-  globalThis.__webpack_require__ = {
-    m: {},
-    O() {
-      readyCalls++;
-    },
-  };
+  assert.ok(
+    Reflect.set(globalThis, '__webpack_require__', {
+      m: {},
+      O() {
+        readyCalls++;
+      },
+    }),
+  );
   try {
+    /** @type {{app: (() => void)[] | number, other?: number}} */
     const states = {
       app: [
         () => {
@@ -491,6 +523,7 @@ export async function packedMfCohortProbeMain(sdkProbe) {
       1,
       'Chunk installation must wake startup readiness',
     );
+    /** @type {{other?: number}} */
     const separate = {};
     chunkRuntime.installChunk({ ids: ['other'], modules: {} }, separate, 0);
     assert.equal(separate.other, 0);
@@ -500,32 +533,35 @@ export async function packedMfCohortProbeMain(sdkProbe) {
       'Runtime chunk states must remain isolated',
     );
   } finally {
-    if (previousWebpack === undefined) delete globalThis.__webpack_require__;
-    else globalThis.__webpack_require__ = previousWebpack;
+    if (previousWebpack === undefined)
+      assert.ok(Reflect.deleteProperty(globalThis, '__webpack_require__'));
+    else
+      Object.defineProperty(globalThis, '__webpack_require__', previousWebpack);
   }
   const tools = installedRequire('@bleedingdev/mf-runtime-tools');
   assert.equal(typeof tools.createInstance, 'function');
   assert.ok(installedRequire('@bleedingdev/mf-webpack-bundler-runtime'));
   const cliManifest = JSON.parse(
-    fs.readFileSync(path.join(roots.get('cli'), 'package.json')),
+    fs.readFileSync(path.join(packageRoot('cli'), 'package.json'), 'utf8'),
   );
   assert.ok(cliManifest.bin.mf, 'Preserve mf CLI bin');
   // Execute actual emitted DTS server functions with real competing sockets.
   for (const esm of [false, true]) {
     const directory = path.join(
-      roots.get('dts-plugin'),
+      packageRoot('dts-plugin'),
       esm ? 'dist/esm' : 'dist',
     );
-    const file = prefix =>
-      path.join(
-        directory,
-        fs
-          .readdirSync(directory)
-          .find(
-            name =>
-              name.startsWith(prefix) && name.endsWith(esm ? '.mjs' : '.js'),
-          ),
-      );
+    /** @param {string} prefix */
+    const file = prefix => {
+      const match = fs
+        .readdirSync(directory)
+        .find(
+          name =>
+            name.startsWith(prefix) && name.endsWith(esm ? '.mjs' : '.js'),
+        );
+      assert.ok(match !== undefined, `Missing ${prefix} in ${directory}`);
+      return path.join(directory, match);
+    };
     const broker = fs.readFileSync(file('Broker-'), 'utf8');
     const start = broker.indexOf('function listen(server, port) {');
     assert.notEqual(start, -1);
@@ -537,6 +573,7 @@ export async function packedMfCohortProbeMain(sdkProbe) {
       String.raw`C:\Program Files\Effect & TypeScript\tsc.exe`,
       String.raw`\\compiler-server\Effect TS\tsc.exe`,
     ];
+    /** @param {string} filename */
     const existsSync = filename => executables.includes(filename);
     const resolveCompilerCommand = vm.runInNewContext(
       `${rpc.slice(rpc.indexOf('const getPMFromUserAgent ='), rpc.indexOf('const compileTs ='))}\nresolveCompilerCommand;`,
@@ -584,7 +621,8 @@ export async function packedMfCohortProbeMain(sdkProbe) {
       },
     );
     const competitor = net.createServer();
-    await new Promise(resolve => competitor.listen(0, resolve));
+    await once(competitor.listen(0), 'listening');
+    /** @type {{server: import('node:http').Server, serverAddress: string}[]} */
     const servers = [];
     try {
       servers.push(
@@ -594,28 +632,26 @@ export async function packedMfCohortProbeMain(sdkProbe) {
         ])),
       );
       assert.equal(
-        new Set([
-          competitor.address().port,
-          ...servers.map(item => item.server.address().port),
-        ]).size,
+        new Set([port(competitor), ...servers.map(item => port(item.server))])
+          .size,
         3,
       );
       for (const item of servers)
         assert.equal(
           new URL(item.serverAddress).port,
-          String(item.server.address().port),
+          String(port(item.server)),
         );
     } finally {
       await Promise.all(
-        [competitor, ...servers.map(item => item.server)].map(
-          server => new Promise(resolve => server.close(resolve)),
+        [competitor, ...servers.map(item => item.server)].map(server =>
+          promisify(server.close.bind(server))(),
         ),
       );
     }
   }
   for (const format of ['cjs', 'esm-node', 'esm']) {
     const extension = format === 'cjs' ? 'js' : 'mjs';
-    const directory = roots.get('modern-js-v3');
+    const directory = packageRoot('modern-js-v3');
     const modernRequire = createRequire(path.join(directory, 'package.json'));
     const cliFile = path.join(
       directory,
@@ -683,7 +719,9 @@ export async function packedMfCohortProbeMain(sdkProbe) {
         middleware(
           {
             req: { path: request.url },
+            /** @param {string} name @param {string | number} value */
             header: (name, value) => response.setHeader(name, value),
+            /** @param {Uint8Array | string} content */
             body: content => response.end(content),
           },
           () => {
@@ -692,10 +730,10 @@ export async function packedMfCohortProbeMain(sdkProbe) {
         ),
       ).catch(error => response.destroy(error));
     });
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    await once(server.listen(0, '127.0.0.1'), 'listening');
     try {
       const response = await fetch(
-        `http://127.0.0.1:${server.address().port}/bundles/unicode.js`,
+        `http://127.0.0.1:${port(server)}/bundles/unicode.js`,
       );
       assert.equal(
         response.headers.get('content-length'),
@@ -704,7 +742,7 @@ export async function packedMfCohortProbeMain(sdkProbe) {
       assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
     } finally {
       server.closeAllConnections();
-      await new Promise(resolve => server.close(resolve));
+      await promisify(server.close.bind(server))();
     }
   }
   assert.equal(
