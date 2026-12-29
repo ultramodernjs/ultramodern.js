@@ -7,6 +7,18 @@
     "happy-dom": "^21.0.4"
   },
   "devDependencies": {
-    "playwright": "^1.66.1"
+    "@modern-js/plugin-tanstack": "workspace:*",
+    "@modern-js/runtime": "workspace:*",
+    "@modern-js/tsconfig": "workspace:*",
+    "@modern-js/ultramodern-app-tools": "workspace:*",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "playwright": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-server-dom-rspack": "0.1.1",
+    "server-only": "^0.0.1",
+    "typescript": "7.1.2"
   }
 }

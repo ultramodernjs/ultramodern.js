@@ -147,15 +147,10 @@ describe('renderer head transactions', () => {
     const html = `č${marker(props)}尾`;
     const encoded = Buffer.from(html);
     const stripper = createNodeHeadMarkerStripper(context);
-    const output = new Promise<string>((resolve, reject) => {
-      let rendered = '';
-      stripper.setEncoding('utf8');
-      stripper.on('data', chunk => {
-        rendered += chunk;
-      });
-      stripper.on('end', () => resolve(rendered));
-      stripper.on('error', reject);
-    });
+    const output = stripper
+      .setEncoding('utf8')
+      .toArray()
+      .then(chunks => chunks.join(''));
     stripper.write(encoded.subarray(0, 1));
     stripper.write(encoded.subarray(1, 17));
     stripper.end(encoded.subarray(17));
@@ -172,15 +167,10 @@ describe('renderer head transactions', () => {
     const input = Buffer.concat([prefix, unicodeTail]);
     beginHeadRender(context, () => {});
     const stripper = createNodeHeadMarkerStripper(context, terminalMarker);
-    const output = new Promise<string>((resolve, reject) => {
-      let rendered = '';
-      stripper.setEncoding('utf8');
-      stripper.on('data', chunk => {
-        rendered += chunk;
-      });
-      stripper.on('end', () => resolve(rendered));
-      stripper.on('error', reject);
-    });
+    const output = stripper
+      .setEncoding('utf8')
+      .toArray()
+      .then(chunks => chunks.join(''));
     stripper.write(input.subarray(0, prefix.length + 1));
     stripper.write(input.subarray(prefix.length + 1, prefix.length + 3));
     stripper.end(input.subarray(prefix.length + 3));
@@ -197,15 +187,10 @@ describe('renderer head transactions', () => {
     const markerOffset = Buffer.byteLength('shell') + 7;
     beginHeadRender(context, () => {});
     const stripper = createNodeHeadMarkerStripper(context, terminalMarker);
-    const output = new Promise<string>((resolve, reject) => {
-      let rendered = '';
-      stripper.setEncoding('utf8');
-      stripper.on('data', chunk => {
-        rendered += chunk;
-      });
-      stripper.on('end', () => resolve(rendered));
-      stripper.on('error', reject);
-    });
+    const output = stripper
+      .setEncoding('utf8')
+      .toArray()
+      .then(chunks => chunks.join(''));
     stripper.write(input.subarray(0, markerOffset));
     stripper.write(input.subarray(markerOffset, input.length - 1));
     stripper.end(input.subarray(input.length - 1));

@@ -56,8 +56,9 @@ test.each(
     const hook = vi.fn(() => {
       entered.resolve();
       const begin = () => {
-        nested = router.load();
-        void nested.catch(() => {});
+        const loading: Promise<void> = router.load();
+        nested = loading;
+        void loading.catch(() => {});
         return hookGate;
       };
       return start === 'sync'
@@ -86,7 +87,9 @@ test.each(
       });
       expect(settled).not.toHaveBeenCalled();
       loadGate.resolve();
-      await Promise.allSettled([nested!]);
+      if (nested === undefined) throw new Error('Expected a nested load');
+      if (outcome === 'failure') await expect(nested).rejects.toBe(reason);
+      else await nested;
       if (outcome === 'render') {
         await vi.waitFor(() => expect(published).toEqual(['initial', 'final']));
         expect(settled).not.toHaveBeenCalled();
@@ -158,8 +161,9 @@ test.each(['render', 'redirect', 'failure'] as const)(
       onBeforeDehydrate: () => {
         publications.push(calls);
         if (nested === undefined) {
-          nested = router.load();
-          void nested.catch(() => {});
+          const loading: Promise<void> = router.load();
+          nested = loading;
+          void loading.catch(() => {});
         }
       },
     });
@@ -168,6 +172,9 @@ test.each(['render', 'redirect', 'failure'] as const)(
       await started;
       expect(hook).not.toHaveBeenCalled();
       gate.resolve();
+      if (nested === undefined) throw new Error('Expected a nested load');
+      if (outcome === 'failure') await expect(nested).rejects.toBe(reason);
+      else await nested;
       if (outcome === 'failure') await expect(dehydration).rejects.toBe(reason);
       else await dehydration;
       expect(hook).toHaveBeenCalledTimes(outcome === 'render' ? 1 : 0);

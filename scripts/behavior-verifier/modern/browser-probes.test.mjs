@@ -44,36 +44,39 @@ const map = {
  * @param {B} [fakeBrowser]
  */
 async function withBrowser(mode, fn, connect = false, fakeBrowser) {
-  const dir = mkdtempSync(path.join(tmpdir(), 'verifier-chromium-'));
-  const safety = path.join(dir, 'safety.jsonl');
-  const marker = path.join(dir, 'hits');
-  const coverage = path.join(dir, 'coverage');
-  const before = '1';
-  const start = script.indexOf(before);
-  const spec = {
-    targetRuntime: 'browser',
-    start,
-    end: start + 1,
-    before,
-    after: '2',
-    markerFile: marker,
-  };
-  const js =
-    (mode === 'hits' ? wrapMutation(script, spec) : script) +
-    '\n//# sourceMappingURL=/button.map';
-  const server = createServer((req, res) => {
-    assert(req.url !== undefined);
-    const { pathname } = new URL(req.url, 'http://localhost');
-    if (pathname === '/button.js') {
-      res.setHeader('Content-Type', 'text/javascript');
-      res.end(js);
-    } else if (pathname === '/button.map') {
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify(map));
-    } else if (pathname.startsWith('/rejections/')) {
-      // Run as a same-origin document script, not a DevTools evaluation.
-      res.setHeader('Content-Type', 'text/html');
-      res.end(`<!doctype html><script>
+  const resources = new AsyncDisposableStack();
+  try {
+    const dir = mkdtempSync(path.join(tmpdir(), 'verifier-chromium-'));
+    resources.defer(() => rmSync(dir, { recursive: true, force: true }));
+    const safety = path.join(dir, 'safety.jsonl');
+    const marker = path.join(dir, 'hits');
+    const coverage = path.join(dir, 'coverage');
+    const before = '1';
+    const start = script.indexOf(before);
+    const spec = {
+      targetRuntime: 'browser',
+      start,
+      end: start + 1,
+      before,
+      after: '2',
+      markerFile: marker,
+    };
+    const js =
+      (mode === 'hits' ? wrapMutation(script, spec) : script) +
+      '\n//# sourceMappingURL=/button.map';
+    const server = createServer((req, res) => {
+      assert(req.url !== undefined);
+      const { pathname } = new URL(req.url, 'http://localhost');
+      if (pathname === '/button.js') {
+        res.setHeader('Content-Type', 'text/javascript');
+        res.end(js);
+      } else if (pathname === '/button.map') {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(map));
+      } else if (pathname.startsWith('/rejections/')) {
+        // Run as a same-origin document script, not a DevTools evaluation.
+        res.setHeader('Content-Type', 'text/html');
+        res.end(`<!doctype html><script>
         Promise.reject(Error('caught')).catch(() => {});
         const microtask = Promise.reject(Error('caught in microtask'));
         queueMicrotask(() => microtask.catch(() => {}));
@@ -88,38 +91,34 @@ async function withBrowser(mode, fn, connect = false, fakeBrowser) {
         });
         addEventListener('rejectionhandled', e => { if (e.promise === late) window.observed = true });
       </script>`);
-    } else if (pathname.startsWith('/status/')) {
-      res.statusCode = Number(pathname.split('/')[2]);
-      res.end();
-    } else {
-      res.setHeader('Content-Type', 'text/html');
-      res.end(
-        '<!doctype html><button>Click</button><script src="/button.js"></script>',
-      );
-    }
-  });
-  const env = {
-    BEHAVIOR_SAFETY_FILE: safety,
-    BEHAVIOR_BROWSER_USED_FILE: path.join(dir, 'used'),
-    BEHAVIOR_PERTURB_LATENCY_MS: mode === 'timing' ? '200' : undefined,
-    BEHAVIOR_PERTURB_STAGGER_MS: mode === 'timing' ? '150' : undefined,
-    BEHAVIOR_PERTURB_CPU_RATE: mode === 'timing' ? '4' : undefined,
-    BEHAVIOR_BROWSER_COVERAGE_DIR: mode === 'coverage' ? coverage : undefined,
-    LAYER3_MUTATION_SPEC: mode === 'hits' ? JSON.stringify(spec) : undefined,
-  };
-  const previous = Object.fromEntries(
-    Object.keys(env).map(k => [k, process.env[k]]),
-  );
-  /** @type {B | undefined} */
-  let browser;
-  async function close() {
-    if (browser !== undefined) {
-      const b = browser;
-      browser = undefined;
-      await b.close();
-    }
-  }
-  try {
+      } else if (pathname.startsWith('/status/')) {
+        res.statusCode = Number(pathname.split('/')[2]);
+        res.end();
+      } else {
+        res.setHeader('Content-Type', 'text/html');
+        res.end(
+          '<!doctype html><button>Click</button><script src="/button.js"></script>',
+        );
+      }
+    });
+    const env = {
+      BEHAVIOR_SAFETY_FILE: safety,
+      BEHAVIOR_BROWSER_USED_FILE: path.join(dir, 'used'),
+      BEHAVIOR_PERTURB_LATENCY_MS: mode === 'timing' ? '200' : undefined,
+      BEHAVIOR_PERTURB_STAGGER_MS: mode === 'timing' ? '150' : undefined,
+      BEHAVIOR_PERTURB_CPU_RATE: mode === 'timing' ? '4' : undefined,
+      BEHAVIOR_BROWSER_COVERAGE_DIR: mode === 'coverage' ? coverage : undefined,
+      LAYER3_MUTATION_SPEC: mode === 'hits' ? JSON.stringify(spec) : undefined,
+    };
+    const previous = Object.fromEntries(
+      Object.keys(env).map(k => [k, process.env[k]]),
+    );
+    resources.defer(() => {
+      for (const [k, v] of Object.entries(previous)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    });
     mkdirSync(coverage);
     writeFileSync(safety, '');
     for (const [k, v] of Object.entries(env)) {
@@ -147,40 +146,34 @@ async function withBrowser(mode, fn, connect = false, fakeBrowser) {
         allowErrors: ['allowed-error', '/allowed-request$/'],
       }),
     );
+    resources.use(server);
+    resources.defer(() => {
+      if (server.listening) server.closeAllConnections();
+    });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     /** @type {{connect(): Promise<B>, launch(options: Awaited<ReturnType<typeof browserOptions>> | Record<string, never>): Promise<B>}} */
     const acquisition = require(shim);
-    browser = connect
+    const browserLifetime = resources.use(new AsyncDisposableStack());
+    const browser = connect
       ? await acquisition.connect()
       : await acquisition.launch(
           fakeBrowser !== undefined ? {} : await browserOptions(),
         );
+    browserLifetime.defer(() => browser.close());
     expect(read(env.BEHAVIOR_BROWSER_USED_FILE)).toBe('1');
     const address = server.address();
     assert(address !== null && typeof address !== 'string');
     await fn({
       browser,
       origin: `http://127.0.0.1:${address.port}`,
-      close,
+      close: browserLifetime.disposeAsync.bind(browserLifetime),
       marker,
       coverage,
       safety,
     });
   } finally {
-    try {
-      await close();
-    } finally {
-      if (server.listening) {
-        server.closeAllConnections();
-        await new Promise(resolve => server.close(resolve));
-      }
-      for (const [k, v] of Object.entries(previous)) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-      }
-      rmSync(dir, { recursive: true, force: true });
-    }
+    await resources.disposeAsync();
   }
 }
 

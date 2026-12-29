@@ -36,10 +36,7 @@ test.describe('output configure multi', () => {
     });
   });
 
-  test.afterAll(async () => {
-    builder.close();
-    await builder.clean();
-  });
+  test.afterAll(() => fs.remove(dirname(distFilePath)));
 
   test('cleanDistPath default (enable)', () => {
     expect(fs.existsSync(distFilePath)).toBeFalsy();
