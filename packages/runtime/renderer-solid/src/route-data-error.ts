@@ -32,7 +32,7 @@ function publicFields(
       invalid('Route data errors must not contain undeclared fields');
     }
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-    if (descriptor.get || descriptor.set) {
+    if (descriptor.get !== undefined || descriptor.set !== undefined) {
       // Native Node errors can own a lazy stack getter. Never evaluate it.
       if (allowStackAccessor && key === 'stack') continue;
       invalid('Route data errors must not contain accessors');
@@ -75,7 +75,7 @@ export function projectRouteDataError(
   production = true,
 ): RouteDataErrorSnapshot {
   if (
-    !error ||
+    error === null ||
     typeof error !== 'object' ||
     Object.getPrototypeOf(error) !== RouteDataError.prototype
   ) {
@@ -87,24 +87,28 @@ export function projectRouteDataError(
     ['stack'],
     true,
   );
-  const routeId: unknown = descriptors.routeId!.value;
-  const status: unknown = descriptors.status!.value;
-  const name: unknown = descriptors.name!.value;
-  const message: unknown = descriptors.message!.value;
+  const routeId: unknown = descriptors['routeId']!.value;
+  const status: unknown = descriptors['status']!.value;
+  const name: unknown = descriptors['name']!.value;
+  const message: unknown = descriptors['message']!.value;
   const fields = validateFields(routeId, status, name, message);
   const snapshot: RouteDataErrorSnapshot = {
     kind: 'ultramodern-route-data-error',
     version: 1,
     routeId: fields.routeId,
     status: fields.status,
-    data: descriptors.data!.value,
+    data: descriptors['data']!.value,
     error: {
       name: fields.name,
       message: fields.message,
     },
   };
-  const stack = descriptors.stack;
-  if (stack && !stack.get && !stack.set) {
+  const stack = descriptors['stack'];
+  if (
+    stack !== undefined &&
+    stack.get === undefined &&
+    stack.set === undefined
+  ) {
     if (typeof stack.value !== 'string') {
       invalid('Route data error stacks must be strings');
     }
@@ -115,7 +119,7 @@ export function projectRouteDataError(
 }
 
 function plainRecord(value: unknown): object {
-  if (!value || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object') {
     invalid('Malformed route data error snapshot');
   }
   const prototype = Object.getPrototypeOf(value);
@@ -136,37 +140,38 @@ export function restoreRouteDataError(snapshot: unknown): RouteDataError {
     'error',
   ]);
   if (
-    descriptors.kind!.value !== 'ultramodern-route-data-error' ||
-    descriptors.version!.value !== 1
+    descriptors['kind']!.value !== 'ultramodern-route-data-error' ||
+    descriptors['version']!.value !== 1
   ) {
     invalid('Unsupported route data error snapshot');
   }
   const error = publicFields(
-    plainRecord(descriptors.error!.value),
+    plainRecord(descriptors['error']!.value),
     ['name', 'message'],
     ['stack'],
   );
-  const routeId: unknown = descriptors.routeId!.value;
+  const routeId: unknown = descriptors['routeId']!.value;
   const fields = validateFields(
     routeId,
-    descriptors.status!.value,
-    error.name!.value,
-    error.message!.value,
+    descriptors['status']!.value,
+    error['name']!.value,
+    error['message']!.value,
   );
-  if (error.stack && typeof error.stack.value !== 'string') {
+  const stack = error['stack'];
+  if (stack !== undefined && typeof stack.value !== 'string') {
     invalid('Route data error stacks must be strings');
   }
   assertPublicData(snapshot);
   const restored = new RouteDataError(fields.routeId, {
     kind: 'error',
     status: fields.status,
-    data: descriptors.data!.value,
+    data: descriptors['data']!.value,
     error: { name: fields.name, message: fields.message },
     thrown: true,
   });
-  if (error.stack) {
+  if (stack !== undefined) {
     Object.defineProperty(restored, 'stack', {
-      value: error.stack.value,
+      value: stack.value,
       configurable: true,
       writable: true,
     });

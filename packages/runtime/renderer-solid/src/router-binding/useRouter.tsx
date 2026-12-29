@@ -6,8 +6,8 @@ export function useRouter<TRouter extends AnyRouter = RegisteredRouter>(opts?: {
   warn?: boolean;
 }): TRouter {
   const value = Solid.useContext(routerContext);
-  if (process.env.NODE_ENV !== 'production') {
-    if ((opts?.warn ?? true) && !value) {
+  if (process.env['NODE_ENV'] !== 'production') {
+    if ((opts?.warn ?? true) && value == null) {
       console.warn(
         'Warning: useRouter must be used inside a <RouterProvider> component!',
       );

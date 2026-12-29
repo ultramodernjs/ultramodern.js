@@ -113,9 +113,9 @@ function clientRouteLoader(
   const serverDataRoutes = new Set(application.serverDataRoutes);
   return async (route, input) => {
     const loader = application.dataModules[route.id]?.loader;
-    if (loader)
+    if (loader != null)
       return invokeRouteData(loader, input, {
-        production: process.env.NODE_ENV === 'production',
+        production: process.env['NODE_ENV'] === 'production',
       });
     if (!serverDataRoutes.has(route.id))
       return { kind: 'success', value: undefined, status: 200 };
@@ -141,10 +141,12 @@ export function startNativeClientEntry<
 ): void {
   const identity = Object.freeze({ ...options.identity });
   const root = document.getElementById(options.rootId ?? 'root');
-  if (!root) throw new Error('The native application mount element is missing');
-  const bootstrap = document.getElementById(RENDERER_BOOTSTRAP_ID)
-    ? adapter.readBootstrap(document, identity)
-    : undefined;
+  if (root == null)
+    throw new Error('The native application mount element is missing');
+  const bootstrap =
+    document.getElementById(RENDERER_BOOTSTRAP_ID) !== null
+      ? adapter.readBootstrap(document, identity)
+      : undefined;
   const hydrating = bootstrap?.hydrating ?? false;
   const controller = new AbortController();
   const { signal } = controller;
@@ -167,7 +169,7 @@ export function startNativeClientEntry<
     const application = await untilAborted(options.load(), signal);
     const { i18n } = options;
     let instance: Instance | undefined;
-    if (i18n) {
+    if (i18n != null) {
       // The server's language and bundles arrive in the document: no flash, no refetch.
       const handoff = i18n.clientHandoff();
       instance = await untilAborted(
@@ -177,12 +179,14 @@ export function startNativeClientEntry<
       // Component-only and routed views both persist language changes; a
       // replaced or failed entry stops.
       const stopPersist = i18n.persist?.(instance);
-      if (stopPersist)
+      if (stopPersist != null)
         signal.addEventListener('abort', stopPersist, { once: true });
     }
-    const current = instance;
+    const current = Boolean(instance) ? instance : undefined;
     const localization =
-      i18n && current ? { i18n: nativeI18nView(i18n, current) } : {};
+      i18n != null && current != null
+        ? { i18n: nativeI18nView(i18n, current) }
+        : {};
     if (!isRoutedApplication(application))
       return {
         kind: 'component',
@@ -195,7 +199,7 @@ export function startNativeClientEntry<
       // Disposal retires the router's route loads, including the initial
       // load the adapter is about to start.
       signal,
-      ...(i18n && current
+      ...(i18n != null && current != null
         ? { rewrite: i18n.rewrite(() => current.language) }
         : {}),
     });
@@ -204,8 +208,11 @@ export function startNativeClientEntry<
     else signal.addEventListener('abort', releaseRouter, { once: true });
     // HMR disposal aborts the signal; a failed start stops the sync too.
     const stopSync =
-      i18n && current ? i18n.syncWithRouter(router, current) : undefined;
-    if (stopSync) signal.addEventListener('abort', stopSync, { once: true });
+      i18n != null && current != null
+        ? i18n.syncWithRouter(router, current)
+        : undefined;
+    if (stopSync != null)
+      signal.addEventListener('abort', stopSync, { once: true });
     try {
       // An initial load whose loaders ignore the signal must not keep a
       // replaced entry and its router alive.

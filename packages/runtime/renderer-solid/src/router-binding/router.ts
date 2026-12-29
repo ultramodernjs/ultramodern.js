@@ -79,9 +79,7 @@ declare module '@tanstack/router-core' {
   }
 }
 
-export const createRouter: CreateRouterFn = options => {
-  return new Router(options);
-};
+export const createRouter: CreateRouterFn = options => new Router(options);
 
 export class Router<
   in out TRouteTree extends AnyRoute,

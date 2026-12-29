@@ -75,7 +75,7 @@ function afterHydration(callback: () => void): void {
     sharedConfig?: { onHydrationEnd?: (callback: () => void) => void };
   };
   const onHydrationEnd = sharedConfig?.onHydrationEnd;
-  if (onHydrationEnd) onHydrationEnd(callback);
+  if (onHydrationEnd !== undefined) onHydrationEnd(callback);
   else queueMicrotask(callback);
 }
 
@@ -116,13 +116,13 @@ export function federatedComponent<P extends object = Record<string, never>>(
     options.timeout ?? (isServer ? DEFAULT_SERVER_TIMEOUT : undefined);
   const load = (scope: SolidFederationScope): Component<P> =>
     lazy(async () => {
-      if (isServer && !id)
+      if (isServer && id === undefined)
         throw new Error(
           'A federatedComponent loader renders in the browser only; use a remote id to server-render it',
         );
       const { module, assets } = await withTimeout(
         Promise.resolve().then(() =>
-          id
+          id !== undefined
             ? loadFederatedModule<FederatedModule<P>>(scope.instance, id)
             : (remote as () => Promise<FederatedModule<P>>)().then(module => ({
                 module,
@@ -137,9 +137,9 @@ export function federatedComponent<P extends object = Record<string, never>>(
         throw new TypeError(
           'A federated Solid module must default-export a component',
         );
-      if (!isServer || !id) return { default: component };
+      if (!isServer || id === undefined) return { default: component };
       const assetKey = captureFederatedServerAssets(scope, id, assets);
-      if (!assetKey)
+      if (assetKey === undefined || assetKey === '')
         throw new Error(
           `Cannot server-render ${id}: the host has no server federation state for its browser assets`,
         );

@@ -1,5 +1,6 @@
 // Octane follows React host semantics: refs are props and inner markup is
 // trusted HTML. Native attribute names and `class` pass through unchanged.
+/** @param {{ attributes: string, markup: string, origin: string }} input */
 module.exports = ({
   attributes,
   markup,

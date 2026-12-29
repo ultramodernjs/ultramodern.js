@@ -70,7 +70,7 @@ function appendHeaders(destination: Headers, value: unknown): void {
         ',',
       )) {
         const name = field.trim();
-        if (name && !fields.has(name.toLowerCase()))
+        if (name !== '' && !fields.has(name.toLowerCase()))
           fields.set(name.toLowerCase(), name);
       }
       destination.set('vary', [...fields.values()].join(', '));
@@ -85,7 +85,7 @@ function requestHeaders(router: AnyRouter): Headers {
   const headers = new Headers({ 'content-type': 'text/html; charset=utf-8' });
   for (const match of router.stores.matches.get()) {
     const field = Object.getOwnPropertyDescriptor(match, 'headers');
-    if (field?.get || field?.set)
+    if (field?.get !== undefined || field?.set !== undefined)
       throw new TypeError(
         'Native Octane response headers must be owned values',
       );
@@ -110,9 +110,13 @@ export function createOctaneRequestHandler<TRouter extends AnyRouter>({
     const router = createRouter();
     let responseOwnsCleanup = false;
     try {
-      const manifest = getRouterManifest
-        ? await withAbort(Promise.resolve(getRouterManifest()), session.signal)
-        : undefined;
+      const manifest =
+        getRouterManifest !== undefined
+          ? await withAbort(
+              Promise.resolve(getRouterManifest()),
+              session.signal,
+            )
+          : undefined;
       attachRouterServerSsrUtils({ router, manifest });
       const guard = prepareOctaneRouterSerialization(router, session, {
         ...serialization,
@@ -144,7 +148,7 @@ export function createOctaneRequestHandler<TRouter extends AnyRouter>({
 
       guard.assertMatches();
       const serverSsr = router.serverSsr;
-      if (!serverSsr)
+      if (serverSsr === undefined)
         throw new Error('Native Octane router SSR state is required');
       await withAbort(
         serverSsr.dehydrate({ signal: session.signal }),

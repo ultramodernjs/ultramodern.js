@@ -92,14 +92,16 @@ function projectConfig(
   const config = parseTree(source.replace(/^\uFEFF/u, ' '), errors, {
     allowTrailingComma: true,
   });
-  if (errors.length || !config || config.type !== 'object') return undefined;
+  if (errors.length > 0 || config === undefined || config.type !== 'object')
+    return undefined;
   const edits: { offset: number; length: number; content: string }[] = [];
   const additions: string[] = [];
   for (const field of ['files', 'include', 'exclude']) {
     const array = findNodeAtLocation(config, [field]);
-    if (roots) {
+    if (roots !== undefined) {
       const content = JSON.stringify(field === 'files' ? roots : []);
-      if (!array) additions.push(`${JSON.stringify(field)}:${content}`);
+      if (array === undefined)
+        additions.push(`${JSON.stringify(field)}:${content}`);
       else if (
         array.type === 'array' &&
         (array.children ?? []).every(node => node.type === 'string')
@@ -128,13 +130,13 @@ function projectConfig(
         });
     }
   }
-  if (additions.length)
+  if (additions.length > 0)
     edits.push({
       offset: config.offset + 1,
       length: 0,
-      content: `${additions.join(',')}${config.children?.length ? ',' : ''}`,
+      content: `${additions.join(',')}${(config.children?.length ?? 0) > 0 ? ',' : ''}`,
     });
-  if (!edits.length) return undefined;
+  if (edits.length === 0) return undefined;
   const mappings: Mapping<CodeInformation>[] = [];
   let sourceOffset = 0;
   let code = '';
@@ -185,10 +187,10 @@ export function checkOctaneProject(
   if (!fs.existsSync(project))
     throw new Error(`Cannot find project ${project}`);
   if (
-    options.compilerOptions?.noEmit === false ||
-    options.compilerOptions?.noCheck === true ||
-    options.compilerOptions?.skipLibCheck === true ||
-    options.compilerOptions?.skipDefaultLibCheck === true
+    options.compilerOptions?.['noEmit'] === false ||
+    options.compilerOptions?.['noCheck'] === true ||
+    options.compilerOptions?.['skipLibCheck'] === true ||
+    options.compilerOptions?.['skipDefaultLibCheck'] === true
   )
     throw new Error(
       'Octane typechecking requires noEmit, full checking, and library checking',
@@ -244,7 +246,7 @@ export function checkOctaneProject(
     const fileName = authoredName(file);
     if (fileName === file) return undefined;
     const known = projections.get(file);
-    if (known) return known;
+    if (known !== undefined) return known;
     const source = readFile(fileName);
     if (source === undefined) return undefined;
     let compiled: Pick<
@@ -290,7 +292,7 @@ export function checkOctaneProject(
       const content = virtual.get(path.normalize(file));
       if (content !== undefined) return content;
       const compiled = projection(file);
-      if (compiled) return compiled.code;
+      if (compiled !== undefined) return compiled.code;
       if (file.endsWith('.json')) {
         const source = readFile(file);
         if (source !== undefined) {
@@ -325,9 +327,9 @@ export function checkOctaneProject(
             source,
             file,
             discovery,
-            roots ? [...roots] : undefined,
+            roots !== undefined ? [...roots] : undefined,
           );
-          if (config) configurations.set(file, config);
+          if (config !== undefined) configurations.set(file, config);
           else configurations.delete(file);
           return config?.code ?? source;
         }
@@ -352,14 +354,15 @@ export function checkOctaneProject(
       for (const file of virtual.keys()) {
         const relative = path.relative(directory, file);
         if (
-          !relative ||
+          relative === '' ||
           relative.startsWith(`..${path.sep}`) ||
           relative === '..' ||
           path.isAbsolute(relative)
         )
           continue;
         const [first, ...rest] = relative.split(path.sep);
-        if (first) (rest.length ? directories : files).add(first);
+        if (first !== undefined && first !== '')
+          (rest.length > 0 ? directories : files).add(first);
       }
       try {
         for (const entry of fs.readdirSync(directory, {
@@ -412,7 +415,7 @@ export function checkOctaneProject(
           )
           .sort(),
         directories: [...directories].sort(),
-        symlinks: symlinks.length ? symlinks.sort() : undefined,
+        symlinks: symlinks.length > 0 ? symlinks.sort() : undefined,
       };
     },
     realpath(file) {
@@ -487,33 +490,34 @@ export function checkOctaneProject(
       openProjects: [effectiveConfig],
     });
     const program = snapshot.getConfiguredProject(effectiveConfig)?.program;
-    if (!program)
+    if (program === undefined)
       throw new Error(`Native TypeScript did not load project ${project}`);
     function remap(diagnostic: Diagnostic): OctaneTypeDiagnostic | undefined {
       const relatedInformation = diagnostic.relatedInformation?.flatMap(
         info => {
           const mapped = remap(info);
-          return mapped ? [mapped] : [];
+          return mapped !== undefined ? [mapped] : [];
         },
       );
       const text = diagnosticText(diagnostic);
-      const compiled = diagnostic.fileName
-        ? (projections.get(diagnostic.fileName) ??
-          configurations.get(diagnostic.fileName))
-        : undefined;
+      const compiled =
+        diagnostic.fileName !== undefined && diagnostic.fileName.length > 0
+          ? (projections.get(diagnostic.fileName) ??
+            configurations.get(diagnostic.fileName))
+          : undefined;
       let pos = diagnostic.pos;
       let end = diagnostic.end;
       let origin: OctaneTypeDiagnostic['origin'] = 'typescript';
       let message = text;
-      if (compiled) {
+      if (compiled !== undefined) {
         const ranges = compiled.map.toSourceRange(pos, end, true, info =>
           shouldReportDiagnostics(info, undefined, diagnostic.code),
         );
-        const range = ranges.next().value;
-        if (range) [pos, end] = range;
+        const range = ranges.next();
+        if (range.done !== true) [pos, end] = range.value;
         else {
           // A deliberately disabled verification range is distinct from a gap.
-          if (!compiled.map.toSourceRange(pos, end, true).next().done)
+          if (compiled.map.toSourceRange(pos, end, true).next().done !== true)
             return undefined;
           origin = 'projection';
           message = `Cannot map native ${diagnostic.source || 'TS'}${diagnostic.code} at generated offsets ${pos}-${end}: ${text}`;
@@ -523,19 +527,25 @@ export function checkOctaneProject(
       }
       const fileName =
         compiled?.fileName ??
-        (diagnostic.fileName &&
+        (diagnostic.fileName !== undefined &&
+        diagnostic.fileName.length > 0 &&
         path.normalize(diagnostic.fileName) === effectiveConfig
           ? undefined
           : diagnostic.fileName);
       const source =
-        compiled?.source ?? (fileName ? readFile(fileName) : undefined);
+        compiled?.source ??
+        (fileName !== undefined && fileName !== ''
+          ? readFile(fileName)
+          : undefined);
       return {
-        ...(fileName ? { fileName } : {}),
+        ...(fileName !== undefined && fileName !== '' ? { fileName } : {}),
         pos,
         end,
         ...(source !== undefined ? location(source, pos) : {}),
         code: diagnostic.code,
-        ...(diagnostic.source ? { source: diagnostic.source } : {}),
+        ...(diagnostic.source !== undefined && diagnostic.source !== ''
+          ? { source: diagnostic.source }
+          : {}),
         category:
           origin === 'projection' || diagnostic.category === 1
             ? 'error'
@@ -544,7 +554,9 @@ export function checkOctaneProject(
               : 'message',
         text: message,
         origin,
-        ...(relatedInformation?.length ? { relatedInformation } : {}),
+        ...(relatedInformation !== undefined && relatedInformation.length > 0
+          ? { relatedInformation }
+          : {}),
       };
     }
     const diagnostics: OctaneTypeDiagnostic[] = [
@@ -556,12 +568,12 @@ export function checkOctaneProject(
       ...program.getSemanticDiagnostics(),
     ].flatMap(diagnostic => {
       const mapped = remap(diagnostic);
-      return mapped ? [mapped] : [];
+      return mapped !== undefined ? [mapped] : [];
     });
     const nativeFiles = program.getSourceFileNames();
     for (const file of nativeFiles) {
       const compiled = projections.get(file);
-      if (!compiled) continue;
+      if (compiled === undefined) continue;
       for (const diagnostic of compiled.diagnostics) {
         diagnostics.push({
           fileName: compiled.fileName,
@@ -619,9 +631,10 @@ export function formatOctaneDiagnostic(
   diagnostic: OctaneTypeDiagnostic,
   cwd = process.cwd(),
 ): string {
-  const file = diagnostic.fileName
-    ? `${path.relative(cwd, diagnostic.fileName)}(${diagnostic.line ?? 1},${diagnostic.column ?? 1}): `
-    : '';
+  const file =
+    diagnostic.fileName !== undefined && diagnostic.fileName.length > 0
+      ? `${path.relative(cwd, diagnostic.fileName)}(${diagnostic.line ?? 1},${diagnostic.column ?? 1}): `
+      : '';
   const code =
     typeof diagnostic.code === 'number'
       ? `${diagnostic.source || 'TS'}${diagnostic.code}`
@@ -629,7 +642,7 @@ export function formatOctaneDiagnostic(
   const related = diagnostic.relatedInformation
     ?.map(info => `  ${formatOctaneDiagnostic(info, cwd)}`)
     .join('\n');
-  return `${file}${diagnostic.category} ${code}: ${diagnostic.text}${related ? `\n${related}` : ''}`;
+  return `${file}${diagnostic.category} ${code}: ${diagnostic.text}${related !== undefined && related !== '' ? `\n${related}` : ''}`;
 }
 
 const booleanOptions = new Set([
@@ -691,12 +704,12 @@ export function runOctaneTypecheck(
       }
       if (argument === '--project' || argument === '-p') {
         const value = argv[++index];
-        if (!value || value.startsWith('-'))
+        if (value === undefined || value === '' || value.startsWith('-'))
           throw new Error('--project requires a configuration path');
         project = value;
         continue;
       }
-      if (!argument?.startsWith('--'))
+      if (argument?.startsWith('--') !== true)
         throw new Error(`Unsupported Octane typecheck argument ${argument}`);
       const name = argument.slice(2);
       if (
@@ -735,7 +748,7 @@ export function runOctaneTypecheck(
         name === 'types'
       ) {
         const value = argv[++index];
-        if (!value || value.startsWith('-'))
+        if (value === undefined || value === '' || value.startsWith('-'))
           throw new Error(`--${name} requires a value`);
         compilerOptions[name] =
           name === 'lib' || name === 'types' ? value.split(',') : value;

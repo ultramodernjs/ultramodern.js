@@ -3,7 +3,7 @@ export function checkWorkerFederationDeadline(
   signal?: AbortSignal,
   controller?: AbortController,
 ): void {
-  if (signal?.aborted) throw workerAbortReason(signal);
+  if (signal?.aborted === true) throw workerAbortReason(signal);
   if (performance.now() >= deadlineAt) {
     const error = new Error('Worker federation request deadline exceeded.');
     controller?.abort(error);

@@ -30,7 +30,7 @@ export function assertPublicData(
     const type = typeof current;
     if (
       (type === 'object' || type === 'function') &&
-      options.privateReferences?.has(current as object)
+      options.privateReferences?.has(current) === true
     ) {
       throw new DataProtocolError(
         'Request-private context cannot be transferred as public data',
@@ -68,7 +68,7 @@ export function assertPublicData(
     let hidden: string | undefined;
     for (const key of ownKeys) {
       const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
-      if (typeof key === 'symbol' || descriptor.get || descriptor.set) {
+      if (typeof key === 'symbol' || !('value' in descriptor)) {
         throw new DataProtocolError(
           'Public data must not contain symbols or accessors',
         );
@@ -77,7 +77,7 @@ export function assertPublicData(
       // property would vanish on the client. The public protocol allows only
       // array indices and rejects custom properties on native containers.
       if (
-        !descriptor.enumerable &&
+        descriptor.enumerable !== true &&
         (prototype === Object.prototype || prototype === null)
       )
         hidden ??= key;
@@ -225,19 +225,23 @@ export function parsePublicData(text: string): unknown {
   }
   try {
     const envelope: unknown = JSON.parse(text);
-    if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
+    if (
+      envelope === null ||
+      typeof envelope !== 'object' ||
+      Array.isArray(envelope)
+    ) {
       throw new DataProtocolError('Malformed public data envelope');
     }
     const record = envelope as Record<string, unknown>;
     if (
       Object.keys(record).length !== 2 ||
-      record.codec !== DATA_CODEC ||
+      record['codec'] !== DATA_CODEC ||
       !Object.hasOwn(record, 'data')
     ) {
       throw new DataProtocolError('Unsupported public data codec');
     }
-    validateSerializedData(record.data);
-    const result: unknown = fromJSON(record.data);
+    validateSerializedData(record['data']);
+    const result: unknown = fromJSON(record['data']);
     assertPublicData(result);
     return result;
   } catch (error) {

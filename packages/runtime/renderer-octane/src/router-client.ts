@@ -24,7 +24,7 @@ function awaitHydration(
   promise: Promise<void>,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (!signal) return promise;
+  if (signal === undefined) return promise;
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -88,10 +88,10 @@ function waitForCommittedMatches(
       if (settled) return;
       settled = true;
       cleanup();
-      if (signal) reject(abortReason(signal));
+      if (signal !== undefined) reject(abortReason(signal));
     };
     signal?.addEventListener('abort', onAbort, { once: true });
-    if (signal?.aborted) {
+    if (signal?.aborted === true) {
       onAbort();
       return;
     }
@@ -118,7 +118,7 @@ export async function prepareOctaneRouterHydration(
     router.update(nativeOptions);
   }
   let pending = hydration.get(router);
-  if (!pending) {
+  if (pending === undefined) {
     pending = Promise.resolve(hydrate(router)).then(() => {});
     // Native hydration can finish after this startup owner has been cancelled.
     void pending.catch(() => {});

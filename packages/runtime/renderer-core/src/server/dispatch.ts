@@ -50,10 +50,11 @@ function permitsCacheLookup(request: Request): boolean {
     !/(?:^|,)\s*min-fresh(?:\s|,|=|$)/i.test(cacheControl) &&
     // Conflicting request lifetimes have no single limit to compare against.
     (cacheControl.match(/(?:^|,)\s*max-age\s*=/gi)?.length ?? 0) <= 1 &&
-    !request.headers
+    request.headers
       .get('pragma')
       ?.split(',')
-      .some(directive => directive.trim().toLowerCase() === 'no-cache') &&
+      .some(directive => directive.trim().toLowerCase() === 'no-cache') !==
+      true &&
     !url.searchParams.has('__loader') &&
     !url.searchParams.has('__ssrDirect')
   );
@@ -64,7 +65,7 @@ function requestMaxAgeSeconds(request: Request): number | undefined {
   const match = /(?:^|,)\s*max-age\s*=\s*(?:(\d+)|"(\d+)")\s*(?:,|$)/i.exec(
     request.headers.get('cache-control') ?? '',
   );
-  return match ? Number(match[1] ?? match[2]) : undefined;
+  return match != null ? Number(match[1] ?? match[2]) : undefined;
 }
 
 function documentAgeSeconds(document: CachedNativeDocument): number {
@@ -108,7 +109,7 @@ function normalizeTerminalResponse<Bindings extends object>(
   response: Response,
   session: RequestSession<Bindings>,
 ): Response {
-  if (session.committedPolicy) {
+  if (session.committedPolicy != null) {
     if (response.status !== session.committedPolicy.status) {
       throw new Error(
         'Native handler changed HTTP status after committing its response policy.',
@@ -153,10 +154,10 @@ async function chooseCSR<Bindings extends object>(
   )
     return false;
   const config = context.serverConfig;
-  if (config?.ssr === false || config?.forceCSR) return true;
+  if (config?.ssr === false || config?.forceCSR === true) return true;
   const selectedIds = config?.ssrByRouteIds;
-  if (!selectedIds?.length) return false;
-  if (!manifest.nativeMatchRouteIds) {
+  if (selectedIds == null || selectedIds.length === 0) return false;
+  if (manifest.nativeMatchRouteIds == null) {
     throw new Error(
       'unsupported-renderer-capability: ssrByRouteIds requires native route matching.',
     );
@@ -167,7 +168,7 @@ async function chooseCSR<Bindings extends object>(
     context.session.signal,
   );
   const leafId = matchedIds.at(-1);
-  return !leafId || !selectedIds.includes(leafId);
+  return leafId == null || leafId === '' || !selectedIds.includes(leafId);
 }
 
 /** Capture follows the client consumer; abandoned bodies cannot populate cache. */
@@ -178,7 +179,7 @@ function captureDocument<Bindings extends object>(
   key: string,
   identityKey: string,
 ): Response {
-  if (!response.body || !options.cache) return response;
+  if (response.body == null || options.cache == null) return response;
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   const maximum = options.maxCacheBytes ?? 2 * 1024 * 1024;
@@ -232,7 +233,7 @@ function captureDocument<Bindings extends object>(
             // Final wire headers decide admission and lifetime only.
             const commit = async (headers: Headers | undefined) => {
               if (
-                !headers ||
+                headers == null ||
                 headers.has('vary') ||
                 !permitsDocumentCache({
                   ...policy,
@@ -274,7 +275,7 @@ function captureDocument<Bindings extends object>(
                 options.onCacheError?.(error);
               }
             };
-            if (options.confirmDelivery) {
+            if (options.confirmDelivery != null) {
               // Node finish needs body EOF first. Confirm wire headers only
               // after middleware and the transport have completed delivery.
               chunks.length = 0;
@@ -345,7 +346,7 @@ export async function dispatchNativeRequest<Bindings extends object>(
   options: NativeDispatchOptions<Bindings>,
 ): Promise<Response> {
   const rscRejection = rejectNativeRscRequest(request);
-  if (rscRejection) return rscRejection;
+  if (rscRejection != null) return rscRejection;
   const identityKey = identityCacheKey(options.identity);
   if (options.identity.renderer === 'react') {
     throw new Error('Native dispatch requires Solid or Octane.');
@@ -369,7 +370,7 @@ export async function dispatchNativeRequest<Bindings extends object>(
     }
     const csr = await chooseCSR(request, manifest, context);
     session.signal.throwIfAborted();
-    if (csr && !manifest.nativeCSRRequestHandler) {
+    if (csr && manifest.nativeCSRRequestHandler == null) {
       throw new Error(
         'unsupported-renderer-capability: selected CSR requires a native document handler.',
       );
@@ -378,7 +379,7 @@ export async function dispatchNativeRequest<Bindings extends object>(
     if (
       options.hydrationBuildId !== undefined &&
       (typeof options.hydrationBuildId !== 'string' ||
-        !options.hydrationBuildId.trim())
+        !Boolean(options.hydrationBuildId.trim()))
     )
       throw new Error(
         'Native hydration cache identity requires a nonempty build ID.',
@@ -393,7 +394,7 @@ export async function dispatchNativeRequest<Bindings extends object>(
       ]),
     );
     const cacheAllowed = !csr && permitsCacheLookup(request);
-    if (cacheAllowed && options.cache) {
+    if (cacheAllowed && options.cache != null) {
       try {
         // A cache outage must not keep a cancelled request alive.
         const cached = await untilAborted(
@@ -401,7 +402,7 @@ export async function dispatchNativeRequest<Bindings extends object>(
           session.signal,
         );
         if (
-          cached &&
+          cached != null &&
           isReusableDocument(cached, identityKey, requestMaxAgeSeconds(request))
         ) {
           // The replayed cache-control lifetime started when the document was
@@ -448,7 +449,7 @@ export async function dispatchNativeRequest<Bindings extends object>(
       );
     }
     response = normalizeTerminalResponse(response, session);
-    if (request.method === 'HEAD' && response.body) {
+    if (request.method === 'HEAD' && response.body != null) {
       // A HEAD answer never waits on, or fails with, its discarded body.
       void response.body.cancel().catch(() => {});
       return new Response(null, {
@@ -468,7 +469,7 @@ export async function dispatchNativeRequest<Bindings extends object>(
       !handlerStarted ||
       committed ||
       request.signal.aborted ||
-      !options.onError
+      options.onError == null
     )
       throw error;
     // A pre-commit fallback owns a fresh lifetime; the failed session is disposed.
@@ -483,7 +484,7 @@ export async function dispatchNativeRequest<Bindings extends object>(
       if (!(response instanceof Response))
         throw new TypeError('Native fallback must return a Fetch Response.');
       const owned = normalizeTerminalResponse(response, session);
-      if (request.method === 'HEAD' && owned.body) {
+      if (request.method === 'HEAD' && owned.body != null) {
         void owned.body.cancel().catch(() => {});
         return new Response(null, {
           status: owned.status,

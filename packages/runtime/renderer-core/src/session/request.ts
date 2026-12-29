@@ -94,9 +94,10 @@ export function createRequestSession<Bindings extends object>(input: {
   });
 
   const cancelSource = (reason: unknown) => {
-    cancelPromise ??= reader
-      ? reader.cancel(reason).finally(() => reader?.releaseLock())
-      : Promise.resolve();
+    cancelPromise ??=
+      reader != null
+        ? reader.cancel(reason).finally(() => reader?.releaseLock())
+        : Promise.resolve();
     return cancelPromise;
   };
 
@@ -104,7 +105,7 @@ export function createRequestSession<Bindings extends object>(input: {
     terminalState: RequestCompletion['state'],
     error?: unknown,
   ): Promise<RequestCompletion> => {
-    if (finishPromise) return finishPromise;
+    if (finishPromise != null) return finishPromise;
     state = terminalState;
     input.request.signal.removeEventListener('abort', onRequestAbort);
     const ownedDisposers = [...disposers].reverse();
@@ -145,9 +146,10 @@ export function createRequestSession<Bindings extends object>(input: {
             ...committedPolicy,
             // Server middleware can append cookies to the Fetch Response before
             // transport sends it. Cache admission must inspect those final headers.
-            headers: deliveredHeaders
-              ? [...deliveredHeaders.entries()]
-              : committedPolicy.headers,
+            headers:
+              deliveredHeaders != null
+                ? [...deliveredHeaders.entries()]
+                : committedPolicy.headers,
           }),
       });
       resolveCompletion(result);
@@ -191,7 +193,7 @@ export function createRequestSession<Bindings extends object>(input: {
     },
     completion,
     resolveResponse(nextPolicy) {
-      if (committedPolicy || finishPromise) {
+      if (committedPolicy != null || finishPromise != null) {
         throw new Error(
           'Renderer response status and headers are already committed or terminated.',
         );
@@ -208,7 +210,7 @@ export function createRequestSession<Bindings extends object>(input: {
       state = 'rendering';
     },
     registerCleanup(dispose) {
-      if (finishPromise)
+      if (finishPromise != null)
         throw new Error(
           'Cannot register cleanup after a renderer request terminates.',
         );
@@ -218,19 +220,19 @@ export function createRequestSession<Bindings extends object>(input: {
       };
     },
     markFallback() {
-      if (finishPromise)
+      if (finishPromise != null)
         throw new Error(
           'Cannot change fallback disposition after a renderer request terminates.',
         );
       fallback = true;
     },
     respond(body) {
-      if (responseCreated || committedPolicy || finishPromise) {
+      if (responseCreated || committedPolicy != null || finishPromise != null) {
         throw new Error(
           'A renderer request has exactly one response body consumer.',
         );
       }
-      if (!policy || (state !== 'ready' && state !== 'rendering')) {
+      if (policy == null || (state !== 'ready' && state !== 'rendering')) {
         throw new Error(
           'Resolve the blocking HTTP outcome before committing a response.',
         );
@@ -247,7 +249,7 @@ export function createRequestSession<Bindings extends object>(input: {
       state = 'committed';
       const headers = policyHeaders(committedPolicy.headers);
       let wrappedBody: ReadableStream<Uint8Array> | null = null;
-      if (!reader) {
+      if (reader == null) {
         void finish('completed');
       } else {
         const sourceReader = reader;
@@ -259,7 +261,7 @@ export function createRequestSession<Bindings extends object>(input: {
             async pull(controller) {
               try {
                 const next = await sourceReader.read();
-                if (finishPromise) return;
+                if (finishPromise != null) return;
                 if (!next.done) {
                   controller.enqueue(next.value);
                   return;
@@ -277,7 +279,7 @@ export function createRequestSession<Bindings extends object>(input: {
                   controller.close();
                 }
               } catch (error) {
-                if (!finishPromise) {
+                if (finishPromise == null) {
                   await finish('failed', error);
                   controller.error(error);
                 }

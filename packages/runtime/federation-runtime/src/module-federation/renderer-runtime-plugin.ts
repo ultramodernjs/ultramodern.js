@@ -51,19 +51,19 @@ function attestation(snapshot: Snapshot): Attestation {
   const descriptor = Object.getOwnPropertyDescriptor(snapshot, ATTESTATION);
   const value: unknown = descriptor?.value;
   if (
-    !descriptor ||
-    descriptor.writable ||
-    descriptor.configurable ||
+    descriptor === undefined ||
+    descriptor.writable === true ||
+    descriptor.configurable === true ||
     !record(value) ||
-    typeof value.coordinates !== 'string' ||
-    value.coordinates !== coordinates(snapshot)
+    typeof value['coordinates'] !== 'string' ||
+    value['coordinates'] !== coordinates(snapshot)
   )
     throw rendererFederationError(
       'cached remote snapshot is missing or has changed its attestation.',
     );
   return {
-    contract: readRendererFederationContract(value.contract),
-    coordinates: value.coordinates,
+    contract: readRendererFederationContract(value['contract']),
+    coordinates: value['coordinates'],
   };
 }
 
@@ -74,7 +74,7 @@ const assertManifestRemote = (remote: unknown): void => {
   // container. Version-only registrations may resolve to a native manifest.
   if (
     'entry' in remote &&
-    (typeof remote.entry !== 'string' || !remote.entry.includes('.json'))
+    (typeof remote['entry'] !== 'string' || !remote['entry'].includes('.json'))
   )
     throw rendererFederationError(
       'renderer components require a native JSON manifest remote.',
@@ -92,9 +92,9 @@ type ResolveShareArgs = {
 
 function sameFactory(left: Shared, right: Shared): boolean {
   if (left === right) return true;
-  if (typeof left.lib === 'function' && typeof right.lib === 'function')
-    return left.lib === right.lib;
-  return typeof left.get === 'function' && left.get === right.get;
+  if (typeof left['lib'] === 'function' && typeof right['lib'] === 'function')
+    return left['lib'] === right['lib'];
+  return typeof left['get'] === 'function' && left['get'] === right['get'];
 }
 
 const containerCoordinates = (info: Record<string, unknown>): string =>
@@ -166,7 +166,7 @@ export function createRendererFederationRuntimePlugin(
       return args;
     },
     async afterMatchRemote(args: { remote?: unknown; error?: unknown }) {
-      if (!args.error) assertManifestRemote(args.remote);
+      if (!Boolean(args.error)) assertManifestRemote(args.remote);
       return args;
     },
     async loadRemoteSnapshot(args: SnapshotArgs) {
@@ -174,19 +174,19 @@ export function createRendererFederationRuntimePlugin(
       if (args.from === 'manifest') {
         const manifest = args.manifestJson;
         const metadata =
-          record(manifest) && record(manifest.metaData)
-            ? manifest.metaData[RENDERER_FEDERATION_METADATA_KEY]
+          record(manifest) && record(manifest['metaData'])
+            ? manifest['metaData'][RENDERER_FEDERATION_METADATA_KEY]
             : undefined;
         const contract = readRendererFederationContract(metadata);
         // The native loading promise is process-global. Validate publication
         // independently here; an incompatible creator host must not poison a
         // later compatible host's cached promise. Every host checks below.
-        if (!record(snapshot) || typeof snapshot.remoteEntry !== 'string')
+        if (!record(snapshot) || typeof snapshot['remoteEntry'] !== 'string')
           throw rendererFederationError(
             'native remote entry coordinates are absent.',
           );
         const existing = Object.getOwnPropertyDescriptor(snapshot, ATTESTATION);
-        if (existing) {
+        if (existing !== undefined) {
           const prior = attestation(snapshot);
           if (JSON.stringify(prior.contract) !== JSON.stringify(contract))
             throw rendererFederationError(
@@ -223,8 +223,10 @@ export function createRendererFederationRuntimePlugin(
         isBrowserEnvValue ||
         isReactNativeEnv() ||
         !('ssrRemoteEntry' in snapshot);
-      const entry = browser ? snapshot.remoteEntry : snapshot.ssrRemoteEntry;
-      if (typeof entry !== 'string' || !entry)
+      const entry = browser
+        ? snapshot['remoteEntry']
+        : snapshot['ssrRemoteEntry'];
+      if (typeof entry !== 'string' || entry === '')
         throw rendererFederationError(
           'native projected remote entry is absent.',
         );
@@ -238,14 +240,15 @@ export function createRendererFederationRuntimePlugin(
       // coordinates must equal the entry it loads, root-relative ones included.
       if (!isBrowserEnvValue && !entryUrl.startsWith('http'))
         entryUrl = `https:${entryUrl}`;
+      const entryType = browser
+        ? snapshot['remoteEntryType']
+        : snapshot['ssrRemoteEntryType'];
       acceptedEntries.add(
         entryCoordinates({
-          name: args.moduleInfo?.name ?? snapshot.globalName,
+          name: args.moduleInfo?.name ?? snapshot['globalName'],
           entry: entryUrl,
-          type: browser
-            ? snapshot.remoteEntryType
-            : snapshot.ssrRemoteEntryType || 'global',
-          entryGlobalName: snapshot.globalName,
+          type: browser || Boolean(entryType) ? entryType : 'global',
+          entryGlobalName: snapshot['globalName'],
         }),
       );
       return args;
@@ -258,7 +261,7 @@ export function createRendererFederationRuntimePlugin(
         moduleCache: Map<string, { remoteInfo: Record<string, unknown> }>;
       };
     }) {
-      if (!args.remoteSnapshot)
+      if (args.remoteSnapshot === undefined || !Boolean(args.remoteSnapshot))
         throw rendererFederationError(
           'native remote resolution has no attested snapshot.',
         );
@@ -271,7 +274,7 @@ export function createRendererFederationRuntimePlugin(
       // that this host previously resolved through the attested native path.
       const cached = args.origin.moduleCache.get(args.remote.name);
       if (
-        cached &&
+        cached !== undefined &&
         (approvedRemoteInfos.get(cached.remoteInfo) !==
           containerCoordinates(cached.remoteInfo) ||
           containerCoordinates(cached.remoteInfo) !==
@@ -307,10 +310,13 @@ export function createRendererFederationRuntimePlugin(
       error?: unknown;
       recovered?: boolean;
     }) {
-      if (args.error && !args.recovered) return args;
+      if (Boolean(args.error) && !Boolean(args.recovered)) return args;
       const binding = containerCoordinates(args.remoteInfo);
       const entryBinding = entryCoordinates(args.remoteInfo);
-      if (args.cached && approvedRemoteInfos.get(args.remoteInfo) !== binding)
+      if (
+        Boolean(args.cached) &&
+        approvedRemoteInfos.get(args.remoteInfo) !== binding
+      )
         throw rendererFederationError(
           'remote entry has no attested native container resolution.',
         );
@@ -327,7 +333,7 @@ export function createRendererFederationRuntimePlugin(
       // The native loader emits cached:true for Module-provided exports,
       // including initRawContainer. Such exports must have been observed from
       // this host's validated native load before any container.get executes.
-      if (args.cached && observedEntries.get(entry) !== entryBinding)
+      if (Boolean(args.cached) && observedEntries.get(entry) !== entryBinding)
         throw rendererFederationError(
           'cached native container exports have unattested ownership.',
         );
@@ -343,17 +349,18 @@ export function createRendererFederationRuntimePlugin(
         ...args,
         resolver() {
           const result = resolve();
-          if (!result) return result;
+          if (!Boolean(result) || result === undefined) return result;
           const shared =
-            result.useTreesShaking && record(result.shared.treeShaking)
-              ? result.shared.treeShaking
+            Boolean(result.useTreesShaking) &&
+            record(result.shared['treeShaking'])
+              ? result.shared['treeShaking']
               : result.shared;
           if (result.shared.version !== version)
             throw rendererFederationError(
               `shared ${args.pkgName} version must be ${version}.`,
             );
           const prior = selected.get(args.pkgName);
-          if (prior && !sameFactory(prior, shared))
+          if (prior !== undefined && !sameFactory(prior, shared))
             throw rendererFederationError(
               `shared ${args.pkgName} has conflicting runtime ownership.`,
             );
@@ -362,17 +369,21 @@ export function createRendererFederationRuntimePlugin(
           for (const scope of Object.values(args.shareScopeMap))
             for (const candidate of Object.values(scope[args.pkgName] ?? {})) {
               const active =
-                record(candidate.treeShaking) && candidate.treeShaking.loaded
-                  ? candidate.treeShaking
+                record(candidate['treeShaking']) &&
+                Boolean(candidate['treeShaking']['loaded'])
+                  ? candidate['treeShaking']
                   : candidate;
-              if ((active.loaded || active.lib) && !sameFactory(active, shared))
+              if (
+                (Boolean(active['loaded']) || Boolean(active['lib'])) &&
+                !sameFactory(active, shared)
+              )
                 throw rendererFederationError(
                   `shared ${args.pkgName} has duplicate loaded runtime identities.`,
                 );
             }
           selected.set(
             args.pkgName,
-            Object.freeze({ lib: shared.lib, get: shared.get }),
+            Object.freeze({ lib: shared['lib'], get: shared['get'] }),
           );
           return result;
         },
@@ -382,15 +393,19 @@ export function createRendererFederationRuntimePlugin(
       // Native loading fills lib after resolveShare. Observe that completed
       // factory identity here; rejection remains in the pre-factory resolver
       // because native afterLoadShare deliberately swallows thrown errors.
-      if (sharedVersion(args.pkgName) !== undefined && args.selectedShared) {
+      if (
+        sharedVersion(args.pkgName) !== undefined &&
+        args.selectedShared !== undefined &&
+        Boolean(args.selectedShared)
+      ) {
         const shared =
-          record(args.selectedShared.treeShaking) &&
-          args.selectedShared.treeShaking.loaded
-            ? args.selectedShared.treeShaking
+          record(args.selectedShared['treeShaking']) &&
+          Boolean(args.selectedShared['treeShaking']['loaded'])
+            ? args.selectedShared['treeShaking']
             : args.selectedShared;
         selected.set(
           args.pkgName,
-          Object.freeze({ lib: shared.lib, get: shared.get }),
+          Object.freeze({ lib: shared['lib'], get: shared['get'] }),
         );
       }
     },

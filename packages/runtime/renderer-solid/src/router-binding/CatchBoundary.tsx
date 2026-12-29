@@ -38,7 +38,7 @@ export function CatchBoundary(
     previousKey = key;
 
     const reset = resetBoundary;
-    if (reset) {
+    if (reset !== undefined) {
       queueMicrotask(() => {
         if (resetBoundary !== reset) {
           return;
@@ -58,7 +58,7 @@ export function CatchBoundary(
         props.onCatch?.(resolvedError);
         resetBoundary = reset;
 
-        return process.env.NODE_ENV !== 'production' ? (
+        return process.env['NODE_ENV'] !== 'production' ? (
           renderInNonRouteComponentContext(
             () => (
               <Dynamic
@@ -85,9 +85,9 @@ export function CatchBoundary(
   );
 }
 
-export function ErrorComponent({ error }: { error: any }) {
+export function ErrorComponent({ error }: { error: Error }) {
   const [show, setShow] = Solid.createSignal(
-    process.env.NODE_ENV !== 'production',
+    process.env['NODE_ENV'] !== 'production',
   );
 
   return (
@@ -121,7 +121,7 @@ export function ErrorComponent({ error }: { error: any }) {
               overflow: 'auto',
             }}
           >
-            {error.message ? <code>{error.message}</code> : null}
+            {Boolean(error.message) ? <code>{error.message}</code> : null}
           </pre>
         </div>
       ) : null}

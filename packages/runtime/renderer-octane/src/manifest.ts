@@ -43,7 +43,7 @@ function record(
   value: unknown,
   fields: readonly string[],
 ): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Malformed Octane compiler manifest object.');
   }
   if (Object.keys(value).some(key => !fields.includes(key))) {
@@ -70,7 +70,7 @@ function assetPath(value: unknown): value is string {
     value.endsWith('.js') &&
     !value.startsWith('/') &&
     !value.includes('\\') &&
-    !value.split('/').some(part => part === '..' || part === '.' || !part)
+    !value.split('/').some(part => part === '..' || part === '.' || part === '')
   );
 }
 
@@ -85,7 +85,7 @@ export function validateOctaneModuleManifest(
 ): OctaneModuleManifest {
   assertOctaneIdentity(expectedIdentity);
   const cached =
-    value && typeof value === 'object'
+    value !== null && typeof value === 'object'
       ? validatedManifests.get(value)
       : undefined;
   const manifest = cached ?? readOctaneModuleManifest(value);
@@ -98,7 +98,7 @@ export function validateOctaneModuleManifest(
       );
     }
   }
-  if (!cached) {
+  if (cached === undefined) {
     validatedManifests.set(value as object, manifest);
     validatedManifests.set(manifest, manifest);
   }
@@ -117,10 +117,10 @@ function readOctaneModuleManifest(value: unknown): OctaneModuleManifest {
     'assets',
   ]);
   if (
-    manifest.schemaVersion !== 1 ||
-    manifest.renderer !== 'octane' ||
-    manifest.runtimeVersion !== OCTANE_RUNTIME_VERSION ||
-    manifest.compilerVersion !== OCTANE_COMPILER_VERSION
+    manifest['schemaVersion'] !== 1 ||
+    manifest['renderer'] !== 'octane' ||
+    manifest['runtimeVersion'] !== OCTANE_RUNTIME_VERSION ||
+    manifest['compilerVersion'] !== OCTANE_COMPILER_VERSION
   ) {
     throw new Error(
       'Octane compiler manifest ABI conflicts with the application.',
@@ -128,39 +128,39 @@ function readOctaneModuleManifest(value: unknown): OctaneModuleManifest {
   }
   // The caller compares this well-formed record with its expected identity.
   const rendererIdentity = readRendererIdentity(
-    manifest.rendererIdentity,
-    manifest.rendererIdentity as RendererIdentity,
+    manifest['rendererIdentity'],
+    manifest['rendererIdentity'] as RendererIdentity,
   );
-  const nativeHydrationBuildId = manifest.nativeHydrationBuildId;
+  const nativeHydrationBuildId = manifest['nativeHydrationBuildId'];
   assertNativeHydrationBuildId(nativeHydrationBuildId);
-  if (!Array.isArray(manifest.assets) || !manifest.assets.length) {
+  if (!Array.isArray(manifest['assets']) || manifest['assets'].length === 0) {
     throw new Error(
       'Octane compiler manifest has no emitted JavaScript closure.',
     );
   }
   const assetNames = new Set<string>();
-  const assets = manifest.assets.map(value => {
+  const assets = manifest['assets'].map(value => {
     const asset = record(value, ['file', 'sha256']);
     if (
-      !assetPath(asset.file) ||
-      !digest(asset.sha256) ||
-      assetNames.has(asset.file)
+      !assetPath(asset['file']) ||
+      !digest(asset['sha256']) ||
+      assetNames.has(asset['file'])
     ) {
       throw new Error('Invalid Octane emitted asset digest.');
     }
-    assetNames.add(asset.file);
-    return Object.freeze({ file: asset.file, sha256: asset.sha256 });
+    assetNames.add(asset['file']);
+    return Object.freeze({ file: asset['file'], sha256: asset['sha256'] });
   });
   if (
-    !Array.isArray(manifest.sourceModules) ||
-    !manifest.sourceModules.length
+    !Array.isArray(manifest['sourceModules']) ||
+    manifest['sourceModules'].length === 0
   ) {
     throw new Error(
       'Octane compiler manifest has no authenticated native sources.',
     );
   }
   const resources = new Set<string>();
-  const sourceModules = manifest.sourceModules.map(value => {
+  const sourceModules = manifest['sourceModules'].map(value => {
     const source = record(value, [
       'resource',
       'canonicalId',
@@ -170,39 +170,40 @@ function readOctaneModuleManifest(value: unknown): OctaneModuleManifest {
       'assets',
     ]);
     if (
-      !nonempty(source.resource) ||
-      source.resource.startsWith('/') ||
-      source.resource.includes('\\') ||
-      !nonempty(source.canonicalId) ||
+      !nonempty(source['resource']) ||
+      source['resource'].startsWith('/') ||
+      source['resource'].includes('\\') ||
+      !nonempty(source['canonicalId']) ||
       !(
-        (typeof source.moduleId === 'string' && nonempty(source.moduleId)) ||
-        (typeof source.moduleId === 'number' &&
-          Number.isFinite(source.moduleId))
+        (typeof source['moduleId'] === 'string' &&
+          nonempty(source['moduleId'])) ||
+        (typeof source['moduleId'] === 'number' &&
+          Number.isFinite(source['moduleId']))
       ) ||
       !(
-        source.transformKind === 'compile' ||
-        source.transformKind === 'slots' ||
-        source.transformKind === 'client-only-stub'
+        source['transformKind'] === 'compile' ||
+        source['transformKind'] === 'slots' ||
+        source['transformKind'] === 'client-only-stub'
       ) ||
-      !digest(source.emittedSourceSha256) ||
-      !Array.isArray(source.assets) ||
-      !source.assets.length ||
-      source.assets.some(
+      !digest(source['emittedSourceSha256']) ||
+      !Array.isArray(source['assets']) ||
+      source['assets'].length === 0 ||
+      source['assets'].some(
         file => typeof file !== 'string' || !assetNames.has(file),
       ) ||
-      new Set(source.assets).size !== source.assets.length ||
-      resources.has(source.resource)
+      new Set(source['assets']).size !== source['assets'].length ||
+      resources.has(source['resource'])
     ) {
       throw new Error('Invalid Octane native source-to-asset provenance.');
     }
-    resources.add(source.resource);
+    resources.add(source['resource']);
     return Object.freeze({
-      resource: source.resource,
-      canonicalId: source.canonicalId,
-      moduleId: source.moduleId,
-      transformKind: source.transformKind,
-      emittedSourceSha256: source.emittedSourceSha256,
-      assets: Object.freeze([...source.assets] as string[]),
+      resource: source['resource'],
+      canonicalId: source['canonicalId'],
+      moduleId: source['moduleId'],
+      transformKind: source['transformKind'],
+      emittedSourceSha256: source['emittedSourceSha256'],
+      assets: Object.freeze([...source['assets']] as string[]),
     });
   });
   return Object.freeze({
@@ -228,8 +229,8 @@ export const compilerArtifacts: NativeCompilerArtifacts = {
     const hydrationBuildId =
       context.compilationHash ?? context.hydrationBuildId;
     if (
-      context.development &&
-      (typeof hydrationBuildId !== 'string' || !hydrationBuildId.trim())
+      context.development === true &&
+      (typeof hydrationBuildId !== 'string' || hydrationBuildId.trim() === '')
     )
       throw new Error(
         'Octane development snapshot has no native hydration build.',

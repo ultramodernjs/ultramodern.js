@@ -92,7 +92,7 @@ function observeRouteCompletion(
     const route = Object.values(router.routesById).find(
       candidate => candidate.options.staticData?.ultramodernRouteId === routeId,
     );
-    if (!route) return;
+    if (route === undefined) return;
     const store = router.stores.getMatchStore(route.id);
     let subscription: { unsubscribe(): void } | undefined;
     let settled = false;
@@ -107,7 +107,7 @@ function observeRouteCompletion(
     const publish = async () => {
       if (settled) return;
       const current = store.get();
-      if (!current) return;
+      if (current === undefined) return;
       if (
         current.abortController !== controller ||
         signal.aborted ||
@@ -117,7 +117,7 @@ function observeRouteCompletion(
         return;
       }
       // The initial loader can still be pending after its critical value returns.
-      if (current.status !== 'success' || current.isFetching) return;
+      if (current.status !== 'success' || current.isFetching !== false) return;
       settled = true;
       cleanup();
       const route = router.routesById[current.routeId];
@@ -137,7 +137,7 @@ function observeRouteCompletion(
           previous.routeId === route.id &&
           previous.abortController === controller &&
           previous.status === 'success' &&
-          !previous.isFetching
+          previous.isFetching === false
             ? {
                 ...previous,
                 error: failure,
@@ -168,7 +168,7 @@ export function createFileSystemRouteTree<Context = unknown>(
     errorComponent?: ErrorRouteComponent,
   ) {
     const needsData = Boolean(route.modules?.data || route.modules?.clientData);
-    if (needsData && !options.loadRoute) {
+    if (needsData && options.loadRoute === undefined) {
       throw new Error(`An Octane data route requires its loader: ${route.id}`);
     }
     const loadRoute = options.loadRoute;
@@ -180,10 +180,10 @@ export function createFileSystemRouteTree<Context = unknown>(
       // outlet's Suspense, which defers it to a client retry that then
       // replaces the whole layout. Give every child match the nearest
       // error.tsx (or the native default) so the error renders in place.
-      ...(errorComponent ? { errorComponent } : {}),
+      ...(errorComponent !== undefined ? { errorComponent } : {}),
       component: module.component ?? Outlet,
       staticData: { ultramodernRouteId: route.id },
-      ...(needsData && loadRoute
+      ...(needsData && loadRoute !== undefined
         ? {
             loader: async (match: NativeLoaderMatch) => {
               const { outcome, signal } = await loadFileSystemRoute(
@@ -192,9 +192,9 @@ export function createFileSystemRouteTree<Context = unknown>(
                 options,
                 match,
               );
-              if ('completion' in outcome && outcome.completion) {
+              if ('completion' in outcome && outcome.completion !== undefined) {
                 const router = options.getRouter?.();
-                if (!router) {
+                if (router === undefined) {
                   throw new Error(
                     'An Octane streamed data route requires its native router',
                   );
@@ -225,9 +225,10 @@ export function createFileSystemRouteTree<Context = unknown>(
     };
   }
 
-  const rootBindings = rootDescriptor
-    ? bindings(rootDescriptor)
-    : { component: Outlet };
+  const rootBindings =
+    rootDescriptor !== undefined
+      ? bindings(rootDescriptor)
+      : { component: Outlet };
   const authoredRoot: RouteComponent = rootBindings.component;
   function OctaneDocumentRoot(props: Parameters<RouteComponent>[0]) {
     return createElement(

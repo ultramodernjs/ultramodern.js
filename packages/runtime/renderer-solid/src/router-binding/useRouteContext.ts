@@ -25,6 +25,7 @@ export function useRouteContext<
 ): Accessor<UseRouteContextResult<TRouter, TFrom, TStrict, TSelected>> {
   return useMatch({
     ...opts,
-    select: match => (opts.select ? opts.select(match.context) : match.context),
+    select: match =>
+      opts.select != null ? opts.select(match.context) : match.context,
   }) as any;
 }

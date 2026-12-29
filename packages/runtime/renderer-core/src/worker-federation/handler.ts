@@ -103,7 +103,7 @@ export function createWorkerFederationHandler<NativeRequest>(options: {
     const deadlineAt = performance.now() + timeout;
     const url = new URL(request.url);
     const admitted = endpoints.get(url.pathname);
-    if (!admitted) return undefined;
+    if (admitted == null) return undefined;
     if (
       request.method !== 'POST' ||
       url.href !== admitted.endpoint ||
@@ -142,7 +142,7 @@ export function createWorkerFederationHandler<NativeRequest>(options: {
     let response: Response | undefined;
     let failedRequest: { error: unknown } | undefined;
     const releaseOnce = (value: NativeRequest): Promise<void> => {
-      if (!release) {
+      if (release == null) {
         try {
           release = Promise.resolve(releaseNativeRequest(value));
         } catch (error) {
@@ -152,7 +152,7 @@ export function createWorkerFederationHandler<NativeRequest>(options: {
       return release ?? Promise.resolve();
     };
     try {
-      if (!request.body)
+      if (request.body == null)
         throw new Error('Worker federation request has no native payload.');
       const envelope = await readWorkerFederationJsonBody(
         request.body,
@@ -228,7 +228,7 @@ export function createWorkerFederationHandler<NativeRequest>(options: {
       );
     } finally {
       try {
-        if (admittedRequest) {
+        if (admittedRequest != null) {
           const releasing = releaseOnce(admittedRequest.value);
           if (signal.aborted) void releasing.catch((): void => undefined);
           else {
@@ -246,12 +246,13 @@ export function createWorkerFederationHandler<NativeRequest>(options: {
                   `${workerFederationErrorMessage(error, 'Native request release failed.', 384)}; ${workerFederationErrorMessage(deadlineError, 'Worker federation deadline exceeded.', 384)}`,
                 );
               }
-              const failure = failedRequest
-                ? new AggregateError(
-                    [failedRequest.error, releaseFailure],
-                    `${workerFederationErrorMessage(failedRequest.error, 'Worker federation request failed.', 384)}; native request release failed: ${workerFederationErrorMessage(releaseFailure, 'Native request release failed.', 384)}`,
-                  )
-                : releaseFailure;
+              const failure =
+                failedRequest != null
+                  ? new AggregateError(
+                      [failedRequest.error, releaseFailure],
+                      `${workerFederationErrorMessage(failedRequest.error, 'Worker federation request failed.', 384)}; native request release failed: ${workerFederationErrorMessage(releaseFailure, 'Native request release failed.', 384)}`,
+                    )
+                  : releaseFailure;
               response = new Response(
                 workerFederationErrorMessage(
                   failure,

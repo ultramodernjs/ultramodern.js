@@ -1,5 +1,6 @@
 // Solid sets unknown SVG props as attributes, accepts `class`, and renders
 // `innerHTML` as children during SSR and hydration.
+/** @param {{ attributes: string, markup: string, origin: string }} input */
 module.exports = ({
   attributes,
   markup,

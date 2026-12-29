@@ -129,7 +129,7 @@ function classifyDiscoveryError(
       return 'remote-unavailable';
     default: {
       // Exhaustiveness guard: a new code must be classified explicitly.
-      const _never: never = code;
+      code satisfies never;
       return 'remote-unavailable';
     }
   }

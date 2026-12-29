@@ -42,10 +42,9 @@ export function useLoaderData<
 ): Accessor<UseLoaderDataResult<TRouter, TFrom, TStrict, TSelected>> {
   return useMatch({
     ...opts,
-    select: match => {
+    select: match =>
       // The hook reads the rendered match; router-core also types pending
       // matches, where loaderData is optional, in this shared match shape.
-      return opts.select ? opts.select(match.loaderData!) : match.loaderData;
-    },
+      opts.select != null ? opts.select(match.loaderData!) : match.loaderData,
   }) as any;
 }

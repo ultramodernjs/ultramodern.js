@@ -64,7 +64,7 @@ export function useSearch<
     ...opts,
     select: match => {
       const search = match.search;
-      return opts.select ? opts.select(search) : search;
+      return opts.select != null ? opts.select(search) : search;
     },
   }) as any;
 }

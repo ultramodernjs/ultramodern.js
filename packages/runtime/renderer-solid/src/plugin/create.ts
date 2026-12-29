@@ -30,7 +30,7 @@ export function generateSolidAppSources(
       'The Solid app template supports the main entry only. The create-time workspace writer places src/modern-app-env.d.ts, src/routes/index.css and the package manifest at the app root regardless of entryName, so it cannot yet route a second entry into src/<entryName>/. Add that entry by hand after generation (mirror src/routes under src/<entryName>/routes) until an admitted native multi-entry create template exists; the native entry generator itself already supports arbitrary entry names.',
     );
   }
-  if (!options.appId.trim() || !options.title.trim()) {
+  if (!Boolean(options.appId.trim()) || !Boolean(options.title.trim())) {
     throw new Error('The Solid app template requires an appId and title.');
   }
   if (

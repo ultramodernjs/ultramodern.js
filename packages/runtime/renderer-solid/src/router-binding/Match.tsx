@@ -33,7 +33,7 @@ const renderScrollRestoration =
     : (router: AnyRouter, route: AnyRoute) =>
         (isServer ?? router.isServer) &&
         route.parentRoute?.id === rootRouteId &&
-        router.options.scrollRestoration ? (
+        Boolean(router.options.scrollRestoration) ? (
           <ScrollRestoration />
         ) : null;
 
@@ -44,7 +44,7 @@ export const Match = (props: { routeId: string }): JSX.Element => {
   );
   const matchState = Solid.createMemo(() => {
     const match = currentMatch();
-    if (!match) {
+    if (match == null) {
       return null;
     }
 
@@ -89,7 +89,7 @@ export const Match = (props: { routeId: string }): JSX.Element => {
             currentMatchState().ssr === 'data-only',
         );
         const ResolvedNotFoundBoundary = Solid.createMemo(() =>
-          routeNotFoundComponent() ? CatchNotFound : SafeFragment,
+          routeNotFoundComponent() != null ? CatchNotFound : SafeFragment,
         );
         const ShellComponent = Solid.createMemo(() =>
           route.isRoot
@@ -102,7 +102,7 @@ export const Match = (props: { routeId: string }): JSX.Element => {
           <Solid.Show
             when={currentMatchState().status !== 'pending'}
             fallback={(() => {
-              if (process.env.NODE_ENV !== 'production') {
+              if (process.env['NODE_ENV'] !== 'production') {
                 return renderInNonRouteComponentContext(
                   () => <Dynamic component={resolvePendingComponent()} />,
                   'pendingComponent',
@@ -125,7 +125,7 @@ export const Match = (props: { routeId: string }): JSX.Element => {
                 throw notFoundError;
               }
 
-              return process.env.NODE_ENV !== 'production' ? (
+              return process.env['NODE_ENV'] !== 'production' ? (
                 renderInNonRouteComponentContext(
                   () => (
                     <Dynamic
@@ -147,7 +147,7 @@ export const Match = (props: { routeId: string }): JSX.Element => {
               <Solid.Match when={resolvedNoSsr()}>
                 <ClientOnly
                   fallback={(() => {
-                    if (process.env.NODE_ENV !== 'production') {
+                    if (process.env['NODE_ENV'] !== 'production') {
                       return renderInNonRouteComponentContext(
                         () => <Dynamic component={resolvePendingComponent()} />,
                         'pendingComponent',
@@ -199,11 +199,11 @@ export const Match = (props: { routeId: string }): JSX.Element => {
                     errorComponent={errorComponent() as any}
                     onCatch={(error: Error) => {
                       const notFoundError = getNotFound(error);
-                      if (notFoundError) {
+                      if (notFoundError != null) {
                         notFoundError.routeId ??= currentMatchState().routeId;
                         throw notFoundError;
                       }
-                      if (process.env.NODE_ENV !== 'production') {
+                      if (process.env['NODE_ENV'] !== 'production') {
                         console.warn(
                           `Warning: Error in route match: ${currentMatchState().routeId}`,
                         );
@@ -235,7 +235,11 @@ export const MatchInner = (): any => {
   const matchState = Solid.createMemo(() => {
     const currentMatch = match();
     const currentRouteId = routeId();
-    if (!currentMatch || !currentRouteId) {
+    if (
+      currentMatch == null ||
+      currentRouteId == null ||
+      currentRouteId === ''
+    ) {
       return null;
     }
 
@@ -243,7 +247,7 @@ export const MatchInner = (): any => {
     const remount =
       route.options.remountDeps ?? router.options.defaultRemountDeps;
     let componentKey: string;
-    if (!remount) {
+    if (remount == null) {
       componentKey = currentRouteId;
     } else {
       const deps = remount({
@@ -307,7 +311,7 @@ export const MatchInner = (): any => {
                       router.options.defaultErrorComponent) ||
                     ErrorComponent;
 
-                  return process.env.NODE_ENV !== 'production' ? (
+                  return process.env['NODE_ENV'] !== 'production' ? (
                     renderInNonRouteComponentContext(
                       () => (
                         <RouteErrorComponent
@@ -341,9 +345,9 @@ export const MatchInner = (): any => {
 };
 
 export const Outlet = (): JSX.Element => {
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env['NODE_ENV'] !== 'production') {
     const nonRouteComponent = Solid.useContext(nonRouteComponentContext!);
-    if (nonRouteComponent) {
+    if (nonRouteComponent != null) {
       console.warn(
         `Warning: An <Outlet /> was rendered inside a ${nonRouteComponent}. <Outlet /> should only be rendered inside a route component.`,
       );
@@ -356,18 +360,18 @@ export const Outlet = (): JSX.Element => {
   const routeId = nearestParentMatch[0 /* route id */];
   const route = Solid.createMemo(() => {
     const currentRouteId = routeId();
-    return currentRouteId
+    return currentRouteId != null && currentRouteId !== ''
       ? (router.routesById[currentRouteId] as AnyRoute)
       : undefined;
   });
   const parentNotFound = Solid.createMemo(() => parentMatch()?._notFound);
   const parentNotFoundError = Solid.createMemo(() => parentMatch()?.error);
   const childRouteId = Solid.createMemo(() => {
-    if (parentNotFound()) {
+    if (Boolean(parentNotFound())) {
       return undefined;
     }
     const currentRouteId = routeId();
-    if (!currentRouteId) {
+    if (currentRouteId == null || currentRouteId === '') {
       return undefined;
     }
     const ids = router.stores.ids.get();

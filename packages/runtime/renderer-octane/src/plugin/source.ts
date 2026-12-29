@@ -6,7 +6,8 @@ export async function assertOctaneEntrySource(
   source: string | false | undefined,
 ): Promise<void> {
   if (
-    source &&
+    typeof source === 'string' &&
+    source !== '' &&
     path.extname(source).toLowerCase() === '.jsx' &&
     (await fs.stat(source)).isFile()
   )

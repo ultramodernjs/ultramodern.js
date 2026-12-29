@@ -71,11 +71,12 @@ export function useMatch<
 > {
   const router = useRouter<TRouter>();
   const contextMatch = Solid.useContext(nearestMatchContext);
-  const nearestMatch = opts.from ? undefined : contextMatch;
+  const nearestMatch = Boolean(opts.from) ? undefined : contextMatch;
 
   const match = () => {
-    if (opts.from) {
-      return router.stores.getMatchStore(opts.from).get();
+    const from = opts.from;
+    if (from != null && from !== '') {
+      return router.stores.getMatchStore(from).get();
     }
 
     return nearestMatch?.[1 /* match */]();
@@ -87,9 +88,9 @@ export function useMatch<
     }
 
     if (opts.shouldThrow ?? true) {
-      if (process.env.NODE_ENV !== 'production') {
+      if (process.env['NODE_ENV'] !== 'production') {
         throw new Error(
-          `Invariant failed: Could not find ${opts.from ? `an active match from "${opts.from}"` : 'a nearest match!'}`,
+          `Invariant failed: Could not find ${Boolean(opts.from) ? `an active match from "${opts.from}"` : 'a nearest match!'}`,
         );
       }
 
@@ -104,7 +105,8 @@ export function useMatch<
       return undefined;
     }
 
-    const res = opts.select ? opts.select(selectedMatch) : selectedMatch;
+    const res =
+      opts.select != null ? opts.select(selectedMatch) : selectedMatch;
     if (prev === undefined) return res as TSelected;
     return replaceEqualDeep(prev, res) as TSelected;
   }) as any;

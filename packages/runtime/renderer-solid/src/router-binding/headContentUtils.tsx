@@ -13,6 +13,7 @@ import {
 } from '@tanstack/router-core';
 import { isServer } from '@tanstack/router-core/isServer';
 import * as Solid from 'solid-js';
+import type {} from './Matches';
 import { useRouter } from './useRouter';
 
 /**
@@ -40,12 +41,12 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
       const metas = routeMetasArray[i]!;
       for (let j = metas.length - 1; j >= 0; j--) {
         const m = metas[j];
-        if (!m) {
+        if (m == null) {
           continue;
         }
 
-        if (m.title) {
-          if (!title) {
+        if (typeof m.title === 'string' && m.title !== '') {
+          if (title == null) {
             title = {
               tag: 'title',
               children: m.title,
@@ -66,8 +67,8 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
           }
         } else {
           const attribute = m.name ?? m.property;
-          if (attribute) {
-            if (metaByAttribute[attribute]) {
+          if (typeof attribute === 'string' && attribute !== '') {
+            if (Boolean(metaByAttribute[attribute])) {
               continue;
             }
             metaByAttribute[attribute] = true;
@@ -84,11 +85,11 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
       }
     }
 
-    if (title) {
+    if (title != null) {
       resultMeta.push(title);
     }
 
-    if (nonce) {
+    if (nonce != null && nonce !== '') {
       resultMeta.push({
         tag: 'meta',
         attrs: {
@@ -101,25 +102,26 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     return resultMeta;
   });
 
-  const links = Solid.createMemo(() => {
-    return activeMatches()
-      .flatMap(match => match.links ?? [])
-      .filter(link => link !== undefined)
-      .map(link => ({
-        tag: 'link',
-        attrs: {
-          ...link,
-          nonce,
-        },
-      })) satisfies Array<RouterManagedTag>;
-  });
+  const links = Solid.createMemo(
+    () =>
+      activeMatches()
+        .flatMap(match => match.links ?? [])
+        .filter(link => link !== undefined)
+        .map(link => ({
+          tag: 'link',
+          attrs: {
+            ...link,
+            nonce,
+          },
+        })) satisfies Array<RouterManagedTag>,
+  );
 
   const retainedManifestCssTags = new Map<string, RouterManagedTag>();
   const manifestCssTags = Solid.createMemo(() => {
     const manifest = router.ssr?.manifest;
     const tags: Array<RouterManagedTag> = [];
 
-    if (!manifest) {
+    if (manifest == null) {
       return tags;
     }
 
@@ -147,7 +149,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     // Lazy modules are cached and do not reinsert their CSS when revisited.
     tags.push(...retainedManifestCssTags.values());
 
-    if (manifest.inlineStyle) {
+    if (manifest.inlineStyle != null) {
       tags.push({
         tag: 'style',
         attrs: {
@@ -169,7 +171,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     const tags: Array<RouterManagedTag> = [];
     for (const match of activeMatches()) {
       for (const preload of manifest?.routes[match.routeId]?.preloads ?? []) {
-        if (!preload) {
+        if (preload == null || preload === '') {
           continue;
         }
         tags.push({
@@ -184,33 +186,35 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     return tags;
   });
 
-  const styles = Solid.createMemo(() => {
-    return activeMatches()
-      .flatMap(match => match.styles ?? [])
-      .filter(style => style !== undefined)
-      .map(({ children, ...attrs }) => ({
-        tag: 'style',
-        attrs: {
-          ...attrs,
-          nonce,
-        },
-        ...(children != null ? { children: String(children) } : {}),
-      })) satisfies Array<RouterManagedTag>;
-  });
+  const styles = Solid.createMemo(
+    () =>
+      activeMatches()
+        .flatMap(match => match.styles ?? [])
+        .filter(style => style !== undefined)
+        .map(({ children, ...attrs }) => ({
+          tag: 'style',
+          attrs: {
+            ...attrs,
+            nonce,
+          },
+          ...(children != null ? { children: String(children) } : {}),
+        })) satisfies Array<RouterManagedTag>,
+  );
 
-  const headScripts = Solid.createMemo(() => {
-    return activeMatches()
-      .flatMap(match => match.headScripts ?? [])
-      .filter(script => script !== undefined)
-      .map(({ children, ...attrs }) => ({
-        tag: 'script',
-        attrs: {
-          ...attrs,
-          nonce,
-        },
-        ...(children != null ? { children: String(children) } : {}),
-      })) satisfies Array<RouterManagedTag>;
-  });
+  const headScripts = Solid.createMemo(
+    () =>
+      activeMatches()
+        .flatMap(match => match.headScripts ?? [])
+        .filter(script => script !== undefined)
+        .map(({ children, ...attrs }) => ({
+          tag: 'script',
+          attrs: {
+            ...attrs,
+            nonce,
+          },
+          ...(children != null ? { children: String(children) } : {}),
+        })) satisfies Array<RouterManagedTag>,
+  );
 
   return Solid.createMemo(() => {
     const next: Array<RouterManagedTag> = [];
@@ -237,14 +241,15 @@ export function toHeadTags(tags: Array<RouterManagedTag>): Array<HeadTag> {
 }
 
 function toHeadTag(t: RouterManagedTag): HeadTag {
-  const props: Record<string, any> = { ...t.attrs };
+  const props: Record<string, unknown> = { ...t.attrs };
   let children: string | undefined = t.children;
 
   if (
     t.tag === 'style' &&
-    t.inlineCss &&
-    (process.env.TSS_INLINE_CSS_ENABLED === 'true' ||
-      (process.env.TSS_INLINE_CSS_ENABLED === undefined && isServer))
+    t.inlineCss === true &&
+    (process.env['TSS_INLINE_CSS_ENABLED'] === 'true' ||
+      (process.env['TSS_INLINE_CSS_ENABLED'] === undefined &&
+        Boolean(isServer)))
   ) {
     // Mark the inline-CSS style so the client can find it again: the
     // serialized manifest omits the CSS text, so on the client the tag
@@ -255,7 +260,7 @@ function toHeadTag(t: RouterManagedTag): HeadTag {
 
   if (
     t.tag === 'style' &&
-    t.inlineCss &&
+    t.inlineCss === true &&
     children === undefined &&
     typeof document !== 'undefined'
   ) {
@@ -266,7 +271,7 @@ function toHeadTag(t: RouterManagedTag): HeadTag {
   }
 
   if (children !== undefined) {
-    props.children = children;
+    props['children'] = children;
   }
 
   const headTag: HeadTag = { tag: t.tag, props };
@@ -276,7 +281,7 @@ function toHeadTag(t: RouterManagedTag): HeadTag {
   // between server and client, so hydration would append a client copy
   // next to the server-rendered one. A stable content-derived key gives
   // both runtimes the same identity to reconcile on.
-  if (t.tag === 'style' || (t.tag === 'script' && props.src === undefined)) {
+  if (t.tag === 'style' || (t.tag === 'script' && props['src'] === undefined)) {
     headTag.key = `tsr-${hashString(t.tag + JSON.stringify(props))}`;
   }
 

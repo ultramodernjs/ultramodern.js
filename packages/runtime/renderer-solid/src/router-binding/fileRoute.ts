@@ -69,7 +69,7 @@ export class FileRoute<
     public path?: TFilePath,
     _opts?: { silent: boolean },
   ) {
-    if (_opts) this.silent = _opts.silent;
+    if (_opts != null) this.silent = _opts.silent;
   }
 
   createRoute = <
@@ -134,8 +134,8 @@ export class FileRoute<
     TMiddlewares,
     THandlers
   > => {
-    if (process.env.NODE_ENV !== 'production') {
-      if (!this.silent) {
+    if (process.env['NODE_ENV'] !== 'production') {
+      if (!Boolean(this.silent)) {
         console.warn(
           'Warning: FileRoute is deprecated and will be removed in the next major version. Use the createFileRoute(path)(options) function instead.',
         );
@@ -172,7 +172,7 @@ export function FileRouteLoader<
     >
   >,
 ) => TLoaderFn {
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env['NODE_ENV'] !== 'production') {
     console.warn(
       `Warning: FileRouteLoader is deprecated and will be removed in the next major version. Please place the loader function in the main route file, inside the \`createFileRoute('/path/to/file')(options)\` options`,
     );
@@ -205,38 +205,32 @@ export class LazyRoute<TRoute extends AnyRoute> {
     this.options = opts;
   }
 
-  useMatch: UseMatchRoute<TRoute['id']> = opts => {
-    return useMatch({
+  useMatch: UseMatchRoute<TRoute['id']> = opts =>
+    useMatch({
       select: opts?.select,
       from: this.options.id,
     } as any) as any;
-  };
 
-  useRouteContext: UseRouteContextRoute<TRoute['id']> = opts => {
-    return useRouteContext({ ...(opts as any), from: this.options.id });
-  };
+  useRouteContext: UseRouteContextRoute<TRoute['id']> = opts =>
+    useRouteContext({ ...(opts as any), from: this.options.id });
 
-  useSearch: UseSearchRoute<TRoute['id']> = opts => {
-    return useSearch({
+  useSearch: UseSearchRoute<TRoute['id']> = opts =>
+    useSearch({
       select: opts?.select,
       from: this.options.id,
     } as any) as any;
-  };
 
-  useParams: UseParamsRoute<TRoute['id']> = opts => {
-    return useParams({
+  useParams: UseParamsRoute<TRoute['id']> = opts =>
+    useParams({
       select: opts?.select,
       from: this.options.id,
     } as any) as any;
-  };
 
-  useLoaderDeps: UseLoaderDepsRoute<TRoute['id']> = opts => {
-    return useLoaderDeps({ ...opts, from: this.options.id } as any);
-  };
+  useLoaderDeps: UseLoaderDepsRoute<TRoute['id']> = opts =>
+    useLoaderDeps({ ...opts, from: this.options.id } as any);
 
-  useLoaderData: UseLoaderDataRoute<TRoute['id']> = opts => {
-    return useLoaderData({ ...opts, from: this.options.id } as any);
-  };
+  useLoaderData: UseLoaderDataRoute<TRoute['id']> = opts =>
+    useLoaderData({ ...opts, from: this.options.id } as any);
 
   useNavigate = (): UseNavigateResult<TRoute['fullPath']> => {
     const router = useRouter();
@@ -249,12 +243,11 @@ export function createLazyRoute<
   TId extends string = string,
   TRoute extends AnyRoute = RouteById<TRouter['routeTree'], TId>,
 >(id: ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>) {
-  return (opts: LazyRouteOptions) => {
-    return new LazyRoute<TRoute>({
+  return (opts: LazyRouteOptions) =>
+    new LazyRoute<TRoute>({
       id: id,
       ...opts,
     });
-  };
 }
 export function createLazyFileRoute<
   TFilePath extends keyof FileRoutesByPath,

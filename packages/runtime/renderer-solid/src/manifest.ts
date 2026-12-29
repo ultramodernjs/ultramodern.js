@@ -66,7 +66,7 @@ function requireRecord(
   description: string,
 ): Record<string, unknown> {
   if (
-    !value ||
+    value === null ||
     typeof value !== 'object' ||
     ![Object.prototype, null].includes(Object.getPrototypeOf(value))
   ) {
@@ -74,7 +74,11 @@ function requireRecord(
   }
   for (const key of Reflect.ownKeys(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (typeof key !== 'string' || !descriptor || !('value' in descriptor)) {
+    if (
+      typeof key !== 'string' ||
+      descriptor === undefined ||
+      !('value' in descriptor)
+    ) {
       throw new Error(
         `Invalid Solid module manifest ${description}: data properties are required`,
       );
@@ -100,7 +104,7 @@ function requireArray(
     if (
       typeof key !== 'string' ||
       (key !== 'length' && !/^(0|[1-9]\d*)$/.test(key)) ||
-      !descriptor ||
+      descriptor === undefined ||
       !('value' in descriptor)
     ) {
       throw new Error(
@@ -116,7 +120,7 @@ function requireStrings(
 ): asserts value is string[] {
   requireArray(value, description);
   for (let index = 0; index < value.length; index++) {
-    if (typeof value[index] !== 'string' || !value[index]) {
+    if (typeof value[index] !== 'string' || value[index] === '') {
       throw new Error(
         `Invalid Solid module manifest ${description}: nonempty strings are required`,
       );
@@ -143,34 +147,37 @@ function validatePreload(value: unknown, base: string | undefined): void {
   const link = requireRecord(value, 'preload');
   if (
     !['fetch', 'font', 'image', 'script', 'style', 'track'].includes(
-      link.as as string,
+      link['as'] as string,
     )
   ) {
     throw new Error('Invalid Solid module manifest preload destination');
   }
-  if (link.href !== undefined) {
-    if (typeof link.href !== 'string' || !link.href) {
+  if (link['href'] !== undefined) {
+    if (typeof link['href'] !== 'string' || !Boolean(link['href'])) {
       throw new Error('Invalid Solid module manifest preload href');
     }
-    validateAssetUrl(base, link.href);
+    validateAssetUrl(base, link['href']);
   }
-  if (link.as === 'image') {
+  if (link['as'] === 'image') {
     if (
-      link.imagesrcset !== undefined &&
-      (typeof link.imagesrcset !== 'string' || !link.imagesrcset)
+      link['imagesrcset'] !== undefined &&
+      (typeof link['imagesrcset'] !== 'string' || !Boolean(link['imagesrcset']))
     ) {
       throw new Error('Invalid Solid module manifest image preload source set');
     }
-    if (link.href === undefined && link.imagesrcset === undefined) {
+    if (link['href'] === undefined && link['imagesrcset'] === undefined) {
       throw new Error('Invalid Solid module manifest image preload source');
     }
-    if (link.imagesizes !== undefined && typeof link.imagesizes !== 'string') {
+    if (
+      link['imagesizes'] !== undefined &&
+      typeof link['imagesizes'] !== 'string'
+    ) {
       throw new Error('Invalid Solid module manifest image preload sizes');
     }
   } else if (
-    link.href === undefined ||
-    link.imagesrcset !== undefined ||
-    link.imagesizes !== undefined
+    link['href'] === undefined ||
+    link['imagesrcset'] !== undefined ||
+    link['imagesizes'] !== undefined
   ) {
     throw new Error('Invalid Solid module manifest preload source');
   }
@@ -204,13 +211,16 @@ function assertCurrentIdentity(
   manifest: Record<string, unknown>,
   expectedIdentity: RendererIdentity,
 ): void {
-  if (!manifest.rendererIdentity || expectedIdentity.renderer !== 'solid') {
+  if (
+    !Boolean(manifest['rendererIdentity']) ||
+    expectedIdentity.renderer !== 'solid'
+  ) {
     throw new Error(
       'Solid module manifest requires the current Solid application build identity.',
     );
   }
   try {
-    readRendererIdentity(manifest.rendererIdentity, expectedIdentity);
+    readRendererIdentity(manifest['rendererIdentity'], expectedIdentity);
   } catch (cause) {
     throw new Error(
       'Stale Solid module manifest identity. Serve the manifest and hydration assets from the same application build.',
@@ -225,9 +235,9 @@ function readSolidModuleManifest(
 ): SolidModuleManifest {
   const manifest = requireRecord(value, 'envelope');
   if (
-    manifest.schemaVersion !== 1 ||
-    manifest.renderer !== 'solid' ||
-    manifest.compilerVersion !== SOLID_COMPILER_VERSION
+    manifest['schemaVersion'] !== 1 ||
+    manifest['renderer'] !== 'solid' ||
+    manifest['compilerVersion'] !== SOLID_COMPILER_VERSION
   ) {
     throw new Error(
       `Solid module manifest compiler ABI mismatch. Rebuild with @solidjs/compiler ${SOLID_COMPILER_VERSION}.`,
@@ -235,42 +245,45 @@ function readSolidModuleManifest(
   }
   assertCurrentIdentity(manifest, expectedIdentity);
   if (
-    !manifest.modules ||
-    typeof manifest.modules !== 'object' ||
-    Array.isArray(manifest.modules)
+    manifest['modules'] === null ||
+    typeof manifest['modules'] !== 'object' ||
+    Array.isArray(manifest['modules'])
   ) {
     throw new Error(
       'Solid module manifest has no module inventory. Rebuild the application.',
     );
   }
-  const modules = requireRecord(manifest.modules, 'module inventory');
-  if (modules._base !== undefined && typeof modules._base !== 'string') {
+  const modules = requireRecord(manifest['modules'], 'module inventory');
+  if (modules['_base'] !== undefined && typeof modules['_base'] !== 'string') {
     throw new Error('Invalid Solid module manifest asset base');
   }
-  const base = modules._base as string | undefined;
+  const base = modules['_base'] as string | undefined;
   for (const [key, value] of Object.entries(modules)) {
     if (key === '_base') continue;
     const chunk = requireRecord(value, `chunk ${key}`);
-    if (typeof chunk.file !== 'string' || !chunk.file) {
+    if (typeof chunk['file'] !== 'string' || !Boolean(chunk['file'])) {
       throw new Error(
         `Invalid Solid module manifest chunk ${key}: a nonempty file is required`,
       );
     }
-    validateAssetUrl(base, chunk.file);
+    validateAssetUrl(base, chunk['file']);
     for (const field of ['css', 'imports']) {
       if (chunk[field] !== undefined)
         requireStrings(chunk[field], `${key}.${field}`);
     }
-    for (const file of (chunk.css as string[] | undefined) ?? [])
+    for (const file of (chunk['css'] as string[] | undefined) ?? [])
       validateAssetUrl(base, file);
-    if (chunk.isEntry !== undefined && typeof chunk.isEntry !== 'boolean') {
+    if (
+      chunk['isEntry'] !== undefined &&
+      typeof chunk['isEntry'] !== 'boolean'
+    ) {
       throw new Error(
         `Invalid Solid module manifest chunk ${key}: isEntry must be boolean`,
       );
     }
-    if (chunk.preloads !== undefined) {
-      requireArray(chunk.preloads, `${key}.preloads`);
-      for (const preload of chunk.preloads) validatePreload(preload, base);
+    if (chunk['preloads'] !== undefined) {
+      requireArray(chunk['preloads'], `${key}.preloads`);
+      for (const preload of chunk['preloads']) validatePreload(preload, base);
     }
   }
   for (const [key, value] of Object.entries(modules)) {
@@ -294,13 +307,13 @@ export function validateSolidModuleManifest(
   expectedIdentity: RendererIdentity,
   requiredModuleKeys: readonly string[] = [],
 ): SolidModuleManifest {
-  if (!value || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object') {
     throw new Error(
       'Missing Solid module manifest. Rebuild the application before SSR or hydration.',
     );
   }
   let manifest = validatedManifests.get(value);
-  if (manifest) {
+  if (manifest !== undefined) {
     assertCurrentIdentity(
       manifest as unknown as Record<string, unknown>,
       expectedIdentity,

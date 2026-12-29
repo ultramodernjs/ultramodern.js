@@ -84,7 +84,8 @@ export function assertNativeSerializationOptions(options: object): void {
     const error = new DataProtocolError(
       'Solid serializationAdapters are unsupported by the immutable public-data profile; return public records, arrays and scalars instead',
     );
-    const owner: RequestSession | undefined = getRequestEvent()?.locals.session;
+    const owner: RequestSession | undefined =
+      getRequestEvent()?.locals['session'];
     owner?.fail(error);
     throw error;
   }
@@ -93,10 +94,12 @@ export function assertNativeSerializationOptions(options: object): void {
 /** Framework SSR accepts only routers that passed its public-data factory boundary. */
 export function requireManagedPublicRouter(router: AnyRouter): void {
   assertNativeSerializationOptions(router.options);
-  const owner: RequestSession | undefined = getRequestEvent()?.locals.session;
+  const owner: RequestSession | undefined =
+    getRequestEvent()?.locals['session'];
   if (
-    !owner ||
-    publicRouteDataOwners.get(router.options.routeTree)?.owner.deref()
+    owner == null ||
+    publicRouteDataOwners.get(router.options.routeTree)?.owner.deref() !==
+      undefined
   )
     return;
   const error = new DataProtocolError(
@@ -110,13 +113,13 @@ export function requireManagedPublicRouter(router: AnyRouter): void {
 export function installPublicContextPublication(router: AnyRouter): void {
   const scope = publicRouteDataOwners.get(router.options.routeTree);
   const owner = scope?.owner.deref();
-  if (!scope || !owner) return;
+  if (scope == null || owner == null) return;
   const publish = router.stores.setMatches;
   router.stores.setMatches = matches => {
     try {
       const privateContexts = scope.privateContexts.flatMap(reference => {
         const value = reference.deref();
-        return value ? [value] : [];
+        return value !== undefined ? [value] : [];
       });
       preparePublishedMatches(matches, owner, privateContexts);
     } catch (error) {
@@ -168,7 +171,7 @@ function prepareEntries(
         owner,
         contexts,
       ) as Record<string, unknown>;
-    if (match._notFound) entry.notFound = true;
+    if (match._notFound === true) entry.notFound = true;
     if (match.ssr !== undefined) entry.ssr = match.ssr;
     entries.set(match.id, entry);
   }
@@ -184,7 +187,7 @@ export function prepareRouterMatchTransfer(
   try {
     const entries = prepareEntries(router, owner, privateContexts);
     let routers = preparedTransfers.get(owner);
-    if (!routers) {
+    if (routers == null) {
       routers = new WeakMap();
       preparedTransfers.set(owner, routers);
     }
@@ -197,11 +200,12 @@ export function prepareRouterMatchTransfer(
 
 export function serializeMatchTransfer(router: AnyRouter): void {
   requireManagedPublicRouter(router);
-  if (router.serverSsr) return;
+  if (router.serverSsr != null) return;
   const writer = getHydrationWriter();
-  if (!writer || !Solid.isHydratable()) return;
+  if (writer == null || !Solid.isHydratable()) return;
 
-  const owner: RequestSession | undefined = getRequestEvent()?.locals.session;
+  const owner: RequestSession | undefined =
+    getRequestEvent()?.locals['session'];
   const entries =
     (owner && preparedTransfers.get(owner)?.get(router)) ??
     prepareEntries(router, owner);
@@ -231,7 +235,7 @@ export function primeRouterFromRegistry(router: AnyRouter): boolean {
   const registry = (
     globalThis as unknown as { _$HY?: { r: Record<string, unknown> } }
   )._$HY?.r;
-  if (!registry) return false;
+  if (registry == null) return false;
   // A page with no match entries (SPA, or Start's own channel) skips before
   // paying for a match pass.
   let hasMatchEntries = false;
@@ -262,7 +266,7 @@ export function primeRouterFromRegistry(router: AnyRouter): boolean {
       continue;
     }
     const entry = transferred.value;
-    if (!entry || typeof entry.status !== 'string') {
+    if (entry == null || typeof entry.status !== 'string') {
       complete = false;
       continue;
     }
@@ -276,7 +280,7 @@ export function primeRouterFromRegistry(router: AnyRouter): boolean {
   const privateContexts =
     scope?.privateContexts.flatMap(reference => {
       const value = reference.deref();
-      return value ? [value] : [];
+      return value !== undefined ? [value] : [];
     }) ?? [];
   try {
     for (const [index, match] of matches.entries()) {
@@ -336,7 +340,7 @@ export function primeRouterFromRegistry(router: AnyRouter): boolean {
         ...entries[index]!.beforeLoadContext,
       };
     }
-    if (owner) preparePublishedMatches(primed, owner, privateContexts);
+    if (owner != null) preparePublishedMatches(primed, owner, privateContexts);
   } catch (error) {
     owner?.fail(error);
     return false;
@@ -379,7 +383,7 @@ function applyTransferredMatch(
 
 function isRouteDataErrorSnapshot(value: unknown): boolean {
   return (
-    !!value &&
+    value != null &&
     typeof value === 'object' &&
     Object.getOwnPropertyDescriptor(value, 'kind')?.value ===
       'ultramodern-route-data-error'
@@ -392,7 +396,7 @@ function nativeContextField(
   key: '_ctx' | '__beforeLoadContext',
 ): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(match, key);
-  if (descriptor?.get || descriptor?.set)
+  if (descriptor?.get !== undefined || descriptor?.set !== undefined)
     throw new DataProtocolError(
       'Native route context must not contain accessor fields',
     );

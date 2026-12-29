@@ -68,7 +68,7 @@ export function readRendererIdentity(
   expected: RendererIdentity,
 ): Readonly<RendererIdentity> {
   if (
-    !value ||
+    value === null ||
     typeof value !== 'object' ||
     ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
     Object.keys(value).some(
@@ -93,7 +93,7 @@ export function nativeModuleManifestFilename(
   renderer: Renderer,
   entryName: string,
 ): string {
-  if (typeof entryName !== 'string' || !entryName.trim()) {
+  if (typeof entryName !== 'string' || !Boolean(entryName.trim())) {
     throw new Error(
       'Native module manifests require an application entry name.',
     );

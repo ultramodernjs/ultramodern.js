@@ -6,12 +6,12 @@ export async function readBoundedDataText(
   signal?: AbortSignal,
   maxBytes = MAX_DATA_BYTES,
 ): Promise<string> {
-  if (signal?.aborted) {
+  if (signal?.aborted === true) {
     // A response that arrived as its request aborted is released unread.
     void response.body?.cancel(signal.reason).catch(() => undefined);
     signal.throwIfAborted();
   }
-  if (!response.body) return '';
+  if (response.body === null) return '';
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let bytes = 0;

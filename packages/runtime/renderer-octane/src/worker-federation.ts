@@ -47,28 +47,34 @@ export function createNativeWorkerFederationRuntime<Bindings extends object>(
 ) {
   const { resources } = options;
   const bindings = options.bindings;
-  const transport = resources.workerFederationServices?.length
-    ? createWorkerFederationTransport({
-        admitRendererContract: compiler.admitRendererContract,
-        services: resources.workerFederationServices.map(service => {
-          const binding: unknown =
-            bindings && Reflect.get(bindings, service.binding);
-          if (
-            !binding ||
-            (typeof binding !== 'object' && typeof binding !== 'function') ||
-            !('fetch' in binding) ||
-            typeof binding.fetch !== 'function'
-          )
-            throw new Error(
-              `Native Worker federation requires service binding ${service.binding}.`,
-            );
-          return { ...service, fetch: binding.fetch.bind(binding) };
-        }),
-      })
-    : undefined;
+  const transport =
+    resources.workerFederationServices !== undefined &&
+    resources.workerFederationServices.length > 0
+      ? createWorkerFederationTransport({
+          admitRendererContract: compiler.admitRendererContract,
+          services: resources.workerFederationServices.map(service => {
+            const binding: unknown =
+              bindings && Reflect.get(bindings, service.binding);
+            if (
+              binding === null ||
+              (typeof binding !== 'object' && typeof binding !== 'function') ||
+              !('fetch' in binding) ||
+              typeof binding.fetch !== 'function'
+            )
+              throw new Error(
+                `Native Worker federation requires service binding ${service.binding}.`,
+              );
+            return { ...service, fetch: binding.fetch.bind(binding) };
+          }),
+        })
+      : undefined;
   let handle: ((request: Request) => Promise<Response | undefined>) | undefined;
-  if (resources.workerFederation) {
-    if (!compiler.registry || !resources.workerFederationManifestUrl)
+  if (resources.workerFederation !== undefined) {
+    if (
+      compiler.registry === undefined ||
+      resources.workerFederationManifestUrl === undefined ||
+      resources.workerFederationManifestUrl === ''
+    )
       throw new Error(
         'Native Worker federation requires its compiled expose registry and pinned manifest URL.',
       );
@@ -78,7 +84,7 @@ export function createNativeWorkerFederationRuntime<Bindings extends object>(
       admitRendererContract: compiler.admitRendererContract,
       admitNativeRequest(payload, { admitted, signal }) {
         const initializeContexts: ExternalSnapshotRenderOptions['initializeContexts'] =
-          transport
+          transport !== undefined
             ? (provide, request) => {
                 provide(
                   FederationContext,
@@ -94,13 +100,13 @@ export function createNativeWorkerFederationRuntime<Bindings extends object>(
         return prepareExternalSnapshotRequest(payload, {
           authority: admitted.coordinate.native,
           signal,
-          ...(initializeContexts ? { initializeContexts } : {}),
+          ...(initializeContexts !== undefined ? { initializeContexts } : {}),
         });
       },
       releaseNativeRequest: releasePreparedExternalSnapshotRequest,
       async renderNativeSnapshot(module, request, { admitted }) {
         const component =
-          module && typeof module === 'object' && 'default' in module
+          module !== null && typeof module === 'object' && 'default' in module
             ? module.default
             : undefined;
         if (!isNativeWorkerComponent(component))

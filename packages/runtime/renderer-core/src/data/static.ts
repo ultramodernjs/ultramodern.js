@@ -28,7 +28,8 @@ export function staticDataPayloadPath(
   pathname: string,
   routeId: string,
 ): string {
-  if (!routeId) throw new TypeError('A static data payload needs a route ID');
+  if (typeof routeId !== 'string' || routeId === '')
+    throw new TypeError('A static data payload needs a route ID');
   const directory = pathname.endsWith('/') ? pathname : `${pathname}/`;
   return `${directory}${STATIC_DATA_DIRECTORY}/${encodeRouteId(routeId)}.json`;
 }
@@ -54,7 +55,7 @@ const payloadTooLarge = (bytes: number | string) =>
 export async function readStaticDataPayloadBody(
   response: Response,
 ): Promise<string> {
-  if (!response.body) return '';
+  if (response.body === null) return '';
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let bytes = 0;
@@ -87,12 +88,12 @@ export function isStaticDataPayload(
     return false;
   const payload = value as Record<string, unknown>;
   return (
-    Number.isInteger(payload.status) &&
-    (payload.status as number) >= 200 &&
-    (payload.status as number) <= 599 &&
-    (payload.contentType === DATA_CONTENT_TYPE ||
-      payload.contentType === DATA_STREAM_CONTENT_TYPE) &&
-    typeof payload.body === 'string'
+    Number.isInteger(payload['status']) &&
+    (payload['status'] as number) >= 200 &&
+    (payload['status'] as number) <= 599 &&
+    (payload['contentType'] === DATA_CONTENT_TYPE ||
+      payload['contentType'] === DATA_STREAM_CONTENT_TYPE) &&
+    typeof payload['body'] === 'string'
   );
 }
 

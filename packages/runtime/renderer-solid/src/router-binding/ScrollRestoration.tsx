@@ -20,7 +20,7 @@ function useScrollRestoration() {
 export function ScrollRestoration(_props: ScrollRestorationOptions) {
   useScrollRestoration();
 
-  if (process.env.NODE_ENV === 'development') {
+  if (process.env['NODE_ENV'] === 'development') {
     console.warn(
       "The ScrollRestoration component is deprecated. Use createRouter's `scrollRestoration` option instead.",
     );

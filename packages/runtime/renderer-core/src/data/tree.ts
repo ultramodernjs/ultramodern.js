@@ -2,7 +2,12 @@ import type { SerovalJSON } from 'seroval';
 
 const MAX_NODES = 20_000;
 const MAX_DEPTH = 300;
-type NodeRecord = Record<string, unknown>;
+type NodeRecord = Partial<
+  Record<
+    'a' | 'c' | 'e' | 'f' | 'i' | 'k' | 'm' | 'o' | 'p' | 's' | 't' | 'v',
+    unknown
+  >
+>;
 
 function record(value: unknown): NodeRecord {
   if (
@@ -13,7 +18,7 @@ function record(value: unknown): NodeRecord {
   ) {
     throw new TypeError('Malformed public data tree record');
   }
-  return value as NodeRecord;
+  return value;
 }
 
 function exactFields(value: NodeRecord, fields: string[]): void {
@@ -48,7 +53,7 @@ function nodeArray(value: unknown): unknown[] {
   }
   for (let index = 0; index < value.length; index++) {
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-    if (!descriptor || !('value' in descriptor)) {
+    if (descriptor === undefined || !('value' in descriptor)) {
       throw new TypeError('Public data node arrays must be dense values');
     }
   }
@@ -101,7 +106,7 @@ export function validateSerializedData(
     const node = record(input);
     const tagDescriptor = Object.getOwnPropertyDescriptor(node, 't');
     if (
-      !tagDescriptor ||
+      tagDescriptor === undefined ||
       !('value' in tagDescriptor) ||
       !integer(tagDescriptor.value, 26)
     ) {

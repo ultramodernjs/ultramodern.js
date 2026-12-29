@@ -28,7 +28,7 @@ const projectedPromises = new WeakSet<Promise<unknown>>();
 function requestFailureOwner(
   explicit?: PublicSnapshotOwner,
 ): PublicSnapshotOwner | undefined {
-  return explicit ?? getRequestEvent()?.locals.session;
+  return explicit ?? getRequestEvent()?.locals['session'];
 }
 
 /** Keep known private request identities out of an otherwise plain public graph. */
@@ -38,11 +38,12 @@ function privateReferences(
 ): WeakSet<object> {
   const references = new WeakSet<object>();
   const event = getRequestEvent();
-  const identity = owner && 'identity' in owner ? owner.identity : undefined;
+  const identity =
+    owner != null && 'identity' in owner ? owner.identity : undefined;
   let count = 0;
   const visit = (value: unknown, depth: number): void => {
     if (
-      !value ||
+      value == null ||
       (typeof value !== 'object' && typeof value !== 'function') ||
       value === identity
     )
@@ -69,17 +70,17 @@ function privateReferences(
     ) {
       for (const key of Reflect.ownKeys(value)) {
         const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-        if (!descriptor.get && !descriptor.set)
+        if (descriptor.get === undefined && descriptor.set === undefined)
           visit(descriptor.value, depth + 1);
       }
     }
   };
-  if (owner) {
+  if (owner != null) {
     references.add(owner);
     if ('request' in owner) visit(owner.request, 0);
     if ('platform' in owner) visit(owner.platform, 0);
   }
-  if (event) {
+  if (event != null) {
     visit(event, 0);
     visit(event.locals, 0);
   }
@@ -98,7 +99,7 @@ function rejectPrivateReferences(
       throw new DataProtocolError(
         'Public data exceeds its size or depth limit',
       );
-    if (!current || typeof current !== 'object') return;
+    if (current == null || typeof current !== 'object') return;
     if (references.has(current))
       throw new DataProtocolError(
         'Public data must not contain private request references',
@@ -109,7 +110,7 @@ function rejectPrivateReferences(
     if (prototype === Promise.prototype) return;
     for (const key of Reflect.ownKeys(current)) {
       const descriptor = Object.getOwnPropertyDescriptor(current, key)!;
-      if (!descriptor.get && !descriptor.set)
+      if (descriptor.get === undefined && descriptor.set === undefined)
         visit(descriptor.value, depth + 1);
     }
     if (prototype === Map.prototype) {
@@ -131,12 +132,12 @@ function projectDeferred(
   references: WeakSet<object>,
 ): Promise<unknown> {
   let promises = observed.get(session);
-  if (!promises) {
+  if (promises == null) {
     promises = new WeakMap();
     observed.set(session, promises);
   }
   const previous = promises.get(promise);
-  if (previous) {
+  if (previous != null) {
     previous.scopes.push(references);
     return previous.projection;
   }
@@ -237,13 +238,17 @@ function criticalProjection(
       throw new DataProtocolError(
         'Public data exceeds its size or depth limit',
       );
-    if (!current || typeof current !== 'object') return current;
+    if (current == null || typeof current !== 'object') return current;
     const previous = seen.get(current);
-    if (previous) return previous;
+    if (previous != null) return previous;
     const prototype = Object.getPrototypeOf(current);
     for (const key of Reflect.ownKeys(current)) {
       const descriptor = Object.getOwnPropertyDescriptor(current, key)!;
-      if (typeof key === 'symbol' || descriptor.get || descriptor.set)
+      if (
+        typeof key === 'symbol' ||
+        descriptor.get !== undefined ||
+        descriptor.set !== undefined
+      )
         throw new DataProtocolError(
           'Public data must not contain symbols or accessors',
         );
@@ -261,14 +266,18 @@ function criticalProjection(
     seen.set(current, result);
     for (const key of Reflect.ownKeys(current)) {
       const descriptor = Object.getOwnPropertyDescriptor(current, key)!;
-      if (typeof key === 'symbol' || descriptor.get || descriptor.set)
+      if (
+        typeof key === 'symbol' ||
+        descriptor.get !== undefined ||
+        descriptor.set !== undefined
+      )
         throw new DataProtocolError(
           'Public data must not contain symbols or accessors',
         );
       if (
         depth === 0 &&
         (prototype === Object.prototype || prototype === null) &&
-        descriptor.enumerable &&
+        descriptor.enumerable === true &&
         descriptor.value instanceof Promise
       ) {
         const promise = descriptor.value as Promise<unknown>;
@@ -280,7 +289,7 @@ function criticalProjection(
           !projectedPromises.has(promise) &&
           Reflect.ownKeys(promise).length !== 0
         ) {
-          if (!validateNativePromise)
+          if (validateNativePromise == null)
             throw new DataProtocolError(
               'Public data must not contain custom Promise properties or prototypes',
             );
@@ -326,9 +335,9 @@ function prepareLoaderData(
   const session = requestFailureOwner(owner);
   const references = privateReferences(session, privateContexts);
   rejectPrivateReferences(value, references);
-  if (value && typeof value === 'object' && session) {
+  if (value != null && typeof value === 'object' && session != null) {
     const cached = snapshots.get(session)?.get(value);
-    if (cached) {
+    if (cached != null) {
       for (const promise of cached.deferred)
         projectDeferred(promise, session, references);
       return cached.snapshot;
@@ -343,23 +352,27 @@ function prepareLoaderData(
         const descriptors = Object.getOwnPropertyDescriptors(promise);
         for (const key of Reflect.ownKeys(promise)) {
           const descriptor = Object.getOwnPropertyDescriptor(promise, key)!;
-          if ((key !== 's' && key !== 'v') || descriptor.get || descriptor.set)
+          if (
+            (key !== 's' && key !== 'v') ||
+            descriptor.get !== undefined ||
+            descriptor.set !== undefined
+          )
             throw new DataProtocolError(
               'Native hydrated Promise metadata must contain only s/v data fields',
             );
         }
-        const status = descriptors.s?.value;
+        const status = descriptors['s']?.value;
         if (status !== 0 && status !== 1 && status !== 2)
           throw new DataProtocolError(
             'Unsupported native hydrated Promise state; AsyncIterable values are not supported',
           );
-        if ((status === 1 || status === 2) && !descriptors.v)
+        if ((status === 1 || status === 2) && descriptors['v'] === undefined)
           throw new DataProtocolError(
             'Native settled hydrated Promises require a value data field',
           );
         let projected: unknown;
-        if (descriptors.v) {
-          const settled = descriptors.v.value;
+        if (descriptors['v'] !== undefined) {
+          const settled = descriptors['v'].value;
           rejectPrivateReferences(settled, references);
           if (status === 2 && settled instanceof Error)
             projected = preparePublicMatchError(
@@ -371,16 +384,16 @@ function prepareLoaderData(
         }
         nativeSettlements.set(promise, {
           status,
-          hasValue: Boolean(descriptors.v),
+          hasValue: Boolean(descriptors['v']),
           value: projected,
         });
       }
     : undefined;
   const { critical, slots } = criticalProjection(value, validateNativePromise);
   let snapshot = parsePublicData(serializePublicData(critical));
-  if (slots.length) {
+  if (slots.length > 0) {
     if (
-      !session ||
+      session == null ||
       typeof session.fail !== 'function' ||
       !(session.signal instanceof AbortSignal)
     )
@@ -390,7 +403,7 @@ function prepareLoaderData(
     for (const [key, descriptor] of slots) {
       const projection = projectDeferred(descriptor.value, session, references);
       const settlement = nativeSettlements.get(descriptor.value);
-      if (settlement) {
+      if (settlement != null) {
         // Keep an already decoded native slot settled before the client memo
         // reads it. Only our controlled transport receives these annotations.
         Object.getOwnPropertyDescriptor(projection, 's')!.set!.call(
@@ -435,7 +448,7 @@ export function preparePublishedRouteContext(
   privateContexts: readonly unknown[] = [],
 ): void {
   const snapshot = preparePublicContextData(context, owner, privateContexts);
-  if (!snapshot || typeof snapshot !== 'object')
+  if (snapshot == null || typeof snapshot !== 'object')
     throw new DataProtocolError(
       'Native public route context must be a plain record',
     );
@@ -448,7 +461,7 @@ export function preparePublishedRouteContext(
     for (const key of Reflect.ownKeys(context)) {
       const descriptor = Object.getOwnPropertyDescriptor(context, key)!;
       const checked = Object.getOwnPropertyDescriptor(snapshot, key);
-      if (checked && checked.value !== descriptor.value)
+      if (checked != null && checked.value !== descriptor.value)
         Object.defineProperty(context, key, {
           ...descriptor,
           value: checked.value,
@@ -489,13 +502,13 @@ export function preparePublicMatchError(
     privateContexts,
   );
   if (
-    error &&
+    error != null &&
     typeof error === 'object' &&
     Object.getPrototypeOf(error) === RouteDataError.prototype
   ) {
     const result = projectRouteDataError(
       error,
-      process.env.NODE_ENV !== 'development',
+      process.env['NODE_ENV'] !== 'development',
     );
     rejectPrivateReferences(result, references);
     return immutableSnapshot(
@@ -507,7 +520,7 @@ export function preparePublicMatchError(
     name: 'Error',
     message: 'Unexpected Server Error',
   });
-  if (!error || typeof error !== 'object') return fallback;
+  if (error == null || typeof error !== 'object') return fallback;
   const prototype = Object.getPrototypeOf(error);
   if (
     (prototype === Object.prototype || prototype === null) &&
@@ -519,7 +532,7 @@ export function preparePublicMatchError(
     >;
   }
   const name = errorNames.get(prototype);
-  if (!name)
+  if (name == null)
     throw new DataProtocolError(
       'Public match errors require an exact supported error prototype',
     );
@@ -534,8 +547,16 @@ export function preparePublicMatchError(
         'Public errors must not contain undeclared fields',
       );
     // Node's native lazy stack is an accessor. Never read it.
-    if (key === 'stack' && (descriptor.get || descriptor.set)) continue;
-    if (typeof key === 'symbol' || descriptor.get || descriptor.set)
+    if (
+      key === 'stack' &&
+      (descriptor.get !== undefined || descriptor.set !== undefined)
+    )
+      continue;
+    if (
+      typeof key === 'symbol' ||
+      descriptor.get !== undefined ||
+      descriptor.set !== undefined
+    )
       throw new DataProtocolError(
         'Public errors must not contain symbols or accessors',
       );
@@ -543,26 +564,27 @@ export function preparePublicMatchError(
     assertPublicData(descriptor.value);
   }
   if (
-    process.env.NODE_ENV !== 'development' &&
+    process.env['NODE_ENV'] !== 'development' &&
     prototype !== DataProtocolError.prototype
   )
     return fallback;
   const result: PublicMatchError = {
     name:
-      typeof descriptors.name?.value === 'string'
-        ? descriptors.name.value
+      typeof descriptors['name']?.value === 'string'
+        ? descriptors['name'].value
         : name,
     message:
-      typeof descriptors.message?.value === 'string'
-        ? descriptors.message.value
+      typeof descriptors['message']?.value === 'string'
+        ? descriptors['message'].value
         : fallback.message,
   };
   if (
-    process.env.NODE_ENV === 'development' &&
-    typeof descriptors.stack?.value === 'string'
+    process.env['NODE_ENV'] === 'development' &&
+    typeof descriptors['stack']?.value === 'string'
   )
-    result.stack = descriptors.stack.value;
-  if (descriptors.cause) result.cause = descriptors.cause.value;
+    result.stack = descriptors['stack'].value;
+  if (descriptors['cause'] !== undefined)
+    result.cause = descriptors['cause'].value;
   return immutableSnapshot(
     result,
     requestFailureOwner(owner),
@@ -577,7 +599,7 @@ function rejectMutableNativeContainer(prototype: object | null): void {
     [Set.prototype, 'Set'],
   ]);
   const name = prototype && names.get(prototype);
-  if (name)
+  if (name != null)
     throw new DataProtocolError(
       `Unsupported native immutable route-data: ${name}. Use scalar values, plain records or arrays.`,
     );
@@ -588,7 +610,7 @@ function freezeSnapshot(value: unknown): void {
   const seen = new WeakSet<object>();
   const visit = (current: unknown): void => {
     if (
-      !current ||
+      current == null ||
       typeof current !== 'object' ||
       current instanceof Promise ||
       seen.has(current)
@@ -620,12 +642,12 @@ function rememberSnapshot(
   owner?: PublicSnapshotOwner,
   deferred: Promise<unknown>[] = [],
 ): unknown {
-  if (!owner || !original || typeof original !== 'object') {
+  if (owner == null || original == null || typeof original !== 'object') {
     freezeSnapshot(snapshot);
     return snapshot;
   }
   let values = snapshots.get(owner);
-  if (!values) {
+  if (values === undefined) {
     values = new WeakMap();
     snapshots.set(owner, values);
   }
@@ -633,23 +655,27 @@ function rememberSnapshot(
   const records: Array<[object, object]> = [];
   const reuse = (source: unknown, projected: unknown): unknown => {
     if (
-      !source ||
+      source == null ||
       typeof source !== 'object' ||
       source instanceof Promise ||
-      !projected ||
+      projected == null ||
       typeof projected !== 'object'
     )
       return projected;
     const cached = values.get(source);
-    if (cached) return cached.snapshot;
+    if (cached != null) return cached.snapshot;
     const previous = aliases.get(source);
-    if (previous) return previous;
+    if (previous != null) return previous;
     aliases.set(source, projected);
     records.push([source, projected]);
     for (const key of Reflect.ownKeys(projected)) {
       const sourceDescriptor = Object.getOwnPropertyDescriptor(source, key);
       const descriptor = Object.getOwnPropertyDescriptor(projected, key)!;
-      if (!sourceDescriptor || sourceDescriptor.get || sourceDescriptor.set)
+      if (
+        sourceDescriptor == null ||
+        sourceDescriptor.get !== undefined ||
+        sourceDescriptor.set !== undefined
+      )
         continue;
       const value = reuse(sourceDescriptor.value, descriptor.value);
       if (value !== descriptor.value)

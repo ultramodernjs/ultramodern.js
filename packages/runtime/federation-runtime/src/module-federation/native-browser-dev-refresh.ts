@@ -184,7 +184,7 @@ export function createNativeBrowserDevRefresh<Boundary>(options: {
     replace<T>(graph: NativeBrowserDevGraph): Promise<T> {
       if (disposed)
         return Promise.reject(new Error('Native browser refresh is disposed.'));
-      if (pending)
+      if (pending !== undefined)
         return Promise.reject(
           new Error(
             'Native browser refresh already has an active replacement.',
@@ -256,7 +256,7 @@ export function createNativeBrowserDevRefresh<Boundary>(options: {
               // Native callbacks can fail after the first irreversible owner
               // mutation. Retain both graphs for native recovery, surface the
               // failure, and never describe this as an old-owner rollback.
-              if (active) recovery.add(active);
+              if (active !== undefined) recovery.add(active);
               active = stage;
               accepted = true;
             }
@@ -271,7 +271,7 @@ export function createNativeBrowserDevRefresh<Boundary>(options: {
           // A failed retirement must not release the newly accepted owner.
           const retired = new Set(recovery);
           recovery.clear();
-          if (previous) retired.add(previous);
+          if (previous !== undefined) retired.add(previous);
           const errors: unknown[] = [];
           for (const retained of retired) {
             try {
@@ -280,7 +280,7 @@ export function createNativeBrowserDevRefresh<Boundary>(options: {
               errors.push(error);
             }
           }
-          if (errors.length)
+          if (errors.length > 0)
             throw new AggregateError(
               errors,
               'Native browser refresh retirement failed.',
@@ -304,7 +304,7 @@ export function createNativeBrowserDevRefresh<Boundary>(options: {
             cleanupErrors.push(error);
           }
         }
-        if (cleanupErrors.length) {
+        if (cleanupErrors.length > 0) {
           failure = new AggregateError(
             failed ? [failure, ...cleanupErrors] : cleanupErrors,
             'Native browser refresh cleanup failed.',
@@ -354,7 +354,7 @@ export function createNativeBrowserDevRefresh<Boundary>(options: {
       active = undefined;
       const retained = new Set(recovery);
       recovery.clear();
-      if (previous) retained.add(previous);
+      if (previous !== undefined) retained.add(previous);
       const errors: unknown[] = [];
       for (const stage of retained) {
         try {
@@ -363,7 +363,7 @@ export function createNativeBrowserDevRefresh<Boundary>(options: {
           errors.push(error);
         }
       }
-      if (errors.length)
+      if (errors.length > 0)
         throw new AggregateError(
           errors,
           'Native browser refresh cleanup failed.',
