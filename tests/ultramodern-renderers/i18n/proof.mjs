@@ -11,6 +11,7 @@
 // per-request isolation in a headless agent-browser session.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import net from 'node:net';
@@ -20,18 +21,23 @@ import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const temporary = process.env.OWNED_TEMP_DIR;
-assert.ok(temporary, 'Run through owned-temp-dir so the apps have an owner.');
+const { OWNED_TEMP_DIR: owned } = process.env;
+assert.ok(owned, 'Run through owned-temp-dir so the apps have an owner.');
+const temporary = owned;
+/** @typedef {Partial<Record<'redirectCs'|'redirectEn'|'redirectCookie'|'ssr'|'isolation'|'isolationRequests'|'hydration'|'changeLanguage'|'homeHref'|'navigation'|'clientErrors'|'console'|'verdict'|'error'|'serverLog',unknown>> & {pageErrors?:string}} Evidence */
 const fixtures = path.join(root, 'tests/integration');
 const appTools = path.join(root, 'packages/solutions/ultramodern-app-tools');
-const renderers = process.argv.slice(2).length
-  ? process.argv.slice(2)
-  : ['solid', 'octane'];
+const renderers =
+  process.argv.slice(2).length > 0
+    ? process.argv.slice(2)
+    : ['solid', 'octane'];
+/** @param {string} from @param {string} request */
 const real = (from, request) =>
   fs.realpath(path.join(from, 'node_modules', request));
 
 // Link the one @solidjs/signals that the installed solid-js resolves; the
 // renderer's own declaration must select that same installed copy.
+/** @param {string} rendererDirectory */
 async function solidRuntime(rendererDirectory) {
   const solid = await real(rendererDirectory, 'solid-js');
   const signals = path.dirname(
@@ -55,12 +61,16 @@ async function solidRuntime(rendererDirectory) {
 
 async function freePort() {
   const server = net.createServer();
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert(address !== null && typeof address === 'object');
+  const { port } = address;
   await new Promise(resolve => server.close(resolve));
   return port;
 }
 
+/** @param {string} directory @param {keyof typeof sources} renderer */
 async function linkDependencies(directory, renderer) {
   const rendererDirectory = path.join(
     root,
@@ -190,6 +200,7 @@ export default function About() {
   },
 };
 
+/** @param {keyof typeof sources} renderer */
 async function createApp(renderer) {
   const directory = path.join(temporary, renderer);
   for (const entry of ['src', 'tsconfig.json'])
@@ -201,7 +212,7 @@ async function createApp(renderer) {
   // The acceptance harness authors these ambient types and typed-route
   // registrations; this standalone copy patches the same spots so the native
   // type checker still runs over the generated i18n entry code.
-  for (const [file, from, to] of [
+  for (const [file, from, to] of /** @type {const} */ ([
     [
       'src/routes/error.tsx',
       'props.error.message',
@@ -212,7 +223,7 @@ async function createApp(renderer) {
       'search={previous =>',
       'search={(previous: Record<string, unknown>) =>',
     ],
-  ]) {
+  ])) {
     const target = path.join(directory, file);
     const source = await fs.readFile(target, 'utf8').catch(() => undefined);
     if (source !== undefined)
@@ -263,6 +274,7 @@ export default defineConfig({
   return directory;
 }
 
+/** @param {string} directory @param {string} command */
 async function ultramodern(directory, command) {
   return execute(
     process.execPath,
@@ -278,6 +290,7 @@ async function ultramodern(directory, command) {
   });
 }
 
+/** @param {()=>Promise<boolean>} check @param {string} label */
 async function waitFor(check, label, timeout = 30_000) {
   const deadline = Date.now() + timeout;
   let last;
@@ -291,14 +304,17 @@ async function waitFor(check, label, timeout = 30_000) {
     await new Promise(resolve => setTimeout(resolve, 200));
   }
   throw new Error(
-    `Timed out waiting for ${label}${last ? `: ${last.message}` : ''}`,
+    `Timed out waiting for ${label}${last instanceof Error ? `: ${last.message}` : ''}`,
   );
 }
 
+/** @param {string} html @param {string} testId */
 const textOf = (html, testId) =>
   new RegExp(`data-testid="${testId}"[^>]*>([^<]*)<`, 'u').exec(html)?.[1];
 
+/** @param {string} url @param {Evidence} check */
 async function proveHttp(url, check) {
+  /** @param {string} pathname @param {Record<string,string>} headers */
   const redirect = async (pathname, headers) => {
     const response = await fetch(`${url}${pathname}`, {
       headers,
@@ -333,8 +349,9 @@ async function proveHttp(url, check) {
   });
 
   // Interleaved concurrent requests: each document keeps its own language.
+  /** @type {(keyof typeof translations)[]} */
   const requests = Array.from({ length: 24 }, (_, index) =>
-    index % 2 ? 'cs' : 'en',
+    index % 2 !== 0 ? 'cs' : 'en',
   );
   const documents = await Promise.all(
     requests.map(async language => ({
@@ -351,6 +368,7 @@ async function proveHttp(url, check) {
   assert.ok(check.isolation, 'every concurrent document kept its language');
 }
 
+/** @param {string} url @param {keyof typeof sources} renderer @param {Evidence} check */
 async function proveBrowser(url, renderer, check) {
   const session = `i18n-proof-${renderer}-${process.pid}`;
   // Runs before any page script: records every text the SSR title ever shows
@@ -372,6 +390,7 @@ new MutationObserver(() => {
 }).observe(document, { childList: true, subtree: true, characterData: true });
 `,
   );
+  /** @param {string[]} args */
   const browser = async (...args) => {
     const { stdout } = await execute('agent-browser', args, {
       env: {
@@ -385,6 +404,7 @@ new MutationObserver(() => {
     });
     return stdout.trim();
   };
+  /** @param {string} expression */
   const evaluate = async expression => {
     let value = JSON.parse(
       await browser('eval', `JSON.stringify(${expression})`),
@@ -492,7 +512,7 @@ new MutationObserver(() => {
       `no hydration errors: ${check.pageErrors}`,
     );
   } finally {
-    if (!check.navigation) {
+    if (check.navigation === undefined) {
       check.clientErrors = await evaluate('window.__i18nErrors').catch(String);
       check.console = await browser('console').catch(String);
       check.pageErrors ??= await browser('errors').catch(String);
@@ -501,10 +521,14 @@ new MutationObserver(() => {
   }
 }
 
+/** @type {Record<string,Evidence>} */
 const results = {};
 let failed = false;
 for (const renderer of renderers) {
-  const check = (results[renderer] = {});
+  assert(renderer === 'solid' || renderer === 'octane');
+  /** @type {Evidence} */
+  const check = {};
+  results[renderer] = check;
   let server;
   let serverLog = '';
   try {
@@ -534,7 +558,8 @@ for (const renderer of renderers) {
       60_000,
     );
     await proveHttp(url, check);
-    if (process.env.I18N_PROOF_HOLD) {
+    const { I18N_PROOF_HOLD } = process.env;
+    if (I18N_PROOF_HOLD !== undefined && I18N_PROOF_HOLD !== '') {
       // Debugging: keep the server up until this process is terminated.
       process.stdout.write(`${JSON.stringify({ url, directory })}\n`);
       await new Promise(resolve => process.once('SIGTERM', resolve));
@@ -544,7 +569,8 @@ for (const renderer of renderers) {
   } catch (error) {
     failed = true;
     check.verdict = 'FAIL';
-    check.error = error.stack ?? String(error);
+    check.error =
+      error instanceof Error ? (error.stack ?? String(error)) : String(error);
     check.serverLog = serverLog.slice(-4000);
   } finally {
     server?.kill('SIGTERM');

@@ -676,6 +676,20 @@ test('the installed Worker receipt requires actual isolation, browser, hop and c
   }
 });
 
+test('a pending Worker hop is evidence but cannot replace a successful response', () => {
+  const proof = completeProof();
+  const [hop] = proof.hops;
+  assert(hop);
+  const requests = [...hop.requests, { method: 'POST' }];
+  const result = { ...proof, hops: [{ ...hop, requests }] };
+  assert.equal(verifyPackedWorkerProofResult(result).nestedNativeContext, true);
+  requests.shift();
+  assert.throws(
+    () => verifyPackedWorkerProofResult(result),
+    /nestedNativeContext/u,
+  );
+});
+
 test('a stale proof from another run or release cannot admit a Worker receipt', () => {
   const binding = {
     sourceRevision: 'a'.repeat(40),

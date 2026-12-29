@@ -12,6 +12,15 @@ import {
   generatedWorkerSharedCounter,
 } from './generated.mjs';
 
+/**
+ * @template T
+ * @param {T | undefined} value
+ */
+function required(value) {
+  assert(value !== undefined);
+  return value;
+}
+
 const coordinates = [
   generatedWorkerCoordinates.host,
   ...generatedWorkerCoordinates.remotes,
@@ -21,7 +30,10 @@ const origins = [
   'http://127.0.0.1:41001',
   'http://127.0.0.1:41002',
 ];
+/** @param {typeof coordinates[number]} coordinate */
 const descriptor = coordinate => ({ ...coordinate, renderer: 'octane' });
+/** @param {typeof coordinates[number]} remote
+ * @param {boolean} host */
 const service = (remote, host) => ({
   binding: `VERTICAL_${remote.id.replaceAll('-', '_').toUpperCase()}_WORKER`,
   service: `proof-${remote.id}`,
@@ -48,7 +60,7 @@ const result = () => ({
               service(remote, true),
             )
           : index === 1
-            ? [service(generatedWorkerCoordinates.remotes[1], false)]
+            ? [service(required(generatedWorkerCoordinates.remotes[1]), false)]
             : [],
     })),
     applications: coordinates.map(coordinate => ({
@@ -56,9 +68,9 @@ const result = () => ({
       buildIdentity: { renderer: 'octane' },
     })),
     operations: coordinates.map((coordinate, index) => ({
-      operation: index ? 'vertical' : 'workspace',
+      operation: Boolean(index) ? 'vertical' : 'workspace',
       createdApps: [descriptor(coordinate)],
-      warnings: [],
+      warnings: /** @type {{message:string}[]} */ ([]),
     })),
   },
   publications: generatedWorkerCoordinates.remotes.map((app, index) => {
@@ -135,87 +147,106 @@ test('generated Worker receipts require public generation plus the entire indepe
   assert.equal(qualified.generatedPublicWorkspace, true);
   assert.equal(qualified.ssrBeforeHydration, true);
   assert.equal(Object.hasOwn(qualified, 'streaming'), false);
-  for (const mutate of [
+  /** @type {Array<(value: ReturnType<typeof result>) => void>} */
+  const mutations = [
     value => value.generation.operations.pop(),
     value => {
-      value.generation.workerServices[0].services.push(
-        value.generation.workerServices[0].services[0],
+      required(value.generation.workerServices[0]).services.push(
+        required(required(value.generation.workerServices[0]).services[0]),
       );
     },
     value => {
-      value.generation.workerServices[0].services[0].fragments.shift();
+      required(
+        required(value.generation.workerServices[0]).services[0],
+      ).fragments.shift();
     },
     value => {
-      value.generation.workerServices[0].services[0].binding = 'FOREIGN_WORKER';
+      required(
+        required(value.generation.workerServices[0]).services[0],
+      ).binding = 'FOREIGN_WORKER';
     },
     value => {
-      value.generation.workerServices[1].services[0].fragments.push({
+      /** @type {{expose:string}[]} */
+      const fragments = required(
+        required(value.generation.workerServices[1]).services[0],
+      ).fragments;
+      fragments.push({
         expose: './Route',
       });
     },
     value => {
-      value.generation.applications[1].id = 'foreign-remote';
+      required(value.generation.applications[1]).id = 'foreign-remote';
     },
     value => {
-      value.generation.applications[1].directory = 'apps/foreign';
+      required(value.generation.applications[1]).directory = 'apps/foreign';
     },
     value => {
-      value.generation.operations[1].createdApps[0].directory = 'apps/foreign';
+      required(
+        required(value.generation.operations[1]).createdApps[0],
+      ).directory = 'apps/foreign';
     },
     value => {
-      value.generation.operations[1].createdApps[0].renderer = 'solid';
+      required(
+        required(value.generation.operations[1]).createdApps[0],
+      ).renderer = 'solid';
     },
     value => {
-      value.generation.operations[1].warnings.push({ message: 'not complete' });
+      required(value.generation.operations[1]).warnings.push({
+        message: 'not complete',
+      });
     },
     value => {
-      value.generation.applications[0].buildIdentity.renderer = 'solid';
+      required(value.generation.applications[0]).buildIdentity.renderer =
+        'solid';
     },
     value => {
-      value.publications[0].publicPath = 'http://127.0.0.1:49999/';
+      required(value.publications[0]).publicPath = 'http://127.0.0.1:49999/';
     },
     value => {
-      value.publications[0].origin = 'http://127.0.0.1:49999';
+      required(value.publications[0]).origin = 'http://127.0.0.1:49999';
     },
     value => {
-      value.publications[0].assets[0] = 'https://foreign.invalid/main.js';
+      required(value.publications[0]).assets[0] =
+        'https://foreign.invalid/main.js';
     },
     value => {
-      value.publications[0].remoteEntry = 'https://foreign.invalid/entry.js';
+      required(value.publications[0]).remoteEntry =
+        'https://foreign.invalid/entry.js';
     },
     value => {
-      value.publications[0].assets = [];
+      required(value.publications[0]).assets = [];
     },
     value => {
-      value.requestDigests[0] = value.requestDigests[1];
+      value.requestDigests[0] = required(value.requestDigests[1]);
     },
     value => {
-      value.positive[0].ssrBeforeHydration = false;
+      required(value.positive[0]).ssrBeforeHydration = false;
     },
     value => {
-      value.faults[1].cancellations = 0;
+      required(value.faults[1]).cancellations = 0;
     },
     value => {
-      value.generation.operations[0].operation = 'fixture';
+      required(value.generation.operations[0]).operation = 'fixture';
     },
     value => {
-      value.concurrent[0].exactNodeAdoption = false;
+      required(value.concurrent[0]).exactNodeAdoption = false;
     },
     value => {
-      value.faults.find(
-        item => item.mode === 'body-hang',
+      required(
+        value.faults.find(item => item.mode === 'body-hang'),
       ).proof.browserRecovery = false;
     },
     value => {
-      value.faults.find(
-        item => item.mode === 'headers-hang',
+      required(
+        value.faults.find(item => item.mode === 'headers-hang'),
       ).proof.ssrElapsedMs = 5000;
     },
     value => value.faults.pop(),
     value => {
       value.mode = 'source';
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const incomplete = result();
     mutate(incomplete);
     assert.throws(() => assertGeneratedWorkerResult(incomplete));
@@ -236,19 +267,25 @@ test('explicit route authoring extends native topology bindings without changing
     generatedWorkerCoordinates.remotes,
   );
   assert.deepEqual(config, original);
+  assert('server' in authored);
+  assert(authored.deploy?.worker?.services !== undefined);
+  assert('name' in authored.deploy.worker);
   assert.equal(authored.server, config.server);
   assert.equal(authored.deploy.worker.name, config.deploy.worker.name);
   for (const [index, binding] of authored.deploy.worker.services.entries()) {
+    assert(binding.fragments !== undefined);
     assert.deepEqual(
       {
         ...binding,
-        fragments: binding.fragments.toSorted((a, b) =>
-          a.expose.localeCompare(b.expose),
-        ),
+        fragments: binding.fragments.toSorted((a, b) => {
+          assert('expose' in a && typeof a.expose === 'string');
+          assert('expose' in b && typeof b.expose === 'string');
+          return a.expose.localeCompare(b.expose);
+        }),
       },
-      service(generatedWorkerCoordinates.remotes[index], true),
+      service(required(generatedWorkerCoordinates.remotes[index]), true),
     );
-    assert.equal(binding.fragments[0], defaults[index].fragments[0]);
+    assert.equal(binding.fragments[0], required(defaults[index]).fragments[0]);
   }
   assert.equal(authorGeneratedWorkerRoutes(config, []), config);
   assert.throws(
@@ -256,7 +293,13 @@ test('explicit route authoring extends native topology bindings without changing
       authorGeneratedWorkerRoutes(
         {
           deploy: {
-            worker: { services: [defaults[0], defaults[0], defaults[1]] },
+            worker: {
+              services: [
+                required(defaults[0]),
+                required(defaults[0]),
+                required(defaults[1]),
+              ],
+            },
           },
         },
         generatedWorkerCoordinates.remotes,
@@ -274,24 +317,32 @@ test('route authoring follows public generation before remotes and Worker name o
     }));
     const config = { deploy: { worker: { services: defaults } } };
     const authored = authorGeneratedWorkerRoutes(config, remotes);
+    assert(authored.deploy?.worker?.services !== undefined);
     assert.equal(authored.deploy.worker.services.length, count);
     assert.deepEqual(config.deploy.worker.services, defaults);
     for (const [index, binding] of authored.deploy.worker.services.entries()) {
-      assert.equal(binding.service, remotes[index].id);
-      assert.equal(binding.binding, defaults[index].binding);
+      assert(binding.fragments !== undefined);
+      assert.equal(binding.service, required(remotes[index]).id);
+      assert.equal(binding.binding, required(defaults[index]).binding);
       assert.deepEqual(
-        binding.fragments.map(fragment => fragment.expose),
+        binding.fragments.map(fragment => {
+          assert('expose' in fragment);
+          return fragment.expose;
+        }),
         ['./Widget', './Route'],
       );
-      assert.equal(binding.fragments[0], defaults[index].fragments[0]);
+      assert.equal(
+        binding.fragments[0],
+        required(defaults[index]).fragments[0],
+      );
       assert.deepEqual(
         binding.fragments[1],
-        service(remotes[index], true).fragments[0],
+        service(required(remotes[index]), true).fragments[0],
       );
     }
   }
   const incomplete = result();
-  incomplete.generation.workerServices[0].services.pop();
+  required(incomplete.generation.workerServices[0]).services.pop();
   assert.throws(() => assertGeneratedWorkerResult(incomplete));
 });
 
@@ -413,7 +464,7 @@ test('public source overlays retain generated strict inputs and never author ren
   assert.equal(sharedManifest.name, generatedWorkerSharedCounter.name);
   assert.deepEqual(sharedManifest.exports, { '.': './src/counter.tsx' });
   assert.deepEqual(sharedManifest.dependencies, {
-    octane: dependencies.octane,
+    octane: dependencies['octane'],
   });
   assert.deepEqual(
     sharedManifest.devDependencies,
@@ -452,7 +503,7 @@ test('public source overlays retain generated strict inputs and never author ren
     authoredManifest.dependencies['@modern-js/renderer-core'],
     'catalog:ultramodern',
   );
-  assert.equal(authoredManifest.dependencies.i18next, dependencies.i18next);
+  assert.equal(authoredManifest.dependencies.i18next, dependencies['i18next']);
   assert.deepEqual(authoredManifest.modernjs, manifest.modernjs);
   assert.deepEqual(authoredManifest.devDependencies, manifest.devDependencies);
   assert.equal(
@@ -475,7 +526,7 @@ test('public source overlays retain generated strict inputs and never author ren
   );
   assert.deepEqual(
     generatedWorkerDeploymentInput(
-      generatedWorkerCoordinates.remotes[0],
+      required(generatedWorkerCoordinates.remotes[0]),
       overlayInput.services,
     ).worker.services,
     overlayInput.services.remoteA,
@@ -511,7 +562,7 @@ test('vertical authoring preserves an already formatted shared Counter', t => {
     '/* Public generator formatted this shared source. */\nexport function Counter() {\n  return <button>0</button>;\n}\n';
   fs.writeFileSync(shared, formatted);
   const generatedApp = {
-    ...generatedWorkerCoordinates.remotes[0],
+    ...required(generatedWorkerCoordinates.remotes[0]),
     renderer: 'octane',
     packageName: '@generated/remote-a',
   };

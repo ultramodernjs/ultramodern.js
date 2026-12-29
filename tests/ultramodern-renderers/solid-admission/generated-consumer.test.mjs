@@ -18,6 +18,13 @@ import {
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
+/** @param {unknown} error */
+function compilerOutput(error) {
+  assert(error instanceof Error && 'stdout' in error && 'stderr' in error);
+  return `${error.stdout}${error.stderr}`;
+}
+
+/** @param {(directory:string)=>Promise<void>} run */
 async function temporary(run) {
   const directory = await mkdtemp(
     path.join(os.tmpdir(), 'solid-consumer-contract-'),
@@ -183,7 +190,7 @@ test('the native compiler enforces browser globals, exact options, indexed acces
       'const exact: { value?: string } = { value: undefined };\nconst indexed: string = ["first"][1];\nclass Base { method() {} }\nclass Derived extends Base { method() {} }\n',
     );
     await assert.rejects(compile(), error => {
-      const output = `${error.stdout}${error.stderr}`;
+      const output = compilerOutput(error);
       assert.match(output, /exactOptionalPropertyTypes/);
       assert.match(output, /string \| undefined/);
       assert.match(output, /override/);
@@ -198,10 +205,7 @@ test('the native compiler enforces browser globals, exact options, indexed acces
       'export const value = 1;',
     );
     await assert.rejects(compile(), error => {
-      assert.match(
-        `${error.stdout}${error.stderr}`,
-        /allowImportingTsExtensions/,
-      );
+      assert.match(compilerOutput(error), /allowImportingTsExtensions/);
       return true;
     });
     await writeFile(
@@ -213,11 +217,11 @@ test('the native compiler enforces browser globals, exact options, indexed acces
       'export {};\ndeclare global { const process: { cwd(): string }; const Buffer: { from(value: string): unknown }; }\n// @ts-expect-error Must fail if Node globals leak.\nprocess.cwd();\n// @ts-expect-error Must fail if Node globals leak.\nBuffer.from("node");',
     );
     await assert.rejects(compile(), error => {
-      assert.match(`${error.stdout}${error.stderr}`, /Unused.*ts-expect-error/);
+      assert.match(compilerOutput(error), /Unused.*ts-expect-error/);
       return true;
     });
     assert.equal(
-      JSON.parse(await readFile(config)).compilerOptions.skipLibCheck,
+      JSON.parse(await readFile(config, 'utf8')).compilerOptions.skipLibCheck,
       false,
     );
   });

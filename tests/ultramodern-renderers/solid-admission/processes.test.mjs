@@ -4,12 +4,14 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAdmissionProcessScope } from './processes.mjs';
 
+/** @param {number} pid */
 function alive(pid) {
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    if (error.code === 'ESRCH') return false;
+    if (error instanceof Error && 'code' in error && error.code === 'ESRCH')
+      return false;
     throw error;
   }
 }
@@ -59,6 +61,7 @@ test('stopping an owned process also closes descendants and preserves a sibling'
     ['-e', 'setInterval(() => {}, 1000)'],
     { detached: true, stdio: 'ignore' },
   );
+  assert.ok(sibling.pid !== undefined);
   const siblingClosed = new Promise(resolve => sibling.once('close', resolve));
   const scope = createAdmissionProcessScope();
   let descendant;
@@ -67,20 +70,22 @@ test('stopping an owned process also closes descendants and preserves a sibling'
       '-e',
       "const {spawn}=require('node:child_process');const child=spawn(process.execPath,['-e','setInterval(() => {}, 1000)'],{stdio:'ignore'});console.log(child.pid);setInterval(() => {}, 1000)",
     ]);
-    const deadline = Date.now() + 2000;
-    while (!child.output().trim() && Date.now() < deadline) await delay(10);
+    const deadline = performance.now() + 2000;
+    while (child.output().trim() === '' && performance.now() < deadline)
+      await delay(10);
     descendant = Number(child.output().trim());
     assert.ok(Number.isInteger(descendant) && descendant > 0);
     await scope.stop(child);
     await scope.stop(child);
-    while (alive(descendant) && Date.now() < deadline) await delay(10);
+    while (alive(descendant) && performance.now() < deadline) await delay(10);
     assert.equal(alive(descendant), false);
     assert.equal(alive(sibling.pid), true);
   } finally {
     await scope.dispose();
     process.kill(-sibling.pid, 'SIGTERM');
     await siblingClosed;
-    if (descendant && alive(descendant)) process.kill(descendant, 'SIGKILL');
+    if (descendant !== undefined && descendant > 0 && alive(descendant))
+      process.kill(descendant, 'SIGKILL');
   }
 });
 
@@ -114,6 +119,7 @@ test('parent cancellation closes an active owned command without aborting unrela
       scope.signal.reason.message,
       'Renderer feature acceptance cancelled',
     );
+    assert.ok(child.pid !== undefined);
     assert.equal(alive(child.pid), false);
     assert.equal(sibling.signal.aborted, false);
     assert.deepEqual(

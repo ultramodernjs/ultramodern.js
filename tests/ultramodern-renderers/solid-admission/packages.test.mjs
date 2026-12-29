@@ -13,6 +13,7 @@ import {
   prepareRendererPackages,
 } from './packages.mjs';
 
+/** @param {string} relative */
 const read = async relative =>
   JSON.parse(await fs.readFile(new URL(relative, import.meta.url), 'utf8'));
 const require = createRequire(import.meta.url);
@@ -20,11 +21,12 @@ const require = createRequire(import.meta.url);
 test('the actual packed-consumer workspace plan includes bounded generator serializer policy, not global native overrides', async t => {
   const directory = await fs.mkdtemp(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'solid-admission-plan-',
     ),
   );
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  /** @type {Record<string,{tarball:string,integrity:string}>} */
   const packages = {};
   for (const name of [
     '@modern-js/renderer-core',
@@ -43,11 +45,12 @@ test('the actual packed-consumer workspace plan includes bounded generator seria
   }
   const filename = path.join(directory, 'packed.json');
   await fs.writeFile(filename, JSON.stringify({ packages }));
-  const previous = process.env.MODERN_TEST_PACKAGE_MANIFEST;
-  process.env.MODERN_TEST_PACKAGE_MANIFEST = filename;
+  const previous = process.env['MODERN_TEST_PACKAGE_MANIFEST'];
+  process.env['MODERN_TEST_PACKAGE_MANIFEST'] = filename;
   t.after(() => {
-    if (previous === undefined) delete process.env.MODERN_TEST_PACKAGE_MANIFEST;
-    else process.env.MODERN_TEST_PACKAGE_MANIFEST = previous;
+    if (previous === undefined)
+      delete process.env['MODERN_TEST_PACKAGE_MANIFEST'];
+    else process.env['MODERN_TEST_PACKAGE_MANIFEST'] = previous;
   });
   const digests = await prepareRendererPackages(
     directory,
@@ -78,6 +81,7 @@ test('the actual packed-consumer workspace plan includes bounded generator seria
       'seroval-plugins@>=1.0.0 <1.9.4': '1.9.4',
     },
   });
+  assert.ok(packages['@modern-js/renderer-solid']);
   await fs.appendFile(
     packages['@modern-js/renderer-solid'].tarball,
     'tampered',
@@ -113,7 +117,11 @@ test('native owner metadata retains the accepted artifact and rejects stale decl
     '../../../packages/runtime/renderer-solid/package.json',
   );
   assertNativeRendererManifest(manifest);
-  for (const change of [
+  /** @type {((value:import('./packages.mjs').RendererManifest)=>void)[]} */
+  const changes = [
+    value => {
+      value.dependencies['isbot'] = '5.2.6';
+    },
     value => {
       value.dependencies['solid-js'] = '2.0.0-rc.15';
     },
@@ -137,9 +145,10 @@ test('native owner metadata retains the accepted artifact and rejects stale decl
       ].integrity = 'sha512-unreviewed';
     },
     value => {
-      value.dependencies.seroval = '1.9.1';
+      value.dependencies['seroval'] = '1.9.1';
     },
-  ]) {
+  ];
+  for (const change of changes) {
     const changed = structuredClone(manifest);
     change(changed);
     assert.throws(() => assertNativeRendererManifest(changed));
@@ -149,13 +158,17 @@ test('native owner metadata retains the accepted artifact and rejects stale decl
 test('the verifier enforces the latest tuple and obsolete-runtime rejection in a synthetic consumer graph', async t => {
   const directory = await fs.mkdtemp(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'solid-admission-graph-',
     ),
   );
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   await fs.writeFile(path.join(directory, 'package.json'), '{}');
   const manifests = new Map();
+  /**
+   * @param {string} name
+   * @param {Record<string,unknown>} manifest
+   */
   const add = async (name, manifest) => {
     const owner = path.join(directory, 'node_modules', name);
     await fs.mkdir(path.join(owner, 'dist'), { recursive: true });

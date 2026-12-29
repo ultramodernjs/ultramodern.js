@@ -10,6 +10,7 @@ import {
 
 function fixture() {
   const packages = new Map();
+  /** @param {string} owner @param {string} request @param {string} directory @param {string} version */
   const add = (owner, request, directory, version, name = request) => {
     const item = { directory, manifest: { name, version } };
     packages.set(`${owner}:${request}`, item);
@@ -69,6 +70,7 @@ function fixture() {
       history: { name: '@tanstack/history', version: '1.162.4' },
     },
   };
+  /** @param {keyof typeof expected} renderer */
   const check = renderer =>
     assertInstalledNavigationTuple({
       appRoot: '/app',
@@ -145,10 +147,10 @@ test('rejects duplicate SolidJS instances through the web owner', () => {
   assert.throws(() => check('solid'), /share the web runtime instance/);
 });
 
-for (const [renderer, owner] of [
+for (const [renderer, owner] of /** @type {const} */ ([
   ['solid', '/solid-adapter'],
   ['octane', '/octane-router'],
-]) {
+])) {
   test(`rejects a mismatched ${renderer} direct history version`, () => {
     const { packages, check } = fixture();
     const item = packages.get(`${owner}:@tanstack/history`);
@@ -205,6 +207,7 @@ for (const variant of ['accepted', 'obsolete', 'drifted', 'split'])
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'native-serializer-'));
     try {
       const { packages, expected } = fixture();
+      /** @param {string} directory */
       const local = directory => path.join(root, directory);
       for (const item of packages.values()) {
         fs.mkdirSync(local(item.directory), { recursive: true });
@@ -215,6 +218,7 @@ for (const variant of ['accepted', 'obsolete', 'drifted', 'split'])
       }
       for (const [resolution, item] of packages) {
         const [owner, request] = resolution.split(':');
+        assert(owner && request);
         const link = path.join(local(owner), 'node_modules', request);
         fs.mkdirSync(path.dirname(link), { recursive: true });
         fs.symlinkSync(local(item.directory), link, 'dir');
@@ -297,6 +301,6 @@ test('keeps the Octane core separate from the Solid core', () => {
 
 test('fails closed when the expected accepted-router tuple is missing', () => {
   const { expected, check } = fixture();
-  delete expected.solid.history;
+  assert(Reflect.deleteProperty(expected.solid, 'history'));
   assert.throws(() => check('solid'), /Missing history name/);
 });

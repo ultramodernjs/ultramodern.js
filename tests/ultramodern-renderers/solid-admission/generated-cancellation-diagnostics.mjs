@@ -1,22 +1,38 @@
 /** Installed only in the owned diagnostic page, before application scripts. */
 export function installCancellationDiagnostics() {
+  /**
+   * @typedef {{url:string,id?:number}} Owner
+   * @typedef {{kind:string,url?:string,id?:number,timeMs:number,reason:string|undefined,stack:string|undefined}} Observation
+   */
+  /** @type {Observation[]} */
   const events = [];
+  /** @type {Observation[]} */
   const cancellations = [];
+  /** @type {WeakMap<object, Owner>} */
   const signals = new WeakMap();
+  /** @type {WeakMap<object, Owner>} */
   const streams = new WeakMap();
+  /** @type {WeakMap<object, Owner>} */
   const readers = new WeakMap();
   let sequence = 0;
   let dropped = 0;
   let droppedCancellations = 0;
   let observationErrors = 0;
   // Only diagnostic work is guarded; every native call stays outside this catch.
+  /**
+   * @template T
+   * @param {()=>T} callback
+   * @returns {T|undefined}
+   */
   const observe = callback => {
     try {
       return callback();
     } catch {
       observationErrors++;
+      return undefined;
     }
   };
+  /** @param {unknown} value */
   const describe = value => {
     if (value === undefined) return undefined;
     if (value instanceof Error || value instanceof DOMException)
@@ -25,6 +41,11 @@ export function installCancellationDiagnostics() {
       ? value.slice(0, 1024)
       : `<${typeof value}>`;
   };
+  /**
+   * @param {string} kind
+   * @param {Owner|undefined} owner
+   * @param {unknown} [reason]
+   */
   const record = (kind, owner, reason) => {
     const event = {
       kind,
@@ -46,36 +67,46 @@ export function installCancellationDiagnostics() {
       }
     }
   };
-  globalThis.__solidCancellationDiagnostics = {
-    snapshot: () => ({
-      events: events.slice(),
-      dropped,
-      cancellations: cancellations.slice(),
-      droppedCancellations,
-      observationErrors,
-    }),
-  };
+  Object.assign(globalThis, {
+    __solidCancellationDiagnostics: {
+      snapshot: () => ({
+        events: events.slice(),
+        dropped,
+        cancellations: cancellations.slice(),
+        droppedCancellations,
+        observationErrors,
+      }),
+    },
+  });
 
   const controllerSignal = Object.getOwnPropertyDescriptor(
     AbortController.prototype,
     'signal',
-  ).get;
+  )?.get;
   const signalAborted = Object.getOwnPropertyDescriptor(
     AbortSignal.prototype,
     'aborted',
-  ).get;
+  )?.get;
   const signalReason = Object.getOwnPropertyDescriptor(
     AbortSignal.prototype,
     'reason',
-  ).get;
+  )?.get;
   const requestSignal = Object.getOwnPropertyDescriptor(
     Request.prototype,
     'signal',
-  ).get;
+  )?.get;
   const requestUrl = Object.getOwnPropertyDescriptor(
     Request.prototype,
     'url',
-  ).get;
+  )?.get;
+  if (
+    controllerSignal === undefined ||
+    signalAborted === undefined ||
+    signalReason === undefined ||
+    requestSignal === undefined ||
+    requestUrl === undefined
+  )
+    throw new TypeError('Missing native cancellation getter');
   const addEventListener = EventTarget.prototype.addEventListener;
   const abort = AbortController.prototype.abort;
   AbortController.prototype.abort = function (...args) {
@@ -113,12 +144,17 @@ export function installCancellationDiagnostics() {
         options == null ||
         Object.getPrototypeOf(options) === Object.prototype ||
         Object.getPrototypeOf(options) === null;
+      /** @type {object|null|undefined} */
       let signal;
-      if (descriptor && 'value' in descriptor && descriptor.value !== undefined)
+      if (
+        descriptor !== undefined &&
+        'value' in descriptor &&
+        descriptor.value !== undefined
+      )
         signal = descriptor.value;
       else if (
-        (!descriptor && plainOptions) ||
-        (descriptor && 'value' in descriptor)
+        (descriptor === undefined && plainOptions) ||
+        (descriptor !== undefined && 'value' in descriptor)
       )
         signal =
           input instanceof Request
@@ -132,7 +168,9 @@ export function installCancellationDiagnostics() {
           record(
             'fetch.signal',
             owner,
-            aborted ? Reflect.apply(signalReason, signal, []) : undefined,
+            aborted === true
+              ? Reflect.apply(signalReason, signal, [])
+              : undefined,
           );
           Reflect.apply(addEventListener, signal, [
             'abort',
@@ -154,13 +192,16 @@ export function installCancellationDiagnostics() {
   const responseUrl = Object.getOwnPropertyDescriptor(
     Response.prototype,
     'url',
-  ).get;
+  )?.get;
+  const getBody = body?.get;
+  if (getBody === undefined || responseUrl === undefined)
+    throw new TypeError('Missing native response getter');
   Object.defineProperty(Response.prototype, 'body', {
     ...body,
     get() {
-      const stream = Reflect.apply(body.get, this, []);
+      const stream = Reflect.apply(getBody, this, []);
       observe(() => {
-        if (stream)
+        if (stream != null)
           streams.set(stream, {
             url: Reflect.apply(responseUrl, this, []).slice(0, 2048),
           });
@@ -169,14 +210,16 @@ export function installCancellationDiagnostics() {
     },
   });
   const getReader = ReadableStream.prototype.getReader;
-  ReadableStream.prototype.getReader = function (...args) {
-    const reader = Reflect.apply(getReader, this, args);
-    observe(() => {
-      const owner = streams.get(this);
-      if (owner) readers.set(reader, owner);
-    });
-    return reader;
-  };
+  ReadableStream.prototype.getReader = new Proxy(getReader, {
+    apply(target, stream, args) {
+      const reader = Reflect.apply(target, stream, args);
+      observe(() => {
+        const owner = streams.get(stream);
+        if (owner !== undefined) readers.set(reader, owner);
+      });
+      return reader;
+    },
+  });
   const cancelBody = ReadableStream.prototype.cancel;
   ReadableStream.prototype.cancel = function (...args) {
     observe(() => record('body.cancel', streams.get(this), args[0]));

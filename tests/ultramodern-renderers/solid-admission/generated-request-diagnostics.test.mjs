@@ -3,6 +3,10 @@ import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { createRequestDiagnostics } from './generated-request-diagnostics.mjs';
 
+/**
+ * @param {string} url
+ * @param {{errorText:string}} [failure]
+ */
 function request(url, failure = undefined) {
   return {
     url: () => url,
@@ -82,8 +86,8 @@ test('correlates overlapping page requests, phases and terminal outcomes', () =>
       },
     ],
   );
-  assert.equal(snapshot.events[2].status, 200);
-  assert.equal(snapshot.events[3].failure, 'net::ERR_ABORTED');
+  assert.equal(snapshot.events[2]?.status, 200);
+  assert.equal(snapshot.events[3]?.failure, 'net::ERR_ABORTED');
 });
 
 test('bounds retained events and strings without losing request identity', () => {
@@ -105,8 +109,8 @@ test('bounds retained events and strings without losing request identity', () =>
     snapshot.events.map(event => event.id),
     [1, 1],
   );
-  assert.equal(snapshot.events[1].url.length, 2048);
-  assert.equal(snapshot.events[1].failure.length, 512);
+  assert.equal(snapshot.events[1]?.url.length, 2048);
+  assert.equal(snapshot.events[1]?.failure?.length, 512);
   snapshot.events.pop();
   assert.equal(diagnostic.snapshot().events.length, 2);
 });
@@ -150,12 +154,13 @@ test('retains early failures and HTTP errors after normal traffic rolls over', (
   assert.equal(snapshot.dropped, 32);
   assert.equal(snapshot.abnormal.length, 2);
   assert.equal(snapshot.droppedAbnormal, 0);
+  assert(snapshot.abnormal[0]);
   assert.equal(snapshot.abnormal[0].id, 1);
   assert.equal(snapshot.abnormal[0].phase, 'deferred completion');
   assert.equal(snapshot.abnormal[0].startedPhase, 'deferred navigation');
   assert.equal(snapshot.abnormal[0].startedAtMs, 1);
   assert.equal(snapshot.abnormal[0].failure, 'net::ERR_ABORTED');
-  assert.equal(snapshot.abnormal[1].status, 500);
+  assert.equal(snapshot.abnormal[1]?.status, 500);
   page.emit(
     'requestfailed',
     request('http://localhost/later', {
@@ -165,7 +170,7 @@ test('retains early failures and HTTP errors after normal traffic rolls over', (
   assert.equal(diagnostic.snapshot().droppedAbnormal, 1);
   assert.deepEqual(diagnostic.snapshot().abnormal, snapshot.abnormal);
   snapshot.abnormal[0].failure = 'modified snapshot';
-  assert.equal(diagnostic.snapshot().abnormal[0].failure, 'net::ERR_ABORTED');
+  assert.equal(diagnostic.snapshot().abnormal[0]?.failure, 'net::ERR_ABORTED');
 });
 
 test('retains bounded response metadata with failures after response events roll over', () => {
@@ -190,6 +195,7 @@ test('retains bounded response metadata with failures after response events roll
   page.emit('request', request('http://localhost/other.js'));
   page.emit('requestfailed', deferred);
   const failure = diagnostic.snapshot().abnormal[0];
+  assert(failure);
   assert.equal(failure.responseAtMs, 2);
   assert.equal(failure.responseStatus, 200);
   assert.deepEqual(failure.responseHeaders, {
@@ -199,7 +205,7 @@ test('retains bounded response metadata with failures after response events roll
   });
   failure.responseHeaders['content-type'] = 'mutated snapshot';
   assert.equal(
-    diagnostic.snapshot().abnormal[0].responseHeaders['content-type'],
+    diagnostic.snapshot().abnormal[0]?.responseHeaders?.['content-type'],
     'application/x-ultramodern-data-stream',
   );
 });

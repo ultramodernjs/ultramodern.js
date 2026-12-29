@@ -27,13 +27,28 @@ import {
   waitForWorkerSsrCompletion,
 } from './proof.mjs';
 
+/**
+ * @template T
+ * @param {T | undefined} value
+ */
+function required(value) {
+  assert(value !== undefined);
+  return value;
+}
+
 for (const inspectionFails of [false, true]) {
   test(`Worker composition failure diagnostics retain the original assertion and cleanup (inspectionFails=${inspectionFails})`, async t => {
     const original = new Error('Original SSR CSS assertion failure');
     const listeners = new Map();
+    /** @type {('close' | 'unroute' | ['close'] | ['unroute', unknown])[]} */
     const cleanup = [];
+    /** @type {[string,string][]} */
     const logs = [];
-    t.mock.method(console, 'error', (...args) => logs.push(args));
+    t.mock.method(
+      console,
+      'error',
+      /** @param {[string, string]} args */ (...args) => logs.push(args),
+    );
     const remote = {
       tagName: 'SECTION',
       className: '',
@@ -54,7 +69,7 @@ for (const inspectionFails of [false, true]) {
       location: { href: 'http://127.0.0.1:9999/en' },
       document: {
         readyState: 'complete',
-        querySelector: selector =>
+        querySelector: /** @param {string} selector */ selector =>
           selector === '[data-host-context]' ? host : remote,
         querySelectorAll: () => [],
       },
@@ -62,9 +77,17 @@ for (const inspectionFails of [false, true]) {
       getComputedStyle: () => ({ borderTopColor: 'rgb(0, 0, 0)' }),
     };
     const page = {
+      /**
+       * @param {number} value
+       */
       setDefaultTimeout(value) {
         assert.equal(value, 15_000);
       },
+      /**
+       * @template E
+       * @param {string} name
+       * @param {(event: E) => void} handler
+       */
       on(name, handler) {
         listeners.set(name, handler);
       },
@@ -100,6 +123,10 @@ for (const inspectionFails of [false, true]) {
       async waitForFunction() {
         throw original;
       },
+      /**
+       * @param {{toString():string}} callback
+       * @param {unknown} [argument]
+       */
       async evaluate(callback, argument) {
         if (inspectionFails) throw new Error('Browser inspection unavailable');
         return runInNewContext(`(${callback.toString()})(argument)`, {
@@ -107,6 +134,9 @@ for (const inspectionFails of [false, true]) {
           argument,
         });
       },
+      /**
+       * @param {unknown} options
+       */
       async unrouteAll(options) {
         cleanup.push(['unroute', options]);
       },
@@ -135,8 +165,11 @@ for (const inspectionFails of [false, true]) {
     );
     assert.deepEqual(cleanup, [['unroute', { behavior: 'wait' }], ['close']]);
     assert.equal(logs.length, 1);
-    const detail = JSON.parse(logs[0][1]);
-    assert.equal(logs[0][0], 'Worker composition failure diagnostic:');
+    const detail = JSON.parse(required(logs[0])[1]);
+    assert.equal(
+      required(logs[0])[0],
+      'Worker composition failure diagnostic:',
+    );
     assert.equal(detail.route, '/en');
     assert.deepEqual(detail.expected, expected);
     assert.equal(detail.phase, 'SSR stylesheet application');
@@ -166,9 +199,15 @@ for (const inspectionFails of [false, true]) {
 
 test('Worker fixture failures report the streamed remote markers and keep the original error and cleanup', async t => {
   const original = new Error('Original remote b visibility timeout');
+  /** @type {[string,string][]} */
   const logs = [];
+  /** @type {('close' | 'unroute' | ['close'] | ['unroute', unknown])[]} */
   const cleanup = [];
-  t.mock.method(console, 'error', (...args) => logs.push(args));
+  t.mock.method(
+    console,
+    'error',
+    /** @param {[string, string]} args */ (...args) => logs.push(args),
+  );
   const html =
     '<html><body><p data-fallback="a"></p><template><section data-worker-remote="b"></section></template></body></html>';
   const page = {
@@ -178,6 +217,9 @@ test('Worker fixture failures report the streamed remote markers and keep the or
     async goto() {
       return { status: () => 200 };
     },
+    /**
+     * @param {string} selector
+     */
     locator(selector) {
       return {
         async waitFor() {
@@ -185,6 +227,9 @@ test('Worker fixture failures report the streamed remote markers and keep the or
         },
       };
     },
+    /**
+     * @param {{toString():string}} callback
+     */
     async evaluate(callback) {
       return runInNewContext(`(${callback.toString()})()`, {
         location: { href: 'http://127.0.0.1:9999/en' },
@@ -192,12 +237,15 @@ test('Worker fixture failures report the streamed remote markers and keep the or
           readyState: 'interactive',
           documentElement: { outerHTML: html },
           body: { innerHTML: html },
-          querySelectorAll: selector =>
+          querySelectorAll: /** @param {string} selector */ selector =>
             selector === '[data-fallback="a"]' ? [{}] : [],
         },
         getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
       });
     },
+    /**
+     * @param {unknown} options
+     */
     async unrouteAll(options) {
       cleanup.push(['unroute', options]);
     },
@@ -219,8 +267,8 @@ test('Worker fixture failures report the streamed remote markers and keep the or
   );
   assert.deepEqual(cleanup, [['unroute', { behavior: 'wait' }], ['close']]);
   assert.equal(logs.length, 1);
-  assert.equal(logs[0][0], 'Worker fixture failure diagnostic:');
-  const detail = JSON.parse(logs[0][1]);
+  assert.equal(required(logs[0])[0], 'Worker fixture failure diagnostic:');
+  const detail = JSON.parse(required(logs[0])[1]);
   assert.equal(detail.failedRemote, 'a');
   assert.equal(detail.status, 200);
   assert.deepEqual(detail.browser.markers.a, {
@@ -241,10 +289,16 @@ test('Worker fixture failures report the streamed remote markers and keep the or
 for (const failurePhase of ['context', 'final errors']) {
   test(`Worker diagnostics report bounded context only during its actual wait (${failurePhase})`, async t => {
     const original = new Error('Original client context mismatch');
+    /** @type {[string,string][]} */
     const logs = [];
+    /** @type {('close' | 'unroute' | ['close'] | ['unroute', unknown])[]} */
     const cleanup = [];
     const listeners = new Map();
-    t.mock.method(console, 'error', (...args) => logs.push(args));
+    t.mock.method(
+      console,
+      'error',
+      /** @param {[string, string]} args */ (...args) => logs.push(args),
+    );
     const expected = {
       remote: 'remote-a',
       expose: './Widget',
@@ -277,9 +331,17 @@ for (const failurePhase of ['context', 'final errors']) {
     };
     let waits = 0;
     const page = {
+      /**
+       * @param {number} value
+       */
       setDefaultTimeout(value) {
         assert.equal(value, 15_000);
       },
+      /**
+       * @template E
+       * @param {string} name
+       * @param {(event: E) => void} listener
+       */
       on(name, listener) {
         listeners.set(name, listener);
       },
@@ -310,18 +372,31 @@ for (const failurePhase of ['context', 'final errors']) {
           },
         };
       },
+      /**
+       * @param {unknown} _predicate
+       * @param {unknown} [argument]
+       */
       async waitForFunction(_predicate, argument) {
         waits++;
         if (waits === 2) assert.deepEqual(argument, ['a']);
         if (waits === 3) {
+          assert(argument && typeof argument === 'object');
+          assert('canonical' in argument && 'retainedMatch' in argument);
+          assert.deepEqual(argument.canonical, canonical);
+          assert.deepEqual(argument.retainedMatch, match);
           // The predicate still receives the full original values.
           assert.equal(argument.canonical.greeting.length, 1024);
           assert.equal(argument.retainedMatch.params.length, 1024);
           if (failurePhase === 'context') throw original;
         }
       },
+      /**
+       * @param {unknown} _predicate
+       * @param {unknown} [argument]
+       */
       async evaluate(_predicate, argument) {
-        return argument ? { inspected: true } : true;
+        const inspected = Boolean(argument);
+        return inspected ? { inspected: true } : true;
       },
       async unrouteAll() {
         cleanup.push('unroute');
@@ -344,13 +419,15 @@ for (const failurePhase of ['context', 'final errors']) {
       error =>
         failurePhase === 'context'
           ? error === original
-          : error.code === 'ERR_ASSERTION' &&
+          : error instanceof assert.AssertionError &&
+            error.code === 'ERR_ASSERTION' &&
+            Array.isArray(error.actual) &&
             error.actual[0] === 'Late browser error',
     );
     assert.equal(waits, 3);
     assert.deepEqual(cleanup, ['unroute', 'close']);
     assert.equal(logs.length, 1);
-    const detail = JSON.parse(logs[0][1]);
+    const detail = JSON.parse(required(logs[0])[1]);
     if (failurePhase === 'context') {
       assert.equal(detail.phase, 'browser context adoption');
       assert.deepEqual(detail.expected, expected);
@@ -367,11 +444,11 @@ for (const failurePhase of ['context', 'final errors']) {
   });
 }
 
+const { OWNED_TEMP_DIR } = process.env;
+
 test('compiled Counter resources resolve from the application to the same physical source', t => {
   const root = fs.realpathSync(
-    fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'worker-counter-'),
-    ),
+    fs.mkdtempSync(path.join(OWNED_TEMP_DIR ?? os.tmpdir(), 'worker-counter-')),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const appRoot = path.join(root, 'verticals/remote-a');
@@ -427,12 +504,12 @@ test('compiled Counter resources resolve from the application to the same physic
   );
 });
 
+/**
+ * @param {import("node:test").TestContext} t
+ */
 function fixtures(t) {
   const root = fs.mkdtempSync(
-    path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
-      'octane-worker-contract-',
-    ),
+    path.join(OWNED_TEMP_DIR ?? os.tmpdir(), 'octane-worker-contract-'),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const applications = ['host', 'remote-a', 'remote-b'].map(name => {
@@ -490,18 +567,19 @@ test('emitted names, resources, variables and two service bindings stay intact',
 
 test('an undeployed remote, duplicate binding or duplicate Worker name fails closed', t => {
   const { applications } = fixtures(t);
-  applications[0].wrangler.services[0].service = 'foreign-worker';
+  required(required(applications[0]).wrangler.services[0]).service =
+    'foreign-worker';
   assert.throws(
     () => workerFederationOptions(applications),
     /Missing deployed Worker/,
   );
-  applications[0].wrangler.services[0].service = 'remote-a';
-  applications[0].wrangler.services[1].binding = 'REMOTE_A';
+  required(required(applications[0]).wrangler.services[0]).service = 'remote-a';
+  required(required(applications[0]).wrangler.services[1]).binding = 'REMOTE_A';
   assert.throws(
     () => workerFederationOptions(applications),
     /Duplicate Worker binding/,
   );
-  applications[1].wrangler.name = 'host';
+  required(applications[1]).wrangler.name = 'host';
   assert.throws(
     () => workerFederationOptions(applications),
     /Worker names must be unique/,
@@ -510,17 +588,19 @@ test('an undeployed remote, duplicate binding or duplicate Worker name fails clo
 
 test('every emitted binding name is retained, including __proto__, with duplicates rejected', t => {
   const { applications } = fixtures(t);
-  applications[0].wrangler.services[0].binding = '__proto__';
+  required(required(applications[0]).wrangler.services[0]).binding =
+    '__proto__';
   const [host] = workerFederationOptions(applications);
   assert(host !== undefined);
   const bindings = host.serviceBindings;
   assert.equal(Object.getPrototypeOf(bindings), Object.prototype);
   assert(Object.hasOwn(bindings, '__proto__'));
   assert.equal(
-    Object.getOwnPropertyDescriptor(bindings, '__proto__').value,
+    required(Object.getOwnPropertyDescriptor(bindings, '__proto__')).value,
     'remote-a',
   );
-  applications[0].wrangler.services[1].binding = '__proto__';
+  required(required(applications[0]).wrangler.services[1]).binding =
+    '__proto__';
   assert.throws(
     () => workerFederationOptions(applications),
     /Duplicate Worker binding/,
@@ -528,6 +608,11 @@ test('every emitted binding name is retained, including __proto__, with duplicat
 });
 
 test('ordinary fixtures preserve app metadata and declare cross-Worker hops', () => {
+  /**
+   * @param {string} id
+   * @param {string} directory
+   * @param {string} container
+   */
   const descriptor = (id, directory, container) => ({
     id,
     directory,
@@ -585,9 +670,9 @@ test('ordinary fixtures preserve app metadata and declare cross-Worker hops', ()
     /ordinary Worker service binding/,
   );
   const fixture = createOctaneWorkerFederationFixtures(options);
-  assert.equal(fixture.routes[0].path, '/en/');
-  assert.equal(fixture.routes[0].context.pathname, '/');
-  assert.equal(fixture.routes[0].context.publicHref, '/en');
+  assert.equal(required(fixture.routes[0]).path, '/en/');
+  assert.equal(required(fixture.routes[0]).context.pathname, '/');
+  assert.equal(required(fixture.routes[0]).context.publicHref, '/en');
   const packageFixture = createOctaneWorkerFederationFixtures({
     ...options,
     sharedCounterPackage: '@authored-worker/shared-counter',
@@ -619,6 +704,7 @@ test('ordinary fixtures preserve app metadata and declare cross-Worker hops', ()
   for (const { app, files } of fixture.applications) {
     const manifest = JSON.parse(files['package.json']);
     assert.equal(manifest.name, app.packageName);
+    assert('version' in app.manifest);
     assert.equal(manifest.version, app.manifest.version);
     assert.deepEqual(manifest.modernjs, app.manifest.modernjs);
     assert.equal(manifest.dependencies.preserved, '1.2.3');
@@ -631,8 +717,8 @@ test('ordinary fixtures preserve app metadata and declare cross-Worker hops', ()
   }
   assert.deepEqual(fixture.hops, [
     {
-      from: remotes[0].id,
-      to: remotes[1].id,
+      from: required(remotes[0]).id,
+      to: required(remotes[1]).id,
       expose: './Widget',
       selector: '[data-worker-remote="b-hop"]',
       routes: ['/en/nested', '/cs/nested'],
@@ -665,16 +751,23 @@ test('a named fault Worker forwards through a real target binding without editin
   assert.equal(host.serviceBindings['REMOTE_B'], 'remote-b');
   assert.deepEqual(fault.serviceBindings, { TARGET: 'remote-a' });
   assert.equal(fault.modules[0]?.path, scriptPath);
-  assert.equal(applications[0].wrangler.services[0].service, 'remote-a');
+  assert.equal(
+    required(required(applications[0]).wrangler.services[0]).service,
+    'remote-a',
+  );
   assert.equal(
     fs.readFileSync(
-      path.join(applications[1].outputRoot, 'server/index.mjs'),
+      path.join(required(applications[1]).outputRoot, 'server/index.mjs'),
       'utf8',
     ),
     'export default {};',
   );
 });
 
+/**
+ * @param {ReturnType<typeof createWorkerFederationFaultHandler>} handler
+ * @param {string} mode
+ */
 async function faultMode(handler, mode) {
   const response = await handler.fetch(
     new Request('https://fault.invalid/__proof/control', {
@@ -697,6 +790,9 @@ test('the fault Worker pass mode preserves the native Request and Response objec
   assert.equal(
     await handler.fetch(request, {
       TARGET: {
+        /**
+         * @param {Request} value
+         */
         async fetch(value) {
           assert.equal(value, request);
           return response;
@@ -708,9 +804,15 @@ test('the fault Worker pass mode preserves the native Request and Response objec
 });
 
 test('native failure diagnostics preserve the original Response and report bounded status and body', async t => {
+  /** @type {[string,string][]} */
   const logs = [];
-  t.mock.method(console, 'error', (...args) => logs.push(args));
+  t.mock.method(
+    console,
+    'error',
+    /** @param {[string, string]} args */ (...args) => logs.push(args),
+  );
   const handler = createWorkerFederationFaultHandler();
+  /** @type {Promise<unknown>[]} */
   const jobs = [];
   const original = new Response('Native context admission rejected', {
     status: 400,
@@ -719,7 +821,7 @@ test('native failure diagnostics preserve the original Response and report bound
   const response = await handler.fetch(
     new Request('https://remote.invalid/_mf/widget'),
     { TARGET: { fetch: async () => original } },
-    { waitUntil: job => jobs.push(job) },
+    { waitUntil: /** @param {Promise<unknown>} job */ job => jobs.push(job) },
   );
   assert.equal(response, original);
   assert.equal(response.bodyUsed, false);
@@ -727,7 +829,7 @@ test('native failure diagnostics preserve the original Response and report bound
   assert.equal(await response.text(), 'Native context admission rejected');
   await Promise.all(jobs);
   assert.equal(logs.length, 1);
-  assert.deepEqual(JSON.parse(logs[0][1]), {
+  assert.deepEqual(JSON.parse(required(logs[0])[1]), {
     method: 'GET',
     path: '/_mf/widget',
     status: 400,
@@ -737,21 +839,27 @@ test('native failure diagnostics preserve the original Response and report bound
 });
 
 test('native failure diagnostics truncate at 1024 bytes without truncating the original Response', async t => {
+  /** @type {[string,string][]} */
   const logs = [];
-  t.mock.method(console, 'error', (...args) => logs.push(args));
+  t.mock.method(
+    console,
+    'error',
+    /** @param {[string, string]} args */ (...args) => logs.push(args),
+  );
   const handler = createWorkerFederationFaultHandler();
+  /** @type {Promise<unknown>[]} */
   const jobs = [];
   const body = 'x'.repeat(4096);
   const original = new Response(body, { status: 400 });
   const response = await handler.fetch(
     new Request('https://remote.invalid/_mf/widget'),
     { TARGET: { fetch: async () => original } },
-    { waitUntil: job => jobs.push(job) },
+    { waitUntil: /** @param {Promise<unknown>} job */ job => jobs.push(job) },
   );
   assert.equal(response, original);
   assert.equal(await response.text(), body);
   await Promise.all(jobs);
-  const diagnostic = JSON.parse(logs[0][1]);
+  const diagnostic = JSON.parse(required(logs[0])[1]);
   assert.equal(diagnostic.body, body.slice(0, 1024));
   assert.equal(diagnostic.truncated, true);
 });
@@ -760,9 +868,15 @@ for (const stop of ['abort', 'budget']) {
   test(`native failure diagnostics release a never-yielding reader on ${stop}`, {
     timeout: 1000,
   }, async t => {
+    /** @type {[string,string][]} */
     const logs = [];
-    t.mock.method(console, 'error', (...args) => logs.push(args));
+    t.mock.method(
+      console,
+      'error',
+      /** @param {[string, string]} args */ (...args) => logs.push(args),
+    );
     const handler = createWorkerFederationFaultHandler();
+    /** @type {Promise<unknown>[]} */
     const jobs = [];
     const controller = new AbortController();
     let canceled = 0;
@@ -780,14 +894,14 @@ for (const stop of ['abort', 'budget']) {
         signal: controller.signal,
       }),
       { TARGET: { fetch: async () => original } },
-      { waitUntil: job => jobs.push(job) },
+      { waitUntil: /** @param {Promise<unknown>} job */ job => jobs.push(job) },
     );
     assert.equal(response, original);
     assert.equal(response.bodyUsed, false);
     if (stop === 'abort')
       controller.abort(new Error('Owned diagnostic request stopped'));
     await Promise.all(jobs);
-    const diagnostic = JSON.parse(logs[0][1]);
+    const diagnostic = JSON.parse(required(logs[0])[1]);
     assert.match(
       diagnostic.interrupted,
       stop === 'abort'
@@ -797,6 +911,7 @@ for (const stop of ['abort', 'budget']) {
     assert.equal(diagnostic.body, '');
     // A tee cancels its underlying body once both owners have canceled. The
     // diagnostic owner must already have canceled without awaiting this body.
+    assert(response.body !== null);
     void response.body.cancel().catch(() => {});
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(canceled, 1);
@@ -866,6 +981,7 @@ test('header and full-body hangs release their request lease once on cancellatio
       await failure;
     } else {
       const response = await pending;
+      assert(response.body !== null);
       const reader = response.body.getReader();
       assert.equal(
         new TextDecoder().decode((await reader.read()).value),
@@ -883,6 +999,7 @@ test('header and full-body hangs release their request lease once on cancellatio
 });
 
 test('Worker recovery waits for the entire SSR response before checking cancellation', async () => {
+  /** @type {((value: null) => void) | undefined} */
   let complete;
   let settled = false;
   const finished = new Promise(resolve => {
@@ -900,7 +1017,7 @@ test('Worker recovery waits for the entire SSR response before checking cancella
     false,
     'A visible initial fallback cannot complete SSR recovery',
   );
-  complete(null);
+  required(complete)(null);
   await pending;
   assert.equal(settled, true);
   const failure = new Error('SSR stream interrupted');
@@ -1021,6 +1138,9 @@ test('foreign request admission changes only the test authority and retains opaq
     }),
     {
       TARGET: {
+        /**
+         * @param {Request} request
+         */
         async fetch(request) {
           const received = await request.json();
           assert.equal(received.authority.origin, 'https://foreign.invalid');
@@ -1065,6 +1185,9 @@ test('native identity faults preserve unrelated request fields', async () => {
       }),
       {
         TARGET: {
+          /**
+           * @param {Request} request
+           */
           async fetch(request) {
             const received = await request.json();
             assert.deepEqual(received.authority, envelope.authority);
@@ -1127,10 +1250,12 @@ test('packed public reader resolution authenticates the actual transitive owner 
 
 test('missing output modules and output paths outside the deployment fail before execution', t => {
   const { root, applications } = fixtures(t);
-  fs.unlinkSync(path.join(applications[1].outputRoot, 'server/index.mjs'));
+  fs.unlinkSync(
+    path.join(required(applications[1]).outputRoot, 'server/index.mjs'),
+  );
   assert.throws(() => workerFederationOptions(applications));
   fs.writeFileSync(path.join(root, 'caller-owned.mjs'), 'export default {};');
-  applications[1].wrangler.main = '../../caller-owned.mjs';
+  required(applications[1]).wrangler.main = '../../caller-owned.mjs';
   assert.throws(
     () => workerFederationOptions(applications),
     /escape|outside|confined/i,
@@ -1138,20 +1263,29 @@ test('missing output modules and output paths outside the deployment fail before
   assert(fs.existsSync(path.join(root, 'caller-owned.mjs')));
 });
 
+/** @template {new () => {dispose():Promise<void>}} R
+ * @param {R} Runtime */
 function provider(Runtime) {
   return {
     Miniflare: Runtime,
+    /** @param {{log:unknown,workers:ReturnType<typeof workerFederationOptions>}} options */
     convertV4MiniflareOptions: options => options,
     Log: class {},
     LogLevel: { ERROR: 0 },
   };
 }
 
+class NoBridgeRuntime {
+  getWorker() {
+    return Promise.reject(new Error('must not open a bridge'));
+  }
+}
+
 test('failure immediately after runtime creation disposes it and preserves the failure', async t => {
   const { applications } = fixtures(t);
   const failure = new Error('workerd startup failed');
   let disposals = 0;
-  class Runtime {
+  class Runtime extends NoBridgeRuntime {
     ready = Promise.reject(failure);
     async dispose() {
       disposals++;
@@ -1172,11 +1306,9 @@ test('an interrupted pending startup disposes its runtime without opening bridge
   const { applications } = fixtures(t);
   const cancellation = new AbortController();
   let disposals = 0;
-  class Runtime {
+  class Runtime extends NoBridgeRuntime {
     ready = new Promise(() => {});
-    async getWorker() {
-      throw new Error('must not open a bridge');
-    }
+
     async dispose() {
       disposals++;
     }
@@ -1209,8 +1341,8 @@ test('the proof plan preserves per-route owners and confines all compiled output
       fs.writeFileSync(wranglerPath, JSON.stringify(wrangler));
       fs.writeFileSync(manifestPath, '{}');
       return {
-        role: index ? 'remote' : 'host',
-        remote: index ? wrangler.name : undefined,
+        role: index !== 0 ? 'remote' : 'host',
+        remote: index !== 0 ? wrangler.name : undefined,
         appRoot,
         buildRoot,
         clientRoot,
@@ -1275,12 +1407,12 @@ test('the proof plan preserves per-route owners and confines all compiled output
       language: 'en',
       greeting: 'Hello from host',
     },
-    expected: plan.routes[0].expected,
+    expected: required(plan.routes[0]).expected,
   });
   const filename = path.join(root, 'plan.json');
   fs.writeFileSync(filename, JSON.stringify(plan));
   assert.deepEqual(readWorkerFixturePlan(filename, root).routes, plan.routes);
-  const rootRoute = plan.routes.at(-1);
+  const rootRoute = required(plan.routes.at(-1));
   for (const incorrectPublicHref of [
     '/en/',
     '/cs',
@@ -1294,35 +1426,48 @@ test('the proof plan preserves per-route owners and confines all compiled output
     );
   }
   rootRoute.context.publicHref = '/en';
-  plan.routes[0].expected[0].contextSelector = '';
+  required(required(plan.routes[0]).expected[0]).contextSelector = '';
   fs.writeFileSync(filename, JSON.stringify(plan));
   assert.throws(
     () => readWorkerFixturePlan(filename, root),
     /nearest-match provider/,
   );
-  plan.routes[0].expected[0].contextSelector = '[data-worker-host]';
-  plan.hops[0].routes = ['/en/nested'];
+  required(required(plan.routes[0]).expected[0]).contextSelector =
+    '[data-worker-host]';
+  required(plan.hops[0]).routes = ['/en/nested'];
   fs.writeFileSync(filename, JSON.stringify(plan));
   assert.throws(
     () => readWorkerFixturePlan(filename, root),
     /both declared languages/,
   );
-  plan.hops[0].routes = ['/en/nested', '/cs/nested'];
-  plan.applications[0].buildRoot = path.dirname(root);
+  required(plan.hops[0]).routes = ['/en/nested', '/cs/nested'];
+  required(plan.applications[0]).buildRoot = path.dirname(root);
   fs.writeFileSync(filename, JSON.stringify(plan));
   assert.throws(
     () => readWorkerFixturePlan(filename, root),
     /buildRoot escapes/,
   );
-  assert(fs.existsSync(applications[0].outputRoot));
+  assert(fs.existsSync(required(applications[0]).outputRoot));
 });
+
+class ReadyRuntime extends NoBridgeRuntime {
+  ready = Promise.resolve();
+  /** @param {() => void} onDispose */
+  constructor(onDispose) {
+    super();
+    this.onDispose = onDispose;
+  }
+  async dispose() {
+    this.onDispose();
+  }
+}
 
 test('runtime cleanup is idempotent and preserves startup plus cleanup failures', async t => {
   const { applications } = fixtures(t);
   const startup = new Error('startup');
   const cleanup = new Error('cleanup');
   let disposals = 0;
-  class Broken {
+  class Broken extends NoBridgeRuntime {
     ready = Promise.reject(startup);
     async dispose() {
       disposals++;
@@ -1336,15 +1481,17 @@ test('runtime cleanup is idempotent and preserves startup plus cleanup failures'
       bridgeNames: [],
     }),
     error => {
+      assert(error instanceof AggregateError);
       assert.equal(error.errors[0], startup);
       assert.equal(error.errors[1].errors[0], cleanup);
       return true;
     },
   );
-  class Ready {
-    ready = Promise.resolve();
-    async dispose() {
-      disposals++;
+  class Ready extends ReadyRuntime {
+    constructor() {
+      super(() => {
+        disposals++;
+      });
     }
   }
   const runtime = await startWorkerFederationRuntime({
@@ -1364,6 +1511,9 @@ test('later Worker lookup failure retires earlier bridges and the runtime', asyn
   let disposals = 0;
   class Runtime {
     ready = Promise.resolve();
+    /**
+     * @param {string} name
+     */
     async getWorker(name) {
       if (name === 'remote-a') throw failure;
       return { fetch: () => Promise.resolve(new Response('host')) };
@@ -1395,19 +1545,26 @@ test('Worker bridges use the reserved compiled origins and forward native bytes 
       return [name, port];
     }),
   );
+  /** @type {{name:string,input:string,bytes:string}[]} */
   const requests = [];
   let disposals = 0;
   class Runtime {
     ready = Promise.resolve();
+    /**
+     * @param {string} name
+     */
     async getWorker(name) {
       return {
+        /** @param {string} input
+         * @param {{body?: Buffer}} init */
         fetch: async (input, init) => {
+          assert(init.body !== undefined);
           requests.push({
             name,
             input,
             bytes: Buffer.from(init.body).toString(),
           });
-          return new Response(init.body, {
+          return new Response(Buffer.from(init.body), {
             headers: { 'x-native-worker': name },
           });
         },
@@ -1450,8 +1607,9 @@ test('Worker bridges use the reserved compiled origins and forward native bytes 
 
 test('duplicate compiled origins fail before starting workerd', async t => {
   const { applications } = fixtures(t);
-  class Runtime {
+  class Runtime extends ReadyRuntime {
     constructor() {
+      super(assert.fail);
       throw new Error('must not start');
     }
   }
@@ -1512,6 +1670,7 @@ test('provider resolution rejects a changed Miniflare dependency pin before impo
       consumerRoot: root,
     }),
     error => {
+      assert(error instanceof assert.AssertionError);
       assert.equal(error.actual, '5.0.1');
       assert.equal(error.expected, '5.0.0');
       return true;

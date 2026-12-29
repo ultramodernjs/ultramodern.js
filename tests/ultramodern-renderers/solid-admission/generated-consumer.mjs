@@ -26,16 +26,20 @@ import { createSolidConsumerObserver } from './generated-observer.mjs';
 import { createRequestDiagnostics } from './generated-request-diagnostics.mjs';
 import { createAdmissionProcessScope } from './processes.mjs';
 
+/** @param {string} name */
 const target = name => (name === '@solidjs/compiler' ? '2.0.5' : '2.0.6');
 const sourceExtensions = /\.[cm]?tsx?$/u;
+/** @param {Uint8Array} bytes */
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
+/** @param {string} appRoot */
 export function installedCompiler(appRoot) {
   return tsgoInvocation.resolveTsgoBin({
     requireFrom: createRequire(path.join(appRoot, 'package.json')),
   });
 }
 
+/** @param {string} root @returns {Promise<string[]>} */
 async function listFiles(root) {
   const files = [];
   for (const entry of await fs.readdir(root, { withFileTypes: true })) {
@@ -50,6 +54,7 @@ async function listFiles(root) {
   return files;
 }
 
+/** @param {string} source */
 export function nativeClientCall(source) {
   const ast = parseSync(source, {
     filename: 'entry.ts',
@@ -57,49 +62,73 @@ export function nativeClientCall(source) {
     babelrc: false,
     parserOpts: { sourceType: 'module', plugins: ['typescript', 'jsx'] },
   });
-  const imports = ast.program.body.filter(
-    node =>
-      node.type === 'ImportDeclaration' &&
-      node.source.value === '@modern-js/renderer-solid/entry-client',
-  );
+  assert(ast !== null);
+  const imports = ast.program.body
+    .filter(node => node.type === 'ImportDeclaration')
+    .filter(
+      node => node.source.value === '@modern-js/renderer-solid/entry-client',
+    );
   const names = imports.flatMap(node =>
     node.specifiers
       .filter(
         specifier =>
           specifier.type === 'ImportSpecifier' &&
+          specifier.imported.type === 'Identifier' &&
           specifier.imported.name === 'startNativeClient',
       )
       .map(specifier => specifier.local.name),
   );
-  const calls = ast.program.body.filter(
-    node =>
+  const calls = ast.program.body
+    .flatMap(node =>
       node.type === 'ExpressionStatement' &&
-      node.expression.type === 'CallExpression' &&
-      node.expression.callee.type === 'Identifier' &&
-      names.includes(node.expression.callee.name),
-  );
-  if (!calls.length) return undefined;
+      node.expression.type === 'CallExpression'
+        ? [node.expression]
+        : [],
+    )
+    .filter(
+      node =>
+        node.callee.type === 'Identifier' && names.includes(node.callee.name),
+    );
+  if (calls.length === 0) return undefined;
   assert.equal(
     calls.length,
     1,
     'A generated browser entry must start one native client',
   );
-  const options = calls[0].expression.arguments[0];
+  const options = calls[0]?.arguments[0];
   assert.equal(options?.type, 'ObjectExpression');
-  const identity = options.properties.find(
-    property => property.key?.name === 'identity',
-  )?.value;
+  const identity = options.properties
+    .filter(property => property.type === 'ObjectProperty')
+    .find(
+      property =>
+        property.key.type === 'Identifier' && property.key.name === 'identity',
+    )?.value;
   assert.equal(identity?.type, 'ObjectExpression');
   return Object.fromEntries(
     identity.properties.map(property => {
       assert.equal(property.type, 'ObjectProperty');
-      assert(['StringLiteral', 'NumericLiteral'].includes(property.value.type));
-      return [property.key.name ?? property.key.value, property.value.value];
+      assert(
+        property.value.type === 'StringLiteral' ||
+          property.value.type === 'NumericLiteral',
+      );
+      assert(
+        property.key.type === 'Identifier' ||
+          property.key.type === 'StringLiteral' ||
+          property.key.type === 'NumericLiteral',
+      );
+      return [
+        property.key.type === 'Identifier'
+          ? property.key.name
+          : property.key.value,
+        property.value.value,
+      ];
     }),
   );
 }
 
-/** Require the actual browser entry selected by the completed native build. */
+/** Require the actual browser entry selected by the completed native build.
+ * @param {string} appRoot
+ */
 export async function generatedBrowserEntries(appRoot) {
   const build = JSON.parse(
     await fs.readFile(path.join(appRoot, 'dist/renderer-build.json'), 'utf8'),
@@ -150,7 +179,9 @@ export function cleanConsumerEnv(extra = {}) {
   return env;
 }
 
-/** No permissive base config or ambient Node globals enter the browser proof. */
+/** No permissive base config or ambient Node globals enter the browser proof.
+ * @param {string[]} files @param {string} environment
+ */
 export function strictBrowserConfig(files, environment) {
   return {
     compilerOptions: {
@@ -173,6 +204,7 @@ export function strictBrowserConfig(files, environment) {
   };
 }
 
+/** @param {string} appRoot @param {ReturnType<typeof readCohort>} cohort */
 async function installedTuple(appRoot, cohort) {
   verifyPackedNativeFederationDependencies({
     appRoot,
@@ -190,6 +222,7 @@ async function installedTuple(appRoot, cohort) {
     ),
   });
   const requireApp = createRequire(path.join(appRoot, 'package.json'));
+  /** @type {Record<string,string>} */
   const tuple = {};
   for (const name of [
     'solid-js',
@@ -252,7 +285,7 @@ async function installedTuple(appRoot, cohort) {
     ).devDependencies.typescript,
     'Native TypeScript host drift',
   );
-  tuple.typescript = typescript.version;
+  tuple['typescript'] = typescript.version;
   const solid = createRequire(requireApp.resolve('solid-js'));
   const web = createRequire(requireApp.resolve('@solidjs/web'));
   const appSignals = await fs.realpath(requireApp.resolve('@solidjs/signals'));
@@ -310,14 +343,15 @@ async function installedTuple(appRoot, cohort) {
   return tuple;
 }
 
+/** @param {{appRoot:string,execute:ReturnType<typeof createAdmissionProcessScope>['execute']}} options */
 export async function checkGeneratedSolidTypes({ appRoot, execute }) {
   appRoot = await fs.realpath(appRoot);
+  /** @param {string} file @returns {Promise<[string,string]>} */
+  const fileDigest = file =>
+    fs.readFile(file).then(bytes => [file, digest(bytes)]);
   const before = new Map(
     await Promise.all(
-      (await listFiles(path.join(appRoot, 'src'))).map(async file => [
-        file,
-        digest(await fs.readFile(file)),
-      ]),
+      (await listFiles(path.join(appRoot, 'src'))).map(fileDigest),
     ),
   );
   await execute(process.execPath, [installedBin(appRoot), 'build'], {
@@ -331,11 +365,7 @@ export async function checkGeneratedSolidTypes({ appRoot, execute }) {
   });
   const entries = await generatedBrowserEntries(appRoot);
   const bundle = await checkSolidBundleModules({ appRoot, entries });
-  const generated = new Map(
-    await Promise.all(
-      entries.map(async file => [file, digest(await fs.readFile(file))]),
-    ),
-  );
+  const generated = new Map(await Promise.all(entries.map(fileDigest)));
   const key = `.solid-generated-acceptance-${randomUUID()}`;
   const config = path.join(appRoot, `${key}.json`);
   const environment = path.join(appRoot, `${key}.ts`);
@@ -384,7 +414,12 @@ export async function checkGeneratedSolidTypes({ appRoot, execute }) {
   }
 }
 
-/** This browser diagnostic is qualified only by runGeneratedSolidConsumer. */
+/** This browser diagnostic is qualified only by runGeneratedSolidConsumer.
+ * @typedef {{appRoot:string, browserRoot:string, browserExecutable?:string|undefined}} BrowserOptions
+ * @typedef {{layout:Element|null|undefined,counter:Element|null|undefined,timeOrigin:number}} SsrCapture
+ * @typedef {typeof globalThis & {__solidAcceptedSsr?:SsrCapture, __solidItemSnapshots?:string[], __solidCancellationDiagnostics?:{snapshot:()=>{events:unknown[], cancellations:unknown[], dropped:number, droppedCancellations:number, observationErrors:number}}}} DiagnosticWindow
+ * @param {BrowserOptions & {origin:string,signal:AbortSignal,observer:Awaited<ReturnType<typeof createSolidConsumerObserver>>}} options
+ */
 export async function checkGeneratedSolidBrowser({
   appRoot,
   origin,
@@ -394,10 +429,13 @@ export async function checkGeneratedSolidBrowser({
   observer,
 }) {
   const requireBrowser = createRequire(path.join(browserRoot, 'package.json'));
+  /** @type {Pick<typeof import('playwright'),'chromium'>} */
   const { chromium } = requireBrowser('playwright-core');
   const browser = await chromium.launch({
     headless: true,
-    executablePath: browserExecutable,
+    ...(browserExecutable === undefined
+      ? {}
+      : { executablePath: browserExecutable }),
   });
   const abort = () => {
     void browser.close();
@@ -410,9 +448,13 @@ export async function checkGeneratedSolidBrowser({
     const nativeNetwork = await observeDeferredLoaderNetwork(page);
     const traffic = createRequestDiagnostics();
     traffic.attach(page, 'main');
+    /** @type {string[]} */
     const errors = [];
+    /** @type {string[]} */
     const documentRequests = [];
+    /** @type {string[]} */
     const blocked = [];
+    /** @type {string[]} */
     const delivered = [];
     let released = false;
     page.on('pageerror', error => errors.push(error.message));
@@ -435,12 +477,15 @@ export async function checkGeneratedSolidBrowser({
     });
     await page.addInitScript(installCancellationDiagnostics);
     await page.addInitScript(() => {
+      /** @type {DiagnosticWindow} */
+      const diagnostics = globalThis;
+      /** @type {SsrCapture} */
       const captured = {
         layout: undefined,
         counter: undefined,
         timeOrigin: performance.timeOrigin,
       };
-      globalThis.__solidAcceptedSsr = captured;
+      diagnostics.__solidAcceptedSsr = captured;
       const observe = () => {
         captured.layout ??= document.querySelector(
           '[data-testid="native-layout"]',
@@ -455,13 +500,12 @@ export async function checkGeneratedSolidBrowser({
       });
       observe();
     });
-    let release;
-    const entryFence = new Promise(resolve => {
-      release = resolve;
-    });
+    /** @type {PromiseWithResolvers<void>} */
+    const { promise: entryFence, resolve: release } = Promise.withResolvers();
     // Only emitted JavaScript participates in the SSR adoption fence. Data
     // responses must retain Chromium's normal streaming Fetch transport.
     const scriptUrls = /\.m?js(?:\?.*)?$/u;
+    /** @param {import('playwright').Route} route */
     const holdEntry = async route => {
       assert.equal(route.request().resourceType(), 'script');
       if (!released) {
@@ -474,15 +518,20 @@ export async function checkGeneratedSolidBrowser({
     let documentResponse;
     try {
       documentResponse = await page.goto(origin, { waitUntil: 'commit' });
+      assert(documentResponse !== null);
       assert.equal(documentResponse.status(), 200);
       await page
         .locator('[data-testid="native-count"]')
         .waitFor({ state: 'attached' });
-      await page.waitForFunction(
-        () =>
-          globalThis.__solidAcceptedSsr.counter &&
-          globalThis.__solidAcceptedSsr.layout,
-      );
+      await page.waitForFunction(() => {
+        /** @type {DiagnosticWindow} */
+        const diagnostics = globalThis;
+        const capture = diagnostics.__solidAcceptedSsr;
+        return (
+          capture?.counter instanceof Element &&
+          capture.layout instanceof Element
+        );
+      });
       const fenceDeadline = performance.now() + 5000;
       while (blocked.length === 0) {
         signal.throwIfAborted();
@@ -499,7 +548,11 @@ export async function checkGeneratedSolidBrowser({
       );
       assert(
         await page.evaluate(() => {
-          const { layout, counter } = globalThis.__solidAcceptedSsr;
+          /** @type {DiagnosticWindow} */
+          const diagnostics = globalThis;
+          const capture = diagnostics.__solidAcceptedSsr;
+          if (capture === undefined) return false;
+          const { layout, counter } = capture;
           return (
             layout instanceof HTMLElement &&
             counter instanceof HTMLElement &&
@@ -538,7 +591,11 @@ export async function checkGeneratedSolidBrowser({
     );
     assert(
       await page.evaluate(() => {
-        const { layout, counter } = globalThis.__solidAcceptedSsr;
+        /** @type {DiagnosticWindow} */
+        const diagnostics = globalThis;
+        const capture = diagnostics.__solidAcceptedSsr;
+        if (capture === undefined) return false;
+        const { layout, counter } = capture;
         return (
           layout?.isConnected === true &&
           counter?.isConnected === true &&
@@ -566,13 +623,17 @@ export async function checkGeneratedSolidBrowser({
       'Native navigation fetched a replacement document',
     );
     assert(
-      await page.evaluate(
-        () =>
-          globalThis.__solidAcceptedSsr.timeOrigin === performance.timeOrigin &&
-          globalThis.__solidAcceptedSsr.layout?.isConnected === true &&
-          globalThis.__solidAcceptedSsr.layout ===
-            document.querySelector('[data-testid="native-layout"]'),
-      ),
+      await page.evaluate(() => {
+        /** @type {DiagnosticWindow} */
+        const diagnostics = globalThis;
+        return (
+          diagnostics.__solidAcceptedSsr?.timeOrigin ===
+            performance.timeOrigin &&
+          diagnostics.__solidAcceptedSsr.layout?.isConnected === true &&
+          diagnostics.__solidAcceptedSsr.layout ===
+            document.querySelector('[data-testid="native-layout"]')
+        );
+      }),
       'Navigation replaced the document or layout',
     );
     traffic.phase('deferred navigation');
@@ -589,8 +650,10 @@ export async function checkGeneratedSolidBrowser({
     observer.pair(ids);
     const htmls = await Promise.all(
       [1, 10].map(async (item, index) => {
+        const id = ids[index];
+        assert(id !== undefined);
         const response = await fetch(new URL(`/items/${item}`, origin), {
-          headers: { 'x-solid-acceptance-request': ids[index] },
+          headers: { 'x-solid-acceptance-request': id },
           signal: timeout(),
         });
         assert.equal(response.status, 200);
@@ -608,16 +671,19 @@ export async function checkGeneratedSolidBrowser({
         const nodes = document.querySelectorAll(
           '[data-testid="native-item-value"]',
         );
-        if (nodes.length !== 1)
+        const node = nodes[0];
+        if (nodes.length !== 1 || node === undefined)
           throw new Error('Expected one server item record');
-        return JSON.parse(nodes[0].textContent);
+        return JSON.parse(node.textContent);
       }, html);
       assert.deepEqual(payload, { item: `Item ${[1, 10][index]}` });
       assert(
         !html.includes(`Item ${[10, 1][index]}"`),
         'A concurrent request leaked its serialized item',
       );
-      await observer.wait(ids[index], 'loader-released');
+      const id = ids[index];
+      assert(id !== undefined);
+      await observer.wait(id, 'loader-released');
     }
 
     traffic.phase('overlapping browser hydration');
@@ -641,16 +707,22 @@ export async function checkGeneratedSolidBrowser({
           )
             errors.push(`Isolated script ${response.status()}`);
         });
+        const id = hydrationIds[index];
+        assert(id !== undefined);
         await isolated.setExtraHTTPHeaders({
-          'x-solid-acceptance-request': hydrationIds[index],
+          'x-solid-acceptance-request': id,
         });
         await isolated.addInitScript(() => {
-          globalThis.__solidItemSnapshots = [];
+          /** @type {DiagnosticWindow} */
+          const diagnostics = globalThis;
+          /** @type {string[]} */
+          const snapshots = [];
+          diagnostics.__solidItemSnapshots = snapshots;
           const record = () => {
             const text = document.querySelector(
               '[data-testid="native-item-value"]',
             )?.textContent;
-            if (text) globalThis.__solidItemSnapshots.push(text);
+            if (text !== undefined && text.length > 0) snapshots.push(text);
           };
           new MutationObserver(record).observe(document, {
             childList: true,
@@ -661,19 +733,18 @@ export async function checkGeneratedSolidBrowser({
         await isolated.goto(new URL(`/items/${item}`, origin).href, {
           waitUntil: 'networkidle',
         });
-        assert.deepEqual(
-          JSON.parse(
-            await isolated
-              .locator('[data-testid="native-item-value"]')
-              .textContent(),
-          ),
-          { item: `Item ${item}` },
-        );
-        const snapshots = await isolated.evaluate(
-          () => globalThis.__solidItemSnapshots,
-        );
+        const text = await isolated
+          .locator('[data-testid="native-item-value"]')
+          .textContent();
+        assert(text !== null);
+        assert.deepEqual(JSON.parse(text), { item: `Item ${item}` });
+        const snapshots = await isolated.evaluate(() => {
+          /** @type {DiagnosticWindow} */
+          const diagnostics = globalThis;
+          return diagnostics.__solidItemSnapshots;
+        });
         assert(
-          snapshots.length > 0,
+          snapshots !== undefined && snapshots.length > 0,
           'No SSR/hydrated item payload was observed',
         );
         for (const snapshot of snapshots)
@@ -707,6 +778,7 @@ export async function checkGeneratedSolidBrowser({
     );
     await Promise.all(isolatedPages.map(isolated => isolated.close()));
 
+    /** @param {boolean} cancel @param {string} id */
     const streamed = async (cancel, id) => {
       const response = await fetch(new URL('/?case=deferred', origin), {
         headers: {
@@ -716,6 +788,7 @@ export async function checkGeneratedSolidBrowser({
         signal: timeout(),
       });
       assert.equal(response.status, 200);
+      assert(response.body !== null);
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let html = '';
@@ -761,6 +834,8 @@ export async function checkGeneratedSolidBrowser({
         if (!cancel) {
           assert(
             lateAt !== undefined &&
+              lateChunk !== undefined &&
+              earlyChunk !== undefined &&
               lateChunk > earlyChunk &&
               lateAt - earlyAt >= 250,
             'The completed response did not deliver late markup in a later chunk after a real gap',
@@ -803,7 +878,7 @@ export async function checkGeneratedSolidBrowser({
     await recovery.arrayBuffer();
     let mainPageState;
     let rawLoaderDiagnostic;
-    if (errors.length) {
+    if (errors.length > 0) {
       try {
         const { parsePublicData } = createRequire(
           path.join(appRoot, 'package.json'),
@@ -817,17 +892,21 @@ export async function checkGeneratedSolidBrowser({
       let diagnosticTimer;
       try {
         mainPageState = await Promise.race([
-          page.evaluate(() => ({
-            url: location.href.slice(0, 2048),
-            cancellations:
-              globalThis.__solidCancellationDiagnostics?.snapshot(),
-            handledError: document
-              .querySelector('[data-testid="native-error"]')
-              ?.textContent?.slice(0, 1024),
-            deferredLate: document
-              .querySelector('[data-testid="native-deferred-late"]')
-              ?.textContent?.slice(0, 1024),
-          })),
+          page.evaluate(() => {
+            /** @type {DiagnosticWindow} */
+            const diagnostics = globalThis;
+            return {
+              url: location.href.slice(0, 2048),
+              cancellations:
+                diagnostics.__solidCancellationDiagnostics?.snapshot(),
+              handledError: document
+                .querySelector('[data-testid="native-error"]')
+                ?.textContent?.slice(0, 1024),
+              deferredLate: document
+                .querySelector('[data-testid="native-deferred-late"]')
+                ?.textContent?.slice(0, 1024),
+            };
+          }),
           new Promise((_, reject) => {
             diagnosticTimer = setTimeout(
               () =>
@@ -866,7 +945,9 @@ export async function checkGeneratedSolidBrowser({
   }
 }
 
-/** The qualifying entry point builds and starts the exact authenticated app. */
+/** The qualifying entry point builds and starts the exact authenticated app.
+ * @param {BrowserOptions & {manifestPath:string,signal?:AbortSignal}} options
+ */
 export async function runGeneratedSolidConsumer({
   appRoot,
   manifestPath,
@@ -879,7 +960,9 @@ export async function runGeneratedSolidConsumer({
   const cohort = readCohort(manifestPath);
   const copies = checkInstalledCohort({ appRoot, cohort });
   const tuple = await installedTuple(appRoot, cohort);
-  const scope = createAdmissionProcessScope({ signal });
+  const scope = createAdmissionProcessScope(
+    signal === undefined ? {} : { signal },
+  );
   let observer;
   let portClaim;
   try {
@@ -913,13 +996,13 @@ export async function runGeneratedSolidConsumer({
       if (
         server.exitCode !== null ||
         server.signalCode !== null ||
-        server.admissionResult().failure
+        server.admissionResult().failure !== undefined
       )
         throw new Error(`Installed Solid server exited: ${server.output()}`);
       const response = await fetch(origin, {
         signal: AbortSignal.any([scope.signal, AbortSignal.timeout(1000)]),
       }).catch(() => undefined);
-      if (response?.ok) {
+      if (response?.ok === true) {
         await response.arrayBuffer();
         break;
       }
@@ -992,7 +1075,8 @@ async function main() {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1].length > 0 &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 )
   await main();

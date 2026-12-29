@@ -38,10 +38,11 @@ import {
 import { verifyWorkerFederationModule } from './native-federation-workers.mjs';
 
 /**
+ * @import {WorkerApp,WorkerRemote} from '../../tests/ultramodern-renderers/octane-federation-workers/fixtures.mjs'
  * @typedef {typeof generatedWorkerCoordinates.host} Coordinate
  * @typedef {Coordinate & {renderer:string}} Descriptor
  * @typedef {{origins:string[], applications:(Descriptor & {buildIdentity:{renderer:string}})[], operations:{operation:string,warnings:unknown[],createdApps:Descriptor[]}[]}} Generation
- * @typedef {{id:string,services:{binding:string,service:string,fragments:{remote:string,boundaryId:string,expose:string,path:string}[]}[]}[]} WorkerServices
+ * @typedef {{id:string,services:import('../../tests/ultramodern-renderers/octane-federation-workers/generated.mjs').FragmentBinding[]}[]} WorkerServices
  * @typedef {{id:string,origin:string,publicPath:string,remoteEntry:string,assets:string[]}[]} Publications
  * @typedef {Awaited<ReturnType<typeof readPackedNativeFederationContext>>} PackedContext
  */
@@ -394,11 +395,11 @@ async function runGeneratedWorkerOnClaimedPorts(
       },
     ],
   });
-  const secondRemote = generatedWorkerCoordinates.remotes[1];
-  assert(secondRemote);
+  const secondCoordinate = generatedWorkerCoordinates.remotes[1];
+  assert(secondCoordinate);
   const services = {
     host: generatedWorkerCoordinates.remotes.map(binding),
-    remoteA: [binding(secondRemote, 1)],
+    remoteA: [binding(secondCoordinate, 1)],
   };
   const workspaceRoot = path.join(context.workRoot, 'generated-workspace');
   const overlayRoot = path.join(context.workRoot, 'authored-worker-overlay');
@@ -445,7 +446,10 @@ async function runGeneratedWorkerOnClaimedPorts(
       signal,
     },
   );
-  /** @type {Generation & {workerServices?:WorkerServices}} */
+  /**
+   * @typedef {{buildIdentity:{renderer:string}}} Built
+   * @type {Omit<Generation,'applications'> & {applications:[WorkerApp & Built,WorkerRemote & Built,WorkerRemote & Built],workerServices?:WorkerServices}}
+   */
   const generation = readJson(resultPath);
   verifyGeneratedWorkerGeneration(generation);
   for (const app of generation.applications)
@@ -603,12 +607,12 @@ async function runGeneratedWorkerOnClaimedPorts(
       };
     });
   verifyGeneratedWorkerPublications(publications, generation.origins);
-  const host = generation.applications[0];
-  assert(host);
+  const [host, firstRemote, secondRemote] = generation.applications;
+  assert(host && firstRemote && secondRemote);
   const fixtures = createOctaneWorkerFederationFixtures({
     host,
     sharedCounterPackage: undefined,
-    remotes: generation.applications.slice(1),
+    remotes: [firstRemote, secondRemote],
     dependencies: {
       ...readJson(path.join(workspaceRoot, host.directory, 'package.json'))
         .dependencies,

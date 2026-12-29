@@ -17,6 +17,7 @@
 //   renderer runtime gate on the server and in the browser.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -56,11 +57,18 @@ const appTools =
   path.join(root, 'packages/solutions/ultramodern-app-tools');
 const rendererSolid = path.join(root, 'packages/runtime/renderer-solid');
 let browserSession = `lane-mf-proof-${process.pid}`;
+/**
+ * @param {string} from
+ * @param {string} request
+ */
 const real = (from, request) =>
   fs.realpath(path.join(from, 'node_modules', request));
 
 // Link the one @solidjs/signals that the installed solid-js resolves; the
 // renderer's own declaration must select that same installed copy.
+/**
+ * @param {string} rendererDirectory
+ */
 async function solidRuntime(rendererDirectory) {
   const solid = await real(rendererDirectory, 'solid-js');
   const signals = path.dirname(
@@ -84,13 +92,19 @@ async function solidRuntime(rendererDirectory) {
 
 async function freePort() {
   const server = net.createServer();
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  const address = server.address();
+  assert.ok(address !== null && typeof address === 'object');
+  const { port } = address;
   await new Promise(resolve => server.close(resolve));
   return port;
 }
 
+/**
+ * @param {string} directory
+ */
 async function linkDependencies(directory) {
+  assert.ok(sourceFederation);
   const links = {
     '@modern-js/ultramodern-app-tools': appTools,
     '@modern-js/renderer-solid': rendererSolid,
@@ -111,6 +125,10 @@ async function linkDependencies(directory) {
   }
 }
 
+/**
+ * @param {string} directory
+ * @param {Record<string,string>} files
+ */
 async function writeApp(directory, files) {
   for (const [file, content] of Object.entries(files)) {
     const target = path.join(directory, file);
@@ -145,8 +163,19 @@ const tsconfig = JSON.stringify({
   ],
 });
 
-const packageJson = name =>
-  JSON.stringify({
+/**
+ * @param {string} name
+ */
+const packageJson = name => {
+  const enhanced =
+    packed?.context.packageRequests['@module-federation/enhanced'] ??
+    sourceFederation?.enhanced.version;
+  const node =
+    packed?.context.packageRequests['@module-federation/node'] ??
+    sourceFederation?.node.version;
+  assert.ok(enhanced);
+  assert.ok(node);
+  return JSON.stringify({
     name,
     private: true,
     type: 'module',
@@ -154,17 +183,14 @@ const packageJson = name =>
       '@modern-js/ultramodern-app-tools': 'workspace',
       '@modern-js/renderer-solid': 'workspace',
       '@modern-js/renderer-core': 'workspace',
-      '@module-federation/enhanced':
-        packed?.context.packageRequests['@module-federation/enhanced'] ??
-        sourceFederation.enhanced.version,
-      '@module-federation/node':
-        packed?.context.packageRequests['@module-federation/node'] ??
-        sourceFederation.node.version,
+      '@module-federation/enhanced': enhanced,
+      '@module-federation/node': node,
       'solid-js': '2.0.6',
       '@solidjs/web': '2.0.6',
       '@solidjs/signals': '2.0.6',
     },
   });
+};
 
 const layout = `import { Outlet } from '@modern-js/renderer-solid/router';
 import type { JSX } from '@solidjs/web';
@@ -173,6 +199,11 @@ export default function Layout(): JSX.Element {
 }
 `;
 
+/**
+ * @param {string} directory
+ * @param {string} command
+ * @param {NodeJS.ProcessEnv} [env]
+ */
 async function ultramodern(directory, command, env) {
   const result = await execute(
     process.execPath,
@@ -194,7 +225,12 @@ async function ultramodern(directory, command, env) {
   return result;
 }
 
+/**
+ * @param {string} directory
+ * @param {Record<string,string>} extra
+ */
 function staticServer(directory, extra) {
+  /** @type {Record<string,string>} */
   const types = {
     '.js': 'text/javascript',
     '.json': 'application/json',
@@ -203,12 +239,13 @@ function staticServer(directory, extra) {
   };
   return createServer(async (request, response) => {
     response.setHeader('access-control-allow-origin', '*');
+    assert.ok(request.url !== undefined);
     const pathname = decodeURIComponent(
       new URL(request.url, 'http://x').pathname,
     );
     // A remote that accepts the connection and never answers.
     if (pathname.startsWith('/hang/')) return;
-    if (extra[pathname]) {
+    if ((extra[pathname] ?? '') !== '') {
       response.setHeader('content-type', 'application/json');
       response.end(extra[pathname]);
       return;
@@ -232,16 +269,18 @@ function staticServer(directory, extra) {
  * Forward to the host and mark the server-rendered remote node with a classic
  * script that runs before any module script, so the browser check can tell a
  * hydrated node from a remounted one.
+ * @param {string} target
  */
 function markingProxy(target) {
   const marker = `<script>window.__ssrRemoteWidget = document.querySelector('[data-testid="remote-widget"]');</script>`;
   return createServer(async (request, response) => {
+    assert.ok(request.url !== undefined);
     const upstream = await fetch(new URL(request.url, target), {
       headers: { accept: request.headers.accept ?? '*/*' },
     });
     const type = upstream.headers.get('content-type') ?? '';
     response.statusCode = upstream.status;
-    if (type) response.setHeader('content-type', type);
+    if (type !== '') response.setHeader('content-type', type);
     if (!type.includes('text/html')) {
       response.end(Buffer.from(await upstream.arrayBuffer()));
       return;
@@ -254,6 +293,9 @@ function markingProxy(target) {
   });
 }
 
+/**
+ * @param {...string} args
+ */
 async function browser(...args) {
   const { stdout } = await execute('agent-browser', args, {
     env: {
@@ -268,26 +310,44 @@ async function browser(...args) {
   return stdout.trim();
 }
 
+/**
+ * @param {string} source
+ */
 const evaluate = async source =>
   JSON.parse(JSON.parse(await browser('eval', `JSON.stringify(${source})`)));
 
+/**
+ * @template {string | boolean} T
+ * @param {() => Promise<T>} check
+ * @param {string} label
+ */
 async function waitFor(check, label, timeout = 30_000) {
   const deadline = Date.now() + timeout;
   let last;
   while (Date.now() < deadline) {
     try {
       const value = await check();
-      if (value) return value;
+      const ready = Boolean(value);
+      if (ready) return value;
     } catch (error) {
       last = error;
     }
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   throw new Error(
-    `Timed out waiting for ${label}${last ? `: ${last.message}` : ''}`,
+    `Timed out waiting for ${label}${last instanceof Error ? `: ${last.message}` : ''}`,
   );
 }
 
+/**
+ * @typedef {{version: string, from?: string, loaded: boolean}} SharedVersion
+ * @typedef {Partial<{
+ *   owner: string, labelBefore: string, counter: string, labelAfter: string,
+ *   color: string, reactRejected: string, shareScope: Record<string, SharedVersion[]>,
+ *   console: string, pageErrors: string, retainedSSRNode: boolean,
+ *   fallbackShown: string, slowFailed: string, clickedSSRNode: string
+ * }>} BrowserResult
+ */
 const shareScopeSource = `(() => {
   const instance = globalThis.__FEDERATION__.__INSTANCES__.find(item => item.name === 'host');
   const scope = instance.shareScopeMap.default;
@@ -297,6 +357,9 @@ const shareScopeSource = `(() => {
   ]));
 })()`;
 
+/**
+ * @param {BrowserResult} result
+ */
 async function exerciseRemoteWidget(result) {
   result.owner = await browser(
     'get',
@@ -329,7 +392,9 @@ async function exerciseRemoteWidget(result) {
     async () => browser('get', 'text', '[data-testid="react-rejected"]'),
     'React remote rejection',
   );
-  result.shareScope = await evaluate(shareScopeSource);
+  /** @type {NonNullable<BrowserResult["shareScope"]>} */
+  const shareScope = await evaluate(shareScopeSource);
+  result.shareScope = shareScope;
   result.console = await browser('console');
   result.pageErrors = await browser('errors');
   assert.equal(result.owner, 'host-owned');
@@ -338,14 +403,16 @@ async function exerciseRemoteWidget(result) {
   assert.equal(result.labelAfter, 'relabelled');
   assert.equal(result.color, 'rgb(1, 2, 3)', 'the remote stylesheet applies');
   assert.match(result.reactRejected, /Renderer federation manifest contract/u);
-  for (const [name, versions] of Object.entries(result.shareScope))
+  for (const [name, versions] of Object.entries(shareScope))
     assert.equal(versions.length, 1, `${name} has exactly one shared version`);
   assert.equal(result.pageErrors, '', 'no uncaught page errors');
   assert.doesNotMatch(result.console, /hydrat/iu, 'no hydration diagnostics');
 }
 
 async function verifySSRInBrowser() {
-  const result = (results.ssrBrowser = {});
+  /** @type {BrowserResult} */
+  const result = {};
+  Object.assign(results, { ssrBrowser: result });
   await browser('open', proxyUrl);
   await waitFor(
     async () =>
@@ -378,7 +445,9 @@ async function verifySSRInBrowser() {
 }
 
 async function verifyCSRInBrowser() {
-  const result = (results.csrBrowser = {});
+  /** @type {BrowserResult} */
+  const result = {};
+  Object.assign(results, { csrBrowser: result });
   // A separate session: no page state carries over from the SSR document.
   browserSession = `${browserSession}-csr`;
   await browser('open', csrUrl);
@@ -392,8 +461,12 @@ async function verifyCSRInBrowser() {
   await browser('close');
 }
 
+/**
+ * @param {string} directory
+ * @param {number} port
+ */
 async function startHost(directory, port) {
-  const child = spawn(
+  const hostProcess = spawn(
     process.execPath,
     [
       packed !== undefined
@@ -412,7 +485,7 @@ async function startHost(directory, port) {
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
-  child.log = '';
+  const child = Object.assign(hostProcess, { log: '' });
   child.stdout.on('data', chunk => (child.log += chunk));
   child.stderr.on('data', chunk => (child.log += chunk));
   children.push(child);
@@ -426,6 +499,9 @@ async function startHost(directory, port) {
   return child;
 }
 
+/**
+ * @param {string} url
+ */
 async function document(url) {
   const started = Date.now();
   const response = await fetch(url);
@@ -447,8 +523,11 @@ const csrUrl = `http://127.0.0.1:${csrPort}`;
 const remoteDirectory = path.join(temporary, 'remote');
 const hostDirectory = path.join(temporary, 'host');
 const csrDirectory = path.join(temporary, 'host-csr');
+/** @type {(import('node:child_process').ChildProcess & {log:string})[]} */
 const children = [];
+/** @type {import('node:http').Server | undefined} */
 let remoteServer;
+/** @type {import('node:http').Server | undefined} */
 let proxy;
 const results = {};
 
@@ -530,10 +609,12 @@ export default function Widget(props: { label: string }): JSX.Element {
 }
 `,
   });
-  for (const [directory, name, ssr] of [
+  /** @type {[string,string,boolean][]} */
+  const hosts = [
     [hostDirectory, 'mf-proof-host', true],
     [csrDirectory, 'mf-proof-host-csr', false],
-  ])
+  ];
+  for (const [directory, name, ssr] of hosts)
     await writeApp(directory, {
       'package.json': packageJson(name),
       'tsconfig.json': tsconfig,
@@ -547,6 +628,20 @@ export default defineConfig({ renderer: 'solid', server: { ssr: ${ssr} }, output
 
   await ultramodern(remoteDirectory, 'build');
   const remoteDist = path.join(remoteDirectory, 'dist');
+  /**
+   * @type {{
+   *   name: string,
+   *   metaData: {
+   *     name: string, remoteEntry: object, ssrRemoteEntry?: {type: string},
+   *     publicPath: string, ssrPublicPath: string,
+   *     ultramodernRenderer: {
+   *       profile: {renderer: string}, identities: Record<string, {renderer: string}>
+   *     }
+   *   },
+   *   shared: {name: string, version: string}[],
+   *   exposes: {path: string, assets: {css: {sync: string[]}}}[]
+   * }}
+   */
   const manifest = JSON.parse(
     await fs.readFile(path.join(remoteDist, 'mf-manifest.json'), 'utf8'),
   );
@@ -618,18 +713,20 @@ export default defineConfig({ renderer: 'solid', server: { ssr: ${ssr} }, output
   assert.equal(results.remoteDown.widget, false);
   assert.equal(host.exitCode, null, 'the host survives an unavailable remote');
 
-  await new Promise(resolve =>
-    remoteServer.listen(remotePort, '127.0.0.1', resolve),
-  );
+  await once(remoteServer.listen(remotePort, '127.0.0.1'), 'listening');
   const up = await document(hostUrl);
+  /**
+   * @param {string} rel
+   * @param {string} href
+   */
   const link = (rel, href) =>
     new RegExp(
       `<link(?=[^>]*rel="${rel}")(?=[^>]*href="${href.replace(/[.?/]/gu, '\\$&')}")[^>]*>`,
       'u',
     ).test(up.html);
-  const remoteCss = manifest.exposes
-    .find(expose => expose.path === './Widget')
-    .assets.css.sync.map(file => `${remoteUrl}/${file}`);
+  const widget = manifest.exposes.find(expose => expose.path === './Widget');
+  assert.ok(widget);
+  const remoteCss = widget.assets.css.sync.map(file => `${remoteUrl}/${file}`);
   results.ssr = {
     status: up.status,
     ms: up.ms,
@@ -675,10 +772,10 @@ export default defineConfig({ renderer: 'solid', server: { ssr: ${ssr} }, output
   assert.equal(results.remoteOwnDocument.root, true);
 
   proxy = markingProxy(hostUrl);
-  await new Promise(resolve => proxy.listen(proxyPort, '127.0.0.1', resolve));
+  await once(proxy.listen(proxyPort, '127.0.0.1'), 'listening');
   await startHost(csrDirectory, csrPort);
 
-  if (process.env.MF_PROOF_HOLD) {
+  if ((process.env['MF_PROOF_HOLD'] ?? '') !== '') {
     // Debugging: keep the servers up until this process is terminated.
     process.stdout.write(
       `${JSON.stringify({ hostUrl, proxyUrl, csrUrl, remoteUrl, temporary })}\n`,
@@ -691,7 +788,7 @@ export default defineConfig({ renderer: 'solid', server: { ssr: ${ssr} }, output
     results.verdict = 'PASS';
   }
 } finally {
-  if (!results.verdict) {
+  if (results.verdict === undefined) {
     results.verdict = 'FAIL';
     results.console = await browser('console').catch(error => String(error));
     results.pageErrors = await browser('errors').catch(error => String(error));
@@ -704,7 +801,7 @@ export default defineConfig({ renderer: 'solid', server: { ssr: ${ssr} }, output
   await browser('close').catch(() => {});
   for (const child of children) child.kill('SIGTERM');
   for (const server of [remoteServer, proxy])
-    if (server?.listening) {
+    if (server?.listening === true) {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     }

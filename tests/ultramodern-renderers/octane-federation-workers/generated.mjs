@@ -7,7 +7,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { createOctaneWorkerFederationFixtures } from './fixtures.mjs';
 
+/**
+ * @typedef {import('./fixtures.mjs').WorkerService} WorkerService
+ * @typedef {{host:WorkerService[],remoteA:WorkerService[]}} Services
+ * @typedef {Required<Pick<import('@modern-js/app-tools-extensions/config').CloudflareWorkerServiceBindingConfig,'binding'|'service'|'fragments'>>} FragmentBinding
+ * @typedef {{id:string,moduleFederationName:string,directory:string}} Coordinate
+ * @typedef {{origins:string[],services:Services,dependencies:Record<string,string>}} Overlay
+ */
+/** @param {string} file */
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+/** @param {unknown} value */
 const authoredJson = value =>
   JSON.stringify(value, (_key, entry) =>
     entry !== null && typeof entry === 'object' && !Array.isArray(entry)
@@ -29,7 +38,7 @@ export const generatedWorkerCoordinates = Object.freeze({
   remotes: ['remote-a', 'remote-b'].map((id, index) => ({
     id,
     directory: `verticals/${id}`,
-    moduleFederationName: `verticalRemote${index ? 'B' : 'A'}`,
+    moduleFederationName: `verticalRemote${Boolean(index) ? 'B' : 'A'}`,
     exposes: {
       './Route': './src/federation-entry.tsx',
       './Widget': `./src/components/${id}-widget.tsx`,
@@ -43,25 +52,26 @@ export const generatedWorkerSharedCounter = Object.freeze({
   source: 'src/counter.tsx',
 });
 
-/** Let the public workspace topology own host bindings; author only the extra remote hop. */
+/** Let the public workspace topology own host bindings; author only the extra remote hop.
+ * @param {{id:string}} app @param {Services} services */
 export function generatedWorkerDeploymentInput(app, services) {
+  const [first] = generatedWorkerCoordinates.remotes;
+  assert(first);
   return {
     worker: {
       name: `proof-${app.id}`,
       ...(app.id === generatedWorkerCoordinates.host.id
         ? {}
         : {
-            services:
-              app.id === generatedWorkerCoordinates.remotes[0].id
-                ? services.remoteA
-                : [],
+            services: app.id === first.id ? services.remoteA : [],
           }),
       ssr: true,
     },
   };
 }
 
-/** Opt routes into current topology bindings; generation also reads this before remotes exist. */
+/** Opt routes into current topology bindings; generation also reads this before remotes exist.
+ * @param {{deploy?:{worker?:{services?:FragmentBinding[]}}}} config @param {{id:string,moduleFederationName:string}[]} remotes */
 export function authorGeneratedWorkerRoutes(config, remotes) {
   if (remotes.length === 0) return config;
   const services = config.deploy?.worker?.services ?? [];
@@ -104,7 +114,8 @@ export function authorGeneratedWorkerRoutes(config, remotes) {
   };
 }
 
-/** Emit the complete authored build config used by the installed Worker proof. */
+/** Emit the complete authored build config used by the installed Worker proof.
+ * @param {{id:string}} app @param {Services} services */
 export function generatedWorkerConfig(app, services) {
   const remotes =
     app.id === generatedWorkerCoordinates.host.id
@@ -115,7 +126,8 @@ export function generatedWorkerConfig(app, services) {
   return `import { defineConfig, i18nPlugin, presetUltramodernWorkspace } from '@modern-js/ultramodern-app-tools';\n${authorGeneratedWorkerRoutes.toString().replace('(config, remotes)', '(config: ReturnType<typeof presetUltramodernWorkspace>, remotes: Array<{ id: string; moduleFederationName: string }>)')}\nconst config = presetUltramodernWorkspace({ deploy: ${authoredJson(generatedWorkerDeploymentInput(app, services))}, plugins: [i18nPlugin({ localeDetection: { fallbackLanguage: 'en', languages: ['en', 'cs'] } })], renderer: 'octane', server: { ssr: true }, source: { mainEntryName: 'main' } }, { appId: ${JSON.stringify(app.id)}, deployTarget: 'cloudflare', from: import.meta.url });\nexport default defineConfig(authorGeneratedWorkerRoutes(config, ${authoredJson(remotes)}));\n`;
 }
 
-/** CodeSmith calls this while authoring, before the generator captures native identities. */
+/** CodeSmith calls this while authoring, before the generator captures native identities.
+ * @param {Overlay & {operation:string,outputWorkspaceRoot:string,generatedApp:Coordinate & {renderer:string,packageName:string}}} config */
 export function authorGeneratedWorkerApplication(config) {
   const { outputWorkspaceRoot, generatedApp, origins, services, dependencies } =
     config;
@@ -129,7 +141,10 @@ export function authorGeneratedWorkerApplication(config) {
     selected,
     'The public generator returned an undeclared proof application.',
   );
-  for (const key of ['directory', 'moduleFederationName'])
+  for (const key of /** @type {const} */ ([
+    'directory',
+    'moduleFederationName',
+  ]))
     assert.equal(
       generatedApp[key],
       selected[key],
@@ -138,6 +153,7 @@ export function authorGeneratedWorkerApplication(config) {
   const manifest = readJson(
     path.join(outputWorkspaceRoot, generatedApp.directory, 'package.json'),
   );
+  /** @template {Coordinate} T @param {T} coordinate */
   const descriptor = coordinate => ({
     ...coordinate,
     renderer: 'octane',
@@ -213,7 +229,7 @@ export function authorGeneratedWorkerApplication(config) {
           exports: { '.': `./${generatedWorkerSharedCounter.source}` },
           scripts: { typecheck: modelManifest.scripts.typecheck },
           dependencies: {
-            octane: manifest.dependencies.octane ?? dependencies.octane,
+            octane: manifest.dependencies.octane ?? dependencies['octane'],
           },
           devDependencies: modelManifest.devDependencies,
         },
@@ -267,7 +283,8 @@ export function authorGeneratedWorkerApplication(config) {
         ...appTsconfig,
         references: [
           ...(appTsconfig.references ?? []).filter(
-            reference => reference.path !== sharedReference,
+            /** @param {{path:string}} reference */ reference =>
+              reference.path !== sharedReference,
           ),
           { path: sharedReference },
         ],
@@ -286,10 +303,10 @@ export function authorGeneratedWorkerApplication(config) {
     'i18next',
   ]) {
     assert(dependencies[name], `The installed candidate is missing ${name}.`);
-    if (addedDependencies[name]) {
+    if (Boolean(addedDependencies[name])) {
       const declared = addedDependencies[name];
       let resolved = declared;
-      if (declared.startsWith('catalog:')) {
+      if (declared.startsWith('catalog:') === true) {
         const workspace = parseYaml(
           fs.readFileSync(
             path.join(outputWorkspaceRoot, 'pnpm-workspace.yaml'),
@@ -297,7 +314,7 @@ export function authorGeneratedWorkerApplication(config) {
           ),
         );
         const catalog = declared.slice('catalog:'.length);
-        resolved = catalog
+        resolved = Boolean(catalog)
           ? workspace.catalogs?.[catalog]?.[name]
           : workspace.catalog?.[name];
       }
@@ -314,7 +331,8 @@ export function authorGeneratedWorkerApplication(config) {
   );
 }
 
-/** Run only the installed generator's public API. No generated path is rewritten afterward. */
+/** Run only the installed generator's public API. No generated path is rewritten afterward.
+ * @param {Overlay & {workspaceRoot:string,generatorConsumerRoot:string,generatorName:string,overlayRoot:string,version:string,targetScope:string}} input */
 export async function generateWorkerWorkspace(input) {
   assert(
     !fs.existsSync(input.workspaceRoot),
@@ -371,7 +389,7 @@ export async function generateWorkerWorkspace(input) {
     enableTailwind: false,
   });
   const applications = [host, remoteA, remoteB].map((result, index) => {
-    assert.equal(result.operation, index ? 'vertical' : 'workspace');
+    assert.equal(result.operation, index !== 0 ? 'vertical' : 'workspace');
     assert.deepEqual(result.warnings, []);
     assert.equal(result.createdApps.length, 1);
     const app = result.createdApps[0];
@@ -380,7 +398,12 @@ export async function generateWorkerWorkspace(input) {
       generatedWorkerCoordinates.host,
       ...generatedWorkerCoordinates.remotes,
     ][index];
-    for (const key of ['id', 'directory', 'moduleFederationName'])
+    assert(coordinate);
+    for (const key of /** @type {const} */ ([
+      'id',
+      'directory',
+      'moduleFederationName',
+    ]))
       assert.equal(app[key], coordinate[key], `Unexpected generated ${key}.`);
     const artifact = readJson(
       path.join(
@@ -410,7 +433,7 @@ export async function generateWorkerWorkspace(input) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   assert.equal(
@@ -418,6 +441,7 @@ if (
     3,
     'Usage: node generated.mjs <owned-generation-input.json>',
   );
+  assert(process.argv[2]);
   const input = readJson(process.argv[2]);
   const result = await generateWorkerWorkspace(input);
   fs.writeFileSync(input.resultPath, `${JSON.stringify(result, null, 2)}\n`, {

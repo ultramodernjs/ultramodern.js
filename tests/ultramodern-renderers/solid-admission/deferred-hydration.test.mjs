@@ -7,35 +7,57 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolveDiskGuardian } from '../../../scripts/ultramodern-production-readiness/renderer-worker-lifecycle-proof/support.mjs';
 import { createAdmissionProcessScope } from './processes.mjs';
 
-const consumer = process.env.ULTRAMODERN_SOLID_FIXTURE_DIRECTORY;
-const temporary = process.env.OWNED_TEMP_DIR;
+/**
+ * @typedef {{kind:'script',href:string,scriptType:'module'|'classic'}} Asset
+ * @typedef {{response:Response,session:{abort:(reason:unknown)=>void,state:string,completion:Promise<{state:string,cacheEligible:boolean}>},timeline:{settledAt:number,bootstrapReleasedAt?:number},counters:{cleanup:number},errors:unknown[],authored:Promise<unknown>,resolve:()=>void,reject:()=>void,html?:string}} Control
+ * @typedef {{bootstrapAt:number,transferred:number,sameNode:boolean,counters:{loader:number,cleanup:number},dispose:()=>void,router:{invalidate:(options:{sync:true})=>Promise<void>}}} Probe
+ * @typedef {typeof globalThis & {managedDeferredProbe?:Probe,managedDeferredEvents?:unknown[],managedDeferredUnhandled?:unknown[]}} ProbeWindow
+ */
+const {
+  ULTRAMODERN_SOLID_FIXTURE_DIRECTORY: consumer,
+  OWNED_TEMP_DIR: temporary,
+} = process.env;
 const owner = 'solid-managed-deferred-hydration';
 // On a runner there is no guardian: the job's own directory lease owns the
 // build output. A configured guardian that cannot run still fails loudly.
 const guardian = resolveDiskGuardian();
 const processes = createAdmissionProcessScope();
+/** @type {string} */
 let fixture;
+/** @type {string} */
 let output;
 let fixtureCreated = false;
 let outputCreated = false;
 let registered = false;
+/** @type {import('playwright').Browser} */
 let browser;
+/** @type {import('node:http').Server | undefined} */
 let host;
+/** @type {string} */
 let hostUrl;
+/** @type {(assets: readonly Asset[])=>Promise<Control>} */
 let beginDeferredDocument;
+/** @type {Asset[]} */
 let assets;
+/** @type {Map<string,string>} */
 const documents = new Map();
+/** @type {Map<string,Control>} */
 const streams = new Map();
+/** @type {unknown[]} */
 const serverFailures = [];
+/** @type {Set<Control>} */
 const activeDocuments = new Set();
+/** @type {Array<{name:string,timeout:number,run:()=>Promise<void>}>} */
 const cases = [];
+/** @type {Error | undefined} */
 let interruptedError;
 function assertActive() {
   processes.signal.throwIfAborted();
-  if (interruptedError) throw interruptedError;
+  if (interruptedError !== undefined) throw interruptedError;
 }
 // node:test installs async hooks which add private own symbols to every Promise.
 // Run the native SSR host with ordinary application Promises instead.
+/** @param {string} name @param {{timeout:number}} options @param {()=>Promise<void>} run */
 function test(name, { timeout }, run) {
   cases.push({ name, timeout, run });
 }
@@ -47,6 +69,7 @@ const interruptActiveProbe = () => {
 };
 processes.signal.addEventListener('abort', interruptActiveProbe);
 
+/** @param {string[]} args */
 async function guardianCommand(args) {
   assert.ok(guardian, 'No disk guardian is configured');
   const deadline = Date.now() + 30_000;
@@ -59,6 +82,9 @@ async function guardianCommand(args) {
       return;
     } catch (error) {
       if (
+        !(error instanceof Error) ||
+        !('stdout' in error) ||
+        !('stderr' in error) ||
         !/lock/u.test(`${error.stdout ?? ''}${error.stderr ?? ''}`) ||
         Date.now() >= deadline
       )
@@ -71,7 +97,10 @@ async function guardianCommand(args) {
 async function initialize() {
   assertActive();
   assert.ok(
-    consumer && temporary,
+    consumer !== undefined &&
+      consumer.length > 0 &&
+      temporary !== undefined &&
+      temporary.length > 0,
     'Use the checked packed fixture and owned-temp-dir --run',
   );
   const resolve = createRequire(path.join(consumer, 'package.json'));
@@ -100,7 +129,7 @@ async function initialize() {
   output = path.join(temporary, 'dist');
   await mkdir(output);
   outputCreated = true;
-  if (guardian) {
+  if (guardian !== undefined && guardian.length > 0) {
     await guardianCommand([
       'register',
       output,
@@ -114,6 +143,7 @@ async function initialize() {
     registered = true;
   }
   assertActive();
+  /** @type {typeof import('@rsbuild/core')} */
   const { createRsbuild } = await import(
     pathToFileURL(resolve.resolve('@rsbuild/core')).href
   );
@@ -130,9 +160,12 @@ async function initialize() {
       plugins: [
         {
           name: 'managed-solid-deferred-hydration-probe',
+          /** @param {import('@rsbuild/core').RsbuildPluginAPI} api */
           setup(api) {
             api.modifyRspackConfig((config, { environment }) => {
               const server = environment.config.output.target === 'node';
+              assert.ok(config.resolve);
+              assert.ok(config.module?.rules);
               config.resolve.conditionNames = [
                 server ? 'node' : 'browser',
                 'import',
@@ -206,26 +239,33 @@ async function initialize() {
     scripts.length,
     'Expected real emitted client entry and shared runtime assets',
   );
-  assets = scripts.map(match => ({
-    kind: 'script',
-    href: match[1] ?? match[2],
-    scriptType: /\btype=["']module["']/u.test(match[0]) ? 'module' : 'classic',
-  }));
+  assets = scripts.map(match => {
+    const href = match[1] ?? match[2];
+    assert.ok(href);
+    return {
+      kind: 'script',
+      href,
+      scriptType: /\btype=["']module["']/u.test(match[0])
+        ? 'module'
+        : 'classic',
+    };
+  });
   assert.ok(assets.every(asset => asset.scriptType === 'module'));
+  /** @type {typeof import('playwright')} */
   const { chromium } = resolve('playwright');
   browser = await chromium.launch({ headless: true });
   assertActive();
   host = createServer(async (request, response) => {
     try {
-      const url = new URL(request.url, 'http://localhost');
+      const url = new URL(request.url ?? '/', 'http://localhost');
       const key = url.searchParams.get('case');
-      if (documents.has(key)) {
+      if (key !== null && documents.has(key)) {
         response.setHeader('content-type', 'text/html; charset=utf-8');
         response.end(documents.get(key));
         return;
       }
-      const control = streams.get(key);
-      if (control) {
+      const control = key === null ? undefined : streams.get(key);
+      if (control !== undefined) {
         response.once('close', () => {
           if (!response.writableEnded)
             control.session.abort(new Error('Deferred browser disconnected'));
@@ -234,6 +274,7 @@ async function initialize() {
           control.response.status,
           Object.fromEntries(control.response.headers),
         );
+        assert.ok(control.response.body);
         const reader = control.response.body.getReader();
         const decoder = new TextDecoder();
         control.html = '';
@@ -265,22 +306,38 @@ async function initialize() {
         );
         response.end(await readFile(filename));
       } catch (error) {
-        if (error.code !== 'ENOENT' && error.code !== 'EISDIR') throw error;
+        if (
+          !(error instanceof Error) ||
+          !('code' in error) ||
+          (error.code !== 'ENOENT' && error.code !== 'EISDIR')
+        )
+          throw error;
         response.writeHead(404).end();
       }
     } catch (error) {
       serverFailures.push(error);
-      response.destroy(error);
+      response.destroy(
+        error instanceof Error ? error : new Error(String(error)),
+      );
     }
   });
-  await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
+  /** @type {PromiseWithResolvers<void>} */
+  const listening = Promise.withResolvers();
+  host.once('error', listening.reject);
+  host.listen(0, '127.0.0.1', listening.resolve);
+  await listening.promise;
+  host.off('error', listening.reject);
   assertActive();
-  hostUrl = `http://127.0.0.1:${host.address().port}`;
+  const address = host.address();
+  assert.ok(address !== null && typeof address !== 'string');
+  hostUrl = `http://127.0.0.1:${address.port}`;
 }
 
 async function cleanup() {
   processes.signal.removeEventListener('abort', interruptActiveProbe);
+  /** @type {unknown[]} */
   const failures = [];
+  /** @param {()=>void|Promise<void>} operation */
   const clean = async operation => {
     try {
       await operation();
@@ -293,9 +350,10 @@ async function cleanup() {
       control.session.abort(new Error('Deferred browser probe closed')),
     );
   await clean(() => browser?.close());
-  if (host) {
-    host.closeAllConnections();
-    await clean(() => new Promise(resolve => host.close(resolve)));
+  const server = host;
+  if (server !== undefined) {
+    server.closeAllConnections();
+    await clean(() => server[Symbol.asyncDispose]());
   }
   await clean(() => processes.dispose());
   if (registered)
@@ -304,11 +362,13 @@ async function cleanup() {
     await clean(() => rm(output, { recursive: true, force: true }));
   if (fixtureCreated)
     await clean(() => rm(fixture, { recursive: true, force: true }));
-  if (failures.length)
+  if (failures.length > 0)
     throw new AggregateError(failures, 'Managed deferred probe cleanup failed');
 }
 
+/** @param {Control} control @param {()=>void} settle */
 async function completedDocument(control, settle) {
+  assert.ok(control.response.body);
   const reader = control.response.body.getReader();
   let html = '';
   try {
@@ -328,15 +388,20 @@ async function completedDocument(control, settle) {
   return html;
 }
 
+/** @param {string} timing @param {string} phase @param {import('playwright').Page} page @param {Control} control */
 async function reportProbe(timing, phase, page, control) {
-  const browserState = await page.evaluate(() => ({
-    events: globalThis.managedDeferredEvents,
-    unhandled: globalThis.managedDeferredUnhandled,
-    bootstrapAt: globalThis.managedDeferredProbe?.bootstrapAt,
-    transferred: globalThis.managedDeferredProbe?.transferred,
-    loaderCalls: globalThis.managedDeferredProbe?.counters.loader,
-    nativeErrorVisible: Boolean(document.getElementById('deferred-error')),
-  }));
+  const browserState = await page.evaluate(() => {
+    /** @type {ProbeWindow} */
+    const scope = globalThis;
+    return {
+      events: scope.managedDeferredEvents,
+      unhandled: scope.managedDeferredUnhandled,
+      bootstrapAt: scope.managedDeferredProbe?.bootstrapAt,
+      transferred: scope.managedDeferredProbe?.transferred,
+      loaderCalls: scope.managedDeferredProbe?.counters.loader,
+      nativeErrorVisible: Boolean(document.getElementById('deferred-error')),
+    };
+  });
   const source = control.html ?? '';
   const promise = source.indexOf('new Promise');
   process.stderr.write(
@@ -359,26 +424,34 @@ async function reportProbe(timing, phase, page, control) {
   );
 }
 
+/** @param {string} key @param {boolean} streamed @param {boolean} holdBootstrap @param {Control} control */
 async function openPage(key, streamed, holdBootstrap = false, control) {
   const page = await browser.newPage();
-  let releaseBootstrap;
-  const bootstrapHeld = new Promise(resolve => {
-    releaseBootstrap = resolve;
-  });
+  /** @type {PromiseWithResolvers<void>} */
+  const { promise: bootstrapHeld, resolve: releaseBootstrap } =
+    Promise.withResolvers();
+  /** @type {Array<{message:string,at:number}>} */
   const errors = [];
   page.on('pageerror', error =>
     errors.push({ message: error.message, at: Date.now() }),
   );
   await page.addInitScript(() => {
-    globalThis.managedDeferredEvents = [];
-    globalThis.managedDeferredUnhandled = [];
+    /** @type {unknown[]} */
+    const events = [];
+    /** @type {unknown[]} */
+    const unhandled = [];
+    /** @type {ProbeWindow} */
+    const scope = Object.assign(globalThis, {
+      managedDeferredEvents: events,
+      managedDeferredUnhandled: unhandled,
+    });
     window.addEventListener('error', event => {
-      globalThis.managedDeferredEvents.push({
+      events.push({
         kind: 'error',
         message: event.message,
         at: Date.now(),
         documentState: document.readyState,
-        bootstrapped: Boolean(globalThis.managedDeferredProbe),
+        bootstrapped: Boolean(scope.managedDeferredProbe),
       });
     });
     window.addEventListener('unhandledrejection', event => {
@@ -387,10 +460,10 @@ async function openPage(key, streamed, holdBootstrap = false, control) {
         reason: String(event.reason),
         at: Date.now(),
         documentState: document.readyState,
-        bootstrapped: Boolean(globalThis.managedDeferredProbe),
+        bootstrapped: Boolean(scope.managedDeferredProbe),
       };
-      globalThis.managedDeferredUnhandled.push(observation);
-      globalThis.managedDeferredEvents.push(observation);
+      unhandled.push(observation);
+      events.push(observation);
     });
   });
   if (holdBootstrap)
@@ -405,7 +478,11 @@ async function openPage(key, streamed, holdBootstrap = false, control) {
     if (holdBootstrap) {
       await page.waitForFunction(() => document.readyState !== 'loading');
       assert.equal(
-        await page.evaluate(() => Boolean(globalThis.managedDeferredProbe)),
+        await page.evaluate(() => {
+          /** @type {ProbeWindow} */
+          const scope = globalThis;
+          return Boolean(scope.managedDeferredProbe);
+        }),
         false,
         'Native settlement scripts must parse before the held entry bootstraps',
       );
@@ -418,8 +495,16 @@ async function openPage(key, streamed, holdBootstrap = false, control) {
       control.timeline.bootstrapReleasedAt = Date.now();
       releaseBootstrap();
     }
-    await page.waitForFunction(() => globalThis.managedDeferredProbe);
-    return { page, errors };
+    const ready = await page.waitForFunction(() => {
+      /** @type {ProbeWindow} */
+      const scope = globalThis;
+      return scope.managedDeferredProbe;
+    });
+    const probe = await ready.evaluateHandle(state => {
+      if (state === undefined) throw new Error('Missing deferred probe');
+      return state;
+    });
+    return { page, errors, probe };
   } catch (error) {
     releaseBootstrap();
     await page.close();
@@ -438,33 +523,37 @@ test('settled managed deferred data hydrates the original native nodes without r
   const html = await completedDocument(control, control.resolve);
   assert.doesNotMatch(html, /PRIVATE_DEFERRED_REQUEST_TOKEN/u);
   documents.set('fulfilled', html);
-  const { page, errors } = await openPage('fulfilled', false);
+  const { page, errors, probe } = await openPage(
+    'fulfilled',
+    false,
+    false,
+    control,
+  );
   try {
     await reportProbe('fulfilled', 'bootstrap', page, control);
     await page
       .getByText('native-server-deferred-success', { exact: true })
       .waitFor();
     assert.deepEqual(
-      await page.evaluate(() => ({
-        loader: globalThis.managedDeferredProbe.counters.loader,
-        transferred: globalThis.managedDeferredProbe.transferred,
-        sameNode: globalThis.managedDeferredProbe.sameNode,
+      await probe.evaluate(state => ({
+        loader: state.counters.loader,
+        transferred: state.transferred,
+        sameNode: state.sameNode,
       })),
       { loader: 0, transferred: 2, sameNode: true },
     );
     assert.deepEqual(errors, []);
     assert.deepEqual(
-      await page.evaluate(() => globalThis.managedDeferredUnhandled),
+      await page.evaluate(() => {
+        /** @type {ProbeWindow} */
+        const scope = globalThis;
+        return scope.managedDeferredUnhandled;
+      }),
       [],
     );
     assert.equal((await control.session.completion).state, 'completed');
-    await page.evaluate(() => globalThis.managedDeferredProbe.dispose());
-    assert.equal(
-      await page.evaluate(
-        () => globalThis.managedDeferredProbe.counters.cleanup,
-      ),
-      1,
-    );
+    await probe.evaluate(state => state.dispose());
+    assert.equal(await probe.evaluate(state => state.counters.cleanup), 1);
   } finally {
     await page.close();
   }
@@ -481,7 +570,7 @@ for (const timing of ['before-bootstrap', 'after-bootstrap']) {
       assert.doesNotMatch(html, /PRIVATE_DEFERRED_REQUEST_TOKEN/u);
       documents.set(timing, html);
     } else streams.set(timing, control);
-    const { page, errors } = await openPage(
+    const { page, errors, probe } = await openPage(
       timing,
       timing === 'after-bootstrap',
       timing === 'before-bootstrap',
@@ -489,16 +578,8 @@ for (const timing of ['before-bootstrap', 'after-bootstrap']) {
     );
     try {
       await reportProbe(timing, 'bootstrap', page, control);
-      assert.equal(
-        await page.evaluate(
-          () => globalThis.managedDeferredProbe.counters.loader,
-        ),
-        0,
-      );
-      assert.equal(
-        await page.evaluate(() => globalThis.managedDeferredProbe.transferred),
-        2,
-      );
+      assert.equal(await probe.evaluate(state => state.counters.loader), 0);
+      assert.equal(await probe.evaluate(state => state.transferred), 2);
       if (timing === 'after-bootstrap') {
         assert.equal(control.timeline.settledAt, 0);
         assert.equal(control.session.state, 'committed');
@@ -509,7 +590,8 @@ for (const timing of ['before-bootstrap', 'after-bootstrap']) {
         control.reject();
       } else {
         assert.ok(
-          control.timeline.bootstrapReleasedAt > control.timeline.settledAt,
+          control.timeline.bootstrapReleasedAt !== undefined &&
+            control.timeline.bootstrapReleasedAt > control.timeline.settledAt,
           'The real native module bootstrap is held until settlement is parsed',
         );
       }
@@ -521,7 +603,11 @@ for (const timing of ['before-bootstrap', 'after-bootstrap']) {
         JSON.stringify({ timing, nativeErrors: control.errors }),
       );
       assert.deepEqual(
-        await page.evaluate(() => globalThis.managedDeferredUnhandled),
+        await page.evaluate(() => {
+          /** @type {ProbeWindow} */
+          const scope = globalThis;
+          return scope.managedDeferredUnhandled;
+        }),
         [],
       );
       await reportProbe(timing, 'document-completion-start', page, control);
@@ -533,36 +619,31 @@ for (const timing of ['before-bootstrap', 'after-bootstrap']) {
       await page.getByRole('button', { name: 'Reset native boundary' }).click();
       await page.locator('#deferred-error').waitFor();
       assert.equal(
-        await page.evaluate(
-          () => globalThis.managedDeferredProbe.counters.loader,
-        ),
+        await probe.evaluate(state => state.counters.loader),
         0,
         'Resetting the native boundary alone must not repeat a loader',
       );
       await reportProbe(timing, 'native-boundary-reset', page, control);
       await reportProbe(timing, 'native-retry-start', page, control);
-      await page.evaluate(() =>
-        globalThis.managedDeferredProbe.router.invalidate({ sync: true }),
-      );
+      await probe.evaluate(state => state.router.invalidate({ sync: true }));
       await reportProbe(timing, 'native-retry-loaded', page, control);
       await page
         .getByText('native-client-retry-success', { exact: true })
         .waitFor();
-      assert.equal(
-        await page.evaluate(
-          () => globalThis.managedDeferredProbe.counters.loader,
-        ),
-        1,
-      );
+      assert.equal(await probe.evaluate(state => state.counters.loader), 1);
       assert.deepEqual(errors, []);
       assert.deepEqual(
-        await page.evaluate(() => globalThis.managedDeferredUnhandled),
+        await page.evaluate(() => {
+          /** @type {ProbeWindow} */
+          const scope = globalThis;
+          return scope.managedDeferredUnhandled;
+        }),
         [],
       );
       assert.deepEqual(serverFailures, []);
       assert.equal(Object.isFrozen(control.authored), false);
       assert.deepEqual(Reflect.ownKeys(control.authored), []);
-      await page.evaluate(() => globalThis.managedDeferredProbe.dispose());
+      await probe.evaluate(state => state.dispose());
     } finally {
       await page.close();
       control.session.abort(new Error('Managed deferred case finished'));
@@ -571,7 +652,9 @@ for (const timing of ['before-bootstrap', 'after-bootstrap']) {
   });
 }
 
+/** @param {()=>Promise<void>} operation @param {number} timeout */
 async function bounded(operation, timeout) {
+  /** @type {NodeJS.Timeout | undefined} */
   let timer;
   const running = operation();
   try {
@@ -590,13 +673,14 @@ async function bounded(operation, timeout) {
   } catch (error) {
     // Let pending creation settle before cleanup releases its owning paths.
     // Post-await guards prevent a timed-out initializer from creating a host.
-    if (interruptedError) await running.catch(() => {});
+    if (interruptedError !== undefined) await running.catch(() => {});
     throw error;
   } finally {
     clearTimeout(timer);
   }
 }
 
+/** @type {unknown[]} */
 const failures = [];
 try {
   await bounded(initialize, 120_000);
@@ -607,7 +691,9 @@ try {
       process.stdout.write(`PASS ${name}\n`);
     } catch (error) {
       failures.push(error);
-      process.stderr.write(`FAIL ${name}\n${error.stack}\n`);
+      process.stderr.write(
+        `FAIL ${name}\n${error instanceof Error ? error.stack : String(error)}\n`,
+      );
     }
   }
 } catch (error) {
@@ -619,7 +705,7 @@ try {
     failures.push(error);
   }
 }
-if (failures.length)
+if (failures.length > 0)
   throw new AggregateError(
     failures,
     'Managed deferred native browser gate failed',
