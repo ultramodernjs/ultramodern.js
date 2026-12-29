@@ -7,7 +7,6 @@ import {
 import { fs as fse } from '@modern-js/utils';
 import { createCloudflareOutputPlan } from '../cloudflare-output-plan';
 import { assertCloudflareOutput } from '../cloudflare-output-verifier/index';
-import { readTemplate } from '../read-template';
 import {
   emitCloudflareStagedReleaseEnvelope,
   emitFrameworkMicroVerticalReleaseEnvelope,
@@ -31,38 +30,14 @@ import {
 } from './constants';
 import { resolveWorkerDeliveryUnitStamp } from './delivery-unit';
 import type { CreateCloudflarePreset } from './types';
+import { bundleWorkerRuntime, renderWorkerEntry } from './worker-entry';
 import {
   createWorkerManifest,
-  createWorkerModuleLoaders,
   getPublicAssetExcludes,
   shouldCopyToPublicAssets,
   shouldCopyToWorkerBundle,
 } from './worker-manifest';
 import { createWranglerConfig } from './wrangler-config';
-
-const CLOUDFLARE_ENTRY_TEMPLATE_FRAGMENTS = [
-  'cloudflare-entry.001-bootstrap-security.mjs',
-  'cloudflare-entry.002-assets-routes.mjs',
-  'cloudflare-entry.003-i18n-locales.mjs',
-  'cloudflare-entry.004-rendering-css.mjs',
-  'cloudflare-entry.005-worker-dispatch.mjs',
-  'cloudflare-entry.006-fetch-handler.mjs',
-] as const;
-
-/**
- * The Cloudflare entry is emitted as a raw module worker, not bundled by
- * app-tools. Keep worker-runtime helpers inline unless the helper is emitted
- * into `.output` or provided by a generated-worker dependency. Concatenate
- * fragments without separators so existing generated output stays byte-identical.
- */
-const readCloudflareEntryTemplate = async () =>
-  (
-    await Promise.all(
-      CLOUDFLARE_ENTRY_TEMPLATE_FRAGMENTS.map(fragment =>
-        readTemplate(fragment),
-      ),
-    )
-  ).join('');
 
 export const createCloudflarePreset: CreateCloudflarePreset = ({
   api,
@@ -238,18 +213,11 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
         );
     },
     async genEntry() {
-      const template = await readCloudflareEntryTemplate();
+      const runtime = await bundleWorkerRuntime();
       const manifest = await fse.readJSON(workerManifestPath);
-
       await fse.writeFile(
         workerEntryPath,
-        // The manifest embeds page HTML, so it goes in last, where no later
-        // replacement scans it, and literally, where `$&` has no meaning.
-        template
-          .replace('p_workerModuleLoaders', () =>
-            createWorkerModuleLoaders(manifest),
-          )
-          .replace('p_workerManifest', () => JSON.stringify(manifest, null, 2)),
+        renderWorkerEntry(runtime, manifest),
       );
       const topologyDeliveryUnit = await resolveWorkerDeliveryUnitStamp(
         appDirectory,

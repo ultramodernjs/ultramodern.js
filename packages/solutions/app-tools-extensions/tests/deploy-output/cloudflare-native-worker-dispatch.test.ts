@@ -1,6 +1,5 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { dispatchNativeWorkerRequest } from '../../../../runtime/renderer-core/src/server/worker';
+import { bundleWorkerRuntime } from '../../src/cloudflare/worker-entry';
 
 type Renderer = 'react' | 'solid' | 'octane';
 type WorkerModule = Record<string, unknown>;
@@ -46,17 +45,7 @@ const nativeResources = (renderer: Renderer) => ({
 
 let templateSource: string;
 beforeAll(async () => {
-  const directory = path.resolve(__dirname, '../../src/templates');
-  const filenames = (await fs.readdir(directory))
-    .filter(filename => /^cloudflare-entry\.\d{3}-.*\.mjs$/.test(filename))
-    .sort();
-  templateSource = (
-    await Promise.all(
-      filenames.map(filename =>
-        fs.readFile(path.join(directory, filename), 'utf8'),
-      ),
-    )
-  ).join('\n');
+  templateSource = await bundleWorkerRuntime();
 });
 
 function emittedWorker(
@@ -68,13 +57,10 @@ function emittedWorker(
   },
   loaders: Record<string, () => Promise<WorkerModule>>,
 ): Worker {
-  const source = templateSource
-    .replace('export const modernWorkerManifest', 'const modernWorkerManifest')
-    .replace('export default {', 'const worker = {');
   return new Function(
-    'p_workerManifest',
-    'p_workerModuleLoaders',
-    `${source}\nreturn worker;`,
+    'manifest',
+    'loaders',
+    `${templateSource}\nreturn modernWorkerRuntime.createWorkerRuntime(manifest, loaders).worker;`,
   )(
     {
       routeSpec: { routes: [route] },
