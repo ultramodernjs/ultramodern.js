@@ -107,6 +107,8 @@ export type SSGRouteOptions =
   | string
   | {
       url: string;
+      /** Override the entry's React hydration policy for this document. */
+      hydrate?: boolean;
       output?: string;
       headers?: Record<string, any>;
     };
@@ -114,6 +116,8 @@ export type SSGRouteOptions =
 export type SSGSingleEntryOptions =
   | boolean
   | {
+      /** Render static HTML without framework JavaScript when false. Defaults to true. */
+      hydrate?: boolean;
       headers?: Record<string, any>;
       routes?: SSGRouteOptions[];
     };

@@ -40,6 +40,9 @@ export const DEFAULT_API_PREFIX = '/api';
 
 export const SERVER_DIR = 'server';
 
+/** Private script-free HTML templates, keyed by the original HTML asset path. */
+export const SSG_TEMPLATE_DIRECTORY = `${SERVER_DIR}/ssg-templates`;
+
 export const SHARED_DIR = 'shared';
 
 /**

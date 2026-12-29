@@ -1140,6 +1140,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/toolkit/utils/src/cli/constants.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Give the HTML builder and prerender server one private template directory keyed by the original asset path.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/types/cli/base.d.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Express React hydration defaults and document overrides on the existing SSG options.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/utils/src/cli/is/config.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Match a factory to its most specific base mount exactly once and keep explicit Worker compilation for per-entry static generation.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/commands/deploy.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Run the complete deploy lifecycle in one publication transaction so failed after-deploy checks cannot replace a valid target.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/plugins/deploy/index.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Use the existing deployment extension point to supply isolated preset outputs and print the Node preview path only after promotion.","dispositions":["inline-patch"]},
@@ -4589,6 +4591,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/toolkit/utils/src/cli/constants.ts` | bleedingdev | 2026-12-29 (#217): Give the HTML builder and prerender server one private template directory keyed by the original asset path. | `inline-patch` |
+| `packages/toolkit/types/cli/base.d.ts` | bleedingdev | 2026-12-29 (#217): Express React hydration defaults and document overrides on the existing SSG options. | `inline-patch` |
 | `packages/toolkit/utils/src/cli/is/config.ts` | bleedingdev | 2026-12-29 (#217): Match a factory to its most specific base mount exactly once and keep explicit Worker compilation for per-entry static generation. | `inline-patch` |
 | `packages/solutions/app-tools/src/commands/deploy.ts` | bleedingdev | 2026-12-29 (#217): Run the complete deploy lifecycle in one publication transaction so failed after-deploy checks cannot replace a valid target. | `inline-patch` |
 | `packages/solutions/app-tools/src/plugins/deploy/index.ts` | bleedingdev | 2026-12-29 (#217): Use the existing deployment extension point to supply isolated preset outputs and print the Node preview path only after promotion. | `inline-patch` |

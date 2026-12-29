@@ -11,6 +11,8 @@ export interface ServerRoute {
   isSSR?: boolean;
   // if route is an exactly matched, prerendered page
   isSSG?: boolean;
+  /** Resolved hydration policy of a prerendered document. Absent means true. */
+  hydrate?: boolean;
   // if route is rsc page
   isRSC?: boolean;
   // if route is stream response
