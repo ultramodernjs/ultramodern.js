@@ -3,13 +3,17 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveWorkerDeliveryUnitStamp } from '@modern-js/app-tools-extensions/cloudflare/delivery-unit';
+import {
+  resolveTopologyDeliveryUnit,
+  resolveWorkerDeliveryUnitStamp,
+} from '@modern-js/app-tools-extensions/cloudflare/delivery-unit';
 import { emitFrameworkMicroVerticalReleaseEnvelope } from '@modern-js/app-tools-extensions/release-envelope/framework-output';
 import { emitRendererBuildArtifact } from '@modern-js/app-tools-extensions/release-envelope/renderer-output-stamp';
 import {
   assertUltramodernBuildArtifact,
   stampUltramodernBuildArtifactIdentity,
 } from '@modern-js/backend-federation-contracts';
+import { rs } from '@rstest/core';
 import {
   addUltramodernShell,
   addUltramodernVertical,
@@ -332,6 +336,7 @@ test('generated primary and additional shells declare UI-only finalized Node and
       modernVersion: '3.2.1',
     });
     const topology = readJson(workspaceDir, 'topology/reference-topology.json');
+    using _revision = rs.stubEnv('ULTRAMODERN_SOURCE_REVISION', 'a'.repeat(40));
     const shells = [topology.shell, ...topology.shells];
     assert.equal(shells.length, 2);
     assert.equal(topology.verticals[0].surfaceProfile, undefined);
@@ -353,13 +358,15 @@ test('generated primary and additional shells declare UI-only finalized Node and
       // The shared carrier reserves API identity metadata; topology owns the
       // declaration of executable surfaces.
       assert.ok(artifact.surfaces.api);
-      for (const [distName, target, marker] of [
-        ['dist', 'node', 'f'],
-        ['dist-cloudflare', 'cloudflare', 'e'],
+      const declared = await resolveTopologyDeliveryUnit(appDirectory);
+      assert.ok(declared);
+      const { buildMarker, sourceRevision } = declared;
+      assert.notEqual(buildMarker, artifact.deliveryUnit.buildMarker);
+      for (const [distName, target] of [
+        ['dist', 'node'],
+        ['dist-cloudflare', 'cloudflare'],
       ] as const) {
         const distDirectory = path.join(appDirectory, distName);
-        const buildMarker = marker.repeat(64);
-        const sourceRevision = 'a'.repeat(40);
         const compiledUi: typeof artifact.surfaces.ui =
           stampUltramodernBuildArtifactIdentity(artifact, {
             buildMarker,
@@ -405,15 +412,35 @@ test('generated primary and additional shells declare UI-only finalized Node and
         assert.deepEqual(fullStack?.surfaces.api, finalized.surfaces.api);
         // A Shell consumes remotes rather than publishing a backend container.
         // Renderer identity alone still cannot replace executable build output.
+        const seal = () =>
+          emitFrameworkMicroVerticalReleaseEnvelope({
+            apiOnly: false,
+            appDirectory,
+            distDirectory,
+            target,
+          });
+        await assert.rejects(seal, /build is missing route\.json/u);
+        const server =
+          target === 'node' ? 'bundles/main.js' : 'worker/main.mjs';
+        const reference = target === 'node' ? 'bundle' : 'worker';
+        fs.mkdirSync(path.dirname(path.join(distDirectory, server)), {
+          recursive: true,
+        });
+        fs.writeFileSync(
+          path.join(distDirectory, server),
+          'export const render = () => "shell";',
+        );
+        fs.writeFileSync(
+          path.join(distDirectory, 'route.json'),
+          JSON.stringify({ routes: [{ [reference]: server }] }),
+        );
+        fs.writeFileSync(
+          path.join(distDirectory, 'routes-manifest.json'),
+          JSON.stringify({ routeAssets: { main: { assets: [] } } }),
+        );
         await assert.rejects(
-          () =>
-            emitFrameworkMicroVerticalReleaseEnvelope({
-              apiOnly: false,
-              appDirectory,
-              distDirectory,
-              target,
-            }),
-          /full-stack MicroVertical has no UI\/client artifacts/u,
+          seal,
+          /UI\/client manifest references no compiled execution module/u,
         );
         shell.surfaceProfile = 'ui-only';
         fs.writeFileSync(

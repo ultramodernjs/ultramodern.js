@@ -180,10 +180,14 @@ function emptyFederationConfig(app: WorkspaceApp, enableBridgeRouter: boolean) {
   return `// ultramodern-mf: host-only
 import { createModuleFederationConfig } from '@module-federation/modern-js-v3';
 
-export default createModuleFederationConfig({
+const moduleFederationConfig: Parameters<
+  typeof createModuleFederationConfig
+>[0] = createModuleFederationConfig({
 ${createModuleFederationBridgeConfig(enableBridgeRouter)}
   name: '${app.mfName}',
 });
+
+export default moduleFederationConfig;
 `;
 }
 

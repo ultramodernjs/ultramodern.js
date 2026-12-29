@@ -178,6 +178,9 @@ const command = async (target: Target, missingArtifact = false) => {
 it.each([targets, [...targets].reverse()].map(order => ({ order })))(
   'publishes isolated artifacts in order $order',
   async ({ order }) => {
+    const app = JSON.parse(
+      fs.readFileSync(path.join(appDirectory, 'package.json'), 'utf8'),
+    );
     const snapshots = new Map<Target, string>();
     for (const target of order) {
       const { context, hooks, run } = await command(target);
@@ -232,7 +235,7 @@ it.each([targets, [...targets].reverse()].map(order => ({ order })))(
     expect(
       JSON.parse(fs.readFileSync(path.join(node, 'package.json'), 'utf8'))
         .dependencies['app-runtime'],
-    ).toBe('npm:fixture-runtime@1.0.0');
+    ).toBe(app.dependencies['app-runtime']);
     fs.rmSync(path.join(appDirectory, 'node_modules'), { recursive: true });
     expect(
       execFileSync(process.execPath, [path.join(node, 'index.js')], {

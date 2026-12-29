@@ -136,9 +136,6 @@ jobs:
           node scripts/lib/browser-provisioning.js --install --runtime tests
           --version ${{ steps.browser-runtime.outputs.version }}
 
-      - name: Test native compatibility
-        run: pnpm run validate:native-compatibility --prepared
-
       # The ordinary integration shards cover the positive cases. When a PR
       # changes the Node deployment boundary, prove that switching the target
       # or removing a server feature also makes the corresponding test fail.
@@ -157,6 +154,9 @@ jobs:
           for contract in absolute-dist-root-node node-csr node-ssr-bff node-static-cache-control; do
             pnpm verify:behavior --behavior "deploy/$contract" --concurrency 1 --format text
           done
+
+      - name: Test native compatibility
+        run: pnpm run validate:native-compatibility --prepared
 
       # Explicit manual handoff only, after every normal check. PR, merge-queue
       # and reusable release runs never rewrite canonical correction patches.
@@ -369,6 +369,7 @@ jobs:
 
       - name: Serve the packed multilingual site on Node and local Wrangler
         env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ steps.site-browser.outputs.cache_path }}
           PNPM_STORE_PATH: ${{ steps.pnpm-store.outputs.path }}
         run: |
           node --test scripts/ultramodern-production-readiness/__tests__/static-site.test.mjs
