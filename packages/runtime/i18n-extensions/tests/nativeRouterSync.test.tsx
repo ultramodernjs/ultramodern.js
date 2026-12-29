@@ -40,10 +40,15 @@ function fakeRouter() {
   };
 }
 
-function fakeInstance(changeLanguage: (language: string) => Promise<unknown>) {
+type ChangeLanguage = (language: string) => Promise<void>;
+
+function fakeInstance(changeLanguage?: ChangeLanguage) {
   return {
     language: 'en',
-    changeLanguage: rstest.fn(changeLanguage),
+    changeLanguage:
+      changeLanguage !== undefined
+        ? rstest.fn(changeLanguage)
+        : rstest.fn<ChangeLanguage>().mockResolvedValue(undefined),
     on: rstest.fn(),
     off: rstest.fn(),
   };
@@ -93,12 +98,12 @@ describe('native router language synchronization', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('detaches the router listener and retries when stopped', async () => {
+  it('detaches the router listener and retries when stopped', () => {
     const unsubscribe = rstest.fn();
     const router = {
       subscribe: rstest.fn(() => unsubscribe),
     };
-    const instance = fakeInstance(async () => {});
+    const instance = fakeInstance();
     const stop = createNativeI18n(
       { languages: ['en', 'cs'], fallbackLanguage: 'en', basePath: '/' },
       {},
@@ -108,7 +113,7 @@ describe('native router language synchronization', () => {
   });
 
   it('persists every language change with or without a router, until stopped', () => {
-    const instance = fakeInstance(async () => {});
+    const instance = fakeInstance();
     const stop = createNativeI18n(
       {
         languages: ['en', 'cs'],
@@ -133,7 +138,7 @@ describe('native router language synchronization', () => {
     // biome-ignore lint/suspicious/noDocumentCookie: the test seeds the detector cookie.
     document.cookie = 'lang=en; path=/';
     document.documentElement.lang = 'en';
-    const instance = { ...fakeInstance(async () => {}), language: 'cs' };
+    const instance = { ...fakeInstance(), language: 'cs' };
     createNativeI18n(
       {
         languages: ['en', 'cs'],

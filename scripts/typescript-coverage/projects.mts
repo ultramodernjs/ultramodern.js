@@ -336,6 +336,12 @@ function fixturePrograms(
   });
   return [...groups].map(([owner, files]) => {
     const app = owner === base ? undefined : fixtures.get(owner);
+    // An automatic runtime selects its own JSX types even without a custom
+    // import source. Bare `preserve` does not select a runtime for the checker.
+    const usesRuntime =
+      app?.jsxImportSource !== undefined ||
+      app?.jsx === JsxEmit.ReactJSX ||
+      app?.jsx === JsxEmit.ReactJSXDev;
     return {
       ...config,
       files,
@@ -343,12 +349,12 @@ function fixturePrograms(
       compilerOptions: {
         ...config.compilerOptions,
         ...(app?.paths === undefined ? {} : { paths: app.paths }),
+        ...(usesRuntime && app?.jsx !== undefined
+          ? { jsx: jsxModes[app.jsx] }
+          : {}),
         ...(app?.jsxImportSource === undefined
           ? {}
-          : {
-              jsxImportSource: app.jsxImportSource,
-              ...(app.jsx === undefined ? {} : { jsx: jsxModes[app.jsx] }),
-            }),
+          : { jsxImportSource: app.jsxImportSource }),
       },
     };
   });
@@ -400,7 +406,7 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
     }
     for (const project of [...projects, ...strict]) {
       if (
-        basename(project.directory) !== 'tests' ||
+        !project.directory.split(/[/\\]/u).includes('tests') ||
         project.config.extends !== './tsconfig.json'
       )
         continue;

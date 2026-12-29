@@ -1140,6 +1140,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/runtime/plugin-i18n/tests/helpers/i18nInstance.ts","owner":"bleedingdev","reason":"2026-12-29: Keep the real i18next instance and record language changes with typed, already-resolved Rstest mocks.","dispositions":["inline-patch"]},
     {"path":"packages/server/server/tests/reloadManager.test.ts","owner":"bleedingdev","reason":"2026-12-29: Exercise reset rejection directly and preserve the original error while a pending request is held.","dispositions":["inline-patch"]},
     {"path":"packages/server/server/tests/repack.test.ts","owner":"bleedingdev","reason":"2026-12-29: Verify that repack waits for the reset handler to settle before dropping the previous bundle generation.","dispositions":["inline-patch"]},
     {"path":"packages/server/utils/tests/tsconfig.json","owner":"bleedingdev","reason":"2026-12-29: Check import assignments and ESM together in the server compiler fixtures while keeping bundler resolution and emitted require coverage.","dispositions":["inline-patch"]},
@@ -4568,6 +4569,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/runtime/plugin-i18n/tests/helpers/i18nInstance.ts` | bleedingdev | 2026-12-29: Keep the real i18next instance and record language changes with typed, already-resolved Rstest mocks. | `inline-patch` |
 | `packages/server/server/tests/reloadManager.test.ts` | bleedingdev | 2026-12-29: Exercise reset rejection directly and preserve the original error while a pending request is held. | `inline-patch` |
 | `packages/server/server/tests/repack.test.ts` | bleedingdev | 2026-12-29: Verify that repack waits for the reset handler to settle before dropping the previous bundle generation. | `inline-patch` |
 | `packages/server/utils/tests/tsconfig.json` | bleedingdev | 2026-12-29: Check import assignments and ESM together in the server compiler fixtures while keeping bundler resolution and emitted require coverage. | `inline-patch` |

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { sleep } = require('../../lib/process-kit.js');
 const load = () => import('../qualify-sidecar-bundle.mjs');
 
 /**
@@ -714,7 +715,7 @@ setInterval(() => {}, 1000);
           performance.now() < deadline,
           'Owned child fixture did not settle',
         );
-        await new Promise(resolve => setTimeout(resolve, 25));
+        await sleep(25);
       }
     };
     /** @type {{child:number, grandchild:number} | undefined} */

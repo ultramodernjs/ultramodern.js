@@ -80,17 +80,20 @@ export async function checkOctane(files: string[]) {
           ...config.compilerOptions,
           plugins: base.compilerOptions.plugins,
         },
-        files: [
-          // Resolve the pnpm link so Node declarations find their own undici-types.
-          await realpath(
-            resolve(renderer, 'node_modules/@types/node/index.d.ts'),
-          ),
-          ...files,
-        ],
+        files,
         include: [],
       }),
     );
     const original = checkOctaneProject({ project });
+    const nodeRoot = await realpath(
+      resolve(renderer, 'node_modules/@types/node'),
+    );
+    if (
+      !original.files.some(
+        file => dirname(file) === nodeRoot && file.endsWith('.d.ts'),
+      )
+    )
+      throw new Error('Octane skipped the renderer’s Node declarations');
     await withEffectProbe(async helper => {
       const probes = new Map<string, number>();
       for (const file of files) {

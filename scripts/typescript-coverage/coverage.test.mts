@@ -548,3 +548,79 @@ test('test overlays keep app aliases and loose generated declarations local', t 
   register('../../app/model');
   assert.throws(() => plan(inputs, executable), /Unowned import/);
 });
+
+for (const mode of ['projects', 'strict'] as const) {
+  test(`nested test workspaces keep package aliases local in ${mode}`, t => {
+    const { executable } = createRequire(import.meta.url)(
+      '../tsrs-dts/compiler.cjs',
+    );
+    const dir = mkdtempSync('.audit-workspace-');
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const root = `${dir}/tests/integration/workspace`;
+    mkdirSync(root, { recursive: true });
+    const config = `${root}/tsconfig.json`;
+    writeFileSync(
+      config,
+      JSON.stringify({
+        compilerOptions: { types: [], module: 'Preserve', jsx: 'preserve' },
+      }),
+    );
+    const loose = `${root}/unrelated.ts`;
+    writeFileSync(
+      loose,
+      "export * from '@/card/index';\nexport * from '@common/index';",
+    );
+    const inputs = [config, loose, 'demo.tsrx'];
+    const groups = [[resolve(loose)]];
+    for (const owner of ['components', 'utils']) {
+      const folder = `${root}/${owner}`;
+      mkdirSync(`${folder}/card`, { recursive: true });
+      const child = `${folder}/tsconfig.json`;
+      const card = `${folder}/card/index.tsx`;
+      const entry = `${folder}/index.ts`;
+      const paths =
+        owner === 'components'
+          ? { '@/*': ['./*'] }
+          : { '@common/*': ['./card/*'] };
+      const name = owner === 'components' ? '@/card/index' : '@common/index';
+      writeFileSync(
+        child,
+        JSON.stringify({
+          compilerOptions: { composite: true, paths, jsx: 'react-jsx' },
+        }),
+      );
+      writeFileSync(
+        card,
+        `export const owner = '${owner}';\nexport const valid = <div id={owner} />;\nexport const invalid = <div id={42} />;`,
+      );
+      writeFileSync(
+        entry,
+        `import { owner } from '${name}';\nexport const actual: '${owner}' = owner;`,
+      );
+      inputs.push(child, card, entry);
+      groups.push([resolve(card), resolve(entry)]);
+    }
+    const task = plan(inventory(inputs), executable)[mode].find(
+      p => p.directory === root,
+    );
+    assert.ok(task);
+    assert.deepEqual(
+      task.programs?.map(p => p.files?.toSorted()).sort(),
+      groups.sort(),
+    );
+    return compile(task, executable, dir, 0).then(result => {
+      assert.deepEqual(
+        result.diagnostics
+          .filter(d => d.code < 100000)
+          .map(d => [d.file, d.line, d.code])
+          .sort(),
+        [
+          [loose, 1, 2307],
+          [loose, 2, 2307],
+          [`${root}/components/card/index.tsx`, 3, 2322],
+          [`${root}/utils/card/index.tsx`, 3, 2322],
+        ].sort(),
+      );
+    });
+  });
+}

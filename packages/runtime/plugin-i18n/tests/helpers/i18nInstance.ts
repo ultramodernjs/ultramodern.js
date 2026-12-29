@@ -18,9 +18,11 @@ export function createI18nInstance(language = 'en'): I18nInstance {
     resources: testResources,
     initAsync: false,
   });
-  instance.setLang = rstest.fn(async (next: string) => {
-    void next;
-  });
-  instance.changeLanguage = rstest.fn(async () => undefined);
+  instance.setLang = rstest
+    .fn<(next: string) => Promise<void>>()
+    .mockResolvedValue(undefined);
+  instance.changeLanguage = rstest
+    .fn<() => Promise<undefined>>()
+    .mockResolvedValue(undefined);
   return instance;
 }
