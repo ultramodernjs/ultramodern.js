@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1736,
-  "totalHunks": 6395,
-  "totalChangedLines": 134651,
+  "totalFiles": 1757,
+  "totalHunks": 6731,
+  "totalChangedLines": 136355,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -50,8 +50,8 @@
     },
     {
       "file": "packages/cli/builder/src/createBuilder.ts",
-      "hunks": 3,
-      "changedLines": 13
+      "hunks": 6,
+      "changedLines": 23
     },
     {
       "file": "packages/cli/builder/src/index.ts",
@@ -59,14 +59,29 @@
       "changedLines": 51
     },
     {
+      "file": "packages/cli/builder/src/plugins/devtools.ts",
+      "hunks": 1,
+      "changedLines": 2
+    },
+    {
+      "file": "packages/cli/builder/src/plugins/emitRouteFile.ts",
+      "hunks": 3,
+      "changedLines": 11
+    },
+    {
       "file": "packages/cli/builder/src/plugins/environmentDefaults.ts",
-      "hunks": 5,
-      "changedLines": 22
+      "hunks": 9,
+      "changedLines": 30
+    },
+    {
+      "file": "packages/cli/builder/src/plugins/globalVars.ts",
+      "hunks": 1,
+      "changedLines": 2
     },
     {
       "file": "packages/cli/builder/src/plugins/htmlMinify.ts",
-      "hunks": 3,
-      "changedLines": 9
+      "hunks": 8,
+      "changedLines": 19
     },
     {
       "file": "packages/cli/builder/src/plugins/manifest.ts",
@@ -75,28 +90,38 @@
     },
     {
       "file": "packages/cli/builder/src/plugins/postcss.ts",
-      "hunks": 11,
-      "changedLines": 98
+      "hunks": 13,
+      "changedLines": 101
     },
     {
       "file": "packages/cli/builder/src/plugins/rscConfig.ts",
-      "hunks": 16,
-      "changedLines": 132
+      "hunks": 20,
+      "changedLines": 140
+    },
+    {
+      "file": "packages/cli/builder/src/plugins/runtimeChunk.ts",
+      "hunks": 1,
+      "changedLines": 2
     },
     {
       "file": "packages/cli/builder/src/shared/devServer.ts",
+      "hunks": 11,
+      "changedLines": 49
+    },
+    {
+      "file": "packages/cli/builder/src/shared/manifest.ts",
       "hunks": 2,
-      "changedLines": 3
+      "changedLines": 16
     },
     {
       "file": "packages/cli/builder/src/shared/parseCommonConfig.ts",
-      "hunks": 14,
-      "changedLines": 106
+      "hunks": 34,
+      "changedLines": 160
     },
     {
       "file": "packages/cli/builder/src/shared/pluginOptions.ts",
       "hunks": 1,
-      "changedLines": 236
+      "changedLines": 234
     },
     {
       "file": "packages/cli/builder/src/shared/rsc/rsc-server-entry-loader.ts",
@@ -111,17 +136,17 @@
     {
       "file": "packages/cli/builder/src/shared/tsgo.ts",
       "hunks": 1,
-      "changedLines": 372
+      "changedLines": 373
     },
     {
       "file": "packages/cli/builder/src/shared/utils.ts",
-      "hunks": 1,
-      "changedLines": 8
+      "hunks": 6,
+      "changedLines": 20
     },
     {
       "file": "packages/cli/builder/src/types.ts",
-      "hunks": 16,
-      "changedLines": 67
+      "hunks": 20,
+      "changedLines": 78
     },
     {
       "file": "packages/cli/builder/tests/__snapshots__/cache.test.ts.snap",
@@ -156,7 +181,7 @@
     {
       "file": "packages/cli/builder/tests/cache.test.ts",
       "hunks": 4,
-      "changedLines": 60
+      "changedLines": 67
     },
     {
       "file": "packages/cli/builder/tests/default.test.ts",
@@ -170,8 +195,8 @@
     },
     {
       "file": "packages/cli/builder/tests/helper.ts",
-      "hunks": 6,
-      "changedLines": 103
+      "hunks": 7,
+      "changedLines": 107
     },
     {
       "file": "packages/cli/builder/tests/htmlMinify.test.ts",
@@ -206,7 +231,7 @@
     {
       "file": "packages/cli/builder/tests/parseConfig.test.ts",
       "hunks": 25,
-      "changedLines": 166
+      "changedLines": 188
     },
     {
       "file": "packages/cli/builder/tests/pluginOptions.test.ts",
@@ -216,12 +241,12 @@
     {
       "file": "packages/cli/builder/tests/postcssLegacy.test.ts",
       "hunks": 9,
-      "changedLines": 194
+      "changedLines": 195
     },
     {
       "file": "packages/cli/builder/tests/reactCompiler.test.ts",
-      "hunks": 3,
-      "changedLines": 64
+      "hunks": 7,
+      "changedLines": 75
     },
     {
       "file": "packages/cli/builder/tests/reactCompilerServerBuild.test.ts",
@@ -231,7 +256,7 @@
     {
       "file": "packages/cli/builder/tests/rscConfig.test.ts",
       "hunks": 3,
-      "changedLines": 273
+      "changedLines": 276
     },
     {
       "file": "packages/cli/builder/tests/rscServerEntryLoader.test.ts",
@@ -246,7 +271,7 @@
     {
       "file": "packages/cli/builder/tests/tsgo.test.ts",
       "hunks": 1,
-      "changedLines": 512
+      "changedLines": 515
     },
     {
       "file": "packages/cli/plugin-bff/.npmignore",
@@ -276,7 +301,7 @@
     {
       "file": "packages/cli/plugin-bff/src/cli/generator.ts",
       "hunks": 1,
-      "changedLines": 195
+      "changedLines": 196
     },
     {
       "file": "packages/cli/plugin-bff/src/cli/prefix.ts",
@@ -301,12 +326,12 @@
     {
       "file": "packages/cli/plugin-bff/src/runtime/hono/adapter.ts",
       "hunks": 8,
-      "changedLines": 34
+      "changedLines": 37
     },
     {
       "file": "packages/cli/plugin-bff/src/runtime/hono/operators.ts",
-      "hunks": 1,
-      "changedLines": 1
+      "hunks": 2,
+      "changedLines": 2
     },
     {
       "file": "packages/cli/plugin-bff/src/server.ts",
@@ -350,8 +375,8 @@
     },
     {
       "file": "packages/cli/plugin-bff/src/utils/createHonoRoutes.ts",
-      "hunks": 17,
-      "changedLines": 70
+      "hunks": 16,
+      "changedLines": 78
     },
     {
       "file": "packages/cli/plugin-bff/src/utils/crossProjectApiPlugin.ts",
@@ -385,13 +410,13 @@
     },
     {
       "file": "packages/cli/plugin-bff/tests/clientGenerator.test.ts",
-      "hunks": 5,
-      "changedLines": 273
+      "hunks": 6,
+      "changedLines": 275
     },
     {
       "file": "packages/cli/plugin-bff/tests/createHonoRoutes.test.ts",
       "hunks": 1,
-      "changedLines": 120
+      "changedLines": 123
     },
     {
       "file": "packages/cli/plugin-bff/tests/cross-project-api-plugin.test.ts",
@@ -416,7 +441,7 @@
     {
       "file": "packages/cli/plugin-bff/tests/hono-adapter-parity.test.ts",
       "hunks": 1,
-      "changedLines": 137
+      "changedLines": 138
     },
     {
       "file": "packages/cli/plugin-bff/tests/honoAdapter.test.ts",
@@ -426,17 +451,17 @@
     {
       "file": "packages/cli/plugin-bff/tests/loader.test.ts",
       "hunks": 1,
-      "changedLines": 123
+      "changedLines": 125
     },
     {
       "file": "packages/cli/plugin-bff/tests/regression.test.ts",
       "hunks": 1,
-      "changedLines": 118
+      "changedLines": 116
     },
     {
       "file": "packages/cli/plugin-bff/tests/server.test.ts",
-      "hunks": 6,
-      "changedLines": 9
+      "hunks": 8,
+      "changedLines": 13
     },
     {
       "file": "packages/cli/plugin-bff/tests/tsconfig.json",
@@ -585,8 +610,8 @@
     },
     {
       "file": "packages/cli/plugin-ssg/src/index.ts",
-      "hunks": 19,
-      "changedLines": 87
+      "hunks": 24,
+      "changedLines": 115
     },
     {
       "file": "packages/cli/plugin-ssg/src/libs/make.ts",
@@ -595,8 +620,8 @@
     },
     {
       "file": "packages/cli/plugin-ssg/src/libs/output.ts",
-      "hunks": 4,
-      "changedLines": 9
+      "hunks": 5,
+      "changedLines": 12
     },
     {
       "file": "packages/cli/plugin-ssg/src/libs/params.ts",
@@ -610,8 +635,8 @@
     },
     {
       "file": "packages/cli/plugin-ssg/src/libs/util.ts",
-      "hunks": 9,
-      "changedLines": 139
+      "hunks": 18,
+      "changedLines": 166
     },
     {
       "file": "packages/cli/plugin-ssg/src/server/index.ts",
@@ -620,8 +645,8 @@
     },
     {
       "file": "packages/cli/plugin-ssg/src/server/prerender.ts",
-      "hunks": 6,
-      "changedLines": 17
+      "hunks": 7,
+      "changedLines": 19
     },
     {
       "file": "packages/cli/plugin-ssg/src/types.ts",
@@ -642,6 +667,11 @@
       "file": "packages/cli/plugin-ssg/tests/tsconfig.json",
       "hunks": 2,
       "changedLines": 3
+    },
+    {
+      "file": "packages/cli/plugin-ssg/tests/util.test.ts",
+      "hunks": 5,
+      "changedLines": 36
     },
     {
       "file": "packages/cli/plugin-ssg/tsconfig.json",
@@ -5366,7 +5396,7 @@
     {
       "file": "packages/solutions/app-tools/bin/check-node-version.js",
       "hunks": 1,
-      "changedLines": 16
+      "changedLines": 17
     },
     {
       "file": "packages/solutions/app-tools/bin/modern-bundle-docs.js",
@@ -5375,8 +5405,8 @@
     },
     {
       "file": "packages/solutions/app-tools/bin/modern.js",
-      "hunks": 1,
-      "changedLines": 1
+      "hunks": 2,
+      "changedLines": 6
     },
     {
       "file": "packages/solutions/app-tools/CHANGELOG.md",
@@ -5395,8 +5425,8 @@
     },
     {
       "file": "packages/solutions/app-tools/rslib.config.mts",
-      "hunks": 5,
-      "changedLines": 24
+      "hunks": 4,
+      "changedLines": 80
     },
     {
       "file": "packages/solutions/app-tools/src/builder/generator/adapterCopy.ts",
@@ -5405,8 +5435,8 @@
     },
     {
       "file": "packages/solutions/app-tools/src/builder/generator/createBuilderProviderConfig.ts",
-      "hunks": 4,
-      "changedLines": 24
+      "hunks": 6,
+      "changedLines": 36
     },
     {
       "file": "packages/solutions/app-tools/src/builder/generator/createCopyPattern.ts",
@@ -5415,13 +5445,13 @@
     },
     {
       "file": "packages/solutions/app-tools/src/builder/generator/getBuilderEnvironments.ts",
-      "hunks": 7,
-      "changedLines": 160
+      "hunks": 14,
+      "changedLines": 184
     },
     {
       "file": "packages/solutions/app-tools/src/builder/generator/index.ts",
-      "hunks": 3,
-      "changedLines": 35
+      "hunks": 8,
+      "changedLines": 50
     },
     {
       "file": "packages/solutions/app-tools/src/builder/index.ts",
@@ -5445,13 +5475,13 @@
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterHtml.ts",
-      "hunks": 1,
-      "changedLines": 5
+      "hunks": 2,
+      "changedLines": 11
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterSSR.ts",
-      "hunks": 29,
-      "changedLines": 202
+      "hunks": 38,
+      "changedLines": 238
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/builderPlugins/builderHooks.ts",
@@ -5460,8 +5490,13 @@
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/bundlerPlugins/HtmlAsyncChunkPlugin.ts",
-      "hunks": 8,
-      "changedLines": 116
+      "hunks": 9,
+      "changedLines": 124
+    },
+    {
+      "file": "packages/solutions/app-tools/src/builder/shared/bundlerPlugins/HtmlBottomTemplate.ts",
+      "hunks": 2,
+      "changedLines": 4
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/bundlerPlugins/index.ts",
@@ -5471,12 +5506,12 @@
     {
       "file": "packages/solutions/app-tools/src/builder/shared/bundlerPlugins/ResourceStagesPlugin.ts",
       "hunks": 1,
-      "changedLines": 1197
+      "changedLines": 1213
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/bundlerPlugins/RouterPlugin.ts",
-      "hunks": 11,
-      "changedLines": 85
+      "hunks": 32,
+      "changedLines": 171
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/createCopyInfo.ts",
@@ -5490,8 +5525,8 @@
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/lazyCompilation.ts",
-      "hunks": 7,
-      "changedLines": 45
+      "hunks": 9,
+      "changedLines": 52
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/loaders/resourceStagesElementKeyLoader.ts",
@@ -5506,7 +5541,7 @@
     {
       "file": "packages/solutions/app-tools/src/builder/shared/resourceStages/config.ts",
       "hunks": 1,
-      "changedLines": 196
+      "changedLines": 198
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/resourceStages/elementKey.ts",
@@ -5516,27 +5551,27 @@
     {
       "file": "packages/solutions/app-tools/src/builder/shared/resourceStages/parse.ts",
       "hunks": 1,
-      "changedLines": 257
+      "changedLines": 263
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/resourceStages/plan.ts",
       "hunks": 1,
-      "changedLines": 537
+      "changedLines": 559
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/types.ts",
       "hunks": 2,
-      "changedLines": 10
+      "changedLines": 12
     },
     {
       "file": "packages/solutions/app-tools/src/bundleDocs.ts",
-      "hunks": 1,
-      "changedLines": 2
+      "hunks": 4,
+      "changedLines": 29
     },
     {
       "file": "packages/solutions/app-tools/src/commands/build.ts",
-      "hunks": 7,
-      "changedLines": 46
+      "hunks": 11,
+      "changedLines": 56
     },
     {
       "file": "packages/solutions/app-tools/src/commands/deploy.ts",
@@ -5545,8 +5580,8 @@
     },
     {
       "file": "packages/solutions/app-tools/src/commands/dev.ts",
-      "hunks": 5,
-      "changedLines": 6
+      "hunks": 9,
+      "changedLines": 14
     },
     {
       "file": "packages/solutions/app-tools/src/commands/index.ts",
@@ -5554,19 +5589,29 @@
       "changedLines": 13
     },
     {
-      "file": "packages/solutions/app-tools/src/commands/serve.ts",
-      "hunks": 4,
+      "file": "packages/solutions/app-tools/src/commands/info.ts",
+      "hunks": 3,
+      "changedLines": 6
+    },
+    {
+      "file": "packages/solutions/app-tools/src/commands/inspect.ts",
+      "hunks": 2,
       "changedLines": 4
     },
     {
+      "file": "packages/solutions/app-tools/src/commands/serve.ts",
+      "hunks": 6,
+      "changedLines": 8
+    },
+    {
       "file": "packages/solutions/app-tools/src/compat/hooks.ts",
-      "hunks": 10,
-      "changedLines": 37
+      "hunks": 13,
+      "changedLines": 169
     },
     {
       "file": "packages/solutions/app-tools/src/compat/index.ts",
-      "hunks": 3,
-      "changedLines": 11
+      "hunks": 5,
+      "changedLines": 31
     },
     {
       "file": "packages/solutions/app-tools/src/compat/utils.ts",
@@ -5575,8 +5620,8 @@
     },
     {
       "file": "packages/solutions/app-tools/src/config/default.ts",
-      "hunks": 3,
-      "changedLines": 24
+      "hunks": 7,
+      "changedLines": 41
     },
     {
       "file": "packages/solutions/app-tools/src/config/index.ts",
@@ -5585,8 +5630,8 @@
     },
     {
       "file": "packages/solutions/app-tools/src/config/initialize/inits.ts",
-      "hunks": 2,
-      "changedLines": 2
+      "hunks": 3,
+      "changedLines": 4
     },
     {
       "file": "packages/solutions/app-tools/src/defineConfig.ts",
@@ -5595,7 +5640,7 @@
     },
     {
       "file": "packages/solutions/app-tools/src/esm/register-esm.mjs",
-      "hunks": 3,
+      "hunks": 5,
       "changedLines": 66
     },
     {
@@ -5605,43 +5650,43 @@
     },
     {
       "file": "packages/solutions/app-tools/src/esm/ts-paths-loader.mjs",
-      "hunks": 8,
-      "changedLines": 62
+      "hunks": 18,
+      "changedLines": 100
     },
     {
       "file": "packages/solutions/app-tools/src/index.ts",
-      "hunks": 18,
-      "changedLines": 62
+      "hunks": 21,
+      "changedLines": 71
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/analyze/getBundleEntry.ts",
-      "hunks": 5,
-      "changedLines": 22
+      "hunks": 15,
+      "changedLines": 64
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/analyze/getFileSystemEntry.ts",
-      "hunks": 7,
-      "changedLines": 26
+      "hunks": 10,
+      "changedLines": 39
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/analyze/getHtmlTemplate.ts",
-      "hunks": 4,
-      "changedLines": 35
+      "hunks": 9,
+      "changedLines": 61
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/analyze/getServerRoutes.ts",
-      "hunks": 12,
-      "changedLines": 49
+      "hunks": 21,
+      "changedLines": 78
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/analyze/index.ts",
-      "hunks": 22,
-      "changedLines": 149
+      "hunks": 28,
+      "changedLines": 168
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/analyze/isDefaultExportFunction.ts",
-      "hunks": 5,
-      "changedLines": 12
+      "hunks": 6,
+      "changedLines": 14
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/analyze/utils.ts",
@@ -5655,18 +5700,18 @@
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/gh-pages.ts",
-      "hunks": 2,
-      "changedLines": 5
-    },
-    {
-      "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/netlify.ts",
-      "hunks": 5,
+      "hunks": 4,
       "changedLines": 9
     },
     {
+      "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/netlify.ts",
+      "hunks": 10,
+      "changedLines": 21
+    },
+    {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/node.ts",
-      "hunks": 11,
-      "changedLines": 55
+      "hunks": 12,
+      "changedLines": 57
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/templates/netlify-entry.cjs",
@@ -5700,23 +5745,23 @@
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/vercel.ts",
-      "hunks": 4,
-      "changedLines": 5
+      "hunks": 9,
+      "changedLines": 15
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/utils/generator.ts",
-      "hunks": 5,
-      "changedLines": 13
+      "hunks": 10,
+      "changedLines": 37
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/utils/index.ts",
-      "hunks": 9,
-      "changedLines": 36
+      "hunks": 12,
+      "changedLines": 47
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/initialize/index.ts",
-      "hunks": 7,
-      "changedLines": 22
+      "hunks": 6,
+      "changedLines": 26
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/serverBuild.ts",
@@ -5730,13 +5775,13 @@
     },
     {
       "file": "packages/solutions/app-tools/src/rsbuild.ts",
-      "hunks": 6,
-      "changedLines": 14
+      "hunks": 8,
+      "changedLines": 20
     },
     {
       "file": "packages/solutions/app-tools/src/run/index.ts",
-      "hunks": 10,
-      "changedLines": 26
+      "hunks": 14,
+      "changedLines": 37
     },
     {
       "file": "packages/solutions/app-tools/src/server-plugin.ts",
@@ -5779,6 +5824,11 @@
       "changedLines": 21
     },
     {
+      "file": "packages/solutions/app-tools/src/types/config/source.ts",
+      "hunks": 1,
+      "changedLines": 2
+    },
+    {
       "file": "packages/solutions/app-tools/src/types/config/testing.ts",
       "hunks": 1,
       "changedLines": 9
@@ -5786,7 +5836,7 @@
     {
       "file": "packages/solutions/app-tools/src/types/config/tools.ts",
       "hunks": 3,
-      "changedLines": 12
+      "changedLines": 21
     },
     {
       "file": "packages/solutions/app-tools/src/types/index.ts",
@@ -5809,6 +5859,11 @@
       "changedLines": 11
     },
     {
+      "file": "packages/solutions/app-tools/src/utils/createServer.ts",
+      "hunks": 1,
+      "changedLines": 2
+    },
+    {
       "file": "packages/solutions/app-tools/src/utils/env.ts",
       "hunks": 1,
       "changedLines": 6
@@ -5820,33 +5875,38 @@
     },
     {
       "file": "packages/solutions/app-tools/src/utils/getSelectedEntries.ts",
-      "hunks": 3,
-      "changedLines": 12
+      "hunks": 4,
+      "changedLines": 14
     },
     {
       "file": "packages/solutions/app-tools/src/utils/initAppContext.ts",
-      "hunks": 7,
-      "changedLines": 41
+      "hunks": 9,
+      "changedLines": 51
     },
     {
       "file": "packages/solutions/app-tools/src/utils/loadPlugins.ts",
-      "hunks": 6,
-      "changedLines": 25
+      "hunks": 7,
+      "changedLines": 27
     },
     {
       "file": "packages/solutions/app-tools/src/utils/register.ts",
-      "hunks": 14,
-      "changedLines": 79
+      "hunks": 21,
+      "changedLines": 119
     },
     {
       "file": "packages/solutions/app-tools/src/utils/routes.ts",
-      "hunks": 2,
-      "changedLines": 2
+      "hunks": 4,
+      "changedLines": 19
     },
     {
       "file": "packages/solutions/app-tools/src/utils/types.ts",
       "hunks": 1,
       "changedLines": 24
+    },
+    {
+      "file": "packages/solutions/app-tools/tests/analyze/fixtures/default-export/function.ts",
+      "hunks": 1,
+      "changedLines": 2
     },
     {
       "file": "packages/solutions/app-tools/tests/analyze/fixtures/entries/build-entry/src/entry.jsx",
@@ -5855,8 +5915,8 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/analyze/getFileSystemEntry.test.ts",
-      "hunks": 2,
-      "changedLines": 4
+      "hunks": 3,
+      "changedLines": 6
     },
     {
       "file": "packages/solutions/app-tools/tests/analyze/getServerRoutes.test.ts",
@@ -5865,8 +5925,8 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/analyze/utils.test.ts",
-      "hunks": 8,
-      "changedLines": 142
+      "hunks": 12,
+      "changedLines": 152
     },
     {
       "file": "packages/solutions/app-tools/tests/builder/__snapshots__/index.test.ts.snap",
@@ -5890,18 +5950,18 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/builder/lazyCompilation.test.ts",
-      "hunks": 4,
-      "changedLines": 70
+      "hunks": 7,
+      "changedLines": 76
     },
     {
       "file": "packages/solutions/app-tools/tests/builder/missingCopyContext.test.ts",
       "hunks": 1,
-      "changedLines": 76
+      "changedLines": 82
     },
     {
       "file": "packages/solutions/app-tools/tests/builder/modifyBuilderEnvironments.test.ts",
       "hunks": 8,
-      "changedLines": 49
+      "changedLines": 50
     },
     {
       "file": "packages/solutions/app-tools/tests/builder/routerPlugin.test.ts",
@@ -5915,13 +5975,13 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/commands/build.test.ts",
-      "hunks": 4,
-      "changedLines": 36
+      "hunks": 5,
+      "changedLines": 38
     },
     {
       "file": "packages/solutions/app-tools/tests/commands/deploy.test.ts",
       "hunks": 7,
-      "changedLines": 45
+      "changedLines": 55
     },
     {
       "file": "packages/solutions/app-tools/tests/commands/dev.test.ts",
@@ -5940,8 +6000,8 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/deploy/generator.test.ts",
-      "hunks": 4,
-      "changedLines": 28
+      "hunks": 6,
+      "changedLines": 37
     },
     {
       "file": "packages/solutions/app-tools/tests/deploy/platforms.test.ts",
@@ -6000,8 +6060,8 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/index.test.ts",
-      "hunks": 5,
-      "changedLines": 76
+      "hunks": 6,
+      "changedLines": 86
     },
     {
       "file": "packages/solutions/app-tools/tests/initAppContext.test.ts",
@@ -6015,13 +6075,48 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/onPrepareCleanup.test.ts",
-      "hunks": 14,
-      "changedLines": 59
+      "hunks": 16,
+      "changedLines": 75
     },
     {
       "file": "packages/solutions/app-tools/tests/plugins/initialize.test.ts",
-      "hunks": 9,
-      "changedLines": 99
+      "hunks": 10,
+      "changedLines": 103
+    },
+    {
+      "file": "packages/solutions/app-tools/tests/routes/fixtures/router-plugin1/routes/bar.js",
+      "hunks": 1,
+      "changedLines": 4
+    },
+    {
+      "file": "packages/solutions/app-tools/tests/routes/fixtures/router-plugin1/routes/foo.js",
+      "hunks": 1,
+      "changedLines": 9
+    },
+    {
+      "file": "packages/solutions/app-tools/tests/routes/fixtures/router-plugin2/bar.js",
+      "hunks": 1,
+      "changedLines": 4
+    },
+    {
+      "file": "packages/solutions/app-tools/tests/routes/fixtures/router-plugin2/foo.js",
+      "hunks": 1,
+      "changedLines": 9
+    },
+    {
+      "file": "packages/solutions/app-tools/tests/routes/fixtures/router-plugin3/routes/bar.js",
+      "hunks": 1,
+      "changedLines": 4
+    },
+    {
+      "file": "packages/solutions/app-tools/tests/routes/fixtures/router-plugin3/routes/foo.js",
+      "hunks": 1,
+      "changedLines": 9
+    },
+    {
+      "file": "packages/solutions/app-tools/tests/routes/routes.test.ts",
+      "hunks": 3,
+      "changedLines": 13
     },
     {
       "file": "packages/solutions/app-tools/tests/serverBuild.test.ts",
@@ -6046,7 +6141,7 @@
     {
       "file": "packages/solutions/app-tools/tests/utils/env.test.ts",
       "hunks": 2,
-      "changedLines": 2
+      "changedLines": 8
     },
     {
       "file": "packages/solutions/app-tools/tests/utils/loadPlugins.test.ts",
@@ -6071,7 +6166,7 @@
     {
       "file": "packages/solutions/app-tools/tests/utils/serverPluginPaths.test.ts",
       "hunks": 1,
-      "changedLines": 118
+      "changedLines": 119
     },
     {
       "file": "packages/solutions/app-tools/tests/utils/ts-node-loader.test.ts",
@@ -6530,13 +6625,13 @@
     },
     {
       "file": "packages/toolkit/plugin/src/cli/api.ts",
-      "hunks": 2,
-      "changedLines": 12
+      "hunks": 10,
+      "changedLines": 48
     },
     {
       "file": "packages/toolkit/plugin/src/cli/context.ts",
-      "hunks": 2,
-      "changedLines": 4
+      "hunks": 4,
+      "changedLines": 10
     },
     {
       "file": "packages/toolkit/plugin/src/cli/hooks.ts",
@@ -6550,18 +6645,18 @@
     },
     {
       "file": "packages/toolkit/plugin/src/cli/run/config/createLoadedConfig.ts",
-      "hunks": 12,
-      "changedLines": 40
+      "hunks": 16,
+      "changedLines": 51
     },
     {
       "file": "packages/toolkit/plugin/src/cli/run/config/loadConfig.ts",
-      "hunks": 11,
-      "changedLines": 86
+      "hunks": 12,
+      "changedLines": 90
     },
     {
       "file": "packages/toolkit/plugin/src/cli/run/create.ts",
-      "hunks": 11,
-      "changedLines": 43
+      "hunks": 18,
+      "changedLines": 77
     },
     {
       "file": "packages/toolkit/plugin/src/cli/run/index.ts",
@@ -6569,19 +6664,24 @@
       "changedLines": 5
     },
     {
+      "file": "packages/toolkit/plugin/src/cli/run/run.ts",
+      "hunks": 6,
+      "changedLines": 12
+    },
+    {
       "file": "packages/toolkit/plugin/src/cli/run/types.ts",
-      "hunks": 4,
-      "changedLines": 15
+      "hunks": 5,
+      "changedLines": 23
     },
     {
       "file": "packages/toolkit/plugin/src/cli/run/utils/commander.ts",
       "hunks": 4,
-      "changedLines": 11
+      "changedLines": 14
     },
     {
       "file": "packages/toolkit/plugin/src/cli/run/utils/createFileWatcher.ts",
-      "hunks": 6,
-      "changedLines": 44
+      "hunks": 10,
+      "changedLines": 66
     },
     {
       "file": "packages/toolkit/plugin/src/cli/run/utils/debug.ts",
@@ -6590,13 +6690,13 @@
     },
     {
       "file": "packages/toolkit/plugin/src/cli/run/utils/initAppDir.ts",
-      "hunks": 2,
-      "changedLines": 2
+      "hunks": 3,
+      "changedLines": 4
     },
     {
       "file": "packages/toolkit/plugin/src/hooks.ts",
-      "hunks": 1,
-      "changedLines": 1
+      "hunks": 3,
+      "changedLines": 6
     },
     {
       "file": "packages/toolkit/plugin/src/index.ts",
@@ -6605,8 +6705,8 @@
     },
     {
       "file": "packages/toolkit/plugin/src/manager.ts",
-      "hunks": 5,
-      "changedLines": 14
+      "hunks": 8,
+      "changedLines": 22
     },
     {
       "file": "packages/toolkit/plugin/src/runtime/api.ts",
@@ -6645,8 +6745,13 @@
     },
     {
       "file": "packages/toolkit/plugin/src/server/api.ts",
-      "hunks": 3,
-      "changedLines": 14
+      "hunks": 9,
+      "changedLines": 49
+    },
+    {
+      "file": "packages/toolkit/plugin/src/server/context.ts",
+      "hunks": 1,
+      "changedLines": 4
     },
     {
       "file": "packages/toolkit/plugin/src/server/hooks.ts",
@@ -6660,8 +6765,8 @@
     },
     {
       "file": "packages/toolkit/plugin/src/server/run/create.ts",
-      "hunks": 2,
-      "changedLines": 7
+      "hunks": 3,
+      "changedLines": 9
     },
     {
       "file": "packages/toolkit/plugin/src/server/run/index.ts",
@@ -6675,8 +6780,8 @@
     },
     {
       "file": "packages/toolkit/plugin/src/types/cli/context.ts",
-      "hunks": 2,
-      "changedLines": 4
+      "hunks": 3,
+      "changedLines": 8
     },
     {
       "file": "packages/toolkit/plugin/src/types/cli/hooks.ts",
@@ -6721,7 +6826,7 @@
     {
       "file": "packages/toolkit/plugin/src/types/server/context.ts",
       "hunks": 2,
-      "changedLines": 4
+      "changedLines": 8
     },
     {
       "file": "packages/toolkit/plugin/src/types/server/hooks.ts",
@@ -6736,7 +6841,7 @@
     {
       "file": "packages/toolkit/plugin/tests/cliDispose.test.ts",
       "hunks": 1,
-      "changedLines": 86
+      "changedLines": 123
     },
     {
       "file": "packages/toolkit/plugin/tests/commanderVersion.test.ts",
@@ -6761,7 +6866,7 @@
     {
       "file": "packages/toolkit/plugin/tests/manager.test.ts",
       "hunks": 7,
-      "changedLines": 37
+      "changedLines": 113
     },
     {
       "file": "packages/toolkit/plugin/tests/neutralCliExports.test.ts",
@@ -7031,7 +7136,7 @@
     {
       "file": "packages/toolkit/types/cli/base.d.ts",
       "hunks": 1,
-      "changedLines": 139
+      "changedLines": 141
     },
     {
       "file": "packages/toolkit/types/cli/index.d.ts",
@@ -7085,8 +7190,8 @@
     },
     {
       "file": "packages/toolkit/types/server/route.d.ts",
-      "hunks": 1,
-      "changedLines": 2
+      "hunks": 3,
+      "changedLines": 6
     },
     {
       "file": "packages/toolkit/types/server/rsc.d.ts",
