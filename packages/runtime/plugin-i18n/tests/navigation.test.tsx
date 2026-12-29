@@ -38,11 +38,15 @@ function createMutableTanstackRouter(pathname: string) {
   const listeners = new Set<() => void>();
 
   return {
-    navigate: rstest.fn(async () => undefined),
+    navigate: rstest
+      .fn<() => Promise<undefined>>()
+      .mockResolvedValue(undefined),
     navigation: {
       getSnapshot: () => snapshot,
       Link: TanstackLink,
-      navigate: rstest.fn(async () => undefined),
+      navigate: rstest
+        .fn<() => Promise<undefined>>()
+        .mockResolvedValue(undefined),
       subscribe: (listener: () => void) => {
         listeners.add(listener);
         return () => listeners.delete(listener);

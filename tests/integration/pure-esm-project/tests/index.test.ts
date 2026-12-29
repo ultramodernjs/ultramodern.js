@@ -150,9 +150,7 @@ describe('pure-esm-project in dev', () => {
     expect(text).toMatch('name: modernjs, age: 18');
   });
 
-  test('api service should serve normally', async () => {
-    await expectApiInfo(host, port);
-  });
+  test('api service should serve normally', () => expectApiInfo(host, port));
 
   test('resolves extensionless imports and aliased JS specifiers from data URLs', async () => {
     const response = await fetch(`${host}:${port}/api/module-resolution`);
@@ -218,9 +216,7 @@ describe('pure-esm-project in prod', () => {
     expect(text).toMatch('name: modernjs, age: 18');
   });
 
-  test('api service should serve normally', async () => {
-    await expectApiInfo(host, port);
-  });
+  test('api service should serve normally', () => expectApiInfo(host, port));
 
   afterAll(async () => {
     await killApp(app);

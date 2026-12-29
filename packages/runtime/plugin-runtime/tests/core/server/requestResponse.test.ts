@@ -14,11 +14,15 @@ import type {
 import { SSRErrors } from '../../../src/core/server/tracer';
 
 type RequestHelpers = typeof import('../../../src/core/server/requestHandler');
+let applyRouterResult: RequestHelpers['applyRouterResult'];
+let createLoaderRedirectResponse: RequestHelpers['createLoaderRedirectResponse'];
 let createRequestLifecycle: RequestHelpers['createRequestLifecycle'];
 let finishWithRequestLifecycle: RequestHelpers['finishWithRequestLifecycle'];
 
 beforeAll(async () => {
   const helpers = await import('../../../src/core/server/requestHandler');
+  applyRouterResult = helpers.applyRouterResult;
+  createLoaderRedirectResponse = helpers.createLoaderRedirectResponse;
   createRequestLifecycle = helpers.createRequestLifecycle;
   finishWithRequestLifecycle = helpers.finishWithRequestLifecycle;
 });
@@ -48,10 +52,7 @@ const createResponseProxy = (status: number): ResponseProxy => ({
 });
 
 describe('applyRouterResult', () => {
-  it('applies loader status and reports only the first loader failure', async () => {
-    const { applyRouterResult } = await import(
-      '../../../src/core/server/requestHandler'
-    );
+  it('applies loader status and reports only the first loader failure', () => {
     const statuses: number[] = [];
     const status = (code: number) => {
       statuses.push(code);
@@ -75,10 +76,7 @@ describe('applyRouterResult', () => {
 
   it.each([undefined, 0, Number.NaN, 200])(
     'keeps the renderer status for router status %s',
-    async statusCode => {
-      const { applyRouterResult } = await import(
-        '../../../src/core/server/requestHandler'
-      );
+    statusCode => {
       const statuses: number[] = [];
       const status = (code: number) => {
         statuses.push(code);
@@ -105,11 +103,7 @@ describe('applyRouterResult', () => {
 describe('createLoaderRedirectResponse', () => {
   it.each([304])(
     'does not classify status %s as a navigation redirect',
-    async status => {
-      const { createLoaderRedirectResponse } = await import(
-        '../../../src/core/server/requestHandler'
-      );
-
+    status => {
       expect(
         createLoaderRedirectResponse(
           new Response(null, {
@@ -126,28 +120,18 @@ describe('createLoaderRedirectResponse', () => {
     ['missing', {}],
     ['empty', { Location: '' }],
     ['malformed', { Location: 'http://[::1' }],
-  ])(
-    'does not invent a target for a %s Location header',
-    async (_, headers) => {
-      const { createLoaderRedirectResponse } = await import(
-        '../../../src/core/server/requestHandler'
-      );
-
-      expect(
-        createLoaderRedirectResponse(
-          new Response(null, { status: 302, headers }),
-          redirectCtx,
-        ),
-      ).toBeUndefined();
-    },
-  );
+  ])('does not invent a target for a %s Location header', (_, headers) => {
+    expect(
+      createLoaderRedirectResponse(
+        new Response(null, { status: 302, headers }),
+        redirectCtx,
+      ),
+    ).toBeUndefined();
+  });
 
   it.each([301, 302, 303, 307, 308])(
     'preserves canonical redirect status %s and its localized target',
-    async status => {
-      const { createLoaderRedirectResponse } = await import(
-        '../../../src/core/server/requestHandler'
-      );
+    status => {
       const response = createLoaderRedirectResponse(
         new Response(null, {
           status,
@@ -169,10 +153,7 @@ describe('createLoaderRedirectResponse', () => {
 
   it.each([301, 302, 303, 307, 308])(
     'preserves navigation status %s through the RSC redirect transform',
-    async status => {
-      const { createLoaderRedirectResponse } = await import(
-        '../../../src/core/server/requestHandler'
-      );
+    status => {
       const response = createLoaderRedirectResponse(
         new Response(null, {
           status,

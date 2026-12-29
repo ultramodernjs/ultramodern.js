@@ -6,8 +6,8 @@
   },
   "control": {
     "type": "configReplace",
-    "from": "routes: testDeepLinks",
-    "to": "watchOptions: { ignored: '**/shared/serverReload.ts' }, routes: testDeepLinks"
+    "from": "server: testDeepLinks ? { routes: { index: '/entry' } } : {}",
+    "to": "server: { watchOptions: { ignored: '**/shared/serverReload.ts' }, ...(testDeepLinks ? { routes: { index: '/entry' } } : {}) }"
   },
   "matrix": [
     {

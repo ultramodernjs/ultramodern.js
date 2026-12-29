@@ -7,10 +7,14 @@ import { inspect } from 'node:util';
 const storage = new AsyncLocalStorage();
 
 storage.run({ value: 'externalized' }, () => {
-  window.__asyncHooksValue = {
-    file: basename('/workers/index.mjs'),
-    id: randomUUID(),
-    payload: Buffer.from(storage.getStore().value).toString('utf8'),
-  };
-  window.__asyncHooksInspect = inspect(window.__asyncHooksValue);
+  const published = Object.assign(window, {
+    __asyncHooksValue: {
+      file: basename('/workers/index.mjs'),
+      id: randomUUID(),
+      payload: Buffer.from(storage.getStore().value).toString('utf8'),
+    },
+  });
+  Object.assign(window, {
+    __asyncHooksInspect: inspect(published.__asyncHooksValue),
+  });
 });

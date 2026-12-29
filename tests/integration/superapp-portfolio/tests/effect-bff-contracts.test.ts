@@ -107,9 +107,7 @@ describe('superapp server Effect BFF contracts', () => {
     await killApp(app);
   });
 
-  beforeEach(async () => {
-    await resetPortfolio(port);
-  });
+  beforeEach(() => resetPortfolio(port));
 
   test('rejects malformed payloads before handlers mutate state', async () => {
     const before = await getBootstrap(port);

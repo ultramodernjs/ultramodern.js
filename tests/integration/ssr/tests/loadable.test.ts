@@ -59,9 +59,7 @@ describe('loadable', () => {
     expect(html).toMatch('Hello, Loadable Component!');
   });
 
-  test(`basic usage`, async () => {
-    await loadableUsage(page, appPort);
-  });
+  test(`basic usage`, () => loadableUsage(page, appPort));
 
   test('should preserve chunkLoadingGlobal modified by a builder plugin', async () => {
     await page.goto(`http://localhost:${appPort}`, {

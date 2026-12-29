@@ -71,19 +71,12 @@ describe('Traditional SSR in json data', () => {
     }
   });
 
-  test(`basic usage`, async () => {
-    await basicUsage(page, appPort);
-  });
+  test(`basic usage`, () => basicUsage(page, appPort));
 
-  test('error thrown in loader', async () => {
-    await errorThrown(page, appPort);
-  });
+  test('error thrown in loader', () => errorThrown(page, appPort));
 
-  test('error thrown in client navigation', async () => {
-    await errorThrownInClientNavigation(page, appPort);
-  });
+  test('error thrown in client navigation', () =>
+    errorThrownInClientNavigation(page, appPort));
 
-  test('redirect in loader', async () => {
-    await redirectInLoader(page, appPort);
-  });
+  test('redirect in loader', () => redirectInLoader(page, appPort));
 });

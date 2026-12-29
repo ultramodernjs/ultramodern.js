@@ -171,8 +171,8 @@ describe('native data loader compilation', () => {
   test.each([
     { serverTarget: 'node' as const },
     { serverTarget: 'web' as const, server: true },
-  ])('preserves the RSC inline loader with %j', async options => {
-    await withCompilation(options, (stats, bundle, source) => {
+  ])('preserves the RSC inline loader with %j', options =>
+    withCompilation(options, (stats, bundle, source) => {
       if (stats.hasErrors())
         throw new Error(stats.toString({ all: false, errors: true }));
       expect(source).toContain(serverValue);
@@ -187,11 +187,11 @@ describe('native data loader compilation', () => {
         loader: serverValue,
         action: 'AUTHORED_SERVER_ACTION',
       });
-    });
-  });
+    }),
+  );
 
-  test('compiles browser inline data to the executed RPC client before the native RSC guard', async () => {
-    await withCompilation(
+  test('compiles browser inline data to the executed RPC client before the native RSC guard', () =>
+    withCompilation(
       { serverTarget: 'node', clientEntry: 'data' },
       (stats, bundle, source) => {
         if (stats.hasErrors())
@@ -237,11 +237,10 @@ const server = http.createServer(async (request, response) => {
         );
         expect(output).toBe('native-rpc-executed');
       },
-    );
-  });
+    ));
 
-  test('retains the native error for an ordinary browser import of server-only', async () => {
-    await withCompilation(
+  test('retains the native error for an ordinary browser import of server-only', () =>
+    withCompilation(
       { serverTarget: 'node', clientEntry: 'ordinary' },
       stats => {
         expect(stats.hasErrors()).toBe(true);
@@ -249,8 +248,7 @@ const server = http.createServer(async (request, response) => {
         expect(error).toContain('depends on "server-only"');
         expect(error).toContain('only works in a Server Component');
       },
-    );
-  });
+    ));
 
   test('preserves retained inline data behind an SSR registration chain in an additional Node compiler', async () => {
     const directory = fs.realpathSync(

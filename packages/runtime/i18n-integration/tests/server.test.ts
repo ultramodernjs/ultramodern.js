@@ -136,7 +136,9 @@ describe('combined i18n server policy', () => {
     const middlewares = await middlewareHarness(options);
     for (const pathname of skipped) {
       for (const middleware of middlewares) {
-        const next = rstest.fn(async () => {});
+        const next = rstest
+          .fn<() => Promise<void>>()
+          .mockResolvedValue(undefined);
         expect(await invoke(middleware, pathname, next)).toBeUndefined();
         expect(next).toHaveBeenCalledTimes(1);
       }
@@ -165,7 +167,9 @@ describe('combined i18n server policy', () => {
       '/cs/assets/app.js',
     ]) {
       for (const middleware of middlewares) {
-        const next = rstest.fn(async () => {});
+        const next = rstest
+          .fn<() => Promise<void>>()
+          .mockResolvedValue(undefined);
         expect(await invoke(middleware, pathname, next)).toBeUndefined();
         expect(next).toHaveBeenCalledTimes(1);
       }

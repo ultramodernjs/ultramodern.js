@@ -6,8 +6,8 @@
   },
   "control": {
     "type": "configReplace",
-    "from": "routes: testDeepLinks",
-    "to": "watchOptions: { ignored: ['**/config/mock/index.ts', '**/modern-mock-*/index.ts'] }, routes: testDeepLinks"
+    "from": "server: testDeepLinks ? { routes: { index: '/entry' } } : {}",
+    "to": "server: { watchOptions: { ignored: ['**/config/mock/index.ts', '**/modern-mock-*/index.ts'] }, ...(testDeepLinks ? { routes: { index: '/entry' } } : {}) }"
   },
   "matrix": [
     {

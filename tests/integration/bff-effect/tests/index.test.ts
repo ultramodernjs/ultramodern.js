@@ -333,37 +333,25 @@ describe('bff effect tests', () => {
       page = await browser.newPage();
     });
 
-    test('effect http api route works', async () => {
-      await expectEffectHttpApiRoute(port);
-    });
+    test('effect http api route works', () => expectEffectHttpApiRoute(port));
 
-    test('effect path and query route works', async () => {
-      await expectEffectPathAndQueryRoute(port);
-    });
+    test('effect path and query route works', () =>
+      expectEffectPathAndQueryRoute(port));
 
-    test('effect payload route works', async () => {
-      await expectEffectPayloadRoute(port);
-    });
+    test('effect payload route works', () => expectEffectPayloadRoute(port));
 
-    test('effect rpc route works', async () => {
-      await expectEffectRpcRoute(port);
-    });
+    test('effect rpc route works', () => expectEffectRpcRoute(port));
 
-    test('openapi route works', async () => {
-      await expectOpenApiRoute(port);
-    });
+    test('openapi route works', () => expectOpenApiRoute(port));
 
-    test('managed effect error uses serverConfig.onError', async () => {
-      await expectManagedEffectErrorRoute(port);
-    });
+    test('managed effect error uses serverConfig.onError', () =>
+      expectManagedEffectErrorRoute(port));
 
-    test('effect runtime does not serve api/lambda handlers', async () => {
-      await expectLegacyLambdaRoutesBlocked(port);
-    });
+    test('effect runtime does not serve api/lambda handlers', () =>
+      expectLegacyLambdaRoutesBlocked(port));
 
-    test('custom server middlewares run for effect runtime', async () => {
-      await expectCustomServerHeaders(port);
-    });
+    test('custom server middlewares run for effect runtime', () =>
+      expectCustomServerHeaders(port));
 
     test('native inferred HttpApi client works in browser', async () => {
       expect(page).toBeDefined();

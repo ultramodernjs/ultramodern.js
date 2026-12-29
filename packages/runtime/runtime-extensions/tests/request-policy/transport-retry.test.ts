@@ -214,9 +214,7 @@ describe('transport retry behavior', () => {
   test('does not retry non-retryable status codes', async () => {
     const statusCode = nonRetryableStatusCodes[0];
     const error = createStatusError(statusCode);
-    const fetcher = rs.fn(async () => {
-      throw error;
-    });
+    const fetcher = rs.fn<() => Promise<never>>().mockRejectedValue(error);
 
     await expect(
       executeRetryRequest({
@@ -285,9 +283,7 @@ describe('transport retry behavior', () => {
 
   test('does not retry non-idempotent methods by default', async () => {
     const error = createNamedError('FetchError');
-    const fetcher = rs.fn(async () => {
-      throw error;
-    });
+    const fetcher = rs.fn<() => Promise<never>>().mockRejectedValue(error);
 
     await expect(
       executeRetryRequest({

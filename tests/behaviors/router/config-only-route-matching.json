@@ -7,7 +7,7 @@
   "control": {
     "type": "configReplace",
     "file": "src/two/modern.routes.ts",
-    "from": "      $('routes/CatchAll.tsx', '*'),\n",
+    "from": "    $('routes/CatchAll.tsx', '*'),\n",
     "to": ""
   },
   "matrix": [

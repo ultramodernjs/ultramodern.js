@@ -72,8 +72,8 @@ const postSignal = (server: ServerBase, token: string | null, body: unknown) =>
   );
 
 describe('telemetry health observation runtime signal', () => {
-  test('rejects oversized runtime fallback signal payload', async () => {
-    await withHealthObservation(
+  test('rejects oversized runtime fallback signal payload', () =>
+    withHealthObservation(
       {
         runtimeFallbackSignal: {
           enabled: true,
@@ -91,11 +91,10 @@ describe('telemetry health observation runtime signal', () => {
         const payload = (await response.json()) as { error?: string };
         expect(String(payload.error)).toContain('payload too large');
       },
-    );
-  });
+    ));
 
-  test('requires runtime fallback auth token when configured', async () => {
-    await withHealthObservation(
+  test('requires runtime fallback auth token when configured', () =>
+    withHealthObservation(
       {
         runtimeFallbackSignal: {
           enabled: true,
@@ -123,11 +122,10 @@ describe('telemetry health observation runtime signal', () => {
         expect(accepted.status).toBe(202);
         expect(fs.existsSync(snapshotPath)).toBe(true);
       },
-    );
-  });
+    ));
 
-  test('enforces runtime fallback trust policy before mutating gate snapshots', async () => {
-    await withHealthObservation(
+  test('enforces runtime fallback trust policy before mutating gate snapshots', () =>
+    withHealthObservation(
       {
         runtimeFallbackSignal: {
           enabled: true,
@@ -180,11 +178,10 @@ describe('telemetry health observation runtime signal', () => {
           gate?.metadata?.metadata?.compatibility?.['@tanstack/react-router'],
         ).toBe('1.170.15');
       },
-    );
-  });
+    ));
 
-  test('dedupes repeated fallback events and rate limits rotated identities', async () => {
-    await withHealthObservation(
+  test('dedupes repeated fallback events and rate limits rotated identities', () =>
+    withHealthObservation(
       {
         runtimeFallbackSignal: {
           enabled: true,
@@ -217,8 +214,7 @@ describe('telemetry health observation runtime signal', () => {
         // the limiter is now keyed on connection identity instead.
         expect((await sendSignal('app-b')).status).toBe(429);
       },
-    );
-  });
+    ));
 
   test('keeps the runtime fallback signal endpoint disabled unless explicitly enabled', async () => {
     // no runtimeFallbackSignal config: the health kill switch must stay OFF.
@@ -234,8 +230,8 @@ describe('telemetry health observation runtime signal', () => {
     });
   });
 
-  test('refuses to enable the runtime fallback signal endpoint without an auth token', async () => {
-    await withHealthObservation(
+  test('refuses to enable the runtime fallback signal endpoint without an auth token', () =>
+    withHealthObservation(
       // enabled with no auth token configured: init must fail closed.
       { runtimeFallbackSignal: { enabled: true } },
       async server => {
@@ -243,8 +239,7 @@ describe('telemetry health observation runtime signal', () => {
           /requires an auth token|auth\.expectedValue/,
         );
       },
-    );
-  });
+    ));
 
   test('runtime status endpoint stays a bare health probe without configured auth', async () => {
     await withHealthObservation({}, async server => {
@@ -260,8 +255,8 @@ describe('telemetry health observation runtime signal', () => {
     });
   });
 
-  test('runtime status auth works even when the signal endpoint stays disabled', async () => {
-    await withHealthObservation(
+  test('runtime status auth works even when the signal endpoint stays disabled', () =>
+    withHealthObservation(
       {
         runtimeFallbackSignal: {
           // endpoint stays disabled, but its auth config still guards the
@@ -297,6 +292,5 @@ describe('telemetry health observation runtime signal', () => {
         expect(payload['health']?.enabled).toBe(true);
         expect(payload['runtimeFallbackSignal']?.enabled).toBe(false);
       },
-    );
-  });
+    ));
 });

@@ -84,9 +84,7 @@ describe('Traditional SSR', () => {
     }
   });
 
-  test(`basic usage`, async () => {
-    await basicUsage(page, appPort);
-  });
+  test(`basic usage`, () => basicUsage(page, appPort));
 
   test.each(['GET', 'POST'])(
     '%s SSR preserves loader headers and GET method',
@@ -152,17 +150,12 @@ describe('Traditional SSR', () => {
     ).toBe(true);
   });
 
-  test('error thrown in loader', async () => {
-    await errorThrown(page, appPort);
-  });
+  test('error thrown in loader', () => errorThrown(page, appPort));
 
-  test('error thrown in client navigation', async () => {
-    await errorThrownInClientNavigation(page, appPort);
-  });
+  test('error thrown in client navigation', () =>
+    errorThrownInClientNavigation(page, appPort));
 
-  test('redirect in loader', async () => {
-    await redirectInLoader(page, appPort);
-  });
+  test('redirect in loader', () => redirectInLoader(page, appPort));
 
   test('ssr cache on 5000ms', async () => {
     await page.goto(`http://localhost:${appPort}`, {

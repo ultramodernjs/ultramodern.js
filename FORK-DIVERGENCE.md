@@ -1140,6 +1140,16 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/plugin-data-loader/tests/compiler.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the compilation fixture promise to the test runner so native loader assertions and teardown finish together.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-i18n/tests/navigation.test.tsx","owner":"bleedingdev","reason":"2026-12-29: Use typed resolved navigation mocks while preserving the original undefined response.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts","owner":"bleedingdev","reason":"2026-12-29: Load redirect and router-result helpers after webpack setup and keep their assertions synchronous.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/adapters/connectMiddleware.test.ts","owner":"bleedingdev","reason":"2026-12-29: Model middleware continuation as a resolved void promise without changing completion and next ordering.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/adapters/utils.test.ts","owner":"bleedingdev","reason":"2026-12-29: Represent adapter continuations with typed resolved mocks for request completion tests.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/serverBase.test.ts","owner":"bleedingdev","reason":"2026-12-29: Keep the exact disposal error in a rejected mock when server preparation already failed.","dispositions":["inline-patch"]},
+    {"path":"packages/server/prod-server/tests/runtimeLifecycle.test.ts","owner":"bleedingdev","reason":"2026-12-29: Use the production runtime test's resolved shutdown contract directly in the lifecycle mock.","dispositions":["inline-patch"]},
+    {"path":"packages/server/server/tests/createDevServer.lifecycle.test.ts","owner":"bleedingdev","reason":"2026-12-29: Model development runtime teardown with resolved mocks while preserving repeated shutdown assertions.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/utils/register.test.ts","owner":"bleedingdev","reason":"2026-12-29: Resolve native TypeScript registration capability after each simulated feature change without reimporting the module.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/tests/browser/nestedRoutes.test.tsx","owner":"bleedingdev","reason":"2026-12-29: Model nested route data with a typed resolved mock while preserving the returned string.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/netlify.ts","owner":"bleedingdev","reason":"2026-12-29: Pass the rendered Netlify function directly to the deployment writer after loading its template.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/node.ts","owner":"bleedingdev","reason":"2026-12-29: Write the rendered Node startup entry directly after template loading.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/templates/netlify-entry.cjs","owner":"bleedingdev","reason":"2026-12-29: Make the CommonJS Netlify function share a single typed initialization across concurrent requests.","dispositions":["inline-patch"]},
@@ -4513,6 +4523,16 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/plugin-data-loader/tests/compiler.test.ts` | bleedingdev | 2026-12-29: Return the compilation fixture promise to the test runner so native loader assertions and teardown finish together. | `inline-patch` |
+| `packages/runtime/plugin-i18n/tests/navigation.test.tsx` | bleedingdev | 2026-12-29: Use typed resolved navigation mocks while preserving the original undefined response. | `inline-patch` |
+| `packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts` | bleedingdev | 2026-12-29: Load redirect and router-result helpers after webpack setup and keep their assertions synchronous. | `inline-patch` |
+| `packages/server/core/tests/adapters/connectMiddleware.test.ts` | bleedingdev | 2026-12-29: Model middleware continuation as a resolved void promise without changing completion and next ordering. | `inline-patch` |
+| `packages/server/core/tests/adapters/utils.test.ts` | bleedingdev | 2026-12-29: Represent adapter continuations with typed resolved mocks for request completion tests. | `inline-patch` |
+| `packages/server/core/tests/serverBase.test.ts` | bleedingdev | 2026-12-29: Keep the exact disposal error in a rejected mock when server preparation already failed. | `inline-patch` |
+| `packages/server/prod-server/tests/runtimeLifecycle.test.ts` | bleedingdev | 2026-12-29: Use the production runtime test's resolved shutdown contract directly in the lifecycle mock. | `inline-patch` |
+| `packages/server/server/tests/createDevServer.lifecycle.test.ts` | bleedingdev | 2026-12-29: Model development runtime teardown with resolved mocks while preserving repeated shutdown assertions. | `inline-patch` |
+| `packages/solutions/app-tools/tests/utils/register.test.ts` | bleedingdev | 2026-12-29: Resolve native TypeScript registration capability after each simulated feature change without reimporting the module. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/browser/nestedRoutes.test.tsx` | bleedingdev | 2026-12-29: Model nested route data with a typed resolved mock while preserving the returned string. | `inline-patch` |
 | `packages/solutions/app-tools/src/plugins/deploy/platforms/netlify.ts` | bleedingdev | 2026-12-29: Pass the rendered Netlify function directly to the deployment writer after loading its template. | `inline-patch` |
 | `packages/solutions/app-tools/src/plugins/deploy/platforms/node.ts` | bleedingdev | 2026-12-29: Write the rendered Node startup entry directly after template loading. | `inline-patch` |
 | `packages/solutions/app-tools/src/plugins/deploy/platforms/templates/netlify-entry.cjs` | bleedingdev | 2026-12-29: Make the CommonJS Netlify function share a single typed initialization across concurrent requests. | `inline-patch` |

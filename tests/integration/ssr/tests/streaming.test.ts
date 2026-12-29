@@ -158,13 +158,9 @@ describe('Streaming SSR', () => {
     }
   });
 
-  test(`basic usage`, async () => {
-    await basicUsage(page, appPort);
-  });
+  test(`basic usage`, () => basicUsage(page, appPort));
 
-  test(`deferred data`, async () => {
-    await deferredData(page, appPort);
-  });
+  test(`deferred data`, () => deferredData(page, appPort));
 
   test.each([
     [
@@ -186,17 +182,13 @@ describe('Streaming SSR', () => {
     expect(resolverScripts[0]).toContain('&quot;data&quot;');
   });
 
-  test(`deferred data in client navigation`, async () => {
-    await deferredDataInNavigation(page, appPort);
-  });
+  test(`deferred data in client navigation`, () =>
+    deferredDataInNavigation(page, appPort));
 
-  test('error thrown in loader', async () => {
-    await errorThrownInLoader(page, appPort);
-  });
+  test('error thrown in loader', () => errorThrownInLoader(page, appPort));
 
-  test('should render fallback before final content', async () => {
-    await streamingOrderOnServer(appPort);
-  });
+  test('should render fallback before final content', () =>
+    streamingOrderOnServer(appPort));
 
   test.each([
     ['layout', '#root-hydration-loading'],

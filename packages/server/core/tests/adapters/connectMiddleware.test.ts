@@ -19,7 +19,7 @@ describe.each([
 ])('$name', ({ adapt }) => {
   it('settles when a three-argument middleware answers without next', async () => {
     const { context, res } = createContext();
-    const next = rstest.fn(async () => {});
+    const next = rstest.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const middleware = adapt((_req, _res, _next) => {
       setTimeout(() => res.emit('finish'), 0);
     });
@@ -76,7 +76,7 @@ describe.each([
     const middleware = adapt((_req, _res, done) => {
       complete = () => done();
     });
-    const next = rstest.fn(async () => {});
+    const next = rstest.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const pending = middleware(context, next);
     res.emit('finish');
     complete?.();
@@ -88,7 +88,7 @@ describe.each([
 
 it('two-argument mock middleware waits for its handled response without dispatching next', async () => {
   const { context, res } = createContext();
-  const next = rstest.fn(async () => {});
+  const next = rstest.fn<() => Promise<void>>().mockResolvedValue(undefined);
   const middleware = connectMockMid2HonoMid((_req: unknown, _res: unknown) => {
     setImmediate(() => res.emit('finish'));
   });

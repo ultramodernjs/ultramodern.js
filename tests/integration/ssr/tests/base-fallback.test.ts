@@ -46,9 +46,7 @@ describe('Traditional SSR', () => {
     }
   });
 
-  test(`basic usage`, async () => {
-    await basicUsage(page, appPort);
-  });
+  test(`basic usage`, () => basicUsage(page, appPort));
 
   test(`usage with custom middlware`, async () => {
     const response = await page.goto(

@@ -186,7 +186,7 @@ async function withBrowser(mode, fn, connect = false, fakeBrowser) {
 
 probe(
   'records filtered safety evidence on initial, new and targetcreated popup pages',
-  async () =>
+  () =>
     withBrowser('safety', async ({ browser, origin, safety, close }) => {
       const [first] = await browser.pages();
       assert(first);
@@ -250,7 +250,7 @@ probe(
       }
     }),
 );
-probe('reports each global rejection once, even if later handled', async () =>
+probe('reports each global rejection once, even if later handled', () =>
   withBrowser('safety', async ({ browser, origin, safety, close }) => {
     const paths = ['/rejections/open', '/rejections/late'];
     await Promise.all(
@@ -283,7 +283,7 @@ probe('reports each global rejection once, even if later handled', async () =>
 );
 probe.each(['page', 'browser'])(
   'flushes mapped coverage of a real button click on %s close',
-  async teardown =>
+  teardown =>
     withBrowser('coverage', async ({ browser, origin, close, coverage }) => {
       const page = await browser.newPage();
       await page.goto(origin);
@@ -311,7 +311,7 @@ probe.each(['page', 'browser'])(
 );
 probe(
   'counts only actual mutation executions and accumulates exactly across document reload and close',
-  async () =>
+  () =>
     withBrowser('hits', async ({ browser, origin, marker, safety, close }) => {
       const page = await browser.newPage();
       /** @type {string[]} */

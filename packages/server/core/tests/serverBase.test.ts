@@ -169,9 +169,9 @@ describe('server disposal', () => {
     const prepareError = new Error('prepare failed');
     const cleanupError = new Error('cleanup failed');
     const errorSpy = rstest.spyOn(logger, 'error').mockImplementation(() => {});
-    const dispose = rstest.fn(async () => {
-      throw cleanupError;
-    });
+    const dispose = rstest
+      .fn<() => Promise<never>>()
+      .mockRejectedValue(cleanupError);
     server.addPlugins([
       {
         name: 'resource',

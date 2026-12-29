@@ -50,7 +50,9 @@ describe('latest language synchronization coordinator', () => {
 
   test('retains a request issued before commit-phase activation', async () => {
     const target = { language: 'en' };
-    const changeLanguage = rstest.fn(async () => undefined);
+    const changeLanguage = rstest
+      .fn<() => Promise<undefined>>()
+      .mockResolvedValue(undefined);
     const binding = createLatestLanguageSyncBinding<Target>();
     binding.updateCallbacks({
       changeLanguage,

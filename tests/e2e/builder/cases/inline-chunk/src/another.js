@@ -4,5 +4,5 @@ import(
   /* webpackChunkName: "foo" */
   './foo'
 ).then(({ foo }) => {
-  window.answer = `another ${foo()}`;
+  Object.assign(window, { answer: `another ${foo()}` });
 });
