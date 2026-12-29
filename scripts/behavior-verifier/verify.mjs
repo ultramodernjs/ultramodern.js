@@ -110,10 +110,7 @@ async function main() {
       'no-preflight': { type: 'boolean', default: false },
     },
   });
-  if (values.help) {
-    console.log(help);
-    return;
-  }
+  if (values.help) return help;
   const {
     behavior,
     format,
@@ -140,11 +137,10 @@ async function main() {
     );
     const result = await preflightBindings(selected, bindings);
     if (preflightOnly || !result.ok) {
-      console.log(
-        format === 'json' ? JSON.stringify(result) : formatPreflight(result),
-      );
       if (!result.ok) process.exitCode = 1;
-      return;
+      return format === 'json'
+        ? JSON.stringify(result)
+        : formatPreflight(result);
     }
   }
   const { createRunDirectory } = await import('./modern/workspace.mjs');
@@ -164,21 +160,28 @@ async function main() {
       });
       results.push(result);
       if (!result.ok) process.exitCode = 1;
-      if (format === 'text')
-        console.log(formatTextReport(result, adapter.safetyNote));
+      if (format === 'text') {
+        const receipt = formatTextReport(result, adapter.safetyNote);
+        process.stdout.write(`${receipt}\n`);
+      }
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
   }
-  if (format === 'json') console.log(formatJsonReport(results));
+  return format === 'json' ? formatJsonReport(results) : undefined;
 }
+
+let report;
 try {
-  await main();
+  report = await main();
 } catch (cause) {
   const error = cause instanceof Error ? cause : new Error(String(cause));
   process.exitCode = 1;
   if (outputFormat === 'json') {
     const { formatJsonReport } = await import('./core/report.mjs');
-    console.log(formatJsonReport([], error.message));
-  } else console.error(error.message);
+    report = formatJsonReport([], error.message);
+  } else {
+    process.stderr.write(`${error.message}\n`);
+  }
 }
+if (report !== undefined) process.stdout.write(`${report}\n`);

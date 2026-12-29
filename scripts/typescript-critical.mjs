@@ -1,19 +1,28 @@
 #!/usr/bin/env node
 
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { fileURLToPath } from 'node:url';
-import { resolveEffectTsgoCompiler } from '@modern-js/app-tools-extensions/config';
+import {
+  getBuildConfigEnvironment,
+  resolveEffectTsgoCompiler,
+} from '@modern-js/app-tools-extensions/config';
 import nativeCompilerConfig from '../packages/toolkit/ultramodern-create/templates/tsconfig.base.json' with {
   type: 'json',
 };
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = resolve(import.meta.dirname, '..');
 const configListPath = join(repoRoot, 'scripts/typescript-critical.txt');
-const tsgoBin = resolveEffectTsgoCompiler({ from: import.meta.url });
 
 // These native framework entrypoints implement Promise-based host APIs and read
 // constants replaced by the package build. Recommending an Effect migration for
@@ -46,194 +55,165 @@ export function createCriticalCompilerOptions(config) {
   };
 }
 
-if (!existsSync(tsgoBin)) {
-  console.error(
-    `effect-tsgo compiler not found at ${tsgoBin}. Run pnpm install or set EFFECT_TSGO_BIN.`,
-  );
-  process.exit(1);
-}
-
-const configs = readFileSync(configListPath, 'utf8')
-  .split('\n')
-  .map(line => line.trim())
-  .filter(line => line && !line.startsWith('#'));
-
-const failures = [];
-/** @type {string[]} */
-const tempConfigs = [];
-const cpuCount = Math.max(
-  1,
-  typeof os.availableParallelism === 'function'
-    ? os.availableParallelism()
-    : os.cpus().length,
-);
-
-/**
- * @param {string} value
- * @param {string} label
- */
-function parsePositiveInt(value, label) {
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    console.error(`${label} must be a positive integer.`);
-    process.exit(1);
-  }
-  return parsed;
-}
-
 /**
  * @param {string[]} names
  * @param {number} fallback
  */
 function envPositiveInt(names, fallback) {
   for (const name of names) {
-    const value = process.env[name]?.trim();
-    if (value !== undefined && value !== '') {
-      return parsePositiveInt(value, name);
+    const value = getBuildConfigEnvironment(name)?.trim();
+    if (value === undefined || value === '') continue;
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      return `${name} must be a positive integer.`;
     }
+    return parsed;
   }
   return fallback;
 }
 
-const jobs = Math.min(
-  configs.length,
-  envPositiveInt(
-    ['MODERN_TSGO_CRITICAL_JOBS', 'ULTRAMODERN_TSGO_JOBS'],
-    Math.min(4, Math.max(1, Math.floor(cpuCount / 2))),
-  ),
-);
-const checkers = envPositiveInt(
-  ['ULTRAMODERN_TSGO_CHECKERS', 'TSGO_CHECKERS'],
-  Math.min(4, Math.max(1, Math.floor(cpuCount / jobs))),
-);
-
 /**
  * @param {string} config
- * @param {number} index
+ * @param {number} descriptor
  */
-function createStrictConfig(config, index) {
-  const configPath = join(repoRoot, config);
-  const tempConfig = join(
-    dirname(configPath),
-    `.tsgo-effect-strict.${process.pid}.${index}.json`,
-  );
-  tempConfigs.push(tempConfig);
-  writeFileSync(
-    tempConfig,
-    `${JSON.stringify(
-      {
-        extends: `./${basename(configPath)}`,
-        compilerOptions: createCriticalCompilerOptions(config),
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  return tempConfig;
+function writeStrictConfig(config, descriptor) {
+  try {
+    const overlay = {
+      extends: `./${basename(config)}`,
+      compilerOptions: createCriticalCompilerOptions(config),
+    };
+    writeFileSync(descriptor, `${JSON.stringify(overlay, null, 2)}\n`);
+  } finally {
+    closeSync(descriptor);
+  }
 }
 
 /**
- * @param {string} config
- * @param {number} index
- * @returns {Promise<{ config: string, durationMs: number, output: string, status: number | null }>}
+ * @param {string} compiler
+ * @param {string} strictConfig
+ * @param {string} checkers
  */
-function runTsgoConfig(config, index) {
-  const started = performance.now();
-  const strictConfig = createStrictConfig(config, index);
-  return new Promise(resolve => {
-    const child = spawn(
-      tsgoBin,
-      [
-        '--noEmit',
-        '--pretty',
-        'false',
-        '--checkers',
-        String(checkers),
-        '-p',
-        strictConfig,
-      ],
-      {
-        cwd: repoRoot,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
-    /** @type {Buffer[]} */
-    const stdout = [];
-    /** @type {Buffer[]} */
-    const stderr = [];
-
-    child.stdout.on('data', chunk => stdout.push(chunk));
-    child.stderr.on('data', chunk => stderr.push(chunk));
-    child.on('error', error => {
-      resolve({
-        config,
-        durationMs: Math.round(performance.now() - started),
-        output: error.stack || error.message,
-        status: 1,
-      });
-    });
-    child.on('close', status => {
-      resolve({
-        config,
-        durationMs: Math.round(performance.now() - started),
-        output: Buffer.concat([...stdout, ...stderr])
-          .toString()
-          .trim(),
-        status,
-      });
-    });
-  });
+function runTsgoConfig(compiler, strictConfig, checkers) {
+  const child = spawn(
+    compiler,
+    [
+      '--noEmit',
+      '--pretty',
+      'false',
+      '--checkers',
+      checkers,
+      '-p',
+      strictConfig,
+    ],
+    { cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  /** @type {Buffer[]} */
+  const stdout = [];
+  /** @type {Buffer[]} */
+  const stderr = [];
+  child.stdout.on('data', chunk => stdout.push(chunk));
+  child.stderr.on('data', chunk => stderr.push(chunk));
+  return once(child, 'close').then(
+    () => ({
+      status: child.exitCode,
+      output: Buffer.concat([...stdout, ...stderr])
+        .toString()
+        .trim(),
+    }),
+    (/** @type {Error} */ error) => ({
+      status: 1,
+      output: error.stack || error.message,
+    }),
+  );
 }
 
 async function runCriticalChecks() {
-  /** @type {Awaited<ReturnType<typeof runTsgoConfig>>[]} */
+  const compiler = resolveEffectTsgoCompiler({ from: import.meta.url });
+  if (!existsSync(compiler)) {
+    return `effect-tsgo compiler not found at ${compiler}. Run pnpm install or set EFFECT_TSGO_BIN.`;
+  }
+  const configs = readFileSync(configListPath, 'utf8')
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'));
+  const cpuCount = os.availableParallelism();
+  const requestedJobs = envPositiveInt(
+    ['MODERN_TSGO_CRITICAL_JOBS', 'ULTRAMODERN_TSGO_JOBS'],
+    Math.min(4, Math.max(1, Math.floor(cpuCount / 2))),
+  );
+  if (typeof requestedJobs === 'string') return requestedJobs;
+  const jobs = Math.min(configs.length, requestedJobs);
+  const requestedCheckers = envPositiveInt(
+    ['ULTRAMODERN_TSGO_CHECKERS', 'TSGO_CHECKERS'],
+    Math.min(4, Math.max(1, Math.floor(cpuCount / jobs))),
+  );
+  if (typeof requestedCheckers === 'string') return requestedCheckers;
+  const checkers = String(requestedCheckers);
+
+  /** @type {{ config: string, durationMs: number, output: string, status: number | null }[]} */
   const results = [];
   let nextIndex = 0;
-
   async function worker() {
     while (nextIndex < configs.length) {
-      const index = nextIndex;
-      nextIndex += 1;
+      const index = nextIndex++;
       const config = configs[index];
       if (config === undefined) throw new Error(`Missing config at ${index}`);
-      results[index] = await runTsgoConfig(config, index);
+      const started = performance.now();
+      const strictConfig = join(
+        repoRoot,
+        dirname(config),
+        `.tsgo-effect-strict.${process.pid}.${index}.json`,
+      );
+      const descriptor = openSync(strictConfig, 'wx');
+      try {
+        writeStrictConfig(config, descriptor);
+        const result = await runTsgoConfig(compiler, strictConfig, checkers);
+        results[index] = {
+          ...result,
+          config,
+          durationMs: Math.round(performance.now() - started),
+        };
+      } finally {
+        rmSync(strictConfig, { force: true });
+      }
     }
   }
 
-  console.log(
-    `effect-tsgo validation running: ${configs.length} config(s), ${jobs} job(s), ${checkers} checker(s) per config`,
+  process.stdout.write(
+    `effect-tsgo validation running: ${configs.length} config(s), ${jobs} job(s), ${checkers} checker(s) per config\n`,
   );
-  await Promise.all(Array.from({ length: jobs }, () => worker()));
-
-  for (const result of results) {
-    if (result.status === 0) {
-      console.log(`PASS ${result.config} (${result.durationMs}ms)`);
-      continue;
-    }
-
-    console.error(`FAIL ${result.config} (${result.durationMs}ms)`);
-    if (result.output !== '') {
-      console.error(result.output);
-    }
-    failures.push(result.config);
+  // Each worker removes its own overlay after the compiler closes. Let all
+  // active compilers finish even when another worker fails to create its file.
+  const workers = await Promise.allSettled(
+    Array.from({ length: jobs }, worker),
+  );
+  for (const result of workers) {
+    if (result.status === 'rejected') throw result.reason;
   }
+
+  let failures = 0;
+  for (const { config, durationMs, status, output } of results) {
+    if (status === 0) {
+      process.stdout.write(`PASS ${config} (${durationMs}ms)\n`);
+    } else {
+      failures++;
+      process.stderr.write(
+        `FAIL ${config} (${durationMs}ms)\n${output === '' ? '' : `${output}\n`}`,
+      );
+    }
+  }
+  if (failures > 0)
+    return `effect-tsgo validation failed: ${failures} config(s)`;
+  process.stdout.write(
+    `effect-tsgo validation passed: ${configs.length} config(s)\n`,
+  );
+  return undefined;
 }
 
 if (import.meta.main) {
-  try {
-    await runCriticalChecks();
-  } finally {
-    for (const tempConfig of tempConfigs) {
-      rmSync(tempConfig, { force: true });
-    }
+  const failure = await runCriticalChecks();
+  if (failure !== undefined) {
+    process.stderr.write(`${failure}\n`);
+    process.exitCode = 1;
   }
-
-  if (failures.length > 0) {
-    console.error(
-      `effect-tsgo validation failed: ${failures.length} config(s)`,
-    );
-    process.exit(1);
-  }
-
-  console.log(`effect-tsgo validation passed: ${configs.length} config(s)`);
 }

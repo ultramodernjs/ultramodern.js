@@ -76,10 +76,7 @@ async function main() {
       list: { type: 'boolean', default: false },
     },
   });
-  if (values.help) {
-    console.log(help);
-    return;
-  }
+  if (values.help) return help;
   const formats = values.list ? ['json', 'text', 'md'] : ['json', 'text'];
   if (!formats.includes(values.format))
     throw new Error(`Expected --format ${formats.join('|')}`);
@@ -92,10 +89,7 @@ async function main() {
   const { loadSuite } = await import('./modern/suite-paths.mjs');
   if (values.list) {
     const result = listSuite(loadSuite(values), values.behavior);
-    console.log(
-      format === 'json' ? JSON.stringify(result) : formatList(result),
-    );
-    return;
+    return format === 'json' ? JSON.stringify(result) : formatList(result);
   }
   const {
     formatIntegrationScan,
@@ -106,29 +100,29 @@ async function main() {
   const { repo } = await import('./modern/workspace.mjs');
   if (scan) {
     const result = scanIntegrationCompatibility(repo, values);
-    console.log(
-      format === 'json'
-        ? JSON.stringify(result)
-        : formatIntegrationScan(result),
-    );
-    return;
+    return format === 'json'
+      ? JSON.stringify(result)
+      : formatIntegrationScan(result);
   }
   const { behaviors, bindings } = loadSuite(values, values.behavior);
   const result = await preflightBindings(
     selectBehaviors(behaviors, bindings, values.behavior),
     bindings,
   );
-  console.log(
-    format === 'json' ? JSON.stringify(result) : formatPreflight(result),
-  );
   if (!result.ok) process.exitCode = 1;
+  return format === 'json' ? JSON.stringify(result) : formatPreflight(result);
 }
+
+let report;
 try {
-  await main();
+  report = await main();
 } catch (cause) {
   const error = cause instanceof Error ? cause : new Error(String(cause));
   process.exitCode = 1;
-  if (format === 'json')
-    console.log(JSON.stringify({ ok: false, error: error.message }));
-  else console.error(error.message);
+  if (format === 'json') {
+    report = JSON.stringify({ ok: false, error: error.message });
+  } else {
+    process.stderr.write(`${error.message}\n`);
+  }
 }
+if (report !== undefined) process.stdout.write(`${report}\n`);

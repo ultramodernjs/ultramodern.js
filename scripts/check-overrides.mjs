@@ -627,14 +627,16 @@ function main() {
     ...findForcedMajors(lockfileText, readInstalledManifest()),
   ];
   if (violations.length > 0) {
-    console.error(
+    process.stderr.write(
       `check-overrides: ${violations.length} dead or wrong override(s) in pnpm-workspace.yaml:\n` +
-        violations.map(line => `  - ${line}`).join('\n'),
+        violations.map(line => `  - ${line}`).join('\n') +
+        '\n',
     );
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
-  console.log(
-    'check-overrides: every override is live, honoured and scoped to its major.',
+  process.stdout.write(
+    'check-overrides: every override is live, honoured and scoped to its major.\n',
   );
 }
 

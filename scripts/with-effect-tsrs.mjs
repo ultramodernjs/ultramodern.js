@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import compilerProvider from './tsrs-dts/compiler.cjs';
 
@@ -30,9 +29,8 @@ function main() {
       ...process.env,
       EFFECT_TSGO_BIN: compiler,
       TSRS_FAST: process.env['TSRS_FAST'] || '1',
-      ULTRAMODERN_DTS_COMPILER_MODULE: join(
-        dirname(fileURLToPath(import.meta.url)),
-        'tsrs-dts/version.cjs',
+      ULTRAMODERN_DTS_COMPILER_MODULE: fileURLToPath(
+        new URL('./tsrs-dts/version.cjs', import.meta.url),
       ),
     },
     stdio: 'inherit',
