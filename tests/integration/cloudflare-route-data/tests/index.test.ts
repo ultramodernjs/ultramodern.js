@@ -1,9 +1,10 @@
 /**
  * @jest-environment node
  */
-import { readFile, rm } from 'node:fs/promises';
+
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fs } from '@modern-js/utils';
 import type { Miniflare } from 'miniflare';
 import {
   acquireFixtureLock,
@@ -46,10 +47,10 @@ const requireSuccessfulCommand = (label: string, result: CommandResult) => {
   }
 };
 
-async function cleanOutputs() {
-  await Promise.all(
+function cleanOutputs() {
+  return Promise.all(
     [path.join(appDir, 'dist'), outputDirectory].map(directory =>
-      rm(directory, { force: true, recursive: true }),
+      fs.remove(directory),
     ),
   );
 }
@@ -87,7 +88,8 @@ describe('Cloudflare worker route data loaders', () => {
         stdout: true,
       })) as CommandResult,
     );
-    worker = await startWorker(outputDirectory);
+    worker = startWorker(outputDirectory);
+    await worker.ready;
   });
 
   afterAll(async () => {
@@ -99,12 +101,9 @@ describe('Cloudflare worker route data loaders', () => {
     }
   });
 
-  test('publishes the route data worker in the manifest', async () => {
-    const manifest = JSON.parse(
-      await readFile(
-        path.join(outputDirectory, 'server/modern-worker-manifest.json'),
-        'utf8',
-      ),
+  test('publishes the route data worker in the manifest', () => {
+    const manifest = fs.readJsonSync(
+      path.join(outputDirectory, 'server/modern-worker-manifest.json'),
     ) as {
       routeSpec: { routes: Array<Record<string, unknown>> };
       resources: { routeManifest: string };
@@ -119,38 +118,32 @@ describe('Cloudflare worker route data loaders', () => {
         workerExists: true,
       }),
     ]);
-    const routeManifest = await readFile(
+    const routeManifest = fs.readJsonSync(
       path.join(outputDirectory, 'server/routes-manifest.json'),
-      'utf8',
     );
-    expect(JSON.parse(manifest.resources.routeManifest)).toEqual(
-      JSON.parse(routeManifest),
-    );
-    const renderer = JSON.parse(
-      await readFile(
-        path.join(outputDirectory, 'server/renderer-build.json'),
-        'utf8',
-      ),
+    expect(JSON.parse(manifest.resources.routeManifest)).toEqual(routeManifest);
+    const renderer = fs.readJsonSync(
+      path.join(outputDirectory, 'server/renderer-build.json'),
     );
     expect(renderer.entries.index.renderer).toBe('react');
     expect(manifest.rendererIdentities).toEqual(renderer.entries);
   });
 
-  test('keeps SSR inputs and unused federation endpoints off the public origin', async () => {
-    for (const pathname of [
-      '/route.json',
-      '/routes-manifest.json',
-      '/renderer-build.json',
-      '/server/routes-manifest.json',
-      '/server/renderer-build.json',
-      '/server/modern-worker-manifest.json',
-      '/mf-manifest.json',
-      '/mf-route-css.json',
-      '/remoteEntry.js',
-    ]) {
-      expect((await request(pathname)).response.status, pathname).toBe(404);
-    }
-  });
+  test.each([
+    '/route.json',
+    '/routes-manifest.json',
+    '/renderer-build.json',
+    '/server/routes-manifest.json',
+    '/server/renderer-build.json',
+    '/server/modern-worker-manifest.json',
+    '/mf-manifest.json',
+    '/mf-route-css.json',
+    '/remoteEntry.js',
+  ])('keeps %s off the public origin', pathname =>
+    request(pathname).then(({ response }) => {
+      expect(response.status, pathname).toBe(404);
+    }),
+  );
 
   test('server-renders loader routes in workerd with in-process loaders', async () => {
     const index = await request('/');

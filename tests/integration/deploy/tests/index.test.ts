@@ -341,20 +341,29 @@ describe.sequential('deploy csr', () => {
     });
   });
 
-  test('publishes each GitHub Pages entry with its scripts under the target root', async () => {
-    await deploy('csr', 'ghPages');
+  test('publishes each GitHub Pages entry with its scripts under the target root', () => {
     const publishDir = path.join(appDir, '.output', 'ghPages');
-    for (const entry of ['one', 'two']) {
-      const scripts = await publishedPageScripts(
-        publishDir,
-        `${entry}/index.html`,
-        `/${entry}/`,
-        entry,
-      );
-      for (const script of scripts) {
-        await expectPublishedScript(publishDir, script);
-      }
-    }
+    return deploy('csr', 'ghPages')
+      .then(() =>
+        Promise.all(
+          ['one', 'two'].map(entry =>
+            publishedPageScripts(
+              publishDir,
+              `${entry}/index.html`,
+              `/${entry}/`,
+              entry,
+            ),
+          ),
+        ),
+      )
+      .then(entries =>
+        Promise.all(
+          entries
+            .flat()
+            .map(script => expectPublishedScript(publishDir, script)),
+        ),
+      )
+      .then(() => undefined);
   });
 
   test('publishes Vercel CSR deep links for the correct entries', async () => {

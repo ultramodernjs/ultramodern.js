@@ -1,16 +1,18 @@
-import { readdir, readFile } from 'node:fs/promises';
-import path from 'node:path';
+import { fs, upath } from '@modern-js/utils';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 
-const listWorkerModules = async (directory: string): Promise<string[]> =>
-  (await readdir(directory, { recursive: true, withFileTypes: true }))
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
+
+const listWorkerModules = (directory: string) =>
+  fs
+    .readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile() && /\.(?:c|m)?js$/u.test(entry.name))
     .map(entry => path.join(entry.parentPath, entry.name))
     .sort();
 
-export const startWorker = async (outputDirectory: string) => {
-  const wrangler = JSON.parse(
-    await readFile(path.join(outputDirectory, 'wrangler.json'), 'utf8'),
+export const startWorker = (outputDirectory: string) => {
+  const wrangler = fs.readJsonSync(
+    path.join(outputDirectory, 'wrangler.json'),
   ) as {
     assets: { binding: string; directory: string; run_worker_first: boolean };
     compatibility_date: string;
@@ -26,8 +28,8 @@ export const startWorker = async (outputDirectory: string) => {
   });
   const modulePaths = new Set([
     path.join(outputDirectory, wrangler.main),
-    ...(await listWorkerModules(path.join(outputDirectory, 'server'))),
-    ...(await listWorkerModules(path.join(outputDirectory, 'worker'))),
+    ...listWorkerModules(path.join(outputDirectory, 'server')),
+    ...listWorkerModules(path.join(outputDirectory, 'worker')),
   ]);
 
   return new Miniflare(

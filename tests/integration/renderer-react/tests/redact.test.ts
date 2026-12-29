@@ -1,8 +1,8 @@
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
 import { createServer, request as proxyRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { fs } from '@modern-js/utils';
 import type { Miniflare } from 'miniflare';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
@@ -96,7 +96,7 @@ for (const runtime of ['node', 'workerd'] as const) {
             env: { ...env, NODE_ENV: 'production' },
           }),
         );
-        worker = await startWorker(outputDirectory);
+        worker = startWorker(outputDirectory);
         origin = (await worker.ready).origin;
       } else {
         const port = await getPort();
@@ -149,9 +149,9 @@ for (const runtime of ['node', 'workerd'] as const) {
     });
 
     test('client and server compile only the selected runtime', async () => {
-      const compilations = JSON.parse(
-        await readFile(path.join(appDir, 'dist/redact-modules.json'), 'utf8'),
-      ) as Array<{ name: string; modules?: unknown[] }>;
+      const compilations = (await fs.readJson(
+        path.join(appDir, 'dist/redact-modules.json'),
+      )) as Array<{ name: string; modules?: unknown[] }>;
       expect(compilations.length).toBeGreaterThanOrEqual(2);
       expect(compilations.some(c => c.name === 'client')).toBe(true);
       expect(
