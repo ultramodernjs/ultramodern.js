@@ -1,5 +1,10 @@
 import path from 'node:path';
 import {
+  ROUTE_SPEC_OUTPUT,
+  SERVER_OUTPUT_DIRECTORY,
+} from './cloudflare/constants';
+import type { CloudflarePublicationMode } from './cloudflare/mode';
+import {
   CLOUDFLARE_ASSETS_BINDING,
   CLOUDFLARE_OUTPUT_PACKAGE_FILE,
   CLOUDFLARE_OUTPUT_PACKAGE_TYPE,
@@ -13,87 +18,59 @@ import {
   CLOUDFLARE_WRANGLER_CONFIG_FILE,
 } from './cloudflare-output-contract';
 
-type CloudflareOutputPlan = {
-  outputDirectory: string;
-  requiredFiles: string[];
-  publicLeakDirectories: string[];
-  paths: {
-    workerEntry: string;
-    workerManifest: string;
-    wranglerConfig: string;
-    outputPackage: string;
-    workerPackage: string;
-    publicAssets: string;
-    workerBundle: string;
-  };
-  packages: {
-    output: {
-      type: typeof CLOUDFLARE_OUTPUT_PACKAGE_TYPE;
-    };
-    worker: {
-      type: typeof CLOUDFLARE_WORKER_PACKAGE_TYPE;
-    };
-  };
-  wrangler: {
-    main: typeof CLOUDFLARE_WORKER_ENTRY;
-    assets: {
-      binding: typeof CLOUDFLARE_ASSETS_BINDING;
-      directory: `./${typeof CLOUDFLARE_PUBLIC_ASSETS_DIRECTORY}`;
-      run_worker_first: true;
-    };
-    requiredCompatibilityFlags: typeof CLOUDFLARE_REQUIRED_COMPATIBILITY_FLAGS;
-  };
-};
-
-const resolveOutput = (outputDirectory: string, relativePath: string) =>
-  path.join(outputDirectory, relativePath);
+export type CloudflareOutputPlan = ReturnType<
+  typeof createCloudflareOutputPlan
+>;
 
 export function createCloudflareOutputPlan(
   outputDirectory: string,
-): CloudflareOutputPlan {
-  return {
+  mode: CloudflarePublicationMode = 'worker',
+) {
+  const common = {
     outputDirectory,
+    publicLeakDirectories: [
+      SERVER_OUTPUT_DIRECTORY,
+      CLOUDFLARE_WORKER_BUNDLE_DIRECTORY,
+    ],
+  };
+  const paths = {
+    wranglerConfig: path.join(outputDirectory, CLOUDFLARE_WRANGLER_CONFIG_FILE),
+    publicAssets: path.join(
+      outputDirectory,
+      CLOUDFLARE_PUBLIC_ASSETS_DIRECTORY,
+    ),
+  };
+  if (mode === 'assets-only') {
+    return {
+      ...common,
+      mode,
+      requiredFiles: [CLOUDFLARE_WRANGLER_CONFIG_FILE, ROUTE_SPEC_OUTPUT],
+      paths,
+    } as const;
+  }
+  return {
+    ...common,
+    mode,
     requiredFiles: [
       CLOUDFLARE_WORKER_ENTRY,
       CLOUDFLARE_WORKER_MANIFEST,
       CLOUDFLARE_WRANGLER_CONFIG_FILE,
       CLOUDFLARE_OUTPUT_PACKAGE_FILE,
     ],
-    publicLeakDirectories: ['server', CLOUDFLARE_WORKER_BUNDLE_DIRECTORY],
     paths: {
-      workerEntry: resolveOutput(outputDirectory, CLOUDFLARE_WORKER_ENTRY),
-      workerManifest: resolveOutput(
-        outputDirectory,
-        CLOUDFLARE_WORKER_MANIFEST,
-      ),
-      wranglerConfig: resolveOutput(
-        outputDirectory,
-        CLOUDFLARE_WRANGLER_CONFIG_FILE,
-      ),
-      outputPackage: resolveOutput(
-        outputDirectory,
-        CLOUDFLARE_OUTPUT_PACKAGE_FILE,
-      ),
-      workerPackage: resolveOutput(
-        outputDirectory,
-        CLOUDFLARE_WORKER_PACKAGE_FILE,
-      ),
-      publicAssets: resolveOutput(
-        outputDirectory,
-        CLOUDFLARE_PUBLIC_ASSETS_DIRECTORY,
-      ),
-      workerBundle: resolveOutput(
+      ...paths,
+      workerEntry: path.join(outputDirectory, CLOUDFLARE_WORKER_ENTRY),
+      workerManifest: path.join(outputDirectory, CLOUDFLARE_WORKER_MANIFEST),
+      outputPackage: path.join(outputDirectory, CLOUDFLARE_OUTPUT_PACKAGE_FILE),
+      workerPackage: path.join(outputDirectory, CLOUDFLARE_WORKER_PACKAGE_FILE),
+      workerBundle: path.join(
         outputDirectory,
         CLOUDFLARE_WORKER_BUNDLE_DIRECTORY,
       ),
     },
     packages: {
-      output: {
-        type: CLOUDFLARE_OUTPUT_PACKAGE_TYPE,
-      },
-      worker: {
-        type: CLOUDFLARE_WORKER_PACKAGE_TYPE,
-      },
+      output: { type: CLOUDFLARE_OUTPUT_PACKAGE_TYPE },
+      worker: { type: CLOUDFLARE_WORKER_PACKAGE_TYPE },
     },
     wrangler: {
       main: CLOUDFLARE_WORKER_ENTRY,
@@ -104,5 +81,5 @@ export function createCloudflareOutputPlan(
       },
       requiredCompatibilityFlags: CLOUDFLARE_REQUIRED_COMPATIBILITY_FLAGS,
     },
-  };
+  } as const;
 }

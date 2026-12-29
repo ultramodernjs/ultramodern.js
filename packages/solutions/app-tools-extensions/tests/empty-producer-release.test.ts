@@ -13,6 +13,7 @@ import {
 } from '@modern-js/backend-federation-contracts';
 import { resolveTopologyDeliveryUnit } from '../src/cloudflare/delivery-unit';
 import { createWorkerManifest } from '../src/cloudflare/worker-manifest';
+import { createWranglerConfig } from '../src/cloudflare/wrangler-config';
 import {
   createMicroVerticalReleaseEnvelope,
   MICROVERTICAL_RELEASE_ENVELOPE_KIND,
@@ -29,10 +30,7 @@ import {
 const roots: string[] = [];
 const client = 'static/js/index.js';
 const ssr = 'bundles/main.js';
-const wrangler = {
-  main: 'server/index.mjs',
-  assets: { directory: './public', binding: 'ASSETS', run_worker_first: true },
-};
+const wrangler = createWranglerConfig('/site', {});
 async function writeWorkerFile(root: string, name: string) {
   let value: unknown = name === 'wrangler.json' ? wrangler : {};
   if (name === 'server/modern-worker-manifest.json') {

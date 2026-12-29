@@ -14,6 +14,7 @@ import {
   WORKER_ENTRY,
 } from '../cloudflare/constants';
 import { NATIVE_RENDERER_WORKER_RESOURCES_FILE } from '../cloudflare/native-renderer';
+import { assertStaticDocumentUrls } from '../cloudflare/static-capabilities';
 import { isRecord } from '../cloudflare/utils';
 import {
   readStaticDocuments,
@@ -236,6 +237,7 @@ export async function classifyFrameworkOutput({
 
   const evidence = await readStaticDocuments(root, layout);
   const documents = evidence?.documents ?? [];
+  if (layout === 'assets-only') assertStaticDocumentUrls(documents, paths);
   const staticOnly =
     uiOnly && !shellConsumer && !apiOnly && evidence?.complete === true;
   const routes: Record<string, unknown>[] = [];

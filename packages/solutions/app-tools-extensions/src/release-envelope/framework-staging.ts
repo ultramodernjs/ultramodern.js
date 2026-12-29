@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  ASSETS_BINDING,
   LOADABLE_STATS_FILE,
   MODULE_FEDERATION_MANIFEST_FILE,
   RENDERER_BUILD_FILE,
@@ -19,6 +18,9 @@ import {
 } from '../cloudflare/federation';
 import type { CloudflarePublication } from '../cloudflare/publication';
 import { isRecord } from '../cloudflare/utils';
+import { createCloudflareOutputPlan } from '../cloudflare-output-plan';
+import type { CloudflareOutputVerifierIssue } from '../cloudflare-output-verifier/issues';
+import { verifyWranglerOutput } from '../cloudflare-output-verifier/wrangler';
 import { nodeFederationRouteCss } from '../deploy-output/node-federation';
 import type {
   FrameworkClassification,
@@ -99,48 +101,6 @@ async function assertRouteCss(
     expected === actual,
     `${output} does not match the federation CSS projection of the private route manifest.`,
   );
-}
-
-function assertWrangler(
-  config: unknown,
-  mode: 'worker' | 'assets-only',
-  paths: Set<string>,
-) {
-  check(isRecord(config), 'Invalid wrangler.json.');
-  const env = config['env'];
-  check(env === undefined || isRecord(env), 'Invalid wrangler.json env.');
-  for (const configuration of [config, ...Object.values(env ?? {})]) {
-    check(isRecord(configuration), 'Invalid wrangler.json environment.');
-    const main = Object.hasOwn(configuration, 'main')
-      ? configuration['main']
-      : config['main'];
-    const assets = Object.hasOwn(configuration, 'assets')
-      ? configuration['assets']
-      : config['assets'];
-    check(
-      isRecord(assets) && assets['directory'] === './public',
-      'wrangler.json assets.directory must be ./public.',
-    );
-    if (mode === 'worker') {
-      check(
-        main === WORKER_ENTRY &&
-          assets['binding'] === ASSETS_BINDING &&
-          assets['run_worker_first'] === true,
-        `Worker wrangler.json requires main ${WORKER_ENTRY}, ASSETS binding and run_worker_first: true.`,
-      );
-    } else {
-      check(
-        main === undefined &&
-          !Object.hasOwn(assets, 'binding') &&
-          !Object.hasOwn(assets, 'run_worker_first') &&
-          assets['html_handling'] === 'auto-trailing-slash' &&
-          (assets['not_found_handling'] === 'none' ||
-            (assets['not_found_handling'] === '404-page' &&
-              paths.has('public/404.html'))),
-        'Invalid assets-only wrangler.json: no Worker main or binding, auto-trailing-slash HTML and a verified 404 policy are required.',
-      );
-    }
-  }
 }
 
 async function assertWorkerManifest(
@@ -267,14 +227,13 @@ export async function assertDeploymentLayout({
     );
   await assertRouteCss(root, paths, mode, producer);
   if (mode === 'node') return;
-  assertWrangler(
-    await readJson(path.join(root, WRANGLER_CONFIG_FILE)),
-    mode,
-    paths,
-  );
+  const issues: CloudflareOutputVerifierIssue[] = [];
+  await verifyWranglerOutput(issues, createCloudflareOutputPlan(root, mode));
+  check(!issues.length, issues.map(issue => issue.message).join(' '));
   if (mode === 'assets-only')
     check(
-      !paths.has(WORKER_ENTRY) &&
+      !paths.has('package.json') &&
+        !paths.has(WORKER_ENTRY) &&
         !paths.has(WORKER_MANIFEST) &&
         ![...paths].some(file => file.startsWith('worker/')),
       'Cloudflare assets-only staging must not contain a Worker entry, manifest, package or bundle.',

@@ -375,6 +375,48 @@ describe('Cloudflare output verifier', () => {
     );
   });
 
+  it('does not reinterpret a Worker with a missing main as an assets-only site', async () => {
+    const { outputDirectory } = await createOutputFixture({
+      wrangler: { main: undefined },
+    });
+    await expect(assertCloudflareOutput({ outputDirectory })).rejects.toThrow(
+      'wrangler.json main must be server/index.mjs.',
+    );
+    await expect(
+      assertCloudflareOutput({ outputDirectory, mode: 'assets-only' }),
+    ).rejects.toThrow(/must not contain server\/index\.mjs/u);
+  });
+
+  it('checks named Worker overrides without requiring inherited values to be duplicated', async () => {
+    const { outputDirectory } = await createOutputFixture({
+      wrangler: { env: { preview: { name: 'preview' } } },
+    });
+    await expect(
+      assertCloudflareOutput({ outputDirectory, mode: 'worker' }),
+    ).resolves.toBeUndefined();
+    const file = path.join(outputDirectory, 'wrangler.json');
+    const config = JSON.parse(await fs.readFile(file, 'utf8'));
+    config.env.preview = {
+      name: '',
+      assets: { ...config.assets, run_worker_first: false },
+      compatibility_date: '2026-06-01',
+      compatibility_flags: ['nodejs_compat'],
+    };
+    await writeJson(file, config);
+    const { issues } = await verifyCloudflareOutput({ outputDirectory });
+    const messages = issues.map(issue => issue.message);
+    for (const field of [
+      'name',
+      'assets.run_worker_first',
+      'compatibility_date',
+      'compatibility_flags',
+    ]) {
+      expect(messages).toContainEqual(
+        expect.stringContaining(`env.preview.${field}`),
+      );
+    }
+  });
+
   it('reports invalid Wrangler static asset invariants', async () => {
     const { outputDirectory } = await createOutputFixture({
       wrangler: {

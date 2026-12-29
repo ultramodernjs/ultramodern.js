@@ -240,7 +240,7 @@ export async function releaseFixture(
     }
     await stageCloudflareReleaseEnvelope({ ...paths, mode });
     const modernConfig = {
-      deploy: { worker: { ssr: live } },
+      deploy: { worker: { mode, ssr: live } },
       ...(bff
         ? { bff: { runtimeFramework: 'effect' as const, prefix: '/api' } }
         : {}),
@@ -262,10 +262,6 @@ export async function releaseFixture(
         await output('worker/package.json', { type: 'commonjs' });
       }
       await output(
-        'wrangler.json',
-        createWranglerConfig(appDirectory, modernConfig),
-      );
-      await output(
         'server/modern-worker-manifest.json',
         await createWorkerManifest(
           outputDirectory,
@@ -276,16 +272,11 @@ export async function releaseFixture(
       );
       await output('package.json', { type: 'module' });
       await output('server/index.mjs', 'export default { fetch() {} };');
-    } else {
-      await output('wrangler.json', {
-        name: unit.appId,
-        assets: {
-          directory: './public',
-          html_handling: 'auto-trailing-slash',
-          not_found_handling: 'none',
-        },
-      });
     }
+    await output(
+      'wrangler.json',
+      createWranglerConfig(appDirectory, modernConfig),
+    );
     return {
       publication,
       emit: () =>
