@@ -1318,6 +1318,9 @@ importers:
       '@effect/opentelemetry':
         specifier: 4.2.2
         version: 4.2.2(@opentelemetry/api@1.10.0)(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.2)
+      '@effect/platform-node-shared':
+        specifier: 4.2.2
+        version: 4.2.2(effect@4.2.2)
       '@modern-js/app-tools':
         specifier: workspace:*
         version: link:../../solutions/app-tools

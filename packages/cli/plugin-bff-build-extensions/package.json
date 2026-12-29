@@ -100,6 +100,7 @@
   },
   "devDependencies": {
     "@effect/opentelemetry": "4.2.2",
+    "@effect/platform-node-shared": "4.2.2",
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/bff-effect": "workspace:*",
     "@modern-js/builder": "workspace:*",

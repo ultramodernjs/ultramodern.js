@@ -1,22 +1,38 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import * as NodeChildProcessSpawner from '@effect/platform-node-shared/NodeChildProcessSpawner';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
 import { test } from '@rstest/core';
+import { Config, Effect, Layer, Option, Schema, Stream } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as ChildProcess from 'effect/process/ChildProcess';
 
-const sourceUrl = pathToFileURL(
-  path.resolve(__dirname, '../src/server-global-vars.ts'),
-).href;
-const serializerUrl = pathToFileURL(
-  path.resolve(
-    __dirname,
-    '../../plugin-bff-extensions/src/server-global-vars/index.ts',
-  ),
-).href;
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
+const services = Layer.provideMerge(
+  NodeChildProcessSpawner.layer,
+  Layer.merge(NodeFileSystem.layer, NodePath.layer),
+);
 
-const prelude = `
+const runNativeCase = (script: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const ownedTempDir = yield* Config.option(Config.String('OWNED_TEMP_DIR'));
+    const directory = yield* fs.makeTempDirectoryScoped({
+      directory: Option.getOrUndefined(ownedTempDir),
+      prefix: 'server-global-vars-',
+    });
+    const sourceUrl = yield* path.toFileUrl(
+      path.resolve(__dirname, '../src/server-global-vars.ts'),
+    );
+    const serializerUrl = yield* path.toFileUrl(
+      path.resolve(
+        __dirname,
+        '../../plugin-bff-extensions/src/server-global-vars/index.ts',
+      ),
+    );
+    const prelude = `
 import assert from 'node:assert/strict';
 import { createRequire, SourceMap } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -31,42 +47,43 @@ process.dlopen = function (...args) {
   nativeLoads.push(args[1]);
   return result;
 };
-const { serializeServerGlobalVars } = await import(${JSON.stringify(serializerUrl)});
-const { transformServerGlobalVars } = await import(${JSON.stringify(sourceUrl)});
+const { serializeServerGlobalVars } = await import(${yield* encodeJson(serializerUrl.href)});
+const { transformServerGlobalVars } = await import(${yield* encodeJson(sourceUrl.href)});
 const swcLoads = (loads = nativeLoads) => loads.filter(filename =>
   path.basename(filename).startsWith('swc.') && filename.endsWith('.node'),
 );
 assert.deepEqual(swcLoads(nativeLoadAttempts), [], 'source import must not attempt native SWC loading');
 `;
 
-const runNativeCase = (script: string) => {
-  const directory = mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'] ?? tmpdir(), 'server-global-vars-'),
-  );
-  try {
-    const result = spawnSync(
+    const child = yield* ChildProcess.make(
       process.execPath,
       ['--input-type=module', '--eval', `${prelude}\n${script}`],
       {
-        encoding: 'utf8',
+        extendEnv: true,
         env: {
-          ...process.env,
           BFF_GLOBAL_VARS_TEST_DIRECTORY: directory,
           NODE_OPTIONS: '',
           SWC_BINARY_PATH: '',
         },
-        timeout: 30_000,
+        stdin: 'ignore',
+        killSignal: 'SIGKILL',
       },
     );
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-};
+    const [stdout, stderr, status] = yield* Effect.all(
+      [
+        child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+        child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+        child.exitCode,
+      ],
+      { concurrency: 3 },
+    ).pipe(Effect.timeout(30_000));
+    assert.equal(status, 0, `${stdout}\n${stderr}`);
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise);
 
-test('cold source import and non-transform APIs leave native SWC unloaded', () => {
-  runNativeCase(`
+test(
+  'cold source import and non-transform APIs leave native SWC unloaded',
+  () =>
+    runNativeCase(`
 const directory = process.env.BFF_GLOBAL_VARS_TEST_DIRECTORY;
 const globals = serializeServerGlobalVars((_config, context) => ({ context }));
 assert.deepEqual(globals, { context: '{"env":"server","target":"node"}' });
@@ -80,11 +97,14 @@ assert.equal(await transformServerGlobalVars([path.join(directory, 'emitted.d.ts
 // A reported emitted file that does not exist is an inconsistent compile result.
 await assert.rejects(transformServerGlobalVars([path.join(directory, 'missing.js')], globals));
 assert.deepEqual(swcLoads(nativeLoadAttempts), [], 'serialization and empty outputs must stay cold');
-`);
-});
+`),
+  35_000,
+);
 
-test('the owning transform replaces free references without loading native SWC', () => {
-  runNativeCase(`
+test(
+  'the owning transform replaces free references without loading native SWC',
+  () =>
+    runNativeCase(`
 const directory = process.env.BFF_GLOBAL_VARS_TEST_DIRECTORY;
 const nested = path.join(directory, 'nested');
 await mkdir(nested);
@@ -179,11 +199,14 @@ assert.deepEqual(sourceMap.sourcesContent, [source]);
 const generatedLine = code.split('\\n').findIndex(line => line.includes('nearMatch:'));
 const { originalLine } = new SourceMap(sourceMap).findEntry(generatedLine, 2);
 assert.equal(originalLine, source.split('\\n').findIndex(line => line.includes('nearMatch:')));
-`);
-});
+`),
+  35_000,
+);
 
-test('invalid JavaScript rejects the original asynchronous API', () => {
-  runNativeCase(`
+test(
+  'invalid JavaScript rejects the original asynchronous API',
+  () =>
+    runNativeCase(`
 const filename = path.join(process.env.BFF_GLOBAL_VARS_TEST_DIRECTORY, 'invalid.js');
 const source = 'const = GLOBAL_VALUE;';
 await writeFile(filename, source);
@@ -195,5 +218,6 @@ assert.ok(transformed instanceof Promise);
 await assert.rejects(transformed);
 assert.deepEqual(swcLoads(nativeLoadAttempts), []);
 assert.equal(await readFile(filename, 'utf8'), source);
-`);
-});
+`),
+  35_000,
+);
