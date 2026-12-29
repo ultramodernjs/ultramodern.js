@@ -237,14 +237,10 @@ describe('finalizeRenderResponse', () => {
       const disposalFailure = new Error('resource disposal failed');
       const events: unknown[] = [];
       const errors: unknown[][] = [];
-      let releaseCancel = () => {};
-      let reportCancelStarted = () => {};
-      const cancelStarted = new Promise<void>(resolve => {
-        reportCancelStarted = resolve;
-      });
-      const cancelReleased = new Promise<void>(resolve => {
-        releaseCancel = resolve;
-      });
+      const { promise: cancelStarted, resolve: reportCancelStarted } =
+        Promise.withResolvers<void>();
+      const { promise: cancelReleased, resolve: releaseCancel } =
+        Promise.withResolvers<void>();
       const lifecycle = createRequestLifecycle(
         terminal => {
           events.push(terminal);
@@ -329,14 +325,10 @@ describe('finalizeRenderResponse', () => {
       const events: unknown[] = [];
       const errors: unknown[][] = [];
       let disposalCalls = 0;
-      let releaseCancel = () => {};
-      let reportCancelStarted = () => {};
-      const cancelStarted = new Promise<void>(resolve => {
-        reportCancelStarted = resolve;
-      });
-      const cancelReleased = new Promise<void>(resolve => {
-        releaseCancel = resolve;
-      });
+      const { promise: cancelStarted, resolve: reportCancelStarted } =
+        Promise.withResolvers<void>();
+      const { promise: cancelReleased, resolve: releaseCancel } =
+        Promise.withResolvers<void>();
       const lifecycle = createRequestLifecycle(
         terminal => {
           events.push(terminal);
@@ -536,14 +528,10 @@ describe('finalizeRenderResponse', () => {
         '../../../src/core/server/requestHandler'
       );
       const events: string[] = [];
-      let releaseCancel = () => {};
-      let reportCancelStarted = () => {};
-      const cancelReleased = new Promise<void>(resolve => {
-        releaseCancel = resolve;
-      });
-      const cancelStarted = new Promise<void>(resolve => {
-        reportCancelStarted = resolve;
-      });
+      const { promise: cancelReleased, resolve: releaseCancel } =
+        Promise.withResolvers<void>();
+      const { promise: cancelStarted, resolve: reportCancelStarted } =
+        Promise.withResolvers<void>();
       const body = new ReadableStream<Uint8Array>({
         async cancel() {
           events.push('cancel:start');

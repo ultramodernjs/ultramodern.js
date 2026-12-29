@@ -175,10 +175,8 @@ export default applyBaseConfig({
         expect(loaderDataOffset).toBeGreaterThan(initialDataOffset);
         const splitOffset = loaderDataOffset + '"loaderData":'.length;
         let pendingResponse: ServerResponse | undefined;
-        let notifySplit: () => void = () => {};
-        const splitStarted = new Promise<void>(resolve => {
-          notifySplit = resolve;
-        });
+        const { promise: splitStarted, resolve: notifySplit } =
+          Promise.withResolvers<void>();
         const proxy = http.createServer(async (request, response) => {
           try {
             if (request.url === '/hydration?split') {

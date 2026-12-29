@@ -12,7 +12,7 @@ import {
   manifestFixture,
   requestCoordinate,
 } from './worker-federation.fixture';
-import { deferred, useDeadlineClock } from './worker-federation-clock.fixture';
+import { useDeadlineClock } from './worker-federation-clock.fixture';
 
 afterEach(() => {
   rstest.useRealTimers();
@@ -164,9 +164,9 @@ test('retains both the expose failure and a failing native release', async () =>
 
 test('releases a preparation resolving after the deadline without importing', async () => {
   useDeadlineClock();
-  const preparing = deferred();
-  const preparation = deferred<string>();
-  const releaseCompleted = deferred();
+  const preparing = Promise.withResolvers<void>();
+  const preparation = Promise.withResolvers<string>();
+  const releaseCompleted = Promise.withResolvers<void>();
   const { handler, calls } = handlerFixture({
     requestTimeout: 20,
     prepare: () => {
@@ -189,38 +189,54 @@ test('request abort releases an admitted handle once and preserves its reason', 
   const { promise: rendering, resolve: entered } =
     Promise.withResolvers<void>();
   const controller = new AbortController();
+  const lateRender = Promise.withResolvers<string>();
   const { handler, calls } = handlerFixture({
     render: () => {
       entered();
-      return new Promise(() => undefined);
+      return lateRender.promise;
     },
   });
   const pending = handler(
     new Request(requestFixture(), { signal: controller.signal }),
   );
-  await rendering;
-  controller.abort(new Error('document canceled'));
-  await expect(pending).rejects.toThrow('document canceled');
-  expect(calls).toEqual(['native admission', 'import', 'render', 'release']);
+  try {
+    await rendering;
+    controller.abort(new Error('document canceled'));
+    await expect(pending).rejects.toThrow('document canceled');
+    expect(calls).toEqual(['native admission', 'import', 'render', 'release']);
+  } finally {
+    lateRender.resolve('late snapshot');
+  }
+  await lateRender.promise;
+  expect(calls.filter(value => value === 'release')).toHaveLength(1);
 });
 
 test('the same outer deadline bounds native release without blocking later requests', async () => {
   useDeadlineClock();
-  const releasing = deferred();
+  const releasing = Promise.withResolvers<void>();
   let healthy = false;
+  const lateRelease = Promise.withResolvers<void>();
   const { handler, calls } = handlerFixture({
     requestTimeout: 20,
     release: () => {
       releasing.resolve();
-      return healthy ? Promise.resolve() : new Promise(() => undefined);
+      return healthy ? Promise.resolve() : lateRelease.promise;
     },
   });
   const pending = handler(requestFixture());
-  await releasing.promise;
-  await rstest.advanceTimersByTimeAsync(20);
-  expect((await pending)?.status).toBe(504);
-  healthy = true;
-  expect((await handler(requestFixture()))?.status).toBe(200);
+  try {
+    await releasing.promise;
+    await rstest.advanceTimersByTimeAsync(20);
+    expect((await pending)?.status).toBe(504);
+    healthy = true;
+    const recovered = await handler(requestFixture());
+    expect(recovered?.status).toBe(200);
+    expect((await recovered?.json())?.payload).toBe(nativeSnapshot);
+    expect(calls.filter(value => value === 'release')).toHaveLength(2);
+  } finally {
+    lateRelease.resolve();
+  }
+  await rstest.advanceTimersByTimeAsync(0);
   expect(calls.filter(value => value === 'release')).toHaveLength(2);
 });
 
@@ -390,7 +406,7 @@ test('rejects a registry which does not match the complete static publication', 
 
 test('bounds a stalled ingress body before any expose runs', async () => {
   useDeadlineClock();
-  const reading = deferred();
+  const reading = Promise.withResolvers<void>();
   let canceled = false;
   const body = new ReadableStream({
     start(controller) {
@@ -422,42 +438,70 @@ test('bounds a stalled ingress body before any expose runs', async () => {
 
 test('bounds native rendering, forwards abort, and accepts a fresh request after recovery', async () => {
   useDeadlineClock();
-  const rendering = deferred();
+  const rendering = Promise.withResolvers<void>();
   let healthy = false;
+  const lateRender = Promise.withResolvers<string>();
   const { handler, executions } = handlerFixture({
     requestTimeout: 20,
     render: () => {
       rendering.resolve();
-      return healthy
-        ? Promise.resolve(nativeSnapshot)
-        : new Promise(() => undefined);
+      return healthy ? Promise.resolve(nativeSnapshot) : lateRender.promise;
     },
   });
   const pending = handler(requestFixture());
-  await rendering.promise;
-  await rstest.advanceTimersByTimeAsync(20);
-  expect((await pending)?.status).toBe(504);
-  expect((executions[1] as { signal: AbortSignal }).signal.aborted).toBe(true);
-  healthy = true;
-  expect((await handler(requestFixture()))?.status).toBe(200);
+  const envelopes = rstest.spyOn(
+    workerFederationContract,
+    'workerFederationEnvelope',
+  );
+  try {
+    try {
+      await rendering.promise;
+      await rstest.advanceTimersByTimeAsync(20);
+      expect((await pending)?.status).toBe(504);
+      expect((executions[1] as { signal: AbortSignal }).signal.aborted).toBe(
+        true,
+      );
+      healthy = true;
+      const recovered = await handler(requestFixture());
+      expect(recovered?.status).toBe(200);
+      expect((await recovered?.json())?.payload).toBe(nativeSnapshot);
+    } finally {
+      lateRender.resolve('late snapshot');
+    }
+    await rstest.advanceTimersByTimeAsync(0);
+    expect(
+      envelopes.mock.calls.filter(([kind]) => kind === 'response'),
+    ).toHaveLength(1);
+  } finally {
+    envelopes.mockRestore();
+  }
 });
 
 test('caller disposal reaches native rendering through the same abort signal', async () => {
   const { promise: started, resolve: entered } = Promise.withResolvers<void>();
-  const { handler, executions } = handlerFixture({
+  const lateRender = Promise.withResolvers<string>();
+  const { handler, executions, calls } = handlerFixture({
     render: () => {
       entered();
-      return new Promise(() => undefined);
+      return lateRender.promise;
     },
   });
   const controller = new AbortController();
   const pending = handler(
     new Request(requestFixture(), { signal: controller.signal }),
   );
-  await started;
-  controller.abort(new Error('host document disposed'));
-  await expect(pending).rejects.toThrow('host document disposed');
-  expect((executions[1] as { signal: AbortSignal }).signal.aborted).toBe(true);
+  try {
+    await started;
+    controller.abort(new Error('host document disposed'));
+    await expect(pending).rejects.toThrow('host document disposed');
+    expect((executions[1] as { signal: AbortSignal }).signal.aborted).toBe(
+      true,
+    );
+  } finally {
+    lateRender.resolve('late snapshot');
+  }
+  await lateRender.promise;
+  expect(calls.filter(value => value === 'release')).toHaveLength(1);
 });
 
 test('disposal between import resolution and its continuation prevents native rendering', async () => {

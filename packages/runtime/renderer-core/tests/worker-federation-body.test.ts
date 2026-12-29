@@ -162,7 +162,8 @@ it.each([
 );
 
 it('rejects overflow without awaiting a cancellation promise that never resolves', async () => {
-  const cancel = rstest.fn(() => new Promise<void>(() => undefined));
+  const cancellation = Promise.withResolvers<void>();
+  const cancel = rstest.fn(() => cancellation.promise);
   const body = new ReadableStream<Uint8Array>(
     {
       pull(controller) {
@@ -191,6 +192,7 @@ it('rejects overflow without awaiting a cancellation promise that never resolves
     expect(cancel).toHaveBeenCalledExactlyOnceWith(outcome);
     expect(body.locked).toBe(false);
   } finally {
+    cancellation.resolve();
     if (watchdog !== undefined) clearTimeout(watchdog);
   }
 });
@@ -203,7 +205,8 @@ it('aborts a pending partial body at the same monotonic deadline', async () => {
   const checkDeadline = () =>
     checkWorkerFederationDeadline(deadlineAt, controller.signal, controller);
   const { promise: pendingRead, resolve: entered } =
-    Promise.withResolvers<void>();
+    Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+  const partial = Promise.withResolvers<void>();
   let pulls = 0;
   const cancel = rstest.fn();
   const body = new ReadableStream<Uint8Array>(
@@ -213,8 +216,8 @@ it('aborts a pending partial body at the same monotonic deadline', async () => {
           stream.enqueue(encoder.encode('{"unfinished":'));
           return;
         }
-        entered();
-        return new Promise<void>(() => undefined);
+        entered(stream);
+        return partial.promise;
       },
       cancel,
     },
@@ -226,16 +229,24 @@ it('aborts a pending partial body at the same monotonic deadline', async () => {
     undefined,
     checkDeadline,
   ).catch(error => error);
-  await pendingRead;
-  now = deadlineAt - 1;
-  expect(checkDeadline).not.toThrow();
-  expect(controller.signal.aborted).toBe(false);
-  now = deadlineAt;
-  expect(checkDeadline).toThrow('Worker federation request deadline exceeded.');
-  expect(await outcome).toBe(controller.signal.reason);
-  expect(cancel).toHaveBeenCalledExactlyOnceWith(controller.signal.reason);
-  expect(pulls).toBe(2);
-  expect(body.locked).toBe(false);
+  try {
+    await pendingRead;
+    now = deadlineAt - 1;
+    expect(checkDeadline).not.toThrow();
+    expect(controller.signal.aborted).toBe(false);
+    now = deadlineAt;
+    expect(checkDeadline).toThrow(
+      'Worker federation request deadline exceeded.',
+    );
+    expect(await outcome).toBe(controller.signal.reason);
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(controller.signal.reason);
+    expect(pulls).toBe(2);
+    expect(body.locked).toBe(false);
+  } finally {
+    partial.resolve();
+  }
+  const stream = await pendingRead;
+  expect(() => stream.enqueue(encoder.encode('true}'))).toThrow(TypeError);
 });
 
 it('does not renew the monotonic deadline while a hot stream keeps yielding chunks', async () => {

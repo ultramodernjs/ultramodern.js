@@ -3,5 +3,5 @@ export const loader = ({
 }: {
   params: Record<string, string | undefined>;
 }) => ({
-  id: params.id ?? 'none',
+  id: params['id'] ?? 'none',
 });

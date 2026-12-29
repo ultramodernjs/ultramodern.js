@@ -46,5 +46,6 @@ export default defineServerConfig({
     if (c.req.path.toLowerCase().includes('managed')) {
       return c.json({ error: 'customize Respons in config serverConfig' }, 501);
     }
+    return undefined;
   },
 });

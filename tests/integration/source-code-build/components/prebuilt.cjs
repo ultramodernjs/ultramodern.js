@@ -1,6 +1,7 @@
 const { createElement } = require('react');
 const { strAdd } = require('@source-code-build/utils');
 
+/** @param {{ title: string, content?: string }} props */
 exports.Card = ({ title, content }) =>
   createElement(
     'div',

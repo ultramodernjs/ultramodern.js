@@ -180,10 +180,8 @@ describe('request response and body ownership', () => {
   });
 
   test('settles consumer cancellation after asynchronous request cleanup completes', async () => {
-    let releaseCleanup!: () => void;
-    const gate = new Promise<void>(resolve => {
-      releaseCleanup = resolve;
-    });
+    const { promise: gate, resolve: releaseCleanup } =
+      Promise.withResolvers<void>();
     const session = createSession();
     session.registerCleanup(() => gate);
     session.resolveResponse(policy());
@@ -202,10 +200,8 @@ describe('request response and body ownership', () => {
   });
 
   test('starts cleanup while native cancellation waits for renderer disposal', async () => {
-    let releaseCancellation!: () => void;
-    const cancellation = new Promise<void>(resolve => {
-      releaseCancellation = resolve;
-    });
+    const { promise: cancellation, resolve: releaseCancellation } =
+      Promise.withResolvers<void>();
     const session = createSession();
     const cleanup = rstest.fn(() => {
       releaseCancellation();

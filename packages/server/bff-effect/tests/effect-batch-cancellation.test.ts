@@ -165,10 +165,15 @@ describe('Effect batch cancellation and deadlines', () => {
   test('aborts the outer POST only after every in-flight caller aborts', async () => {
     const registry = new BatchBucketRegistry();
     const events: DataBatchTransportEvent[] = [];
+    const release = Promise.withResolvers<void>();
     let batchSignal: AbortSignal | null | undefined;
+    const responses: Response[] = [];
     const fetchMock = rs.fn(async (_input, init?: RequestInit) => {
       batchSignal = init?.signal;
-      return new Promise<Response>(() => {});
+      const response = batchResponse(parseBatchPayload(init));
+      responses.push(response);
+      await release.promise;
+      return response;
     });
     const request = createQueue(
       fetchMock,
@@ -188,23 +193,41 @@ describe('Effect batch cancellation and deadlines', () => {
       }),
     ]);
 
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    firstController.abort(firstReason);
-    expect(batchSignal?.aborted).toBe(false);
-    secondController.abort(secondReason);
+    try {
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      firstController.abort(firstReason);
+      expect(batchSignal?.aborted).toBe(false);
+      secondController.abort(secondReason);
 
-    await expect(outcomes).resolves.toEqual([
-      { status: 'rejected', reason: firstReason },
-      { status: 'rejected', reason: secondReason },
-    ]);
-    await Promise.resolve();
-    expect(batchSignal?.aborted).toBe(true);
-    expect(registry.size).toBe(0);
+      await expect(outcomes).resolves.toEqual([
+        { status: 'rejected', reason: firstReason },
+        { status: 'rejected', reason: secondReason },
+      ]);
+      await Promise.resolve();
+      expect(batchSignal?.aborted).toBe(true);
+      expect(registry.size).toBe(0);
+      expect(
+        events.filter(event => event.reason === 'batch-transport-error'),
+      ).toHaveLength(0);
+    } finally {
+      release.resolve();
+    }
+    await advance(0);
+    expect(responses[0]?.bodyUsed).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await expect(
+      Promise.all([
+        request('http://localhost/first'),
+        request('http://localhost/second'),
+      ]),
+    ).resolves.toEqual([{ path: '/first' }, { path: '/second' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(
       events.filter(event => event.reason === 'batch-transport-error'),
     ).toHaveLength(0);
+    expect(registry.size).toBe(0);
   });
 
   test('starts the deadline while queued and frees the pending key', async () => {
@@ -281,6 +304,7 @@ describe('Effect batch cancellation and deadlines', () => {
     const events: DataBatchTransportEvent[] = [];
     const calls: string[] = [];
     const mutationExecutions: string[] = [];
+    const release = Promise.withResolvers<void>();
     let batchSignal: AbortSignal | null | undefined;
     const fetchMock = rs.fn(async (input, init?: RequestInit) => {
       const url = String(input);
@@ -293,7 +317,11 @@ describe('Effect batch cancellation and deadlines', () => {
             .filter(item => item.method === 'POST')
             .map(item => item.path),
         );
-        return new Promise<Response>(() => {});
+        if (calls.length === 1) {
+          await release.promise;
+          return new Response(null, { status: 404 });
+        }
+        return batchResponse(payload);
       }
       return Response.json({ replayed: true });
     });
@@ -312,27 +340,46 @@ describe('Effect batch cancellation and deadlines', () => {
       request('http://localhost/read'),
     ]);
 
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(calls).toEqual([`http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`]);
-    await advance(25);
+    try {
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(calls).toEqual([`http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`]);
+      await advance(25);
 
-    await expect(outcomes).resolves.toEqual([
-      {
-        status: 'rejected',
-        reason: expect.objectContaining({ name: 'TimeoutError' }),
-      },
-      {
-        status: 'rejected',
-        reason: expect.objectContaining({ name: 'TimeoutError' }),
-      },
-    ]);
-    expect(batchSignal?.aborted).toBe(true);
+      await expect(outcomes).resolves.toEqual([
+        {
+          status: 'rejected',
+          reason: expect.objectContaining({ name: 'TimeoutError' }),
+        },
+        {
+          status: 'rejected',
+          reason: expect.objectContaining({ name: 'TimeoutError' }),
+        },
+      ]);
+      expect(batchSignal?.aborted).toBe(true);
+      expect(mutationExecutions).toEqual(['/mutation']);
+      expect(calls).toEqual([`http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`]);
+      expect(
+        events.filter(event => event.reason === 'batch-timeout'),
+      ).toHaveLength(1);
+      expect(
+        events.filter(event => event.reason === 'batch-transport-error'),
+      ).toHaveLength(0);
+      expect(registry.size).toBe(0);
+    } finally {
+      release.resolve();
+    }
+    await advance(0);
+    const endpoint = `http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`;
+    expect(calls).toEqual([endpoint]);
+    await expect(
+      Promise.all([
+        request('http://localhost/read'),
+        request('http://localhost/peer'),
+      ]),
+    ).resolves.toEqual([{ path: '/read' }, { path: '/peer' }]);
+    expect(calls).toEqual([endpoint, endpoint]);
     expect(mutationExecutions).toEqual(['/mutation']);
-    expect(calls).toEqual([`http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`]);
-    expect(
-      events.filter(event => event.reason === 'batch-timeout'),
-    ).toHaveLength(1);
     expect(
       events.filter(event => event.reason === 'batch-transport-error'),
     ).toHaveLength(0);

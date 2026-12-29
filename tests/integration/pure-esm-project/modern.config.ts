@@ -15,11 +15,11 @@ export default applyBaseConfig({
   output: {
     disableTsChecker: true,
     distPath: {
-      root: process.env.TEST_DIST || 'dist',
+      root: process.env['TEST_DIST'] || 'dist',
     },
   },
   performance: {
-    parallelBuild: process.env.TEST_PARALLEL_BUILD === 'true',
+    parallelBuild: process.env['TEST_PARALLEL_BUILD'] === 'true',
   },
   plugins: [bffPlugin()],
 });

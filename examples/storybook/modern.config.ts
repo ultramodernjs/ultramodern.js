@@ -18,7 +18,7 @@ export default defineConfig({
   server: {
     port: 8088,
   },
-  dev: process.env.BFF_PROXY
+  dev: Boolean(process.env['BFF_PROXY'])
     ? {
         server: {
           proxy: {

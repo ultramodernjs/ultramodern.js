@@ -114,10 +114,8 @@ describe('DeferredScriptOutputCoordinator', () => {
     const { coordinator, output } = createCoordinator();
     coordinator.markShellFinished();
 
-    let resolveData: (value: string) => void;
-    const data = new Promise<string>(resolve => {
-      resolveData = resolve;
-    });
+    const { promise: data, resolve: resolveData } =
+      Promise.withResolvers<string>();
     const completed = enqueueFromEntries(
       [
         [
@@ -134,7 +132,7 @@ describe('DeferredScriptOutputCoordinator', () => {
     );
 
     coordinator.writeReact('<a href="/template');
-    resolveData!('resolved');
+    resolveData('resolved');
     await completed;
 
     expect(output()).toBe('<a href="/template');
@@ -149,10 +147,8 @@ describe('DeferredScriptOutputCoordinator', () => {
   });
 
   test('emits a resolver for an initially pending key after it leaves pendingKeys', async () => {
-    let resolveTemplate: (value: string) => void;
-    const template = new Promise<string>(resolve => {
-      resolveTemplate = resolve;
-    });
+    const { promise: template, resolve: resolveTemplate } =
+      Promise.withResolvers<string>();
     const deferred = new DeferredData({
       templateData: template,
       preResolved: Promise.resolve('already ready'),
@@ -160,7 +156,7 @@ describe('DeferredScriptOutputCoordinator', () => {
     await deferred.data['preResolved'];
 
     const serializedKeys = new Map([['route', deferred.pendingKeys]]);
-    resolveTemplate!('template ready');
+    resolveTemplate('template ready');
     await deferred.data['templateData'];
     expect(deferred.pendingKeys).toEqual([]);
 

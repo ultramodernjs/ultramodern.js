@@ -46,6 +46,13 @@ const HeadersSchema = z.object({
   'x-header': z.string(),
 });
 
+type HelloInput = {
+  params: z.infer<typeof ParamsSchema>;
+  query: z.infer<typeof QuerySchema>;
+  data: z.infer<typeof DataSchema>;
+  headers: z.infer<typeof HeadersSchema>;
+};
+
 export const postHello = Api(
   Post('/hello/:id'),
   Params(ParamsSchema),
@@ -56,12 +63,7 @@ export const postHello = Api(
     c.res.headers.set('x-bff-fn-middleware', '1');
     await next();
   }),
-  Pipe<{
-    params: z.infer<typeof ParamsSchema>;
-    query: z.infer<typeof QuerySchema>;
-    data: z.infer<typeof DataSchema>;
-    headers: z.infer<typeof HeadersSchema>;
-  }>(input => {
+  Pipe<HelloInput>((input: HelloInput) => {
     const { data } = input;
     if (!data.message.startsWith('msg: ')) {
       data.message = `msg: ${data.message}`;
@@ -104,9 +106,8 @@ export const getHello = Api(
 );
 
 export const getImage = Api(Get('/hello/image'), async () => {
-  const validBase64 =
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg==';
-  const base64Data = validBase64.split(',')[1];
+  const base64Data =
+    'iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg==';
   const binaryString = atob(base64Data);
   const uint8Array = new Uint8Array(binaryString.length);
 

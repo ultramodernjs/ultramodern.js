@@ -107,9 +107,8 @@ export const getHello = Api(
 );
 
 export const getImage = Api(Get('/hello/image'), async () => {
-  const validBase64 =
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg==';
-  const base64Data = validBase64.split(',')[1];
+  const base64Data =
+    'iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg==';
   const binaryString = atob(base64Data);
   const uint8Array = new Uint8Array(binaryString.length);
 

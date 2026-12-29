@@ -165,10 +165,8 @@ describe('superapp portfolio browser runtime coverage', () => {
     const { context, diagnostics, page } = runtimePage;
 
     try {
-      let releaseBootstrap = () => {};
-      const bootstrapHeld = new Promise<void>(resolve => {
-        releaseBootstrap = resolve;
-      });
+      const { promise: bootstrapHeld, resolve: releaseBootstrap } =
+        Promise.withResolvers<void>();
       await context.route(
         bootstrapApiPattern,
         async route => {

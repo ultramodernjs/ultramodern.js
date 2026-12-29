@@ -48,10 +48,7 @@ function successful(
 
 async function holdApplicationEntry(page: Page, errors: string[]) {
   let blockedEntries = 0;
-  let release!: () => void;
-  const ready = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: ready, resolve: release } = Promise.withResolvers<void>();
   await page.setRequestInterception(true);
   page.on('request', request => {
     void (async () => {
@@ -304,14 +301,10 @@ for (const runtime of ['node', 'workerd'] as const) {
       // Unlike a timer, this guarantees hydration starts before the late
       // transport arrives on even the slowest CI browser. Assets still come
       // from the ordinary production server (Node or workerd).
-      let releaseSegment!: () => void;
-      let releaseReveal!: () => void;
-      const segmentReady = new Promise<void>(resolve => {
-        releaseSegment = resolve;
-      });
-      const revealReady = new Promise<void>(resolve => {
-        releaseReveal = resolve;
-      });
+      const { promise: segmentReady, resolve: releaseSegment } =
+        Promise.withResolvers<void>();
+      const { promise: revealReady, resolve: releaseReveal } =
+        Promise.withResolvers<void>();
       const entry = await holdApplicationEntry(page, errors);
       const transport = createServer((request, result) => {
         if (request.url === '/redact') {

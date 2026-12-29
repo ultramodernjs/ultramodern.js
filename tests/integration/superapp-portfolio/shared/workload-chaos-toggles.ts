@@ -48,7 +48,7 @@ export type SuperAppChaosToggleDescriptor = {
   messageKey: string;
   retryable: boolean;
   resetRequired: boolean;
-  retryAfterMs?: number;
+  retryAfterMs: number | undefined;
   armedBy: string;
   reason: string;
   armedAtEventId: string;
@@ -56,7 +56,7 @@ export type SuperAppChaosToggleDescriptor = {
   payloadSeed: string;
   attemptCount: number;
   clockOffsetMs: number;
-  legacyFailureMode?: SuperAppLegacyFailureMode;
+  legacyFailureMode: SuperAppLegacyFailureMode | undefined;
 };
 
 export type SuperAppChaosFailureEnvelope = {
@@ -140,9 +140,9 @@ export function legacyFailureModeForChaosFailure(
 
 export function createSuperAppChaosToggleDescriptor(input: {
   id: WorkloadChaosFailureId;
-  scope?: SuperAppChaosToggleScope;
-  targetRequestId?: string;
-  targetEndpoint?: SuperAppChaosToggleEndpoint;
+  scope?: SuperAppChaosToggleScope | undefined;
+  targetRequestId?: string | undefined;
+  targetEndpoint?: SuperAppChaosToggleEndpoint | undefined;
   armedBy: string;
   reason: string;
   armedAtEventId: string;

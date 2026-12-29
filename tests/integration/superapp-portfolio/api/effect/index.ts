@@ -152,7 +152,7 @@ function matchEffectEndpoint(pathname: string):
 
 function tenantIdForChaosEnvelope(input: {
   endpoint: SuperAppChaosToggleEndpoint;
-  appId?: PortfolioAppId;
+  appId: PortfolioAppId | undefined;
   payload: Record<string, unknown>;
   request: Request;
   toggle: SuperAppChaosToggleDescriptor;
@@ -160,7 +160,7 @@ function tenantIdForChaosEnvelope(input: {
   const tenantHeader = input.request.headers.get('x-tenant-id') ?? undefined;
   if (input.endpoint === 'portfolio.pilot') {
     return (
-      getString(input.payload.tenant) ??
+      getString(input.payload['tenant']) ??
       tenantHeader ??
       input.toggle.id.split('.')[1] ??
       'absent'
@@ -170,8 +170,8 @@ function tenantIdForChaosEnvelope(input: {
   if (input.endpoint === 'portfolio.security') {
     return (
       tenantHeader ??
-      getString(input.payload.tenant) ??
-      getString(input.payload.targetTenant) ??
+      getString(input.payload['tenant']) ??
+      getString(input.payload['targetTenant']) ??
       'absent'
     );
   }
@@ -296,7 +296,7 @@ async function maybeHandleChaosToggle(request: Request) {
   }
 
   const payload = json.payload;
-  const requestId = getString(payload?.requestId);
+  const requestId = getString(payload?.['requestId']);
   if (!payload || !requestId) {
     return undefined;
   }
@@ -329,18 +329,18 @@ function createSecurityDecision(input: {
     targetAppId: PortfolioAppId;
     action: string;
     requestId: string;
-    mutation?: boolean;
+    mutation?: boolean | undefined;
   };
 }) {
   const tenantId = input.headers['x-tenant-id'] ?? '';
   const role = input.headers['x-user-role'] ?? '';
-  const origin = normalizeOrigin(input.headers.origin);
+  const origin = normalizeOrigin(input.headers['origin']);
   const appAccess = state.tenantAccess[tenantId] ?? [];
   const allowedRoles = tenantRoles[input.payload.targetTenant] ?? [];
   const checks = [
     {
       id: 'auth:bearer-present',
-      ok: Boolean(input.headers.authorization?.startsWith('Bearer ')),
+      ok: Boolean(input.headers['authorization']?.startsWith('Bearer ')),
     },
     {
       id: 'tenant:header-matches-target',
@@ -379,7 +379,7 @@ function createSecurityDecision(input: {
       requestId: input.payload.requestId,
       role: role || 'absent',
       origin,
-      authorization: redact(input.headers.authorization),
+      authorization: redact(input.headers['authorization']),
       csrfToken: redact(input.headers['x-csrf-token']),
     },
   };
@@ -392,7 +392,7 @@ function createPilotRun(input: {
     actor: string;
     requestId: string;
     modules: readonly PilotModuleId[];
-    chaos?: PilotChaosMode;
+    chaos?: PilotChaosMode | undefined;
   };
 }) {
   const existing = state.pilotRuns.find(

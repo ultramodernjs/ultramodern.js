@@ -44,9 +44,10 @@ export function startClient(
     container,
     identity,
     nativeHydrationBuildId,
-    load: async () => ({ default: View, props: { label: 'Public API' } }),
+    load: () =>
+      Promise.resolve({ default: View, props: { label: 'Public API' } }),
   };
-  if (!document.getElementById('__ULTRAMODERN_RENDERER__'))
+  if (document.getElementById('__ULTRAMODERN_RENDERER__') === null)
     return mountOctaneApplication(options);
   const bootstrap = readOctaneDocumentBootstrap(
     document,
@@ -79,7 +80,7 @@ export function renderServer(
   const options: RenderOctaneApplicationOptions<{ label: string }> = {
     session,
     document,
-    App: createElement((_props: { label: string }) => null, {
+    App: createElement((_props: { label: string }): null => null, {
       label: session.platform.bindings.label,
     }),
     resolveResponse: () => ({

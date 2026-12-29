@@ -1,5 +1,3 @@
-export const getUser = () => {
-  return {
-    name: 'modern.js',
-  };
-};
+export const getUser = () => ({
+  name: 'modern.js',
+});

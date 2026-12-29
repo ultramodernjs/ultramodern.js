@@ -718,7 +718,12 @@ module.exports = {
       );
       const { fetch: manifestFetch, resolveWithManifest } =
         createHangingFetch();
-      const entryFetch = rs.fn(() => new Promise<Response>(() => {}));
+      const gate = Promise.withResolvers<void>();
+      const entryFetch = rs.fn(() =>
+        gate.promise.then(() => {
+          throw new Error('late entry fetch failure');
+        }),
+      );
 
       const resultPromise = loadBackendFederatedEffectApiFromManifest({
         expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
@@ -741,22 +746,27 @@ module.exports = {
         () => {},
       );
 
-      // The manifest fetch consumes 60ms of the shared 100ms budget before
-      // resolving; the entry stage then begins with only ~40ms left of the
-      // SAME deadline.
-      await rs.advanceTimersByTimeAsync(60);
-      resolveWithManifest(manifest);
-      await rs.advanceTimersByTimeAsync(0);
-      expect(entryFetch).toHaveBeenCalledTimes(1);
+      try {
+        // The manifest fetch consumes 60ms of the shared 100ms budget before
+        // resolving; the entry stage then begins with only ~40ms left of the
+        // SAME deadline.
+        await rs.advanceTimersByTimeAsync(60);
+        resolveWithManifest(manifest);
+        await rs.advanceTimersByTimeAsync(0);
+        expect(entryFetch).toHaveBeenCalledTimes(1);
 
-      // If the entry stage reset its own fresh 100ms budget instead of
-      // spending down the remaining shared allowance, this would still be
-      // pending at the 100ms mark.
-      await rs.advanceTimersByTimeAsync(39);
-      await rs.advanceTimersByTimeAsync(1);
+        // If the entry stage reset its own fresh 100ms budget instead of
+        // spending down the remaining shared allowance, this would still be
+        // pending at the 100ms mark.
+        await rs.advanceTimersByTimeAsync(39);
+        await rs.advanceTimersByTimeAsync(1);
 
-      await expect(resultPromise).rejects.toMatchObject({ code: 'timeout' });
-      expect(entryFetch).toHaveBeenCalledTimes(1);
+        await expect(resultPromise).rejects.toMatchObject({ code: 'timeout' });
+        expect(entryFetch).toHaveBeenCalledTimes(1);
+      } finally {
+        gate.resolve();
+        await rs.advanceTimersByTimeAsync(0);
+      }
     });
 
     describe('a hanging entry stage (PR87 verified deadline correction)', () => {
@@ -774,7 +784,12 @@ module.exports = {
       }
 
       test('settles a hanging caller-pinned loadEntry plugin on the default shared deadline', async () => {
-        const resolveEntry = rs.fn(() => new Promise<never>(() => {}));
+        const gate = Promise.withResolvers<void>();
+        const resolveEntry = rs.fn(() =>
+          gate.promise.then(() => {
+            throw new Error('late plugin failure');
+          }),
+        );
         const resultPromise = loadBackendFederatedEffectApiFromManifest({
           ...manifestOptions(),
           hostName: 'hangingLoadEntryHost',
@@ -785,15 +800,22 @@ module.exports = {
           () => {},
         );
 
-        await rs.advanceTimersByTimeAsync(9_999);
-        expect(resolveEntry).toHaveBeenCalledTimes(1);
+        try {
+          await rs.advanceTimersByTimeAsync(9_999);
+          expect(resolveEntry).toHaveBeenCalledTimes(1);
 
-        await rs.advanceTimersByTimeAsync(1);
-        await expect(resultPromise).rejects.toMatchObject({ code: 'timeout' });
+          await rs.advanceTimersByTimeAsync(1);
+          await expect(resultPromise).rejects.toMatchObject({
+            code: 'timeout',
+          });
+        } finally {
+          gate.resolve();
+          await rs.advanceTimersByTimeAsync(0);
+        }
       });
 
       test('settles a hanging entry.init() on an explicit shared deadline, then falls back', async () => {
-        const initHang = new Promise<void>(() => {});
+        const gate = Promise.withResolvers<void>();
         const fallbackErrors: BackendFederationManifestAdapterError[] = [];
         const resultPromise = loadBackendFederatedEffectApiFromManifest({
           ...manifestOptions(),
@@ -802,7 +824,7 @@ module.exports = {
           plugins: [
             createBackendFederationLoadEntryPlugin({
               resolveEntry: () => ({
-                init: () => initHang,
+                init: () => gate.promise,
                 get(id: string) {
                   if (id !== './effect-api') {
                     throw new Error(`Unexpected expose ${id}`);
@@ -820,17 +842,28 @@ module.exports = {
           },
         });
 
-        await rs.advanceTimersByTimeAsync(24);
-        await rs.advanceTimersByTimeAsync(1);
+        try {
+          await rs.advanceTimersByTimeAsync(24);
+          await rs.advanceTimersByTimeAsync(1);
 
-        const loaded = await resultPromise;
-        expect(loaded.runtime).toEqual({ brand: 'fallback-after-hang' });
+          const loaded = await resultPromise;
+          expect(loaded.runtime).toEqual({ brand: 'fallback-after-hang' });
+          expect(fallbackErrors).toHaveLength(1);
+          expect(fallbackErrors[0]?.code).toBe('timeout');
+        } finally {
+          gate.resolve();
+          await rs.advanceTimersByTimeAsync(0);
+        }
         expect(fallbackErrors).toHaveLength(1);
-        expect(fallbackErrors[0]?.code).toBe('timeout');
       });
 
       test('settles a hanging custom runtime.loadRemote on the default shared deadline', async () => {
-        const loadRemote = rs.fn(() => new Promise<never>(() => {}));
+        const gate = Promise.withResolvers<void>();
+        const loadRemote = rs.fn(() =>
+          gate.promise.then(() => {
+            throw new Error('late runtime failure');
+          }),
+        );
         const resultPromise = loadBackendFederatedEffectApiFromManifest({
           ...manifestOptions(),
           hostName: 'hangingRuntimeLoadRemoteHost',
@@ -841,11 +874,18 @@ module.exports = {
           () => {},
         );
 
-        await rs.advanceTimersByTimeAsync(9_999);
-        expect(loadRemote).toHaveBeenCalledTimes(1);
+        try {
+          await rs.advanceTimersByTimeAsync(9_999);
+          expect(loadRemote).toHaveBeenCalledTimes(1);
 
-        await rs.advanceTimersByTimeAsync(1);
-        await expect(resultPromise).rejects.toMatchObject({ code: 'timeout' });
+          await rs.advanceTimersByTimeAsync(1);
+          await expect(resultPromise).rejects.toMatchObject({
+            code: 'timeout',
+          });
+        } finally {
+          gate.resolve();
+          await rs.advanceTimersByTimeAsync(0);
+        }
       });
 
       test('rejects promptly on an external abort while a loadEntry plugin hangs, and observes its late rejection', async () => {

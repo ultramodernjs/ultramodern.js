@@ -142,10 +142,8 @@ describe('static loader payloads', () => {
   it('stops waiting for a static payload fetch that ignores the aborted loader', async () => {
     prerenderedDocument(true);
     const controller = new AbortController();
-    let fetching!: () => void;
-    const started = new Promise<void>(resolve => {
-      fetching = resolve;
-    });
+    const { promise: started, resolve: fetching } =
+      Promise.withResolvers<void>();
     const client = createDataClient('products/(id)/page', identity, {
       fetch: (() => {
         fetching();
@@ -166,10 +164,8 @@ describe('static loader payloads', () => {
     prerenderedDocument(true);
     const controller = new AbortController();
     let cancelled: unknown;
-    let reading!: () => void;
-    const bodyReadStarted = new Promise<void>(resolve => {
-      reading = resolve;
-    });
+    const { promise: bodyReadStarted, resolve: reading } =
+      Promise.withResolvers<void>();
     const requested: string[] = [];
     const client = createDataClient('products/(id)/page', identity, {
       fetch: (async (input: Request | URL) => {

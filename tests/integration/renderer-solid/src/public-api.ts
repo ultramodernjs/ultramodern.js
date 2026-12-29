@@ -44,7 +44,7 @@ export function startClient(
   const start = bootstrap.hydrating ? hydrateApplication : mountApplication;
   return start(() => 'Public API view', element, {
     renderId: bootstrap.documentId,
-    hot,
+    ...(hot === undefined ? {} : { hot }),
   });
 }
 

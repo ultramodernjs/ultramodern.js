@@ -52,7 +52,9 @@ async function materializeBuildFixture() {
     await writeFile(outputPath, source, 'utf8');
   }
 
-  const manifest = JSON.parse(ultramodernSandpackFiles['/package.json']);
+  const manifestSource = ultramodernSandpackFiles['/package.json'];
+  assert.ok(manifestSource !== undefined, 'Profile is missing /package.json');
+  const manifest = JSON.parse(manifestSource);
   const profileRequire = createRequire(import.meta.url);
   // Consumer visibility is exactly the generated manifest, with built public exports.
   for (const name of Object.keys({
@@ -136,7 +138,9 @@ test('the materialized profile builds and switches native i18n in the browser', 
   assert.ok(address && typeof address === 'object');
   const port = address.port;
   await new Promise<void>((resolve, reject) =>
-    reservation.close(error => (error ? reject(error) : resolve())),
+    reservation.close(error =>
+      error === undefined ? resolve() : reject(error),
+    ),
   );
   const baseUrl = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, [modernCli, 'serve'], {

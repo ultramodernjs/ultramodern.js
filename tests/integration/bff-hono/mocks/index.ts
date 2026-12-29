@@ -15,7 +15,7 @@ const handlers: MockHandlers = {
 };
 
 export const config = {
-  enable: process.env.BFF_MOCK === 'true',
+  enable: process.env['BFF_MOCK'] === 'true',
 };
 
 export default handlers;
