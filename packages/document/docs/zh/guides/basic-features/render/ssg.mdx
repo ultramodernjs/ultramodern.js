@@ -12,6 +12,10 @@ import EnableSSG from '@site-docs/components/enable-ssg';
 
 <EnableSSG />
 
+React 页面默认启用水合。设置 `output.ssg: { hydrate: false }` 可以生成不加载框架
+JavaScript 的 HTML。通过[路由覆盖配置](/configure/app/output/ssg) 可让部分页面保留交互。
+生成的 UltraModern.js 工作区请使用[工作区预设及配套的插件别名](/guides/get-started/ultramodern#预渲染-react-站点)。
+
 ## 开发环境调试
 
 SSG 也是在 Node.js 环境渲染页面，因此我们可以在**开发阶段开启 SSR**，提前暴露代码问题，验证 SSG 渲染效果：
@@ -20,8 +24,8 @@ SSG 也是在 Node.js 环境渲染页面，因此我们可以在**开发阶段�
 export default defineConfig({
   server: {
     ssr: process.env.NODE_ENV === 'development',
-  }
-}
+  },
+});
 ```
 
 ## 在约定式路由中使用
@@ -193,7 +197,7 @@ export default defineConfig({
 | `/blog/hello`          | 返回文章页的静态 HTML             |
 | `/blog/does-not-exist` | 未命中 SSG 页面，交给可用入口处理 |
 
-访问 `/blog/` 这样的尾部斜杠形式时，服务器会通过 HTTP 308 重定向到 `/blog`，并保留查询参数。例如，`/blog/?preview=1` 会重定向到 `/blog?preview=1`。
+在 Node.js 上，已生成的非根 SSG 路径带有尾部斜杠时，服务器会通过 HTTP 308 重定向并保留查询参数。例如，`/blog/?preview=1` 会重定向到 `/blog?preview=1`。根路径 `/` 则直接返回页面。
 
 `/blog` 的 SSG 页面不会作为 `/blog/*` 的回退页面。即使应用定义了 `[slug]` 动态路由，也不会自动为所有 slug 生成静态 HTML，可以在 `routes` 中列出具体路径，通过 `ssgParams` 生成，或组合使用两者。
 
@@ -223,6 +227,8 @@ export const loader = async ({ params }: { params: { slug: string } }) => {
 - 输出包含路径和状态码的构建警告。
 - 跳过该页面的静态 HTML 文件和 SSG 路由注册。
 - 继续生成其他正常响应的页面。
+
+Cloudflare 的 `assets-only` 模式要求所有预期页面都成功生成。有页面被跳过时，该产物不能按纯静态站点部署。
 
 因此，错误页面不会被保存成之后以 HTTP 200 返回的静态页面。访问 `/blog/scheduled` 时，会按照上一节的入口回退规则处理，构建时的 404 不会被保存为该路径的运行时响应状态。
 

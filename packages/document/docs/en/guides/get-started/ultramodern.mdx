@@ -28,7 +28,7 @@ UltraModern.js uses Effect HttpApi, TanStack Router, SSR, and independently depl
 | --- | --- | --- |
 | Build diagnostics | RsDoctor is generally opt-in | Adds a first-class `performance.rsdoctor` config surface (opt-in; the earlier default-on behavior and diagnostics contract artifact were reverted) |
 | Output and static serving | Precompression behavior is app-defined | Enables `output.precompress` by default and serves `.br` / `.gz` variants via `Accept-Encoding` negotiation; off for the `cloudflare` deploy target, where the edge compresses the original files |
-| Dropped asset requests | `output.assetsRetry` is opt-in | Enables `output.assetsRetry` by default, so a page recovers when a script, stylesheet or image request is dropped; adds about 8 KB of uncompressed inline code to each HTML page, and `output.assetsRetry: false` turns it off |
+| Dropped asset requests | `output.assetsRetry` is opt-in | Enables `output.assetsRetry` by default, so a page recovers when a script, stylesheet or image request is dropped; adds about 8 KB of uncompressed inline code to each hydrated HTML page, and `output.assetsRetry: false` turns it off |
 | BFF runtime and contracts | Standard BFF runtime/client generation | Adds `requestId`-aware producer isolation, fail-fast initialization checks, and operation/trace correlation headers |
 | BFF runtime choices | Standard request-handler oriented BFF paths | Uses Effect `HttpApi` as the only generated HTTP API path (`api/index.ts`, `shared/api.ts`, `src/api/*`) and rejects raw handlers, manual parsing, manual `Response` construction, and Hono server imports in generated workspaces |
 | Telemetry standardization | Observability wiring is often app-specific | Adds framework-level telemetry pipeline with OTLP/VictoriaMetrics exporters, redaction, batching, and backpressure controls |
@@ -85,9 +85,8 @@ primitives from `@modern-js/renderer-solid/router` or
 Changing the selector requires matching native source and dependencies, a
 dev-server restart and a document reload.
 
-Native previews reject workers, Module Federation, RSC, SSG, React i18n
-integration, SVG component imports and CSS declaration emission beside authored
-source. SVG URLs remain supported. The
+Solid and Octane prerender with hydration. They reject `hydrate: false` and
+require a Worker for Cloudflare delivery. The
 [application tools README](https://github.com/BleedingDev/ultramodern.js/tree/main/packages/solutions/ultramodern-app-tools#readme)
 defines the current preview profile and pinned dependencies. The federation,
 i18n and Cloudflare examples below describe the React profile.
@@ -188,7 +187,7 @@ move explicit and do not keep compatibility aliases:
 7. Update topology so API metadata lives directly under `api` with
    `api.bff.strictEffectApproach: true`; do not keep `api.effect`.
 8. Run `pnpm api:check`,
-   `scripts/validate-ultramodern-workspace.mts`, `pnpm check`, and
+   `pnpm contract:check`, `pnpm check`, and
    `pnpm build`.
 
 If a migration fails, fix the owning generated contract, topology, package
@@ -225,14 +224,12 @@ compiler normalizes CommonJS server output while generated app packages keep
 stable TypeScript 7 so Module Federation DTS generation and TS-Go checks use
 the same modern compiler lane.
 
-Cloudflare SSR deploys are also split by runtime responsibility: `.output` is an
-ESM module-worker package, while `.output/worker` remains a CommonJS package
-scope for the worker bundles emitted by Modern.js SSR builds. Do not fix older
-repos by hand-editing generated worker output; upgrade the framework cohort and
-rerun the generated validation instead.
+Cloudflare Worker SSR uses an ESM module Worker in `.output/cloudflare`
+and a CommonJS package for the SSR bundles in `.output/cloudflare/worker`.
+Only `.output/cloudflare/public` is served as static assets.
 
 After installing the new cohort, run the generated
-`scripts/validate-ultramodern-workspace.mts` contract check before accepting
+`pnpm contract:check` contract check before accepting
 manual edits. Fix topology, ownership, package-source, local overlay, generated
 contract, Tailwind prefix, or Module Federation conflicts in the owning files
 instead of patching generated output by hand.
@@ -307,10 +304,10 @@ The preset and the workspace generator own different parts of the config:
 | Source | Identity | Remaining config |
 | --- | --- | --- |
 | Bare `createPresetUltramodernConfig()` result | Uses `appId: 'app'` and has no `deliveryUnit` | Uses the preset defaults. Telemetry stays enabled, but no exporter is configured until its endpoint is set. |
-| Generated app | Supplies the app-specific `appId` and stamped `deliveryUnit` | Inherits the other strict defaults from `presetUltramodern(...)`. |
+| Generated app | Passes `appId` and `from: import.meta.url` to `presetUltramodernWorkspace` | Resolves delivery identity, remote addresses and ports from the workspace. |
 | Application | Supplies the first `appConfig` argument | Overrides app-owned fields through the normal Modern.js merge. |
 
-Keep the generated `appId` and `deliveryUnit` options intact. To change
+Keep the generated `appId` and `from` options intact. To change
 preset-owned behavior, use typed options such as
 `enableTelemetryExporters: false`,
 `enableTelemetry: false`, `enableBffRequestId: false`, or
@@ -337,7 +334,7 @@ MODERN_TELEMETRY_OTLP_ENDPOINT=https://otel.example.com/v1/logs \
 
 The public BleedingDev create package has one supported generated product. The
 default command creates a production-ready UltraModern SuperApp workspace with
-`presetUltramodern(...)`, SSR, TanStack Router, Tailwind CSS v4, i18n, Effect
+`presetUltramodernWorkspace(...)`, SSR, TanStack Router, Tailwind CSS v4, i18n, Effect
 BFF, Module Federation topology, generated quality gates, and Cloudflare deploy
 basics:
 
@@ -485,27 +482,103 @@ The generated contract writes `.modernjs/ultramodern.json` with a
 
 Version switching must select UI, API, CSS, i18n JSON, and MF manifest evidence from the same vertical build marker. A shell render that only changes the UI marker is not enough.
 
+### Prerender a React site
+
+Run `pnpm exec ultramodern-create website --vertical --preset=ui-only`. In
+`verticals/website/package.json`, add `"@modern-js/plugin-ssg": "npm:@bleedingdev/modern-js-plugin-ssg@<V>"`
+to `devDependencies`, replacing `<V>` with the workspace's exact release version.
+Run `pnpm install` at the root.
+
+For two pages, replace the example `src/routes/[lang]/page.tsx` with default
+React components at `src/routes/page.tsx` and `src/routes/en/blog/hello/page.tsx`.
+Keep the generated layout, route metadata and plugins. In `modern.config.ts`,
+import `{ ssgPlugin }` from `@modern-js/plugin-ssg`, append `ssgPlugin()` to
+`plugins` and set `localePathRedirect: false` in `i18nPlugin`'s `localeDetection`.
+In `presetUltramodernWorkspace`'s first argument, add:
+
+```diff
+   presetUltramodernWorkspace(
+     {
++      output: { ssg: { hydrate: false } },
++      deploy: { worker: { mode: 'assets-only' } },
+```
+
+Node prerenders the pages at build time. Leave `server.ssr` unset for those
+routes. Direct visits download no framework JavaScript, but the shell can still
+load `./Route` and `./Widget` from the generated federation manifest and chunks.
+For a standalone site outside the topology, use `presetUltramodern` with
+`plugins: [ssgPlugin()]` and the same `output` setting. Omit federation config
+and plugins to avoid the federation bootstrap, remote entry and manifest.
+
+[React hydration](/configure/app/output/ssg) defaults to `true`. To make only
+the home page interactive, use `ssg: { hydrate: false, routes: [{ url: '/', hydrate: true }, '/en/blog/hello/'] }`.
+The post inherits `false`. Load it from the interactive page with TanStack's
+native `reloadDocument`, not a client-side transition:
+
+```tsx
+import { Link } from '@modern-js/plugin-tanstack/runtime';
+
+export default function Home() {
+  return <Link to="/en/blog/hello/" reloadDocument>Read the post</Link>;
+}
+```
+
+The imperative equivalent is `navigate({ to: '/en/blog/hello/', reloadDocument: true })`.
+A plain `<a href="/">Home</a>` works in reverse. Node handles `/` directly and
+returns **308** for a known non-root SSG path with a trailing slash, redirecting
+`/en/blog/hello/?ref=home` to `/en/blog/hello?ref=home`.
+
+### Choose Cloudflare delivery
+
+- `deploy.worker.mode: 'worker'` is the default. Keep Worker SSR for live
+  rendering. `deploy.worker.ssr: false` disables request SSR but still produces
+  a Worker with an `ASSETS` binding and `run_worker_first: true`.
+- `deploy.worker.mode: 'assets-only'` emits no Worker and implies `ssr: false`.
+  Every document must be prerendered. Live APIs/BFF, middleware, bindings,
+  fragments and locale redirects require a Worker. Choose per app: the shell
+  can still use Worker SSR while the website serves static files.
+
+Assets-only uses `html_handling: 'auto-trailing-slash'` and directory indexes.
+Unknown paths return **404** (`not_found_handling: 'none'`), never an SPA shell.
+For `deploy.worker.wrangler.assets.not_found_handling: '404-page'`, supply
+`public/404.html` via `deploy.worker.publicAssets: [{ from: 'site-not-found.html', to: '404.html' }]`.
+
+The generated `_headers` preserves security headers, CSP, asset CORS and
+`noindex` on workers.dev and local previews. Wrangler allows 100 rules and
+2,000 characters per line. One global and five preview rules leave **94 asset
+selectors** by default.
+List exact hosts in `deploy.worker.security.noindex.previewHostnames` (no
+wildcards, schemes or ports). Use a Worker for dynamic rules or higher counts.
+
 ### Validation And Deploy
 
-Local gates:
+`pnpm check` validates the workspace. `pnpm build` compiles to each app's
+`dist`, using local topology ports for unconfigured remotes. It requires no
+commit or deployment credentials. The local `workspace` revision cannot be
+promoted with `--skip-build`, even on a clean checkout. Hooks are opt-in: run
+`pnpm hooks:install` in the workspace's own Git repository.
+
+For release builds, start from a clean Git commit. Provide an origin for each
+consumed remote using `ULTRAMODERN_PUBLIC_URL_<APP_ID>` or its explicit
+`VERTICAL_<DOMAIN>_MF_MANIFEST`. Cloudflare also supports
+`ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN`. `MODERN_PUBLIC_SITE_URL`
+does not configure remote discovery. For a shell consuming only `website`:
 
 ```bash
-mise exec -- pnpm check
-mise exec -- pnpm build
+export ULTRAMODERN_PUBLIC_URL_WEBSITE=https://website.example.com
+export ULTRAMODERN_PUBLIC_URL_SHELL_SUPER_APP=https://shell.example.com
+mise exec -- pnpm node:build
 mise exec -- pnpm cloudflare:build
 ```
 
-Generated workspaces include `scripts/proof-cloudflare-version.mjs` for live
-Cloudflare and Zephyr proof:
+`pnpm node:build` rebuilds and stages each app in `.output/node`; start it
+from the app directory with `node .output/node/index.js`. Cloudflare uses
+`.output/cloudflare/wrangler.json`. These targets and `.output/ghPages` can
+coexist; deploy only the selected directory.
 
-```bash
-ULTRAMODERN_PUBLIC_URL_SHELL_SUPER_APP=https://shell-super-app.example.workers.dev \
-ULTRAMODERN_PUBLIC_URL_TRANSPORTATION=https://transportation.example.workers.dev \
-ULTRAMODERN_PUBLIC_URL_PAYMENTS=https://payments.example.workers.dev \
-mise exec -- pnpm cloudflare:proof --require-public-urls
-```
-
-Live Cloudflare and Zephyr proof requires public Worker URLs and Zephyr credentials. Without those, the repo can validate generated contracts, local builds, local Cloudflare output, dry-run Zephyr evidence plans, and local evidence schemas, but it cannot prove shell-driven live version selection.
+With Wrangler credentials and public origins set, run `pnpm cloudflare:deploy`,
+then `pnpm cloudflare:proof --require-public-urls` against the live URLs.
+Zephyr uploads additionally require `ZE_CI_TOKEN` and `ZE_FAIL_BUILD=true`.
 
 BleedingDev packages are published through GitHub Actions trusted publishing.
 The public workflow is tokenless; do not publish packages manually from a

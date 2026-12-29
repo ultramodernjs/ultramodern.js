@@ -50,15 +50,21 @@ type SSGRouteOptions =
   | string
   | {
       url: string;
+      hydrate?: boolean;
       output?: string;
       headers?: Record<string, any>;
     };
 
 type SSGOptions = {
+  hydrate?: boolean;
   headers?: Record<string, any>;
   routes?: SSGRouteOptions[];
 };
 ```
+
+### React hydration
+
+`hydrate` defaults to `true`. Set `output.ssg: { hydrate: false }` to render complete HTML without framework JavaScript. String routes, discovered pages and paths from `ssgParams` inherit the entry setting. An object route can override it: add `routes: [{ url: '/', hydrate: true }, '/about']` to keep the home page interactive and `/about` static. This option does not remove scripts you add yourself.
 
 ### Route Collection
 

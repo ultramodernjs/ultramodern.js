@@ -18,7 +18,7 @@ pnpm dlx @bleedingdev/modern-js-ultramodern-create transportation --vertical
 pnpm dlx @bleedingdev/modern-js-ultramodern-create payments --vertical
 ```
 
-Each added vertical owns its UI/routes, browser-safe Module Federation exposes,
+Each full-stack vertical owns its UI/routes, browser-safe Module Federation exposes,
 private-first route metadata, localized URLs, public-route opt-ins, CSS prefix,
 Effect BFF handlers, local API contract, and typed client surface. Server
 handlers and Effect client/contract modules stay out of browser exposes.
@@ -55,6 +55,35 @@ Keep `appId` and `from` and use typed preset options for opt-outs:
 Use the first `appConfig` argument for app-owned overrides such as
 `server.telemetry.failLoudStartup`. Sibling preset fields remain intact.
 
+## Static React pages
+
+Add `website` with `pnpm exec ultramodern-create website --vertical --preset=ui-only`.
+In `verticals/website/package.json`, add `"@modern-js/plugin-ssg": "npm:@bleedingdev/modern-js-plugin-ssg@<V>"`
+to `devDependencies` using the exact framework version from the workspace
+catalog, then run `pnpm install`.
+
+In that app's `modern.config.ts`, import `{ ssgPlugin }` from
+`@modern-js/plugin-ssg` and append `ssgPlugin()` to the existing plugins.
+Keep `presetUltramodernWorkspace`, `tanstackRouterPlugin()` and
+`moduleFederationPlugin()`. Set `localePathRedirect: false` in the i18n
+plugin's `localeDetection`. Provide a root page and concrete locale pages
+instead of the sample `[lang]` page. In the first preset argument, set
+`output: { ssg: { hydrate: false } }`. The shell can still load `./Route`
+and `./Widget`, but direct visits need no framework JavaScript.
+
+To hydrate just the home page of a two-page site, use
+`ssg: { hydrate: false, routes: [{ url: '/', hydrate: true }, '/en/blog/hello/'] }`.
+From home use TanStack's `<Link to="/en/blog/hello/" reloadDocument>Read</Link>` to
+load the static document. A regular `<a href="/">Home</a>` works in reverse.
+
+The default Worker serves prerendered pages even with `deploy.worker.ssr: false`.
+To omit the Worker, set `deploy: { worker: { mode: 'assets-only' } }` in the
+same preset argument. Every page must be prerendered; no live SSR, API/BFF,
+middleware, service bindings or locale redirects are available. Missing paths
+return 404, never an SPA shell. Use `not_found_handling: '404-page'` in
+`deploy.worker.wrangler.assets` only with an app-provided `404.html`.
+Keep Worker SSR for apps that render on request.
+
 ## Private-First Public Surfaces
 
 Generated app routes are private and non-indexable by default. Author route
@@ -75,8 +104,9 @@ route metadata for `public && indexable` routes and use
 when they have localized paths, titles, descriptions, BFF APIs, or Module
 Federation boundaries.
 
-Public web artifacts are build/deploy outputs generated into `dist/public` and
-`.output/public`, not hand-authored source files under `config/public`. Dynamic
+The build generates public web artifacts in `dist/public` or
+`dist-cloudflare/public`. Deployment stages them in `.output/node/public`
+or `.output/cloudflare/public`; do not author them in `config/public`. Dynamic
 public routes can expand sitemap entries through route-owned, Node-safe
 `route.sitemap.mjs` providers beside route metadata. The public-surface
 generator discovers those providers for dynamic public routes and still honors
@@ -92,6 +122,25 @@ pnpm install
 pnpm check
 pnpm build
 ```
+
+`pnpm build` is a local compile, not a deployment. It uses the development
+ports in topology for unconfigured remotes, needs no commit or credentials,
+and writes `dist` in each app. Its `workspace` revision cannot be promoted
+with `--skip-build`, even on a clean checkout.
+
+To stage releases, start from a clean Git commit. Set each consumed remote's
+`ULTRAMODERN_PUBLIC_URL_<APP_ID>` or `VERTICAL_<DOMAIN>_MF_MANIFEST` before
+building the shell. For example, set `ULTRAMODERN_PUBLIC_URL_WEBSITE` to
+`https://website.example.com` when consuming the `website` vertical.
+
+- `pnpm node:build` rebuilds and stages each app in `.output/node`. From the
+  app directory, run `node .output/node/index.js`.
+- `pnpm cloudflare:build` stages `.output/cloudflare`. A unit's
+  `cloudflare:preview` builds it and starts Wrangler with
+  `.output/cloudflare/wrangler.json`. Cloudflare can infer remote origins
+  from `ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN`.
+- The `ghPages` deploy target publishes to `.output/ghPages`. Never publish
+  the shared `.output` parent.
 
 The workspace pins Node `{{nodeVersion}}` and pnpm `{{pnpmVersion}}`. Without
 mise, provide the `packageManager` version of pnpm yourself: `pnpm` and
@@ -181,13 +230,14 @@ regenerating or updating the workspace.
 
 Shell asset URLs use this precedence: `MODERN_ASSET_PREFIX` →
 `ULTRAMODERN_ASSET_PREFIX` → origin-relative `/`. Module Federation remotes use
-the same env precedence, then fall back to their per-app public origin:
-configured public URL, inferred workers.dev URL, or local dev port.
+the same env precedence, then their configured public URL or inferred
+workers.dev origin. Only development and local builds can discover remote
+manifests from local ports.
 `MODERN_PUBLIC_SITE_URL` is canonical/SEO-only and must not be used as an
 asset-prefix fallback.
-SEO output uses `MODERN_PUBLIC_SITE_URL`; if it is unset, generated local and
-preview outputs remain non-public until deployment proof provides explicit
-public URLs.
+For SEO output, the build uses `MODERN_PUBLIC_SITE_URL` first, then the app's
+public URL or inferred workers.dev origin. Without any of these, local output
+remains non-public.
 
 Without public URLs configured, shell asset paths are origin-relative (`/`).
 Remote dev manifests publish their own local origin so host shells load
@@ -197,9 +247,9 @@ where assets load from.
 
 ## Cloudflare Proof
 
-Deploy the generated apps, then pass each deployed app's generated public URL
-env key into the proof step. The proof script reads the generated contract and
-checks the live Worker surface, including public-route sitemap/robots
+Set each app's public URL before deploying and use the same URLs for proof.
+The proof script reads the generated contract and
+checks the deployed Cloudflare surface, including public-route sitemap/robots
 consistency, preview noindex behavior, unknown-route status, asset headers,
 byte budgets, and public sourcemap exposure. A shell-only workspace only needs
 the shell URL; added verticals use the same `ULTRAMODERN_PUBLIC_URL_<APP_ID>`

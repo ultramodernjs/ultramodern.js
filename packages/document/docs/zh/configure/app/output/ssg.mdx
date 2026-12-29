@@ -50,15 +50,21 @@ type SSGRouteOptions =
   | string
   | {
       url: string;
+      hydrate?: boolean;
       output?: string;
       headers?: Record<string, any>;
     };
 
 type SSGOptions = {
+  hydrate?: boolean;
   headers?: Record<string, any>;
   routes?: SSGRouteOptions[];
 };
 ```
+
+### React 水合
+
+`hydrate` 默认为 `true`。设置 `output.ssg: { hydrate: false }` 可生成完整的 HTML，不加载框架 JavaScript。字符串路由、自动发现的页面和 `ssgParams` 生成的路径都会继承入口配置。对象路由可单独覆盖，例如在上述配置中加入 `routes: [{ url: '/', hydrate: true }, '/about']`，让首页保留交互，`/about` 保持静态。该选项不会移除应用自行添加的脚本。
 
 ### 路由收集
 

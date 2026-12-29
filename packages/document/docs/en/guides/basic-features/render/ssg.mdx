@@ -11,6 +11,11 @@ import EnableSSG from '@site-docs-en/components/enable-ssg';
 
 <EnableSSG />
 
+React pages hydrate by default. To serve HTML without framework JavaScript,
+set `output.ssg: { hydrate: false }`. [Route overrides](/configure/app/output/ssg)
+let other pages stay interactive. For generated UltraModern.js workspaces,
+use the [workspace preset and matching plugin alias](/guides/get-started/ultramodern#prerender-a-react-site).
+
 ## Development Debugging
 
 Since SSG also renders pages in a Node.js environment, we can enable SSR during the **development phase** to expose code issues early and validate the SSG rendering effect:
@@ -19,8 +24,8 @@ Since SSG also renders pages in a Node.js environment, we can enable SSR during 
 export default defineConfig({
   server: {
     ssr: process.env.NODE_ENV === 'development',
-  }
-}
+  },
+});
 ```
 
 ## Using SSG in Conventional Routing
@@ -192,7 +197,7 @@ Each path generates its own static HTML. The built-in production server matches 
 | `/blog/hello`          | Returns the static HTML for the article                         |
 | `/blog/does-not-exist` | Does not match an SSG page and falls back to an available entry |
 
-Requests to a trailing-slash URL such as `/blog/` receive an HTTP 308 redirect to `/blog`, preserving the query string. For example, `/blog/?preview=1` redirects to `/blog?preview=1`.
+On Node.js, a trailing slash on a known non-root SSG path triggers an HTTP 308 redirect that preserves the query string. For example, `/blog/?preview=1` redirects to `/blog?preview=1`. The root `/` is served directly.
 
 The SSG page at `/blog` does not act as a fallback for `/blog/*`. Defining a `[slug]` route does not automatically generate static HTML for every slug. List concrete paths in `routes`, generate them with `ssgParams`, or combine both.
 
@@ -222,6 +227,8 @@ When prerendering returns 404 or another non-2xx response, the build:
 - Logs a warning containing the path and status code.
 - Skips the page's static HTML file and SSG route registration.
 - Continues generating pages with successful responses.
+
+Cloudflare `assets-only` deployment requires all intended pages to succeed. A skipped page prevents deploying that output as a static site.
 
 The error page is therefore not saved as static HTML that would later be served with HTTP 200. Requests to `/blog/scheduled` follow the entry fallback rules above. The build-time 404 is not stored as the path's runtime response status.
 

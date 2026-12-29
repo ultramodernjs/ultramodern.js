@@ -140,7 +140,7 @@ export default defineConfig({
 in the same `dist/html/<entry>/<route>/index.html` layout as React SSG. Each
 document's search-free loader data is written beside it, so client navigation
 between prerendered routes works on a static host. A route cannot use both SSR
-and SSG.
+and SSG. Native renderers reject `hydrate: false`; this option is React-only.
 
 `import Icon from './icon.svg?component'` compiles an SVG into a Solid or
 Octane component; `output.svgDefaultExport: 'component'` does the same for
@@ -220,7 +220,21 @@ The existing typed preset options, including `enableTelemetry`,
 `enableTelemetryExporters`, `enableBffRequestId` and
 `enableModuleFederationSSR`, also apply to workspace presets.
 
-Standalone applications can continue using `presetUltramodern(config, options)`.
+## Static React documents
+
+Register `ssgPlugin()` from `@modern-js/plugin-ssg` and set
+`output.ssg: { hydrate: false }` in the app config. The preset keeps the
+Node prerenderer and removes inherited request SSR for those pages. Leave
+`server.ssr` unset for the same routes. Hydration defaults to `true`; a route
+can override its entry with `{ url: '/', hydrate: true }`.
+
+An independent app using `presetUltramodern(config)` without federation
+configuration or plugins emits no federation bootstrap, remote entry or
+manifest. A generated UI-only vertical using `presetUltramodernWorkspace`
+still exposes `./Route` and `./Widget` to its shell. Its static documents
+download no framework JavaScript, even though the remote chunks remain
+available to consumers. See the [React site example](../../../docs/ultramodern-native-workflows.md#prerender-a-react-site)
+for the exact plugin alias, mixed navigation and Cloudflare delivery.
 
 ## React base plugin
 
