@@ -18,7 +18,7 @@ type TargetCheck = { stdout: string; stderr: string } & (
 const CHECK_ONE_TARGET = `
 const { parentPort, workerData } = require('node:worker_threads');
 require(workerData.verifierPath)
-  .verifyCloudflareOutput({ outputDirectory: workerData.outputDirectory, importWorker: true })
+  .verifyCloudflareOutput({ outputDirectory: workerData.outputDirectory, mode: 'from-release', importWorker: true })
   .then(result => parentPort.postMessage({ result }), error => parentPort.postMessage({ error }));
 `;
 
@@ -131,14 +131,14 @@ export async function reportCloudflareOutputChecks(
       throw check.error;
     }
     const { result } = check;
-    if (Boolean(result.ok)) {
+    if (result.ok) {
       console.log(`[ultramodern] Cloudflare output verified: ${target.label}`);
     } else {
       failed = true;
       console.error(`[ultramodern] Cloudflare output failed: ${target.label}`);
       for (const issue of result.issues) {
         console.error(
-          `- ${issue.code}: ${issue.message}${Boolean(issue.path) ? ` (${issue.path})` : ''}`,
+          `- ${issue.code}: ${issue.message}${issue.path ? ` (${issue.path})` : ''}`,
         );
       }
     }

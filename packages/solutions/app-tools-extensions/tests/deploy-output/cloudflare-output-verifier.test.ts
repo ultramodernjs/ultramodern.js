@@ -137,7 +137,7 @@ const createOutputFixture = async ({
     path.join(os.tmpdir(), 'modern-cloudflare-output-verifier-'),
   );
   tempDirectories.push(directory);
-  const outputDirectory = path.join(directory, '.output');
+  const outputDirectory = path.join(directory, '.output', 'cloudflare');
 
   await fs.mkdir(path.join(outputDirectory, 'server'), { recursive: true });
   await fs.mkdir(path.join(outputDirectory, 'public/static'), {
@@ -628,7 +628,7 @@ describe('Cloudflare output verifier', () => {
     await fs.mkdir(path.join(directory, 'scripts'), { recursive: true });
     await fs.writeFile(
       path.join(directory, 'scripts/patch-output.mjs'),
-      "server = '.output/server/index.mjs'; bundle = '.output/worker/__modern_bff_effect.js'; source.replaceAll(';entityKind;', ';');\n",
+      "server = '.output/cloudflare/server/index.mjs'; bundle = '.output/cloudflare/worker/__modern_bff_effect.js'; source.replaceAll(';entityKind;', ';');\n",
     );
     // Listed by the walk but gone before the read, like a sibling build's
     // transient tsgo config.
@@ -653,10 +653,10 @@ describe('Cloudflare output verifier', () => {
       ]),
     );
     expect(policyResult.ok).toBe(false);
-    expect(policyResult.issues).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: 'forbidden-mutation-pattern' }),
-      ]),
-    );
+    expect(policyResult.issues.map(issue => issue.code)).toEqual([
+      'forbidden-mutation-pattern',
+      'forbidden-mutation-pattern',
+      'forbidden-mutation-pattern',
+    ]);
   });
 });

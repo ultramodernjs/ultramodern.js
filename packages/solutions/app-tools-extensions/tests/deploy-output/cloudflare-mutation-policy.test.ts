@@ -5,8 +5,12 @@ import { afterEach, describe, expect, test } from '@rstest/core';
 import { verifyCloudflareOutputMutationPolicy } from '../../src/cloudflare-output-verifier/mutation-policy';
 
 const temporaryRoots: string[] = [];
-const serverOutputPath = ['.output', 'server', 'index.mjs'].join('/');
-const workerOutputPath = ['.output', 'worker', 'api.mjs'].join('/');
+const serverOutputPath = ['.output', 'cloudflare', 'server', 'index.mjs'].join(
+  '/',
+);
+const workerOutputPath = ['.output', 'cloudflare', 'worker', 'api.mjs'].join(
+  '/',
+);
 const handlerArity = ['handler', 'length'].join('.');
 const pathJoin = ['path', 'join'].join('.');
 const pathResolve = ['path', 'resolve'].join('.');
@@ -36,7 +40,7 @@ describe('Cloudflare output mutation policy', () => {
   test('skips generated output while checking adjacent source and lifecycle scripts', async () => {
     const root = fixture({
       [`apps/example/${serverOutputPath}`]: historicalSource,
-      'apps/example/.output/server/package.json': JSON.stringify({
+      'apps/example/.output/cloudflare/server/package.json': JSON.stringify({
         scripts: { postbuild: historicalSource },
       }),
       'apps/example/package.json': JSON.stringify({
@@ -197,12 +201,29 @@ describe('Cloudflare output mutation policy', () => {
     ['server output literal', `writeFileSync('${serverOutputPath}', patched)`],
     [
       'server output path construction',
-      `${pathJoin}('.output', 'server', 'index.mjs')`,
+      `${pathJoin}('.output', 'cloudflare', 'server', 'index.mjs')`,
     ],
     ['worker output literal', `writeFileSync('${workerOutputPath}', patched)`],
     [
       'worker output path construction',
-      `${pathResolve}('.output', 'worker', 'api.cjs')`,
+      `${pathResolve}('.output', 'cloudflare', 'worker', 'api.cjs')`,
+    ],
+    ['prefixed literal', `patch('apps/inventory/${serverOutputPath}')`],
+    [
+      'prefixed server path',
+      `${pathResolve}(process.cwd(), 'apps', app, '.output', 'cloudflare', 'server', 'index.mjs')`,
+    ],
+    [
+      'prefixed worker path',
+      `${pathJoin}(appRoot, '.output', 'cloudflare', 'worker', 'nested', 'api.js')`,
+    ],
+    [
+      'partially joined server path',
+      `${pathJoin}('apps/example/.output/cloudflare', 'server/index.mjs')`,
+    ],
+    [
+      'partially resolved worker path',
+      `${pathResolve}(appRoot, '.output', 'cloudflare/worker', 'api.mjs')`,
     ],
     ['Drizzle marker rewrite', `${sourceReplace}('${drizzleMarker}', '')`],
     ['dispatch helper probing', `typeof ${dispatchProperty} === 'function'`],
@@ -214,6 +235,23 @@ describe('Cloudflare output mutation policy', () => {
     });
     expect(result.ok).toBe(false);
     expect(result.issues).toHaveLength(1);
+  });
+
+  test('does not treat other targets or unscoped paths as Cloudflare output', async () => {
+    const root = fixture({
+      'scripts/other.mjs': [
+        `readFileSync('.output/node/server/index.mjs')`,
+        `${pathJoin}(root, '.output', 'node', 'worker', 'index.js')`,
+        `${pathResolve}(root, '.output', 'cloudflare', 'worker', 'package.json')`,
+        `readFileSync('${serverOutputPath}.map')`,
+        `${pathResolve}(root, '.output', 'server', 'index.mjs')`,
+        `readFileSync('.output/worker/api.js')`,
+        `const parts = ['.output', 'cloudflare', 'server', 'index.mjs'];`,
+      ].join('\n'),
+    });
+    expect(
+      await verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
+    ).toEqual({ issues: [], ok: true });
   });
 
   test('honors an exact excluded path and still checks its sibling', async () => {

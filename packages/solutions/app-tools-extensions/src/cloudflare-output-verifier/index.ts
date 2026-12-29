@@ -6,6 +6,11 @@ import {
   createCloudflareOutputPlan,
 } from '../cloudflare-output-plan';
 import { pathPresent } from '../release-envelope/framework-files';
+import {
+  MICROVERTICAL_RELEASE_ENVELOPE_PATH,
+  readFrameworkMicroVerticalReleaseEnvelope,
+} from '../release-envelope/framework-output';
+import { MICROVERTICAL_RELEASE_ENVELOPE_KIND } from '../release-envelope/types';
 import type { CloudflareDeliveryUnitIdentity } from './identity';
 import { verifyDeliveryUnitIdentity } from './identity';
 import type {
@@ -39,8 +44,8 @@ export {
 
 export interface VerifyCloudflareOutputOptions {
   outputDirectory: string;
-  /** A missing main is a damaged Worker, not a request for static hosting. */
-  mode?: CloudflarePublicationMode;
+  /** Defaults to Worker. The CLI can select assets-only from a verified staged release. */
+  mode?: CloudflarePublicationMode | 'from-release';
   importWorker?: boolean;
   /**
    * Topology-declared delivery-unit record (from the workspace compact config).
@@ -60,7 +65,37 @@ export const verifyCloudflareOutput = async (
 ): Promise<CloudflareOutputVerifierResult> => {
   const outputDirectory = path.resolve(options.outputDirectory);
   const issues: CloudflareOutputVerifierIssue[] = [];
-  const outputPlan = createCloudflareOutputPlan(outputDirectory, options.mode);
+  let { mode } = options;
+  if (mode === 'from-release') {
+    // A missing main is a damaged Worker, not a request for static hosting.
+    mode = 'worker';
+    try {
+      if (await pathPresent(outputDirectory)) {
+        const release = await readFrameworkMicroVerticalReleaseEnvelope({
+          artifactRoot: outputDirectory,
+          expectedTarget: 'cloudflare',
+        });
+        const documents =
+          release?.kind === MICROVERTICAL_RELEASE_ENVELOPE_KIND
+            ? release.surfaces.staticDocuments
+            : undefined;
+        if (documents && documents.phase !== 'staged') {
+          throw new Error(
+            'Cloudflare static documents require a staged release, not build output.',
+          );
+        }
+        if (documents?.mode === 'assets-only') mode = 'assets-only';
+      }
+    } catch (error) {
+      addIssue(issues, {
+        code: 'invalid-release',
+        message: error instanceof Error ? error.message : String(error),
+        path: path.join(outputDirectory, MICROVERTICAL_RELEASE_ENVELOPE_PATH),
+      });
+      return { ok: false, issues };
+    }
+  }
+  const outputPlan = createCloudflareOutputPlan(outputDirectory, mode);
 
   for (const relativePath of outputPlan.requiredFiles) {
     const filePath = path.join(outputDirectory, relativePath);

@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { resolveDeployOutputDirectory } from '@modern-js/app-tools-extensions/deploy-output/target';
 import { createCloudflarePublicUrlEnv } from '../../ultramodern-workspace/descriptors';
 import {
   readUltramodernConfig,
@@ -18,7 +19,7 @@ interface CloudflareOutputVerifyTarget {
 
 const REQUIRE_PUBLIC_URLS_FLAG = '--require-public-urls';
 
-/** The deployed Worker needs a public origin, not the localhost fallback. */
+/** The deployed app needs a public origin, not the localhost fallback. */
 const missingPublicUrl = ({
   label,
   publicUrlEnv,
@@ -65,10 +66,9 @@ const resolveCloudflareOutputVerifyTargets = (
           .filter(app => appId === undefined || app.id === appId)
           .map(app => ({
             label: app.id,
-            outputDirectory: path.join(
-              context.workspaceRoot,
-              app.directory,
-              '.output',
+            outputDirectory: resolveDeployOutputDirectory(
+              path.join(context.workspaceRoot, app.directory),
+              'cloudflare',
             ),
             publicUrlEnv: createCloudflarePublicUrlEnv(app),
           }));
@@ -88,7 +88,8 @@ export async function runCloudflareOutputVerify(
     process.stdout.write(`Usage:
   ultramodern-create ultramodern cloudflare-output-verify [--app <id> | --output <dir>] [--require-public-urls]
 
-Verifies generated Cloudflare output against the UltraModern worker contract.
+Verifies Worker or assets-only output in each app’s .output/cloudflare.
+--output points directly to a Cloudflare output directory.
 Without --app or --output, every generated workspace app is verified.
 --require-public-urls also fails an app that has no public URL to deploy to.
 `);
@@ -118,12 +119,12 @@ Without --app or --output, every generated workspace app is verified.
     scanRoots: [context.workspaceRoot],
     excludePaths: [],
   });
-  if (!Boolean(policyResult.ok)) {
+  if (!policyResult.ok) {
     failed = true;
     console.error('[ultramodern] generated-output mutation policy failed');
     for (const issue of policyResult.issues) {
       console.error(
-        `- ${issue.code}: ${issue.message}${Boolean(issue.path) ? ` (${issue.path})` : ''}`,
+        `- ${issue.code}: ${issue.message}${issue.path ? ` (${issue.path})` : ''}`,
       );
     }
   }
