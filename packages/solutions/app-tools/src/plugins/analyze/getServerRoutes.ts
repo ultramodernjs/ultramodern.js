@@ -9,13 +9,15 @@ import {
   removeTailSlash,
   SERVER_BUNDLE_DIRECTORY,
   SERVER_WORKER_BUNDLE_DIRECTORY,
+  upath,
   urlJoin,
 } from '@modern-js/utils';
-import path from 'path';
 import type { AppNormalizedConfig } from '../../types';
 import type { AppToolsContext } from '../../types/plugin';
 import { isMainEntry } from '../../utils/routes';
 import { walkDirectory } from './utils';
+
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 
 /**
  * Add base url for each server route.

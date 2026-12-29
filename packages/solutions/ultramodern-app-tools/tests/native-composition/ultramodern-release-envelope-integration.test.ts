@@ -30,6 +30,7 @@ import {
   DELIVERY_UNIT_SCHEMA_VERSION,
   type DeliveryUnitRecord,
 } from '@modern-js/backend-federation-contracts';
+import { fs as files } from '@modern-js/utils';
 import { uiBuildArtifactOptions } from '../../../app-tools-extensions/tests/renderer-release-fixture';
 import { ultramodernReleaseEnvelopePlugin } from '../../src/native-composition/release-envelope-plugin';
 import { resolveRendererProfile } from '../../src/native-composition/renderer-profile';
@@ -593,60 +594,70 @@ describe('framework target-specific MicroVertical release-envelope integration',
 
   it.each(['modified client', 'deleted evidence', 'stale revision'] as const)(
     'rejects a fresh Node deployment with %s instead of signing dist again',
-    async mutation => {
-      const { root, distDirectory } = await createTargetBuildOutput('node', {
+    mutation =>
+      createTargetBuildOutput('node', {
         uiOnly: true,
-      });
-      await emitFrameworkMicroVerticalReleaseEnvelope({
-        apiOnly: false,
-        appDirectory: root,
-        distDirectory,
-        target: 'node',
-      });
-      const envelope = path.join(
-        distDirectory,
-        MICROVERTICAL_RELEASE_ENVELOPE_PATH,
-      );
-      const original = await fs.readFile(envelope, 'utf8');
-      if (mutation === 'deleted evidence') {
-        await fs.unlink(envelope);
-        await fs.unlink(path.join(distDirectory, 'ultramodern-build.json'));
-      } else if (mutation === 'stale revision') {
-        const file = path.join(root, 'topology/reference-topology.json');
-        const topology = JSON.parse(await fs.readFile(file, 'utf8'));
-        topology.verticals[0].deliveryUnit.sourceRevision = 'b'.repeat(40);
-        await writeJson(file, topology);
-      } else {
-        await fs.writeFile(
-          path.join(distDirectory, 'static/catalog.js'),
-          'substitute();',
-        );
-      }
-      const beforeDeploy: Array<() => Promise<void>> = [];
-      createUltramodernReleaseEnvelopePlugin().setup({
-        getAppContext: () => ({
-          apiOnly: false,
-          appDirectory: root,
-          distDirectory,
-          metaName: 'ultramodern',
-          deployTarget: { target: 'node', explicit: true },
+      })
+        .then(({ root, distDirectory }) =>
+          emitFrameworkMicroVerticalReleaseEnvelope({
+            apiOnly: false,
+            appDirectory: root,
+            distDirectory,
+            target: 'node',
+          }).then(() => ({ root, distDirectory })),
+        )
+        .then(({ root, distDirectory }) => {
+          const envelope = path.join(
+            distDirectory,
+            MICROVERTICAL_RELEASE_ENVELOPE_PATH,
+          );
+          const original = files.readFileSync(envelope, 'utf8');
+          if (mutation === 'deleted evidence') {
+            files.unlinkSync(envelope);
+            files.unlinkSync(
+              path.join(distDirectory, 'ultramodern-build.json'),
+            );
+          } else if (mutation === 'stale revision') {
+            const file = path.join(root, 'topology/reference-topology.json');
+            const topology = files.readJSONSync(file);
+            topology.verticals[0].deliveryUnit.sourceRevision = 'b'.repeat(40);
+            files.writeJSONSync(file, topology);
+          } else {
+            files.writeFileSync(
+              path.join(distDirectory, 'static/catalog.js'),
+              'substitute();',
+            );
+          }
+          const beforeDeploy: Array<() => Promise<void>> = [];
+          createUltramodernReleaseEnvelopePlugin().setup({
+            getAppContext: () => ({
+              apiOnly: false,
+              appDirectory: root,
+              distDirectory,
+              metaName: 'ultramodern',
+              deployTarget: { target: 'node', explicit: true },
+            }),
+            getNormalizedConfig: () => ({}),
+            onAfterBuild: () => {},
+            onAfterDeploy: () => {},
+            onBeforeDeploy: handler => beforeDeploy.push(handler),
+          });
+          return expect(beforeDeploy[0]!())
+            .rejects.toThrow(
+              mutation === 'deleted evidence'
+                ? /Missing build evidence/u
+                : mutation === 'stale revision'
+                  ? /no longer match the current workspace/u
+                  : /digest|byteLength|sha256/u,
+            )
+            .then(() => {
+              if (mutation === 'deleted evidence') {
+                expect(() => files.accessSync(envelope)).toThrow(/ENOENT/u);
+              } else {
+                expect(files.readFileSync(envelope, 'utf8')).toBe(original);
+              }
+            });
         }),
-        getNormalizedConfig: () => ({}),
-        onAfterBuild: () => {},
-        onAfterDeploy: () => {},
-        onBeforeDeploy: handler => beforeDeploy.push(handler),
-      });
-      await expect(beforeDeploy[0]!()).rejects.toThrow(
-        mutation === 'deleted evidence'
-          ? /Missing build evidence/u
-          : mutation === 'stale revision'
-            ? /no longer match the current workspace/u
-            : /digest|byteLength|sha256/u,
-      );
-      if (mutation === 'deleted evidence')
-        await expect(fs.access(envelope)).rejects.toThrow(/ENOENT/u);
-      else expect(await fs.readFile(envelope, 'utf8')).toBe(original);
-    },
   );
 
   it('emits and stages a declared UI-only Node release through a fresh deploy lifecycle', async () => {

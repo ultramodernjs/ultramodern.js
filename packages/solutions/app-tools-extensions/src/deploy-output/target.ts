@@ -1,6 +1,6 @@
+import { env as deploymentEnv } from 'node:process';
 import { fs, getArgv, upath } from '@modern-js/utils';
 import { provider as detectedProvider } from 'std-env';
-import { getBuildConfigEnvironment } from '../build-config/build-environment';
 
 const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 
@@ -71,7 +71,7 @@ const assertDeployTarget = (target: string, source: string): DeployTarget => {
 export const resolveDeployTarget = ({
   argv = getArgv(),
   configTarget,
-  env = getBuildConfigEnvironment('MODERNJS_DEPLOY'),
+  env = deploymentEnv['MODERNJS_DEPLOY'],
   provider = detectedProvider,
 }: ResolveDeployTargetOptions = {}): ResolvedDeployTarget => {
   const explicit = (

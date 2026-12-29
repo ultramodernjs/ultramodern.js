@@ -1140,6 +1140,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/solutions/app-tools/src/builder/generator/getBuilderEnvironments.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Resolve consuming React runtimes for the Node prerender compiler through the shared filesystem and native OS path implementation.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/plugins/analyze/getServerRoutes.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Use the framework's platform path implementation for route discovery while keeping document keys POSIX on Windows.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-ssg/src/libs/params.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Load each entry's generator bundle once and report rejected finite expansions against the owning page before writing any document.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-ssg/src/server/prerender.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Replace the unused Node listener and response proxy with per-document request and response bindings for the in-process Web renderer.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterHtml.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Apply the asset prefix synchronously with bottom-template registration so the private SSG template and hydrated HTML share the completed builder configuration.","dispositions":["inline-patch"]},
@@ -4661,6 +4663,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/solutions/app-tools/src/builder/generator/getBuilderEnvironments.ts` | bleedingdev | 2026-12-29 (#217): Resolve consuming React runtimes for the Node prerender compiler through the shared filesystem and native OS path implementation. | `inline-patch` |
+| `packages/solutions/app-tools/src/plugins/analyze/getServerRoutes.ts` | bleedingdev | 2026-12-29 (#217): Use the framework's platform path implementation for route discovery while keeping document keys POSIX on Windows. | `inline-patch` |
 | `packages/cli/plugin-ssg/src/libs/params.ts` | bleedingdev | 2026-12-29 (#217): Load each entry's generator bundle once and report rejected finite expansions against the owning page before writing any document. | `inline-patch` |
 | `packages/cli/plugin-ssg/src/server/prerender.ts` | bleedingdev | 2026-12-29 (#217): Replace the unused Node listener and response proxy with per-document request and response bindings for the in-process Web renderer. | `inline-patch` |
 | `packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterHtml.ts` | bleedingdev | 2026-12-29 (#217): Apply the asset prefix synchronously with bottom-template registration so the private SSG template and hydrated HTML share the completed builder configuration. | `inline-patch` |

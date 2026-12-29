@@ -104,11 +104,13 @@ const fixture = () => {
 };
 
 describe('native workspace build policy', () => {
-  it('writes generated crawler assets before sealing, with production origin enforcement', async () => {
+  it('writes generated crawler assets before sealing, with production origin enforcement', () => {
     const workspace = fixture();
     const { root, topology } = workspace;
-    try {
-      const appDirectory = path.join(root, topology.shell.path);
+    const appDirectory = path.join(root, topology.shell.path);
+    let target = 'node';
+    const handlers: Array<() => Promise<void>> = [];
+    return Promise.try(() => {
       workspace.writeJson(`${topology.shell.path}/package.json`, {
         name: topology.shell.package,
         version: '0.1.0',
@@ -139,66 +141,82 @@ describe('native workspace build policy', () => {
         workspace.options(),
       );
       // Metadata evaluation must work before the generated dependencies exist.
-      await createConfigOptions<AppTools>({
+      return createConfigOptions<AppTools>({
         command: 'build',
         configFile: false,
         cwd: appDirectory,
         config,
+      }).then(
+        () =>
+          config.plugins!.find(
+            item => item.name === '@modern-js/ultramodern-public-surface',
+          )!,
+      );
+    })
+      .then(plugin => {
+        expect(plugin.post).toContain(
+          '@modern-js/ultramodern-release-envelope',
+        );
+        const scope = path.join(root, 'node_modules/@modern-js');
+        fs.mkdirSync(scope, { recursive: true });
+        fs.symlinkSync(
+          path.resolve(__dirname, '../../../../toolkit/ultramodern-create'),
+          path.join(scope, 'ultramodern-create'),
+          process.platform === 'win32' ? 'junction' : 'dir',
+        );
+        return Reflect.apply(plugin.setup!, plugin, [
+          {
+            getAppContext: () => ({ deployTarget: { target } }),
+            onAfterBuild: (handler: () => Promise<void>) =>
+              handlers.push(handler),
+          },
+        ]);
+      })
+      .then(() => {
+        rstest.stubEnv('MODERN_PUBLIC_SITE_URL', undefined);
+        rstest.stubEnv('ULTRAMODERN_PUBLIC_URL_SHELL', undefined);
+        rstest.stubEnv(
+          'ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN',
+          undefined,
+        );
+        rstest.stubEnv(
+          'MODERN_ARGV',
+          'node ultramodern build --deploy-target node',
+        );
+        return handlers[0]!();
+      })
+      .then(() => {
+        expect(
+          fs.readFileSync(
+            path.join(appDirectory, 'dist/public/robots.txt'),
+            'utf8',
+          ),
+        ).toContain('Disallow: /');
+        target = 'cloudflare';
+        rstest.stubEnv(
+          'MODERN_ARGV',
+          'node ultramodern build --deploy-target cloudflare --require-public-origin',
+        );
+        return expect(handlers[0]!()).rejects.toThrow(
+          'shell has public routes but no production public URL',
+        );
+      })
+      .then(() => {
+        rstest.stubEnv('MODERN_PUBLIC_SITE_URL', 'https://website.example');
+        return handlers[0]!();
+      })
+      .then(() => {
+        expect(
+          fs.readFileSync(
+            path.join(appDirectory, 'dist-cloudflare/public/sitemap.xml'),
+            'utf8',
+          ),
+        ).toContain('https://website.example/en');
+      })
+      .finally(() => {
+        rstest.unstubAllEnvs();
+        workspace.cleanup();
       });
-      const plugin = config.plugins!.find(
-        item => item.name === '@modern-js/ultramodern-public-surface',
-      )!;
-      expect(plugin.post).toContain('@modern-js/ultramodern-release-envelope');
-      const scope = path.join(root, 'node_modules/@modern-js');
-      fs.mkdirSync(scope, { recursive: true });
-      fs.symlinkSync(
-        path.resolve(__dirname, '../../../../toolkit/ultramodern-create'),
-        path.join(scope, 'ultramodern-create'),
-        process.platform === 'win32' ? 'junction' : 'dir',
-      );
-      let target = 'node';
-      const handlers: Array<() => Promise<void>> = [];
-      await Reflect.apply(plugin.setup!, plugin, [
-        {
-          getAppContext: () => ({ deployTarget: { target } }),
-          onAfterBuild: (handler: () => Promise<void>) =>
-            handlers.push(handler),
-        },
-      ]);
-      rstest.stubEnv('MODERN_PUBLIC_SITE_URL', undefined);
-      rstest.stubEnv('ULTRAMODERN_PUBLIC_URL_SHELL', undefined);
-      rstest.stubEnv('ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN', undefined);
-      rstest.stubEnv(
-        'MODERN_ARGV',
-        'node ultramodern build --deploy-target node',
-      );
-      await handlers[0]!();
-      expect(
-        fs.readFileSync(
-          path.join(appDirectory, 'dist/public/robots.txt'),
-          'utf8',
-        ),
-      ).toContain('Disallow: /');
-      target = 'cloudflare';
-      rstest.stubEnv(
-        'MODERN_ARGV',
-        'node ultramodern build --deploy-target cloudflare --require-public-origin',
-      );
-      await expect(handlers[0]!()).rejects.toThrow(
-        'shell has public routes but no production public URL',
-      );
-      rstest.stubEnv('MODERN_PUBLIC_SITE_URL', 'https://website.example');
-      await handlers[0]!();
-      expect(
-        fs.readFileSync(
-          path.join(appDirectory, 'dist-cloudflare/public/sitemap.xml'),
-          'utf8',
-        ),
-      ).toContain('https://website.example/en');
-    } finally {
-      rstest.unstubAllEnvs();
-      workspace.cleanup();
-    }
   });
 
   it('keeps shell assets relative and remote assets absolute, independently of site origin', () => {

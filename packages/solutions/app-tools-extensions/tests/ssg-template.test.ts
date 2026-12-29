@@ -1,8 +1,8 @@
 import { tmpdir } from 'node:os';
+import { createBuilder } from '@modern-js/builder';
 import { fs, upath } from '@modern-js/utils';
 import { createRsbuild, type RsbuildPlugin, type Rspack } from '@rsbuild/core';
 import { expect, it, rs } from '@rstest/core';
-import { createBuilder } from '../../../cli/builder/src';
 import { builderPluginAdapterHtml } from '../../app-tools/src/builder/shared/builderPlugins/adapterHtml';
 import { builderPluginAdapterSSR } from '../../app-tools/src/builder/shared/builderPlugins/adapterSSR';
 import { ResourceStagesPlugin } from '../../app-tools/src/builder/shared/bundlerPlugins/ResourceStagesPlugin';

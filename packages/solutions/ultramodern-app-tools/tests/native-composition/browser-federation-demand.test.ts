@@ -1,12 +1,11 @@
-import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
-import path from 'node:path';
 import { readBrowserExecution } from '@modern-js/app-tools-extensions/release-envelope/browser-output';
 import { createConfigOptions } from '@modern-js/plugin/cli';
-import { createRsbuild } from '@rsbuild/core';
+import { fs, upath } from '@modern-js/utils';
+import { Command } from '@modern-js/utils/commander';
+import { createRsbuild, type RsbuildInstance } from '@rsbuild/core';
 import { afterEach, expect, it, rstest } from '@rstest/core';
-import { initCommandsMap } from '../../../../toolkit/plugin/src/cli/run/utils/commander';
 import {
   createDefineConfig,
   resolveUltramodernConfig,
@@ -14,6 +13,16 @@ import {
 import { presetUltramodern } from '../../src/native-composition/preset';
 import type { UltramodernConfigLoader } from '../../src/native-composition/types';
 import { composeReactRenderer } from '../../src/renderers/react/composition';
+
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
+
+// Give each composition its own Commander instance instead of registering
+// commands on the process-wide CLI singleton shared by other builds.
+class BuildProgram extends Command {
+  get commandsMap() {
+    return new Map(this.commands.map(command => [command.name(), command]));
+  }
+}
 
 // The public React adapter uses createRequire, which loads the last built dist.
 const defineConfig = createDefineConfig((_, consumerPlugins) =>
@@ -33,7 +42,7 @@ afterEach(() => {
 
 it.each(['standalone', 'producer', 'consumer'])(
   'emits the %s browser graph',
-  async role => {
+  role => {
     const producer = role === 'producer';
     const federated = role !== 'standalone';
     const cwd = fs.realpathSync(
@@ -45,7 +54,56 @@ it.each(['standalone', 'producer', 'consumer'])(
       'node ultramodern build --deploy-target node --workspace-local',
     );
     rstest.stubEnv('MF_SSR_PRJ', undefined);
-    try {
+    const verifyCompilation = (
+      result: Awaited<ReturnType<RsbuildInstance['build']>>,
+    ) => {
+      const stats = result.stats!.toJson({
+        all: false,
+        modules: true,
+        nestedModules: true,
+        assets: true,
+        entrypoints: true,
+        runtimeModules: true,
+      });
+      const modules = JSON.stringify(stats.modules);
+      const files = stats.assets!.map(asset => asset.name);
+      const root = path.join(cwd, 'dist');
+      const assets = stats.entrypoints!['index']!.assets!.map(
+        asset => asset.name,
+      );
+      fs.writeFileSync(
+        path.join(root, 'routes-manifest.json'),
+        JSON.stringify({ routeAssets: { index: { assets } } }),
+      );
+      return readBrowserExecution({
+        root,
+        files: [...files, 'routes-manifest.json'],
+        layout: 'dist',
+        documents: [],
+        staticOnly: false,
+      }).then(evidence => {
+        expect(evidence.producer).toBe(producer);
+        expect(evidence.clientExecutionPaths).toEqual(
+          expect.arrayContaining(assets.filter(asset => asset.endsWith('.js'))),
+        );
+        expect(evidence.clientExecutionPaths.includes('remoteEntry.js')).toBe(
+          producer,
+        );
+        expect(files.includes('mf-manifest.json')).toBe(federated);
+        expect(files.includes('remoteEntry.js')).toBe(producer);
+        expect(modules).toContain('index.js');
+        expect(
+          /module-federation|consume shared|provide shared|container entry/iu.test(
+            modules,
+          ),
+        ).toBe(federated);
+        if (producer) {
+          expect(modules).toContain('Route.js');
+          expect(modules).toContain('Widget.js');
+        }
+      });
+    };
+    return Promise.try(() => {
       fs.writeFileSync(
         path.join(cwd, 'package.json'),
         JSON.stringify({ name: 'website', version: '1.0.0' }),
@@ -81,121 +139,91 @@ it.each(['standalone', 'producer', 'consumer'])(
             : {},
         ),
       );
-      const { config, getAppContext } =
-        await createConfigOptions<UltramodernConfigLoader>({
+      return resolveUltramodernConfig(selected, {
+        command: 'build',
+        env: 'production',
+      });
+    })
+      .then(config =>
+        createConfigOptions<UltramodernConfigLoader>({
           cwd,
           command: 'build',
           configFile: false,
-          config: await resolveUltramodernConfig(selected, {
-            command: 'build',
-            env: 'production',
-          }),
-        });
-      expect(config.source.enableAsyncEntry).toBe(federated);
-      const api = getAppContext()._internalContext.pluginAPI!;
-      const hooks = api.getHooks();
-      if (!federated) {
-        const program = initCommandsMap();
-        await hooks.addCommand.call({ program });
-        expect(
-          program.commandsMap
-            .get('build')!
-            .parseOptions(['--deploy-target', 'node', '--workspace-local'])
-            .unknown,
-        ).toEqual([]);
-        expect(
-          program.commandsMap.get('deploy')!.parseOptions(['--workspace-local'])
-            .unknown,
-        ).toEqual(['--workspace-local']);
-      }
-      const entry = path.join(cwd, 'src/index.js');
-      const entries = await hooks.modifyEntrypoints.call({
-        entrypoints: [
-          {
-            entryName: 'index',
-            entry,
-            absoluteEntryDir: path.dirname(entry),
-            isMainEntry: true,
-            isAutoMount: true,
-          },
-        ],
-      });
-      api.updateAppContext({
-        entrypoints: entries.entrypoints,
-        checkedEntries: ['index'],
-      });
-      await hooks.generateEntryCode.call(entries);
-      const internalEntry = entries.entrypoints[0]!.internalEntry!;
-      expect(path.basename(internalEntry)).toBe(
-        federated ? 'bootstrap.jsx' : 'index.jsx',
-      );
-      expect(fs.existsSync(internalEntry)).toBe(true);
-      // Compile a tiny entry through the real browser hooks. Inspect both the
-      // selected auto-mount entry above and the compiler's emitted module graph.
-      const rsbuild = await createRsbuild({
-        cwd,
-        rsbuildConfig: {
-          mode: 'production',
-          environments: { client: { source: { entry: { index: entry } } } },
-          output: { minify: false },
-          performance: { printFileSize: false },
-          tools: {
-            bundlerChain: (chain, utils) =>
-              hooks.modifyBundlerChain.call(chain, utils),
-          },
-        },
-      });
-      const result = await rsbuild.build();
-      try {
-        const stats = result.stats!.toJson({
-          all: false,
-          modules: true,
-          nestedModules: true,
-          assets: true,
-          entrypoints: true,
-          runtimeModules: true,
-        });
-        const modules = JSON.stringify(stats.modules);
-        const files = stats.assets!.map(asset => asset.name);
-        const root = path.join(cwd, 'dist');
-        const assets = stats.entrypoints!['index']!.assets!.map(
-          asset => asset.name,
-        );
-        fs.writeFileSync(
-          path.join(root, 'routes-manifest.json'),
-          JSON.stringify({ routeAssets: { index: { assets } } }),
-        );
-        const evidence = await readBrowserExecution({
-          root,
-          files: [...files, 'routes-manifest.json'],
-          layout: 'dist',
-          documents: [],
-          staticOnly: false,
-        });
-        expect(evidence.producer).toBe(producer);
-        expect(evidence.clientExecutionPaths).toEqual(
-          expect.arrayContaining(assets.filter(asset => asset.endsWith('.js'))),
-        );
-        expect(evidence.clientExecutionPaths.includes('remoteEntry.js')).toBe(
-          producer,
-        );
-        expect(files.includes('mf-manifest.json')).toBe(federated);
-        expect(files.includes('remoteEntry.js')).toBe(producer);
-        expect(modules).toContain('index.js');
-        expect(
-          /module-federation|consume shared|provide shared|container entry/iu.test(
-            modules,
-          ),
-        ).toBe(federated);
-        if (producer) {
-          expect(modules).toContain('Route.js');
-          expect(modules).toContain('Widget.js');
-        }
-      } finally {
-        await result.close();
-      }
-    } finally {
-      fs.rmSync(cwd, { force: true, recursive: true });
-    }
+          config,
+        }),
+      )
+      .then(({ config, getAppContext }) => {
+        expect(config.source.enableAsyncEntry).toBe(federated);
+        const api = getAppContext()._internalContext.pluginAPI!;
+        const hooks = api.getHooks();
+        const entry = path.join(cwd, 'src/index.js');
+        const verifyCommands = () => {
+          if (federated) return;
+          const program = new BuildProgram();
+          return hooks.addCommand.call({ program }).then(() => {
+            expect(
+              program.commandsMap
+                .get('build')!
+                .parseOptions(['--deploy-target', 'node', '--workspace-local'])
+                .unknown,
+            ).toEqual([]);
+            expect(
+              program.commandsMap
+                .get('deploy')!
+                .parseOptions(['--workspace-local']).unknown,
+            ).toEqual(['--workspace-local']);
+          });
+        };
+        return Promise.try(verifyCommands)
+          .then(() =>
+            hooks.modifyEntrypoints.call({
+              entrypoints: [
+                {
+                  entryName: 'index',
+                  entry,
+                  absoluteEntryDir: path.dirname(entry),
+                  isMainEntry: true,
+                  isAutoMount: true,
+                },
+              ],
+            }),
+          )
+          .then(entries => {
+            api.updateAppContext({
+              entrypoints: entries.entrypoints,
+              checkedEntries: ['index'],
+            });
+            return hooks.generateEntryCode
+              .call(entries)
+              .then(() => entries.entrypoints[0]!.internalEntry!);
+          })
+          .then(internalEntry => {
+            expect(path.basename(internalEntry)).toBe(
+              federated ? 'bootstrap.jsx' : 'index.jsx',
+            );
+            expect(fs.existsSync(internalEntry)).toBe(true);
+            // Compile a tiny real graph, not the configuration that requested it.
+            return createRsbuild({
+              cwd,
+              rsbuildConfig: {
+                mode: 'production',
+                environments: {
+                  client: { source: { entry: { index: entry } } },
+                },
+                output: { minify: false },
+                performance: { printFileSize: false },
+                tools: {
+                  bundlerChain: (chain, utils) =>
+                    hooks.modifyBundlerChain.call(chain, utils),
+                },
+              },
+            });
+          });
+      })
+      .then(rsbuild => rsbuild.build())
+      .then(result =>
+        Promise.try(verifyCompilation, result).finally(() => result.close()),
+      )
+      .finally(() => fs.rmSync(cwd, { force: true, recursive: true }));
   },
 );

@@ -1,12 +1,10 @@
-import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 import vm from 'node:vm';
 import { type AppTools, appTools } from '@modern-js/app-tools';
 import { createCloudflareBuilderPlugin } from '@modern-js/app-tools-extensions/cloudflare-builder';
 import { resolveDeployTarget } from '@modern-js/app-tools-extensions/config';
 import { createConfigOptions } from '@modern-js/plugin/cli';
-import { isSSGEntry, isSSR } from '@modern-js/utils';
+import { fs, isSSGEntry, isSSR, upath } from '@modern-js/utils';
 import { createRsbuild, type RspackChain, rspack } from '@rsbuild/core';
 import { afterEach, beforeEach, expect, it, rstest } from '@rstest/core';
 import { ssgPlugin } from '../../../../cli/plugin-ssg/src';
@@ -25,9 +23,11 @@ rstest.mock('@modern-js/utils', () => ({
   ...rstest.requireActual('../../../../toolkit/utils/src/cli/is/config'),
 }));
 rstest.mock('../../../../cli/plugin-ssg/src/server', () => ({
-  createServer: async (_context: unknown, routes: { urlPath: string }[]) =>
-    routes.map(route => `<h1>${route.urlPath}</h1>`),
+  createServer: (_context: unknown, routes: { urlPath: string }[]) =>
+    Promise.resolve(routes.map(route => `<h1>${route.urlPath}</h1>`)),
 }));
+
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 
 let root: string;
 let cwd: string;
@@ -98,8 +98,8 @@ function workspace(
   });
 }
 
-async function analyze(preset: AppUserConfig, names = ['index']) {
-  const { config, getAppContext } = await createConfigOptions<AppTools>({
+function analyze(preset: AppUserConfig, names = ['index']) {
+  return createConfigOptions<AppTools>({
     command: 'build',
     configFile: false,
     cwd,
@@ -111,54 +111,64 @@ async function analyze(preset: AppUserConfig, names = ['index']) {
       ...preset,
       plugins: [...(preset.plugins ?? []), ssgPlugin()],
     },
+  }).then(({ config, getAppContext }) => {
+    const api = getAppContext()._internalContext.pluginAPI!;
+    const hooks = api.getHooks();
+    api.updateAppContext({
+      deployTarget: resolveDeployTarget({
+        argv: [],
+        configTarget: config.deploy?.target,
+      }),
+    });
+    return hooks.modifyEntrypoints
+      .call({
+        entrypoints: names.map(entryName => ({
+          entryName,
+          entry: path.join(cwd, entryName, 'index.jsx'),
+          isMainEntry: entryName === config.source.mainEntryName,
+        })),
+      })
+      .then(({ entrypoints }) =>
+        hooks.modifyServerRoutes
+          .call({
+            routes: getServerRoutes(entrypoints, {
+              config,
+              appContext: getAppContext(),
+            }),
+          })
+          .then(({ routes }) => ({ routes, entrypoints })),
+      )
+      .then(({ routes, entrypoints }) => {
+        api.updateAppContext({
+          entrypoints,
+          checkedEntries: names,
+          serverRoutes: routes,
+        });
+        const context = getAppContext();
+        const render = () =>
+          hooks.onAfterBuild
+            .call({} as Parameters<typeof hooks.onAfterBuild.call>[0])
+            .then(() => readJSONSpec(context.distDirectory));
+        return generateRoutes(context)
+          .then(() =>
+            hooks.modifyBuilderEnvironments.call({
+              environments: getBuilderEnvironments(config, context, config)
+                .environments,
+            }),
+          )
+          .then(({ environments }) => ({
+            config,
+            routes,
+            environments,
+            render,
+          }));
+      });
   });
-  const api = getAppContext()._internalContext.pluginAPI!;
-  const hooks = api.getHooks();
-  api.updateAppContext({
-    deployTarget: resolveDeployTarget({
-      argv: [],
-      configTarget: config.deploy?.target,
-    }),
-  });
-  const { entrypoints } = await hooks.modifyEntrypoints.call({
-    entrypoints: names.map(entryName => ({
-      entryName,
-      entry: path.join(cwd, entryName, 'index.jsx'),
-      isMainEntry: entryName === config.source.mainEntryName,
-    })),
-  });
-  const { routes } = await hooks.modifyServerRoutes.call({
-    routes: getServerRoutes(entrypoints, {
-      config,
-      appContext: getAppContext(),
-    }),
-  });
-  api.updateAppContext({
-    entrypoints,
-    checkedEntries: names,
-    serverRoutes: routes,
-  });
-  const context = getAppContext();
-  await generateRoutes(context);
-  const { environments } = await hooks.modifyBuilderEnvironments.call({
-    environments: getBuilderEnvironments(config, context, config).environments,
-  });
-  return {
-    config,
-    routes,
-    environments,
-    async render() {
-      await hooks.onAfterBuild.call(
-        {} as Parameters<typeof hooks.onAfterBuild.call>[0],
-      );
-      return readJSONSpec(context.distDirectory);
-    },
-  };
 }
 
 it.each(['plain', 'node', 'cloudflare'] as const)(
   'prerenders %s without request SSR or a Worker compiler',
-  async target => {
+  target => {
     const config =
       target === 'plain'
         ? presetUltramodern({ output: { ssg: true } }, { environment: {} })
@@ -166,17 +176,20 @@ it.each(['plain', 'node', 'cloudflare'] as const)(
     expect(config.server?.ssr).toBeUndefined();
     expect(config.output?.assetPrefix).toBe('/');
     if (target === 'cloudflare') expect(config.deploy?.worker?.ssr).toBe(false);
-    const { routes, environments, render } = await analyze(config);
-    expect(routes).toMatchObject([{ isSSR: false, urlPath: '/' }]);
-    expect(Object.keys(environments)).toEqual(['client', 'server']);
-    expect(environments['server']?.output?.target).toBe('node');
-    expect((await render()).routes).toMatchObject([
-      { isSSG: true, isSSR: false, urlPath: '/' },
-    ]);
+    return analyze(config).then(({ routes, environments, render }) => {
+      expect(routes).toMatchObject([{ isSSR: false, urlPath: '/' }]);
+      expect(Object.keys(environments)).toEqual(['client', 'server']);
+      expect(environments['server']?.output?.target).toBe('node');
+      return render().then(({ routes: published }) => {
+        expect(published).toMatchObject([
+          { isSSG: true, isSSR: false, urlPath: '/' },
+        ]);
+      });
+    });
   },
 );
 
-it('compiles only the Node prerenderer for an explicit assets-only site', async () => {
+it('compiles only the Node prerenderer for an explicit assets-only site', () => {
   const config = workspace({
     output: { ssg: true },
     deploy: { worker: { mode: 'assets-only' } },
@@ -185,11 +198,12 @@ it('compiles only the Node prerenderer for an explicit assets-only site', async 
     mode: 'assets-only',
     ssr: false,
   });
-  const { environments, render } = await analyze(config);
-  expect(Object.keys(environments)).toEqual(['client', 'server']);
-  expect((await render()).routes).toMatchObject([
-    { isSSG: true, isSSR: false },
-  ]);
+  return analyze(config).then(({ environments, render }) => {
+    expect(Object.keys(environments)).toEqual(['client', 'server']);
+    return render().then(({ routes: published }) => {
+      expect(published).toMatchObject([{ isSSG: true, isSSR: false }]);
+    });
+  });
 });
 
 it.each([
@@ -198,8 +212,8 @@ it.each([
   ['federation', {}, { enableModuleFederationSSR: true }],
 ] as const)(
   'leaves explicit %s conflicts to plugin-ssg',
-  async (_, config, options) => {
-    const { render } = await analyze(
+  (_, config, options) =>
+    analyze(
       presetUltramodern(
         {
           ...config,
@@ -208,118 +222,125 @@ it.each([
         },
         options,
       ),
-    );
-    await expect(render()).rejects.toThrow(
-      'SSG and SSR cannot share / in entry index',
-    );
-  },
+    ).then(({ render }) =>
+      expect(render()).rejects.toThrow(
+        'SSG and SSR cannot share / in entry index',
+      ),
+    ),
 );
 
-it('resolves mixed entries once, retaining live Worker SSR and the static Node compiler', async () => {
+it('resolves mixed entries once, retaining live Worker SSR and the static Node compiler', () => {
   const select = rstest.fn((entry: string) => entry === 'index');
-  const { config, routes, environments, render } = await analyze(
-    workspace({ output: { ssg: select } }),
-    ['index', 'live'],
-  );
-  expect(isSSGEntry(config, 'index')).toBe(true);
-  expect(isSSGEntry(config, 'live')).toBe(false);
-  expect(config.server.ssrByEntries).toEqual({ index: false });
-  expect(config.deploy.worker?.ssr).toBe(true);
-  expect(routes).toMatchObject([
-    { entryName: 'index', isSSR: false },
-    { entryName: 'live', isSSR: true, worker: 'worker/live.js' },
-  ]);
-  expect(environments['server']?.source?.entry).toHaveProperty('index');
-  expect(environments['workerSSR']?.output?.module).toBe(true);
-  expect(environments['workerSSR']?.source?.entry).toHaveProperty('live');
-  expect(environments['workerSSR']?.source?.entry).not.toHaveProperty('index');
-  expect((await render()).routes).toMatchObject([
-    { entryName: 'index', isSSG: true },
-    { entryName: 'live', isSSR: true },
-  ]);
-  expect(select.mock.calls).toEqual([
-    ['index', { baseUrl: '/' }],
-    ['live', { baseUrl: '/' }],
-  ]);
+  return analyze(workspace({ output: { ssg: select } }), [
+    'index',
+    'live',
+  ]).then(({ config, routes, environments, render }) => {
+    expect(isSSGEntry(config, 'index')).toBe(true);
+    expect(isSSGEntry(config, 'live')).toBe(false);
+    expect(config.server.ssrByEntries).toEqual({ index: false });
+    expect(config.deploy.worker?.ssr).toBe(true);
+    expect(routes).toMatchObject([
+      { entryName: 'index', isSSR: false },
+      { entryName: 'live', isSSR: true, worker: 'worker/live.js' },
+    ]);
+    expect(environments['server']?.source?.entry).toHaveProperty('index');
+    expect(environments['workerSSR']?.output?.module).toBe(true);
+    expect(environments['workerSSR']?.source?.entry).toHaveProperty('live');
+    expect(environments['workerSSR']?.source?.entry).not.toHaveProperty(
+      'index',
+    );
+    return render().then(({ routes: published }) => {
+      expect(published).toMatchObject([
+        { entryName: 'index', isSSG: true },
+        { entryName: 'live', isSSR: true },
+      ]);
+      expect(select.mock.calls).toEqual([
+        ['index', { baseUrl: '/' }],
+        ['live', { baseUrl: '/' }],
+      ]);
+    });
+  });
 });
 
 it.each([false, true])(
   'preserves explicit Worker SSR %s for a generated static site',
-  async ssr => {
-    const { config, environments, render } = await analyze(
+  ssr =>
+    analyze(
       workspace({ output: { ssg: true }, deploy: { worker: { ssr } } }),
-    );
-    expect(config.deploy.worker?.ssr).toBe(ssr);
-    expect(Boolean(environments['workerSSR'])).toBe(ssr);
-    expect(environments['server']?.output?.target).toBe('node');
-    expect((await render()).routes).toMatchObject([
-      { isSSG: true, isSSR: false },
-    ]);
-  },
+    ).then(({ config, environments, render }) => {
+      expect(config.deploy.worker?.ssr).toBe(ssr);
+      expect(Boolean(environments['workerSSR'])).toBe(ssr);
+      expect(environments['server']?.output?.target).toBe('node');
+      return render().then(({ routes: published }) => {
+        expect(published).toMatchObject([{ isSSG: true, isSSR: false }]);
+      });
+    }),
 );
 
-it('retains the explicitly requested Worker compiler after resolving a static factory', async () => {
-  const { config, environments, render } = await analyze(
+it('retains the explicitly requested Worker compiler after resolving a static factory', () =>
+  analyze(
     workspace({
       output: { ssg: () => true },
       deploy: { worker: { ssr: true } },
     }),
-  );
-  expect(isSSR(config)).toBe(false);
-  expect(config.deploy.worker?.ssr).toBe(true);
-  expect(environments['workerSSR']?.source?.entry).toHaveProperty('index');
-  expect((await render()).routes).toMatchObject([
-    { isSSG: true, isSSR: false },
-  ]);
-});
+  ).then(({ config, environments, render }) => {
+    expect(isSSR(config)).toBe(false);
+    expect(config.deploy.worker?.ssr).toBe(true);
+    expect(environments['workerSSR']?.source?.entry).toHaveProperty('index');
+    return render().then(({ routes: published }) => {
+      expect(published).toMatchObject([{ isSSG: true, isSSR: false }]);
+    });
+  }));
 
-it('retains the build-time compiler for all entries of a global SSG object', async () => {
-  const { config, environments, render } = await analyze(
+it('retains the build-time compiler for all entries of a global SSG object', () =>
+  analyze(
     workspace({
       html: { outputStructure: 'nested' },
       output: { ssg: { routes: ['/'] } },
     }),
     ['index', 'blog'],
-  );
-  expect(isSSR(config)).toBe(false);
-  expect(config.deploy.worker?.ssr).toBe(false);
-  expect(environments['workerSSR']).toBeUndefined();
-  for (const name of ['index', 'blog']) {
-    expect(config.output.ssgByEntries?.[name]).toEqual({ routes: ['/'] });
-    expect(environments['server']?.source?.entry).toHaveProperty(name);
-  }
-  expect((await render()).routes).toMatchObject([
-    { entryName: 'index', isSSG: true },
-    { entryName: 'blog', isSSG: true },
-  ]);
-});
+  ).then(({ config, environments, render }) => {
+    expect(isSSR(config)).toBe(false);
+    expect(config.deploy.worker?.ssr).toBe(false);
+    expect(environments['workerSSR']).toBeUndefined();
+    for (const name of ['index', 'blog']) {
+      expect(config.output.ssgByEntries?.[name]).toEqual({ routes: ['/'] });
+      expect(environments['server']?.source?.entry).toHaveProperty(name);
+    }
+    return render().then(({ routes: published }) => {
+      expect(published).toMatchObject([
+        { entryName: 'index', isSSG: true },
+        { entryName: 'blog', isSSG: true },
+      ]);
+    });
+  }));
 
-it('honors an explicit federation opt-out in a mixed plain preset', async () => {
-  const { config, routes } = await analyze(
+it('honors an explicit federation opt-out in a mixed plain preset', () =>
+  analyze(
     presetUltramodern(
       { output: { ssgByEntries: { index: true } } },
       { enableModuleFederationSSR: false },
     ),
     ['index', 'live'],
-  );
-  expect(isSSR(config)).toBe(false);
-  expect(routes.every(route => route.isSSR !== true)).toBe(true);
-});
+  ).then(({ config, routes }) => {
+    expect(isSSR(config)).toBe(false);
+    expect(routes.every(route => route.isSSR !== true)).toBe(true);
+  }));
 
-it('does not mask an explicit main-entry alias conflict when resolving a factory', async () => {
-  const { render } = await analyze(
+it('does not mask an explicit main-entry alias conflict when resolving a factory', () =>
+  analyze(
     workspace({
       server: { ssrByEntries: { website: true } },
       output: { ssgByEntries: { index: () => true } },
     }),
-  );
-  await expect(render()).rejects.toThrow(
-    'SSG and SSR cannot share / in entry index',
-  );
-});
+  ).then(({ render }) =>
+    expect(render()).rejects.toThrow(
+      'SSG and SSR cannot share / in entry index',
+    ),
+  ));
 
-it('gives a nonempty per-entry map precedence over global SSG and preserves explicit SSR settings', async () => {
-  const { config, render } = await analyze(
+it('gives a nonempty per-entry map precedence over global SSG and preserves explicit SSR settings', () =>
+  analyze(
     workspace({
       server: { ssrByEntries: { admin: { mode: 'string' } } },
       output: {
@@ -329,67 +350,75 @@ it('gives a nonempty per-entry map precedence over global SSG and preserves expl
       deploy: { worker: { ssr: false } },
     }),
     ['index', 'admin', 'live'],
-  );
-  expect(config.deploy.worker?.ssr).toBe(false);
-  expect(config.server.ssrByEntries).toEqual({
-    index: false,
-    admin: { mode: 'string' },
-  });
-  expect((await render()).routes).toMatchObject([
-    { entryName: 'index', isSSG: true },
-    { entryName: 'admin', isSSR: true, isStream: false },
-    { entryName: 'live', isSSR: true, isStream: true },
-  ]);
-});
+  ).then(({ config, render }) => {
+    expect(config.deploy.worker?.ssr).toBe(false);
+    expect(config.server.ssrByEntries).toEqual({
+      index: false,
+      admin: { mode: 'string' },
+    });
+    return render().then(({ routes: published }) => {
+      expect(published).toMatchObject([
+        { entryName: 'index', isSSG: true },
+        { entryName: 'admin', isSSR: true, isStream: false },
+        { entryName: 'live', isSSR: true, isStream: true },
+      ]);
+    });
+  }));
 
-it('selects the most specific normalized mount, not the last matching prefix', async () => {
+it('selects the most specific normalized mount, not the last matching prefix', () => {
   const select = rstest.fn(
     (_name: string, { baseUrl }: { baseUrl?: string | string[] }) =>
       baseUrl === '/en/'
         ? { routes: [{ url: '/', output: 'en/index.html' }] }
         : false,
   );
-  const { render } = await analyze(
+  return analyze(
     workspace({
       server: { baseUrl: ['/en/', '/english', '/'] },
       output: { ssgByEntries: { index: select } },
     }),
+  ).then(({ render }) =>
+    render().then(({ routes }) => {
+      expect(routes).toMatchObject([
+        { urlPath: '/en', isSSG: true, isSSR: false },
+        { urlPath: '/english', isSSR: true },
+        { urlPath: '/', isSSR: true },
+      ]);
+      expect(select.mock.calls).toEqual([
+        ['index', { baseUrl: '/en/' }],
+        ['index', { baseUrl: '/english' }],
+        ['index', { baseUrl: '/' }],
+      ]);
+    }),
   );
-  expect((await render()).routes).toMatchObject([
-    { urlPath: '/en', isSSG: true, isSSR: false },
-    { urlPath: '/english', isSSR: true },
-    { urlPath: '/', isSSR: true },
-  ]);
-  expect(select.mock.calls).toEqual([
-    ['index', { baseUrl: '/en/' }],
-    ['index', { baseUrl: '/english' }],
-    ['index', { baseUrl: '/' }],
-  ]);
 });
 
-it('does not turn a false factory into static output or apply static prefix checks', async () => {
+it('does not turn a false factory into static output or apply static prefix checks', () => {
   const select = rstest.fn(() => false);
-  const { config, render } = await analyze(
+  return analyze(
     workspace({ output: { ssg: select, assetPrefix: 'auto' } }),
-  );
-  expect(isSSR(config)).toBe(true);
-  expect(config.deploy.worker?.ssr).toBe(true);
-  expect(config.output.assetPrefix).toBe('auto');
-  expect((await render()).ssg).toBeUndefined();
-  expect(select).toHaveBeenCalledTimes(1);
+  ).then(({ config, render }) => {
+    expect(isSSR(config)).toBe(true);
+    expect(config.deploy.worker?.ssr).toBe(true);
+    expect(config.output.assetPrefix).toBe('auto');
+    return render().then(({ ssg }) => {
+      expect(ssg).toBeUndefined();
+      expect(select).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 it.each([false, true])(
   'shares the Node configuration only for a selected factory (%s)',
-  async selected => {
-    const { config } = await analyze(
-      workspace({ output: { ssg: () => selected } }, 'node'),
-    );
-    expect(config.performance?.parallelBuild).toBe(!selected);
-    expect(config.output.assetPrefix).toBe(
-      selected ? '/' : 'http://localhost:3030/',
-    );
-  },
+  selected =>
+    analyze(workspace({ output: { ssg: () => selected } }, 'node')).then(
+      ({ config }) => {
+        expect(config.performance?.parallelBuild).toBe(!selected);
+        expect(config.output.assetPrefix).toBe(
+          selected ? '/' : 'http://localhost:3030/',
+        );
+      },
+    ),
 );
 
 it('uses the last merged SSG value and ignores empty or disabled configurations', () => {
@@ -456,16 +485,16 @@ it.each(['auto', '', './static/', '../', 'assets/', 'not-a-url'])(
   },
 );
 
-it('rejects a relative environment prefix only after a factory selects a page', async () => {
+it('rejects a relative environment prefix only after a factory selects a page', () => {
   const preset = workspace({ output: { ssg: () => true } }, 'cloudflare', {
     MODERN_ASSET_PREFIX: './assets/',
   });
-  await expect(analyze(preset)).rejects.toThrow(
+  return expect(analyze(preset)).rejects.toThrow(
     /SSG requires output.assetPrefix/u,
   );
 });
 
-it('roots nested HTML and CSS assets without loading exposed chunks from the shell', async () => {
+it('roots nested HTML and CSS assets without loading exposed chunks from the shell', () => {
   const preset = workspace({ output: { ssg: true } });
   fs.writeFileSync(path.join(cwd, 'index.js'), 'import "./style.css";');
   fs.writeFileSync(
@@ -482,7 +511,7 @@ it('roots nested HTML and CSS assets without loading exposed chunks from the she
   const assetPrefix = preset.output?.assetPrefix;
   if (bundlerChain === undefined || assetPrefix === undefined)
     throw new Error('Missing preset asset policy');
-  const rsbuild = await createRsbuild({
+  return createRsbuild({
     cwd,
     config: {
       mode: 'production',
@@ -513,47 +542,58 @@ it('roots nested HTML and CSS assets without loading exposed chunks from the she
         },
       ],
     },
-  });
-  const built = await rsbuild.build();
-  await built.close();
-  const nested = new URL('https://website.example/en/blog/hello/');
-  const asset = (url: URL) =>
-    fs.readFileSync(path.join(cwd, 'dist', url.pathname));
-  const html = asset(new URL('/index.html', nested)).toString();
-  const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/gu)];
-  expect(scripts.length).toBeGreaterThan(0);
-  for (const [, src] of scripts) {
-    expect(asset(new URL(src!, nested)).length).toBeGreaterThan(0);
-  }
-  const stylesheet = new URL(html.match(/href="([^"]+\.css)"/u)![1]!, nested);
-  const fontPath = asset(stylesheet)
-    .toString()
-    .match(/url\(["']?([^"')]+\.woff2)/u)![1]!;
-  expect(asset(new URL(fontPath, stylesheet))).toEqual(font);
+  })
+    .then(rsbuild => rsbuild.build())
+    .then(built => built.close())
+    .then(() => {
+      const nested = new URL('https://website.example/en/blog/hello/');
+      const asset = (url: URL) =>
+        fs.readFileSync(path.join(cwd, 'dist', url.pathname));
+      const html = asset(new URL('/index.html', nested)).toString();
+      const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/gu)];
+      expect(scripts.length).toBeGreaterThan(0);
+      for (const [, src] of scripts) {
+        expect(asset(new URL(src!, nested)).length).toBeGreaterThan(0);
+      }
+      const stylesheet = new URL(
+        html.match(/href="([^"]+\.css)"/u)![1]!,
+        nested,
+      );
+      const fontPath = asset(stylesheet)
+        .toString()
+        .match(/url\(["']?([^"')]+\.woff2)/u)![1]!;
+      expect(asset(new URL(fontPath, stylesheet))).toEqual(font);
 
-  const remote = new URL('/remoteEntry.js', nested);
-  const requests: URL[] = [];
-  const context = vm.createContext({
-    self: {},
-    setTimeout,
-    clearTimeout,
-    document: {
-      baseURI: 'https://shell.example/',
-      currentScript: { tagName: 'SCRIPT', src: remote.href },
-      getElementsByTagName: () => [],
-      createElement: () => ({ setAttribute() {} }),
-      head: {
-        appendChild(script: { src: string; onload: (event: object) => void }) {
-          const url = new URL(script.src, 'https://shell.example/');
-          requests.push(url);
-          vm.runInContext(asset(url).toString(), context);
-          script.onload({ type: 'load', target: script });
+      const remote = new URL('/remoteEntry.js', nested);
+      const requests: URL[] = [];
+      const context = vm.createContext({
+        self: {},
+        setTimeout,
+        clearTimeout,
+        document: {
+          baseURI: 'https://shell.example/',
+          currentScript: { tagName: 'SCRIPT', src: remote.href },
+          getElementsByTagName: () => [],
+          createElement: () => ({ setAttribute() {} }),
+          head: {
+            appendChild(script: {
+              src: string;
+              onload: (event: object) => void;
+            }) {
+              const url = new URL(script.src, 'https://shell.example/');
+              requests.push(url);
+              vm.runInContext(asset(url).toString(), context);
+              script.onload({ type: 'load', target: script });
+            },
+          },
         },
-      },
-    },
-  });
-  vm.runInContext(asset(remote).toString(), context);
-  const factory = await context['website'].get('./Widget');
-  expect(factory().default).toBe('website widget');
-  expect(requests.map(url => url.origin)).toEqual([remote.origin]);
+      });
+      vm.runInContext(asset(remote).toString(), context);
+      const widget: Promise<() => { default: string }> =
+        context['website'].get('./Widget');
+      return widget.then(factory => {
+        expect(factory().default).toBe('website widget');
+        expect(requests.map(url => url.origin)).toEqual([remote.origin]);
+      });
+    });
 });

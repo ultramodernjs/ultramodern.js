@@ -30,6 +30,7 @@ import {
 
 const roots: string[] = [];
 afterEach(() => {
+  rstest.unstubAllEnvs();
   for (const root of roots.splice(0))
     fs.rmSync(root, { recursive: true, force: true });
 });
@@ -131,11 +132,8 @@ const prebuild = (root: string, unit: ReturnType<typeof record>) =>
 describe('one delivery-unit identity before and after the build', () => {
   it.each(['release', 'local'])(
     'stamps the %s build identity through the renderer and delivery artifact',
-    async intent => {
-      using _clearRevision = rstest.stubEnv(
-        'ULTRAMODERN_SOURCE_REVISION',
-        undefined,
-      );
+    intent => {
+      rstest.stubEnv('ULTRAMODERN_SOURCE_REVISION', undefined);
       const entrypoints = (appDirectory: string) => [
         {
           entryName: 'main',
@@ -157,125 +155,154 @@ describe('one delivery-unit identity before and after the build', () => {
           pluginNames: [nativeInfrastructurePluginName('solid')],
           mode,
         });
-      const { root, shell, revision } = await cleanWorkspace(async root => {
+      const generateCarrier = (root: string) => {
         // The generated UI carrier is committed source, like sync-delivery-unit.
         const appDirectory = path.join(root, 'apps/shell');
-        const generated = await resolveIdentities(appDirectory, 'development');
-        const main = generated.identities['main'];
-        if (main === undefined) throw new Error('missing main identity');
-        const unit = record('shell', '1'.repeat(16));
-        fs.mkdirSync(path.join(appDirectory, 'shared'), { recursive: true });
-        fs.writeFileSync(
-          path.join(appDirectory, 'shared/ultramodern-build.json'),
-          JSON.stringify(
-            createUltramodernBuildArtifact(unit, {
-              ui: {
-                identity: {
-                  ...main,
-                  buildId: unit.buildMarker,
-                },
-                profile: {
-                  renderer: profile.renderer,
-                  protocolVersion: profile.protocolVersion,
-                  compiler: profile.compiler,
-                  hydration: profile.hydration,
-                  router: profile.router,
-                },
-                routerBindings: generated.routerBindings,
-              },
-            }),
-          ),
+        return resolveIdentities(appDirectory, 'development').then(
+          generated => {
+            const main = generated.identities['main'];
+            if (main === undefined) throw new Error('missing main identity');
+            const unit = record('shell', '1'.repeat(16));
+            fs.mkdirSync(path.join(appDirectory, 'shared'), {
+              recursive: true,
+            });
+            fs.writeFileSync(
+              path.join(appDirectory, 'shared/ultramodern-build.json'),
+              JSON.stringify(
+                createUltramodernBuildArtifact(unit, {
+                  ui: {
+                    identity: {
+                      ...main,
+                      buildId: unit.buildMarker,
+                    },
+                    profile: {
+                      renderer: profile.renderer,
+                      protocolVersion: profile.protocolVersion,
+                      compiler: profile.compiler,
+                      hydration: profile.hydration,
+                      router: profile.router,
+                    },
+                    routerBindings: generated.routerBindings,
+                  },
+                }),
+              ),
+            );
+          },
         );
-      });
-      const expected = prebuild(root, shell);
-      expect(expected.sourceRevision).toBe(revision);
-      using _releaseRevision = rstest.stubEnv(
-        'ULTRAMODERN_SOURCE_REVISION',
-        revision,
-      );
-      const build = 'node ultramodern build --deploy-target node';
-      using _buildArgs = rstest.stubEnv(
-        'MODERN_ARGV',
-        intent === 'local' ? `${build} --workspace-local` : build,
-      );
+      };
+      return cleanWorkspace(generateCarrier).then(
+        ({ root, shell, revision }) => {
+          const expected = prebuild(root, shell);
+          expect(expected.sourceRevision).toBe(revision);
+          rstest.stubEnv('ULTRAMODERN_SOURCE_REVISION', revision);
+          const build = 'node ultramodern build --deploy-target node';
+          rstest.stubEnv(
+            'MODERN_ARGV',
+            intent === 'local' ? `${build} --workspace-local` : build,
+          );
 
-      // The build: resolve renderer identities, then commit the manifest.
-      const appDirectory = path.join(root, 'apps/shell');
-      const distDirectory = path.join(appDirectory, 'dist');
-      const identities = await resolveIdentities(appDirectory, 'production');
-      await writeRendererBuildManifest(
-        distDirectory,
-        createRendererBuildManifest(
-          profile,
-          identities,
-          resolveNativeRendererAdapter('solid').worker,
-        ),
-      );
-      const stamped = await emitRendererBuildArtifact(
-        { appDirectory, distDirectory, entrypoints: entrypoints(appDirectory) },
-        {
-          resolveRendererBuild: createRendererBuildOutputResolver('solid'),
-          rendererBuildPlugin: nativeInfrastructurePluginName('solid'),
+          // The build: resolve renderer identities, then commit the manifest.
+          const appDirectory = path.join(root, 'apps/shell');
+          const distDirectory = path.join(appDirectory, 'dist');
+          return resolveIdentities(appDirectory, 'production')
+            .then(identities =>
+              writeRendererBuildManifest(
+                distDirectory,
+                createRendererBuildManifest(
+                  profile,
+                  identities,
+                  resolveNativeRendererAdapter('solid').worker,
+                ),
+              ).then(() => identities),
+            )
+            .then(identities =>
+              emitRendererBuildArtifact(
+                {
+                  appDirectory,
+                  distDirectory,
+                  entrypoints: entrypoints(appDirectory),
+                },
+                {
+                  resolveRendererBuild:
+                    createRendererBuildOutputResolver('solid'),
+                  rendererBuildPlugin: nativeInfrastructurePluginName('solid'),
+                },
+              ).then(stamped => ({ identities, stamped })),
+            )
+            .then(({ identities, stamped }) =>
+              readRendererBuildManifest(distDirectory, profile).then(
+                manifest => ({ manifest, identities, stamped }),
+              ),
+            )
+            .then(({ manifest, identities, stamped }) => {
+              const preset = createPresetUltramodernConfig({
+                deliveryUnit: { ...shell, workspaceRoot: root },
+              });
+
+              if (intent === 'local') {
+                expect(preset.source?.globalVars).toHaveProperty(
+                  'ULTRAMODERN_SOURCE_REVISION',
+                  'workspace',
+                );
+                expect(identities.buildId).not.toBe(expected.buildMarker);
+                expect(manifest.sourceRevision).toBe('workspace');
+                expect(stamped?.deliveryUnit.sourceRevision).toBe('workspace');
+                expect(stamped?.surfaces.ui?.sourceRevision).toBe('workspace');
+                expect(stamped?.deliveryUnit.buildMarker).toBe(
+                  manifest.buildId,
+                );
+                const inputs = {
+                  appDirectory,
+                  distDirectory,
+                  apiOnly: false,
+                  target: 'node' as const,
+                };
+                return expect(
+                  emitFrameworkMicroVerticalReleaseEnvelope({
+                    ...inputs,
+                    requirePromotable: false,
+                  }),
+                )
+                  .resolves.toBeUndefined()
+                  .then(() => {
+                    // A subsequent deploy is in a clean checkout with a known revision.
+                    // It must use the recorded identity, never re-stamp these bytes.
+                    rstest.stubEnv(
+                      'MODERN_ARGV',
+                      'node ultramodern deploy --skip-build --deploy-target node',
+                    );
+                    expect(prebuild(root, shell)).toEqual(expected);
+                    return expect(
+                      emitFrameworkMicroVerticalReleaseEnvelope(inputs),
+                    ).rejects.toThrow(
+                      /workspace.*cannot produce a promotable envelope/u,
+                    );
+                  });
+              }
+
+              expect(preset.source?.globalVars).toHaveProperty(
+                'ULTRAMODERN_BUILD_MARKER',
+                expected.buildMarker,
+              );
+              return resolveTopologyDeliveryUnit(appDirectory).then(unit => {
+                for (const built of [
+                  identities.buildId,
+                  manifest.buildId,
+                  manifest.entries['main']?.buildId,
+                  stamped?.deliveryUnit.buildMarker,
+                  stamped?.surfaces.ui?.buildMarker,
+                  stamped?.surfaces.ui?.rendererIdentity.buildId,
+
+                  unit?.buildMarker,
+                ])
+                  expect(built).toBe(expected.buildMarker);
+                expect(stamped?.deliveryUnit.sourceRevision).toBe(revision);
+                // A full digest: renderer manifests and envelopes require 64 hex.
+                expect(expected.buildMarker).toMatch(/^[a-f0-9]{64}$/u);
+              });
+            });
         },
       );
-      const manifest = await readRendererBuildManifest(distDirectory, profile);
-      const preset = createPresetUltramodernConfig({
-        deliveryUnit: { ...shell, workspaceRoot: root },
-      });
-
-      if (intent === 'local') {
-        expect(preset.source?.globalVars).toHaveProperty(
-          'ULTRAMODERN_SOURCE_REVISION',
-          'workspace',
-        );
-        expect(identities.buildId).not.toBe(expected.buildMarker);
-        expect(manifest.sourceRevision).toBe('workspace');
-        expect(stamped?.deliveryUnit.sourceRevision).toBe('workspace');
-        expect(stamped?.surfaces.ui?.sourceRevision).toBe('workspace');
-        expect(stamped?.deliveryUnit.buildMarker).toBe(manifest.buildId);
-        const inputs = {
-          appDirectory,
-          distDirectory,
-          apiOnly: false,
-          target: 'node' as const,
-        };
-        await expect(
-          emitFrameworkMicroVerticalReleaseEnvelope({
-            ...inputs,
-            requirePromotable: false,
-          }),
-        ).resolves.toBeUndefined();
-        // A subsequent deploy is in a clean checkout with a known revision.
-        // It must use the recorded identity, never re-stamp these bytes.
-        using _deployArgs = rstest.stubEnv(
-          'MODERN_ARGV',
-          'node ultramodern deploy --skip-build --deploy-target node',
-        );
-        expect(prebuild(root, shell)).toEqual(expected);
-        await expect(
-          emitFrameworkMicroVerticalReleaseEnvelope(inputs),
-        ).rejects.toThrow(/workspace.*cannot produce a promotable envelope/u);
-        return;
-      }
-
-      expect(preset.source?.globalVars).toHaveProperty(
-        'ULTRAMODERN_BUILD_MARKER',
-        expected.buildMarker,
-      );
-      for (const built of [
-        identities.buildId,
-        manifest.buildId,
-        manifest.entries['main']?.buildId,
-        stamped?.deliveryUnit.buildMarker,
-        stamped?.surfaces.ui?.buildMarker,
-        stamped?.surfaces.ui?.rendererIdentity.buildId,
-
-        (await resolveTopologyDeliveryUnit(appDirectory))?.buildMarker,
-      ])
-        expect(built).toBe(expected.buildMarker);
-      expect(stamped?.deliveryUnit.sourceRevision).toBe(revision);
-      // A full digest: renderer manifests and envelopes require 64 hex.
-      expect(expected.buildMarker).toMatch(/^[a-f0-9]{64}$/u);
     },
   );
 
