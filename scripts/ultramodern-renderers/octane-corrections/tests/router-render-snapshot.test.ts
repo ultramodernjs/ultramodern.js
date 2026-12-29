@@ -519,7 +519,7 @@ describe('native router context across server render boundaries', () => {
   it('uses a named local routing profile for parameter codecs, search and loader dependencies', async () => {
     const loaderCalls: number[] = [];
     const validateSearch = (search: Record<string, unknown>) => ({
-      page: Number(search.page ?? 1),
+      page: Number(search['page'] ?? 1),
     });
     const parse = (params: { itemId: string }) => ({
       itemId: Number(params.itemId),
@@ -1217,7 +1217,7 @@ describe('native router context across server render boundaries', () => {
       },
     });
     const cycle: Record<string, unknown> = {};
-    cycle.self = cycle;
+    cycle['self'] = cycle;
     for (const value of [
       { ...snapshot, extra: true },
       { ...snapshot, version: 2 },

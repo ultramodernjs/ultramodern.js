@@ -10,6 +10,9 @@ const makeTempDir = () =>
 
 describe('contract gate observer', () => {
   test('syncs gate snapshot and updates health observations', async () => {
+    using clock = rstest.spyOn(Date, 'now');
+    let now = 1_000_000;
+    clock.mockImplementation(() => now);
     const dir = makeTempDir();
     const snapshotPath = path.join(dir, 'contract-gates.json');
 
@@ -36,11 +39,11 @@ describe('contract gate observer', () => {
         JSON.stringify(
           {
             schemaVersion: 1,
-            updatedAt: Date.now(),
+            updatedAt: now,
             gates: {
               'release-candidate-contract-gates': {
                 passed: true,
-                updatedAt: Date.now(),
+                updatedAt: now,
               },
             },
           },
@@ -53,17 +56,18 @@ describe('contract gate observer', () => {
       const healthyDecision = monitor.evaluate();
       expect(healthyDecision.failures).toHaveLength(0);
 
+      now += 1;
       fs.writeFileSync(
         snapshotPath,
         JSON.stringify(
           {
             schemaVersion: 1,
-            updatedAt: Date.now(),
+            updatedAt: now,
             gates: {
               'release-candidate-contract-gates': {
                 passed: false,
                 reason: 'runtime compatibility drift',
-                updatedAt: Date.now(),
+                updatedAt: now,
               },
             },
           },
@@ -90,11 +94,11 @@ describe('contract gate observer', () => {
   });
 
   test('marks unchanged gate snapshots stale after the stale window elapses', async () => {
+    using clock = rstest.spyOn(Date, 'now');
+    let now = 1_000_000;
+    clock.mockImplementation(() => now);
     const dir = makeTempDir();
     const snapshotPath = path.join(dir, 'contract-gates.json');
-    const originalDateNow = Date.now;
-    let now = 1_000_000;
-    Date.now = () => now;
 
     const registry = new TelemetryRegistry({
       service: 'svc',
@@ -134,7 +138,11 @@ describe('contract gate observer', () => {
       await observer.syncOnce();
       expect(monitor.evaluate().failures).toHaveLength(0);
 
-      now += 1_001;
+      now += 1_000;
+      await observer.syncOnce();
+      expect(monitor.evaluate().failures).toHaveLength(0);
+
+      now += 1;
       await observer.syncOnce();
 
       const decision = monitor.evaluate();
@@ -147,7 +155,6 @@ describe('contract gate observer', () => {
         ),
       ).toBe(true);
     } finally {
-      Date.now = originalDateNow;
       observer.stop();
       await registry.shutdown();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -172,10 +179,13 @@ describe('contract gate observer', () => {
       monitor,
       gateSnapshotStore: {
         name: 'deferred',
-        readSnapshot: () =>
-          new Promise<GateSnapshot | undefined>(resolve => {
-            snapshotResolvers.push(resolve);
-          }),
+        readSnapshot: () => {
+          const { promise, resolve } = Promise.withResolvers<
+            GateSnapshot | undefined
+          >();
+          snapshotResolvers.push(resolve);
+          return promise;
+        },
         writeSnapshot: async () => {},
       },
       gateStaleAfterMs: 0,
@@ -220,6 +230,9 @@ describe('contract gate observer', () => {
   });
 
   test('clears previously applied gate failures when snapshots omit them', async () => {
+    using clock = rstest.spyOn(Date, 'now');
+    let now = 1_000_000;
+    clock.mockImplementation(() => now);
     const dir = makeTempDir();
     const snapshotPath = path.join(dir, 'contract-gates.json');
 
@@ -240,7 +253,6 @@ describe('contract gate observer', () => {
     });
 
     try {
-      const now = Date.now();
       fs.writeFileSync(
         snapshotPath,
         JSON.stringify(
@@ -271,12 +283,13 @@ describe('contract gate observer', () => {
           ),
       ).toBe(true);
 
+      now += 1;
       fs.writeFileSync(
         snapshotPath,
         JSON.stringify(
           {
             schemaVersion: 1,
-            updatedAt: Date.now(),
+            updatedAt: now,
             gates: {},
           },
           null,
@@ -294,6 +307,9 @@ describe('contract gate observer', () => {
   });
 
   test('observes recovered runtime fallback gates after expiry window', async () => {
+    using clock = rstest.spyOn(Date, 'now');
+    let now = 1_000_000;
+    clock.mockImplementation(() => now);
     const dir = makeTempDir();
     const snapshotPath = path.join(dir, 'contract-gates.json');
 
@@ -307,7 +323,7 @@ describe('contract gate observer', () => {
       registry,
       minConsecutiveFailedEvaluations: 1,
     });
-    const now = Date.now();
+    const expiresAt = now + 1_000;
     fs.writeFileSync(
       snapshotPath,
       JSON.stringify(
@@ -318,8 +334,8 @@ describe('contract gate observer', () => {
             'runtime-mf-fallback-health': {
               passed: false,
               reason: 'runtime_fallback:remote_load_failed',
-              updatedAt: now - 1_000,
-              expiresAt: now - 100,
+              updatedAt: now,
+              expiresAt,
             },
           },
         },
@@ -335,6 +351,20 @@ describe('contract gate observer', () => {
     });
 
     try {
+      now = expiresAt - 1;
+      await observer.syncOnce();
+      expect(monitor.evaluate().failures).toContainEqual(
+        expect.objectContaining({
+          reason: 'contract_gate_failed',
+          gate: 'runtime-mf-fallback-health',
+        }),
+      );
+
+      now = expiresAt;
+      await observer.syncOnce();
+      expect(monitor.evaluate().failures).toHaveLength(0);
+
+      now += 100;
       await observer.syncOnce();
       const decision = monitor.evaluate();
       expect(decision.failures).toHaveLength(0);

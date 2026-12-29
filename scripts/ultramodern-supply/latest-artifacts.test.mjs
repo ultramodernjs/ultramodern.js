@@ -90,13 +90,9 @@ test('Redact emitted runtime keeps tree-position IDs and pre-read boundary compl
     assert.match(id, /^_R_[0-9a-z]+_$/u);
   }
   assert.equal(server.renderToString(tree), html);
-  /** @type {(() => void) | undefined} */
-  let finish;
   let ready = false;
-  /** @type {Promise<void>} */
-  const pending = new Promise(resolve => {
-    finish = resolve;
-  });
+  /** @type {PromiseWithResolvers<void>} */
+  const { promise: pending, resolve: finish } = Promise.withResolvers();
   function Async() {
     if (!ready) throw pending;
     return h('b', null, 'done');
@@ -131,13 +127,9 @@ test('Redact regenerated source maps carry the corrected source in its new hydra
 
 test('Redact pending boundaries retain prefixed transport IDs after the shell is read', async () => {
   const { createElement: h, Suspense } = redact;
-  /** @type {(() => void) | undefined} */
-  let finish;
   let ready = false;
-  /** @type {Promise<void>} */
-  const pending = new Promise(resolve => {
-    finish = resolve;
-  });
+  /** @type {PromiseWithResolvers<void>} */
+  const { promise: pending, resolve: finish } = Promise.withResolvers();
   function Async() {
     if (!ready) throw pending;
     return h('b', null, 'resolved');

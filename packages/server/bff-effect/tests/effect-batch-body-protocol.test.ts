@@ -292,7 +292,7 @@ describe('Effect batch body protocol', () => {
           return Response.json({
             protocolVersion: 2,
             batchId: 'different-batch',
-            receivedAt: Date.now(),
+            receivedAt: requestPayload.sentAt,
             items: requestPayload.items.map(item => ({
               id: item.id,
               status: 200,

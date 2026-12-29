@@ -165,16 +165,12 @@ describe('cache function', () => {
 
   describe('concurrent callers of a missing entry', () => {
     const createSource = () => {
-      const pending: Array<{
-        resolve: (value: unknown) => void;
-        reject: (error: Error) => void;
-      }> = [];
-      const source = rs.fn(
-        (_id: string) =>
-          new Promise<any>((resolve, reject) => {
-            pending.push({ resolve, reject });
-          }),
-      );
+      const pending: PromiseWithResolvers<string>[] = [];
+      const source = rs.fn((_id: string) => {
+        const call = Promise.withResolvers<string>();
+        pending.push(call);
+        return call.promise;
+      });
       const waitForCalls = (count: number) =>
         rs.waitFor(() => expect(source).toHaveBeenCalledTimes(count));
       return { source, pending, waitForCalls };

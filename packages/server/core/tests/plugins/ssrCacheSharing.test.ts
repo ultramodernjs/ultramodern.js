@@ -62,7 +62,7 @@ describe('visitors arriving while a page is rendered into the SSR cache', () => 
   });
 
   it('start one refresh when the page is stale', async () => {
-    let now = Date.now();
+    let now = 1_800_000_000_000;
     const clock = rstest.spyOn(Date, 'now').mockImplementation(() => now);
     try {
       const { visit, renders } = createPage(

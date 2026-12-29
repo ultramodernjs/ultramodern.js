@@ -76,7 +76,7 @@ describe('route mask inheritSearch', () => {
       const rootRoute = new BaseRootRoute();
       const mainValidator = vi.fn((search: Record<string, unknown>) => ({
         ...search,
-        page: Number(search.page ?? 1),
+        page: Number(search['page'] ?? 1),
       }));
       const maskValidator = vi.fn(() => ({ maskDefault: 'must-not-appear' }));
       const mainRoute = new BaseRoute({
@@ -103,7 +103,7 @@ describe('route mask inheritSearch', () => {
           : undefined,
       });
       const reducer = vi.fn((previous: Record<string, unknown>) => ({
-        seed: previous.seed,
+        seed: previous['seed'],
       }));
       stringifySearch.mockClear();
 

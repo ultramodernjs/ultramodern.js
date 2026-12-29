@@ -272,7 +272,7 @@ try {
     ['/v1/traces', 'resourceSpans', 'otlp-actual-span'],
     ['/v1/logs', 'resourceLogs', 'otlp-actual-log'],
     ['/v1/metrics', 'resourceMetrics', 'otlp.actual.counter'],
-  ]) {
+  ] satisfies [string, string, string][]) {
     const request = received.find(item => item.path === url);
     assert(request);
     assert(property in JSON.parse(request.body));

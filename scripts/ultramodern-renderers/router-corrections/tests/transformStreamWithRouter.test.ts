@@ -65,7 +65,7 @@ type MakeRouterOptions = Partial<Omit<FakeServerSsr, 'hydrationScripts'>> &
   Partial<FakeHydrationScripts>;
 
 type FakeRouter = {
-  serverSsr?: FakeServerSsr;
+  serverSsr: FakeServerSsr | undefined;
 };
 
 type FakeHydrationRecord = {
