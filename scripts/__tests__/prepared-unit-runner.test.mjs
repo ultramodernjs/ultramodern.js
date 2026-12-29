@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -212,34 +213,28 @@ process.exitCode = await runPreparedUnitTests(process.argv[2], ['--shard=1/4'], 
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     t.after(() => child.kill('SIGKILL'));
-    const closed = new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('close', (code, signal) => resolve({ code, signal }));
+    const closed = once(child, 'close');
+    const ready = Promise.withResolvers();
+    const timeout = setTimeout(
+      () => ready.reject(new Error('Child did not become ready')),
+      10000,
+    );
+    let stdout = '';
+    child.stdout.on('data', data => {
+      stdout += data;
+      if (stdout.includes('runner-child-ready')) ready.resolve(undefined);
     });
-    await new Promise((resolve, reject) => {
-      const timeout = setTimeout(
-        () => reject(new Error('Child did not become ready')),
-        10000,
-      );
-      let stdout = '';
-      child.stdout.on('data', data => {
-        stdout += data;
-        if (stdout.includes('runner-child-ready')) {
-          clearTimeout(timeout);
-          resolve(undefined);
-        }
-      });
-      child.once('error', error => {
-        clearTimeout(timeout);
-        reject(error);
-      });
-      child.once('close', () => {
-        clearTimeout(timeout);
-        reject(new Error('Child exited before it became ready'));
-      });
-    });
+    try {
+      const earlyExit = await Promise.race([closed, ready.promise]);
+      if (earlyExit !== undefined) {
+        throw new Error('Child exited before it became ready');
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
     child.kill('SIGTERM');
-    assert.deepEqual(await closed, { code: 143, signal: null });
+    const [code, signal] = await closed;
+    assert.deepEqual({ code, signal }, { code: 143, signal: null });
     assert.equal(
       fs.readFileSync(path.join(f.root, 'received-signal'), 'utf8'),
       'SIGTERM',

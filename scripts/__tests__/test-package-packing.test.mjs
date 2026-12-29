@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -149,13 +150,8 @@ test('interrupt aborts active packs and leaves no signal listeners or queued wor
         started++;
         if (started === 2) queueMicrotask(() => process.emit('SIGTERM'));
         try {
-          await new Promise((_resolve, reject) =>
-            options.signal.addEventListener(
-              'abort',
-              () => reject(options.signal.reason),
-              { once: true },
-            ),
-          );
+          await once(options.signal, 'abort');
+          options.signal.throwIfAborted();
         } finally {
           active--;
         }

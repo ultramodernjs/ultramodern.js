@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -68,13 +69,10 @@ async function probe(cwd, preload, args, env, terminate = false) {
   });
   const watchdog = setTimeout(() => child.kill('SIGKILL'), 10_000);
   try {
-    const result = await new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('close', (code, signal) => resolve({ code, signal }));
-    });
+    const [code, signal] = await once(child, 'close');
     if (terminate) expect(ready, output).toBe(true);
-    expect(result.signal, output).not.toBe('SIGKILL');
-    return { ...result, output };
+    expect(signal, output).not.toBe('SIGKILL');
+    return { code, signal, output };
   } finally {
     clearTimeout(watchdog);
   }

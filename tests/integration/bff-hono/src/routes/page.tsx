@@ -9,9 +9,7 @@ const Page = () => {
       ctx.req info:
       <Suspense fallback={<div id="loading">loading user data ...</div>}>
         <Await resolve={data.data}>
-          {ctx => {
-            return <div id="data">path: {ctx.path}</div>;
-          }}
+          {ctx => <div id="data">path: {ctx.path}</div>}
         </Await>
       </Suspense>
     </div>

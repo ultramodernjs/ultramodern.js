@@ -1411,7 +1411,7 @@ test('reuse provenance re-reads a fresh version until it verifies, never an old 
         verifyReuse: async () => {
           throw new Error('missing SLSA v1 provenance');
         },
-        wait: async () => assert.fail('an old unattested version never waits'),
+        wait: () => assert.fail('an old unattested version never waits'),
       },
     ),
     /missing SLSA v1 provenance/u,
@@ -1497,12 +1497,15 @@ test('a later missing package or unclassified manifest stops the entire lane bef
   const first = namedSidecar('@bleedingdev/ipx-first');
   const second = namedSidecar('@bleedingdev/ipx-second');
   const noPublish = () => assert.fail('must fail before publishing');
+  const requestToken = t.mock.fn(() =>
+    assert.fail('must fail before OIDC exchange'),
+  );
   const dependencies = sidecarLaneDependencies({
     sidecars: [first, second],
     readPackument: async name =>
       name === first.name ? priorReleaseOnly(first) : null,
     onPublish: noPublish,
-    requestToken: async () => assert.fail('must fail before OIDC exchange'),
+    requestToken,
   });
   await assert.rejects(
     publishSidecars(publishOptions, dependencies),
@@ -1513,6 +1516,7 @@ test('a later missing package or unclassified manifest stops the entire lane bef
     publishSidecars(publishOptions, dependencies),
     /does not classify/,
   );
+  assert.strictEqual(requestToken.mock.callCount(), 0);
 });
 
 test('typings participates in immutable resolution comparison while explicit development metadata does not', async () => {
@@ -1650,7 +1654,7 @@ test('settled fresh bytes wait only for absent provenance, never mismatched sign
         verifyFreshProvenance: async () => {
           throw new Error('mismatched signed source and producer attempt');
         },
-        verifyReuse: async () =>
+        verifyReuse: () =>
           assert.fail(
             'untrusted signed provenance cannot authorize chronology',
           ),

@@ -832,8 +832,7 @@ test('invalid publisher responses stop the seed process before writing credentia
             String(url).includes('/-/user/')
               ? new Response(body)
               : Response.json({}),
-          publishReleaseTarballsImpl: async () =>
-            assert.fail('invalid publisher'),
+          publishReleaseTarballsImpl: () => assert.fail('invalid publisher'),
         }),
         /Verdaccio publisher response/u,
       );

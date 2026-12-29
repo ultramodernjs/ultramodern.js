@@ -352,18 +352,20 @@ test('times out and cancels only the owned run with a fresh cancellation signal'
 
 test('an abort during an API call cancels the run', async () => {
   const controller = new AbortController();
+  let requestAborted = false;
+  /** @type {unknown} */
+  let requestReason;
   const api = fixture({
-    GetRun: (_, request) =>
-      new Promise((_resolve, reject) => {
-        request.signal.addEventListener(
-          'abort',
-          () => reject(request.signal.reason),
-          { once: true },
-        );
-        controller.abort();
-      }),
+    GetRun: (_, request) => {
+      controller.abort();
+      requestAborted = request.signal.aborted;
+      requestReason = request.signal.reason;
+      request.signal.throwIfAborted();
+    },
   });
   await assert.rejects(api.run({ signal: controller.signal }), /cancelled/);
+  assert.equal(requestAborted, true);
+  assert.equal(requestReason, controller.signal.reason);
   assert.deepEqual(api.calls.at(-1), { method: 'CancelRun', body: { runId } });
 });
 

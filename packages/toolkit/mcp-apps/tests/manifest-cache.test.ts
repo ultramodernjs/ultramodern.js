@@ -6,16 +6,12 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { afterEach, beforeEach, expect, it, rs } from '@rstest/core';
 import { registerUiResources } from '../src/server/resources';
 
-const initialEnv = process.env['NODE_ENV'];
 let directory: string;
 beforeEach(async () => {
-  process.env['NODE_ENV'] = 'development';
   directory = await mkdtemp(path.join(os.tmpdir(), 'mcp-cache-'));
 });
 afterEach(async () => {
   rs.restoreAllMocks();
-  if (initialEnv === undefined) delete process.env['NODE_ENV'];
-  else process.env['NODE_ENV'] = initialEnv;
   await rm(directory, { recursive: true, force: true });
 });
 const manifest = (name = 'first') => ({
@@ -24,11 +20,13 @@ const manifest = (name = 'first') => ({
   remotes: {},
   views: { [name]: { html: './card.html', ui: {} } },
 });
-const register = (source: string | URL) =>
+const register = (
+  source: string | URL,
+  mode: 'development' | 'production' = 'development',
+) =>
   registerUiResources(new McpServer({ name: 'cache-test', version: '1' }), {
     manifest: source,
-    mode:
-      process.env['NODE_ENV'] === 'production' ? 'production' : 'development',
+    mode,
   });
 const remoteUrl = () =>
   `https://assets.example/${crypto.randomUUID()}/manifest.json`;
@@ -36,13 +34,13 @@ const remoteUrl = () =>
 it('reuses production manifests without rereading files and separates development state', async () => {
   const filename = path.join(directory, 'manifest.json');
   await writeFile(filename, JSON.stringify(manifest()));
-  process.env['NODE_ENV'] = 'production';
-  expect(await register(filename)).toEqual({ first: 'ui://app/first' });
-  await rm(filename);
-  expect(await register(pathToFileURL(filename))).toEqual({
+  expect(await register(filename, 'production')).toEqual({
     first: 'ui://app/first',
   });
-  process.env['NODE_ENV'] = 'development';
+  await rm(filename);
+  expect(await register(pathToFileURL(filename), 'production')).toEqual({
+    first: 'ui://app/first',
+  });
   await expect(register(filename)).rejects.toThrow('ENOENT');
 });
 
@@ -94,16 +92,15 @@ it('refreshes development remote manifests after 60 seconds', async () => {
 });
 
 it('keeps production remote manifests for the process lifetime', async () => {
-  process.env['NODE_ENV'] = 'production';
   let now = 1000;
   rs.spyOn(Date, 'now').mockImplementation(() => now);
   const fetch = rs
     .spyOn(globalThis, 'fetch')
     .mockResolvedValue(Response.json(manifest()));
   const url = remoteUrl();
-  await register(url);
+  await register(url, 'production');
   now += 24 * 60 * 60 * 1000;
-  await register(url);
+  await register(url, 'production');
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
