@@ -6,13 +6,17 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MICROVERTICAL_RELEASE_ENVELOPE_PATH } from '@modern-js/app-tools-extensions/release-envelope/framework-output';
 import { rs } from '@rstest/core';
-import { releaseFixture } from '../../../solutions/app-tools-extensions/tests/release-static-delivery-fixture';
 import { runCloudflareOutputVerify } from '../src/ultramodern-tooling/commands/cloudflare-output-verify';
 import { addUltramodernVertical } from '../src/ultramodern-workspace';
 import {
   createWorkspace,
   linkInstalledEffectCompiler,
 } from './helpers/workspace-kit';
+import {
+  deliveryUnit,
+  type StaticMode,
+  stageProofApp,
+} from './workerd-proof-fixture';
 
 const require = createRequire(import.meta.url);
 
@@ -77,156 +81,164 @@ test('Cloudflare command resolves the native provider and reports output diagnos
   }
 });
 
-test('checks a generated workspace per app, including a Worker beside staged assets', async () => {
-  const { tempRoot, workspaceDir } = await createWorkspace('mixed-cloudflare');
-  try {
-    linkInstalledEffectCompiler(workspaceDir);
-    await addUltramodernVertical({
-      workspaceRoot: workspaceDir,
-      name: 'website',
-      preset: 'ui-only',
-      modernVersion: '3.2.1',
-    });
-    linkProvider(workspaceDir);
-    const worker = await releaseFixture(
-      path.join(tempRoot, 'worker'),
-      'worker',
-    );
-    await worker.emit();
-    const stagedWorker = await worker.stage();
+// Use the same installed provider to build and to check these artifacts.
+function stageSite(root: string, mode: StaticMode, producer = false) {
+  const id = 'website';
+  const app = {
+    id,
+    kind: 'vertical',
+    path: `verticals/${id}`,
+    surfaceProfile: 'ui-only',
+    deliveryUnit: deliveryUnit(id),
+    moduleFederation: { name: id, exposes: producer ? ['./Route'] : [] },
+  };
+  fs.mkdirSync(path.join(root, 'topology'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'topology/reference-topology.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      shell: { id: 'shell', kind: 'shell', path: 'apps/shell' },
+      verticals: [app],
+    }),
+  );
+  return stageProofApp(root, app, { staticMode: mode }).then(() => ({
+    distDirectory: path.join(root, app.path, 'compiled'),
+    outputDirectory: path.join(root, app.path, '.output/cloudflare'),
+  }));
+}
+
+test('checks a generated workspace per app, including a Worker beside staged assets', () =>
+  createWorkspace('mixed-cloudflare').then(({ tempRoot, workspaceDir }) => {
     const workerRoot = path.join(
       workspaceDir,
       'apps/shell-super-app/.output/cloudflare',
     );
-    const manifest = fs.readFileSync(
-      path.join(worker.outputDirectory, 'server/modern-worker-manifest.json'),
-      'utf8',
-    );
-    fs.writeFileSync(
-      path.join(worker.outputDirectory, 'server/index.mjs'),
-      `export const modernWorkerManifest = ${manifest}; export default { fetch() {} };`,
-    );
-    await stagedWorker.emit();
-    fs.cpSync(worker.outputDirectory, workerRoot, { recursive: true });
-
-    const site = await releaseFixture(
-      path.join(tempRoot, 'static'),
-      'assets-only',
-      { producer: true },
-    );
-    await site.emit();
-    await (await site.stage()).emit();
     const siteRoot = path.join(
       workspaceDir,
       'verticals/website/.output/cloudflare',
     );
-    fs.cpSync(site.outputDirectory, siteRoot, { recursive: true });
     const context = {
       workspaceRoot: workspaceDir,
       invocationCwd: path.dirname(siteRoot),
     };
     const log = rstest.spyOn(console, 'log').mockImplementation(() => {});
     const error = rstest.spyOn(console, 'error').mockImplementation(() => {});
-    expect(await runCloudflareOutputVerify([], context)).toBe(0);
-    expect(log).toHaveBeenCalledWith(
-      '[ultramodern] Cloudflare output verified: shell-super-app',
-    );
-    expect(log).toHaveBeenCalledWith(
-      '[ultramodern] Cloudflare output verified: website',
-    );
-    expect(
-      await runCloudflareOutputVerify(['--output', 'cloudflare'], context),
-    ).toBe(0);
+    return Promise.try(() => {
+      linkInstalledEffectCompiler(workspaceDir);
+      linkProvider(workspaceDir);
+      return addUltramodernVertical({
+        workspaceRoot: workspaceDir,
+        name: 'website',
+        preset: 'ui-only',
+        modernVersion: '3.2.1',
+      });
+    })
+      .then(() => stageSite(path.join(tempRoot, 'worker'), 'worker'))
+      .then(worker => {
+        fs.cpSync(worker.outputDirectory, workerRoot, { recursive: true });
+        return stageSite(path.join(tempRoot, 'static'), 'assets-only', true);
+      })
+      .then(site => {
+        fs.cpSync(site.outputDirectory, siteRoot, { recursive: true });
+        return runCloudflareOutputVerify([], context);
+      })
+      .then(code => {
+        expect(code).toBe(0);
+        expect(log).toHaveBeenCalledWith(
+          '[ultramodern] Cloudflare output verified: shell-super-app',
+        );
+        expect(log).toHaveBeenCalledWith(
+          '[ultramodern] Cloudflare output verified: website',
+        );
+        return runCloudflareOutputVerify(['--output', 'cloudflare'], context);
+      })
+      .then(code => {
+        expect(code).toBe(0);
+        // Raw Workers have no release envelope, but still require a valid main.
+        fs.rmSync(path.join(workerRoot, 'release'), { recursive: true });
+        return runCloudflareOutputVerify(['--app', 'shell-super-app'], context);
+      })
+      .then(code => {
+        expect(code).toBe(0);
+        const configPath = path.join(workerRoot, 'wrangler.json');
+        const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+        delete config.main;
+        fs.writeFileSync(configPath, JSON.stringify(config));
+        log.mockClear();
+        return runCloudflareOutputVerify([], context);
+      })
+      .then(code => {
+        expect(code).toBe(1);
+        expect(error).toHaveBeenCalledWith(
+          '[ultramodern] Cloudflare output failed: shell-super-app',
+        );
+        expect(error).toHaveBeenCalledWith(
+          expect.stringContaining('invalid-wrangler: wrangler.json main'),
+        );
+        expect(log).toHaveBeenCalledWith(
+          '[ultramodern] Cloudflare output verified: website',
+        );
+      })
+      .finally(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
+  }));
 
-    // Raw Workers have no release envelope, but still require a valid main.
-    fs.rmSync(path.join(workerRoot, 'release'), { recursive: true });
-    expect(
-      await runCloudflareOutputVerify(['--app', 'shell-super-app'], context),
-    ).toBe(0);
-    const configPath = path.join(workerRoot, 'wrangler.json');
-    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    delete config.main;
-    fs.writeFileSync(configPath, JSON.stringify(config));
-    log.mockClear();
-    expect(await runCloudflareOutputVerify([], context)).toBe(1);
-    expect(error).toHaveBeenCalledWith(
-      '[ultramodern] Cloudflare output failed: shell-super-app',
+test.each([
+  [
+    'build',
+    'invalid-release: Cloudflare static documents require a staged release',
+  ],
+  [
+    'worker',
+    'invalid-static-output: Cloudflare assets-only output must not contain server/index.mjs',
+  ],
+  ['old', 'invalid-release: envelope.schemaVersion must be 6'],
+  ['tampered', 'invalid-release:'],
+  ['absent', 'missing-file: Cloudflare output is missing server/index.mjs'],
+] as const)(
+  'only a verified staged Cloudflare release can select assets-only (%s)',
+  (damage, message) => {
+    const root = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'um-cloudflare-release-'),
     );
-    expect(error).toHaveBeenCalledWith(
-      expect.stringContaining('invalid-wrangler: wrangler.json main'),
-    );
-    expect(log).toHaveBeenCalledWith(
-      '[ultramodern] Cloudflare output verified: website',
-    );
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test('only a verified staged Cloudflare release can select assets-only', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'um-cloudflare-release-'));
-  try {
-    linkProvider(root);
-    const site = await releaseFixture(root, 'assets-only');
-    await site.emit();
-    await (await site.stage()).emit();
-    const context = { workspaceRoot: root, invocationCwd: root };
-    const verify = (directory: string) =>
-      runCloudflareOutputVerify(['--output', directory], context);
     const error = rstest.spyOn(console, 'error').mockImplementation(() => {});
-    expect(await verify(site.distDirectory)).toBe(1);
-    expect(error).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'invalid-release: Cloudflare static documents require a staged release',
-      ),
-    );
-
-    // A real release selects the static verifier; it does not replace it.
-    const entry = path.join(site.outputDirectory, 'server/index.mjs');
-    fs.writeFileSync(entry, 'export default { fetch() {} };');
-    expect(await verify(site.outputDirectory)).toBe(1);
-    expect(error).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'invalid-static-output: Cloudflare assets-only output must not contain server/index.mjs',
-      ),
-    );
-    fs.unlinkSync(entry);
-
-    const file = path.join(
-      site.outputDirectory,
-      MICROVERTICAL_RELEASE_ENVELOPE_PATH,
-    );
-    const envelope = JSON.parse(fs.readFileSync(file, 'utf8'));
-    fs.writeFileSync(file, JSON.stringify({ ...envelope, schemaVersion: 5 }));
-    expect(await verify(site.outputDirectory)).toBe(1);
-    expect(error).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'invalid-release: envelope.schemaVersion must be 6',
-      ),
-    );
-
-    fs.writeFileSync(file, JSON.stringify(envelope));
-    fs.appendFileSync(
-      path.join(site.outputDirectory, 'public/index.html'),
-      'tampered',
-    );
-    error.mockClear();
-    expect(await verify(site.outputDirectory)).toBe(1);
-    expect(error).toHaveBeenCalledWith(
-      expect.stringContaining('invalid-release:'),
-    );
-
-    fs.unlinkSync(file);
-    expect(await verify(site.outputDirectory)).toBe(1);
-    expect(error).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'missing-file: Cloudflare output is missing server/index.mjs',
-      ),
-    );
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
+    return stageSite(root, 'assets-only')
+      .then(({ distDirectory, outputDirectory }) => {
+        linkProvider(root);
+        const file = path.join(
+          outputDirectory,
+          MICROVERTICAL_RELEASE_ENVELOPE_PATH,
+        );
+        if (damage === 'worker')
+          fs.writeFileSync(
+            path.join(outputDirectory, 'server/index.mjs'),
+            'export default { fetch() {} };',
+          );
+        if (damage === 'old') {
+          const envelope = JSON.parse(fs.readFileSync(file, 'utf8'));
+          fs.writeFileSync(
+            file,
+            JSON.stringify({ ...envelope, schemaVersion: 5 }),
+          );
+        }
+        if (damage === 'tampered')
+          fs.appendFileSync(
+            path.join(outputDirectory, 'public/index.html'),
+            'tampered',
+          );
+        if (damage === 'absent') fs.unlinkSync(file);
+        const directory = damage === 'build' ? distDirectory : outputDirectory;
+        return runCloudflareOutputVerify(['--output', directory], {
+          workspaceRoot: root,
+          invocationCwd: root,
+        });
+      })
+      .then(code => {
+        expect(code).toBe(1);
+        expect(error).toHaveBeenCalledWith(expect.stringContaining(message));
+      })
+      .finally(() => fs.rmSync(root, { recursive: true, force: true }));
+  },
+);
 
 test('Cloudflare command rejects conflicting selectors before loading a provider', () =>
   expect(
