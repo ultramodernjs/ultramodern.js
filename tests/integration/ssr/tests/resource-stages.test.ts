@@ -108,8 +108,7 @@ describe.each([
   ['string', `{ mode: 'string' }`],
   ['csr', 'false'],
 ] as const)('resource stages (%s)', (mode, ssr) => {
-  let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: RunningChild | undefined;
+  const resources = new AsyncDisposableStack();
   let port: number;
   let html: string;
   let report: Report;
@@ -125,7 +124,9 @@ describe.each([
     declaration(request).chunks.map(chunk => String(chunk.id));
 
   beforeAll(async () => {
-    fixture = await createIsolatedTestApp(fixtureDir);
+    const fixture = await createIsolatedTestApp(fixtureDir);
+    let app: RunningChild | undefined;
+    resources.defer(() => killApp(app).then(() => fixture.cleanup()));
     await writeApp(fixture.appDir, ssr);
     if (mode !== 'stream') {
       await rm(path.join(fixture.appDir, 'src/entry.server.tsx'));
@@ -143,16 +144,12 @@ describe.each([
         'utf-8',
       ),
     );
-    browser = await puppeteer.launch(launchOptions as any);
+    const launchedBrowser = await puppeteer.launch(launchOptions);
+    resources.defer(() => launchedBrowser.close());
+    browser = launchedBrowser;
   });
 
-  afterAll(async () => {
-    await browser?.close();
-    if (app !== undefined) {
-      await killApp(app);
-    }
-    await fixture?.cleanup?.();
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('maps every declaration to its chunks', () => {
     for (const request of [
@@ -417,18 +414,14 @@ describe.each([
     { x: 'anonymous' },
   ],
 ] as const)('resource stages runtime config (%s)', (_, appConfig, expected) => {
-  let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: RunningChild | undefined;
+  const resources = new AsyncDisposableStack();
 
-  afterAll(async () => {
-    if (app !== undefined) {
-      await killApp(app);
-    }
-    await fixture?.cleanup?.();
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('writes the final crossorigin settings into the HTML', async () => {
-    fixture = await createIsolatedTestApp(fixtureDir);
+    const fixture = await createIsolatedTestApp(fixtureDir);
+    let app: RunningChild | undefined;
+    resources.defer(() => killApp(app).then(() => fixture.cleanup()));
     await writeFile(
       path.join(fixture.appDir, 'modern.config.ts'),
       `import { applyBaseConfig } from '../../../../utils/applyBaseConfig';
@@ -462,18 +455,14 @@ describe.each([
 ] as const)(
   'resource stages (critical budget of layout and page, %s requests)',
   (requests, overBudget) => {
-    let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-    let app: RunningChild | undefined;
+    const resources = new AsyncDisposableStack();
 
-    afterAll(async () => {
-      if (app !== undefined) {
-        await killApp(app);
-      }
-      await fixture?.cleanup?.();
-    });
+    afterAll(() => resources.disposeAsync());
 
     test('combines the entry, the layout and the page into one budget', async () => {
-      fixture = await createIsolatedTestApp(fixtureDir);
+      const fixture = await createIsolatedTestApp(fixtureDir);
+      let app: RunningChild | undefined;
+      resources.defer(() => killApp(app).then(() => fixture.cleanup()));
       await writeFile(
         path.join(fixture.appDir, 'modern.config.ts'),
         `import { applyBaseConfig } from '../../../../utils/applyBaseConfig';
@@ -568,18 +557,14 @@ describe.each([
 ] as const)(
   'resource stages (entry critical CSS, %s)',
   (mode, ssr, pageJsPreloaded) => {
-    let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-    let app: RunningChild | undefined;
+    const resources = new AsyncDisposableStack();
 
-    afterAll(async () => {
-      if (app !== undefined) {
-        await killApp(app);
-      }
-      await fixture?.cleanup?.();
-    });
+    afterAll(() => resources.disposeAsync());
 
     test('counts an entry stylesheet once and keeps route JS in the budget', async () => {
-      fixture = await createIsolatedTestApp(fixtureDir);
+      const fixture = await createIsolatedTestApp(fixtureDir);
+      let app: RunningChild | undefined;
+      resources.defer(() => killApp(app).then(() => fixture.cleanup()));
       const { appDir } = fixture;
       await writeFile(
         path.join(appDir, 'modern.config.ts'),
@@ -693,22 +678,16 @@ export default function Page() {
 );
 
 describe('resource stages (client rendered, declared in the route only)', () => {
-  let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: RunningChild | undefined;
-  let browser: Browser | undefined;
+  const resources = new AsyncDisposableStack();
 
-  afterAll(async () => {
-    await browser?.close();
-    if (app !== undefined) {
-      await killApp(app);
-    }
-    await fixture?.cleanup?.();
-  });
+  afterAll(() => resources.disposeAsync());
 
   // The only declaration is in the lazy module of the route; the lists of the
   // route are in the HTML and are used when the route is matched.
   test('preloads critical files of the route before its module arrives', async () => {
-    fixture = await createIsolatedTestApp(fixtureDir);
+    const fixture = await createIsolatedTestApp(fixtureDir);
+    let app: RunningChild | undefined;
+    resources.defer(() => killApp(app).then(() => fixture.cleanup()));
     await rm(path.join(fixture.appDir, 'src/entry.server.tsx'));
     await writeFile(
       path.join(fixture.appDir, 'modern.config.ts'),
@@ -744,7 +723,8 @@ export default function Page() {
       .find(item => item.request === './Critical')!
       .chunks.flatMap(chunk => chunk.files);
     app = await modernServe(fixture.appDir, port);
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     const page = await browser.newPage();
     await page.setRequestInterception(true);
     // The route module is held back; the critical file must not wait for it.
@@ -782,22 +762,16 @@ export default function Page() {
 });
 
 describe('resource stages (not used)', () => {
-  let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: RunningChild | undefined;
-  let browser: Browser;
+  const resources = new AsyncDisposableStack();
 
-  afterAll(async () => {
-    await browser?.close();
-    if (app !== undefined) {
-      await killApp(app);
-    }
-    await fixture?.cleanup?.();
-  });
+  afterAll(() => resources.disposeAsync());
 
   // Off unless `performance.resourceStages` is set: nothing of it is bundled,
   // and a declaration is the `import()` it wraps.
   test('adds nothing to an application without the config', async () => {
-    fixture = await createIsolatedTestApp(fixtureDir);
+    const fixture = await createIsolatedTestApp(fixtureDir);
+    let app: RunningChild | undefined;
+    resources.defer(() => killApp(app).then(() => fixture.cleanup()));
     const dir = path.join(fixture.appDir, 'src/routes/stages');
     await mkdir(dir, { recursive: true });
     await writeFile(
@@ -832,7 +806,8 @@ export default function Page() {
     ).toBe(false);
 
     app = await modernServe(fixture.appDir, port);
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     const page = await browser.newPage();
     const response = await page.goto(`http://127.0.0.1:${port}/about`, {
       waitUntil: ['networkidle0'],
@@ -850,8 +825,7 @@ export default function Page() {
 });
 
 describe('resource stages (multiple entries)', () => {
-  let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: RunningChild | undefined;
+  const resources = new AsyncDisposableStack();
   let browser: Browser;
   let port: number;
   let report: Report;
@@ -869,7 +843,9 @@ export default function Page() {
 `;
 
   beforeAll(async () => {
-    fixture = await createIsolatedTestApp(fixtureDir);
+    const fixture = await createIsolatedTestApp(fixtureDir);
+    let app: RunningChild | undefined;
+    resources.defer(() => killApp(app).then(() => fixture.cleanup()));
     const { appDir } = fixture;
     await writeFile(
       path.join(appDir, 'modern.config.ts'),
@@ -939,16 +915,12 @@ export default () => <Outlet />;
       await readFile(path.join(appDir, 'dist/resource-stages.json'), 'utf-8'),
     );
     app = await modernServe(appDir, port);
-    browser = await puppeteer.launch(launchOptions as any);
+    const launchedBrowser = await puppeteer.launch(launchOptions);
+    resources.defer(() => launchedBrowser.close());
+    browser = launchedBrowser;
   });
 
-  afterAll(async () => {
-    await browser?.close();
-    if (app !== undefined) {
-      await killApp(app);
-    }
-    await fixture?.cleanup?.();
-  });
+  afterAll(() => resources.disposeAsync());
 
   const idleChunks = (html: string) =>
     payloads(html)
@@ -1023,8 +995,7 @@ export default () => <Outlet />;
 });
 
 describe('resource stages (declaration forms)', () => {
-  let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: RunningChild | undefined;
+  const resources = new AsyncDisposableStack();
   let output: string;
   let html: string;
   let report: Report & {
@@ -1058,7 +1029,9 @@ export default function Page() {
 `;
 
   beforeAll(async () => {
-    fixture = await createIsolatedTestApp(fixtureDir);
+    const fixture = await createIsolatedTestApp(fixtureDir);
+    let app: RunningChild | undefined;
+    resources.defer(() => killApp(app).then(() => fixture.cleanup()));
     const { appDir } = fixture;
     await writeFile(
       path.join(appDir, 'modern.config.ts'),
@@ -1089,12 +1062,7 @@ export default applyBaseConfig({
     html = await (await fetch(`http://127.0.0.1:${port}/stages`)).text();
   });
 
-  afterAll(async () => {
-    if (app !== undefined) {
-      await killApp(app);
-    }
-    await fixture?.cleanup?.();
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('recognizes .then() and async functions, with source lines', () => {
     const find = (request: string) =>
@@ -1124,18 +1092,14 @@ describe.each([
 ] as const)(
   'resource stages (loadable with string SSR, %s)',
   (_, stagesConfig) => {
-    let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-    let app: RunningChild | undefined;
+    const resources = new AsyncDisposableStack();
 
-    afterAll(async () => {
-      if (app !== undefined) {
-        await killApp(app);
-      }
-      await fixture?.cleanup?.();
-    });
+    afterAll(() => resources.disposeAsync());
 
     test('renders a staged loadable component on the server', async () => {
-      fixture = await createIsolatedTestApp(fixtureDir);
+      const fixture = await createIsolatedTestApp(fixtureDir);
+      let app: RunningChild | undefined;
+      resources.defer(() => killApp(app).then(() => fixture.cleanup()));
       const { appDir } = fixture;
       await writeFile(
         path.join(appDir, 'modern.config.ts'),

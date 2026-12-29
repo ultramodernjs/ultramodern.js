@@ -10,6 +10,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  type RunningChild,
   sleep,
 } from '../../../utils/modernTestUtils';
 
@@ -30,7 +31,7 @@ describe('bff hono tests', () => {
       const CUSTOM_PAGE = 'custom-sdk';
       const UPLOAD_PAGE = 'upload';
       const prefix = '/bff-api';
-      let app: any;
+      let app: RunningChild | undefined;
       let page: Page;
       let browser: Browser;
 
@@ -44,7 +45,7 @@ describe('bff hono tests', () => {
 
           app = await modernServe(appDir, port, {});
         }
-        browser = await puppeteer.launch(launchOptions as any);
+        browser = await puppeteer.launch(launchOptions);
         page = await browser.newPage();
       });
 
@@ -172,10 +173,12 @@ describe('bff hono tests', () => {
         expect(isLoaded).toBe(true);
       });
 
-      afterAll(async () => {
-        await killApp(app);
-        await page.close();
-        await browser.close();
+      afterAll(() => {
+        const resources = new AsyncDisposableStack();
+        resources.defer(() => browser?.close());
+        resources.defer(() => page?.close());
+        resources.defer(() => killApp(app));
+        return resources.disposeAsync();
       });
     });
   }
@@ -186,14 +189,14 @@ describe('bff hono tests', () => {
     let port = 8080;
     const BASE_PAGE = 'base';
     const prefix = '/bff-api';
-    let app: any;
+    let app: RunningChild | undefined;
     let page: Page;
     let browser: Browser;
 
     beforeAll(async () => {
       port = await getPort();
       app = await launchApp(appDir, port, {}, { BFF_MOCK: 'true' });
-      browser = await puppeteer.launch(launchOptions as any);
+      browser = await puppeteer.launch(launchOptions);
       page = await browser.newPage();
     });
 
@@ -227,10 +230,12 @@ describe('bff hono tests', () => {
       );
     });
 
-    afterAll(async () => {
-      await killApp(app);
-      await page.close();
-      await browser.close();
+    afterAll(() => {
+      const resources = new AsyncDisposableStack();
+      resources.defer(() => browser?.close());
+      resources.defer(() => page?.close());
+      resources.defer(() => killApp(app));
+      return resources.disposeAsync();
     });
   });
 
@@ -239,7 +244,7 @@ describe('bff hono tests', () => {
   for (const mode of ['dev', 'prod'] as const) {
     describe(`error handling in ${mode}`, () => {
       let port = 8080;
-      let app: any;
+      let app: RunningChild | undefined;
       let page: Page;
       let browser: Browser;
 
@@ -251,7 +256,7 @@ describe('bff hono tests', () => {
           await modernBuild(appDir, [], {});
           app = await modernServe(appDir, port, {});
         }
-        browser = await puppeteer.launch(launchOptions as any);
+        browser = await puppeteer.launch(launchOptions);
         page = await browser.newPage();
       });
 
@@ -339,10 +344,12 @@ describe('bff hono tests', () => {
         expect(exceptionManagedErrorText).toContain('"error"');
       });
 
-      afterAll(async () => {
-        await killApp(app);
-        await page.close();
-        await browser.close();
+      afterAll(() => {
+        const resources = new AsyncDisposableStack();
+        resources.defer(() => browser?.close());
+        resources.defer(() => page?.close());
+        resources.defer(() => killApp(app));
+        return resources.disposeAsync();
       });
     });
   }

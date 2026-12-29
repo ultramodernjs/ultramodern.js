@@ -10,6 +10,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  type RunningChild,
   sleep,
 } from '../../../utils/modernTestUtils';
 
@@ -107,17 +108,16 @@ async function navigateHomeAndReadData(page: Page, userUrl: string) {
 describe('pure-esm-project in dev', () => {
   let port = 8080;
   const host = `http://localhost`;
-  let app: any;
+  let app: RunningChild | undefined;
   let page: Page;
   let browser: Browser;
-  let appDir: string;
   let isolatedApp: Awaited<ReturnType<typeof createIsolatedTestApp>>;
 
   beforeAll(async () => {
     isolatedApp = await createIsolatedTestApp(sourceAppDir, {
       prefix: '.pure-esm-index-',
     });
-    appDir = isolatedApp.appDir;
+    const { appDir } = isolatedApp;
     await copyFile(
       path.join(__dirname, 'fixtures/module-resolution.ts'),
       path.join(appDir, 'api/lambda/module-resolution.ts'),
@@ -130,7 +130,7 @@ describe('pure-esm-project in dev', () => {
     app = await launchApp(appDir, port, {
       requiredWorkspacePackages,
     });
-    browser = await puppeteer.launch(launchOptions as any);
+    browser = await puppeteer.launch(launchOptions);
     page = await browser.newPage();
     await waitForApiInfoReady(host, port);
   });
@@ -167,28 +167,35 @@ describe('pure-esm-project in dev', () => {
     expect(await response.json()).toEqual({ result: '1-svc-modern.js' });
   });
 
-  afterAll(async () => {
-    await killApp(app);
-    await page.close();
-    await browser.close();
-    await isolatedApp.cleanup();
+  afterAll(() => {
+    const resources = new AsyncDisposableStack();
+    resources.defer(() =>
+      app === undefined ? isolatedApp?.cleanup() : undefined,
+    );
+    resources.defer(() => browser?.close());
+    resources.defer(() => page?.close());
+    resources.defer(() =>
+      killApp(app).then(() => {
+        app = undefined;
+      }),
+    );
+    return resources.disposeAsync();
   });
 });
 
 describe('pure-esm-project in prod', () => {
   let port = 8080;
   const host = `http://localhost`;
-  let app: any;
+  let app: RunningChild | undefined;
   let page: Page;
   let browser: Browser;
-  let appDir: string;
   let isolatedApp: Awaited<ReturnType<typeof createIsolatedTestApp>>;
 
   beforeAll(async () => {
     isolatedApp = await createIsolatedTestApp(sourceAppDir, {
       prefix: '.pure-esm-index-',
     });
-    appDir = isolatedApp.appDir;
+    const { appDir } = isolatedApp;
     port = await getPort();
 
     await modernBuild(appDir, [], {
@@ -196,7 +203,7 @@ describe('pure-esm-project in prod', () => {
     });
 
     app = await modernServe(appDir, port, {});
-    browser = await puppeteer.launch(launchOptions as any);
+    browser = await puppeteer.launch(launchOptions);
     page = await browser.newPage();
     await waitForApiInfoReady(host, port);
   });
@@ -218,10 +225,18 @@ describe('pure-esm-project in prod', () => {
 
   test('api service should serve normally', () => expectApiInfo(host, port));
 
-  afterAll(async () => {
-    await killApp(app);
-    await page.close();
-    await browser.close();
-    await isolatedApp.cleanup();
+  afterAll(() => {
+    const resources = new AsyncDisposableStack();
+    resources.defer(() =>
+      app === undefined ? isolatedApp?.cleanup() : undefined,
+    );
+    resources.defer(() => browser?.close());
+    resources.defer(() => page?.close());
+    resources.defer(() =>
+      killApp(app).then(() => {
+        app = undefined;
+      }),
+    );
+    return resources.disposeAsync();
   });
 });

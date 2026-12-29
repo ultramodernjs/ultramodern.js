@@ -339,9 +339,17 @@ test('bounded abort settles discovery even when an authored transport ignores it
   lifetime.abort(new Error('proof aborted'));
   try {
     await expect(request).rejects.toThrow('proof aborted');
-    const response = new Response('late transport response');
+    const cancellation = Promise.withResolvers<void>();
+    const response = new Response(
+      new ReadableStream({
+        cancel() {
+          cancellation.resolve();
+          throw new Error('late body cancellation rejected');
+        },
+      }),
+    );
     settle(response);
-    await new Promise(resolve => setImmediate(resolve));
+    await cancellation.promise;
     expect(response.bodyUsed).toBe(true);
     expect(h.counts().factories).toBe(0);
   } finally {

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path, { join } from 'path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
@@ -65,28 +65,22 @@ function parseRouteManifest(html: string): RouteManifest {
 // chunks must still compile eagerly, so first-screen async route assets (JS +
 // CSS) are emitted, recorded in the route manifest, and injected.
 describe('Streaming SSR with lazy compilation', () => {
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  const resources = new AsyncDisposableStack();
   let appDir: string;
   let appPort: number;
   let page: Page;
-  let browser: Browser;
 
   beforeAll(async () => {
     appDir = join(fixtureDir, 'streaming-lazy');
     appPort = await getPort();
-    app = await launchApp(appDir, appPort, {});
-    browser = await puppeteer.launch(launchOptions as any);
+    const app = await launchApp(appDir, appPort, {});
+    resources.defer(() => killApp(app));
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
   });
 
-  afterAll(async () => {
-    if (browser !== undefined) {
-      await browser.close();
-    }
-    if (app !== undefined) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('first-screen async route JS/CSS assets are restored under lazy', async () => {
     const res = await page.goto(`http://localhost:${appPort}/about`, {
