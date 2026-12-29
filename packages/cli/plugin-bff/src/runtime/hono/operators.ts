@@ -43,6 +43,7 @@ export const Pipe = <T>(func: PipeFunction<T>): Operator<T> => {
         executeHelper.inputs = output as T;
         await next();
       }
+      return undefined;
     },
   };
 };

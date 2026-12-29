@@ -25,7 +25,7 @@ const resolveRscEnvironments = (environments?: {
     client: environments?.client ?? 'client',
   };
   for (const [role, name] of Object.entries(resolved)) {
-    if (typeof name !== 'string' || !name.trim()) {
+    if (typeof name !== 'string' || !Boolean(name.trim())) {
       throw new TypeError(`RSC ${role} environment must have a nonempty name`);
     }
   }
@@ -69,7 +69,7 @@ export function pluginRscConfig(
       // Cache for dynamically imported Layers to avoid multiple imports
       let layersCache: { ssr: string; rsc: string } | null = null;
       const getLayers = async () => {
-        if (!layersCache) {
+        if (layersCache === null) {
           // Dynamically import Layers to avoid CJS -> ESM require() issue
           // rsbuild-plugin-rsc is a pure ESM module (type: "module")
           // Static import in CJS code causes issues in e2e test environments
@@ -179,7 +179,7 @@ export function pluginRscConfig(
         }
 
         // 1. Add layer configuration to server-side entries
-        if (config.entry) {
+        if (config.entry !== undefined && config.entry !== '') {
           const entries = config.entry;
           const newEntries: Record<
             string,
@@ -213,7 +213,7 @@ export function pluginRscConfig(
 
         // 2. Exclude /universal[/\\]async_storage/ from react-server-components layer
         // 3. Add rsc-common layer for /universal[/\\]async_storage/
-        if (config.module?.rules) {
+        if (config.module?.rules !== undefined) {
           const rules = config.module.rules as Rspack.RuleSetRule[];
 
           // Find and modify rules that have layer: 'react-server-components'
@@ -221,7 +221,7 @@ export function pluginRscConfig(
             // Check if this rule has layer: 'react-server-components'
             if (rule.layer === Layers.rsc) {
               // Add exclude to the rule
-              if (!rule.exclude) {
+              if (rule.exclude === undefined || rule.exclude === '') {
                 rule.exclude = [];
               } else if (!Array.isArray(rule.exclude)) {
                 rule.exclude = [rule.exclude];
@@ -258,7 +258,7 @@ export function pluginRscConfig(
             environment.name !== serverEnvironment
           ) {
             const entries = chain.entryPoints.entries();
-            if (entries && typeof entries === 'object') {
+            if (entries !== null && typeof entries === 'object') {
               for (const entryName of Object.keys(entries)) {
                 const entryPoint = chain.entry(entryName);
                 const code = `window.${ENTRY_NAME_VAR}="${entryName}";`;

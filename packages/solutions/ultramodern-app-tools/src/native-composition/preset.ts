@@ -81,7 +81,7 @@ export function isUltramodernReleaseIdentityBannerPlugin(
 
 export interface PresetUltramodernOptions {
   /** Build environment; defaults to the current process environment. */
-  environment?: Readonly<NodeJS.ProcessEnv>;
+  environment?: Readonly<Record<string, string | undefined>>;
   /**
    * Stable producer identity used by BFF cross-project clients.
    * @default "app"

@@ -46,14 +46,16 @@ const getLine = (bytes: Buffer, offset: number) => {
 };
 
 const getStaticString = (node: Node | undefined): string | undefined => {
-  if (!node) {
+  if (node == null) {
     return undefined;
   }
   if (node.type === 'StringLiteral') {
-    return node.value;
+    return node['value'];
   }
-  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
-    return node.quasis.map((quasi: Node) => quasi.cooked ?? quasi.raw).join('');
+  if (node.type === 'TemplateLiteral' && node['expressions'].length === 0) {
+    return node['quasis']
+      .map((quasi: Node) => quasi['cooked'] ?? quasi['raw'])
+      .join('');
   }
   return undefined;
 };
@@ -64,7 +66,7 @@ const PROMISE_METHODS = new Set(['then', 'catch', 'finally']);
 const unwrap = (node: Node | undefined): Node | undefined => {
   let current = node;
   while (
-    current &&
+    current != null &&
     (current.type === 'ParenthesisExpression' ||
       current.type === 'TsAsExpression' ||
       current.type === 'TsSatisfiesExpression' ||
@@ -75,8 +77,8 @@ const unwrap = (node: Node | undefined): Node | undefined => {
   ) {
     current =
       current.type === 'AwaitExpression'
-        ? current.argument
-        : current.expression;
+        ? current['argument']
+        : current['expression'];
   }
   return current;
 };
@@ -89,16 +91,19 @@ const getImportCallRequest = (node: Node | undefined): string | undefined => {
   let current = unwrap(node);
   while (
     current?.type === 'CallExpression' &&
-    current.callee?.type === 'MemberExpression' &&
-    current.callee.property?.type === 'Identifier' &&
-    PROMISE_METHODS.has(current.callee.property.value)
+    current['callee']?.type === 'MemberExpression' &&
+    current['callee'].property?.type === 'Identifier' &&
+    PROMISE_METHODS.has(current['callee'].property.value)
   ) {
-    current = unwrap(current.callee.object);
+    current = unwrap(current['callee'].object);
   }
-  if (current?.type !== 'CallExpression' || current.callee?.type !== 'Import') {
+  if (
+    current?.type !== 'CallExpression' ||
+    current['callee']?.type !== 'Import'
+  ) {
     return undefined;
   }
-  return getStaticString(current.arguments?.[0]?.expression);
+  return getStaticString(current['arguments']?.[0]?.expression);
 };
 
 /**
@@ -109,29 +114,29 @@ const getImportCallRequest = (node: Node | undefined): string | undefined => {
 const getImportRequest = (fn: Node | undefined): string | undefined => {
   const target = unwrap(fn);
   if (
-    !target ||
+    target == null ||
     (target.type !== 'ArrowFunctionExpression' &&
       target.type !== 'FunctionExpression')
   ) {
     return undefined;
   }
-  let body: Node | undefined = target.body;
+  let body: Node | undefined = target['body'];
   if (body?.type === 'BlockStatement' || body?.type === 'FunctionBody') {
-    const statements = body.stmts as Node[];
-    if (statements.length !== 1 || statements[0].type !== 'ReturnStatement') {
+    const statements = body['stmts'] as Node[];
+    if (statements.length !== 1 || statements[0]?.type !== 'ReturnStatement') {
       return undefined;
     }
-    body = statements[0].argument;
+    body = statements[0]['argument'];
   }
   return getImportCallRequest(body);
 };
 
 const getStageName = (property: Node | undefined): string | undefined => {
   if (property?.type === 'Identifier') {
-    return property.value;
+    return property['value'];
   }
   if (property?.type === 'Computed') {
-    return getStaticString(property.expression);
+    return getStaticString(property['expression']);
   }
   return undefined;
 };
@@ -149,7 +154,8 @@ export const parseSource = (source: string, filename: string) => {
     decorators: true,
     target: 'esnext',
   }) as unknown as Node;
-  const base = (program.body as Node[])[0]?.span?.start ?? program.span!.start;
+  const base =
+    (program['body'] as Node[])[0]?.span?.start ?? program.span!.start;
   return {
     program,
     /** Byte offset in `source` of a span position. */
@@ -185,28 +191,28 @@ export const parseStageDeclarations = (
   const bytes = Buffer.from(source);
 
   const localNames = new Set([API_NAME]);
-  for (const item of program.body as Node[]) {
+  for (const item of program['body'] as Node[]) {
     if (item.type !== 'ImportDeclaration') {
       continue;
     }
-    for (const specifier of item.specifiers as Node[]) {
+    for (const specifier of item['specifiers'] as Node[]) {
       if (
         specifier.type === 'ImportSpecifier' &&
-        (specifier.imported?.value ?? specifier.local.value) === API_NAME
+        (specifier['imported']?.value ?? specifier['local'].value) === API_NAME
       ) {
-        localNames.add(specifier.local.value);
+        localNames.add(specifier['local'].value);
       }
     }
   }
 
   const isApi = (node: Node | undefined) =>
-    (node?.type === 'Identifier' && localNames.has(node.value)) ||
+    (node?.type === 'Identifier' && localNames.has(node['value'])) ||
     (node?.type === 'MemberExpression' &&
-      node.property?.type === 'Identifier' &&
-      node.property.value === API_NAME);
+      node['property']?.type === 'Identifier' &&
+      node['property'].value === API_NAME);
 
   const visit = (node: unknown) => {
-    if (!node || typeof node !== 'object') {
+    if (node === null || typeof node !== 'object') {
       return;
     }
     if (Array.isArray(node)) {
@@ -218,14 +224,14 @@ export const parseStageDeclarations = (
     const current = node as Node;
     const stage =
       current.type === 'CallExpression' &&
-      current.callee?.type === 'MemberExpression' &&
-      isApi(current.callee.object)
-        ? getStageName(current.callee.property)
+      current['callee']?.type === 'MemberExpression' &&
+      isApi(current['callee'].object)
+        ? getStageName(current['callee'].property)
         : undefined;
     if (stage !== undefined) {
       const line = getLine(bytes, offsetOf(current.span?.start ?? 0));
       const firstArgument: Node | undefined =
-        current.arguments?.[0]?.expression;
+        current['arguments']?.[0]?.expression;
       const request = getImportRequest(firstArgument);
       if (!knownStages.has(stage)) {
         result.warnings.push(
@@ -240,7 +246,7 @@ export const parseStageDeclarations = (
           stage,
           request,
           line,
-          ...(firstArgument?.span && current.arguments.length === 1
+          ...(firstArgument?.span != null && current['arguments'].length === 1
             ? { argumentEnd: offsetOf(firstArgument.span.end) }
             : {}),
         });
@@ -252,6 +258,6 @@ export const parseStageDeclarations = (
       }
     }
   };
-  visit(program.body);
+  visit(program['body']);
   return result;
 };

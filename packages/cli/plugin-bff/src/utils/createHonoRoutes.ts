@@ -96,7 +96,7 @@ const createHonoHandler = (handler: Handler, routePath: string) => {
         throw error;
       }
     } else {
-      const args: any[] = paramNames.map(name => input.params[name]);
+      const args: any[] = paramNames.map(name => input['params'][name]);
       args.push(input);
 
       const body = await handler(...args);
@@ -134,18 +134,18 @@ const getHonoInput = async (c: Context) => {
     const { method } = c.req;
 
     if (contentType === 'multipart/form-data') {
-      draft.formData = await c.req.parseBody();
+      draft['formData'] = await c.req.parseBody();
     } else if (contentType === 'application/x-www-form-urlencoded') {
-      draft.formUrlencoded = await c.req.parseBody();
+      draft['formUrlencoded'] = await c.req.parseBody();
     } else if (method === 'GET' || method === 'HEAD') {
-      draft.body = null;
+      draft['body'] = null;
     } else if (contentType === 'application/json') {
-      draft.data = await c.req.json();
+      draft['data'] = await c.req.json();
     } else {
-      draft.body = await c.req.json();
+      draft['body'] = await c.req.json();
     }
   } catch {
-    draft.body = null;
+    draft['body'] = null;
   }
   return draft;
 };

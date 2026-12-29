@@ -19,7 +19,7 @@ export const getSelectedEntries = async (
 ): Promise<string[]> => {
   const entryNames = entrypoints.map(e => e.entryName);
 
-  if (!entry) {
+  if (!Boolean(entry)) {
     return entryNames;
   }
 

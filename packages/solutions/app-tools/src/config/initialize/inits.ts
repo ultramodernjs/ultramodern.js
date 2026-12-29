@@ -29,7 +29,7 @@ export function initHtmlConfig(
           ),
         ),
       );
-      return appIconPath
+      return appIconPath !== false && appIconPath !== ''
         ? { icons: [{ src: appIconPath, size: 180 }] }
         : undefined;
     };

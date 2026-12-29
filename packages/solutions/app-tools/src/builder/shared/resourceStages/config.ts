@@ -73,7 +73,7 @@ export const parseSize = (value: string | number | undefined) => {
     return value;
   }
   const match = /^\s*([\d.]+)\s*(b|kb|kib|mb|mib)?\s*$/i.exec(value);
-  if (!match) {
+  if (match === null) {
     throw new Error(`Invalid size "${value}" in performance.resourceStages`);
   }
   const unit = (match[2] ?? 'b').toLowerCase();
@@ -119,17 +119,17 @@ export const normalizeResourceStages = (
       );
     }
     if (builtin) {
-      if (stage.after) {
+      if (Boolean(stage.after)) {
         throw new Error(
           `performance.resourceStages.stages.${name}: built-in stages keep their order, remove "after".`,
         );
       }
-    } else if (!stage.after || stage.timeout === undefined) {
+    } else if (!Boolean(stage.after) || stage.timeout === undefined) {
       throw new Error(
         `performance.resourceStages.stages.${name}: custom stages need "after" and "timeout".`,
       );
     }
-    if (stage.manual || !builtin) {
+    if (stage.manual === true || !builtin) {
       manual.push(name);
     }
     if (stage.timeout !== undefined) {
@@ -141,10 +141,12 @@ export const normalizeResourceStages = (
     ([name]) => !(PAGE_STAGES as string[]).includes(name),
   );
   // Insert in passes so a custom stage can come after another custom stage.
-  while (pending.length) {
+  while (pending.length > 0) {
     const before = pending.length;
     for (let i = 0; i < pending.length; i++) {
-      const [name, stage] = pending[i];
+      const entry = pending[i];
+      if (entry === undefined) continue;
+      const [name, stage] = entry;
       const after = stage.after!;
       const index = after === 'critical' ? -1 : order.indexOf(after);
       if (after !== 'critical' && index === -1) {
@@ -152,10 +154,10 @@ export const normalizeResourceStages = (
       }
       let insertAt = index + 1;
       // keep config order among stages after the same one
-      while (
-        insertAt < order.length &&
-        config.stages?.[order[insertAt]]?.after === after
-      ) {
+      while (insertAt < order.length) {
+        const sibling = order[insertAt];
+        if (sibling === undefined || config.stages?.[sibling]?.after !== after)
+          break;
         insertAt++;
       }
       order.splice(insertAt, 0, name);

@@ -29,19 +29,19 @@ describe('config evaluation context', () => {
   const tempDirs: string[] = [];
   let originalArgv: string[];
   let originalEnv: {
-    NODE_ENV?: string;
-    MODERN_ARGV?: string;
-    MODERN_LIB_FORMAT?: string;
+    NODE_ENV: string | undefined;
+    MODERN_ARGV: string | undefined;
+    MODERN_LIB_FORMAT: string | undefined;
   };
 
   beforeEach(() => {
     originalArgv = process.argv;
     originalEnv = {
-      NODE_ENV: process.env.NODE_ENV,
-      MODERN_ARGV: process.env.MODERN_ARGV,
-      MODERN_LIB_FORMAT: process.env.MODERN_LIB_FORMAT,
+      NODE_ENV: process.env['NODE_ENV'],
+      MODERN_ARGV: process.env['MODERN_ARGV'],
+      MODERN_LIB_FORMAT: process.env['MODERN_LIB_FORMAT'],
     };
-    delete process.env.MODERN_ARGV;
+    delete process.env['MODERN_ARGV'];
   });
 
   afterEach(async () => {
@@ -147,7 +147,7 @@ ${exportPrefix}${form === 'async' ? 'async ' : ''}${callbackArgument} => {
   it.each(['mjs', 'js'])(
     'reloads edited local .%s ESM helpers',
     async extension => {
-      process.env.MODERN_LIB_FORMAT = 'cjs';
+      process.env['MODERN_LIB_FORMAT'] = 'cjs';
       const fixture = await createFixture('ts', 'object');
       const directory = path.join(fixture.cwd, 'local-esm-helper');
       await mkdir(directory);
@@ -197,7 +197,7 @@ ${exportPrefix}${form === 'async' ? 'async ' : ''}${callbackArgument} => {
   it.each(['cjs', 'esm'])(
     'preserves %s package identity, re-exports and dynamic imports',
     async format => {
-      process.env.MODERN_LIB_FORMAT = format;
+      process.env['MODERN_LIB_FORMAT'] = format;
       const fixture = await createFixture('ts', 'object');
       const configFile = path.join(fixture.cwd, fixture.filename);
       const packageDirectory = path.join(
@@ -367,7 +367,7 @@ export default async () => ({
         'loads %s primary and local exports with an explicit dev context',
         async form => {
           process.argv = ['node', 'modern', 'build'];
-          process.env.NODE_ENV = 'production';
+          process.env['NODE_ENV'] = 'production';
           const fixture = await createFixture(extension, form);
           const context = { env: 'staging', command: 'dev' };
 
@@ -398,7 +398,7 @@ export default async () => ({
         'skips the local %s callback during an explicit build despite dev argv',
         async form => {
           process.argv = ['node', 'modern', 'dev'];
-          process.env.NODE_ENV = 'development';
+          process.env['NODE_ENV'] = 'development';
           const fixture = await createFixture(extension, form);
           const context = { env: 'preview', command: 'build' };
 
@@ -441,8 +441,8 @@ export default async () => ({
 
       it('preserves argv, NODE_ENV, and start-command local loading without an explicit context', async () => {
         process.argv = ['node', 'modern', 'build'];
-        process.env.MODERN_ARGV = 'node modern start';
-        process.env.NODE_ENV = 'production';
+        process.env['MODERN_ARGV'] = 'node modern start';
+        process.env['NODE_ENV'] = 'production';
         const fixture = await createFixture(extension, 'async');
 
         const loaded = await createLoadedConfig<FixtureConfig>(
@@ -465,7 +465,7 @@ export default async () => ({
 
       it('defaults an absent NODE_ENV to development without an explicit context', async () => {
         process.argv = ['node', 'modern', 'build'];
-        delete process.env.NODE_ENV;
+        delete process.env['NODE_ENV'];
         const fixture = await createFixture(extension, 'sync');
 
         const loaded = await createLoadedConfig<FixtureConfig>(

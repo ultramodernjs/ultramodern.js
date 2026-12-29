@@ -268,13 +268,13 @@ describe('createBuilderGenerator', () => {
   it('groups the selected entries and their server counterparts for SSR', async () => {
     const { rsbuildConfig } = await createAppBuilder({ server: { ssr: true } });
     const { client, server } = rsbuildConfig.environments!;
-    expect(client.source?.entry).toEqual({
+    expect(client?.source?.entry).toEqual({
       main: ['./index.jsx', './bootstrap.jsx'],
     });
-    expect(server.source?.entry).toEqual({
+    expect(server?.source?.entry).toEqual({
       main: ['./index.server.jsx', './bootstrap.server.jsx'],
     });
-    expect(server.output?.target).toBe('node');
+    expect(server?.output?.target).toBe('node');
   });
 
   it('copies user assets and the framework upload directory only on the client', async () => {
@@ -284,7 +284,7 @@ describe('createBuilderGenerator', () => {
       output: { ssg: true, copy: [pattern] },
     });
     const { client, workerSSR } = rsbuildConfig.environments!;
-    expect(client.output?.copy).toEqual({
+    expect(client?.output?.copy).toEqual({
       patterns: [
         pattern,
         expect.objectContaining({
@@ -293,8 +293,8 @@ describe('createBuilderGenerator', () => {
         }),
       ],
     });
-    expect(workerSSR.output?.target).toBe('web-worker');
-    expect(workerSSR.output?.copy).toBeUndefined();
+    expect(workerSSR?.output?.target).toBe('web-worker');
+    expect(workerSSR?.output?.copy).toBeUndefined();
     expect(rsbuildConfig.output?.copy).toBeUndefined();
   });
 

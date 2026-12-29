@@ -44,7 +44,7 @@ export const createServer = <Extends extends ServerPluginExtends>(): {
 
     for (const plugin of plugins) {
       const setupResult = plugin.setup?.(pluginAPI);
-      if (handleSetupResult) {
+      if (handleSetupResult != null) {
         handleSetupResult(setupResult, pluginAPI);
       }
     }

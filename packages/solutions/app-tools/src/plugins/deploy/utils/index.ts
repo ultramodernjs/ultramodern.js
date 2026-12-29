@@ -30,11 +30,11 @@ export const getProjectUsage = (
   let useSSR = false;
   let useAPI = false;
   routes.forEach((route: ServerRoute) => {
-    if (route.isSSR) {
+    if (Boolean(route.isSSR)) {
       useSSR = true;
     }
 
-    if (route.isApi) {
+    if (Boolean(route.isApi)) {
       useAPI = true;
     }
   });
@@ -45,9 +45,9 @@ export const getProjectUsage = (
     SERVER_DIR,
     `${meta}.server`,
   );
-  const isServerConfigExists = ['.ts', '.js'].some(ex => {
-    return fse.existsSync(`${serverConfigPath}${ex}`);
-  });
+  const isServerConfigExists = ['.ts', '.js'].some(ex =>
+    fse.existsSync(`${serverConfigPath}${ex}`),
+  );
 
   return { useSSR, useAPI, useWebServer: isServerConfigExists };
 };
@@ -63,9 +63,10 @@ export const resolveESMDependency = async (
   entry: string,
   fromDirectory?: string,
 ) => {
-  const base = fromDirectory
-    ? pathToFileURL(path.join(fromDirectory, 'package.json'))
-    : pathToFileURL(`${__dirname}/`);
+  const base =
+    fromDirectory !== undefined && fromDirectory !== ''
+      ? pathToFileURL(path.join(fromDirectory, 'package.json'))
+      : pathToFileURL(`${__dirname}/`);
   try {
     return normalizePath(
       fileURLToPath(

@@ -30,13 +30,13 @@ export default async function rscServerEntryLoader(
   }
 
   const declaration = `'${directive}';\n`;
-  if (!program.hashbang) {
+  if (program.hashbang == null) {
     return declaration + source;
   }
 
   const end = program.hashbang.end;
   const lineEnding = /^(?:\r\n|[\r\n\u2028\u2029])/.exec(source.slice(end));
-  if (!lineEnding) {
+  if (lineEnding === null) {
     return `${source}\n${declaration}`;
   }
   const insertion = end + lineEnding[0].length;

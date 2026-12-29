@@ -34,7 +34,7 @@ export const compile =
       Object.assign(req, extend);
       const proxyRes = new Proxy(res, {
         get(obj: any, prop: any) {
-          if (typeof prop === 'symbol' && !obj[prop]) {
+          if (typeof prop === 'symbol' && !Boolean(obj[prop])) {
             return null;
           }
           return obj[prop];

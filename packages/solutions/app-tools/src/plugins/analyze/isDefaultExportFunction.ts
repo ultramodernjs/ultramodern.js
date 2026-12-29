@@ -15,7 +15,7 @@ const isFunction = (
   t.isArrowFunctionExpression(node);
 
 export const isDefaultExportFunction = (file: string | false): boolean => {
-  if (!file || !fs.existsSync(file)) {
+  if (file === false || file === '' || !fs.existsSync(file)) {
     return false;
   }
 

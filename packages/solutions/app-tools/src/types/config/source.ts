@@ -28,7 +28,7 @@ export interface SourceUserConfig extends NonNullable<BuilderConfig['source']> {
   /**
    * Used to configure custom page entries.
    */
-  entries?: Entries;
+  entries?: Entries | undefined;
   /**
    * Used to configure the main entry name.
    * @default 'main'

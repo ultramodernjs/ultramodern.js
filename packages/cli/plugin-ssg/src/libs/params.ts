@@ -4,7 +4,7 @@ import type { AgreedRoute } from '../types';
 
 function validateSegment(value: string): string {
   if (
-    !value ||
+    value === '' ||
     value === '.' ||
     value === '..' ||
     /[^a-zA-Z0-9._~-]/.test(value)
@@ -23,7 +23,7 @@ export function generatePaths(pattern: string, result: unknown): string[] {
 
   const paths = Array.from(result, (params, index) => {
     if (
-      !params ||
+      params === null ||
       typeof params !== 'object' ||
       (Object.getPrototypeOf(params) !== Object.prototype &&
         Object.getPrototypeOf(params) !== null)
@@ -49,10 +49,10 @@ export function generatePaths(pattern: string, result: unknown): string[] {
       }
 
       const match = segment.match(/^:([\w-]+)(\??)$/);
-      if (match) {
-        const [, name, optional] = match;
+      if (match !== null && match[1] !== undefined) {
+        const name = match[1];
         const value = Object.hasOwn(params, name) ? params[name] : undefined;
-        if (value === undefined && optional) {
+        if (value === undefined && match[2] === '?') {
           return '';
         }
         if (value === undefined) {
@@ -76,11 +76,11 @@ export function createParamsResolver(buildDir: string) {
   return (entryName: string, route: AgreedRoute): Promise<string[]> => {
     const key = JSON.stringify([entryName, route.id]);
     let paths = generated.get(key);
-    if (!paths) {
+    if (paths === undefined) {
       paths = (async () => {
         try {
           let bundle = bundles.get(entryName);
-          if (!bundle) {
+          if (bundle === undefined) {
             bundle = (async () => {
               const module = await compatibleRequire(
                 path.join(
@@ -90,7 +90,7 @@ export function createParamsResolver(buildDir: string) {
                 ),
                 false,
               );
-              const loaded = module.loadModules
+              const loaded = Boolean(module.loadModules)
                 ? await module.loadModules()
                 : module;
               return loaded.ssgParams;

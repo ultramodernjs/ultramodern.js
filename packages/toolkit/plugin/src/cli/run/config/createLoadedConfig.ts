@@ -27,7 +27,9 @@ async function getConfigObject<T>(
   if (typeof config === 'function') {
     return (
       (await config(
-        context ? { ...context } : { env: getNodeEnv(), command: getCommand() },
+        context != null
+          ? { ...context }
+          : { env: getNodeEnv(), command: getCommand() },
       )) || {}
     );
   }
@@ -52,7 +54,7 @@ async function loadLocalConfig<T>(
     }
   }
 
-  if (localConfigFile) {
+  if (localConfigFile !== false && localConfigFile !== '') {
     const loaded = await loadConfig<T>(appDirectory, localConfigFile);
     return getConfigObject(loaded.config, context);
   }
@@ -66,15 +68,16 @@ export async function createLoadedConfig<T>(
   otherConfig?: T,
   context?: ConfigEvaluationContext,
 ): Promise<LoadedConfig<T>> {
-  const evaluationContext = context ? { ...context } : undefined;
-  const shouldLoadLocal = evaluationContext
-    ? ['dev', 'start'].includes(evaluationContext.command)
-    : undefined;
+  const evaluationContext = context != null ? { ...context } : undefined;
+  const shouldLoadLocal =
+    evaluationContext !== undefined
+      ? ['dev', 'start'].includes(evaluationContext.command)
+      : undefined;
   const configFile = getConfigFilePath(appDirectory, configFilePath);
 
   const loaded = await loadConfig<T>(appDirectory, configFile);
 
-  if (!loaded.config && !loaded.pkgConfig) {
+  if (!Boolean(loaded.config) && !Boolean(loaded.pkgConfig)) {
     logger.warn(
       `Can not find any config file in the current project, please check if you have a correct config file.`,
     );
@@ -93,12 +96,12 @@ export async function createLoadedConfig<T>(
     );
 
     // The priority of local config is higher than the user config and pkg config
-    if (localConfig) {
+    if (Boolean(localConfig)) {
       mergedConfig = mergeConfig([mergedConfig, localConfig]);
     }
   }
 
-  if (otherConfig) {
+  if (Boolean(otherConfig)) {
     mergedConfig = mergeConfig([mergedConfig, otherConfig]);
   }
 

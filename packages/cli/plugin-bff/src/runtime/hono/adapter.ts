@@ -39,14 +39,17 @@ export class HonoAdapter {
 
     const honoHandlers = createHonoRoutes(handlers);
     const bindRoute = this.createRouteBinder?.(this.api, handlers);
-    if (this.createRouteBinder && typeof bindRoute !== 'function') {
+    if (this.createRouteBinder != null && typeof bindRoute !== 'function') {
       throw new TypeError('Hono route binder factory must return a function.');
     }
     this.apiMiddleware = honoHandlers.map(({ path, method, handler }) => ({
       name: 'hono-bff-api',
       path,
       method,
-      handler: bindRoute ? bindRoute({ handler, routePath: path }) : handler,
+      handler:
+        typeof bindRoute === 'function'
+          ? bindRoute({ handler, routePath: path })
+          : handler,
       order: 'post',
       before,
     }));

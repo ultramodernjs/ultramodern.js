@@ -63,9 +63,9 @@ const compile = async (context: string, outputPath: string) =>
         ],
       },
       (error, stats) => {
-        if (error) {
+        if (error !== null) {
           reject(error);
-        } else if (!stats || stats.hasErrors()) {
+        } else if (stats === undefined || stats.hasErrors()) {
           reject(
             new Error(
               stats?.toString({ all: false, errors: true }) ??

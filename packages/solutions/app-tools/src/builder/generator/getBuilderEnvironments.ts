@@ -44,16 +44,15 @@ function resolvePackageFile(
     } catch {}
 
     const packageEntry = resolvePackageEntry(packageName, paths);
-    if (!packageEntry) {
+    if (packageEntry === undefined) {
       return undefined;
     }
 
     const packageRoot = findPackageRoot(packageEntry, packageName);
-    const packageFile = packageRoot
-      ? path.join(packageRoot, filePath)
-      : undefined;
+    const packageFile =
+      packageRoot !== undefined ? path.join(packageRoot, filePath) : undefined;
 
-    return packageFile && fs.existsSync(packageFile)
+    return packageFile !== undefined && fs.existsSync(packageFile)
       ? fs.realpathSync(packageFile)
       : undefined;
   }
@@ -84,7 +83,7 @@ function setAliasIfPresent(
   name: string,
   value: string | undefined,
 ) {
-  if (value) {
+  if (value !== undefined && value !== '') {
     alias.set(name, value);
   }
 }
@@ -129,11 +128,12 @@ function appendBundlerChain(
 
   config.tools = {
     ...config.tools,
-    bundlerChain: bundlerChain
-      ? Array.isArray(bundlerChain)
-        ? [...bundlerChain, handler]
-        : [bundlerChain, handler]
-      : handler,
+    bundlerChain:
+      bundlerChain != null
+        ? Array.isArray(bundlerChain)
+          ? [...bundlerChain, handler]
+          : [bundlerChain, handler]
+        : handler,
   };
 }
 
@@ -142,7 +142,7 @@ function applySourceBuildReactRuntimeAliases(
   appContext: AppToolsContext,
   tempBuilderConfig: Omit<AppNormalizedConfig, 'plugins'>,
 ) {
-  if (!normalizedConfig.experiments?.sourceBuild) {
+  if (!Boolean(normalizedConfig.experiments?.sourceBuild)) {
     return;
   }
 
@@ -173,31 +173,27 @@ export function getBuilderEnvironments(
   const entries: Entries = {};
   const { entrypoints = [], checkedEntries } = appContext;
   for (const { entryName, internalEntry, entry } of entrypoints) {
-    if (checkedEntries && !checkedEntries.includes(entryName)) {
+    if (checkedEntries != null && !checkedEntries.includes(entryName)) {
       continue;
     }
     const finalEntry = internalEntry || entry;
 
-    if (entryName in entries) {
-      entries[entryName].push(finalEntry);
-    } else {
-      entries[entryName] = [finalEntry];
-    }
+    (entries[entryName] ??= []).push(finalEntry);
   }
 
   const serverEntries: Entries = {};
-  for (const entry in entries) {
-    const v = entries[entry];
+  for (const [entry, v] of Object.entries(entries)) {
     serverEntries[entry] = v
       .map(entry => entry.replace('index.jsx', 'index.server.jsx'))
       .map(entry => entry.replace('bootstrap.jsx', 'bootstrap.server.jsx'));
   }
 
+  const clientOutput: NonNullable<
+    import('@rsbuild/core').EnvironmentConfig['output']
+  > = { target: 'web' };
   const environments: RsbuildConfig['environments'] = {
     client: {
-      output: {
-        target: 'web',
-      },
+      output: clientOutput,
       source: {
         entry: entries,
       },
@@ -205,8 +201,8 @@ export function getBuilderEnvironments(
   };
 
   // copy config should only works in main (client) environment
-  if (tempBuilderConfig.output?.copy) {
-    environments.client.output!.copy = tempBuilderConfig.output.copy;
+  if (tempBuilderConfig.output?.copy != null) {
+    clientOutput.copy = tempBuilderConfig.output.copy;
 
     delete tempBuilderConfig.output.copy;
   }
@@ -216,7 +212,7 @@ export function getBuilderEnvironments(
     (isProd() ? isUseSSRBundle(normalizedConfig) : isSSR(normalizedConfig));
 
   if (useNodeTarget) {
-    environments.server = {
+    environments['server'] = {
       output: {
         target: 'node',
       },

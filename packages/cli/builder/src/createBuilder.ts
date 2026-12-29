@@ -29,19 +29,21 @@ export async function parseConfig(
   );
 
   const { sri } = builderConfig.security || {};
-  if (sri) {
+  if (sri !== undefined && sri !== false) {
     if (sri === true) {
       rsbuildConfig.security!.sri = {
         enable: 'auto',
       };
     } else {
       const algorithm = Array.isArray(sri.hashFuncNames)
-        ? (sri.hashFuncNames[0] as 'sha256' | 'sha384' | 'sha512')
+        ? sri.hashFuncNames[0]
         : undefined;
 
       rsbuildConfig.security!.sri = {
-        enable: sri.enabled,
-        algorithm,
+        ...(sri.enabled !== undefined && { enable: sri.enabled }),
+        ...(algorithm !== undefined && {
+          algorithm: algorithm as 'sha256' | 'sha384' | 'sha512',
+        }),
       };
     }
   }

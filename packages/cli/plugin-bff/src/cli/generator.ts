@@ -59,7 +59,7 @@ export const createBffGenerator = (api: CLIPluginAPI<AppTools>) => {
     if (sourceDirs.length === 0) return;
     const combinedAlias = ([] as unknown[])
       .concat(config.source.alias ?? [])
-      .concat(config.resolve.alias ?? []) as ConfigChain<Alias>;
+      .concat(config.resolve?.alias ?? []) as ConfigChain<Alias>;
     const context: BffCompilation = {
       appDirectory,
       apiDirectory: apiDir,
@@ -93,6 +93,7 @@ export const createBffGenerator = (api: CLIPluginAPI<AppTools>) => {
     });
     if (result === null) return false;
     await hooks.onAfterBffCompile.call(context, result);
+    return undefined;
   };
 
   const generate = async () => {

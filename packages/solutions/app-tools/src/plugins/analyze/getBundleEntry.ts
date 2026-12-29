@@ -18,7 +18,7 @@ import {
 import { isSubDirOrEqual } from './utils';
 
 const ensureExtensions = (file: string) => {
-  if (!path.extname(file)) {
+  if (!Boolean(path.extname(file))) {
     return findExists(JS_EXTENSIONS.map(ext => `${file}${ext}`)) || file;
   }
   return file;
@@ -28,7 +28,7 @@ const ensureExtensions = (file: string) => {
  *
  * Lightweight method for whether it is a directory.
  */
-const isDirectory = (file: string) => !path.extname(file);
+const isDirectory = (file: string) => !Boolean(path.extname(file));
 
 const ifAlreadyExists = (
   entrypoints: Entrypoint[],
@@ -67,43 +67,39 @@ export const getBundleEntry = async (
   const { disableDefaultEntries, entries, entriesDir, mainEntryName } =
     config.source;
 
-  const defaults = disableDefaultEntries
-    ? []
-    : await getFileSystemEntry(hooks, appContext, config);
+  const defaults =
+    disableDefaultEntries === true
+      ? []
+      : await getFileSystemEntry(hooks, appContext, config);
 
   // merge entrypoints from user config with directory convention.
-  if (entries) {
-    Object.keys(entries).forEach(name => {
-      const value = entries[name];
+  if (entries != null) {
+    Object.entries(entries).forEach(([name, value]) => {
       const entryName = typeof value === 'string' ? value : value.entry;
       const entryFile = ensureAbsolutePath(appDirectory, entryName);
       const entryDir = path.dirname(entryFile);
       const customEntryFile = hasEntry(entryDir);
       const serverEntryFile = hasServerEntry(entryDir);
+      const customEntry = typeof value === 'string' ? false : value.customEntry;
       const isAutoMount =
-        typeof value === 'string' ? true : !value.disableMount;
+        typeof value === 'string' || value.disableMount !== true;
       const entrypoint: Entrypoint = {
         entryName: name,
         isMainEntry: false,
         entry:
-          typeof value === 'string'
-            ? entryFile
-            : value.customEntry
-              ? customEntryFile || entryFile
-              : entryFile,
+          customEntry === true &&
+          customEntryFile !== false &&
+          customEntryFile !== ''
+            ? customEntryFile
+            : entryFile,
         absoluteEntryDir: isDirectory(entryFile)
           ? entryFile
           : path.dirname(entryFile),
         isAutoMount,
         fileSystemRoutes: fs.statSync(entryFile).isDirectory() ? {} : undefined,
         isCustomSourceEntry: true,
-        customEntry: typeof value === 'string' ? false : value.customEntry,
-        customServerEntry:
-          typeof value === 'string'
-            ? false
-            : value.customEntry
-              ? serverEntryFile
-              : false,
+        customEntry,
+        customServerEntry: customEntry === true ? serverEntryFile : false,
       };
 
       if (!ifAlreadyExists(defaults, entrypoint)) {
@@ -112,7 +108,7 @@ export const getBundleEntry = async (
     });
   }
 
-  if (!disableDefaultEntries) {
+  if (disableDefaultEntries !== true) {
     // find main entry point which server route is '/'.
     const entriesDirAbs = ensureAbsolutePath(appDirectory, entriesDir || '');
     const found = defaults.find(
@@ -121,7 +117,7 @@ export const getBundleEntry = async (
         path.dirname(entry) === entriesDirAbs ||
         path.dirname(nestedRoutesEntry) === entriesDirAbs,
     );
-    if (found) {
+    if (found !== undefined) {
       found.entryName = mainEntryName || MAIN_ENTRY_NAME;
       found.isMainEntry = true;
     }

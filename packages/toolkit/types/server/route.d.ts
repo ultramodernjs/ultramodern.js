@@ -18,9 +18,9 @@ export interface ServerRoute {
   // if route is api service
   isApi?: boolean;
   // worker js bundle for ssr page
-  worker?: string;
+  worker?: string | undefined;
   // ssr js bundle for ssr page
-  bundle?: string;
+  bundle?: string | undefined;
   // response header for routes
   responseHeaders?: Record<string, unknown>;
 }

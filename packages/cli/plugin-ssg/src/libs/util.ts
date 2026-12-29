@@ -4,7 +4,6 @@ import {
   fs,
   getSSGEntryOptions,
   isEmpty,
-  isSingleEntry,
   ROUTE_SPEC_FILE,
   SERVER_BUNDLE_DIRECTORY,
 } from '@modern-js/utils';
@@ -14,11 +13,12 @@ import type {
   EntryPoint,
   SSGConfig,
   SSGMultiEntryOptions,
+  SSGSingleEntryOptions,
   SsgRoute,
 } from '../types';
 
 export function formatOutput(filename: string) {
-  const outputPath = path.extname(filename)
+  const outputPath = Boolean(path.extname(filename))
     ? filename
     : `${filename}/index.html`;
   return outputPath;
@@ -26,7 +26,7 @@ export function formatOutput(filename: string) {
 
 export function formatPath(str: string) {
   let addr = str;
-  if (!addr || typeof addr !== 'string') {
+  if (addr === '' || typeof addr !== 'string') {
     return addr;
   }
   if (addr.startsWith('.')) {
@@ -54,7 +54,7 @@ export function getUrlPrefix(route: SsgRoute, baseUrl: string | string[]) {
       const matched = filters.sort((a, b) => a.length - b.length)[0];
 
       // this should never happened
-      if (!matched) {
+      if (matched === undefined || matched === '') {
         throw new Error('');
       }
       base = matched;
@@ -73,11 +73,11 @@ export function getUrlPrefix(route: SsgRoute, baseUrl: string | string[]) {
 // or throw error for control-route
 export function getOutput(route: SsgRoute, base: string, agreed?: boolean) {
   const { output } = route;
-  if (output) {
+  if (Boolean(output)) {
     return output;
   }
 
-  if (agreed) {
+  if (agreed === true) {
     const urlWithoutBase = route.urlPath.replace(base, '');
     return urlWithoutBase.startsWith('/')
       ? urlWithoutBase.slice(1)
@@ -116,11 +116,14 @@ export const standardOptions = (
   server: ServerUserConfig,
   ssgByEntries?: SSGMultiEntryOptions,
 ) => {
-  if (ssgOptions === false && (!ssgByEntries || isEmpty(ssgByEntries))) {
+  if (
+    ssgOptions === false &&
+    (ssgByEntries === undefined || isEmpty(ssgByEntries))
+  ) {
     return false;
   }
 
-  const result: SSGMultiEntryOptions = {};
+  const result: Record<string, SSGSingleEntryOptions> = {};
   for (const [name, configured] of Object.entries(ssgByEntries ?? {})) {
     if (typeof configured !== 'function') {
       result[name] = configured;
@@ -152,7 +155,10 @@ export const standardOptions = (
         }
       }
     } else {
-      result[entryName] = configured(entryName, { baseUrl });
+      result[entryName] = configured(
+        entryName,
+        baseUrl === undefined ? {} : { baseUrl },
+      );
     }
   }
   return result;
@@ -172,19 +178,20 @@ export const flattenRoutes = (routes: AgreedRoute[]): AgreedRoute[] => {
 
   const traverseRoute = (route: AgreedRoute) => {
     const parent = parents[parents.length - 1];
-    let path = parent
-      ? `${parent.path}/${route.path || ''}`.replace(/\/+/g, '/')
-      : route.path || ''; // If the route is an index route, the route has no path property
+    let path =
+      parent !== undefined
+        ? `${parent.path}/${route.path ?? ''}`.replace(/\/+/g, '/')
+        : (route.path ?? ''); // If the route is an index route, the route has no path property
     path = path.replace(/\/$/, '');
 
     // If the route path is / and is not the root route, it should not be used as an ssg route
-    if (route._component && (path !== '/' || (path === '/' && !parent))) {
+    if (Boolean(route._component) && (path !== '/' || parent === undefined)) {
       newRoutes.push({
         ...route,
         path,
       });
     }
-    if (route.children) {
+    if (route.children !== undefined) {
       parents.push({
         ...route,
         path,
@@ -207,7 +214,7 @@ export function selectRoutesForSSG(routes: AgreedRoute[]): AgreedRoute[] {
     const selected = routesByPath.get(pathname);
     // An index page takes precedence over its layout. Preserve the first page
     // so a later pathless sibling cannot replace the page matched by the router.
-    if (!selected || (!isPage(selected) && isPage(route))) {
+    if (selected === undefined || (!isPage(selected) && isPage(route))) {
       routesByPath.set(pathname, route);
     }
   }

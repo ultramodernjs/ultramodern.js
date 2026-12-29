@@ -1,9 +1,5 @@
 import type { AppTools, CliPlugin } from '@modern-js/app-tools';
-import type {
-  NestedRouteForCli,
-  PageRoute,
-  SSGSingleEntryOptions,
-} from '@modern-js/types';
+import type { NestedRouteForCli, PageRoute } from '@modern-js/types';
 import { filterRoutesForServer, logger } from '@modern-js/utils';
 import path from 'path';
 import { makeRoute } from './libs/make';
@@ -62,7 +58,7 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
 
       // filter all routes not web
       const pageRoutes = routes.filter(route => route.isSPA);
-      const apiRoutes = routes.filter(route => !route.isSPA);
+      const apiRoutes = routes.filter(route => !Boolean(route.isSPA));
 
       // if no web page route, skip ssg render
       if (pageRoutes.length === 0) {
@@ -77,7 +73,7 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
         ssgByEntries,
       );
 
-      if (!intermediateOptions) {
+      if (intermediateOptions === false) {
         return;
       }
 
@@ -87,19 +83,22 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
       for (const pageRoute of pageRoutes) {
         const { entryName, entryPath } = pageRoute;
         const agreedRoutes = agreedRouteMap[entryName as string];
-        const entryOptions = (intermediateOptions[entryName as string] ||
-          intermediateOptions[pageRoute.urlPath]) as SSGSingleEntryOptions;
+        const entryOptions =
+          intermediateOptions[entryName as string] ||
+          intermediateOptions[pageRoute.urlPath];
+        if (entryOptions === undefined || entryOptions === false) {
+          continue;
+        }
 
-        if (!agreedRoutes) {
+        if (agreedRoutes === undefined) {
           // default behavior for non-agreed route
-          if (!entryOptions) {
-            continue;
-          }
-
           // only add entry route if entryOptions is true
           if (entryOptions === true) {
             ssgRoutes.push({ ...pageRoute, output: entryPath });
-          } else if (entryOptions.routes && entryOptions.routes.length > 0) {
+          } else if (
+            entryOptions.routes !== undefined &&
+            entryOptions.routes.length > 0
+          ) {
             // if entryOptions is object and has routes options
             // add every route in options
             const { routes: enrtyRoutes, headers } = entryOptions;
@@ -108,10 +107,6 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
             });
           }
         } else {
-          if (!entryOptions) {
-            continue;
-          }
-
           const { routes: explicitRoutes = [], headers } =
             entryOptions === true ? {} : entryOptions;
           const seen = new Set<string>();
@@ -123,14 +118,15 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
 
           for (const route of selectRoutesForSSG(agreedRoutes)) {
             const { ssgParams, path: routePath = '/' } = route;
+            const hasParams = Boolean(ssgParams);
             if (
-              !ssgParams &&
+              !hasParams &&
               (explicitRoutes.length > 0 || isDynamicUrl(routePath))
             ) {
               continue;
             }
 
-            const paths = ssgParams
+            const paths = hasParams
               ? await resolveParams(entryName!, route)
               : [routePath];
             for (const url of paths) {
@@ -139,7 +135,7 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
                 continue;
               }
               seen.add(target.urlPath);
-              if (ssgParams) {
+              if (hasParams) {
                 // A slug such as "release.v1" is a directory, not a filename.
                 target.output = path.join(target.output, 'index.html');
               }
@@ -155,7 +151,7 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
 
       // currently SSG and SSR cannot be turned on at the same time、same route
       ssgRoutes.forEach((ssgRoute: SsgRoute) => {
-        if (ssgRoute.isSSR) {
+        if (Boolean(ssgRoute.isSSR)) {
           const isOriginRoute = pageRoutes.some(
             pageRoute =>
               pageRoute.urlPath === ssgRoute.urlPath &&

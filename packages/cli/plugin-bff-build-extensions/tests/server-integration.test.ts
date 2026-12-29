@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { AppTools } from '@modern-js/app-tools';
 import {
   type Plugin as BasePlugin,
+  type CLIPluginAPI,
   createPluginManager,
 } from '@modern-js/plugin';
 import { createContext, initPluginAPI } from '@modern-js/plugin/cli';
@@ -25,7 +26,7 @@ rstest.mock('@modern-js/plugin-bff', () => ({
 }));
 
 async function configuredServerOptions(appDirectory: string) {
-  const manager = createPluginManager();
+  const manager = createPluginManager<CLIPluginAPI<AppTools>>();
   manager.addPlugins([bffPlugin()]);
   const plugins = manager.getPlugins();
   const config = { bff: {}, source: {}, output: {}, server: {} };
@@ -57,7 +58,7 @@ test('CLI-composed Effect server registers every configured prefix after seriali
         input: APIServerStartInput,
         next: (input: APIServerStartInput) => Promise<ServerNodeMiddleware>,
       ) => {
-        apiHandlerInfos = api.getServerContext().apiHandlerInfos;
+        apiHandlerInfos = api.getServerContext()['apiHandlerInfos'];
         return next(input);
       }) as never);
       api.onPrepare(() => {
@@ -66,7 +67,11 @@ test('CLI-composed Effect server registers every configured prefix after seriali
           .middlewares.filter(
             middleware => middleware.name === 'effect-api-handler',
           )
-          .map(middleware => middleware.path ?? '');
+          .map(middleware =>
+            'path' in middleware && typeof middleware.path === 'string'
+              ? middleware.path
+              : '',
+          );
       });
     },
   };
@@ -94,7 +99,6 @@ test('CLI-composed Effect server registers every configured prefix after seriali
           appDirectory,
           apiDirectory: path.resolve(appDirectory, 'missing-api'),
           bffRuntimeFramework: 'effect',
-          middlewares: [],
         },
         pwd: process.cwd(),
       },

@@ -14,7 +14,7 @@ export const pluginEnvironmentDefaults = (
   setup(api) {
     api.modifyRsbuildConfig((config, { mergeRsbuildConfig }) => {
       const compatConfig: RsbuildConfig = {};
-      if (config.environments?.[SERVICE_WORKER_ENVIRONMENT_NAME]) {
+      if (Boolean(config.environments?.[SERVICE_WORKER_ENVIRONMENT_NAME])) {
         compatConfig.environments ??= {};
         compatConfig.environments[SERVICE_WORKER_ENVIRONMENT_NAME] = {
           output: {
@@ -33,9 +33,9 @@ export const pluginEnvironmentDefaults = (
         };
       }
 
-      if (config.environments?.server) {
+      if (Boolean(config.environments?.['server'])) {
         compatConfig.environments ??= {};
-        compatConfig.environments.server = {
+        compatConfig.environments['server'] = {
           output: {
             // no need to emit assets for SSR bundles
             emitAssets: false,
@@ -50,7 +50,7 @@ export const pluginEnvironmentDefaults = (
         };
       }
 
-      return compatConfig.environments
+      return compatConfig.environments !== undefined
         ? mergeRsbuildConfig(compatConfig, config)
         : config;
     });
@@ -76,7 +76,7 @@ export const pluginEnvironmentDefaults = (
         name === SERVICE_WORKER_ENVIRONMENT_NAME &&
         config.output.target === 'web-worker'
       ) {
-        config.output.externals = undefined;
+        delete config.output.externals;
       }
       config.output.overrideBrowserslist ??= await getBrowserslistWithDefault(
         api.context.rootPath,

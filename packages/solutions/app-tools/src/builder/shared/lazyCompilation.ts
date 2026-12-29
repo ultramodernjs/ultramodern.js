@@ -2,7 +2,6 @@ import path from 'node:path';
 import {
   type EagerRouteComponentFilesByEntry,
   normalizeModulePath,
-  type RouteComponentFileCollection,
 } from '@modern-js/utils';
 
 // The COLLECTION side of this feature (`collectRouteComponentFiles`,
@@ -46,7 +45,7 @@ export function aggregateEagerRouteComponentFiles(
 ): EagerRouteComponentInfo {
   const files = new Set<string>();
   const unresolvedByEntry = new Map<string, string[]>();
-  if (byEntry) {
+  if (byEntry !== undefined) {
     for (const [entryName, collection] of byEntry) {
       for (const file of collection.resolvedFiles) {
         files.add(file);
@@ -79,7 +78,7 @@ export function buildSSRLazyCompilationTest(
 
   return (m: ModuleLike) => {
     const resource = m.resource;
-    if (!resource) {
+    if (resource === undefined || resource === '') {
       return userTestFn(m);
     }
     if (eagerRouteFiles.has(normalizeModulePath(resource))) {
@@ -119,7 +118,9 @@ export function buildDefaultLazyCompilationTest(
       app: normalizeModulePath(appDirectory),
       internal: normalizeModulePath(internalDirectory),
     };
-    const file = m.resource.split('?')[0].split(path.sep).join('/');
+    const query = m.resource.indexOf('?');
+    const pathname = query === -1 ? m.resource : m.resource.slice(0, query);
+    const file = pathname.split(path.sep).join('/');
     return (
       file.startsWith(`${dirs.app}/`) &&
       !file.startsWith(`${dirs.internal}/`) &&
@@ -143,7 +144,7 @@ export function planSSRLazyCompilation(
   current: unknown,
   info: EagerRouteComponentInfo,
 ): SSRLazyPlan {
-  if (!current) {
+  if (!Boolean(current)) {
     return { apply: false };
   }
   if (info.unresolvedByEntry.size > 0) {

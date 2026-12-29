@@ -47,7 +47,7 @@ const resolveTsgoPackagePath = (rootPath: string): string => {
 const toPosixPath = (input: string): string => input.replaceAll(path.sep, '/');
 
 const asTsConfigPath = (request: string): string[] => {
-  if (path.extname(request)) {
+  if (Boolean(path.extname(request))) {
     return [request];
   }
 
@@ -97,7 +97,7 @@ const absolutiseConfigPaths = (
   compilerOptions: Record<string, any> | undefined,
   configDirectory: string,
 ): Record<string, any> => {
-  if (!compilerOptions) {
+  if (!Boolean(compilerOptions)) {
     return {};
   }
 
@@ -126,13 +126,13 @@ const readTsConfig = (
   const configDirectory = path.dirname(configFile);
   const extendsList = Array.isArray(config.extends)
     ? config.extends
-    : config.extends
+    : config.extends != null && config.extends !== ''
       ? [config.extends]
       : [];
 
   const baseConfig = extendsList.reduce<TsConfigJson>((merged, request) => {
     const resolved = resolveExtends(request, configDirectory);
-    if (!resolved) {
+    if (resolved === undefined || resolved === '') {
       return merged;
     }
     const parentConfig = readTsConfig(resolved, visited);
@@ -229,18 +229,18 @@ const createTsgoCheckerConfig = (
   // composite projects. Preserve the project's root when moving its checker
   // config into `.modern-js/tsgo/`, or build checks reject app sources (TS6059).
   // Explicit and inherited roots are already absolute after merging extends.
-  const declaredRootDir = tsConfig.compilerOptions?.rootDir;
+  const declaredRootDir = tsConfig.compilerOptions?.['rootDir'];
   if (typeof declaredRootDir === 'string') {
-    compilerOptions.rootDir = toPosixPath(declaredRootDir);
+    compilerOptions['rootDir'] = toPosixPath(declaredRootDir);
   } else {
-    compilerOptions.rootDir = toPosixPath(configDirectory);
+    compilerOptions['rootDir'] = toPosixPath(configDirectory);
   }
   const moduleResolution = String(
-    tsConfig.compilerOptions?.moduleResolution,
+    tsConfig.compilerOptions?.['moduleResolution'],
   ).toLowerCase();
 
   if (['node', 'node10'].includes(moduleResolution)) {
-    compilerOptions.moduleResolution = null;
+    compilerOptions['moduleResolution'] = null;
   }
 
   const references = readProjectReferences(configFile);
@@ -339,7 +339,7 @@ const normalizeTsgoConfig = (config: TsCheckerOptions, rootPath: string) => {
     },
   };
 
-  if (typescript?.configFile) {
+  if (typescript?.configFile != null && typescript.configFile !== '') {
     config.typescript.configFile = createTsgoCheckerConfig(
       path.resolve(rootPath, typescript.configFile),
     );
@@ -357,11 +357,12 @@ export const withTsgoDefaults = (
   rootPath: string,
 ): TsCheckerChain => {
   const tsgoPath = resolveTsgoPackagePath(rootPath);
-  const userChain = userOptions
-    ? Array.isArray(userOptions)
-      ? userOptions
-      : [userOptions]
-    : [];
+  const userChain =
+    userOptions != null
+      ? Array.isArray(userOptions)
+        ? userOptions
+        : [userOptions]
+      : [];
   return [
     {
       typescript: { typescriptPath: tsgoPath },

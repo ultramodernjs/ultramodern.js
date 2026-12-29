@@ -12,14 +12,16 @@ export interface Entrypoint {
   /**
    * use src/{entryName}/entry.tsx to custom entry
    */
-  customEntry?: boolean;
+  customEntry?: boolean | undefined;
 
   customServerEntry?: string | false;
 
-  fileSystemRoutes?: {
-    globalApp?: string | false;
-    routes?: any[];
-  };
+  fileSystemRoutes?:
+    | {
+        globalApp?: string | false;
+        routes?: any[];
+      }
+    | undefined;
   absoluteEntryDir?: string;
   /**
    * use source.entries to custom entry

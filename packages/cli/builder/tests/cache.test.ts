@@ -16,7 +16,7 @@ describe('builder rspack with cache', () => {
       origin: { bundlerConfigs },
     } = await rsbuild.inspectConfig();
 
-    cacheProof.assertPersistentCache(bundlerConfigs[0].cache);
+    cacheProof.assertPersistentCache(bundlerConfigs[0]?.cache);
   });
 
   it('should generator rspack config correctly with cache', async () => {
@@ -35,7 +35,7 @@ describe('builder rspack with cache', () => {
       origin: { bundlerConfigs },
     } = await rsbuild.inspectConfig();
 
-    cacheProof.assertPersistentCache(bundlerConfigs[0].cache);
+    cacheProof.assertPersistentCache(bundlerConfigs[0]?.cache);
   });
 
   it('should isolate persistent cache directories by environment', async () => {
@@ -76,10 +76,17 @@ describe('builder rspack with cache', () => {
     } = await rsbuild.inspectConfig();
 
     const directories = Object.fromEntries(
-      (await cacheProof.assertCacheIsolation(bundlerConfigs)).map(config => [
-        config.name,
-        config.cache.storage.location,
-      ]),
+      (await cacheProof.assertCacheIsolation(bundlerConfigs)).map(
+        ({ name, cache }) => {
+          if (
+            typeof cache !== 'object' ||
+            cache.type !== 'persistent' ||
+            cache.storage?.type !== 'filesystem'
+          )
+            throw new Error(`Missing filesystem cache for ${name}`);
+          return [name, cache.storage.location];
+        },
+      ),
     );
     const expectedRoot = join(__dirname, '..', cacheDirectory);
 

@@ -104,13 +104,13 @@ describe('HtmlAsyncChunkPlugin entry preloads', () => {
       entries.map(entry => ({
         rel: 'preload',
         as: 'script',
-        href: entry.attributes.src,
+        href: entry.attributes['src'],
         ...resourceAttributes,
       })),
     );
     for (const entry of entries) {
-      expect(entry.attributes.async).toBe(true);
-      expect(entry.attributes.defer).toBeUndefined();
+      expect(entry.attributes['async']).toBe(true);
+      expect(entry.attributes['defer']).toBeUndefined();
     }
   });
 
@@ -128,7 +128,7 @@ describe('HtmlAsyncChunkPlugin entry preloads', () => {
       }),
     );
     expect(result.headTags).toEqual([]);
-    expect(result.bodyTags[0].innerHTML).toBe('/* inlined entry */');
+    expect(result.bodyTags[0]?.innerHTML).toBe('/* inlined entry */');
   });
 
   it('uses modulepreload for module entries', () => {
@@ -138,7 +138,7 @@ describe('HtmlAsyncChunkPlugin entry preloads', () => {
       { publicPath: '/', headTags: [entry], bodyTags: [] },
       ['entry.mjs'],
     );
-    expect(result.headTags[0].attributes).toEqual({
+    expect(result.headTags[0]?.attributes).toEqual({
       rel: 'modulepreload',
       href: '/entry.mjs',
     });
@@ -170,7 +170,7 @@ describe('HtmlAsyncChunkPlugin entry preloads', () => {
       ['js/入口 name.js'],
     );
     expect(result.bodyTags).toEqual([entry]);
-    expect(result.headTags[0].attributes).toEqual({
+    expect(result.headTags[0]?.attributes).toEqual({
       rel: 'preload',
       as: 'script',
       href: src,
@@ -199,7 +199,7 @@ describe('HtmlAsyncChunkPlugin entry preloads', () => {
         ['entry.js'],
       );
       expect(result.headTags).toHaveLength(2);
-      expect(result.headTags[1].attributes).toEqual({
+      expect(result.headTags[1]?.attributes).toEqual({
         rel: 'preload',
         as: 'script',
         href: '/entry.js',

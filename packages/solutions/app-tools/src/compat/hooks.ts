@@ -31,53 +31,30 @@ export function getHookRunners(
     /**
      * app tools hooks
      */
-    afterPrepare: async () => {
-      return hooks.onAfterPrepare.call();
-    },
-    deploy: async () => {
-      return hooks.deploy.call();
-    },
-    _internalRuntimePlugins: async (params: {
+    afterPrepare: () => Promise.try(() => hooks.onAfterPrepare.call()),
+    deploy: () => Promise.try(() => hooks.deploy.call()),
+    _internalRuntimePlugins: (params: {
       entrypoint: Entrypoint;
       plugins: RuntimePluginConfig[];
-    }) => {
-      return hooks._internalRuntimePlugins.call(params);
-    },
-    _internalServerPlugins: async (params: {
-      plugins: ServerPluginConfig[];
-    }) => {
-      return hooks._internalServerPlugins.call(params);
-    },
-    checkEntryPoint: async (params: {
-      path: string;
-      entry: false | string;
-    }) => {
-      return hooks.checkEntryPoint.call(params);
-    },
-    modifyEntrypoints: async (params: { entrypoints: Entrypoint[] }) => {
-      return hooks.modifyEntrypoints.call(params);
-    },
-    modifyFileSystemRoutes: async (params: {
+    }) => Promise.try(() => hooks._internalRuntimePlugins.call(params)),
+    _internalServerPlugins: (params: { plugins: ServerPluginConfig[] }) =>
+      Promise.try(() => hooks._internalServerPlugins.call(params)),
+    checkEntryPoint: (params: { path: string; entry: false | string }) =>
+      Promise.try(() => hooks.checkEntryPoint.call(params)),
+    modifyEntrypoints: (params: { entrypoints: Entrypoint[] }) =>
+      Promise.try(() => hooks.modifyEntrypoints.call(params)),
+    modifyFileSystemRoutes: (params: {
       entrypoint: Entrypoint;
       routes: (NestedRouteForCli | PageRoute)[];
-    }) => {
-      return hooks.modifyFileSystemRoutes.call(params);
-    },
-    modifyServerRoutes: async (params: { routes: ServerRoute[] }) => {
-      return hooks.modifyServerRoutes.call(params);
-    },
-    generateEntryCode: async (params: { entrypoints: Entrypoint[] }) => {
-      return hooks.generateEntryCode.call(params);
-    },
-    beforeGenerateRoutes: async (params: {
-      entrypoint: Entrypoint;
-      code: string;
-    }) => {
-      return hooks.onBeforeGenerateRoutes.call(params);
-    },
-    beforePrintInstructions: async (params: { instructions: string }) => {
-      return hooks.onBeforePrintInstructions.call(params);
-    },
+    }) => Promise.try(() => hooks.modifyFileSystemRoutes.call(params)),
+    modifyServerRoutes: (params: { routes: ServerRoute[] }) =>
+      Promise.try(() => hooks.modifyServerRoutes.call(params)),
+    generateEntryCode: (params: { entrypoints: Entrypoint[] }) =>
+      Promise.try(() => hooks.generateEntryCode.call(params)),
+    beforeGenerateRoutes: (params: { entrypoint: Entrypoint; code: string }) =>
+      Promise.try(() => hooks.onBeforeGenerateRoutes.call(params)),
+    beforePrintInstructions: (params: { instructions: string }) =>
+      Promise.try(() => hooks.onBeforePrintInstructions.call(params)),
     // garfish plugin hooks
     appendEntryCode: async (params: {
       entrypoint: Entrypoint;
@@ -89,12 +66,9 @@ export function getHookRunners(
     /**
      * common hooks
      */
-    config: async () => {
-      return hooks.config.call();
-    },
-    resolvedConfig: (params: AppToolsNormalizedConfig) => {
-      return hooks.modifyResolvedConfig.call(params);
-    },
+    config: () => Promise.try(() => hooks.config.call()),
+    resolvedConfig: (params: AppToolsNormalizedConfig) =>
+      hooks.modifyResolvedConfig.call(params),
     htmlPartials: async (params: {
       entrypoint: Entrypoint;
       partials: HtmlPartials;
@@ -105,52 +79,32 @@ export function getHookRunners(
       });
       return { partials: params.partials };
     },
-    commands: async (params: { program: CliProgram }) => {
-      return hooks.addCommand.call(params);
-    },
-    watchFiles: async () => {
-      return hooks.addWatchFiles.call();
-    },
-    prepare: async () => {
-      return hooks.onPrepare.call();
-    },
-    fileChange: async (params: {
+    commands: (params: { program: CliProgram }) =>
+      Promise.try(() => hooks.addCommand.call(params)),
+    watchFiles: () => Promise.try(() => hooks.addWatchFiles.call()),
+    prepare: () => Promise.try(() => hooks.onPrepare.call()),
+    fileChange: (params: {
       filename: string;
       eventType: 'add' | 'change' | 'unlink';
       isPrivate: boolean;
-    }) => {
-      return hooks.onFileChanged.call(params);
-    },
-    beforeCreateCompiler: async (params: { bundlerConfigs?: any[] }) => {
-      return hooks.onBeforeCreateCompiler.call(params as any);
-    },
-    afterCreateCompiler: async (params: { compiler?: any }) => {
-      return hooks.onAfterCreateCompiler.call(params as any);
-    },
-    beforeBuild: async (params: { bundlerConfigs?: any[] }) => {
-      return hooks.onBeforeBuild.call(params as any);
-    },
-    afterBuild: async (params: { stats?: any }) => {
-      return hooks.onAfterBuild.call(params as any);
-    },
-    beforeDev: async () => {
-      return hooks.onBeforeDev.call();
-    },
-    afterDev: async (params: { isFirstCompile: boolean }) => {
-      return hooks.onDevCompileDone.call(params as any);
-    },
-    beforeDeploy: async (options: Record<string, any>) => {
-      return hooks.onBeforeDeploy.call(options);
-    },
-    afterDeploy: async (options: Record<string, any>) => {
-      return hooks.onAfterDeploy.call(options);
-    },
-    beforeExit: async () => {
-      return hooks.onBeforeExit.call();
-    },
-    beforeRestart: async () => {
-      return hooks.onBeforeRestart.call();
-    },
+    }) => Promise.try(() => hooks.onFileChanged.call(params)),
+    beforeCreateCompiler: (params: { bundlerConfigs?: any[] }) =>
+      Promise.try(() => hooks.onBeforeCreateCompiler.call(params as any)),
+    afterCreateCompiler: (params: { compiler?: any }) =>
+      Promise.try(() => hooks.onAfterCreateCompiler.call(params as any)),
+    beforeBuild: (params: { bundlerConfigs?: any[] }) =>
+      Promise.try(() => hooks.onBeforeBuild.call(params as any)),
+    afterBuild: (params: { stats?: any }) =>
+      Promise.try(() => hooks.onAfterBuild.call(params as any)),
+    beforeDev: () => Promise.try(() => hooks.onBeforeDev.call()),
+    afterDev: (params: { isFirstCompile: boolean }) =>
+      Promise.try(() => hooks.onDevCompileDone.call(params as any)),
+    beforeDeploy: (options: Record<string, any>) =>
+      Promise.try(() => hooks.onBeforeDeploy.call(options)),
+    afterDeploy: (options: Record<string, any>) =>
+      Promise.try(() => hooks.onAfterDeploy.call(options)),
+    beforeExit: () => Promise.try(() => hooks.onBeforeExit.call()),
+    beforeRestart: () => Promise.try(() => hooks.onBeforeRestart.call()),
   };
 }
 
@@ -158,14 +112,14 @@ export function handleSetupResult(
   setupResult: Record<string, (...args: any) => any>,
   api: Record<string, any>,
 ) {
-  if (!setupResult) {
+  if (!Boolean(setupResult)) {
     return;
   }
   Object.keys(setupResult).forEach(key => {
     const fn = setupResult[key];
     if (typeof fn === 'function') {
       const newAPI = transformHookRunner(key);
-      if (newAPI && api[newAPI]) {
+      if (newAPI !== undefined && newAPI !== '' && Boolean(api[newAPI])) {
         api[newAPI](async (...params: any) => {
           const { isMultiple, params: transformParams } = transformHookParams(
             key,

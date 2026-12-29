@@ -41,7 +41,7 @@ assert.deepEqual(swcLoads(nativeLoadAttempts), [], 'source import must not attem
 
 const runNativeCase = (script: string) => {
   const directory = mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR ?? tmpdir(), 'server-global-vars-'),
+    path.join(process.env['OWNED_TEMP_DIR'] ?? tmpdir(), 'server-global-vars-'),
   );
   try {
     const result = spawnSync(

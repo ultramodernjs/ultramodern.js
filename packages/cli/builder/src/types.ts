@@ -4,7 +4,6 @@ import type {
   ConfigChainWithContext,
   DevConfig,
   DistPathConfig,
-  EnvironmentConfig,
   HtmlConfig,
   OutputConfig,
   Polyfill,
@@ -61,7 +60,7 @@ export type MetaOptions = {
 };
 
 export type CreateBuilderCommonOptions = {
-  frameworkConfigPath?: string;
+  frameworkConfigPath?: string | undefined;
   /**
    * Disable Modern's default React Compiler SWC option for consumers whose
    * build pipeline does not support Rspack's `jsc.transform.reactCompiler`.
@@ -263,7 +262,7 @@ export type BuilderExtraConfig = {
   html?: {
     appIcon?: HtmlConfig['appIcon'];
     // TODO: need support rsbuild favicon type in server/utils
-    favicon?: string;
+    favicon?: string | undefined;
   };
   security?: {
     /**
@@ -369,7 +368,7 @@ export type BuilderConfig = {
       watch?: boolean;
     };
   };
-  html?: Omit<HtmlConfig, 'appIcon'>;
+  html?: Omit<HtmlConfig, 'appIcon' | 'favicon'>;
   output?: Omit<OutputConfig, 'polyfill' | 'distPath'> & {
     polyfill?: Polyfill | 'ua';
     distPath?: DistPath;
@@ -387,7 +386,5 @@ export type BuilderConfig = {
   source?: Omit<SourceConfig, 'alias' | 'transformImport'>;
   // plugins is a new field, should avoid adding modern plugin by mistake
   plugins?: RsbuildPlugins;
-  environments?: {
-    [key: string]: EnvironmentConfig;
-  };
+  environments?: RsbuildConfig['environments'];
 } & BuilderExtraConfig;

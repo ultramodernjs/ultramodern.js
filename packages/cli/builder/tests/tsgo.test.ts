@@ -85,7 +85,8 @@ describe('withTsgoDefaults', () => {
     const config = applyChain(withTsgoDefaults(undefined, appDirectory));
     const packageJsonPath = config.typescript?.typescriptPath;
     expect(typeof packageJsonPath).toBe('string');
-    if (!packageJsonPath) throw new Error('The compiler provider is absent');
+    if (packageJsonPath === undefined || packageJsonPath === '')
+      throw new Error('The compiler provider is absent');
     const provider = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
     expect(provider.name).toBe('typescript');
     expect(provider.version).toBe('7.1.2');
@@ -125,7 +126,8 @@ describe('withTsgoDefaults', () => {
     const config = applyChain(withTsgoDefaults(undefined, appDirectory));
     const packageJsonPath = config.typescript?.typescriptPath;
     expect(packageJsonPath).not.toBe(previewPath);
-    if (!packageJsonPath) throw new Error('The compiler provider is absent');
+    if (packageJsonPath === undefined || packageJsonPath === '')
+      throw new Error('The compiler provider is absent');
     expect(JSON.parse(readFileSync(packageJsonPath, 'utf8'))).toMatchObject({
       name: 'typescript',
       version: '7.1.2',
@@ -242,10 +244,10 @@ describe('withTsgoDefaults', () => {
     );
     const generated = readGeneratedCheckerConfig(appDirectory, config);
 
-    expect(generated.compilerOptions.rootDir).toBe(
+    expect(generated.compilerOptions['rootDir']).toBe(
       appDirectory.replaceAll(path.sep, '/'),
     );
-    expect(generated.compilerOptions.baseUrl).toBeNull();
+    expect(generated.compilerOptions['baseUrl']).toBeNull();
   });
 
   test('resolves an explicit relative rootDir against the project, not the generated config', () => {
@@ -260,7 +262,7 @@ describe('withTsgoDefaults', () => {
 
     // `.` next to the project config means the app root; inherited into
     // `.modern-js/tsgo/` it would otherwise mean the generated directory.
-    expect(generated.compilerOptions.rootDir).toBe(
+    expect(generated.compilerOptions['rootDir']).toBe(
       appDirectory.replaceAll(path.sep, '/'),
     );
   });
@@ -275,7 +277,7 @@ describe('withTsgoDefaults', () => {
     );
     const generated = readGeneratedCheckerConfig(appDirectory, config);
 
-    expect(generated.compilerOptions.rootDir).toBe(
+    expect(generated.compilerOptions['rootDir']).toBe(
       appDirectory.replaceAll(path.sep, '/'),
     );
   });
@@ -302,7 +304,7 @@ describe('withTsgoDefaults', () => {
     );
     const generated = readGeneratedCheckerConfig(appDirectory, config);
 
-    expect(generated.compilerOptions.rootDir).toBe(
+    expect(generated.compilerOptions['rootDir']).toBe(
       appDirectory.replaceAll(path.sep, '/'),
     );
   });
@@ -325,7 +327,8 @@ describe('withTsgoDefaults', () => {
       ),
     );
     const packageJsonPath = config.typescript?.typescriptPath;
-    if (!packageJsonPath) throw new Error('The compiler provider is absent');
+    if (packageJsonPath === undefined || packageJsonPath === '')
+      throw new Error('The compiler provider is absent');
     const provider = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
     const compiler = path.resolve(
       path.dirname(packageJsonPath),
@@ -505,7 +508,7 @@ describe('withTsgoDefaults', () => {
   });
 
   afterEach(() => {
-    while (temporaryRoots.length) {
+    while (temporaryRoots.length > 0) {
       rmSync(temporaryRoots.pop()!, { force: true, recursive: true });
     }
   });

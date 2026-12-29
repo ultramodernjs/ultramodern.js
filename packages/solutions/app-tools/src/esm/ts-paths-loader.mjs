@@ -4,6 +4,9 @@ import { findMatchedSourcePath, findSourceEntry } from '@modern-js/utils';
 import { createMatchPath as oCreateMatchPath } from '@modern-js/utils/tsconfig-paths';
 import { fileURLToPath, pathToFileURL } from 'url';
 
+/** @import { ResolveHookContext } from 'node:module' */
+
+/** @type {Record<string, string[]>} */
 const sourceExtensions = {
   '.js': ['.ts', '.tsx'],
   '.jsx': ['.tsx'],
@@ -11,7 +14,9 @@ const sourceExtensions = {
   '.cjs': ['.cts'],
 };
 
+/** @type {ReturnType<typeof oCreateMatchPath> | undefined} */
 let matchPath;
+/** @type {string | undefined} */
 let appDir;
 
 // Node's ESM loader does not guarantee that `context.parentURL` is always a
@@ -19,8 +24,9 @@ let appDir;
 // from synthetic modules like `data:` URLs. Guarding the conversion here keeps
 // app-local relative import handling working for normal file parents without
 // crashing on non-file schemes.
+/** @param {string | undefined} parentURL */
 const getParentPath = parentURL => {
-  if (!parentURL) {
+  if (parentURL === undefined || parentURL === '') {
     return process.cwd();
   }
 
@@ -40,6 +46,12 @@ const getParentPath = parentURL => {
 };
 
 // Node places the request's native condition before any user-added conditions.
+/**
+ * @template T
+ * @param {string} resolvedPath
+ * @param {Partial<ResolveHookContext>} context
+ * @param {(value: string, context: Partial<ResolveHookContext>, next?: (value: string, context: Partial<ResolveHookContext>) => T) => T} defaultResolve
+ */
 const resolveSourcePath = (resolvedPath, context, defaultResolve) =>
   defaultResolve(
     context.conditions?.find(
@@ -51,6 +63,7 @@ const resolveSourcePath = (resolvedPath, context, defaultResolve) =>
     defaultResolve,
   );
 
+/** @param {{appDir: string, baseUrl?: string | undefined, paths?: Record<string, string[]> | undefined}} options */
 export async function initialize({ appDir: currentAppDir, baseUrl, paths }) {
   appDir = fs.existsSync(currentAppDir)
     ? fs.realpathSync(currentAppDir)
@@ -58,16 +71,24 @@ export async function initialize({ appDir: currentAppDir, baseUrl, paths }) {
   matchPath = oCreateMatchPath(baseUrl || './', paths || {});
 }
 
+/**
+ * @template T
+ * @param {string} specifier
+ * @param {Partial<ResolveHookContext>} context
+ * @param {(value: string, context: Partial<ResolveHookContext>, next?: (value: string, context: Partial<ResolveHookContext>) => T) => T} defaultResolve
+ */
 export function resolve(specifier, context, defaultResolve) {
   // Without this branch, app-local imports like `../service/user` would fail
   // under native ESM because Node does not try `.ts` / `.js` extensions here.
   const parentPath = getParentPath(context.parentURL);
-  const relativeFromApp = appDir ? path.relative(appDir, parentPath) : '';
+  const relativeFromApp =
+    appDir === undefined ? '' : path.relative(appDir, parentPath);
 
   const isAppFile =
-    appDir &&
+    appDir !== undefined &&
+    appDir !== '' &&
     (parentPath === appDir ||
-      (relativeFromApp &&
+      (relativeFromApp !== '' &&
         !relativeFromApp.startsWith('..') &&
         !path.isAbsolute(relativeFromApp)));
 
@@ -81,13 +102,16 @@ export function resolve(specifier, context, defaultResolve) {
   ) {
     const ext = path.extname(specifier);
     const candidates = sourceExtensions[ext];
-    if (candidates && !fs.existsSync(path.resolve(parentPath, specifier))) {
+    if (
+      candidates !== undefined &&
+      !fs.existsSync(path.resolve(parentPath, specifier))
+    ) {
       for (const extension of candidates) {
         const file = path.resolve(
           parentPath,
           specifier.slice(0, -ext.length) + extension,
         );
-        if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+        if (fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true) {
           return resolveSourcePath(file, context, defaultResolve);
         }
       }
@@ -96,18 +120,18 @@ export function resolve(specifier, context, defaultResolve) {
 
   if (
     (specifier.startsWith('./') || specifier.startsWith('../')) &&
-    !path.extname(specifier) &&
+    !Boolean(path.extname(specifier)) &&
     isAppFile
   ) {
     const matchedPath = path.resolve(parentPath, specifier);
     const resolvedPath = findSourceEntry(matchedPath) || matchedPath;
 
-    if (resolvedPath && fs.existsSync(resolvedPath)) {
+    if (resolvedPath !== '' && fs.existsSync(resolvedPath)) {
       return resolveSourcePath(resolvedPath, context, defaultResolve);
     }
   }
 
-  if (!matchPath || !isAppFile) {
+  if (matchPath === undefined || !isAppFile) {
     return defaultResolve(specifier, context, defaultResolve);
   }
 
@@ -115,7 +139,7 @@ export function resolve(specifier, context, defaultResolve) {
   // `@service/user.js` would be left to Node's default resolver, which cannot
   // map tsconfig paths to the real source files.
   const match = findMatchedSourcePath(matchPath, specifier);
-  if (!match) {
+  if (match === undefined || match === '') {
     return defaultResolve(specifier, context, defaultResolve);
   }
 

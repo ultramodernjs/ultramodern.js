@@ -80,14 +80,14 @@ export const serve = async (
         appContext.appDirectory,
         appContext.distDirectory,
       ),
-      apiDirectory: isCrossProjectServer
+      apiDirectory: Boolean(isCrossProjectServer)
         ? appContext.apiDirectory
         : getTargetDir(
             appContext.apiDirectory,
             appContext.appDirectory,
             appContext.distDirectory,
           ),
-      lambdaDirectory: isCrossProjectServer
+      lambdaDirectory: Boolean(isCrossProjectServer)
         ? appContext.lambdaDirectory
         : getTargetDir(
             appContext.lambdaDirectory,

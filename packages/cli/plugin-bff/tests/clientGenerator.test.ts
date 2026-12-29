@@ -96,7 +96,7 @@ describe('clientGenerator', () => {
         ]);
 
         expect(files).toHaveLength(1);
-        expect(files[0].resourcePath).toBe(apiFile);
+        expect(files[0]?.resourcePath).toBe(apiFile);
       } finally {
         await fs.remove(appDir);
       }

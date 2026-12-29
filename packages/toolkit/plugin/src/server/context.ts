@@ -38,7 +38,9 @@ export function createServerContext<Extends extends ServerPluginExtends>({
   config,
 }: ContextParams<Extends>): InternalServerContext<Extends> {
   const { plugins } = serverContext;
-  const extendsHooks: Record<string, PluginHook<(...args: any[]) => any>> = {};
+  const extendsHooks: Partial<
+    Record<string, PluginHook<(...args: any[]) => any>>
+  > = {};
   plugins.forEach(plugin => {
     const { registryHooks = {} } = plugin;
     Object.keys(registryHooks).forEach(hookName => {

@@ -7,8 +7,6 @@ import clientGenerator, {
 } from '../src/utils/clientGenerator';
 import runtimeGenerator from '../src/utils/runtimeGenerator';
 
-const require = createRequire(import.meta.url);
-
 describe('plugin-bff generator regressions', () => {
   test('runtime generator exposes initProducerClient defaults', async () => {
     const appDir = await fs.promises.mkdtemp(

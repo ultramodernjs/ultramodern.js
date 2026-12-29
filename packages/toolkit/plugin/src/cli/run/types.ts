@@ -2,8 +2,8 @@ import type { CLIPlugin, CLIPluginExtends } from '../../types/cli';
 export interface CLIOptions<
   Extends extends CLIPluginExtends = CLIPluginExtends,
 > {
-  cwd?: string;
-  version?: string;
+  cwd?: string | undefined;
+  version?: string | undefined;
   metaName?: string;
   /**
    * The initial log message when CLI started
@@ -25,8 +25,8 @@ export type LoadedConfig<T> = {
   packageName: string;
   configFile: string | false;
   config: T;
-  pkgConfig?: T;
-  jsConfig?: T;
+  pkgConfig?: T | undefined;
+  jsConfig?: T | undefined;
 };
 
 export interface CLIRunOptions<

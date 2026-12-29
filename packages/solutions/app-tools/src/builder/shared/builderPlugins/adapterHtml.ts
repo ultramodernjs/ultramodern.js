@@ -44,15 +44,15 @@ export const builderPluginAdapterHtml = (
 
 async function injectAssetPrefix({ chain }: { chain: RspackChain }) {
   const entries = chain.entryPoints.entries() || {};
-  const entryNames = Object.keys(entries);
+
   const publicPath = chain.output.get('publicPath');
   const assetPrefix = removeTailSlash(
     typeof publicPath === 'string' ? publicPath : '',
   );
   const code = `window.__assetPrefix__ = '${assetPrefix}';`;
 
-  entryNames.forEach(entryName => {
-    entries[entryName].prepend(createVirtualModule(code));
+  Object.values(entries).forEach(entry => {
+    entry.prepend(createVirtualModule(code));
   });
 }
 

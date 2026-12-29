@@ -15,12 +15,15 @@ export type UltramodernReleaseIdentity = {
 
 // Inherited GIT_* variables (git hooks export GIT_DIR and GIT_INDEX_FILE)
 // would make git describe some other repository than `workspaceRoot`.
-const workspaceGitEnv = (): NodeJS.ProcessEnv =>
-  Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => !name.toUpperCase().startsWith('GIT_'),
-    ),
-  );
+const workspaceGitEnv = (): NodeJS.ProcessEnv => {
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) {
+    if (name.toUpperCase().startsWith('GIT_')) {
+      delete env[name];
+    }
+  }
+  return env;
+};
 
 const gitOutput = (
   workspaceRoot: string,
@@ -56,7 +59,7 @@ export const createUltramodernReleaseBuildMarker = ({
 export const resolveUltramodernSourceRevision = (
   workspaceRoot = process.cwd(),
   configuredSourceRevision?: string,
-  environment: Readonly<NodeJS.ProcessEnv> = process.env,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
 ): string => {
   const configuredArgumentValue = configuredSourceRevision?.trim();
   const configuredEnvironmentValue =
@@ -148,7 +151,7 @@ export const resolveUltramodernReleaseIdentity = ({
   sourceRevision?: string;
   unitId: string;
   workspaceRoot?: string;
-  environment?: Readonly<NodeJS.ProcessEnv>;
+  environment?: Readonly<Record<string, string | undefined>>;
 }): UltramodernReleaseIdentity => {
   const explicitSourceRevision = configuredSourceRevision?.trim();
   const sourceRevision = resolveUltramodernSourceRevision(

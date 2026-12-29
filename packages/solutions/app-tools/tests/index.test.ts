@@ -5,6 +5,18 @@ import {
   mergeConfig,
   resolveModernRsbuildConfig,
 } from '../src';
+import type { buildDefaultLazyCompilationTest } from '../src/builder/shared/lazyCompilation';
+
+function hasLazyFilter(
+  value: unknown,
+): value is { test: ReturnType<typeof buildDefaultLazyCompilationTest> } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'test' in value &&
+    typeof value.test === 'function'
+  );
+}
 
 describe('merge config', () => {
   test('should replace property deeply', () => {
@@ -71,7 +83,7 @@ describe('resolveModernRsbuildConfig lazy compilation', () => {
       return;
     }
     expect(lazy).toMatchObject(defaultLazyCompilation);
-    if (typeof lazy !== 'object' || typeof lazy.test !== 'function') {
+    if (!hasLazyFilter(lazy)) {
       throw new Error('Expected a source-aware lazy compilation filter');
     }
     expect(lazy.test({ resource: join(cwd, 'src/view.tsx') })).toBe(true);

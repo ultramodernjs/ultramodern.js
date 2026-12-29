@@ -26,7 +26,7 @@ export function initAppContext<Extends extends CLIPluginExtends>(params: {
     packageName: params.packageName,
     configFile: params.configFile,
     command: params.command,
-    isProd: process.env.NODE_ENV === 'production',
+    isProd: process.env['NODE_ENV'] === 'production',
     appDirectory: appDirectory,
     srcDirectory: path.resolve(appDirectory, srcDir),
     distDirectory: '',
@@ -41,7 +41,9 @@ export async function createContext<Extends extends CLIPluginExtends>({
   normalizedConfig,
 }: ContextParams<Extends>): Promise<InternalContext<Extends>> {
   const { plugins } = appContext;
-  const extendsHooks: Record<string, PluginHook<(...args: any[]) => any>> = {};
+  const extendsHooks: Partial<
+    Record<string, PluginHook<(...args: any[]) => any>>
+  > = {};
   plugins.forEach(plugin => {
     const { registryHooks = {} } = plugin;
     Object.keys(registryHooks).forEach(hookName => {

@@ -50,14 +50,11 @@ export const builderPluginAdapterSSR = (
               ? 'head'
               : value,
         },
-        server: {
-          // the http-compression can't handler stream http.
-          // so we disable compress when user use stream ssr temporarily.
-          compress:
-            isStreamingSSR(normalizedConfig) || isUseRsc(normalizedConfig)
-              ? false
-              : undefined,
-        },
+        // HTTP compression buffers streamed SSR and RSC responses.
+        server:
+          isStreamingSSR(normalizedConfig) || isUseRsc(normalizedConfig)
+            ? { compress: false }
+            : {},
       });
 
       // Stream SSR + lazy compilation: route component chunks must compile
@@ -102,7 +99,7 @@ export const builderPluginAdapterSSR = (
 
         // Nothing is added to the build without `performance.resourceStages`.
         if (
-          normalizedConfig.performance?.resourceStages &&
+          Boolean(normalizedConfig.performance?.resourceStages) &&
           !isHtmlDisabled(builderConfig, target)
         ) {
           applyResourceStagesPlugin(
@@ -163,7 +160,7 @@ export const isStreamingSSR = (
 
   // Application-wide setup still needs the plugin when any entry streams.
   // The HTML hooks decide whether to process each individual entry.
-  if (server?.ssrByEntries && typeof server.ssrByEntries === 'object') {
+  if (server?.ssrByEntries != null && typeof server.ssrByEntries === 'object') {
     for (const name of Object.keys(server.ssrByEntries)) {
       if (isStreamSSRConfig(server.ssrByEntries[name])) {
         return true;
@@ -190,7 +187,7 @@ export function getSSRLazyCompilation(
   // Only stream SSR; RSC keeps its own behavior (route-eager alone does not make
   // its flight/server channel safe under lazy compilation).
   if (
-    !current ||
+    !Boolean(current) ||
     isUseRsc(normalizedConfig) ||
     !isStreamingSSR(normalizedConfig)
   ) {
@@ -210,7 +207,7 @@ export function getSSRLazyCompilation(
     // Unresolved route components → we cannot guarantee they are eager, so we
     // skipped the optimization; warn once per app instead of silently leaving a
     // route lazy.
-    if (plan.unresolvedByEntry) {
+    if (plan.unresolvedByEntry !== undefined) {
       warnUnresolvedRouteComponents(
         appContext.appDirectory,
         plan.unresolvedByEntry,
@@ -278,9 +275,8 @@ function applyRouterPlugin(
 
   const { enableInlineRouteManifests, disableInlineRouteManifests } =
     normalizedConfig.output;
-  const inlineRouteManifests = disableInlineRouteManifests
-    ? !disableInlineRouteManifests
-    : enableInlineRouteManifests;
+  const inlineRouteManifests =
+    disableInlineRouteManifests === true ? false : enableInlineRouteManifests;
 
   if (existNestedRoutes || workerSSR) {
     chain
@@ -316,7 +312,7 @@ function applyResourceStagesPlugin(
   const userConfig = normalizedConfig.performance?.resourceStages;
   const config = typeof userConfig === 'object' ? userConfig : {};
   const include = config.include ?? [];
-  const depExt = process.env.MODERN_LIB_FORMAT === 'esm' ? 'mjs' : 'js';
+  const depExt = process.env['MODERN_LIB_FORMAT'] === 'esm' ? 'mjs' : 'js';
   chain.module
     .rule('resource-stages-element-key')
     .test(/\.[cm]?[jt]sx?$/)
@@ -403,16 +399,16 @@ function applyFilterEntriesBySSRConfig({
   // if single entry has ssg config
   // `ssg: {}` is not allowed if multi entry
   const entryNames = Object.keys(entries);
-  if (isProd && entryNames.length === 1 && outputConfig?.ssg) {
+  if (isProd && entryNames.length === 1 && Boolean(outputConfig?.ssg)) {
     return;
   }
 
   // collect all ssg entries
   const ssgEntries: string[] = [];
-  if (isProd && outputConfig?.ssgByEntries) {
+  if (isProd && outputConfig?.ssgByEntries != null) {
     const { ssgByEntries } = outputConfig;
     entryNames.forEach(name => {
-      if (ssgByEntries[name]) {
+      if (Boolean(ssgByEntries[name])) {
         ssgEntries.push(name);
       }
     });
@@ -421,11 +417,11 @@ function applyFilterEntriesBySSRConfig({
   const { ssr, ssrByEntries } = serverConfig || {};
   entryNames.forEach(name => {
     if (
-      !serverConfig?.rsc &&
+      !Boolean(serverConfig?.rsc) &&
       !ssgEntries.includes(name) &&
       !name.includes('server-loaders') &&
-      ((ssr && ssrByEntries?.[name] === false) ||
-        (!ssr && !ssrByEntries?.[name]))
+      ((Boolean(ssr) && ssrByEntries?.[name] === false) ||
+        (!Boolean(ssr) && !Boolean(ssrByEntries?.[name])))
     ) {
       chain.entryPoints.delete(name);
     }

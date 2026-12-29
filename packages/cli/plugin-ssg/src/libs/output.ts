@@ -12,6 +12,9 @@ export function writeHtmlFile(
       return;
     }
     const ssgRoute = ssgRoutes[index];
+    if (ssgRoute === undefined) {
+      throw new TypeError(`Missing SSG route for HTML at index ${index}`);
+    }
     const filepath = path.join(baseDir, ssgRoute.output);
     if (!fs.existsSync(path.dirname(filepath))) {
       fs.ensureDirSync(path.dirname(filepath));

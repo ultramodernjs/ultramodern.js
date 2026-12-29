@@ -8,6 +8,7 @@ async function getPostcssPlugins(
 ): Promise<AcceptedPlugin[]> {
   const rules = await getRules(config, 'a.css');
   const [loader] = findLoaderUses(rules, /postcss-loader/);
+  if (loader === undefined) throw new Error('Missing PostCSS loader');
   return loader.options.postcssOptions.plugins;
 }
 
@@ -88,7 +89,7 @@ describe('legacy PostCSS compatibility', () => {
       findLoaderUses(combined, /lightningcss-loader/).length,
     ).toBeGreaterThan(0);
     expect(
-      findLoaderUses(combined, /postcss-loader/)[0].options.postcssOptions
+      findLoaderUses(combined, /postcss-loader/)[0]?.options.postcssOptions
         .plugins,
     ).toEqual([plugin]);
   });

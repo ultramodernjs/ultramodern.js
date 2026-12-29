@@ -128,7 +128,7 @@ function createWatchIgnored(internalDirectory: string) {
     .map(segment => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     .join('[\\\\/]');
   const nodeModules =
-    index === -1 || !internalPath
+    index === -1 || internalPath === ''
       ? 'node_modules'
       : `node_modules(?![\\\\/]${internalPath}(?:[\\\\/]|$))`;
   return new RegExp(`[\\\\/](?:${nodeModules}|\\.git)[\\\\/]`);

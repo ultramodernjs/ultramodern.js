@@ -19,26 +19,15 @@ describe('deploy generator', () => {
       .mockReturnValueOnce('api')
       .mockReturnValueOnce('api\\lambda');
 
-    const appContext = {
+    const context = serverAppContextTemplate({
       appDirectory: 'C:\\project',
       sharedDirectory: 'C:\\project\\shared',
       apiDirectory: 'C:\\project\\api',
       lambdaDirectory: 'C:\\project\\api\\lambda',
       metaName: 'modern-js',
       bffRuntimeFramework: 'hono',
-    } satisfies {
-      appDirectory: string;
-      sharedDirectory: string;
-      apiDirectory: string;
-      lambdaDirectory: string;
-      metaName: string;
-      bffRuntimeFramework: string;
-    };
-
-    const context = serverAppContextTemplate(appContext);
-    const generatedModule = {
-      exports: {} as Record<string, unknown>,
-    };
+    });
+    const generatedModule = { exports: {} };
 
     new vm.Script(`
       module.exports = {

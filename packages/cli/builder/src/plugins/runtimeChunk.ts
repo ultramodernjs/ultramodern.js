@@ -29,7 +29,7 @@ export const pluginRuntimeChunk = (
     api.modifyRsbuildConfig(config => {
       config.output ||= {};
 
-      if (disableInlineRuntimeChunk) {
+      if (disableInlineRuntimeChunk === true) {
         return;
       }
 

@@ -30,10 +30,10 @@ export type APILoaderOptions = {
   apiDir: string;
   lambdaDir: string;
   existLambda: boolean;
-  port?: number;
-  requestCreator?: string;
-  clientCodegenPlugin?: string;
-  httpMethodDecider?: HttpMethodDecider;
+  port?: number | undefined;
+  requestCreator?: string | undefined;
+  clientCodegenPlugin?: string | undefined;
+  httpMethodDecider?: HttpMethodDecider | undefined;
   relativeDistPath: string;
   relativeApiPath: string;
   requestId?: string;
@@ -66,7 +66,7 @@ export async function clientGenerator(
   const requestId =
     draftOptions.requestId ||
     getPackageName(draftOptions.appDir) ||
-    process.env.npm_package_name;
+    process.env['npm_package_name'];
 
   const lambdaSourceList = draftOptions.existLambda
     ? await readDirectoryFiles(

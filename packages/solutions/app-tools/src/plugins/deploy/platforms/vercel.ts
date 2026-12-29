@@ -9,7 +9,7 @@ import type { CreatePreset } from './platform';
 export const createVercelPreset: CreatePreset = ({
   appContext,
   modernConfig,
-  needModernServer,
+  needModernServer = false,
 }) => {
   const { appDirectory, distDirectory, entrypoints, moduleType } = appContext;
   const isEsmProject = moduleType === 'module';
@@ -50,14 +50,14 @@ export const createVercelPreset: CreatePreset = ({
             outputStructure === 'flat'
               ? `/html/${entry.entryName}.html`
               : `/html/${entry.entryName}/index.html`;
-          config.routes.push({
+          config['routes'].push({
             src: `/${isMain ? '' : entry.entryName}(?:/.*)?`,
             headers: { 'cache-control': 's-maxage=0' },
             dest: htmlPath,
           });
         });
       } else {
-        config.routes.push({
+        config['routes'].push({
           src: '/(.*)',
           dest: `/index`,
         });
@@ -122,7 +122,7 @@ export const createVercelPreset: CreatePreset = ({
       const entry = isEsmProject
         ? await resolveESMDependency('@modern-js/prod-server')
         : require.resolve('@modern-js/prod-server');
-      if (!entry) {
+      if (!Boolean(entry)) {
         throw new Error('Cannot find @modern-js/prod-server');
       }
       // ndepe is heavy and only needed by `modern deploy`, so load it lazily.
@@ -136,7 +136,7 @@ export const createVercelPreset: CreatePreset = ({
           return pkgName === '@modern-js/utils';
         },
         transformPackageJson: ({ pkgJSON }) => {
-          if (!pkgJSON.exports || typeof pkgJSON.exports !== 'object') {
+          if (pkgJSON.exports === null || typeof pkgJSON.exports !== 'object') {
             return pkgJSON;
           }
 

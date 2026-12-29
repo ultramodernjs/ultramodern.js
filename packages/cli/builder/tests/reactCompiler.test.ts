@@ -7,15 +7,15 @@ import type { BuilderConfig } from '../src/types';
 
 function getSwcTransformOptions(config: Rspack.Configuration) {
   for (const rule of config.module?.rules || []) {
-    if (!rule || typeof rule !== 'object') {
+    if (rule === null || typeof rule !== 'object') {
       continue;
     }
     const uses = Array.isArray(rule.use) ? rule.use : [rule.use];
     for (const use of uses) {
       if (
-        use &&
+        use !== null &&
         typeof use === 'object' &&
-        use.loader?.includes('swc-loader') &&
+        use.loader?.includes('swc-loader') === true &&
         typeof use.options === 'object'
       ) {
         return (use.options as Rspack.SwcLoaderOptions).jsc?.transform;
@@ -34,7 +34,10 @@ async function getBundlerConfig(config: BuilderConfig) {
   const {
     origin: { bundlerConfigs },
   } = await rsbuild.inspectConfig();
-  return bundlerConfigs[0];
+  const [bundlerConfig] = bundlerConfigs;
+  if (bundlerConfig === undefined)
+    throw new Error('Missing bundler configuration');
+  return bundlerConfig;
 }
 
 describe('source.reactCompiler', () => {

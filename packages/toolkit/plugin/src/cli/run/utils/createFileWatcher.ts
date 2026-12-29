@@ -38,23 +38,20 @@ export const createFileWatcher = async <Extends extends CLIPluginExtends>(
     const { appDirectory } = appContext;
     const extraFiles = await appContext.hooks.addWatchFiles.call();
     const watched = extraFiles
-      .filter((extra): extra is string[] => {
-        return Array.isArray(extra);
-      })
+      .filter((extra): extra is string[] => Array.isArray(extra))
       .flat();
     const privateWatched = extraFiles
-      .filter((extra): extra is { files: string[]; isPrivate: boolean } => {
-        return !Array.isArray(extra) && extra.isPrivate;
-      })
-      .map(extra => {
-        return extra.files;
-      })
+      .filter(
+        (extra): extra is { files: string[]; isPrivate: boolean } =>
+          !Array.isArray(extra) && extra.isPrivate,
+      )
+      .map(extra => extra.files)
       .flat();
 
     const isPrivate = (filename: string) =>
-      privateWatched.some(ff => {
-        return path.resolve(appDirectory, filename).startsWith(ff);
-      });
+      privateWatched.some(ff =>
+        path.resolve(appDirectory, filename).startsWith(ff),
+      );
 
     debug(`watched: %o`, watched);
     const watcher = chokidar.watch([...watched, ...privateWatched], {
@@ -123,4 +120,5 @@ export const createFileWatcher = async <Extends extends CLIPluginExtends>(
     });
     return watcher;
   }
+  return undefined;
 };

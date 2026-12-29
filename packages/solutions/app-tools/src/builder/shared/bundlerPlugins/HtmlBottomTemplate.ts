@@ -19,7 +19,7 @@ export class BottomTemplatePlugin {
       this.htmlPlugin
         .getCompilationHooks(compilation as any)
         .beforeEmit.tap(this.name, data => {
-          if (!data.plugin.options?.__internal__) {
+          if (!Boolean(data.plugin.options?.['__internal__'])) {
             return data;
           }
           // 含有 <!--<?- bottomTemplate ?>--> 占位符时才需要注入 bottom.html
@@ -27,7 +27,7 @@ export class BottomTemplatePlugin {
             // 清空占位符
             data.html = data.html.replace(this.bottomTemplateReg, '');
             const { bottomTemplate } = data.plugin.options;
-            if (bottomTemplate) {
+            if (Boolean(bottomTemplate)) {
               data.html = data.html.replace(
                 this.bodyRegExp,
                 match => `\n${bottomTemplate}\n${match}`,

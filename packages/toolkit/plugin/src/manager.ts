@@ -16,7 +16,7 @@ function validatePlugin(plugin: unknown) {
     );
   }
 
-  if (!(plugin as Plugin).setup) return;
+  if (!Boolean((plugin as Plugin).setup)) return;
 
   if (isFunction((plugin as Plugin).setup)) {
     return;
@@ -77,7 +77,7 @@ export function createPluginManager<
   };
 
   const addPlugin = (newPlugin: ManagedPlugin | Falsy) => {
-    if (!newPlugin) {
+    if (newPlugin === false || newPlugin == null) {
       return;
     }
     validatePlugin(newPlugin);
@@ -120,11 +120,11 @@ export function createPluginManager<
       if (temp.has(name)) {
         throw new Error(`Circular dependency detected: ${name}`);
       }
-      if (!visited.has(name) && plugins.get(name)) {
+      if (!visited.has(name) && plugins.has(name)) {
         temp.add(name);
         const { required = [] } = plugins.get(name)!;
         required.forEach(dep => {
-          if (!plugins.get(dep)) {
+          if (!plugins.has(dep)) {
             throw new Error(
               `${name} plugin required plugin ${dep}, but not found.`,
             );

@@ -78,7 +78,12 @@ function parseArgs(argv: string[]): Record<string, string> {
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]?.replace(/^--/, '');
     const value = argv[i + 1];
-    if (key && value) {
+    if (
+      key !== undefined &&
+      key !== '' &&
+      value !== undefined &&
+      value !== ''
+    ) {
       options[key] = value;
     }
   }
@@ -94,15 +99,21 @@ function parseArgs(argv: string[]): Record<string, string> {
  */
 export function runBundleDocsCli(pkgRoot: string): void {
   const args = parseArgs(process.argv.slice(2));
-  const source = args.source
-    ? path.resolve(process.cwd(), args.source)
-    : path.resolve(pkgRoot, '../../document/doc_build');
-  const target = args.target
-    ? path.resolve(process.cwd(), args.target)
-    : path.resolve(pkgRoot, 'docs');
+  const source =
+    args['source'] !== undefined && args['source'] !== ''
+      ? path.resolve(process.cwd(), args['source'])
+      : path.resolve(pkgRoot, '../../document/doc_build');
+  const target =
+    args['target'] !== undefined && args['target'] !== ''
+      ? path.resolve(process.cwd(), args['target'])
+      : path.resolve(pkgRoot, 'docs');
 
   try {
-    const count = bundleDocs({ source, target, indexFile: args.index });
+    const count = bundleDocs({
+      source,
+      target,
+      indexFile: args['index'] ?? DEFAULT_INDEX_FILE,
+    });
     if (count > 0) {
       console.log(`[bundle-docs] bundled ${count} doc files into docs`);
     }

@@ -26,15 +26,19 @@ const findPartials = (
       ),
     );
 
-    const file = entryName
-      ? findExists(
-          HTML_PARTIALS_EXTENSIONS.map(ext =>
-            path.resolve(dir, entryName, `${position}${ext}`),
-          ),
-        ) || base
-      : base;
+    const entryFile =
+      entryName.length > 0
+        ? findExists(
+            HTML_PARTIALS_EXTENSIONS.map(ext =>
+              path.resolve(dir, entryName, `${position}${ext}`),
+            ),
+          )
+        : false;
+    const file = entryFile !== false && entryFile !== '' ? entryFile : base;
 
-    return file ? { file, content: fs.readFileSync(file, 'utf8') } : null;
+    return file !== false && file !== ''
+      ? { file, content: fs.readFileSync(file, 'utf8') }
+      : null;
   }
   return null;
 };
@@ -129,7 +133,7 @@ export const getHtmlTemplate = async (
       appDirectory,
     );
 
-    if (configuredTemplate) {
+    if (configuredTemplate !== null) {
       htmlTemplates[entryName] = configuredTemplate;
       continue;
     }
@@ -139,12 +143,12 @@ export const getHtmlTemplate = async (
       name,
       PartialPosition.INDEX,
     );
-    if (customIndexTemplate) {
+    if (customIndexTemplate !== null) {
       htmlTemplates[entryName] = customIndexTemplate.file.replace(/\\/g, '/');
     } else {
       const getPartialInitValue = (position: PartialPosition) => {
         const partial = findPartials(htmlDir, name, position);
-        return partial ? [partial.content] : [];
+        return partial !== null ? [partial.content] : [];
       };
       const partials: Record<keyof HtmlPartials, string[]> = {
         top: getPartialInitValue(PartialPosition.TOP),
@@ -173,7 +177,7 @@ export const getHtmlTemplate = async (
         name,
         PartialPosition.BOTTOM,
       );
-      if (bottomTemplate) {
+      if (bottomTemplate !== null) {
         htmlTemplates[`__${entryName}-bottom__`] = bottomTemplate.content;
       }
     }

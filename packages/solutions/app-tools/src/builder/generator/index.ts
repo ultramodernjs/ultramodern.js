@@ -39,19 +39,21 @@ export async function generateBuilder(
     tempBuilderConfig,
   );
 
-  if (builderConfig.environments) {
+  if (builderConfig.environments != null) {
     const mergedEnvironments: Record<string, EnvironmentConfig> = {
       ...environments,
     };
 
-    for (const name in builderConfig.environments) {
-      if (environments[name]) {
+    for (const [name, environment] of Object.entries(
+      builderConfig.environments,
+    )) {
+      if (environments[name] != null) {
         mergedEnvironments[name] = mergeRsbuildConfig(
           environments[name],
-          builderConfig.environments[name],
+          environment,
         );
       } else {
-        mergedEnvironments[name] = builderConfig.environments[name];
+        mergedEnvironments[name] = environment;
       }
     }
 
@@ -65,7 +67,7 @@ export async function generateBuilder(
   // `modifyEntrypoints`: a transform-object hook whose non-undefined return
   // replaces `environments`; with no taps the map is left untouched (identity).
   const hooks = appContext._internalContext.pluginAPI?.getHooks();
-  if (hooks?.modifyBuilderEnvironments) {
+  if (hooks?.modifyBuilderEnvironments != null) {
     const { environments: modifiedEnvironments } =
       await hooks.modifyBuilderEnvironments.call({
         environments: builderConfig.environments as Record<
@@ -84,13 +86,14 @@ export async function generateBuilder(
     EnvironmentConfig
   >;
   const { environmentNames } = options;
-  const delegated = environmentNames
-    ? []
-    : planParallelBuild(normalizedConfig, Object.keys(allEnvironments));
-  if (environmentNames || delegated.length > 0) {
+  const delegated =
+    environmentNames !== undefined
+      ? []
+      : planParallelBuild(normalizedConfig, Object.keys(allEnvironments));
+  if (environmentNames !== undefined || delegated.length > 0) {
     builderConfig.environments = Object.fromEntries(
       Object.entries(allEnvironments).filter(([name]) =>
-        environmentNames
+        environmentNames !== undefined
           ? environmentNames.includes(name)
           : !delegated.includes(name),
       ),
@@ -124,7 +127,7 @@ async function applyBuilderPlugins(
   ]);
 
   if (
-    !options.environmentNames ||
+    options.environmentNames === undefined ||
     options.environmentNames.includes('client')
   ) {
     builder.addPlugins([builderPluginAdapterCopy(options)], {

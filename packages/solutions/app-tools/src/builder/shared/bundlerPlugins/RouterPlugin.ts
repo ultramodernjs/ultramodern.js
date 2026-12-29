@@ -8,7 +8,7 @@ const PLUGIN_NAME = 'ModernjsRoutePlugin';
 
 export interface RouteAssets {
   [routeId: string]: {
-    chunkIds?: (string | number)[];
+    chunkIds?: (string | number)[] | undefined;
     assets?: string[];
     referenceCssAssets?: string[];
   };
@@ -20,17 +20,16 @@ type Chunks = Rspack.StatsChunk[];
 
 type Options = {
   HtmlBundlerPlugin: typeof Rspack.HtmlRspackPlugin;
-  staticJsDir?: string;
+  staticJsDir?: string | undefined;
   enableInlineRouteManifests: boolean;
   disableFilenameHash?: boolean;
-  scriptLoading?: ScriptLoading;
-  nonce?: string;
+  scriptLoading?: ScriptLoading | undefined;
+  nonce?: string | undefined;
   useRsc?: boolean;
 };
 
-const generateContentHash = (content: string) => {
-  return createHash('md5').update(content).digest('hex').slice(0, 8);
-};
+const generateContentHash = (content: string) =>
+  createHash('md5').update(content).digest('hex').slice(0, 8);
 
 const isAutomaticPublicPath = (
   publicPath: unknown,
@@ -43,7 +42,7 @@ const normalizeAutomaticHtmlAsset = (asset: string): string =>
 export const normalizeRouterAssetPublicPath = (
   publicPath: string | undefined,
 ): string => {
-  if (!publicPath) {
+  if (publicPath === undefined || publicPath === '') {
     return '';
   }
 
@@ -63,11 +62,11 @@ export class RouterPlugin {
 
   private staticJsDir: string;
 
-  private disableFilenameHash?: boolean;
+  private disableFilenameHash: boolean;
 
-  private scriptLoading?: ScriptLoading;
+  private scriptLoading: ScriptLoading;
 
-  private nonce?: string;
+  private nonce: string | undefined;
 
   private useRsc: boolean;
 
@@ -111,16 +110,10 @@ export class RouterPlugin {
       compilation.entrypoints.entries() as IterableIterator<[string, unknown]>,
     );
     const entryChunkIds = entrypointsArray.map(entrypoint => entrypoint[0]);
-    const entryChunks = [...chunks].filter(chunk => {
-      return chunk.names?.some(name => entryChunkIds.includes(name));
-    });
-    return entryChunks;
-  }
-
-  private getEntryChunkFiles(entryChunks: Chunks) {
-    return entryChunks.map(
-      chunk => [...(chunk.files || [])].find(fname => fname.includes('.js'))!,
+    const entryChunks = [...chunks].filter(chunk =>
+      chunk.names?.some(name => entryChunkIds.includes(name)),
     );
+    return entryChunks;
   }
 
   apply(compiler: Compiler) {
@@ -147,7 +140,10 @@ export class RouterPlugin {
             data.assets.publicPath = '/';
             data.assets.js = data.assets.js.map(normalizeAutomaticHtmlAsset);
             data.assets.css = data.assets.css.map(normalizeAutomaticHtmlAsset);
-            if (data.assets.favicon) {
+            if (
+              data.assets.favicon !== undefined &&
+              data.assets.favicon !== ''
+            ) {
               data.assets.favicon = normalizeAutomaticHtmlAsset(
                 data.assets.favicon,
               );
@@ -191,14 +187,15 @@ export class RouterPlugin {
           const assetPublicPath = normalizeRouterAssetPublicPath(publicPath);
           const routeAssets: RouteAssets = {};
 
-          if (!namedChunkGroups) {
+          if (namedChunkGroups === undefined) {
             return;
           }
 
           const prevManifestAsset = compilation.getAsset(ROUTE_MANIFEST_FILE);
-          const prevManifestStr = prevManifestAsset
-            ? prevManifestAsset.source.source().toString()
-            : JSON.stringify({ routeAssets: {} });
+          const prevManifestStr =
+            prevManifestAsset !== undefined
+              ? prevManifestAsset.source.source().toString()
+              : JSON.stringify({ routeAssets: {} });
           const prevManifest: { routeAssets: RouteAssets } =
             JSON.parse(prevManifestStr);
 
@@ -208,17 +205,17 @@ export class RouterPlugin {
           // arrives on the client.
           const namedChunkGroupInstances = new Map<string, any>();
           for (const cg of (compilation as any).chunkGroups || []) {
-            if (cg.name) {
+            if (Boolean(cg.name)) {
               namedChunkGroupInstances.set(cg.name, cg);
             }
           }
           const collectDescendantCssAssets = (name: string): string[] => {
             const root = namedChunkGroupInstances.get(name);
-            if (!root) return [];
+            if (root === undefined) return [];
             const cssFiles = new Set<string>();
             const visited = new Set<unknown>();
             const stack: any[] = [...root.childrenIterable];
-            while (stack.length) {
+            while (stack.length > 0) {
               const child = stack.pop();
               if (visited.has(child)) continue;
               visited.add(child);
@@ -267,7 +264,7 @@ export class RouterPlugin {
               referenceCssAssets,
             };
 
-            if (prevManifest.routeAssets[name]) {
+            if (prevManifest.routeAssets[name] !== undefined) {
               mergeWith(
                 routeAssets[name],
                 prevManifest.routeAssets[name],
@@ -296,29 +293,24 @@ export class RouterPlugin {
           };
 
           const entryNames = Array.from(compilation.entrypoints.keys());
-          let entryChunks = [];
-          entryChunks = this.getEntryChunks(compilation, chunks);
-
-          const entryChunkFiles = this.getEntryChunkFiles(entryChunks);
-          const entryChunkFileIds = entryChunks.map(chunk => chunk.id);
-          for (let i = 0; i < entryChunkFiles.length; i++) {
+          const entryChunks = this.getEntryChunks(compilation, chunks);
+          for (const [i, chunk] of entryChunks.entries()) {
             const entryName = entryNames[i];
-            const file = entryChunkFiles[i];
-            const chunkNames = entryChunks[i].names;
-            const chunkId = entryChunkFileIds[i];
+            const file = chunk.files?.find(fname => fname.includes('.js'));
+            if (file === undefined) continue;
+            const { names: chunkNames, id: chunkId } = chunk;
             const asset = compilation.assets[file];
             // it may be removed by InlineChunkHtmlPlugin
-            if (!asset || !chunkId) {
+            if (asset === undefined || !Boolean(chunkId)) {
               continue;
             }
 
             let relatedAssets: typeof routeAssets = {};
-            if (entryChunkFiles.length > 1) {
-              Object.keys(routeAssets).forEach(routeId => {
-                const segments = routeId.split('_');
-                const chunkName = segments[0];
-                if (chunkNames?.includes(chunkName)) {
-                  relatedAssets[routeId] = routeAssets[routeId];
+            if (entryChunks.length > 1) {
+              Object.entries(routeAssets).forEach(([routeId, routeAsset]) => {
+                const chunkName = routeId.replace(/_.*$/s, '');
+                if (chunkNames?.includes(chunkName) === true) {
+                  relatedAssets[routeId] = routeAsset;
                 }
               });
             } else {
@@ -346,11 +338,11 @@ export class RouterPlugin {
                   Array.isArray(v)
                 ) {
                   if (!useRsc) return undefined;
-                  return v.map(item => {
-                    return assetPublicPath
+                  return v.map(item =>
+                    assetPublicPath !== ''
                       ? item.replace(assetPublicPath, '')
-                      : item;
-                  });
+                      : item,
+                  );
                 }
                 return v;
               })};
@@ -378,9 +370,9 @@ export class RouterPlugin {
               nonce,
             } = this;
 
-            const nonceAttr = nonce ? `nonce="${nonce}"` : '';
+            const nonceAttr = Boolean(nonce) ? `nonce="${nonce}"` : '';
 
-            if (oldHtml) {
+            if (oldHtml !== undefined) {
               if (enableInlineRouteManifests) {
                 compilation.updateAsset(
                   htmlName,
@@ -428,7 +420,7 @@ export class RouterPlugin {
             }
           }
 
-          if (prevManifestAsset) {
+          if (prevManifestAsset !== undefined) {
             compilation.updateAsset(
               ROUTE_MANIFEST_FILE,
               new RawSource(JSON.stringify(manifest, null, 2)),

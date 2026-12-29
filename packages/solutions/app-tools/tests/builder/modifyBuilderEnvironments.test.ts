@@ -1,8 +1,9 @@
 import { type AppToolsExtendHooks, appTools } from '../../src';
 
 function createHook() {
-  return appTools().registryHooks!
-    .modifyBuilderEnvironments as AppToolsExtendHooks['modifyBuilderEnvironments'];
+  return appTools().registryHooks![
+    'modifyBuilderEnvironments'
+  ] as AppToolsExtendHooks['modifyBuilderEnvironments'];
 }
 
 describe('modifyBuilderEnvironments hook', () => {
@@ -30,7 +31,7 @@ describe('modifyBuilderEnvironments hook', () => {
       },
     }));
     hook.tap(({ environments }) => {
-      expect(environments.Worker.output?.target).toBe('web-worker');
+      expect(environments['Worker']?.output?.target).toBe('web-worker');
       return { environments };
     });
     const { environments } = await hook.call({ environments: { web: {} } });

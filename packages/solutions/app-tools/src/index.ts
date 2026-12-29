@@ -32,7 +32,6 @@ import initializePlugin from './plugins/initialize';
 import serverBuildPlugin from './plugins/serverBuild';
 import type { AppTools, CliPlugin } from './types';
 import type {
-  AddRuntimeExportsFn,
   AfterPrepareFn,
   BeforeGenerateRoutesFn,
   BeforePrintInstructionsFn,
@@ -114,15 +113,15 @@ export const appTools = (
         }),
       });
       // The main process cleaned dist before starting the worker.
-      if (getBuildWorkerPayload()) return;
+      if (getBuildWorkerPayload() !== undefined) return;
       const command = getCommand();
 
       // CLI `deploy --skip-build` reuses the previous build output, so it must
       // not clean dist.
       if (command === 'deploy') {
-        const isSkipBuild = ['-s', '--skip-build'].some(tag => {
-          return getArgv().includes(tag);
-        });
+        const isSkipBuild = ['-s', '--skip-build'].some(tag =>
+          getArgv().includes(tag),
+        );
         if (isSkipBuild) {
           return;
         }
@@ -137,7 +136,7 @@ export const appTools = (
         !isHelpOnlyCommand()
       ) {
         const resolvedConfig = api.getNormalizedConfig();
-        if (resolvedConfig.output.cleanDistPath) {
+        if (Boolean(resolvedConfig.output.cleanDistPath)) {
           const appContext = api.getAppContext();
           await emptyDir(appContext.distDirectory);
         }

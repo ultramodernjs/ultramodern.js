@@ -23,7 +23,7 @@ export const getConfigFilePath = (
  * @returns {any} - The loaded configuration object
  */
 async function loadConfigContent<T>(configFile: string): Promise<T> {
-  const isESM = process.env.MODERN_LIB_FORMAT === 'esm';
+  const isESM = process.env['MODERN_LIB_FORMAT'] === 'esm';
   const jitiFrom =
     // @ts-ignore
     isESM ? import.meta.url : __filename;
@@ -38,17 +38,17 @@ async function loadConfigContent<T>(configFile: string): Promise<T> {
       fsCache: false,
       transform: (options: TransformOptions) => {
         const filename = options.filename;
-        const installedDependency = filename
-          ?.split(/[\\/]/)
-          .includes('node_modules');
+        const installedDependency =
+          filename != null && filename.split(/[\\/]/).includes('node_modules');
         const packageFile =
-          installedDependency && filename?.endsWith('.js')
+          installedDependency && filename.endsWith('.js')
             ? findPackageJSON(pathToFileURL(filename))
             : undefined;
         if (
           installedDependency &&
-          (filename?.endsWith('.mjs') ||
-            (packageFile &&
+          (filename.endsWith('.mjs') ||
+            (packageFile !== undefined &&
+              packageFile !== '' &&
               JSON.parse(fs.readFileSync(packageFile, 'utf8'))?.type ===
                 'module'))
         ) {
@@ -122,7 +122,7 @@ export const loadConfig = async <T>(
 ): Promise<{
   packageName: string;
   configFile: string | false;
-  config?: T;
+  config?: T | undefined;
   pkgConfig?: T;
 }> => {
   const pkg = await compatibleRequire(
@@ -132,7 +132,7 @@ export const loadConfig = async <T>(
 
   let config: T | undefined;
 
-  if (configFile) {
+  if (configFile !== false && configFile !== '') {
     config = await loadConfigContent<T>(configFile);
   }
 

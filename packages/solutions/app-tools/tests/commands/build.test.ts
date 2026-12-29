@@ -70,6 +70,8 @@ describe('command build', () => {
     ]);
     const plugins = await pluginManager.getPlugins();
     for (const plugin of plugins) {
+      if (plugin.setup === undefined)
+        throw new Error('Missing build test setup');
       await plugin.setup(mockAPI);
     }
   });

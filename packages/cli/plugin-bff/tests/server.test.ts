@@ -53,7 +53,7 @@ describe('bff server plugin', () => {
         setup(api) {
           api.prepareApiServer(((input: any, next: any) => {
             const appContext = api.getServerContext();
-            apiHandlerInfos = appContext.apiHandlerInfos;
+            apiHandlerInfos = appContext['apiHandlerInfos'];
             return next(input);
           }) as any);
         },
@@ -80,7 +80,7 @@ describe('bff server plugin', () => {
         setup(api) {
           api.prepareApiServer(((input: any, next: any) => {
             const appContext = api.getServerContext();
-            apiHandlerInfos = appContext.apiHandlerInfos;
+            apiHandlerInfos = appContext['apiHandlerInfos'];
             return next(input);
           }) as any);
         },

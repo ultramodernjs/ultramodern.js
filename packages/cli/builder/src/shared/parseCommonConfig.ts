@@ -84,7 +84,7 @@ export async function parseCommonConfig(
       distPath = {},
       ...outputConfig
     } = {},
-    html: { outputStructure, appIcon, ...htmlConfig } = {},
+    html: { outputStructure, appIcon, ...htmlOptions } = {},
     source: {
       alias,
       globalVars,
@@ -110,8 +110,9 @@ export async function parseCommonConfig(
     resolve = {},
   } = builderConfig;
 
+  const { favicon, ...htmlConfig } = htmlOptions;
   let combinedAlias;
-  if (alias || resolve.alias) {
+  if (Boolean(alias) || Boolean(resolve.alias)) {
     combinedAlias = ([] as unknown[])
       .concat(alias ?? [])
       .concat(resolve.alias ?? []) as ResolveConfig['alias'];
@@ -119,17 +120,17 @@ export async function parseCommonConfig(
 
   const rsbuildConfig: RsbuildConfig = {
     plugins,
-    splitChunks,
+    ...(splitChunks === undefined ? {} : { splitChunks }),
     output: {
-      polyfill: polyfill === 'ua' ? 'off' : polyfill,
+      polyfill: polyfill === 'ua' ? 'off' : (polyfill ?? 'entry'),
       dataUriLimit,
-      sourceMap,
+      sourceMap: sourceMap ?? {},
       module,
       ...outputConfig,
     },
     resolve: {
       ...resolve,
-      alias: combinedAlias,
+      ...(combinedAlias === undefined ? {} : { alias: combinedAlias }),
     },
     source: sourceConfig,
     performance: performanceConfig,
@@ -143,18 +144,22 @@ export async function parseCommonConfig(
   // from earlier plugins instead of keeping them for the next callback.
   const normalizeHtmlPluginOption = <T>(option: T) =>
     option === true ? {} : option;
-  rsbuildConfig.tools!.htmlPlugin = Array.isArray(htmlPlugin)
-    ? htmlPlugin.map(normalizeHtmlPluginOption)
-    : normalizeHtmlPluginOption(htmlPlugin);
+  if (htmlPlugin !== undefined) {
+    rsbuildConfig.tools!.htmlPlugin = Array.isArray(htmlPlugin)
+      ? htmlPlugin.map(normalizeHtmlPluginOption)
+      : normalizeHtmlPluginOption(htmlPlugin);
+  }
 
   rsbuildConfig.tools!.lightningcssLoader ??= false;
 
   const { html = {}, output = {}, source = {} } = rsbuildConfig;
 
-  source.transformImport =
-    transformImport === false ? () => [] : transformImport;
+  if (transformImport !== undefined) {
+    source.transformImport =
+      transformImport === false ? () => [] : transformImport;
+  }
 
-  if (!source.decorators) {
+  if (!Boolean(source.decorators)) {
     source.decorators = {
       version: 'legacy',
     };
@@ -168,7 +173,7 @@ export async function parseCommonConfig(
    */
   if (typeof output.sourceMap !== 'boolean') {
     output.sourceMap ||= {};
-    output.sourceMap.css ??= process.env.NODE_ENV !== 'production';
+    output.sourceMap.css ??= process.env['NODE_ENV'] !== 'production';
   }
 
   const { server: _server, worker, ...rsbuildDistPath } = distPath;
@@ -176,9 +181,7 @@ export async function parseCommonConfig(
   output.distPath = rsbuildDistPath;
   output.distPath.html ??= 'html';
 
-  output.polyfill ??= 'entry';
-
-  if (disableCssModuleExtension) {
+  if (Boolean(disableCssModuleExtension)) {
     output.cssModules ||= {};
     // priority: output.cssModules.auto -> disableCssModuleExtension
     output.cssModules.auto ??= isLooseCssModules;
@@ -191,7 +194,8 @@ export async function parseCommonConfig(
 
   html.title ??= '';
 
-  html.appIcon = appIcon;
+  if (appIcon !== undefined) html.appIcon = appIcon;
+  if (favicon !== undefined) html.favicon = favicon;
 
   extraConfig.tools ??= {};
 
@@ -223,7 +227,7 @@ export async function parseCommonConfig(
     };
   }
 
-  if (!dev.lazyCompilation) {
+  if (!Boolean(dev.lazyCompilation)) {
     dev.lazyCompilation = false;
   }
 
@@ -252,14 +256,14 @@ export async function parseCommonConfig(
     pluginHtmlMinifierTerser(),
   ];
 
-  if (checkSyntax) {
+  if (checkSyntax != null && checkSyntax !== false) {
     const { pluginCheckSyntax } = await import('@rsbuild/plugin-check-syntax');
     rsbuildPlugins.push(
       pluginCheckSyntax(typeof checkSyntax === 'boolean' ? {} : checkSyntax),
     );
   }
 
-  if (!disableTsChecker) {
+  if (!Boolean(disableTsChecker)) {
     const { pluginTypeCheck } = await import('@rsbuild/plugin-type-check');
     rsbuildPlugins.push(
       pluginTypeCheck({
@@ -271,14 +275,14 @@ export async function parseCommonConfig(
     );
   }
 
-  if (convertToRem) {
+  if (convertToRem != null && convertToRem !== false) {
     const { pluginRem } = await import('@rsbuild/plugin-rem');
     rsbuildPlugins.push(
       pluginRem(typeof convertToRem === 'boolean' ? {} : convertToRem),
     );
   }
 
-  if (enableCssModuleTSDeclaration) {
+  if (Boolean(enableCssModuleTSDeclaration)) {
     const { pluginTypedCSSModules } = await import(
       '@rsbuild/plugin-typed-css-modules'
     );
@@ -289,7 +293,7 @@ export async function parseCommonConfig(
     pluginRuntimeChunk(builderConfig.output?.disableInlineRuntimeChunk),
   );
 
-  if (sourceBuild) {
+  if (sourceBuild != null && sourceBuild !== false) {
     const { pluginSourceBuild } = await import('@rsbuild/plugin-source-build');
 
     rsbuildPlugins.push(
@@ -305,7 +309,7 @@ export async function parseCommonConfig(
     },
   });
 
-  if (!options?.disableReactCompiler && reactCompiler !== undefined) {
+  if (!Boolean(options?.disableReactCompiler) && reactCompiler !== undefined) {
     // Browser code only: server graphs (node, workerSSR, BFF) render once per
     // request, and the compiler overflows the stack on long fluent chains.
     // Cloudflare deploys build workerSSR with target 'web', so the target
@@ -344,12 +348,16 @@ export async function parseCommonConfig(
   }
 
   // assetsRetry inject should be later
-  if (assetsRetry) {
+  if (assetsRetry != null && assetsRetry !== false) {
     const { pluginAssetsRetry } = await import('@rsbuild/plugin-assets-retry');
     rsbuildPlugins.push(pluginAssetsRetry(assetsRetry));
   }
 
-  if (frameworkConfigPath && performanceConfig.buildCache !== false) {
+  if (
+    frameworkConfigPath != null &&
+    frameworkConfigPath !== '' &&
+    performanceConfig.buildCache !== false
+  ) {
     const buildCache =
       typeof performanceConfig.buildCache === 'object'
         ? performanceConfig.buildCache
@@ -369,7 +377,7 @@ export async function parseCommonConfig(
     }),
   );
 
-  if (enableAssetManifest) {
+  if (Boolean(enableAssetManifest)) {
     const { pluginManifest } = await import('../plugins/manifest');
     rsbuildPlugins.push(pluginManifest());
   }

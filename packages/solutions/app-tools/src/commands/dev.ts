@@ -31,9 +31,9 @@ export const dev = async (
   options: DevOptions,
   devServerOptions?: ExtraServerOptions,
 ) => {
-  if (options.analyze) {
+  if (Boolean(options.analyze)) {
     // Builder will read this env var to enable bundle analyzer
-    process.env.BUNDLE_ANALYZE = 'true';
+    process.env['BUNDLE_ANALYZE'] = 'true';
   }
   const normalizedConfig = api.getNormalizedConfig();
   const appContext = api.getAppContext();
@@ -65,7 +65,7 @@ export const dev = async (
 
   await hooks.onBeforeDev.call();
 
-  if (!appContext.builder && !apiOnly) {
+  if (!Boolean(appContext.builder) && !apiOnly) {
     throw new Error(
       'Expect the Builder to have been initialized, But the appContext.builder received `undefined`',
     );
@@ -137,7 +137,7 @@ export const dev = async (
         host,
       },
       async (err?: Error) => {
-        if (err) {
+        if (Boolean(err)) {
           logger.error('Occur error %s, when start dev server', err);
         }
 

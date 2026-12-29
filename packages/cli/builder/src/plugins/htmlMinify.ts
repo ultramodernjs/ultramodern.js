@@ -8,7 +8,7 @@ function applyRemoveConsole(
 ) {
   const { removeConsole } = config.performance;
   const compressOptions =
-    typeof options.compress === 'boolean' ? {} : options.compress || {};
+    typeof options.compress === 'boolean' ? {} : (options.compress ?? {});
 
   if (removeConsole === true) {
     options.compress = {
@@ -84,12 +84,12 @@ export const pluginHtmlMinifierTerser = (): RsbuildPlugin => ({
       const pluginRecord = chain.plugins.entries();
       const minifyOptions = getMinifyOptions(environment.config);
 
-      for (const id of Object.keys(pluginRecord)) {
+      for (const [id, plugin] of Object.entries(pluginRecord)) {
         if (!id.startsWith('html-')) {
           continue;
         }
 
-        const values = pluginRecord[id].values() as any[];
+        const values = plugin.values() as any[];
 
         const isHtmlRspackPlugin = values.some(item => {
           const name = item?.name || item.constructor?.name;
@@ -98,7 +98,7 @@ export const pluginHtmlMinifierTerser = (): RsbuildPlugin => ({
 
         if (isHtmlRspackPlugin) {
           chain.plugin(id).tap(options => {
-            if (!options.length) {
+            if (options.length === 0) {
               return options;
             }
 
@@ -111,7 +111,7 @@ export const pluginHtmlMinifierTerser = (): RsbuildPlugin => ({
             const minifyFn = (html: string) =>
               minify(
                 html,
-                userMinifyOption
+                Boolean(userMinifyOption)
                   ? merge(minifyOptions, userMinifyOption)
                   : minifyOptions,
               );

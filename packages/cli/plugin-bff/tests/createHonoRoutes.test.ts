@@ -51,7 +51,10 @@ describe('BFF HTTP request and response handling', () => {
       const response = await server.request('/api/hello', {
         method: 'POST',
         body,
-        headers: contentType ? { 'content-type': contentType } : {},
+        headers:
+          contentType !== undefined && contentType !== ''
+            ? { 'content-type': contentType }
+            : {},
       });
       return response.json();
     };

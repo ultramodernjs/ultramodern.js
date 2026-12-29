@@ -54,15 +54,11 @@ describe('command deploy', () => {
     expect(hooks.deploy.call).toHaveBeenCalledTimes(1);
     expect(hooks.onAfterDeploy.call).toHaveBeenCalledTimes(1);
     expect(hooks.onAfterDeploy.call).toHaveBeenCalledWith(options);
-    expect(mockGetServerPlugins.mock.invocationCallOrder[0]).toBeLessThan(
-      hooks.onBeforeDeploy.call.mock.invocationCallOrder[0],
+    expect(mockGetServerPlugins).toHaveBeenCalledBefore(
+      hooks.onBeforeDeploy.call,
     );
-    expect(hooks.onBeforeDeploy.call.mock.invocationCallOrder[0]).toBeLessThan(
-      hooks.deploy.call.mock.invocationCallOrder[0],
-    );
-    expect(hooks.deploy.call.mock.invocationCallOrder[0]).toBeLessThan(
-      hooks.onAfterDeploy.call.mock.invocationCallOrder[0],
-    );
+    expect(hooks.onBeforeDeploy.call).toHaveBeenCalledBefore(hooks.deploy.call);
+    expect(hooks.deploy.call).toHaveBeenCalledBefore(hooks.onAfterDeploy.call);
   });
 
   it('stops the lifecycle when a deploy hook fails', async () => {

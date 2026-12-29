@@ -13,7 +13,7 @@ export type BuilderOptions = {
    * plugins can force route component chunks eager under lazy compilation.
    * Explicit param instead of a direct `_internalContext` read.
    */
-  eagerRouteComponentFilesByEntry?: EagerRouteComponentFilesByEntry;
+  eagerRouteComponentFilesByEntry?: EagerRouteComponentFilesByEntry | undefined;
   /**
    * Only create these environments. Set in the build worker process.
    */

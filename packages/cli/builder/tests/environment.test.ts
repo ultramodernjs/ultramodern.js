@@ -17,7 +17,7 @@ const createEnvironmentDefaultsBundlerChainHandler = () => {
     modifyRsbuildConfig: () => {},
   } as any);
 
-  if (!handler) {
+  if (handler === undefined) {
     throw new Error('Expected environment defaults bundler-chain handler.');
   }
 
@@ -33,7 +33,7 @@ const createOutputChain = (initialOutput: Record<string, any> = {}) => {
       get: (key: string) => output[key],
       library: (value: any) => {
         libraryCalls.push(value);
-        output.library = value;
+        output['library'] = value;
         return chain.output;
       },
     },
@@ -176,6 +176,6 @@ describe('builder environment compat', () => {
     );
 
     expect(workerConfig?.output?.module).not.toBe(true);
-    expect(workerConfig?.output?.library?.type).toBe('commonjs2');
+    expect(workerConfig?.output?.library).toHaveProperty('type', 'commonjs2');
   });
 });

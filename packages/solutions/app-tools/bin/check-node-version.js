@@ -3,9 +3,10 @@ const { engines } = require('../package.json');
 const minimum = engines.node.slice(2).split('.').map(Number);
 const current = /^(\d+)\.(\d+)\.(\d+)$/.exec(process.versions.node);
 if (
-  !current ||
+  current === null ||
   minimum.reduce(
-    (order, part, index) => order || +current[index + 1] - part,
+    (order, part, index) =>
+      order !== 0 ? order : Number(current[index + 1]) - part,
     0,
   ) < 0
 ) {

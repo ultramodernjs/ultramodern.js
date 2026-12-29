@@ -4,26 +4,16 @@ import { getHookRunners } from './hooks';
 export const compatPlugin = (): CliPlugin<AppTools> => ({
   name: '@modern-js/app-tools-compat',
   _registryApi: (getAppContext, updateAppContext) => {
-    const getInternalContext = () => {
-      return getAppContext()._internalContext!;
-    };
+    const getInternalContext = () => getAppContext()._internalContext!;
     return {
       useAppContext: () => {
         const { _internalContext, ...appContext } = getAppContext();
         return appContext;
       },
-      setAppContext: context => {
-        return updateAppContext(context);
-      },
-      useConfigContext: () => {
-        return getInternalContext().config;
-      },
-      useResolvedConfigContext: () => {
-        return getInternalContext().normalizedConfig;
-      },
-      useHookRunners: () => {
-        return getHookRunners(getInternalContext());
-      },
+      setAppContext: context => updateAppContext(context),
+      useConfigContext: () => getInternalContext().config,
+      useResolvedConfigContext: () => getInternalContext().normalizedConfig,
+      useHookRunners: () => getHookRunners(getInternalContext()),
     };
   },
   setup: api => {

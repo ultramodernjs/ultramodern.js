@@ -9,7 +9,7 @@ export const pluginGlobalVars = (
 
   setup(api) {
     api.modifyBundlerChain((chain, { env, target, bundler }) => {
-      if (!options) {
+      if (!Boolean(options)) {
         return;
       }
 
