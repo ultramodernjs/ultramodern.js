@@ -51,7 +51,7 @@ export default (): CliPlugin<AppTools> => ({
     api.deploy(async () => {
       const appContext = api.getAppContext();
       const deployTarget = getDeployingTarget(appContext);
-      if (!deployTarget) {
+      if (deployTarget === undefined) {
         return;
       }
       const deployPreset = await getDeployPreset(

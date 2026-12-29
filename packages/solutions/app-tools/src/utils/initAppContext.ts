@@ -39,7 +39,7 @@ export const initAppContext = ({
     sharedDir?: string;
     bffRuntimeFramework?: BffRuntimeFramework;
   };
-  tempDir?: string;
+  tempDir?: string | undefined;
 }) => {
   const {
     apiDir = 'api',
@@ -48,9 +48,10 @@ export const initAppContext = ({
   } = options || {};
   const pkgPath = path.resolve(appDirectory, './package.json');
 
-  const moduleType = fs.existsSync(pkgPath)
-    ? fs.readJSONSync(pkgPath).type || 'commonjs'
-    : 'commonjs';
+  const packageType = fs.existsSync(pkgPath)
+    ? fs.readJSONSync(pkgPath).type
+    : undefined;
+  const moduleType = Boolean(packageType) ? packageType : 'commonjs';
 
   return {
     runtimeConfigFile,
@@ -61,9 +62,10 @@ export const initAppContext = ({
     lambdaDirectory: path.resolve(appDirectory, apiDir, 'lambda'),
     sharedDirectory: path.resolve(appDirectory, sharedDir),
     serverPlugins: [],
-    internalDirectory: tempDir
-      ? path.resolve(appDirectory, tempDir)
-      : getDefaultInternalDirectory(appDirectory, metaName),
+    internalDirectory:
+      typeof tempDir === 'string' && tempDir !== ''
+        ? path.resolve(appDirectory, tempDir)
+        : getDefaultInternalDirectory(appDirectory, metaName),
     htmlTemplates: {},
     serverRoutes: [],
     entrypoints: [],

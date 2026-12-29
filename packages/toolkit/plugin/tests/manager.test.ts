@@ -1,46 +1,38 @@
 import { createPluginManager } from '../src/manager';
 import type { Plugin } from '../src/types/plugin';
 
-const pluginModern = (): Plugin<{}, {}> => {
-  return {
-    name: 'pluginModern',
-    setup() {
-      console.log('run plugin Modern');
-    },
-  };
-};
+const pluginModern = (): Plugin<{}, {}> => ({
+  name: 'pluginModern',
+  setup() {
+    console.log('run plugin Modern');
+  },
+});
 
-const pluginInner = (): Plugin<{}, {}> => {
-  return {
-    name: 'pluginInner',
-    usePlugins: [pluginModern()],
-    pre: ['pluginModern'],
-    setup() {
-      console.log('run plugin Inner');
-    },
-  };
-};
+const pluginInner = (): Plugin<{}, {}> => ({
+  name: 'pluginInner',
+  usePlugins: [pluginModern()],
+  pre: ['pluginModern'],
+  setup() {
+    console.log('run plugin Inner');
+  },
+});
 
-const pluginPost = (): Plugin<{}, {}> => {
-  return {
-    name: 'pluginPost',
-    usePlugins: [pluginModern()],
-    post: ['pluginModern'],
-    setup() {
-      console.log('run plugin Post');
-    },
-  };
-};
+const pluginPost = (): Plugin<{}, {}> => ({
+  name: 'pluginPost',
+  usePlugins: [pluginModern()],
+  post: ['pluginModern'],
+  setup() {
+    console.log('run plugin Post');
+  },
+});
 
-const pluginCustom = (): Plugin<{}, {}> => {
-  return {
-    name: 'pluginCustom',
-    post: ['pluginInner', 'pluginPost'],
-    setup() {
-      console.log('run plugin Custom');
-    },
-  };
-};
+const pluginCustom = (): Plugin<{}, {}> => ({
+  name: 'pluginCustom',
+  post: ['pluginInner', 'pluginPost'],
+  setup() {
+    console.log('run plugin Custom');
+  },
+});
 
 describe('plugin order', () => {
   it('handle add plugin', () => {
@@ -86,16 +78,14 @@ describe('plugin order', () => {
   });
 
   it('detects circular dependencies', () => {
-    const pluginCircular = (): Plugin<{}, {}> => {
-      return {
-        name: 'pluginCircular',
-        pre: ['pluginInner'],
-        post: ['pluginModern'],
-        setup() {
-          console.log('run plugin Circular');
-        },
-      };
-    };
+    const pluginCircular = (): Plugin<{}, {}> => ({
+      name: 'pluginCircular',
+      pre: ['pluginInner'],
+      post: ['pluginModern'],
+      setup() {
+        console.log('run plugin Circular');
+      },
+    });
 
     const manager = createPluginManager<{}, {}>();
     manager.addPlugins([pluginInner(), pluginCircular()]);
@@ -121,9 +111,11 @@ describe('plugin order', () => {
     manager.addPlugins([parent, false]);
     const plugins: Plugin<API, Context>[] = manager.getPlugins();
     expect(plugins).toEqual([child, parent]);
-    expect(plugins[0]).toBe(child);
+    const first = plugins[0];
+    expect(first).toBe(child);
+    if (first === undefined) throw new Error('Missing child plugin');
     const values: number[] = [];
-    await plugins[0].setup?.({ record: value => values.push(value) });
+    await first.setup?.({ record: value => values.push(value) });
     expect(values).toEqual([42]);
     manager.clear();
     expect(manager.getPlugins()).toEqual([]);

@@ -18,7 +18,7 @@ export type AppContext<Extends extends CLIPluginExtends> = {
   packageName: string;
   // current config file absolute path
   configFile: string | false;
-  // current command name
+  // Current command name, or an empty string when no command was supplied.
   command: string;
   // is prod mode
   isProd: boolean;
@@ -41,7 +41,7 @@ export type AppContext<Extends extends CLIPluginExtends> = {
   // current server host name
   host?: string;
   // current server ip address
-  ip?: string;
+  ip?: string | undefined;
   // server routes
   serverRoutes?: ServerRoute[];
 };

@@ -6,7 +6,17 @@ import type { AppToolsNormalizedConfig } from '../../../types';
 import type { AppToolsContext } from '../../../types/plugin';
 import { normalizePath } from '.';
 
-export const serverAppContextTemplate = (appContext: AppToolsContext) => {
+export const serverAppContextTemplate = (
+  appContext: Pick<
+    AppToolsContext,
+    | 'appDirectory'
+    | 'sharedDirectory'
+    | 'apiDirectory'
+    | 'lambdaDirectory'
+    | 'metaName'
+    | 'bffRuntimeFramework'
+  >,
+) => {
   const {
     appDirectory,
     sharedDirectory,
@@ -32,8 +42,8 @@ export const serverAppContextTemplate = (appContext: AppToolsContext) => {
 
 export type PluginItem = [string, Record<string, any> | undefined];
 
-export const genPluginImportsCode = (plugins: PluginItem[], isESM = false) => {
-  return plugins
+export const genPluginImportsCode = (plugins: PluginItem[], isESM = false) =>
+  plugins
     .map(([name], index) => {
       const im = isESM
         ? `import * as plugin_${index}_ns from '${name}'`
@@ -41,16 +51,14 @@ export const genPluginImportsCode = (plugins: PluginItem[], isESM = false) => {
       return `${im};const plugin_${index} = typeof plugin_${index}_ns === 'function' ? plugin_${index}_ns : typeof plugin_${index}_ns.default === 'function' ? plugin_${index}_ns.default : plugin_${index}_ns.default?.default`;
     })
     .join(';\n');
-};
 
-export const getPluginsCode = (plugins: PluginItem[]) => {
-  return `[${plugins
+export const getPluginsCode = (plugins: PluginItem[]) =>
+  `[${plugins
     .map(
       ([, options], index) =>
-        `plugin_${index}(${options ? JSON.stringify(options) : ''})`,
+        `plugin_${index}(${Boolean(options) ? JSON.stringify(options) : ''})`,
     )
     .join(',')}]`;
-};
 
 export const getServerConfigPath = (meta: string) =>
   `path.join(__dirname, "${SERVER_DIR}", "${meta}.server")`;

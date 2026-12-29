@@ -8,7 +8,7 @@ export const inspect = async (
   options: InspectOptions,
 ) => {
   const appContext = api.getAppContext();
-  if (!appContext.builder) {
+  if (appContext.builder == null) {
     throw new Error(
       'Expect the Builder to have been initialized, But the appContext.builder received `undefined`',
     );
@@ -18,7 +18,7 @@ export const inspect = async (
 
   return appContext.builder.inspectConfig({
     mode: options.env as RsbuildMode,
-    verbose: options.verbose,
+    ...(options.verbose === undefined ? {} : { verbose: options.verbose }),
     outputPath: options.output,
     writeToDisk: true,
     extraConfigs: {

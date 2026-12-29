@@ -33,14 +33,7 @@ const isBundleEntry = async (
     path: dir,
     entry: false,
   });
-  if (entry) {
-    return entry;
-  }
-  const customEntry = hasEntry(dir);
-  if (customEntry) {
-    return customEntry;
-  }
-  return false;
+  return Boolean(entry) || Boolean(hasEntry(dir));
 };
 
 const scanDir = async (
@@ -60,7 +53,7 @@ const scanDir = async (
         })
       ).entry;
 
-      if (entryFile) {
+      if (entryFile !== false && entryFile !== '') {
         return {
           entryName,
           isMainEntry: false,
@@ -72,7 +65,7 @@ const scanDir = async (
         };
       }
 
-      if (customEntryFile) {
+      if (customEntryFile !== false && customEntryFile !== '') {
         return {
           entryName,
           isMainEntry: false,

@@ -1,3 +1,3 @@
-export default function (_App) {
+export default function (_App: unknown) {
   // empty
 }

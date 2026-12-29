@@ -24,7 +24,7 @@ function omitFrameworkPerformanceOptions(
   performance: AppNormalizedConfig['performance'],
 ): AppNormalizedConfig['performance'] {
   if (
-    !performance ||
+    performance == null ||
     !('parallelBuild' in performance || 'resourceStages' in performance)
   ) {
     return performance;
@@ -45,10 +45,9 @@ export function createBuilderProviderConfig(
   delete builderDevConfig.mockDir;
 
   const htmlConfig = { ...resolveConfig.html };
-  if (!htmlConfig.template) {
-    htmlConfig.template = ({ entryName }) => {
-      return appContext.htmlTemplates[entryName];
-    };
+  if (htmlConfig.template == null || htmlConfig.template === '') {
+    htmlConfig.template = ({ entryName }) =>
+      appContext.htmlTemplates[entryName];
   }
 
   const serverConfig: any = {
@@ -107,7 +106,10 @@ export function createBuilderProviderConfig(
   // Only works with `enableAsyncEntry`:
   // when both are enabled, `preEntry` should be handled by Modern.js entry code
   // generation (inject into `index.jsx`), not by builder.
-  if (config.source?.enableAsyncEntry && config.source?.enableAsyncPreEntry) {
+  if (
+    config.source?.enableAsyncEntry === true &&
+    config.source?.enableAsyncPreEntry === true
+  ) {
     delete (config.source as any).preEntry;
   }
 

@@ -22,12 +22,13 @@ export const pluginEmitRouteFile = (): RsbuildPlugin => ({
 
       const htmlPaths = Object.values(environments).reduce<
         Record<string, string>
-      >((prev, curr) => {
-        return {
+      >(
+        (prev, curr) => ({
           ...prev,
           ...curr.htmlPaths,
-        };
-      }, {});
+        }),
+        {},
+      );
 
       const routesInfo = Object.entries(htmlPaths).map(
         ([entryName, filename], index) => ({
@@ -39,7 +40,7 @@ export const pluginEmitRouteFile = (): RsbuildPlugin => ({
       );
 
       // if the framework has already generate a route.json, do nothing
-      if (!(await isFileExists(routeFilePath)) && routesInfo.length) {
+      if (!(await isFileExists(routeFilePath)) && routesInfo.length > 0) {
         await fs.outputFile(
           routeFilePath,
           JSON.stringify({ routes: routesInfo }, null, 2),

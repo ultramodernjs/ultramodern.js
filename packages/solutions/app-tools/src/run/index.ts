@@ -8,12 +8,12 @@ import { getConfigFile } from '../utils/getConfigFile';
 import { loadInternalPlugins } from '../utils/loadPlugins';
 
 export interface RunOptions {
-  cwd?: string;
+  cwd?: string | undefined;
   configFile?: string;
   metaName?: string;
   statePluginName?: string;
   internalPlugins?: InternalPlugins;
-  initialLog?: string;
+  initialLog?: string | undefined;
   version: string;
 }
 export async function createRunOptions({
@@ -25,9 +25,10 @@ export async function createRunOptions({
   configFile,
 }: RunOptions) {
   const nodeVersion = process.versions.node;
-  const versionArr = nodeVersion.split('.').map(Number);
+  const [major, minor] = nodeVersion.split('.');
+  const majorVersion = Number(major);
 
-  if (versionArr[0] < 26 || (versionArr[0] === 26 && versionArr[1] < 10)) {
+  if (majorVersion < 26 || (majorVersion === 26 && Number(minor) < 10)) {
     throw new Error(`
   ${chalk.bgRed.white.bold(' UNSUPPORTED NODE.JS RUNTIME ')}
 
@@ -54,6 +55,7 @@ export async function createRunOptions({
   const cliParams = minimist<{
     c?: string;
     config?: string;
+    'config-file'?: string;
   }>(process.argv.slice(2));
   /**
    * Commands that support specify config files
@@ -72,7 +74,10 @@ export async function createRunOptions({
 
   let customConfigFile;
 
-  if (SUPPORT_CONFIG_PARAM_COMMANDS.includes(command)) {
+  if (
+    command !== undefined &&
+    SUPPORT_CONFIG_PARAM_COMMANDS.includes(command)
+  ) {
     customConfigFile = cliParams.config || cliParams.c;
   }
 

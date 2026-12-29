@@ -55,10 +55,10 @@ const warnOnceInDev = (key: string, message: string): void => {
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isPluginLevelOptions = (
+const isPluginLevelOptions = <T extends object>(
   value: unknown,
-  pluginKeys: ReadonlyArray<string>,
-): boolean => isPlainObject(value) && pluginKeys.some(key => key in value);
+  pluginKeys: ReadonlyArray<keyof T>,
+): value is T => isPlainObject(value) && pluginKeys.some(key => key in value);
 
 const isEmptyObject = (value: unknown): boolean =>
   isPlainObject(value) && Object.keys(value).length === 0;
@@ -70,7 +70,7 @@ const isEmptyObject = (value: unknown): boolean =>
  */
 const warnIgnoredKeys = (
   name: 'tools.less' | 'tools.sass',
-  value: Record<string, unknown>,
+  value: object,
   pluginKeys: ReadonlyArray<string>,
   loaderOptionsKey: string,
 ): void => {
@@ -96,17 +96,16 @@ const warnIgnoredKeys = (
 export const normalizeLessOptions = (
   less: BuilderToolsConfig['less'],
 ): PluginLessOptions => {
-  if (isPluginLevelOptions(less, LESS_PLUGIN_KEYS)) {
-    warnIgnoredKeys(
-      'tools.less',
-      less as Record<string, unknown>,
-      LESS_PLUGIN_KEYS,
-      'lessLoaderOptions',
-    );
-    return less as PluginLessOptions;
+  if (isPluginLevelOptions<PluginLessOptions>(less, LESS_PLUGIN_KEYS)) {
+    warnIgnoredKeys('tools.less', less, LESS_PLUGIN_KEYS, 'lessLoaderOptions');
+    return less;
   }
 
-  if (less !== undefined && !isEmptyObject(less)) {
+  if (less === undefined) {
+    return {};
+  }
+
+  if (!isEmptyObject(less)) {
     warnOnceInDev(
       'tools.less',
       [
@@ -118,7 +117,7 @@ export const normalizeLessOptions = (
   }
 
   return {
-    lessLoaderOptions: less as PluginLessOptions['lessLoaderOptions'],
+    lessLoaderOptions: less,
   };
 };
 
@@ -128,17 +127,16 @@ export const normalizeLessOptions = (
 export const normalizeSassOptions = (
   sass: BuilderToolsConfig['sass'],
 ): PluginSassOptions => {
-  if (isPluginLevelOptions(sass, SASS_PLUGIN_KEYS)) {
-    warnIgnoredKeys(
-      'tools.sass',
-      sass as Record<string, unknown>,
-      SASS_PLUGIN_KEYS,
-      'sassLoaderOptions',
-    );
-    return sass as PluginSassOptions;
+  if (isPluginLevelOptions<PluginSassOptions>(sass, SASS_PLUGIN_KEYS)) {
+    warnIgnoredKeys('tools.sass', sass, SASS_PLUGIN_KEYS, 'sassLoaderOptions');
+    return sass;
   }
 
-  if (sass !== undefined && !isEmptyObject(sass)) {
+  if (sass === undefined) {
+    return {};
+  }
+
+  if (!isEmptyObject(sass)) {
     warnOnceInDev(
       'tools.sass',
       [
@@ -150,7 +148,7 @@ export const normalizeSassOptions = (
   }
 
   return {
-    sassLoaderOptions: sass as PluginSassOptions['sassLoaderOptions'],
+    sassLoaderOptions: sass,
   };
 };
 
@@ -165,7 +163,7 @@ const mergeSvgrOptions = (
   target: PluginSvgrOptions,
   source: PluginSvgrOptions,
 ): PluginSvgrOptions => {
-  const svgrOptions = source.svgrOptions
+  const svgrOptions = Boolean(source.svgrOptions)
     ? { ...target.svgrOptions, ...source.svgrOptions }
     : target.svgrOptions;
   return Object.assign(target, source, { svgrOptions });
@@ -215,7 +213,7 @@ export const resolveSvgrOptions = ({
   }
 
   // `output.disableSvgr` only applies when `tools.svgr` is not set explicitly.
-  if (svgr === undefined && disableSvgr) {
+  if (svgr === undefined && Boolean(disableSvgr)) {
     return false;
   }
 

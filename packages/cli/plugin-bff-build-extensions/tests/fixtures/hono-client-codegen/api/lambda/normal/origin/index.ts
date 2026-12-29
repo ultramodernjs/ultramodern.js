@@ -15,7 +15,5 @@ export const putRepo = Api(
   Query(z.object({ query: z.string() })),
   Params(z.object({ id: z.string() })),
   Headers(z.object({ token: z.string() })),
-  async () => {
-    return 'Put repo';
-  },
+  () => Promise.resolve('Put repo'),
 );

@@ -12,9 +12,9 @@ export type ServerContext<Extends extends ServerPluginExtends> = {
   middlewares: Middleware[];
   routes: ServerRoute[];
   appDirectory: string;
-  apiDirectory?: string;
-  lambdaDirectory?: string;
-  bffRuntimeFramework?: BffRuntimeFramework;
+  apiDirectory?: string | undefined;
+  lambdaDirectory?: string | undefined;
+  bffRuntimeFramework?: BffRuntimeFramework | undefined;
   internalDirectory?: string;
   sharedDirectory?: string;
   distDirectory?: string;

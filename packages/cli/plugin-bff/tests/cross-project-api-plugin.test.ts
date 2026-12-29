@@ -39,12 +39,12 @@ test('rejects conflicting prefixes and accepts the exact one-element prefix arra
   const { resolvedConfig } = await runWithConfig({
     bff: { prefix: ['/producer'] },
   });
-  expect(resolvedConfig.bff.prefix).toBe('/producer');
+  expect(resolvedConfig['bff'].prefix).toBe('/producer');
 });
 
 test('initializes native SDK directories and config without introducing runtime policy', async () => {
   const { resolvedConfig, nextAppContext } = await runWithConfig({});
-  expect(resolvedConfig.bff).toEqual({
+  expect(resolvedConfig['bff']).toEqual({
     prefix: '/producer',
     isCrossProjectServer: true,
   });

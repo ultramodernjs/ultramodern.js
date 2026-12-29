@@ -4,8 +4,9 @@ const { INTERNAL_RUNTIME_PLUGINS } = require('@modern-js/utils');
 
 const { version } = require('../package.json');
 
-if (!process.env.MODERN_JS_VERSION) {
-  process.env.MODERN_JS_VERSION = version;
+const inheritedVersion = process.env['MODERN_JS_VERSION'];
+if (inheritedVersion === undefined || inheritedVersion === '') {
+  process.env['MODERN_JS_VERSION'] = version;
 }
 
 // is esm project?

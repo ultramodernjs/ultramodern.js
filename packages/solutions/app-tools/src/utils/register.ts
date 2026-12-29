@@ -71,7 +71,7 @@ const addResolvedAlias = (
   key: string,
   values: string[],
 ) => {
-  if (!key || paths[key]) {
+  if (key === '' || paths[key] !== undefined) {
     return;
   }
 
@@ -83,29 +83,28 @@ const createRuntimePaths = ({
   paths,
   absoluteBaseUrl,
 }: {
-  alias?: ConfigChain<Alias>;
+  alias: ConfigChain<Alias> | undefined;
   paths: Record<string, string | string[]>;
   absoluteBaseUrl: string;
 }) => {
   const mergedAlias = mergeAlias(alias);
-  const normalizedPaths = Object.keys(paths).reduce(
-    (result, key) => {
-      addResolvedAlias(
-        result,
-        key.endsWith('$') ? key.slice(0, -1) : key,
-        normalizePathValues({
-          key,
-          value: paths[key],
-          absoluteBaseUrl,
-        }),
-      );
+  const normalizedPaths = Object.entries(paths).reduce<
+    Record<string, string[]>
+  >((result, [key, value]) => {
+    addResolvedAlias(
+      result,
+      key.endsWith('$') ? key.slice(0, -1) : key,
+      normalizePathValues({
+        key,
+        value,
+        absoluteBaseUrl,
+      }),
+    );
 
-      return result;
-    },
-    {} as Record<string, string[]>,
-  );
+    return result;
+  }, {});
 
-  Object.keys(mergedAlias).forEach(key => {
+  Object.entries(mergedAlias).forEach(([key, value]) => {
     if (key.includes('*') || key.endsWith('$')) {
       return;
     }
@@ -117,7 +116,7 @@ const createRuntimePaths = ({
       `${key}/*`,
       normalizePathValues({
         key,
-        value: mergedAlias[key],
+        value,
         absoluteBaseUrl,
       }).map(value => `${value}/*`),
     );
@@ -130,9 +129,10 @@ const createRuntimePaths = ({
 // TS-Go/Node-native TypeScript only; classic runtime transpilers are intentionally not supported.
 export const resolveTsRuntimeRegisterMode = (): TsRuntimeRegisterMode => {
   const hasNativeTypeScriptSupport = (process as any).features?.typescript;
-  const nodeVersion = process.versions.node.split('.').map(Number);
+  const [major, minor] = process.versions.node.split('.').map(Number);
   const supportsNativeTypeScript =
-    (nodeVersion[0] > 26 || (nodeVersion[0] === 26 && nodeVersion[1] >= 7)) &&
+    ((major !== undefined && major > 26) ||
+      (major === 26 && minor !== undefined && minor >= 7)) &&
     [true, 'strip'].includes(hasNativeTypeScriptSupport);
 
   if (supportsNativeTypeScript) {
@@ -148,7 +148,7 @@ export const resolveTsRuntimeRegisterMode = (): TsRuntimeRegisterMode => {
  */
 export const setupTsRuntime = async (
   appDir: string,
-  distDir: string,
+  _distDir: string,
   alias?: ConfigChain<Alias>,
   options: TsRuntimeSetupOptions = {},
 ) => {

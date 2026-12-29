@@ -3,6 +3,9 @@ import type { CliProgram } from '../../../types/cli/hooks';
 
 export const setProgramVersion = (version = 'unknown') => {
   const name = process.argv[1];
+  if (name === undefined) {
+    throw new TypeError('Missing CLI program name in process.argv');
+  }
   program.name(name).usage('<command> [options]');
   if (program.version() !== version) {
     program.version(version);

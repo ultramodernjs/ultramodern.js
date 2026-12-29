@@ -68,10 +68,10 @@ export interface ResourceStagesPluginOptions {
   bundleId?: string;
   /** Output directory; the route tree (`nestedRoutes.json`) is written there. */
   distDirectory?: string;
-  staticJsDir?: string;
+  staticJsDir?: string | undefined;
   disableFilenameHash?: boolean;
-  nonce?: string;
-  crossOriginLoading?: false | 'anonymous' | 'use-credentials';
+  nonce?: string | undefined;
+  crossOriginLoading?: false | 'anonymous' | 'use-credentials' | undefined;
 }
 
 /** A route of `nestedRoutes.json`, the route tree the server matches. */
@@ -81,7 +81,7 @@ interface NestedRoute {
 }
 
 const normalizePublicPath = (publicPath?: string) => {
-  if (!publicPath || publicPath === 'auto') {
+  if (publicPath == null || publicPath === '' || publicPath === 'auto') {
     return '';
   }
   return publicPath.endsWith('/') ? publicPath : `${publicPath}/`;
@@ -100,7 +100,7 @@ const payloadScript = (payload: unknown) =>
   `(self.${RESOURCE_STAGES}=self.${RESOURCE_STAGES}||[]).push(${serialize(payload)})`;
 
 const getResourcePath = (module: Module | null | undefined) => {
-  if (!module) {
+  if (module == null) {
     return undefined;
   }
   const resource =
@@ -116,15 +116,14 @@ const getResourcePath = (module: Module | null | undefined) => {
  * entry name; `chunks` is the fallback, and can be customized by the user.
  */
 const getHtmlEntries = (options: unknown): string[] => {
-  if (!options || typeof options !== 'object') {
+  if (options == null || typeof options !== 'object') {
     return [];
   }
   const symbol = Object.getOwnPropertySymbols(options).find(
     item => item.description === 'entryName',
   );
-  const entryName = symbol
-    ? (options as Record<symbol, unknown>)[symbol]
-    : undefined;
+  const entryName =
+    symbol != null ? (options as Record<symbol, unknown>)[symbol] : undefined;
   if (typeof entryName === 'string') {
     return [entryName];
   }
@@ -148,20 +147,21 @@ export const renderPreloadTag = (
   nonce?: string,
 ) => {
   let crossorigin: string | undefined;
-  if (item.i) {
+  if (item.i != null && item.i !== '') {
     crossorigin = crossOriginLoading || 'anonymous';
   } else if (
-    crossOriginLoading &&
+    crossOriginLoading != null &&
+    crossOriginLoading !== false &&
     (crossOriginLoading === 'use-credentials' ||
       /^([a-z][a-z\d+\-.]*:)?\/\//i.test(item.h))
   ) {
     crossorigin = crossOriginLoading;
   }
   return `<link rel="preload" as="${item.a}" href="${escapeAttribute(item.h)}"${
-    crossorigin ? ` crossorigin="${crossorigin}"` : ''
-  }${item.i ? ` integrity="${escapeAttribute(item.i)}"` : ''}${
-    nonce ? ` nonce="${escapeAttribute(nonce)}"` : ''
-  }${item.l ? ' fetchpriority="low"' : ''}>`;
+    Boolean(crossorigin) ? ` crossorigin="${crossorigin}"` : ''
+  }${item.i != null && item.i !== '' ? ` integrity="${escapeAttribute(item.i)}"` : ''}${
+    nonce != null && nonce !== '' ? ` nonce="${escapeAttribute(nonce)}"` : ''
+  }${Boolean(item.l) ? ' fetchpriority="low"' : ''}>`;
 };
 
 /**
@@ -199,7 +199,7 @@ export class ResourceStagesPlugin {
    */
   private writeStageTypes() {
     const { srcDirectory } = this.options;
-    if (!srcDirectory) {
+    if (srcDirectory == null || srcDirectory === '') {
       return;
     }
     const custom = this.stages.order.filter(
@@ -212,8 +212,8 @@ export class ResourceStagesPlugin {
       const existing = fs.existsSync(file)
         ? fs.readFileSync(file, 'utf-8')
         : undefined;
-      if (!custom.length) {
-        if (existing?.startsWith(header)) {
+      if (custom.length === 0) {
+        if (Boolean(existing?.startsWith(header))) {
           fs.unlinkSync(file);
         }
         return;
@@ -286,7 +286,7 @@ export {};
             // Always remove the placeholder.
             for (const [htmlName, entries] of htmlNames) {
               const asset = compilation.getAsset(htmlName);
-              if (!asset) {
+              if (asset == null) {
                 continue;
               }
               const html = asset.source.source().toString();
@@ -347,7 +347,8 @@ export {};
         0,
       );
       const entryRequests = initialChunks.reduce<number>(
-        (sum, chunk) => sum + (chunk ? chunk.js.length + chunk.css.length : 0),
+        (sum, chunk) =>
+          sum + (chunk != null ? chunk.js.length + chunk.css.length : 0),
         0,
       );
       for (const warning of checkBudgets(
@@ -390,7 +391,11 @@ export {};
     report: (message: string) => void,
   ) {
     const { distDirectory } = this.options;
-    if (!distDirectory || !manifest.budget) {
+    if (
+      distDirectory == null ||
+      distDirectory === '' ||
+      manifest.budget == null
+    ) {
       return;
     }
     let tree: Record<string, NestedRoute[]>;
@@ -406,7 +411,7 @@ export {};
     }
     for (const [entryName, routes] of Object.entries(tree ?? {})) {
       const entry = snapshot.entries.get(entryName);
-      if (!entry?.serverRendered || !Array.isArray(routes)) {
+      if (entry?.serverRendered !== true || !Array.isArray(routes)) {
         continue;
       }
       // The entry files are loaded by the HTML before any route preload.
@@ -418,9 +423,10 @@ export {};
         }
       }
       const visit = (route: NestedRoute, chain: string[]) => {
-        const ids = route.id ? [...chain, route.id] : chain;
+        const ids =
+          route.id != null && route.id !== '' ? [...chain, route.id] : chain;
         const children = route.children ?? [];
-        if (children.length) {
+        if (children.length > 0) {
           for (const child of children) {
             visit(child, ids);
           }
@@ -434,7 +440,7 @@ export {};
         // chunks as stylesheets, which the server leaves out of the budget.
         const pageLoaded = new Set(loaded);
         const pageStyles = new Set<string>();
-        if (entry.streaming) {
+        if (Boolean(entry.streaming)) {
           for (const id of ids) {
             const route = manifest.routes[id];
             for (const group of [
@@ -455,7 +461,7 @@ export {};
           manifest,
           entryName,
           ids,
-          entry.streaming ? 'stream' : 'string',
+          Boolean(entry.streaming) ? 'stream' : 'string',
           pageLoaded,
           pageStyles,
         );
@@ -465,7 +471,7 @@ export {};
           ),
         );
         const moved = overflow.filter(group => declared.has(group.id));
-        if (moved.length) {
+        if (moved.length > 0) {
           const budget = manifest.budget!;
           report(
             `page "${ids[ids.length - 1]}": the entry, its layouts and the page together exceed the critical budget (${formatBytes(budget.size)}, ${budget.requests} requests); ${moved.length} chunks declared "critical" are prefetched at "visible" instead (${ids.join(' > ')}).`,
@@ -480,7 +486,7 @@ export {};
 
   private readRouteManifest(compilation: Compilation) {
     const asset = compilation.getAsset(ROUTE_MANIFEST_FILE);
-    if (!asset) {
+    if (asset == null) {
       return undefined;
     }
     try {
@@ -502,7 +508,7 @@ export {};
     const { chunkGraph } = compilation;
     const getSize = (file: string) => {
       const asset = compilation.getAsset(file);
-      if (!asset) {
+      if (asset == null) {
         return 0;
       }
       // Kept across rebuilds: in development most files do not change.
@@ -510,11 +516,11 @@ export {};
       const hash = Array.isArray(contenthash)
         ? contenthash.join(' ')
         : contenthash;
-      const key = hash ? `${file}\0${hash}` : undefined;
-      let size = key ? this.sizeCache.get(key) : undefined;
+      const key = hash != null && hash !== '' ? `${file}\0${hash}` : undefined;
+      let size = key != null ? this.sizeCache.get(key) : undefined;
       if (size === undefined) {
         size = gzipSync(asset.source.buffer()).length;
-        if (key) {
+        if (key != null) {
           this.sizeCache.set(key, size);
         }
       }
@@ -531,7 +537,7 @@ export {};
         (hash): hash is string =>
           typeof hash === 'string' && /^sha\d+-/.test(hash),
       );
-      return hashes.length ? hashes.join(' ') : undefined;
+      return hashes.length > 0 ? hashes.join(' ') : undefined;
     };
 
     const chunks = new Map<ChunkId, ChunkInfo>();
@@ -562,7 +568,7 @@ export {};
           const integrity: Record<string, string> = {};
           for (const file of [...js, ...css]) {
             const value = getIntegrity(file);
-            if (value) {
+            if (value != null && value !== '') {
               integrity[prefix + file] = value;
             }
           }
@@ -589,7 +595,7 @@ export {};
       const reachable = new Set<ChunkId>();
       // Breadth first, so a group is first reached by its shortest path.
       const queue: [ChunkGroup, number][] = [[root, 0]];
-      while (queue.length) {
+      while (queue.length > 0) {
         const [group, level] = queue.shift()!;
         const key = groupKey(group);
         if (visited.has(key)) {
@@ -626,7 +632,7 @@ export {};
       entries.set(name, {
         initial: new Set([
           ...idsOf(entrypoint as unknown as ChunkGroup),
-          ...(asyncEntry ? idsOf(asyncEntry) : []),
+          ...(asyncEntry != null ? idsOf(asyncEntry) : []),
         ]),
         reachable: reachableFrom(
           entrypoint as unknown as ChunkGroup,
@@ -646,7 +652,7 @@ export {};
       const group = compilation.namedChunkGroups.get(name) as
         | ChunkGroup
         | undefined;
-      if (!group || !this.isRouteGroup(group)) {
+      if (group == null || !this.isRouteGroup(group)) {
         continue;
       }
       const chunkIds = idsOf(group);
@@ -656,7 +662,7 @@ export {};
       const entry = [...groupsOfEntry].find(([, groups]) =>
         groups.has(key),
       )?.[0];
-      if (!entry) {
+      if (entry == null || entry === '') {
         continue;
       }
       routes.set(name, {
@@ -680,7 +686,7 @@ export {};
       }
       for (const origin of group.origins) {
         const resource = getResourcePath(origin.module);
-        if (!resource || !origin.request) {
+        if (resource == null || resource === '' || !Boolean(origin.request)) {
           continue;
         }
         const key = `${resource}\0${origin.request}`;
@@ -698,7 +704,7 @@ export {};
       }
       for (const item of inner) {
         const resource = getResourcePath(item);
-        if (resource) {
+        if (resource != null && resource !== '') {
           concatenatedOf.set(resource, module);
         }
       }
@@ -706,7 +712,7 @@ export {};
     const chunksOfModule = (module: Module, resource: string) => {
       let chunks = chunkGraph.getModuleChunks(module);
       const concatenated = concatenatedOf.get(resource);
-      if (!chunks.length && concatenated) {
+      if (chunks.length === 0 && concatenated != null) {
         chunks = chunkGraph.getModuleChunks(concatenated);
       }
       return chunks
@@ -719,7 +725,8 @@ export {};
     for (const module of compilation.modules) {
       const resource = getResourcePath(module);
       if (
-        !resource ||
+        resource == null ||
+        resource === '' ||
         scanned.has(resource) ||
         !SOURCE_FILE.test(resource) ||
         !this.shouldScan(resource)
@@ -731,7 +738,7 @@ export {};
       for (const warning of result.warnings) {
         report(warning);
       }
-      if (!result.declarations.length) {
+      if (result.declarations.length === 0) {
         continue;
       }
       const declaringChunks = chunksOfModule(module, resource);
@@ -758,7 +765,7 @@ export {};
 
   private isRouteGroup(group: ChunkGroup) {
     const { internalDirectory } = this.options;
-    if (!internalDirectory) {
+    if (internalDirectory == null || internalDirectory === '') {
       return true;
     }
     return group.origins.some(origin =>
@@ -785,7 +792,7 @@ export {};
       return { declarations: [], warnings: [] };
     }
     const cached = this.parseCache.get(resource);
-    if (cached && cached.mtime === mtime) {
+    if (cached != null && cached.mtime === mtime) {
       return cached.result;
     }
     const source = fs.readFileSync(resource, 'utf-8');
@@ -817,10 +824,10 @@ export {};
     const modulesOf = new Map<ChunkId, Set<string>>();
     const getModules = (id: ChunkId) => {
       let modules = modulesOf.get(id);
-      if (!modules) {
+      if (modules == null) {
         const chunk = chunkById.get(id);
         modules = new Set(
-          chunk
+          chunk != null
             ? compilation.chunkGraph
                 .getChunkModules(chunk)
                 .map(module => getResourcePath(module) ?? '')
@@ -862,7 +869,7 @@ export {};
           }
         }
       }
-      if (counts.size) {
+      if (counts.size > 0) {
         result.set(target, counts);
       }
     }
@@ -885,7 +892,9 @@ export {};
     const crossOriginLoading =
       finalCrossOrigin === 'anonymous' || finalCrossOrigin === 'use-credentials'
         ? finalCrossOrigin
-        : options.crossOriginLoading || undefined;
+        : Boolean(options.crossOriginLoading)
+          ? options.crossOriginLoading
+          : undefined;
     // With Subresource Integrity the bundler runtime sets `crossorigin` on
     // every chunk, same origin or not; prefetches must do the same to be reused.
     const integrity = [...snapshot.chunks.values()].some(
@@ -893,10 +902,12 @@ export {};
     );
     const runtimeConfig = {
       o: stages.order,
-      ...(options.bundleId ? { b: options.bundleId } : {}),
-      ...(stages.manual.length ? { m: stages.manual } : {}),
-      ...(Object.keys(stages.timeouts).length ? { t: stages.timeouts } : {}),
-      ...(crossOriginLoading ? { x: crossOriginLoading } : {}),
+      ...(Boolean(options.bundleId) ? { b: options.bundleId } : {}),
+      ...(stages.manual.length > 0 ? { m: stages.manual } : {}),
+      ...(Object.keys(stages.timeouts).length > 0
+        ? { t: stages.timeouts }
+        : {}),
+      ...(Boolean(crossOriginLoading) ? { x: crossOriginLoading } : {}),
       ...(integrity ? { z: 1 } : {}),
     };
 
@@ -906,13 +917,13 @@ export {};
       name: string,
       payload: object,
       stageLists: TargetPlan['lists'][],
-    ): [url: string, stage: string] => {
+    ): [url: string, stage: string | undefined] => {
       const content = payloadScript(payload);
       // Route ids can differ only in characters a file name cannot have.
       const safeName = name.replace(/[^\w.-]/g, '_');
       const file = `${staticJsDir}/resource-stages/${safeName}${
         safeName === name ? '' : `-${contentHash(name)}`
-      }${options.disableFilenameHash ? '' : `.${contentHash(content)}`}.js`;
+      }${Boolean(options.disableFilenameHash) ? '' : `.${contentHash(content)}`}.js`;
       files.set(file, content);
       const { publicPath } = compilation
         .getStats()
@@ -942,8 +953,9 @@ export {};
     const cssOf = (target: TargetPlan, merged: Record<string, ChunkId[]>) => {
       const css: Record<string, string[]> = {};
       for (const id of Object.values(merged).flat()) {
-        if (target.css[String(id)]) {
-          css[String(id)] = target.css[String(id)];
+        const files = target.css[String(id)];
+        if (files != null) {
+          css[String(id)] = files;
         }
       }
       return css;
@@ -954,31 +966,32 @@ export {};
     const routeTargets = plan.targets.filter(target => target.kind === 'route');
     for (const target of routeTargets) {
       const route: Record<string, unknown> = {};
-      if (target.declaredCritical.length)
-        route.declared = target.declaredCritical;
-      if (target.ownCritical.length) route.own = target.ownCritical;
-      if (target.sharedCritical.length) route.shared = target.sharedCritical;
+      if (target.declaredCritical.length > 0)
+        route['declared'] = target.declaredCritical;
+      if (target.ownCritical.length > 0) route['own'] = target.ownCritical;
+      if (target.sharedCritical.length > 0)
+        route['shared'] = target.sharedCritical;
       const declared = lists(target, false);
       const all = lists(target, true);
       const declaredPayload = { s: declared, k: cssOf(target, declared) };
       const allPayload = { s: all, k: cssOf(target, all) };
-      if (Object.keys(declared).length) {
+      if (Object.keys(declared).length > 0) {
         if (fits(declaredPayload)) {
-          route.s = declared;
-          route.k = declaredPayload.k;
+          route['s'] = declared;
+          route['k'] = declaredPayload.k;
         } else {
-          route.u = externalize(target.name, declaredPayload, [declared]);
+          route['u'] = externalize(target.name, declaredPayload, [declared]);
           report(
             `route "${target.name}": its stage list is over ${formatBytes(stages.inlineLimit)} compressed and is loaded from a separate file after first paint.`,
           );
         }
       }
-      if (Object.keys(target.routeLists).length) {
-        route.rs = target.routeLists;
-        if (route.u || !fits(allPayload)) {
-          route.ur = externalize(`${target.name}-routes`, allPayload, [all]);
+      if (Object.keys(target.routeLists).length > 0) {
+        route['rs'] = target.routeLists;
+        if (Boolean(route['u']) || !fits(allPayload)) {
+          route['ur'] = externalize(`${target.name}-routes`, allPayload, [all]);
         } else {
-          route.k = allPayload.k;
+          route['k'] = allPayload.k;
         }
       }
       manifestRoutes[target.name] = route;
@@ -993,16 +1006,16 @@ export {};
       );
       const payload: Record<string, unknown> = { c: runtimeConfig };
       const preloads = target?.critical ?? [];
-      if (entry.serverRendered && preloads.length) {
+      if (entry.serverRendered && preloads.length > 0) {
         entries[entryName] = preloads;
       }
       // Chunks without a JS file, so the browser does not request one.
       const noScript = [...entry.reachable].filter(id => {
         const chunk = snapshot.chunks.get(id);
-        return chunk && !chunk.js.length;
+        return chunk != null && chunk.js.length === 0;
       });
-      if (noScript.length) {
-        payload.d = noScript;
+      if (noScript.length > 0) {
+        payload['d'] = noScript;
       }
       // Element stages: chunks and CSS of each declaration, by the key the
       // build added to the declaration, so the runtime prefetches them when
@@ -1022,26 +1035,26 @@ export {};
         const css: Record<string, string[]> = {};
         for (const id of ids) {
           const chunk = snapshot.chunks.get(id);
-          if (chunk?.css.length) {
+          if (chunk != null && chunk.css.length > 0) {
             css[String(id)] = chunk.cssFiles ?? chunk.css;
           }
         }
         elements[getElementDeclarationKey(declaration.file, declaration.line)] =
-          { s: ids, ...(Object.keys(css).length ? { k: css } : {}) };
+          { s: ids, ...(Object.keys(css).length > 0 ? { k: css } : {}) };
       }
-      if (Object.keys(elements).length) {
-        payload.e = elements;
+      if (Object.keys(elements).length > 0) {
+        payload['e'] = elements;
       }
-      const entryLists = target ? lists(target, false) : {};
+      const entryLists = target != null ? lists(target, false) : {};
       const stageLists = [entryLists];
-      if (noScript.length) {
+      if (noScript.length > 0) {
         // These ids can be needed by any stage, even in an inline route list.
-        stageLists.push({ [stages.order[0]]: noScript });
+        stageLists.push({ [String(stages.order[0])]: noScript });
       }
-      if (target && Object.keys(entryLists).length) {
-        payload.s = entryLists;
+      if (target != null && Object.keys(entryLists).length > 0) {
+        payload['s'] = entryLists;
         const css = cssOf(target, entryLists);
-        if (Object.keys(css).length) payload.k = css;
+        if (Object.keys(css).length > 0) payload['k'] = css;
       }
       // Client rendered entries pick the route lists in the browser.
       if (!entry.serverRendered) {
@@ -1059,30 +1072,32 @@ export {};
           for (const group of routeTarget.declaredCritical) {
             if (group.files.every(file => selected.has(file.h))) {
               critical[String(group.id)] = group.files.map(file =>
-                file.i ? [file.h, file.a, file.i] : [file.h, file.a],
+                file.i != null && file.i !== ''
+                  ? [file.h, file.a, file.i]
+                  : [file.h, file.a],
               );
             } else {
-              (merged.visible ??= []).push(group.id);
-              if (group.css) {
+              (merged['visible'] ??= []).push(group.id);
+              if (group.css != null) {
                 css[String(group.id)] = group.css;
               }
             }
           }
           const hasCritical = Object.keys(critical).length > 0;
-          if (Object.keys(merged).length || hasCritical) {
-            if (Object.keys(merged).length) {
+          if (Object.keys(merged).length > 0 || hasCritical) {
+            if (Object.keys(merged).length > 0) {
               stageLists.push(merged);
             }
             routeLists[routeTarget.name] = {
-              ...(Object.keys(merged).length
+              ...(Object.keys(merged).length > 0
                 ? { s: merged, k: { ...cssOf(routeTarget, merged), ...css } }
                 : {}),
               ...(hasCritical ? { p: critical } : {}),
             };
           }
         }
-        if (Object.keys(routeLists).length) {
-          payload.r = routeLists;
+        if (Object.keys(routeLists).length > 0) {
+          payload['r'] = routeLists;
         }
       }
       let inline: Record<string, unknown> = payload;
@@ -1092,16 +1107,17 @@ export {};
         const { c, e, ...rest } = payload;
         inline = {
           c,
-          ...(e ? { e } : {}),
+          ...(Boolean(e) ? { e } : {}),
           u: externalize(`entry-${entryName}`, rest, stageLists),
         };
         report(
           `entry "${entryName}": its stage list is over ${formatBytes(stages.inlineLimit)} compressed and is loaded from a separate file after first paint.`,
         );
       }
-      const nonce = options.nonce
-        ? ` nonce="${escapeAttribute(options.nonce)}"`
-        : '';
+      const nonce =
+        options.nonce != null && options.nonce !== ''
+          ? ` nonce="${escapeAttribute(options.nonce)}"`
+          : '';
       // Each URL once, like the preloads the server adds.
       const seen = new Set<string>();
       const preloadTags = preloads
@@ -1151,7 +1167,7 @@ export {};
           const chunk = snapshot.chunks.get(id);
           return {
             id,
-            files: chunk ? [...chunk.js, ...chunk.css] : [],
+            files: chunk != null ? [...chunk.js, ...chunk.css] : [],
             size: chunk?.size ?? 0,
           };
         }),
@@ -1169,7 +1185,7 @@ export {};
     for (const [file, content] of result.files) {
       compilation.emitAsset(file, new RawSource(content));
     }
-    if (result.routeManifest) {
+    if (Boolean(result.routeManifest)) {
       compilation.updateAsset(
         ROUTE_MANIFEST_FILE,
         new RawSource(
@@ -1182,7 +1198,7 @@ export {};
       );
     }
     const content = JSON.stringify(result.reportFile, null, 2);
-    if (compilation.getAsset(RESOURCE_STAGES_REPORT_FILE)) {
+    if (compilation.getAsset(RESOURCE_STAGES_REPORT_FILE) != null) {
       compilation.updateAsset(
         RESOURCE_STAGES_REPORT_FILE,
         new RawSource(content),

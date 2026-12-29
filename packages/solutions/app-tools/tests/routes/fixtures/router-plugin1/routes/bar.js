@@ -1,5 +1,3 @@
-const bar = () => {
-  return 'bar';
-};
+const bar = () => 'bar';
 
 export default bar;

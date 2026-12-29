@@ -24,7 +24,7 @@ async function cleanDistDirectory(dir: string) {
 export const createNetlifyPreset: CreatePreset = ({
   appContext,
   modernConfig,
-  needModernServer,
+  needModernServer = false,
 }) => {
   const { appDirectory, distDirectory, entrypoints, moduleType } = appContext;
 
@@ -70,9 +70,7 @@ export const createNetlifyPreset: CreatePreset = ({
       }
 
       const redirectContent = routes
-        .map(route => {
-          return `${route.src} ${route.dest} ${route.status}`;
-        })
+        .map(route => `${route.src} ${route.dest} ${route.status}`)
         .join('\n');
 
       if (needModernServer) {
@@ -108,7 +106,7 @@ export const createNetlifyPreset: CreatePreset = ({
       await fse.writeFile(entryFilePath, code);
     },
     async end() {
-      if (process.env.NODE_ENV !== 'development') {
+      if (process.env['NODE_ENV'] !== 'development') {
         await cleanDistDirectory(distDirectory);
       }
       if (!needModernServer) {
@@ -120,7 +118,7 @@ export const createNetlifyPreset: CreatePreset = ({
       const netlifyEntry = isEsmProject
         ? await resolveESMDependency('@modern-js/prod-server/netlify')
         : require.resolve('@modern-js/prod-server/netlify');
-      if (!entry || !netlifyEntry) {
+      if (!Boolean(entry) || !Boolean(netlifyEntry)) {
         throw new Error('Cannot find @modern-js/prod-server');
       }
       // ndepe is heavy and only needed by `modern deploy`, so load it lazily.
@@ -134,7 +132,7 @@ export const createNetlifyPreset: CreatePreset = ({
           return pkgName === '@modern-js/utils';
         },
         transformPackageJson: ({ pkgJSON }) => {
-          if (!pkgJSON.exports || typeof pkgJSON.exports !== 'object') {
+          if (pkgJSON.exports === null || typeof pkgJSON.exports !== 'object') {
             return pkgJSON;
           }
 

@@ -101,7 +101,8 @@ module.exports = options => {
           { instanceName: 'absolute-instance' },
           { instanceName: 'namespaced-instance' },
         ]);
-        if (!finish) throw new Error('CLI lifecycle was not initialized');
+        if (finish === undefined)
+          throw new Error('CLI lifecycle was not initialized');
         await finish();
         finish = undefined;
         expect(lifecycle).toEqual(['prepare', 'dispose']);

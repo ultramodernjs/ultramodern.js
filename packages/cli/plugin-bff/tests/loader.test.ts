@@ -17,7 +17,9 @@ async function run(
           cacheable: () => {},
           getOptions: () => options,
           async: () => (error: Error | null | undefined, code?: string) =>
-            error ? reject(error) : resolve(code ?? ''),
+            error !== null && error !== undefined
+              ? reject(error)
+              : resolve(code ?? ''),
         } as never,
         source,
       )

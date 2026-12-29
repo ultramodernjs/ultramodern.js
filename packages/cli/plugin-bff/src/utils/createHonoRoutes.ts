@@ -115,7 +115,7 @@ const createHonoHandler = (handler: Handler, routePath: string) => {
 };
 
 const getHonoInput = async (c: Context) => {
-  const draft: Record<string, any> = {
+  const input = {
     params: c.req.param(),
     query: parse(
       Object.fromEntries(
@@ -134,20 +134,21 @@ const getHonoInput = async (c: Context) => {
     const { method } = c.req;
 
     if (contentType === 'multipart/form-data') {
-      draft.formData = await c.req.parseBody();
-    } else if (contentType === 'application/x-www-form-urlencoded') {
-      draft.formUrlencoded = await c.req.parseBody();
-    } else if (method === 'GET' || method === 'HEAD') {
-      draft.body = null;
-    } else if (contentType === 'application/json') {
-      draft.data = await c.req.json();
-    } else {
-      draft.body = await c.req.json();
+      return { ...input, formData: await c.req.parseBody() };
     }
+    if (contentType === 'application/x-www-form-urlencoded') {
+      return { ...input, formUrlencoded: await c.req.parseBody() };
+    }
+    if (method === 'GET' || method === 'HEAD') {
+      return { ...input, body: null };
+    }
+    const body = await c.req.json();
+    return contentType === 'application/json'
+      ? { ...input, data: body }
+      : { ...input, body };
   } catch {
-    draft.body = null;
+    return { ...input, body: null };
   }
-  return draft;
 };
 
 export default createHonoRoutes;

@@ -210,7 +210,7 @@ describe('route component collection uses FINAL routes (timing)', () => {
     // the route component. Collection must run on this FINAL value.
     const consumers: Array<(r: any) => any> = [
       r => r, // identity consumer
-      r => [{ _component: `${srcAlias}/routes/about/replaced.tsx` }], // replaces
+      () => [{ _component: `${srcAlias}/routes/about/replaced.tsx` }], // replaces
     ];
     for (const consumer of consumers) {
       routes = consumer(routes);
@@ -292,12 +292,12 @@ describe('planSSRLazyCompilation', () => {
     });
     expect(plan.apply).toBe(true);
     if (plan.apply) {
-      const test = plan.lazyCompilation.test as (m: {
+      const test = plan.lazyCompilation['test'] as (m: {
         resource?: string;
       }) => boolean;
       expect(test({ resource: '/app/src/routes/a/page.tsx' })).toBe(false);
       expect(test({ resource: '/app/src/x.tsx' })).toBe(true);
-      expect(plan.lazyCompilation.imports).toBe(true);
+      expect(plan.lazyCompilation['imports']).toBe(true);
     }
   });
 });

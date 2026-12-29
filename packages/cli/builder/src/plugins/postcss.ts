@@ -36,7 +36,7 @@ const importPostcssPlugin = (name: string, appRootPath: string) =>
   Promise.resolve(loadPostcssPlugin(name, appRootPath)) as Promise<any>;
 
 export interface PluginPostcssOptions {
-  autoprefixer?: ToolsAutoprefixerConfig;
+  autoprefixer?: ToolsAutoprefixerConfig | undefined;
 }
 
 // enable autoprefixer and  support compat legacy browsers
@@ -117,6 +117,7 @@ export const pluginPostcss = (
               opts.postcssOptions ??= {};
               opts.postcssOptions.plugins ??= [];
               opts.postcssOptions.plugins.push(...plugins);
+              return undefined;
             },
           },
         },

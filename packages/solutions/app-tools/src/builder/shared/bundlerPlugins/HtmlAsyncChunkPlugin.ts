@@ -18,7 +18,7 @@ export class HtmlAsyncChunkPlugin {
   }
 
   private shouldProcess(plugin: { options: unknown }) {
-    if (!this.shouldProcessEntry) return true;
+    if (this.shouldProcessEntry === undefined) return true;
     // Rsbuild supplies the owning entry independently of the included chunks.
     const { entryName } = plugin.options as { entryName?: string };
     if (entryName === undefined) {
@@ -43,7 +43,7 @@ export class HtmlAsyncChunkPlugin {
         new Set(
           [...compilation.entrypoints.values()].flatMap(entrypoint =>
             [...entrypoint.getRuntimeChunk().files].flatMap(file => {
-              const pathname = file.split('?', 1)[0];
+              const pathname = file.replace(/\?.*$/s, '');
               // HTML plugin implementations may URL-encode each path segment.
               return [
                 `${publicPath}${pathname}`,
@@ -69,18 +69,18 @@ export class HtmlAsyncChunkPlugin {
           const { attributes } = tag;
 
           // Convert defer to async
-          if (attributes && attributes.defer === true) {
-            attributes.async = true;
-            delete attributes.defer;
+          if (attributes?.['defer'] === true) {
+            attributes['async'] = true;
+            delete attributes['defer'];
           }
 
-          const src = attributes?.src;
+          const src = attributes?.['src'];
           // Without a separate runtime, the entry itself starts the app. Move
           // that script after initial SSR data while keeping async loading.
           const isRuntimeChunk =
             typeof src === 'string' &&
             (runtimeInEntry
-              ? entryRuntimeUrls.has(src.split(/[?#]/, 1)[0])
+              ? entryRuntimeUrls.has(src.replace(/[?#].*$/s, ''))
               : RUNTIME_CHUNK_REGEX.test(src));
 
           return isRuntimeChunk ? bodyTags : headTags;
@@ -109,20 +109,22 @@ export class HtmlAsyncChunkPlugin {
 
           const entryRuntimeUrls = getEntryRuntimeUrls(assets.publicPath);
           for (const tag of assets.bodyTags) {
-            const src = tag.attributes?.src;
+            const src = tag.attributes?.['src'];
             if (
               tag.tagName !== 'script' ||
               typeof src !== 'string' ||
-              !entryRuntimeUrls.has(src.split(/[?#]/, 1)[0])
+              !entryRuntimeUrls.has(src.replace(/[?#].*$/s, ''))
             ) {
               continue;
             }
 
             const attributes: typeof tag.attributes = {
               rel:
-                tag.attributes.type === 'module' ? 'modulepreload' : 'preload',
+                tag.attributes['type'] === 'module'
+                  ? 'modulepreload'
+                  : 'preload',
               href: src,
-              ...(tag.attributes.type === 'module' ? {} : { as: 'script' }),
+              ...(tag.attributes['type'] === 'module' ? {} : { as: 'script' }),
             };
             const resourceAttributes = [
               'crossorigin',

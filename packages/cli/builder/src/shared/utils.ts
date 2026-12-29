@@ -23,16 +23,18 @@ export const castArray = <T>(arr?: T | T[]): T[] => {
 const browsersListCache = new Map<string, string[]>();
 
 async function getBrowserslist(path: string): Promise<string[] | null> {
-  const env = process.env.NODE_ENV;
+  const env = process.env['NODE_ENV'];
   const cacheKey = `${path}${env}`;
 
   if (browsersListCache.has(cacheKey)) {
     return browsersListCache.get(cacheKey)!;
   }
 
-  const result = browserslist.loadConfig({ path, env });
+  const result = browserslist.loadConfig(
+    env === undefined ? { path } : { path, env },
+  );
 
-  if (result) {
+  if (result != null) {
     browsersListCache.set(cacheKey, result);
     return result;
   }
@@ -76,12 +78,12 @@ export async function getBrowserslistWithDefault(
 
   // base overrideBrowserslist config should not works in node
   if (target === 'web' || target === 'web-worker') {
-    if (overrides) {
+    if (overrides != null) {
       return overrides;
     }
 
     const browserslistrc = await getBrowserslist(path);
-    if (browserslistrc) {
+    if (browserslistrc !== null) {
       return browserslistrc;
     }
   }

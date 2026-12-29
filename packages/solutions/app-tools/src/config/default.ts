@@ -1,6 +1,6 @@
 import { AGGRED_DIR } from '@modern-js/server-core';
 import { DEFAULT_ENTRY_NAME, isStreamSSRConfig } from '@modern-js/utils';
-import type { AppUserConfig } from '../types';
+import type { AppUserConfig, SSR } from '../types';
 import type { AppToolsContext } from '../types/plugin';
 import { getAutoInjectEnv } from '../utils/env';
 
@@ -106,21 +106,22 @@ export function isLazyCompilationSafeByDefault(
   const { server, output } = userConfig;
 
   if (
-    output?.ssg ||
-    (output?.ssgByEntries && Object.keys(output.ssgByEntries).length > 0)
+    Boolean(output?.ssg) ||
+    (output?.ssgByEntries != null &&
+      Object.keys(output.ssgByEntries).length > 0)
   ) {
     return false;
   }
-  if (server?.rsc) {
+  if (Boolean(server?.rsc)) {
     return false;
   }
-  if (server?.ssr && !isStreamSSRConfig(server.ssr)) {
+  if (Boolean(server?.ssr) && !isStreamSSRConfig(server?.ssr)) {
     return false;
   }
   if (
-    server?.ssrByEntries &&
-    typeof server.ssrByEntries === 'object' &&
-    Object.values(server.ssrByEntries).some(
+    Boolean(server?.ssrByEntries) &&
+    typeof server?.ssrByEntries === 'object' &&
+    Object.values<SSR>(server.ssrByEntries).some(
       ssr => Boolean(ssr) && !isStreamSSRConfig(ssr),
     )
   ) {

@@ -1,7 +1,6 @@
-const foo = async () => {
-  const bar = await import(/* webpackChunkName: "bar" */ './bar');
-  const res = bar();
-  return `${res}foo`;
-};
+const foo = () =>
+  import(/* webpackChunkName: "bar" */ './bar').then(
+    ({ default: bar }) => `${bar()}foo`,
+  );
 
 export default foo;

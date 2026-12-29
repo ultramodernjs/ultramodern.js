@@ -8,7 +8,7 @@ async function reorganizeHtmlFiles(
   baseDir: string,
   baseUrl = '/',
 ) {
-  if (!routes || !Array.isArray(routes)) {
+  if (!Array.isArray(routes)) {
     logger.error('Invalid server routes');
     return;
   }
@@ -22,7 +22,7 @@ async function reorganizeHtmlFiles(
   const copyPromises = routes.map(async route => {
     const { urlPath, entryPath } = route;
 
-    if (!entryPath) {
+    if (!Boolean(entryPath)) {
       logger.warn(`Route ${urlPath} does not specify entryPath, skipping`);
       return;
     }

@@ -19,7 +19,7 @@ type Context = {
 async function fixture() {
   const appDirectory = await mkdtemp(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'modern-server-build-',
     ),
   );
@@ -97,7 +97,7 @@ describe('server build compilation policy', () => {
       await app.afterBuild();
 
       expect(compile).toHaveBeenCalledTimes(1);
-      expect(rstest.mocked(compile).mock.calls[0][2].sourceDirs).toEqual([
+      expect(rstest.mocked(compile).mock.calls[0]?.[2].sourceDirs).toEqual([
         app.serverDir,
         app.sharedDir,
       ]);

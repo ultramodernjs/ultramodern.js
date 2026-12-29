@@ -106,7 +106,7 @@ describe('deploy platforms', () => {
     );
     params.modernConfig.bff = { runtimeFramework: 'effect' };
     await createNodePreset(params).end?.();
-    const filter = ndepe.nodeDepEmit.mock.calls[0][0].entryFilter;
+    const filter = ndepe.nodeDepEmit.mock.calls[0]?.[0].entryFilter;
     expect(filter).toBeTypeOf('function');
     const output = path.join(appDirectory, '.output');
     expect(filter(path.join(output, 'api/index.js'))).toBe(true);

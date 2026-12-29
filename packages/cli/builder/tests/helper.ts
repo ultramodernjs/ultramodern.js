@@ -12,7 +12,7 @@ export async function getRules(config: BuilderConfig, testFile: string) {
     config,
     cwd: join(__dirname, '..'),
   });
-  const [bundlerConfig] = await builder.initConfigs();
+  const bundlerConfig = await unwrapConfig(builder);
   return (
     bundlerConfig.module?.rules?.filter(
       rule =>
@@ -34,7 +34,7 @@ type LoaderUse = { loader?: string; options?: any; parallel?: boolean };
 export function findLoaderUses(value: unknown, pattern: RegExp): LoaderUse[] {
   const result: LoaderUse[] = [];
   const walk = (node: unknown) => {
-    if (!node || typeof node !== 'object') {
+    if (node === null || typeof node !== 'object') {
       return;
     }
     if (Array.isArray(node)) {
@@ -43,14 +43,14 @@ export function findLoaderUses(value: unknown, pattern: RegExp): LoaderUse[] {
     }
     const obj = node as Record<string, unknown>;
     if (
-      typeof obj.loader === 'string' &&
-      pattern.test(obj.loader.replace(/\\/g, '/'))
+      typeof obj['loader'] === 'string' &&
+      pattern.test(obj['loader'].replace(/\\/g, '/'))
     ) {
       result.push(obj as LoaderUse);
     }
-    walk(obj.use);
-    walk(obj.oneOf);
-    walk(obj.rules);
+    walk(obj['use']);
+    walk(obj['oneOf']);
+    walk(obj['rules']);
   };
   walk(value);
   return result;
@@ -58,7 +58,9 @@ export function findLoaderUses(value: unknown, pattern: RegExp): LoaderUse[] {
 
 export const unwrapConfig = async (rsbuild: BuilderInstance) => {
   const configs = await rsbuild.initConfigs();
-  return configs[0];
+  const [config] = configs;
+  if (config === undefined) throw new Error('Missing bundler configuration');
+  return config;
 };
 
 /** Match plugin by constructor name. */

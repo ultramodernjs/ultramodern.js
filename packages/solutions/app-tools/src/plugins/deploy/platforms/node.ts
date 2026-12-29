@@ -94,7 +94,7 @@ export const createNodePreset: CreatePreset = ({
         },
         entryFilter: filter,
         transformPackageJson: ({ pkgJSON }) => {
-          if (!pkgJSON.exports) {
+          if (!Boolean(pkgJSON.exports)) {
             return pkgJSON;
           }
 

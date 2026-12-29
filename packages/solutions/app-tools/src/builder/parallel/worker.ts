@@ -20,7 +20,7 @@ const compile = async (payload: WorkerPayload) => {
   // Same command and flags as the main process: the config may depend on
   // them (`defineConfig(({ command }) => ...)`, `getCommand()` in plugins).
   // Only `cli.init` runs here, so the command itself is not executed again.
-  process.argv = [process.argv[0], process.argv[1], ...payload.argv];
+  process.argv = [...process.argv.slice(0, 2), ...payload.argv];
   const runOptions = await createRunOptions(payload.runOptions);
   const cli = createCli<AppTools>();
   const { appContext: context } = await cli.init({
@@ -33,7 +33,7 @@ const compile = async (payload: WorkerPayload) => {
   await setupBuildTsRuntime(api);
 
   const { builder } = api.getAppContext();
-  if (!builder) {
+  if (builder == null) {
     throw new Error('the builder was not created in the worker process');
   }
   await builder.build();

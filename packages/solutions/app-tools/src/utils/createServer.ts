@@ -10,7 +10,7 @@ export const setServer = (newServer: Server | Http2SecureServer) => {
 };
 
 export const closeServer = async () => {
-  if (server) {
+  if (server !== null) {
     server.close();
     server = null;
   }

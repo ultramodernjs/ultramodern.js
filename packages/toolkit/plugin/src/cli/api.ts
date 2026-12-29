@@ -1,11 +1,6 @@
 import { assign } from '@modern-js/utils/lodash';
 import type { PluginHook } from '../types';
-import type {
-  AllKeysForCLIPluginExtendsAPI,
-  AllValueForCLIPluginExtendsAPI,
-  CLIPluginAPI,
-  CLIPluginExtendsAPI,
-} from '../types/cli/api';
+import type { CLIPluginAPI } from '../types/cli/api';
 import type { AppContext, InternalContext } from '../types/cli/context';
 import type { CLIPluginExtends } from '../types/cli/plugin';
 import type { PluginManager } from '../types/plugin';
@@ -21,7 +16,7 @@ export function initPluginAPI<Extends extends CLIPluginExtends>({
 }): CLIPluginAPI<Extends> {
   const { hooks, extendsHooks, plugins } = context;
   function getAppContext() {
-    if (context) {
+    if (Boolean(context)) {
       const {
         hooks: _hooks,
         extendsHooks: _extendsHooks,
@@ -37,13 +32,13 @@ export function initPluginAPI<Extends extends CLIPluginExtends>({
   }
 
   function getConfig() {
-    if (context.config) {
+    if (Boolean(context.config)) {
       return context.config;
     }
     throw new Error('Cannot access config');
   }
   function getNormalizedConfig() {
-    if (context.normalizedConfig) {
+    if (Boolean(context.normalizedConfig)) {
       return context.normalizedConfig;
     }
     throw new Error('Cannot access normalized config');
@@ -53,24 +48,29 @@ export function initPluginAPI<Extends extends CLIPluginExtends>({
     return context.hooks;
   }
 
-  const extendsPluginApi: Partial<CLIPluginExtendsAPI<Extends>> = {};
+  const extendsPluginApi: Partial<Record<string, (...args: any[]) => any>> = {};
 
   plugins.forEach(plugin => {
     const { _registryApi } = plugin;
-    if (_registryApi) {
+    if (_registryApi != null) {
       const apis = _registryApi(getAppContext, updateAppContext);
       Object.keys(apis).forEach(apiName => {
-        extendsPluginApi[apiName as AllKeysForCLIPluginExtendsAPI<Extends>] =
-          apis[apiName] as AllValueForCLIPluginExtendsAPI<Extends>;
+        extendsPluginApi[apiName] = apis[apiName];
       });
     }
   });
 
-  if (extendsHooks) {
-    Object.keys(extendsHooks!).forEach(hookName => {
-      extendsPluginApi[hookName as AllKeysForCLIPluginExtendsAPI<Extends>] = (
-        extendsHooks as Record<string, PluginHook<(...args: any[]) => any>>
-      )[hookName].tap as AllValueForCLIPluginExtendsAPI<Extends>;
+  if (extendsHooks != null) {
+    const registry: Record<
+      string,
+      PluginHook<(...args: any[]) => any>
+    > = extendsHooks;
+    Object.keys(registry).forEach(hookName => {
+      const hook = registry[hookName];
+      if (hook === undefined) {
+        throw new TypeError(`Missing registered hook: ${hookName}`);
+      }
+      extendsPluginApi[hookName] = hook.tap;
     });
   }
 

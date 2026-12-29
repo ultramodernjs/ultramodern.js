@@ -3,7 +3,44 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, rstest } from '@rstest/core';
 import { createCli } from '../src/cli';
-import type { CLIPlugin } from '../src/types/cli';
+import { cli, run } from '../src/cli/run';
+import { cliEnvOptions } from '../src/cli/run/create';
+import type { CLIPlugin, CLIPluginExtends } from '../src/types/cli';
+
+it('selects only the active CLI prefix before falling back to NODE_ENV', () => {
+  const env = { NODE_ENV: 'test', MODERN_ENV: 'stage', DOCS_ENV: 'preview' };
+  expect(cliEnvOptions('modern-js', env)).toEqual({
+    prefixes: ['MODERN_'],
+    mode: 'stage',
+  });
+  expect(cliEnvOptions('docs', env)).toEqual({
+    prefixes: ['DOCS_'],
+    mode: 'preview',
+  });
+  expect(cliEnvOptions('docs', { ...env, DOCS_ENV: '' }).mode).toBe('test');
+  expect(cliEnvOptions('other', env).mode).toBe('test');
+  expect(cliEnvOptions('modern-js', {}).mode).toBe('');
+});
+
+it('passes an empty command to plugins without inventing a CLI argument', () => {
+  const original = process.argv;
+  const argv = original.slice(0, 2);
+  rstest.stubEnv('NODE_ENV', undefined);
+  process.argv = argv;
+  const invoke = rstest.spyOn(cli, 'run').mockResolvedValue(undefined);
+  return run({ configFile: false })
+    .then(() => {
+      expect(invoke).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ command: '' }),
+      );
+      expect(process.argv).toEqual(original.slice(0, 2));
+    })
+    .finally(() => {
+      invoke.mockRestore();
+      process.argv = original;
+      rstest.unstubAllEnvs();
+    });
+});
 
 describe('CLI host disposal', () => {
   it('removes only its own handlers after repeated init and prepare failures', async () => {
@@ -33,7 +70,7 @@ describe('CLI host disposal', () => {
       const names = ['first', 'second', 'prepare failure'];
       for (const [index, name] of names.entries()) {
         let finish: (() => Promise<unknown>) | undefined;
-        const plugin: CLIPlugin = {
+        const plugin: CLIPlugin<CLIPluginExtends> = {
           name,
           setup(api) {
             finish = () => api.getHooks().onBeforeExit.call();
@@ -64,7 +101,7 @@ describe('CLI host disposal', () => {
         cli.dispose();
         cli.dispose();
         for (const [event, listener] of onSpy.mock.calls) {
-          if (events.includes(event)) {
+          if (typeof event === 'string' && events.includes(event)) {
             expect(process.listeners(event)).not.toContain(listener);
           }
         }

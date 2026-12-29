@@ -1,7 +1,7 @@
 import type { RsbuildPlugin, SourceMap } from '@rsbuild/core';
 
 export const pluginDevtool = (options: {
-  sourceMap?: SourceMap | boolean;
+  sourceMap?: SourceMap | boolean | undefined;
 }): RsbuildPlugin => ({
   name: 'builder:devtool',
 

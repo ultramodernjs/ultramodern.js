@@ -32,6 +32,28 @@ describe('parseRspackConfig', () => {
     expect(plugin instanceof A).toBeTruthy();
   });
 
+  test('only forwards enumerable own favicons from HTML options', () => {
+    class HtmlOptions {
+      get favicon(): string {
+        throw new Error('inherited favicon was read');
+      }
+    }
+    const hidden = Object.defineProperty({}, 'favicon', {
+      get() {
+        throw new Error('non-enumerable favicon was read');
+      },
+    });
+    return Promise.all([
+      parseConfig({ html: new HtmlOptions() }),
+      parseConfig({ html: hidden }),
+      parseConfig({ html: { favicon: 'app.ico' } }),
+    ]).then(([inherited, nonEnumerable, own]) => {
+      expect(inherited.rsbuildConfig.html?.favicon).toBeUndefined();
+      expect(nonEnumerable.rsbuildConfig.html?.favicon).toBeUndefined();
+      expect(own.rsbuildConfig.html?.favicon).toBe('app.ico');
+    });
+  });
+
   test('disableCssModuleExtension distinguishes application styles from dependency styles', async () => {
     const { rsbuildConfig } = await parseConfig({
       output: { disableCssModuleExtension: true },

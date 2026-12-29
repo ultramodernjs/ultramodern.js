@@ -41,10 +41,10 @@ export interface BffGeneration {
   readonly apiFiles: readonly string[];
   readonly relativeDistPath: string;
   readonly prefix: string;
-  readonly port?: number;
+  readonly port?: number | undefined;
   readonly requestId: string;
-  readonly requestCreator?: string;
-  readonly httpMethodDecider?: HttpMethodDecider;
+  readonly requestCreator?: string | undefined;
+  readonly httpMethodDecider?: HttpMethodDecider | undefined;
 }
 
 export interface BffClientArtifact {

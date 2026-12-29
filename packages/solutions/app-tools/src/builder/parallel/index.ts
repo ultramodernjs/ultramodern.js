@@ -75,7 +75,7 @@ const stable = (value: unknown): unknown => {
   if (Array.isArray(value)) {
     return value.map(stable);
   }
-  if (value && typeof value === 'object') {
+  if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
       Object.keys(value as object)
         .sort()
@@ -119,7 +119,7 @@ export const planParallelBuild = (
   plan = undefined;
   const enabled = (config.performance as { parallelBuild?: boolean })
     ?.parallelBuild;
-  if (!enabled || workerPayload) {
+  if (enabled !== true || workerPayload !== undefined) {
     return [];
   }
   const command = getCommand();
@@ -127,9 +127,9 @@ export const planParallelBuild = (
   if (
     (command !== 'build' && command !== 'deploy') ||
     argv.some(arg => ['-w', '--watch', '--analyze'].includes(arg)) ||
-    process.env.BUNDLE_ANALYZE === 'true' ||
-    process.env.RSDOCTOR === 'true' ||
-    !runOptions
+    process.env['BUNDLE_ANALYZE'] === 'true' ||
+    process.env['RSDOCTOR'] === 'true' ||
+    runOptions === undefined
   ) {
     return [];
   }
@@ -155,7 +155,7 @@ const pipeLines = (
   stream: NodeJS.ReadableStream | null,
   target: NodeJS.WriteStream,
 ) => {
-  if (!stream) {
+  if (stream === null) {
     return;
   }
   let rest = '';
@@ -168,7 +168,7 @@ const pipeLines = (
     }
   });
   stream.on('end', () => {
-    if (rest) {
+    if (rest !== '') {
       target.write(`${WORKER_LOG_PREFIX} ${rest}\n`);
     }
   });
@@ -184,7 +184,13 @@ export const startParallelBuild = (
   config: AppNormalizedConfig,
   appContext: AppToolsContext,
 ) => {
-  if (!plan || !runOptions || running) {
+  const buildPlan = plan;
+  const options = runOptions;
+  if (
+    buildPlan === undefined ||
+    options === undefined ||
+    running !== undefined
+  ) {
     return;
   }
   const snapshot: AppContextSnapshot = {};
@@ -192,16 +198,16 @@ export const startParallelBuild = (
     snapshot[key] = (appContext as unknown as Record<string, unknown>)[key];
   }
   const payload: WorkerPayload = {
-    runOptions: { ...runOptions, initialLog: undefined },
+    runOptions: { ...options, initialLog: undefined },
     argv: process.argv.slice(2),
-    environments: plan.workerEnvironments,
+    environments: buildPlan.workerEnvironments,
     // Structured clone keeps Map and Set values and rejects anything that
     // cannot cross the process boundary.
     snapshot: structuredClone(snapshot),
     digest: createConfigDigest(config, appContext),
   };
 
-  const ext = process.env.MODERN_LIB_FORMAT === 'esm' ? 'mjs' : 'js';
+  const ext = process.env['MODERN_LIB_FORMAT'] === 'esm' ? 'mjs' : 'js';
   const child: ChildProcess = fork(path.join(__dirname, `worker.${ext}`), [], {
     cwd: appContext.appDirectory,
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -232,13 +238,13 @@ export const startParallelBuild = (
       process.off('exit', stop);
       process.off('SIGINT', stop);
       process.off('SIGTERM', stop);
-      if (result?.ok && code === 0) {
+      if (result?.ok === true && code === 0) {
         resolve();
       } else {
         reject(
           new Error(
             `${LOG_PREFIX} The server environment failed to compile${
-              result && !result.ok
+              result?.ok === false
                 ? `: ${result.message}`
                 : ` (exit code ${code}).`
             }`,
@@ -254,10 +260,10 @@ export const startParallelBuild = (
 
 /** Resolves once the worker compile, if one was started, has finished. */
 export const waitForParallelBuild = async () => {
-  if (!running) {
+  const current = running;
+  if (current === undefined) {
     return;
   }
-  const current = running;
   running = undefined;
   plan = undefined;
   await current;

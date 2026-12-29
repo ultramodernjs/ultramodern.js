@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {
   formatOutput,
   formatPath,
@@ -72,6 +73,22 @@ describe('test ssg util function', () => {
 
   it('should replace alias correctly', () => {
     expect(replaceWithAlias('/src', '/src/app.js', '@src')).toBe('@src/app.js');
+  });
+
+  it('omits an unset base URL without dropping an explicit root prefix', () => {
+    const inputs: { baseUrl?: string | string[] }[] = [];
+    const configure = (
+      _entry: string,
+      context: { baseUrl?: string | string[] },
+    ) => {
+      inputs.push(context);
+      return true;
+    };
+    const entries = [{ entryName: 'main', entry: '' }];
+    standardOptions(configure, entries, [], {});
+    standardOptions(configure, entries, [], { baseUrl: '' });
+    standardOptions(configure, entries, [], { baseUrl: '/' });
+    expect(inputs).toStrictEqual([{}, { baseUrl: '' }, { baseUrl: '/' }]);
   });
 
   it('should standard user config correctly', () => {
@@ -182,14 +199,15 @@ describe('test ssg util function', () => {
     );
     expect(opt8).toEqual({ main: true, home: { routes: ['/foo'] } });
 
-    const ssg6 = (entryName: string, { baseUrl }: { baseUrl?: string }) => {
-      return {
-        routes: [
-          { url: '/', output: `html/${entryName}${baseUrl}/index.html` },
-          { url: '/info', output: `html/${entryName}${baseUrl}/info.html` },
-        ],
-      };
-    };
+    const ssg6 = (
+      entryName: string,
+      { baseUrl }: { baseUrl?: string | string[] },
+    ) => ({
+      routes: [
+        { url: '/', output: `html/${entryName}${baseUrl}/index.html` },
+        { url: '/info', output: `html/${entryName}${baseUrl}/info.html` },
+      ],
+    });
     const op9 = standardOptions(
       ssg6,
       [{ entryName: 'main', entry: '' }],
@@ -296,6 +314,7 @@ describe('test ssg util function', () => {
       },
     ] as any);
 
+    assert(ssrRoutes[0] !== undefined);
     expect(ssrRoutes[0].isSSR).toBeFalsy();
     expect(ssrRoutes[0].bundle).toBeDefined();
 
@@ -309,6 +328,7 @@ describe('test ssg util function', () => {
       ['a'],
     );
 
+    assert(ssrRoutesByEntries[0] !== undefined);
     expect(ssrRoutesByEntries[0].isSSR).toBeTruthy();
     expect(ssrRoutesByEntries[0].bundle).toBeDefined();
   });

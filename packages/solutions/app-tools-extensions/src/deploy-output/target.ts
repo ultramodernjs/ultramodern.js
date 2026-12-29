@@ -29,7 +29,7 @@ export interface ResolvedDeployTarget {
 
 export interface ResolveDeployTargetOptions {
   argv?: readonly string[];
-  configTarget?: string;
+  configTarget?: string | undefined;
   env?: string;
   provider?: string;
 }

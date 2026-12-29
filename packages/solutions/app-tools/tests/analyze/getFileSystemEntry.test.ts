@@ -36,7 +36,7 @@ describe('get entrypoints from file system', () => {
     context.pluginAPI = pluginAPI;
     for (const plugin of plugins) {
       const setupResult = (await plugin.setup!(pluginAPI)) as any;
-      if (setupResult) {
+      if (Boolean(setupResult)) {
         await handleSetupResult(setupResult, pluginAPI);
       }
     }

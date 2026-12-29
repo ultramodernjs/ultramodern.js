@@ -30,7 +30,7 @@ export async function resolveModernRsbuildConfig(
 
   const configFile = options.configPath || getConfigFile(undefined, cwd);
 
-  if (!configFile) {
+  if (configFile === false || configFile === '') {
     throw new Error(
       `Cannot find config file in ${cwd}. Please make sure you have a ${DEFAULT_CONFIG_FILE} file in your project.`,
     );
@@ -43,7 +43,9 @@ export async function resolveModernRsbuildConfig(
       configFile,
       internalPlugins: await loadInternalPlugins(cwd, INTERNAL_RUNTIME_PLUGINS),
       metaName,
-      modifyModernConfig: options.modifyModernConfig,
+      ...(options.modifyModernConfig === undefined
+        ? {}
+        : { modifyModernConfig: options.modifyModernConfig }),
     });
 
   const nonStandardConfig = {

@@ -112,6 +112,7 @@ describe('RSC configured environment compiler configuration', () => {
                 output: { target: 'web', module: true },
               });
             }
+            return undefined;
           },
         });
       },
@@ -136,7 +137,8 @@ describe('RSC configured environment compiler configuration', () => {
     const configs = await rsbuild.initConfigs();
     const get = (name: string) => {
       const config = configs.find(config => config.name === name);
-      if (!config) throw new Error(`Missing compiler environment ${name}`);
+      if (config === undefined)
+        throw new Error(`Missing compiler environment ${name}`);
       return config;
     };
     return { get, Layers };
@@ -147,13 +149,14 @@ describe('RSC configured environment compiler configuration', () => {
     entryName = 'main',
   ): Rspack.EntryDescription {
     if (
-      !config.entry ||
+      config.entry === undefined ||
       typeof config.entry !== 'object' ||
       Array.isArray(config.entry)
     )
       throw new Error('Missing static compiler entry');
     const main = config.entry[entryName];
-    if (!main) throw new Error('Missing compiler entry description');
+    if (main === undefined || main === '')
+      throw new Error('Missing compiler entry description');
     if (typeof main === 'string' || Array.isArray(main))
       return { import: main };
     return main;
@@ -226,7 +229,7 @@ describe('RSC configured environment compiler configuration', () => {
           plugin &&
           typeof plugin === 'object' &&
           'name' in plugin &&
-          plugin.name === 'RscServerPlugin',
+          plugin['name'] === 'RscServerPlugin',
       ),
     ).toBe(nativeRscEnvironment);
     expect(injectsBrowserEntry(config)).toBe(false);

@@ -71,16 +71,16 @@ export interface ServerCompileConfig {
    * still emitted, from the same program without checking it (`noCheck`);
    * the app owns type checking elsewhere.
    */
-  disableTsChecker?: boolean;
+  disableTsChecker?: boolean | undefined;
 }
 
 export interface ServerCompileOptions {
   /** Omit to use the stable TypeScript 7.1.2 compiler this package ships. */
-  compiler?: ServerCompilerProvider;
+  compiler?: ServerCompilerProvider | undefined;
   sourceDirs: string[];
   distDir: string;
   /** Absolute files excluded as roots; imported dependencies remain checked. */
-  excludeFiles?: string[];
+  excludeFiles?: string[] | undefined;
   tsconfigPath?: string;
   moduleType?: 'module' | 'commonjs';
   throwErrorInsteadOfExit?: boolean;

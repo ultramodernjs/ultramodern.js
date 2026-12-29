@@ -18,6 +18,18 @@ import { initAppDir } from './utils/initAppDir';
 
 const debug = createDebugger('plugin');
 
+export function cliEnvOptions(
+  metaName: string,
+  env: Readonly<Record<string, string | undefined>>,
+) {
+  const prefix =
+    metaName === 'modern-js' ? 'MODERN_' : `${metaName.toUpperCase()}_`;
+  const override = env[`${prefix}ENV`];
+  const mode =
+    override === undefined || override === '' ? env['NODE_ENV'] : override;
+  return { prefixes: [prefix], mode: mode ?? '' };
+}
+
 export const createCli = <Extends extends CLIPluginExtends>() => {
   let initOptions: CLIRunOptions<Extends>;
   const pluginManager = createPluginManager<
@@ -39,7 +51,7 @@ export const createCli = <Extends extends CLIPluginExtends>() => {
         logger.error(err.stack);
         hasError = true;
       } else if (
-        err &&
+        Boolean(err) &&
         (event === 'unhandledRejection' || event === 'uncaughtException')
       ) {
         // We should not pass it, if err is not instanceof Error.
@@ -73,12 +85,7 @@ export const createCli = <Extends extends CLIPluginExtends>() => {
 
     setProgramVersion(version);
 
-    const envName = metaName === 'modern-js' ? 'MODERN' : metaName;
-    loadEnv({
-      cwd: appDirectory,
-      mode: process.env[`${envName.toUpperCase()}_ENV`] || process.env.NODE_ENV,
-      prefixes: [`${envName.toUpperCase()}_`],
-    });
+    loadEnv({ cwd: appDirectory, ...cliEnvOptions(metaName, process.env) });
 
     const loaded = await createLoadedConfig<Extends['config']>(
       appDirectory,
@@ -124,14 +131,14 @@ export const createCli = <Extends extends CLIPluginExtends>() => {
 
     for (const plugin of plugins) {
       const setupResult = await plugin.setup?.(pluginAPI);
-      if (handleSetupResult) {
+      if (handleSetupResult != null) {
         await handleSetupResult(setupResult, pluginAPI);
       }
     }
 
     ['SIGINT', 'SIGTERM', 'unhandledRejection', 'uncaughtException'].forEach(
       event => {
-        if (existListenerMap.get(event)) {
+        if (existListenerMap.has(event)) {
           process.off(event, existListenerMap.get(event));
         }
         const existListener = createExistListener(event, context);
@@ -168,7 +175,7 @@ export const createCli = <Extends extends CLIPluginExtends>() => {
     await createFileWatcher(appContext);
 
     program.parse(process.argv);
-    if (!program.commands?.length) {
+    if (!Boolean(program.commands?.length)) {
       logger.warn(
         'No command found, please make sure you have registered plugins correctly.',
       );
@@ -219,9 +226,10 @@ export const createConfigOptions = async <Extends extends CLIPluginExtends>(
     options.config,
   );
 
-  loaded.config = options.modifyModernConfig
-    ? await options.modifyModernConfig(loaded.config || {})
-    : loaded.config;
+  loaded.config =
+    options.modifyModernConfig != null
+      ? await options.modifyModernConfig(loaded.config || {})
+      : loaded.config;
 
   const allPlugins = [
     ...(options.internalPlugins || []),

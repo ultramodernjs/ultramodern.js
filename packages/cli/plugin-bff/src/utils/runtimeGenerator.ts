@@ -20,7 +20,7 @@ export function renderBffRuntime(
   const requestId =
     options.packageName ||
     packageJson.name ||
-    process.env.npm_package_name ||
+    process.env['npm_package_name'] ||
     'default';
   const runtime = JSON.stringify(options.runtime);
   const esmRuntime = JSON.stringify(

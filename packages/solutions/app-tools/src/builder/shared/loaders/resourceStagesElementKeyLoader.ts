@@ -38,7 +38,7 @@ function loader(
       text: `, ${JSON.stringify(getElementDeclarationKey(file, item.line))}`,
     }))
     .sort((a, b) => b.at - a.at);
-  if (!positions.length) {
+  if (positions.length === 0) {
     return source;
   }
   let bytes = Buffer.from(source);

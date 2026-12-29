@@ -6,6 +6,7 @@ const titles: Record<string, string> = {
   'production/build': 'Published handbook',
 };
 
-export default defineConfig(({ env, command }) =>
-  applyBaseConfig({ html: { title: titles[`${env}/${command}`] } }),
-);
+export default defineConfig(({ env, command }) => {
+  const title = titles[`${env}/${command}`];
+  return applyBaseConfig({ html: title === undefined ? {} : { title } });
+});

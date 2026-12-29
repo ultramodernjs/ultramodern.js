@@ -19,7 +19,7 @@ export type ServerCreateOptions = {
     sharedDirectory?: string;
     apiDirectory?: string;
     lambdaDirectory?: string;
-    bffRuntimeFramework?: BffRuntimeFramework;
+    bffRuntimeFramework?: BffRuntimeFramework | undefined;
   };
 };
 

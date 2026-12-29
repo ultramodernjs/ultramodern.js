@@ -53,7 +53,9 @@ const readJson = (filename: string): Record<string, unknown> => {
   return value;
 };
 
-const envValue = (environment: Readonly<NodeJS.ProcessEnv>, name: string) =>
+type BuildEnvironment = Readonly<Record<string, string | undefined>>;
+
+const envValue = (environment: BuildEnvironment, name: string) =>
   environment[name]?.trim() || undefined;
 
 const envSegment = (value: string) =>
@@ -90,7 +92,7 @@ const portEnvironment = (app: TopologyApp): string => {
 
 const serviceBinding = (
   remote: TopologyApp,
-  environment: Readonly<NodeJS.ProcessEnv>,
+  environment: BuildEnvironment,
   exposes: unknown,
 ): CloudflareWorkerServiceBindingConfig | undefined => {
   const id = requiredString(remote.id, 'remote.id');
@@ -153,7 +155,7 @@ const serviceBinding = (
 
 const zephyrBuildPlugin = (
   from: string | URL,
-  environment: Readonly<NodeJS.ProcessEnv>,
+  environment: BuildEnvironment,
 ): CliPlugin<AppTools> => ({
   name: 'ultramodern-zephyr-rspack-plugin',
   pre: ['@modern-js/plugin-module-federation-config'],
@@ -186,7 +188,7 @@ const dynamicCloudflareServicesPlugin = (
   remotes: TopologyApp[],
   dynamicRemotes: Set<TopologyApp>,
   workspaceRoot: string,
-  environment: Readonly<NodeJS.ProcessEnv>,
+  environment: BuildEnvironment,
   initialServices: readonly CloudflareWorkerServiceBindingConfig[],
 ): CliPlugin<AppTools> => ({
   name: '@modern-js/ultramodern-workspace-services',

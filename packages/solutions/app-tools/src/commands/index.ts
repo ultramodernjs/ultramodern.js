@@ -82,7 +82,7 @@ export const deployCommand = (
     .option(...deployTargetOption)
     .description(i18n.t(localeKeys.command.deploy.describe))
     .action(async (options: DeployOptions) => {
-      if (!options.skipBuild) {
+      if (!Boolean(options.skipBuild)) {
         const { build } = await import('./build.js');
         await build(api);
       }

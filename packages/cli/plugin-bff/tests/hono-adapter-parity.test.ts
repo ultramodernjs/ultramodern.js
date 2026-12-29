@@ -26,10 +26,11 @@ const nativeHandlerInfo = (
 const createNativeApp = (handlerInfos: APIHandlerInfo[]) => {
   const app = new Hono();
   for (const route of createHonoRoutes(handlerInfos)) {
-    const handlers = Array.isArray(route.handler)
+    const [first, ...rest] = Array.isArray(route.handler)
       ? route.handler
       : [route.handler];
-    app.on(route.method, route.path, ...handlers);
+    if (first === undefined) throw new Error('Expected a Hono handler');
+    app.on(route.method, route.path, first, ...rest);
   }
   return app;
 };

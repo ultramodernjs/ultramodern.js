@@ -111,10 +111,10 @@ function stabilizeConfig<C extends Record<string, any>>(
 }
 
 async function getServerPort(config: AppToolsNormalizedConfig) {
-  const prodPort = Number(process.env.PORT) || config.server.port || 8080;
+  const prodPort = Number(process.env['PORT']) || config.server.port || 8080;
 
   if (isDev() && isDevCommand()) {
-    return getPort(Number(process.env.PORT) || prodPort);
+    return getPort(Number(process.env['PORT']) || prodPort);
   }
 
   return prodPort;

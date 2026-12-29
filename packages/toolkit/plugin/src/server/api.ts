@@ -2,12 +2,7 @@ import { createDebugger } from '@modern-js/utils/cli-common';
 import { assign } from '@modern-js/utils/lodash';
 import type { PluginHook } from '../types';
 import type { PluginManager } from '../types/plugin';
-import type {
-  AllKeysForServerPluginExtendsAPI,
-  AllValueForServerPluginExtendsAPI,
-  ServerPluginAPI,
-  ServerPluginExtendsAPI,
-} from '../types/server/api';
+import type { ServerPluginAPI } from '../types/server/api';
 import type {
   InternalServerContext,
   ServerContext,
@@ -27,7 +22,7 @@ export function initPluginAPI<Extends extends ServerPluginExtends>({
 }): ServerPluginAPI<Extends> {
   const { hooks, extendsHooks, plugins } = context;
   function getServerContext() {
-    if (context) {
+    if (Boolean(context)) {
       const {
         hooks: _hooks,
         extendsHooks: _extendsHooks,
@@ -42,7 +37,7 @@ export function initPluginAPI<Extends extends ServerPluginExtends>({
   }
 
   function getConfig() {
-    if (context.config) {
+    if (Boolean(context.config)) {
       return context.config;
     }
     throw new Error('Cannot access config');
@@ -52,25 +47,29 @@ export function initPluginAPI<Extends extends ServerPluginExtends>({
     return context.hooks;
   }
 
-  const extendsPluginApi: Partial<ServerPluginExtendsAPI<Extends>> = {};
+  const extendsPluginApi: Partial<Record<string, (...args: any[]) => any>> = {};
 
   plugins.forEach(plugin => {
     const { _registryApi } = plugin;
-    if (_registryApi) {
+    if (_registryApi != null) {
       const apis = _registryApi(getServerContext, updateServerContext);
       Object.keys(apis).forEach(apiName => {
-        extendsPluginApi[apiName as AllKeysForServerPluginExtendsAPI<Extends>] =
-          apis[apiName] as AllValueForServerPluginExtendsAPI<Extends>;
+        extendsPluginApi[apiName] = apis[apiName];
       });
     }
   });
 
-  if (extendsHooks) {
-    Object.keys(extendsHooks!).forEach(hookName => {
-      extendsPluginApi[hookName as AllKeysForServerPluginExtendsAPI<Extends>] =
-        (extendsHooks as Record<string, PluginHook<(...args: any[]) => any>>)[
-          hookName
-        ].tap as AllValueForServerPluginExtendsAPI<Extends>;
+  if (extendsHooks != null) {
+    const registry: Record<
+      string,
+      PluginHook<(...args: any[]) => any>
+    > = extendsHooks;
+    Object.keys(registry).forEach(hookName => {
+      const hook = registry[hookName];
+      if (hook === undefined) {
+        throw new TypeError(`Missing registered hook: ${hookName}`);
+      }
+      extendsPluginApi[hookName] = hook.tap;
     });
   }
 

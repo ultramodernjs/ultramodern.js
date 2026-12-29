@@ -45,7 +45,7 @@ export async function loadServerPlugins(
 }
 
 const resolveCliPlugin = async (
-  p: string,
+  p: string | readonly [name: string, options: unknown],
   appDirectory: string,
 ): Promise<Plugin> => {
   const pkg = typeof p === 'string' ? p : p[0];

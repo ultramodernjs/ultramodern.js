@@ -37,7 +37,11 @@ async function watchCopy() {
     builds.push({ removed: [...(current.removedFiles ?? [])], assets: [] });
   });
   compiler.hooks.done.tap('test', stats => {
-    builds[builds.length - 1].assets = Object.keys(stats.compilation.assets);
+    const build = builds.at(-1);
+    if (build === undefined) {
+      throw new Error('Compilation completed before watchRun');
+    }
+    build.assets = Object.keys(stats.compilation.assets);
   });
   const watching = compiler.watch({ aggregateTimeout: 20 }, () => {});
   return {
@@ -45,7 +49,9 @@ async function watchCopy() {
     root,
     upload,
     async close() {
-      await new Promise(resolve => watching.close(resolve));
+      const closed = Promise.withResolvers<void>();
+      watching.close(closed.resolve);
+      await closed.promise;
       fs.rmSync(root, { recursive: true, force: true });
     },
   };

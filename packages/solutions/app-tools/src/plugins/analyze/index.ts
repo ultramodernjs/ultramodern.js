@@ -58,7 +58,7 @@ export default (): CliPlugin<AppTools> => ({
       const hooks = api.getHooks();
 
       const workerPayload = getBuildWorkerPayload();
-      if (workerPayload) {
+      if (workerPayload !== undefined) {
         // Build worker: planning already ran in the main process. Take its
         // results, check that this process evaluated the shared parts of the
         // configuration to the same values, and create a builder for the
@@ -95,7 +95,7 @@ export default (): CliPlugin<AppTools> => ({
             await hooks.onAfterCreateCompiler.call({ environments, compiler });
           },
         );
-        if (resolvedConfig.builderPlugins) {
+        if (resolvedConfig.builderPlugins != null) {
           const plugins = await getFlattenedPlugins(
             resolvedConfig.builderPlugins,
           );
@@ -199,9 +199,9 @@ export default (): CliPlugin<AppTools> => ({
         .filter(Boolean) as string[];
 
       pagesDir = entrypoints
-        .map((point: any) => point.entry)
+        .map(point => point.entry)
         // should only watch file-based routes
-        .filter((entry: any) => entry && !path.extname(entry))
+        .filter(entry => entry !== '' && path.extname(entry) === '')
         .concat(nestedRouteEntries);
 
       const meta = getMeta(api.getAppContext().metaName);
@@ -217,7 +217,7 @@ export default (): CliPlugin<AppTools> => ({
       await Promise.all(
         entrypoints.map(async entrypoint => {
           const { absoluteEntryDir } = entrypoint;
-          if (!absoluteEntryDir) {
+          if (absoluteEntryDir == null || absoluteEntryDir === '') {
             return;
           }
           for (const filename of possibleNames) {
@@ -296,7 +296,7 @@ export default (): CliPlugin<AppTools> => ({
               isFirstCompile,
               isWatch,
               environments,
-              bundlerConfigs,
+              ...(bundlerConfigs === undefined ? {} : { bundlerConfigs }),
             });
             // With `performance.parallelBuild` the server environment is
             // compiled by a worker process. It starts here, after the steps
@@ -313,7 +313,7 @@ export default (): CliPlugin<AppTools> => ({
             // it has finished too.
             await waitForParallelBuild();
             await hooks.onAfterBuild.call({
-              stats,
+              ...(stats === undefined ? {} : { stats }),
               environments,
               isFirstCompile,
               isWatch,
@@ -358,7 +358,7 @@ export default (): CliPlugin<AppTools> => ({
           await hooks.onAfterDev.call({ port });
         });
 
-        if (resolvedConfig.builderPlugins) {
+        if (resolvedConfig.builderPlugins != null) {
           const plugins = await getFlattenedPlugins(
             resolvedConfig.builderPlugins,
           );
@@ -369,9 +369,10 @@ export default (): CliPlugin<AppTools> => ({
       }
     });
 
-    api.addWatchFiles(() => {
-      return { files: [...pagesDir, ...routesConfigFiles], isPrivate: true };
-    });
+    api.addWatchFiles(() => ({
+      files: [...pagesDir, ...routesConfigFiles],
+      isPrivate: true,
+    }));
 
     api.modifyResolvedConfig((resolved: any) => {
       const appContext = api.getAppContext();

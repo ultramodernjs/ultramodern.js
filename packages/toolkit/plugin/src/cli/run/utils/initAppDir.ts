@@ -5,7 +5,7 @@ export const initAppDir = async (currentDir?: string): Promise<string> => {
   const cwd: string = currentDir || process.cwd();
   const pkg = await pkgUp({ cwd });
 
-  if (!pkg) {
+  if (pkg === null || pkg === '') {
     throw new Error(`no package.json found in current work dir: ${cwd}`);
   }
 

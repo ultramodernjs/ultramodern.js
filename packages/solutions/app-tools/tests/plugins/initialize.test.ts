@@ -38,7 +38,9 @@ function setupPlugin(
       captured.modifyCb = cb;
     },
   };
-  initializePlugin().setup(api);
+  const plugin = initializePlugin();
+  if (plugin.setup === undefined) throw new Error('Missing initialize setup');
+  plugin.setup(api);
   return captured;
 }
 
@@ -104,17 +106,17 @@ describe('initialize plugin: default lazyCompilation', () => {
 
 describe('initialize plugin: programmatic dev port', () => {
   it('does not select another port from appContext.command alone', async () => {
-    const previousModernArgv = process.env.MODERN_ARGV;
-    const previousNodeEnv = process.env.NODE_ENV;
-    process.env.MODERN_ARGV = 'node rstest test';
-    process.env.NODE_ENV = 'development';
+    const previousModernArgv = process.env['MODERN_ARGV'];
+    const previousNodeEnv = process.env['NODE_ENV'];
+    process.env['MODERN_ARGV'] = 'node rstest test';
+    process.env['NODE_ENV'] = 'development';
     const occupiedServer = createServer();
     await new Promise<void>(resolve => {
       occupiedServer.listen(0, '0.0.0.0', resolve);
     });
     const address = occupiedServer.address();
     const occupiedPort =
-      typeof address === 'object' && address ? address.port : 0;
+      typeof address === 'object' && address !== null ? address.port : 0;
 
     try {
       const captured = setupPlugin(
@@ -128,11 +130,11 @@ describe('initialize plugin: programmatic dev port', () => {
         source: {},
       });
 
-      expect(captured.updatedContext?.port).toBe(occupiedPort);
+      expect(captured.updatedContext?.['port']).toBe(occupiedPort);
     } finally {
       await new Promise<void>((resolve, reject) => {
         occupiedServer.close(error => {
-          if (error) {
+          if (error !== undefined) {
             reject(error);
           } else {
             resolve();
@@ -140,14 +142,14 @@ describe('initialize plugin: programmatic dev port', () => {
         });
       });
       if (previousModernArgv === undefined) {
-        delete process.env.MODERN_ARGV;
+        delete process.env['MODERN_ARGV'];
       } else {
-        process.env.MODERN_ARGV = previousModernArgv;
+        process.env['MODERN_ARGV'] = previousModernArgv;
       }
       if (previousNodeEnv === undefined) {
-        delete process.env.NODE_ENV;
+        delete process.env['NODE_ENV'];
       } else {
-        process.env.NODE_ENV = previousNodeEnv;
+        process.env['NODE_ENV'] = previousNodeEnv;
       }
     }
   });

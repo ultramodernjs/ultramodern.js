@@ -35,7 +35,8 @@ export function createAsyncInterruptHook<
       }
     }
 
-    return interrupted ? interruptResult : params[0] || [];
+    if (interrupted) return interruptResult;
+    return Boolean(params[0]) ? params[0] : [];
   };
 
   return {
@@ -169,7 +170,7 @@ export function createAsyncPipelineHook<
       let runNext = false;
       const next = (info: any) => {
         runNext = true;
-        if (info) {
+        if (Boolean(info)) {
           params[0] = info;
         }
       };

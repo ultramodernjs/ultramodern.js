@@ -47,7 +47,7 @@ export const createCrossProjectApiPlugin = (
         options.relativeLambdaPath,
       );
       const configuredPrefix = api.getConfig()?.bff?.prefix;
-      if (configuredPrefix) {
+      if (Boolean(configuredPrefix)) {
         const isSamePrefix = Array.isArray(configuredPrefix)
           ? configuredPrefix.length === 1 &&
             configuredPrefix[0] === options.prefix
@@ -61,7 +61,7 @@ export const createCrossProjectApiPlugin = (
       resolvedConfig.bff ??= {};
       resolvedConfig.bff.prefix = options.prefix;
       resolvedConfig.bff.isCrossProjectServer = true;
-      return options.modifyResolvedConfig
+      return typeof options.modifyResolvedConfig === 'function'
         ? options.modifyResolvedConfig(resolvedConfig, {
             sdkDirectory,
             sdkDistDirectory,

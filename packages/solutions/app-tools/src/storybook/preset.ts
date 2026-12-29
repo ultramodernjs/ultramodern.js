@@ -22,10 +22,10 @@ export async function rsbuildFinal(
   );
   const { rsbuildConfig } = await resolveModernRsbuildConfig({
     command: 'storybook',
-    configPath,
+    ...(configPath === undefined ? {} : { configPath }),
   });
   const { environments, ...shared } = rsbuildConfig;
-  const inherited = mergeRsbuildConfig(shared, environments?.client ?? {});
+  const inherited = mergeRsbuildConfig(shared, environments?.['client'] ?? {});
   stripInheritedConfig(inherited, 'the loaded Modern.js config');
   return mergeRsbuildConfig(config, inherited);
 }

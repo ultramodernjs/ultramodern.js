@@ -74,9 +74,9 @@ export const build = async (
   api: CLIPluginAPI<AppTools>,
   options?: BuildOptions,
 ) => {
-  if (options?.analyze) {
+  if (Boolean(options?.analyze)) {
     // Builder will read this env var to enable bundle analyzer
-    process.env.BUNDLE_ANALYZE = 'true';
+    process.env['BUNDLE_ANALYZE'] = 'true';
   }
 
   const appContext = api.getAppContext();
@@ -92,8 +92,6 @@ export const build = async (
   if (apiOnly) {
     await hooks.onBeforeBuild.call({
       environments: {},
-      // "null" bundlerConfigs
-      bundlerConfigs: undefined,
       isFirstCompile: false,
       isWatch: false,
     });
@@ -102,8 +100,6 @@ export const build = async (
 
     await hooks.onAfterBuild.call({
       environments: {},
-      // "null" stats
-      stats: undefined,
       isFirstCompile: false,
       isWatch: false,
     });
@@ -112,15 +108,15 @@ export const build = async (
   }
 
   logger.info('Starting production build...');
-  if (!appContext.builder) {
+  if (appContext.builder == null) {
     throw new Error(
       'Expect the Builder to have been initialized, But the appContext.builder received `undefined`',
     );
   }
   await appContext.builder.onAfterBuild(async () => {
-    return copyEnvFiles(appContext.appDirectory, appContext.distDirectory);
+    await copyEnvFiles(appContext.appDirectory, appContext.distDirectory);
   });
   await appContext.builder.build({
-    watch: options?.watch,
+    ...(options?.watch === undefined ? {} : { watch: options.watch }),
   });
 };

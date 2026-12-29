@@ -27,7 +27,7 @@ const applyBaseUrl = (
   baseUrl: string | string[] | undefined,
   routes: ServerRoute[],
 ): ServerRoute[] => {
-  if (baseUrl) {
+  if (baseUrl != null && baseUrl !== '') {
     if (Array.isArray(baseUrl)) {
       return baseUrl.reduce<ServerRoute[]>(
         (previous, current) => [...previous, ...applyBaseUrl(current, routes)],
@@ -47,6 +47,8 @@ const applyBaseUrl = (
   return routes;
 };
 
+type RouteTarget = string | ({ path: string } & Record<string, unknown>);
+
 /**
  *
  * @param original - Original entrypoint route info.
@@ -56,24 +58,24 @@ const applyBaseUrl = (
 const applyRouteOptions = (
   original: ServerRoute,
   routeOptions: {
-    route?: string | string[];
+    route?: RouteTarget | RouteTarget[];
     disableSpa?: boolean;
   },
 ): ServerRoute[] => {
   const { route, disableSpa } = routeOptions;
 
-  original.isSPA = !disableSpa;
+  original.isSPA = disableSpa !== true;
 
   // set entryPath as dir
   !original.isSPA && (original.entryPath = path.dirname(original.entryPath));
 
   let routes: ServerRoute[];
 
-  if (route) {
+  if (route != null && route !== '') {
     if (Array.isArray(route)) {
       routes = route.map(url => {
-        if (isPlainObject(url)) {
-          const { path: urlPath, ...other } = url as Record<string, string>;
+        if (typeof url !== 'string') {
+          const { path: urlPath, ...other } = url;
           return {
             ...original,
             ...other,
@@ -86,8 +88,8 @@ const applyRouteOptions = (
           };
         }
       });
-    } else if (isPlainObject(route)) {
-      const { path: urlPath, ...other } = route as Record<string, string>;
+    } else if (typeof route !== 'string') {
+      const { path: urlPath, ...other } = route;
       routes = [
         {
           ...original,
@@ -148,7 +150,7 @@ const collectHtmlRoutes = (
       const isStream =
         typeof entryOptions === 'object' && entryOptions.mode === 'stream';
       const { resHeaders } = routes?.[entryName] || ({} as any);
-      const isRSC = !!rsc;
+      const isRSC = Boolean(rsc);
 
       let route: ServerRoute | ServerRoute[] = {
         urlPath: `/${isMain ? '' : entryName}`,
@@ -174,7 +176,10 @@ const collectHtmlRoutes = (
             : undefined,
       };
 
-      if (routes?.hasOwnProperty(entryName)) {
+      if (
+        routes != null &&
+        Object.prototype.hasOwnProperty.call(routes, entryName)
+      ) {
         const routeOptions = isPlainObject(routes[entryName])
           ? (routes[entryName] as {
               route: string | string[];
@@ -272,7 +277,11 @@ export const getProdEntrypoints = (
 ): Entrypoint[] => {
   const byEntryName = new Map<string, Entrypoint>();
   for (const route of routes) {
-    if (!route.entryName || byEntryName.has(route.entryName)) {
+    if (
+      route.entryName == null ||
+      route.entryName === '' ||
+      byEntryName.has(route.entryName)
+    ) {
       continue;
     }
     const builtEntry = route.bundle || route.entryPath;

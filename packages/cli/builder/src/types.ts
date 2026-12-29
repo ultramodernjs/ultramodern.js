@@ -4,7 +4,6 @@ import type {
   ConfigChainWithContext,
   DevConfig,
   DistPathConfig,
-  EnvironmentConfig,
   HtmlConfig,
   OutputConfig,
   Polyfill,
@@ -17,15 +16,31 @@ import type {
   ServerConfig,
   SourceConfig,
   ToolsConfig,
-} from '@rsbuild/core';
-import type { PluginAssetsRetryOptions } from '@rsbuild/plugin-assets-retry';
-import type { PluginCheckSyntaxOptions } from '@rsbuild/plugin-check-syntax';
-import type { PluginCssMinimizerOptions } from '@rsbuild/plugin-css-minimizer';
-import type { PluginLessOptions } from '@rsbuild/plugin-less';
-import type { PluginRemOptions } from '@rsbuild/plugin-rem';
-import type { PluginSassOptions } from '@rsbuild/plugin-sass';
-import type { PluginSourceBuildOptions } from '@rsbuild/plugin-source-build';
-import type { PluginTypeCheckerOptions } from '@rsbuild/plugin-type-check';
+} from '@rsbuild/core' with { 'resolution-mode': 'import' };
+import type { PluginAssetsRetryOptions } from '@rsbuild/plugin-assets-retry' with {
+  'resolution-mode': 'import',
+};
+import type { PluginCheckSyntaxOptions } from '@rsbuild/plugin-check-syntax' with {
+  'resolution-mode': 'import',
+};
+import type { PluginCssMinimizerOptions } from '@rsbuild/plugin-css-minimizer' with {
+  'resolution-mode': 'import',
+};
+import type { PluginLessOptions } from '@rsbuild/plugin-less' with {
+  'resolution-mode': 'import',
+};
+import type { PluginRemOptions } from '@rsbuild/plugin-rem' with {
+  'resolution-mode': 'import',
+};
+import type { PluginSassOptions } from '@rsbuild/plugin-sass' with {
+  'resolution-mode': 'import',
+};
+import type { PluginSourceBuildOptions } from '@rsbuild/plugin-source-build' with {
+  'resolution-mode': 'import',
+};
+import type { PluginTypeCheckerOptions } from '@rsbuild/plugin-type-check' with {
+  'resolution-mode': 'import',
+};
 import type { Options as AutoprefixerOptions } from 'autoprefixer';
 /** Renderer-owned SVG compiler options, registered by the selected React owner. */
 // biome-ignore lint/suspicious/noEmptyInterface: Renderer-owned type entries augment this registry.
@@ -61,7 +76,7 @@ export type MetaOptions = {
 };
 
 export type CreateBuilderCommonOptions = {
-  frameworkConfigPath?: string;
+  frameworkConfigPath?: string | undefined;
   /**
    * Disable Modern's default React Compiler SWC option for consumers whose
    * build pipeline does not support Rspack's `jsc.transform.reactCompiler`.
@@ -263,7 +278,7 @@ export type BuilderExtraConfig = {
   html?: {
     appIcon?: HtmlConfig['appIcon'];
     // TODO: need support rsbuild favicon type in server/utils
-    favicon?: string;
+    favicon?: string | undefined;
   };
   security?: {
     /**
@@ -369,7 +384,7 @@ export type BuilderConfig = {
       watch?: boolean;
     };
   };
-  html?: Omit<HtmlConfig, 'appIcon'>;
+  html?: Omit<HtmlConfig, 'appIcon' | 'favicon'>;
   output?: Omit<OutputConfig, 'polyfill' | 'distPath'> & {
     polyfill?: Polyfill | 'ua';
     distPath?: DistPath;
@@ -387,7 +402,5 @@ export type BuilderConfig = {
   source?: Omit<SourceConfig, 'alias' | 'transformImport'>;
   // plugins is a new field, should avoid adding modern plugin by mistake
   plugins?: RsbuildPlugins;
-  environments?: {
-    [key: string]: EnvironmentConfig;
-  };
+  environments?: RsbuildConfig['environments'];
 } & BuilderExtraConfig;

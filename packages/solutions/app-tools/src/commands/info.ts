@@ -89,7 +89,7 @@ export const info = async (
 
     // Determine SSR mode
     let ssrMode: boolean | 'stream' | 'string' = false;
-    if (ssrOptions) {
+    if (Boolean(ssrOptions)) {
       if (typeof ssrOptions === 'boolean') {
         // When ssr is boolean true, default mode is 'stream'
         ssrMode = 'stream';
@@ -120,7 +120,7 @@ export const info = async (
 };
 
 function printProjectInfo(projectInfo: ProjectInfo, jsonOnly?: boolean): void {
-  if (jsonOnly) {
+  if (Boolean(jsonOnly)) {
     // Output pure JSON for machine reading
     console.log(JSON.stringify(projectInfo, null, 2));
     return;
@@ -155,7 +155,7 @@ function printProjectInfo(projectInfo: ProjectInfo, jsonOnly?: boolean): void {
     console.log(`  - Rendering Mode:`);
     if (entry.ssg) {
       console.log(`    - SSG: enabled`);
-    } else if (entry.ssr) {
+    } else if (Boolean(entry.ssr)) {
       console.log(`    - SSR: ${entry.ssr} mode`);
     } else {
       console.log(`    - CSR: enabled (default)`);

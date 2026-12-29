@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AppTools } from '@modern-js/app-tools';
-import { createPluginManager } from '@modern-js/plugin';
+import { type CLIPluginAPI, createPluginManager } from '@modern-js/plugin';
 import { createContext, initPluginAPI } from '@modern-js/plugin/cli';
 import { fs } from '@modern-js/utils';
 import { bffPlugin as nativeBffPlugin } from '../../plugin-bff/src/cli';
@@ -56,7 +56,7 @@ async function createFixture(
       '@modern-js/plugin-bff-extensions': '3.8.3',
     },
   });
-  const manager = createPluginManager();
+  const manager = createPluginManager<CLIPluginAPI<AppTools>>();
   manager.addPlugins([useFork ? bffPlugin() : nativeBffPlugin()]);
   const plugins = manager.getPlugins();
   const config = {
@@ -85,7 +85,9 @@ async function createFixture(
   return { appDirectory, api, plugins, config };
 }
 
-afterEach(() => rstest.clearAllMocks());
+afterEach(() => {
+  rstest.clearAllMocks();
+});
 
 test('native composition owns each build, dev and watch compilation once', async () => {
   const { appDirectory, api } = await createFixture();

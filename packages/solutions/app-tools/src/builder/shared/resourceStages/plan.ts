@@ -117,10 +117,13 @@ export interface Plan {
 const DEFAULT_CRITICAL_REQUESTS = 8;
 
 /** Rank of a stage in download order; `critical` first. */
-export const createStageRank = (order: string[]) => (stage: string) =>
-  stage === 'critical'
-    ? 0
-    : order.indexOf(stage) + 1 || Number.MAX_SAFE_INTEGER;
+export const createStageRank = (order: string[]) => (stage: string) => {
+  if (stage === 'critical') {
+    return 0;
+  }
+  const index = order.indexOf(stage);
+  return index === -1 ? Number.MAX_SAFE_INTEGER : index + 1;
+};
 
 /**
  * Preloads of a chunk's files. The bundler runtime loads a chunk with
@@ -138,7 +141,9 @@ const toPreloads = (
     b:
       chunk.fileSizes?.[h] ?? chunk.size / (chunk.js.length + chunk.css.length),
     ...(low ? { l: 1 as const } : {}),
-    ...(integrity?.[h] ? { i: integrity[h] } : {}),
+    ...(integrity?.[h] != null && integrity[h] !== ''
+      ? { i: integrity[h] }
+      : {}),
   });
   return {
     id: chunk.id,
@@ -148,7 +153,9 @@ const toPreloads = (
     ],
     // Without CSS (route JS, whose CSS the router loads) a group that
     // overflows to a later stage must not carry CSS into that stage either.
-    ...(css && chunk.css.length ? { css: chunk.cssFiles ?? chunk.css } : {}),
+    ...(css && chunk.css.length > 0
+      ? { css: chunk.cssFiles ?? chunk.css }
+      : {}),
   };
 };
 
@@ -157,7 +164,7 @@ const toPreloads = (
  * the first paint target, the rest is left to the entry files.
  */
 export const getCriticalBudget = (stages: NormalizedResourceStages) => {
-  const configured = stages.config.budget?.critical;
+  const configured = stages.config.budget?.['critical'];
   const derived = Math.round(
     (stages.network.downlink * 1_000_000 * (stages.firstPaintTarget / 3)) /
       8 /
@@ -217,7 +224,7 @@ export const planResourceStages = (
   const getTarget = (kind: 'entry' | 'route', name: string, entry: string) => {
     const key = `${kind}:${name}`;
     let target = targets.get(key);
-    if (!target) {
+    if (target === undefined) {
       target = {
         plan: {
           kind,
@@ -246,7 +253,7 @@ export const planResourceStages = (
   )) {
     const level: string[] = [];
     declarations.push({ ...declaration, level });
-    if (!declaration.chunks.length) {
+    if (declaration.chunks.length === 0) {
       warnings.push(
         `${declaration.file}:${declaration.line}: import('${declaration.request}') is not split into a separate chunk, so stagedImport.${declaration.stage} has no effect.`,
       );
@@ -260,7 +267,7 @@ export const planResourceStages = (
       const declaring = declaration.declaringChunks.filter(id =>
         entry.reachable.has(id),
       );
-      if (!declaring.length) {
+      if (declaring.length === 0) {
         continue;
       }
       const inEntryChunks = declaring.some(id => entry.initial.has(id));
@@ -273,9 +280,10 @@ export const planResourceStages = (
                 declaring.every(id => route.reachable.has(id)),
             )
             .map(([name]) => name);
-      const ownerKeys: ['entry' | 'route', string][] = routeNames.length
-        ? routeNames.map(name => ['route', name])
-        : [['entry', entryName]];
+      const ownerKeys: ['entry' | 'route', string][] =
+        routeNames.length > 0
+          ? routeNames.map(name => ['route', name])
+          : [['entry', entryName]];
       if (isElementStage) {
         for (const [kind, name] of ownerKeys) {
           level.push(`${kind}:${name}`);
@@ -292,7 +300,11 @@ export const planResourceStages = (
             continue;
           }
           const current = owner.declared.get(chunkId);
-          if (!current || rank(declaration.stage) < rank(current)) {
+          if (
+            current == null ||
+            current === '' ||
+            rank(declaration.stage) < rank(current)
+          ) {
             owner.declared.set(chunkId, declaration.stage);
           }
         }
@@ -312,20 +324,25 @@ export const planResourceStages = (
       continue;
     }
     const entryTarget = targets.get(`entry:${target.plan.entry}`);
-    if (!entryTarget) {
+    if (entryTarget === undefined) {
       continue;
     }
     for (const [chunkId, stage] of target.declared) {
       const entryStage = entryTarget.declared.get(chunkId);
-      if (entryStage && rank(entryStage) <= rank(stage)) {
+      if (
+        entryStage != null &&
+        entryStage !== '' &&
+        rank(entryStage) <= rank(stage)
+      ) {
         target.declared.delete(chunkId);
       }
     }
   }
 
-  const budget = options.noPreload
-    ? { size: 0, requests: 0 }
-    : getCriticalBudget(stages);
+  const budget =
+    options.noPreload === true
+      ? { size: 0, requests: 0 }
+      : getCriticalBudget(stages);
   if (options.routeRule) {
     const routeConfig =
       typeof stages.config.streamingRoutePreload === 'object'
@@ -339,7 +356,7 @@ export const planResourceStages = (
       const entry = snapshot.entries.get(route.entry);
       // Only streaming SSR outputs route JS from the rule; client rendering
       // and string SSR load it as before.
-      if (!entry?.serverRendered || !entry.streaming) {
+      if (entry?.serverRendered !== true || entry.streaming !== true) {
         continue;
       }
       const target = getTarget('route', routeName, route.entry);
@@ -351,16 +368,17 @@ export const planResourceStages = (
       for (const chunkId of ordered) {
         const chunk = snapshot.chunks.get(chunkId);
         if (
-          !chunk ||
+          chunk == null ||
           entry?.initial.has(chunkId) ||
           target.declared.get(chunkId) === 'critical' ||
           entryTarget?.declared.get(chunkId) === 'critical'
         ) {
           continue;
         }
-        const stage = override || 'critical';
+        const stage =
+          override != null && override.length > 0 ? override : 'critical';
         if (stage === 'critical') {
-          if (chunk.js.length) {
+          if (chunk.js.length > 0) {
             const groups = route.own.has(chunkId)
               ? target.plan.ownCritical
               : target.plan.sharedCritical;
@@ -368,7 +386,11 @@ export const planResourceStages = (
           }
         } else {
           const declared = target.declared.get(chunkId);
-          if (declared && rank(declared) <= rank(stage)) {
+          if (
+            declared != null &&
+            declared !== '' &&
+            rank(declared) <= rank(stage)
+          ) {
             continue;
           }
           (target.plan.routeLists[stage] ??= []).push(chunkId);
@@ -383,7 +405,7 @@ export const planResourceStages = (
     const byStage = new Map<string, ChunkId[]>();
     for (const [chunkId, stage] of target.declared) {
       const chunk = snapshot.chunks.get(chunkId);
-      if (!chunk) {
+      if (chunk == null) {
         continue;
       }
       if (stage === 'critical') {
@@ -391,7 +413,7 @@ export const planResourceStages = (
         continue;
       }
       (plan.lists[stage] ??= []).push(chunkId);
-      if (chunk.css.length) {
+      if (chunk.css.length > 0) {
         css[String(chunkId)] = chunk.cssFiles ?? chunk.css;
       }
       byStage.set(stage, [...(byStage.get(stage) ?? []), chunkId]);
@@ -406,13 +428,13 @@ export const planResourceStages = (
     plan.critical = preloads;
     if (plan.kind === 'entry') {
       for (const group of overflow) {
-        (plan.lists.visible ??= []).push(group.id);
-        if (group.css) {
+        (plan.lists['visible'] ??= []).push(group.id);
+        if (group.css != null) {
           css[String(group.id)] = group.css;
         }
       }
     }
-    if (overflow.length) {
+    if (overflow.length > 0) {
       byStage.set('visible', [
         ...(byStage.get('visible') ?? []),
         ...overflow.map(group => group.id),
@@ -425,12 +447,12 @@ export const planResourceStages = (
         plan.kind === 'entry'
           ? 'are prefetched at "visible" instead'
           : 'are prefetched at "visible" instead when the page has no room left for them';
-      if (!options.noPreload && declarationsOverBudget) {
+      if (options.noPreload !== true && declarationsOverBudget > 0) {
         warnings.push(
           `${plan.kind} "${plan.name}": ${declarationsOverBudget} chunks declared "critical" exceed the critical budget (${formatBytes(budget.size)}, ${budget.requests} requests) and ${fallback}.`,
         );
       }
-      if (!options.noPreload && routeJsOverBudget) {
+      if (options.noPreload !== true && routeJsOverBudget > 0) {
         warnings.push(
           `${plan.kind} "${plan.name}": ${routeJsOverBudget} route JS chunks exceed the critical budget (${formatBytes(budget.size)}, ${budget.requests} requests) and ${fallback}.`,
         );
@@ -439,7 +461,7 @@ export const planResourceStages = (
     for (const [stage, chunkIds] of Object.entries(plan.routeLists)) {
       for (const chunkId of chunkIds) {
         const chunk = snapshot.chunks.get(chunkId);
-        if (chunk?.css.length) {
+        if (chunk != null && chunk.css.length > 0) {
           css[String(chunkId)] = chunk.cssFiles ?? chunk.css;
         }
       }
@@ -447,7 +469,7 @@ export const planResourceStages = (
     }
     plan.css = css;
 
-    if (preloads.length) {
+    if (preloads.length > 0) {
       byStage.set('critical', []);
     }
     for (const [stage, chunkIds] of byStage) {
@@ -515,8 +537,8 @@ export const checkBudgets = (
       );
     }
   }
-  const criticalStats = plan.stats.critical;
-  if (criticalStats) {
+  const criticalStats = plan.stats['critical'];
+  if (criticalStats != null) {
     const time = estimateDownloadTime(
       criticalStats.bytes + entryInitialBytes,
       criticalStats.requests + entryInitialRequests,
