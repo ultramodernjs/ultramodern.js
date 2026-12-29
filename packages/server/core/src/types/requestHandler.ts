@@ -24,11 +24,11 @@ export type Resource = {
 export type Params = Record<string, any>;
 
 export type RequestHandlerConfig = {
-  nonce?: string | undefined;
-  crossorigin?: boolean | 'anonymous' | 'use-credentials' | undefined;
-  scriptLoading?: 'defer' | 'blocking' | 'module' | 'async' | undefined;
-  inlineStyles?: boolean | RegExp | undefined;
-  inlineScripts?: boolean | RegExp | undefined;
+  nonce?: string;
+  crossorigin?: boolean | 'anonymous' | 'use-credentials';
+  scriptLoading?: 'defer' | 'blocking' | 'module' | 'async';
+  inlineStyles?: boolean | RegExp;
+  inlineScripts?: boolean | RegExp;
   ssr?: ServerUserConfig['ssr'];
   ssrByEntries?: ServerUserConfig['ssrByEntries'];
   useJsonScript?: ServerUserConfig['useJsonScript'];

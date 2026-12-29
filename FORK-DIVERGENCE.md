@@ -1140,6 +1140,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/server/core/src/plugins/render/utils.ts","owner":"bleedingdev","reason":"2026-12-29: Omit absent SSR asset settings before invoking the request handler while preserving false flags and empty nonce values.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/adapters/staticCache.test.ts","owner":"bleedingdev","reason":"2026-12-29: Exercise promise-only and callback-only memory filesystems through public route requests, including binary response bytes and ETag revalidation.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-data-loader/src/cli/createRequest.ts","owner":"bleedingdev","reason":"2026-12-29: Build loader URLs from real optional router parameters and a usable browser origin.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-data-loader/src/cli/data.ts","owner":"bleedingdev","reason":"2026-12-29: Distinguish empty deferred sections from available data and omit an unavailable remote error stack.","dispositions":["inline-patch"]},
@@ -1198,7 +1199,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/server/core/src/types/config/server.ts","owner":"bleedingdev","reason":"2026-12-29: Accept the static cache policy produced by the server config merger.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/src/types/plugins/base.ts","owner":"bleedingdev","reason":"2026-12-29: Align plugin preparation, cache and error callback inputs with actual server payloads.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/src/types/render.ts","owner":"bleedingdev","reason":"2026-12-29: Represent optional route, reporting and RSC inputs forwarded by server renderers.","dispositions":["inline-patch"]},
-    {"path":"packages/server/core/src/types/requestHandler.ts","owner":"bleedingdev","reason":"2026-12-29: Model the request options passed through SSR and asset injection even when unset.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/src/types/requestHandler.ts","owner":"bleedingdev","reason":"2026-12-29: Model the unset SSR manifests, locals and reporter while retaining the exact optional asset configuration.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/src/types/server.ts","owner":"bleedingdev","reason":"2026-12-29: Represent the optional reporter installed by the server context producer.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/src/utils/entry.ts","owner":"bleedingdev","reason":"2026-12-29: Sort longest routes first and use the exact matched path for prerendered pages.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/src/utils/env.ts","owner":"bleedingdev","reason":"2026-12-29: Read the production environment key from the process environment map.","dispositions":["inline-patch"]},
@@ -1212,7 +1213,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/server/core/tests/fixtures/mock/disable/config/mock/index.ts","owner":"bleedingdev","reason":"2026-12-29: Type the delayed mock response when static configuration disables the mock handler.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/fixtures/mock/exist/config/mock/index.ts","owner":"bleedingdev","reason":"2026-12-29: Describe the enabled delayed mock endpoint using only the response method it calls.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/fixtures/render/ssr/bundles/main.js","owner":"bleedingdev","reason":"2026-12-29: Read the SSR fixture error switch from the native request header.","dispositions":["inline-patch"]},
-    {"path":"packages/server/core/tests/plugins/render.test.ts","owner":"bleedingdev","reason":"2026-12-29: Use Hono context and continuation types to capture render monitor events.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/plugins/render.test.ts","owner":"bleedingdev","reason":"2026-12-29: Use Hono context and continuation types to capture render monitor events and verify asset settings passed to SSR.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/plugins/ssrCache.test.ts","owner":"bleedingdev","reason":"2026-12-29: Keep the cache policy table literal so the selected cases retain their intended types.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/serverBase.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return fulfilled setup and cleanup promises from server lifecycle fixtures.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/utils/error.test.ts","owner":"bleedingdev","reason":"2026-12-29: Check the status and message actually rendered by the error page.","dispositions":["inline-patch"]},
@@ -4221,6 +4222,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/server/core/src/plugins/render/utils.ts` | bleedingdev | 2026-12-29: Omit absent SSR asset settings before invoking the request handler while preserving false flags and empty nonce values. | `inline-patch` |
 | `packages/server/core/tests/adapters/staticCache.test.ts` | bleedingdev | 2026-12-29: Exercise promise-only and callback-only memory filesystems through public route requests, including binary response bytes and ETag revalidation. | `inline-patch` |
 | `packages/cli/plugin-data-loader/src/cli/createRequest.ts` | bleedingdev | 2026-12-29: Build loader URLs from real optional router parameters and a usable browser origin. | `inline-patch` |
 | `packages/cli/plugin-data-loader/src/cli/data.ts` | bleedingdev | 2026-12-29: Distinguish empty deferred sections from available data and omit an unavailable remote error stack. | `inline-patch` |
@@ -4279,7 +4281,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/server/core/src/types/config/server.ts` | bleedingdev | 2026-12-29: Accept the static cache policy produced by the server config merger. | `inline-patch` |
 | `packages/server/core/src/types/plugins/base.ts` | bleedingdev | 2026-12-29: Align plugin preparation, cache and error callback inputs with actual server payloads. | `inline-patch` |
 | `packages/server/core/src/types/render.ts` | bleedingdev | 2026-12-29: Represent optional route, reporting and RSC inputs forwarded by server renderers. | `inline-patch` |
-| `packages/server/core/src/types/requestHandler.ts` | bleedingdev | 2026-12-29: Model the request options passed through SSR and asset injection even when unset. | `inline-patch` |
+| `packages/server/core/src/types/requestHandler.ts` | bleedingdev | 2026-12-29: Model the unset SSR manifests, locals and reporter while retaining the exact optional asset configuration. | `inline-patch` |
 | `packages/server/core/src/types/server.ts` | bleedingdev | 2026-12-29: Represent the optional reporter installed by the server context producer. | `inline-patch` |
 | `packages/server/core/src/utils/entry.ts` | bleedingdev | 2026-12-29: Sort longest routes first and use the exact matched path for prerendered pages. | `inline-patch` |
 | `packages/server/core/src/utils/env.ts` | bleedingdev | 2026-12-29: Read the production environment key from the process environment map. | `inline-patch` |
@@ -4293,7 +4295,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/server/core/tests/fixtures/mock/disable/config/mock/index.ts` | bleedingdev | 2026-12-29: Type the delayed mock response when static configuration disables the mock handler. | `inline-patch` |
 | `packages/server/core/tests/fixtures/mock/exist/config/mock/index.ts` | bleedingdev | 2026-12-29: Describe the enabled delayed mock endpoint using only the response method it calls. | `inline-patch` |
 | `packages/server/core/tests/fixtures/render/ssr/bundles/main.js` | bleedingdev | 2026-12-29: Read the SSR fixture error switch from the native request header. | `inline-patch` |
-| `packages/server/core/tests/plugins/render.test.ts` | bleedingdev | 2026-12-29: Use Hono context and continuation types to capture render monitor events. | `inline-patch` |
+| `packages/server/core/tests/plugins/render.test.ts` | bleedingdev | 2026-12-29: Use Hono context and continuation types to capture render monitor events and verify asset settings passed to SSR. | `inline-patch` |
 | `packages/server/core/tests/plugins/ssrCache.test.ts` | bleedingdev | 2026-12-29: Keep the cache policy table literal so the selected cases retain their intended types. | `inline-patch` |
 | `packages/server/core/tests/serverBase.test.ts` | bleedingdev | 2026-12-29: Return fulfilled setup and cleanup promises from server lifecycle fixtures. | `inline-patch` |
 | `packages/server/core/tests/utils/error.test.ts` | bleedingdev | 2026-12-29: Check the status and message actually rendered by the error page. | `inline-patch` |

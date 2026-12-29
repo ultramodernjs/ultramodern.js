@@ -6,14 +6,20 @@ export function createRequestHandlerConfig(
 ): RequestHandlerConfig {
   const { output, server, security, html, source } = userConfig;
 
+  const nonce = security?.nonce;
+  const inlineScripts = output?.inlineScripts;
+  const inlineStyles = output?.inlineStyles;
+  const crossorigin = html?.crossorigin;
+  const scriptLoading = html?.scriptLoading;
+
   return {
     ssr: server?.ssr,
     ssrByEntries: server?.ssrByEntries,
-    nonce: security?.nonce,
-    inlineScripts: output?.inlineScripts,
-    inlineStyles: output?.inlineStyles,
-    crossorigin: html?.crossorigin,
-    scriptLoading: html?.scriptLoading,
+    ...(nonce === undefined ? {} : { nonce }),
+    ...(inlineScripts === undefined ? {} : { inlineScripts }),
+    ...(inlineStyles === undefined ? {} : { inlineStyles }),
+    ...(crossorigin === undefined ? {} : { crossorigin }),
+    ...(scriptLoading === undefined ? {} : { scriptLoading }),
     useJsonScript: server?.useJsonScript,
     enableAsyncEntry: source?.enableAsyncEntry,
   };

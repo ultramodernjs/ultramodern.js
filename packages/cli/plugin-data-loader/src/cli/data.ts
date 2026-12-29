@@ -32,7 +32,7 @@ export async function parseDeferredReadableStream(
     // Read the first section to get the critical data
     const initialSectionResult = await sectionReader.next();
     const initialSection = initialSectionResult.value;
-    if (initialSection === undefined || initialSection === '') {
+    if (typeof initialSection !== 'string' || initialSection === '') {
       throw new Error('no critical data');
     }
     const criticalData = JSON.parse(initialSection);

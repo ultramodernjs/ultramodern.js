@@ -10,6 +10,7 @@ import path from 'path';
 import { injectResourcePlugin } from '../../src/adapters/node/plugins';
 import { createDefaultPlugins, renderPlugin } from '../../src/plugins';
 import { createRender, matchRoute } from '../../src/plugins/render/render';
+import { createRequestHandlerConfig } from '../../src/plugins/render/utils';
 import { createServerBase } from '../../src/serverBase';
 import type {
   Context,
@@ -20,6 +21,32 @@ import type {
   UserConfig,
 } from '../../src/types';
 import { getDefaultAppContext, getDefaultConfig } from '../helpers';
+
+it('omits unset SSR asset options and keeps explicit false values', () => {
+  const defaults = createRequestHandlerConfig({});
+  for (const key of [
+    'nonce',
+    'inlineScripts',
+    'inlineStyles',
+    'crossorigin',
+    'scriptLoading',
+  ]) {
+    expect(defaults).not.toHaveProperty(key);
+  }
+  expect(
+    createRequestHandlerConfig({
+      security: { nonce: '' },
+      output: { inlineScripts: false, inlineStyles: true },
+      html: { crossorigin: false, scriptLoading: 'module' },
+    }),
+  ).toMatchObject({
+    nonce: '',
+    inlineScripts: false,
+    inlineStyles: true,
+    crossorigin: false,
+    scriptLoading: 'module',
+  });
+});
 
 const logger: Logger = {
   error() {
