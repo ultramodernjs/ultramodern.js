@@ -70,6 +70,31 @@ export function parseOutput(
   return { diagnostics, files };
 }
 
+// Shared imports can appear in more than one program. Count an exact finding
+// as many times as it occurs in a single program, not once per importer.
+export function mergeFindings(programs: Finding[][]) {
+  const occurrences = new Map<string, Finding[]>();
+  for (const program of programs) {
+    const groups = Map.groupBy(program, d =>
+      JSON.stringify([d.file, d.line, d.column, d.severity, d.code, d.message]),
+    );
+    for (const [key, rows] of groups) {
+      // Match primary occurrences first, regardless of report order.
+      rows.sort(
+        (a, b) =>
+          Number(a.supplemental === true) - Number(b.supplemental === true),
+      );
+      const kept = occurrences.get(key) ?? [];
+      for (const [index, row] of rows.entries()) {
+        if (index >= kept.length || kept[index]?.supplemental === true)
+          kept[index] = row;
+      }
+      occurrences.set(key, kept);
+    }
+  }
+  return [...occurrences.values()].flat();
+}
+
 // Keep the command identical across the two revisions. Never point several
 // parallel projects at the tsbuildinfo used by the package build.
 export async function compile(
@@ -78,31 +103,68 @@ export async function compile(
   cache: string,
   index: number,
 ) {
-  const result = await runCompiler(project, executable, cache, String(index));
-  if (project.roots !== undefined) return result;
-  const options = semanticOptions(project.authoredOptions, result.diagnostics);
-  if (options === undefined) return result;
-  const extra = await runCompiler(
-    {
-      ...project,
-      config: {
-        ...project.config,
-        compilerOptions: { ...project.config.compilerOptions, ...options },
-      },
-    },
-    executable,
-    cache,
-    `${index}-semantic`,
-  );
-  // Never let a supplementary pass change the actual status or mask a config
-  // error. Duplicates between the two runs are not additional occurrences.
-  const seen = new Set(result.diagnostics.map(d => JSON.stringify(d)));
-  for (const d of extra.diagnostics) {
-    if (!seen.has(JSON.stringify(d)))
-      result.diagnostics.push({ ...d, supplemental: true });
+  if (project.roots !== undefined) {
+    if (project.programs !== undefined)
+      throw new Error(`Unexpected split sweep: ${project.name}`);
+    return runCompiler(project, executable, cache, String(index));
   }
-  result.ms += extra.ms;
-  return result;
+  const results = [];
+  const programs = project.programs ?? [project.config];
+  for (const [part, config] of programs.entries()) {
+    const id = `${index}-${part}`;
+    const result = await runCompiler(
+      { ...project, config },
+      executable,
+      cache,
+      id,
+    );
+    const options = semanticOptions(
+      project.authoredOptions,
+      result.diagnostics,
+    );
+    if (options !== undefined) {
+      const extra = await runCompiler(
+        {
+          ...project,
+          config: {
+            ...config,
+            compilerOptions: { ...config.compilerOptions, ...options },
+          },
+        },
+        executable,
+        cache,
+        `${id}-semantic`,
+      );
+      // A supplementary pass cannot replace the original failing status or
+      // mask a config error. Keep every occurrence missing from the first pass.
+      result.diagnostics = mergeFindings([
+        result.diagnostics,
+        extra.diagnostics.map(d => ({ ...d, supplemental: true })),
+      ]);
+      for (const file of extra.files) result.files.add(file);
+      result.ms += extra.ms;
+    }
+    if (project.programs !== undefined) {
+      const missing = config.files?.filter(
+        file => !result.files.has(local(file)),
+      );
+      if (missing === undefined || missing.length > 0)
+        throw new Error(
+          `${project.name} omitted fixture inputs: ${missing?.slice(0, 10).join(', ')}`,
+        );
+    }
+    results.push(result);
+  }
+  const first = results[0];
+  if (first === undefined) throw new Error(`No programs for ${project.name}`);
+  if (results.length === 1) return first;
+  return {
+    name: project.name,
+    files: new Set(results.flatMap(result => [...result.files])),
+    diagnostics: mergeFindings(results.map(result => result.diagnostics)),
+    status: results.find(result => result.status !== 0)?.status ?? 0,
+    ms: results.reduce((sum, result) => sum + result.ms, 0),
+  };
 }
 
 async function runCompiler(

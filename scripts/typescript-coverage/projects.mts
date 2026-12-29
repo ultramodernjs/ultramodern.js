@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
-import { API } from 'tsrs/sync';
+import { basename, dirname, resolve, sep } from 'node:path';
+import { isStringLiteralLikeNode } from 'tsrs/ast';
+import { API, type CompilerOptions, JsxEmit } from 'tsrs/sync';
 import template from '../../packages/toolkit/ultramodern-create/templates/tsconfig.base.json' with {
   type: 'json',
 };
@@ -15,6 +16,7 @@ export type Project = {
     files?: string[];
     include?: string[];
   };
+  programs?: Project['config'][];
   authoredOptions?: unknown;
   roots?: string[];
 };
@@ -146,10 +148,187 @@ function expandedPlugins() {
   return [{ ...plugin, diagnosticSeverity }];
 }
 
+type Fixture = {
+  roots: Set<string>;
+  paths: CompilerOptions['paths'];
+  jsx: CompilerOptions['jsx'];
+  jsxImportSource: CompilerOptions['jsxImportSource'];
+};
+
+// A child can inherit paths from a different directory. The native parser
+// reports where they were declared, including through a chain of extends.
+function fixture(api: API, file: string): Fixture {
+  const { fileNames, options } = api.parseConfigFile(resolve(file));
+  const { jsx, jsxImportSource, paths } = options;
+  const roots = new Set<string>(fileNames);
+  if (paths === undefined || Object.keys(paths).length === 0)
+    return { roots, jsx, jsxImportSource, paths: undefined };
+  const base = 'pathsBasePath' in options && options.pathsBasePath;
+  if (typeof base !== 'string' || base.length === 0)
+    throw new Error(`Missing paths declaration directory for ${file}`);
+  return {
+    roots,
+    jsx,
+    jsxImportSource,
+    paths: Object.fromEntries(
+      Object.entries(paths).map(([pattern, targets]) => [
+        pattern,
+        targets.map(target =>
+          /^\.{1,2}(?:[/\\]|$)/u.test(target) ? resolve(base, target) : target,
+        ),
+      ]),
+    ),
+  };
+}
+
+function matchesPath(name: string, pattern: string) {
+  const star = pattern.indexOf('*');
+  return star === -1
+    ? name === pattern
+    : name.length >= pattern.length - 1 &&
+        name.startsWith(pattern.slice(0, star)) &&
+        name.endsWith(pattern.slice(star + 1));
+}
+
+const jsxModes = {
+  [JsxEmit.None]: undefined,
+  [JsxEmit.Preserve]: 'preserve',
+  [JsxEmit.React]: 'react',
+  [JsxEmit.ReactNative]: 'react-native',
+  [JsxEmit.ReactJSX]: 'react-jsx',
+  [JsxEmit.ReactJSXDev]: 'react-jsxdev',
+};
+
+function* ancestors(file: string, base: string) {
+  for (
+    let folder = dirname(file);
+    folder.startsWith(`${base}${sep}`);
+    folder = dirname(folder)
+  )
+    yield folder;
+}
+
+// An umbrella test config supplies the checking policy, not one application's
+// import map, JSX runtime or global registrations to every sibling application.
+function fixturePrograms(
+  api: API,
+  project: Project,
+  fixtures: Map<string, Fixture>,
+) {
+  const { config, directory } = project;
+  const base = resolve(directory);
+  const parsed = api.parseJsonConfigFileContent(config, {
+    configFileName: resolve(base, '.type-coverage.json'),
+  });
+  // Preserve config errors and composite projects' explicit input contract.
+  if (parsed.errors.length > 0 || parsed.options.composite === true) return;
+  const owners = new Map<string, string>();
+  const declarations = new Map<string, string>();
+  const separate = new Set<string>();
+  for (const file of parsed.fileNames) {
+    let owner: string | undefined;
+    let nearest: string | undefined;
+    for (const folder of ancestors(file, base)) {
+      const candidate = fixtures.get(folder);
+      if (candidate === undefined) continue;
+      nearest ??= folder;
+      if (candidate.roots.has(file)) {
+        owner = folder;
+        break;
+      }
+    }
+    if (owner !== undefined) {
+      owners.set(file, owner);
+      const source = fixtures.get(owner)?.jsxImportSource;
+      if (source !== undefined && source !== parsed.options.jsxImportSource)
+        separate.add(owner);
+      if (separate.has(owner)) continue;
+    } else if (!/\.d\.[cm]?ts$/iu.test(file)) continue;
+    const lease = api.createSourceFile(file, readFileSync(file, 'utf8'));
+    try {
+      const source = lease.sourceFile;
+      // Generated declarations may sit outside their app's include. Keep
+      // the declaration tree together, never the whole surrounding harness.
+      if (owner === undefined) {
+        if (source.moduleAugmentations.length === 0) continue;
+        const folder = dirname(file);
+        if (folder === base) continue;
+        owner = nearest ?? folder;
+        declarations.set(folder, owner);
+        if (nearest === undefined) {
+          // A generated registration can outlive its app. Only claim local
+          // imports the compiler actually resolves inside this loose tree.
+          using resolver = api.createModuleResolver(parsed.options);
+          for (const node of source.imports) {
+            if (!isStringLiteralLikeNode(node) || !node.text.startsWith('.'))
+              continue;
+            const target = resolver.resolveModuleName(node.text, folder)
+              .resolvedModule?.resolvedFileName;
+            if (
+              target === undefined ||
+              !target.startsWith(`${folder}${sep}`) ||
+              !parsed.fileNames.some(root => root === target) ||
+              ancestors(target, folder).some(nested => fixtures.has(nested))
+            )
+              throw new Error(`Unowned import ${node.text} in ${file}`);
+          }
+        }
+        owners.set(file, owner);
+      }
+      const patterns = Object.keys(fixtures.get(owner)?.paths ?? {});
+      if (
+        source.moduleAugmentations.length > 0 ||
+        source.ambientModuleNames.length > 0 ||
+        (source.isDeclarationFile &&
+          source.externalModuleIndicator === undefined &&
+          source.statements.length > 0) ||
+        source.imports.some(
+          node =>
+            isStringLiteralLikeNode(node) &&
+            patterns.some(pattern => matchesPath(node.text, pattern)),
+        )
+      )
+        separate.add(owner);
+    } finally {
+      lease.dispose();
+    }
+  }
+  if (separate.size === 0) return;
+  const groups = Map.groupBy(parsed.fileNames, file => {
+    const owner = owners.get(file);
+    if (owner !== undefined) return separate.has(owner) ? owner : base;
+    for (const folder of ancestors(file, base)) {
+      const declarationOwner = declarations.get(folder);
+      if (declarationOwner !== undefined) return declarationOwner;
+      if (fixtures.has(folder)) break;
+    }
+    return base;
+  });
+  return [...groups].map(([owner, files]) => {
+    const app = owner === base ? undefined : fixtures.get(owner);
+    return {
+      ...config,
+      files,
+      include: [],
+      compilerOptions: {
+        ...config.compilerOptions,
+        ...(app?.paths === undefined ? {} : { paths: app.paths }),
+        ...(app?.jsxImportSource === undefined
+          ? {}
+          : {
+              jsxImportSource: app.jsxImportSource,
+              ...(app.jsx === undefined ? {} : { jsx: jsxModes[app.jsx] }),
+            }),
+      },
+    };
+  });
+}
+
 export function plan(files: ReturnType<typeof inventory>, executable: string) {
   const projects: Project[] = [];
   const strict: Project[] = [];
   const plugins = expandedPlugins();
+  const fixtures = new Map<string, Fixture>();
   const api = new API({ tsserverPath: executable, cwd: process.cwd() });
   try {
     for (const file of files.configs) {
@@ -163,6 +342,8 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
         ...('references' in config ? { references: config.references } : {}),
       };
       const directory = dirname(file);
+      if (basename(file) === 'tsconfig.json')
+        fixtures.set(resolve(directory), fixture(api, file));
       const authoredOptions =
         'compilerOptions' in config ? config.compilerOptions : undefined;
       projects.push({
@@ -187,6 +368,17 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
         },
       });
     }
+    for (const project of [...projects, ...strict]) {
+      if (
+        basename(project.directory) !== 'tests' ||
+        project.config.extends !== './tsconfig.json'
+      )
+        continue;
+      const prefix = `${resolve(project.directory)}${sep}`;
+      if (![...fixtures.keys()].some(path => path.startsWith(prefix))) continue;
+      const programs = fixturePrograms(api, project, fixtures);
+      if (programs !== undefined) project.programs = programs;
+    }
   } finally {
     api.close();
   }
@@ -197,6 +389,7 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
   const rstest = realpathSync('node_modules/@rstest/core/globals.d.ts');
   const sweeps: Project[] = [];
   for (const [owner, roots] of files.groups) {
+    const paths = fixtures.get(resolve(owner))?.paths;
     const jsx = owner.includes('solid')
       ? {
           jsx: 'preserve',
@@ -210,6 +403,7 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
       ...template.compilerOptions,
       ...strictOptions,
       ...jsx,
+      ...(paths === undefined ? {} : { paths }),
       rootDir: '.',
       types: [],
       experimentalDecorators: true,

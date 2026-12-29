@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -12,6 +11,7 @@ import {
 } from './compare.mts';
 import {
   compile,
+  mergeFindings,
   parseOutput,
   probe,
   proveSources,
@@ -160,46 +160,285 @@ test('coverage requires a specific error on the inserted line, not a file listin
   );
 });
 
-test('the installed Effect compiler catches JS, declarations, TS and retains project references', async () => {
+test('the installed Effect compiler checks JS, declarations and TS with inherited aliases and references', t => {
   const compiler = createRequire(import.meta.url)('../tsrs-dts/compiler.cjs');
+  const dir = mkdtempSync('.audit-alias-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const app = `${dir}/app`;
+  mkdirSync(app);
+  writeFileSync(
+    `${dir}/shared.json`,
+    JSON.stringify({
+      compilerOptions: {
+        paths: { '@model/*': ['./missing/*', './*'] },
+        strict: false,
+        skipLibCheck: true,
+      },
+    }),
+  );
+  writeFileSync(
+    `${app}/tsconfig.json`,
+    JSON.stringify({ extends: '../shared.json', include: ['value.ts'] }),
+  );
+  writeFileSync(`${dir}/value.ts`, 'export const value = 42;');
+  writeFileSync(`${app}/value.ts`, "export const value = 'wrong owner';");
+  const root = `${app}/outside.ts`;
+  writeFileSync(
+    root,
+    [
+      "import { value } from '@model/value';",
+      "import '@model/absent';",
+      'export const wrong: string = value;',
+      'export const strict: number = null;',
+    ].join('\n'),
+  );
   const files = inventory([
     'tests/integration/source-code-build/app/tsconfig.json',
     'scripts/with-effect-tsrs.mjs',
     'packages/toolkit/types/server/utils.d.ts',
     'packages/solutions/app-tools-extensions/tests/native-server-compiler.test.ts',
+    `${app}/tsconfig.json`,
+    `${app}/value.ts`,
+    root,
     'tests/ultramodern-renderers/octane-admission/src/Signals.tsrx',
   ]);
   const tasks = plan(files, compiler.executable);
-  for (const project of [...tasks.projects, ...tasks.strict])
-    assert.deepEqual(Reflect.get(project.config, 'references'), [
+  for (const group of [tasks.projects, tasks.strict]) {
+    const project = group.find(
+      p => p.directory === 'tests/integration/source-code-build/app',
+    );
+    assert.ok(project);
+    assert.deepEqual(project.config.references, [
       { path: '../components/tsconfig.json' },
     ]);
-  const dir = mkdtempSync(join(tmpdir(), 'coverage-test-'));
-  try {
-    const results = await withEffectProbe(async helper => {
-      const all = [];
-      for (const [index, task] of tasks.sweeps.entries()) {
-        all.push(
-          ...(await proveSources(
-            task,
-            compiler.executable,
-            dir,
-            index,
-            helper,
-          )),
-        );
-      }
-      return all;
-    });
+  }
+  return withEffectProbe(async helper => {
+    const task = tasks.sweeps.find(p => p.name === `sweep/${app}`);
+    assert.ok(task);
+    const result = await compile(
+      task,
+      compiler.executable,
+      dir,
+      tasks.sweeps.length,
+    );
+    assert.ok(result.files.has(`${dir}/value.ts`));
     assert.deepEqual(
-      results.map(x => [x.type, x.effect]),
+      result.diagnostics
+        .filter(d => d.file === root && d.code < 100000)
+        .map(d => [d.line, d.code]),
+      [
+        [2, 2882],
+        [3, 2322],
+        [4, 2322],
+      ],
+    );
+    const all = [];
+    for (const [index, task] of tasks.sweeps.entries()) {
+      all.push(
+        ...(await proveSources(task, compiler.executable, dir, index, helper)),
+      );
+    }
+    assert.deepEqual(
+      all.map(x => [x.type, x.effect]),
       [
         [true, true],
         [true, null],
         [true, true],
+        [true, true],
+        [true, true],
       ],
     );
+  });
+});
+
+test('shared imports keep every distinct diagnostic and the largest per-program multiplicity', () => {
+  const extra = { ...sample, supplemental: true };
+  const other = { ...sample, line: sample.line + 1 };
+  const detail = { ...sample, message: 'another error' };
+  const rows = [sample, sample, sample, sample];
+  assert.deepEqual(mergeFindings([rows, [...rows, other, detail]]), [
+    ...rows,
+    other,
+    detail,
+  ]);
+  assert.deepEqual(
+    mergeFindings([
+      [extra, sample],
+      [sample, extra],
+    ]),
+    [sample, extra],
+  );
+  assert.deepEqual(
+    mergeFindings([
+      [extra, extra, extra],
+      [sample, sample],
+    ]),
+    [sample, sample, extra],
+  );
+});
+
+test('test projects isolate app registrations without losing shared errors, loose JS or strict checks', async () => {
+  const { executable } = createRequire(import.meta.url)(
+    '../tsrs-dts/compiler.cjs',
+  );
+  const dir = mkdtempSync('.audit-project-');
+  try {
+    const root = `${dir}/tests`;
+    mkdirSync(root);
+    const files = [`${root}/tsconfig.json`, 'example.tsrx'];
+    writeFileSync(
+      files[0]!,
+      JSON.stringify({
+        compilerOptions: {
+          types: [],
+          module: 'Preserve',
+          allowJs: false,
+          strictNullChecks: false,
+        },
+      }),
+    );
+    writeFileSync(
+      `${dir}/runtime.ts`,
+      'export interface Register {}\nexport const invalid: string = 1;\nexport const repeated: string = 1;',
+    );
+    writeFileSync(
+      `${root}/loose.js`,
+      '/** @type {string} */\nexport const loose = 1;',
+    );
+    for (const app of ['left', 'right']) {
+      const folder = `${root}/${app}`;
+      mkdirSync(folder);
+      files.push(`${folder}/tsconfig.json`, `${folder}/use.ts`);
+      writeFileSync(
+        `${folder}/tsconfig.json`,
+        JSON.stringify({
+          compilerOptions: {
+            paths: { '@model': ['./model.ts'] },
+            strict: false,
+            skipLibCheck: true,
+          },
+          include: ['use.ts', 'register.d.ts', 'model.ts'],
+        }),
+      );
+      writeFileSync(
+        `${folder}/register.d.ts`,
+        `import '../../runtime';\ndeclare module '../../runtime' { interface Register { route: '${app}' } }`,
+      );
+      writeFileSync(`${folder}/model.ts`, `export const route = '${app}';`);
+      writeFileSync(
+        `${folder}/use.ts`,
+        [
+          "import type { Register } from '../../runtime';",
+          `import { route } from '${app === 'left' ? '@model' : './model'}';`,
+          'export const valid: Register = { route };',
+          `export const foreign: Register = { route: '${app === 'left' ? 'right' : 'left'}' };`,
+          'export const strict: number = null;',
+        ].join('\n'),
+      );
+    }
+    // Neither aliases nor global declarations are needed to select the
+    // correct JSX runtime. The umbrella still checks the props strictly.
+    const view = `${root}/view`;
+    mkdirSync(view);
+    files.push(`${view}/tsconfig.json`, `${view}/page.tsx`);
+    writeFileSync(
+      `${view}/tsconfig.json`,
+      JSON.stringify({
+        compilerOptions: { jsx: 'react-jsx', jsxImportSource: './local' },
+        include: ['page.tsx'],
+      }),
+    );
+    mkdirSync(`${view}/local`);
+    writeFileSync(
+      `${view}/local/jsx-runtime.d.ts`,
+      "export namespace JSX { interface Element {} interface IntrinsicElements { toy: { mode: 'local' } } }",
+    );
+    writeFileSync(
+      `${view}/page.tsx`,
+      'export const valid = <toy mode="local" />;\nexport const invalid = <toy mode="wrong" />;',
+    );
+    const tasks = plan(inventory(files), executable);
+    for (const group of [tasks.projects, tasks.strict]) {
+      const task = group.find(p => p.directory === root);
+      assert.ok(task);
+      const result = await compile(task, executable, dir, 0);
+      const strict = group === tasks.strict;
+      assert.notEqual(result.status, 0);
+      assert.equal(result.files.has(`${root}/loose.js`), strict);
+      const errors = result.diagnostics
+        .filter(d => d.code < 100000)
+        .map(d => [d.file, d.line, d.code]);
+      assert.deepEqual(
+        errors.sort(),
+        [
+          [`${dir}/runtime.ts`, 2, 2322],
+          [`${dir}/runtime.ts`, 3, 2322],
+          [`${view}/page.tsx`, 2, 2322],
+          ...(strict ? [[`${root}/loose.js`, 2, 2322]] : []),
+          ...['left', 'right'].flatMap(app => [
+            [`${root}/${app}/use.ts`, 4, 2322],
+            ...(strict ? [[`${root}/${app}/use.ts`, 5, 2322]] : []),
+          ]),
+        ].sort(),
+      );
+      for (const app of ['left', 'right']) {
+        for (const file of ['register.d.ts', 'model.ts', 'use.ts'])
+          assert.ok(result.files.has(`${root}/${app}/${file}`));
+      }
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('test overlays keep app aliases and loose generated declarations local', t => {
+  const { executable } = createRequire(import.meta.url)(
+    '../tsrs-dts/compiler.cjs',
+  );
+  const dir = mkdtempSync('.audit-roots-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = `${dir}/tests`;
+  const app = `${root}/app`;
+  const generated = `${root}/loose/generated`;
+  mkdirSync(app, { recursive: true });
+  mkdirSync(generated, { recursive: true });
+  writeFileSync(`${root}/tsconfig.json`, '{}');
+  writeFileSync(
+    `${app}/tsconfig.json`,
+    JSON.stringify({
+      compilerOptions: { paths: { '@/*': ['./*'] } },
+      include: ['use.ts'],
+    }),
+  );
+  writeFileSync(`${app}/use.ts`, "export { route } from '@/model';");
+  writeFileSync(`${app}/model.ts`, 'export const route = 1;');
+  writeFileSync(`${generated}/router.ts`, 'export const router = 1;');
+  const registration = `${generated}/register.d.ts`;
+  const register = (specifier: string) =>
+    writeFileSync(
+      registration,
+      `import type { router } from '${specifier}'; declare module 'runtime' { interface Register { router: typeof router } }`,
+    );
+  const inputs = inventory([
+    `${root}/tsconfig.json`,
+    `${app}/tsconfig.json`,
+    `${app}/use.ts`,
+    'example.tsrx',
+  ]);
+  register('./router');
+  const tasks = plan(inputs, executable);
+  for (const group of [tasks.projects, tasks.strict]) {
+    const programs = group.find(p => p.directory === root)?.programs;
+    assert.ok(programs);
+    assert.deepEqual(
+      programs.map(p => p.files?.toSorted()).sort(),
+      [
+        [resolve(`${app}/model.ts`)],
+        [resolve(`${app}/use.ts`)],
+        [resolve(registration), resolve(`${generated}/router.ts`)],
+      ].sort(),
+    );
+  }
+  register('../../app/model');
+  assert.throws(() => plan(inputs, executable), /Unowned import/);
 });
