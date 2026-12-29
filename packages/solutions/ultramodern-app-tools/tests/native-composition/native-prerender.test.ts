@@ -172,6 +172,35 @@ describe('native prerender route selection', () => {
     ]);
   });
 
+  it('rejects explicit no-hydration on native entries, routes and resolved mount factories', () => {
+    const pageRoutes = [pageRoute('shop', '/shop')];
+    for (const config of [
+      { ssg: { hydrate: false } },
+      { ssg: { routes: [{ url: '/feed', hydrate: false }] } },
+      { ssg: () => ({ hydrate: false }) },
+      {
+        ssg: true,
+        ssgByEntries: {
+          shop: () => ({ routes: [{ url: '/feed', hydrate: false }] }),
+        },
+        baseUrl: ['/', '/shop'],
+      },
+    ]) {
+      const entryOptions = resolveEntrySsgOptions({
+        ...config,
+        entryNames: ['shop'],
+        pageRoutes,
+      });
+      expect(() =>
+        resolvePrerenderRoutes({
+          pageRoutes,
+          entryOptions: entryOptions!,
+          routeTrees: new Map(),
+        }),
+      ).toThrow(/hydrate: false.*React.*shop/);
+    }
+  });
+
   it('prerenders explicit dynamic routes and custom outputs with headers', () => {
     const routes = resolvePrerenderRoutes({
       pageRoutes: [pageRoute('shop', '/shop')],

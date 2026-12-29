@@ -1,6 +1,10 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { resolveWorkerDeliveryUnitStamp } from '@modern-js/app-tools-extensions/cloudflare/delivery-unit';
+import { stageCloudflarePublication } from '@modern-js/app-tools-extensions/cloudflare/publication';
+import { createWorkerManifest } from '@modern-js/app-tools-extensions/cloudflare/worker-manifest';
+import { createWranglerConfig } from '@modern-js/app-tools-extensions/cloudflare/wrangler-config';
 import { createDeployOutputPublicAssetsPlugin } from '@modern-js/app-tools-extensions/deploy-output/plugin';
 import {
   emitCloudflareStagedReleaseEnvelope,
@@ -26,6 +30,7 @@ import {
   DELIVERY_UNIT_SCHEMA_VERSION,
   type DeliveryUnitRecord,
 } from '@modern-js/backend-federation-contracts';
+import { fs as files } from '@modern-js/utils';
 import { uiBuildArtifactOptions } from '../../../app-tools-extensions/tests/renderer-release-fixture';
 import { ultramodernReleaseEnvelopePlugin } from '../../src/native-composition/release-envelope-plugin';
 import { resolveRendererProfile } from '../../src/native-composition/renderer-profile';
@@ -59,6 +64,23 @@ const writeJson = async (filePath: string, value: unknown) => {
   await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`);
 };
 
+const consumerManifest = {
+  name: 'shellCatalog',
+  metaData: {
+    publicPath: '/',
+    remoteEntry: { name: '', path: '', type: 'global' },
+  },
+  exposes: [],
+  remotes: [
+    {
+      federationContainerName: 'verticalInventory',
+      moduleName: 'Widget',
+      alias: 'inventory',
+      entry: 'http://localhost:51246/mf-manifest.json',
+    },
+  ],
+};
+
 const createTargetBuildOutput = async (
   target: MicroVerticalReleaseTarget,
   { uiOnly = false }: { uiOnly?: boolean } = {},
@@ -88,25 +110,14 @@ const createTargetBuildOutput = async (
     'public/robots.txt': 'User-agent: *\nAllow: /\n',
     'mf-manifest.json': JSON.stringify(
       uiOnly
-        ? {
-            name: 'shellCatalog',
-            metaData: {
-              publicPath: '/',
-              remoteEntry: { name: '', path: '', type: 'global' },
-            },
-            exposes: [],
-            remotes: [
-              {
-                federationContainerName: 'verticalInventory',
-                moduleName: 'Widget',
-                alias: 'inventory',
-                entry: 'http://localhost:51246/mf-manifest.json',
-              },
-            ],
-          }
+        ? consumerManifest
         : {
             name: 'verticalCatalog',
-            pluginVersion: '2.8.0',
+            metaData: {
+              publicPath: '/',
+              remoteEntry: { name: 'remoteEntry.js', path: '', type: 'global' },
+            },
+            remotes: [],
             exposes: [
               {
                 path: './Route',
@@ -115,18 +126,21 @@ const createTargetBuildOutput = async (
             ],
           },
     ),
-    ...(uiOnly
-      ? {
-          'routes-manifest.json': JSON.stringify({
-            routeAssets: { main: { assets: ['/static/catalog.js'] } },
-          }),
-        }
-      : {}),
+    ...(!uiOnly ? { 'remoteEntry.js': compiledModule() } : {}),
+    'routes-manifest.json': JSON.stringify({
+      routeAssets: { main: { assets: ['/static/catalog.js'] } },
+    }),
     'route.json': JSON.stringify({
       routes: [
-        target === 'node'
-          ? { bundle: 'bundles/main.js', urlPath: '/' }
-          : { worker: 'worker/main.js', urlPath: '/' },
+        {
+          entryName: 'main',
+          entryPath: 'html/main/index.html',
+          urlPath: '/',
+          isSSR: true,
+          ...(target === 'node'
+            ? { bundle: 'bundles/main.js' }
+            : { worker: 'worker/main.js' }),
+        },
       ],
     }),
     ...(target === 'node'
@@ -227,43 +241,6 @@ const declaredDeckFiles = [
   'public/presentations/deck/index.html',
 ];
 
-const createApiOnlyCloudflareStaging = async (
-  distDirectory: string,
-  outputDirectory: string,
-) => {
-  for (const [from, to] of [
-    ['backend-mf-manifest.json', 'public/backend-mf-manifest.json'],
-    ['backendRemoteEntry.cjs', 'public/backendRemoteEntry.cjs'],
-    ['ultramodern-build.json', 'public/ultramodern-build.json'],
-    ['public/robots.txt', 'public/robots.txt'],
-    ['worker', 'worker'],
-  ]) {
-    await fs.mkdir(path.dirname(path.join(outputDirectory, to!)), {
-      recursive: true,
-    });
-    await fs.cp(
-      path.join(distDirectory, from!),
-      path.join(outputDirectory, to!),
-      { recursive: true },
-    );
-  }
-  await fs.mkdir(path.join(outputDirectory, 'server'), { recursive: true });
-  await fs.writeFile(
-    path.join(outputDirectory, 'server/index.mjs'),
-    compiledModule(),
-  );
-  await writeJson(
-    path.join(outputDirectory, 'server/modern-worker-manifest.json'),
-    { version: 1 },
-  );
-  await writeJson(path.join(outputDirectory, 'wrangler.json'), {
-    main: 'server/index.mjs',
-  });
-  await writeJson(path.join(outputDirectory, 'package.json'), {
-    type: 'module',
-  });
-};
-
 const stageNodeOutput = async (
   fixture: { distDirectory: string; root: string },
   name: string,
@@ -284,53 +261,55 @@ const stageNodeOutput = async (
 const createCloudflareStaging = async (
   distDirectory: string,
   outputDirectory: string,
-  uiOnly = false,
-  shellConsumer = false,
+  apiOnly = false,
 ) => {
-  await fs.mkdir(path.join(outputDirectory, 'public'), { recursive: true });
-  for (const [from, to] of [
-    ['static', 'public/static'],
-    ['html', 'public/html'],
-    ['mf-manifest.json', 'public/mf-manifest.json'],
-    ...(uiOnly
-      ? [['routes-manifest.json', 'public/routes-manifest.json']]
-      : []),
-    ...(!uiOnly && !shellConsumer
-      ? [
-          ['backend-mf-manifest.json', 'public/backend-mf-manifest.json'],
-          ['backendRemoteEntry.cjs', 'public/backendRemoteEntry.cjs'],
-        ]
-      : []),
-    ['ultramodern-build.json', 'public/ultramodern-build.json'],
-    ['worker', 'worker'],
-    ['route.json', 'server/route.json'],
-  ]) {
-    await fs.mkdir(path.dirname(path.join(outputDirectory, to!)), {
-      recursive: true,
-    });
-    await fs.cp(
-      path.join(distDirectory, from!),
-      path.join(outputDirectory, to!),
-      { recursive: true },
-    );
-  }
-  await fs.writeFile(
-    path.join(outputDirectory, 'server/index.mjs'),
-    compiledModule(),
+  const appDirectory = path.dirname(distDirectory);
+  const appContext = {
+    apiOnly,
+    appDirectory,
+    distDirectory,
+    serverPlugins: [],
+  };
+  const modernConfig =
+    (await fs.stat(path.join(distDirectory, 'worker/__modern_bff_effect.js'), {
+      throwIfNoEntry: false,
+    })) !== undefined
+      ? { bff: { runtimeFramework: 'effect' as const, prefix: '/api' } }
+      : {};
+  await stageCloudflarePublication({
+    appContext,
+    modernConfig,
+    outputDirectory,
+    mode: 'worker',
+  });
+  await fs.cp(
+    path.join(distDirectory, 'worker'),
+    path.join(outputDirectory, 'worker'),
+    { recursive: true },
   );
-  await writeJson(
-    path.join(outputDirectory, 'server/modern-worker-manifest.json'),
-    { version: 1 },
-  );
-  await writeJson(path.join(outputDirectory, 'wrangler.json'), {
-    main: 'server/index.mjs',
+  await writeJson(path.join(outputDirectory, 'worker/package.json'), {
+    type: 'commonjs',
   });
   await writeJson(path.join(outputDirectory, 'package.json'), {
     type: 'module',
   });
-  await writeJson(path.join(outputDirectory, 'worker/package.json'), {
-    type: 'module',
-  });
+  await writeJson(
+    path.join(outputDirectory, 'wrangler.json'),
+    createWranglerConfig(appDirectory, modernConfig),
+  );
+  await writeJson(
+    path.join(outputDirectory, 'server/modern-worker-manifest.json'),
+    await createWorkerManifest(
+      outputDirectory,
+      modernConfig,
+      appContext,
+      await resolveWorkerDeliveryUnitStamp(appDirectory, distDirectory),
+    ),
+  );
+  await fs.writeFile(
+    path.join(outputDirectory, 'server/index.mjs'),
+    compiledModule(),
+  );
 };
 
 afterEach(async () => {
@@ -356,9 +335,14 @@ describe('framework target-specific MicroVertical release-envelope integration',
       for (const file of [
         'backend-mf-manifest.json',
         'backendRemoteEntry.cjs',
+        'remoteEntry.js',
         ...(!hasApi ? [apiPath] : []),
       ])
         await fs.unlink(path.join(fixture.distDirectory, file));
+      await writeJson(
+        path.join(fixture.distDirectory, 'mf-manifest.json'),
+        consumerManifest,
+      );
       await writeJson(
         path.join(fixture.root, 'shared/ultramodern-build.json'),
         createUltramodernBuildArtifact(fixture.deliveryUnit, {
@@ -414,15 +398,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
       expect(envelope?.surfaces.backendFederation).toBeUndefined();
       expect(envelope.surfaces.apiBackend).toEqual(hasApi ? [apiPath] : []);
       await verifyBuildOutputReleaseEnvelope(fixture.distDirectory, target);
-      const outputDirectory = path.join(fixture.root, '.output');
-      if (target === 'node') await stageNodeOutput(fixture, '.output');
+      const outputDirectory = path.join(fixture.root, '.output', target);
+      if (target === 'node') await stageNodeOutput(fixture, '.output/node');
       else
-        await createCloudflareStaging(
-          fixture.distDirectory,
-          outputDirectory,
-          false,
-          true,
-        );
+        await createCloudflareStaging(fixture.distDirectory, outputDirectory);
       const staged =
         target === 'node'
           ? await emitNodeStagedReleaseEnvelope({
@@ -506,6 +485,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
         distDirectory: fixture.distDirectory,
         metaName: 'ultramodern',
         deployTarget: { target: 'node', explicit: true },
+        deployOutput: {
+          target: 'node',
+          stagingDirectory: path.join(fixture.root, '.output', '.node-test'),
+        },
       }),
       getNormalizedConfig: () => ({}),
       onAfterBuild: handler => afterBuild.push(handler),
@@ -519,7 +502,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
     ).resolves.toBeUndefined();
     createUltramodernReleaseEnvelopePlugin().setup(api);
     await expect(beforeDeploy[1]!()).resolves.toBeUndefined();
-    const outputDirectory = await stageNodeOutput(fixture, '.output');
+    const outputDirectory = await stageNodeOutput(
+      fixture,
+      '.output/.node-test',
+    );
     await expect(afterDeploy[1]!()).resolves.toBeUndefined();
     for (const root of [fixture.distDirectory, outputDirectory])
       await expect(
@@ -560,6 +546,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
           distDirectory: fixture.distDirectory,
           metaName: 'ultramodern',
           deployTarget: { target: 'node', explicit: true },
+          deployOutput: {
+            target: 'node',
+            stagingDirectory: path.join(fixture.root, '.output', '.node-test'),
+          },
         }),
         getNormalizedConfig: () => ({}),
         onAfterBuild: handler => afterBuild.push(handler),
@@ -602,6 +592,74 @@ describe('framework target-specific MicroVertical release-envelope integration',
     },
   );
 
+  it.each(['modified client', 'deleted evidence', 'stale revision'] as const)(
+    'rejects a fresh Node deployment with %s instead of signing dist again',
+    mutation =>
+      createTargetBuildOutput('node', {
+        uiOnly: true,
+      })
+        .then(({ root, distDirectory }) =>
+          emitFrameworkMicroVerticalReleaseEnvelope({
+            apiOnly: false,
+            appDirectory: root,
+            distDirectory,
+            target: 'node',
+          }).then(() => ({ root, distDirectory })),
+        )
+        .then(({ root, distDirectory }) => {
+          const envelope = path.join(
+            distDirectory,
+            MICROVERTICAL_RELEASE_ENVELOPE_PATH,
+          );
+          const original = files.readFileSync(envelope, 'utf8');
+          if (mutation === 'deleted evidence') {
+            files.unlinkSync(envelope);
+            files.unlinkSync(
+              path.join(distDirectory, 'ultramodern-build.json'),
+            );
+          } else if (mutation === 'stale revision') {
+            const file = path.join(root, 'topology/reference-topology.json');
+            const topology = files.readJSONSync(file);
+            topology.verticals[0].deliveryUnit.sourceRevision = 'b'.repeat(40);
+            files.writeJSONSync(file, topology);
+          } else {
+            files.writeFileSync(
+              path.join(distDirectory, 'static/catalog.js'),
+              'substitute();',
+            );
+          }
+          const beforeDeploy: Array<() => Promise<void>> = [];
+          createUltramodernReleaseEnvelopePlugin().setup({
+            getAppContext: () => ({
+              apiOnly: false,
+              appDirectory: root,
+              distDirectory,
+              metaName: 'ultramodern',
+              deployTarget: { target: 'node', explicit: true },
+            }),
+            getNormalizedConfig: () => ({}),
+            onAfterBuild: () => {},
+            onAfterDeploy: () => {},
+            onBeforeDeploy: handler => beforeDeploy.push(handler),
+          });
+          return expect(beforeDeploy[0]!())
+            .rejects.toThrow(
+              mutation === 'deleted evidence'
+                ? /Missing build evidence/u
+                : mutation === 'stale revision'
+                  ? /no longer match the current workspace/u
+                  : /digest|byteLength|sha256/u,
+            )
+            .then(() => {
+              if (mutation === 'deleted evidence') {
+                expect(() => files.accessSync(envelope)).toThrow(/ENOENT/u);
+              } else {
+                expect(files.readFileSync(envelope, 'utf8')).toBe(original);
+              }
+            });
+        }),
+  );
+
   it('emits and stages a declared UI-only Node release through a fresh deploy lifecycle', async () => {
     const fixture = await createTargetBuildOutput('node', { uiOnly: true });
     const { ui } = fixture;
@@ -615,6 +673,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
         distDirectory: fixture.distDirectory,
         metaName: 'ultramodern',
         deployTarget: { target: 'node', explicit: true },
+        deployOutput: {
+          target: 'node',
+          stagingDirectory: path.join(fixture.root, '.output', '.node-test'),
+        },
       }),
       getNormalizedConfig: () => ({}),
       onAfterBuild: handler => afterBuild.push(handler),
@@ -654,7 +716,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
     );
     createUltramodernReleaseEnvelopePlugin(options).setup(api);
     await beforeDeploy[1]!();
-    const outputDirectory = await stageNodeOutput(fixture, '.output');
+    const outputDirectory = await stageNodeOutput(
+      fixture,
+      '.output/.node-test',
+    );
     await afterDeploy[1]!();
     const staged = await verifyNodeReleaseEnvelopeStaging({ outputDirectory });
     expect(staged?.identity).toEqual(source?.identity);
@@ -698,8 +763,8 @@ describe('framework target-specific MicroVertical release-envelope integration',
     expect(Object.hasOwn(source?.surfaces ?? {}, 'backendFederation')).toBe(
       false,
     );
-    const outputDirectory = path.join(fixture.root, '.output');
-    await createCloudflareStaging(fixture.distDirectory, outputDirectory, true);
+    const outputDirectory = path.join(fixture.root, '.output', 'cloudflare');
+    await createCloudflareStaging(fixture.distDirectory, outputDirectory);
     const staged = await emitCloudflareStagedReleaseEnvelope({
       distDirectory: fixture.distDirectory,
       outputDirectory,
@@ -814,14 +879,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
         distDirectory: fixture.distDirectory,
         target,
       });
-      const outputDirectory = path.join(fixture.root, '.output');
-      if (target === 'node') await stageNodeOutput(fixture, '.output');
+      const outputDirectory = path.join(fixture.root, '.output', target);
+      if (target === 'node') await stageNodeOutput(fixture, '.output/node');
       else
-        await createCloudflareStaging(
-          fixture.distDirectory,
-          outputDirectory,
-          true,
-        );
+        await createCloudflareStaging(fixture.distDirectory, outputDirectory);
       const apiPath =
         target === 'node' ? 'api/index.js' : 'worker/__modern_bff_effect.js';
       await fs.mkdir(path.dirname(path.join(outputDirectory, apiPath)), {
@@ -870,7 +931,13 @@ describe('framework target-specific MicroVertical release-envelope integration',
         await fs.rm(path.join(fixture.distDirectory, 'html'), {
           recursive: true,
         });
-        await fs.unlink(path.join(fixture.distDirectory, 'mf-manifest.json'));
+        for (const file of [
+          'mf-manifest.json',
+          'routes-manifest.json',
+          'remoteEntry.js',
+          'route.json',
+        ])
+          await fs.unlink(path.join(fixture.distDirectory, file));
         await fs.rm(
           path.join(
             fixture.distDirectory,
@@ -933,6 +1000,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
         distDirectory: fixture.distDirectory,
         metaName: 'modern-js',
         deployTarget: { target: 'node', explicit: true },
+        deployOutput: {
+          target: 'node',
+          stagingDirectory: path.join(fixture.root, '.output', '.node-test'),
+        },
       }),
       getNormalizedConfig: () => ({}),
       onAfterBuild: handler => afterBuild.push(handler),
@@ -947,7 +1018,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
     ).resolves.toMatchObject({ target: 'node' });
     await beforeDeploy[0]!();
 
-    const outputDirectory = await stageNodeOutput(fixture, '.output');
+    const outputDirectory = await stageNodeOutput(
+      fixture,
+      '.output/.node-test',
+    );
     await afterDeploy[0]!();
     await expect(
       verifyNodeReleaseEnvelopeStaging({ outputDirectory }),
@@ -1070,6 +1144,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
       distDirectory: fixture.distDirectory,
       metaName: 'modern-js',
       deployTarget: { target: 'node', explicit: true },
+      deployOutput: {
+        target: 'node',
+        stagingDirectory: path.join(fixture.root, '.output', '.node-test'),
+      },
     } as const;
     // Registered in plugin order: the release envelope runs after the
     // public asset staging it lists in `pre`.
@@ -1088,7 +1166,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
 
     await afterBuild[0]!();
     await beforeDeploy[0]!();
-    const outputDirectory = await stageNodeOutput(fixture, '.output');
+    const outputDirectory = await stageNodeOutput(
+      fixture,
+      '.output/.node-test',
+    );
     for (const handler of afterDeploy) {
       await handler();
     }
@@ -1116,7 +1197,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
       distDirectory: fixture.distDirectory,
       target: 'node',
     });
-    const outputDirectory = await stageNodeOutput(fixture, '.output');
+    const outputDirectory = await stageNodeOutput(
+      fixture,
+      '.output/.node-test',
+    );
     await fs.cp(
       path.join(fixture.root, 'protected'),
       path.join(outputDirectory, 'public/presentations'),
@@ -1153,10 +1237,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
       target: 'cloudflare',
     });
     const outputDirectory = path.join(fixture.root, 'cloudflare-output');
-    await createApiOnlyCloudflareStaging(
-      fixture.distDirectory,
-      outputDirectory,
-    );
+    await createCloudflareStaging(fixture.distDirectory, outputDirectory, true);
     await fs.cp(
       path.join(fixture.root, 'protected'),
       path.join(outputDirectory, 'public/presentations'),

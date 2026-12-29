@@ -1,3 +1,4 @@
+export { applySSGTemplates } from './build-config/ssg-template';
 export * from './cloudflare';
 export * from './cloudflare-builder';
 export * from './cloudflare-output-contract';

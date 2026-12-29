@@ -68,6 +68,7 @@ const readAsset = async (chunk: Chunk) => {
 };
 
 export interface LoadableCollectorOptions {
+  hydrate?: boolean;
   nonce?: string;
   stats?: Record<string, any>;
   routeManifest?: Record<string, any>;
@@ -147,10 +148,13 @@ export class LoadableCollector implements Collector {
         template: options.template,
         createAsset: assetToChunk,
       }) ?? nativeChunks;
-    const scriptChunks = generateChunks([...prepare('script')], 'js');
+    const scriptChunks =
+      options.hydrate === false
+        ? undefined
+        : generateChunks([...prepare('script')], 'js');
     const styleChunks = generateChunks([...prepare('style')], 'css');
 
-    if (extractor) {
+    if (extractor && scriptChunks) {
       this.emitLoadableScripts(extractor);
       await this.emitScriptAssets(scriptChunks);
     }
@@ -247,7 +251,8 @@ export class LoadableCollector implements Collector {
     const emittedChunks = chunks.filter(chunk => {
       const shouldEmit =
         !hasStylesheetLink(chunk.url) &&
-        !this.existsAssets?.includes(chunk.path) &&
+        (this.options.hydrate === false ||
+          !this.existsAssets?.includes(chunk.path)) &&
         !emittedAssetUrls.has(chunk.url);
       if (shouldEmit) emittedAssetUrls.add(chunk.url);
       return shouldEmit;

@@ -128,7 +128,14 @@ function writeJson(root, relative, value) {
  * @param {string} sourceRevision
  * @param {string} buildMarker
  */
-function writeBuiltApp(root, app, sourceRevision, buildMarker) {
+function writeBuiltApp(
+  root,
+  app,
+  sourceRevision,
+  buildMarker,
+  platform = 'node',
+) {
+  const output = platform === 'workerd' ? '.output/cloudflare' : '.output/node';
   const appRoot = path.join(root, app.path);
   const sdkDirectory = path.resolve(
     __dirname,
@@ -165,7 +172,11 @@ function writeBuiltApp(root, app, sourceRevision, buildMarker) {
       sourceRevision,
     });
     writeJson(appRoot, 'shared/ultramodern-build.json', source);
-    writeJson(appRoot, '.output/ultramodern-build.json', finalized);
+    writeJson(
+      appRoot,
+      `${output}/${platform === 'workerd' ? 'public/' : ''}ultramodern-build.json`,
+      finalized,
+    );
     return { appRoot, source, finalized, ownerRequire };
   }
   const profile = sdk.resolveRendererProfile(app.renderer);
@@ -229,14 +240,22 @@ function writeBuiltApp(root, app, sourceRevision, buildMarker) {
     },
     {
       appDirectory: appRoot,
-      distDirectory: path.join(appRoot, '.output'),
+      distDirectory: path.join(appRoot, output),
       entrypoints: [{ entryName: 'main', isMainEntry: true }],
     },
   );
   writeJson(appRoot, 'shared/ultramodern-build.json', source);
-  writeJson(appRoot, '.output/renderer-build.json', manifest);
+  writeJson(
+    appRoot,
+    `${output}/${platform === 'workerd' ? 'server/' : ''}renderer-build.json`,
+    manifest,
+  );
   if (app.kind !== 'shell')
-    writeJson(appRoot, '.output/ultramodern-build.json', finalized);
+    writeJson(
+      appRoot,
+      `${output}/${platform === 'workerd' ? 'public/' : ''}ultramodern-build.json`,
+      finalized,
+    );
   return { appRoot, source, finalized, manifest, ownerRequire };
 }
 
@@ -427,7 +446,11 @@ for (const [label, change, expected] of shellChanges) {
     );
     built.manifest = structuredClone(built.manifest);
     change(built);
-    writeJson(built.appRoot, '.output/renderer-build.json', built.manifest);
+    writeJson(
+      built.appRoot,
+      '.output/node/renderer-build.json',
+      built.manifest,
+    );
     assert.throws(
       () =>
         bindContractToExpectedReleaseIdentities({
@@ -463,7 +486,7 @@ test('browser smoke compares executed shell SSR with its coherent finalized comp
   const manifest = structuredClone(built.manifest);
   manifest.buildId = '0'.repeat(64);
   manifest.entries.main.buildId = manifest.buildId;
-  writeJson(built.appRoot, '.output/renderer-build.json', manifest);
+  writeJson(built.appRoot, '.output/node/renderer-build.json', manifest);
   const contract = bindContractToExpectedReleaseIdentities({
     contract: readSmokeContract(root).contract,
     expectedSourceRevisions: { shell: 'a'.repeat(40) },
@@ -485,13 +508,16 @@ test('browser smoke compares executed shell SSR with its coherent finalized comp
 
 /**
  * @param {string} root
- * @param {{apiOnly?:boolean, uiOnly?:boolean, marker?:string, sourceRevision?:string, platform?:string, pluginVersion?:string, runtimeVersion?:string}} [options]
+ * @param {{apiOnly?:boolean, uiOnly?:boolean, shell?:boolean, producer?:boolean, consumer?:boolean, marker?:string, sourceRevision?:string, platform?:string, pluginVersion?:string, runtimeVersion?:string}} [options]
  */
 async function writeVerticalRelease(
   root,
   {
     apiOnly = false,
     uiOnly = false,
+    shell = uiOnly,
+    producer = !apiOnly && !uiOnly,
+    consumer = false,
     marker,
     sourceRevision = 'a'.repeat(40),
     platform = 'node',
@@ -499,10 +525,14 @@ async function writeVerticalRelease(
     runtimeVersion = runtimeRecipe.fork.version,
   } = {},
 ) {
-  /** @type {FixtureApp & {marker:{appId:string,build:string}}} */
+  /** @type {FixtureApp & {moduleFederation?:{exposes?:string[],verticalRefs?:string[]},marker:{appId:string,build:string}}} */
   const app = {
     id: 'inventory',
-    kind: uiOnly ? 'shell' : 'vertical',
+    kind: shell ? 'shell' : 'vertical',
+    moduleFederation: {
+      ...(producer ? { exposes: ['./Widget'] } : {}),
+      ...(consumer ? { verticalRefs: ['catalog'] } : {}),
+    },
     path: 'verticals/inventory',
     renderer: 'react',
     ...(apiOnly ? { surfaceProfile: 'api-only' } : {}),
@@ -542,7 +572,13 @@ async function writeVerticalRelease(
     exports: { './plugin': './plugin.js' },
   });
   fs.writeFileSync(path.join(root, rspackRoot, 'plugin.js'), '');
-  const built = writeBuiltApp(root, app, sourceRevision, 'f'.repeat(64));
+  const built = writeBuiltApp(
+    root,
+    app,
+    sourceRevision,
+    'f'.repeat(64),
+    platform,
+  );
   const finalized =
     marker !== undefined
       ? stampUltramodernBuildArtifactIdentity(built.finalized, {
@@ -550,8 +586,12 @@ async function writeVerticalRelease(
           sourceRevision,
         })
       : built.finalized;
-  const outputRoot = path.join(built.appRoot, '.output');
   const workerd = platform === 'workerd';
+  const outputRoot = path.join(
+    built.appRoot,
+    '.output',
+    workerd ? 'cloudflare' : 'node',
+  );
   const paths = workerd
     ? {
         carrier: 'public/ultramodern-build.json',
@@ -560,6 +600,8 @@ async function writeVerticalRelease(
         api: 'worker/__modern_bff_effect.js',
         client: 'public/client.js',
         mfManifest: 'public/mf-manifest.json',
+        remote: 'public/remoteEntry.js',
+        routes: 'server/routes-manifest.json',
         server: 'worker/index.js',
       }
     : {
@@ -569,12 +611,10 @@ async function writeVerticalRelease(
         api: 'api.js',
         client: 'client.js',
         mfManifest: 'mf-manifest.json',
+        remote: 'remoteEntry.js',
+        routes: 'routes-manifest.json',
         server: 'server.js',
       };
-  if (workerd && !apiOnly) {
-    writeJson(outputRoot, 'public/renderer-build.json', built.manifest);
-    fs.unlinkSync(path.join(outputRoot, 'renderer-build.json'));
-  }
   writeJson(outputRoot, paths.carrier, finalized);
   if (!uiOnly)
     writeJson(outputRoot, paths.backendManifest, {
@@ -583,13 +623,55 @@ async function writeVerticalRelease(
   for (const filename of [
     ...(uiOnly ? [] : [paths.api, paths.backendContainer]),
     ...(apiOnly ? [] : [paths.client, paths.server]),
+    ...(producer ? [paths.remote] : []),
   ]) {
     fs.mkdirSync(path.dirname(path.join(outputRoot, filename)), {
       recursive: true,
     });
     fs.writeFileSync(path.join(outputRoot, filename), 'module.exports = {};');
   }
-  if (!apiOnly) writeJson(outputRoot, paths.mfManifest, { pluginVersion });
+  if (!apiOnly)
+    writeJson(outputRoot, paths.routes, {
+      routeAssets: { main: { assets: ['client.js'] } },
+    });
+  const mfPath =
+    workerd && !producer ? 'server/mf-manifest.json' : paths.mfManifest;
+  if (producer || consumer)
+    writeJson(outputRoot, mfPath, {
+      pluginVersion,
+      metaData: {
+        publicPath: '/',
+        remoteEntry: {
+          name: producer ? 'remoteEntry.js' : '',
+          path: '',
+          type: 'global',
+        },
+      },
+      exposes: producer
+        ? [{ path: './Widget', assets: { js: { sync: ['client.js'] } } }]
+        : [],
+      remotes: consumer
+        ? [
+            {
+              federationContainerName: 'catalog',
+              moduleName: 'Widget',
+              alias: 'catalog',
+              entry: 'https://catalog.example/mf-manifest.json',
+            },
+          ]
+        : [],
+    });
+  if (!apiOnly && !workerd)
+    writeJson(outputRoot, 'route.json', {
+      routes: [
+        {
+          entryName: 'main',
+          urlPath: '/en',
+          isSSR: true,
+          bundle: paths.server,
+        },
+      ],
+    });
   let workerManifest;
   if (workerd && !apiOnly) {
     writeJson(outputRoot, 'server/route.json', {
@@ -627,7 +709,10 @@ async function writeVerticalRelease(
       path.join(outputRoot, 'server/index.mjs'),
       `export const modernWorkerManifest = ${JSON.stringify(workerManifest)};`,
     );
-    writeJson(outputRoot, 'wrangler.json', { main: 'server/index.mjs' });
+    writeJson(outputRoot, 'wrangler.json', {
+      name: 'fixture-inventory',
+      main: 'server/index.mjs',
+    });
   }
   const { createMicroVerticalReleaseEnvelope } = built.ownerRequire(
     '@modern-js/app-tools-extensions/release-envelope',
@@ -635,6 +720,7 @@ async function writeVerticalRelease(
   const ui = finalized.surfaces.ui;
   const envelope = await createMicroVerticalReleaseEnvelope({
     artifactRoot: outputRoot,
+    ...(shell ? { kind: 'ultramodern-target-shell-release-envelope' } : {}),
     target: workerd ? 'cloudflare' : 'node',
     identity: {
       unitId: finalized.deliveryUnit.unitId,
@@ -675,7 +761,29 @@ async function writeVerticalRelease(
       ...(apiOnly
         ? []
         : [
-            { logicalPath: paths.mfManifest, runtime: 'browser' },
+            ...(consumer && !producer
+              ? [
+                  {
+                    logicalPath: mfPath,
+                    runtime: workerd
+                      ? 'cloudflare-deployment'
+                      : 'nodejs-deployment',
+                  },
+                ]
+              : []),
+            ...(producer
+              ? [paths.mfManifest, paths.remote].map(logicalPath => ({
+                  logicalPath,
+                  runtime: 'browser',
+                }))
+              : []),
+            {
+              logicalPath: paths.routes,
+              runtime: workerd ? 'cloudflare-deployment' : 'nodejs-deployment',
+            },
+            ...(!workerd
+              ? [{ logicalPath: 'route.json', runtime: 'nodejs-deployment' }]
+              : []),
             { logicalPath: paths.client, runtime: 'browser' },
             {
               logicalPath: paths.server,
@@ -684,8 +792,8 @@ async function writeVerticalRelease(
             ...(workerd
               ? [
                   {
-                    logicalPath: 'public/renderer-build.json',
-                    runtime: 'browser',
+                    logicalPath: 'server/renderer-build.json',
+                    runtime: 'cloudflare-deployment',
                   },
                 ]
               : []),
@@ -710,9 +818,8 @@ async function writeVerticalRelease(
         ? []
         : [
             paths.client,
-            paths.mfManifest,
-            ...(workerd ? ['public/renderer-build.json'] : []),
-          ],
+            ...(producer ? [paths.mfManifest, paths.remote] : []),
+          ].sort(),
       ssr: apiOnly
         ? []
         : [paths.server, ...(workerd ? ['server/index.mjs'] : [])].sort(),
@@ -742,6 +849,598 @@ async function writeVerticalRelease(
   };
 }
 
+/** @param {import('node:test').TestContext} t
+ * @param {'node'|'worker'|'assets-only'} mode */
+async function staticRelease(t, mode, hydrate = false) {
+  const root = tempRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const app = {
+    id: 'docs',
+    kind: 'vertical',
+    path: 'verticals/docs',
+    renderer: 'react',
+    surfaceProfile: 'ui-only',
+    deliveryUnit: stampedBlock('docs', '0.3.0', 'docs-generation'),
+    marker: { appId: 'docs', build: 'docs-generation' },
+  };
+  writeJson(root, `${app.path}/package.json`, {
+    name: '@fixture/docs',
+    version: '0.3.0',
+  });
+  const sourceRevision = 'a'.repeat(40);
+  const platform = mode === 'node' ? 'node' : 'workerd';
+  const target = mode === 'node' ? 'node' : 'cloudflare';
+  const { appRoot, ownerRequire, finalized } = writeBuiltApp(
+    root,
+    app,
+    sourceRevision,
+    'f'.repeat(64),
+    platform,
+  );
+  const { rendererIdentity, rendererProfile, routerBindings } =
+    finalized.surfaces.ui;
+  const {
+    unitId,
+    buildMarker,
+    version: releaseVersion,
+  } = finalized.deliveryUnit;
+  const identity = { unitId, buildMarker, releaseVersion, sourceRevision };
+  const output = path.join(appRoot, '.output', target);
+  const published = mode === 'node' ? '' : 'public/';
+  const internal = mode === 'node' ? '' : 'server/';
+  const expected = {
+    entryName: 'main',
+    urlPath: '/guides/intro',
+    entryPath: 'html/custom.htm',
+  };
+  const document = { ...expected, hydrate };
+  const html = `<main>Intro</main>${hydrate ? '<script src="/static/main.js"></script>' : ''}`;
+  const logicalPath =
+    mode === 'assets-only'
+      ? 'public/guides/intro/index.html'
+      : `${published}${expected.entryPath}`;
+  const clientExecution = hydrate ? [`${published}static/main.js`] : [];
+  const uiClient = [logicalPath, ...clientExecution].sort();
+  const route = `${internal}route.json`;
+  const deployment = [route, `${internal}renderer-build.json`];
+  writeJson(output, route, {
+    ssg: { version: 1, expected: [expected], skipped: [], unresolved: [] },
+    routes: [{ ...document, isSSG: true, isSSR: false, isSPA: true }],
+  });
+  /** @param {string} file @param {string} bytes */
+  function write(file, bytes) {
+    fs.mkdirSync(path.dirname(path.join(output, file)), { recursive: true });
+    fs.writeFileSync(path.join(output, file), bytes);
+  }
+  write(logicalPath, html);
+  for (const file of clientExecution) write(file, 'window.hydrated=true;');
+  if (mode !== 'assets-only') {
+    deployment.push('package.json');
+    writeJson(output, 'package.json', { name: 'docs' });
+  }
+  if (mode === 'node') {
+    deployment.push('index.js');
+    write('index.js', 'exports.serve = true;');
+  } else {
+    deployment.push('wrangler.json');
+    writeJson(
+      output,
+      'wrangler.json',
+      mode === 'worker'
+        ? {
+            name: 'fixture-docs',
+            main: 'server/index.mjs',
+            assets: {
+              directory: './public',
+              binding: 'ASSETS',
+              run_worker_first: true,
+              html_handling: 'none',
+              not_found_handling: 'none',
+            },
+          }
+        : {
+            assets: {
+              directory: './public',
+              html_handling: 'auto-trailing-slash',
+              not_found_handling: 'none',
+            },
+          },
+    );
+    if (mode === 'worker') {
+      const { createWorkerManifest } = ownerRequire(
+        '@modern-js/app-tools-extensions/cloudflare/worker-manifest',
+      );
+      const manifest = await createWorkerManifest(
+        output,
+        {},
+        {
+          apiOnly: false,
+          appDirectory: appRoot,
+          distDirectory: output,
+          serverPlugins: [],
+        },
+        { ...finalized.deliveryUnit, surfaces: { ui: finalized.surfaces.ui } },
+      );
+      deployment.push('server/index.mjs', 'server/modern-worker-manifest.json');
+      writeJson(output, 'server/modern-worker-manifest.json', manifest);
+      write(
+        'server/index.mjs',
+        `export const modernWorkerManifest = ${JSON.stringify(manifest)};`,
+      );
+    }
+  }
+  /** @param {string} logicalPath */
+  function digest(logicalPath) {
+    const bytes = fs.readFileSync(path.join(output, logicalPath));
+    return {
+      logicalPath,
+      byteLength: bytes.length,
+      sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    };
+  }
+  const metadata = 'release/microvertical-release-identity-carriers.json';
+  const carriers = {
+    schemaVersion: 1,
+    kind: 'ultramodern-release-identity-carriers',
+    identity,
+    carriers: uiClient.map(file => ({
+      ...digest(file),
+      surfaces: ['uiClient'],
+    })),
+  };
+  writeJson(output, metadata, carriers);
+  const { createMicroVerticalReleaseEnvelope } = ownerRequire(
+    '@modern-js/app-tools-extensions/release-envelope',
+  );
+  const envelope = await createMicroVerticalReleaseEnvelope({
+    artifactRoot: output,
+    target,
+    identity,
+    ui: { rendererIdentity, rendererProfile, routerBindings },
+    artifacts: [
+      ...deployment.map(logicalPath => ({
+        logicalPath,
+        runtime:
+          mode === 'node' ? 'nodejs-deployment' : 'cloudflare-deployment',
+      })),
+      ...uiClient.map(logicalPath => ({ logicalPath, runtime: 'browser' })),
+      ...[metadata, `${published}ultramodern-build.json`].map(logicalPath => ({
+        logicalPath,
+        runtime: 'release-identity-metadata',
+      })),
+    ],
+    surfaces: {
+      uiClient,
+      ssr: [],
+      apiBackend: [],
+      staticDocuments: {
+        mode,
+        phase: 'staged',
+        documents: [document],
+        clientExecution,
+        producer: false,
+        consumer: false,
+      },
+    },
+  });
+  const envelopePath = 'release/microvertical-release-envelope.json';
+  writeJson(output, envelopePath, envelope);
+  const { readAndVerifyEnvelope } = await import(
+    '../../operational-independence.mjs'
+  );
+  const { digestCanonical } = await import('../../canonical-digest.mjs');
+  /** @param {string} file @param {unknown} data */
+  function reseal(file, data) {
+    writeJson(output, file, data);
+    const { envelopeDigest: _, ...payload } = structuredClone(envelope);
+    Object.assign(
+      payload.artifacts.find(
+        (/** @type {{logicalPath:string}} */ item) => item.logicalPath === file,
+      ),
+      digest(file),
+    );
+    writeJson(output, envelopePath, {
+      ...payload,
+      envelopeDigest: digestCanonical(payload),
+    });
+  }
+  const evidence = { ...document, ...digest(logicalPath) };
+  const modulesRoot = `${app.path}/.output/cloudflare`;
+  const shared = {
+    appId: app.id,
+    envelopeDigest: envelope.envelopeDigest,
+    identity,
+    envelopePath: `${modulesRoot}/${envelopePath}`,
+  };
+  const execution = {
+    ...shared,
+    modulesRoot,
+    worker: 'fixture-docs',
+    main: 'server/index.mjs',
+    apiBackend: [],
+    modules:
+      mode === 'worker'
+        ? [{ ...digest('server/index.mjs'), type: 'ESModule' }]
+        : [],
+  };
+  const staticProof = {
+    ...shared,
+    mode,
+    documents: [{ ...evidence, status: 200 }],
+  };
+  const report = {
+    schemaVersion: 3,
+    runtime: 'workerd',
+    executions: mode === 'worker' ? [execution] : [],
+    apiProofs: [],
+    verticalProofs: [],
+    staticProofs: [staticProof],
+  };
+  const reportPath =
+    '.codex/reports/cloudflare-workerd-ssr/composition-proof.json';
+  if (platform === 'workerd') writeJson(root, reportPath, report);
+  const operational = () =>
+    readAndVerifyEnvelope(output, target, { expectedAppId: app.id });
+  const runtime = () =>
+    runtimeEvidenceModule.releaseIdentity(root, app, platform);
+  return {
+    app,
+    root,
+    output,
+    operational,
+    runtime,
+    evidence,
+    report,
+    execution,
+    reportPath,
+    metadata,
+    carriers,
+    route,
+    reseal,
+    html,
+  };
+}
+
+for (const mode of /** @type {const} */ (['node', 'worker', 'assets-only'])) {
+  test(`${mode} verifies staged custom HTML and an exact response without inventing SSR or API evidence`, async t => {
+    const fixture = await staticRelease(t, mode, mode === 'worker');
+    const { app, operational, runtime, evidence, html, output } = fixture;
+    const release = runtime();
+    assert.equal(release.surfaces.ssr, undefined);
+    assert.equal(release.surfaces.api, undefined);
+    const staticDelivery = release.surfaces.staticDocuments;
+    assert.ok(staticDelivery);
+    assert.deepEqual(staticDelivery.documents, [evidence]);
+    const observed = operational();
+    assert.equal(observed?.surfaces.staticDocuments?.mode, mode);
+    assert.equal(observed?.surfaces.ssr.artifactCount, 0);
+    assert.ok(
+      observed?.surfaces.uiClient.carrierPaths.includes(evidence.logicalPath),
+    );
+    const target = {
+      app: { ...app, staticDelivery },
+      routes: { ssr: '/', locale: '/locale', mfManifest: '/mf-manifest.json' },
+      baseUrl: 'https://docs.example',
+    };
+    const response = () =>
+      new Response(html, {
+        headers: { 'content-type': 'text/html;charset=utf-8' },
+      });
+    const result = await httpValidateModule.validateHttpTarget(target, {
+      fetchImpl: async (url, init) => {
+        assert.equal(init?.redirect, 'manual');
+        return mode === 'assets-only' && !url.endsWith('/')
+          ? Response.redirect(`${url}/`, 308)
+          : response();
+      },
+    });
+    assert.deepEqual(result, [
+      { ...evidence, type: 'static-document', status: 'pass', statusCode: 200 },
+    ]);
+    await assert.rejects(
+      httpValidateModule.validateHttpTarget(target, {
+        fetchImpl: async () =>
+          new Response('unrelated', {
+            headers: { 'content-type': 'text/html' },
+          }),
+      }),
+      /does not match/u,
+    );
+    if (mode === 'assets-only')
+      await assert.rejects(
+        httpValidateModule.validateHttpTarget(target, {
+          fetchImpl: async () =>
+            Response.redirect('https://other.example/', 308),
+        }),
+        /unexpected static redirect/u,
+      );
+    fs.writeFileSync(path.join(output, evidence.logicalPath), 'changed');
+    for (const verify of [runtime, operational])
+      assert.throws(verify, /mismatch|does not match/u);
+    fs.unlinkSync(path.join(output, evidence.logicalPath));
+    for (const verify of [runtime, operational])
+      assert.throws(verify, /missing|ENOENT|does not exist/u);
+  });
+}
+
+test('resealing cannot hide a missing HTML identity carrier, foreign renderer or incomplete route set', async t => {
+  const { runtime, operational, output, route, reseal, metadata, carriers } =
+    await staticRelease(t, 'node', true);
+  for (const file of [metadata, 'renderer-build.json', route]) {
+    const original = JSON.parse(
+      fs.readFileSync(path.join(output, file), 'utf8'),
+    );
+    const changed = structuredClone(original);
+    if (file === metadata) changed.carriers = carriers.carriers.slice(1);
+    else if (file === route)
+      changed.ssg.unresolved = [{ entryName: 'main', urlPath: '/unfinished' }];
+    else changed.entries.main.appId = 'foreign';
+    reseal(file, changed);
+    for (const verify of [runtime, operational])
+      assert.throws(verify, /document|identity|renderer|staticDocuments/u);
+    reseal(file, original);
+  }
+});
+
+for (const mode of /** @type {const} */ (['worker', 'assets-only'])) {
+  test(`workerd correlates ${mode} document hashes and rejects missing or invented execution`, async t => {
+    const { runtime, root, reportPath, report, execution, app } =
+      await staticRelease(t, mode);
+    assert.ok(runtime().workerd);
+    const proof = report.staticProofs[0];
+    assert.ok(proof);
+    for (const change of [
+      { schemaVersion: 2 },
+      { staticProofs: [] },
+      {
+        staticProofs: [
+          { ...proof, identity: { ...proof.identity, unitId: 'foreign' } },
+        ],
+      },
+      {
+        staticProofs: [
+          {
+            ...proof,
+            documents: [{ ...proof.documents[0], sha256: '0'.repeat(64) }],
+          },
+        ],
+      },
+      { verticalProofs: [{ appId: app.id }] },
+      { executions: mode === 'worker' ? [] : [execution] },
+    ]) {
+      writeJson(root, reportPath, { ...report, ...change });
+      assert.throws(runtime, /report|static response|live runtime|execution/u);
+    }
+  });
+}
+
+test('a static release needs HTTP and browser observations and cannot satisfy its live sibling SSR proof', async t => {
+  const { root, app, evidence } = await staticRelease(t, 'node');
+  const { bindContractToExpectedReleaseIdentities, createRuntimeEvidence } =
+    runtimeEvidenceModule;
+  const binding = {
+    projectDir: root,
+    contract: { workspace: { packageScope: '@fixture/root' }, apps: [app] },
+    platform: 'node',
+    expectedSourceRevisions: { docs: 'a'.repeat(40) },
+  };
+  const contract = bindContractToExpectedReleaseIdentities(binding);
+  assert.ok(contract.apps[0].staticDelivery);
+  assert.throws(
+    () => bindContractToExpectedReleaseIdentities({ ...binding, contract }),
+    /must come from the verified release/u,
+  );
+  const result = {
+    appId: 'docs',
+    assertions: [
+      { ...evidence, type: 'static-document', status: 'pass', statusCode: 200 },
+      {
+        ...evidence,
+        type: 'static-browser-document',
+        status: 'pass',
+        scriptCount: 0,
+      },
+    ],
+  };
+  const inputs = {
+    platform: 'node',
+    artifactMode: 'source',
+    projectDir: root,
+    contract,
+    results: [result],
+  };
+  const proof = createRuntimeEvidence(inputs);
+  assert.deepEqual(Object.keys(proof).sort(), [
+    'release-identity',
+    'static-documents',
+  ]);
+  runBrowserSmokeModule.assertStrictRuntimeEvidence(proof);
+  const withShell = {
+    ...inputs,
+    contract: { apps: [...contract.apps, { id: 'host', kind: 'shell' }] },
+  };
+  assert.equal(createRuntimeEvidence(withShell).ssr?.status, 'fail');
+  assert.equal(
+    createRuntimeEvidence({
+      ...withShell,
+      results: [
+        result,
+        { appId: 'host', assertions: [{ type: 'ssr-route', status: 'pass' }] },
+      ],
+    }).ssr?.status,
+    'pass',
+  );
+  for (const assertions of [
+    result.assertions.slice(1),
+    [...result.assertions, result.assertions[0]],
+    result.assertions.map(item => ({ ...item, sha256: 'f'.repeat(64) })),
+    result.assertions.map(item => ({ ...item, scriptCount: 1 })),
+  ]) {
+    assert.equal(
+      createRuntimeEvidence({
+        ...inputs,
+        results: [{ ...result, assertions }],
+      })['static-documents']?.status,
+      'fail',
+    );
+  }
+});
+
+test('live Worker UI-only execution needs its own SSR route and deployed modules, never a sibling document', async t => {
+  const root = tempRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const built = await writeVerticalRelease(root, {
+    platform: 'workerd',
+    uiOnly: true,
+    shell: false,
+  });
+  const { envelope } = built;
+  const app = {
+    ...built.app,
+    deploy: { cloudflare: { routes: { ssr: '/en' } } },
+  };
+  const worker = 'fixture-inventory';
+  const modulesRoot = `${app.path}/.output/cloudflare`;
+  const modules = envelope.surfaces.ssr.map(
+    (/** @type {string} */ logicalPath) => {
+      const bytes = fs.readFileSync(path.join(built.outputRoot, logicalPath));
+      return {
+        logicalPath,
+        byteLength: bytes.length,
+        sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+        type: 'ESModule',
+      };
+    },
+  );
+  const execution = {
+    appId: app.id,
+    modulesRoot,
+    worker,
+    identity: envelope.identity,
+    envelopeDigest: envelope.envelopeDigest,
+    envelopePath: `${modulesRoot}/release/microvertical-release-envelope.json`,
+    main: 'server/index.mjs',
+    apiBackend: [],
+    modules,
+  };
+  const route = {
+    appId: app.id,
+    worker,
+    route: '/en',
+    status: 200,
+    htmlBytes: 20,
+    degradedBoundaryCount: 0,
+  };
+  const report = {
+    schemaVersion: 3,
+    runtime: 'workerd',
+    executions: [execution],
+    apiProofs: [],
+    verticalProofs: [route],
+    staticProofs: [{ appId: 'sibling' }],
+  };
+  const reportPath =
+    '.codex/reports/cloudflare-workerd-ssr/composition-proof.json';
+  const verify = () =>
+    runtimeEvidenceModule.releaseIdentity(root, app, 'workerd');
+  writeJson(root, reportPath, report);
+  assert.ok(verify().surfaces.ssr);
+  for (const change of [
+    { verticalProofs: [] },
+    { verticalProofs: [{ ...route, worker: 'foreign' }] },
+    { verticalProofs: [{ ...route, route: '/other' }] },
+    { verticalProofs: [{ ...route, status: 404 }] },
+    { verticalProofs: [{ ...route, degradedBoundaryCount: 1 }] },
+    { staticProofs: [{ appId: app.id }] },
+    { executions: [{ ...execution, modules: modules.slice(1) }] },
+    { executions: [{ ...execution, modulesRoot: `${app.path}/.output/node` }] },
+  ]) {
+    writeJson(root, reportPath, { ...report, ...change });
+    assert.throws(
+      verify,
+      /live Worker SSR|undeclared document|not all selected|execution identity/u,
+    );
+  }
+});
+
+test('a resealed producer manifest needs a distinct bound expose module and all referenced styles', async t => {
+  const root = tempRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const built = await writeVerticalRelease(root);
+  const { digestCanonical } = await import('../../canonical-digest.mjs');
+  const name = 'mf-manifest.json';
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(built.outputRoot, name), 'utf8'),
+  );
+  for (const [assets, error] of /** @type {const} */ ([
+    [{ js: { sync: ['remoteEntry.js'] } }, /missing JS for/u],
+    [
+      { js: { sync: ['client.js'] }, css: { async: ['missing.css'] } },
+      /unbound browser asset/u,
+    ],
+  ])) {
+    manifest.exposes[0].assets = assets;
+    writeJson(built.outputRoot, name, manifest);
+    const bytes = fs.readFileSync(path.join(built.outputRoot, name));
+    const { envelopeDigest: _, ...payload } = structuredClone(built.envelope);
+    Object.assign(
+      payload.artifacts.find(
+        (/** @type {{logicalPath:string}} */ item) => item.logicalPath === name,
+      ),
+      {
+        byteLength: bytes.length,
+        sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+      },
+    );
+    writeJson(built.outputRoot, 'release/microvertical-release-envelope.json', {
+      ...payload,
+      envelopeDigest: digestCanonical(payload),
+    });
+    assert.throws(
+      () => runtimeEvidenceModule.releaseIdentity(root, built.app, 'node'),
+      error,
+    );
+  }
+});
+
+test('a consuming shell cannot publish a raw route graph or producer endpoints', async t => {
+  const root = tempRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const built = await writeVerticalRelease(root, {
+    platform: 'workerd',
+    uiOnly: true,
+    consumer: true,
+  });
+  const verify = () =>
+    runtimeEvidenceModule.releaseIdentity(root, built.app, 'workerd', {
+      verifyRuntime: false,
+    });
+  assert.ok(verify().surfaces.ssr);
+  for (const file of [
+    'public/routes-manifest.json',
+    'public/mf-manifest.json',
+    'public/remoteEntry.js',
+    'public/mf-route-css.json',
+  ]) {
+    writeJson(built.outputRoot, file, {});
+    assert.throws(
+      verify,
+      /private file published|unexpected browser publication/u,
+    );
+    fs.unlinkSync(path.join(built.outputRoot, file));
+  }
+  assert.throws(
+    () =>
+      runtimeEvidenceModule.releaseIdentity(
+        root,
+        { ...built.app, moduleFederation: { exposes: ['./Widget'] } },
+        'workerd',
+        { verifyRuntime: false },
+      ),
+    /producer\/consumer demand/u,
+  );
+});
+
 test('browser smoke preserves and validates the topology declared UI-only surface profile', t => {
   const { readSmokeContract } = contractModule;
   const root = tempRoot();
@@ -766,7 +1465,7 @@ test('browser smoke preserves and validates the topology declared UI-only surfac
   );
 });
 
-test('browser smoke reads the canonical public Cloudflare compiler manifest with strict release binding', async t => {
+test('browser smoke reads the canonical private Cloudflare compiler manifest with strict release binding', async t => {
   const { releaseIdentity } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -783,18 +1482,18 @@ test('browser smoke reads the canonical public Cloudflare compiler manifest with
   assert.equal(identity.surfaces.frontend.buildMarker, built.manifest.buildId);
   assert.equal(identity.surfaces.api.buildMarker, built.manifest.buildId);
   const original = fs.readFileSync(
-    path.join(built.outputRoot, 'public/renderer-build.json'),
+    path.join(built.outputRoot, 'server/renderer-build.json'),
   );
   fs.appendFileSync(
-    path.join(built.outputRoot, 'public/renderer-build.json'),
+    path.join(built.outputRoot, 'server/renderer-build.json'),
     ' ',
   );
   assert.throws(
     () => releaseIdentity(root, built.app, 'workerd', { verifyRuntime: false }),
-    /artifact mismatch for public\/renderer-build\.json/u,
+    /artifact mismatch for server\/renderer-build\.json/u,
   );
   fs.writeFileSync(
-    path.join(built.outputRoot, 'public/renderer-build.json'),
+    path.join(built.outputRoot, 'server/renderer-build.json'),
     original,
   );
 });
@@ -804,17 +1503,17 @@ test('browser smoke rejects wrong-path or symbolic-link Cloudflare compiler mani
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const built = await writeVerticalRelease(root, { platform: 'workerd' });
-  const publicManifest = path.join(
+  const privateManifest = path.join(
     built.outputRoot,
-    'public/renderer-build.json',
+    'server/renderer-build.json',
   );
   const wrongManifest = path.join(built.outputRoot, 'renderer-build.json');
-  fs.renameSync(publicManifest, wrongManifest);
+  fs.renameSync(privateManifest, wrongManifest);
   assert.throws(
     () => releaseIdentity(root, built.app, 'workerd', { verifyRuntime: false }),
-    /release artifact is missing: public\/renderer-build\.json/u,
+    /release artifact is missing: server\/renderer-build\.json/u,
   );
-  fs.symlinkSync('../renderer-build.json', publicManifest);
+  fs.symlinkSync('../renderer-build.json', privateManifest);
   assert.throws(
     () => releaseIdentity(root, built.app, 'workerd', { verifyRuntime: false }),
     /non-symlink regular file/u,
@@ -832,6 +1531,7 @@ for (const { uiOnly, surfaceProfile } of [
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const built = await writeVerticalRelease(root, {
       uiOnly,
+      producer: false,
       platform: 'workerd',
     });
     built.app.kind = 'shell';
@@ -939,8 +1639,8 @@ test('browser smoke requires the ordinary finalized renderer manifest instead of
     'a'.repeat(40),
     'f'.repeat(64),
   );
-  const manifest = path.join(built.appRoot, '.output/renderer-build.json');
-  const backup = path.join(built.appRoot, '.output/foreign.json');
+  const manifest = path.join(built.appRoot, '.output/node/renderer-build.json');
+  const backup = path.join(built.appRoot, '.output/node/foreign.json');
   fs.renameSync(manifest, backup);
   const bind = () =>
     bindContractToExpectedReleaseIdentities({
@@ -981,7 +1681,7 @@ for (const apiOnly of [false, true]) {
   });
 }
 
-test('browser smoke verifies a public v5 UI-only shell envelope without API/backend evidence', async t => {
+test('browser smoke verifies a public v6 UI-only shell envelope without API/backend evidence', async t => {
   const { releaseIdentity } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -994,7 +1694,7 @@ test('browser smoke verifies a public v5 UI-only shell envelope without API/back
     expectedTarget: 'node',
   });
   const identity = releaseIdentity(root, built.app, 'node');
-  assert.equal(identity.schemaVersion, 5);
+  assert.equal(identity.schemaVersion, 6);
   assert.deepEqual(Object.keys(identity.surfaces).sort(), ['frontend', 'ssr']);
 });
 
@@ -1003,6 +1703,7 @@ test('browser smoke rejects incomplete API/backend declarations', async t => {
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const built = await writeVerticalRelease(root, { uiOnly: true });
+  built.app.kind = 'vertical';
   const { releaseEnvelopePayload, digestMicroVerticalReleaseEnvelopePayload } =
     built.ownerRequire(
       '@modern-js/app-tools-extensions/release-envelope/canonical',
@@ -1027,6 +1728,7 @@ test('browser smoke rejects incomplete API/backend declarations', async t => {
   ];
   for (const [change, diagnostic] of incompleteDeclarations) {
     const value = structuredClone(built.envelope);
+    value.kind = 'ultramodern-target-microvertical-release-envelope';
     change(value);
     value.envelopeDigest = digestMicroVerticalReleaseEnvelopePayload(
       releaseEnvelopePayload(value),
@@ -1376,7 +2078,7 @@ function createNodeBackendProofResult() {
     remoteName: 'verticalInventoryBackend',
     runtimeEntry: containerEntry,
     releaseEnvelope: {
-      path: 'verticals/inventory/.output/release/microvertical-release-envelope.json',
+      path: 'verticals/inventory/.output/node/release/microvertical-release-envelope.json',
       envelopeDigest,
       target: 'node',
     },
@@ -1801,7 +2503,7 @@ test('Node browser continuation reuses only a backend proof bound to the current
   const report = {
     schemaVersion: 1,
     status: 'pass',
-    target: '.output',
+    target: '.output/node',
     results: [item],
   };
   writeJson(root, relative, report);
@@ -1940,6 +2642,16 @@ test('shell federation proof matches each remote against its deployed target URL
     'fail',
   );
 
+  assert.equal(
+    remoteFederationNetworkEvidence(
+      remotes,
+      targets,
+      responses.map(response =>
+        response.kind === 'manifest' ? { ...response, status: 302 } : response,
+      ),
+    )[0]?.status,
+    'fail',
+  );
   const workerdTargets = targets.map(target => ({
     ...target,
     baseUrl: target.baseUrl.replace('localhost', '127.0.0.1'),
@@ -2154,6 +2866,36 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
   }
 });
 
+test('cold SSR cannot use an error page or a matching marker from a foreign origin', async () => {
+  const [target] = runBrowserSmokeModule.createSmokeTargets(
+    createContract(),
+  ).targets;
+  assert.ok(target);
+  for (const [status, url] of /** @type {const} */ ([
+    [404, `${target.baseUrl}/en`],
+    [200, 'https://foreign.example/en'],
+  ])) {
+    const fetchImpl = async () => ({
+      ok: status === 200,
+      status,
+      url,
+      text: async () => html(),
+    });
+    await assert.rejects(
+      httpValidateModule.waitForTarget(target, {
+        fetchImpl,
+        retryDelayMs: 1,
+        timeoutMs: 15,
+      }),
+      /Unexpected SSR response/u,
+    );
+    await assert.rejects(
+      httpValidateModule.validateHttpTarget(target, { fetchImpl }),
+      /SSR route returned HTTP/u,
+    );
+  }
+});
+
 test('fails readiness immediately when the owned serve process exits', async () => {
   const { BrowserSmokeError, createSmokeTargets, waitForTarget } =
     runBrowserSmokeModule;
@@ -2227,7 +2969,7 @@ test('rejects occupied local smoke ports before startup', async () => {
   }
 });
 
-test('HTTP smoke validates the shell, federation manifest, locale and backend command', async t => {
+test('HTTP smoke needs no public shell manifest and still validates producer, locale and backend command', async t => {
   const { createSmokeTargets, validateHttpTarget, waitForTarget } =
     runBrowserSmokeModule;
   const contract = createContract();
@@ -2251,7 +2993,10 @@ test('HTTP smoke validates the shell, federation manifest, locale and backend co
   const routes = {
     '/en': html(),
     '/locales/en/shell.json': '{"shell":{"title":"Shell"}}',
-    '/mf-manifest.json': '{"metaData":{"name":"shellSuperApp"}}',
+    '/mf-manifest.json': JSON.stringify({
+      metaData: { remoteEntry: { name: 'remoteEntry.js', path: '' } },
+      exposes: [{ path: './Widget' }],
+    }),
   };
   const server = http.createServer(async (request, reply) => {
     if (
@@ -2283,16 +3028,31 @@ test('HTTP smoke validates the shell, federation manifest, locale and backend co
     'ssr-route',
     'ui-marker-html',
     'css-root-marker',
-    'mf-manifest',
-    'mf-manifest-json',
     'locale-json',
     'backend-json-smoke',
   ]) {
     assert.ok(passed.includes(type), type);
   }
+  assert.ok(!passed.includes('mf-manifest'));
+  const producer = {
+    ...target,
+    app: { ...target.app, moduleFederation: { exposes: ['./Widget'] } },
+  };
+  const manifestChecks = await validateHttpTarget(producer);
+  for (const type of ['mf-manifest', 'mf-manifest-json'])
+    assert.ok(
+      manifestChecks.some(item => item.type === type && item.status === 'pass'),
+    );
+  routes['/mf-manifest.json'] = JSON.stringify({ exposes: [], remotes: [{}] });
+  await assert.rejects(validateHttpTarget(producer), /public producer/u);
   routes['/mf-manifest.json'] = '<html>not ready</html>';
   await assert.rejects(
-    waitForTarget(target, {
+    validateHttpTarget(producer),
+    /MF manifest is not valid JSON/u,
+  );
+  await validateHttpTarget(target);
+  await assert.rejects(
+    waitForTarget(producer, {
       fetchImpl: fetch,
       requireManifest: true,
       retryDelayMs: 1,
@@ -2331,6 +3091,23 @@ test('extracts the rendered title from REST and RPC API response JSON', () => {
   assert.equal(extractBackendDrivenTitle({ items: [] }), undefined);
 });
 
+test('a consuming shell requires network proof even without a public manifest or verticalRefs', () => {
+  const contract = createContract();
+  const [shell] = contract.apps;
+  assert.ok(shell);
+  shell.moduleFederation.remotes.push({ id: 'inventory' });
+  const evidence = runtimeEvidenceModule.createRuntimeEvidence({
+    contract,
+    platform: 'node',
+    projectDir: __dirname,
+    results: [
+      { appId: shell.id, assertions: [{ type: 'ssr-route', status: 'pass' }] },
+    ],
+  });
+  assert.equal(evidence.ssr?.status, 'pass');
+  assert.equal(evidence['browser-mf']?.status, 'fail');
+});
+
 test('strict runtime evidence fails closed when executed results omit required dimensions', () => {
   const { assertStrictRuntimeEvidence } = runBrowserSmokeModule;
   const { createRuntimeEvidence } = runtimeEvidenceModule;
@@ -2352,6 +3129,10 @@ test('strict runtime evidence fails closed when executed results omit required d
     id: 'inventory',
     kind: 'vertical',
     path: 'verticals/inventory',
+    moduleFederation: {
+      ...contract.apps[0].moduleFederation,
+      exposes: ['./Widget'],
+    },
   };
   contract.apps.push(inventory);
   /** @param {string} type */
@@ -2359,11 +3140,7 @@ test('strict runtime evidence fails closed when executed results omit required d
   const results = [
     {
       appId: 'shell-super-app',
-      assertions: [
-        pass('ssr-route'),
-        pass('mf-manifest'),
-        pass('shell-mf-network-evidence'),
-      ],
+      assertions: [pass('ssr-route'), pass('shell-mf-network-evidence')],
     },
     {
       appId: 'inventory',
@@ -2386,16 +3163,16 @@ test('strict runtime evidence fails closed when executed results omit required d
       results,
     });
 
-    assert.equal(evidence.ssr.status, 'pass');
-    assert.equal(evidence['browser-mf'].status, 'pass');
-    assert.equal(evidence.api.status, 'pass');
-    assert.equal(evidence.backend.status, 'pass');
-    assert.equal(evidence['backend-driven-ui'].status, 'fail');
-    assert.equal(evidence['failure-isolation'].status, 'fail');
+    assert.equal(evidence.ssr?.status, 'pass');
+    assert.equal(evidence['browser-mf']?.status, 'pass');
+    assert.equal(evidence.api?.status, 'pass');
+    assert.equal(evidence.backend?.status, 'pass');
+    assert.equal(evidence['backend-driven-ui']?.status, 'fail');
+    assert.equal(evidence['failure-isolation']?.status, 'fail');
     assert.equal(evidence['release-identity'].status, 'fail');
-    assert.deepEqual(evidence.ssr.verticalIds, ['inventory']);
-    assert.equal(evidence.ssr.artifactMode, 'source');
-    assert.equal(evidence.ssr.platform, 'node');
+    assert.deepEqual(evidence.ssr?.verticalIds, ['inventory']);
+    assert.equal(evidence.ssr?.artifactMode, 'source');
+    assert.equal(evidence.ssr?.platform, 'node');
     assert.throws(
       () => assertStrictRuntimeEvidence(evidence),
       /Strict runtime evidence failed: backend-driven-ui, failure-isolation, release-identity/,
@@ -2424,7 +3201,7 @@ test('Node backend proof uses the live browser servers and rejects file-loaded f
           {
             schemaVersion: 1,
             status: 'pass',
-            target: '.output',
+            target: '.output/node',
             results: [item],
           },
         );
@@ -2782,9 +3559,11 @@ test('workerd correlation accepts reordered exact identity and binds each mixed-
     shell: shells[0],
     shells: [shells[1]],
   });
-  write('apps/shell-ui/.output/wrangler.json', { services: [] });
+  write('apps/shell-ui/.output/cloudflare/wrangler.json', { services: [] });
   const binding = { binding: 'INVENTORY_WORKER', service: worker };
-  write('apps/shell-api/.output/wrangler.json', { services: [binding] });
+  write('apps/shell-api/.output/cloudflare/wrangler.json', {
+    services: [binding],
+  });
   const body = Buffer.from(
     JSON.stringify({
       jsonrpc: '2.0',
@@ -2816,10 +3595,15 @@ test('workerd correlation accepts reordered exact identity and binds each mixed-
   const report = {
     schemaVersion: 3,
     runtime: 'workerd',
+    verticalProofs: [],
+    staticProofs: [],
     executions: [
       {
         appId: app.id,
-        modulesRoot: 'verticals/inventory/.output',
+        modulesRoot: 'verticals/inventory/.output/cloudflare',
+        envelopePath:
+          'verticals/inventory/.output/cloudflare/release/microvertical-release-envelope.json',
+        apiBackend: ['worker/__modern_bff_effect.js'],
         envelopeDigest: digest,
         identity: {
           unitId: identity.unitId,
@@ -2906,12 +3690,14 @@ test('workerd correlation accepts reordered exact identity and binds each mixed-
     );
   }
   write(reportPath, report);
-  write('apps/shell-api/.output/wrangler.json', { services: [] });
+  write('apps/shell-api/.output/cloudflare/wrangler.json', { services: [] });
   assert.throws(
     () => verifyWorkerdRuntimeCorrelation(root, app, location),
     /not tied to its Miniflare worker identity/u,
   );
-  write('apps/shell-api/.output/wrangler.json', { services: [binding] });
+  write('apps/shell-api/.output/cloudflare/wrangler.json', {
+    services: [binding],
+  });
   write(reportPath, {
     ...report,
     apiProofs: [

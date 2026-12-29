@@ -1,15 +1,20 @@
 import { createRequire } from 'node:module';
-import path from 'node:path';
 import type { NodePublicAssetConfig } from '../config';
+import { stageNodeFederationRouteCss } from './node-federation';
 import { preserveNpmAliases, readPackageIdentity } from './npmAliases';
 import {
   NODE_PUBLIC_ASSET_SCOPE,
   normalizeDeclaredPublicAssets,
   stageDeclaredPublicAssets,
 } from './public-assets';
-import { getDeployingTarget, type ResolvedDeployTarget } from './target';
+import {
+  type DeployOutputContext,
+  getDeployingTarget,
+  getDeployStagingDirectory,
+  type ResolvedDeployTarget,
+} from './target';
 
-export interface DeployOutputAppContext {
+export interface DeployOutputAppContext extends DeployOutputContext {
   appDirectory: string;
   metaName: string;
   deployTarget?: ResolvedDeployTarget;
@@ -34,7 +39,7 @@ export const createDeployOutputAliasesPlugin = () => ({
       const identity = await readPackageIdentity(entry);
       await preserveNpmAliases({
         appDirectory,
-        outputDirectory: path.join(appDirectory, '.output'),
+        outputDirectory: getDeployStagingDirectory(appContext, 'node'),
         implicitAliases: [
           {
             aliasName: '@modern-js/prod-server',
@@ -72,9 +77,11 @@ export const createDeployOutputPublicAssetsPlugin = () => ({
       const { appDirectory } = appContext;
       const config = api.getNormalizedConfig();
 
+      const outputDirectory = getDeployStagingDirectory(appContext, 'node');
+      await stageNodeFederationRouteCss(outputDirectory);
       await stageDeclaredPublicAssets({
         appDirectory,
-        outputDirectory: path.join(appDirectory, '.output'),
+        outputDirectory,
         assets: normalizeDeclaredPublicAssets(
           config.deploy?.node?.publicAssets,
           NODE_PUBLIC_ASSET_SCOPE,

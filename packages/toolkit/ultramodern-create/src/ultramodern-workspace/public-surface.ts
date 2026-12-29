@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRouteHeadModule } from './app-files';
-import { relativeRootFor } from './naming';
 import {
   createPublicHeadRobotsPolicy,
   createPublicSurfaceContentExpansionPolicy,
@@ -104,20 +103,6 @@ function createPublicSurfaceOutputFiles(app: WorkspaceApp): string[] {
       ? publicSurfacePublicRouteOutputFiles
       : []),
   ];
-}
-
-type PublicSurfaceGenerationTarget = 'dist' | 'cloudflare-dist';
-
-export function createPublicSurfaceGenerationCommand(
-  app: WorkspaceApp,
-  target: PublicSurfaceGenerationTarget,
-  requirePublicOrigin = false,
-): string {
-  return `pnpm --dir ${relativeRootFor(
-    app.directory,
-  )} exec ultramodern-create ultramodern public-surface --app ${app.id} --target ${target}${
-    requirePublicOrigin ? ' --require-public-origin' : ''
-  }`;
 }
 
 /**

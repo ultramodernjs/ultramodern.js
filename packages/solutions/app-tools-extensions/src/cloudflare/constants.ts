@@ -23,6 +23,7 @@ export const ROUTE_SPEC_OUTPUT = `server/${ROUTE_SPEC_FILE}`;
 export const LOADABLE_STATS_FILE = 'loadable-stats.json';
 export const MODULE_FEDERATION_MANIFEST_FILE = 'mf-manifest.json';
 export const ROUTE_MANIFEST_FILE = 'routes-manifest.json';
+export const RENDERER_BUILD_FILE = 'renderer-build.json';
 export const PUBLIC_ASSETS_DIRECTORY = CLOUDFLARE_PUBLIC_ASSETS_DIRECTORY;
 export const WORKER_BUNDLE_DIRECTORY = CLOUDFLARE_WORKER_BUNDLE_DIRECTORY;
 export const SERVER_BUNDLE_DIRECTORY = 'bundles';
@@ -48,4 +49,5 @@ export const RESERVED_ARTIFACT_DESTINATION_DIRECTORIES = new Set([
   PUBLIC_ASSETS_DIRECTORY,
   SERVER_OUTPUT_DIRECTORY,
   WORKER_BUNDLE_DIRECTORY,
+  'release',
 ]);

@@ -36,6 +36,16 @@ const SOURCE_SCAN_IGNORED_DIRECTORY_NAMES = new Set([
   'topology',
 ]);
 
+// Fold adjacent literal arguments only inside path calls. An app directory
+// or an expression such as process.cwd() can precede the output root.
+const normalizeOutputPaths = (source: string) =>
+  source.includes('.output')
+    ? source.replace(
+        /\bpath\.(?:join|resolve)\s*\((?:[^();]|\([^()]*\))*\)/gu,
+        call => call.replace(/['"`]\s*,\s*['"`]/gu, '/'),
+      )
+    : source;
+
 const FORBIDDEN_MUTATION_PATTERNS: Array<{
   code: CloudflareOutputVerifierIssueCode;
   message: string;
@@ -45,27 +55,13 @@ const FORBIDDEN_MUTATION_PATTERNS: Array<{
     code: 'forbidden-mutation-pattern',
     message:
       'Generated Cloudflare server worker output must not be rewritten by app scripts.',
-    pattern: /\.output\/server\/index\.mjs/u,
-  },
-  {
-    code: 'forbidden-mutation-pattern',
-    message:
-      'Generated Cloudflare server worker output must not be rewritten by app scripts.',
-    pattern:
-      /path\.(?:join|resolve)\(\s*['"`]\.output['"`]\s*,\s*['"`]server['"`]\s*,\s*['"`]index\.mjs['"`]\s*\)/u,
+    pattern: /\.output\/cloudflare\/server\/index\.mjs(?![\w.])/u,
   },
   {
     code: 'forbidden-mutation-pattern',
     message:
       'Generated Cloudflare BFF worker bundles must not be rewritten by app scripts.',
-    pattern: /\.output\/worker\/[^'"`]*\.(?:mjs|cjs|js)/u,
-  },
-  {
-    code: 'forbidden-mutation-pattern',
-    message:
-      'Generated Cloudflare BFF worker bundles must not be rewritten by app scripts.',
-    pattern:
-      /path\.(?:join|resolve)\(\s*['"`]\.output['"`]\s*,\s*['"`]worker['"`]\s*,\s*['"`][^'"`]+\.(?:mjs|cjs|js)['"`]\s*\)/u,
+    pattern: /\.output\/cloudflare\/worker\/[^'"`]*\.[cm]?js(?![\w.])/u,
   },
   {
     code: 'forbidden-mutation-pattern',
@@ -186,8 +182,9 @@ export const verifyCloudflareOutputMutationPolicy = async (
         continue;
       }
     }
+    const normalizedSources = executableSources.map(normalizeOutputPaths);
     for (const forbidden of FORBIDDEN_MUTATION_PATTERNS) {
-      if (executableSources.some(value => forbidden.pattern.test(value))) {
+      if (normalizedSources.some(value => forbidden.pattern.test(value))) {
         addIssue(issues, {
           code: forbidden.code,
           message: forbidden.message,

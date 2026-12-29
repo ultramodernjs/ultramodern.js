@@ -1,18 +1,18 @@
 import { deploy } from '../../src/commands/deploy';
 
-const mockGetServerPlugins = rstest.fn();
-
-rstest.mock('../../src/utils/loadPlugins', () => ({
-  getServerPlugins: (...args: unknown[]) => mockGetServerPlugins(...args),
-}));
-
+const plugin = { name: '@example/site/plugin' };
 const createMockAPI = () => {
   const onBeforeDeploy = { call: rstest.fn() };
   const deployHook = { call: rstest.fn() };
   const onAfterDeploy = { call: rstest.fn() };
-  const internalServerPlugins = { call: rstest.fn() };
+  const internalServerPlugins = {
+    call: rstest.fn().mockResolvedValue({
+      plugins: [plugin, { name: 'another/application' }],
+    }),
+  };
   const api = {
-    getAppContext: rstest.fn(() => ({ metaName: 'modern-js' })),
+    getAppContext: rstest.fn(() => ({ metaName: '@example/site' })),
+    updateAppContext: rstest.fn(),
     getHooks: rstest.fn(() => ({
       onBeforeDeploy,
       deploy: deployHook,
@@ -33,28 +33,26 @@ const createMockAPI = () => {
 };
 
 describe('command deploy', () => {
-  beforeEach(() => {
-    rstest.clearAllMocks();
-  });
-
   it('loads server plugins before invoking deploy hooks', async () => {
     const { api, hooks } = createMockAPI();
     const options = { config: 'modern.config.ts' };
-    mockGetServerPlugins.mockImplementationOnce(async () => {
-      hooks.internalServerPlugins.call({ plugins: [] });
-    });
 
     await deploy(api as never, options);
 
-    expect(mockGetServerPlugins).toHaveBeenCalledTimes(1);
-    expect(mockGetServerPlugins).toHaveBeenCalledWith(api, 'modern-js');
+    expect(hooks.internalServerPlugins.call).toHaveBeenCalledWith({
+      plugins: [],
+    });
+    expect(api.updateAppContext).toHaveBeenCalledTimes(1);
+    expect(api.updateAppContext).toHaveBeenCalledWith({
+      serverPlugins: [plugin],
+    });
     expect(hooks.internalServerPlugins.call).toHaveBeenCalledTimes(1);
     expect(hooks.onBeforeDeploy.call).toHaveBeenCalledTimes(1);
     expect(hooks.onBeforeDeploy.call).toHaveBeenCalledWith(options);
     expect(hooks.deploy.call).toHaveBeenCalledTimes(1);
     expect(hooks.onAfterDeploy.call).toHaveBeenCalledTimes(1);
     expect(hooks.onAfterDeploy.call).toHaveBeenCalledWith(options);
-    expect(mockGetServerPlugins).toHaveBeenCalledBefore(
+    expect(api.updateAppContext).toHaveBeenCalledBefore(
       hooks.onBeforeDeploy.call,
     );
     expect(hooks.onBeforeDeploy.call).toHaveBeenCalledBefore(hooks.deploy.call);
@@ -70,5 +68,20 @@ describe('command deploy', () => {
     expect(hooks.onBeforeDeploy.call).toHaveBeenCalledTimes(1);
     expect(hooks.deploy.call).toHaveBeenCalledTimes(1);
     expect(hooks.onAfterDeploy.call).not.toHaveBeenCalled();
+  });
+
+  it('does not start publication when server plugin discovery rejects', () => {
+    const { api, hooks } = createMockAPI();
+    hooks.internalServerPlugins.call.mockRejectedValueOnce(
+      new Error('plugin discovery failed'),
+    );
+    return expect(deploy(api as never))
+      .rejects.toThrow('plugin discovery failed')
+      .then(() => {
+        expect(api.updateAppContext).not.toHaveBeenCalled();
+        expect(hooks.onBeforeDeploy.call).not.toHaveBeenCalled();
+        expect(hooks.deploy.call).not.toHaveBeenCalled();
+        expect(hooks.onAfterDeploy.call).not.toHaveBeenCalled();
+      });
   });
 });

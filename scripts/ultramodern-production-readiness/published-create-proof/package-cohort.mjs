@@ -647,7 +647,13 @@ function packageJsonFiles(root) {
   const queue = [root];
   for (const current of queue) {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-      if (['.git', '.output', 'dist', 'node_modules'].includes(entry.name)) {
+      // Only authored manifests belong to the install cohort. Both staged
+      // targets live under .output; compiler trees may also contain packages.
+      if (
+        ['.git', '.output', 'dist', 'dist-cloudflare', 'node_modules'].includes(
+          entry.name,
+        )
+      ) {
         continue;
       }
       const absolute = path.join(current, entry.name);

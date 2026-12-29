@@ -1,3 +1,5 @@
+import type { CloudflarePublicationMode } from './cloudflare/mode';
+
 export type { ResolveEffectTsgoCompilerOptions } from './build-config/public';
 export {
   getBuildConfigEnvironment,
@@ -6,6 +8,8 @@ export {
   resolveNativeCompilerEnvironment,
 } from './build-config/public';
 export { createRemoteManifestUrl } from './build-config/remote-address';
+export type { CloudflarePublicationMode } from './cloudflare/mode';
+export { resolveCloudflareMode } from './cloudflare/mode';
 export { createNativeModuleCache } from './config/native-module-cache';
 export type { DeployTarget } from './deploy-output/target';
 export { resolveDeployTarget } from './deploy-output/target';
@@ -18,11 +22,11 @@ export type JsonValue =
 export interface CloudflareWorkerArtifactConfig {
   /**
    * Source file or directory, relative to the app root, to copy into
-   * `.output` after framework output has been staged.
+   * `.output/cloudflare` after framework output has been staged.
    */
   from: string;
   /**
-   * Destination path relative to `.output`.
+   * Destination path relative to `.output/cloudflare`.
    */
   to: string;
 }
@@ -34,7 +38,7 @@ export interface CloudflareWorkerPublicAssetConfig {
    */
   from: string;
   /**
-   * Destination path relative to `.output/public`.
+   * Destination path relative to `.output/cloudflare/public`.
    */
   to: string;
 }
@@ -46,7 +50,7 @@ export interface NodePublicAssetConfig {
    */
   from: string;
   /**
-   * Destination path relative to `.output/public`.
+   * Destination path relative to `.output/node/public`.
    */
   to: string;
 }
@@ -66,7 +70,7 @@ export interface CloudflareWorkerD1DatabaseConfig {
   databaseId: string;
   /**
    * Optional local migrations directory, relative to the app root. When set,
-   * Modern.js stages it into `.output` and points Wrangler at the staged copy.
+   * Modern.js stages it into `.output/cloudflare` and points Wrangler at the staged copy.
    */
   migrationsDir?: string;
   /**
@@ -206,6 +210,9 @@ export interface CloudflareWorkerSecurityConfig {
 }
 
 export interface CloudflareWorkerDeployConfig {
+  /** Keep Worker dispatch by default, even with ssr: false. Choose assets-only
+   * for a complete prerendered site with no request-time capabilities. */
+  mode?: CloudflarePublicationMode;
   name?: string;
   /**
    * Cloudflare Workers compatibility date for generated wrangler config.
@@ -216,26 +223,26 @@ export interface CloudflareWorkerDeployConfig {
   ssr?: boolean;
   security?: CloudflareWorkerSecurityConfig;
   /**
-   * Raw Wrangler-compatible config merged into `.output/wrangler.json`.
-   * Framework-owned worker invariants still win for `main`, the assets
-   * binding/directory/run mode, and required compatibility flags.
+   * Raw Wrangler-compatible config merged into `.output/cloudflare/wrangler.json`.
+   * Overrides that conflict with the selected mode or its assets policy
+   * are rejected, including in named environments.
    */
   wrangler?: Record<string, JsonValue>;
   /**
-   * Additional app-root files or directories to stage under `.output`.
+   * Additional app-root files or directories to stage under `.output/cloudflare`.
    * Use this for provider resources such as migrations or generated config.
    */
   artifacts?: CloudflareWorkerArtifactConfig[];
   /**
    * Additional app-root files or directories to serve as Cloudflare Worker
-   * Static Assets under `.output/public`. Use `to: '.'` to copy a
+   * Static Assets under `.output/cloudflare/public`. Use `to: '.'` to copy a
    * source directory's contents into the public asset root.
    */
   publicAssets?: CloudflareWorkerPublicAssetConfig[];
   /**
    * First-class Cloudflare D1 bindings. Modern.js writes these to
    * `wrangler.json` as `d1_databases` and stages configured migration
-   * directories into `.output`.
+   * directories into `.output/cloudflare`.
    */
   d1Databases?: CloudflareWorkerD1DatabaseConfig[];
   /**
@@ -276,7 +283,7 @@ export interface NodeDeployConfig {
   node?: {
     /**
      * Additional app-root files or directories to stage under
-     * `.output/public` when `modern deploy` targets Node, the counterpart of
+     * `.output/node/public` when `modern deploy` targets Node, the counterpart of
      * `deploy.worker.publicAssets`. The Node server does not route these
      * files; serve them from the app, for example from an API handler.
      * Release envelopes record them as declared public assets, so API-only

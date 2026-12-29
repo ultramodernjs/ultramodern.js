@@ -817,7 +817,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
   // its delivery-unit release gate; this fixture proves plain Node deployment.
   if (renderer !== 'react')
     describe(`renderer ${renderer} node deploy`, () => {
-      const output = path.join(nodeDeployDir, '.output');
+      const output = path.join(nodeDeployDir, '.output', 'node');
       let isolated: string | undefined;
       let ownsOutput = false;
       let deployedServerLog = '';

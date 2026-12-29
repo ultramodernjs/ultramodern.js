@@ -286,7 +286,8 @@ export const routerPlugin = (
             const { basename } = routerContext!;
 
             if (!enableRsc) {
-              const { nonce, mode, useJsonScript } = context.ssrContext!;
+              const { nonce, mode, hydrate, useJsonScript } =
+                context.ssrContext!;
               const remixRouter = createStaticRouter(routes!, routerContext!);
               const routerWrapper = (
                 <ActiveMemoryRouteContext.Provider
@@ -300,7 +301,7 @@ export const routerPlugin = (
                     hydrate={false}
                   />
 
-                  {mode === 'stream' && (
+                  {mode === 'stream' && hydrate !== false && (
                     // ROUTER_DATA will inject in `packages/runtime/plugin-runtime/src/core/server/string/ssrData.ts` in string ssr
                     // So we can inject it only when streaming ssr
                     <DeferredDataScripts

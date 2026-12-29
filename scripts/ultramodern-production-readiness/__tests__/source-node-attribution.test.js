@@ -28,10 +28,10 @@ function fixture() {
     id,
     path: id === 'custom-shell' ? 'apps/custom-shell' : `verticals/${id}`,
     kind: id === 'custom-shell' ? 'shell' : 'vertical',
-    buildScript: `pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app ${id} --target dist --sync-route-metadata && ultramodern build && pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app ${id} --target dist && cross-env MODERNJS_DEPLOY=node ultramodern deploy --skip-build`,
+    buildScript: `pnpm --dir ../.. exec ultramodern-create ultramodern routes-generate --app ${id} --manifest-only && ultramodern build --deploy-target node && ultramodern deploy --skip-build --deploy-target node`,
   }));
   const rootBuildScript =
-    'ultramodern-create ultramodern typecheck --build packages/shared-contracts/tsconfig.json && ultramodern-create ultramodern typecheck --build packages/shared-design-tokens/tsconfig.json && pnpm -r --filter "./verticals/*" run build && pnpm --filter "./apps/custom-shell" run build && pnpm mf:types && pnpm performance:readiness';
+    'ultramodern-create ultramodern typecheck --build packages/shared-contracts/tsconfig.json && ultramodern-create ultramodern typecheck --build packages/shared-design-tokens/tsconfig.json && pnpm -r --filter "./verticals/*" run node:build && pnpm --filter "./apps/custom-shell" run node:build && pnpm mf:types && pnpm performance:readiness';
   const lines = [
     '[registry] seed start',
     '[registry] seed end (31985ms)',
@@ -43,25 +43,27 @@ function fixture() {
   // Native pnpm output is interleaved across concurrent app commands.
   for (const batch of [apps.slice(0, 4), apps.slice(4, 8), apps.slice(8, 10)]) {
     for (const app of batch)
-      lines.push(`${app.path} build$ ${app.buildScript}`);
+      lines.push(`${app.path} node:build$ ${app.buildScript}`);
     for (const app of batch) {
-      lines.push(`${app.path} build: ready   built in 1.56s (server)`);
-      lines.push(`${app.path} build: ready   built in 3.96s (client)`);
-      lines.push(`${app.path} build: Static directory: .output/static`);
+      lines.push(`${app.path} node:build: ready   built in 1.56s (server)`);
+      lines.push(`${app.path} node:build: ready   built in 3.96s (client)`);
       lines.push(
-        `${app.path} build: You can preview this build by node .output/index`,
+        `${app.path} node:build: Static directory: .output/node/static`,
+      );
+      lines.push(
+        `${app.path} node:build: You can preview this build by node .output/node/index.js`,
       );
     }
     for (const app of [...batch].reverse())
-      lines.push(`${app.path} build: Done`);
+      lines.push(`${app.path} node:build: Done`);
   }
   assert.ok(apps[10]);
   lines.push(
     `$ ${apps[10].buildScript}`,
     'ready   built in 0.33s (server)',
     'ready   built in 1.02s (client)',
-    'Static directory: .output/static',
-    'You can preview this build by node .output/index',
+    'Static directory: .output/node/static',
+    'You can preview this build by node .output/node/index.js',
     '$ ultramodern-create ultramodern mf-types',
     '$ ultramodern-create ultramodern performance-readiness',
     'UltraModern performance configuration validation reported',
@@ -121,7 +123,7 @@ test('rejects missing Done and compilation-only output', async () => {
   assert.throws(
     () =>
       parsePriorNodeBuildAttribution(
-        logText.replace('verticals/inventory build: Done\n', ''),
+        logText.replace('verticals/inventory node:build: Done\n', ''),
         options,
       ),
     /inventory terminal Done/u,
@@ -130,7 +132,7 @@ test('rejects missing Done and compilation-only output', async () => {
     () =>
       parsePriorNodeBuildAttribution(
         logText.replace(
-          'verticals/inventory build: Static directory: .output/static\n',
+          'verticals/inventory node:build: Static directory: .output/node/static\n',
           '',
         ),
         options,
@@ -143,7 +145,7 @@ test('rejects duplicate command and completion evidence', async () => {
   const { parsePriorNodeBuildAttribution } = await attributionModule;
   const { options, logText } = fixture();
   assert.ok(options.apps[4]);
-  const start = `verticals/inventory build$ ${options.apps[4].buildScript}\n`;
+  const start = `verticals/inventory node:build$ ${options.apps[4].buildScript}\n`;
   assert.throws(
     () =>
       parsePriorNodeBuildAttribution(
@@ -152,7 +154,7 @@ test('rejects duplicate command and completion evidence', async () => {
       ),
     /inventory command/u,
   );
-  const done = 'verticals/inventory build: Done\n';
+  const done = 'verticals/inventory node:build: Done\n';
   assert.throws(
     () =>
       parsePriorNodeBuildAttribution(
@@ -160,6 +162,54 @@ test('rejects duplicate command and completion evidence', async () => {
         options,
       ),
     /inventory terminal Done/u,
+  );
+});
+
+test('Node provenance rejects compile-only builds and preview evidence from a sibling', async () => {
+  const { parsePriorNodeBuildAttribution } = await attributionModule;
+  const { options, logText } = fixture();
+  const localRoot = options.rootBuildScript.replaceAll(
+    'run node:build',
+    'run build',
+  );
+  assert.throws(
+    () =>
+      parsePriorNodeBuildAttribution(
+        logText.replace(options.rootBuildScript, localRoot),
+        { ...options, rootBuildScript: localRoot },
+      ),
+    /root build must reach/u,
+  );
+  const app = options.apps[0];
+  assert.ok(app);
+  const localScript = app.buildScript.replace(
+    ' && ultramodern deploy --skip-build --deploy-target node',
+    ' --workspace-local',
+  );
+  assert.throws(
+    () =>
+      parsePriorNodeBuildAttribution(
+        logText.replace(app.buildScript, localScript),
+        {
+          ...options,
+          apps: [
+            { ...app, buildScript: localScript },
+            ...options.apps.slice(1),
+          ],
+        },
+      ),
+    /native node build\/deploy chain/u,
+  );
+  assert.throws(
+    () =>
+      parsePriorNodeBuildAttribution(
+        logText.replace(
+          '.output/node/index.js',
+          '.output/cloudflare/server/index.mjs',
+        ),
+        options,
+      ),
+    /analytics node-preview/u,
   );
 });
 
@@ -211,8 +261,8 @@ test('rejects another project, source revision or app script', async () => {
     () =>
       parsePriorNodeBuildAttribution(
         logText.replace(
-          'public-surface --app inventory --target dist --sync-route-metadata',
-          'public-surface --app inventory --target stale --sync-route-metadata',
+          'routes-generate --app inventory --manifest-only',
+          'routes-generate --app inventory --stale',
         ),
         options,
       ),
@@ -227,16 +277,16 @@ test('rejects failed or premature commands before the browser boundary', async (
     () =>
       parsePriorNodeBuildAttribution(
         logText.replace(
-          'verticals/inventory build: Done',
-          'verticals/inventory build: Error: deploy failed\nverticals/inventory build: Done',
+          'verticals/inventory node:build: Done',
+          'verticals/inventory node:build: Error: deploy failed\nverticals/inventory node:build: Done',
         ),
         options,
       ),
     /build failed at line/u,
   );
   const premature = logText.replace(
-    'verticals/inventory build: Done',
-    '[ultramodern-browser-smoke] premature browser start\nverticals/inventory build: Done',
+    'verticals/inventory node:build: Done',
+    '[ultramodern-browser-smoke] premature browser start\nverticals/inventory node:build: Done',
   );
   assert.throws(
     () => parsePriorNodeBuildAttribution(premature, options),
@@ -248,13 +298,13 @@ test('rejects reversed evidence and unexpected app coverage', async () => {
   const { parsePriorNodeBuildAttribution } = await attributionModule;
   const { options, logText } = fixture();
   assert.ok(options.apps[4]);
-  const start = `verticals/inventory build$ ${options.apps[4].buildScript}`;
+  const start = `verticals/inventory node:build$ ${options.apps[4].buildScript}`;
   assert.throws(
     () =>
       parsePriorNodeBuildAttribution(
         logText
-          .replace('verticals/inventory build: Done\n', '')
-          .replace(start, `verticals/inventory build: Done\n${start}`),
+          .replace('verticals/inventory node:build: Done\n', '')
+          .replace(start, `verticals/inventory node:build: Done\n${start}`),
         options,
       ),
     /inventory Done precedes/u,
@@ -264,7 +314,7 @@ test('rejects reversed evidence and unexpected app coverage', async () => {
       parsePriorNodeBuildAttribution(
         logText.replace(
           'Scope: 10 of 14 workspace projects',
-          'verticals/foreign build: Done',
+          'verticals/foreign node:build: Done',
         ),
         options,
       ),
@@ -353,7 +403,7 @@ function cloudflareFixture() {
   const { options } = fixture();
   options.apps = options.apps.map(app => ({
     ...app,
-    buildScript: `pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app ${app.id} --target cloudflare-dist --sync-route-metadata && cross-env MODERNJS_DEPLOY=cloudflare ultramodern build && pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app ${app.id} --target cloudflare-dist && cross-env MODERNJS_DEPLOY=cloudflare ultramodern deploy --skip-build && ultramodern-create ultramodern cloudflare-output-verify --app ${app.id}`,
+    buildScript: `pnpm --dir ../.. exec ultramodern-create ultramodern routes-generate --app ${app.id} --manifest-only && ultramodern build --deploy-target cloudflare && ultramodern deploy --skip-build --deploy-target cloudflare && ultramodern-create ultramodern cloudflare-output-verify --app ${app.id}`,
   }));
   options.rootBuildScript =
     'ultramodern-create ultramodern typecheck --build packages/shared-contracts/tsconfig.json && ultramodern-create ultramodern typecheck --build packages/shared-design-tokens/tsconfig.json && pnpm -r --filter "./verticals/*" run cloudflare:build && pnpm --filter "./apps/custom-shell" run cloudflare:build && pnpm mf:types --target cloudflare && pnpm cloudflare-output:verify && pnpm cloudflare:ssr-proof';

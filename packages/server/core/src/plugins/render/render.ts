@@ -4,6 +4,7 @@ import { cutNameByHyphen } from '@modern-js/utils/universal';
 import type { Router } from 'hono/router';
 import { TrieRouter } from 'hono/router/trie-router';
 import { getPath } from 'hono/utils/url';
+import type { NodeBindings } from '../../adapters/node/helper';
 import { X_MODERNJS_RENDER } from '../../constants';
 import type { CacheConfig, Render, UserConfig } from '../../types';
 import type { Params } from '../../types/requestHandler';
@@ -133,11 +134,29 @@ export async function createRender({
   ) => {
     // Match the normalized path used by Hono's outer middleware router.
     const forMatchpathname = matchPathname ?? getPath(req);
-    const [routeInfo, params] = matchRoute(
+    const bindings: NodeBindings | undefined =
+      staticGenerate === true ? serverContext?.env : undefined;
+    const prerender = bindings?.node?.prerender;
+    const [mount, params] = matchRoute(
       router,
       forMatchpathname,
-      matchEntryName,
+      matchEntryName ?? prerender?.entryName,
     );
+    if (
+      prerender !== undefined &&
+      mount !== undefined &&
+      (prerender.entryName !== mount.entryName ||
+        prerender.entryPath !== mount.entryPath)
+    ) {
+      throw new Error(
+        `SSG entry ${prerender.entryName} does not match the render route for ${req.url}`,
+      );
+    }
+    // Keep the matched mount as the router base, not the document's URL.
+    const routeInfo =
+      mount !== undefined && prerender !== undefined
+        ? { ...mount, hydrate: prerender.hydrate }
+        : mount;
     serverContext?.set('renderRoute', routeInfo);
     let fallbackReason = null;
 
@@ -148,6 +167,8 @@ export async function createRender({
     };
 
     if (routeInfo == null) {
+      if (staticGenerate === true)
+        throw new Error(`No render route for ${req.url}`);
       return new Response(createErrorHtml(404), {
         status: 404,
         headers: {
@@ -156,8 +177,13 @@ export async function createRender({
       });
     }
 
-    const html = templates[uniqueKeyByRoute(routeInfo)];
+    const html =
+      prerender?.hydrate === false
+        ? prerender.htmlTemplate
+        : templates[uniqueKeyByRoute(routeInfo)];
     if (html == null || html === '') {
+      if (staticGenerate === true)
+        throw new Error(`No HTML template for ${req.url}`);
       return new Response(createErrorHtml(404), {
         status: 404,
         headers: {
@@ -284,7 +310,8 @@ async function renderHandler(
   fallbackWrapper: FallbackWrapper,
   framework: string,
 ) {
-  let response: Response | null = null;
+  let response: Response;
+  let useSSR = mode === 'ssr';
 
   const { serverManifest } = options;
 
@@ -292,13 +319,13 @@ async function renderHandler(
   const runtimeEnv = getRuntimeEnv();
 
   if (
-    serverManifest.nestedRoutesJson != null &&
+    useSSR &&
     ssrByRouteIds != null &&
     ssrByRouteIds.length > 0 &&
     runtimeEnv === 'node'
   ) {
-    const { nestedRoutesJson } = serverManifest;
-    const routes = nestedRoutesJson?.[options.routeInfo.entryName!];
+    const routes =
+      serverManifest.nestedRoutesJson?.[options.routeInfo.entryName!];
 
     if (Boolean(routes)) {
       const { matchRoutes } = require('@modern-js/runtime-utils/router');
@@ -310,25 +337,22 @@ async function renderHandler(
         options.routeInfo.urlPath,
       );
 
-      if (!Boolean(matchedRoutes)) {
-        response = await csrRender(request, options);
-      } else {
-        const lastMatch = matchedRoutes[matchedRoutes.length - 1];
-        if (
-          !Boolean(lastMatch?.route?.id) ||
-          !ssrByRouteIds.includes(lastMatch.route.id)
-        ) {
-          response = await csrRender(request, options);
-        }
-      }
+      const id = matchedRoutes?.at(-1)?.route?.id;
+      useSSR = Boolean(id) && ssrByRouteIds.includes(id);
+    } else if (options.staticGenerate) {
+      useSSR = false;
+    }
+    if (!useSSR && options.staticGenerate) {
+      throw new Error(`No matching ssrByRouteIds entry for ${request.url}`);
     }
   }
 
-  if (mode === 'ssr' && response === null) {
+  if (useSSR) {
     try {
       response = await ssrRender(request, options);
     } catch (e) {
       options.onError(e as Error, ErrorDigest.ERENDER);
+      if (options.staticGenerate) throw e;
       fallbackWrapper('error');
 
       response = await csrRender(request, {
@@ -341,9 +365,13 @@ async function renderHandler(
       });
     }
   } else {
+    if (options.staticGenerate) {
+      throw new Error(`Cannot prerender ${request.url} with client rendering`);
+    }
     response = await csrRender(request, options);
   }
 
+  if (options.staticGenerate && !response.ok) return response;
   const { routeInfo } = options;
   applyExtendHeaders(response, routeInfo);
 

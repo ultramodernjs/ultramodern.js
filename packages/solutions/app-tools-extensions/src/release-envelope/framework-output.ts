@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -14,10 +13,28 @@ import {
 } from '@modern-js/backend-federation-contracts';
 import { readBuildIdentity } from '../backend-federation-build/config';
 import {
+  resolveTopologyApp,
   resolveTopologyDeliveryUnit,
   resolveTopologyReleaseRole,
   resolveWorkerDeliveryUnitStamp,
 } from '../cloudflare/delivery-unit';
+import type { CloudflarePublication } from '../cloudflare/publication';
+import { isRecord } from '../cloudflare/utils';
+import {
+  classifyFrameworkOutput,
+  DECLARED_PUBLIC_ASSET_RUNTIME,
+  type FrameworkClassification,
+  type FrameworkProfile,
+  PUBLIC_BUILD_ARTIFACT_PATH,
+} from './framework-classification';
+import {
+  fileDigest,
+  isFilesystemPathInside,
+  isMissingPathError,
+  pathPresent,
+  readJson,
+} from './framework-files';
+import { assertStagedBindings } from './framework-staging';
 import {
   canonicalSerializeMicroVerticalReleaseEnvelope,
   createMicroVerticalReleaseEnvelope,
@@ -25,13 +42,13 @@ import {
 } from './index';
 import {
   type MicroVerticalReleaseArtifact,
-  type MicroVerticalReleaseArtifactInput,
   type MicroVerticalReleaseIdentity,
   type MicroVerticalReleaseSurfaces,
   type MicroVerticalReleaseTarget,
   type MicroVerticalReleaseUi,
   type ReleaseEnvelope,
   SHELL_RELEASE_ENVELOPE_KIND,
+  type StaticReleaseMode,
 } from './types';
 
 export const MICROVERTICAL_RELEASE_ENVELOPE_PATH =
@@ -43,260 +60,6 @@ const MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_KIND =
   'ultramodern-release-identity-carriers';
 const MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_SCHEMA_VERSION = 1;
 
-const COMPILED_MODULE_PATTERN = /\.(?:c|m)?js$/u;
-const EFFECT_BFF_WORKER_PATTERN = /^worker\/__modern_bff_effect\.(?:c|m)?js$/u;
-const EFFECT_BFF_WORKER_SUPPORT_PATTERN =
-  /^worker\/__modern_worker_(?:runtime|shared)_*\.(?:c|m)?js$/u;
-const isEffectBffWorkerArtifact = (logicalPath: string) =>
-  EFFECT_BFF_WORKER_PATTERN.test(logicalPath) ||
-  EFFECT_BFF_WORKER_SUPPORT_PATTERN.test(logicalPath);
-const effectBffWorkerArtifacts = (files: string[]) =>
-  files.some(logicalPath => EFFECT_BFF_WORKER_PATTERN.test(logicalPath))
-    ? files.filter(isEffectBffWorkerArtifact)
-    : [];
-const CRAWLER_POLICY_PATH = 'public/robots.txt';
-const isPublicMetadataPath = (logicalPath: string) =>
-  logicalPath === 'public/_headers' ||
-  /^public\/\.well-known\/[^/]+\.json$/u.test(logicalPath);
-const PUBLIC_BUILD_ARTIFACT_PATH = `public/${ULTRAMODERN_BUILD_ARTIFACT_FILE}`;
-// Files an app declared through `deploy.<target>.publicAssets`. The deploy
-// output stages them from app-root sources; they are served data, not a
-// UI/client surface, so API-only units may carry them.
-const DECLARED_PUBLIC_ASSET_RUNTIME = 'public-asset';
-
-const resolveDeclaredPublicAssets = (
-  files: readonly string[],
-  declaredPublicAssets: readonly string[],
-  target: 'Node' | 'Cloudflare',
-) => {
-  const staged = new Set(files);
-  const declared = new Set<string>();
-  for (const logicalPath of declaredPublicAssets) {
-    if (!logicalPath.startsWith('public/') || !staged.has(logicalPath)) {
-      throw new Error(
-        `[ultramodern-release-envelope] final ${target} staging has no declared public asset file ${JSON.stringify(logicalPath)}.`,
-      );
-    }
-    declared.add(logicalPath);
-  }
-  return declared;
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const flattenStrings = (value: unknown): string[] =>
-  typeof value === 'string'
-    ? [value]
-    : Array.isArray(value)
-      ? value.flatMap(flattenStrings)
-      : [];
-
-const collectNestedStrings = (value: unknown, key: string): string[] => {
-  if (Array.isArray(value)) {
-    return value.flatMap(item => collectNestedStrings(item, key));
-  }
-  if (!isRecord(value)) {
-    return [];
-  }
-  return Object.entries(value).flatMap(([entryKey, entryValue]) => [
-    ...(entryKey === key ? flattenStrings(entryValue) : []),
-    ...collectNestedStrings(entryValue, key),
-  ]);
-};
-
-// Native MF consumers can import remotes without emitting their own remote entry.
-// Only local routeAssets declarations may supply their browser evidence.
-const emptyProducerRouteModules = async (
-  distDirectory: string,
-  files: string[],
-  manifest: unknown,
-  manifestLogicalPath: string,
-): Promise<string[]> => {
-  if (
-    !isRecord(manifest) ||
-    !Array.isArray(manifest['exposes']) ||
-    manifest['exposes'].length !== 0 ||
-    !Array.isArray(manifest['remotes']) ||
-    manifest['remotes'].some(
-      remote =>
-        !isRecord(remote) ||
-        ['federationContainerName', 'moduleName', 'alias', 'entry'].some(
-          key =>
-            typeof remote[key] !== 'string' || remote[key].trim().length === 0,
-        ),
-    ) ||
-    !isRecord(manifest['metaData']) ||
-    !isRecord(manifest['metaData']['remoteEntry']) ||
-    manifest['metaData']['remoteEntry']['name'] !== '' ||
-    manifest['metaData']['remoteEntry']['path'] !== '' ||
-    manifest['metaData']['remoteEntry']['type'] !== 'global'
-  ) {
-    return [];
-  }
-  const publicPath = manifest['metaData']['publicPath'];
-  // Reject encoded/ambiguous paths before URL parsing can normalize traversal.
-  const safeReference = (value: unknown): value is string =>
-    typeof value === 'string' &&
-    value.length > 0 &&
-    !/[\\\\%?#\s]/u.test(value) &&
-    !value.split('/').some(segment => segment === '.' || segment === '..');
-  if (!safeReference(publicPath)) {
-    return [];
-  }
-  const absoluteBase = /^https?:\/\//u.test(publicPath);
-  if (
-    publicPath !== 'auto' &&
-    (!publicPath.endsWith('/') ||
-      (!absoluteBase &&
-        (!publicPath.startsWith('/') || publicPath.startsWith('//'))))
-  ) {
-    return [];
-  }
-  if (absoluteBase) {
-    const base = new URL(publicPath);
-    if (
-      base.username.length > 0 ||
-      base.password.length > 0 ||
-      base.href !== publicPath
-    ) {
-      return [];
-    }
-  }
-  const directory = path.posix.dirname(manifestLogicalPath);
-  const routesManifest = await readJson(
-    path.join(distDirectory, directory, 'routes-manifest.json'),
-  );
-  if (!isRecord(routesManifest) || !isRecord(routesManifest['routeAssets'])) {
-    return [];
-  }
-  const modules = new Set<string>();
-  for (const route of Object.values(routesManifest['routeAssets'])) {
-    if (!isRecord(route) || !Array.isArray(route['assets'])) {
-      return [];
-    }
-    for (const reference of route['assets']) {
-      if (!safeReference(reference) || reference.startsWith('//')) {
-        return [];
-      }
-      let relative = reference;
-      if (/^https?:\/\//u.test(reference)) {
-        if (!absoluteBase || !reference.startsWith(publicPath)) {
-          return [];
-        }
-        relative = reference.slice(publicPath.length);
-      } else if (reference.startsWith('/')) {
-        const prefix =
-          publicPath === 'auto'
-            ? '/'
-            : absoluteBase
-              ? new URL(publicPath).pathname
-              : publicPath;
-        if (!reference.startsWith(prefix)) {
-          return [];
-        }
-        relative = reference.slice(prefix.length);
-      }
-      // Never allow API, SSR, backend containers, or unrelated on-disk modules.
-      if (
-        !/^(?:static|html|public)\/[^:]+$/u.test(relative) ||
-        relative.includes('//')
-      ) {
-        return [];
-      }
-      const logicalPath = path.posix.join(directory, relative);
-      if (!files.includes(logicalPath)) {
-        return [];
-      }
-      // A browser-named symlink to server/private bytes is not browser evidence.
-      const assetStat = await fs.lstat(path.join(distDirectory, logicalPath));
-      if (!assetStat.isFile()) {
-        return [];
-      }
-      if (COMPILED_MODULE_PATTERN.test(logicalPath)) {
-        modules.add(logicalPath);
-      }
-    }
-  }
-  return [...modules];
-};
-
-const manifestReferencedClientModules = async (
-  distDirectory: string,
-  files: string[],
-  manifestLogicalPath = 'mf-manifest.json',
-) => {
-  const manifest = await readJson(
-    path.join(distDirectory, manifestLogicalPath),
-  );
-  const references = [
-    ...collectNestedStrings(manifest, 'path'),
-    ...collectNestedStrings(manifest, 'name'),
-    ...collectNestedStrings(manifest, 'sync'),
-    ...collectNestedStrings(manifest, 'async'),
-  ];
-  const normalizedReferences = new Set(
-    references
-      .filter((value): value is string => typeof value === 'string')
-      .map(value => value.replace(/^https?:\/\/[^/]+/u, ''))
-      .map(value => value.replace(/^\/+/u, '')),
-  );
-  const modules = files.filter(
-    logicalPath =>
-      COMPILED_MODULE_PATTERN.test(logicalPath) &&
-      [...normalizedReferences].some(
-        reference =>
-          reference === logicalPath ||
-          reference.endsWith(`/${logicalPath}`) ||
-          logicalPath.endsWith(`/${reference}`),
-      ),
-  );
-  return modules.length > 0
-    ? modules
-    : emptyProducerRouteModules(
-        distDirectory,
-        files,
-        manifest,
-        manifestLogicalPath,
-      );
-};
-
-const routeReferencedSsrModules = async (
-  distDirectory: string,
-  files: string[],
-  target: MicroVerticalReleaseTarget,
-  routeSpecLogicalPath = 'route.json',
-) => {
-  const routeSpec = await readJson(
-    path.join(distDirectory, routeSpecLogicalPath),
-  );
-  const field = target === 'node' ? 'bundle' : 'worker';
-  const references = collectNestedStrings(routeSpec, field).map(value =>
-    value.replace(/^\/+/u, ''),
-  );
-  return files.filter(
-    logicalPath =>
-      COMPILED_MODULE_PATTERN.test(logicalPath) &&
-      references.includes(logicalPath),
-  );
-};
-
-const readJson = async (filePath: string): Promise<unknown> =>
-  JSON.parse(await fs.readFile(filePath, 'utf8')) as unknown;
-
-const isFilesystemPathInside = (root: string, candidate: string) => {
-  const relative = path.relative(root, candidate);
-  return (
-    relative === '' ||
-    (!relative.startsWith(`..${path.sep}`) &&
-      relative !== '..' &&
-      !path.isAbsolute(relative))
-  );
-};
-
-const isMissingPathError = (error: unknown) =>
-  isRecord(error) && error['code'] === 'ENOENT';
-
 const resolveSafeReleaseEnvelopePath = async ({
   artifactRoot,
   createDirectory,
@@ -305,6 +68,10 @@ const resolveSafeReleaseEnvelopePath = async ({
   createDirectory: boolean;
 }): Promise<string | undefined> => {
   const resolvedRoot = path.resolve(artifactRoot);
+  if (!(await fs.lstat(resolvedRoot)).isDirectory())
+    throw new Error(
+      '[ultramodern-release-envelope] Expected a real artifact root.',
+    );
   const realRoot = await fs.realpath(resolvedRoot);
   const releaseDirectory = path.join(resolvedRoot, 'release');
   let releaseStat;
@@ -465,142 +232,56 @@ const readBackendManifest = async (
   );
 };
 
-const collectFiles = async (root: string): Promise<string[]> => {
-  const resolvedRoot = path.resolve(root);
-  const realRoot = await fs.realpath(resolvedRoot);
+type ReleaseIdentityCarrierPaths = FrameworkClassification['carrierPaths'];
 
-  const collectDirectory = async (
-    relativeDirectory: string,
-  ): Promise<string[]> => {
-    const directory = path.join(
-      resolvedRoot,
-      ...relativeDirectory.split('/').filter(Boolean),
-    );
-    const entries = await fs.readdir(directory, { withFileTypes: true });
-    const files: string[] = [];
-    for (const entry of entries) {
-      const logicalPath = path.posix.join(relativeDirectory, entry.name);
-      if (logicalPath === 'release' || logicalPath.startsWith('release/')) {
-        continue;
-      }
-      if (entry.isDirectory()) {
-        files.push(...(await collectDirectory(logicalPath)));
-        continue;
-      }
-      if (entry.isFile()) {
-        files.push(logicalPath);
-        continue;
-      }
-      if (!entry.isSymbolicLink()) {
-        continue;
-      }
-
-      const lexicalPath = path.join(resolvedRoot, ...logicalPath.split('/'));
-      let realPath: string;
-      try {
-        realPath = await fs.realpath(lexicalPath);
-      } catch {
-        throw new Error(
-          `[ultramodern-release-envelope] symbolic link ${logicalPath} cannot be resolved.`,
-        );
-      }
-      if (!isFilesystemPathInside(realRoot, realPath)) {
-        throw new Error(
-          `[ultramodern-release-envelope] symbolic link ${logicalPath} resolves outside artifactRoot.`,
-        );
-      }
-      const targetStat = await fs.stat(realPath);
-      if (!targetStat.isFile() && !targetStat.isDirectory()) {
-        throw new Error(
-          `[ultramodern-release-envelope] symbolic link ${logicalPath} must resolve to a file or directory.`,
-        );
-      }
-      const targetLogicalPath = path
-        .relative(realRoot, realPath)
-        .split(path.sep)
-        .join('/');
-      if (
-        targetLogicalPath === 'release' ||
-        targetLogicalPath.startsWith('release/')
-      ) {
-        throw new Error(
-          `[ultramodern-release-envelope] symbolic link ${logicalPath} targets private release metadata.`,
-        );
-      }
-      if (
-        targetStat.isDirectory() &&
-        isFilesystemPathInside(
-          realPath,
-          await fs.realpath(path.dirname(lexicalPath)),
-        )
-      ) {
-        throw new Error(
-          `[ultramodern-release-envelope] symbolic link ${logicalPath} targets an ancestor directory.`,
-        );
-      }
-      files.push(logicalPath);
+const identityCarrierMetadata = (
+  artifactRoot: string,
+  identity: MicroVerticalReleaseIdentity,
+  carrierPaths: ReleaseIdentityCarrierPaths,
+) => {
+  const surfacesByPath = new Map<string, Set<string>>();
+  for (const [surface, logicalPaths] of Object.entries(carrierPaths)) {
+    for (const logicalPath of logicalPaths) {
+      const surfaces = surfacesByPath.get(logicalPath) ?? new Set<string>();
+      surfaces.add(surface);
+      surfacesByPath.set(logicalPath, surfaces);
     }
-    return files;
-  };
-
-  return (await collectDirectory('')).sort();
+  }
+  return Promise.all(
+    [...surfacesByPath]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([logicalPath, surfaces]) =>
+        fileDigest(artifactRoot, logicalPath).then(digest => {
+          if (digest.byteLength === 0)
+            throw new Error(
+              `[ultramodern-release-envelope] Empty release identity carrier: ${logicalPath}.`,
+            );
+          return {
+            logicalPath,
+            ...digest,
+            surfaces: [...surfaces].sort((left, right) =>
+              left.localeCompare(right),
+            ),
+          };
+        }),
+      ),
+  ).then(carriers => ({
+    schemaVersion: MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_SCHEMA_VERSION,
+    kind: MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_KIND,
+    identity,
+    carriers,
+  }));
 };
-
-const releaseArtifact = (
-  logicalPath: string,
-  runtime: string,
-): MicroVerticalReleaseArtifactInput => ({
-  logicalPath,
-  runtime,
-});
-
-type ReleaseIdentityCarrierSurface =
-  'apiBackend' | 'backendFederation' | 'ssr' | 'uiClient';
-
-type ReleaseIdentityCarrierPaths = Partial<
-  Record<ReleaseIdentityCarrierSurface, string[]>
->;
 
 const writeReleaseIdentityCarrierMetadata = async (
   artifactRoot: string,
   identity: MicroVerticalReleaseIdentity,
   carrierPaths: ReleaseIdentityCarrierPaths,
 ) => {
-  const surfacesByPath = new Map<string, Set<ReleaseIdentityCarrierSurface>>();
-  for (const [surface, logicalPaths] of Object.entries(carrierPaths) as [
-    ReleaseIdentityCarrierSurface,
-    string[],
-  ][]) {
-    if (
-      logicalPaths.length === 0 &&
-      surface !== 'ssr' &&
-      surface !== 'uiClient'
-    ) {
-      throw new Error(
-        `[ultramodern-release-envelope] ${surface} has no declared release-identity carrier artifact.`,
-      );
-    }
-    for (const logicalPath of logicalPaths) {
-      const surfaces = surfacesByPath.get(logicalPath) ?? new Set();
-      surfaces.add(surface);
-      surfacesByPath.set(logicalPath, surfaces);
-    }
-  }
-
-  const carriers = await Promise.all(
-    [...surfacesByPath]
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(async ([logicalPath, surfaces]) => {
-        const bytes = await fs.readFile(path.join(artifactRoot, logicalPath));
-        return {
-          logicalPath,
-          byteLength: bytes.byteLength,
-          sha256: createHash('sha256').update(bytes).digest('hex'),
-          surfaces: [...surfaces].sort((left, right) =>
-            left.localeCompare(right),
-          ),
-        };
-      }),
+  const metadata = await identityCarrierMetadata(
+    artifactRoot,
+    identity,
+    carrierPaths,
   );
   const releaseEnvelopePath = await resolveSafeReleaseEnvelopePath({
     artifactRoot,
@@ -627,235 +308,7 @@ const writeReleaseIdentityCarrierMetadata = async (
       throw error;
     }
   }
-  await fs.writeFile(
-    metadataPath,
-    `${JSON.stringify(
-      {
-        schemaVersion: MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_SCHEMA_VERSION,
-        kind: MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_KIND,
-        identity,
-        carriers,
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  return releaseArtifact(
-    MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH,
-    'release-identity-metadata',
-  );
-};
-
-const createReleaseArtifactInputs = async (
-  distDirectory: string,
-  identity: MicroVerticalReleaseIdentity,
-  target: MicroVerticalReleaseTarget,
-  apiOnly: boolean,
-  uiOnly: boolean,
-  shellConsumer: boolean,
-) => {
-  // A Shell consumes remotes and a UI-only unit has no backend; neither
-  // publishes a backend federation pair.
-  const backendProducer = !uiOnly && !shellConsumer;
-  const files = await collectFiles(distDirectory);
-  // Rspack emits these runtime/shared chunks for UI SSR too. Only an actual
-  // Effect BFF entry makes the shared worker support part of that API surface.
-  const effectWorkerPaths = effectBffWorkerArtifacts(files);
-  if (target === 'node' && files.some(isEffectBffWorkerArtifact)) {
-    throw new Error(
-      '[ultramodern-release-envelope] Node target conflicts with a Cloudflare Effect API/BFF worker artifact; resolve the canonical deploy target instead of emitting a Node envelope for Cloudflare output.',
-    );
-  }
-  const uiClientPaths = files.filter(logicalPath => {
-    const topLevel = logicalPath.split('/')[0];
-    return (
-      topLevel === 'static' ||
-      topLevel === 'html' ||
-      (topLevel === 'public' &&
-        logicalPath !== CRAWLER_POLICY_PATH &&
-        logicalPath !== PUBLIC_BUILD_ARTIFACT_PATH &&
-        !isPublicMetadataPath(logicalPath)) ||
-      [
-        'index.html',
-        'mf-manifest.json',
-        'mf-stats.json',
-        'remoteEntry.js',
-        'routes-manifest.json',
-        'loadable-stats.json',
-      ].includes(logicalPath)
-    );
-  });
-  const ssrPaths =
-    target === 'node'
-      ? files.filter(
-          logicalPath =>
-            logicalPath.startsWith('bundles/') &&
-            COMPILED_MODULE_PATTERN.test(logicalPath),
-        )
-      : files.filter(
-          logicalPath =>
-            logicalPath.startsWith('worker/') &&
-            COMPILED_MODULE_PATTERN.test(logicalPath) &&
-            !effectWorkerPaths.includes(logicalPath),
-        );
-  const nodeApiEntryPaths = files.filter(
-    logicalPath =>
-      logicalPath.startsWith('api/') &&
-      COMPILED_MODULE_PATTERN.test(logicalPath),
-  );
-  const apiBackendPaths =
-    target === 'node'
-      ? files.filter(
-          logicalPath =>
-            (logicalPath.startsWith('api/') ||
-              logicalPath.startsWith('shared/')) &&
-            COMPILED_MODULE_PATTERN.test(logicalPath),
-        )
-      : effectWorkerPaths;
-
-  if (
-    backendProducer &&
-    target === 'cloudflare' &&
-    effectWorkerPaths.length === 0
-  ) {
-    throw new Error(
-      '[ultramodern-release-envelope] cloudflare MicroVertical has no actual Effect API/BFF worker artifact.',
-    );
-  }
-
-  if (apiOnly && (uiClientPaths.length > 0 || ssrPaths.length > 0)) {
-    throw new Error(
-      '[ultramodern-release-envelope] API-only MicroVertical emitted an undeclared UI/client or SSR surface.',
-    );
-  }
-  if (!apiOnly && uiClientPaths.length === 0) {
-    throw new Error(
-      `[ultramodern-release-envelope] ${target} full-stack MicroVertical has no UI/client artifacts.`,
-    );
-  }
-  if (!apiOnly && ssrPaths.length === 0) {
-    throw new Error(
-      `[ultramodern-release-envelope] ${target} full-stack MicroVertical has no ${target === 'node' ? 'Node' : 'workerd'} SSR artifacts.`,
-    );
-  }
-  if (uiOnly && (apiBackendPaths.length > 0 || nodeApiEntryPaths.length > 0))
-    throw new Error(
-      '[ultramodern-release-envelope] UI-only application emitted an undeclared API/backend artifact.',
-    );
-  if (
-    backendProducer &&
-    ((target === 'node' && nodeApiEntryPaths.length === 0) ||
-      apiBackendPaths.length === 0)
-  ) {
-    throw new Error(
-      `[ultramodern-release-envelope] ${target} MicroVertical has no actual ${target === 'node' ? 'compiled Node Effect API artifact' : 'Effect API/BFF worker artifact'}.`,
-    );
-  }
-
-  const clientExecutionPaths = apiOnly
-    ? []
-    : await manifestReferencedClientModules(distDirectory, files);
-  if (!apiOnly && clientExecutionPaths.length === 0) {
-    throw new Error(
-      '[ultramodern-release-envelope] UI/client manifest references no compiled execution module.',
-    );
-  }
-  const ssrExecutionPaths = apiOnly
-    ? []
-    : await routeReferencedSsrModules(distDirectory, files, target);
-  if (!apiOnly && ssrExecutionPaths.length === 0) {
-    throw new Error(
-      `[ultramodern-release-envelope] route manifest references no emitted ${target === 'node' ? 'Node' : 'Cloudflare'} SSR execution module.`,
-    );
-  }
-
-  const runtimeByPath = new Map<string, string>();
-  const add = (paths: string[], runtime: string) => {
-    for (const logicalPath of paths) {
-      const existing = runtimeByPath.get(logicalPath);
-      if (existing !== undefined && existing !== '' && existing !== runtime) {
-        throw new Error(
-          `[ultramodern-release-envelope] artifact "${logicalPath}" cannot carry conflicting runtimes "${existing}" and "${runtime}".`,
-        );
-      }
-      runtimeByPath.set(logicalPath, runtime);
-    }
-  };
-  add(uiClientPaths, 'browser');
-  add(
-    files.filter(logicalPath => logicalPath === CRAWLER_POLICY_PATH),
-    'crawler-policy',
-  );
-  add(files.filter(isPublicMetadataPath), 'public-metadata');
-  add(ssrPaths, target === 'node' ? 'nodejs' : 'workerd');
-  add(apiBackendPaths, target === 'node' ? 'nodejs' : 'workerd-effect');
-  add([ULTRAMODERN_BUILD_ARTIFACT_FILE], 'release-identity-metadata');
-  add(
-    files.filter(logicalPath => logicalPath === PUBLIC_BUILD_ARTIFACT_PATH),
-    'release-identity-metadata',
-  );
-  if (backendProducer) {
-    add([BACKEND_FEDERATION_MANIFEST_FILE], 'module-federation-manifest');
-    add(
-      [BACKEND_FEDERATION_REMOTE_ENTRY_FILE],
-      target === 'node' ? 'nodejs' : 'commonjs-module',
-    );
-  }
-  if (shellConsumer) {
-    // The Shell is the deployed entry point: every remaining build file is
-    // part of its deployment and must be bound.
-    for (const logicalPath of files) {
-      if (!runtimeByPath.has(logicalPath)) {
-        runtimeByPath.set(logicalPath, `${target}-deployment`);
-      }
-    }
-  }
-
-  const surfaces: MicroVerticalReleaseSurfaces = {
-    uiClient: [...uiClientPaths].sort((left, right) =>
-      left.localeCompare(right),
-    ),
-    ssr: [...ssrPaths].sort((left, right) => left.localeCompare(right)),
-    apiBackend: [...apiBackendPaths].sort((left, right) =>
-      left.localeCompare(right),
-    ),
-    ...(backendProducer
-      ? {
-          backendFederation: {
-            manifest: BACKEND_FEDERATION_MANIFEST_FILE,
-            container: BACKEND_FEDERATION_REMOTE_ENTRY_FILE,
-          },
-        }
-      : {}),
-  };
-  const artifacts = [...runtimeByPath]
-    .map(([logicalPath, runtime]) => releaseArtifact(logicalPath, runtime))
-    .sort((left, right) => left.logicalPath.localeCompare(right.logicalPath));
-  const identityCarrierMetadata = await writeReleaseIdentityCarrierMetadata(
-    distDirectory,
-    identity,
-    {
-      ...(apiBackendPaths.length > 0 ? { apiBackend: apiBackendPaths } : {}),
-      ...(backendProducer
-        ? {
-            backendFederation: [
-              BACKEND_FEDERATION_MANIFEST_FILE,
-              BACKEND_FEDERATION_REMOTE_ENTRY_FILE,
-            ],
-          }
-        : {}),
-      ssr: [...new Set([...ssrExecutionPaths, ...ssrPaths])],
-      uiClient: uiClientPaths.filter(logicalPath =>
-        COMPILED_MODULE_PATTERN.test(logicalPath),
-      ),
-    },
-  );
-  return {
-    artifacts: [...artifacts, identityCarrierMetadata].sort((left, right) =>
-      left.logicalPath.localeCompare(right.logicalPath),
-    ),
-    surfaces,
-  };
+  await fs.writeFile(metadataPath, `${JSON.stringify(metadata, null, 2)}\n`);
 };
 
 const releaseEnvelopeSurfaces = (
@@ -883,7 +336,7 @@ const assertShellBuildIdentity = async (
   distDirectory: string,
 ) => {
   const source = await readBuildIdentity(appDirectory);
-  const finalized = (await pathExists(
+  const finalized = (await pathPresent(
     path.join(distDirectory, ULTRAMODERN_BUILD_ARTIFACT_FILE),
   ))
     ? await resolveWorkerDeliveryUnitStamp(appDirectory, distDirectory)
@@ -899,15 +352,6 @@ const assertShellBuildIdentity = async (
   }
 };
 
-const pathExists = async (filePath: string) => {
-  try {
-    await fs.access(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
   apiOnly,
   appDirectory,
@@ -916,6 +360,7 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
   expectedRendererProfile,
   role,
   target,
+  mode = target === 'node' ? 'node' : 'worker',
 }: {
   apiOnly: boolean;
   appDirectory?: string;
@@ -923,6 +368,7 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
   requirePromotable?: boolean;
   expectedRendererProfile?: RendererProfile;
   role?: 'microvertical' | 'shell';
+  mode?: StaticReleaseMode;
   target: MicroVerticalReleaseTarget;
 }): Promise<ReleaseEnvelope | undefined> => {
   const declaredRole =
@@ -948,8 +394,8 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
     BACKEND_FEDERATION_REMOTE_ENTRY_FILE,
   );
   const [hasBackendManifest, hasBackendContainer] = await Promise.all([
-    pathExists(backendManifestPath),
-    pathExists(backendContainerPath),
+    pathPresent(backendManifestPath),
+    pathPresent(backendContainerPath),
   ]);
   if (shellConsumer) {
     if (
@@ -978,17 +424,7 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
         : []),
     ];
     const hasParticipationEntry = (
-      await Promise.all(
-        participationPaths.map(async filePath => {
-          try {
-            await fs.lstat(filePath);
-            return true;
-          } catch (error) {
-            if (isMissingPathError(error)) return false;
-            throw error;
-          }
-        }),
-      )
+      await Promise.all(participationPaths.map(pathPresent))
     ).some(Boolean);
     if (
       !hasParticipationEntry &&
@@ -1034,6 +470,20 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
   if (buildArtifact === undefined) {
     return undefined;
   }
+  if (
+    appDirectory !== undefined &&
+    appDirectory !== '' &&
+    declaredRole !== undefined
+  ) {
+    const expected = await resolveTopologyDeliveryUnit(appDirectory);
+    if (
+      expected?.sourceRevision !== buildArtifact.deliveryUnit.sourceRevision ||
+      expected.buildMarker !== buildArtifact.deliveryUnit.buildMarker
+    )
+      throw new Error(
+        '[ultramodern-release-envelope] Compiled sourceRevision or buildMarker differs from the declared delivery unit. Rebuild before sealing.',
+      );
+  }
   const builtUi = buildArtifact.surfaces.ui;
   if (Boolean(builtUi) === apiOnly) {
     throw new Error(
@@ -1063,26 +513,62 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
   if (!shellConsumer && !uiOnly) {
     await readBackendManifest(distDirectory, identity);
   }
-  const { artifacts, surfaces } = await createReleaseArtifactInputs(
-    distDirectory,
-    identity,
+  const profile: FrameworkProfile = {
     target,
+    mode,
+    shellConsumer,
     apiOnly,
     uiOnly,
-    shellConsumer,
-  );
-  const envelope = await createMicroVerticalReleaseEnvelope({
-    artifactRoot: distDirectory,
-    target,
     identity,
-    ...(ui !== undefined ? { ui } : {}),
-    artifacts,
-    ...releaseEnvelopeSurfaces(surfaces, shellConsumer),
+    ...(ui === undefined ? {} : { ui }),
+  };
+  const topologyApp =
+    appDirectory !== undefined &&
+    appDirectory !== '' &&
+    declaredRole !== undefined
+      ? (await resolveTopologyApp(appDirectory))?.app
+      : undefined;
+  const classification = await classifyFrameworkOutput({
+    root: distDirectory,
+    phase: 'build',
+    profile,
+    ...(topologyApp !== undefined ? { topologyApp } : {}),
   });
-  await verifyBuildArtifactCarriers(distDirectory, envelope);
-  await writeReleaseEnvelope(distDirectory, envelope);
-  return envelope;
+  return sealFrameworkOutput(distDirectory, profile, classification);
 };
+
+function sealFrameworkOutput(
+  root: string,
+  profile: FrameworkProfile,
+  classification: FrameworkClassification,
+) {
+  const { target, identity, ui, shellConsumer } = profile;
+  const { runtimes, surfaces, carrierPaths } = classification;
+  const artifacts = [...runtimes].map(([logicalPath, runtime]) => ({
+    logicalPath,
+    runtime,
+  }));
+  artifacts.push({
+    logicalPath: MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH,
+    runtime: 'release-identity-metadata',
+  });
+  return writeReleaseIdentityCarrierMetadata(root, identity, carrierPaths)
+    .then(() =>
+      createMicroVerticalReleaseEnvelope({
+        artifactRoot: root,
+        target,
+        identity,
+        ...(ui !== undefined ? { ui } : {}),
+        artifacts,
+        ...releaseEnvelopeSurfaces(surfaces, shellConsumer),
+      }),
+    )
+    .then(envelope =>
+      verifyBuildArtifactCarriers(root, envelope)
+        .then(() => writeReleaseEnvelope(root, envelope))
+        .then(() => envelope),
+    );
+}
 
 export const readFrameworkMicroVerticalReleaseEnvelope = async ({
   artifactRoot,
@@ -1208,582 +694,219 @@ const verifyBuildArtifactCarriers = async (
   }
 };
 
-export const verifyBuildOutputReleaseEnvelope = async (
+function frameworkProfile(
+  envelope: ReleaseEnvelope,
+  mode?: StaticReleaseMode,
+): FrameworkProfile {
+  const { target, identity, ui, kind, surfaces } = envelope;
+  const shellConsumer = kind === SHELL_RELEASE_ENVELOPE_KIND;
+  return {
+    target,
+    identity,
+    shellConsumer,
+    mode: mode ?? (target === 'node' ? 'node' : 'worker'),
+    apiOnly: ui === undefined,
+    uiOnly: !shellConsumer && surfaces.apiBackend.length === 0,
+    ...(ui === undefined ? {} : { ui }),
+  };
+}
+
+/** A valid digest is necessary but does not prove that all required files
+ * were inventoried or that the release describes the requested layout. */
+function verifyFrameworkOutput(
+  root: string,
+  envelope: ReleaseEnvelope,
+  phase: 'build' | 'staged',
+  mode?: StaticReleaseMode,
+) {
+  const profile = frameworkProfile(envelope, mode);
+  const declaredPublicAssets =
+    phase === 'staged'
+      ? envelope.artifacts
+          .filter(file => file.runtime === DECLARED_PUBLIC_ASSET_RUNTIME)
+          .map(file => file.logicalPath)
+      : [];
+  return classifyFrameworkOutput({
+    root,
+    profile,
+    phase,
+    declaredPublicAssets,
+  }).then(classification => {
+    const { surfaces, runtimes, carrierPaths } = classification;
+    if (!isDeepStrictEqual(surfaces, envelope.surfaces))
+      throw new Error(
+        `[ultramodern-release-envelope] Release surfaces do not match the ${phase} ${profile.mode} mode, document or execution evidence.`,
+      );
+    const metadata = envelope.artifacts.find(
+      file => file.logicalPath === MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH,
+    );
+    const invalidCarriers = () =>
+      new Error(
+        '[ultramodern-release-envelope] Release identity carrier metadata differs from the verified surface bytes.',
+      );
+    if (
+      metadata?.kind !== 'file' ||
+      metadata.runtime !== 'release-identity-metadata'
+    )
+      throw invalidCarriers();
+    if (
+      envelope.artifacts.length !== runtimes.size + 1 ||
+      envelope.artifacts.some(
+        file =>
+          file !== metadata && runtimes.get(file.logicalPath) !== file.runtime,
+      )
+    )
+      throw new Error(
+        `[ultramodern-release-envelope] ${phase} release artifacts do not match the required ${profile.mode} file inventory.`,
+      );
+    return Promise.all([
+      readJson(path.join(root, MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH)),
+      identityCarrierMetadata(root, envelope.identity, carrierPaths),
+    ])
+      .then(([recorded, actual]) => {
+        if (!isDeepStrictEqual(recorded, actual)) throw invalidCarriers();
+        if (surfaces.backendFederation !== undefined)
+          return readBackendManifest(
+            path.join(root, path.dirname(surfaces.backendFederation.manifest)),
+            envelope.identity,
+          );
+        return undefined;
+      })
+      .then(() => ({ envelope, profile, classification }));
+  });
+}
+
+function verifiedBuild(
   distDirectory: string,
   expectedTarget?: MicroVerticalReleaseTarget,
-) => {
-  const [hasEnvelope, hasBuildArtifact] = await Promise.all([
-    pathExists(path.join(distDirectory, MICROVERTICAL_RELEASE_ENVELOPE_PATH)),
-    pathExists(path.join(distDirectory, ULTRAMODERN_BUILD_ARTIFACT_FILE)),
-  ]);
-  return readFrameworkMicroVerticalReleaseEnvelope({
-    artifactRoot: distDirectory,
-    ...(expectedTarget !== undefined ? { expectedTarget } : {}),
-    required: hasEnvelope || hasBuildArtifact,
-  });
-};
+  mode?: StaticReleaseMode,
+) {
+  return pathPresent(path.join(distDirectory, ULTRAMODERN_BUILD_ARTIFACT_FILE))
+    .then(present => (present ? readBuildArtifact(distDirectory) : undefined))
+    .then(artifact =>
+      readFrameworkMicroVerticalReleaseEnvelope({
+        artifactRoot: distDirectory,
+        ...(expectedTarget !== undefined ? { expectedTarget } : {}),
+        required: artifact !== undefined,
+      }),
+    )
+    .then(envelope =>
+      envelope === undefined
+        ? undefined
+        : verifyFrameworkOutput(distDirectory, envelope, 'build', mode),
+    );
+}
 
-export const verifyNodeReleaseEnvelopeStaging = async ({
+export const verifyBuildOutputReleaseEnvelope = (
+  distDirectory: string,
+  expectedTarget?: MicroVerticalReleaseTarget,
+  mode?: StaticReleaseMode,
+) =>
+  verifiedBuild(distDirectory, expectedTarget, mode).then(
+    verified => verified?.envelope,
+  );
+
+function verifyStagedOutput(outputDirectory: string, mode: StaticReleaseMode) {
+  return readFrameworkMicroVerticalReleaseEnvelope({
+    artifactRoot: outputDirectory,
+    expectedTarget: mode === 'node' ? 'node' : 'cloudflare',
+    required: true,
+  }).then(envelope =>
+    envelope === undefined
+      ? undefined
+      : verifyFrameworkOutput(outputDirectory, envelope, 'staged', mode).then(
+          verified => verified.envelope,
+        ),
+  );
+}
+
+export const verifyNodeReleaseEnvelopeStaging = ({
   outputDirectory,
 }: {
   distDirectory?: string;
   outputDirectory: string;
+}) => verifyStagedOutput(outputDirectory, 'node');
+
+export const verifyCloudflareReleaseEnvelopeStaging = (
+  outputDirectory: string,
+  mode: 'worker' | 'assets-only' = 'worker',
+) => verifyStagedOutput(outputDirectory, mode);
+
+type StagingOptions = {
+  /** Files added by deploy.<target>.publicAssets, relative to outputDirectory. */
+  declaredPublicAssets?: readonly string[];
+  distDirectory: string;
+  outputDirectory: string;
+};
+
+function emitStagedOutput(
+  { distDirectory, outputDirectory, declaredPublicAssets }: StagingOptions,
+  mode: StaticReleaseMode,
+  publication?: CloudflarePublication,
+) {
+  return verifiedBuild(
+    distDirectory,
+    mode === 'node' ? 'node' : 'cloudflare',
+    mode,
+  ).then(verified => {
+    if (verified === undefined) return undefined;
+    const { profile, classification: build, envelope: source } = verified;
+    return classifyFrameworkOutput({
+      root: outputDirectory,
+      phase: 'staged',
+      profile,
+      declaredPublicAssets:
+        declaredPublicAssets ?? publication?.declaredPublicAssets ?? [],
+    }).then(staged =>
+      assertStagedBindings({
+        root: outputDirectory,
+        source,
+        profile,
+        build,
+        staged,
+        ...(publication !== undefined ? { publication } : {}),
+      }).then(() => sealFrameworkOutput(outputDirectory, profile, staged)),
+    );
+  });
+}
+
+export const emitNodeStagedReleaseEnvelope = (options: StagingOptions) =>
+  emitStagedOutput(options, 'node');
+
+export const stageCloudflareReleaseEnvelope = ({
+  distDirectory,
+  outputDirectory,
+  mode = 'worker',
+}: {
+  distDirectory: string;
+  outputDirectory: string;
+  mode?: 'worker' | 'assets-only';
 }) =>
-  readFrameworkMicroVerticalReleaseEnvelope({
-    artifactRoot: outputDirectory,
-    expectedTarget: 'node',
-    required: true,
-  });
-
-const createNodeStagedReleaseArtifactInputs = async (
-  outputDirectory: string,
-  identity: MicroVerticalReleaseIdentity,
-  apiOnly: boolean,
-  uiOnly: boolean,
-  declaredPublicAssets: readonly string[],
-  shellConsumer: boolean,
-) => {
-  const backendProducer = !uiOnly && !shellConsumer;
-  const files = await collectFiles(outputDirectory);
-  const declaredPublicAssetPaths = resolveDeclaredPublicAssets(
-    files,
-    declaredPublicAssets,
-    'Node',
-  );
-  for (const requiredPath of [
-    'index.js',
-    'package.json',
-    ...(backendProducer
-      ? [BACKEND_FEDERATION_MANIFEST_FILE, BACKEND_FEDERATION_REMOTE_ENTRY_FILE]
-      : []),
-  ]) {
-    if (!files.includes(requiredPath)) {
-      throw new Error(
-        `[ultramodern-release-envelope] final Node staging is missing ${requiredPath}.`,
-      );
-    }
-  }
-
-  const backendFederationPaths = new Set([
-    BACKEND_FEDERATION_MANIFEST_FILE,
-    BACKEND_FEDERATION_REMOTE_ENTRY_FILE,
-  ]);
-  if (
-    shellConsumer &&
-    files.some(logicalPath => backendFederationPaths.has(logicalPath))
-  ) {
-    throw new Error(
-      '[ultramodern-release-envelope] final Shell Node staging cannot contain a backend federation producer artifact.',
-    );
-  }
-  const uiClientPaths = files.filter(logicalPath => {
-    const topLevel = logicalPath.split('/')[0];
-    return (
-      topLevel === 'static' ||
-      topLevel === 'html' ||
-      (topLevel === 'public' &&
-        logicalPath !== CRAWLER_POLICY_PATH &&
-        logicalPath !== PUBLIC_BUILD_ARTIFACT_PATH &&
-        !isPublicMetadataPath(logicalPath) &&
-        !declaredPublicAssetPaths.has(logicalPath)) ||
-      [
-        'index.html',
-        'mf-manifest.json',
-        'mf-stats.json',
-        'remoteEntry.js',
-        'routes-manifest.json',
-        'loadable-stats.json',
-      ].includes(logicalPath)
-    );
-  });
-  const ssrPaths = files.filter(
-    logicalPath =>
-      logicalPath === 'index.js' ||
-      (logicalPath.startsWith('bundles/') &&
-        COMPILED_MODULE_PATTERN.test(logicalPath)),
-  );
-  const apiBackendPaths = files.filter(
-    logicalPath =>
-      (logicalPath.startsWith('api/') || logicalPath.startsWith('shared/')) &&
-      COMPILED_MODULE_PATTERN.test(logicalPath),
-  );
-  if (
-    uiOnly &&
-    (apiBackendPaths.length > 0 ||
-      files.some(logicalPath => backendFederationPaths.has(logicalPath)))
-  )
-    throw new Error(
-      '[ultramodern-release-envelope] final UI-only Node staging contains an undeclared API/backend or backend federation artifact.',
-    );
-  if (
-    apiOnly &&
-    (uiClientPaths.length > 0 || ssrPaths.some(path => path !== 'index.js'))
-  ) {
-    throw new Error(
-      '[ultramodern-release-envelope] final API-only Node staging contains an undeclared UI/client or SSR surface.',
-    );
-  }
-  for (const [surface, paths] of [
-    ['UI/client', uiClientPaths],
-    ['Node SSR', apiOnly ? [] : ssrPaths],
-    ['Node API/backend', apiBackendPaths],
-  ] as const) {
-    if (
-      paths.length === 0 &&
-      (surface === 'Node API/backend' ? backendProducer : !apiOnly)
-    ) {
-      throw new Error(
-        `[ultramodern-release-envelope] final Node staging has no ${surface} artifacts.`,
-      );
-    }
-  }
-  const clientExecutionPaths = apiOnly
-    ? []
-    : await manifestReferencedClientModules(outputDirectory, files);
-  const ssrExecutionPaths = apiOnly
-    ? []
-    : await routeReferencedSsrModules(outputDirectory, files, 'node');
-  if (
-    !apiOnly &&
-    (clientExecutionPaths.length === 0 || ssrExecutionPaths.length === 0)
-  ) {
-    throw new Error(
-      '[ultramodern-release-envelope] final Node manifests must reference emitted UI/client and SSR execution modules.',
-    );
-  }
-
-  const runtimeByPath = new Map(
-    files
-      .filter(logicalPath => !backendFederationPaths.has(logicalPath))
-      .map(logicalPath => [logicalPath, 'nodejs-deployment']),
-  );
-  for (const logicalPath of uiClientPaths) {
-    runtimeByPath.set(logicalPath, 'browser');
-  }
-  for (const logicalPath of declaredPublicAssetPaths) {
-    runtimeByPath.set(logicalPath, DECLARED_PUBLIC_ASSET_RUNTIME);
-  }
-  if (files.includes(CRAWLER_POLICY_PATH)) {
-    runtimeByPath.set(CRAWLER_POLICY_PATH, 'crawler-policy');
-  }
-  for (const logicalPath of files.filter(isPublicMetadataPath)) {
-    runtimeByPath.set(logicalPath, 'public-metadata');
-  }
-  for (const logicalPath of apiOnly ? [] : ssrPaths) {
-    runtimeByPath.set(logicalPath, 'nodejs');
-  }
-  for (const logicalPath of apiBackendPaths) {
-    runtimeByPath.set(logicalPath, 'nodejs');
-  }
-  if (backendProducer) {
-    runtimeByPath.set(
-      BACKEND_FEDERATION_MANIFEST_FILE,
-      'module-federation-manifest',
-    );
-    runtimeByPath.set(BACKEND_FEDERATION_REMOTE_ENTRY_FILE, 'nodejs');
-  }
-  for (const logicalPath of [
-    ULTRAMODERN_BUILD_ARTIFACT_FILE,
-    PUBLIC_BUILD_ARTIFACT_PATH,
-  ]) {
-    if (files.includes(logicalPath))
-      runtimeByPath.set(logicalPath, 'release-identity-metadata');
-  }
-
-  const identityCarrierMetadata = await writeReleaseIdentityCarrierMetadata(
-    outputDirectory,
-    identity,
-    {
-      ...(apiBackendPaths.length > 0 ? { apiBackend: apiBackendPaths } : {}),
-      ...(backendProducer
-        ? {
-            backendFederation: [
-              BACKEND_FEDERATION_MANIFEST_FILE,
-              BACKEND_FEDERATION_REMOTE_ENTRY_FILE,
-            ],
-          }
-        : {}),
-      ssr: apiOnly
-        ? []
-        : [
-            ...new Set([
-              ...ssrExecutionPaths,
-              ...ssrPaths.filter(logicalPath => logicalPath !== 'index.js'),
-            ]),
-          ],
-      uiClient: uiClientPaths.filter(logicalPath =>
-        COMPILED_MODULE_PATTERN.test(logicalPath),
-      ),
+  verifyBuildOutputReleaseEnvelope(distDirectory, 'cloudflare', mode).then(
+    source => {
+      if (source === undefined) return undefined;
+      return pathPresent(outputDirectory)
+        .then(present =>
+          present
+            ? resolveSafeReleaseEnvelopePath({
+                artifactRoot: outputDirectory,
+                createDirectory: false,
+              })
+            : undefined,
+        )
+        .then(existing => {
+          if (existing !== undefined)
+            throw new Error(
+              '[ultramodern-release-envelope] Cloudflare staging contains a stale envelope before final output generation.',
+            );
+          return source;
+        });
     },
   );
-  return {
-    artifacts: [
-      ...[...runtimeByPath].map(([logicalPath, runtime]) =>
-        releaseArtifact(logicalPath, runtime),
-      ),
-      identityCarrierMetadata,
-    ].sort((left, right) => left.logicalPath.localeCompare(right.logicalPath)),
-    surfaces: {
-      uiClient: [...uiClientPaths].sort((left, right) =>
-        left.localeCompare(right),
-      ),
-      ssr: apiOnly
-        ? []
-        : [...ssrPaths].sort((left, right) => left.localeCompare(right)),
-      apiBackend: [...apiBackendPaths].sort((left, right) =>
-        left.localeCompare(right),
-      ),
-      ...(backendProducer
-        ? {
-            backendFederation: {
-              manifest: BACKEND_FEDERATION_MANIFEST_FILE,
-              container: BACKEND_FEDERATION_REMOTE_ENTRY_FILE,
-            },
-          }
-        : {}),
-    },
-  };
-};
 
-export const emitNodeStagedReleaseEnvelope = async ({
-  declaredPublicAssets = [],
-  distDirectory,
-  outputDirectory,
-}: {
-  /** Staged `deploy.node.publicAssets` files, relative to `outputDirectory`. */
-  declaredPublicAssets?: readonly string[];
-  distDirectory: string;
-  outputDirectory: string;
-}) => {
-  const source = await verifyBuildOutputReleaseEnvelope(distDirectory, 'node');
-  if (source === undefined) {
-    return undefined;
-  }
-  const shellConsumer = source.kind === SHELL_RELEASE_ENVELOPE_KIND;
-  const { artifacts, surfaces } = await createNodeStagedReleaseArtifactInputs(
-    outputDirectory,
-    source.identity,
-    source.surfaces.uiClient.length === 0,
-    source.surfaces.apiBackend.length === 0,
-    declaredPublicAssets,
-    shellConsumer,
-  );
-  const staged = await createMicroVerticalReleaseEnvelope({
-    artifactRoot: outputDirectory,
-    target: 'node',
-    identity: source.identity,
-    ...(source.ui !== undefined ? { ui: source.ui } : {}),
-    artifacts,
-    ...releaseEnvelopeSurfaces(surfaces, shellConsumer),
-  });
-  await verifyBuildArtifactCarriers(outputDirectory, staged);
-  await writeReleaseEnvelope(outputDirectory, staged);
-  return staged;
-};
-
-export const stageCloudflareReleaseEnvelope = async ({
-  distDirectory,
-  outputDirectory,
-}: {
-  distDirectory: string;
-  outputDirectory: string;
-}) => {
-  const source = await verifyBuildOutputReleaseEnvelope(
-    distDirectory,
-    'cloudflare',
-  );
-  if (source === undefined) {
-    return undefined;
-  }
-  const stagedEnvelopePath = path.join(
-    outputDirectory,
-    MICROVERTICAL_RELEASE_ENVELOPE_PATH,
-  );
-  if (await pathExists(stagedEnvelopePath)) {
-    throw new Error(
-      '[ultramodern-release-envelope] Cloudflare staging contains a stale envelope before final output generation.',
-    );
-  }
-  return source;
-};
-
-const createCloudflareStagedReleaseArtifactInputs = async (
-  outputDirectory: string,
-  identity: MicroVerticalReleaseIdentity,
-  apiOnly: boolean,
-  uiOnly: boolean,
-  declaredPublicAssets: readonly string[],
-  shellConsumer: boolean,
-) => {
-  const backendProducer = !uiOnly && !shellConsumer;
-  const files = await collectFiles(outputDirectory);
-  const declaredPublicAssetPaths = resolveDeclaredPublicAssets(
-    files,
-    declaredPublicAssets,
-    'Cloudflare',
-  );
-  for (const requiredPath of [
-    'server/index.mjs',
-    'server/modern-worker-manifest.json',
-    'wrangler.json',
-    'package.json',
-    ...(apiOnly ? [] : ['worker/package.json']),
-  ]) {
-    if (!files.includes(requiredPath)) {
-      throw new Error(
-        `[ultramodern-release-envelope] final Cloudflare staging is missing ${requiredPath}.`,
-      );
-    }
-  }
-  if (
-    files.some(
-      logicalPath =>
-        logicalPath === 'public/release' ||
-        logicalPath.startsWith('public/release/'),
-    )
-  ) {
-    throw new Error(
-      '[ultramodern-release-envelope] final Cloudflare envelope must remain private and cannot be staged under public/release.',
-    );
-  }
-  const backendManifestPath = `public/${BACKEND_FEDERATION_MANIFEST_FILE}`;
-  const backendContainerPath = `public/${BACKEND_FEDERATION_REMOTE_ENTRY_FILE}`;
-  const apiBackendPaths = effectBffWorkerArtifacts(files);
-  if (
-    backendProducer &&
-    !files.some(logicalPath => EFFECT_BFF_WORKER_PATTERN.test(logicalPath))
-  ) {
-    throw new Error(
-      '[ultramodern-release-envelope] final Cloudflare staging has no actual Effect API/BFF worker artifact.',
-    );
-  }
-  const ssrPaths = files.filter(
-    logicalPath =>
-      (logicalPath.startsWith('server/') ||
-        logicalPath.startsWith('worker/')) &&
-      COMPILED_MODULE_PATTERN.test(logicalPath) &&
-      !apiBackendPaths.includes(logicalPath),
-  );
-  const uiClientPaths = files.filter(
-    logicalPath =>
-      logicalPath.startsWith('public/') &&
-      logicalPath !== CRAWLER_POLICY_PATH &&
-      !isPublicMetadataPath(logicalPath) &&
-      !declaredPublicAssetPaths.has(logicalPath) &&
-      logicalPath !== PUBLIC_BUILD_ARTIFACT_PATH &&
-      logicalPath !== backendManifestPath &&
-      logicalPath !== backendContainerPath,
-  );
-  if (
-    shellConsumer &&
-    files.some(
-      logicalPath =>
-        logicalPath === backendManifestPath ||
-        logicalPath === backendContainerPath,
-    )
-  ) {
-    throw new Error(
-      '[ultramodern-release-envelope] final Shell Cloudflare staging cannot contain a backend federation producer artifact.',
-    );
-  }
-  if (
-    uiOnly &&
-    (apiBackendPaths.length > 0 ||
-      files.some(
-        logicalPath =>
-          logicalPath === backendManifestPath ||
-          logicalPath === backendContainerPath ||
-          (logicalPath.startsWith('api/') &&
-            COMPILED_MODULE_PATTERN.test(logicalPath)),
-      ))
-  )
-    throw new Error(
-      '[ultramodern-release-envelope] final UI-only Cloudflare staging contains an undeclared API/backend or backend federation artifact.',
-    );
-  if (
-    apiOnly &&
-    (uiClientPaths.length > 0 ||
-      ssrPaths.some(path => path !== 'server/index.mjs'))
-  ) {
-    throw new Error(
-      '[ultramodern-release-envelope] final API-only Cloudflare staging contains an undeclared UI/client or SSR surface.',
-    );
-  }
-  for (const [surface, paths] of [
-    ['UI/client', uiClientPaths],
-    ['Cloudflare SSR', apiOnly ? [] : ssrPaths],
-    ['Cloudflare API/backend', apiBackendPaths],
-  ] as const) {
-    if (
-      paths.length === 0 &&
-      (surface === 'Cloudflare API/backend' ? backendProducer : !apiOnly)
-    ) {
-      throw new Error(
-        `[ultramodern-release-envelope] final Cloudflare staging has no ${surface} artifacts.`,
-      );
-    }
-  }
-  for (const logicalPath of backendProducer
-    ? [backendManifestPath, backendContainerPath]
-    : []) {
-    if (!files.includes(logicalPath)) {
-      throw new Error(
-        `[ultramodern-release-envelope] final Cloudflare staging is missing ${logicalPath}.`,
-      );
-    }
-  }
-
-  const clientExecutionPaths = apiOnly
-    ? []
-    : await manifestReferencedClientModules(
-        outputDirectory,
-        files,
-        'public/mf-manifest.json',
-      );
-  const ssrExecutionPaths = apiOnly
-    ? []
-    : await routeReferencedSsrModules(
-        outputDirectory,
-        files,
-        'cloudflare',
-        'server/route.json',
-      );
-  if (
-    !apiOnly &&
-    (clientExecutionPaths.length === 0 || ssrExecutionPaths.length === 0)
-  ) {
-    throw new Error(
-      '[ultramodern-release-envelope] final Cloudflare manifests must reference emitted UI/client and SSR execution modules.',
-    );
-  }
-
-  const runtimeByPath = new Map<string, string>();
-  for (const logicalPath of files) {
-    runtimeByPath.set(logicalPath, 'cloudflare-deployment');
-  }
-  const add = (paths: string[], runtime: string) => {
-    for (const logicalPath of paths) {
-      runtimeByPath.set(logicalPath, runtime);
-    }
-  };
-  add(uiClientPaths, 'browser');
-  add([...declaredPublicAssetPaths], DECLARED_PUBLIC_ASSET_RUNTIME);
-  if (files.includes(CRAWLER_POLICY_PATH)) {
-    runtimeByPath.set(CRAWLER_POLICY_PATH, 'crawler-policy');
-  }
-  add(files.filter(isPublicMetadataPath), 'public-metadata');
-  add(apiOnly ? [] : ssrPaths, 'workerd');
-  add(apiBackendPaths, 'workerd-effect');
-  if (backendProducer) {
-    add([backendManifestPath], 'module-federation-manifest');
-    add([backendContainerPath], 'commonjs-module');
-  }
-  add(
-    files.filter(
-      logicalPath =>
-        logicalPath === ULTRAMODERN_BUILD_ARTIFACT_FILE ||
-        logicalPath === PUBLIC_BUILD_ARTIFACT_PATH,
-    ),
-    'release-identity-metadata',
-  );
-
-  const identityCarrierMetadata = await writeReleaseIdentityCarrierMetadata(
-    outputDirectory,
-    identity,
-    {
-      ...(apiBackendPaths.length > 0 ? { apiBackend: apiBackendPaths } : {}),
-      ...(backendProducer
-        ? { backendFederation: [backendManifestPath, backendContainerPath] }
-        : {}),
-      ssr: apiOnly
-        ? []
-        : [
-            ...new Set([
-              ...ssrExecutionPaths,
-              ...ssrPaths.filter(logicalPath =>
-                logicalPath.startsWith('worker/'),
-              ),
-            ]),
-          ],
-      uiClient: uiClientPaths.filter(logicalPath =>
-        COMPILED_MODULE_PATTERN.test(logicalPath),
-      ),
-    },
-  );
-  return {
-    artifacts: [
-      ...[...runtimeByPath].map(([logicalPath, runtime]) =>
-        releaseArtifact(logicalPath, runtime),
-      ),
-      identityCarrierMetadata,
-    ].sort((left, right) => left.logicalPath.localeCompare(right.logicalPath)),
-    surfaces: {
-      uiClient: [...uiClientPaths].sort((left, right) =>
-        left.localeCompare(right),
-      ),
-      ssr: apiOnly
-        ? []
-        : [...ssrPaths].sort((left, right) => left.localeCompare(right)),
-      apiBackend: [...apiBackendPaths].sort((left, right) =>
-        left.localeCompare(right),
-      ),
-      ...(backendProducer
-        ? {
-            backendFederation: {
-              manifest: backendManifestPath,
-              container: backendContainerPath,
-            },
-          }
-        : {}),
-    },
-  };
-};
-
-export const emitCloudflareStagedReleaseEnvelope = async ({
-  declaredPublicAssets = [],
-  distDirectory,
-  outputDirectory,
-}: {
-  /** Staged `deploy.worker.publicAssets` files, relative to `outputDirectory`. */
-  declaredPublicAssets?: readonly string[];
-  distDirectory: string;
-  outputDirectory: string;
-}) => {
-  const source = await verifyBuildOutputReleaseEnvelope(
-    distDirectory,
-    'cloudflare',
-  );
-  if (source === undefined) {
-    return undefined;
-  }
-  const shellConsumer = source.kind === SHELL_RELEASE_ENVELOPE_KIND;
-  const { artifacts, surfaces } =
-    await createCloudflareStagedReleaseArtifactInputs(
-      outputDirectory,
-      source.identity,
-      source.surfaces.uiClient.length === 0,
-      source.surfaces.apiBackend.length === 0,
-      declaredPublicAssets,
-      shellConsumer,
-    );
-  const staged = await createMicroVerticalReleaseEnvelope({
-    artifactRoot: outputDirectory,
-    target: 'cloudflare',
-    identity: source.identity,
-    ...(source.ui !== undefined ? { ui: source.ui } : {}),
-    artifacts,
-    ...releaseEnvelopeSurfaces(surfaces, shellConsumer),
-  });
-  await verifyBuildArtifactCarriers(outputDirectory, staged);
-  await writeReleaseEnvelope(outputDirectory, staged);
-  return staged;
-};
-
-export const verifyCloudflareReleaseEnvelopeStaging = async (
-  outputDirectory: string,
-) =>
-  readFrameworkMicroVerticalReleaseEnvelope({
-    artifactRoot: outputDirectory,
-    expectedTarget: 'cloudflare',
-    required: true,
-  });
+export const emitCloudflareStagedReleaseEnvelope = (
+  options: StagingOptions & {
+    mode?: 'worker' | 'assets-only';
+    publication?: CloudflarePublication;
+  },
+) => emitStagedOutput(options, options.mode ?? 'worker', options.publication);

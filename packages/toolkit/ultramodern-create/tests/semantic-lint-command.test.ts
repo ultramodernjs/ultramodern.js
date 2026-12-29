@@ -185,13 +185,15 @@ test('semantic runner fails for empty, missing and malformed source selection', 
   });
 });
 
-test('workspace globs cover existing packages without requiring optional remote directories', () => {
+test('workspace globs cover source beside Markdown without requiring optional remote directories', () => {
   fixture((root, write) => {
     write(
       'apps/shell/tsconfig.json',
       '{"compilerOptions":{"strict":true,"noImplicitReturns":true,"types":[]},"files":["input.ts"]}',
     );
     write('apps/shell/input.ts', 'export const value = 1;');
+    write('apps/README.md', '#   Notes\n');
+    write('packages/examples.mdx', '#   Examples\n');
     const result = lintSemanticWorkspace(root, [
       'apps/*',
       'verticals/*',
@@ -200,6 +202,10 @@ test('workspace globs cover existing packages without requiring optional remote 
     assert.equal(result.files, 1);
     assert.equal(result.projects.length, 1);
     assert.deepEqual(result.diagnostics, []);
+    assert.throws(
+      () => lintSemanticWorkspace(root, ['apps/README.md']),
+      /not authored source/u,
+    );
     assert.throws(
       () => lintSemanticWorkspace(root, ['verticals/*']),
       /no source files/u,

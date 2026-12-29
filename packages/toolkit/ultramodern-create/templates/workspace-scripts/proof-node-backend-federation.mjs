@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveDeployOutputDirectory } from '@modern-js/app-tools-extensions/deploy-output/target';
 import {
   MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION,
   verifyMicroVerticalReleaseEnvelope,
@@ -15,6 +16,7 @@ const workspaceRoot = path.resolve(process.env['ULTRAMODERN_WORKSPACE_ROOT'] ?? 
 const workspaceRequire = createRequire(path.join(workspaceRoot, 'package.json'));
 const topologyPath = path.join(workspaceRoot, 'topology/reference-topology.json');
 const localOverlayPath = path.join(workspaceRoot, 'topology/local-overlays/development.json');
+const defaultTarget = normalizeRelativePath(resolveDeployOutputDirectory('.', 'node'));
 const defaultOut = path.join(
   workspaceRoot,
   '.codex/reports/node-backend-federation-proof/proof.json',
@@ -617,7 +619,7 @@ function assertFile(filePath, appId, label) {
       `${appId} missing ${path.relative(
         workspaceRoot,
         filePath,
-      )}; run pnpm build or the relevant vertical build before pnpm node:proof`,
+      )}; run pnpm node:build before pnpm node:proof`,
     );
   }
 
@@ -1552,7 +1554,7 @@ export async function proveBackend(app, backendRuntime, target) {
 /** @param {string[]} argv */
 function parseArgs(argv) {
   /** @type {{ app: string | undefined, out: string | undefined, target: string | undefined, help?: boolean }} */
-  const parsed = { app: undefined, out: defaultOut, target: '.output' };
+  const parsed = { app: undefined, out: defaultOut, target: defaultTarget };
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -1584,7 +1586,7 @@ function parseArgs(argv) {
 
 function printHelp() {
   process.stdout
-    .write(`Usage: node scripts/proof-node-backend-federation.mjs [--app id] [--target .output] [--out proof.json]
+    .write(`Usage: pnpm node:proof [--app id] [--target ${defaultTarget}] [--out proof.json]
 `);
 }
 

@@ -395,7 +395,11 @@ async function createOperationalAcceptanceReceiptFixture({
                       }
                     : {}),
                 }
-              : { id },
+              : id === 'build'
+                ? { command: 'pnpm node:build' }
+                : id === 'cloudflare-build'
+                  ? { command: 'pnpm cloudflare:build' }
+                  : { id },
     );
   }
   receiptApi.bindRuntimeIdentityEvidence(receipt, runtimeIdentity);

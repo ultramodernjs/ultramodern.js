@@ -203,9 +203,30 @@ export function parseArgs(argv) {
  * @typedef {{id?:string,method?:string,route:string,body?:unknown,expect?:Record<string,unknown>}} JsonCheck
  * @typedef {{publicUrlEnv?:string,workerName?:string,routes?:Routes,distributedSsrProofRoutes?:string[],jsonSmokeChecks?:JsonCheck[],security?:{enabled?:boolean,contentSecurityPolicy?:{mode?:string}}}} Cloudflare
  * @typedef {{deploy?:{cloudflare?:Cloudflare},i18n?:{namespace?:string}}} RoutedApp
- * @typedef {{id:string,kind:string,domain?:string,api?:{prefix:string,stem:string,protocol?:string}}} NamespaceApp
- * @typedef {NamespaceApp & RoutedApp & {surfaceProfile?:string,package:string,version:string,path:string,port:number,portEnv:string,packageSuffix:string,moduleFederation?:{role?:string,verticalRefs?:readonly string[],remotes?:{id:string}[]},deliveryUnit?:{buildMarker?:string,appId?:string,packageName?:string,version?:string,unitId?:string}}} TopologyApp
+ * @typedef {{id:string,exposes?:unknown,moduleFederation?:{exposes?:unknown,role?:string,verticalRefs?:readonly string[],remotes?:{id:string}[]}}} BrowserApp
+ * @typedef {BrowserApp & {kind:string,domain?:string,api?:{prefix:string,stem:string,protocol?:string}}} NamespaceApp
+ * @typedef {NamespaceApp & RoutedApp & {surfaceProfile?:string,package:string,version:string,path:string,port:number,portEnv:string,packageSuffix:string,deliveryUnit?:{buildMarker?:string,appId?:string,packageName?:string,version?:string,unitId?:string}}} TopologyApp
  */
+
+/** Only actual exposes require a publicly reachable browser manifest. A
+ * container name, a shell consuming remotes, and an API are not producers.
+ * @param {BrowserApp} app */
+export function isBrowserProducer(app) {
+  return [app.exposes, app.moduleFederation?.exposes].some(
+    value =>
+      value !== null &&
+      typeof value === 'object' &&
+      Object.keys(value).length > 0,
+  );
+}
+
+/** @param {BrowserApp} app */
+export function isBrowserConsumer(app) {
+  return Boolean(
+    app.moduleFederation?.verticalRefs?.length ||
+      app.moduleFederation?.remotes?.length,
+  );
+}
 
 /** @param {PortApp} app */
 export function appPort(app) {
@@ -282,7 +303,7 @@ export function appNamespace(app) {
 export function createCloudflareRoutes(app) {
   return {
     ssr: '/en',
-    mfManifest: '/mf-manifest.json',
+    ...(isBrowserProducer(app) ? { mfManifest: '/mf-manifest.json' } : {}),
     locale: `/locales/en/${appNamespace(app)}.json`,
     ...(app.api !== undefined
       ? {
@@ -380,6 +401,7 @@ function createSmokeContractApp(config, app) {
     },
     moduleFederation: {
       ...app.moduleFederation,
+      ...(app.exposes === undefined ? {} : { exposes: app.exposes }),
     },
     styling: {
       federation: {
@@ -522,7 +544,9 @@ export function readSmokeContract(projectDir) {
             : `SHELL_${toEnvSegment(entry.id.replace(/^shell-/u, ''))}_PORT`),
       moduleFederation: {
         ...entry.moduleFederation,
-        ...(kind === 'shell' ? { verticalRefs: entry.verticalRefs } : {}),
+        ...(entry.verticalRefs === undefined
+          ? {}
+          : { verticalRefs: entry.verticalRefs }),
       },
       api,
       deploy: { cloudflare: entry.cloudflare },

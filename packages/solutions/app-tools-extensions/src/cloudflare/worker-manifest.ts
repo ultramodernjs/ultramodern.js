@@ -12,19 +12,17 @@ import {
   BFF_EFFECT_WORKER_ENTRY,
   CLOUDFLARE_RUNTIME_TYPE,
   CLOUDFLARE_WORKER_BUNDLE_FORMAT,
-  DEFAULT_SERVER_ONLY_PUBLIC_ASSET_EXCLUDES,
   EFFECT_BFF_CLOUDFLARE_IMPORT_GUIDANCE,
   LOADABLE_STATS_FILE,
   MODULE_FEDERATION_MANIFEST_FILE,
   PUBLIC_ASSETS_DIRECTORY,
   ROUTE_MANIFEST_FILE,
-  ROUTE_SPEC_FILE,
   ROUTE_SPEC_OUTPUT,
-  SERVER_BUNDLE_DIRECTORY,
   WORKER_BUNDLE_DIRECTORY,
   WORKER_ENTRY,
 } from './constants';
 import type { DeliveryUnitStamp } from './delivery-unit';
+import { createFederationRouteCss } from './federation';
 import { createI18nWorkerManifest } from './i18n-worker';
 import { readNativeRendererWorkerResources } from './native-renderer';
 import { readWorkerRendererBuild } from './renderer-identity';
@@ -86,49 +84,37 @@ const createEffectBffWorkerManifest = (
   };
 };
 
-const readPublicJson = async (
-  outputDirectory: string,
+const readBuildJson = (
+  distDirectory: string,
   filename: string,
 ): Promise<unknown> => {
-  const filePath = path.join(
-    outputDirectory,
-    PUBLIC_ASSETS_DIRECTORY,
-    filename,
-  );
-  return (await fse.pathExists(filePath)) ? fse.readJson(filePath) : undefined;
+  const filePath = path.join(distDirectory, filename);
+  return fse
+    .pathExists(filePath)
+    .then(exists => (exists ? fse.readJson(filePath) : undefined));
 };
 
 // Rendering inputs are fixed at deploy time, so the worker carries them instead
 // of reading them back through ASSETS on every render. They stay strings: each
 // request parses its own copy and never shares a mutable object with another.
 const createWorkerResources = async (
-  outputDirectory: string,
+  distDirectory: string,
+  routeManifest: unknown,
+  federationManifest: unknown,
   routes: { entryPath?: unknown; workerExists: boolean }[],
 ) => {
   const html: Record<string, string> = {};
   for (const { entryPath, workerExists } of routes) {
     if (!workerExists || typeof entryPath !== 'string') continue;
     const htmlPath = path.join(
-      outputDirectory,
-      PUBLIC_ASSETS_DIRECTORY,
-      entryPath,
+      distDirectory,
+      normalizeRelativePath(entryPath, 'route.entryPath'),
     );
     if (await fse.pathExists(htmlPath)) {
       html[entryPath] = await fse.readFile(htmlPath, 'utf8');
     }
   }
-  const routeManifest = await readPublicJson(
-    outputDirectory,
-    ROUTE_MANIFEST_FILE,
-  );
-  const loadableStats = await readPublicJson(
-    outputDirectory,
-    LOADABLE_STATS_FILE,
-  );
-  const federationManifest = await readPublicJson(
-    outputDirectory,
-    MODULE_FEDERATION_MANIFEST_FILE,
-  );
+  const loadableStats = await readBuildJson(distDirectory, LOADABLE_STATS_FILE);
 
   return {
     html,
@@ -145,13 +131,10 @@ const createWorkerResources = async (
   };
 };
 
-const createModuleFederationWorkerManifest = async (
-  outputDirectory: string,
+const createModuleFederationWorkerManifest = (
+  manifest: unknown,
+  routeManifest: unknown,
 ) => {
-  const manifest = await readPublicJson(
-    outputDirectory,
-    MODULE_FEDERATION_MANIFEST_FILE,
-  );
   const name =
     isRecord(manifest) && typeof manifest['name'] === 'string'
       ? manifest['name']
@@ -187,27 +170,7 @@ const createModuleFederationWorkerManifest = async (
   // route stylesheets too (for example a global Tailwind sheet no exposed
   // component imports). Bundle them so the worker reports them to the
   // composing shell without reading assets at request time.
-  const routeManifest = await readPublicJson(
-    outputDirectory,
-    ROUTE_MANIFEST_FILE,
-  );
-  const routeAssets =
-    isRecord(routeManifest) && isRecord(routeManifest['routeAssets'])
-      ? Object.values(routeManifest['routeAssets']).filter(isRecord)
-      : [];
-  const routeCss = [
-    ...new Set(
-      routeAssets.flatMap(routeAsset =>
-        [routeAsset['referenceCssAssets'], routeAsset['assets']]
-          .flatMap(value => (Array.isArray(value) ? value : []))
-          .filter(
-            (asset): asset is string =>
-              typeof asset === 'string' && asset.endsWith('.css'),
-          ),
-      ),
-    ),
-  ];
-
+  const { css: routeCss } = createFederationRouteCss(routeManifest);
   return { name, exposes, routeCss };
 };
 
@@ -220,10 +183,14 @@ export const createWorkerManifest = async (
   const routeSpec = await readRouteSpec(outputDirectory);
   const routes = await Promise.all(
     routeSpec.routes.map(async (route: Record<string, any>) => {
+      const isSSG = route['isSSG'] === true;
+      const isSSR = !isSSG && Boolean(route['isSSR']);
       const worker =
-        typeof route['worker'] === 'string' ? route['worker'] : undefined;
+        !isSSG && typeof route['worker'] === 'string'
+          ? route['worker']
+          : undefined;
       const routeDataWorker =
-        Boolean(route['isSSR']) && typeof route['entryName'] === 'string'
+        isSSR && typeof route['entryName'] === 'string'
           ? `${WORKER_BUNDLE_DIRECTORY}/${getCloudflareWorkerRouteDataEntryName(
               route['entryName'],
             )}.js`
@@ -237,7 +204,9 @@ export const createWorkerManifest = async (
         urlPath: route['urlPath'],
         entryName: route['entryName'],
         entryPath: route['entryPath'],
-        isSSR: Boolean(route['isSSR']),
+        isSSG,
+        isSSR,
+        isSPA: route['isSPA'] === true,
         worker,
         workerExists:
           worker !== undefined && worker !== ''
@@ -302,8 +271,16 @@ export const createWorkerManifest = async (
       new Set([ASSETS_BINDING]),
     ),
   );
-  const moduleFederation =
-    await createModuleFederationWorkerManifest(outputDirectory);
+  const { distDirectory } = appContext;
+  const routeManifest = await readBuildJson(distDirectory, ROUTE_MANIFEST_FILE);
+  const federationManifest = await readBuildJson(
+    distDirectory,
+    MODULE_FEDERATION_MANIFEST_FILE,
+  );
+  const moduleFederation = createModuleFederationWorkerManifest(
+    federationManifest,
+    routeManifest,
+  );
 
   if (effectBffPrefix !== undefined && !effectApiWorkerExists) {
     throw createMissingEffectBffWorkerError(
@@ -338,7 +315,12 @@ export const createWorkerManifest = async (
       importableFromModuleWorker: true,
       requestHandlerExport: 'requestHandler',
     },
-    resources: await createWorkerResources(outputDirectory, routes),
+    resources: await createWorkerResources(
+      distDirectory,
+      routeManifest,
+      federationManifest,
+      routes,
+    ),
     security: createCloudflareWorkerSecurityPolicy(modernConfig),
     ...(moduleFederation === undefined ? {} : { moduleFederation }),
     ...(deliveryUnitStamp !== undefined
@@ -404,52 +386,6 @@ export const createWorkerModuleLoaders = (manifest: WorkerLoaderInventory) => {
   );
 
   return `{\n${loaders.join(',\n')}\n}`;
-};
-
-export const getPublicAssetExcludes = (
-  appDirectory: string,
-  modernConfig: CloudflareModernConfig,
-) =>
-  [
-    ...DEFAULT_SERVER_ONLY_PUBLIC_ASSET_EXCLUDES.filter(directory => {
-      try {
-        return fse.statSync(path.join(appDirectory, directory)).isDirectory();
-      } catch {
-        return false;
-      }
-    }),
-    ...(modernConfig.deploy?.worker?.publicAssetExcludes ?? []),
-  ].map(entry =>
-    normalizeRelativePath(entry, 'deploy.worker.publicAssetExcludes'),
-  );
-
-export const shouldCopyToPublicAssets = (
-  src: string,
-  distDirectory: string,
-  publicAssetExcludes: string[],
-) => {
-  const relativePath = path.relative(distDirectory, src);
-
-  if (!Boolean(relativePath)) {
-    return true;
-  }
-
-  const normalizedRelativePath = relativePath.replace(/\\/g, '/');
-  const [topLevelDirectory] = normalizedRelativePath.split('/');
-  const basename = normalizedRelativePath.split('/').pop() ?? '';
-
-  return (
-    normalizedRelativePath !== ROUTE_SPEC_FILE &&
-    topLevelDirectory !== WORKER_BUNDLE_DIRECTORY &&
-    topLevelDirectory !== SERVER_BUNDLE_DIRECTORY &&
-    basename !== '.env' &&
-    !basename.startsWith('.env.') &&
-    !publicAssetExcludes.some(
-      exclude =>
-        normalizedRelativePath === exclude ||
-        normalizedRelativePath.startsWith(`${exclude}/`),
-    )
-  );
 };
 
 export const shouldCopyToWorkerBundle = (

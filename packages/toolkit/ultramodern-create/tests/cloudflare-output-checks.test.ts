@@ -11,7 +11,8 @@ const fakeVerifierSource = `const fs = require('node:fs');
 const path = require('node:path');
 const started = path.join(__dirname, 'started');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-exports.verifyCloudflareOutput = async ({ outputDirectory, importWorker }) => {
+exports.verifyCloudflareOutput = async ({ outputDirectory, mode, importWorker }) => {
+  if (mode !== 'from-release') throw new Error('Expected staged release verification');
   const { app, delayMs, verdict } = JSON.parse(
     fs.readFileSync(path.join(outputDirectory, 'fixture.json'), 'utf8'),
   );
@@ -55,7 +56,12 @@ const withTargets = async (
     fs.mkdirSync(path.dirname(verifierPath));
     fs.writeFileSync(verifierPath, fakeVerifierSource);
     const targets = fixtures.map(fixture => {
-      const outputDirectory = path.join(root, fixture.app, '.output');
+      const outputDirectory = path.join(
+        root,
+        fixture.app,
+        '.output',
+        'cloudflare',
+      );
       fs.mkdirSync(outputDirectory, { recursive: true });
       fs.writeFileSync(
         path.join(outputDirectory, 'fixture.json'),

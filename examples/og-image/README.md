@@ -73,10 +73,10 @@ To create the self-contained Node.js deployment output for the SSR pages:
 
 ```bash
 SITE_URL=https://journal.example.com MODERNJS_DEPLOY=node pnpm run deploy
-PORT=8080 node .output/index
+PORT=8080 node .output/node/index.js
 ```
 
-`modern deploy` also runs the build. Copy the entire `.output` directory to the target machine. In the default mode, `.output/static/og` contains the ready-to-serve PNGs. Image rendering, fonts, Satori and Resvg are not needed in that deployed application. The Node.js process in this example handles SSR and static-file delivery.
+`modern deploy` also runs the build. Copy the entire `.output/node` directory to the target machine. In the default mode, `.output/node/static/og` contains the ready-to-serve PNGs. Image rendering, fonts, Satori and Resvg are not needed in that deployed application. The Node.js process in this example handles SSR and static-file delivery.
 
 Resvg uses a native binary on the machine generating the images. For the default mode, that is the build machine. For the BFF mode, it is also the deployment machine, so install and build for the target operating system and architecture. Local Node.js validation does not verify Vercel, Netlify, other operating systems or edge runtimes.
 
@@ -89,12 +89,12 @@ OG_IMAGE_MODE=bff pnpm build
 OG_IMAGE_MODE=bff pnpm serve
 # Or create deployment output
 SITE_URL=https://journal.example.com MODERNJS_DEPLOY=node OG_IMAGE_MODE=bff pnpm run deploy
-PORT=8080 node .output/index
+PORT=8080 node .output/node/index.js
 ```
 
 With `OG_IMAGE_MODE=bff`, `modern.config.ts` loads and enables the BFF plugin and supplies `/api/og/<slug>?v=1` paths to the same page loader. `api/lambda/og/[slug].ts` calls the shared renderer and returns a standard `Response` containing a `Uint8Array`, with `Content-Type: image/png`. Returning a bare `Buffer` would use BFF's ordinary JSON serialization instead of this binary response path. Unknown articles return 404 with `Cache-Control: no-store`.
 
-For this mode, the server build copies the shared renderer and `shared/og/assets` into `dist/shared`, then `.output/shared`. Fonts are resolved relative to `__dirname`, so the output can run from another working directory without source files or system fonts. Keep the accompanying font license with the deployment.
+For this mode, the server build copies the shared renderer and `shared/og/assets` into `dist/shared`, then `.output/node/shared`. Fonts are resolved relative to `__dirname`, so the output can run from another working directory without source files or system fonts. Keep the accompanying font license with the deployment.
 
 The package includes `@modern-js/plugin-bff` for this optional mode only. A standalone project using only build-time generation can remove that dependency, the `api` directory and the BFF branch in `modern.config.ts`.
 
@@ -113,7 +113,7 @@ node scripts/verify.mjs http://localhost:8080 /tmp/modern-og-preview
 
 The verifier checks raw HTML metadata, PNG headers and dimensions, long titles and missing articles. In build-time mode it also checks that each filename hash matches the received PNG and that the BFF image endpoint returns 404. In BFF mode it checks the versioned URL and cache headers.
 
-Use the same origin as the `SITE_URL` used to start development or build the app. To test deployment isolation, copy `.output` outside the repository, start its `index.js` there, and run this verifier against it.
+Use the same origin as the `SITE_URL` used to start development or build the app. To test deployment isolation, copy `.output/node` outside the repository, start its `index.js` there, and run this verifier against it.
 
 ## Template and fonts
 

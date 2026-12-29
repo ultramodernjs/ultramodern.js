@@ -9,7 +9,8 @@
   "addRpc": ["orders", "--vertical", "--api-protocol", "rpc"],
   "identityBackfill": ["ultramodern", "sync-delivery-unit"],
   "staticAcceptance": ["pnpm", "check"],
-  "nodeBuild": ["pnpm", "build"],
+  "localBuild": ["pnpm", "build"],
+  "nodeBuild": ["pnpm", "node:build"],
   "cloudflareBuild": ["pnpm", "cloudflare:build"],
   "apiCheckExitCodes": {
     "valid": 0,

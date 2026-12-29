@@ -158,8 +158,14 @@ exports.handleAction = async request => new Response(await request.text(), {
     'worker/other.js',
     `${streamWorker}\nexports.fetch = () => streamResponse('text/html');\n`,
   );
+  const outputDirectory = path.join(
+    appDirectory,
+    '.output',
+    '.cloudflare-test',
+  );
   const preset = createCloudflarePreset({
     appContext: {
+      deployOutput: { target: 'cloudflare', stagingDirectory: outputDirectory },
       apiOnly: false,
       appDirectory,
       distDirectory,
@@ -172,7 +178,7 @@ exports.handleAction = async request => new Response(await request.text(), {
   return {
     build,
     preset,
-    outputDirectory: path.join(appDirectory, '.output'),
+    outputDirectory,
   };
 }
 
@@ -505,6 +511,22 @@ describe('native worker resources', () => {
       ),
     );
     expect(manifest.nativeRenderer).toEqual(nativeResources);
+    for (const [file, inputValue] of [
+      ['renderer-build.json', input.build],
+      ['worker/native-renderer.json', nativeResources],
+    ] as const) {
+      expect(
+        JSON.parse(
+          await fs.readFile(
+            path.join(input.outputDirectory, 'server', file),
+            'utf8',
+          ),
+        ),
+      ).toEqual(inputValue);
+      await expect(
+        fs.stat(path.join(input.outputDirectory, 'public', file)),
+      ).rejects.toThrow('ENOENT');
+    }
     await expect(
       fs.stat(path.join(input.outputDirectory, 'worker/native-renderer.json')),
     ).rejects.toThrow('ENOENT');

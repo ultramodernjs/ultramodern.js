@@ -39,8 +39,7 @@ function createZeropsService(scope: string, app: WorkspaceApp) {
     renderMiseBootstrap(),
     '~/.local/bin/mise install',
     '~/.local/bin/mise exec -- pnpm install --frozen-lockfile',
-    `~/.local/bin/mise exec -- pnpm --filter ${quoteShellValue(appPackageName)} run build`,
-    `~/.local/bin/mise exec -- pnpm run zerops:materialize -- --app ${quoteShellValue(app.id)} --package ${quoteShellValue(appPackageName)} --package-dir ${quoteShellValue(app.directory)}`,
+    `~/.local/bin/mise exec -- pnpm run zerops:materialize --app ${quoteShellValue(app.id)} --package ${quoteShellValue(appPackageName)} --package-dir ${quoteShellValue(app.directory)}`,
     `cp ${quoteShellValue('topology/reference-topology.json')} ${quoteShellValue(`${runtimeDirectory}/topology.json`)}`,
     `cp ${quoteShellValue('topology/local-overlays/development.json')} ${quoteShellValue(`${runtimeDirectory}/local-overlay.json`)}`,
   ];

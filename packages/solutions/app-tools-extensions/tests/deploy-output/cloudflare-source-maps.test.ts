@@ -4,11 +4,13 @@ import path from 'node:path';
 import { createCloudflarePreset } from '@modern-js/app-tools-extensions/cloudflare';
 import { verifyCloudflareOutput } from '@modern-js/app-tools-extensions/cloudflare-output-verifier';
 import {
+  emitFrameworkMicroVerticalReleaseEnvelope,
   MICROVERTICAL_RELEASE_ENVELOPE_PATH,
   verifyBuildOutputReleaseEnvelope,
   verifyCloudflareReleaseEnvelopeStaging,
 } from '@modern-js/app-tools-extensions/release-envelope/framework-output';
 import { createUltramodernBuildArtifact } from '@modern-js/backend-federation-contracts';
+import { Effect } from 'effect';
 import { uiBuildArtifactOptions } from '../renderer-release-fixture';
 
 const roots: string[] = [];
@@ -70,7 +72,15 @@ const createShellBuild = async (distFiles: Record<string, string> = {}) => {
   await put('shared/ultramodern-build.json', buildArtifact);
   const files: Record<string, string> = {
     'ultramodern-build.json': buildArtifact,
-    'mf-manifest.json': JSON.stringify({ exposes: [{ path: client }] }),
+    'mf-manifest.json': JSON.stringify({
+      name: 'shell',
+      metaData: {
+        publicPath: '/',
+        remoteEntry: { name: '', path: '', type: 'global' },
+      },
+      exposes: [],
+      remotes: [],
+    }),
     'routes-manifest.json': JSON.stringify({
       routeAssets: { main: { assets: [client] } },
     }),
@@ -98,6 +108,13 @@ const createShellBuild = async (distFiles: Record<string, string> = {}) => {
   for (const [file, content] of Object.entries(files)) {
     await put(path.join('dist', file), content);
   }
+  await emitFrameworkMicroVerticalReleaseEnvelope({
+    apiOnly: false,
+    appDirectory,
+    distDirectory,
+    role: 'shell',
+    target: 'cloudflare',
+  });
   return { appDirectory, distDirectory, put };
 };
 
@@ -105,17 +122,27 @@ const deployCloudflare = async (
   { appDirectory, distDirectory }: Awaited<ReturnType<typeof createShellBuild>>,
   worker: Record<string, unknown> = {},
 ) => {
+  const outputDirectory = path.join(
+    appDirectory,
+    '.output',
+    '.cloudflare-test',
+  );
   const preset = createCloudflarePreset({
-    appContext: { appDirectory, distDirectory, serverPlugins: [] } as any,
+    appContext: {
+      apiOnly: false,
+      deployOutput: { target: 'cloudflare', stagingDirectory: outputDirectory },
+      appDirectory,
+      distDirectory,
+      serverPlugins: [],
+    },
     modernConfig: {
       deploy: { releaseEnvelopeRole: 'shell', worker },
     } as any,
-    api: { isPluginExists: () => true } as any,
+    api: { isPluginExists: () => true },
   });
   await preset.prepare?.();
   await preset.writeOutput?.();
   await preset.genEntry?.();
-  const outputDirectory = path.join(appDirectory, '.output');
   return {
     outputDirectory,
     publicFiles: await listFiles(path.join(outputDirectory, 'public')),
@@ -160,6 +187,43 @@ describe('Cloudflare source maps', () => {
       verifyCloudflareOutput({ outputDirectory, importWorker: false }),
     ).resolves.toEqual({ ok: true, issues: [] });
   });
+
+  it('refuses to re-sign modified build bytes during a fresh Cloudflare deploy', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const build = yield* Effect.promise(() => createShellBuild());
+        const envelope = path.join(
+          build.distDirectory,
+          MICROVERTICAL_RELEASE_ENVELOPE_PATH,
+        );
+        const original = yield* Effect.promise(() =>
+          fs.readFile(envelope, 'utf8'),
+        );
+        yield* Effect.promise(() =>
+          build.put(`dist/${client}`, 'substitute();'),
+        );
+        yield* Effect.promise(() =>
+          expect(deployCloudflare(build)).rejects.toThrow(
+            /digest|byteLength|sha256/u,
+          ),
+        );
+        expect(yield* Effect.promise(() => fs.readFile(envelope, 'utf8'))).toBe(
+          original,
+        );
+        yield* Effect.promise(() =>
+          expect(
+            fs.access(
+              path.join(
+                build.appDirectory,
+                '.output',
+                '.cloudflare-test',
+                'public',
+              ),
+            ),
+          ).rejects.toThrow(/ENOENT/u),
+        );
+      }),
+    ));
 
   it('publishes the source maps an app references from its public assets', async () => {
     const cdnClient = 'static/js/cdn.js';

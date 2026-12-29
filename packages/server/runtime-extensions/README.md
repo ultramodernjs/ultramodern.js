@@ -39,7 +39,7 @@ identically:
   via the plugin's `remoteCssCacheTtlMs` option) instead of being pinned at
   boot.
 - `injectMfAssetCacheHeadersPlugin()` — applies the ADR-0002 MF cache-header
-  policy to `mf-manifest.json`/`mf-stats.json` (`no-store`) and
+  policy to `mf-manifest.json`/`mf-route-css.json` (plus development-only `mf-stats.json`) (`no-store`) and
   `remoteEntry*.js` (revalidate, or `immutable` when version-pinned via
   `?mfv=`) responses served by the static middleware.
 

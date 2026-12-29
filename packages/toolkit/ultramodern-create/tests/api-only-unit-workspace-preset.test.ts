@@ -43,7 +43,7 @@ test('a generated API-only unit builds through presetUltramodernWorkspace and pa
       generateAgentFiles: false,
       packageSource: { strategy: 'workspace' },
     });
-    await addUltramodernVertical({
+    const generated = await addUltramodernVertical({
       workspaceRoot,
       name: 'tax',
       modernVersion: '3.8.3',
@@ -61,8 +61,24 @@ test('a generated API-only unit builds through presetUltramodernWorkspace and pa
     );
     assert.equal(tax.renderer, 'none');
     assert.equal(tax.moduleFederation, undefined);
+    assert.deepEqual(tax.backendFederation.executionSurfaces.cloudflare.api, {
+      workerEntry: '.output/cloudflare/server/index.mjs',
+      workerManifest: '.output/cloudflare/server/modern-worker-manifest.json',
+      effectBffBundle: '.output/cloudflare/worker/__modern_bff_effect.js',
+    });
 
     const appDirectory = path.join(workspaceRoot, 'verticals/tax');
+    const { scripts } = JSON.parse(
+      fs.readFileSync(path.join(appDirectory, 'package.json'), 'utf8'),
+    );
+    assert.equal(
+      scripts['cloudflare:build'],
+      'ultramodern build --deploy-target cloudflare && ultramodern deploy --skip-build --deploy-target cloudflare && ultramodern-create ultramodern cloudflare-output-verify --app tax',
+    );
+    assert.equal(
+      scripts['cloudflare:preview'],
+      `pnpm run cloudflare:build && wrangler dev --port ${generated.assignedPorts['tax']} --config .output/cloudflare/wrangler.json`,
+    );
     // Topology owns the headless renderer; the config selects none.
     assert.doesNotMatch(
       fs.readFileSync(path.join(appDirectory, 'modern.config.ts'), 'utf8'),

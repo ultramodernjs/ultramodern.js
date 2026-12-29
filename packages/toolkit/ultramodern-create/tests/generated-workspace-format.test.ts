@@ -3,8 +3,12 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import { formatGeneratedWorkspaceFiles } from '../src/ultramodern-workspace/fs-io';
-import { createWorkspace } from './helpers/workspace-kit';
+import {
+  createWorkspace,
+  linkWorkspaceFormatterDependencies,
+} from './helpers/workspace-kit';
 
 const packageRoot = path.resolve(__dirname, '..');
 // Resolve Oxfmt through Ultracite's installed peer dependency graph.
@@ -23,39 +27,17 @@ const oxfmtCliPath = path.join(
   ).bin.oxfmt,
 );
 
-function createFormatHarness(workspaceDir: string) {
-  const formatHarnessDir = fs.mkdtempSync(
-    path.join(packageRoot, '.format-harness-'),
-  );
-  const configPath = path.join(formatHarnessDir, 'oxfmt.config.ts');
-  fs.copyFileSync(path.join(workspaceDir, 'oxfmt.config.ts'), configPath);
-  return configPath;
-}
-
-function runGeneratedFormat(
-  workspaceDir: string,
-  configPath: string,
-  relativePath: string,
-  check: boolean,
-) {
-  return spawnSync(
-    process.execPath,
-    [
-      oxfmtCliPath,
-      '--config',
-      configPath,
-      ...(check ? ['--check'] : []),
-      relativePath,
-    ],
-    {
-      cwd: workspaceDir,
-      encoding: 'utf-8',
-      env: {
-        ...process.env,
-        FORCE_COLOR: '0',
-      },
+function runGeneratedFormat(workspaceDir: string, command: string) {
+  const [bin, ...args] = command.split(' ');
+  assert.equal(bin, 'oxfmt');
+  return spawnSync(process.execPath, [oxfmtCliPath, ...args], {
+    cwd: workspaceDir,
+    encoding: 'utf-8',
+    env: {
+      ...process.env,
+      FORCE_COLOR: '0',
     },
-  );
+  });
 }
 
 function assertFormatStatus(
@@ -72,32 +54,64 @@ function assertFormatStatus(
   assert.equal(result.status, expectedStatus, `${state} failed.\n${output}`);
 }
 
-test('formatGeneratedWorkspaceFiles produces output that already satisfies the generated oxfmt config', async () => {
-  const { tempRoot, workspaceDir } = await createWorkspace('generated-format', {
+test('generation formats its own docs; format, check and pre-commit preserve consumer Markdown and enforce code style', () =>
+  createWorkspace('generated-format', {
     tempPrefix: 'um-generated-format-',
-  });
-  const configPath = createFormatHarness(workspaceDir);
-  const relativePath = path.join('packages', 'format-probe.tsx');
-  const probePath = path.join(workspaceDir, relativePath);
-  const unsortedProbe =
-    'export const Probe = () => <div className="p-4 flex items-center">probe</div>;\n';
+  }).then(({ tempRoot, workspaceDir }) => {
+    const relativePath = path.join('packages', 'format-probe.tsx');
+    const probePath = path.join(workspaceDir, relativePath);
+    const unsortedProbe =
+      'export const Probe = () => <div className="p-4 flex items-center">probe</div>;\n';
 
-  try {
-    fs.writeFileSync(probePath, unsortedProbe, 'utf-8');
-    formatGeneratedWorkspaceFiles(workspaceDir, [relativePath]);
-    const formattedProbe = fs.readFileSync(probePath, 'utf-8');
-    assert.notEqual(
-      formattedProbe,
-      unsortedProbe,
-      'formatGeneratedWorkspaceFiles must actually rewrite unformatted source',
-    );
-    assertFormatStatus(
-      runGeneratedFormat(workspaceDir, configPath, relativePath, true),
-      0,
-      'generation preformat compatibility check',
-    );
-  } finally {
-    fs.rmSync(path.dirname(configPath), { recursive: true, force: true });
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
-});
+    try {
+      linkWorkspaceFormatterDependencies(workspaceDir);
+      const { scripts } = JSON.parse(
+        fs.readFileSync(path.join(workspaceDir, 'package.json'), 'utf8'),
+      );
+      const hook = parseYaml(
+        fs.readFileSync(path.join(workspaceDir, 'lefthook.yml'), 'utf8'),
+      );
+      assert.equal(hook['pre-commit'].commands.format.run, 'pnpm format');
+      assert.equal(hook['pre-push'].commands.format.run, 'pnpm format:check');
+      const read = (file: string) =>
+        fs.readFileSync(path.join(workspaceDir, file), 'utf8');
+      const generated = ['README.md', 'AGENTS.md', 'CLAUDE.md'];
+      const docs = generated.map(read);
+      formatGeneratedWorkspaceFiles(workspaceDir, generated);
+      assert.deepEqual(generated.map(read), docs);
+
+      const markdown = '#   Local notes\n\n-   Keep  \n    these lines\n';
+      const notes = ['notes.md', 'packages/local.markdown', 'apps/intro.mdx'];
+      for (const file of notes)
+        fs.writeFileSync(path.join(workspaceDir, file), markdown);
+      assertFormatStatus(
+        runGeneratedFormat(workspaceDir, scripts['format:check']),
+        0,
+        'unformatted Markdown',
+      );
+
+      fs.writeFileSync(probePath, unsortedProbe, 'utf-8');
+      const check = runGeneratedFormat(workspaceDir, scripts['format:check']);
+      assertFormatStatus(check, 1, 'unformatted TSX');
+      assert.match(`${check.stdout}${check.stderr}`, /format-probe\.tsx/u);
+      assertFormatStatus(
+        runGeneratedFormat(workspaceDir, scripts.format),
+        0,
+        'workspace formatter',
+      );
+      const formattedProbe = read(relativePath);
+      assert.notEqual(formattedProbe, unsortedProbe);
+      for (const file of notes) assert.equal(read(file), markdown);
+
+      fs.writeFileSync(probePath, unsortedProbe, 'utf-8');
+      formatGeneratedWorkspaceFiles(workspaceDir, [relativePath]);
+      assert.equal(read(relativePath), formattedProbe);
+      assertFormatStatus(
+        runGeneratedFormat(workspaceDir, scripts['format:check']),
+        0,
+        'generation preformat compatibility check',
+      );
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }));

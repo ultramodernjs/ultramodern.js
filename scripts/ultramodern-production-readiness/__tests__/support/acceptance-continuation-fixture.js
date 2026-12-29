@@ -124,7 +124,7 @@ async function createAcceptanceContinuationFixture({
     id: appId,
     kind: appId === 'shell-super-app' ? 'shell' : 'vertical',
     path: appId === 'shell-super-app' ? 'apps/shell' : `verticals/${appId}`,
-    buildScript: `pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app ${appId} --target dist --sync-route-metadata && ultramodern build && pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app ${appId} --target dist && cross-env MODERNJS_DEPLOY=node ultramodern deploy --skip-build`,
+    buildScript: `pnpm --dir ../.. exec ultramodern-create ultramodern routes-generate --app ${appId} --manifest-only && ultramodern build --deploy-target node && ultramodern deploy --skip-build --deploy-target node`,
   }));
   const nodeOutputs = apps.map(app => {
     const identity = {
@@ -170,6 +170,7 @@ async function createAcceptanceContinuationFixture({
     return {
       appId: app.id,
       path: app.path,
+      directory: '.output/node',
       rendererManifestPath: 'renderer-build.json',
       identity,
       rendererManifest: {
@@ -185,7 +186,11 @@ async function createAcceptanceContinuationFixture({
         },
       },
       releaseEnvelope: {
-        schemaVersion: 5,
+        schemaVersion: 6,
+        kind:
+          app.kind === 'shell'
+            ? 'ultramodern-target-shell-release-envelope'
+            : 'ultramodern-target-microvertical-release-envelope',
         target: 'node',
         identity: { ...identity },
         ui: {
@@ -203,7 +208,8 @@ async function createAcceptanceContinuationFixture({
     output.identity.buildMarker = buildMarker;
     output.rendererManifest.buildId = buildMarker;
     output.rendererManifest.entries.main.buildId = buildMarker;
-    output.rendererManifestPath = 'public/renderer-build.json';
+    output.directory = '.output/cloudflare';
+    output.rendererManifestPath = 'server/renderer-build.json';
     output.releaseEnvelope.target = 'cloudflare';
     output.releaseEnvelope.identity.buildMarker = buildMarker;
     output.releaseEnvelope.ui.rendererIdentity.buildId = buildMarker;
@@ -319,8 +325,11 @@ async function createAcceptanceContinuationFixture({
     }
   }
 
+  const declarations =
+    'ultramodern-create ultramodern typecheck --build packages/shared-contracts/tsconfig.json && ultramodern-create ultramodern typecheck --build packages/shared-design-tokens/tsconfig.json';
   const rootBuildScript =
-    'pnpm -r --filter "./verticals/*" run build && pnpm --filter "./apps/shell" run build && pnpm mf:types && pnpm performance:readiness';
+    declarations +
+    ' && pnpm -r --filter "./verticals/*" run node:build && pnpm --filter "./apps/shell" run node:build && pnpm mf:types && pnpm performance:readiness';
   const priorLines = [
     `Initialized empty Git repository in ${projectDirectory}/.git/`,
     `[main (root-commit) ${applicationSourceRevision.slice(0, 7)}] test: snapshot generated ERP-10 application source`,
@@ -328,18 +337,18 @@ async function createAcceptanceContinuationFixture({
   ];
   for (const app of apps.filter(app => app.kind === 'vertical')) {
     priorLines.push(
-      `${app.path} build$ ${app.buildScript}`,
-      `${app.path} build: Static directory: .output/static`,
-      `${app.path} build: You can preview this build by node .output/index`,
-      `${app.path} build: Done`,
+      `${app.path} node:build$ ${app.buildScript}`,
+      `${app.path} node:build: Static directory: .output/node/static`,
+      `${app.path} node:build: You can preview this build by node .output/node/index.js`,
+      `${app.path} node:build: Done`,
     );
   }
   const shell = apps.find(app => app.kind === 'shell');
   assert.ok(shell);
   priorLines.push(
     `$ ${shell.buildScript}`,
-    'Static directory: .output/static',
-    'You can preview this build by node .output/index',
+    'Static directory: .output/node/static',
+    'You can preview this build by node .output/node/index.js',
     '$ ultramodern-create ultramodern mf-types',
     '$ ultramodern-create ultramodern performance-readiness',
   );
@@ -432,6 +441,9 @@ async function createAcceptanceContinuationFixture({
           : {
               ...runtimeDetails.get(id),
               durationMs: 1,
+              ...(id === 'cloudflare-build'
+                ? { command: 'pnpm cloudflare:build' }
+                : {}),
               ...(id === 'cloudflare-output'
                 ? { originalAggregateBuildSucceeded: cloudflareBuildCompleted }
                 : {}),
@@ -441,10 +453,11 @@ async function createAcceptanceContinuationFixture({
   if (cursor === 'source-workerd') {
     const cloudflareApps = apps.map(app => ({
       ...app,
-      buildScript: `pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app ${app.id} --target cloudflare-dist --sync-route-metadata && cross-env MODERNJS_DEPLOY=cloudflare ultramodern build && pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app ${app.id} --target cloudflare-dist && cross-env MODERNJS_DEPLOY=cloudflare ultramodern deploy --skip-build && ultramodern-create ultramodern cloudflare-output-verify --app ${app.id}`,
+      buildScript: `pnpm --dir ../.. exec ultramodern-create ultramodern routes-generate --app ${app.id} --manifest-only && ultramodern build --deploy-target cloudflare && ultramodern deploy --skip-build --deploy-target cloudflare && ultramodern-create ultramodern cloudflare-output-verify --app ${app.id}`,
     }));
     const rootCloudflareBuildScript =
-      'pnpm -r --filter "./verticals/*" run cloudflare:build && pnpm --filter "./apps/shell" run cloudflare:build && pnpm mf:types --target cloudflare && pnpm cloudflare-output:verify && pnpm cloudflare:ssr-proof';
+      declarations +
+      ' && pnpm -r --filter "./verticals/*" run cloudflare:build && pnpm --filter "./apps/shell" run cloudflare:build && pnpm mf:types --target cloudflare && pnpm cloudflare-output:verify && pnpm cloudflare:ssr-proof';
     const cloudflareLines = cloudflareBuildCompleted
       ? [
           ...priorLines,
@@ -505,7 +518,7 @@ async function createAcceptanceContinuationFixture({
     assert.ok(shellOutput);
     const appDirectory = path.join(projectDirectory, shellOutput.path);
     const distDirectory = path.join(appDirectory, 'dist-cloudflare');
-    const outputDirectory = path.join(appDirectory, '.output');
+    const outputDirectory = path.join(appDirectory, '.output/cloudflare');
     const stageDirectory = path.join(
       projectDirectory,
       'node_modules/@modern-js/app-tools-extensions',
@@ -552,7 +565,7 @@ async function createAcceptanceContinuationFixture({
       ),
       wrangler: fileDescriptor(
         path.join(outputDirectory, 'wrangler.json'),
-        JSON.stringify({ main: './server/index.mjs' }),
+        JSON.stringify({ main: 'server/index.mjs' }),
       ),
     };
     const shellFinalization = {
@@ -597,13 +610,15 @@ async function createAcceptanceContinuationFixture({
           'ultramodern',
           'deploy',
           '--skip-build',
+          '--deploy-target',
+          'cloudflare',
         ],
         actions: [
           'createRunOptions',
-          'createCli.init(deploy --skip-build)',
+          'createCli.init(deploy --skip-build --deploy-target cloudflare)',
           'emitFrameworkMicroVerticalReleaseEnvelope',
           'verifyBuildOutputReleaseEnvelope',
-          'createCloudflarePreset.prepare',
+          'withDeployOutput',
           'createCloudflarePreset.writeOutput',
           'createCloudflarePreset.genEntry',
           'verifyCloudflareOutput',
@@ -633,6 +648,7 @@ async function createAcceptanceContinuationFixture({
         packageDirectory: stageDirectory,
         modules: [
           'cloudflare/index.js',
+          'deploy-output/target.js',
           'release-envelope/framework-output.js',
           'cloudflare-output-verifier/index.js',
         ].map(modulePath =>

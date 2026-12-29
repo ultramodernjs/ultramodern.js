@@ -8,7 +8,9 @@ import {
   verifyCloudflareOutput,
   verifyCloudflareOutputMutationPolicy,
 } from '@modern-js/app-tools-extensions/cloudflare-output-verifier';
+import { fs as files } from '@modern-js/utils';
 import { createRsbuild } from '@rsbuild/core';
+import { Effect } from 'effect';
 
 const tempDirectories: string[] = [];
 const packageNodeModules = path.join(__dirname, '../../node_modules');
@@ -137,7 +139,7 @@ const createOutputFixture = async ({
     path.join(os.tmpdir(), 'modern-cloudflare-output-verifier-'),
   );
   tempDirectories.push(directory);
-  const outputDirectory = path.join(directory, '.output');
+  const outputDirectory = path.join(directory, '.output', 'cloudflare');
 
   await fs.mkdir(path.join(outputDirectory, 'server'), { recursive: true });
   await fs.mkdir(path.join(outputDirectory, 'public/static'), {
@@ -375,6 +377,66 @@ describe('Cloudflare output verifier', () => {
     );
   });
 
+  it('does not reinterpret a Worker with a missing main as an assets-only site', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { outputDirectory } = yield* Effect.promise(() =>
+          createOutputFixture({
+            wrangler: { main: undefined },
+          }),
+        );
+        yield* Effect.promise(() =>
+          expect(assertCloudflareOutput({ outputDirectory })).rejects.toThrow(
+            'wrangler.json main must be server/index.mjs.',
+          ),
+        );
+        yield* Effect.promise(() =>
+          expect(
+            assertCloudflareOutput({ outputDirectory, mode: 'assets-only' }),
+          ).rejects.toThrow(/must not contain server\/index\.mjs/u),
+        );
+      }),
+    ));
+
+  it('checks named Worker overrides without requiring inherited values to be duplicated', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { outputDirectory } = yield* Effect.promise(() =>
+          createOutputFixture({
+            wrangler: { env: { preview: { name: 'preview' } } },
+          }),
+        );
+        yield* Effect.promise(() =>
+          expect(
+            assertCloudflareOutput({ outputDirectory, mode: 'worker' }),
+          ).resolves.toBeUndefined(),
+        );
+        const file = path.join(outputDirectory, 'wrangler.json');
+        const config = files.readJSONSync(file);
+        config.env.preview = {
+          name: '',
+          assets: { ...config.assets, run_worker_first: false },
+          compatibility_date: '2026-06-01',
+          compatibility_flags: ['nodejs_compat'],
+        };
+        yield* Effect.promise(() => writeJson(file, config));
+        const { issues } = yield* Effect.promise(() =>
+          verifyCloudflareOutput({ outputDirectory }),
+        );
+        const messages = issues.map(issue => issue.message);
+        for (const field of [
+          'name',
+          'assets.run_worker_first',
+          'compatibility_date',
+          'compatibility_flags',
+        ]) {
+          expect(messages).toContainEqual(
+            expect.stringContaining(`env.preview.${field}`),
+          );
+        }
+      }),
+    ));
+
   it('reports invalid Wrangler static asset invariants', async () => {
     const { outputDirectory } = await createOutputFixture({
       wrangler: {
@@ -586,7 +648,7 @@ describe('Cloudflare output verifier', () => {
     await fs.mkdir(path.join(directory, 'scripts'), { recursive: true });
     await fs.writeFile(
       path.join(directory, 'scripts/patch-output.mjs'),
-      "server = '.output/server/index.mjs'; bundle = '.output/worker/__modern_bff_effect.js'; source.replaceAll(';entityKind;', ';');\n",
+      "server = '.output/cloudflare/server/index.mjs'; bundle = '.output/cloudflare/worker/__modern_bff_effect.js'; source.replaceAll(';entityKind;', ';');\n",
     );
     // Listed by the walk but gone before the read, like a sibling build's
     // transient tsgo config.
@@ -611,10 +673,10 @@ describe('Cloudflare output verifier', () => {
       ]),
     );
     expect(policyResult.ok).toBe(false);
-    expect(policyResult.issues).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: 'forbidden-mutation-pattern' }),
-      ]),
-    );
+    expect(policyResult.issues.map(issue => issue.code)).toEqual([
+      'forbidden-mutation-pattern',
+      'forbidden-mutation-pattern',
+      'forbidden-mutation-pattern',
+    ]);
   });
 });

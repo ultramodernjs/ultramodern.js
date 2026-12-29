@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   BrowserSmokeError,
   expectedAppIdFromRootSelector,
+  isBrowserProducer,
 } from './contract.mjs';
 import {
   boundFailureEvidence,
@@ -10,10 +12,9 @@ import {
 } from './log-tail.mjs';
 
 /**
- * @typedef {import('./contract.mjs').JsonCheck} JsonCheck
- * @typedef {{baseUrl:string,app:{id:string,marker?:{build:string}},routes:{ssr:string,mfManifest:string}}} ReadyTarget
- * @typedef {ReadyTarget & {app:{styling?:{federation?:{rootSelector?:string}},i18n?:{namespace:string},deploy?:{cloudflare?:{jsonSmokeChecks?:readonly JsonCheck[]}}}, routes:{locale:string,effectReadiness?:string}}} HttpTarget
- * @typedef {(url:string, init?:RequestInit)=>Promise<{ok:boolean,status:number,url?:string,headers?:Pick<Headers,'get'>,text():Promise<string>}>} FetchImpl
+ * @typedef {{baseUrl:string,app:import('./contract.mjs').BrowserApp & {marker?:{build:string},staticDelivery?:import('./runtime-evidence.mjs').StaticDelivery},routes:{ssr:string,mfManifest:string}}} ReadyTarget
+ * @typedef {ReadyTarget & {app:{styling?:{federation?:{rootSelector?:string}},i18n?:{namespace:string},deploy?:{cloudflare?:import('./contract.mjs').Cloudflare}}, routes:{locale:string,effectReadiness?:string}}} HttpTarget
+ * @typedef {(url:string, init?:RequestInit)=>Promise<{ok:boolean,status:number,url?:string,headers?:Pick<Headers,'get'>,text():Promise<string>,arrayBuffer?():Promise<ArrayBuffer>}>} FetchImpl
  * @typedef {{fetchImpl:FetchImpl,retryDelayMs:number,timeoutMs:number}} PollOptions
  */
 
@@ -184,7 +185,11 @@ export async function fetchText(url, fetchImpl) {
   return {
     body: await response.text(),
     contentType: response.headers?.get?.('content-type'),
-    ok: response.ok,
+    ok:
+      response.ok &&
+      (response.url === undefined ||
+        response.url === '' ||
+        new URL(response.url).origin === new URL(url).origin),
     status: response.status,
     url,
     finalUrl: diagnosticUrl(
@@ -219,6 +224,11 @@ async function waitForTargetSsr(
   while (performance.now() - startedAt < timeoutMs) {
     ssrResponse = undefined;
     try {
+      const first = target.app.staticDelivery?.documents[0];
+      if (first !== undefined) {
+        await validateStaticDocument(target, first, fetchImpl);
+        return;
+      }
       const response = await fetchText(
         joinUrl(target.baseUrl, target.routes.ssr),
         fetchImpl,
@@ -240,6 +250,10 @@ async function waitForTargetSsr(
           typeof expectedBuildMarker !== 'string' ||
           actualBuildMarker === expectedBuildMarker
         ) {
+          if (!response.ok)
+            throw new Error(
+              `Unexpected SSR response HTTP ${response.status} or origin`,
+            );
           return;
         }
         lastError = new Error(
@@ -390,6 +404,94 @@ export async function waitForTarget(
   }
 }
 
+/** @param {ReadyTarget} target @param {FetchImpl} fetchImpl */
+async function validateManifest(target, fetchImpl) {
+  const { app } = target;
+  const assertions = [];
+  const manifest = await fetchText(
+    joinUrl(target.baseUrl, target.routes.mfManifest),
+    fetchImpl,
+  );
+  assertions.push(
+    assertion('mf-manifest', manifest.ok ? 'pass' : 'fail', {
+      route: target.routes.mfManifest,
+      statusCode: manifest.status,
+    }),
+  );
+  assertPass(
+    manifest.ok,
+    `${app.id} MF manifest returned HTTP ${manifest.status}`,
+  );
+  const body = parseMaybeJson(manifest.body);
+  if (!isRecord(body))
+    throw new BrowserSmokeError(`${app.id} MF manifest is not valid JSON`);
+  const metadata = body['metaData'];
+  const entry = isRecord(metadata) ? metadata['remoteEntry'] : undefined;
+  assertPass(
+    Array.isArray(body['exposes']) &&
+      body['exposes'].length > 0 &&
+      isRecord(entry) &&
+      typeof entry['name'] === 'string' &&
+      /\.[cm]?js$/u.test(entry['name']),
+    `${app.id} MF manifest is not a public producer`,
+  );
+  assertions.push(
+    assertion('mf-manifest-json', 'pass', { route: target.routes.mfManifest }),
+  );
+
+  return assertions;
+}
+
+/**
+ * @param {ReadyTarget} target
+ * @param {import('./staged-documents.mjs').DocumentEvidence} document
+ * @param {FetchImpl} fetchImpl
+ */
+export async function validateStaticDocument(target, document, fetchImpl) {
+  const { urlPath, logicalPath, byteLength, sha256 } = document;
+  const url = joinUrl(target.baseUrl, urlPath);
+  const init = /** @type {const} */ ({
+    redirect: 'manual',
+    headers: { accept: 'text/html' },
+  });
+  let expectedUrl = url;
+  let response = await fetchImpl(expectedUrl, init);
+  if (
+    target.app.staticDelivery?.mode === 'assets-only' &&
+    [301, 307, 308].includes(response.status)
+  ) {
+    const location = response.headers?.get('location');
+    assertPass(
+      Boolean(
+        location &&
+          urlPath !== '/' &&
+          new URL(location, url).href === `${url}/`,
+      ),
+      `${target.app.id} unexpected static redirect for ${urlPath}`,
+    );
+    expectedUrl = `${url}/`;
+    response = await fetchImpl(expectedUrl, init);
+  }
+  const bytes =
+    response.arrayBuffer !== undefined
+      ? Buffer.from(await response.arrayBuffer())
+      : Buffer.from(await response.text());
+  assertPass(
+    (response.url === undefined ||
+      response.url === '' ||
+      response.url === expectedUrl) &&
+      response.status === 200 &&
+      response.headers?.get('content-type')?.split(';')[0] === 'text/html' &&
+      bytes.byteLength === byteLength &&
+      createHash('sha256').update(bytes).digest('hex') === sha256,
+    `${target.app.id} static response for ${urlPath} does not match ${logicalPath}`,
+  );
+  return assertion('static-document', 'pass', {
+    ...document,
+    statusCode: response.status,
+  });
+}
+
 /**
  * @param {HttpTarget} target
  * @param {{fetchImpl?:FetchImpl,includeCloudflareJsonSmokeChecks?:boolean}} [options]
@@ -400,6 +502,15 @@ export async function validateHttpTarget(
 ) {
   const app = target.app;
   const assertions = [];
+  if (app.staticDelivery !== undefined) {
+    for (const document of app.staticDelivery.documents)
+      assertions.push(
+        await validateStaticDocument(target, document, fetchImpl),
+      );
+    if (isBrowserProducer(app))
+      assertions.push(...(await validateManifest(target, fetchImpl)));
+    return assertions;
+  }
 
   const ssr = await fetchText(
     joinUrl(target.baseUrl, target.routes.ssr),
@@ -457,31 +568,8 @@ export async function validateHttpTarget(
     `${app.id} SSR response is missing CSS root marker`,
   );
 
-  const manifest = await fetchText(
-    joinUrl(target.baseUrl, target.routes.mfManifest),
-    fetchImpl,
-  );
-  assertions.push(
-    assertion('mf-manifest', manifest.ok ? 'pass' : 'fail', {
-      route: target.routes.mfManifest,
-      statusCode: manifest.status,
-    }),
-  );
-  assertPass(
-    manifest.ok,
-    `${app.id} MF manifest returned HTTP ${manifest.status}`,
-  );
-  assertions.push(
-    assertion(
-      'mf-manifest-json',
-      isRecord(parseMaybeJson(manifest.body)) ? 'pass' : 'fail',
-      { route: target.routes.mfManifest },
-    ),
-  );
-  assertPass(
-    isRecord(parseMaybeJson(manifest.body)),
-    `${app.id} MF manifest is not valid JSON`,
-  );
+  if (isBrowserProducer(app))
+    assertions.push(...(await validateManifest(target, fetchImpl)));
 
   const locale = await fetchText(
     joinUrl(target.baseUrl, target.routes.locale),
@@ -554,6 +642,12 @@ export async function validateHttpTarget(
     }
     const url = joinUrl(target.baseUrl, check.route);
     const response = await fetchImpl(url, init);
+    assertPass(
+      response.url === undefined ||
+        response.url === '' ||
+        new URL(response.url).origin === new URL(target.baseUrl).origin,
+      `${app.id} backend smoke used a foreign origin`,
+    );
     const bodyText = await response.text();
     const body = parseMaybeJson(bodyText);
     const mismatches = Object.entries(check.expect ?? {}).flatMap(

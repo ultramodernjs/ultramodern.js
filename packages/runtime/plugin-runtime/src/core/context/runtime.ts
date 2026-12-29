@@ -18,6 +18,8 @@ export type { RequestContext };
 const ROUTE_MANIFEST = '_MODERNJS_ROUTE_MANIFEST';
 
 export type InternalSSRContext = {
+  /** False only for a trusted, non-hydrating prerender. */
+  hydrate?: boolean;
   request: BaseSSRServerContext['request'] & { raw?: Request };
   response: BaseSSRServerContext['response'];
   [key: string]: any;

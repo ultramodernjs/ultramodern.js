@@ -6,6 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION,
+  SHELL_RELEASE_ENVELOPE_KIND,
+} from '../../packages/solutions/app-tools-extensions/src/release-envelope/contract.mjs';
+import {
   assertReleaseEnvelopeRendererBinding,
   assertRendererReleaseArtifactBinding,
 } from '../ultramodern-publish/lib/renderer-release-binding.mjs';
@@ -14,7 +18,10 @@ import {
   startServer,
   startWorkerdProof,
 } from './browser-smoke/bootstrap.mjs';
-import { readSmokeContract } from './browser-smoke/contract.mjs';
+import {
+  isBrowserProducer,
+  readSmokeContract,
+} from './browser-smoke/contract.mjs';
 import {
   extractUiMarker,
   fetchText,
@@ -24,6 +31,10 @@ import {
 } from './browser-smoke/http-validate.mjs';
 import { boundFailureEvidence } from './browser-smoke/log-tail.mjs';
 import { bindContractToExpectedReleaseIdentities } from './browser-smoke/runtime-evidence.mjs';
+import {
+  verifyBrowserPublication,
+  verifyStagedDocuments,
+} from './browser-smoke/staged-documents.mjs';
 import {
   assertLocalTargetPorts,
   createSmokeTargets,
@@ -450,12 +461,13 @@ function assertSortedUniquePaths(paths, label, allowEmpty = false) {
   return normalized;
 }
 
-/** @param {{artifactByPath:Map<string,Artifact>,identity:Identity,options:EnvelopeOptions,outputRoot:string,surfacePaths:Record<string,string[]>}} input */
+/** @param {{artifactByPath:Map<string,Artifact>,identity:Identity,options:EnvelopeOptions,outputRoot:string,documentPaths:Set<string>,surfacePaths:Record<string,string[]>}} input */
 function readAndVerifyIdentityCarriers({
   artifactByPath,
   identity,
   options,
   outputRoot,
+  documentPaths,
   surfacePaths,
 }) {
   const metadataArtifact = artifactByPath.get(IDENTITY_CARRIERS_RELATIVE_PATH);
@@ -606,7 +618,10 @@ function readAndVerifyIdentityCarriers({
         carrier.surfaces.includes(surfaceName),
       );
       const requiredPaths = paths.filter(logicalPath => {
-        if (surfaceName === 'backendFederation') {
+        if (
+          surfaceName === 'backendFederation' ||
+          (surfaceName === 'uiClient' && documentPaths.has(logicalPath))
+        ) {
           return true;
         }
         if (!/\.(?:c|m)?js$/u.test(logicalPath)) {
@@ -622,7 +637,9 @@ function readAndVerifyIdentityCarriers({
         !requiredPaths.every(logicalPath =>
           surfaceCarriers.some(carrier => carrier.logicalPath === logicalPath),
         ) ||
-        !surfaceCarriers.every(carrier => paths.includes(carrier.logicalPath))
+        !surfaceCarriers.every(carrier =>
+          requiredPaths.includes(carrier.logicalPath),
+        )
       ) {
         throw new Error(
           `${surfaceName} carrier metadata does not exactly cover its executable release artifacts.`,
@@ -689,6 +706,9 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
       'uiClient',
       'ssr',
       'apiBackend',
+      ...(Object.hasOwn(surfaces, 'staticDocuments')
+        ? ['staticDocuments']
+        : []),
       ...(Object.hasOwn(surfaces, 'backendFederation')
         ? ['backendFederation']
         : []),
@@ -709,6 +729,9 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
     );
   }
   const normalizedSurfaces = {
+    ...(surfaces['staticDocuments'] === undefined
+      ? {}
+      : { staticDocuments: surfaces['staticDocuments'] }),
     uiClient: assertSortedUniquePaths(
       surfaces['uiClient'],
       'envelope.surfaces.uiClient',
@@ -741,7 +764,8 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
   };
   if (
     normalizedSurfaces.uiClient.length > 0 !==
-    normalizedSurfaces.ssr.length > 0
+    (normalizedSurfaces.ssr.length > 0 ||
+      normalizedSurfaces.staticDocuments !== undefined)
   ) {
     throw new Error(
       'envelope.surfaces.uiClient and ssr must be declared together.',
@@ -758,6 +782,7 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
   }
   if (
     normalizedSurfaces.apiBackend.length > 0 &&
+    envelope['kind'] !== SHELL_RELEASE_ENVELOPE_KIND &&
     backendFederation === undefined
   ) {
     throw new Error(
@@ -779,7 +804,30 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
           ]
         : [],
   };
+  const { marker, documents } = verifyStagedDocuments({
+    root: outputRoot,
+    target: expectedTarget,
+    identity,
+    artifacts,
+    surfaces: normalizedSurfaces,
+    renderer: ui,
+  });
+  verifyBrowserPublication(outputRoot, expectedTarget, {
+    artifacts,
+    documents,
+    surfaces: {
+      uiClient: surfacePaths.uiClient,
+      ...(marker !== undefined ? { staticDocuments: marker } : {}),
+    },
+  });
+  if (
+    marker === undefined &&
+    surfacePaths.uiClient.length > 0 &&
+    !surfacePaths.uiClient.some(file => /\.[cm]?js$/u.test(file))
+  )
+    throw new Error('Live UI must bind a compiled client module.');
   const carriersBySurface = readAndVerifyIdentityCarriers({
+    documentPaths: new Set(documents.map(doc => doc.logicalPath)),
     artifactByPath,
     identity,
     options,
@@ -821,6 +869,7 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
   }
 
   const surfaceEvidence = {
+    ...(marker !== undefined ? { staticDocuments: marker } : {}),
     uiClient: evidenceFor('uiClient'),
     ssr: evidenceFor('ssr'),
     apiBackend: evidenceFor('apiBackend'),
@@ -903,7 +952,7 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
  * @param {string} target
  * @param {Identity|undefined} forbiddenIdentity */
 function captureAppOutput(workspace, app, target, forbiddenIdentity) {
-  const outputRoot = path.join(workspace, app.path, '.output');
+  const outputRoot = path.join(workspace, app.path, '.output', target);
   const tree = createTreeSnapshot(outputRoot);
   const envelope = readAndVerifyEnvelope(outputRoot, target, {
     expectedAppId: app.id,
@@ -1098,6 +1147,17 @@ function assertCrossTargetIdentity(nodeChanged, cloudflareChanged) {
     'present' in cloudflareChanged.envelope
   )
     throw new Error('Changed MicroVertical must have both release envelopes.');
+  const nodeStatic = nodeChanged.envelope.surfaces.staticDocuments;
+  const cloudflareStatic = cloudflareChanged.envelope.surfaces.staticDocuments;
+  if (
+    canonicalSerialize(nodeStatic?.documents ?? null) !==
+      canonicalSerialize(cloudflareStatic?.documents ?? null) ||
+    nodeStatic?.producer !== cloudflareStatic?.producer ||
+    nodeStatic?.consumer !== cloudflareStatic?.consumer
+  )
+    throw new Error(
+      'Node and Cloudflare static document declarations do not match.',
+    );
   const nodeIdentity = nodeChanged.envelope.identity;
   const cloudflareIdentity = cloudflareChanged.envelope.identity;
   const identity = releaseIdentityCoherence(nodeIdentity);
@@ -1328,9 +1388,8 @@ async function startNodeTargetsInDependencyOrder({
   timeoutMs = 60_000,
   waitForTargetImpl = waitForTarget,
 }) {
-  /** @param {SmokeTarget[]} targets
-   * @param {boolean} requireManifest */
-  const startAndWait = async (targets, requireManifest) => {
+  /** @param {SmokeTarget[]} targets */
+  const startAndWait = async targets => {
     for (const target of targets) {
       const server = startServerImpl(target, {
         artifactDir,
@@ -1341,7 +1400,7 @@ async function startNodeTargetsInDependencyOrder({
       servers.push(record);
       await waitForTargetImpl(target, {
         fetchImpl,
-        requireManifest,
+        requireManifest: isBrowserProducer(target.app),
         serverExit: server.exited,
         serverLogPath: server.logPath,
         timeoutMs,
@@ -1350,9 +1409,9 @@ async function startNodeTargetsInDependencyOrder({
   };
 
   for (const layer of startup.remoteLayers) {
-    await startAndWait(layer, true);
+    await startAndWait(layer);
   }
-  await startAndWait(startup.shells, false);
+  await startAndWait(startup.shells);
 }
 
 /** @param {ServedInput} input */
@@ -1563,7 +1622,7 @@ function createBuildCommand(packageName, target) {
       '--filter',
       assertNonEmptyString(packageName, 'package name'),
       'run',
-      target === 'node' ? 'build' : 'cloudflare:build',
+      `${target}:build`,
     ],
   };
 }
@@ -1753,20 +1812,18 @@ function buildApps({ workspace, apps, target, roles, env, run = runProcess }) {
 }
 
 // Coverage guard for the reused acceptance build: the proof consumes every
-// topology app's C0 artifacts. Full-stack MicroVerticals prove coverage
-// through a parseable release envelope on the requested target; the shell
-// (and any other non-vertical app) emits no MicroVertical envelope by design
-// (the backend-federation gate in app-tools framework-output returns before
-// writing one), so its coverage is proven by non-empty .output artifacts.
+// topology app's C0 artifacts on the requested target, never a sibling build.
 /** @param {string} workspace
  * @param {string} target */
 function assertBaselineBuildCoverage(workspace, target) {
+  if (target !== 'node' && target !== 'cloudflare')
+    throw new Error(`Unsupported build target: ${target}.`);
   const topologyApps = readCanonicalTopologyApps(workspace);
   let verticalCount = 0;
   for (const app of topologyApps) {
     const appId = assertNonEmptyString(app?.id, 'topology app id');
     const appPath = normalizeLogicalPath(app?.path, `${appId}.path`);
-    const outputRoot = path.join(workspace, appPath, '.output');
+    const outputRoot = path.join(workspace, appPath, '.output', target);
     if (app.kind === 'vertical') {
       const envelopePath = path.join(outputRoot, ENVELOPE_RELATIVE_PATH);
       let envelope;
@@ -1784,13 +1841,19 @@ function assertBaselineBuildCoverage(workspace, target) {
           `MicroVertical ${appId} baseline envelope target must be ${target}; received ${String(envelope?.target)}.`,
         );
       }
+      if (
+        envelope.schemaVersion !== MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION
+      )
+        throw new Error(
+          `MicroVertical ${appId} baseline envelope schema is invalid.`,
+        );
       verticalCount += 1;
     } else if (
       !fs.existsSync(outputRoot) ||
       fs.readdirSync(outputRoot).length === 0
     ) {
       throw new Error(
-        `C0 ${target} build left ${appId} without .output artifacts.`,
+        `C0 ${target} build left ${appId} without .output/${target} artifacts.`,
       );
     }
   }
@@ -1804,10 +1867,11 @@ function assertBaselineBuildCoverage(workspace, target) {
 
 /** @param {string} workspace
  * @param {Apps} apps
+ * @param {string} target
  * @param {Role[]} roles */
-function removeOutputs(workspace, apps, roles) {
+function removeOutputs(workspace, apps, target, roles) {
   for (const role of roles) {
-    fs.rmSync(path.join(workspace, apps[role].path, '.output'), {
+    fs.rmSync(path.join(workspace, apps[role].path, '.output', target), {
       recursive: true,
       force: true,
     });
@@ -1916,6 +1980,7 @@ function captureOperationalBaseline({
       app: apps.changed,
       directory: diagnosticDir,
       phase: `C0-${target}`,
+      target,
     });
   return {
     target,
@@ -1960,11 +2025,17 @@ function captureDiagnosticLog(source, destination) {
   fs.writeFileSync(destination, boundFailureEvidence(text, 65_536));
 }
 
-/** @param {{workspace:string,app:{id:string,path:string},directory:string,phase:string}} input */
-function captureRuntimeDiagnostic({ workspace, app, directory, phase }) {
+/** @param {{workspace:string,app:{id:string,path:string},directory:string,phase:string,target:string}} input */
+function captureRuntimeDiagnostic({
+  workspace,
+  app,
+  directory,
+  phase,
+  target,
+}) {
   const source = path.join(workspace, app.path);
   const destination = path.join(directory, phase);
-  const output = path.join(source, '.output');
+  const output = path.join(source, '.output', target);
   const owner = fs.realpathSync(path.dirname(workspace));
   /** @type {string[]} */
   const omitted = [];
@@ -2173,7 +2244,7 @@ async function proveOperationalTarget({
       `${target} C1`,
       processEnv,
     );
-    removeOutputs(workspace, apps, ['changed']);
+    removeOutputs(workspace, apps, target, ['changed']);
     const changedCommands = buildApps({
       workspace,
       apps,
@@ -2262,6 +2333,7 @@ async function proveOperationalTarget({
           app: apps.changed,
           directory: diagnosticDir,
           phase: `C1-${target}`,
+          target,
         });
       } catch (diagnosticError) {
         console.error(

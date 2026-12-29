@@ -1,6 +1,8 @@
 export type CloudflareOutputVerifierIssueCode =
   | 'missing-file'
   | 'invalid-manifest'
+  | 'invalid-static-output'
+  | 'invalid-release'
   | 'invalid-wrangler'
   | 'invalid-package'
   | 'public-output-leak'

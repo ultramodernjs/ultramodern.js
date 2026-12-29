@@ -5,7 +5,6 @@ import { createRequire, registerHooks } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolveUltramodernSourceRevision } from '../../packages/solutions/app-tools-extensions/src/release-identity.ts';
 import { createOctaneWorkerFederationFixtures } from '../../tests/ultramodern-renderers/octane-federation-workers/fixtures.mjs';
 import {
   assertPackedWorkerSource,
@@ -19,6 +18,16 @@ import {
   verifyPackedWorkerProofResult,
   verifyPrebuiltWorkerServices,
 } from './native-federation-worker.mjs';
+
+const sdkRequire = createRequire(
+  new URL(
+    '../../packages/toolkit/ultramodern-create/package.json',
+    import.meta.url,
+  ),
+);
+const { resolveUltramodernSourceRevision } = sdkRequire(
+  '@modern-js/app-tools-extensions/release-identity',
+);
 
 test('Worker manifests preserve complete direct Start archives and reject partial selection', () => {
   const packageRequests = Object.fromEntries(
@@ -266,9 +275,6 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
   t.after(() => fs.rmSync(workspaceRoot, { recursive: true, force: true }));
   // The built SDK source checkout intentionally supports workspace mode only.
   // Installed execution separately exercises its exact packed install mode.
-  const sdkRequire = createRequire(
-    path.join(root, 'packages/toolkit/ultramodern-create/package.json'),
-  );
   const sdk = sdkRequire('@modern-js/ultramodern-create/ultramodern-workspace');
   const plan = await generatePackedWorkerWorkspace({
     sdk,

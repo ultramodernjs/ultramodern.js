@@ -1,16 +1,18 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { SERVICE_WORKER_ENVIRONMENT_NAME } from '@modern-js/builder';
 import {
+  fs,
   isProd,
   isServiceWorker,
   isSSR,
   isUseRsc,
   isUseSSRBundle,
+  upath,
 } from '@modern-js/utils';
 import type { ModifyBundlerChainFn, RsbuildConfig } from '@rsbuild/core';
 import type { AppNormalizedConfig } from '../../types';
 import type { AppToolsContext } from '../../types/plugin';
+
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 
 function resolvePackageEntry(packageName: string, paths: string[]) {
   try {

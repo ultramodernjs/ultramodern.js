@@ -248,7 +248,11 @@ export const tanstackRouterPlugin = (
               | undefined
           )?.status(serverLoadResult.status);
 
-          await serverRouter.serverSsr?.dehydrate();
+          if (context.ssrContext?.hydrate === false) {
+            serverRouter.serverSsr?.disableHydration();
+          } else {
+            await serverRouter.serverSsr?.dehydrate();
+          }
 
           if (enableRsc) {
             setTanstackRscServerPayload(

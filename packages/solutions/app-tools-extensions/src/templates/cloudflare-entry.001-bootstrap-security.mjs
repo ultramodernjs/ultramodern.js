@@ -6,7 +6,7 @@
  * @typedef {{waitUntil(task: Promise<unknown>): void}} DispatchContext
  * @typedef {{boundaryId: string, remote: string, expose: string}} FragmentIdentity
  * @typedef {FragmentIdentity & {path: string}} FragmentDefinition
- * @typedef {DispatchRoute & {urlPath: string, entryPath?: string, isSSR: boolean, workerExists: boolean}} WorkerRoute
+ * @typedef {DispatchRoute & {urlPath: string, entryPath?: string, isSSG: boolean, isSPA: boolean, isSSR: boolean, workerExists: boolean}} WorkerRoute
  * @typedef {{html: Record<string, string>, routeManifest?: string, loadableStats?: string, federationRemotes?: string}} WorkerResources
  * @typedef {{name: string, exposes: {path: string, css: string[]}[], routeCss: string[]}} WorkerFederationManifest
  * @typedef {{binding: string, interface: 'fetch'} & (

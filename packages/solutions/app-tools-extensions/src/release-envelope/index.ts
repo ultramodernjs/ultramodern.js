@@ -14,6 +14,7 @@ import {
   digestMicroVerticalReleaseEnvelopePayload,
   releaseEnvelopePayload,
 } from './canonical';
+import { verifyStaticSurface } from './static-surface';
 import {
   type CreateMicroVerticalReleaseEnvelopeInput,
   MICROVERTICAL_RELEASE_ENVELOPE_KIND,
@@ -33,6 +34,7 @@ import {
   SHELL_RELEASE_ENVELOPE_KIND,
   type ShellReleaseEnvelope,
   type ShellReleaseEnvelopePayload,
+  type StaticReleaseDocuments,
   type VerifyMicroVerticalReleaseEnvelopeOptions,
 } from './types';
 
@@ -56,6 +58,8 @@ export type {
   ShellReleaseEnvelope,
   ShellReleaseEnvelopePayload,
   ShellReleaseSurfaces,
+  StaticReleaseDocuments,
+  StaticReleaseMode,
   VerifyMicroVerticalReleaseEnvelopeOptions,
 } from './types';
 export {
@@ -95,7 +99,7 @@ const assertExactKeys = (
     }
   }
   for (const key of expected) {
-    if (!(key in value)) {
+    if (!Object.hasOwn(value, key)) {
       throw new Error(`${location}.${key} is required.`);
     }
   }
@@ -436,6 +440,62 @@ const assertSurfacePaths = (value: unknown, location: string): string[] => {
   return paths;
 };
 
+const assertStaticReleaseDocuments = (
+  value: unknown,
+): StaticReleaseDocuments => {
+  const location = 'surfaces.staticDocuments';
+  const marker = assertRecord(value, location);
+  assertExactKeys(
+    marker,
+    ['mode', 'phase', 'documents', 'clientExecution', 'producer', 'consumer'],
+    location,
+  );
+  const { mode, phase, documents, producer, consumer } = marker;
+  if (mode !== 'node' && mode !== 'worker' && mode !== 'assets-only') {
+    throw new Error(`${location}.mode must be node, worker or assets-only.`);
+  }
+  if (phase !== 'build' && phase !== 'staged') {
+    throw new Error(`${location}.phase must be build or staged.`);
+  }
+  if (typeof producer !== 'boolean' || typeof consumer !== 'boolean') {
+    throw new Error(`${location}.producer and consumer must be booleans.`);
+  }
+  if (!Array.isArray(documents) || documents.length === 0) {
+    throw new Error(
+      `${location}.documents must contain at least one document.`,
+    );
+  }
+  return {
+    mode,
+    phase,
+    producer,
+    consumer,
+    clientExecution: assertSurfacePaths(
+      marker['clientExecution'],
+      `${location}.clientExecution`,
+    ),
+    documents: Array.from(documents, (item, index) => {
+      const field = `${location}.documents[${index}]`;
+      const document = assertRecord(item, field);
+      assertExactKeys(
+        document,
+        ['entryName', 'urlPath', 'entryPath', 'hydrate'],
+        field,
+      );
+      const { entryName, urlPath, entryPath, hydrate } = document;
+      if (typeof hydrate !== 'boolean') {
+        throw new Error(`${field}.hydrate must be a boolean.`);
+      }
+      return {
+        entryName: assertNonEmptyString(entryName, `${field}.entryName`),
+        urlPath: assertNonEmptyString(urlPath, `${field}.urlPath`),
+        entryPath: assertNormalizedLogicalPath(entryPath, `${field}.entryPath`),
+        hydrate,
+      };
+    }),
+  };
+};
+
 const assertSurfaces = (
   value: unknown,
   kind: ReleaseEnvelopeKind,
@@ -443,12 +503,16 @@ const assertSurfaces = (
   | Pick<MicroVerticalReleaseEnvelopePayload, 'kind' | 'surfaces'>
   | Pick<ShellReleaseEnvelopePayload, 'kind' | 'surfaces'> => {
   const surfaces = assertRecord(value, 'surfaces');
+  const hasStaticDocuments =
+    kind === MICROVERTICAL_RELEASE_ENVELOPE_KIND &&
+    Object.hasOwn(surfaces, 'staticDocuments');
   assertExactKeys(
     surfaces,
     [
       'uiClient',
       'ssr',
       'apiBackend',
+      ...(hasStaticDocuments ? ['staticDocuments'] : []),
       // A Shell consumes remotes and never publishes a backend federation pair.
       // A UI-only MicroVertical (cold deploy) has no backend surface to pair.
       ...(kind !== SHELL_RELEASE_ENVELOPE_KIND &&
@@ -476,6 +540,29 @@ const assertSurfaces = (
     surfaces['apiBackend'],
     'surfaces.apiBackend',
   );
+  if (hasStaticDocuments) {
+    if (
+      uiClient.length === 0 ||
+      ssr.length > 0 ||
+      apiBackend.length > 0 ||
+      backendFederation !== undefined
+    ) {
+      throw new Error(
+        'surfaces.staticDocuments requires a UI-only MicroVertical without SSR, API/backend or backend federation.',
+      );
+    }
+    return {
+      kind,
+      surfaces: {
+        uiClient,
+        ssr,
+        apiBackend,
+        staticDocuments: assertStaticReleaseDocuments(
+          surfaces['staticDocuments'],
+        ),
+      },
+    };
+  }
   if (uiClient.length > 0 && ssr.length === 0) {
     throw new Error(
       'surfaces.ssr must contain at least one artifact path when UI/client is declared.',
@@ -788,7 +875,8 @@ export function createMicroVerticalReleaseEnvelope(
 export async function createMicroVerticalReleaseEnvelope(
   input: CreateMicroVerticalReleaseEnvelopeInput,
 ): Promise<ReleaseEnvelope> {
-  const artifactRoot = await fs.realpath(path.resolve(input.artifactRoot));
+  const root = path.resolve(input.artifactRoot);
+  const artifactRoot = await fs.realpath(root);
   const target = assertTarget(input.target);
   const identity = assertReleaseIdentity(input.identity);
   const kind = assertEnvelopeKind(
@@ -824,6 +912,7 @@ export async function createMicroVerticalReleaseEnvelope(
     ...(ui !== undefined ? { ui } : {}),
     artifacts,
   };
+  await verifyStaticSurface(root, payload);
   return deepFreeze({
     ...payload,
     envelopeDigest: digestMicroVerticalReleaseEnvelopePayload(payload),
@@ -900,12 +989,21 @@ export async function verifyMicroVerticalReleaseEnvelope(
       `envelope.target must be "${options.expectedTarget}" for this staging target; received "${envelope.target}".`,
     );
   }
-  const artifactRoot = await fs.realpath(path.resolve(options.artifactRoot));
+  const root = path.resolve(options.artifactRoot);
+  const artifactRoot = await fs.realpath(root);
+  const isStatic = 'staticDocuments' in envelope.surfaces;
   for (const artifact of envelope.artifacts) {
+    const logicalPath =
+      options.logicalPathForArtifact?.({ ...artifact }) ?? artifact.logicalPath;
+    if (isStatic && logicalPath !== artifact.logicalPath) {
+      throw new Error(
+        `Static release artifacts cannot be remapped: "${artifact.logicalPath}".`,
+      );
+    }
     const finalArtifact = await readFinalArtifact(
       artifactRoot,
       artifact,
-      options.logicalPathForArtifact?.(artifact) ?? artifact.logicalPath,
+      logicalPath,
     );
     const matches =
       finalArtifact.kind === artifact.kind &&
@@ -925,5 +1023,6 @@ export async function verifyMicroVerticalReleaseEnvelope(
       );
     }
   }
+  await verifyStaticSurface(root, envelope);
   return deepFreeze(envelope);
 }

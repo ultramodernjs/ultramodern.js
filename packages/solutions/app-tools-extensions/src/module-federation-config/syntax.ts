@@ -1,10 +1,18 @@
 import {
   type Expression,
   type File,
+  type ParserOptions,
   parse,
   parseExpression,
 } from '@babel/parser';
 import type { LocatedObjectLiteral } from './types';
+
+// Slices of the config are still module expressions (e.g. import.meta.url
+// in a generated remote's workspace address).
+const configSyntax: ParserOptions = {
+  sourceType: 'module',
+  plugins: ['typescript'],
+};
 
 type ConfigNode = Expression | File['program']['body'][number];
 
@@ -28,16 +36,14 @@ export function parseStaticExpression(
     return undefined;
   }
   try {
-    return unwrapExpression(
-      parseExpression(source, { plugins: ['typescript'] }),
-    );
+    return unwrapExpression(parseExpression(source, configSyntax));
   } catch {
     return undefined;
   }
 }
 
 export function parseConfigModule(source: string) {
-  return parse(source, { sourceType: 'module', plugins: ['typescript'] });
+  return parse(source, configSyntax);
 }
 
 function locateExportedConfig(

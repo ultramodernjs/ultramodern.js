@@ -16,6 +16,7 @@ import type { ServerRenderResourceOptions } from '../../adapters/node/plugins/re
 import type { ServerStaticPluginOptions } from '../../adapters/node/plugins/static';
 import type {
   APIServerStartInput,
+  GetRenderHandlerOptions,
   MiddlewareObj,
   ServerConfig,
   WebAdapter,
@@ -52,6 +53,7 @@ export interface ServerPluginExtends extends BaseServerPluginExtends {
     onDispose: (disposer: () => void | Promise<void>) => () => void;
   };
   extendContext: {
+    getRenderOptions?: GetRenderHandlerOptions;
     /** Node static response extensions registered during plugin setup. */
     staticAssetResponders?: ServerStaticPluginOptions;
     /** Node render resource loading registered during plugin setup. */

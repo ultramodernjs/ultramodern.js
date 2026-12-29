@@ -4,6 +4,11 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
+import {
+  MICROVERTICAL_RELEASE_ENVELOPE_KIND,
+  MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION,
+  SHELL_RELEASE_ENVELOPE_KIND,
+} from '../../../packages/solutions/app-tools-extensions/src/release-envelope/contract.mjs';
 import { assertCleanCommittedSource } from '../../ultramodern-publish/lib/release-source-state.mjs';
 import { appPortEnv, readSmokeContract } from '../browser-smoke/contract.mjs';
 import {
@@ -18,6 +23,7 @@ import {
   assertBackendAcceptance,
   assertModuleFederationAcceptance,
   assertTopologyAcceptance,
+  captureNodeDeployment,
   readWorkspaceAcceptanceArtifacts,
 } from './acceptance-assertions.mjs';
 import {
@@ -29,6 +35,7 @@ import {
   operationalIndependenceEvidencePath,
   operationalIndependenceResultId,
   projectRuntimeArtifactBinding,
+  releaseBuildScripts,
   releaseIdentityCoherence,
   rendererReleaseCoherence,
   runtimeAcceptanceDimensions,
@@ -56,17 +63,21 @@ import {
  * @typedef {{appId:string,baseUrl:string,status:string,assertions:{type:string,status:string,actual:unknown,expected:unknown}[]}} TargetResult
  * @typedef {{projectDir:string,mode:string,schemaVersion:number,results:TargetResult[],targetRuntimes:Record<string,string>}} RuntimeReport
  * @typedef {{buildMarker:string,sourceRevision:string,releaseVersion:string,unitId:string}} Identity
- * @typedef {{appId:string,path:string,rendererManifestPath:string,identity:Identity,rendererManifest:{schema:string,version:number,sourceRevision:string,buildId:string,entries:Record<string,{appId:string,buildId:string}>,routerBindings:unknown,profile:{renderer:string,protocolVersion:number,compiler:unknown,hydration:unknown,router:unknown}},releaseEnvelope:{schemaVersion:number,target:string,identity:Identity,ui:{rendererIdentity:{entryName:string},routerBindings:unknown,rendererProfile:unknown}}}} NativeOutput
+ * @typedef {{appId:string,path:string,directory:string,rendererManifestPath:string,identity:Identity,rendererManifest:{schema:string,version:number,sourceRevision:string,buildId:string,entries:Record<string,{appId:string,buildId:string}>,routerBindings:unknown,profile:{renderer:string,protocolVersion:number,compiler:unknown,hydration:unknown,router:unknown}},releaseEnvelope:{schemaVersion:number,kind:string,target:string,identity:Identity,ui:{rendererIdentity:{entryName:string},routerBindings:unknown,rendererProfile:unknown}}}} NativeOutput
  * @typedef {Pin & {text:string,attribution:{rootBuild:{command:string},commands:{appId:string,command:string}[],applicationSourceRevision?:string,projectDirectory?:string,rootCompletion?:unknown,shellAttempt?:{command:string}}}} BuildLog
  * @typedef {{priorRunLog:BuildLog,outputs:NativeOutput[],shellFinalization?:Descriptor}} CloudflareEvidence
  * @typedef {{schema:string,schemaVersion:number,generatedAt:string,mode:string,cursor:string,status:string,passed:boolean,error:string|null,
  * binding:ReturnType<typeof releaseBinding> & {profile:{id:string,version:number},runIdentity:string,applicationSourceRevision:string,runtimeIdentity:unknown},
  * reusedEvidence:{projectDirectory:string,applicationSourceRevision:string,priorRunLog:BuildLog,installedCohort:{expectedPackageCount:number,observedPackageCount:number,observedSourceNames:string[]},nodeOutputs:NativeOutput[],cloudflare?:CloudflareEvidence},
- * runtimeReports:Partial<Record<'node'|'workerd',Descriptor>>,runtimeOutputs:{workerd?:NativeOutput[]},results:{id:string,status:string,details?:{durationMs:number,originalAggregateBuildSucceeded?:boolean}}[]}} Continuation
+ * runtimeReports:Partial<Record<'node'|'workerd',Descriptor>>,runtimeOutputs:{workerd?:NativeOutput[]},results:{id:string,status:string,details?:{durationMs:number,command?:string,originalAggregateBuildSucceeded?:boolean}}[]}} Continuation
  */
 
 const acceptanceContinuationSchema =
   'bleedingdev.ultramodern.release-acceptance-continuation';
+const rendererManifestPaths = Object.freeze({
+  node: 'renderer-build.json',
+  cloudflare: 'server/renderer-build.json',
+});
 const continuationResultIds = Object.freeze([
   'topology',
   'module-federation',
@@ -210,7 +221,7 @@ function createRuntimeArtifactBinding(artifactBinding) {
 /**
  * @param {NativeOutput[]|undefined} outputs
  * @param {string} applicationSourceRevision
- * @param {string} target
+ * @param {'node'|'cloudflare'} target
  */
 function assertNativeOutputSnapshots(
   outputs,
@@ -232,10 +243,8 @@ function assertNativeOutputSnapshots(
         typeof output.path === 'string' &&
         !path.isAbsolute(output.path) &&
         !output.path.split(/[\\/]/u).includes('..') &&
-        output.rendererManifestPath ===
-          (target === 'cloudflare'
-            ? 'public/renderer-build.json'
-            : 'renderer-build.json') &&
+        output.directory === `.output/${target}` &&
+        output.rendererManifestPath === rendererManifestPaths[target] &&
         manifest?.schema === 'ultramodern-renderer-build' &&
         manifest.version === 2 &&
         manifest.sourceRevision === applicationSourceRevision &&
@@ -246,7 +255,12 @@ function assertNativeOutputSnapshots(
             identity.appId === output.appId &&
             identity.buildId === manifest.buildId,
         ) &&
-        envelope?.schemaVersion === 5 &&
+        envelope?.schemaVersion ===
+          MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION &&
+        envelope.kind ===
+          (output.appId === 'shell-super-app'
+            ? SHELL_RELEASE_ENVELOPE_KIND
+            : MICROVERTICAL_RELEASE_ENVELOPE_KIND) &&
         envelope.target === target &&
         envelope.identity?.sourceRevision === applicationSourceRevision &&
         envelope.identity?.buildMarker === manifest.buildId &&
@@ -337,6 +351,7 @@ function assertNativeTargetCoherence(nodeOutputs, cloudflareOutputs) {
     );
     assertCondition(
       cloudflare !== undefined &&
+        cloudflare.path === node.path &&
         isDeepStrictEqual(
           releaseIdentityCoherence(node.identity),
           releaseIdentityCoherence(cloudflare.identity),
@@ -353,17 +368,17 @@ function assertNativeTargetCoherence(nodeOutputs, cloudflareOutputs) {
 /**
  * @param {string} projectDir
  * @param {{apps:{id:string,path:string}[]}} contract
- * @param {string} directory
- * @param {string} target
+ * @param {'node'|'cloudflare'} target
  * @param {string} applicationSourceRevision
  */
 function captureNativeOutputs(
   projectDir,
   contract,
-  directory,
   target,
   applicationSourceRevision,
 ) {
+  const directory = `.output/${target}`;
+  const rendererManifestPath = rendererManifestPaths[target];
   const outputs = contract.apps.map(app => {
     const appRoot = path.join(projectDir, app.path);
     const ownerRequire = createRequire(path.join(appRoot, 'package.json'));
@@ -374,10 +389,6 @@ function captureNativeOutputs(
     );
     const renderer = source.surfaces.ui.rendererIdentity.renderer;
     const outputRoot = path.join(appRoot, directory);
-    const rendererManifestPath =
-      target === 'cloudflare'
-        ? 'public/renderer-build.json'
-        : 'renderer-build.json';
     const rendererManifest = sdk.validateRendererBuildManifest(
       readJson(
         path.join(outputRoot, rendererManifestPath),
@@ -426,16 +437,22 @@ function captureNativeOutputs(
 
 const shellFinalizationActions = Object.freeze([
   'createRunOptions',
-  'createCli.init(deploy --skip-build)',
+  'createCli.init(deploy --skip-build --deploy-target cloudflare)',
   'emitFrameworkMicroVerticalReleaseEnvelope',
   'verifyBuildOutputReleaseEnvelope',
-  'createCloudflarePreset.prepare',
+  'withDeployOutput',
   'createCloudflarePreset.writeOutput',
   'createCloudflarePreset.genEntry',
   'verifyCloudflareOutput',
   'verifyCloudflareReleaseEnvelopeStaging',
   'onBeforeExit',
   'createCli.dispose',
+]);
+const shellFinalizationModules = Object.freeze([
+  'cloudflare/index',
+  'cloudflare-output-verifier/index',
+  'deploy-output/target',
+  'release-envelope/framework-output',
 ]);
 
 /**
@@ -465,7 +482,7 @@ function assertShellFinalization(record, release) {
   );
   const appDirectory = path.join(reused.projectDirectory, shell.path);
   const distDirectory = path.join(appDirectory, 'dist-cloudflare');
-  const outputDirectory = path.join(appDirectory, '.output');
+  const outputDirectory = path.join(appDirectory, '.output/cloudflare');
   assertCondition(
     result.schemaVersion === 1 &&
       result.kind === 'ultramodern-cloudflare-shell-finalization' &&
@@ -489,6 +506,14 @@ function assertShellFinalization(record, release) {
       result.command.argv.every(
         /** @param {unknown} value */ value => typeof value === 'string',
       ) &&
+      isDeepStrictEqual(result.command.nativeConfigurationArgv, [
+        result.command.executable,
+        'ultramodern',
+        'deploy',
+        '--skip-build',
+        '--deploy-target',
+        'cloudflare',
+      ]) &&
       isDeepStrictEqual(result.command.actions, shellFinalizationActions),
     'Shell finalization differs from the candidate/native output or actual public stage contract',
   );
@@ -540,7 +565,7 @@ function assertShellFinalization(record, release) {
       result.stageOwner.version.length > 0 &&
       path.isAbsolute(result.stageOwner.packageDirectory) &&
       Array.isArray(result.stageOwner.modules) &&
-      result.stageOwner.modules.length === 3 &&
+      result.stageOwner.modules.length === shellFinalizationModules.length &&
       result.stageOwner.modules.every(
         /** @param {Pin} pin */ pin =>
           pin != null &&
@@ -548,6 +573,23 @@ function assertShellFinalization(record, release) {
           Number.isSafeInteger(pin.byteLength) &&
           pin.byteLength > 0 &&
           /^[a-f0-9]{64}$/u.test(pin.sha256),
+      ) &&
+      shellFinalizationModules.every(name =>
+        result.stageOwner.modules.some(
+          /** @param {Pin} pin */ pin =>
+            pin.path ===
+              path.join(
+                result.stageOwner.packageDirectory,
+                'dist/cjs',
+                `${name}.js`,
+              ) ||
+            pin.path ===
+              path.join(
+                result.stageOwner.packageDirectory,
+                'dist/esm-node',
+                `${name}.mjs`,
+              ),
+        ),
       ) &&
       path.isAbsolute(result.configLoad?.configFile) &&
       Array.isArray(result.configLoad.plugins) &&
@@ -730,6 +772,13 @@ function assertAcceptanceContinuation(
     'Continuation results must contain only its twenty remaining stages',
   );
   if (!requirePassed) return record;
+  if (record.cursor === 'source-node') {
+    assertCondition(
+      record.results.find(result => result.id === 'cloudflare-build')?.details
+        ?.command === `pnpm ${releaseBuildScripts['cloudflare-build']}`,
+      'Continuation must prove pnpm cloudflare:build after Node acceptance',
+    );
+  }
   assertCondition(
     Array.isArray(record.runtimeOutputs?.workerd),
     'Continuation must retain eleven distinct Cloudflare output contracts',
@@ -819,10 +868,14 @@ function assertAcceptanceContinuation(
     ),
     'Continuation runtime identity binding differs from native proof',
   );
-  assertOperationalIndependenceResultDetails(
+  const operational = assertOperationalIndependenceResultDetails(
     record.results.find(result => result.id === operationalIndependenceResultId)
       ?.details,
     'source',
+  );
+  assertCondition(
+    operational.baselineRevision === record.binding.applicationSourceRevision,
+    'Continuation operational C0 revision differs from the retained native builds',
   );
   return record;
 }
@@ -892,7 +945,6 @@ async function runAcceptanceContinuation({
   const nodeOutputs = captureNativeOutputs(
     projectDir,
     contract,
-    cursor === 'source-workerd' ? 'dist' : '.output',
     'node',
     applicationSourceRevision,
   );
@@ -900,10 +952,11 @@ async function runAcceptanceContinuation({
     path.join(projectDir, 'package.json'),
     'Workspace manifest',
   );
-  const priorRunLog = readPriorNodeBuildAttribution(priorRunLogPath, {
+  /** @param {keyof typeof releaseBuildScripts} stage */
+  const buildAttribution = stage => ({
     projectDir,
     applicationSourceRevision,
-    rootBuildScript: rootPackage.scripts.build,
+    rootBuildScript: rootPackage.scripts[releaseBuildScripts[stage]],
     apps: artifacts.apps.map(app => ({
       id: app.id,
       path: app.path,
@@ -911,9 +964,13 @@ async function runAcceptanceContinuation({
       buildScript: readJson(
         path.join(projectDir, app.path, 'package.json'),
         'App manifest',
-      ).scripts.build,
+      ).scripts[releaseBuildScripts[stage]],
     })),
   });
+  const priorRunLog = readPriorNodeBuildAttribution(
+    priorRunLogPath,
+    buildAttribution('build'),
+  );
   /** @type {Continuation} */
   const record = {
     schema: acceptanceContinuationSchema,
@@ -1027,35 +1084,9 @@ async function runAcceptanceContinuation({
       assertModuleFederationAcceptance(artifacts, options.verticals),
     );
     await stage('api', () => assertApiAcceptance(artifacts, options.verticals));
-    await stage('backend', () => {
-      if (cursor === 'source-node')
-        return assertBackendAcceptance(artifacts, options.verticals);
-      const envelopes = options.verticals.map(appId => {
-        const output = nodeOutputs.find(candidate => candidate.appId === appId);
-        assertCondition(
-          output !== undefined &&
-            Boolean(output.releaseEnvelope.surfaces?.backendFederation) &&
-            output.releaseEnvelope.surfaces.apiBackend?.length > 0,
-          `${appId} original Node native output requires API/backend contracts`,
-        );
-        return {
-          appId,
-          envelopeDigest: output.releaseEnvelope.envelopeDigest,
-          envelopePath: path.join(
-            projectDir,
-            output.path,
-            output.directory,
-            'release/microvertical-release-envelope.json',
-          ),
-        };
-      });
-      return {
-        backendCount: envelopes.length,
-        target: 'node',
-        appIds: options.verticals,
-        envelopes,
-      };
-    });
+    await stage('backend', () =>
+      assertBackendAcceptance(artifacts, options.verticals),
+    );
     const identityDetails = new Map();
     /** @param {string} platform @param {RuntimeReport} report */
     const recordRuntime = async (platform, report) => {
@@ -1098,42 +1129,32 @@ async function runAcceptanceContinuation({
     });
     if (cursor === 'source-node') {
       await stage('cloudflare-build', () => {
+        const assertNodePreserved = captureNodeDeployment(
+          projectDir,
+          contract.apps,
+        );
         runImpl('pnpm', requiredPnpmCommands.cloudflareBuild, {
           cwd: projectDir,
           env: createAcceptanceBuildEnv(deploymentEnv),
         });
+        assertNodePreserved();
         record.runtimeOutputs.workerd = captureNativeOutputs(
           projectDir,
           contract,
-          '.output',
           'cloudflare',
           applicationSourceRevision,
         );
-        return { command: 'pnpm cloudflare:build' };
+        return { command: `pnpm ${releaseBuildScripts['cloudflare-build']}` };
       });
     } else {
       await stage('cloudflare-output', () => {
         const priorCloudflareRunLog = readPriorCloudflareBuildAttribution(
           cloudflareRunLogPath,
-          {
-            projectDir,
-            applicationSourceRevision,
-            rootBuildScript: rootPackage.scripts['cloudflare:build'],
-            apps: artifacts.apps.map(app => ({
-              id: app.id,
-              path: app.path,
-              kind: app.kind,
-              buildScript: readJson(
-                path.join(projectDir, app.path, 'package.json'),
-                'App manifest',
-              ).scripts['cloudflare:build'],
-            })),
-          },
+          buildAttribution('cloudflare-build'),
         );
         record.runtimeOutputs.workerd = captureNativeOutputs(
           projectDir,
           contract,
-          '.output',
           'cloudflare',
           applicationSourceRevision,
         );
@@ -1155,11 +1176,11 @@ async function runAcceptanceContinuation({
           );
           record.reusedEvidence.cloudflare.shellFinalization =
             readRuntimeReport(shellFinalizationPath, 'external-report');
-          assertShellFinalization(record, release);
-          for (const [key, pin] of Object.entries(
-            JSON.parse(record.reusedEvidence.cloudflare.shellFinalization.text)
-              .descriptors,
-          )) {
+          const finalization = assertShellFinalization(record, release);
+          for (const [key, pin] of [
+            ...Object.entries(finalization.descriptors),
+            ...Object.entries(finalization.stageOwner.modules),
+          ]) {
             const actual = readRegularFile(
               pin.path,
               `Shell finalization ${key}`,
@@ -1208,9 +1229,7 @@ async function runAcceptanceContinuation({
       identityDetails.get('node'),
       identityDetails.get('workerd'),
     );
-    // The operational proof reuses C0 target builds instead of rebuilding
-    // them. Every app's `.output` now holds the Cloudflare C0 build, so prove
-    // Cloudflare first, then rebuild Node C0 once and prove Node against it.
+    // Snapshot both verified C0 siblings before either operational proof rotates inventory to C1.
     await stage(operationalIndependenceResultId, async () => {
       /** @param {'node'|'cloudflare'} target */
       const baseline = target =>
@@ -1220,6 +1239,7 @@ async function runAcceptanceContinuation({
           ids: operationalIndependenceIds,
           packageManagerEnv: deploymentEnv,
         });
+      const nodeBaseline = baseline('node');
       const cloudflareBaseline = baseline('cloudflare');
       const transition = createOperationalIndependenceCommit(
         projectDir,
@@ -1237,12 +1257,8 @@ async function runAcceptanceContinuation({
         baseline: cloudflareBaseline,
         ...proofInput,
       });
-      runImpl('pnpm', requiredPnpmCommands.build, {
-        cwd: projectDir,
-        env: createAcceptanceBuildEnv(deploymentEnv),
-      });
       const node = await proveOperationalTarget({
-        baseline: baseline('node'),
+        baseline: nodeBaseline,
         ...proofInput,
       });
       const evidencePath = operationalIndependenceEvidencePath(outPath);

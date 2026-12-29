@@ -1,4 +1,8 @@
-import { NESTED_ROUTE_SPEC_FILE, ROUTE_MANIFEST_FILE } from '@modern-js/utils';
+import {
+  NESTED_ROUTE_SPEC_FILE,
+  ROUTE_MANIFEST_FILE,
+  SSG_TEMPLATE_DIRECTORY,
+} from '@modern-js/utils';
 import {
   RESOURCE_STAGES,
   type ResourcePreloadPlan,
@@ -256,7 +260,10 @@ export {};
       this.options.HtmlBundlerPlugin.getCompilationHooks(
         compilation,
       ).beforeEmit.tapAsync(PLUGIN_NAME, (data, callback) => {
-        if (data.html.includes('</head>')) {
+        if (
+          !data.outputName.startsWith(`${SSG_TEMPLATE_DIRECTORY}/`) &&
+          data.html.includes('</head>')
+        ) {
           htmlNames.set(data.outputName, getHtmlEntries(data.plugin.options));
           data.html = data.html.replace('</head>', `${PLACEHOLDER}</head>`);
         }

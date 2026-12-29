@@ -1,7 +1,7 @@
 import type { ServerRoute } from '@modern-js/types';
 import { fs, logger } from '@modern-js/utils';
 import path from 'path';
-import type { CreatePreset } from './platform';
+import type { CreateStagedPreset } from './platform';
 
 async function reorganizeHtmlFiles(
   routes: ServerRoute[],
@@ -9,69 +9,58 @@ async function reorganizeHtmlFiles(
   baseUrl = '/',
 ) {
   if (!Array.isArray(routes)) {
-    logger.error('Invalid server routes');
-    return;
+    throw new Error('Invalid server routes');
   }
-
-  await fs.ensureDir(baseDir);
 
   const baseUrlRegexp = new RegExp(`^${baseUrl}\\/?`);
 
   const collectedEntryPaths = new Set<string>();
 
-  const copyPromises = routes.map(async route => {
+  for (const route of routes) {
     const { urlPath, entryPath } = route;
 
-    if (!Boolean(entryPath)) {
+    if (entryPath === '') {
       logger.warn(`Route ${urlPath} does not specify entryPath, skipping`);
-      return;
+      continue;
     }
 
     if (collectedEntryPaths.has(entryPath)) {
-      return;
+      continue;
     }
 
     collectedEntryPaths.add(entryPath);
 
     const sourceHtmlPath = path.join(baseDir, entryPath);
-
-    if (!(await fs.pathExists(sourceHtmlPath))) {
-      logger.error(`Source HTML file does not exist: ${sourceHtmlPath}`);
-      return;
-    }
-
     const targetDir = urlPath.replace(baseUrlRegexp, '');
-
-    await fs.ensureDir(path.dirname(targetDir));
-
     const targetHtmlPath = path.join(baseDir, targetDir, 'index.html');
 
-    try {
-      await fs.move(sourceHtmlPath, targetHtmlPath);
-    } catch (error: any) {
-      logger.error(`Failed to copy HTML file: ${error.message}`);
+    if (
+      !sourceHtmlPath.startsWith(`${baseDir}${path.sep}`) ||
+      !targetHtmlPath.startsWith(`${baseDir}${path.sep}`)
+    ) {
+      throw new Error(`Route ${urlPath} escapes the ghPages output.`);
     }
-  });
-
-  await Promise.all(copyPromises);
+    if (sourceHtmlPath !== targetHtmlPath) {
+      await fs.move(sourceHtmlPath, targetHtmlPath);
+    } else {
+      await fs.access(sourceHtmlPath);
+    }
+  }
 }
 
-export const createGhPagesPreset: CreatePreset = ({
+export const createGhPagesPreset: CreateStagedPreset = ({
   appContext,
   modernConfig,
+  outputDirectory,
 }) => {
-  const { serverRoutes, appDirectory, distDirectory } = appContext;
+  const { serverRoutes, distDirectory } = appContext;
 
   const {
     server: { baseUrl },
   } = modernConfig;
-  const outputDirectory = path.join(appDirectory, '.output');
 
   return {
     name: 'gh-pages',
-    async prepare() {
-      await fs.remove(outputDirectory);
-    },
     async writeOutput() {
       await fs.copy(distDirectory, outputDirectory);
     },

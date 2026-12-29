@@ -6,8 +6,12 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { applyLocalisedUrlsToRoutes } from '@modern-js/i18n-runtime-extensions';
+import { fs } from '@modern-js/utils';
 import { createMemoryHistory, createRouter } from '@tanstack/react-router';
-import { writeTanstackRegisterFile } from '../../src/cli/artifacts';
+import {
+  writeTanstackRegisterFile,
+  writeTanstackRouterTypesForEntries,
+} from '../../src/cli/artifacts';
 import {
   collectCanonicalRoutesForEntry,
   generateTanstackRouterTypesSourceForEntry,
@@ -261,6 +265,77 @@ describe('tanstack router type generation', () => {
       await rm(tempDir, { recursive: true, force: true });
       tempDir = undefined;
     }
+  });
+
+  test('the public runtime Link accepts native reloadDocument navigation to a registered file route', () => {
+    const directory = fs.mkdtempSync(
+      path.join(tmpdir(), 'modern-tanstack-link-'),
+    );
+    tempDir = directory;
+    const modules = path.join(directory, 'node_modules');
+    fs.mkdirSync(path.join(modules, '@modern-js'), { recursive: true });
+    fs.symlinkSync(
+      path.resolve(__dirname, '../..'),
+      path.join(modules, '@modern-js', 'plugin-tanstack'),
+      'junction',
+    );
+    fs.mkdirSync(path.join(modules, '@types'));
+    for (const name of ['react', '@types/react']) {
+      fs.symlinkSync(
+        path.dirname(packageRequire.resolve(`${name}/package.json`)),
+        path.join(modules, name),
+        'junction',
+      );
+    }
+    const srcDirectory = path.join(directory, 'src');
+    return writeTanstackRouterTypesForEntries({
+      appContext: { srcDirectory, internalSrcAlias: '@/_', entrypoints: [] },
+      routesByEntry: {
+        index: [
+          {
+            type: 'nested',
+            origin: 'file-system',
+            id: 'layout',
+            isRoot: true,
+            children: [
+              {
+                type: 'nested',
+                origin: 'file-system',
+                id: 'page',
+                index: true,
+              },
+              {
+                type: 'nested',
+                origin: 'file-system',
+                id: 'en/blog/hello/page',
+                path: 'en/blog/hello',
+              },
+            ],
+          },
+        ],
+      },
+    })
+      .then(() =>
+        writeFile(
+          path.join(srcDirectory, 'link.tsx'),
+          [
+            "import { Link, useNavigate } from '@modern-js/plugin-tanstack/runtime';",
+            "export const useOpenPost = () => { const navigate = useNavigate(); return () => navigate({ to: '/en/blog/hello', reloadDocument: true }); };",
+            'export const article = <Link to="/en/blog/hello" reloadDocument>Read</Link>;',
+            '// @ts-expect-error reloadDocument must not bypass route registration',
+            'export const missing = <Link to="/en/missing" reloadDocument />;',
+            '// @ts-expect-error reloadDocument is a boolean, not an arbitrary anchor attribute',
+            'export const invalid = <Link to="/en/blog/hello" reloadDocument="no" />;',
+          ].join('\n'),
+        ),
+      )
+      .then(() =>
+        writeTsconfig(directory, {
+          module: 'Preserve',
+          moduleResolution: 'Bundler',
+        }),
+      )
+      .then(() => runTsgo(directory));
   });
 
   test('strictly compiles generated routes against installed router declarations', async () => {

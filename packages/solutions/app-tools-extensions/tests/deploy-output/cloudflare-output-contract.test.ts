@@ -88,8 +88,14 @@ const createCloudflareDeployOutput = async () => {
     exclude: ['/static/*'],
   });
 
+  const outputDirectory = path.join(
+    appDirectory,
+    '.output',
+    '.cloudflare-test',
+  );
   const preset = createCloudflarePreset({
     appContext: {
+      deployOutput: { target: 'cloudflare', stagingDirectory: outputDirectory },
       appDirectory,
       distDirectory,
       serverPlugins: [],
@@ -112,7 +118,7 @@ const createCloudflareDeployOutput = async () => {
   await preset.prepare?.();
   await preset.writeOutput?.();
   await preset.genEntry?.();
-  return path.join(appDirectory, '.output');
+  return outputDirectory;
 };
 
 afterEach(async () => {

@@ -1,4 +1,4 @@
-import { ROUTE_MANIFEST_FILE } from '@modern-js/utils';
+import { ROUTE_MANIFEST_FILE, SSG_TEMPLATE_DIRECTORY } from '@modern-js/utils';
 import { merge, mergeWith } from '@modern-js/utils/lodash';
 import { ROUTE_MANIFEST } from '@modern-js/utils/universal/constants';
 import type { Rspack, ScriptLoading } from '@rsbuild/core';
@@ -157,6 +157,10 @@ export class RouterPlugin {
         'RouterManifestPlugin',
         (data, callback) => {
           const { outputName } = data;
+          if (outputName.startsWith(`${SSG_TEMPLATE_DIRECTORY}/`)) {
+            callback(null, data);
+            return;
+          }
           const { chunks } = data.plugin.options!;
           chunksToHtmlName.set(chunks, outputName);
 

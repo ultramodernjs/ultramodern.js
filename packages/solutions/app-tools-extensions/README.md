@@ -1,6 +1,6 @@
 # `@modern-js/app-tools-extensions`
 
-Fork-owned UltraModern.js app tooling for Cloudflare Worker delivery, output verification, and release-envelope identity enforcement.
+Fork-owned UltraModern.js app tooling for Cloudflare delivery, output verification, and release-envelope identity enforcement.
 
 The package is composed into upstream app-tools through existing deploy/plugin extension seams. It must not depend on `@modern-js/app-tools`.
 
@@ -19,11 +19,40 @@ Release compiler builds use Depot on Ubuntu 24.04, which is this repository's
 minimum. The Linux binaries therefore carry a glibc 2.39 baseline and do not
 run on Ubuntu 22.04 or any older Linux of equivalent vintage.
 
+## Deployment targets
+
+The app's `.output/node`, `.output/cloudflare` and `.output/ghPages`
+directories are independent. Start Node with `node .output/node/index.js`.
+For Cloudflare, point Wrangler at `.output/cloudflare/wrangler.json`; publish
+only the asset directory it names, never the private release or route records.
+
+`deploy.worker.mode` defaults to `'worker'`. Worker SSR renders live requests;
+`deploy.worker.ssr: false` disables request SSR but keeps `server/index.mjs`,
+the `ASSETS` binding and `run_worker_first: true`. To omit the Worker, choose
+`deploy.worker.mode: 'assets-only'` for a completely prerendered UI. It rejects
+SSR, BFF/API, middleware, bindings, fragments and request-time locale redirects.
+Set `localePathRedirect: false` in i18n locale detection for this mode.
+
+Assets-only uses directory indexes (`html_handling: 'auto-trailing-slash'`).
+Unknown URLs return 404 by default (`not_found_handling: 'none'`); there is
+no SPA fallback. Setting `deploy.worker.wrangler.assets.not_found_handling`
+to `'404-page'` requires an app-provided `.output/cloudflare/public/404.html`.
+Declare the file through `deploy.worker.publicAssets` rather than editing
+the output.
+
+The generated `public/_headers` applies security headers, CSP, asset CORS
+and host-specific preview `noindex`. The default global rule and five
+preview rules leave **94 asset selectors** under Wrangler's 100-rule limit
+(2,000 characters per line). `deploy.worker.security.noindex.previewHostnames`
+accepts exact hosts only, without schemes, ports or wildcards. Unsupported
+dynamic policies, conflicting files and limits fail the build; use Worker
+delivery for these cases. See the [React site example](../../../docs/ultramodern-native-workflows.md#prerender-a-react-site).
+
 ## Source maps
 
 Production builds emit hidden JavaScript source maps: no served file points at
 them. Cloudflare output keeps those maps, and their `.gz`/`.br` copies, out of
-`.output/public`, so they are never uploaded as Worker Static Assets. To debug a
+`.output/cloudflare/public`, so they are never uploaded as Worker Static Assets. To debug a
 release, use the maps in that build's `dist` directory; the build's release
 envelope records their digests. Archive `dist` if you need them after CI ends.
 

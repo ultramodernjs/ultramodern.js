@@ -4,29 +4,21 @@ import {
   createNodeDeployEntryFilter,
   traceDeployFiles,
 } from '@modern-js/app-tools-extensions/deploy-output/trace-files';
-import {
-  chalk,
-  fs as fse,
-  removeModuleSyncFromExports,
-} from '@modern-js/utils';
+import { fs as fse, removeModuleSyncFromExports } from '@modern-js/utils';
 import { readTemplate, resolveESMDependency } from '../utils';
 import { generateHandler } from '../utils/generator';
-import type { CreatePreset } from './platform';
+import type { CreateStagedPreset } from './platform';
 
-export const createNodePreset: CreatePreset = ({
+export const createNodePreset: CreateStagedPreset = ({
   appContext,
   modernConfig,
+  outputDirectory,
 }) => {
   const { appDirectory, distDirectory, moduleType, serverPlugins } = appContext;
   const isEsmProject = moduleType === 'module';
 
-  const outputDirectory = path.join(appDirectory, '.output');
-  const staticDirectory = path.join(outputDirectory, 'static');
   const entryFilePath = path.join(outputDirectory, 'index.js');
   return {
-    async prepare() {
-      await fse.remove(outputDirectory);
-    },
     async writeOutput() {
       await fse.copy(distDirectory, outputDirectory, {
         filter: src => {
@@ -52,6 +44,16 @@ export const createNodePreset: CreatePreset = ({
       });
 
       await fse.writeFile(entryFilePath, code);
+      // ndepe reads the nearest package before emitting the production one.
+      // A manifest in the parent directory must not select the entry format.
+      const { name, version } = await fse.readJSON(
+        path.join(appDirectory, 'package.json'),
+      );
+      await fse.writeJSON(path.join(outputDirectory, 'package.json'), {
+        name,
+        version,
+        type: moduleType,
+      });
     },
     async end() {
       const filter = await createNodeDeployEntryFilter({
@@ -94,7 +96,11 @@ export const createNodePreset: CreatePreset = ({
         },
         entryFilter: filter,
         transformPackageJson: ({ pkgJSON }) => {
-          if (!Boolean(pkgJSON.exports)) {
+          if (
+            pkgJSON.exports === undefined ||
+            pkgJSON.exports === null ||
+            pkgJSON.exports === ''
+          ) {
             return pkgJSON;
           }
 
@@ -106,16 +112,6 @@ export const createNodePreset: CreatePreset = ({
           };
         },
       });
-      console.log(
-        'Static directory:',
-        chalk.blue(
-          path.relative(appDirectory, staticDirectory).replace(/\\/g, '/'),
-        ),
-      );
-      console.log(
-        `You can preview this build by`,
-        chalk.blue('node .output/index'),
-      );
     },
   };
 };

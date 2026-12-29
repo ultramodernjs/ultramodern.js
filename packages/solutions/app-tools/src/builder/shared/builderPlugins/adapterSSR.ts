@@ -1,4 +1,7 @@
-import { CssExtractRuntimePlugin } from '@modern-js/app-tools-extensions';
+import {
+  applySSGTemplates,
+  CssExtractRuntimePlugin,
+} from '@modern-js/app-tools-extensions';
 import {
   isHtmlDisabled,
   type Rspack,
@@ -77,6 +80,7 @@ export const builderPluginAdapterSSR = (
       async (
         chain,
         {
+          CHAIN_ID,
           target,
           isProd,
           HtmlPlugin: HtmlBundlerPlugin,
@@ -123,6 +127,13 @@ export const builderPluginAdapterSSR = (
         }
 
         if (!isHtmlDisabled(builderConfig, target)) {
+          if (isProd && !isServiceWorker) {
+            applySSGTemplates(
+              chain,
+              { CHAIN_ID, environment, HtmlPlugin: HtmlBundlerPlugin },
+              normalizedConfig.output,
+            );
+          }
           applyAsyncChunkHtmlPlugin({
             chain,
             modernConfig: options.normalizedConfig,

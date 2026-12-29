@@ -20,7 +20,7 @@ const sdkModuleFederationDependencies = {
  * @typedef {Awaited<ReturnType<typeof createAcceptanceContinuationFixture>>['record']} FixtureRecord
  * @typedef {{moduleFederation:{packageName:string,version:string}[]}} Surface
  * @typedef {{results:{appId:string,status:string,assertions:{type:string,actual:string}[]}[],evidence:{backend:{assertions:unknown[]},'release-identity':{apps:{appId:string,surfaces:{frontend:Surface}}[]}}}} Report
- * @typedef {{inputCandidate:{sourceRevision:string},descriptors:{priorNodeReport:{sha256:string}},command:{actions:string[]},cleanup:{environmentRestored:boolean}}} Finalization
+ * @typedef {{inputCandidate:{sourceRevision:string},descriptors:{priorNodeReport:{sha256:string}},command:{actions:string[],nativeConfigurationArgv:string[]},stageOwner:{modules:{path:string}[]},cleanup:{environmentRestored:boolean}}} Finalization
  */
 
 /** @param {FixtureRecord} record @param {'node'|'workerd'} platform @param {(report:Report)=>void} change */
@@ -226,6 +226,102 @@ test('continuation rejects incomplete or foreign observed cohort evidence', asyn
   }
 });
 
+test('continuation accepts only C0 siblings with private Worker metadata and target-specific v6 envelopes', async t => {
+  const { assertAcceptanceContinuation } = await import(continuationModule);
+  const fixture = await createAcceptanceContinuationFixture({
+    cursor: 'source-workerd',
+    cloudflareBuildCompleted: true,
+  });
+  /** @type {[string, (record: FixtureRecord) => void, RegExp][]} */
+  const cases = [
+    [
+      'Node compiler tree',
+      record => {
+        const output = record.reusedEvidence.nodeOutputs[0];
+        assert.ok(output);
+        output.directory = 'dist';
+      },
+      /retained Node output conflicts/u,
+    ],
+    [
+      'Cloudflare sibling substituted for Node',
+      record => {
+        const output = record.reusedEvidence.nodeOutputs[0];
+        assert.ok(output);
+        output.directory = '.output/cloudflare';
+      },
+      /retained Node output conflicts/u,
+    ],
+    [
+      'shared Cloudflare root',
+      record => {
+        const output = record.runtimeOutputs.workerd[0];
+        assert.ok(output);
+        output.directory = '.output';
+      },
+      /retained Cloudflare output conflicts/u,
+    ],
+    [
+      'public Worker metadata',
+      record => {
+        const output = record.runtimeOutputs.workerd[0];
+        assert.ok(output);
+        output.rendererManifestPath = 'public/renderer-build.json';
+      },
+      /retained Cloudflare output conflicts/u,
+    ],
+    [
+      'stale release schema',
+      record => {
+        const output = record.reusedEvidence.nodeOutputs[1];
+        assert.ok(output);
+        output.releaseEnvelope.schemaVersion = 5;
+      },
+      /retained Node output conflicts/u,
+    ],
+    [
+      'producer role for a consumer shell',
+      record => {
+        const output = record.runtimeOutputs.workerd[0];
+        assert.ok(output);
+        output.releaseEnvelope.kind =
+          'ultramodern-target-microvertical-release-envelope';
+      },
+      /retained Cloudflare output conflicts/u,
+    ],
+    [
+      'different workspace app directory',
+      record => {
+        const output = record.runtimeOutputs.workerd[1];
+        assert.ok(output);
+        output.path = 'verticals/other';
+      },
+      /release\/renderer coherence differs/u,
+    ],
+    [
+      'unrelated operational baseline',
+      record => {
+        const result = record.results.find(
+          result => result.id === 'operational-independence',
+        );
+        assert.ok(result);
+        result.details.baselineRevision = '9'.repeat(40);
+      },
+      /operational C0 revision differs/u,
+    ],
+  ];
+  for (const [label, mutate, reason] of cases) {
+    await t.test(label, () => {
+      const record = structuredClone(fixture.record);
+      mutate(record);
+      assert.throws(
+        () => assertAcceptanceContinuation(record, fixture),
+        reason,
+      );
+    });
+  }
+});
+
 test('source-workerd continuation rejects a Cloudflare manifest bound to the Node producer path', async () => {
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
@@ -242,7 +338,7 @@ test('source-workerd continuation rejects a Cloudflare manifest bound to the Nod
   );
 });
 
-test('source-workerd continuation rejects a Node manifest bound to the Cloudflare public path', async () => {
+test('source-workerd continuation rejects a Node manifest bound to the Cloudflare server path', async () => {
   const { assertAcceptanceContinuation } = await import(continuationModule);
   const { record, release, runIdentity } =
     await createAcceptanceContinuationFixture({ cursor: 'source-workerd' });
@@ -250,7 +346,7 @@ test('source-workerd continuation rejects a Node manifest bound to the Cloudflar
     output => output.appId === 'inventory',
   );
   assert.ok(selected);
-  selected.rendererManifestPath = 'public/renderer-build.json';
+  selected.rendererManifestPath = 'server/renderer-build.json';
 
   assert.throws(
     () => assertAcceptanceContinuation(record, { release, runIdentity }),
@@ -299,6 +395,33 @@ test('source-workerd continuation rejects an omitted public shell stage action',
   assert.throws(
     () => assertAcceptanceContinuation(record, { release, runIdentity }),
     /actual public stage contract/u,
+  );
+});
+
+test('separate shell finalization proves the Cloudflare deploy target and its staging owner', async () => {
+  const { assertAcceptanceContinuation } = await import(continuationModule);
+  const fixture = await createAcceptanceContinuationFixture({
+    cursor: 'source-workerd',
+  });
+  const wrongTarget = structuredClone(fixture.record);
+  changeShellFinalization(wrongTarget, result => {
+    result.command.nativeConfigurationArgv.splice(-1, 1, 'node');
+  });
+  assert.throws(
+    () => assertAcceptanceContinuation(wrongTarget, fixture),
+    /actual public stage contract/u,
+  );
+  const wrongOwner = structuredClone(fixture.record);
+  changeShellFinalization(wrongOwner, result => {
+    const target = result.stageOwner.modules.find(pin =>
+      pin.path.endsWith(path.join('deploy-output', 'target.js')),
+    );
+    assert.ok(target);
+    target.path = path.join(path.dirname(target.path), 'other.js');
+  });
+  assert.throws(
+    () => assertAcceptanceContinuation(wrongOwner, fixture),
+    /owning modules/u,
   );
 });
 
@@ -638,6 +761,20 @@ for (const status of ['missing', 'not-run', 'failed', 'pending']) {
     );
   });
 }
+
+test('source-node continuation cannot substitute a local compile for Cloudflare deployment', async () => {
+  const { assertAcceptanceContinuation } = await import(continuationModule);
+  const fixture = await createAcceptanceContinuationFixture();
+  const stage = fixture.record.results.find(
+    result => result.id === 'cloudflare-build',
+  );
+  assert.ok(stage);
+  stage.details.command = 'pnpm build';
+  assert.throws(
+    () => assertAcceptanceContinuation(fixture.record, fixture),
+    /must prove pnpm cloudflare:build/u,
+  );
+});
 
 test('continuation rejects a non-finite stage duration', async () => {
   const { assertAcceptanceContinuation } = await import(continuationModule);

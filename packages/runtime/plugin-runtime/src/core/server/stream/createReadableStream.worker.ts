@@ -61,6 +61,8 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
       }) || [];
     const lifecycle = createSSRRenderLifecycle(extenders);
     const reportOnce = createSSRStreamErrorReporter(options.onError);
+    const renderFailure =
+      options.staticGenerate === true ? new AbortController() : undefined;
     const reportError = (error: unknown) => {
       if (!request.signal.aborted && lifecycle.terminal?.status !== 'cancelled')
         reportOnce(error);
@@ -87,7 +89,10 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
         extender.init?.({ rootElement, forceStream2String });
       const readableOriginal = await renderSSRStream(rootElement, {
         request,
-        signal: request.signal,
+        signal:
+          renderFailure !== undefined
+            ? AbortSignal.any([request.signal, renderFailure.signal])
+            : request.signal,
         ...(config.nonce === undefined ? {} : { nonce: config.nonce }),
         progressiveChunkSize: SHELL_PROGRESSIVE_CHUNK_SIZE,
         ...(rscManifest === undefined ? {} : { rscManifest }),
@@ -95,7 +100,11 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
         ...(runtimeContext.routes === undefined
           ? {}
           : { routes: runtimeContext.routes }),
-        onError: reportError,
+        onError(error) {
+          renderFailure?.abort(error);
+          reportError(error);
+        },
+        onBrowserBailout: renderFailure?.abort.bind(renderFailure),
         wrapHtmlRoot(root) {
           // Request-valued providers must never enter renderRsc's Flight input.
           let element = React.isValidElement(root)
@@ -117,9 +126,11 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
       const { waitForAllReady } = resolveStreamingMode(
         request,
         forceStream2String,
+        options.staticGenerate,
       );
       if (waitForAllReady) await readableOriginal.allReady;
       request.signal.throwIfAborted();
+      renderFailure?.signal.throwIfAborted();
       const styledComponentsStyleTags = extenders
         .map(extender => extender.getStyleTags?.() ?? '')
         .join('');
@@ -196,7 +207,10 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
         activeDeferreds instanceof Map
           ? Array.from(activeDeferreds.entries())
           : [];
-      if (hasDeferredResolvers(entries, deferredScriptKeys)) {
+      if (
+        runtimeContext.ssrContext?.hydrate !== false &&
+        hasDeferredResolvers(entries, deferredScriptKeys)
+      ) {
         deferredResolversComplete = enqueueFromEntries(
           entries,
           deferredScriptKeys,
@@ -249,6 +263,11 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
           reason: request.signal.reason,
         });
         throw request.signal.reason;
+      }
+      if (options.staticGenerate === true) {
+        lifecycle.finish({ status: 'error', error });
+        reportError(error);
+        throw error;
       }
       lifecycle.finish({ status: 'fallback', error });
       reportError(error);

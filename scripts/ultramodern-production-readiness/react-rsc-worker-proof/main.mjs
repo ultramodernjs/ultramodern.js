@@ -512,7 +512,7 @@ export async function runProof(options) {
       );
       receipt.commands.push(commandEvidence);
     }
-    const outputRoot = path.join(consumer, '.output');
+    const outputRoot = path.join(consumer, '.output', 'cloudflare');
     const wranglerPath = path.join(outputRoot, 'wrangler.json');
     const wrangler = readJson(wranglerPath);
     const optionsForWorker = workerOptions(outputRoot, wrangler);

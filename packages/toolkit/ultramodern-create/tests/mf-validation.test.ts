@@ -5,9 +5,17 @@ import path from 'node:path';
 import { inspectModuleFederationConfigSource } from '@modern-js/app-tools-extensions/module-federation-config';
 import { format } from 'oxfmt';
 import {
+  createVerticalDescriptor,
+  shellApp,
+} from '../src/ultramodern-workspace/descriptors';
+import {
   discoverModuleFederationConfigs,
   validateModuleFederationTypes,
 } from '../src/ultramodern-workspace/mf-validation';
+import {
+  createRemoteModuleFederationConfig,
+  createShellModuleFederationConfig,
+} from '../src/ultramodern-workspace/module-federation';
 
 type WorkspaceFiles = Record<string, string | Buffer>;
 
@@ -86,10 +94,45 @@ function assertThrowsWithMessage(callback: () => unknown, message: RegExp) {
   );
 }
 
+test('mf:types inspects a generated host with workspace-relative remotes and checks its UI producer archive', () => {
+  const website = createVerticalDescriptor('website', 4101, {
+    preset: 'ui-only',
+  });
+  const shell = { ...shellApp, verticalRefs: [website.id] };
+  const workspaceRoot = createWorkspace({
+    [`${shell.directory}/module-federation.config.ts`]:
+      createShellModuleFederationConfig('demo', shell, [website]),
+    [`${website.directory}/module-federation.config.ts`]:
+      createRemoteModuleFederationConfig('demo', website),
+  });
+  try {
+    const validate = () => validateModuleFederationTypes({ workspaceRoot });
+    assert.throws(
+      validate,
+      /Missing Module Federation DTS archive: verticals\/website\//u,
+    );
+    writeMfTypesArchive(workspaceRoot, website.directory);
+    const result = validate();
+    assert.equal(result.hostOnlyAppCount, 1);
+    assert.equal(result.exposedAppCount, 1);
+    assert.deepEqual(
+      result.apps.find(app => app.appDir === website.directory)?.exposes,
+      ['./Route', './Widget'],
+    );
+  } finally {
+    fs.rmSync(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
 test('discovers Module Federation configs from generated metadata and app-root filesystem scanning', () => {
   const workspaceRoot = createWorkspace({
     'apps/contract-remote/module-federation.config.ts': mfConfig(),
     'apps/scanned-remote/module-federation.config.ts': mfConfig(),
+    'apps/scanned-remote/dist-cloudflare/module-federation.config.ts':
+      mfConfig(),
+    'apps/scanned-remote/.output/node/module-federation.config.ts': mfConfig(),
+    'apps/scanned-remote/.output/cloudflare/module-federation.config.ts':
+      mfConfig(),
   });
   writeJson(workspaceRoot, 'topology/reference-topology.json', {
     shell: {

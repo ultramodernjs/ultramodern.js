@@ -468,7 +468,8 @@ export async function buildCompiledWorkerApplications({
       application.buildRoot ??
       path.join(application.appRoot, 'dist-cloudflare');
     const outputRoot =
-      application.outputRoot ?? path.join(application.appRoot, '.output');
+      application.outputRoot ??
+      path.join(application.appRoot, '.output', 'cloudflare');
     return {
       ...application,
       buildRoot,

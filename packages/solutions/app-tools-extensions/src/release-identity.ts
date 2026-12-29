@@ -1,5 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { resolveWorkspaceBuildIntent } from './build-config/workspace-build';
+
+export { WORKSPACE_LOCAL_BUILD_FLAG } from './build-config/workspace-build';
 
 // The framework initializes this fixed reader before authored config observation.
 // Its commands remain private; authored subprocess APIs keep their own guards.
@@ -61,6 +64,9 @@ export const resolveUltramodernSourceRevision = (
   configuredSourceRevision?: string,
   environment: Readonly<Record<string, string | undefined>> = process.env,
 ): string => {
+  // A local compile may bake topology loopback addresses into any bundle.
+  // Neither clean Git nor an authenticated override can promote those bytes.
+  if (resolveWorkspaceBuildIntent() === 'local') return 'workspace';
   const configuredArgumentValue = configuredSourceRevision?.trim();
   const configuredEnvironmentValue =
     environment['ULTRAMODERN_SOURCE_REVISION']?.trim();

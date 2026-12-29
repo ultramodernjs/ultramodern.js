@@ -73,10 +73,10 @@ pnpm serve
 
 ```bash
 SITE_URL=https://journal.example.com MODERNJS_DEPLOY=node pnpm run deploy
-PORT=8080 node .output/index
+PORT=8080 node .output/node/index.js
 ```
 
-`modern deploy` 会同时执行构建。将整个 `.output` 目录复制到部署环境。默认模式下，`.output/static/og` 包含已经生成的 PNG，部署后的应用无需图片渲染逻辑、字体、Satori 或 Resvg。本示例中的 Node.js 进程负责 SSR 和静态文件访问。
+`modern deploy` 会同时执行构建。将整个 `.output/node` 目录复制到部署环境。默认模式下，`.output/node/static/og` 包含已经生成的 PNG，部署后的应用无需图片渲染逻辑、字体、Satori 或 Resvg。本示例中的 Node.js 进程负责 SSR 和静态文件访问。
 
 Resvg 在执行图片生成的机器上需要原生二进制模块。默认模式只在构建机器生成图片。BFF 模式还会在部署机器生成图片，因此应在与部署目标操作系统和架构匹配的环境安装依赖和构建。本地 Node.js 验证通过，不代表已经验证 Vercel、Netlify、其他操作系统或边缘运行时。
 
@@ -89,12 +89,12 @@ OG_IMAGE_MODE=bff pnpm build
 OG_IMAGE_MODE=bff pnpm serve
 # 或生成部署产物
 SITE_URL=https://journal.example.com MODERNJS_DEPLOY=node OG_IMAGE_MODE=bff pnpm run deploy
-PORT=8080 node .output/index
+PORT=8080 node .output/node/index.js
 ```
 
 设置 `OG_IMAGE_MODE=bff` 后，`modern.config.ts` 加载并启用 BFF 插件，向同一个页面 loader 提供 `/api/og/<slug>?v=1` 形式的图片路径。`api/lambda/og/[slug].ts` 调用共享渲染器，返回包含 `Uint8Array` 的标准 `Response`，并设置 `Content-Type: image/png`。直接返回 `Buffer` 会进入 BFF 普通 JSON 序列化流程，无法得到这里需要的二进制响应。未知文章返回 404，并设置 `Cache-Control: no-store`。
 
-此模式的服务端构建会将共享渲染器和 `shared/og/assets` 复制到 `dist/shared`，部署时再复制到 `.output/shared`。字体相对于 `__dirname` 读取，因此在其他工作目录启动产物也不需要源码或系统字体。部署时保留随附的字体许可证。
+此模式的服务端构建会将共享渲染器和 `shared/og/assets` 复制到 `dist/shared`，部署时再复制到 `.output/node/shared`。字体相对于 `__dirname` 读取，因此在其他工作目录启动产物也不需要源码或系统字体。部署时保留随附的字体许可证。
 
 `package.json` 中保留 `@modern-js/plugin-bff` 仅用于这个可选方案。复制为只使用构建时生成的独立项目时，可以移除该依赖、`api` 目录和 `modern.config.ts` 中的 BFF 分支。
 
@@ -113,7 +113,7 @@ node scripts/verify.mjs http://localhost:8080 /tmp/modern-og-preview
 
 验证脚本检查原始 HTML 元信息、PNG 文件头和尺寸，并覆盖长标题与未知文章。构建时生成模式还会校验文件名哈希与收到的 PNG 内容一致，以及 BFF 图片接口返回 404。BFF 模式则检查版本化地址和缓存响应头。
 
-验证地址应与启动开发服务或构建时使用的 `SITE_URL` 一致。验证部署产物独立性时，将 `.output` 复制到仓库外，在新位置启动 `index.js`，再对该服务运行验证脚本。
+验证地址应与启动开发服务或构建时使用的 `SITE_URL` 一致。验证部署产物独立性时，将 `.output/node` 复制到仓库外，在新位置启动 `index.js`，再对该服务运行验证脚本。
 
 ## 模板与字体
 

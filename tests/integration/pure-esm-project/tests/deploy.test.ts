@@ -78,7 +78,7 @@ describe('deploy', () => {
       },
     });
     expect(result.code, result.stderr || result.stdout).toBe(0);
-    const outputDirectory = path.join(appDir, '.output');
+    const outputDirectory = path.join(appDir, '.output', 'node');
     const staticDirectory = path.join(outputDirectory, 'static');
     const htmlDirectory = path.join(outputDirectory, 'html');
     const apiFile = path.join(outputDirectory, 'api/lambda/index.js');
@@ -106,15 +106,19 @@ describe('deploy', () => {
     }
     // check server run
     const port = await getPort();
-    const app = await runContinuousTask(['.output/index.js'], undefined, {
-      cwd: appDir,
-      env: {
-        ...process.env,
-        NODE_ENV: 'production',
-        PORT: port,
+    const app = await runContinuousTask(
+      [path.relative(appDir, bootstrapPath)],
+      undefined,
+      {
+        cwd: appDir,
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          PORT: port,
+        },
+        waitMessage: /Server is listening on/i,
       },
-      waitMessage: /Server is listening on/i,
-    });
+    );
     apps.add(app);
     await checkAppRun(`http://localhost:${port}`);
     await killApp(app, true);
