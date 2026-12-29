@@ -1246,3 +1246,20 @@ test('consumer inputs reject missing cohort packages and unapproved packed build
     );
   }
 });
+
+test('the readiness workspace declares the RSC fixture specs as devDependencies', () => {
+  const workspace = JSON.parse(
+    fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  );
+  const fixture = JSON.parse(
+    fs.readFileSync(
+      new URL('./fixture/package.json.template', import.meta.url),
+      'utf8',
+    ),
+  );
+  for (const group of [fixture.dependencies, fixture.devDependencies]) {
+    for (const [name, spec] of Object.entries(group)) {
+      assert.equal(workspace.devDependencies[name], spec, name);
+    }
+  }
+});

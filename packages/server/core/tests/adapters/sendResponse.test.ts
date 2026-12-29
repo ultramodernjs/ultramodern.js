@@ -48,11 +48,13 @@ function fetchFrom(
   protocol: 'http' | 'http2',
   {
     pause = 0,
+    onHeaders,
     onData,
     postBody,
   }: {
     // Do not read the response for `pause` ms, to make the server buffer fill up.
     pause?: number;
+    onHeaders?: () => void;
     // Return `false` to disconnect.
     onData?: () => boolean;
     // null sends POST headers but waits for a response before ending the upload.
@@ -92,6 +94,7 @@ function fetchFrom(
         if (res.statusCode !== undefined) result.status = res.statusCode;
         result.headers = res.headers;
         consume(res);
+        onHeaders?.();
       });
       disconnect = () => req.destroy();
       req.on('error', error => {
@@ -114,6 +117,7 @@ function fetchFrom(
         const status = headers[':status'];
         if (status !== undefined) result.status = status;
         result.headers = headers;
+        onHeaders?.();
       });
       req.on('close', () => session.close());
       disconnect = () => req.close();
@@ -396,21 +400,15 @@ it('flushes event-stream headers before the first chunk', async () => {
   );
 
   try {
-    const result = await new Promise<ClientResult>((resolve, reject) => {
-      const req = request(url, { agent: new Agent() }, res => {
+    const result = await fetchFrom(url, 'http', {
+      onHeaders: () => {
         // The headers arrive before the body produces anything.
-        const result = { headers: res.headers, body: '', ended: false };
-        res.setEncoding('utf8');
-        res.on('data', chunk => {
-          result.body += chunk;
-        });
-        res.on('end', () => resolve({ ...result, ended: true }));
         controller.enqueue(encoder.encode('data: 1\n\n'));
         controller.close();
-      });
-      req.on('error', reject);
-      req.end();
+      },
     });
+    expect(result.error).toBeUndefined();
+    expect(result.ended).toBe(true);
     expect(result.headers['content-type']).toBe('text/event-stream');
     expect(result.body).toBe('data: 1\n\n');
   } finally {
@@ -635,6 +633,7 @@ describe('sendResponse to a closed http2 response', () => {
   it('cancels the body instead of waiting for drain', async () => {
     const cancel = rstest.fn();
     let sent: Promise<unknown> | undefined;
+    await using resources = new AsyncDisposableStack();
     const server = createServer(async (_req, res) => {
       res.destroy();
       await once(res, 'close');
@@ -650,12 +649,14 @@ describe('sendResponse to a closed http2 response', () => {
         res as unknown as NodeResponse,
       ).catch(error => error);
     });
+    resources.use(server);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
 
     const session = connect(
       `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     );
+    resources.defer(() => session.destroy());
     session.on('error', () => {});
     const req = session.request({ ':method': 'GET' });
     req.on('error', () => {});
@@ -663,13 +664,8 @@ describe('sendResponse to a closed http2 response', () => {
     req.end();
     await once(req, 'close');
 
-    try {
-      await expect.poll(() => sent).toBeDefined();
-      expect(await sent).toMatchObject({ code: 'ABORT_ERR' });
-      expect(cancel).toHaveBeenCalledTimes(1);
-    } finally {
-      session.destroy();
-      await new Promise(resolve => server.close(resolve));
-    }
+    await expect.poll(() => sent).toBeDefined();
+    expect(await sent).toMatchObject({ code: 'ABORT_ERR' });
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });
