@@ -7,9 +7,11 @@ import {
   ROUTE_SPEC_OUTPUT,
 } from '../cloudflare/constants';
 import { isRecord } from '../cloudflare/utils';
+import type { StaticDocument } from '../release-envelope/types';
 
 type IntendedDocument = SSGFinalization['expected'][number];
-export type StaticDocument = IntendedDocument & { hydrate: boolean };
+
+export type { StaticDocument };
 export type StaticDocumentLayout = 'dist' | 'node' | 'worker' | 'assets-only';
 
 export interface StaticDocumentEvidence {
@@ -22,7 +24,7 @@ export interface StaticDocumentEvidence {
 }
 
 function check(valid: unknown, message: string): asserts valid {
-  if (!valid) throw new Error(`[SSG] Invalid route.json: ${message}`);
+  if (!Boolean(valid)) throw new Error(`[SSG] Invalid route.json: ${message}`);
 }
 
 // Validate the serialized spelling, before either URL or filesystem
@@ -257,8 +259,8 @@ export async function readStaticDocuments(
     liveRoutes,
     complete:
       documents.length > 0 &&
-      !skipped.length &&
-      !unresolved.length &&
-      !liveRoutes.length,
+      skipped.length === 0 &&
+      unresolved.length === 0 &&
+      liveRoutes.length === 0,
   };
 }

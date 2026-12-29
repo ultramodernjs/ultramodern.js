@@ -2,8 +2,7 @@ import path from 'node:path';
 import type { AppTools, CliPlugin } from '@modern-js/app-tools/cli-config';
 import { getArgv } from '@modern-js/utils';
 import { execa } from '@modern-js/utils/execa';
-
-export const REQUIRE_PUBLIC_ORIGIN = '--require-public-origin';
+import { REQUIRE_PUBLIC_ORIGIN } from './native-entry-command';
 
 /** Crawler files belong to the immutable build, not a post-build deploy step. */
 export const workspacePublicSurfacePlugin = (

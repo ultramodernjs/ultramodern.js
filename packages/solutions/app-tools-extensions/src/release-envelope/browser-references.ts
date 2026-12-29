@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export function check(value: unknown, detail: string): asserts value {
-  if (!value) {
+  if (!Boolean(value)) {
     throw new Error(
       `[ultramodern-release-envelope] UI/client manifest references no compiled execution module: ${detail}.`,
     );
@@ -31,7 +31,7 @@ export function publicBase(value: unknown) {
     check(URL.canParse(value), 'invalid federation publicPath');
     const url = new URL(value);
     check(
-      !url.username && !url.password && url.href === value,
+      url.username === '' && url.password === '' && url.href === value,
       'invalid federation publicPath',
     );
   }
@@ -85,7 +85,11 @@ export function browserFiles(
   ): string | undefined;
   function resolve(reference: string, base: string, from?: string) {
     const url = from === undefined ? reference : reference.split(/[?#]/u, 1)[0];
-    if (from !== undefined && (!url || /^(?:data|blob):/iu.test(url))) return;
+    if (
+      from !== undefined &&
+      (url === undefined || url === '' || /^(?:data|blob):/iu.test(url))
+    )
+      return;
     check(
       url && !unsafeUrl.test(url) && !url.startsWith('//'),
       `unsafe reference ${reference}`,
@@ -125,7 +129,7 @@ export function browserFiles(
         (!/\.json$/iu.test(asset) || /^(?:static|locales)\//u.test(asset)),
       `unsafe browser asset ${reference}`,
     );
-    if (published) return `${published}${asset}`;
+    if (published !== '') return `${published}${asset}`;
     if (
       from !== undefined &&
       !relative.startsWith('static/') &&

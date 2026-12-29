@@ -69,7 +69,7 @@ export async function applyPlugins(
 
   serverBase.onError(async (err, c) => {
     // A thrown build-time failure is not an application HTTP 500 to skip.
-    if (options.staticGenerate) throw err;
+    if (options.staticGenerate === true) throw err;
     const monitors = c.get('monitors');
     onError(ErrorDigest.EINTER, err, monitors, c.req.raw, loggerOptions);
 

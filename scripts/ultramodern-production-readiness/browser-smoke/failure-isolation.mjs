@@ -181,13 +181,15 @@ async function validateWorkerdFailureIsolation({
   verticals,
 }) {
   const assertions = [];
-  const live = verticals.filter(target => !target.app.staticDelivery);
+  const live = verticals.filter(
+    target => target.app.staticDelivery === undefined,
+  );
   for (const [index, target] of live.entries()) {
     const unrelated =
       live.length > 1
         ? live[(index + 1) % live.length]
         : verticals.find(item => item.app.staticDelivery);
-    if (!unrelated)
+    if (unrelated === undefined)
       throw new BrowserSmokeError(
         'failure isolation requires an unrelated MicroVertical',
       );
@@ -204,19 +206,20 @@ async function validateWorkerdFailureIsolation({
       if (shellDuringFailure.response !== undefined) {
         failureHtml = await shellDuringFailure.response.text();
       }
-      unrelatedDuringFailure = document
-        ? {
-            ok:
-              (await validateStaticDocument(unrelated, document, fetchImpl))
-                .status === 'pass',
-          }
-        : await fetchOk(
-            joinUrl(
-              unrelated.baseUrl,
-              unrelated.routes.effectReadiness ?? unrelated.routes.ssr,
-            ),
-            fetchImpl,
-          );
+      unrelatedDuringFailure =
+        document !== undefined
+          ? {
+              ok:
+                (await validateStaticDocument(unrelated, document, fetchImpl))
+                  .status === 'pass',
+            }
+          : await fetchOk(
+              joinUrl(
+                unrelated.baseUrl,
+                unrelated.routes.effectReadiness ?? unrelated.routes.ssr,
+              ),
+              fetchImpl,
+            );
     } finally {
       await setWorkerdBindingFailure(shell, target.app.id, false, fetchImpl);
     }
@@ -230,9 +233,10 @@ async function validateWorkerdFailureIsolation({
       target.app.id,
       'degraded',
     );
-    const unrelatedReady = document
-      ? undefined
-      : boundaryStatus(failureHtml, unrelated.app.id, 'ready');
+    const unrelatedReady =
+      document !== undefined
+        ? undefined
+        : boundaryStatus(failureHtml, unrelated.app.id, 'ready');
     const recovered = boundaryStatus(recoveredHtml, target.app.id, 'ready');
     assertions.push({
       appId: target.app.id,
@@ -240,7 +244,7 @@ async function validateWorkerdFailureIsolation({
       recovered,
       shellHealthyDuringFailure: shellDuringFailure?.ok === true,
       unrelatedAppId: unrelated.app.id,
-      ...(document
+      ...(document !== undefined
         ? { unrelatedDocument: document.urlPath }
         : { unrelatedBoundaryReady: unrelatedReady }),
       unrelatedHealthyDuringFailure: unrelatedDuringFailure?.ok === true,
@@ -272,10 +276,10 @@ async function validateFailureIsolation({
   const shell = targets.find(target => target.app.kind === 'shell');
   const verticals = targets.filter(target => target.app.kind === 'vertical');
   if (
-    !isolationAppIds(
+    isolationAppIds(
       verticals.map(target => target.app),
       platform,
-    ).length
+    ).length === 0
   )
     return [];
   if (shell === undefined || verticals.length < 2) {
@@ -303,7 +307,8 @@ export function isolationAppIds(verticals, platform) {
   return verticals
     .filter(
       app =>
-        !app.staticDelivery || (platform === 'node' && verticals.length > 1),
+        app.staticDelivery === undefined ||
+        (platform === 'node' && verticals.length > 1),
     )
     .map(app => app.id);
 }

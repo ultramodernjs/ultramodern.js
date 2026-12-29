@@ -96,7 +96,11 @@ export const createNodePreset: CreateStagedPreset = ({
         },
         entryFilter: filter,
         transformPackageJson: ({ pkgJSON }) => {
-          if (!pkgJSON.exports) {
+          if (
+            pkgJSON.exports === undefined ||
+            pkgJSON.exports === null ||
+            pkgJSON.exports === ''
+          ) {
             return pkgJSON;
           }
 

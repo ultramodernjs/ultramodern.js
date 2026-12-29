@@ -33,7 +33,7 @@ const resolve = (
     layout,
     files: [...files],
     documents,
-    staticOnly: !!documents.length,
+    staticOnly: documents.length > 0,
   });
 const client = 'static/js/main.js';
 const other = 'static/js/other.js';

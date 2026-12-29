@@ -34,7 +34,7 @@ function checkFields(
   for (const [name, value] of Object.entries(options)) {
     if (
       value !== undefined &&
-      (!Object.hasOwn(checks, name) || !checks[name](value))
+      (!Object.hasOwn(checks, name) || checks[name]?.(value) !== true)
     ) {
       unsupported(`${field}.${name}`);
     }
@@ -176,7 +176,7 @@ export function createStaticHeaders(
   const policy = createCloudflareWorkerSecurityPolicy(modernConfig);
   const rules: string[] = [];
   function add(selector: string, lines: string[]) {
-    if (!lines.length) return;
+    if (lines.length === 0) return;
     const rule = [selector, ...lines.map(line => `  ${line}`)];
     if (rule.some(line => line.length > 2000))
       unsupported('lines beyond the Wrangler limit of 2000 characters');
@@ -185,7 +185,7 @@ export function createStaticHeaders(
   }
 
   let cspHeader: string | undefined;
-  if (policy.headers) {
+  if (policy.headers !== undefined) {
     const { headers, contentSecurityPolicy: csp, noindex } = policy;
     const global: string[] = [];
     for (const [name, value] of [
@@ -193,14 +193,15 @@ export function createStaticHeaders(
       ['X-Content-Type-Options', headers.contentTypeOptions],
       ['Permissions-Policy', headers.permissionsPolicy],
     ] as const) {
-      if (value && value.trim()) global.push(`${name}: ${value.trim()}`);
+      if (typeof value === 'string' && value.trim() !== '')
+        global.push(`${name}: ${value.trim()}`);
     }
     const directives = Object.entries(csp.directives)
       .filter(([, values]) => values.length > 0)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, values]) => `${name} ${values.join(' ')}`)
       .join('; ');
-    if (csp.mode !== 'off' && directives) {
+    if (csp.mode !== 'off' && directives !== '') {
       cspHeader =
         csp.mode === 'enforce'
           ? 'Content-Security-Policy'
@@ -217,16 +218,16 @@ export function createStaticHeaders(
   // serve an authored .js.html document or a custom HTML 404 page.
   const assetHeaders = [
     ...(policy.cors.assets ? ASSET_CORS : []),
-    ...(cspHeader ? [`! ${cspHeader}`] : []),
+    ...(cspHeader !== undefined ? [`! ${cspHeader}`] : []),
   ];
   for (const file of publication.files) {
     if (file.kind === 'private') continue;
     const name = file.logicalPath.slice(PUBLIC_ASSETS_DIRECTORY.length + 1);
     if (PLATFORM_FILE.test(name)) unsupported(`authored ${file.logicalPath}`);
-    if (!assetHeaders.length || !isAsset(file)) continue;
+    if (assetHeaders.length === 0 || !isAsset(file)) continue;
     if (name.includes('*'))
       unsupported(`wildcard in asset path ${file.logicalPath}`);
     add(`/${name.split('/').map(encodeURIComponent).join('/')}`, assetHeaders);
   }
-  return rules.length ? `${rules.join('\n\n')}\n` : undefined;
+  return rules.length > 0 ? `${rules.join('\n\n')}\n` : undefined;
 }

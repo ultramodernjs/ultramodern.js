@@ -42,21 +42,21 @@ function federation(
 ) {
   check(
     isRecord(manifest) &&
-      isRecord(manifest.metaData) &&
-      isRecord(manifest.metaData.remoteEntry),
+      isRecord(manifest['metaData']) &&
+      isRecord(manifest['metaData']['remoteEntry']),
     'invalid mf-manifest.json',
   );
-  const exposes = modules(manifest.exposes, 'exposes');
-  const remotes = modules(manifest.remotes, 'remotes');
+  const exposes = modules(manifest['exposes'], 'exposes');
+  const remotes = modules(manifest['remotes'], 'remotes');
   const shared = modules(
-    manifest.shared === undefined ? [] : manifest.shared,
+    manifest['shared'] === undefined ? [] : manifest['shared'],
     'shared',
   );
   const { producer, consumer } = resolveBrowserFederationDemand({
     config: { exposes, remotes },
   });
-  const { name, path, type } = manifest.metaData.remoteEntry;
-  const base = publicBase(manifest.metaData.publicPath);
+  const { name, path, type } = manifest['metaData']['remoteEntry'];
+  const base = publicBase(manifest['metaData']['publicPath']);
   const assets = new Set<string>();
   // Only the typed asset groups point at chunks. Names and expose paths are
   // module identifiers. ssrRemoteEntry and types belong to other runtimes.
@@ -89,9 +89,9 @@ function federation(
       ),
       'invalid browser remote',
     );
-    if (remote.assets !== undefined) addAssets(remote.assets);
+    if (remote['assets'] !== undefined) addAssets(remote['assets']);
   }
-  for (const item of shared) addAssets(item.assets);
+  for (const item of shared) addAssets(item['assets']);
   if (producer) {
     check(
       typeof name === 'string' &&
@@ -108,13 +108,13 @@ function federation(
       'invalid browser remoteEntry',
     );
     const entry = resolve(
-      path ? `${path.replace(/\/$/u, '')}/${name}` : name,
+      path !== '' ? `${path.replace(/\/$/u, '')}/${name}` : name,
       base,
     );
     assets.add(entry);
     const exposed = new Set<string>();
     for (const expose of exposes) {
-      const key = expose.path;
+      const key = expose['path'];
       check(
         typeof key === 'string' &&
           !exposed.has(key) &&
@@ -127,7 +127,7 @@ function federation(
         'invalid browser expose',
       );
       exposed.add(key);
-      const js = addAssets(expose.assets);
+      const js = addAssets(expose['assets']);
       js.delete(entry);
       check(js.size, `missing JS for ${key}`);
     }
@@ -197,13 +197,13 @@ export async function readBrowserExecution({
   if (inventory.has(routesPath) || !staticOnly || consumer) {
     const routes: unknown = JSON.parse(await read(routesPath));
     check(
-      isRecord(routes) && isRecord(routes.routeAssets),
+      isRecord(routes) && isRecord(routes['routeAssets']),
       'invalid routes-manifest.json',
     );
-    for (const [entry, route] of Object.entries(routes.routeAssets)) {
+    for (const [entry, route] of Object.entries(routes['routeAssets'])) {
       const modules = new Set<string>();
       check(isRecord(route), 'invalid routeAssets member');
-      for (const reference of strings(route.assets, 'route assets')) {
+      for (const reference of strings(route['assets'], 'route assets')) {
         const file = resolve(reference, base);
         if (isScript(file)) {
           if (!scripts) continue;
@@ -211,10 +211,10 @@ export async function readBrowserExecution({
         }
         add(file, true);
       }
-      if (modules.size) routeModules.set(entry, modules);
-      if (route.referenceCssAssets !== undefined) {
+      if (modules.size > 0) routeModules.set(entry, modules);
+      if (route['referenceCssAssets'] !== undefined) {
         for (const reference of strings(
-          route.referenceCssAssets,
+          route['referenceCssAssets'],
           'route CSS',
         )) {
           check(
@@ -245,9 +245,9 @@ export async function readBrowserExecution({
       if (
         executable &&
         isScript(file) &&
-        (!routeModules.size ||
-          routeModules.get(document.entryName)?.has(file) ||
-          routeModules.get(`async-${document.entryName}`)?.has(file))
+        (routeModules.size === 0 ||
+          routeModules.get(document.entryName)?.has(file) === true ||
+          routeModules.get(`async-${document.entryName}`)?.has(file) === true)
       )
         hydrated = true;
     }

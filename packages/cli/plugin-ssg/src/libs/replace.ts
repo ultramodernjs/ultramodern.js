@@ -6,7 +6,7 @@ export function exist(route: ModernRoute, pageRoutes: ModernRoute[]): number {
   const url = normalize(route.urlPath);
   return pageRoutes.findIndex(
     pageRoute =>
-      !pageRoute.isApi &&
+      pageRoute.isApi !== true &&
       pageRoute.isSPA !== false &&
       pageRoute.entryName === route.entryName &&
       normalize(pageRoute.urlPath) === url,

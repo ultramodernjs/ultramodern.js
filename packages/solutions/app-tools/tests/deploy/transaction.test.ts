@@ -362,7 +362,7 @@ it.each([
     write('.output/node/previous', 'still live');
     const before = digest(output);
     const { context, run } = await command('ghPages');
-    context.serverRoutes = [{ ...routes[0], ...route }];
+    context.serverRoutes = [{ ...routes[0]!, ...route }];
     await expect(run()).rejects.toThrow(/escapes the ghPages output/u);
     expect(digest(output)).toBe(before);
   },

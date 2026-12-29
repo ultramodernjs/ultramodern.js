@@ -143,8 +143,8 @@ export async function createRender({
       matchEntryName ?? prerender?.entryName,
     );
     if (
-      prerender &&
-      mount &&
+      prerender !== undefined &&
+      mount !== undefined &&
       (prerender.entryName !== mount.entryName ||
         prerender.entryPath !== mount.entryPath)
     ) {
@@ -154,7 +154,9 @@ export async function createRender({
     }
     // Keep the matched mount as the router base, not the document's URL.
     const routeInfo =
-      mount && prerender ? { ...mount, hydrate: prerender.hydrate } : mount;
+      mount !== undefined && prerender !== undefined
+        ? { ...mount, hydrate: prerender.hydrate }
+        : mount;
     serverContext?.set('renderRoute', routeInfo);
     let fallbackReason = null;
 
@@ -165,7 +167,8 @@ export async function createRender({
     };
 
     if (routeInfo == null) {
-      if (staticGenerate) throw new Error(`No render route for ${req.url}`);
+      if (staticGenerate === true)
+        throw new Error(`No render route for ${req.url}`);
       return new Response(createErrorHtml(404), {
         status: 404,
         headers: {
@@ -179,7 +182,8 @@ export async function createRender({
         ? prerender.htmlTemplate
         : templates[uniqueKeyByRoute(routeInfo)];
     if (html == null || html === '') {
-      if (staticGenerate) throw new Error(`No HTML template for ${req.url}`);
+      if (staticGenerate === true)
+        throw new Error(`No HTML template for ${req.url}`);
       return new Response(createErrorHtml(404), {
         status: 404,
         headers: {

@@ -386,7 +386,7 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     'Run source Workers through owned-temp-dir.',
   );
   assert(
-    !process.env['ULTRAMODERN_MF_PACKED_CONTEXT'],
+    (process.env['ULTRAMODERN_MF_PACKED_CONTEXT'] ?? '') === '',
     'Source validation cannot claim a packed cohort.',
   );
   const ownerRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);

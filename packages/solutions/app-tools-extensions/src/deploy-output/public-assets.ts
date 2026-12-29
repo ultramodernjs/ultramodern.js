@@ -142,13 +142,13 @@ export const listDeclaredPublicAssetFiles = async (
     let parent = appDirectory;
     for (const component of asset.from.split('/').slice(0, -1)) {
       parent = path.join(parent, component);
-      if ((await pathInfo(parent))?.isSymbolicLink()) {
+      if ((await pathInfo(parent))?.isSymbolicLink() === true) {
         throw new Error(
           `${scope.label}[${asset.index}].from must not contain symbolic links: ${asset.from}`,
         );
       }
     }
-    if (!(await pathInfo(sourcePath))) {
+    if ((await pathInfo(sourcePath)) === undefined) {
       throw new Error(
         `${scope.label}[${asset.index}].from does not exist: ${asset.from}`,
       );
@@ -185,7 +185,9 @@ export const resolveAddedDeclaredPublicAssetPaths = async ({
     assets,
     scope,
   )) {
-    if (!(await pathInfo(path.join(generatedRoot, file.logicalPath)))) {
+    if (
+      (await pathInfo(path.join(generatedRoot, file.logicalPath))) === undefined
+    ) {
       added.push(file.logicalPath);
     }
   }
@@ -220,7 +222,7 @@ export const stageDeclaredPublicAssets = async ({
     const replacesGeneratedFile = await pathInfo(destination);
     await fs.mkdir(path.dirname(destination), { recursive: true });
     await fs.copyFile(path.join(appDirectory, file.sourcePath), destination);
-    if (!replacesGeneratedFile) {
+    if (replacesGeneratedFile === undefined) {
       added.push(file.logicalPath);
     }
   }

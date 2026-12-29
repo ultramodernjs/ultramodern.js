@@ -19,7 +19,7 @@ async function reorganizeHtmlFiles(
   for (const route of routes) {
     const { urlPath, entryPath } = route;
 
-    if (!entryPath) {
+    if (entryPath === '') {
       logger.warn(`Route ${urlPath} does not specify entryPath, skipping`);
       continue;
     }

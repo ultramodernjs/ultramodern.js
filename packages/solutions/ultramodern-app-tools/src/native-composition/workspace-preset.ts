@@ -463,20 +463,20 @@ const resolveWorkspaceConfig = (
     defaultAssetPrefix = new URL('.', address.manifestUrl).href;
   }
   const assetPrefix = assetPrefixOverride || defaultAssetPrefix;
+  const hasCloudflareUrl = Boolean(
+    configuredCloudflareUrl || inferredCloudflareUrl,
+  );
   const ssgAssetPrefix =
     config.output?.assetPrefix ??
     assetPrefixOverride ??
-    (configuredCloudflareUrl || inferredCloudflareUrl
-      ? defaultAssetPrefix
-      : '/');
+    (hasCloudflareUrl ? defaultAssetPrefix : '/');
   const inferRemoteOrigin =
     app.kind === 'vertical' &&
     (declaredRenderer ?? config.renderer ?? 'react') === 'react' &&
     Boolean(config.output?.ssg || config.output?.ssgByEntries) &&
     config.output?.assetPrefix === undefined &&
     assetPrefixOverride === undefined &&
-    !configuredCloudflareUrl &&
-    !inferredCloudflareUrl;
+    !hasCloudflareUrl;
   const buildTarget = cloudflare ? 'cloudflare' : 'web';
   const refs =
     app.verticalRefs ??

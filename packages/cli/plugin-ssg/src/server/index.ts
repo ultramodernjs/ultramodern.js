@@ -166,7 +166,7 @@ export const createServer = async (
           render !== 'server' ||
           fallback !== null ||
           type !== 'text/html' ||
-          !response.body
+          response.body === null
         ) {
           await response.body?.cancel();
           throw new Error(

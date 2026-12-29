@@ -13,7 +13,11 @@ export async function verifyStaticSurface(
   root: string,
   { artifacts, surfaces, target }: ReleaseEnvelopePayload,
 ) {
-  if (!('staticDocuments' in surfaces) || !surfaces.staticDocuments) return;
+  if (
+    !('staticDocuments' in surfaces) ||
+    surfaces.staticDocuments === undefined
+  )
+    return;
   const { mode, phase, documents, clientExecution, producer, consumer } =
     surfaces.staticDocuments;
   if ((mode === 'node') !== (target === 'node')) {
@@ -32,7 +36,7 @@ export async function verifyStaticSurface(
   }
   const evidence = await readStaticDocuments(root, layout);
   if (
-    !evidence?.complete ||
+    evidence?.complete !== true ||
     !isDeepStrictEqual(documents, evidence.documents)
   ) {
     throw new Error(

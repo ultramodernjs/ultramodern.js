@@ -131,7 +131,7 @@ async function verifyCandidate(workDir, storeDir) {
     });
     if (fs.existsSync(warnings)) {
       const log = fs.readFileSync(warnings, 'utf8');
-      console.warn(log);
+      process.stderr.write(log);
       assert.doesNotMatch(log, /\[DEP0155\][^\n]*\beffect\b/u);
     }
     configureAcceptanceWorkspaceGit(projectDir, env);

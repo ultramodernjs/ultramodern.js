@@ -138,7 +138,7 @@ export async function reportCloudflareOutputChecks(
       console.error(`[ultramodern] Cloudflare output failed: ${target.label}`);
       for (const issue of result.issues) {
         console.error(
-          `- ${issue.code}: ${issue.message}${issue.path ? ` (${issue.path})` : ''}`,
+          `- ${issue.code}: ${issue.message}${(issue.path ?? '') !== '' ? ` (${issue.path})` : ''}`,
         );
       }
     }

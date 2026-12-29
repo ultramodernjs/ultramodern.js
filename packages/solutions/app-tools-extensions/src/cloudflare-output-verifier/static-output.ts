@@ -67,7 +67,7 @@ async function verifyStaticRelease(
   const file = path.join(root, MICROVERTICAL_RELEASE_ENVELOPE_PATH);
   const hasRelease = await pathPresent(path.dirname(file));
   if (
-    !declared &&
+    declared === undefined &&
     !hasRelease &&
     !(await pathPresent(
       path.join(root, PUBLIC_ASSETS_DIRECTORY, ULTRAMODERN_BUILD_ARTIFACT_FILE),
@@ -81,17 +81,17 @@ async function verifyStaticRelease(
     );
     if (
       envelope?.kind !== MICROVERTICAL_RELEASE_ENVELOPE_KIND ||
-      !envelope.ui ||
+      envelope.ui === undefined ||
       envelope.surfaces.staticDocuments?.mode !== 'assets-only' ||
       envelope.surfaces.staticDocuments.phase !== 'staged' ||
-      envelope.surfaces.apiBackend.length ||
-      envelope.surfaces.ssr.length
+      envelope.surfaces.apiBackend.length > 0 ||
+      envelope.surfaces.ssr.length > 0
     ) {
       throw new Error(
         'Cloudflare assets-only requires a staged UI-only static document release.',
       );
     }
-    if (!declared) return;
+    if (declared === undefined) return;
     const drift = (field: string) =>
       addIssue(issues, {
         code: 'delivery-unit-drift',
@@ -100,16 +100,19 @@ async function verifyStaticRelease(
       });
     const { surfaces } = declared;
     const ui = surfaces?.ui;
-    if (surfaces && (ui?.surface !== 'ui' || surfaces.api !== undefined))
+    if (
+      surfaces !== undefined &&
+      (ui?.surface !== 'ui' || surfaces.api !== undefined)
+    )
       drift('surfaces');
     for (const field of DELIVERY_UNIT_IDENTITY_FIELDS) {
       if (
         envelope.identity[field] !== declared[field] ||
-        (ui && ui[field] !== declared[field])
+        (ui !== undefined && ui[field] !== declared[field])
       )
         drift(field);
     }
-    if (ui?.rendererIdentity) {
+    if (ui?.rendererIdentity !== undefined) {
       if (!isDeepStrictEqual(ui.rendererIdentity, envelope.ui.rendererIdentity))
         drift('rendererIdentity');
       if (!isDeepStrictEqual(ui.routerBindings, envelope.ui.routerBindings))
@@ -118,7 +121,7 @@ async function verifyStaticRelease(
         validateRendererProfileCompatibility(
           ui.rendererProfile,
           envelope.ui.rendererProfile,
-        ).errors.length
+        ).errors.length > 0
       )
         drift('rendererProfile');
     }
@@ -140,7 +143,7 @@ export async function verifyStaticOutput(
   let documents: readonly StaticDocument[] = [];
   try {
     const evidence = await readStaticDocuments(root, mode);
-    if (!evidence?.complete) {
+    if (evidence?.complete !== true) {
       throw new Error(
         'Cloudflare assets-only requires complete private route.json.ssg evidence without skipped, unresolved or live routes.',
       );

@@ -304,7 +304,7 @@ export function readNodeBrowserContinuation({
       )
     )
       return reject();
-    if (target.app.staticDelivery) {
+    if (target.app.staticDelivery !== undefined) {
       if (
         isBrowserProducer(target.app) &&
         !['mf-manifest', 'mf-manifest-json'].every(type =>
@@ -791,7 +791,7 @@ export async function runUltramodernBrowserSmoke(options) {
       }
       if (
         report.continuation !== undefined &&
-        failureIsolationAssertions.length
+        failureIsolationAssertions.length > 0
       )
         report.continuation.completedStages.push('node-failure-isolation');
       report.evidence = createRuntimeEvidence({

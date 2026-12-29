@@ -134,18 +134,18 @@ export async function stageProofApp(
       entries: { main: ui.rendererIdentity },
       worker: { nativeDocuments: false, rsc: false },
     });
-    const scripts = ssr || exposes.length ? [client] : [];
+    const scripts = ssr || exposes.length > 0 ? [client] : [];
     await put('routes-manifest.json', {
       routeAssets: { main: { assets: scripts } },
     });
-    if (scripts.length) await put(client, `globalThis.app = '${id}';`);
-    if (remotes.length || exposes.length) {
+    if (scripts.length > 0) await put(client, `globalThis.app = '${id}';`);
+    if (remotes.length > 0 || exposes.length > 0) {
       await put('mf-manifest.json', {
         name: id,
         metaData: {
           publicPath: '/',
           remoteEntry: {
-            name: exposes.length ? 'remoteEntry.js' : '',
+            name: exposes.length > 0 ? 'remoteEntry.js' : '',
             path: '',
             type: 'global',
           },
@@ -161,7 +161,7 @@ export async function stageProofApp(
           entry: `https://${alias}.invalid/mf-manifest.json`,
         })),
       });
-      if (exposes.length)
+      if (exposes.length > 0)
         await put('remoteEntry.js', 'globalThis.producer = true;');
     }
   }

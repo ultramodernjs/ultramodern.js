@@ -92,7 +92,7 @@ async function fixture({
   await write(second, '<h1>Hello</h1>');
   const script = `${prefix}${module}`;
   const clientExecution = hydrate || producer || consumer ? [script] : [];
-  if (clientExecution.length) await write(script, 'export const main = 1;');
+  if (clientExecution.length > 0) await write(script, 'export const main = 1;');
   const privateFiles = [spec];
   const uiClient = [first, second];
   if (producer || consumer) {
@@ -290,7 +290,8 @@ it('rejects stale document identities, flags and order even after recomputing th
   const { marker, rejectMarker, rejectSurface, input, second } =
     await fixture();
   const [a, b] = marker.documents;
-  if (!a || !b) throw new Error('Expected two documents');
+  if (a === undefined || b === undefined)
+    throw new Error('Expected two documents');
   await rejectMarker({ documents: [] }, /at least one document/);
   for (const documents of [
     [a],

@@ -58,7 +58,7 @@ export function createAssetPolicy(
         const entries = [...matchedRouteIds, `async-${entryName}`];
         if (
           matchedRouteIds.length === 0 &&
-          !routeAssets?.[`async-${entryName}`]
+          routeAssets?.[`async-${entryName}`] === undefined
         ) {
           entries.push(entryName);
         }

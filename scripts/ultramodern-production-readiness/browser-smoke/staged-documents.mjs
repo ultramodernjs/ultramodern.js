@@ -25,7 +25,7 @@ import { isBrowserConsumer, isBrowserProducer } from './contract.mjs';
 
 /** @param {unknown} value @param {string} label @returns {asserts value} */
 function check(value, label) {
-  if (!value) throw new Error(`Invalid staged release: ${label}.`);
+  if (!Boolean(value)) throw new Error(`Invalid staged release: ${label}.`);
 }
 
 /** @param {unknown} value @returns {value is Fields} */
@@ -60,7 +60,7 @@ export function verifyStagedDocuments({
         );
   const mode = marker?.mode ?? (cloudflare ? 'worker' : 'node');
   check(
-    !marker || marker.phase === 'staged',
+    marker === undefined || marker.phase === 'staged',
     'expected staged staticDocuments',
   );
   for (const file of [
@@ -98,13 +98,13 @@ export function verifyStagedDocuments({
   }
   /** @type {DocumentEvidence[]} */
   const documents = [];
-  if (!ui.size && !files.has(spec)) return { marker, documents };
+  if (ui.size === 0 && !files.has(spec)) return { marker, documents };
   const { ssg, routes } = json(spec);
   check(
     Array.isArray(routes) && routes.every(record),
     'invalid private routes',
   );
-  if (!ui.size)
+  if (ui.size === 0)
     check(
       !routes.some(
         route =>
@@ -115,7 +115,7 @@ export function verifyStagedDocuments({
       ),
       'headless release cannot declare UI routes',
     );
-  if (surfaces.ssr.length) {
+  if (surfaces.ssr.length > 0) {
     const entries = routes.filter(
       route =>
         route['isSSG'] !== true &&
@@ -140,7 +140,7 @@ export function verifyStagedDocuments({
       required(module, cloudflare ? 'workerd' : 'nodejs');
     }
   }
-  if (!marker && ssg === undefined) {
+  if (marker === undefined && ssg === undefined) {
     check(
       !routes.some(route => route['isSSG'] === true),
       'missing route.json.ssg evidence',
@@ -230,20 +230,20 @@ export function verifyStagedDocuments({
     );
     documents.push({ ...document, ...evidence });
   }
-  check(!expected.size, 'missing finalized document');
+  check(expected.size === 0, 'missing finalized document');
   documents.sort((a, b) =>
     a.urlPath < b.urlPath ? -1 : a.urlPath > b.urlPath ? 1 : 0,
   );
   const complete =
     documents.length > 0 &&
     !live &&
-    !ssg['skipped'].length &&
-    !ssg['unresolved'].length;
+    ssg['skipped'].length === 0 &&
+    ssg['unresolved'].length === 0;
   check(
     complete === Boolean(marker),
     'staticDocuments does not match finalized route.json.ssg',
   );
-  if (marker) {
+  if (marker !== undefined) {
     check(
       isDeepStrictEqual(
         marker.documents,
@@ -365,7 +365,7 @@ export function verifyStagedDocuments({
       }
     }
   }
-  if (documents.length) {
+  if (documents.length > 0) {
     const metadata = json(
       'release/microvertical-release-identity-carriers.json',
       'release-identity-metadata',
@@ -389,7 +389,8 @@ export function verifyStagedDocuments({
         item['surfaces'].includes('uiClient'),
     );
     check(
-      (!marker || carried.length === metadata['carriers'].length) &&
+      (marker === undefined ||
+        carried.length === metadata['carriers'].length) &&
         isDeepStrictEqual(
           carried,
           paths.map(name => ({
@@ -453,9 +454,9 @@ export function verifyBrowserPublication(
   const producer = Boolean(manifest?.exposes.length);
   const consumer = Boolean(manifest?.remotes.length);
   check(
-    !(app && isBrowserProducer(app) && !producer) &&
-      !(app && isBrowserConsumer(app) && !consumer) &&
-      (!marker ||
+    !(app !== undefined && isBrowserProducer(app) && !producer) &&
+      !(app !== undefined && isBrowserConsumer(app) && !consumer) &&
+      (marker === undefined ||
         (marker.producer === producer && marker.consumer === consumer)),
     'browser federation publication does not match producer/consumer demand',
   );
@@ -480,11 +481,11 @@ export function verifyBrowserPublication(
       !fs.existsSync(path.join(root, name)),
       `unexpected browser publication ${name}`,
     );
-  if (!ui.size) {
-    check(!manifest, 'undeclared browser federation manifest');
+  if (ui.size === 0) {
+    check(manifest === undefined, 'undeclared browser federation manifest');
     return;
   }
-  if (manifest && !producer) {
+  if (manifest !== undefined && !producer) {
     const entry = manifest.metaData?.remoteEntry;
     check(
       entry?.name === '' && entry.path === '' && entry.type === 'global',
@@ -492,9 +493,13 @@ export function verifyBrowserPublication(
     );
   }
   const { resolve } = browserFiles(root, files, browser);
-  const base = manifest ? publicBase(manifest.metaData?.publicPath) : '/';
+  const base =
+    manifest !== undefined ? publicBase(manifest.metaData?.publicPath) : '/';
   const needsScripts =
-    !marker || producer || consumer || documents.some(item => item.hydrate);
+    marker === undefined ||
+    producer ||
+    consumer ||
+    documents.some(item => item.hydrate);
   const executions = new Set();
   const stylesheets = new Set();
   /** @param {string} file */
@@ -518,7 +523,7 @@ export function verifyBrowserPublication(
       'unbound producer mf-manifest.json or remoteEntry',
     );
     remoteEntry = resolve(
-      entry.path
+      entry.path !== ''
         ? `${entry.path.replace(/\/$/u, '')}/${entry.name}`
         : entry.name,
       base,
@@ -551,7 +556,7 @@ export function verifyBrowserPublication(
     }
     return scripts;
   }
-  if (manifest) {
+  if (manifest !== undefined) {
     for (const remote of manifest.remotes) {
       check(
         record(remote) &&
@@ -588,7 +593,7 @@ export function verifyBrowserPublication(
   }
   const routeModules = new Map();
   const css = new Set();
-  if (files.has(routesPath) || !marker || consumer) {
+  if (files.has(routesPath) || marker === undefined || consumer) {
     const { routeAssets } = read(routesPath);
     check(record(routeAssets), 'invalid private routes-manifest.json');
     for (const [name, route] of Object.entries(routeAssets)) {
@@ -614,7 +619,7 @@ export function verifyBrowserPublication(
         bind(file);
         if (isScript(file)) scripts.add(file);
       }
-      if (scripts.size) routeModules.set(name, scripts);
+      if (scripts.size > 0) routeModules.set(name, scripts);
     }
     check(
       (marker && !consumer) || routeModules.size,
@@ -622,7 +627,7 @@ export function verifyBrowserPublication(
     );
   }
   const projection = `${browser}mf-route-css.json`;
-  if (producer && css.size)
+  if (producer && css.size > 0)
     check(
       isDeepStrictEqual(read(projection), { css: [...css] }),
       'mf-route-css.json differs from private route styles',
@@ -642,14 +647,14 @@ export function verifyBrowserPublication(
       fs.readFileSync(path.join(root, document.logicalPath), 'utf8'),
     )) {
       const file = resolve(reference, base, from);
-      if (!file) continue;
+      if (file === undefined) continue;
       bind(file, executable);
       if (
         executable &&
         isScript(file) &&
-        (!routeModules.size ||
-          routeModules.get(document.entryName)?.has(file) ||
-          routeModules.get(`async-${document.entryName}`)?.has(file))
+        (routeModules.size === 0 ||
+          routeModules.get(document.entryName)?.has(file) === true ||
+          routeModules.get(`async-${document.entryName}`)?.has(file) === true)
       )
         hydrated = true;
     }
@@ -666,10 +671,10 @@ export function verifyBrowserPublication(
         base,
         `/${stylesheet.slice(browser.length)}`,
       );
-      if (dependency) bind(dependency, false);
+      if (dependency !== undefined) bind(dependency, false);
     }
   }
-  if (marker)
+  if (marker !== undefined)
     check(
       isDeepStrictEqual(executions, new Set(marker.clientExecution)),
       'staticDocuments.clientExecution differs from actual browser demand',

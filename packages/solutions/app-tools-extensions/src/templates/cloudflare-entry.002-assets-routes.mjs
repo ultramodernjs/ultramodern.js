@@ -71,8 +71,8 @@ export function routeMatches(route, pathname) {
   // an actual application mount owns descendants.
   if (
     route.isSSG ||
-    !route.entryName ||
-    !(route.isSSR || route.isSPA || route.worker)
+    (route.entryName ?? '') === '' ||
+    !(route.isSSR || route.isSPA || Boolean(route.worker))
   ) {
     return false;
   }
@@ -250,7 +250,7 @@ export function createWorkerAssets(security) {
       // alias here, not in the browser or through the application's router.
       response.body?.cancel().catch(() => undefined);
       const location = response.headers.get('location');
-      if (!location) return null;
+      if (location === null || location === '') return null;
       let next;
       try {
         next = new URL(location, url);

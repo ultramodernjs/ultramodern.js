@@ -948,7 +948,7 @@ function verifyEnvelope(location, appId, apiOnly = false) {
   });
   if (
     !apiOnly &&
-    !marker &&
+    marker === undefined &&
     (!surfaces.uiClient.some(file => /\.[cm]?js$/u.test(file)) ||
       !surfaces.ssr.some(
         file =>
@@ -962,7 +962,10 @@ function verifyEnvelope(location, appId, apiOnly = false) {
     );
   return {
     buildCarriers,
-    surfaces: { ...surfaces, ...(marker ? { staticDocuments: marker } : {}) },
+    surfaces: {
+      ...surfaces,
+      ...(marker !== undefined ? { staticDocuments: marker } : {}),
+    },
     artifacts,
     documents,
   };
@@ -1189,18 +1192,18 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
   const artifactByPath = new Map(
     envelope.artifacts.map(artifact => [artifact.logicalPath, artifact]),
   );
-  if (staticDocuments) {
+  if (staticDocuments !== undefined) {
     const { mode, documents } = staticDocuments;
     if (
       app.surfaceProfile !== 'ui-only' ||
       staticDocuments.phase !== 'staged' ||
       mode === 'node' ||
-      !documents.length ||
-      ssr.length ||
-      apiBackend.length ||
-      apiProofs.length ||
-      verticalProofs.length ||
-      app.deploy?.cloudflare?.distributedSsrProofRoutes?.length
+      documents.length === 0 ||
+      ssr.length > 0 ||
+      apiBackend.length > 0 ||
+      apiProofs.length > 0 ||
+      verticalProofs.length > 0 ||
+      (app.deploy?.cloudflare?.distributedSsrProofRoutes?.length ?? 0) > 0
     )
       throw new Error(
         `${app.id} static delivery conflicts with live runtime evidence`,
@@ -1211,8 +1214,10 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
       if (
         artifact?.kind !== 'file' ||
         !envelope.surfaces.uiClient.includes(logicalPath) ||
-        !artifact.byteLength ||
-        !artifact.sha256
+        artifact.byteLength === undefined ||
+        artifact.byteLength <= 0 ||
+        artifact.sha256 === undefined ||
+        artifact.sha256 === ''
       )
         throw new Error(
           `${app.id} static document is not envelope-bound: ${logicalPath}`,
@@ -1241,13 +1246,16 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
         `${app.id} static response evidence does not match the deployed release`,
       );
     if (mode === 'assets-only') {
-      if (executions.length)
+      if (executions.length > 0)
         throw new Error(
           `${app.id} assets-only release cannot claim Worker execution`,
         );
       return { mode, documentCount: documents.length, apiProofCount: 0 };
     }
-  } else if (staticProofs.length || (!ssr.length && verticalProofs.length)) {
+  } else if (
+    staticProofs.length > 0 ||
+    (ssr.length === 0 && verticalProofs.length > 0)
+  ) {
     throw new Error(
       `${app.id} workerd report claims an undeclared document surface`,
     );
@@ -1346,7 +1354,7 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
     worker,
     apiProofCount: apiProofs.length,
   };
-  if (ssr.length) {
+  if (ssr.length > 0) {
     const configured = app.deploy?.cloudflare;
     const routes = new Set([
       ...(configured?.distributedSsrProofRoutes ?? []),
@@ -1366,14 +1374,15 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
       )
         throw new Error(`${app.id} invalid live Worker SSR proof`);
     }
-    if (routes.size) throw new Error(`${app.id} missing live Worker SSR proof`);
+    if (routes.size > 0)
+      throw new Error(`${app.id} missing live Worker SSR proof`);
   }
-  if (!apiBackend.length) {
-    if (apiProofs.length || app.surfaceProfile !== 'ui-only')
+  if (apiBackend.length === 0) {
+    if (apiProofs.length > 0 || app.surfaceProfile !== 'ui-only')
       throw new Error(`${app.id} unexpected API evidence for UI-only Worker`);
     return {
       ...runtime,
-      ...(staticDocuments
+      ...(staticDocuments !== undefined
         ? {
             mode: staticDocuments.mode,
             documentCount: staticDocuments.documents.length,
@@ -1582,12 +1591,12 @@ function releaseIdentity(
       verified.surfaces.apiBackend.length > 0) ||
     (app.kind === 'vertical' &&
       app.surfaceProfile !== 'ui-only' &&
-      !verified.surfaces.apiBackend.length) ||
-    (staticDocuments &&
+      verified.surfaces.apiBackend.length === 0) ||
+    (staticDocuments !== undefined &&
       (app.kind !== 'vertical' ||
         app.surfaceProfile !== 'ui-only' ||
         app.api !== undefined ||
-        app.deploy?.cloudflare?.distributedSsrProofRoutes?.length))
+        (app.deploy?.cloudflare?.distributedSsrProofRoutes?.length ?? 0) > 0))
   )
     throw new Error(
       `${app.id} release envelope differs from the declared application surface profile`,
@@ -1643,7 +1652,7 @@ function releaseIdentity(
           }
         : {}),
       ...(apiOnly ? {} : { frontend: { ...identity } }),
-      ...(staticDocuments
+      ...(staticDocuments !== undefined
         ? {
             staticDocuments: {
               ...identity,
@@ -1652,7 +1661,7 @@ function releaseIdentity(
             },
           }
         : {}),
-      ...(verified.surfaces.ssr.length ? { ssr: { ...identity } } : {}),
+      ...(verified.surfaces.ssr.length > 0 ? { ssr: { ...identity } } : {}),
     },
   };
 }
@@ -1953,7 +1962,7 @@ function bindContractToExpectedReleaseIdentities({
     }
     return {
       ...app,
-      ...(staticDelivery ? { staticDelivery } : {}),
+      ...(staticDelivery !== undefined ? { staticDelivery } : {}),
       marker: {
         ...app.marker,
         build: identity.buildMarker,
@@ -2091,7 +2100,8 @@ function createRuntimeEvidence({
   const verticalIds = verticalApps.map(app => app.id);
   const allAppIds = (contract.apps ?? []).map(app => app.id);
   const liveApps = contract.apps.filter(
-    app => !app.staticDelivery && app.surfaceProfile !== 'api-only',
+    app =>
+      app.staticDelivery === undefined && app.surfaceProfile !== 'api-only',
   );
   const liveIds = liveApps.map(app => app.id);
   const apiIds = verticalApps
@@ -2278,18 +2288,20 @@ function createRuntimeEvidence({
   };
 
   return {
-    ...(liveIds.length ? { ssr } : {}),
-    ...(producerIds.length || shellIds.length || browserMfAssertions.length
+    ...(liveIds.length > 0 ? { ssr } : {}),
+    ...(producerIds.length > 0 ||
+    shellIds.length > 0 ||
+    browserMfAssertions.length > 0
       ? { 'browser-mf': browserMf }
       : {}),
-    ...(apiIds.length
+    ...(apiIds.length > 0
       ? {
           api,
           backend,
           'backend-driven-ui': verticalEvidence('backend-driven-ui', apiIds),
         }
       : {}),
-    ...(isolationIds.length
+    ...(isolationIds.length > 0
       ? {
           'failure-isolation': verticalEvidence(
             'failure-isolation',
@@ -2297,7 +2309,7 @@ function createRuntimeEvidence({
           ),
         }
       : {}),
-    ...(staticIds.length
+    ...(staticIds.length > 0
       ? {
           'static-documents': dimensionEvidence({
             artifactMode,

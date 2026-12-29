@@ -169,7 +169,7 @@ it.each(['plain', 'node', 'cloudflare'] as const)(
     const { routes, environments, render } = await analyze(config);
     expect(routes).toMatchObject([{ isSSR: false, urlPath: '/' }]);
     expect(Object.keys(environments)).toEqual(['client', 'server']);
-    expect(environments.server?.output?.target).toBe('node');
+    expect(environments['server']?.output?.target).toBe('node');
     expect((await render()).routes).toMatchObject([
       { isSSG: true, isSSR: false, urlPath: '/' },
     ]);
@@ -229,10 +229,10 @@ it('resolves mixed entries once, retaining live Worker SSR and the static Node c
     { entryName: 'index', isSSR: false },
     { entryName: 'live', isSSR: true, worker: 'worker/live.js' },
   ]);
-  expect(environments.server?.source?.entry).toHaveProperty('index');
-  expect(environments.workerSSR?.output?.module).toBe(true);
-  expect(environments.workerSSR?.source?.entry).toHaveProperty('live');
-  expect(environments.workerSSR?.source?.entry).not.toHaveProperty('index');
+  expect(environments['server']?.source?.entry).toHaveProperty('index');
+  expect(environments['workerSSR']?.output?.module).toBe(true);
+  expect(environments['workerSSR']?.source?.entry).toHaveProperty('live');
+  expect(environments['workerSSR']?.source?.entry).not.toHaveProperty('index');
   expect((await render()).routes).toMatchObject([
     { entryName: 'index', isSSG: true },
     { entryName: 'live', isSSR: true },
@@ -250,8 +250,8 @@ it.each([false, true])(
       workspace({ output: { ssg: true }, deploy: { worker: { ssr } } }),
     );
     expect(config.deploy.worker?.ssr).toBe(ssr);
-    expect(Boolean(environments.workerSSR)).toBe(ssr);
-    expect(environments.server?.output?.target).toBe('node');
+    expect(Boolean(environments['workerSSR'])).toBe(ssr);
+    expect(environments['server']?.output?.target).toBe('node');
     expect((await render()).routes).toMatchObject([
       { isSSG: true, isSSR: false },
     ]);
@@ -267,7 +267,7 @@ it('retains the explicitly requested Worker compiler after resolving a static fa
   );
   expect(isSSR(config)).toBe(false);
   expect(config.deploy.worker?.ssr).toBe(true);
-  expect(environments.workerSSR?.source?.entry).toHaveProperty('index');
+  expect(environments['workerSSR']?.source?.entry).toHaveProperty('index');
   expect((await render()).routes).toMatchObject([
     { isSSG: true, isSSR: false },
   ]);
@@ -283,10 +283,10 @@ it('retains the build-time compiler for all entries of a global SSG object', asy
   );
   expect(isSSR(config)).toBe(false);
   expect(config.deploy.worker?.ssr).toBe(false);
-  expect(environments.workerSSR).toBeUndefined();
+  expect(environments['workerSSR']).toBeUndefined();
   for (const name of ['index', 'blog']) {
     expect(config.output.ssgByEntries?.[name]).toEqual({ routes: ['/'] });
-    expect(environments.server?.source?.entry).toHaveProperty(name);
+    expect(environments['server']?.source?.entry).toHaveProperty(name);
   }
   expect((await render()).routes).toMatchObject([
     { entryName: 'index', isSSG: true },
@@ -303,7 +303,7 @@ it('honors an explicit federation opt-out in a mixed plain preset', async () => 
     ['index', 'live'],
   );
   expect(isSSR(config)).toBe(false);
-  expect(routes.every(route => !route.isSSR)).toBe(true);
+  expect(routes.every(route => route.isSSR !== true)).toBe(true);
 });
 
 it('does not mask an explicit main-entry alias conflict when resolving a factory', async () => {
@@ -478,14 +478,18 @@ it('roots nested HTML and CSS assets without loading exposed chunks from the she
   );
   const font = Buffer.alloc(5120, 42);
   fs.writeFileSync(path.join(cwd, 'site.woff2'), font);
+  const bundlerChain = preset.tools?.bundlerChain;
+  const assetPrefix = preset.output?.assetPrefix;
+  if (bundlerChain === undefined || assetPrefix === undefined)
+    throw new Error('Missing preset asset policy');
   const rsbuild = await createRsbuild({
     cwd,
     config: {
       mode: 'production',
       environments: { client: { source: { entry: { index: './index.js' } } } },
-      tools: { bundlerChain: preset.tools?.bundlerChain },
+      tools: { bundlerChain },
       output: {
-        assetPrefix: preset.output?.assetPrefix,
+        assetPrefix,
         minify: false,
         sourceMap: false,
       },
@@ -549,7 +553,7 @@ it('roots nested HTML and CSS assets without loading exposed chunks from the she
     },
   });
   vm.runInContext(asset(remote).toString(), context);
-  const factory = await context.website.get('./Widget');
+  const factory = await context['website'].get('./Widget');
   expect(factory().default).toBe('website widget');
   expect(requests.map(url => url.origin)).toEqual([remote.origin]);
 });

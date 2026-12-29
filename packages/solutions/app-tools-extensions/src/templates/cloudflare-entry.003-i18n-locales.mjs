@@ -620,27 +620,33 @@ export function createWorkerLocales(manifest, assets) {
 
     // A finalized /en page is not an entry mounted at /en. Resolve the
     // language against its actual application mount (or the site root).
-    const route = match?.isSSG
-      ? mounts.find(
-          candidate =>
-            candidate.entryName === match.entryName &&
-            routeMatches(candidate, pathname),
-        )
-      : match;
+    const route =
+      match?.isSSG === true
+        ? mounts.find(
+            candidate =>
+              candidate.entryName === match.entryName &&
+              routeMatches(candidate, pathname),
+          )
+        : match;
     if (shouldIgnoreLocaleRedirect(pathname, route, entry)) {
       return null;
     }
 
     const language = getLanguageFromPath(route, pathname, entry.languages);
-    if (language && !entry.localisedUrls) return null;
+    if (
+      language !== null &&
+      language !== '' &&
+      entry.localisedUrls === undefined
+    )
+      return null;
     const targetLanguage =
       language ||
       detectRedirectLanguage(request, entry) ||
       normalizeLanguage(entry.fallbackLanguage, entry.languages);
-    if (!targetLanguage) return null;
+    if (targetLanguage === null || targetLanguage === '') return null;
     const location = buildLocalizedUrl(route, request, targetLanguage, entry);
     if (location === `${pathname}${search}`) return null;
-    if (match?.isSSG) {
+    if (match?.isSSG === true) {
       const target = findRoute(new URL(location, request.url).pathname);
       if (target === match || target?.entryName !== match.entryName)
         return null;

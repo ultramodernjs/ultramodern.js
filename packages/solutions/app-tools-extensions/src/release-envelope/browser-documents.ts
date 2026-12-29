@@ -5,11 +5,11 @@ export function* documentReferences(html: string) {
     /<!--[\s\S]*?-->|<([a-z][\w:-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/giu;
   for (let match = tags.exec(html); match; match = tags.exec(html)) {
     const tag = match[1]?.toLowerCase();
-    if (!tag) continue;
+    if (tag === undefined || tag === '') continue;
     if (/^(?:script|style|textarea|title|noscript|template)$/u.test(tag)) {
       const end = new RegExp(`</${tag}\\s*>`, 'giu');
       end.lastIndex = tags.lastIndex;
-      tags.lastIndex = end.exec(html) ? end.lastIndex : html.length;
+      tags.lastIndex = end.test(html) ? end.lastIndex : html.length;
     }
     if (!/^(?:script|link|img|video|audio|source)$/u.test(tag)) continue;
     const attributes = new Map<string, string>();
@@ -23,7 +23,7 @@ export function* documentReferences(html: string) {
     if (tag === 'script') {
       const type = attributes.get('type')?.trim() ?? '';
       if (
-        type &&
+        type !== '' &&
         !/^(?:module|(?:text|application)\/(?:java|ecma)script)$/iu.test(type)
       )
         continue;
@@ -36,9 +36,10 @@ export function* documentReferences(html: string) {
     )
       continue;
     const reference = attributes.get(tag === 'link' ? 'href' : 'src');
-    if (reference) yield { reference, executable: tag === 'script' };
+    if (reference !== undefined && reference !== '')
+      yield { reference, executable: tag === 'script' };
     const poster = attributes.get('poster');
-    if (tag === 'video' && poster)
+    if (tag === 'video' && poster !== undefined && poster !== '')
       yield { reference: poster, executable: false };
   }
 }
@@ -47,6 +48,6 @@ export function* stylesheetReferences(css: string) {
   for (const [, reference] of css.matchAll(
     /\/\*[\s\S]*?\*\/|(?:url\(\s*["']?|@import\s+["'])([^"')\s]+)/giu,
   )) {
-    if (reference) yield reference;
+    if (reference !== undefined && reference !== '') yield reference;
   }
 }

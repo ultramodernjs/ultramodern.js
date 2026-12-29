@@ -46,7 +46,7 @@ async function writeWorkerFile(root: string, name: string) {
       root,
       {},
       {
-        apiOnly: !artifact.surfaces.ui,
+        apiOnly: artifact.surfaces.ui === undefined,
         appDirectory: root,
         distDirectory: path.join(root, 'server'),
         serverPlugins: [],

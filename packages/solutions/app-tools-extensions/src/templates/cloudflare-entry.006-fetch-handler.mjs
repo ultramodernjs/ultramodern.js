@@ -88,7 +88,7 @@ export function createWorkerRuntime(manifest, loaders) {
       const route = findRoute(pathname);
 
       if (
-        !route?.isSSG &&
+        route?.isSSG !== true &&
         isAssetLikePathname(pathname) &&
         !routeMatchesExactly(route, pathname)
       ) {
@@ -110,7 +110,7 @@ export function createWorkerRuntime(manifest, loaders) {
       // Native entries resolve the request language in their own handler, with
       // the same resolver the Node host uses; the legacy detector would differ.
       const hasWorker =
-        !route?.isSSG && route?.worker != null && route.worker !== '';
+        route?.isSSG !== true && route?.worker != null && route.worker !== '';
       const localeRedirectResponse =
         hasWorker && getNativeRouteIdentity(route) != null
           ? null
@@ -157,7 +157,7 @@ export function createWorkerRuntime(manifest, loaders) {
       // An absent document is a miss. Asking ASSETS again at the browser
       // URL can substitute the platform's SPA shell for a missing page.
       const assetResponse =
-        route?.isSSG || (!route && hasDocuments)
+        route?.isSSG === true || (route === undefined && hasDocuments)
           ? null
           : await fetchAsset(request, env);
 

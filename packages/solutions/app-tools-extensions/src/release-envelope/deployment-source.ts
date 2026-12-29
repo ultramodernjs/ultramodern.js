@@ -33,7 +33,7 @@ export async function assertDeploymentSource(
 ) {
   const declaredRole = await resolveTopologyReleaseRole(appDirectory);
   const source = buildArtifactPathFor(appDirectory);
-  if (!envelope) {
+  if (envelope === undefined) {
     // A standalone app doesn't participate. Removing dist's envelope and
     // identity file must not turn a participating app into a standalone one.
     const markers = [
@@ -44,8 +44,8 @@ export async function assertDeploymentSource(
     ];
     if (
       apiOnly ||
-      role ||
-      declaredRole ||
+      role !== undefined ||
+      declaredRole !== undefined ||
       (await Promise.all(markers.map(pathPresent))).some(Boolean)
     ) {
       throw new Error(
@@ -56,7 +56,9 @@ export async function assertDeploymentSource(
   }
   const shell = envelope.kind === SHELL_RELEASE_ENVELOPE_KIND;
   if (
-    (role && declaredRole && role !== declaredRole) ||
+    (role !== undefined &&
+      declaredRole !== undefined &&
+      role !== declaredRole) ||
     shell !== ((declaredRole ?? role) === 'shell') ||
     Boolean(apiOnly) !== (envelope.ui === undefined)
   ) {
@@ -64,21 +66,21 @@ export async function assertDeploymentSource(
       '[ultramodern-release-envelope] Built role or UI surface does not match the application being deployed.',
     );
   }
-  if (rendererProfile && envelope.ui) {
+  if (rendererProfile !== undefined && envelope.ui !== undefined) {
     assertRendererProfileCompatibility(
       rendererProfile,
       envelope.ui.rendererProfile,
     );
   }
-  if (declaredRole) {
+  if (declaredRole !== undefined) {
     const expected = await resolveTopologyDeliveryUnit(appDirectory);
     const compiled = await resolveWorkerDeliveryUnitStamp(
       appDirectory,
       distDirectory,
     );
     if (
-      !expected ||
-      !compiled ||
+      expected === undefined ||
+      compiled === undefined ||
       expected.unitId !== envelope.identity.unitId ||
       expected.buildMarker !== envelope.identity.buildMarker ||
       expected.sourceRevision !== envelope.identity.sourceRevision ||

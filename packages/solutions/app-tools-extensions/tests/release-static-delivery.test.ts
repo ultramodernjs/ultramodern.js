@@ -256,12 +256,12 @@ describe.each(layouts)(
           const projected = stage.publication?.files.find(
             entry => entry.logicalPath === file,
           );
-          if (projected) projected.sha256 = sha256(changed);
+          if (projected !== undefined) projected.sha256 = sha256(changed);
           await expect(
             phase === 'before' ? stage.emit() : f.verifyStage(),
           ).rejects.toThrow();
           await write(f.outputDirectory, file, original);
-          if (projected) projected.sha256 = sha256(original);
+          if (projected !== undefined) projected.sha256 = sha256(original);
         }
       }
       microvertical(await f.verifyStage());

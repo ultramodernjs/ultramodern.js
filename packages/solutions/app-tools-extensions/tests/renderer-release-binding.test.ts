@@ -354,7 +354,7 @@ describe('immutable renderer release binding', () => {
       distDirectory: root,
       target: 'node',
     });
-    if (!original?.ui) throw new Error('Missing fixture UI');
+    if (original?.ui === undefined) throw new Error('Missing fixture UI');
     const metadataFile = path.join(
       root,
       MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH,

@@ -124,7 +124,7 @@ Without --app or --output, every generated workspace app is verified.
     console.error('[ultramodern] generated-output mutation policy failed');
     for (const issue of policyResult.issues) {
       console.error(
-        `- ${issue.code}: ${issue.message}${issue.path ? ` (${issue.path})` : ''}`,
+        `- ${issue.code}: ${issue.message}${(issue.path ?? '') !== '' ? ` (${issue.path})` : ''}`,
       );
     }
   }

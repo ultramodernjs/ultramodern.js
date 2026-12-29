@@ -158,7 +158,7 @@ it.each(['standalone', 'producer', 'consumer'])(
         const modules = JSON.stringify(stats.modules);
         const files = stats.assets!.map(asset => asset.name);
         const root = path.join(cwd, 'dist');
-        const assets = stats.entrypoints!.index!.assets!.map(
+        const assets = stats.entrypoints!['index']!.assets!.map(
           asset => asset.name,
         );
         fs.writeFileSync(

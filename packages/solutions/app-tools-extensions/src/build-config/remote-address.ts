@@ -62,8 +62,8 @@ export function createRemoteManifestUrl(
   const explicitManifest = env[options.manifestEnv]?.trim();
   if (
     intent === 'local' &&
-    !explicitManifest &&
-    !env[options.publicUrlEnv]?.trim()
+    (explicitManifest ?? '') === '' &&
+    (env[options.publicUrlEnv]?.trim() ?? '') === ''
   ) {
     const { port, manifestUrl } =
       options.workspace === undefined

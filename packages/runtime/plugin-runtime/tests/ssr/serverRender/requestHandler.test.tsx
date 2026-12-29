@@ -61,7 +61,9 @@ describe('createRequestHandler native request hooks', () => {
       );
       const handler = await createRequestHandler(async (_, __, options) => {
         expect(options.staticGenerate).toBe(staticGenerate);
-        return new Response(String(options.runtimeContext.ssrContext?.mode));
+        return new Response(
+          String(options.runtimeContext.ssrContext?.['mode']),
+        );
       });
       const request = new Request('http://localhost/', {
         headers: staticGenerate ? {} : { 'x-modern-ssg-render': 'true' },

@@ -32,7 +32,8 @@ export function planDocuments(routes: SsgRoute[], originals: ServerRoute[]) {
     const urlPath = normalize(route.urlPath) || '/';
     const entryPath = formatOutput(route.output);
     if (
-      !entryName ||
+      entryName === undefined ||
+      entryName === '' ||
       !urlPath.startsWith('/') ||
       path.isAbsolute(entryPath) ||
       !/\.html?$/iu.test(entryPath)
@@ -55,7 +56,7 @@ export function planDocuments(routes: SsgRoute[], originals: ServerRoute[]) {
   for (const route of originals) {
     const document = outputs.get(outputKey(normalize(route.entryPath)));
     if (
-      document &&
+      document !== undefined &&
       (document.entryName !== route.entryName ||
         document.urlPath !== normalize(route.urlPath))
     ) {
@@ -93,8 +94,9 @@ export function writeHtmlFile(
       });
       const invalid =
         relative === entryPath
-          ? stat && (!stat.isFile() || stat.nlink > 1)
-          : files.has(outputKey(relative)) || (stat && !stat.isDirectory());
+          ? stat !== undefined && (!stat.isFile() || stat.nlink > 1)
+          : files.has(outputKey(relative)) ||
+            (stat !== undefined && !stat.isDirectory());
       if (invalid) throw new Error(`Unsafe SSG output: ${entryPath}`);
     }
   }

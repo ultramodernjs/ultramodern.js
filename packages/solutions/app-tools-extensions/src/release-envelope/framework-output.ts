@@ -470,7 +470,11 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
   if (buildArtifact === undefined) {
     return undefined;
   }
-  if (appDirectory && declaredRole) {
+  if (
+    appDirectory !== undefined &&
+    appDirectory !== '' &&
+    declaredRole !== undefined
+  ) {
     const expected = await resolveTopologyDeliveryUnit(appDirectory);
     if (
       expected?.sourceRevision !== buildArtifact.deliveryUnit.sourceRevision ||
@@ -519,14 +523,16 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
     ...(ui === undefined ? {} : { ui }),
   };
   const topologyApp =
-    appDirectory && declaredRole
+    appDirectory !== undefined &&
+    appDirectory !== '' &&
+    declaredRole !== undefined
       ? (await resolveTopologyApp(appDirectory))?.app
       : undefined;
   const classification = await classifyFrameworkOutput({
     root: distDirectory,
     phase: 'build',
     profile,
-    ...(topologyApp ? { topologyApp } : {}),
+    ...(topologyApp !== undefined ? { topologyApp } : {}),
   });
   return sealFrameworkOutput(distDirectory, profile, classification);
 };
@@ -753,7 +759,7 @@ async function verifyFrameworkOutput(
     throw new Error(
       `[ultramodern-release-envelope] ${phase} release artifacts do not match the required ${profile.mode} file inventory.`,
     );
-  if (surfaces.backendFederation)
+  if (surfaces.backendFederation !== undefined)
     await readBackendManifest(
       path.join(root, path.dirname(surfaces.backendFederation.manifest)),
       envelope.identity,
@@ -775,7 +781,7 @@ async function verifiedBuild(
     ...(expectedTarget !== undefined ? { expectedTarget } : {}),
     required: artifact,
   });
-  if (!envelope) return undefined;
+  if (envelope === undefined) return undefined;
   return verifyFrameworkOutput(distDirectory, envelope, 'build', mode);
 }
 
@@ -794,7 +800,7 @@ async function verifyStagedOutput(
     expectedTarget: mode === 'node' ? 'node' : 'cloudflare',
     required: true,
   });
-  if (envelope)
+  if (envelope !== undefined)
     await verifyFrameworkOutput(outputDirectory, envelope, 'staged', mode);
   return envelope;
 }
@@ -828,7 +834,7 @@ async function emitStagedOutput(
     mode === 'node' ? 'node' : 'cloudflare',
     mode,
   );
-  if (!verified) return undefined;
+  if (verified === undefined) return undefined;
   const { profile, classification: build, envelope: source } = verified;
   const staged = await classifyFrameworkOutput({
     root: outputDirectory,
@@ -843,7 +849,7 @@ async function emitStagedOutput(
     profile,
     build,
     staged,
-    ...(publication ? { publication } : {}),
+    ...(publication !== undefined ? { publication } : {}),
   });
   return sealFrameworkOutput(outputDirectory, profile, staged);
 }
@@ -865,13 +871,13 @@ export const stageCloudflareReleaseEnvelope = async ({
     'cloudflare',
     mode,
   );
-  if (!source) return undefined;
+  if (source === undefined) return undefined;
   if (
     (await pathPresent(outputDirectory)) &&
     (await resolveSafeReleaseEnvelopePath({
       artifactRoot: outputDirectory,
       createDirectory: false,
-    }))
+    })) !== undefined
   ) {
     throw new Error(
       '[ultramodern-release-envelope] Cloudflare staging contains a stale envelope before final output generation.',

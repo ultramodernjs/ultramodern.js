@@ -45,7 +45,8 @@ const privateFiles = new Set([
 ]);
 
 function check(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(`[ultramodern-release-envelope] ${message}`);
+  if (!Boolean(condition))
+    throw new Error(`[ultramodern-release-envelope] ${message}`);
 }
 
 export function assertPrivacy(
@@ -92,7 +93,7 @@ async function assertRouteCss(
     const styles = createFederationRouteCss(
       await readJson(path.join(root, 'server', ROUTE_MANIFEST_FILE)),
     );
-    if (styles.css.length) expected = JSON.stringify(styles);
+    if (styles.css.length > 0) expected = JSON.stringify(styles);
   }
   const actual = paths.has(output)
     ? await fs.readFile(path.join(root, output), 'utf8')
@@ -150,7 +151,7 @@ async function assertWorkerManifest(
     );
     const template = route['entryPath'];
     if (
-      route['worker'] &&
+      Boolean(route['worker']) &&
       typeof template === 'string' &&
       paths.has(`server/${template}`)
     )
@@ -229,7 +230,7 @@ export async function assertDeploymentLayout({
   if (mode === 'node') return;
   const issues: CloudflareOutputVerifierIssue[] = [];
   await verifyWranglerOutput(issues, createCloudflareOutputPlan(root, mode));
-  check(!issues.length, issues.map(issue => issue.message).join(' '));
+  check(issues.length === 0, issues.map(issue => issue.message).join(' '));
   if (mode === 'assets-only')
     check(
       !paths.has('package.json') &&
@@ -274,7 +275,7 @@ export async function assertStagedBindings({
   const published = new Map(
     publication?.files.map(file => [file.logicalPath, file]),
   );
-  if (publication) {
+  if (publication !== undefined) {
     check(
       publication.mode === profile.mode &&
         publication.files.length === published.size,
@@ -313,7 +314,7 @@ export async function assertStagedBindings({
       staged.bindings.has(file),
       `Missing staged release input ${file} for ${original}.`,
     );
-    if (publication && !file.startsWith('worker/')) {
+    if (publication !== undefined && !file.startsWith('worker/')) {
       const input = published.get(file);
       check(
         input?.sourcePath === original &&

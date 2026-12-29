@@ -18,7 +18,7 @@ const needsTemplate = (ssg: SSGConfig | undefined) =>
     (ssg.hydrate === false ||
       ssg.routes?.some(
         route => typeof route !== 'string' && route.hydrate === false,
-      )));
+      ) === true));
 
 const staticTag = ({ tagName, attributes }: HtmlRspackPlugin.HtmlTagObject) => {
   switch (tagName.toLowerCase()) {

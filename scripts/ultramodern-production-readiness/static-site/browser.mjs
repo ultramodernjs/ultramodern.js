@@ -60,13 +60,15 @@ async function visit(tab, baseURL, document, hydration) {
     raw += bytes.length;
     gzip += gzipSync(bytes).length;
   }
-  console.log({
-    page: document.path,
-    hydration,
-    requests: scripts.length,
-    raw,
-    gzip,
-  });
+  process.stdout.write(
+    `${JSON.stringify({
+      page: document.path,
+      hydration,
+      requests: scripts.length,
+      raw,
+      gzip,
+    })}\n`,
+  );
   if (document.path === '/' && hydration === 'mixed') {
     const before = scripts.length;
     await Promise.all([
@@ -112,7 +114,7 @@ async function consumeRemote(tab, baseURL) {
     if (request.resourceType() === 'script') scripts.push(request.url());
   });
   const name = await tab.evaluate(async url => {
-    const manifest = await fetch(`${url}/mf-manifest.json`);
+    const manifest = await window.fetch(`${url}/mf-manifest.json`);
     if (!manifest.ok) throw new Error(`MF manifest: ${manifest.status}`);
     return (await manifest.json()).metaData.globalName;
   }, baseURL);

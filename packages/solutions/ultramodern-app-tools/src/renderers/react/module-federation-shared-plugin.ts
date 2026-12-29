@@ -318,7 +318,7 @@ const withShared = <T>(shared: T, missing: SharedRecord): T => {
     ),
   );
   if (Object.keys(added).length === 0) return shared;
-  if (!shared) return added as T;
+  if (shared == null) return added as T;
   return (
     Array.isArray(shared) ? [...shared, added] : { ...shared, ...added }
   ) as T;

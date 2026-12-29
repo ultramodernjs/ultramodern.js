@@ -132,7 +132,7 @@ function transport(target, hydration) {
     const page = pages.find(
       item => item.path === pathname || item.path === `${pathname}/`,
     );
-    if (!page) return new Response(null, { status: 404 });
+    if (page === undefined) return new Response(null, { status: 404 });
     if (target === 'node' && pathname !== '/' && pathname.endsWith('/')) {
       return Response.redirect(baseURL + pathname.slice(0, -1) + search, 308);
     }

@@ -39,21 +39,24 @@ function assertConfiguration(
   // Both UltraModern presets set bff.requestId on UI-only apps. The client
   // codegen options and the context's default Hono runtime are not API mounts.
   if (
-    bff?.runtimeFramework ||
-    bff?.prefix ||
-    bff?.effect ||
-    bff?.isCrossProjectServer ||
-    bff?.enableHandleWeb ||
-    bff?.crossProject ||
-    bff?.crossProjectPolicy?.enabled
+    bff?.runtimeFramework !== undefined ||
+    (bff?.prefix ?? '') !== '' ||
+    bff?.effect !== undefined ||
+    bff?.isCrossProjectServer === true ||
+    bff?.enableHandleWeb === true ||
+    bff?.crossProject === true ||
+    bff?.crossProjectPolicy?.enabled === true
   )
     unsupported('a configured bff API');
-  if (server?.ssr) unsupported('server.ssr');
+  if (server?.ssr !== undefined && server.ssr !== false)
+    unsupported('server.ssr');
   if (Object.values(server?.ssrByEntries ?? {}).some(Boolean))
     unsupported('server.ssrByEntries');
-  if (server?.ssrByRouteIds?.length) unsupported('server.ssrByRouteIds');
-  if (server?.rsc) unsupported('server.rsc');
-  if (context.resolveServerCompileSourceDirs?.().length)
+  if ((server?.ssrByRouteIds?.length ?? 0) > 0)
+    unsupported('server.ssrByRouteIds');
+  if (server?.rsc !== undefined && server.rsc !== false)
+    unsupported('server.rsc');
+  if ((context.resolveServerCompileSourceDirs?.().length ?? 0) > 0)
     unsupported('custom server middleware or cache configuration');
   if (
     Object.values(server?.telemetry?.exporters ?? {}).some(
@@ -61,13 +64,17 @@ function assertConfiguration(
     )
   )
     unsupported('server.telemetry.exporters');
-  if (server?.telemetry?.enabled && server.telemetry.health?.enabled)
+  if (
+    server?.telemetry?.enabled === true &&
+    server.telemetry.health?.enabled === true
+  )
     unsupported('server.telemetry.health');
   for (const [name, options] of Object.entries(server?.routes ?? {})) {
     if (typeof options === 'object' && !Array.isArray(options)) {
-      if (Object.keys(options.resHeaders ?? {}).length)
+      if (Object.keys(options.resHeaders ?? {}).length > 0)
         unsupported(`server.routes.${name}.resHeaders`);
-      if (options.disableSpa) unsupported(`server.routes.${name}.disableSpa`);
+      if (options.disableSpa === true)
+        unsupported(`server.routes.${name}.disableSpa`);
     }
   }
   const worker = deploy?.worker;
@@ -78,7 +85,7 @@ function assertConfiguration(
     vpcServices: worker?.vpcServices,
     'federation.contextProfiles': worker?.federation?.contextProfiles,
   })) {
-    if (values !== undefined && (!Array.isArray(values) || values.length))
+    if (values !== undefined && (!Array.isArray(values) || values.length > 0))
       unsupported(`deploy.worker.${field}`);
   }
 }
@@ -122,7 +129,7 @@ function assertServerPlugins(
       createI18nWorkerManifest(
         { routes },
         { ...context, serverPlugins: [plugin] },
-      )
+      ) !== undefined
     )
       unsupported('i18n localePathRedirect');
   }
@@ -207,7 +214,7 @@ function assertStaticFields(route: Route | ServerRoute) {
       unsupported(`route ${route.urlPath} field ${field}`);
     if (
       field === 'responseHeaders' &&
-      (!isRecord(value) || Object.keys(value).length)
+      (!isRecord(value) || Object.keys(value).length > 0)
     )
       unsupported(`route ${route.urlPath} responseHeaders`);
   }
@@ -236,13 +243,13 @@ function assertRoutes(
     assertStaticFields(mount);
     const route = byUrl.get(mount.urlPath.replace(/\/+$/u, '') || '/');
     if (
-      !route ||
+      route === undefined ||
       route.entryName !== mount.entryName ||
       mount.isSPA === false ||
-      mount.isApi ||
-      mount.isSSR ||
-      mount.isStream ||
-      mount.isRSC ||
+      mount.isApi === true ||
+      mount.isSSR === true ||
+      mount.isStream === true ||
+      mount.isRSC === true ||
       (mount.entryName === undefined && route.entryPath !== mount.entryPath)
     )
       unsupported(`live or missing server route ${mount.urlPath}`);
@@ -265,7 +272,7 @@ export async function assertStaticCapabilities(
   assertConfiguration(appContext, modernConfig);
   const { distDirectory } = appContext;
   const evidence = await readStaticDocuments(distDirectory);
-  if (!evidence?.complete) {
+  if (evidence?.complete !== true) {
     throw new Error(
       'Cloudflare assets-only requires complete route.json.ssg evidence without skipped, unresolved or live routes.',
     );
@@ -292,6 +299,6 @@ export async function assertStaticCapabilities(
   );
   assertServerPlugins(appContext, routes);
   const build = await readWorkerRendererBuild(distDirectory, routes);
-  if (build?.renderer.nativeDocuments)
+  if (build?.renderer.nativeDocuments === true)
     unsupported(`${build.renderer.name} native renderer documents`);
 }

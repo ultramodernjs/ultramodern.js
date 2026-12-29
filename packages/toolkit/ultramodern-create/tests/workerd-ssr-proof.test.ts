@@ -362,7 +362,11 @@ async function createFixtureWorkspace(options: {
   const declared = {
     schemaVersion: 1,
     shell: host,
-    verticals: [...sites, live, ...(options.headless ? [headless] : [])],
+    verticals: [
+      ...sites,
+      live,
+      ...(options.headless === true ? [headless] : []),
+    ],
   };
   const ports: Record<string, number> = {
     shell: 3020,
@@ -401,11 +405,11 @@ async function createFixtureWorkspace(options: {
     await stageProofApp(root, live, {
       artifactRoot,
       worker: contactsWorker,
-      ...(options.contactsWrangler
+      ...(options.contactsWrangler !== undefined
         ? { wrangler: options.contactsWrangler }
         : {}),
     });
-    if (options.headless) {
+    if (options.headless === true) {
       await stageProofApp(root, headless, {
         artifactRoot,
         worker: `export default { fetch() { return Response.json({ marker: { appId: 'pricing', build: '${headless.deliveryUnit.buildMarker}', version: '1.0.0' } }); } };`,
@@ -417,7 +421,9 @@ async function createFixtureWorkspace(options: {
       await stageProofApp(root, site, {
         artifactRoot,
         staticMode,
-        ...(options.staticWorker ? { worker: options.staticWorker } : {}),
+        ...(options.staticWorker !== undefined
+          ? { worker: options.staticWorker }
+          : {}),
       });
     }
     return root;

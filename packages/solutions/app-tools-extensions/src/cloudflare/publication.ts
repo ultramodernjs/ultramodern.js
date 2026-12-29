@@ -203,7 +203,7 @@ async function createInventory({
     const stat = await fs.stat(path.join(appDirectory, directory), {
       throwIfNoEntry: false,
     });
-    if (stat?.isDirectory()) exclude.push(directory);
+    if (stat?.isDirectory() === true) exclude.push(directory);
   }
   const add = (
     kind: Source['kind'],
@@ -221,7 +221,7 @@ async function createInventory({
       kind,
       ...(projection === undefined ? {} : { projection }),
     };
-    if (previous && !canReplace(previous, next))
+    if (previous !== undefined && !canReplace(previous, next))
       throw new Error(
         `Conflicting Cloudflare publication paths: ${previous.sourcePath} and ${sourcePath} → ${logicalPath}`,
       );
@@ -255,7 +255,7 @@ async function selectFederation(
   const manifest = isRecord(federation) ? federation : undefined;
   const app = (await resolveTopologyApp(appDirectory))?.app;
   const demand = resolveBrowserFederationDemand({
-    ...(app ? { app } : {}),
+    ...(app !== undefined ? { app } : {}),
     config: { exposes: manifest?.['exposes'], remotes: manifest?.['remotes'] },
   });
   const meta = manifest?.['metaData'];
@@ -266,8 +266,8 @@ async function selectFederation(
     isRecord(entry) && typeof entry['path'] === 'string' ? entry['path'] : '';
   const name = path.posix.normalize(
     normalizeRelativePath(
-      explicit
-        ? `${directory ? `${directory}/` : ''}${explicit}`
+      explicit !== ''
+        ? `${directory !== '' ? `${directory}/` : ''}${explicit}`
         : 'remoteEntry.js',
       'mf-manifest.json remoteEntry',
     ),
@@ -275,12 +275,12 @@ async function selectFederation(
   if (!demand.producer) {
     // A configured container can live under the normal JS chunk directory.
     // It isn't a browser endpoint when the application exposes nothing.
-    if (explicit) exclude(name);
-    if (manifest) addPrivate(MODULE_FEDERATION_MANIFEST_FILE);
+    if (explicit !== '') exclude(name);
+    if (manifest !== undefined) addPrivate(MODULE_FEDERATION_MANIFEST_FILE);
     return demand.consumer ? manifest : undefined;
   }
   add('federation', MODULE_FEDERATION_MANIFEST_FILE);
-  if (explicit || files.has(name)) {
+  if (explicit !== '' || files.has(name)) {
     if (isPrivate(name) || excluded(name) || !/\.[cm]?js$/u.test(name))
       throw new Error(`Invalid browser remote entry ${name}`);
     add('federation', name);
@@ -307,7 +307,7 @@ async function selectBrowserFiles(
 ) {
   const { files, sources, add, addPrivate, read, excluded } = inventory;
   const evidence = await readStaticDocuments(distDirectory);
-  if (mode === 'assets-only' && !evidence?.complete)
+  if (mode === 'assets-only' && evidence?.complete !== true)
     throw new Error(
       'Cloudflare assets-only requires complete static document evidence.',
     );
@@ -342,7 +342,7 @@ async function selectBrowserFiles(
       continue;
     if (isPrivate(file))
       throw new Error(`Cloudflare route uses a private template path: ${file}`);
-    if (route['worker']) addPrivate(file);
+    if (Boolean(route['worker'])) addPrivate(file);
     else if (!excluded(file)) add('document', file);
     documents.add(file);
   }
@@ -362,7 +362,7 @@ async function selectBrowserFiles(
     federation,
     scripts:
       Boolean(federation) ||
-      !evidence?.complete ||
+      evidence?.complete !== true ||
       evidence.documents.some(doc => doc.hydrate),
   });
   for (const file of assets) {
@@ -467,7 +467,11 @@ export async function stageCloudflarePublication(
   if (mode === 'worker') for (const file of workerInputs) addPrivate(file);
   if (files.has(ULTRAMODERN_BUILD_ARTIFACT_FILE))
     add('delivery', ULTRAMODERN_BUILD_ARTIFACT_FILE);
-  if (apiOnly || modernConfig.bff || files.has(BFF_EFFECT_WORKER_ENTRY)) {
+  if (
+    apiOnly ||
+    modernConfig.bff !== undefined ||
+    files.has(BFF_EFFECT_WORKER_ENTRY)
+  ) {
     for (const file of backendEndpoints)
       if (files.has(file)) add('delivery', file);
   }

@@ -54,7 +54,7 @@ function setup(
     }),
     getNormalizedConfig: () => ({ output, server }),
     modifyFileSystemRoutes(handler: (input: object) => void) {
-      if (agreed)
+      if (agreed !== undefined)
         handler({
           entrypoint,
           routes: agreed.map(route => ({ _component: 'page', ...route })),
@@ -214,7 +214,11 @@ it('publishes exactly written documents, without changing API, file or other SSR
       responseHeaders: main.responseHeaders,
     })),
   );
-  expect(routes.filter(route => !route.isSSG)).toEqual([live, api, file]);
+  expect(routes.filter(route => route.isSSG !== true)).toEqual([
+    live,
+    api,
+    file,
+  ]);
   expect(fs.readFileSync(path.join(dist, 'custom/news.html'), 'utf8')).toBe(
     'News',
   );

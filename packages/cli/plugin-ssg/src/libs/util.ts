@@ -24,7 +24,9 @@ import type {
 
 export function formatOutput(filename: string) {
   const file = path.posix.normalize(normalize(filename));
-  return path.posix.extname(file) ? file : path.posix.join(file, 'index.html');
+  return path.posix.extname(file) !== ''
+    ? file
+    : path.posix.join(file, 'index.html');
 }
 
 export function formatPath(str: string) {
@@ -51,7 +53,7 @@ export function isDynamicUrl(url: string): boolean {
 
 // Only a concrete path for this pattern counts, not an unrelated allowlist.
 export function hasExplicitExpansion(pattern: string, urls: Set<string>) {
-  if (!urls.size) return false;
+  if (urls.size === 0) return false;
   const segments = pattern
     .split('/')
     .slice(1)

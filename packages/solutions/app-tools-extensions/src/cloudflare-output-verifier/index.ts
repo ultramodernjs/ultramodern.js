@@ -79,7 +79,7 @@ export const verifyCloudflareOutput = async (
           release?.kind === MICROVERTICAL_RELEASE_ENVELOPE_KIND
             ? release.surfaces.staticDocuments
             : undefined;
-        if (documents && documents.phase !== 'staged') {
+        if (documents !== undefined && documents.phase !== 'staged') {
           throw new Error(
             'Cloudflare static documents require a staged release, not build output.',
           );
@@ -150,7 +150,7 @@ async function verifyWorkerOutput(
     ? await readJson(workerPackagePath)
     : undefined;
 
-  if (manifest) {
+  if (manifest !== undefined) {
     verifyManifestShape(issues, manifest, manifestPath);
     verifyDeliveryUnitIdentity(
       issues,
@@ -233,7 +233,7 @@ async function verifyWorkerOutput(
     }
   }
 
-  if (outputPackage) {
+  if (outputPackage !== undefined) {
     assertEqual(
       issues,
       outputPackage['type'],
@@ -246,7 +246,7 @@ async function verifyWorkerOutput(
     );
   }
 
-  if (workerPackage) {
+  if (workerPackage !== undefined) {
     assertEqual(
       issues,
       workerPackage['type'],

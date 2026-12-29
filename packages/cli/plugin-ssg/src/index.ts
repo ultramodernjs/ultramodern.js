@@ -29,7 +29,7 @@ export type { SSGParams } from '@modern-js/types';
 const isPage = (
   route: ServerRoute,
 ): route is ServerRoute & { entryName: string } =>
-  route.isSPA === true && !route.isApi && Boolean(route.entryName);
+  route.isSPA === true && route.isApi !== true && Boolean(route.entryName);
 
 export const ssgPlugin = (): CliPlugin<AppTools> => ({
   name: '@modern-js/plugin-ssg',
@@ -133,7 +133,8 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
                 makeRoute(pageRoute, page.path || '/').urlPath ===
                   target.urlPath,
             );
-            if (!generator) recordUnresolved(entryName, target.urlPath);
+            if (generator === undefined)
+              recordUnresolved(entryName, target.urlPath);
             else if (typeof route === 'object') patterns.set(generator, route);
             continue;
           }
@@ -156,7 +157,7 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
         const seen = new Set(explicit);
         // A literal page takes precedence over a parameter or splat at the
         // same URL. It cannot prove the dynamic page was enumerated.
-        if (explicit.size) {
+        if (explicit.size > 0) {
           for (const route of selected) {
             if (!isDynamicUrl(route.path || '/')) {
               explicit.delete(makeRoute(pageRoute, route.path || '/').urlPath);
@@ -164,30 +165,31 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
           }
         }
         for (const route of selected) {
+          const hasParams = Boolean(route.ssgParams);
           const routePath = route.path || '/';
-          if (!route.ssgParams && isDynamicUrl(routePath)) {
+          if (!hasParams && isDynamicUrl(routePath)) {
             const { urlPath } = makeRoute(pageRoute, routePath);
             if (!hasExplicitExpansion(urlPath, explicit)) {
               recordUnresolved(entryName, urlPath);
             }
             continue;
           }
-          if (!route.ssgParams && explicitRoutes.length > 0) continue;
+          if (!hasParams && explicitRoutes.length > 0) continue;
 
-          const paths = route.ssgParams
+          const paths = hasParams
             ? await resolveParams(entryName, route)
             : [routePath];
           const pattern = patterns.get(route);
           for (const url of paths) {
             const target = makeRoute(
               pageRoute,
-              pattern ? { ...pattern, url } : url,
+              pattern !== undefined ? { ...pattern, url } : url,
               headers,
               hydrate,
             );
             if (seen.has(target.urlPath)) continue;
             seen.add(target.urlPath);
-            if (route.ssgParams && !pattern?.output) {
+            if (hasParams && (pattern?.output ?? '') === '') {
               // A slug such as "release.v1" is a directory, not a filename.
               target.output = `${target.output}/index.html`;
             }
@@ -199,12 +201,12 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
       const expected = planDocuments(ssgRoutes, spec.routes);
 
       for (const ssgRoute of ssgRoutes) {
-        if (pageRoutes[exist(ssgRoute, pageRoutes)]?.isSSR) {
+        if (pageRoutes[exist(ssgRoute, pageRoutes)]?.isSSR === true) {
           throw new Error(
             `SSG and SSR cannot share ${ssgRoute.urlPath} in entry ${ssgRoute.entryName}`,
           );
         }
-        if (ssgRoute.isSSR) {
+        if (ssgRoute.isSSR === true) {
           logger.warn(
             `SSG document ${ssgRoute.urlPath} overrides SSR inherited from ${ssgRoute.entryName}`,
           );

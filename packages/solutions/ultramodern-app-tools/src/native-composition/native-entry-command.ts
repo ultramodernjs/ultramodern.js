@@ -1,7 +1,8 @@
 import type { AppTools, CliPlugin } from '@modern-js/app-tools/cli-config';
 import { WORKSPACE_LOCAL_BUILD_FLAG } from '@modern-js/app-tools-extensions/release-identity';
 import type { Command } from '@modern-js/utils';
-import { REQUIRE_PUBLIC_ORIGIN } from './workspace-public-surface';
+
+export const REQUIRE_PUBLIC_ORIGIN = '--require-public-origin';
 
 /** Build help without loading authored configuration or preparing plugins. */
 export function createRouteGenerationCommand(program: Command): Command {

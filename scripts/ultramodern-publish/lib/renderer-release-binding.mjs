@@ -316,7 +316,7 @@ function checkSegments(value, label) {
   for (const part of value.split('/')) {
     const decoded = decodeURIComponent(part);
     if (
-      !decoded ||
+      decoded === '' ||
       decoded === '.' ||
       decoded === '..' ||
       /[\x00-\x1f/\\:?#*]/u.test(decoded)
@@ -334,7 +334,7 @@ export function staticDocumentPath(document, { mode, phase }) {
   if (phase === 'build' || mode === 'node') return document.entryPath;
   if (mode === 'worker') return `public/${document.entryPath}`;
   const directory = decodeURIComponent(document.urlPath.slice(1));
-  return directory ? `public/${directory}/index.html` : 'public/index.html';
+  return directory !== '' ? `public/${directory}/index.html` : 'public/index.html';
 }
 
 /**
@@ -361,7 +361,7 @@ export function staticReleaseDocuments(value, target, client) {
     typeof consumer !== 'boolean' ||
     !Array.isArray(client) ||
     !Array.isArray(value.documents) ||
-    !value.documents.length ||
+    value.documents.length === 0 ||
     !Array.isArray(value.clientExecution)
   )
     throw new Error(`${label} has an invalid target, mode or declaration.`);
@@ -407,7 +407,7 @@ export function staticReleaseDocuments(value, target, client) {
     if (
       !/\.[cm]?js$/u.test(script) ||
       !ui.has(script) ||
-      (previous && previous.localeCompare(script) >= 0) ||
+      (previous !== '' && previous.localeCompare(script) >= 0) ||
       (phase === 'staged' &&
         target === 'cloudflare' &&
         !script.startsWith('public/'))
@@ -420,7 +420,7 @@ export function staticReleaseDocuments(value, target, client) {
   });
   if (
     (producer || consumer || documents.some(item => item.hydrate)) &&
-    !clientExecution.length
+    clientExecution.length === 0
   )
     throw new Error(
       `${label}.clientExecution is required for hydration or federation.`,

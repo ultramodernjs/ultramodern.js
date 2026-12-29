@@ -13,8 +13,8 @@ import { assertStaticSite } from './oracle.mjs';
  * @typedef {import('./pages.mjs').Hydration} Hydration
  */
 
-/** @param {string} baseURL @param {string} directory @param {Target} target */
-async function assertCloudflareSurface(baseURL, directory, target) {
+/** @param {string} baseURL @param {string} directory @param {Target} target @param {typeof fetch} fetchImpl */
+async function assertCloudflareSurface(baseURL, directory, target, fetchImpl) {
   const config = JSON.parse(
     fs.readFileSync(path.join(directory, 'wrangler.json'), 'utf8'),
   );
@@ -36,7 +36,7 @@ async function assertCloudflareSurface(baseURL, directory, target) {
       assert(!fs.existsSync(path.join(directory, file)), `Unexpected ${file}`);
     }
     assert(fs.statSync(path.join(directory, 'public/_headers')).isFile());
-    const headers = await fetch(new URL('/_headers', baseURL), {
+    const headers = await fetchImpl(new URL('/_headers', baseURL), {
       method: 'HEAD',
       redirect: 'manual',
     });
@@ -50,7 +50,10 @@ async function assertCloudflareSurface(baseURL, directory, target) {
     assert.equal(config.assets.run_worker_first, true);
     assert(fs.statSync(path.join(directory, config.main)).isFile());
   }
-  const document = await fetch(baseURL, { method: 'HEAD', redirect: 'manual' });
+  const document = await fetchImpl(baseURL, {
+    method: 'HEAD',
+    redirect: 'manual',
+  });
   assert.equal(document.headers.get('x-content-type-options'), 'nosniff');
   assert.match(document.headers.get('x-robots-tag') ?? '', /noindex/u);
   assert(
@@ -58,7 +61,7 @@ async function assertCloudflareSurface(baseURL, directory, target) {
       document.headers.has('content-security-policy'),
   );
   for (const file of ['mf-manifest.json', 'remoteEntry.js']) {
-    const response = await fetch(new URL(`/${file}`, baseURL), {
+    const response = await fetchImpl(new URL(`/${file}`, baseURL), {
       headers: { Origin: 'http://127.0.0.1' },
       redirect: 'manual',
     });
@@ -71,7 +74,7 @@ async function assertCloudflareSurface(baseURL, directory, target) {
     );
   }
   const publicDir = path.join(directory, 'public');
-  const robots = await fetch(new URL('/robots.txt', baseURL), {
+  const robots = await fetchImpl(new URL('/robots.txt', baseURL), {
     redirect: 'manual',
   });
   assert.equal(robots.status, 200);
@@ -89,8 +92,8 @@ async function assertCloudflareSurface(baseURL, directory, target) {
   );
 }
 
-/** @param {string} baseURL @param {string} directory @param {Target} target */
-async function assertPrivateInputs(baseURL, directory, target) {
+/** @param {string} baseURL @param {string} directory @param {Target} target @param {typeof fetch} fetchImpl */
+async function assertPrivateInputs(baseURL, directory, target, fetchImpl) {
   for (const file of [
     'modern.config.json',
     'route.json',
@@ -109,7 +112,7 @@ async function assertPrivateInputs(baseURL, directory, target) {
       !fs.existsSync(path.join(directory, 'public', file)),
       `Private file published: ${file}`,
     );
-    const response = await fetch(new URL(`/${file}`, baseURL), {
+    const response = await fetchImpl(new URL(`/${file}`, baseURL), {
       redirect: 'manual',
     });
     await response.body?.cancel();
@@ -134,14 +137,15 @@ async function assertPrivateInputs(baseURL, directory, target) {
       ...(route.assets ?? []),
       ...(route.referenceCssAssets ?? []),
     ]) {
-      if (asset.endsWith('.css')) styles.add(asset);
+      if (typeof asset === 'string' && asset.endsWith('.css'))
+        styles.add(asset);
     }
   }
-  const projection = await fetch(new URL('/mf-route-css.json', baseURL), {
+  const projection = await fetchImpl(new URL('/mf-route-css.json', baseURL), {
     redirect: 'manual',
     headers: { Origin: 'http://127.0.0.1' },
   });
-  if (!styles.size) {
+  if (styles.size === 0) {
     await projection.body?.cancel();
     assert.equal(projection.status, 404);
     return;
@@ -156,18 +160,18 @@ async function assertPrivateInputs(baseURL, directory, target) {
 /**
  * Execute the deployed entry and Wrangler's real ASSETS routing. Reading the
  * dist HTML or emulating the fetch binding misses platform redirects.
- * @param {{appDir:string, workDir:string, env:NodeJS.ProcessEnv}} context
+ * @param {{appDir:string, workDir:string, env:NodeJS.ProcessEnv, fetchImpl?:typeof fetch}} context
  * @param {Target} target
  * @param {Hydration} hydration
  * @param {'custom404'} [environment]
  */
 export async function serveAndVerify(
-  { appDir, workDir, env },
+  { appDir, workDir, env, fetchImpl = fetch },
   target,
   hydration,
   environment,
 ) {
-  assert(!environment || target === 'assets-only');
+  assert(environment === undefined || target === 'assets-only');
   const node = target === 'node';
   const directory = path.join(appDir, '.output', node ? 'node' : 'cloudflare');
   const port = await claimPort();
@@ -179,7 +183,7 @@ export async function serveAndVerify(
         'wrangler',
         'dev',
         '--local',
-        ...(environment ? ['--env', environment] : []),
+        ...(environment !== undefined ? ['--env', environment] : []),
         '--config',
         path.join(directory, 'wrangler.json'),
         '--port',
@@ -211,7 +215,7 @@ export async function serveAndVerify(
           routes: { ssr: '/', mfManifest: '/mf-manifest.json' },
         },
         {
-          fetchImpl: fetch,
+          fetchImpl,
           serverExit: server.exited,
           serverLogPath: server.logPath,
         },
@@ -223,22 +227,35 @@ export async function serveAndVerify(
         );
         assert.match(body, /Page not found in the Prague notebook/u);
         for (const method of ['GET', 'HEAD']) {
-          const response = await fetch(new URL('/en/blog/nope/?x=1', baseURL), {
-            method,
-            redirect: 'manual',
-          });
+          const response = await fetchImpl(
+            new URL('/en/blog/nope/?x=1', baseURL),
+            {
+              method,
+              redirect: 'manual',
+            },
+          );
           assert.equal(response.status, 404, `${method} custom 404`);
           assert.equal(await response.text(), method === 'HEAD' ? '' : body);
         }
         return;
       }
-      const rows = await assertStaticSite({ baseURL, target, hydration });
-      console.log({ target, hydration, requests: rows.length });
-      if (!node) await assertCloudflareSurface(baseURL, directory, target);
-      await assertPrivateInputs(baseURL, directory, target);
+      const rows = await assertStaticSite({
+        baseURL,
+        target,
+        hydration,
+        fetchImpl,
+      });
+      process.stdout.write(
+        `${JSON.stringify({ target, hydration, requests: rows.length })}\n`,
+      );
+      if (!node)
+        await assertCloudflareSurface(baseURL, directory, target, fetchImpl);
+      await assertPrivateInputs(baseURL, directory, target, fetchImpl);
       await assertBrowser(baseURL, hydration);
     } catch (error) {
-      console.error(fs.readFileSync(server.logPath, 'utf8').slice(-4000));
+      process.stderr.write(
+        fs.readFileSync(server.logPath, 'utf8').slice(-4000),
+      );
       throw error;
     } finally {
       await server.stop();

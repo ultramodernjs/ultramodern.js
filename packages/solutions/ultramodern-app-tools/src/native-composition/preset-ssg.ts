@@ -35,7 +35,7 @@ function staticAssetPrefix(prefix: string) {
 
 type Page = ServerRoute & { entryName: string };
 const isPage = (route: ServerRoute): route is Page =>
-  route.isSPA === true && !route.isApi && Boolean(route.entryName);
+  route.isSPA === true && route.isApi !== true && Boolean(route.entryName);
 
 /** Resolve the user's factory once per actual (entry, mount), before codegen. */
 function resolveEntry(
@@ -72,7 +72,7 @@ const ssgPresetPlugin = (defaults: Defaults): CliPlugin<AppTools> => ({
       const { server, output, deploy, source, performance } =
         api.getNormalizedConfig();
       const pages = routes.filter(isPage);
-      if (!pages.length) return { routes };
+      if (pages.length === 0) return { routes };
       const entries = Map.groupBy(pages, page => page.entryName);
       // Only a multi-entry object needs expanding for the Node entry filter.
       if (typeof output.ssg === 'object' && entries.size === 1)
@@ -88,9 +88,9 @@ const ssgPresetPlugin = (defaults: Defaults): CliPlugin<AppTools> => ({
           output.ssg,
           output.ssgByEntries,
         );
-        if (!configured) continue;
+        if (configured === undefined || configured === false) continue;
         const selected = resolveEntry(name, mounts, configured, baseUrl);
-        if (!selected) continue;
+        if (selected === false) continue;
         options[name] = selected;
         const authored = getEntryOptions<typeof server.ssr>(
           name,
@@ -103,26 +103,30 @@ const ssgPresetPlugin = (defaults: Defaults): CliPlugin<AppTools> => ({
           for (const page of mounts) {
             if (typeof selected === 'function' && Array.isArray(baseUrl)) {
               const base = getSSGBaseUrl(page.urlPath, baseUrl);
-              if (base === undefined || !selected(name, { baseUrl: base }))
+              if (
+                base === undefined ||
+                selected(name, { baseUrl: base }) === false
+              )
                 continue;
             }
             page.isSSR = false;
             page.isStream = false;
             delete page.bundle;
           }
-          if (mounts.every(page => !page.isSSR)) byEntry[name] = false;
+          if (mounts.every(page => page.isSSR !== true)) byEntry[name] = false;
         }
         if (!mounts.some(page => page.isSSR)) staticEntries.add(name);
       }
 
       output.ssg = false;
-      if (!Object.keys(options).length) {
+      if (Object.keys(options).length === 0) {
         delete output.ssgByEntries;
         return { routes };
       }
       // The separate server compiler reloads raw config and skips route
       // analysis. A route-dependent plan must be shared by both compilers.
-      if (performance?.parallelBuild) performance.parallelBuild = false;
+      if (performance?.parallelBuild === true)
+        performance.parallelBuild = false;
       output.ssgByEntries = options;
       output.assetPrefix = staticAssetPrefix(defaults.assetPrefix);
       const requestSSR = pages.some(page => page.isSSR);
@@ -130,9 +134,9 @@ const ssgPresetPlugin = (defaults: Defaults): CliPlugin<AppTools> => ({
         if (requestSSR) server.ssrByEntries = byEntry;
         else delete server.ssr;
       }
-      if (defaults.workerSSR && deploy.worker) {
+      if (defaults.workerSSR && deploy.worker !== undefined) {
         deploy.worker.ssr = requestSSR;
-        for (const page of pages) if (!page.isSSR) delete page.worker;
+        for (const page of pages) if (page.isSSR !== true) delete page.worker;
       }
       return { routes };
     });
@@ -140,7 +144,7 @@ const ssgPresetPlugin = (defaults: Defaults): CliPlugin<AppTools> => ({
     if (defaults.workerSSR) {
       api.modifyBuilderEnvironments(({ environments }) => {
         const source = environments[SERVICE_WORKER_ENVIRONMENT_NAME]?.source;
-        if (source?.entry && staticEntries.size) {
+        if (source?.entry !== undefined && staticEntries.size > 0) {
           // Both environments start with the same entry map. Only Node needs
           // build-time rendering for entries with no live request mount.
           const entries = { ...source.entry };
@@ -155,18 +159,22 @@ const ssgPresetPlugin = (defaults: Defaults): CliPlugin<AppTools> => ({
 
 export function applyReactSsgPreset(config: AppUserConfig, defaults: Defaults) {
   const { output, server, deploy } = config;
-  if (!output || !server) return;
+  if (output === undefined || server === undefined) return;
   if (Array.isArray(output.ssg)) output.ssg = output.ssg.at(-1) ?? false;
   const byEntry = Object.values(output.ssgByEntries ?? {});
-  if (byEntry.length) output.ssg = false;
-  if (!output.ssg && !byEntry.some(Boolean)) {
-    if (byEntry.length) delete output.ssgByEntries;
+  if (byEntry.length > 0) output.ssg = false;
+  if (
+    (output.ssg === undefined || output.ssg === false) &&
+    !byEntry.some(Boolean)
+  ) {
+    if (byEntry.length > 0) delete output.ssgByEntries;
     return;
   }
 
-  if (!byEntry.length && typeof output.ssg !== 'function') {
+  if (byEntry.length === 0 && typeof output.ssg !== 'function') {
     if (defaults.requestSSR) delete server.ssr;
-    if (defaults.workerSSR && deploy?.worker) deploy.worker.ssr = isSSR(config);
+    if (defaults.workerSSR && deploy?.worker !== undefined)
+      deploy.worker.ssr = isSSR(config);
     output.assetPrefix = staticAssetPrefix(defaults.assetPrefix);
     if (output.ssg === true) return;
   }

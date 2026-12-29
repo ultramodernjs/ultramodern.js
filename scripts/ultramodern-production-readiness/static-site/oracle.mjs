@@ -38,7 +38,7 @@ export function assertStaticDocument(html, page, hydration = 'default') {
     const doc = new window.DOMParser().parseFromString(html, 'text/html');
     const { head, body } = doc;
     assert(
-      !doc.querySelector('[id$="_ssr_fallback_reason__"]'),
+      doc.querySelector('[id$="_ssr_fallback_reason__"]') === null,
       `${label}: SSR fallback`,
     );
     const headings = [...body.querySelectorAll('main.static-site h1')];
@@ -197,7 +197,7 @@ export async function assertStaticSite({
     const label = `${target} ${method} ${pathname}`;
     let { response, text } = await request(url, method);
     const initialStatus = response.status;
-    if (page && url.pathname !== '/') {
+    if (page !== undefined && url.pathname !== '/') {
       const directory = url.pathname.endsWith('/');
       const nodeRedirect = target === 'node' && directory;
       const assetRedirect =
@@ -224,11 +224,11 @@ export async function assertStaticSite({
     }
     assert.equal(
       response.status,
-      page ? 200 : 404,
+      page !== undefined ? 200 : 404,
       `${label}: unexpected status (redirect loop or fallback)`,
     );
     checked.push({ method, pathname, initialStatus, status: response.status });
-    if (!page) return;
+    if (page === undefined) return;
     assert.match(
       response.headers.get('content-type') ?? '',
       /^text\/html\b/iu,

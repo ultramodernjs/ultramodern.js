@@ -269,12 +269,12 @@ const createCloudflareStaging = async (
     distDirectory,
     serverPlugins: [],
   };
-  const modernConfig = (await fs.stat(
-    path.join(distDirectory, 'worker/__modern_bff_effect.js'),
-    { throwIfNoEntry: false },
-  ))
-    ? { bff: { runtimeFramework: 'effect' as const, prefix: '/api' } }
-    : {};
+  const modernConfig =
+    (await fs.stat(path.join(distDirectory, 'worker/__modern_bff_effect.js'), {
+      throwIfNoEntry: false,
+    })) !== undefined
+      ? { bff: { runtimeFramework: 'effect' as const, prefix: '/api' } }
+      : {};
   await stageCloudflarePublication({
     appContext,
     modernConfig,

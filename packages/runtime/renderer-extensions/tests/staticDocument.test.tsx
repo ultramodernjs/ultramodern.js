@@ -105,7 +105,9 @@ const install = (Page: React.ComponentType) => {
   return terminal;
 };
 
-afterEach(() => rs.unstubAllEnvs());
+afterEach(() => {
+  rs.unstubAllEnvs();
+});
 
 test.each(['stream', 'string'])(
   'static-only %s rendering waits for the full page without affecting a hydrated sibling or live request',

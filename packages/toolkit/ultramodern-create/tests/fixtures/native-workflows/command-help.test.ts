@@ -34,7 +34,7 @@ test('documented acceptance does not duplicate API and contract checks', () => {
   const app = createWorkspaceAppPackageScripts(shellApp);
   assert.deepEqual(commands.localBuild, ['pnpm', 'build']);
   assert.deepEqual(commands.nodeBuild, ['pnpm', 'node:build']);
-  assert.match(scripts.build!, /run build && pnpm mf:types/u);
+  assert.match(scripts['build']!, /run build && pnpm mf:types/u);
   assert.match(scripts['node:build']!, /run node:build && pnpm mf:types/u);
   assert.equal(app.serve, 'ultramodern serve');
   assert.equal(

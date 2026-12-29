@@ -909,7 +909,7 @@ export async function validateBrowserTarget(
 
   const assertions = [];
   try {
-    if (app.staticDelivery) {
+    if (app.staticDelivery !== undefined) {
       const scripts = new Set();
       page.on('request', request => {
         if (
@@ -922,7 +922,7 @@ export async function validateBrowserTarget(
         scripts.clear();
         const url = joinUrl(target.baseUrl, document.urlPath);
         const response = await page.goto(url, { waitUntil: 'load' });
-        if (!response)
+        if (response === null)
           throw new BrowserSmokeError(
             `${app.id} missing static navigation response`,
           );
@@ -943,9 +943,9 @@ export async function validateBrowserTarget(
           { scripts: [...scripts] },
         );
         assertPass(
-          !pageErrors.length &&
+          pageErrors.length === 0 &&
             !consoleMessages.some(isFatalConsoleMessage) &&
-            !failedResponses.length,
+            failedResponses.length === 0,
           `${app.id} static browser diagnostics failed`,
         );
         assertions.push(
@@ -1286,7 +1286,7 @@ export async function validateBrowserTarget(
           const deployed = targets.find(item => item.app.id === id);
           return (
             remote ??
-            (deployed
+            (deployed !== undefined
               ? {
                   id,
                   manifestUrl: joinUrl(

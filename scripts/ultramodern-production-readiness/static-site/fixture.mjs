@@ -150,7 +150,10 @@ export function configureStaticSite({ projectDir, release, ...variant }) {
   } = {}) {
     assert(['default', 'mixed', 'none'].includes(hydration));
     assert(mode === 'worker' || mode === 'assets-only');
-    assert(!htmlHandling || (mode === 'worker' && htmlHandling === 'none'));
+    assert(
+      htmlHandling === undefined ||
+        (mode === 'worker' && htmlHandling === 'none'),
+    );
     const worker =
       mode === 'assets-only'
         ? {

@@ -20,12 +20,12 @@ function emittedReference(
   prefix?: string,
 ) {
   const url = reference.split(/[?#]/u, 1)[0];
-  if (!url || /[\\\0]/u.test(url)) return;
+  if (url === undefined || url === '' || /[\\\0]/u.test(url)) return;
   if (/^(?:https?:\/)?\//u.test(url)) {
     const base = 'https://assets.invalid';
     if (!URL.canParse(url, base)) return;
     const absolute = new URL(url, base);
-    if (prefix && prefix !== 'auto') {
+    if (prefix !== undefined && prefix !== '' && prefix !== 'auto') {
       const cdn = new URL(prefix.endsWith('/') ? prefix : `${prefix}/`, base);
       if (absolute.href.startsWith(cdn.href)) {
         const candidate = absolute.pathname.slice(cdn.pathname.length);
@@ -47,6 +47,7 @@ function emittedReference(
     const candidate = path.posix.join(path.posix.dirname(from), url);
     if (files.has(candidate)) return candidate;
   }
+  return undefined;
 }
 
 /** Browser entry files are declared in the route, native and federation
@@ -113,7 +114,7 @@ export async function collectBrowserAssets({
       config.output?.assetPrefix,
     );
     if (
-      file &&
+      file !== undefined &&
       ((scripts && SCRIPT.test(file)) ||
         MEDIA.test(file) ||
         file.endsWith('.css') ||
@@ -184,9 +185,9 @@ export async function collectBrowserVariants(
       if (!/\.(?:[cm]?js|css|html?)$/iu.test(file)) continue;
       const text = await fs.readFile(path.join(distDirectory, file), 'utf8');
       for (const [, reference] of text.matchAll(SOURCE_MAP_REFERENCE)) {
-        if (!reference?.endsWith('.map')) continue;
+        if (reference?.endsWith('.map') !== true) continue;
         const map = emittedReference(files, reference, file);
-        if (map) variants.add(map);
+        if (map !== undefined) variants.add(map);
       }
     }
   }

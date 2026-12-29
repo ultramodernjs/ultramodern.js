@@ -100,12 +100,16 @@ function ssrReferences(
       return fail(reference);
     references.add(reference);
   }
-  if (!references.size) {
-    if (backendProducer && evidence && evidence.documents.length > 0)
+  if (references.size === 0) {
+    if (
+      backendProducer &&
+      evidence !== undefined &&
+      evidence.documents.length > 0
+    )
       throw new Error(
         '[ultramodern-release-envelope] An SSG site with an API/BFF requires a live SSR route. Enable request-time SSR or move the API to a separate unit and declare a UI-only static site.',
       );
-    if (evidence && evidence.unresolved.length > 0) {
+    if (evidence !== undefined && evidence.unresolved.length > 0) {
       const paths = evidence.unresolved.map(route => route.urlPath).join(', ');
       throw new Error(
         `[ultramodern-release-envelope] No live SSR renderer for unresolved SSG routes: ${paths}. Supply concrete paths or ssgParams for static pages, or remove request-only routes from the static site.`,
@@ -212,7 +216,7 @@ export async function classifyFrameworkOutput({
         ? `[ultramodern-release-envelope] final UI-only ${label} staging contains an undeclared API/backend or backend federation artifact.`
         : '[ultramodern-release-envelope] UI-only application emitted an undeclared API/backend artifact.',
     );
-  if (backendProducer && (node ? !nodeApi.length : !hasEffectEntry))
+  if (backendProducer && (node ? nodeApi.length === 0 : !hasEffectEntry))
     throw new Error(
       `[ultramodern-release-envelope] ${staged ? `final ${label} staging` : `${target} MicroVertical`} has no actual ${node ? 'compiled Node Effect API artifact' : 'Effect API/BFF worker artifact'}.`,
     );
@@ -235,7 +239,7 @@ export async function classifyFrameworkOutput({
       (cloudflareOutput ? file.startsWith('public/') : isBrowserOutput(file)) &&
       publicFile(file),
   );
-  if (apiOnly && (browserFiles.length || execution.length))
+  if (apiOnly && (browserFiles.length > 0 || execution.length > 0))
     throw new Error(
       staged
         ? `[ultramodern-release-envelope] final API-only ${label} staging contains an undeclared UI/client or SSR surface.`
@@ -287,7 +291,7 @@ export async function classifyFrameworkOutput({
     // In a mixed build an unreferenced Node prerender bundle is not a live
     // renderer. Worker support chunks, however, execute alongside the entry.
     for (const file of execution) {
-      if (node && documents.length && !references.has(file)) continue;
+      if (node && documents.length > 0 && !references.has(file)) continue;
       bind(file);
       ssr.push(file);
     }
@@ -310,7 +314,7 @@ export async function classifyFrameworkOutput({
   const producer = browser?.producer ?? false;
   const consumer = browser?.consumer ?? false;
   assertPrivacy(paths, mode, producer);
-  if (topologyApp && !apiOnly) {
+  if (topologyApp !== undefined && !apiOnly) {
     const demand = resolveBrowserFederationDemand({ app: topologyApp });
     if ((demand.producer && !producer) || (demand.consumer && !consumer))
       throw new Error(
@@ -324,7 +328,7 @@ export async function classifyFrameworkOutput({
       producer ||
       consumer ||
       documents.some(doc => doc.hydrate)) &&
-    !clientExecution.length
+    clientExecution.length === 0
   )
     throw new Error(
       '[ultramodern-release-envelope] UI/client manifest references no compiled execution module.',
@@ -352,17 +356,18 @@ export async function classifyFrameworkOutput({
   for (const route of routes) {
     const file = route['entryPath'];
     if (
-      route['isSSG'] ||
+      route['isSSG'] === true ||
       route['entryName'] === undefined ||
       typeof file !== 'string' ||
       !/\.html?$/iu.test(file)
     )
       continue;
-    const output = route['worker'] ? `server/${file}` : `public/${file}`;
+    const hasWorker = Boolean(route['worker']);
+    const output = hasWorker ? `server/${file}` : `public/${file}`;
     const input = cloudflareOutput ? output : file;
     if (paths.has(input)) {
       bind(input, output);
-      if (!cloudflareOutput || !route['worker']) uiClient.add(input);
+      if (!cloudflareOutput || !hasWorker) uiClient.add(input);
       else if (paths.has(`public/${file}`))
         throw new Error(
           `[ultramodern-release-envelope] Private Worker template leaked into public/${file}.`,
@@ -395,7 +400,7 @@ export async function classifyFrameworkOutput({
       path.join(root, privatePath(RENDERER_BUILD_FILE)),
     );
     if (
-      !ui ||
+      ui === undefined ||
       !isRecord(renderer) ||
       renderer['buildId'] !== identity.buildMarker ||
       (renderer['sourceRevision'] !== undefined &&

@@ -187,7 +187,9 @@ export async function fetchText(url, fetchImpl) {
     contentType: response.headers?.get?.('content-type'),
     ok:
       response.ok &&
-      (!response.url || new URL(response.url).origin === new URL(url).origin),
+      (response.url === undefined ||
+        response.url === '' ||
+        new URL(response.url).origin === new URL(url).origin),
     status: response.status,
     url,
     finalUrl: diagnosticUrl(
@@ -223,7 +225,7 @@ async function waitForTargetSsr(
     ssrResponse = undefined;
     try {
       const first = target.app.staticDelivery?.documents[0];
-      if (first) {
+      if (first !== undefined) {
         await validateStaticDocument(target, first, fetchImpl);
         return;
       }
@@ -470,11 +472,14 @@ export async function validateStaticDocument(target, document, fetchImpl) {
     expectedUrl = `${url}/`;
     response = await fetchImpl(expectedUrl, init);
   }
-  const bytes = response.arrayBuffer
-    ? Buffer.from(await response.arrayBuffer())
-    : Buffer.from(await response.text());
+  const bytes =
+    response.arrayBuffer !== undefined
+      ? Buffer.from(await response.arrayBuffer())
+      : Buffer.from(await response.text());
   assertPass(
-    (!response.url || response.url === expectedUrl) &&
+    (response.url === undefined ||
+      response.url === '' ||
+      response.url === expectedUrl) &&
       response.status === 200 &&
       response.headers?.get('content-type')?.split(';')[0] === 'text/html' &&
       bytes.byteLength === byteLength &&
@@ -497,7 +502,7 @@ export async function validateHttpTarget(
 ) {
   const app = target.app;
   const assertions = [];
-  if (app.staticDelivery) {
+  if (app.staticDelivery !== undefined) {
     for (const document of app.staticDelivery.documents)
       assertions.push(
         await validateStaticDocument(target, document, fetchImpl),
@@ -638,7 +643,8 @@ export async function validateHttpTarget(
     const url = joinUrl(target.baseUrl, check.route);
     const response = await fetchImpl(url, init);
     assertPass(
-      !response.url ||
+      response.url === undefined ||
+        response.url === '' ||
         new URL(response.url).origin === new URL(target.baseUrl).origin,
       `${app.id} backend smoke used a foreign origin`,
     );

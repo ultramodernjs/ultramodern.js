@@ -505,9 +505,9 @@ const loadApps = async (workspaceRoot, artifactRoot, topology, overlay) => {
         plan.kind === "vertical" && rawApp.surfaceProfile === "ui-only" &&
           staticDocuments.phase === "staged" && staticDocuments.mode === executedEnvelope.mode &&
           staticDocuments.documents.length > 0 && surfaces.ssr.length === 0 &&
-          (!rawApp.moduleFederation?.exposes?.length || staticDocuments.producer) &&
-          (!plan.verticalRefs.length || staticDocuments.consumer) &&
-          !rawApp.cloudflare?.distributedSsrProofRoutes?.length,
+          ((rawApp.moduleFederation?.exposes?.length ?? 0) === 0 || staticDocuments.producer) &&
+          (plan.verticalRefs.length === 0 || staticDocuments.consumer) &&
+          (rawApp.cloudflare?.distributedSsrProofRoutes?.length ?? 0) === 0,
         `${plan.id} static documents conflict with the declared application or distributed SSR topology`,
       );
     } else {
@@ -1545,7 +1545,7 @@ const proveRoute = async (app, route, fetchRoute, apps, recorders, log) => {
     );
     const remote = apps.find((candidate) => candidate.id === boundary.remote);
     assert(
-      remote?.kind === "vertical" && !remote.apiOnly && !remote.staticDocuments &&
+      remote?.kind === "vertical" && !remote.apiOnly && remote.staticDocuments === undefined &&
         app.verticalRefs.includes(remote.id),
       `${app.id} rendered unknown or non-SSR remote ${boundary.remote}`,
     );

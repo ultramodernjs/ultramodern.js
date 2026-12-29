@@ -12,6 +12,7 @@ import type {
   SSRManifest as RscSSRManifest,
 } from '@modern-js/types/server';
 
+import type { Context, Env, HonoRequest, MiddlewareHandler, Next } from 'hono';
 import type {
   RequestHandler as BundleRequestHandler,
   OnError,
@@ -127,4 +128,4 @@ export type {
   MiddlewareHandler,
   MiddlewareHandler as Middleware,
   Next,
-} from 'hono';
+};

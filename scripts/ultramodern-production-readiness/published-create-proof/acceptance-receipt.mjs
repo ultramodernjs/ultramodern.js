@@ -297,15 +297,16 @@ function finalizeAcceptanceReceipt(receipt, error) {
   for (const result of receipt.results) {
     if (result.status === 'pending') {
       result.status = 'not-run';
-      result.reason = error
-        ? 'A preceding required acceptance result failed.'
-        : 'The required acceptance result was not executed.';
+      result.reason =
+        error !== undefined
+          ? 'A preceding required acceptance result failed.'
+          : 'The required acceptance result was not executed.';
     }
   }
   const allPassed = receipt.results.every(result => result.status === 'pass');
   receipt.status = allPassed ? 'passed' : 'failed';
   receipt.passed = allPassed;
-  receipt.error = error ? errorMessage(error) : null;
+  receipt.error = error !== undefined ? errorMessage(error) : null;
   return receipt;
 }
 

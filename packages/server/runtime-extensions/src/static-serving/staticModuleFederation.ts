@@ -338,7 +338,7 @@ export const getModuleFederationAssetList = async (
         manifest.metaData?.remoteEntry?.path,
         manifest.metaData?.remoteEntry?.name,
       );
-      if (remoteEntry) {
+      if (remoteEntry !== '') {
         assets.add(remoteEntry);
         remoteEntries.add(remoteEntry);
       }

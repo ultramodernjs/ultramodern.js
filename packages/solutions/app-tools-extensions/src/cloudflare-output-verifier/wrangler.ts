@@ -60,7 +60,7 @@ export async function verifyWranglerOutput(
     const name = config['name'];
     if (
       (root || name !== undefined) &&
-      (typeof name !== 'string' || !name.trim())
+      (typeof name !== 'string' || name.trim() === '')
     ) {
       report(`${prefix}name must be a non-empty worker name.`);
     }
@@ -110,7 +110,7 @@ export async function verifyWranglerOutput(
     if (
       !(await pathPresent(file)) ||
       !(await fs.lstat(file)).isFile() ||
-      !(await fs.readFile(file, 'utf8')).trim()
+      (await fs.readFile(file, 'utf8')).trim() === ''
     ) {
       report(
         "wrangler.json assets.not_found_handling: '404-page' requires a nonempty public/404.html file.",

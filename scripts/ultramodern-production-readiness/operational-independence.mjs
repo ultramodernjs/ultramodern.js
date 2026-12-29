@@ -817,12 +817,12 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
     documents,
     surfaces: {
       uiClient: surfacePaths.uiClient,
-      ...(marker ? { staticDocuments: marker } : {}),
+      ...(marker !== undefined ? { staticDocuments: marker } : {}),
     },
   });
   if (
-    !marker &&
-    surfacePaths.uiClient.length &&
+    marker === undefined &&
+    surfacePaths.uiClient.length > 0 &&
     !surfacePaths.uiClient.some(file => /\.[cm]?js$/u.test(file))
   )
     throw new Error('Live UI must bind a compiled client module.');
@@ -869,7 +869,7 @@ function readAndVerifyEnvelope(outputRoot, expectedTarget, options = {}) {
   }
 
   const surfaceEvidence = {
-    ...(marker ? { staticDocuments: marker } : {}),
+    ...(marker !== undefined ? { staticDocuments: marker } : {}),
     uiClient: evidenceFor('uiClient'),
     ssr: evidenceFor('ssr'),
     apiBackend: evidenceFor('apiBackend'),

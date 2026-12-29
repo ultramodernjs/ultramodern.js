@@ -89,7 +89,7 @@ describe('test functional function', () => {
 
     expect(result).toEqual(
       final.map((route: ModernRoute) =>
-        route.isSSG ? { ...route, isSSR: false } : route,
+        route.isSSG === true ? { ...route, isSSR: false } : route,
       ),
     );
   });
