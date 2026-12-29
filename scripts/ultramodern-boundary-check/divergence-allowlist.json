@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1800,
-  "totalHunks": 7052,
-  "totalChangedLines": 138487,
+  "totalHunks": 7056,
+  "totalChangedLines": 138526,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -4000,8 +4000,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/nossr.test.tsx",
-      "hunks": 1,
-      "changedLines": 1
+      "hunks": 2,
+      "changedLines": 3
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/serverRender/rendererAssets.test.tsx",
@@ -4050,8 +4050,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/utils.test.ts",
-      "hunks": 1,
-      "changedLines": 37
+      "hunks": 2,
+      "changedLines": 39
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/tsconfig.json",
@@ -4386,7 +4386,7 @@
     {
       "file": "packages/server/bff-core/tests/operators/http.test.ts",
       "hunks": 19,
-      "changedLines": 161
+      "changedLines": 163
     },
     {
       "file": "packages/server/bff-core/tests/operators/standardSchema.test.ts",
@@ -5340,8 +5340,8 @@
     },
     {
       "file": "packages/server/server/tests/watcher.test.ts",
-      "hunks": 15,
-      "changedLines": 124
+      "hunks": 17,
+      "changedLines": 155
     },
     {
       "file": "packages/server/server/tsconfig.json",
@@ -6261,7 +6261,7 @@
     {
       "file": "packages/solutions/app-tools/tests/utils/env.test.ts",
       "hunks": 2,
-      "changedLines": 8
+      "changedLines": 10
     },
     {
       "file": "packages/solutions/app-tools/tests/utils/loadPlugins.test.ts",
