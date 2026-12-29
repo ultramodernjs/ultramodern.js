@@ -6,10 +6,10 @@ import { afterEach, describe, expect, test } from '@rstest/core';
 
 import { resolveEffectServerEntryFile } from '../src/effect-server/entry';
 
-const originalNodeEnv = process.env.NODE_ENV;
+const originalNodeEnv = process.env['NODE_ENV'];
 
 afterEach(() => {
-  process.env.NODE_ENV = originalNodeEnv;
+  process.env['NODE_ENV'] = originalNodeEnv;
 });
 
 describe('resolveEffectServerEntryFile', () => {
@@ -22,7 +22,7 @@ describe('resolveEffectServerEntryFile', () => {
       const builtEntry = path.join(distDirectory, 'api/custom.js');
       fs.mkdirSync(path.dirname(builtEntry), { recursive: true });
       fs.writeFileSync(builtEntry, 'module.exports = {};');
-      process.env.NODE_ENV = 'production';
+      process.env['NODE_ENV'] = 'production';
       const api = {
         getServerContext: () => ({
           appDirectory,
@@ -51,7 +51,7 @@ describe('resolveEffectServerEntryFile', () => {
       const builtEntry = path.join(apiDirectory, 'index.js');
       fs.mkdirSync(apiDirectory, { recursive: true });
       fs.writeFileSync(builtEntry, 'module.exports = {};');
-      process.env.NODE_ENV = 'production';
+      process.env['NODE_ENV'] = 'production';
 
       const api = {
         getServerContext: () => ({
@@ -87,7 +87,7 @@ describe('resolveEffectServerEntryFile', () => {
       );
       fs.mkdirSync(path.dirname(builtEntry), { recursive: true });
       fs.writeFileSync(builtEntry, 'module.exports = {};');
-      process.env.NODE_ENV = 'production';
+      process.env['NODE_ENV'] = 'production';
 
       const api = {
         getServerContext: () => ({

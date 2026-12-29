@@ -56,13 +56,14 @@ function fixture(published: boolean) {
       name: published ? pkg.targetName : name,
       version: pkg.version,
       ultramodern: published ? { sourceName: name } : undefined,
-      dependencies: dependency
-        ? {
-            [dependency]: published
-              ? `npm:${cohort.aliases[dependency]}@${pkg.version}`
-              : 'workspace:*',
-          }
-        : {},
+      dependencies:
+        dependency !== undefined
+          ? {
+              [dependency]: published
+                ? `npm:${cohort.aliases[dependency]}@${pkg.version}`
+                : 'workspace:*',
+            }
+          : {},
       peerDependencies: name === leaf ? { 'solid-js': '2.0.0' } : {},
       ...changes,
     };

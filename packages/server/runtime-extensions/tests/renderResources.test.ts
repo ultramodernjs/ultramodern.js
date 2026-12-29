@@ -13,7 +13,6 @@ import { injectResourcePlugin } from '@modern-js/server-core/node';
 import type { ServerRoute } from '@modern-js/types';
 import { fs } from '@modern-js/utils';
 import {
-  type RenderBundleLoadEvent,
   renderBundleLoadChannel,
   type ServerRequestTrace,
   serverRequestChannel,
@@ -31,13 +30,13 @@ const route: ServerRoute = {
 };
 
 let pwd: string;
-const bundles: RenderBundleLoadEvent[] = [];
+const bundles: unknown[] = [];
 const requests: Array<{
   phase: string;
   trace: ServerRequestTrace;
   seen: ServerRequestTrace;
 }> = [];
-const onBundle = (event: RenderBundleLoadEvent) => {
+const onBundle = (event: unknown) => {
   bundles.push(event);
 };
 // Copy each publication: tracing mutates its shared context as it settles.
@@ -110,11 +109,27 @@ describe('render resource policy', () => {
   it('traces a server without a configured output directory', async () => {
     pwd = await mkdtemp(path.join(os.tmpdir(), 'modern-outputless-server-'));
     const server = createServerBase({
+      pwd,
       config: getDefaultConfig(),
       appContext: getDefaultAppContext(),
     });
     server.addPlugins([
       ...createDefaultPlugins({ logger: false }),
+      {
+        name: 'fixture-without-output-directory',
+        setup(api) {
+          // getServerContext returns a snapshot; remove the optional field on its owner.
+          const context: unknown = api.getServerContext()['_internalContext'];
+          if (
+            typeof context !== 'object' ||
+            context === null ||
+            !('distDirectory' in context)
+          ) {
+            throw new Error('Missing server context');
+          }
+          delete context.distDirectory;
+        },
+      },
       injectRenderResourcesPlugin(),
       {
         name: 'fixture-outputless-api',
@@ -253,7 +268,15 @@ describe('render resource policy', () => {
         triggerPath: '/document',
       },
     ]);
-    expect(bundles[0].durationMs).toBeGreaterThanOrEqual(0);
+    const [bundle] = bundles;
+    if (
+      typeof bundle !== 'object' ||
+      bundle === null ||
+      !('durationMs' in bundle)
+    ) {
+      throw new Error('Missing bundle duration');
+    }
+    expect(bundle.durationMs).toBeGreaterThanOrEqual(0);
   });
 
   it('reports eager warmup imports as startup loads', async () => {
@@ -278,6 +301,10 @@ describe('render resource policy', () => {
         expect.objectContaining({ distDirectory: pwd, path: '/api/ping' }),
       ],
     ]);
-    expect(requests[0].trace).toBe(requests[1].trace);
+    const [start, end] = requests;
+    if (start === undefined || end === undefined) {
+      throw new Error('Missing request trace');
+    }
+    expect(start.trace).toBe(end.trace);
   });
 });

@@ -257,7 +257,7 @@ async function createFixture({
     await fs.writeFile(filePath, content);
   }
 
-  if (deliveryUnit) {
+  if (deliveryUnit != null) {
     await fs.mkdir(path.join(appDirectory, 'topology'), { recursive: true });
     await fs.writeFile(
       path.join(appDirectory, 'topology/reference-topology.json'),
@@ -330,7 +330,11 @@ async function createFixture({
       path.join(appDirectory, 'shared/ultramodern-build.json'),
       JSON.stringify(createBuildArtifact(deliveryUnit)),
     );
-    if (buildArtifactUiBuildId && buildArtifact.surfaces.ui) {
+    if (
+      buildArtifactUiBuildId !== undefined &&
+      buildArtifactUiBuildId !== '' &&
+      buildArtifact.surfaces.ui !== undefined
+    ) {
       buildArtifact.surfaces.ui.rendererIdentity = {
         ...buildArtifact.surfaces.ui.rendererIdentity,
         buildId: buildArtifactUiBuildId,
@@ -866,7 +870,7 @@ describe('cloudflare deploy preset', () => {
           },
         },
       ],
-    ] as const) {
+    ] satisfies [string, NonNullable<Parameters<typeof createFixture>[0]>][]) {
       await expect(
         createFixture({
           ...config,

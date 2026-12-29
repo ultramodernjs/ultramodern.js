@@ -48,7 +48,7 @@ async function execute({
     config: getDefaultConfig(),
   });
   const app = new Hono<ServerEnv>();
-  let original: ServerRoute | undefined;
+  let original: ServerEnv['Variables']['route'] | undefined;
   let final: ServerRoute | undefined;
   app.all('*', async context => {
     context.set('route', { entryName: 'original', urlPath: '/original' });

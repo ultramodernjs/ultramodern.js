@@ -34,7 +34,6 @@ function compilerArtifacts(
   calls: unknown[][] = [],
 ): NativeCompilerArtifacts {
   return {
-    routerFrameworks: ['solid'],
     clientManifestFile: entryName => `fixture-manifest.${entryName}.json`,
     async validateClientManifest(...args) {
       calls.push(args);

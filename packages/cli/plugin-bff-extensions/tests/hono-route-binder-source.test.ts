@@ -11,6 +11,10 @@ const handlers = [
   { name: 'getCustomer', routePath: '/api/customer', httpMethod: 'GET' },
   { name: 'createOrder', routePath: '/api/orders', httpMethod: 'POST' },
 ];
+const contracts = buildOperationContractMap({
+  handlers,
+  requestId: REQUEST_ID,
+});
 const policy = resolveCrossProjectPolicy({
   crossProjectPolicy: { enabled: true },
   handlers,
@@ -42,8 +46,7 @@ const asHandlers = (
 
 describe('Hono route handler binding', () => {
   it('preserves the exact downstream Response on an allowed policy', async () => {
-    const customerContract =
-      policy.expectedOperationContracts['GET:/api/customer']!;
+    const customerContract = contracts['GET:/api/customer']!;
     const downstream = new Response('downstream');
     const bound = asHandlers(
       bindHonoRouteHandlers({

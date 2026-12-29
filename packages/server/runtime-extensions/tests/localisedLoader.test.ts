@@ -1,6 +1,7 @@
 import { handleRequest } from '@modern-js/plugin-data-loader/runtime';
 import { applyLocalisedUrlsToRoutes } from '@modern-js/runtime-extensions/localised-urls';
 import {
+  createDefaultPlugins,
   createServerBase,
   getLoaderCtx,
   type MiddlewareHandler,
@@ -11,38 +12,43 @@ import { expandLocalisedLoaderRoutes } from '../src/localisedLoader';
 import { injectLocalisedLoaderPlugin } from '../src/localisedLoaderPlugin';
 import { getDefaultAppContext, getDefaultConfig } from './helpers';
 
-const sourceRoutes: NestedRoute[] = [
+type LoaderArgs = {
+  params: Record<string, string | undefined>;
+  request: Request;
+};
+
+const sourceRoutes = [
   {
     type: 'nested',
+    origin: 'config',
     id: 'search',
     path: ':lang/search',
-    loader: ({ params, request }) => ({
-      language: params.lang,
+    loader: ({ params, request }: LoaderArgs) => ({
+      language: params['lang'],
       query: new URL(request.url).searchParams.get('q'),
     }),
   },
   {
     type: 'nested',
+    origin: 'config',
     id: 'resource',
     path: ':lang/resources/:id',
-    loader: ({ params }) => Response.json(params),
-    action: ({ params }) => Response.json({ action: params.id }),
+    loader: ({ params }: LoaderArgs) => Response.json(params),
+    action: ({ params }: LoaderArgs) => Response.json({ action: params['id'] }),
   },
-];
+] satisfies NestedRoute[];
 // Shape emitted by the localized route generator, retaining each source ID.
 const routes = [
   ...sourceRoutes,
   ...sourceRoutes.map(route => ({
     ...route,
     id: `${route.id}-cs`,
-    path: route.path
-      ?.replace('search', 'hledat')
-      .replace('resources', 'zdroje'),
+    path: route.path.replace('search', 'hledat').replace('resources', 'zdroje'),
     modernLocalisedRoute: { id: route.id },
   })),
 ];
 
-let activeRoutes = routes;
+let activeRoutes: NestedRoute[] = routes;
 
 const render: MiddlewareHandler = async context =>
   (await handleRequest({
@@ -57,10 +63,10 @@ const render: MiddlewareHandler = async context =>
       },
     ],
     context: {
-      reporter: {},
+      reporter: context.get('reporter'),
       loaderContext: getLoaderCtx(context),
-      monitors: { timing() {} },
-    } as Parameters<typeof handleRequest>[0]['context'],
+      monitors: context.get('monitors'),
+    },
   })) ?? context.notFound();
 
 const fixtureRenderPlugin: ServerPlugin = {
@@ -84,7 +90,11 @@ beforeAll(async () => {
     appContext: getDefaultAppContext(),
   });
   // Register after the render plugin to exercise native middleware ordering.
-  server.addPlugins([fixtureRenderPlugin, injectLocalisedLoaderPlugin()]);
+  server.addPlugins([
+    ...createDefaultPlugins({ logger: false }),
+    fixtureRenderPlugin,
+    injectLocalisedLoaderPlugin(),
+  ]);
   await server.init();
 });
 
@@ -129,11 +139,12 @@ test('projects canonical routes for loader matching without rewriting the reques
     [
       {
         type: 'nested',
+        origin: 'config',
         id: 'search',
         path: ':lang/search',
-        loader: ({ params, request }) =>
+        loader: ({ params, request }: LoaderArgs) =>
           Response.json({
-            language: params.lang,
+            language: params['lang'],
             url: request.url,
           }),
       },
@@ -141,7 +152,7 @@ test('projects canonical routes for loader matching without rewriting the reques
     ['en', 'cs'],
     { '/search': { en: '/search', cs: '/hledat' } },
     'canonical',
-  ) as typeof routes;
+  ) as NestedRoute[];
   try {
     const response = await load('/base/cs/hledat?q=tractor', 'search');
     expect(response?.status).toBe(200);
@@ -158,7 +169,7 @@ test('projects canonical routes for loader matching without rewriting the reques
 test('expands the static routes of a bundle once', () => {
   const canonicalRoutes = applyLocalisedUrlsToRoutes(
     [
-      { type: 'nested', id: 'search', path: ':lang/search' },
+      { type: 'nested', origin: 'config', id: 'search', path: ':lang/search' },
     ] satisfies NestedRoute[],
     ['en', 'cs'],
     { '/search': { en: '/search', cs: '/hledat' } },

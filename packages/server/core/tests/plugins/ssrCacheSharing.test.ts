@@ -156,7 +156,7 @@ describe('visitors arriving while a page is rendered into the SSR cache', () => 
     const stalled = await visit();
 
     const [body] = await texts([await visit()]);
-    expect(body.length).toBe(100 * 1024);
+    expect(body).toHaveLength(100 * 1024);
     expect(renders()).toBe(1);
     expect((await stalled.text()).length).toBe(100 * 1024);
   });
@@ -170,7 +170,7 @@ describe('visitors arriving while a page is rendered into the SSR cache', () => 
     const [first, ...others] = await Promise.allSettled(
       Array.from({ length: 5 }, () => visit()),
     );
-    expect(first.status).toBe('rejected');
+    expect(first?.status).toBe('rejected');
     expect(others.every(({ status }) => status === 'fulfilled')).toBe(true);
     expect(renders()).toBeLessThanOrEqual(5);
   });

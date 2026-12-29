@@ -51,12 +51,12 @@ describe('native custom server entry', () => {
       default: () => new Response('custom'),
       nativeMatchRouteIds: async () => ['layout', 'page'],
     });
-    expect(await entry.nativeMatchRouteIds(request, context)).toEqual([
+    expect(await entry['nativeMatchRouteIds'](request, context)).toEqual([
       'layout',
       'page',
     ]);
     expect(
-      await (await entry.nativeRequestHandler(request, context)).text(),
+      await (await entry['nativeRequestHandler'](request, context)).text(),
     ).toBe('custom');
   });
 
@@ -66,21 +66,23 @@ describe('native custom server entry', () => {
       nativeCSRRequestHandler: () => new Response('csr'),
     });
     expect(
-      await (await split.nativeCSRRequestHandler(request, context)).text(),
+      await (await split['nativeCSRRequestHandler'](request, context)).text(),
     ).toBe('csr');
     expect(
-      await (await split.nativeRequestHandler(request, context)).text(),
+      await (await split['nativeRequestHandler'](request, context)).text(),
     ).toBe('ssr');
     // Without one, the authored Fetch handler renders every document.
     const single = await wrapper({ default: () => new Response('custom') });
     expect(
-      await (await single.nativeCSRRequestHandler(request, context)).text(),
+      await (await single['nativeCSRRequestHandler'](request, context)).text(),
     ).toBe('custom');
   });
 
   it('names the missing matcher when selective SSR needs one', async () => {
     const entry = await wrapper({ default: () => new Response('custom') });
-    await expect(entry.nativeMatchRouteIds(request, context)).rejects.toThrow(
+    await expect(
+      entry['nativeMatchRouteIds'](request, context),
+    ).rejects.toThrow(
       'ssrByRouteIds requires the native custom server entry to export nativeMatchRouteIds',
     );
   });

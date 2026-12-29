@@ -159,7 +159,9 @@ module.exports = async context => {
           authoredConfig: authoredConfig(trace, selectedRenderer, id),
           trace,
           renderer: selectedRenderer,
-          ...(outsideSource ? { outsideSource } : {}),
+          ...(outsideSource !== undefined && outsideSource !== ''
+            ? { outsideSource }
+            : {}),
         },
       },
     ];

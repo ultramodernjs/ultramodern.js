@@ -22,7 +22,7 @@ describe('Octane compiler module resolution', () => {
   it('resolves native link APIs and TSRX components without extension reordering', async () => {
     const root = fs.realpathSync(
       fs.mkdtempSync(
-        path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'octane-ext-'),
+        path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'octane-ext-'),
       ),
     );
     roots.push(root);
@@ -63,6 +63,7 @@ describe('Octane compiler module resolution', () => {
     });
     const compiler = await rsbuild.createCompiler();
     const single = 'compilers' in compiler ? compiler.compilers[0] : compiler;
+    if (single === undefined) throw new Error('Missing fixture single');
     const resolver = single.resolverFactory.get('normal', {
       ...single.options.resolve,
       dependencyType: 'esm',
@@ -79,7 +80,7 @@ describe('Octane compiler module resolution', () => {
       ).toBe(path.join(root, 'src/Counter.tsrx'));
     } finally {
       await new Promise<void>((resolve, reject) =>
-        compiler.close(error => (error ? reject(error) : resolve())),
+        compiler.close(error => (error != null ? reject(error) : resolve())),
       );
     }
   }, 120_000);

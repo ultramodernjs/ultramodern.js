@@ -37,7 +37,7 @@ async function createRouteServer(
               renderedPaths.push(c.req.path);
               c.header('x-render-route', routePath(c));
               const id = c.req.param('id');
-              if (id) {
+              if (id !== undefined && id !== '') {
                 c.header('x-render-id', id);
               }
               await next();
@@ -155,7 +155,7 @@ describe('render route paths', () => {
         new Request('http://localhost/page%5Ename.html'),
         {
           templates,
-          matchPathname,
+          ...(matchPathname === undefined ? {} : { matchPathname }),
           monitors,
           serverManifest: {},
         },

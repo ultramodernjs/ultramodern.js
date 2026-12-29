@@ -433,6 +433,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
               distDirectory: fixture.distDirectory,
               outputDirectory,
             });
+      if (staged === undefined) throw new Error('Missing fixture staged');
       expect(staged.kind).toBe(SHELL_RELEASE_ENVELOPE_KIND);
       expect(staged.surfaces.apiBackend).toEqual(hasApi ? [apiPath] : []);
       await expect(

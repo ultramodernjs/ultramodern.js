@@ -64,7 +64,7 @@ const postSignal = (server: ServerBase, token: string | null, body: unknown) =>
       method: 'POST',
       headers: new Headers({
         'content-type': 'application/json',
-        ...(token ? { [TOKEN_HEADER]: token } : {}),
+        ...(token !== null && token !== '' ? { [TOKEN_HEADER]: token } : {}),
       }),
       body: JSON.stringify(body),
     },
@@ -252,11 +252,11 @@ describe('telemetry health observation runtime signal', () => {
       const response = await server.request('/_modern/runtime/status', {}, {});
       expect(response.status).toBe(200);
       const payload = (await response.json()) as Record<string, unknown>;
-      expect(payload.ok).toBe(true);
+      expect(payload['ok']).toBe(true);
       // No telemetry/health/trust internals are disclosed without auth.
-      expect(payload.telemetry).toBeUndefined();
-      expect(payload.health).toBeUndefined();
-      expect(payload.runtimeFallbackSignal).toBeUndefined();
+      expect(payload['telemetry']).toBeUndefined();
+      expect(payload['health']).toBeUndefined();
+      expect(payload['runtimeFallbackSignal']).toBeUndefined();
     });
   });
 
@@ -294,8 +294,8 @@ describe('telemetry health observation runtime signal', () => {
         );
         expect(authorized.status).toBe(200);
         const payload = (await authorized.json()) as Record<string, any>;
-        expect(payload.health?.enabled).toBe(true);
-        expect(payload.runtimeFallbackSignal?.enabled).toBe(false);
+        expect(payload['health']?.enabled).toBe(true);
+        expect(payload['runtimeFallbackSignal']?.enabled).toBe(false);
       },
     );
   });

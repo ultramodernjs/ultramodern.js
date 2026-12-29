@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { describe, expect, it } from '@rstest/core';
 import {
   createUiManifest,
@@ -20,11 +21,11 @@ describe('UI build contract', () => {
       },
     );
     expect(manifest.assetBase).toBe('https://cdn.example/app/');
-    expect(manifest.remotes.todo_ui).toEqual({
+    expect(manifest.remotes['todo_ui']).toEqual({
       entry: 'static/mf-manifest.json',
       shell: './ui/mcp-shell.html',
     });
-    expect(manifest.views.stats).toEqual({
+    expect(manifest.views['stats']).toEqual({
       remote: 'todo_ui',
       expose: './Stats',
       ui: {
@@ -35,7 +36,7 @@ describe('UI build contract', () => {
         },
       },
     });
-    expect(manifest.views.todos).toMatchObject({
+    expect(manifest.views['todos']).toMatchObject({
       html: `./ui/${viewEntryName('todos')}.html`,
     });
     expect(() => validateUiManifest(manifest)).not.toThrow();
@@ -50,7 +51,8 @@ describe('UI build contract', () => {
       },
     );
     expect(manifest.assetBase).toBe('request');
-    expect(manifest.remotes.ui.entry).toBe('app/static/mf-manifest.json');
+    assert(manifest.remotes['ui'] !== undefined);
+    expect(manifest.remotes['ui'].entry).toBe('app/static/mf-manifest.json');
   });
   it('fails on absent MF output and missing exposes', () => {
     const config = { views: { stats: { expose: './Stats' } } };
@@ -90,16 +92,17 @@ describe('deployed MF remotes', () => {
     const [key, ...others] = Object.keys(manifest.remotes);
     expect(others).toEqual([]);
     expect(key).toMatch(/^mcp-remote-[0-9a-f]{12}$/);
+    assert(key !== undefined);
     expect(manifest.remotes[key]).toEqual({
       entry: remote,
       shell: './ui/mcp-shell.html',
     });
-    expect(manifest.views.todos).toEqual({
+    expect(manifest.views['todos']).toEqual({
       remote: key,
       expose: './Todos',
       ui: { prefersBorder: true },
     });
-    expect(manifest.views.summary).toMatchObject({ remote: key });
+    expect(manifest.views['summary']).toMatchObject({ remote: key });
     expect(() => validateUiManifest(manifest)).not.toThrow();
   });
   it('allows view overrides and keeps local components with a default remote', () => {
@@ -117,9 +120,13 @@ describe('deployed MF remotes', () => {
     );
     const entryOf = (name: string) => {
       const view = manifest.views[name];
-      return 'remote' in view ? manifest.remotes[view.remote].entry : undefined;
+      assert(view !== undefined);
+      if (!('remote' in view)) return undefined;
+      const remote = manifest.remotes[view.remote];
+      assert(remote !== undefined);
+      return remote.entry;
     };
-    expect(manifest.views.local).toHaveProperty('html');
+    expect(manifest.views['local']).toHaveProperty('html');
     expect(entryOf('todos')).toBe(remote);
     expect(entryOf('other')).toBe(other);
     for (const view of Object.values(manifest.views))
@@ -142,8 +149,9 @@ describe('deployed MF remotes', () => {
       },
     );
     expect(Object.keys(manifest.remotes)).toHaveLength(2);
-    expect(manifest.remotes.mcp_server.entry).toBe('mf-manifest.json');
-    expect(manifest.views.stats).toMatchObject({ remote: 'mcp_server' });
+    assert(manifest.remotes['mcp_server'] !== undefined);
+    expect(manifest.remotes['mcp_server'].entry).toBe('mf-manifest.json');
+    expect(manifest.views['stats']).toMatchObject({ remote: 'mcp_server' });
     expect(() => validateUiManifest(manifest)).not.toThrow();
   });
   it('keeps the key stable for one URL and separate for different URLs', () => {
@@ -210,7 +218,8 @@ describe('createUiManifest CSP', () => {
   it('adds the origin of a protocol-relative asset prefix and keeps assetBase request-relative', () => {
     const manifest = createUiManifest(views, '//cdn.example/app/');
     expect(manifest.assetBase).toBe('request');
-    expect(manifest.views.local.ui.csp).toEqual({
+    assert(manifest.views['local'] !== undefined);
+    expect(manifest.views['local'].ui.csp).toEqual({
       resourceDomains: ['https://cdn.example'],
       connectDomains: ['https://cdn.example'],
     });
@@ -218,12 +227,15 @@ describe('createUiManifest CSP', () => {
   it('adds the origin of an absolute asset prefix', () => {
     const manifest = createUiManifest(views, 'http://cdn.example/app/');
     expect(manifest.assetBase).toBe('http://cdn.example/app/');
-    expect(manifest.views.local.ui.csp?.resourceDomains).toEqual([
+    assert(manifest.views['local'] !== undefined);
+    expect(manifest.views['local'].ui.csp?.resourceDomains).toEqual([
       'http://cdn.example',
     ]);
   });
   it('adds no asset origin for a path prefix', () => {
-    expect(createUiManifest(views, '/').views.local.ui.csp).toBeUndefined();
+    const local = createUiManifest(views, '/').views['local'];
+    assert(local !== undefined);
+    expect(local.ui.csp).toBeUndefined();
   });
   it('merges the csp option with the views file and asset origin without duplicates', () => {
     const manifest = createUiManifest(
@@ -241,7 +253,8 @@ describe('createUiManifest CSP', () => {
         connectDomains: ['https://api.example'],
       },
     );
-    expect(manifest.views.local.ui.csp).toEqual({
+    assert(manifest.views['local'] !== undefined);
+    expect(manifest.views['local'].ui.csp).toEqual({
       resourceDomains: [
         'https://img.example',
         'https://shell.example',

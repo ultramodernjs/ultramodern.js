@@ -39,7 +39,11 @@ export function withSemanticProject(
     try {
       const project = snapshot.getDefaultProjectForFile(file);
       const sourceFile = project?.program.getSourceFile(file);
-      if (!project?.configFileName || !sourceFile) {
+      if (
+        project?.configFileName === undefined ||
+        project.configFileName === '' ||
+        sourceFile === undefined
+      ) {
         throw new Error('Semantic fixture did not load its configured project');
       }
       const diagnostics: SemanticDiagnostic[] = [];

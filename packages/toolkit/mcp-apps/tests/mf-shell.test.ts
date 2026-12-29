@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -38,7 +39,9 @@ async function buildShellConfig(
   internalDirectory = await mkdtemp(path.join(os.tmpdir(), 'mcp-shell-'));
   let modifyEntrypoints!: ModifyEntrypoints;
   const noop = () => {};
-  mcpAppsPlugin({ views, mf }).setup!({
+  const { setup } = mcpAppsPlugin(mf === undefined ? { views } : { views, mf });
+  assert(setup !== undefined);
+  setup({
     getAppContext: () => ({
       appDirectory: packageRoot,
       internalDirectory,
@@ -61,6 +64,7 @@ async function buildShellConfig(
   } as never);
   await modifyEntrypoints({ entrypoints: [] });
   expect(shellConfigs).toHaveLength(1);
+  assert(shellConfigs[0] !== undefined);
   return shellConfigs[0].rsbuildConfig;
 }
 

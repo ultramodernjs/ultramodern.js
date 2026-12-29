@@ -638,7 +638,8 @@ describe('workspace-wide port allocation', () => {
   });
 
   afterAll(() => {
-    if (tempRoot) fs.rmSync(tempRoot, { recursive: true, force: true });
+    if (tempRoot !== undefined && tempRoot !== '')
+      fs.rmSync(tempRoot, { recursive: true, force: true });
   });
 
   test('additional shells avoid customized overlay ports and keep distinct ports', () => {

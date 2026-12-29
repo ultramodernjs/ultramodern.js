@@ -104,16 +104,16 @@ describe('UltraModern production build defaults', () => {
   });
 
   it('keeps strict mode and named class static self-references after server minification', async () => {
-    const previous = process.env.ULTRAMODERN_SOURCE_REVISION;
+    const previous = process.env['ULTRAMODERN_SOURCE_REVISION'];
     const workspaceRoot = fs.realpathSync(
       fs.mkdtempSync(
         path.join(
-          process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+          process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
           'um-banner-strict-',
         ),
       ),
     );
-    process.env.ULTRAMODERN_SOURCE_REVISION = 'c'.repeat(40);
+    process.env['ULTRAMODERN_SOURCE_REVISION'] = 'c'.repeat(40);
     try {
       const entry = path.join(workspaceRoot, 'entry.js');
       fs.writeFileSync(
@@ -172,7 +172,7 @@ describe('UltraModern production build defaults', () => {
               plugins: plugins as never,
             },
             (error, stats) =>
-              error || !stats || stats.hasErrors()
+              error != null || stats == null || stats.hasErrors()
                 ? reject(error ?? new Error(stats?.toString()))
                 : resolve(),
           );
@@ -214,9 +214,9 @@ describe('UltraModern production build defaults', () => {
     } finally {
       fs.rmSync(workspaceRoot, { recursive: true, force: true });
       if (previous === undefined) {
-        delete process.env.ULTRAMODERN_SOURCE_REVISION;
+        delete process.env['ULTRAMODERN_SOURCE_REVISION'];
       } else {
-        process.env.ULTRAMODERN_SOURCE_REVISION = previous;
+        process.env['ULTRAMODERN_SOURCE_REVISION'] = previous;
       }
     }
   });

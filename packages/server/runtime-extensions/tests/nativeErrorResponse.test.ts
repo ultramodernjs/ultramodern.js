@@ -44,7 +44,7 @@ describe('fork error response selection', () => {
       },
       plugins: [ultramodernServerPlugin()],
       serverConfig: {
-        onError,
+        ...(onError === undefined ? {} : { onError }),
         middlewares: [
           {
             name: 'request-failure',

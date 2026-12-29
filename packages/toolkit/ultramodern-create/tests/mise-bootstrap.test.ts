@@ -127,7 +127,7 @@ for (const scenario of [
         downloads.length,
         ['symlink', 'darwin', 'unsupported-arch'].includes(scenario) ? 0 : 1,
       );
-      if (downloads.length)
+      if (downloads.length > 0)
         assert.equal(
           downloads[0],
           `https://github.com/jdx/mise/releases/download/v2026.11.8/mise-v2026.11.8-linux-${arch}`,

@@ -91,7 +91,7 @@ async function installedRender(options: NativeServerPluginOptions) {
     ],
     setup(api) {
       api.onPrepare(() => {
-        const candidate = api.getServerContext().render;
+        const candidate = api.getServerContext()['render'];
         if (typeof candidate !== 'function') {
           throw new Error('Native development render was not installed.');
         }
@@ -107,7 +107,8 @@ async function installedRender(options: NativeServerPluginOptions) {
     capture,
   ]);
   await runtime.init();
-  if (!render) throw new Error('Native development render was not captured.');
+  if (render == null)
+    throw new Error('Native development render was not captured.');
   return render;
 }
 
@@ -274,7 +275,15 @@ describe('native server compiler artifact ownership', () => {
       manifestFile,
     );
     const files = rstest
-      .spyOn(fileReader, 'readFile')
+      .spyOn<
+        {
+          readFile: (
+            path: string,
+            encoding?: 'utf-8',
+          ) => Promise<string | null>;
+        },
+        'readFile'
+      >(fileReader, 'readFile')
       .mockImplementation(async file => {
         if (file !== manifestPath) {
           throw new Error(`Unexpected compiler artifact: ${file}`);
@@ -324,7 +333,15 @@ describe('native server compiler artifact ownership', () => {
       buildId: 'stale-replacement-build',
     });
     rstest
-      .spyOn(fileReader, 'readFile')
+      .spyOn<
+        {
+          readFile: (
+            path: string,
+            encoding?: 'utf-8',
+          ) => Promise<string | null>;
+        },
+        'readFile'
+      >(fileReader, 'readFile')
       .mockResolvedValue(JSON.stringify(clientManifest));
     const handler = rstest.fn(() => new Response('handler must not execute'));
     const render = await installedRender({
@@ -442,8 +459,9 @@ describe('native server compiler artifact ownership', () => {
           },
           assets: [{ kind: 'script', href: '/compiled/main.replacement.js' }],
           nativeManifest: clientManifest,
-          hydrationBuildId:
-            kind === 'missing' ? undefined : 'unrelated-replacement-client',
+          ...(kind === 'missing'
+            ? {}
+            : { hydrationBuildId: 'unrelated-replacement-client' }),
         }),
       });
       await expect(

@@ -13,6 +13,7 @@ import {
 const packages = resolveFrameworkSharedPackages(__dirname).filter(
   ({ prefix }) => prefix === '@modern-js/runtime/',
 );
+if (packages[0] === undefined) throw new Error('Missing fixture packages[0]');
 const runtimeModules = path.join(packages[0].directory, 'node_modules');
 const reactVersion = (
   createRequire(path.join(runtimeModules, 'noop.js'))('react/package.json') as {
@@ -109,7 +110,7 @@ const compile = (
         new FederationPrivateContextsPlugin(packages),
       ],
     }).run((error, stats) => {
-      if (error) return reject(error);
+      if (error != null) return reject(error);
       resolve(
         stats!.toJson({ all: false, errors: true }).errors!.map(e => e.message),
       );

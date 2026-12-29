@@ -2,7 +2,7 @@ import { addUltramodernShell } from '@modern-js/ultramodern-create/ultramodern-w
 
 // Run from an installed workspace containing a vertical with id "catalog".
 const version = process.argv[2];
-if (!version || version === '<V>') {
+if (version === undefined || version === '' || version === '<V>') {
   throw new Error('Pass the exact authenticated release cohort version.');
 }
 

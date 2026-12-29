@@ -9,7 +9,7 @@ function generateSolidAppSources(
   options: any,
 ): Pick<SolidAppSources, 'artifacts'> {
   const adapter = resolveRendererAdapter('solid');
-  if (adapter.kind !== 'native' || !adapter.create)
+  if (adapter.kind !== 'native' || adapter.create === undefined)
     throw new Error('The solid adapter has no create support');
   return adapter.create.generateAppSources(options);
 }

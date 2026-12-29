@@ -34,13 +34,15 @@ const build = async (
     path.join(root, 'index.js'),
     `console.log(${JSON.stringify('compressible fixture text '.repeat(2000))});`,
   );
+  const { builderPlugins } = presetUltramodern(config, { environment });
+  if (builderPlugins === undefined) throw new Error('Missing preset plugins');
   const rsbuild = await createRsbuild({
     cwd: root,
     rsbuildConfig: {
       mode: 'production',
       source: { entry: { index: './index.js' } },
       output: { filenameHash: false },
-      plugins: presetUltramodern(config, { environment }).builderPlugins,
+      plugins: builderPlugins,
     },
   });
   await rsbuild.build();

@@ -54,7 +54,7 @@ if (failArgv && JSON.stringify(argv) === JSON.stringify(failArgv)) {
       return {
         ...prependCommandFixturePath(binDir),
         ULTRAMODERN_COMMAND_LOG: logPath,
-        ...(failArgv
+        ...(failArgv !== undefined
           ? { ULTRAMODERN_FAIL_ARGV: JSON.stringify(failArgv) }
           : {}),
       };

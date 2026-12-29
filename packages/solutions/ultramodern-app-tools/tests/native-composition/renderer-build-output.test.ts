@@ -77,11 +77,11 @@ describe('finalized renderer output projection', () => {
     async renderer => {
       const { context, manifest } = await fixture(renderer);
       const output = await createRendererBuildOutputResolver(renderer)(context);
-      expect(output.ui.rendererIdentity).toEqual(manifest.entries.ssr);
+      expect(output.ui.rendererIdentity).toEqual(manifest.entries['ssr']);
       expect(output.ui.routerBindings).toEqual(manifest.routerBindings);
-      expect(Object.isFrozen(output.ui.routerBindings.csr!.providers[0])).toBe(
-        true,
-      );
+      expect(
+        Object.isFrozen(output.ui.routerBindings['csr']!.providers[0]),
+      ).toBe(true);
       expect(output.buildMarker).toBe(manifest.buildId);
       expect(output.sourceRevision).toBe(manifest.sourceRevision);
     },

@@ -58,7 +58,7 @@ async function createOctaneConfigWorkspace(
     workspaceRoot: root,
     name: 'catalog',
     modernVersion: packageSource.modernPackageVersion,
-    preset: apiProtocol ? 'full-stack' : 'ui-only',
+    preset: apiProtocol !== undefined ? 'full-stack' : 'ui-only',
     ...(apiProtocol && { apiProtocol }),
     enableTailwind: false,
   });

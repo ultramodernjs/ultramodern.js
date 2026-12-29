@@ -41,7 +41,7 @@ const verification = (
 });
 
 const evaluations = () =>
-  (globalThis as Record<string, unknown>).__verifiedBackendEntryEvaluations;
+  (globalThis as Record<string, unknown>)['__verifiedBackendEntryEvaluations'];
 
 const loadVerifiedNodeEntry = (
   options: Parameters<typeof loadVerifiedBackendFederationEntry>[0],
@@ -53,8 +53,9 @@ const loadVerifiedNodeEntry = (
 
 describe('verified backend federation entry loading', () => {
   beforeEach(() => {
-    delete (globalThis as Record<string, unknown>)
-      .__verifiedBackendEntryEvaluations;
+    delete (globalThis as Record<string, unknown>)[
+      '__verifiedBackendEntryEvaluations'
+    ];
   });
 
   test('resolves the entry binding from a delivery-unit manifest', () => {

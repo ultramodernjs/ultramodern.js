@@ -12,7 +12,11 @@ import type {
 } from '../../src/adapters/node/plugins/resource';
 import { createDefaultPlugins, renderPlugin } from '../../src/plugins';
 import { createServerBase } from '../../src/serverBase';
-import type { ServerPlugin } from '../../src/types';
+import type {
+  MiddlewareHandler,
+  ServerEnv,
+  ServerPlugin,
+} from '../../src/types';
 import { getDefaultAppContext, getDefaultConfig } from '../helpers';
 
 type Loads = { render: number; loader: number };
@@ -66,7 +70,7 @@ async function createResourceServer(
   const fixturePlugin: ServerPlugin = {
     name: 'fixture-resources',
     setup(api) {
-      if (renderResources) {
+      if (renderResources !== undefined) {
         api.updateServerContext({ renderResources });
       }
       api.onPrepare(() => {
@@ -76,6 +80,10 @@ async function createResourceServer(
           name: 'fixture-api',
           path: '/api/*',
           handler: async c => c.text('api'),
+        } satisfies {
+          name: string;
+          path: string;
+          handler: MiddlewareHandler<ServerEnv>;
         });
       });
     },
@@ -195,7 +203,7 @@ describe('lazy render resources', () => {
 
     await server.request('/document', {}, {});
     await server.request('/document', {}, {});
-    expect(loads().loader).toBe(2);
+    expect(loads()?.loader).toBe(2);
     expect(seen[0]).not.toBe(seen[2]);
   });
 });

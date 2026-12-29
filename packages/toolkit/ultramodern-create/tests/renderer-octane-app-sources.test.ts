@@ -9,7 +9,7 @@ function generateOctaneAppSources(
   options: any,
 ): Pick<OctaneAppSources, 'artifacts'> {
   const adapter = resolveRendererAdapter('octane');
-  if (adapter.kind !== 'native' || !adapter.create)
+  if (adapter.kind !== 'native' || adapter.create === undefined)
     throw new Error('The octane adapter has no create support');
   return adapter.create.generateAppSources(options);
 }

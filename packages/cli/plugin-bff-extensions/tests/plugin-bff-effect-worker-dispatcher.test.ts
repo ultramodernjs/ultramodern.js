@@ -47,7 +47,7 @@ const runApiLoader = async (options: APILoaderOptions, source: string) => {
     void apiLoader.call(context as never, source);
   });
 
-  if (callbackError) {
+  if (callbackError !== null && callbackError !== undefined) {
     throw callbackError;
   }
   return String(callbackCode);
@@ -78,9 +78,7 @@ const buildEffectWorkerRuntimeModule = async (
         apiDir: path.dirname(entryFile),
         appDir,
         effectEntry: entryFile,
-        port: 8080,
         prefix,
-        target: 'web',
       },
       source,
     ),

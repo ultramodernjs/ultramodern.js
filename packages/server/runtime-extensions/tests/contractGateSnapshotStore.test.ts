@@ -83,14 +83,14 @@ describe('contract gate snapshot store', () => {
     let snapshot: GateSnapshot | undefined;
 
     const server = createServer((req, res) => {
-      if (!req.url || req.url !== '/snapshot') {
+      if (req.url !== '/snapshot') {
         res.statusCode = 404;
         res.end();
         return;
       }
 
       if (req.method === 'GET') {
-        if (!snapshot) {
+        if (snapshot === undefined) {
           res.statusCode = 404;
           res.end();
           return;
@@ -123,11 +123,12 @@ describe('contract gate snapshot store', () => {
       server.listen(0, '127.0.0.1', () => resolve());
     });
 
-    const address = server.address();
-    const port = typeof address === 'object' && address ? address.port : 0;
-    const endpoint = `http://127.0.0.1:${String(port)}/snapshot`;
-
     try {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        throw new Error('Expected a TCP address for the snapshot store');
+      }
+      const endpoint = `http://127.0.0.1:${address.port}/snapshot`;
       const store = await resolveContractGateSnapshotStore({
         appDirectory: process.cwd(),
         gateSnapshotPath: '.modern/contract-gates.json',
@@ -158,7 +159,7 @@ describe('contract gate snapshot store', () => {
     } finally {
       await new Promise<void>((resolve, reject) => {
         server.close(error => {
-          if (error) {
+          if (error !== undefined) {
             reject(error);
             return;
           }

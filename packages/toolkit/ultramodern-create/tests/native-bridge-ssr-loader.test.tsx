@@ -116,7 +116,7 @@ test('generated native bridge loaders preserve runtime module identity during No
       },
     },
   );
-  const createComponents = module.exports.createFederatedComponents as (
+  const createComponents = module.exports['createFederatedComponents'] as (
     fallback: string,
   ) => { Widget: ComponentType };
   const html = await render(createComponents('remote-unavailable').Widget);
@@ -157,7 +157,7 @@ test('generated native bridge loaders preserve runtime module identity during No
     },
   );
   const shellHtml = await render(
-    shellModule.exports.InventoryWidget as ComponentType,
+    shellModule.exports['InventoryWidget'] as ComponentType,
   );
   assert.ok(shellHtml.includes(`data-native-remote="${id}"`));
   assert.ok(!shellHtml.includes('shell.remoteUnavailable'));

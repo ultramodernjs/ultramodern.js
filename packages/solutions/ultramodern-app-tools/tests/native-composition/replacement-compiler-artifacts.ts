@@ -25,19 +25,19 @@ export function createReplacementCompilerArtifacts(
         context: NativeCompilerArtifactContext,
       ) => {
         if (
-          !value ||
+          value === null ||
           typeof value !== 'object' ||
           !('abi' in value) ||
           value.abi !== 'replacement-compiler/v1' ||
           !('build' in value) ||
-          !value.build ||
+          value.build === null ||
           typeof value.build !== 'object' ||
           !('identity' in value.build) ||
-          !value.build.identity ||
+          value.build.identity === null ||
           typeof value.build.identity !== 'object' ||
           !('hydrationBuildId' in value.build) ||
           typeof value.build.hydrationBuildId !== 'string' ||
-          !value.build.hydrationBuildId.trim()
+          !Boolean(value.build.hydrationBuildId.trim())
         )
           throw new Error('Replacement compiler ABI mismatch.');
         assertRendererIdentity(
@@ -46,7 +46,10 @@ export function createReplacementCompilerArtifacts(
         );
         const expectedHydration =
           context.compilationHash ?? context.hydrationBuildId;
-        if (context.development && !expectedHydration?.trim())
+        if (
+          context.development === true &&
+          (expectedHydration?.trim() ?? '') === ''
+        )
           throw new Error(
             'Replacement development snapshot has no hydration build.',
           );
@@ -83,6 +86,7 @@ export function createReplacementAdapter(
   return {
     name: profile.renderer,
     kind: 'native',
+    lazyStyles: 'document',
     profile,
     routerFrameworks: ['replacement'],
     runtime: {

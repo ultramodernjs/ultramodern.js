@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,6 +60,7 @@ describe('mcpAppsPlugin local card entries', () => {
       }),
     ]);
     expect(await readdir(entryDir())).toEqual([`${entryName}.jsx`]);
+    assert(entrypoints[0] !== undefined);
     const code = await readFile(entrypoints[0].entry, 'utf8');
     expect(code).toContain('createRoot(');
     expect(code).not.toContain('import(');
@@ -68,6 +70,7 @@ describe('mcpAppsPlugin local card entries', () => {
     const modify = await setupEntries(true);
     const { entrypoints } = await modify({ entrypoints: [] });
     const mount = path.join(entryDir(), `${entryName}-mount.jsx`);
+    assert(entrypoints[0] !== undefined);
     expect(await readFile(entrypoints[0].entry, 'utf8')).toBe(
       `import(${JSON.stringify(mount)});\n`,
     );
@@ -77,6 +80,7 @@ describe('mcpAppsPlugin local card entries', () => {
   it('imports the SDK from this package rather than the application', async () => {
     const modify = await setupEntries(false);
     const { entrypoints } = await modify({ entrypoints: [] });
+    assert(entrypoints[0] !== undefined);
     expect(await readFile(entrypoints[0].entry, 'utf8')).toContain(
       `import { createMcpView } from ${JSON.stringify(path.join(packageRoot, 'dist/esm/react.mjs'))};`,
     );

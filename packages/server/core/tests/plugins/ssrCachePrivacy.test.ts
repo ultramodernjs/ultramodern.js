@@ -1,10 +1,10 @@
 import type { CacheControl, CacheOption, Container } from '@modern-js/types';
+import type { Hono, ToSchema } from 'hono';
+import { hc } from 'hono/client';
 import { createNodeServer } from '../../src/adapters/node/node';
 import { getCacheResult } from '../../src/plugins/render/ssrCache';
-import {
-  type SSRRenderOptions,
-  ssrRender,
-} from '../../src/plugins/render/ssrRender';
+import { ssrRender } from '../../src/plugins/render/ssrRender';
+import { getDefaultConfig } from '../helpers';
 
 const cacheControl: CacheControl = {
   maxAge: 1000,
@@ -40,7 +40,7 @@ function renderWith(
 }
 
 describe('SSR cache privacy', () => {
-  it.each([
+  it.each<Record<string, string>>([
     { 'cache-control': 'private' },
     { 'cache-control': 'public, No-Store' },
     { 'cache-control': 'no-cache="set-cookie"' },
@@ -84,7 +84,7 @@ describe('SSR cache privacy', () => {
     expect(renders).toBe(3);
   });
 
-  it.each([
+  it.each<RequestInit>([
     { headers: { cookie: 'session=synthetic' } },
     { headers: { authorization: 'Bearer synthetic' } },
     { headers: { 'cache-control': 'no-cache' } },
@@ -234,24 +234,45 @@ describe('SSR cache privacy', () => {
     const container = createContainer();
     const server = await createNodeServer(async (request, context) =>
       ssrRender(request, {
-        routeInfo: { entryName: 'main' },
+        routeInfo: {
+          entryName: 'main',
+          urlPath: '/page',
+          entryPath: 'index.html',
+          isSSR: true,
+        },
+        pwd: '',
+        staticGenerate: false,
+        monitors: {
+          push() {},
+          error() {},
+          warn() {},
+          debug() {},
+          info() {},
+          trace() {},
+          timing() {},
+          counter() {},
+        },
+        onError() {},
+        onTiming() {},
         html: '',
-        config: {},
+        config: getDefaultConfig(),
         nodeReq: context?.node?.req,
         serverManifest: {
           renderBundles: {
             main: {
-              requestHandler: async (req: Request) => {
+              requestHandler: Promise.resolve((req: Request) => {
                 renders++;
-                return new Response(req.headers.get('cookie') || 'public');
-              },
+                return Promise.resolve(
+                  new Response(req.headers.get('cookie') || 'public'),
+                );
+              }),
             },
           },
         },
         cacheConfig: { strategy, container },
         loaderContext: new Map(),
         params: {},
-      } as SSRRenderOptions),
+      }),
     );
     try {
       await new Promise<void>((resolve, reject) => {
@@ -259,11 +280,18 @@ describe('SSR cache privacy', () => {
         server.listen(0, '127.0.0.1', resolve);
       });
       const address = server.address();
-      if (!address || typeof address === 'string')
+      if (address === null || typeof address === 'string')
         throw new Error('No address');
-      const url = `http://127.0.0.1:${address.port}/page`;
-      const read = async (cookie?: string) =>
-        (await fetch(url, { headers: cookie ? { cookie } : {} })).text();
+      type Page = Hono<{}, ToSchema<'get', '/page', {}, Response>>;
+      const client = hc<Page>(`http://127.0.0.1:${address.port}`);
+      const read = (cookie?: string) => {
+        const headers: Record<string, string> = {};
+        if (cookie !== undefined && cookie !== '') headers['cookie'] = cookie;
+        return client.page.$get({}, { headers }).then(response => {
+          expect(response.status).toBe(200);
+          return response.text();
+        });
+      };
       expect(await read()).toBe('public');
       expect(await read()).toBe('public');
       expect(renders).toBe(1);
@@ -285,9 +313,11 @@ describe('SSR cache privacy', () => {
       expect(await read('user=alice')).toBe('user=alice');
       expect(renders).toBe(7);
     } finally {
-      server.closeAllConnections();
+      if ('closeAllConnections' in server) server.closeAllConnections();
       await new Promise<void>((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve())),
+        server.close(error =>
+          error !== undefined ? reject(error) : resolve(),
+        ),
       );
     }
   });

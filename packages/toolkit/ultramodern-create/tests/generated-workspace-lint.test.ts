@@ -200,8 +200,9 @@ describe.each([
 
   afterAll(async () => {
     // A hook timeout leaves setup running; drain it before removing the fixture.
-    if (setup) await Promise.allSettled([setup]);
-    if (tempRoot) fs.rmSync(tempRoot, { recursive: true, force: true });
+    if (setup !== undefined) await Promise.allSettled([setup]);
+    if (tempRoot !== undefined && tempRoot !== '')
+      fs.rmSync(tempRoot, { recursive: true, force: true });
   });
 
   test('generated files are lint-clean and validate', () => {

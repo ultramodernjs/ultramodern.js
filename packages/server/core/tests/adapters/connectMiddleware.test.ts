@@ -89,7 +89,7 @@ describe.each([
 it('two-argument mock middleware waits for its handled response without dispatching next', async () => {
   const { context, res } = createContext();
   const next = rstest.fn(async () => {});
-  const middleware = connectMockMid2HonoMid((_req, _res) => {
+  const middleware = connectMockMid2HonoMid((_req: unknown, _res: unknown) => {
     setImmediate(() => res.emit('finish'));
   });
   await middleware(context, next);

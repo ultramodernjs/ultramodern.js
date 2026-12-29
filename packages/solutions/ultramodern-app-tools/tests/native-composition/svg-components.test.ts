@@ -35,7 +35,7 @@ const badge = `<?xml version="1.0" encoding="UTF-8"?>
 
 function temporaryDirectory(prefix: string) {
   return fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), prefix),
+    path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), prefix),
   );
 }
 
@@ -95,6 +95,7 @@ describe('SVG component source', () => {
         expect(first.cacheable).toBe(false);
         const [file] = fs.readdirSync(outputDirectory);
         expect(file).toMatch(/^badge_icon-[\da-f]{16}\.tsx$/u);
+        if (file === undefined) throw new Error('Missing fixture file');
         const generated = path.join(outputDirectory, file);
         expect(first.result).toBe(
           `export { default } from ${JSON.stringify(generated)};\n`,
@@ -127,7 +128,7 @@ describe('SVG component rules', () => {
         cwd: root,
         rsbuildConfig: {
           source: { entry: { main: path.join(root, 'index.ts') } },
-          html: { htmlPlugin: false },
+          tools: { htmlPlugin: false },
           plugins: [
             {
               name: 'fixture:svg-components',
@@ -135,7 +136,7 @@ describe('SVG component rules', () => {
                 applyNativeSvgComponents(api, {
                   renderer: 'solid',
                   template: templates.solid,
-                  defaultExport,
+                  ...(defaultExport === undefined ? {} : { defaultExport }),
                 });
               },
             },
@@ -143,6 +144,7 @@ describe('SVG component rules', () => {
         },
       });
       const [config] = await rsbuild.initConfigs();
+      if (config === undefined) throw new Error('Missing fixture config');
       const rule = config.module!.rules!.find(
         candidate =>
           candidate &&
@@ -159,9 +161,9 @@ describe('SVG component rules', () => {
 
   it('routes ?component imports before every URL asset query', async () => {
     const { root, oneOf } = await svgRule();
-    expect(oneOf[0].resourceQuery).toEqual(/^\?component$/u);
-    expect(oneOf[0].type).toBe('javascript/auto');
-    expect(oneOf[0].use).toEqual([
+    expect(oneOf[0]?.resourceQuery).toEqual(/^\?component$/u);
+    expect(oneOf[0]?.type).toBe('javascript/auto');
+    expect(oneOf[0]?.use).toEqual([
       {
         loader,
         options: {

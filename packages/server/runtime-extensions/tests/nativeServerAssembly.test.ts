@@ -1,7 +1,9 @@
 import { applyPlugins, type ProdServerOptions } from '@modern-js/prod-server';
 import {
+  type Context,
   createDefaultPlugins,
   createServerBase,
+  type Next,
   type ServerPlugin,
 } from '@modern-js/server-core';
 import fs from 'fs';
@@ -108,8 +110,8 @@ describe('applyPlugins fork plugin assembly', () => {
       );
       expect(statusResponse.status).toBe(200);
       const status = (await statusResponse.json()) as Record<string, any>;
-      expect(status.ok).toBe(true);
-      expect(status.health.enabled).toBe(true);
+      expect(status['ok']).toBe(true);
+      expect(status['health'].enabled).toBe(true);
 
       // The signal endpoint requires the token as well.
       const unauthorizedSignal = await server.request(
@@ -222,7 +224,7 @@ describe('applyPlugins fork plugin assembly', () => {
       // applyPlugins, enriched that manifest. If the registration order
       // regressed, the manifest would not exist yet at enrichment time and
       // this property would be undefined.
-      expect(observedManifest!.moduleFederationCssAssets).toBeDefined();
+      expect(observedManifest!['moduleFederationCssAssets']).toBeDefined();
     } finally {
       await server?.dispose();
       fs.rmSync(tempDir, { recursive: true, force: true });
@@ -329,9 +331,9 @@ describe('applyPlugins fork plugin assembly', () => {
           api.getServerContext().middlewares.push({
             name,
             order: 'pre',
-            handler: async (_c, next) => {
+            handler: (_c: Context, next: Next) => {
               requestOrder.push(name);
-              await next();
+              return next();
             },
           });
         });

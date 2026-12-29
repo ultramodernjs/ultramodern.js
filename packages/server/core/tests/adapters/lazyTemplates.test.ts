@@ -14,7 +14,6 @@ const page = (name: string, isSSG: boolean): ServerRoute => ({
 });
 
 describe('templates of prerendered pages', () => {
-  const nodeEnv = process.env.NODE_ENV;
   const routes = [page('app', false), page('a', true), page('b', true)];
   let pwd: string;
 
@@ -26,13 +25,13 @@ describe('templates of prerendered pages', () => {
   });
 
   afterEach(async () => {
-    process.env.NODE_ENV = nodeEnv;
+    rstest.unstubAllEnvs();
     rstest.restoreAllMocks();
     await fs.remove(pwd);
   });
 
   it('are read once, when their page is first used in production', async () => {
-    process.env.NODE_ENV = 'production';
+    rstest.stubEnv('NODE_ENV', 'production');
     const read = rstest.spyOn(fs, 'readFileSync');
     const templates = await getHtmlTemplates(pwd, routes);
 
@@ -44,7 +43,7 @@ describe('templates of prerendered pages', () => {
   });
 
   it('look like plain strings to middleware', async () => {
-    process.env.NODE_ENV = 'production';
+    rstest.stubEnv('NODE_ENV', 'production');
     const templates = await getHtmlTemplates(pwd, [
       ...routes,
       page('missing', true),

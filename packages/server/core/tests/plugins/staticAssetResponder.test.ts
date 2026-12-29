@@ -9,6 +9,7 @@ import {
   serverStaticPlugin,
   serveStaticAsset,
 } from '../../src/adapters/node';
+import type { Context, Next, ServerEnv } from '../../src/types';
 import { getDefaultAppContext, getDefaultConfig } from '../helpers';
 
 const roots: string[] = [];
@@ -44,7 +45,8 @@ async function createServer(
   const server = createServerBase({
     config: {
       ...getDefaultConfig(),
-      output: assetPrefix ? { assetPrefix } : {},
+      output:
+        assetPrefix !== undefined && assetPrefix !== '' ? { assetPrefix } : {},
     },
     appContext: getDefaultAppContext(),
     pwd,
@@ -58,9 +60,12 @@ async function createServer(
         api.onPrepare(() => {
           api.getServerContext().middlewares.push({
             name: 'test-page-route',
-            handler: async (context, next) => {
+            handler: (context: Context<ServerEnv>, next: Next) => {
               if (context.req.path === '/static/page') {
-                context.set('route', {} as never);
+                context.set('route', {
+                  entryName: 'main',
+                  urlPath: '/static/page',
+                });
               }
               return next();
             },
@@ -68,7 +73,10 @@ async function createServer(
         });
       },
     },
-    serverStaticPlugin({ respondAsset, respondPublicFallback }),
+    serverStaticPlugin({
+      ...(respondAsset === undefined ? {} : { respondAsset }),
+      ...(respondPublicFallback === undefined ? {} : { respondPublicFallback }),
+    }),
   ]);
   await server.init();
   return server;
@@ -206,7 +214,7 @@ it('keeps static misses out of public fallback and lets fallback surround native
       expect(request.pathPrefix).toBe('/');
       calls.push('before public');
       const response = await respondPublic();
-      calls.push(response ? 'public hit' : 'public miss');
+      calls.push(response === null ? 'public miss' : 'public hit');
       return response ?? new Response('fallback body');
     },
   );

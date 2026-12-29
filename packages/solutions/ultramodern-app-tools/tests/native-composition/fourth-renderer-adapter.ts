@@ -44,6 +44,7 @@ export function createFourthAdapter(): NativeRendererAdapter {
   return {
     name: 'solid',
     kind: 'native',
+    lazyStyles: 'document',
     profile,
     routerFrameworks: ['fourth-router'],
     runtime: {

@@ -72,7 +72,7 @@ it('evaluates staged entries with the original installed router identity', async
       stagedWorkspace: { root: stagedRoot, originalRoot },
     });
     expect(staged).toEqual(original);
-    expect(staged.routerBindings.shell.defaultProvider).toMatchObject({
+    expect(staged.routerBindings['shell']?.defaultProvider).toMatchObject({
       version: '1.170.39',
       coreVersion: '1.171.32',
     });
