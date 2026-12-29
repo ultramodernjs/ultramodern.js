@@ -104,6 +104,15 @@ function assertServerPlugins(
       reactMetadataPlugin.test(name.replaceAll('\\', '/'))
     )
       continue;
+    // Browser federation always registers this bare Node adapter. Request
+    // SSR is already excluded and _headers handles public asset CORS.
+    // The separate data-fetch-server-plugin still requires a Worker.
+    if (
+      name === '@module-federation/modern-js-v3/server' &&
+      plugin.options === undefined &&
+      plugin.includeEntries === undefined
+    )
+      continue;
     if (
       name !== '@modern-js/plugin-i18n/server' &&
       name !== '@bleedingdev/modern-js-plugin-i18n/server'

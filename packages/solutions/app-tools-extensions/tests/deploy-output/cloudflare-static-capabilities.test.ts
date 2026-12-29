@@ -260,6 +260,18 @@ it('uses entry-specific locale redirect policy, including every registered detec
   await expect(check()).rejects.toThrow('localePathRedirect');
 });
 
+it.each([
+  { name: '@module-federation/modern-js-v3/data-fetch-server-plugin' },
+  { name: '@module-federation/modern-js-v3/server', options: { api: true } },
+  { name: '@module-federation/modern-js-v3/server', includeEntries: ['api'] },
+])(
+  'rejects request-time federation plugins and extensions: %j',
+  async plugin => {
+    context.serverPlugins = [plugin];
+    await expect(check()).rejects.toThrow(`server plugin ${plugin.name}`);
+  },
+);
+
 it('rejects custom server effects without executing their implementation', async () => {
   context.serverPlugins = [{ name: '/app/server/middleware.js' }];
   await expect(check()).rejects.toThrow('middleware.js');

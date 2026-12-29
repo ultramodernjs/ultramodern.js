@@ -32,7 +32,7 @@ async function site(mode: 'worker' | 'assets-only') {
   const context = {
     appDirectory,
     distDirectory,
-    serverPlugins: [],
+    serverPlugins: [{ name: '@module-federation/modern-js-v3/server' }],
     apiOnly: false,
     deployTarget: { target: 'cloudflare' as const, explicit: true },
     metaName: 'modern-js',
@@ -92,8 +92,10 @@ it('seals only assets, headers and private inputs for a generated static produce
   expect(await f.read('public/en/blog/hello/index.html')).toContain(
     '<h1>/en/blog/hello</h1>',
   );
-  expect(await f.read('public/_headers')).toMatch(
-    /Content-Security-Policy-Report-Only:/iu,
+  const headers = await f.read('public/_headers');
+  expect(headers).toMatch(/Content-Security-Policy-Report-Only:/iu);
+  expect(headers).toContain(
+    '/remoteEntry.js\n  Access-Control-Allow-Origin: *',
   );
   expect(await f.read('public/robots.txt')).toContain('Disallow: /');
   expect(await f.read('public/remoteEntry.js')).toContain('register()');
