@@ -47,6 +47,10 @@ async function assertCloudflareSurface(baseURL, directory, target) {
     files.filter(file => /\.map(?:\.(?:gz|br))?$/iu.test(file)),
     [],
   );
+}
+
+/** @param {string} baseURL @param {string} directory @param {Target} target */
+async function assertPrivateInputs(baseURL, directory, target) {
   for (const file of [
     'modern.config.json',
     'route.json',
@@ -57,7 +61,10 @@ async function assertCloudflareSurface(baseURL, directory, target) {
     '@mf-types.zip',
     'remoteEntry.js.map',
   ]) {
-    assert(!files.includes(file), `Private file published: ${file}`);
+    assert(
+      !fs.existsSync(path.join(directory, 'public', file)),
+      `Private file published: ${file}`,
+    );
     const response = await fetch(new URL(`/${file}`, baseURL), {
       redirect: 'manual',
     });
@@ -125,7 +132,8 @@ export async function serveAndVerify(
       const rows = await assertStaticSite({ baseURL, target, hydration });
       console.log({ target, hydration, requests: rows.length });
       if (!node) await assertCloudflareSurface(baseURL, directory, target);
-      await assertBrowser(baseURL, hydration, !node);
+      await assertPrivateInputs(baseURL, directory, target);
+      await assertBrowser(baseURL, hydration);
     } catch (error) {
       console.error(fs.readFileSync(server.logPath, 'utf8').slice(-4000));
       throw error;

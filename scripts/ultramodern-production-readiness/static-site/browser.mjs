@@ -106,6 +106,11 @@ async function consumeRemote(tab, baseURL) {
   other.hostname = '127.0.0.1';
   assert.notEqual(other.origin, baseURL);
   assert.equal((await tab.goto(other.href))?.status(), 200);
+  /** @type {string[]} */
+  const scripts = [];
+  tab.on('request', request => {
+    if (request.resourceType() === 'script') scripts.push(request.url());
+  });
   const name = await tab.evaluate(async url => {
     const manifest = await fetch(`${url}/mf-manifest.json`);
     if (!manifest.ok) throw new Error(`MF manifest: ${manifest.status}`);
@@ -129,10 +134,18 @@ async function consumeRemote(tab, baseURL) {
     exports.every(names => names.length > 0),
     'Both exposes must load',
   );
+  assert(scripts.length > 1, 'Expected exposed chunks beyond the remote entry');
+  for (const url of scripts) {
+    assert.equal(
+      new URL(url).origin,
+      baseURL,
+      `Producer chunk resolved against host: ${url}`,
+    );
+  }
 }
 
-/** @param {string} baseURL @param {Hydration} hydration @param {boolean} producer */
-export async function assertBrowser(baseURL, hydration, producer) {
+/** @param {string} baseURL @param {Hydration} hydration */
+export async function assertBrowser(baseURL, hydration) {
   const browser = await launchBrowser();
   try {
     for (const document of pages) {
@@ -140,7 +153,7 @@ export async function assertBrowser(baseURL, hydration, producer) {
       await visit(tab, baseURL, document, hydration);
       await tab.close();
     }
-    if (producer) await consumeRemote(await browser.newPage(), baseURL);
+    await consumeRemote(await browser.newPage(), baseURL);
   } finally {
     await browser.close();
   }

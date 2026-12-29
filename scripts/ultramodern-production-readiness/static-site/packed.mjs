@@ -23,6 +23,7 @@ import {
 } from '../published-create-proof/process.mjs';
 import { configureStaticSite, generateStaticSite } from './fixture.mjs';
 import { serveAndVerify } from './serve.mjs';
+import { verifyStandalone } from './standalone.mjs';
 
 /** @param {string} workDir @param {string} storeDir */
 async function verifyCandidate(workDir, storeDir) {
@@ -85,7 +86,16 @@ async function verifyCandidate(workDir, storeDir) {
     install();
     // Exactly the first command in the scaffold: no commit, remote URL,
     // deployment credentials or asset prefix. Local outputs are not releases.
-    run('pnpm', ['build'], { cwd: projectDir, env });
+    const warnings = path.join(workDir, 'first-build-warnings.log');
+    run('pnpm', ['build'], {
+      cwd: projectDir,
+      env: { ...env, NODE_REDIRECT_WARNINGS: warnings },
+    });
+    if (fs.existsSync(warnings)) {
+      const log = fs.readFileSync(warnings, 'utf8');
+      console.warn(log);
+      assert.doesNotMatch(log, /\[DEP0155\][^\n]*\beffect\b/u);
+    }
     configureAcceptanceWorkspaceGit(projectDir, env);
     const { appDir, writeVariant } = configureStaticSite({
       projectDir,
@@ -135,6 +145,12 @@ async function verifyCandidate(workDir, storeDir) {
     run('pnpm', ['node:build'], app);
     await serveAndVerify(context, 'assets-only', 'none');
     await serveAndVerify(context, 'node', 'none');
+    verifyStandalone(
+      path.join(workDir, 'standalone'),
+      release,
+      registry.registryUrl,
+      env,
+    );
   } finally {
     await registry.stop();
   }
