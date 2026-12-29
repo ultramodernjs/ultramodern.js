@@ -15,9 +15,131 @@ import {
   validateWorkflowContent as validateWorkflow,
 } from '../validate-github-workflows.mjs';
 
+/**
+ * @typedef {Record<string, unknown>} Fields
+ * @typedef {Fields & {name?: unknown, run?: string, uses?: string, if?: unknown, env?: Fields, with?: Fields}} Step
+ * @typedef {Fields & {steps?: Step[], if?: unknown, needs?: unknown, uses?: unknown, environment?: unknown, permissions?: Fields, env?: Fields}} Job
+ * @typedef {Fields & {jobs: Record<string, Job>, on?: unknown, env?: Fields, permissions?: Fields, concurrency?: unknown}} Workflow
+ * @typedef {(workflow: Workflow) => void} Mutation
+ * @typedef {(object: Fields) => void} FieldMutation
+ * @typedef {[string, FieldMutation, boolean?]} FieldCase
+ * @typedef {string | {result: string, outputs?: Fields}} Outcome
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {asserts value is Fields}
+ */
+function assertFields(value) {
+  assert.ok(
+    value !== null && typeof value === 'object' && !Array.isArray(value),
+  );
+}
+
+/** @param {unknown} value */
+function fields(value) {
+  assertFields(value);
+  return value;
+}
+
+/** @param {Fields} object */
+function assertSettings(object) {
+  for (const key of ['env', 'permissions']) {
+    if (object[key] !== undefined) assertFields(object[key]);
+  }
+}
+
+/**
+ * @param {unknown} value
+ * @returns {asserts value is Workflow}
+ */
+function assertWorkflow(value) {
+  assertFields(value);
+  assertFields(value['jobs']);
+  assertSettings(value);
+  for (const job of Object.values(value['jobs'])) {
+    assertFields(job);
+    assertSettings(job);
+    const steps = job['steps'];
+    if (steps === undefined) continue;
+    assert.ok(Array.isArray(steps));
+    for (const step of steps) {
+      assertFields(step);
+      for (const key of ['run', 'uses']) {
+        if (step[key] !== undefined) assert.equal(typeof step[key], 'string');
+      }
+      for (const key of ['env', 'with']) {
+        if (step[key] !== undefined) assertFields(step[key]);
+      }
+    }
+  }
+}
+
+/** @param {string} source */
+function parseWorkflow(source) {
+  const workflow = yaml.load(source);
+  assertWorkflow(workflow);
+  return workflow;
+}
+
+/**
+ * @template T
+ * @param {T | undefined} value
+ */
+function present(value) {
+  assert.ok(value !== undefined);
+  return value;
+}
+
+/** @param {unknown} value */
+function strings(value) {
+  assert.ok(Array.isArray(value));
+  return value.map(text);
+}
+
+/** @typedef {Fields & {include: Fields[]}} Matrix */
+/**
+ * @param {Fields} matrix
+ * @returns {asserts matrix is Matrix}
+ */
+function assertMatrix(matrix) {
+  assert.ok(Array.isArray(matrix['include']));
+  for (const entry of matrix['include']) assertFields(entry);
+}
+
+/** @param {Workflow} workflow */
+function integrationMatrix(workflow) {
+  const job = present(workflow.jobs['integration']);
+  const matrix = fields(fields(job['strategy'])['matrix']);
+  assertMatrix(matrix);
+  return matrix;
+}
+
+/** @param {Workflow} workflow */
+function inputsOf(workflow, event = 'workflow_dispatch') {
+  return fields(fields(fields(workflow.on)[event])['inputs']);
+}
+
+/** @param {Job} job */
+function stepsOf(job) {
+  assert.ok(job.steps);
+  return job.steps;
+}
+
+/** @param {unknown} value */
+function text(value) {
+  assert.ok(typeof value === 'string');
+  return value;
+}
+
 // These tests mutate workflow YAML, never repository membership, so every
 // validation shares one tracked-file snapshot.
 const trackedFiles = listTrackedFiles(repoRoot);
+/**
+ * @param {string} relativePath
+ * @param {string} content
+ * @param {Parameters<typeof validateWorkflow>[2]} [options]
+ */
 const validateWorkflowContent = (relativePath, content, options) =>
   validateWorkflow(relativePath, content, { trackedFiles, ...options });
 
@@ -36,9 +158,23 @@ jobs:
         run: echo ok
 `;
 
+test('rejects malformed job and step containers before traversing a workflow', () => {
+  for (const jobs of [
+    '[]',
+    '{example: null}',
+    '{example: {steps: 1}}',
+    '{example: {steps: [null]}}',
+  ]) {
+    const yamlSource = `on: push\npermissions: {}\njobs: ${jobs}\n`;
+    assert.deepEqual(validateWorkflowContent('example.yml', yamlSource), [
+      'example.yml must contain valid workflow YAML: expected a jobs mapping with a list of mappings for each declared steps field',
+    ]);
+  }
+});
+
 const docsWorkflowPath = '.github/workflows/docs-pages.yml';
 const readDocsWorkflow = () =>
-  yaml.load(fs.readFileSync(path.join(repoRoot, docsWorkflowPath), 'utf8'));
+  parseWorkflow(fs.readFileSync(path.join(repoRoot, docsWorkflowPath), 'utf8'));
 test('Docs Pages builds from installed dependencies', () => {
   assert.deepEqual(
     validateWorkflowContent(docsWorkflowPath, yaml.dump(readDocsWorkflow())),
@@ -97,7 +233,8 @@ test('Renovate permits immediate updates while retaining supply-chain checks', (
     const withoutDigestPinning = {
       ...config,
       extends: config.extends.filter(
-        preset => preset !== 'helpers:pinGitHubActionDigests',
+        /** @param {unknown} preset */ preset =>
+          preset !== 'helpers:pinGitHubActionDigests',
       ),
     };
     assert.match(
@@ -110,7 +247,7 @@ test('Renovate permits immediate updates while retaining supply-chain checks', (
 });
 
 test('accepted-tarball dry-run validation installs the frozen publication CLI first', () => {
-  const workflow = yaml.load(
+  const workflow = parseWorkflow(
     fs.readFileSync(
       new URL(
         '../../../.github/workflows/publish-bleedingdev.yml',
@@ -119,8 +256,8 @@ test('accepted-tarball dry-run validation installs the frozen publication CLI fi
       'utf8',
     ),
   );
-  const job = workflow.jobs['validate-release'];
-  const steps = job.steps;
+  const job = present(workflow.jobs['validate-release']);
+  const steps = stepsOf(job);
   const validateIndex = steps.findIndex(step =>
     step.run?.includes(
       'scripts/ultramodern-publish/prepare-bleedingdev-packages.mjs',
@@ -130,7 +267,7 @@ test('accepted-tarball dry-run validation installs the frozen publication CLI fi
     step.run?.includes('--filter modern-js-monorepo'),
   );
   assert.ok(installIndex >= 0 && installIndex < validateIndex);
-  const install = steps[installIndex];
+  const install = present(steps[installIndex]);
   assert.equal(
     install.run,
     'mise exec -- pnpm install --frozen-lockfile --ignore-scripts --prod --filter modern-js-monorepo --package-import-method=clone-or-copy',
@@ -142,22 +279,27 @@ test('accepted-tarball dry-run validation installs the frozen publication CLI fi
       .slice(0, installIndex)
       .some(step => step.uses?.startsWith('jdx/mise-action@')),
   );
-  assert.ok(steps[validateIndex].run.includes('--publish-existing'));
-  assert.ok(steps[validateIndex].run.includes('--dry-run'));
+  assert.ok(
+    text(present(steps[validateIndex]).run).includes('--publish-existing'),
+  );
+  assert.ok(text(present(steps[validateIndex]).run).includes('--dry-run'));
   assert.equal(job.environment, undefined);
   assert.equal(job.permissions?.['id-token'], undefined);
 });
 
 test('the published cohort is awaited once, after the frozen publication CLI, before any published acceptance', () => {
+  /**
+   * @param {string} name
+   */
   const read = name =>
-    yaml.load(
+    parseWorkflow(
       fs.readFileSync(
         new URL(`../../../.github/workflows/${name}.yml`, import.meta.url),
         'utf8',
       ),
     );
   const acceptance = read('accept-bleedingdev-release');
-  const steps = acceptance.jobs['verify-publication'].steps;
+  const steps = stepsOf(present(acceptance.jobs['verify-publication']));
   const verifyIndex = steps.findIndex(step =>
     step.run?.includes('accept-published-release.mjs verify-registry'),
   );
@@ -166,13 +308,13 @@ test('the published cohort is awaited once, after the frozen publication CLI, be
   );
   assert.ok(installIndex >= 0 && installIndex < verifyIndex);
   assert.equal(
-    steps[installIndex].run,
+    present(steps[installIndex]).run,
     'mise exec -- pnpm install --frozen-lockfile --ignore-scripts --prod --filter modern-js-monorepo --package-import-method=clone-or-copy',
   );
-  assert.equal(steps[installIndex].if, undefined);
+  assert.equal(present(steps[installIndex]).if, undefined);
   for (const job of ['accept-published', 'tractor-downstream'])
     assert.deepEqual(
-      [acceptance.jobs[job].needs].flat(),
+      [present(acceptance.jobs[job]).needs].flat(),
       ['verify-publication'],
       job,
     );
@@ -180,7 +322,7 @@ test('the published cohort is awaited once, after the frozen publication CLI, be
   // the Tractor callee reads the cohort verify-publication handed off.
   const tractor = read('ultramodern-tractor-downstream');
   assert.equal(
-    tractor.on.workflow_call.inputs.wait_for_registry_cohort,
+    inputsOf(tractor, 'workflow_call')['wait_for_registry_cohort'],
     undefined,
   );
   for (const workflow of [tractor, read('publish-bleedingdev'), acceptance])
@@ -196,11 +338,14 @@ test('the published cohort is awaited once, after the frozen publication CLI, be
   assert.ok(rootPackage.dependencies.semver);
 });
 
+/**
+ * @param {string} expression
+ */
 const githubExpression = expression => ['${{', expression, '}}'].join(' ');
 
 const publishWorkflowPath = '.github/workflows/publish-bleedingdev.yml';
 const readPublishWorkflow = () =>
-  yaml.load(
+  parseWorkflow(
     fs.readFileSync(
       new URL(`../../../${publishWorkflowPath}`, import.meta.url),
       'utf8',
@@ -226,13 +371,21 @@ const integrationReuse = { result: 'success', outputs: { decision: 'reuse' } };
 // reconcile-sidecars decides whether the sidecar publisher has work.
 const sidecarsPublish = { result: 'success', outputs: { decision: 'publish' } };
 const sidecarsReuse = { result: 'success', outputs: { decision: 'reuse' } };
+/**
+ * @param {Outcome | null | undefined} value
+ */
 const resultOf = value =>
-  value && typeof value === 'object' ? value.result : value;
+  value !== null && typeof value === 'object' ? value.result : value;
 // Jobs that run only in a cohort dry run.
 const dryCohortJobs = ['record-publish-outcome', 'validate-release'];
 const sidecarJobs = ['prepare-sidecars', 'qualify-sidecars'];
 const oidcJobs = ['publish', 'publish-sidecars'];
+/**
+ * @param {Workflow} workflow
+ * @param {string} mode
+ */
 const publicationResults = (workflow, mode, dryRun = false) => {
+  /** @type {Record<string, Outcome>} */
   const results = Object.fromEntries(
     Object.keys(workflow.jobs).map(jobId => [jobId, 'skipped']),
   );
@@ -255,6 +408,9 @@ const publicationResults = (workflow, mode, dryRun = false) => {
   results['publish-sidecars'] = dryRun ? 'skipped' : 'success';
   return results;
 };
+/**
+ * @param {string} mode
+ */
 const publicationContext = (mode, dryRun = false) => ({
   github: {
     actor: 'BleedingDev',
@@ -273,6 +429,11 @@ const publicationContext = (mode, dryRun = false) => ({
   },
   vars: {},
 });
+/**
+ * @param {string} label
+ * @param {Mutation} mutate
+ * @param {RegExp} pattern
+ */
 const assertPublishMutationRejected = (label, mutate, pattern) => {
   const workflow = readPublishWorkflow();
   const original = structuredClone(workflow);
@@ -290,10 +451,14 @@ const assertPublishMutationRejected = (label, mutate, pattern) => {
 
 test('accepted-tarball publication authenticates artifact-source reads with the job token', () => {
   const workflow = readPublishWorkflow();
-  const publish = workflow.jobs.publish.steps.find(step =>
+  const publish = stepsOf(present(workflow.jobs['publish'])).find(step =>
     step.run?.includes('--publish-existing'),
   );
-  assert.equal(publish.env.GH_TOKEN, githubExpression('github.token'));
+  assert.ok(publish);
+  assert.equal(
+    fields(publish.env)['GH_TOKEN'],
+    githubExpression('github.token'),
+  );
 });
 
 for (const token of [
@@ -305,11 +470,12 @@ for (const token of [
     assertPublishMutationRejected(
       `publication token ${String(token)}`,
       workflow => {
-        const publish = workflow.jobs.publish.steps.find(step =>
+        const publish = stepsOf(present(workflow.jobs['publish'])).find(step =>
           step.run?.includes('--publish-existing'),
         );
-        if (token === undefined) delete publish.env.GH_TOKEN;
-        else publish.env.GH_TOKEN = token;
+        assert.ok(publish);
+        if (token === undefined) delete fields(publish.env)['GH_TOKEN'];
+        else fields(publish.env)['GH_TOKEN'] = token;
       },
       /publish must authenticate artifact-source reads with the job token/,
     );
@@ -317,7 +483,7 @@ for (const token of [
 
 test('source-cohort reuse is rejected before compiler and integration work starts', () => {
   const workflow = readPublishWorkflow();
-  const early = workflow.jobs['publish-security'].steps.find(step =>
+  const early = stepsOf(present(workflow.jobs['publish-security'])).find(step =>
     step.run?.includes('workflow.mjs reject-published-source'),
   );
   assert.ok(early, 'source-cohort guard must run in publish-security');
@@ -326,15 +492,22 @@ test('source-cohort reuse is rejected before compiler and integration work start
     "inputs.mode == 'cohort' && inputs.recovery_run_id == ''",
   );
   assert.equal(early['continue-on-error'], undefined);
-  assert.equal(early.env.PUBLISH_VERSION, githubExpression('inputs.version'));
+  assert.equal(
+    fields(early.env)['PUBLISH_VERSION'],
+    githubExpression('inputs.version'),
+  );
   for (const job of ['select-integration-evidence', 'prepare-release'])
-    assert.deepEqual(workflow.jobs[job].needs, ['publish-security'], job);
-  assert.deepEqual(workflow.jobs.integration.needs, [
+    assert.deepEqual(
+      present(workflow.jobs[job]).needs,
+      ['publish-security'],
+      job,
+    );
+  assert.deepEqual(present(workflow.jobs['integration']).needs, [
     'publish-security',
     'select-integration-evidence',
   ]);
   assert.ok(
-    workflow.jobs['prepare-release'].steps.some(step =>
+    stepsOf(present(workflow.jobs['prepare-release'])).some(step =>
       step.run?.includes('workflow.mjs reject-published-source'),
     ),
     'keep the bundle-time recheck too',
@@ -346,17 +519,19 @@ for (const mutation of ['removed', 'ignored', 'wrong mode', 'wrong version'])
     assertPublishMutationRejected(
       mutation,
       workflow => {
-        const steps = workflow.jobs['publish-security'].steps;
+        const steps = stepsOf(present(workflow.jobs['publish-security']));
         const index = steps.findIndex(step =>
           step.run?.includes('workflow.mjs reject-published-source'),
         );
         assert.ok(index >= 0);
         if (mutation === 'removed') steps.splice(index, 1);
         else if (mutation === 'ignored')
-          steps[index]['continue-on-error'] = true;
+          present(steps[index])['continue-on-error'] = true;
         else if (mutation === 'wrong mode')
-          steps[index].if = "inputs.mode == 'sidecars'";
-        else steps[index].env.PUBLISH_VERSION = '3.11.3-ultramodern.4';
+          present(steps[index]).if = "inputs.mode == 'sidecars'";
+        else
+          fields(present(steps[index]).env)['PUBLISH_VERSION'] =
+            '3.11.3-ultramodern.4';
       },
       /publish-security must reject an already published source cohort/,
     );
@@ -375,7 +550,7 @@ on:
 ${branchPolicy}permissions:
 ${permissions}jobs:
   example:
-${checkoutJobIf ? `    if: ${checkoutJobIf}\n` : ''}    runs-on: ubuntu-latest
+${checkoutJobIf !== '' ? `    if: ${checkoutJobIf}\n` : ''}    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -383,12 +558,13 @@ ${checkoutJobIf ? `    if: ${checkoutJobIf}\n` : ''}    runs-on: ubuntu-latest
           ref: ${ref}
 `;
 
+/** @param {{condition?: string | null}} [options] */
 const workflowRunWithCloudflareSecretJob = ({
   condition = "github.event_name == 'workflow_dispatch' && inputs.deploy_cloudflare == 'true'",
 } = {}) => `${workflowRunCheckoutWorkflow()}
   cloudflare:
     runs-on: ubuntu-latest
-${condition ? `    if: ${condition}\n` : ''}    env:
+${condition !== null && condition !== '' ? `    if: ${condition}\n` : ''}    env:
       CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - run: echo deploy
@@ -683,6 +859,9 @@ test('release gates keep their fail-fast needs edges', () => {
     new URL(`../../../${workflowPath}`, import.meta.url),
     'utf8',
   );
+  /**
+   * @param {string} source
+   */
   const edgeErrors = source =>
     validateWorkflowContent(workflowPath, source).filter(
       error =>
@@ -690,11 +869,18 @@ test('release gates keep their fail-fast needs edges', () => {
     );
   assert.deepEqual(edgeErrors(content), []);
   // A job's key, name, runner, timeout and needs, up to its condition.
+  /**
+   * @param {string} jobId
+   */
   const jobHead = jobId => {
     const start = content.indexOf(`\n  ${jobId}:\n`);
     return content.slice(start, content.indexOf('    if: >-\n', start));
   };
-  for (const [edge, job, need] of [
+  for (const [
+    edge,
+    job,
+    need,
+  ] of /** @satisfies {[string,string,string][]} */ ([
     [
       '      - qualify-source\n      - reconcile-sidecars\n      - accept-release\n      # A dry run is green only when the Tractor rehearsal is.\n',
       'validate-release',
@@ -721,7 +907,7 @@ test('release gates keep their fail-fast needs edges', () => {
       'validate-release',
       'rehearse-tractor',
     ],
-  ]) {
+  ])) {
     assert.equal(content.split(edge).length, 2, edge);
     const kept = edge.replace(`      - ${need}\n`, '');
     assert.deepEqual(edgeErrors(content.replace(edge, kept)), [
@@ -741,9 +927,9 @@ test('release qualification needs integration on its own commit', () => {
   assertPublishMutationRejected(
     'source qualification loses its own integration prerequisite',
     workflow => {
-      const job = workflow.jobs['qualify-source'];
-      assert.ok(job.needs.includes('integration'));
-      job.needs = job.needs.filter(need => need !== 'integration');
+      const job = present(workflow.jobs['qualify-source']);
+      assert.ok(strings(job.needs).includes('integration'));
+      job.needs = strings(job.needs).filter(need => need !== 'integration');
     },
     /must need an integration job/u,
   );
@@ -751,10 +937,11 @@ test('release qualification needs integration on its own commit', () => {
     'source qualification calls a different suite',
     workflow => {
       assert.equal(
-        workflow.jobs.integration.uses,
+        present(workflow.jobs['integration']).uses,
         './.github/workflows/integration-test.yml',
       );
-      workflow.jobs.integration.uses = './.github/workflows/ut-Linux.yml';
+      present(workflow.jobs['integration']).uses =
+        './.github/workflows/ut-Linux.yml';
     },
     /must need an integration job/u,
   );
@@ -766,7 +953,7 @@ test('release qualification overlaps integration and issues no receipt before bo
     new URL(`../../../${workflowPath}`, import.meta.url),
     'utf8',
   );
-  const workflow = yaml.load(content);
+  const workflow = parseWorkflow(content);
   const results = {
     ...Object.fromEntries(
       Object.keys(workflow.jobs).map(jobId => [jobId, 'success']),
@@ -784,6 +971,9 @@ test('release qualification overlaps integration and issues no receipt before bo
     inputs: { mode: 'cohort', dry_run: false, recovery_run_id: '' },
     vars: {},
   };
+  /**
+   * @param {string} jobId
+   */
   const schedules = (jobId, overrides = {}, inputs = context.inputs) =>
     evaluateJobSchedule({
       workflow,
@@ -791,10 +981,10 @@ test('release qualification overlaps integration and issues no receipt before bo
       results: { ...results, ...overrides },
       context: { ...context, inputs },
     });
-  assert.deepEqual(workflow.jobs['qualify-source-compute'].needs, [
+  assert.deepEqual(present(workflow.jobs['qualify-source-compute']).needs, [
     'publish-security',
   ]);
-  assert.deepEqual(workflow.jobs['qualify-source'].needs, [
+  assert.deepEqual(present(workflow.jobs['qualify-source']).needs, [
     'integration',
     'qualify-source-compute',
     'select-integration-evidence',
@@ -917,40 +1107,72 @@ const identityGuards = [
   "github.triggering_actor == 'BleedingDev'",
   "github.ref == format('refs/heads/{0}', vars.BLEEDINGDEV_PUBLISH_BRANCH || 'main-ultramodern')",
 ];
+/**
+ * @param {Workflow} workflow
+ * @param {string} mode
+ */
 const publicationSchedules = (workflow, mode, dryRun = false) => {
   const defaults = {
     workflow,
     results: publicationResults(workflow, mode, dryRun),
     context: publicationContext(mode, dryRun),
   };
-  return (jobId, overrides = {}) =>
+  return (/** @type {string} */ jobId, overrides = {}) =>
     evaluateJobSchedule({ ...defaults, jobId, ...overrides });
 };
+/**
+ * @param {Workflow} workflow
+ * @param {string} jobId
+ * @param {string} name
+ */
 const publishStep = (workflow, jobId, name) => {
-  const step = workflow.jobs[jobId].steps.find(
+  const step = stepsOf(present(workflow.jobs[jobId])).find(
     candidate => candidate.name === name,
   );
   assert.ok(step, jobId + ': ' + name);
   return step;
 };
-const setField = (field, value) => object => {
+/**
+ * @param {string} field
+ * @param {unknown} value
+ */
+const setField = (field, value) => /** @param {Fields} object */ object => {
   object[field] = value;
 };
-const removeField = field => object => {
+/**
+ * @param {string} field
+ */
+const removeField = field => /** @param {Fields} object */ object => {
   delete object[field];
 };
+/**
+ * @param {string} expression
+ */
 const replaceGuard =
   (expression, replacement = 'true') =>
+  /** @param {Job} job */
   job => {
-    assert.ok(job.if.includes(expression), expression);
-    job.if = job.if.replace(expression, replacement);
+    assert.ok(text(job.if).includes(expression), expression);
+    job.if = text(job.if).replace(expression, replacement);
   };
+/**
+ * @param {string} jobId
+ * @param {string} label
+ * @param {(job: Job) => void} mutate
+ * @param {RegExp} [pattern]
+ */
 const assertJobMutationRejected = (jobId, label, mutate, pattern) =>
   assertPublishMutationRejected(
     jobId + ': ' + label,
-    workflow => mutate(workflow.jobs[jobId]),
+    workflow => mutate(present(workflow.jobs[jobId])),
     pattern ?? new RegExp(jobId + '|mode|publication', 'u'),
   );
+/**
+ * @param {string} jobId
+ * @param {string} name
+ * @param {string} label
+ * @param {(step: Step) => void} mutate
+ */
 const assertStepMutationRejected = (jobId, name, label, mutate) =>
   assertPublishMutationRejected(
     name + ': ' + label,
@@ -1000,6 +1222,7 @@ test('each active publication gate rejects unsuccessful or absent required resul
     'accept-release',
     'rehearse-tractor',
   ];
+  /** @type {[string, boolean, string, string[]][]} */
   const requirements = [
     [
       'cohort',
@@ -1068,10 +1291,17 @@ test('each active publication gate rejects unsuccessful or absent required resul
 test('the sidecar publisher runs only on a publish decision and publish accepts its skip only on reuse', () => {
   const workflow = readPublishWorkflow();
   const schedules = publicationSchedules(workflow, 'cohort');
+  /**
+   * @param {string} decision
+   */
   const decided = (decision, result = 'success') => ({
     result,
     outputs: { decision },
   });
+  /**
+   * @param {Outcome} sidecars
+   * @param {Outcome} reconcile
+   */
   const withResults = (sidecars, reconcile) => ({
     results: {
       ...publicationResults(workflow, 'cohort'),
@@ -1108,7 +1338,7 @@ test('the sidecar publisher runs only on a publish decision and publish accepts 
     schedules('publish', withResults('skipped', sidecarsReuse)),
     true,
   );
-  for (const [sidecars, reconcile] of [
+  for (const [sidecars, reconcile] of /** @satisfies {[Outcome,Outcome][]} */ ([
     ['skipped', sidecarsPublish],
     ['skipped', { result: 'success' }],
     ['skipped', decided('skip')],
@@ -1123,7 +1353,7 @@ test('the sidecar publisher runs only on a publish decision and publish accepts 
     ['skipped', decided('reuse', 'cancelled')],
     ['skipped', decided('reuse', 'skipped')],
     ['success', decided('publish', 'failure')],
-  ])
+  ]))
     assert.equal(
       schedules('publish', withResults(sidecars, reconcile)),
       false,
@@ -1140,36 +1370,40 @@ test('the sidecar publisher runs only on a publish decision and publish accepts 
   );
 });
 
-for (const [label, mutate, pattern] of [
+for (const [
+  label,
+  mutate,
+  pattern,
+] of /** @satisfies {[string,Mutation,RegExp][]} */ ([
   [
     'sidecar publisher without the decision',
     workflow => {
-      const job = workflow.jobs['publish-sidecars'];
+      const job = present(workflow.jobs['publish-sidecars']);
       const clause =
         " && needs.reconcile-sidecars.outputs.decision == 'publish'";
-      assert.ok(job.if.includes(clause));
-      job.if = job.if.replace(clause, '');
+      assert.ok(text(job.if).includes(clause));
+      job.if = text(job.if).replace(clause, '');
     },
     /publish-sidecars must run in cohort mode only when reconcile-sidecars decided publish/u,
   ],
   [
     'publish accepting any skipped sidecar publisher',
     workflow => {
-      const job = workflow.jobs.publish;
+      const job = present(workflow.jobs['publish']);
       const clause = " && needs.reconcile-sidecars.outputs.decision == 'reuse'";
-      assert.ok(job.if.includes(clause));
-      job.if = job.if.replace(clause, '');
+      assert.ok(text(job.if).includes(clause));
+      job.if = text(job.if).replace(clause, '');
     },
     /publish must require publish-sidecars to pass on a publish decision or to be skipped on a reuse decision/u,
   ],
   [
     'publish refusing every skipped sidecar publisher',
     workflow => {
-      const job = workflow.jobs.publish;
+      const job = present(workflow.jobs['publish']);
       const clause =
         "((needs.publish-sidecars.result == 'success' && needs.reconcile-sidecars.outputs.decision == 'publish') || (needs.publish-sidecars.result == 'skipped' && needs.reconcile-sidecars.outputs.decision == 'reuse'))";
-      assert.ok(job.if.includes(clause));
-      job.if = job.if.replace(
+      assert.ok(text(job.if).includes(clause));
+      job.if = text(job.if).replace(
         clause,
         "needs.publish-sidecars.result == 'success'",
       );
@@ -1179,53 +1413,58 @@ for (const [label, mutate, pattern] of [
   [
     'decision step renamed',
     workflow => {
-      const step = workflow.jobs['reconcile-sidecars'].steps.find(
-        candidate => candidate.id === 'reconcile',
+      const step = stepsOf(present(workflow.jobs['reconcile-sidecars'])).find(
+        candidate => candidate['id'] === 'reconcile',
       );
-      step.id = 'reconciled';
+      assert.ok(step);
+      step['id'] = 'reconciled';
     },
     /reconcile-sidecars must output only the decision/u,
   ],
   [
     'decision not written',
     workflow => {
-      const step = workflow.jobs['reconcile-sidecars'].steps.find(
-        candidate => candidate.id === 'reconcile',
+      const step = stepsOf(present(workflow.jobs['reconcile-sidecars'])).find(
+        candidate => candidate['id'] === 'reconcile',
       );
-      step.run = step.run.replace('--github-output "$GITHUB_OUTPUT"', '');
+      assert.ok(step);
+      step.run = text(step.run).replace('--github-output "$GITHUB_OUTPUT"', '');
     },
     /reconcile-sidecars must output only the decision/u,
   ],
   [
     'decision output from another step',
     workflow => {
-      workflow.jobs['reconcile-sidecars'].outputs.decision = githubExpression(
-        'steps.other.outputs.decision',
-      );
+      fields(present(workflow.jobs['reconcile-sidecars'])['outputs'])[
+        'decision'
+      ] = githubExpression('steps.other.outputs.decision');
     },
     /reconcile-sidecars must output only the decision/u,
   ],
   [
     'decision check that never fails',
     workflow => {
-      const step = workflow.jobs['reconcile-sidecars'].steps.find(
-        candidate => candidate.env?.SIDECAR_DECISION !== undefined,
+      const step = stepsOf(present(workflow.jobs['reconcile-sidecars'])).find(
+        candidate => candidate.env?.['SIDECAR_DECISION'] !== undefined,
       );
-      step.run = step.run.replace('*) exit 1 ;;', '*) ;;');
+      assert.ok(step);
+      step.run = text(step.run).replace('*) exit 1 ;;', '*) ;;');
     },
     /reconcile-sidecars must output only the decision/u,
   ],
   [
     'decision without the attempt that read npm',
     workflow => {
-      delete workflow.jobs['reconcile-sidecars'].outputs.attempt;
+      delete fields(present(workflow.jobs['reconcile-sidecars'])['outputs'])[
+        'attempt'
+      ];
     },
     /reconcile-sidecars must output only the decision .* and the attempt that read npm/u,
   ],
   [
     'publish without the sidecar re-read for an earlier attempt',
     workflow => {
-      const steps = workflow.jobs.publish.steps;
+      const steps = stepsOf(present(workflow.jobs['publish']));
       const at = steps.findIndex(step =>
         String(step.run).includes('$RUNNER_TEMP/sidecar-decision'),
       );
@@ -1237,9 +1476,10 @@ for (const [label, mutate, pattern] of [
   [
     'sidecar re-read that runs only in the first attempt',
     workflow => {
-      const step = workflow.jobs.publish.steps.find(candidate =>
+      const step = stepsOf(present(workflow.jobs['publish'])).find(candidate =>
         String(candidate.run).includes('$RUNNER_TEMP/sidecar-decision'),
       );
+      assert.ok(step);
       step.if = "github.run_attempt == '1'";
     },
     /publish must read the sidecars from npm again/u,
@@ -1247,26 +1487,27 @@ for (const [label, mutate, pattern] of [
   [
     'sidecar re-read that accepts a publish decision',
     workflow => {
-      const step = workflow.jobs.publish.steps.find(candidate =>
+      const step = stepsOf(present(workflow.jobs['publish'])).find(candidate =>
         String(candidate.run).includes('$RUNNER_TEMP/sidecar-decision'),
       );
-      step.run = step.run.replace(/\n\s*test .*\n?$/u, '\n');
+      assert.ok(step);
+      step.run = text(step.run).replace(/\n\s*test .*\n?$/u, '\n');
     },
     /publish must read the sidecars from npm again/u,
   ],
   [
     'sidecar re-read after the cohort upload',
     workflow => {
-      const steps = workflow.jobs.publish.steps;
+      const steps = stepsOf(present(workflow.jobs['publish']));
       const at = steps.findIndex(step =>
         String(step.run).includes('$RUNNER_TEMP/sidecar-decision'),
       );
       const [reread] = steps.splice(at, 1);
-      steps.splice(at + 1, 0, reread);
+      steps.splice(at + 1, 0, present(reread));
     },
     /publish must read the sidecars from npm again/u,
   ],
-])
+]))
   test(`release validator rejects a ${label}`, () => {
     assertPublishMutationRejected(label, mutate, pattern);
   });
@@ -1284,12 +1525,12 @@ test('publication guards reject the wrong identity, ref, mode, and dry-run type'
       'publish-sidecars',
     ];
     for (const jobId of activeJobs) {
-      for (const [field, value] of [
+      for (const [field, value] of /** @satisfies {[string,unknown][]} */ ([
         ['actor', 'someone-else'],
         ['triggering_actor', 'someone-else'],
         ['ref', 'refs/pull/211/merge'],
         ['ref', 'refs/heads/unreviewed'],
-      ]) {
+      ])) {
         assert.equal(
           schedules(jobId, {
             context: {
@@ -1374,10 +1615,10 @@ test('publication guards reject the wrong identity, ref, mode, and dry-run type'
 
 test('cohort outcomes require the exact inactive publication or validation skips', () => {
   const workflow = readPublishWorkflow();
-  for (const [dryRun, inactive] of [
+  for (const [dryRun, inactive] of /** @satisfies {[boolean,string[]][]} */ ([
     [false, ['validate-release']],
     [true, ['publish-sidecars', 'publish']],
-  ]) {
+  ])) {
     const schedules = publicationSchedules(workflow, 'cohort', dryRun);
     for (const jobId of inactive) {
       for (const result of ['success', 'failure', 'cancelled', undefined]) {
@@ -1400,10 +1641,10 @@ test('successful inactive jobs cannot authorize the other publication mode', () 
     Object.keys(workflow.jobs).map(id => [id, 'success']),
   );
   for (const dryRun of [false, true]) {
-    for (const [mode, inactive] of [
+    for (const [mode, inactive] of /** @satisfies {[string,string[]][]} */ ([
       ['sidecars', cohortJobs],
       ['cohort', sidecarJobs],
-    ]) {
+    ])) {
       const schedules = publicationSchedules(workflow, mode, dryRun);
       for (const jobId of inactive) {
         const results =
@@ -1423,12 +1664,12 @@ test('successful inactive jobs cannot authorize the other publication mode', () 
       }
     }
   }
-  for (const [mode, failedGate] of [
+  for (const [mode, failedGate] of /** @satisfies {[string,string][]} */ ([
     ['cohort', 'accept-release'],
     ['cohort', 'rehearse-tractor'],
     ['sidecars', 'prepare-sidecars'],
     ['sidecars', 'qualify-sidecars'],
-  ]) {
+  ])) {
     assert.equal(
       publicationSchedules(workflow, mode)('publish-sidecars', {
         results: { ...allSuccessful, [failedGate]: 'failure' },
@@ -1447,7 +1688,7 @@ test('release validator rejects changes to the explicit publication mode contrac
     type,
     options,
     default: defaultMode,
-  } = readPublishWorkflow().on.workflow_dispatch.inputs.mode;
+  } = fields(inputsOf(readPublishWorkflow())['mode']);
   assert.deepEqual(
     { required, type, options, defaultMode },
     {
@@ -1457,6 +1698,7 @@ test('release validator rejects changes to the explicit publication mode contrac
       defaultMode: 'cohort',
     },
   );
+  /** @type {[string, string, FieldMutation, boolean?][]} */
   const mutations = [
     ['mode', 'missing mode', removeField('mode'), true],
     ['mode', 'optional mode', setField('required', false)],
@@ -1490,8 +1732,8 @@ test('release validator rejects changes to the explicit publication mode contrac
     assertPublishMutationRejected(
       label,
       candidate => {
-        const inputs = candidate.on.workflow_dispatch.inputs;
-        mutate(root ? inputs : inputs[input]);
+        const inputs = inputsOf(candidate);
+        mutate(root === true ? inputs : fields(inputs[input]));
       },
       /mode|publication/iu,
     );
@@ -1514,7 +1756,7 @@ test('release validator keeps publication input validation bound to dispatch val
       name,
       'preflight ignores ' + field,
       step => {
-        step.env[field] = '';
+        fields(step.env)[field] = '';
       },
     );
   }
@@ -1527,41 +1769,45 @@ test('release validator keeps publication input validation bound to dispatch val
       name,
       'preflight removes ' + expression,
       step => {
-        assert.ok(step.run.includes(expression));
-        step.run = step.run.replace(expression, 'true');
+        assert.ok(text(step.run).includes(expression));
+        step.run = text(step.run).replace(expression, 'true');
       },
     );
   }
 });
 
 test('release validator requires the closed sidecar profile choice and parser default', () => {
-  const input =
-    readPublishWorkflow().on.workflow_dispatch.inputs.sidecar_profile;
+  const input = fields(inputsOf(readPublishWorkflow())['sidecar_profile']);
   const options = ['parser', 'mf-sdk', 'tanstack-redact', 'mf-cohort'];
   assert.deepEqual(
     {
-      required: input.required,
-      type: input.type,
-      options: input.options,
-      default: input.default,
+      required: input['required'],
+      type: input['type'],
+      options: input['options'],
+      default: input['default'],
     },
     { required: true, type: 'choice', options, default: 'parser' },
   );
+  /** @type {FieldCase[]} */
   const mutations = [
     ['missing profile', removeField('sidecar_profile'), true],
     ['optional profile', setField('required', false)],
     ['unrestricted profile', setField('type', 'string')],
-    ...options.map(option => [
-      `missing ${option} option`,
-      setField(
-        'options',
-        options.filter(candidate => candidate !== option),
-      ),
-    ]),
-    ...[...options.slice(1), 'other'].map(value => [
-      `${value} default`,
-      setField('default', value),
-    ]),
+    ...options.map(
+      /** @returns {FieldCase} */ option => [
+        `missing ${option} option`,
+        setField(
+          'options',
+          options.filter(candidate => candidate !== option),
+        ),
+      ],
+    ),
+    ...[...options.slice(1), 'other'].map(
+      /** @returns {FieldCase} */ value => [
+        `${value} default`,
+        setField('default', value),
+      ],
+    ),
     ['unknown option', setField('options', [...options, 'other'])],
     ['duplicate option', setField('options', [...options, 'parser'])],
   ];
@@ -1569,8 +1815,8 @@ test('release validator requires the closed sidecar profile choice and parser de
     assertPublishMutationRejected(
       label,
       workflow => {
-        const inputs = workflow.on.workflow_dispatch.inputs;
-        mutate(root ? inputs : inputs.sidecar_profile);
+        const inputs = inputsOf(workflow);
+        mutate(root === true ? inputs : fields(inputs['sidecar_profile']));
       },
       /sidecar profile.*choice with parser default/u,
     );
@@ -1583,8 +1829,8 @@ test('release validator binds every sidecar consumer to the dispatched profile',
     assertPublishMutationRejected(
       'global profile binding ' + String(value),
       workflow => {
-        if (value === undefined) delete workflow.env[field];
-        else workflow.env[field] = value;
+        if (value === undefined) delete fields(workflow.env)[field];
+        else fields(workflow.env)[field] = value;
       },
       /bind the sidecar profile to dispatch/u,
     );
@@ -1606,7 +1852,7 @@ test('release validator binds every sidecar consumer to the dispatched profile',
       );
     }
   }
-  for (const [jobId, name] of [
+  for (const [jobId, name] of /** @satisfies {[string,string][]} */ ([
     ['prepare-sidecars', 'Prepare the exact authenticated sidecar tarballs'],
     ['qualify-sidecars', 'Qualify the exact sidecar artifact'],
     [
@@ -1618,7 +1864,7 @@ test('release validator binds every sidecar consumer to the dispatched profile',
       'Verify independently qualified sidecar bytes and receipt',
     ],
     ['publish-sidecars', 'Publish independently qualified sidecars'],
-  ]) {
+  ])) {
     for (const value of [
       '',
       'parser',
@@ -1642,10 +1888,11 @@ test('release validator accepts matching profile overrides and inherited profile
   const field = 'BLEEDINGDEV_SIDECAR_PROFILE';
   const expression = githubExpression('inputs.sidecar_profile');
   for (const jobId of [...sidecarJobs, 'publish-sidecars']) {
-    const job = workflow.jobs[jobId];
+    const job = present(workflow.jobs[jobId]);
     job.env = { ...job.env, [field]: expression };
-    for (const step of job.steps) {
-      if (step.env && Object.hasOwn(step.env, field)) delete step.env[field];
+    for (const step of stepsOf(job)) {
+      if (step.env !== undefined && Object.hasOwn(step.env, field))
+        delete fields(step.env)[field];
     }
   }
   assert.deepEqual(
@@ -1655,14 +1902,17 @@ test('release validator accepts matching profile overrides and inherited profile
 });
 
 test('every dispatchable sidecar profile passes the actual publish input shell guard', () => {
-  const workflow = yaml.load(fs.readFileSync(publishWorkflowPath, 'utf8'));
-  const step = workflow.jobs['publish-security'].steps.find(
+  const workflow = parseWorkflow(fs.readFileSync(publishWorkflowPath, 'utf8'));
+  const step = stepsOf(present(workflow.jobs['publish-security'])).find(
     item => item.name === 'Validate publish inputs',
   );
+  /**
+   * @param {string} profile
+   */
   const guard = profile => {
-    const result = spawnSync('bash', ['-e', '-c', step.run], {
+    const result = spawnSync('bash', ['-e', '-c', text(present(step).run)], {
       env: {
-        PATH: process.env.PATH,
+        PATH: process.env['PATH'],
         PUBLISH_MODE: 'sidecars',
         SIDECAR_PROFILE: profile,
       },
@@ -1671,8 +1921,9 @@ test('every dispatchable sidecar profile passes the actual publish input shell g
     assert.ifError(result.error);
     return result;
   };
-  for (const profile of workflow.on.workflow_dispatch.inputs.sidecar_profile
-    .options) {
+  for (const profile of strings(
+    fields(inputsOf(workflow)['sidecar_profile'])['options'],
+  )) {
     const result = guard(profile);
     assert.equal(result.status, 0, `${profile}: ${result.stderr}`);
   }
@@ -1683,19 +1934,23 @@ test('release validator rejects SDK cohort inputs and unknown sidecar profiles',
   const parserGuard = '[[ "$SIDECAR_PROFILE" == parser ]]';
   const sidecarGuard =
     '[[ "$SIDECAR_PROFILE" == parser || "$SIDECAR_PROFILE" == mf-sdk || "$SIDECAR_PROFILE" == tanstack-redact || "$SIDECAR_PROFILE" == mf-cohort ]] || exit 1';
-  for (const [label, guard, replacement] of [
+  for (const [
+    label,
+    guard,
+    replacement,
+  ] of /** @satisfies {[string,string,string][]} */ ([
     ['SDK in cohort mode', parserGuard, sidecarGuard],
     ['unguarded cohort profile', parserGuard, 'true'],
     ['unguarded sidecar profile', sidecarGuard, 'true'],
     ['unknown sidecar profile', sidecarGuard, '[[ -n "$SIDECAR_PROFILE" ]]'],
-  ]) {
+  ])) {
     assertStepMutationRejected(
       'publish-security',
       'Validate publish inputs',
       label,
       step => {
-        assert.ok(step.run.includes(guard));
-        step.run = step.run.replace(guard, replacement);
+        assert.ok(text(step.run).includes(guard));
+        step.run = text(step.run).replace(guard, replacement);
       },
     );
   }
@@ -1720,8 +1975,8 @@ test('release validator requires preparation to pass the dispatched profile expl
       'Prepare the exact authenticated sidecar tarballs',
       'changes the selected profile argument',
       step => {
-        assert.ok(step.run.includes(argument));
-        step.run = step.run.replace(argument, replacement);
+        assert.ok(text(step.run).includes(argument));
+        step.run = text(step.run).replace(argument, replacement);
       },
     );
   }
@@ -1741,8 +1996,8 @@ test('release validator requires candidate separation and every selected probe t
       name,
       `omits ${path.basename(file)}`,
       step => {
-        assert.ok(step.run.includes(file));
-        step.run = step.run.replace(file, '');
+        assert.ok(text(step.run).includes(file));
+        step.run = text(step.run).replace(file, '');
       },
     );
   }
@@ -1756,12 +2011,14 @@ test('release validator requires candidate separation and every selected probe t
     'qualify-sidecars',
     'tests follow qualification',
     job => {
-      const tests = job.steps.find(step => step.name === name);
-      const qualify = job.steps.find(
+      const tests = stepsOf(job).find(step => step.name === name);
+      const qualify = stepsOf(job).find(
         step => step.name === 'Qualify the exact sidecar artifact',
       );
-      job.steps.splice(job.steps.indexOf(tests), 1);
-      job.steps.splice(job.steps.indexOf(qualify) + 1, 0, tests);
+      assert.ok(tests);
+      assert.ok(qualify);
+      stepsOf(job).splice(stepsOf(job).indexOf(tests), 1);
+      stepsOf(job).splice(stepsOf(job).indexOf(qualify) + 1, 0, tests);
     },
   );
 });
@@ -1773,9 +2030,9 @@ test('release validator binds registry preflights to the selected publication mo
     assertPublishMutationRejected(
       'missing registry preflight ' + name,
       workflow => {
-        const job = workflow.jobs['publish-security'];
-        assert.ok(job.steps.some(step => step.name === name));
-        job.steps = job.steps.filter(step => step.name !== name);
+        const job = present(workflow.jobs['publish-security']);
+        assert.ok(stepsOf(job).some(step => step.name === name));
+        job.steps = stepsOf(job).filter(step => step.name !== name);
       },
       /registry preflights/u,
     );
@@ -1803,8 +2060,8 @@ test('release validator binds registry preflights to the selected publication mo
       'changes the dispatched registry profile',
       step => {
         const argument = '--profile "$BLEEDINGDEV_SIDECAR_PROFILE"';
-        assert.ok(step.run.includes(argument));
-        step.run = step.run.replace(argument, replacement);
+        assert.ok(text(step.run).includes(argument));
+        step.run = text(step.run).replace(argument, replacement);
       },
     );
   }
@@ -1819,21 +2076,23 @@ test('release validator binds registry preflights to the selected publication mo
   assertPublishMutationRejected(
     'extra registry preflight outside publish-security',
     workflow => {
-      const step = workflow.jobs['publish-security'].steps.find(
+      const step = stepsOf(present(workflow.jobs['publish-security'])).find(
         item => item.name === sidecars,
       );
       assert.ok(step);
-      workflow.jobs['qualify-sidecars'].steps.push(structuredClone(step));
+      stepsOf(present(workflow.jobs['qualify-sidecars'])).push(
+        structuredClone(step),
+      );
     },
     /registry preflights/u,
   );
 });
 
 test('release validator rejects missing mode and identity guards', () => {
-  for (const [mode, jobIds] of [
+  for (const [mode, jobIds] of /** @satisfies {[string,string[]][]} */ ([
     ['cohort', cohortJobs],
     ['sidecars', sidecarJobs],
-  ]) {
+  ])) {
     for (const jobId of jobIds) {
       for (const expression of [
         "inputs.mode == '" + mode + "'",
@@ -1893,8 +2152,8 @@ test('release validator preserves sidecar qualification, Tractor, and publicatio
   for (const [jobId, needs] of Object.entries(requiredPublicationNeeds)) {
     for (const need of needs) {
       assertJobMutationRejected(jobId, 'must retain ' + need, job => {
-        assert.ok(job.needs.includes(need));
-        job.needs = job.needs.filter(candidate => candidate !== need);
+        assert.ok(strings(job.needs).includes(need));
+        job.needs = strings(job.needs).filter(candidate => candidate !== need);
       });
       assertJobMutationRejected(
         jobId,
@@ -1922,7 +2181,7 @@ test('release validator confines sidecar preparation and qualification to read-o
     assertPublishMutationRejected(
       'inherited ' + scope + ' write',
       workflow => {
-        workflow.permissions[scope] = 'write';
+        fields(workflow.permissions)[scope] = 'write';
       },
       /permission|write|read-only/iu,
     );
@@ -1946,14 +2205,14 @@ test('release validator confines sidecar preparation and qualification to read-o
     /closed|job graph|unqualified-sidecars/iu,
   );
   for (const jobId of oidcJobs) {
-    for (const [field, value] of [
+    for (const [field, value] of /** @satisfies {[string,unknown][]} */ ([
       ['runs-on', 'self-hosted'],
       ['environment', 'unprotected'],
       [
         'permissions',
         { contents: 'read', 'id-token': 'write', packages: 'write' },
       ],
-    ]) {
+    ])) {
       assertJobMutationRejected(
         jobId,
         'invalid ' + field,
@@ -1976,37 +2235,40 @@ test('release validator requires sidecar receipt checks and exact artifact ident
     verify: 'Verify independently qualified sidecar bytes and receipt',
     publish: 'Publish independently qualified sidecars',
   };
-  for (const [jobId, name] of [
+  for (const [jobId, name] of /** @satisfies {[string,string][]} */ ([
     ['qualify-sidecars', names.qualify],
     ['qualify-sidecars', names.reconcile],
     ['qualify-sidecars', names.receiptUpload],
     ['publish-sidecars', names.verify],
     ['publish-sidecars', names.publish],
-  ]) {
+  ])) {
     assertStepMutationRejected(jobId, name, 'disabled', setField('if', false));
     assertJobMutationRejected(jobId, name + ' removed', job => {
-      job.steps = job.steps.filter(step => step.name !== name);
+      job.steps = stepsOf(job).filter(step => step.name !== name);
     });
   }
-  for (const [jobId, name] of [
+  for (const [jobId, name] of /** @satisfies {[string,string][]} */ ([
     ['qualify-sidecars', names.reconcile],
     ['publish-sidecars', names.verify],
     ['publish-sidecars', names.publish],
-  ]) {
+  ])) {
     assertStepMutationRejected(
       jobId,
       name,
       'omits the qualification receipt',
       step => {
-        assert.ok(step.run.includes('--qualification'));
-        step.run = step.run.replace('--qualification', '--unverified-receipt');
+        assert.ok(text(step.run).includes('--qualification'));
+        step.run = text(step.run).replace(
+          '--qualification',
+          '--unverified-receipt',
+        );
       },
     );
   }
   assertPublishMutationRejected(
     'preparation issues an early sidecar qualification receipt',
     workflow => {
-      workflow.jobs['prepare-sidecars'].steps.push(
+      stepsOf(present(workflow.jobs['prepare-sidecars'])).push(
         structuredClone(
           publishStep(workflow, 'qualify-sidecars', names.qualify),
         ),
@@ -2026,11 +2288,13 @@ test('release validator requires sidecar receipt checks and exact artifact ident
       setField('run', 'echo skipped'),
     );
   }
+  /** @type {[string, unknown][]} */
   const uploadMutations = [
     ['name', 'bleedingdev-sidecars-mutable'],
     ['path', '.modern/unverified'],
     ['if-no-files-found', 'warn'],
   ];
+  /** @type {[string, unknown][]} */
   const downloadMutations = [
     ['name', 'bleedingdev-sidecars-latest'],
     ['path', '.modern/unverified'],
@@ -2038,16 +2302,20 @@ test('release validator requires sidecar receipt checks and exact artifact ident
     ['run-id', '41'],
     ['github-token', ''],
   ];
-  for (const [jobId, name, mutations] of [
+  for (const [
+    jobId,
+    name,
+    mutations,
+  ] of /** @satisfies {[string,string,[string,unknown][]][]} */ ([
     ['prepare-sidecars', names.prepare, uploadMutations],
     ['qualify-sidecars', names.receiptUpload, uploadMutations],
     ['qualify-sidecars', names.qualifyDownload, downloadMutations],
     ['publish-sidecars', names.publishDownload, downloadMutations],
     ['publish-sidecars', names.receiptDownload, downloadMutations],
-  ]) {
+  ])) {
     for (const [field, value] of mutations) {
       assertStepMutationRejected(jobId, name, 'invalid ' + field, step => {
-        step.with[field] = value;
+        fields(step.with)[field] = value;
       });
     }
   }
@@ -2086,7 +2354,7 @@ test('release validator requires sidecar receipt checks and exact artifact ident
   assertPublishMutationRejected(
     'publication precedes verification',
     workflow => {
-      const steps = workflow.jobs['publish-sidecars'].steps;
+      const steps = stepsOf(present(workflow.jobs['publish-sidecars']));
       const publish = publishStep(workflow, 'publish-sidecars', names.publish);
       steps.splice(steps.indexOf(publish), 1);
       steps.splice(
@@ -2100,12 +2368,12 @@ test('release validator requires sidecar receipt checks and exact artifact ident
 });
 
 test('sidecar bundle and receipt uploads must include hidden files', () => {
-  for (const [jobId, name] of [
+  for (const [jobId, name] of /** @satisfies {[string,string][]} */ ([
     ['prepare-sidecars', 'Upload the immutable sidecar bundle'],
     ['qualify-sidecars', 'Upload the sidecar qualification receipt'],
-  ]) {
+  ])) {
     assert.equal(
-      publishStep(readPublishWorkflow(), jobId, name).with[
+      fields(publishStep(readPublishWorkflow(), jobId, name).with)[
         'include-hidden-files'
       ],
       true,
@@ -2118,8 +2386,9 @@ test('sidecar bundle and receipt uploads must include hidden files', () => {
           ? 'omits hidden files option'
           : 'excludes hidden files',
         step => {
-          if (value === undefined) delete step.with['include-hidden-files'];
-          else step.with['include-hidden-files'] = value;
+          if (value === undefined)
+            delete fields(step.with)['include-hidden-files'];
+          else fields(step.with)['include-hidden-files'] = value;
         },
       );
     }
@@ -2128,11 +2397,11 @@ test('sidecar bundle and receipt uploads must include hidden files', () => {
 
 test('live publication modes share a non-cancelling lock and dry runs use independent locks', () => {
   const workflow = readPublishWorkflow();
-  const group = workflow.concurrency.group.replace(
+  const group = text(fields(workflow.concurrency)['group']).replace(
     /^\s*\$\{\{\s*|\s*\}\}\s*$/gu,
     '',
   );
-  assert.equal(workflow.concurrency['cancel-in-progress'], false);
+  assert.equal(fields(workflow.concurrency)['cancel-in-progress'], false);
   for (const mode of ['cohort', 'sidecars']) {
     for (const dryRun of [false, true]) {
       for (const runId of ['42', '43']) {
@@ -2154,10 +2423,11 @@ test('live publication modes share a non-cancelling lock and dry runs use indepe
       }
     }
   }
+  /** @type {FieldCase[]} */
   const mutations = [
     ['missing publication lock', removeField('concurrency'), true],
     ['cancels a live publication', setField('cancel-in-progress', true)],
-    ...[
+    .../** @satisfies {[string, string][]} */ ([
       [
         'separate live mode locks',
         "format('publish-bleedingdev-{0}', inputs.mode)",
@@ -2170,16 +2440,19 @@ test('live publication modes share a non-cancelling lock and dry runs use indepe
         'dry runs share each other lock',
         "inputs.dry_run == true && 'publish-bleedingdev-dry-run' || 'publish-bleedingdev'",
       ],
-    ].map(([label, expression]) => [
-      label,
-      setField('group', githubExpression(expression)),
-    ]),
+    ]).map(
+      /** @returns {FieldCase} */ ([label, expression]) => [
+        label,
+        setField('group', githubExpression(expression)),
+      ],
+    ),
     ['dry runs share the live lock', setField('group', 'publish-bleedingdev')],
   ];
   for (const [label, mutate, root] of mutations) {
     assertPublishMutationRejected(
       label,
-      candidate => mutate(root ? candidate : candidate.concurrency),
+      candidate =>
+        mutate(root === true ? candidate : fields(candidate.concurrency)),
       /concurrency|lock|cancel/iu,
     );
   }
@@ -2190,7 +2463,11 @@ test('reused integration evidence is accepted only through the one verified clau
     "needs.select-integration-evidence.result == 'success' && ((needs.integration.result == 'success' && needs.select-integration-evidence.outputs.decision == 'run') || (needs.integration.result == 'skipped' && needs.select-integration-evidence.outputs.decision == 'reuse'))";
   const workflow = readPublishWorkflow();
   for (const jobId of ['qualify-source', 'publish-sidecars', 'publish'])
-    assert.equal(workflow.jobs[jobId].if.split(clause).length, 2, jobId);
+    assert.equal(
+      text(present(workflow.jobs[jobId]).if).split(clause).length,
+      2,
+      jobId,
+    );
   for (const jobId of ['qualify-source', 'publish-sidecars', 'publish']) {
     assertJobMutationRejected(
       jobId,
@@ -2224,7 +2501,8 @@ test('reused integration evidence is accepted only through the one verified clau
     'select-integration-evidence',
     'a dispatcher-chosen run',
     job => {
-      job.steps.at(-1).env.CANDIDATE = githubExpression('inputs.version');
+      fields(present(stepsOf(job).at(-1)).env)['CANDIDATE'] =
+        githubExpression('inputs.version');
     },
     /no dispatch input/u,
   );
@@ -2232,7 +2510,7 @@ test('reused integration evidence is accepted only through the one verified clau
     'select-integration-evidence',
     'a different selector command',
     job => {
-      job.steps.at(-1).run =
+      present(stepsOf(job).at(-1)).run =
         'node scripts/ultramodern-publish/integration-evidence.mjs select --run 1';
     },
     /fixed integration-evidence.mjs select command/u,
@@ -2255,10 +2533,14 @@ test('release validator rejects unsafe qualification splits and receipt shortcut
     new URL(`../../../${workflowPath}`, import.meta.url),
     'utf8',
   );
+  /** @param {string} source */
   const errors = source => validateWorkflowContent(workflowPath, source);
   const joinStart = content.indexOf('  qualify-source:\n');
   const joinEnd = content.indexOf('  prepare-release:\n', joinStart);
   const join = content.slice(joinStart, joinEnd);
+  /**
+   * @param {string} replacement
+   */
   const mutateJoin = replacement =>
     content.slice(0, joinStart) + replacement + content.slice(joinEnd);
   assert.ok(joinStart > 0 && joinEnd > joinStart);
@@ -2341,6 +2623,9 @@ test('integration gates pull requests with one job per suite', () => {
     new URL(`../../../${workflowPath}`, import.meta.url),
     'utf8',
   );
+  /**
+   * @param {string} source
+   */
   const gateErrors = source =>
     validateWorkflowContent(workflowPath, source).filter(
       error =>
@@ -2358,8 +2643,8 @@ test('integration gates pull requests with one job per suite', () => {
       `${workflowPath} must trigger on ${trigger}: integration gates pull requests, the merge queue and the release`,
     ]);
   }
-  const filteredPush = yaml.load(content);
-  filteredPush.on.push['paths-ignore'] = ['docs/**'];
+  const filteredPush = parseWorkflow(content);
+  fields(fields(filteredPush.on)['push'])['paths-ignore'] = ['docs/**'];
   assert.deepEqual(gateErrors(yaml.dump(filteredPush)), [
     `${workflowPath} on.push must not filter paths: a required check has to report on every change`,
   ]);
@@ -2374,8 +2659,12 @@ test('integration gates pull requests with one job per suite', () => {
   ]) {
     const errors = gateErrors(content.replace(adapterGate, mutated));
     assert.equal(errors.length, 2, mutated);
-    assert.ok(errors[0].includes('step Test - Adapter Rstest must run one'));
-    assert.ok(errors[1].includes('matrix suite rstest-adapter has no step'));
+    assert.ok(
+      present(errors[0]).includes('step Test - Adapter Rstest must run one'),
+    );
+    assert.ok(
+      present(errors[1]).includes('matrix suite rstest-adapter has no step'),
+    );
   }
   // A suite whose step was deleted would be a green job that tests nothing.
   const utilsStart = content.indexOf(
@@ -2391,10 +2680,10 @@ test('integration gates pull requests with one job per suite', () => {
     `${workflowPath} job integration matrix suite utils has no step gated by if: matrix.suite == 'utils', so that job would pass without testing anything`,
   ]);
   // Removing any native shard must fail the completeness gate.
-  const workflow = yaml.load(content);
-  const matrix = workflow.jobs.integration.strategy.matrix;
+  const workflow = parseWorkflow(content);
+  const matrix = integrationMatrix(workflow);
   matrix.include = matrix.include.filter(
-    entry => !(entry.platform === 'Windows' && entry.shard === '2/6'),
+    entry => !(entry['platform'] === 'Windows' && entry['shard'] === '2/6'),
   );
   const coverageErrors = validateWorkflowContent(
     workflowPath,
@@ -2414,13 +2703,16 @@ test('integration gates pull requests with one job per suite', () => {
   );
 });
 
+/**
+ * @param {Mutation} [mutate]
+ */
 const integrationPartitionErrors = mutate => {
   const workflowPath = '.github/workflows/integration-test.yml';
   const content = fs.readFileSync(
     new URL(`../../../${workflowPath}`, import.meta.url),
     'utf8',
   );
-  const workflow = yaml.load(content);
+  const workflow = parseWorkflow(content);
   mutate?.(workflow);
   return validateWorkflowContent(workflowPath, yaml.dump(workflow)).filter(
     error =>
@@ -2436,30 +2728,31 @@ const integrationPartitionErrors = mutate => {
 test('integration include-only matrix runs every core, generator and side suite exactly once', () => {
   assert.deepEqual(integrationPartitionErrors(), []);
   const workflowPath = '.github/workflows/integration-test.yml';
-  const workflow = yaml.load(
+  const workflow = parseWorkflow(
     fs.readFileSync(
       new URL(`../../../${workflowPath}`, import.meta.url),
       'utf8',
     ),
   );
-  const matrix = workflow.jobs.integration.strategy.matrix;
+  const matrix = integrationMatrix(workflow);
   assert.deepEqual(Object.keys(matrix), ['include']);
+  /** @param {Fields} entry */
   const identity = entry =>
     JSON.stringify([
-      entry.platform,
-      entry.suite,
-      entry.runner,
-      entry.framework_suite ?? null,
-      entry.shard ?? null,
+      entry['platform'],
+      entry['suite'],
+      entry['runner'],
+      entry['framework_suite'] ?? null,
+      Boolean(entry['shard']) ?? null,
     ]);
   const expected = [];
-  for (const [platform, runner] of [
+  for (const [platform, runner] of /** @satisfies {[string,string][]} */ ([
     [
       'Linux',
       githubExpression("vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8'"),
     ],
     ['Windows', 'depot-windows-2025-16'],
-  ]) {
+  ])) {
     for (let shard = 1; shard <= 6; shard++) {
       expected.push({
         platform,
@@ -2492,20 +2785,23 @@ test('integration include-only matrix runs every core, generator and side suite 
     expected.map(identity).sort(),
   );
   assert.deepEqual(
-    matrix.include.slice(0, 6).map(entry => [entry.platform, entry.shard]),
+    matrix.include
+      .slice(0, 6)
+      .map(entry => [entry['platform'], entry['shard']]),
     ['4/6', '3/6', '2/6', '1/6', '6/6', '5/6'].map(shard => ['Windows', shard]),
   );
 
+  /** @param {(matrix: Matrix) => void} mutate */
   const matrixErrors = mutate =>
     integrationPartitionErrors(workflow =>
-      mutate(workflow.jobs.integration.strategy.matrix),
+      mutate(integrationMatrix(workflow)),
     ).filter(
       error =>
         error.includes('must schedule six core shards') ||
         error.includes('must schedule exactly 19 jobs'),
     );
   for (const [index, entry] of matrix.include.entries()) {
-    const label = `${entry.platform} ${entry.suite} ${entry.shard ?? ''}`;
+    const label = `${entry['platform']} ${entry['suite']} ${Boolean(entry['shard']) ?? ''}`;
     assert.ok(
       matrixErrors(matrix => {
         matrix.include.splice(index, 1);
@@ -2518,10 +2814,10 @@ test('integration include-only matrix runs every core, generator and side suite 
       }).length > 0,
       `${label} duplicate`,
     );
-    for (const [field, value] of [
+    for (const [field, value] of /** @satisfies {[string,string][]} */ ([
       [
         'runner',
-        entry.platform === 'Linux'
+        entry['platform'] === 'Linux'
           ? 'depot-windows-2025-16'
           : githubExpression(
               "vars.DEPOT_LINUX_RUNNER || 'depot-ubuntu-24.04-8'",
@@ -2529,11 +2825,11 @@ test('integration include-only matrix runs every core, generator and side suite 
       ],
       ['platform', 'macOS'],
       ['framework_suite', 'full'],
-      ['shard', entry.shard ? '1/5' : '1/1'],
-    ]) {
+      ['shard', Boolean(entry['shard']) ? '1/5' : '1/1'],
+    ])) {
       assert.ok(
         matrixErrors(matrix => {
-          matrix.include[index][field] = value;
+          present(matrix.include[index])[field] = value;
         }).length > 0,
         `${label} invalid ${field}`,
       );
@@ -2570,7 +2866,7 @@ test('integration include-only matrix runs every core, generator and side suite 
 });
 
 test('integration cancels earlier direct PR commits without cancelling callers or trusted runs', () => {
-  const workflow = yaml.load(
+  const workflow = parseWorkflow(
     fs.readFileSync(
       new URL(
         '../../../.github/workflows/integration-test.yml',
@@ -2579,9 +2875,12 @@ test('integration cancels earlier direct PR commits without cancelling callers o
       'utf8',
     ),
   );
-  assert.equal(typeof workflow.concurrency.group, 'string');
-  assert.equal(typeof workflow.concurrency['cancel-in-progress'], 'string');
-  const group = workflow.concurrency.group.replace(
+  assert.equal(typeof fields(workflow.concurrency)['group'], 'string');
+  assert.equal(
+    typeof fields(workflow.concurrency)['cancel-in-progress'],
+    'string',
+  );
+  const group = text(fields(workflow.concurrency)['group']).replace(
     /^\s*\$\{\{\s*|\s*\}\}\s*$/gu,
     '',
   );
@@ -2604,10 +2903,16 @@ test('integration cancels earlier direct PR commits without cancelling callers o
       },
     },
   };
+  /**
+   * @param {Fields} context
+   * @param {string} expectedGroup
+   * @param {boolean} cancel
+   * @param {string} label
+   */
   const assertConcurrency = (context, expectedGroup, cancel, label) => {
     const probe = {
       jobs: {
-        cancel: { if: workflow.concurrency['cancel-in-progress'] },
+        cancel: { if: fields(workflow.concurrency)['cancel-in-progress'] },
         group: { if: githubExpression(`${group} == '${expectedGroup}'`) },
       },
     };
@@ -2664,11 +2969,11 @@ test('integration cancels earlier direct PR commits without cancelling callers o
     'different fork PR with the same branch name',
   );
   for (const eventName of ['workflow_dispatch', 'merge_group', 'push']) {
-    for (const [runId, attempt] of [
+    for (const [runId, attempt] of /** @satisfies {[string,string][]} */ ([
       ['100', '1'],
       ['101', '1'],
       ['100', '2'],
-    ]) {
+    ])) {
       assertConcurrency(
         {
           github: {
@@ -2703,6 +3008,9 @@ test('integration cancels earlier direct PR commits without cancelling callers o
 });
 
 test('integration validator rejects unsafe cancellation and shared trusted-run groups', () => {
+  /**
+   * @param {Mutation} [mutate]
+   */
   const concurrencyErrors = mutate =>
     integrationPartitionErrors(mutate).filter(error =>
       error.includes(
@@ -2710,18 +3018,18 @@ test('integration validator rejects unsafe cancellation and shared trusted-run g
       ),
     );
   assert.deepEqual(concurrencyErrors(), []);
-  for (const [label, mutate] of [
+  for (const [label, mutate] of /** @satisfies {[string,Mutation][]} */ ([
     ['missing policy', workflow => delete workflow.concurrency],
     [
       'unconditional cancellation',
       workflow => {
-        workflow.concurrency['cancel-in-progress'] = true;
+        fields(workflow.concurrency)['cancel-in-progress'] = true;
       },
     ],
     [
       'PR event without caller guard',
       workflow => {
-        workflow.concurrency['cancel-in-progress'] = githubExpression(
+        fields(workflow.concurrency)['cancel-in-progress'] = githubExpression(
           "github.event_name == 'pull_request'",
         );
       },
@@ -2729,7 +3037,7 @@ test('integration validator rejects unsafe cancellation and shared trusted-run g
     [
       'shared fork branch names',
       workflow => {
-        workflow.concurrency.group = githubExpression(
+        fields(workflow.concurrency)['group'] = githubExpression(
           "format('integration-test-{0}-{1}', github.repository_id, github.head_ref)",
         );
       },
@@ -2737,18 +3045,23 @@ test('integration validator rejects unsafe cancellation and shared trusted-run g
     [
       'trusted reruns share a group',
       workflow => {
-        workflow.concurrency.group = workflow.concurrency.group.replace(
+        fields(workflow.concurrency)['group'] = text(
+          fields(workflow.concurrency)['group'],
+        ).replace(
           "format('run-{0}-attempt-{1}', github.run_id, github.run_attempt)",
           "format('run-{0}', github.run_id)",
         );
       },
     ],
-  ]) {
+  ])) {
     assert.ok(concurrencyErrors(mutate).length > 0, label);
   }
 });
 
 test('integration generator commands cannot override their partition or shard a fixture', () => {
+  /**
+   * @param {Mutation} [mutate]
+   */
   const commandErrors = mutate =>
     integrationPartitionErrors(mutate).filter(error =>
       error.includes('must select each framework partition'),
@@ -2756,33 +3069,41 @@ test('integration generator commands cannot override their partition or shard a 
   assert.deepEqual(commandErrors(), []);
   assert.equal(
     commandErrors(workflow => {
-      delete workflow.jobs.integration.env.MODERN_TEST_FRAMEWORK_SUITE;
+      delete fields(present(workflow.jobs['integration']).env)[
+        'MODERN_TEST_FRAMEWORK_SUITE'
+      ];
     }).length,
     1,
   );
   assert.equal(
     commandErrors(workflow => {
-      workflow.jobs.integration['continue-on-error'] = true;
+      present(workflow.jobs['integration'])['continue-on-error'] = true;
     }).length,
     1,
   );
   assert.equal(
     commandErrors(workflow => {
-      workflow.jobs.integration.steps.find(
-        step => step.if === "matrix.suite == 'framework'",
+      present(
+        stepsOf(present(workflow.jobs['integration'])).find(
+          step => step.if === "matrix.suite == 'framework'",
+        ),
       )['continue-on-error'] = true;
     }).length,
     1,
   );
   for (const suite of ['generator-workspace', 'generator-bff']) {
+    /**
+     * @param {(step: Step) => void} mutate
+     * @returns {Mutation}
+     */
     const mutateStep = mutate => workflow => {
-      const step = workflow.jobs.integration.steps.find(
+      const step = stepsOf(present(workflow.jobs['integration'])).find(
         step => step.if === `matrix.suite == 'framework-${suite}'`,
       );
       assert.ok(step, suite);
       mutate(step);
     };
-    for (const mutate of [
+    for (const mutate of /** @satisfies {((step: Step) => void)[]} */ ([
       step => {
         step.env = { MODERN_TEST_FRAMEWORK_SUITE: 'full' };
       },
@@ -2801,7 +3122,7 @@ test('integration generator commands cannot override their partition or shard a 
       step => {
         step['continue-on-error'] = githubExpression('true');
       },
-    ]) {
+    ])) {
       assert.equal(commandErrors(mutateStep(mutate)).length, 1, suite);
     }
   }
@@ -2815,6 +3136,9 @@ test('release gates reject node:test filter flags', () => {
   );
   const gate = 'mise exec -- pnpm run test:scripts:after-build';
   assert.ok(content.includes(gate));
+  /**
+   * @param {string} source
+   */
   const filterErrors = source =>
     validateWorkflowContent(workflowPath, source).filter(error =>
       error.includes('must not filter node:test cases'),
@@ -2855,6 +3179,7 @@ test('a later fixed test file cannot load an eager dependency before install', (
   const first = 'scripts/ci/__tests__/required-build-cache.test.mjs';
   const later = 'scripts/security/__tests__/github-job-condition.test.mjs';
   const command = 'node --test ' + first;
+  /** @param {string} run */
   const validate = run =>
     validateWorkflowContent(
       '.github/workflows/later-test.yml',
@@ -2866,9 +3191,10 @@ test('a later fixed test file cannot load an eager dependency before install', (
   assert.deepEqual(validate(command), []);
   const errors = validate(command + ' \\\n          ' + later);
   assert.equal(errors.length, 1);
-  assert.ok(errors[0].includes('job example runs ' + later));
-  assert.ok(errors[0].includes('before any dependency install'));
-  assert.ok(errors[0].includes('statically loads js-yaml via '));
+  const error = present(errors[0]);
+  assert.ok(error.includes('job example runs ' + later));
+  assert.ok(error.includes('before any dependency install'));
+  assert.ok(error.includes('statically loads js-yaml via '));
 });
 
 test('release jobs and steps reject continue-on-error', () => {
@@ -2877,6 +3203,9 @@ test('release jobs and steps reject continue-on-error', () => {
     new URL(`../../../${workflowPath}`, import.meta.url),
     'utf8',
   );
+  /**
+   * @param {string} source
+   */
   const masked = source =>
     validateWorkflowContent(workflowPath, source).filter(error =>
       error.includes('must not set continue-on-error'),
@@ -2906,6 +3235,9 @@ test('release jobs and steps reject continue-on-error', () => {
 });
 
 test('cache paths must be normalized', () => {
+  /**
+   * @param {string} cachePath
+   */
   const cacheWorkflow = cachePath => `name: Cache
 on:
   push:
@@ -2921,6 +3253,9 @@ jobs:
           path: ${cachePath}
           key: browsers
 `;
+  /**
+   * @param {string} cachePath
+   */
   const flagged = cachePath =>
     validateWorkflowContent(
       '.github/workflows/cache.yml',
@@ -2955,6 +3290,7 @@ ${jobEnv}    steps:
       - name: Run
         run: echo ok
 `;
+  /** @param {{workflowEnv?: string, jobEnv?: string}} options */
   const flagged = options =>
     validateWorkflowContent(
       '.github/workflows/env.yml',
@@ -2982,6 +3318,9 @@ ${jobEnv}    steps:
 });
 
 test('workflows reject runtime skip-CI gates', () => {
+  /**
+   * @param {string} source
+   */
   const skipErrors = source =>
     validateWorkflowContent('.github/workflows/example.yml', source).filter(
       error => error.includes('must not gate jobs on a runtime skip-CI diff'),
@@ -3024,11 +3363,17 @@ test('workflows reject runtime skip-CI gates', () => {
 });
 
 test('trigger path filters must run an edit of the workflow itself', () => {
+  /**
+   * @param {string} source
+   */
   const pathErrors = source =>
     validateWorkflowContent('.github/workflows/example.yml', source).filter(
       error =>
         error.includes('a workflow edit has to run the checks it changes'),
     );
+  /**
+   * @param {string} filter
+   */
   const withFilter = filter =>
     compliantWorkflow.replace('  push:\n', `  push:\n${filter}`);
   for (const filter of [
@@ -3064,32 +3409,44 @@ test('trigger path filters must run an edit of the workflow itself', () => {
 });
 
 test('only start-release-acceptance holds actions: write, and it only dispatches the published acceptance', () => {
+  /** @param {string} relativePath */
   const read = relativePath =>
     fs.readFileSync(
       new URL(`../../../${relativePath}`, import.meta.url),
       'utf8',
     );
   const acceptancePath = '.github/workflows/accept-bleedingdev-release.yml';
-  for (const [label, mutate, pattern] of [
+  for (const [
+    label,
+    mutate,
+    pattern,
+  ] of /** @satisfies {[string,Mutation,RegExp][]} */ ([
     [
       'another release job holds actions: write',
       workflow => {
-        workflow.jobs['validate-release'].permissions = { actions: 'write' };
+        present(workflow.jobs['validate-release']).permissions = {
+          actions: 'write',
+        };
       },
       /validate-release must not grant actions: write/u,
     ],
     [
       'the handoff gains contents',
       workflow => {
-        workflow.jobs['start-release-acceptance'].permissions.contents = 'read';
+        fields(present(workflow.jobs['start-release-acceptance']).permissions)[
+          'contents'
+        ] = 'read';
       },
       /exactly actions: write and nothing else/u,
     ],
     [
       'the handoff dispatches another workflow',
       workflow => {
-        const step = workflow.jobs['start-release-acceptance'].steps[0];
-        step.run = step.run.replace(
+        const step = stepsOf(
+          present(workflow.jobs['start-release-acceptance']),
+        )[0];
+        assert.ok(step);
+        step.run = text(step.run).replace(
           'accept-bleedingdev-release.yml',
           'publish-bleedingdev.yml',
         );
@@ -3099,8 +3456,11 @@ test('only start-release-acceptance holds actions: write, and it only dispatches
     [
       'the handoff loses --repo',
       workflow => {
-        const step = workflow.jobs['start-release-acceptance'].steps[0];
-        step.run = step.run.replace(' --repo "$GITHUB_REPOSITORY"', '');
+        const step = stepsOf(
+          present(workflow.jobs['start-release-acceptance']),
+        )[0];
+        assert.ok(step);
+        step.run = text(step.run).replace(' --repo "$GITHUB_REPOSITORY"', '');
       },
       /must check out nothing and run only/u,
     ],
@@ -3108,43 +3468,50 @@ test('only start-release-acceptance holds actions: write, and it only dispatches
       'the handoff runs for a dry run',
       workflow => {
         replaceGuard('inputs.dry_run == false')(
-          workflow.jobs['start-release-acceptance'],
+          present(workflow.jobs['start-release-acceptance']),
         );
       },
       /start-release-acceptance must start exactly when/u,
     ],
-  ])
+  ]))
     assertPublishMutationRejected(label, mutate, pattern);
 
   const otherPath = '.github/workflows/lint-Linux.yml';
-  const other = yaml.load(read(otherPath));
+  const other = parseWorkflow(read(otherPath));
   const [jobId] = Object.keys(other.jobs);
-  other.jobs[jobId].permissions = { actions: 'write', contents: 'read' };
+  present(other.jobs[present(jobId)]).permissions = {
+    actions: 'write',
+    contents: 'read',
+  };
   assert.ok(
     validateWorkflowContent(otherPath, yaml.dump(other)).some(error =>
       error.includes(`job ${jobId} must not grant actions: write`),
     ),
   );
 
-  const acceptance = () => yaml.load(read(acceptancePath));
+  const acceptance = () => parseWorkflow(read(acceptancePath));
   assert.deepEqual(
     validateWorkflowContent(acceptancePath, yaml.dump(acceptance())),
     [],
   );
-  for (const [label, mutate, pattern] of [
+  for (const [
+    label,
+    mutate,
+    pattern,
+  ] of /** @satisfies {[string,Mutation,RegExp][]} */ ([
     [
       'joins the live-publication lock',
       workflow => {
-        workflow.concurrency.group = 'publish-bleedingdev';
+        fields(workflow.concurrency)['group'] = 'publish-bleedingdev';
       },
       /own concurrency group/u,
     ],
     [
       'drops the actor guard',
       workflow => {
-        workflow.jobs['verify-publication'].if = workflow.jobs[
-          'verify-publication'
-        ].if.replace(
+        present(workflow.jobs['verify-publication']).if = text(
+          present(workflow.jobs['verify-publication']).if,
+        ).replace(
           "(github.actor == 'BleedingDev' || github.actor == 'github-actions[bot]') &&",
           '',
         );
@@ -3154,27 +3521,29 @@ test('only start-release-acceptance holds actions: write, and it only dispatches
     [
       'records the release before the outcome',
       workflow => {
-        workflow.jobs['release-record'].needs = ['verify-publication'];
+        present(workflow.jobs['release-record']).needs = ['verify-publication'];
       },
       /release-record must need verify-publication, record-outcome/u,
     ],
     [
       'writes contents outside the release record',
       workflow => {
-        workflow.jobs['record-outcome'].permissions = { contents: 'write' };
+        present(workflow.jobs['record-outcome']).permissions = {
+          contents: 'write',
+        };
       },
       /record-outcome must not grant contents: write/u,
     ],
     [
       'skips the registry cohort',
       workflow => {
-        workflow.jobs['verify-publication'].steps = workflow.jobs[
-          'verify-publication'
-        ].steps.filter(step => !step.run?.includes('verify-registry'));
+        present(workflow.jobs['verify-publication']).steps = stepsOf(
+          present(workflow.jobs['verify-publication']),
+        ).filter(step => step.run?.includes('verify-registry') !== true);
       },
       /verify the registry cohort exactly once/u,
     ],
-  ]) {
+  ])) {
     const workflow = acceptance();
     mutate(workflow);
     const errors = validateWorkflowContent(acceptancePath, yaml.dump(workflow));

@@ -8,13 +8,40 @@ import {
   parseJobCondition,
 } from '../github-job-condition.mjs';
 
-const readWorkflow = name =>
-  yaml.load(
+/** @typedef {Record<string, unknown>} Mapping */
+
+/**
+ * @param {unknown} value
+ * @returns {asserts value is Mapping}
+ */
+function assertMapping(value) {
+  assert.ok(
+    typeof value === 'object' && value !== null && !Array.isArray(value),
+  );
+}
+
+/**
+ * @param {unknown} values
+ * @returns {asserts values is Mapping[]}
+ */
+function assertMappings(values) {
+  assert.ok(Array.isArray(values));
+  for (const value of values) assertMapping(value);
+}
+
+/** @param {string} name */
+function readWorkflow(name) {
+  const workflow = yaml.load(
     fs.readFileSync(
       new URL(`../../../.github/workflows/${name}.yml`, import.meta.url),
       'utf8',
     ),
   );
+  assertMapping(workflow);
+  assertMapping(workflow['jobs']);
+  return { ...workflow, jobs: workflow['jobs'] };
+}
+
 const publishWorkflow = readWorkflow('publish-bleedingdev');
 const acceptanceWorkflow = readWorkflow('accept-bleedingdev-release');
 
@@ -78,10 +105,12 @@ test('native cancellation suppresses implicit success while always requires an e
       cancelled: { if: 'cancelled()' },
     },
   };
-  for (const [cancelled, expected] of [
+  /** @type {[boolean, Record<keyof typeof workflow.jobs, boolean>][]} */
+  const cases = [
     [false, { implicit: true, always: true, guarded: true, cancelled: false }],
     [true, { implicit: false, always: true, guarded: false, cancelled: true }],
-  ]) {
+  ];
+  for (const [cancelled, expected] of cases) {
     for (const [jobId, scheduled] of Object.entries(expected)) {
       assert.equal(
         evaluateJobSchedule({ workflow, jobId, cancelled }),
@@ -101,7 +130,8 @@ test('native cancellation suppresses implicit success while always requires an e
 
 test('implicit success suppresses a job with a skipped transitive ancestor', () => {
   const withoutAlways = structuredClone(publishWorkflow);
-  withoutAlways.jobs[handoff].if = publishConditionWithoutAlways;
+  assertMapping(withoutAlways.jobs[handoff]);
+  withoutAlways.jobs[handoff]['if'] = publishConditionWithoutAlways;
 
   assert.equal(
     evaluateJobSchedule({
@@ -127,13 +157,15 @@ test('always plus a successful direct need survives a skipped ancestor', () => {
 });
 
 test('the pinned maintainer guard ignores string case and rejects other actors', () => {
-  for (const [actor, triggeringActor, expected] of [
+  /** @type {[string, string, boolean][]} */
+  const cases = [
     ['BleedingDev', 'BleedingDev', true],
     ['BLEEDINGDEV', 'bleedingdev', true],
     ['ultramodernjs', 'ultramodernjs', false],
     ['someone-else', 'BleedingDev', false],
     ['BleedingDev', 'someone-else', false],
-  ]) {
+  ];
+  for (const [actor, triggeringActor, expected] of cases) {
     assert.equal(
       evaluateJobSchedule({
         workflow: publishWorkflow,
@@ -187,7 +219,8 @@ test('dry runs and unsuccessful direct needs fail closed', () => {
 
 test('unknown references, missing results, and dependency cycles fail closed', () => {
   const unknownReference = structuredClone(publishWorkflow);
-  unknownReference.jobs[handoff].if = 'always() && secrets.TOKEN';
+  assertMapping(unknownReference.jobs[handoff]);
+  unknownReference.jobs[handoff]['if'] = 'always() && secrets.TOKEN';
   assert.equal(
     evaluateJobSchedule({
       workflow: unknownReference,
@@ -245,6 +278,13 @@ test('direct need outputs are read from { result, outputs } and fail closed othe
       },
     },
   };
+  /**
+   * @param {{
+   *   select: 'success' | { result: 'success', outputs: { decision?: string | string[] } },
+   *   target?: 'success'
+   * }} results
+   * @param {'target' | 'indirect'} [jobId]
+   */
   const schedule = (results, jobId = 'target') =>
     evaluateJobSchedule({
       workflow,
@@ -297,20 +337,25 @@ test('direct need outputs are read from { result, outputs } and fail closed othe
 test('the release record fails the run instead of hiding behind continue-on-error', () => {
   for (const workflow of [publishWorkflow, acceptanceWorkflow]) {
     for (const [jobId, job] of Object.entries(workflow.jobs)) {
+      assertMapping(job);
       assert.equal('continue-on-error' in job, false, jobId);
-      for (const step of job.steps ?? []) {
+      const steps = job['steps'] ?? [];
+      assertMappings(steps);
+      for (const step of steps) {
         assert.equal(
           'continue-on-error' in step,
           false,
-          `${jobId}: ${step.name}`,
+          `${jobId}: ${step['name']}`,
         );
       }
     }
   }
-  const recovery = acceptanceWorkflow.jobs['release-record'].steps.find(
-    step => step.if === 'failure()',
-  );
-  assert.match(recovery.run, /gh run rerun \$GITHUB_RUN_ID --failed/u);
+  const record = acceptanceWorkflow.jobs['release-record'];
+  assertMapping(record);
+  assertMappings(record['steps']);
+  const recovery = record['steps'].find(step => step['if'] === 'failure()');
+  assert.ok(typeof recovery?.['run'] === 'string');
+  assert.match(recovery['run'], /gh run rerun \$GITHUB_RUN_ID --failed/u);
 
   const runbook = fs.readFileSync(
     new URL('../../ultramodern-publish/ROLLBACK-RUNBOOK.md', import.meta.url),

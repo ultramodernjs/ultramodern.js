@@ -5,10 +5,93 @@ import * as yaml from 'js-yaml';
 import { validateWorkflowContent } from '../validate-github-workflows.mjs';
 
 const workflowPath = '.github/workflows/native-renderer-artifacts.yml';
-const read = () =>
-  yaml.load(
-    fs.readFileSync(new URL(`../../../${workflowPath}`, import.meta.url)),
+/** @typedef {Record<string, unknown>} Mapping */
+/** @typedef {Mapping & {uses?: string, run?: string}} Step */
+/** @typedef {Mapping & {steps: Step[], permissions: Mapping}} Job */
+/** @typedef {Mapping & {jobs: Record<string, Job> & {produce: Job & {if: string}, qualify: Job, release: Job}, permissions: Mapping, on: Mapping}} Workflow */
+
+/** @param {unknown} value @returns {value is Mapping} */
+function isMapping(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value */
+function mapping(value) {
+  assert(isMapping(value));
+  return value;
+}
+
+/** @param {string} path */
+function load(path) {
+  return mapping(
+    yaml.load(
+      fs.readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8'),
+    ),
   );
+}
+
+/** @param {unknown} value @returns {asserts value is Step[]} */
+function assertSteps(value) {
+  assert(Array.isArray(value));
+  for (const item of value) {
+    const step = mapping(item);
+    assert(step['uses'] === undefined || typeof step['uses'] === 'string');
+    assert(step['run'] === undefined || typeof step['run'] === 'string');
+  }
+}
+
+/** @param {Mapping} workflow @returns {asserts workflow is Workflow} */
+function assertNative(workflow) {
+  const jobs = mapping(workflow['jobs']);
+  for (const job of Object.values(jobs)) {
+    assert(isMapping(job));
+    assertSteps(job['steps']);
+    assert(isMapping(job['permissions']));
+  }
+  assert(typeof mapping(jobs['produce'])['if'] === 'string');
+  assert(isMapping(jobs['qualify']) && isMapping(jobs['release']));
+  assert(isMapping(workflow['on']) && isMapping(workflow['permissions']));
+}
+
+function read() {
+  const workflow = load(workflowPath);
+  assertNative(workflow);
+  return workflow;
+}
+
+/** @param {Step[]} steps @param {string} prefix */
+function action(steps, prefix) {
+  const step = steps.find(item => item.uses?.startsWith(prefix) === true);
+  assert(step !== undefined, prefix);
+  return step;
+}
+
+/** @param {Step[]} steps */
+function nativeCommand(steps) {
+  const step = steps.find(
+    item => item.run?.includes('native-artifacts/main.mjs') === true,
+  );
+  assert(step !== undefined && typeof step.run === 'string');
+  return step;
+}
+
+/** @param {Job} job */
+function lastStep(job) {
+  const step = job.steps.at(-1);
+  assert(step !== undefined);
+  return step;
+}
+
+/** @param {Workflow} workflow @returns {unknown[]} */
+function octaneOptions(workflow) {
+  const dispatch = mapping(workflow.on['workflow_dispatch']);
+  const candidate = mapping(mapping(dispatch['inputs'])['octane_candidate']);
+  const options = candidate['options'];
+  assert(Array.isArray(options));
+  return options;
+}
+
+/** @param {Workflow} workflow */
 const errors = workflow =>
   validateWorkflowContent(workflowPath, yaml.dump(workflow)).filter(error =>
     error.includes('native artifact workflow'),
@@ -20,27 +103,23 @@ test('native archive release has the closed qualification graph and least privil
 
 test('all native jobs select the owning Node without relying on root pins', () => {
   for (const job of Object.values(read().jobs)) {
-    const setup = job.steps.find(step =>
-      step.uses?.startsWith('actions/setup-node@'),
-    );
-    assert.deepEqual(setup.with, { 'node-version': '26.15.1' });
+    const setup = action(job.steps, 'actions/setup-node@');
+    assert.deepEqual(setup['with'], { 'node-version': '26.15.1' });
   }
 });
 
 test('both independent build jobs bind each owner to its exact installed pnpm', () => {
   for (const id of ['produce', 'qualify']) {
     const job = read().jobs[id];
-    const installer = job.steps.find(step =>
-      step.uses?.startsWith('jdx/mise-action@'),
-    );
+    assert(job !== undefined);
+    const installer = action(job.steps, 'jdx/mise-action@');
     assert.equal(
-      installer.with.install_args,
+      mapping(installer['with'])['install_args'],
       'node@26.15.1 pnpm@11.21.0 pnpm@12.31.0',
     );
-    assert.equal(installer.with.cache_save, false);
-    const run = job.steps.find(step =>
-      step.run?.includes('native-artifacts/main.mjs'),
-    ).run;
+    assert.equal(mapping(installer['with'])['cache_save'], false);
+    const run = nativeCommand(job.steps).run;
+    assert(typeof run === 'string');
     assert(
       run.includes(
         'NATIVE_ROUTER_PNPM="$(mise which pnpm --tool pnpm@11.21.0)"',
@@ -57,23 +136,19 @@ test('both independent build jobs bind each owner to its exact installed pnpm', 
 
 test('the required security job runs native controls in a cleaned operation-owned workspace', () => {
   for (const directory of ['.github', '.depot']) {
-    const workflow = yaml.load(
-      fs.readFileSync(
-        new URL(
-          `../../../${directory}/workflows/workflow-security.yml`,
-          import.meta.url,
-        ),
-      ),
-    );
-    const steps = workflow.jobs['workflow-security'].steps.filter(step =>
+    const workflow = load(`${directory}/workflows/workflow-security.yml`);
+    const jobSteps = mapping(mapping(workflow['jobs'])['workflow-security'])[
+      'steps'
+    ];
+    assertSteps(jobSteps);
+    const steps = jobSteps.filter(step =>
       String(step.run ?? '').includes('native-artifacts/*.test.mjs'),
     );
-    const installer = workflow.jobs['workflow-security'].steps.find(step =>
-      step.uses?.startsWith('jdx/mise-action@'),
-    );
-    assert.equal(installer.with.install_args, 'node@26.15.1');
+    const installer = action(jobSteps, 'jdx/mise-action@');
+    assert.equal(mapping(installer['with'])['install_args'], 'node@26.15.1');
     assert.equal(steps.length, 1);
-    assert.equal(steps[0].if, undefined);
+    assert(typeof steps[0]?.run === 'string');
+    assert.equal(steps[0]['if'], undefined);
     assert.equal(steps[0]['continue-on-error'], undefined);
     assert.equal(
       steps[0].run.trim(),
@@ -86,39 +161,36 @@ test('the required security job runs native controls in a cleaned operation-owne
   }
 });
 
-for (const [label, mutate] of Object.entries({
+/** @type {Record<string, (workflow: Workflow) => void>} */
+const mutations = {
   'root Node pin': workflow => {
-    workflow.jobs.release.steps.find(step =>
-      step.uses?.startsWith('actions/setup-node@'),
-    ).with = { 'node-version-file': '.nvmrc' };
+    action(workflow.jobs.release.steps, 'actions/setup-node@')['with'] = {
+      'node-version-file': '.nvmrc',
+    };
   },
   'wrong Node version': workflow => {
-    workflow.jobs.produce.steps.find(step =>
-      step.uses?.startsWith('actions/setup-node@'),
-    ).with = { 'node-version': '26.12.0' };
+    action(workflow.jobs.produce.steps, 'actions/setup-node@')['with'] = {
+      'node-version': '26.12.0',
+    };
   },
   'another trigger': workflow => {
-    workflow.on.pull_request = {};
+    workflow.on['pull_request'] = {};
   },
   'moving Octane input': workflow => {
-    workflow.on.workflow_dispatch.inputs.octane_candidate.options.push(
-      'latest',
-    );
+    octaneOptions(workflow).push('latest');
   },
   'retired Octane input': workflow => {
-    workflow.on.workflow_dispatch.inputs.octane_candidate.options.push(
-      'octane-0.18.0',
-    );
+    octaneOptions(workflow).push('octane-0.18.0');
   },
   'different publication cohort': workflow => {
-    workflow.jobs.release.steps.at(-1).env.NATIVE_OCTANE_CANDIDATE =
+    mapping(lastStep(workflow.jobs.release)['env'])['NATIVE_OCTANE_CANDIDATE'] =
       'octane-0.18.0';
   },
   'top-level write': workflow => {
-    workflow.permissions.contents = 'write';
+    workflow.permissions['contents'] = 'write';
   },
   'additional job': workflow => {
-    workflow.jobs.extra = structuredClone(workflow.jobs.produce);
+    workflow.jobs['extra'] = structuredClone(workflow.jobs.produce);
   },
   'wrong repository': workflow => {
     workflow.jobs.produce.if = workflow.jobs.produce.if.replace(
@@ -136,13 +208,13 @@ for (const [label, mutate] of Object.entries({
     workflow.jobs.produce.if = 'true';
   },
   'missing source prerequisite': workflow => {
-    delete workflow.jobs.qualify.needs;
+    delete workflow.jobs.qualify['needs'];
   },
   'missing qualification prerequisite': workflow => {
-    workflow.jobs.release.needs = ['produce'];
+    workflow.jobs.release['needs'] = ['produce'];
   },
   'qualification writer': workflow => {
-    workflow.jobs.qualify.permissions.contents = 'write';
+    workflow.jobs.qualify.permissions['contents'] = 'write';
   },
   'npm OIDC': workflow => {
     workflow.jobs.release.permissions['id-token'] = 'write';
@@ -151,54 +223,57 @@ for (const [label, mutate] of Object.entries({
     workflow.jobs.qualify['continue-on-error'] = true;
   },
   'unconditional release': workflow => {
-    workflow.jobs.release.if = 'always()';
+    workflow.jobs.release['if'] = 'always()';
   },
   'different publication command': workflow => {
-    workflow.jobs.release.steps.at(-1).run += ' || true';
+    const step = lastStep(workflow.jobs.release);
+    assert(typeof step.run === 'string');
+    step.run += ' || true';
   },
   'skipped qualification command': workflow => {
-    workflow.jobs.qualify.steps.at(-1).if = 'false';
+    lastStep(workflow.jobs.qualify)['if'] = 'false';
   },
   'missing owning toolchain': workflow => {
     workflow.jobs.produce.steps = workflow.jobs.produce.steps.filter(
-      step => !step.uses?.startsWith('jdx/mise-action@'),
+      step => step.uses?.startsWith('jdx/mise-action@') !== true,
     );
   },
   'root pnpm instead of owning toolchain': workflow => {
-    workflow.jobs.qualify.steps.find(step =>
-      step.uses?.startsWith('jdx/mise-action@'),
-    ).with.install_args = 'node@26.15.1 pnpm@12.31.0';
+    mapping(action(workflow.jobs.qualify.steps, 'jdx/mise-action@')['with'])[
+      'install_args'
+    ] = 'node@26.15.1 pnpm@12.31.0';
   },
   'missing runtime toolchain': workflow => {
-    workflow.jobs.produce.steps.find(step =>
-      step.uses?.startsWith('jdx/mise-action@'),
-    ).with.install_args = 'node@26.15.1 pnpm@11.21.0';
+    mapping(action(workflow.jobs.produce.steps, 'jdx/mise-action@')['with'])[
+      'install_args'
+    ] = 'node@26.15.1 pnpm@11.21.0';
   },
   'swapped runtime binary': workflow => {
-    const step = workflow.jobs.qualify.steps.find(step =>
-      step.run?.includes('native-artifacts/main.mjs'),
-    );
+    const step = nativeCommand(workflow.jobs.qualify.steps);
+    assert(typeof step.run === 'string');
     step.run = step.run.replace(
       'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@12.31.0)"',
       'NATIVE_RUNTIME_PNPM="$(mise which pnpm --tool pnpm@11.21.0)"',
     );
   },
   'ignored toolchain installation': workflow => {
-    workflow.jobs.produce.steps.find(step =>
-      step.uses?.startsWith('jdx/mise-action@'),
-    )['continue-on-error'] = true;
+    action(workflow.jobs.produce.steps, 'jdx/mise-action@')[
+      'continue-on-error'
+    ] = true;
   },
   'mutable checkout': workflow => {
-    workflow.jobs.produce.steps.find(step =>
-      step.uses?.startsWith('actions/checkout@'),
-    ).with.ref = 'main-ultramodern';
+    mapping(action(workflow.jobs.produce.steps, 'actions/checkout@')['with'])[
+      'ref'
+    ] = 'main-ultramodern';
   },
   'persisted checkout credentials': workflow => {
-    workflow.jobs.release.steps.find(step =>
-      step.uses?.startsWith('actions/checkout@'),
-    ).with['persist-credentials'] = true;
+    mapping(action(workflow.jobs.release.steps, 'actions/checkout@')['with'])[
+      'persist-credentials'
+    ] = true;
   },
-}))
+};
+
+for (const [label, mutate] of Object.entries(mutations))
   test(`rejects native archive ${label}`, () => {
     const workflow = read();
     mutate(workflow);

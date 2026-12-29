@@ -31,6 +31,10 @@ const regexPrecedingKeywords = new Set([
   'yield',
 ]);
 
+/**
+ * @param {string} source
+ * @param {number} start
+ */
 const skipQuoted = (source, start) => {
   const quote = source[start];
   let index = start + 1;
@@ -45,6 +49,10 @@ const skipQuoted = (source, start) => {
   return { end: index + 1, value };
 };
 
+/**
+ * @param {string} source
+ * @param {number} start
+ */
 const skipRegex = (source, start) => {
   let index = start + 1;
   let inClass = false;
@@ -64,23 +72,35 @@ const skipRegex = (source, start) => {
     }
     index += 1;
   }
-  while (index < source.length && identifierPart.test(source[index])) {
+  while (index < source.length && identifierPart.test(source.charAt(index))) {
     index += 1;
   }
   return index;
 };
 
 /**
+ * @typedef {{ type: 'identifier', value: string, depth: number }
+ *   | { type: 'string' | 'punct', value: string }
+ *   | { type: 'template' | 'regex' | 'number' }} Token
+ * @typedef {{ kind: 'import' | 'require', specifier: string }} StaticSpecifier
+ * @typedef {{ specifier: string, target: string | undefined }} EagerEdge
+ */
+
+/**
  * Tokenizes JavaScript into identifiers, string literals and punctuators,
  * dropping comments, template text and regular expressions.
+ * @param {string} source
  */
 export function tokenize(source) {
+  /** @type {Token[]} */
   const tokens = [];
   // Brace depths at which an open template literal resumes.
+  /** @type {number[]} */
   const templateResumeDepths = [];
   let braceDepth = 0;
   let index = 0;
 
+  /** @param {number} start */
   const scanTemplate = start => {
     let cursor = start;
     while (cursor < source.length) {
@@ -118,7 +138,7 @@ export function tokenize(source) {
   };
 
   while (index < source.length) {
-    const character = source[index];
+    const character = source.charAt(index);
     const next = source[index + 1];
 
     if (/\s/u.test(character)) {
@@ -141,7 +161,7 @@ export function tokenize(source) {
       tokens.push({ type: 'regex' });
     } else if (identifierStart.test(character)) {
       let end = index + 1;
-      while (end < source.length && identifierPart.test(source[end])) {
+      while (end < source.length && identifierPart.test(source.charAt(end))) {
         end += 1;
       }
       tokens.push({
@@ -166,7 +186,7 @@ export function tokenize(source) {
       }
     } else if (/[0-9]/u.test(character)) {
       let end = index + 1;
-      while (end < source.length && /[\w.]/u.test(source[end])) {
+      while (end < source.length && /[\w.]/u.test(source.charAt(end))) {
         end += 1;
       }
       tokens.push({ type: 'number' });
@@ -179,21 +199,35 @@ export function tokenize(source) {
   return tokens;
 }
 
+/**
+ * @param {Token | undefined} token
+ * @param {string} value
+ */
 const isIdentifier = (token, value) =>
   token?.type === 'identifier' && token.value === value;
+/**
+ * @param {Token | undefined} token
+ * @param {string} value
+ */
 const isPunct = (token, value) =>
   token?.type === 'punct' && token.value === value;
+/** @param {Token | undefined} token */
 const importClauseToken = token =>
   token?.type === 'identifier' ||
   (token?.type === 'punct' && ['{', '}', ',', '*'].includes(token.value));
 
 // Returns the `from '...'` specifier that closes an import/export clause
 // starting at `start`, or undefined when the clause has no `from`.
+/**
+ * @param {Token[]} tokens
+ * @param {number} start
+ */
 const clauseSource = (tokens, start) => {
   for (let index = start; index < tokens.length; index += 1) {
     const token = tokens[index];
-    if (isIdentifier(token, 'from') && tokens[index + 1]?.type === 'string') {
-      return tokens[index + 1].value;
+    const next = tokens[index + 1];
+    if (isIdentifier(token, 'from') && next?.type === 'string') {
+      return next.value;
     }
     if (!importClauseToken(token)) {
       return undefined;
@@ -206,10 +240,12 @@ const clauseSource = (tokens, start) => {
  * Module specifiers a source text loads eagerly, in source order. `kind` is
  * `import` (ESM resolution) or `require` (CommonJS resolution).
  *
- * @returns {Array<{ kind: 'import' | 'require', specifier: string }>}
+ * @param {string} source
+ * @returns {StaticSpecifier[]}
  */
 export function collectStaticSpecifiers(source) {
   const tokens = tokenize(source);
+  /** @type {StaticSpecifier[]} */
   const specifiers = [];
   tokens.forEach((token, index) => {
     const previous = tokens[index - 1];
@@ -217,6 +253,8 @@ export function collectStaticSpecifiers(source) {
     if (isPunct(previous, '.') || token.type !== 'identifier') {
       return;
     }
+    const argument = tokens[index + 2];
+    /** @param {string | undefined} specifier */
     const pushImport = specifier => {
       if (specifier !== undefined) {
         specifiers.push({ kind: 'import', specifier });
@@ -228,12 +266,8 @@ export function collectStaticSpecifiers(source) {
       } else if (isPunct(next, '(')) {
         const arrowBody =
           isPunct(previous, '>') && isPunct(tokens[index - 2], '=');
-        if (
-          token.depth === 0 &&
-          !arrowBody &&
-          tokens[index + 2]?.type === 'string'
-        ) {
-          pushImport(tokens[index + 2].value);
+        if (token.depth === 0 && !arrowBody && argument?.type === 'string') {
+          pushImport(argument.value);
         }
       } else if (!isPunct(next, '.')) {
         pushImport(clauseSource(tokens, index + 1));
@@ -245,16 +279,19 @@ export function collectStaticSpecifiers(source) {
     } else if (
       token.value === 'require' &&
       isPunct(next, '(') &&
-      tokens[index + 2]?.type === 'string' &&
+      argument?.type === 'string' &&
       isPunct(tokens[index + 3], ')')
     ) {
-      specifiers.push({ kind: 'require', specifier: tokens[index + 2].value });
+      specifiers.push({ kind: 'require', specifier: argument.value });
     }
   });
   return specifiers;
 }
 
-/** Repository-relative paths of every file tracked by git in `rootDir`. */
+/**
+ * Repository-relative paths of every file tracked by git in `rootDir`.
+ * @param {string} rootDir
+ */
 export function listTrackedFiles(rootDir) {
   const result = spawnSync('git', ['ls-files', '-z'], {
     cwd: rootDir,
@@ -269,12 +306,21 @@ export function listTrackedFiles(rootDir) {
   return new Set(result.stdout.split('\0').filter(Boolean));
 }
 
+/**
+ * @param {string} rootDir
+ * @param {string} absolutePath
+ */
 const toRelative = (rootDir, absolutePath) =>
   path.relative(rootDir, absolutePath).split(path.sep).join('/');
 
 // ESM resolves a relative specifier to exactly that path; CommonJS also
 // searches extensions and directory indexes. An unresolvable path is
 // undefined, which the caller reports as unloadable.
+/**
+ * @param {string} rootDir
+ * @param {string} fromFile
+ * @param {StaticSpecifier} edge
+ */
 const resolveRelative = (rootDir, fromFile, { kind, specifier }) => {
   const from = path.resolve(rootDir, fromFile);
   if (kind === 'import') {
@@ -290,8 +336,14 @@ const resolveRelative = (rootDir, fromFile, { kind, specifier }) => {
 // Eager edges of each file, per tracked-file snapshot. A snapshot describes one
 // state of the checkout, so its files are read and tokenized once however many
 // workflows, jobs and entrypoints reach them. Take a new snapshot after a change.
+/** @type {WeakMap<ReadonlySet<string>, Map<string, EagerEdge[]>>} */
 const edgesBySnapshot = new WeakMap();
 
+/**
+ * @param {string} realRoot
+ * @param {string} file
+ * @param {ReadonlySet<string>} trackedFiles
+ */
 const eagerEdges = (realRoot, file, trackedFiles) => {
   let edgesByFile = edgesBySnapshot.get(trackedFiles);
   if (edgesByFile === undefined) {
@@ -320,6 +372,9 @@ const eagerEdges = (realRoot, file, trackedFiles) => {
  * returns every edge that a bare checkout cannot load: a package specifier
  * or a relative path that does not resolve to a tracked file.
  *
+ * @param {string} rootDir
+ * @param {string} entry
+ * @param {ReadonlySet<string>} trackedFiles
  * @returns {Array<{ chain: string[], specifier: string }>}
  */
 export function findUnloadableImports(rootDir, entry, trackedFiles) {
@@ -330,10 +385,8 @@ export function findUnloadableImports(rootDir, entry, trackedFiles) {
   }
   const failures = [];
   const chains = new Map([[entry, [entry]]]);
-  const queue = [entry];
-  while (queue.length > 0) {
-    const file = queue.shift();
-    const chain = chains.get(file);
+  // Map iteration visits newly discovered files in insertion order.
+  for (const [file, chain] of chains) {
     for (const { specifier, target } of eagerEdges(
       realRoot,
       file,
@@ -343,7 +396,6 @@ export function findUnloadableImports(rootDir, entry, trackedFiles) {
         failures.push({ chain, specifier });
       } else if (!chains.has(target)) {
         chains.set(target, [...chain, target]);
-        queue.push(target);
       }
     }
   }
