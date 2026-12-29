@@ -11,8 +11,8 @@ fs.writeFileSync(
   `${JSON.stringify({ admission: 'running' })}\n`,
 );
 const require = createRequire(path.join(root, 'package.json'));
-/** @type {Pick<typeof import('playwright'), 'chromium'>} */
-const { chromium } = require(require.resolve('playwright-core'));
+/** @type {Pick<typeof import('playwright-core'), 'chromium'>} */
+const { chromium } = require('playwright-core');
 const browser = await chromium.launch({ headless: true });
 const lazyFile = path.join(root, 'src/Lazy.tsx');
 const counterFile = path.join(root, 'src/Counter.tsrx');

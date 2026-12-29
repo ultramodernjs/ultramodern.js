@@ -10,8 +10,8 @@ fs.writeFileSync(
   `${JSON.stringify({ admission: 'running', rootHost: 'element-fragment' })}\n`,
 );
 const require = createRequire(path.join(process.cwd(), 'package.json'));
-/** @type {Pick<typeof import('playwright'), 'chromium'>} */
-const { chromium } = require(require.resolve('playwright-core'));
+/** @type {Pick<typeof import('playwright-core'), 'chromium'>} */
+const { chromium } = require('playwright-core');
 const url = process.argv[2];
 assert.ok(url, 'Pass the URL printed by run.mjs --serve');
 /** @typedef {{passed:boolean, rootHost:string, browserErrors:string[], hydrationDiagnostics:string[], failure?:string}} BrowserReceipt */

@@ -72,8 +72,8 @@ const { OctaneRspackPlugin } = await import(
 const { createRsbuild } = await import(
   pathToFileURL(require.resolve('@rsbuild/core')).href
 );
-/** @type {Pick<typeof import('playwright'), 'chromium'>} */
-const { chromium } = require(require.resolve('playwright-core'));
+/** @type {Pick<typeof import('playwright-core'), 'chromium'>} */
+const { chromium } = require('playwright-core');
 const originalAdapter = path.join(
   workspace,
   'packages/runtime/renderer-octane',
@@ -1111,9 +1111,9 @@ if (prepareSourceHost) {
         }
       }
 
-      /** @type {import('playwright').Browser|undefined} */
+      /** @type {import('playwright-core').Browser|undefined} */
       let browser;
-      /** @type {Promise<import('playwright').Browser>|undefined} */
+      /** @type {Promise<import('playwright-core').Browser>|undefined} */
       let browserCreation;
       /** @type {Promise<void>|undefined} */
       let browserClosure;

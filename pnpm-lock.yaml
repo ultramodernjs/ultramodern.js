@@ -4196,6 +4196,9 @@ importers:
       '@modern-js/renderer-core':
         specifier: workspace:*
         version: link:../packages/runtime/renderer-core
+      '@modern-js/renderer-octane':
+        specifier: workspace:*
+        version: link:../packages/runtime/renderer-octane
       '@modern-js/runtime':
         specifier: workspace:*
         version: link:../packages/runtime/plugin-runtime
@@ -4246,6 +4249,9 @@ importers:
         version: 7.2.0
       playwright:
         specifier: ^1.66.1
+        version: 1.66.1
+      playwright-core:
+        specifier: 1.66.1
         version: 1.66.1
       puppeteer:
         specifier: ^26.3.0

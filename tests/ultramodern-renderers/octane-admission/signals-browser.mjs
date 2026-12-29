@@ -50,12 +50,12 @@ async function bounded(promise, timeoutMs) {
 }
 
 let browser;
-/** @type {import('playwright').Page | undefined} */
+/** @type {import('playwright-core').Page | undefined} */
 let page;
 /** @type {PromiseWithResolvers<void>} */
 const { promise: client, resolve: release } = Promise.withResolvers();
 let forceExit = false;
-/** @param {import('playwright').Page} page @returns {Promise<number>} */
+/** @param {import('playwright-core').Page} page @returns {Promise<number>} */
 const countRequests = page =>
   page.request
     .get(`${url}/signal-requests`, { timeout: 3000 })
@@ -80,8 +80,7 @@ const observeNode = async () => {
 };
 try {
   assert.ok(url, 'Pass the actual native SSR admission host URL.');
-  /** @type {Pick<typeof import('playwright'), 'chromium'>} */
-  const { chromium } = await import(import.meta.resolve('playwright-core'));
+  const { chromium } = await import('playwright-core');
   browser = await chromium.launch({ headless: true, timeout: 10000 });
   page = await browser.newPage();
   page.setDefaultTimeout(5000);
