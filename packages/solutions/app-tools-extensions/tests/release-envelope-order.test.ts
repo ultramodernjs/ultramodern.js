@@ -29,65 +29,69 @@ type PluginApi = Parameters<
 >[0] &
   ReleaseEnvelopePluginApi;
 
-it('seals only after app-tools writes its last build file', async () => {
+it('seals only after app-tools writes its last build file', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-seal-order-'));
+  const entry = path.join(root, 'index.js');
+  fs.writeFileSync(entry, 'export default 1;\n');
   const events: string[] = [];
-  try {
-    const entry = path.join(root, 'index.js');
-    fs.writeFileSync(entry, 'export default 1;\n');
-    const builder = await createRsbuild({
-      cwd: root,
-      config: {
-        logLevel: 'silent',
-        source: { entry: { index: entry } },
-        output: { distPath: { root: path.join(root, 'dist') } },
-      },
+  const deferred = () => Promise.resolve();
+  rstest
+    .mocked(emitFrameworkMicroVerticalReleaseEnvelope)
+    .mockImplementation(() => {
+      events.push('envelope');
+      return Promise.resolve(undefined);
     });
-    const beforeBuild = createAsyncHook<() => Promise<void>>();
-    const deferred = () => Promise.resolve();
-    rstest
-      .mocked(emitFrameworkMicroVerticalReleaseEnvelope)
-      .mockImplementation(() => {
-        events.push('envelope');
-        return Promise.resolve(undefined);
+  return createRsbuild({
+    cwd: root,
+    config: {
+      logLevel: 'silent',
+      source: { entry: { index: entry } },
+      output: { distPath: { root: path.join(root, 'dist') } },
+    },
+  })
+    .then(builder => {
+      const beforeBuild = createAsyncHook<() => Promise<void>>();
+      createUltramodernReleaseEnvelopePlugin().setup({
+        getAppContext: () => ({
+          apiOnly: false,
+          appDirectory: root,
+          distDirectory: path.join(root, 'dist'),
+          metaName: 'modern-js',
+          deployTarget: { target: 'node', explicit: true },
+          builder,
+        }),
+        getNormalizedConfig: () => ({}),
+        onBeforeBuild: beforeBuild.tap,
+        onAfterBuild: deferred,
+        onBeforeDeploy: deferred,
+        onAfterDeploy: deferred,
+      } as unknown as ReleaseEnvelopePluginApi);
+      builder.onBeforeBuild(() => beforeBuild.call());
+      // The application plugin hooks, then the resolved configuration.
+      builder.onAfterBuild(() => {
+        events.push('plugins', 'modern.config.json');
       });
-    await createUltramodernReleaseEnvelopePlugin().setup({
-      getAppContext: () => ({
-        apiOnly: false,
-        appDirectory: root,
-        distDirectory: path.join(root, 'dist'),
-        metaName: 'modern-js',
-        deployTarget: { target: 'node', explicit: true },
-        builder,
-      }),
-      getNormalizedConfig: () => ({}),
-      onBeforeBuild: beforeBuild.tap,
-      onAfterBuild: deferred,
-      onBeforeDeploy: deferred,
-      onAfterDeploy: deferred,
-    } as unknown as ReleaseEnvelopePluginApi);
-    builder.onBeforeBuild(() => beforeBuild.call());
-    // The application plugin hooks, then the resolved configuration.
-    builder.onAfterBuild(() => {
-      events.push('plugins', 'modern.config.json');
+      // The build command adds this writer after every plugin is installed.
+      builder.onAfterBuild(() => {
+        events.push('.env');
+      });
+      return builder.build();
+    })
+    .then(result => result.close())
+    .then(() => {
+      expect(events).toEqual([
+        'plugins',
+        'modern.config.json',
+        '.env',
+        'envelope',
+      ]);
+    })
+    .finally(() => {
+      fs.rmSync(root, { recursive: true, force: true });
     });
-    // The build command adds this writer after every plugin is installed.
-    builder.onAfterBuild(() => {
-      events.push('.env');
-    });
-    await (await builder.build()).close();
-    expect(events).toEqual([
-      'plugins',
-      'modern.config.json',
-      '.env',
-      'envelope',
-    ]);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
 });
 
-it('seals an API-only build after every after-build plugin hook', async () => {
+it('seals an API-only build after every after-build plugin hook', () => {
   const events: string[] = [];
   const beforeBuild = createAsyncHook<() => Promise<void>>();
   const afterBuild = createAsyncHook<() => Promise<void>>();
@@ -109,9 +113,12 @@ it('seals an API-only build after every after-build plugin hook', async () => {
     events.push('mcp-apps');
     return Promise.resolve();
   });
-  await beforeBuild.call();
-  await afterBuild.call();
-  expect(events).toEqual(['mcp-apps', 'envelope']);
+  return beforeBuild
+    .call()
+    .then(() => afterBuild.call())
+    .then(() => {
+      expect(events).toEqual(['mcp-apps', 'envelope']);
+    });
 });
 
 it.each([

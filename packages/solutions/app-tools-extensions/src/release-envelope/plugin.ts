@@ -70,14 +70,14 @@ const sealFinishedBuild = <Config extends ReleaseEnvelopeConfig>(
   api: ReleaseEnvelopePluginApi<Config>,
   resolveRendererProfile?: (config: Config) => RendererProfile,
 ) => {
-  const seal = async () => {
+  const seal = (): Promise<void> => {
     const { apiOnly, appDirectory, distDirectory, deployTarget } =
       api.getAppContext();
     const target = deployTarget?.target;
-    if (target !== 'node' && target !== 'cloudflare') return;
+    if (target !== 'node' && target !== 'cloudflare') return Promise.resolve();
     const config = api.getNormalizedConfig();
     const role = config.deploy?.releaseEnvelopeRole;
-    await emitFrameworkMicroVerticalReleaseEnvelope({
+    return emitFrameworkMicroVerticalReleaseEnvelope({
       apiOnly,
       appDirectory,
       distDirectory,
@@ -94,7 +94,7 @@ const sealFinishedBuild = <Config extends ReleaseEnvelopeConfig>(
             expectedRendererProfile: resolveRendererProfile(config),
           }
         : {}),
-    });
+    }).then(() => undefined);
   };
   const { apiOnly, builder } = api.getAppContext();
   if (apiOnly) {
@@ -125,8 +125,9 @@ export const createUltramodernReleaseEnvelopePlugin = <
   ],
   post: ['@modern-js/plugin-deploy'],
   setup(api) {
-    api.onBeforeBuild(async () => {
+    api.onBeforeBuild(() => {
       sealFinishedBuild(api, resolveRendererProfile);
+      return Promise.resolve();
     });
 
     api.onBeforeDeploy(async () => {

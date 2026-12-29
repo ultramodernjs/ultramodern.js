@@ -257,7 +257,7 @@ it.each([
   ],
 ] as const)(
   'binds the client assets a native renderer declares in %s output',
-  async (layout, file, schema, web) => {
+  (layout, file, schema, web) => {
     const manifest = (...hrefs: string[]) => ({
       schema,
       version: 1,
@@ -273,23 +273,31 @@ it.each([
     write(web + client);
     write(web + other);
     write(web + css, 'main {}');
-    await expect(resolve(layout)).rejects.toThrow(/routes-manifest\.json/);
-    write(file, manifest(`/${client}`, `/${css}`));
-    await expect(resolve(layout)).resolves.toEqual({
-      producer: false,
-      consumer: false,
-      clientExecutionPaths: [web + client],
-      clientAssetPaths: [web + client, web + css],
-    });
-    for (const invalidManifest of [
-      { ...manifest(`/${client}`), schema: 'unknown' },
-      manifest(`/${css}`),
-      manifest('/static/js/missing.js'),
-      manifest('/server/index.js'),
-    ]) {
-      write(file, invalidManifest);
-      await expect(resolve(layout)).rejects.toThrow(invalid);
-    }
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          expect(resolve(layout)).rejects.toThrow(/routes-manifest\.json/),
+        );
+        write(file, manifest(`/${client}`, `/${css}`));
+        expect(yield* Effect.promise(() => resolve(layout))).toEqual({
+          producer: false,
+          consumer: false,
+          clientExecutionPaths: [web + client],
+          clientAssetPaths: [web + client, web + css],
+        });
+        for (const invalidManifest of [
+          { ...manifest(`/${client}`), schema: 'unknown' },
+          manifest(`/${css}`),
+          manifest('/static/js/missing.js'),
+          manifest('/server/index.js'),
+        ]) {
+          write(file, invalidManifest);
+          yield* Effect.promise(() =>
+            expect(resolve(layout)).rejects.toThrow(invalid),
+          );
+        }
+      }),
+    );
   },
 );
 
