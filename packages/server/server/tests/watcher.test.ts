@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { fs } from '@modern-js/utils';
 import path from 'path';
 import Watcher, {
@@ -137,12 +138,11 @@ describe('watcher', () => {
     const watcher = new Watcher();
     watcher.listen([shared], mergeWatchOptions({}), () => {});
     try {
-      await new Promise<void>(resolve =>
-        (watcher as any).watcher.once('ready', resolve),
-      );
+      const underlying = (watcher as any).watcher;
+      await once(underlying, 'ready');
       // Assert what is watched, not a delivered event: macOS can drop file
       // events under load, so waiting for one can hang.
-      const watched = getWatchedFiles((watcher as any).watcher);
+      const watched = getWatchedFiles(underlying);
       expect(watched).toContain(path.join(shared, 'effect/index.ts'));
       expect(watched.filter(file => file.includes('node_modules'))).toEqual([]);
     } finally {
@@ -198,10 +198,10 @@ describe('test watcher', () => {
   const txt = path.join(baseDir, 'watch', 'stats.txt');
 
   afterEach(() => {
-    if (watcher !== undefined) {
-      watcher.close();
-    }
+    const closing = watcher?.close();
+    watcher = undefined;
     fs.writeFileSync(txt, '1');
+    return closing;
   });
 
   it('should create watcher instance correctly', async () => {
@@ -215,6 +215,7 @@ describe('test watcher', () => {
       // empty
     });
 
+    await once(watcher.watcher, 'ready');
     expect(watcher.watcher).toBeDefined();
     require.cache[filepath] = {
       id: filepath,
@@ -225,25 +226,23 @@ describe('test watcher', () => {
       paths: [],
       parent: module,
     } as unknown as NodeModule;
-    expect(watcher.dependencyTree.getNode(filepath)).toBeUndefined();
-    watcher.updateDepTree();
-    expect(watcher.dependencyTree.getNode(filepath)).toBeDefined();
-    watcher.cleanDepCache(filepath);
-    if (process.env['MODERN_LIB_FORMAT'] !== 'esm') {
+    try {
+      expect(watcher.dependencyTree.getNode(filepath)).toBeUndefined();
+      watcher.updateDepTree();
       expect(watcher.dependencyTree.getNode(filepath)).toBeDefined();
-      expect(require.cache[filepath]).toBeUndefined();
-    }
+      watcher.cleanDepCache(filepath);
+      if (process.env['MODERN_LIB_FORMAT'] !== 'esm') {
+        expect(watcher.dependencyTree.getNode(filepath)).toBeDefined();
+        expect(require.cache[filepath]).toBeUndefined();
+      }
 
-    await new Promise<void>(resolve => {
-      setTimeout(() => {
-        const fl = getWatchedFiles(watcher.watcher);
-        expect(fl.includes(filepatha)).toBeTruthy();
-        expect(fl.includes(filepath)).toBeTruthy();
-        expect(fl.includes(txt)).toBeTruthy();
-        delete require.cache[filepath];
-        resolve();
-      }, 1000);
-    });
+      const watched = getWatchedFiles(watcher.watcher);
+      expect(watched).toContain(filepatha);
+      expect(watched).toContain(filepath);
+      expect(watched).toContain(txt);
+    } finally {
+      delete require.cache[filepath];
+    }
   });
 
   it('should stats cache instance work correctly', () => {
@@ -280,7 +279,7 @@ describe('test watcher', () => {
     expect(statsCache.has(txt)).toBeFalsy();
   });
 
-  it('mergeWatchOptions should works correctly', async () => {
+  it('mergeWatchOptions should works correctly', () => {
     const options1 = undefined;
     const finalOptions1 = mergeWatchOptions(options1);
     expect(finalOptions1).toEqual(defaultWatchOptions);

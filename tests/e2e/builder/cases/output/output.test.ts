@@ -41,15 +41,15 @@ test.describe('output configure multi', () => {
     await builder.clean();
   });
 
-  test('cleanDistPath default (enable)', async () => {
+  test('cleanDistPath default (enable)', () => {
     expect(fs.existsSync(distFilePath)).toBeFalsy();
   });
 
-  test('copy', async () => {
+  test('copy', () => {
     expect(fs.existsSync(join(fixtures, 'rem/dist-1/icon.png'))).toBeTruthy();
   });
 
-  test('distPath', async () => {
+  test('distPath', () => {
     expect(
       fs.existsSync(join(fixtures, 'rem/dist-1/html/main/index.html')),
     ).toBeTruthy();

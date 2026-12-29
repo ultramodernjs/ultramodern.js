@@ -1477,8 +1477,8 @@ test('a coherent registry package passes byte and provenance checks without wait
   }
 });
 
-test('cohort preparation rejects sidecar repository metadata from a different trusted source path', async () => {
-  await assert.rejects(
+test('cohort preparation rejects sidecar repository metadata from a different trusted source path', () =>
+  assert.rejects(
     createArtifactFixture(
       [],
       [
@@ -1490,5 +1490,4 @@ test('cohort preparation rejects sidecar repository metadata from a different tr
       ],
     ),
     /package repository does not match its producer source repository/,
-  );
-});
+  ));

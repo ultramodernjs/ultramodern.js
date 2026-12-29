@@ -4,7 +4,7 @@ import { bffPlugin } from '@modern-js/plugin-bff';
 import { moduleFederationPlugin } from '@module-federation/modern-js-v3';
 
 export default {
-  server: { port: Number(process.env.PORT ?? 8080) },
+  server: { port: Number(process.env['PORT'] ?? 8080) },
   plugins: [
     appTools(),
     bffPlugin(),

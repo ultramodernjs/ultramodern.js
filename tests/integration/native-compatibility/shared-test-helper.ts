@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process';
 import { chromium } from 'playwright';
 import {
   createNativeConsumer,
@@ -32,7 +31,7 @@ export function registerNativeCompatibilityCases(target: 'upstream' | 'fork') {
   for (const mode of ['string', 'stream']) {
     test(`${target}: native ${mode} SSR, redirects, BFF and client navigation in dev and production`, async () => {
       const consumer = createNativeConsumer(target);
-      let app: ChildProcess | undefined;
+      let app: Awaited<ReturnType<typeof consumer.start>> | undefined;
       let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
       try {
         browser = await chromium.launch({ args: ['--no-sandbox'] });

@@ -2,7 +2,7 @@ import ReactDOM from 'react-dom/server';
 import { NoSSR } from '../../src/core/server/index';
 
 describe('ssr', () => {
-  it('nossr fallback', async () => {
+  it('nossr fallback', () => {
     const html = ReactDOM.renderToStaticMarkup(
       <NoSSR fallback="csr fallback">Hello SSR</NoSSR>,
     );

@@ -1,6 +1,5 @@
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import type { Server } from 'node:http';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +8,8 @@ import {
   collectModuleFederationManifestCss,
   createModuleFederationCssCollector,
 } from '../src/module-federation-css';
+
+type Server = ReturnType<typeof createServer>;
 
 const listen = async (server: Server) => {
   const listening = once(server, 'listening');

@@ -1140,6 +1140,15 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/runtime/plugin-runtime/tests/ssr/nossr.test.tsx","owner":"bleedingdev","reason":"2026-12-29: Assert the synchronous static fallback render in the test call itself without creating an unrelated promise.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/tests/ssr/utils.test.ts","owner":"bleedingdev","reason":"2026-12-29: Keep attribute serialization assertions synchronous so failures surface directly at string conversion.","dispositions":["inline-patch"]},
+    {"path":"packages/server/bff-core/tests/operators/http.test.ts","owner":"bleedingdev","reason":"2026-12-29: Verify HTTP decorator metadata synchronously without implying the installed asynchronous runner has executed.","dispositions":["inline-patch"]},
+    {"path":"packages/server/server/tests/watcher.test.ts","owner":"bleedingdev","reason":"2026-12-29: Observe Chokidar readiness rather than a fixed delay, remove the test cache entry even on failure and finish watcher shutdown before the next case.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/utils/env.test.ts","owner":"bleedingdev","reason":"2026-12-29: Scope the four environment inputs to the injection test and restore the caller values even on an assertion failure.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/templates/mcp-apps-mf/modern.config.ts","owner":"bleedingdev","reason":"2026-12-29: Read PORT through the environment index signature in generated federated MCP apps without changing numeric conversion or the default.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/templates/mcp-apps-mf/src/components/Todos.tsx","owner":"bleedingdev","reason":"2026-12-29: Check explicitly for a blank title in federated MCP apps while keeping the original title in the tool payload.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/templates/mcp-apps/modern.config.ts","owner":"bleedingdev","reason":"2026-12-29: Read PORT through the environment index signature in generated MCP apps without changing numeric conversion or the default.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/templates/mcp-apps/src/components/Todos.tsx","owner":"bleedingdev","reason":"2026-12-29: Check explicitly for a blank title in MCP apps while keeping the original title in the tool payload.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/document/cli.test.tsx","owner":"bleedingdev","reason":"2026-12-29: Return the document plugin setup promise directly from its Rstest hooks so initialization and restoration failures reach the runner.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/tests/analyze/utils.test.ts","owner":"bleedingdev","reason":"2026-12-29: Scope each build-command override to its case so a failed assertion restores the actual caller environment.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/tests/onPrepareCleanup.test.ts","owner":"bleedingdev","reason":"2026-12-29: Restore the command line after each cleanup scenario without resetting other tests to a suite-wide snapshot.","dispositions":["inline-patch"]},
@@ -4574,6 +4583,15 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/runtime/plugin-runtime/tests/ssr/nossr.test.tsx` | bleedingdev | 2026-12-29: Assert the synchronous static fallback render in the test call itself without creating an unrelated promise. | `inline-patch` |
+| `packages/runtime/plugin-runtime/tests/ssr/utils.test.ts` | bleedingdev | 2026-12-29: Keep attribute serialization assertions synchronous so failures surface directly at string conversion. | `inline-patch` |
+| `packages/server/bff-core/tests/operators/http.test.ts` | bleedingdev | 2026-12-29: Verify HTTP decorator metadata synchronously without implying the installed asynchronous runner has executed. | `inline-patch` |
+| `packages/server/server/tests/watcher.test.ts` | bleedingdev | 2026-12-29: Observe Chokidar readiness rather than a fixed delay, remove the test cache entry even on failure and finish watcher shutdown before the next case. | `inline-patch` |
+| `packages/solutions/app-tools/tests/utils/env.test.ts` | bleedingdev | 2026-12-29: Scope the four environment inputs to the injection test and restore the caller values even on an assertion failure. | `inline-patch` |
+| `packages/toolkit/create/templates/mcp-apps-mf/modern.config.ts` | bleedingdev | 2026-12-29: Read PORT through the environment index signature in generated federated MCP apps without changing numeric conversion or the default. | `inline-patch` |
+| `packages/toolkit/create/templates/mcp-apps-mf/src/components/Todos.tsx` | bleedingdev | 2026-12-29: Check explicitly for a blank title in federated MCP apps while keeping the original title in the tool payload. | `inline-patch` |
+| `packages/toolkit/create/templates/mcp-apps/modern.config.ts` | bleedingdev | 2026-12-29: Read PORT through the environment index signature in generated MCP apps without changing numeric conversion or the default. | `inline-patch` |
+| `packages/toolkit/create/templates/mcp-apps/src/components/Todos.tsx` | bleedingdev | 2026-12-29: Check explicitly for a blank title in MCP apps while keeping the original title in the tool payload. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/document/cli.test.tsx` | bleedingdev | 2026-12-29: Return the document plugin setup promise directly from its Rstest hooks so initialization and restoration failures reach the runner. | `inline-patch` |
 | `packages/solutions/app-tools/tests/analyze/utils.test.ts` | bleedingdev | 2026-12-29: Scope each build-command override to its case so a failed assertion restores the actual caller environment. | `inline-patch` |
 | `packages/solutions/app-tools/tests/onPrepareCleanup.test.ts` | bleedingdev | 2026-12-29: Restore the command line after each cleanup scenario without resetting other tests to a suite-wide snapshot. | `inline-patch` |
