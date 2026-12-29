@@ -181,8 +181,8 @@ function createVerifiedBackendManifest(
 }
 
 describe('backend federation runtime', () => {
-  test('rejects unverified network entries without an integrity record', async () => {
-    await expect(
+  test('rejects unverified network entries without an integrity record', () =>
+    expect(
       loadBackendFederatedEffectApi({
         expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
         hostName: 'unverifiedNetworkBackendHost',
@@ -192,8 +192,7 @@ describe('backend federation runtime', () => {
           type: 'commonjs-module',
         },
       }),
-    ).rejects.toThrow(/requires verified entry bytes/u);
-  });
+    ).rejects.toThrow(/requires verified entry bytes/u));
 
   test('verifies a network remote before consulting a custom entry plugin', async () => {
     const verifiedSource = createLiveBackendEntrySource(
@@ -396,7 +395,7 @@ module.exports = {
     ).rejects.toThrow(/delivery-unit identity mismatch.*stale-build/su);
   });
 
-  test('fails closed for network entries supplied through the edge remotes array', async () => {
+  test('fails closed for network entries supplied through the edge remotes array', () => {
     const request = {
       expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
       hostName: 'cloudflareArrayNetworkBackendHost',
@@ -408,13 +407,13 @@ module.exports = {
       type: 'commonjs-module',
     };
     Object.assign(request, { remotes: [networkRemote] });
-    await expect(loadEdgeBackendFederatedEffectApi(request)).rejects.toThrow(
+    return expect(loadEdgeBackendFederatedEffectApi(request)).rejects.toThrow(
       /static or service-binding entries/u,
     );
   });
 
-  test('rejects host shares on the edge loader instead of dropping them', async () => {
-    await expect(
+  test('rejects host shares on the edge loader instead of dropping them', () =>
+    expect(
       loadEdgeBackendFederatedEffectApi({
         expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
         hostName: 'cloudflareSharedBackendHost',
@@ -424,8 +423,7 @@ module.exports = {
         },
         ...({ shared: { registry: { lib: () => ({}) } } } as object),
       }),
-    ).rejects.toThrow(/host shares/u);
-  });
+    ).rejects.toThrow(/host shares/u));
 
   test('does not let manifestPath disguise a network fetch as a trusted local manifest', async () => {
     const fetchManifest = rs.fn(
@@ -1027,14 +1025,14 @@ describe('caller-pinned backend federation regressions', () => {
     runtime: { id: 'runtime' },
   });
 
-  test('rejects a caller-pinned remote whose loaded metadata names a different backend', async () => {
+  test('rejects a caller-pinned remote whose loaded metadata names a different backend', () => {
     const pinned = createPinnedBackendRuntime({
       entryExports: createEffectApiEntryExports({
         ...strictEffectApiModule('verticalDecideBackend'),
       }),
     });
 
-    await expect(
+    return expect(
       loadBackendFederatedEffectApi({
         expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
         ...pinned,

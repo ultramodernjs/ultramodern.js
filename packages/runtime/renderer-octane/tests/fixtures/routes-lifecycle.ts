@@ -68,16 +68,6 @@ const requestSession = (request = new Request('https://native.test/')) =>
     platform: { kind: 'node', bindings: {} },
   });
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 async function waitForNativeRouter(assertion: () => void) {
   for (let turn = 0; ; turn++) {
     flushSync(() => {});
@@ -317,7 +307,7 @@ export async function nativeRouterActionRedirect(
 }
 
 export async function nativeRouterActionOwnerDisposal() {
-  const response = deferred<Response>();
+  const response = Promise.withResolvers<Response>();
   let fetchSignal: AbortSignal | null | undefined;
   routeActionOwner.fetch = async (_input, init) => {
     fetchSignal = init?.signal;
@@ -380,8 +370,8 @@ export async function nativeRouterActionOwnerDisposal() {
 
 export async function nativeRouterReversedPendingNavigation() {
   const pending = new Map([
-    ['first', deferred<DataOutcome>()],
-    ['second', deferred<DataOutcome>()],
+    ['first', Promise.withResolvers<DataOutcome>()],
+    ['second', Promise.withResolvers<DataOutcome>()],
   ]);
   const calls: { id: string; request: Request }[] = [];
   const outcomes: string[] = [];
@@ -612,13 +602,13 @@ export async function nativeRouterRouteChainHydration() {
 async function checkNativeDataCompletionFailure(
   timing: 'early' | 'late' | 'commit' | 'cancelled',
 ) {
-  const terminal = deferred<void>();
+  const terminal = Promise.withResolvers<void>();
   const failure = new Error(`Missing terminal data frame: ${timing}`);
   if (timing === 'early') terminal.reject(failure);
   void terminal.promise.catch(() => {});
-  const late = deferred<string>();
-  const preload = deferred<void>();
-  const initial = deferred<void>();
+  const late = Promise.withResolvers<string>();
+  const preload = Promise.withResolvers<void>();
+  const initial = Promise.withResolvers<void>();
   const hooks: string[] = [];
   const errorComponent = Object.assign(() => null, {
     preload: async () => {
@@ -958,7 +948,7 @@ export async function nativeLoaderCancellation() {
     const request = new Request('https://native.test/item/7', {
       signal: controller.signal,
     });
-    const pending = deferred<DataOutcome>();
+    const pending = Promise.withResolvers<DataOutcome>();
     let loaderRequest: Request | undefined;
     let observed = 0;
     const tree = createFileSystemRouteTree(
@@ -1118,7 +1108,7 @@ async function renderSerializingRouter(
 }
 
 export async function nativeRouterStreamCompletion() {
-  const late = deferred<string>();
+  const late = Promise.withResolvers<string>();
   const { router, session } = await serializingRouter(late.promise);
   let cleanup = 0;
   router.serverSsr!.onCleanup(() => {
@@ -1134,7 +1124,7 @@ export async function nativeRouterStreamCompletion() {
 }
 
 export async function nativeRouterStreamPublishesDeferredData() {
-  const late = deferred<string>();
+  const late = Promise.withResolvers<string>();
   const { router, session } = await serializingRouter(late.promise);
   const response = await renderSerializingRouter(router, session);
   const reader = response.body!.getReader();
@@ -1158,7 +1148,7 @@ export async function nativeRouterStreamPublishesDeferredData() {
 }
 
 export async function nativeRouterStreamKeepsBootstrapForScripts() {
-  const late = deferred<string>();
+  const late = Promise.withResolvers<string>();
   const { router, session } = await serializingRouter(late.promise);
   const response = await renderSerializingRouter(router, session);
   late.resolve('settled');
@@ -1176,7 +1166,7 @@ export async function nativeRouterStreamTimeoutAndAbort() {
       const { router, session } = await serializingRouter(
         new Promise(() => {}),
       );
-      const rendered = deferred<void>();
+      const rendered = Promise.withResolvers<void>();
       router.serverSsr!.onRenderFinished(() => rendered.resolve());
       let cleanup = 0;
       router.serverSsr!.onCleanup(() => {
@@ -1466,7 +1456,7 @@ export async function nativeRouteActionContracts() {
 export async function nativeRouterDocumentCancellation() {
   const session = requestSession();
   const request = new Request(session.request, { signal: session.signal });
-  const late = deferred<string>();
+  const late = Promise.withResolvers<string>();
   let producerAborted = false;
   const tree = createFileSystemRouteTree(
     [descriptor('home', { index: true, modules: { data: '/home.data.ts' } })],

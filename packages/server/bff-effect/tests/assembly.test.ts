@@ -37,7 +37,7 @@ const assembly: EffectBffRuntimeAssembly<'AssemblyApi', typeof group, never> = {
 describe('Effect BFF runtime assembly', () => {
   test.each([false, true])(
     'preserves native requests, errors, and handler options with transport=%s',
-    async withTransport => {
+    withTransport => {
       const transport = withTransport ? Layer.empty : undefined;
       const runtime = assembleEffectBffRuntime(
         transport === undefined ? assembly : { ...assembly, transport },
@@ -53,10 +53,16 @@ describe('Effect BFF runtime assembly', () => {
             : nativeApiLayer.pipe(Layer.merge(transport)),
       });
       const options = { openapi: { path: '/schema.json' } };
-      const assembledHandler = runtime.createHandler(options);
-      const nativeHandler = native.createHandler(options);
+      return Effect.gen(function* () {
+        const assembledHandler = yield* Effect.acquireRelease(
+          Effect.sync(() => runtime.createHandler(options)),
+          handler => Effect.promise(() => handler.dispose()),
+        );
+        const nativeHandler = yield* Effect.acquireRelease(
+          Effect.sync(() => native.createHandler(options)),
+          handler => Effect.promise(() => handler.dispose()),
+        );
 
-      try {
         for (const [pathname, status] of [
           ['/status', 200],
           ['/status?fail=true', 409],
@@ -64,53 +70,61 @@ describe('Effect BFF runtime assembly', () => {
           ['/schema.json', 200],
           ['/openapi.json', 404],
         ] as const) {
-          const response = await assembledHandler.handler(
-            new Request(`http://localhost${pathname}`),
+          const response = yield* Effect.promise(() =>
+            assembledHandler.handler(
+              new Request(`http://localhost${pathname}`),
+            ),
           );
-          const reference = await nativeHandler.handler(
-            new Request(`http://localhost${pathname}`),
+          const reference = yield* Effect.promise(() =>
+            nativeHandler.handler(new Request(`http://localhost${pathname}`)),
           );
           expect(response.status).toBe(status);
           expect(response.status).toBe(reference.status);
           expect(response.headers.get('content-type')).toBe(
             reference.headers.get('content-type'),
           );
-          expect(await response.text()).toBe(await reference.text());
+          expect(yield* Effect.promise(() => response.text())).toBe(
+            yield* Effect.promise(() => reference.text()),
+          );
         }
-      } finally {
-        await assembledHandler.dispose();
-        await nativeHandler.dispose();
-      }
+      }).pipe(Effect.scoped, Effect.runPromise);
     },
   );
 
-  test('forwards validation options through the canonical factory', async () => {
+  test('forwards validation options through the canonical factory', () => {
     const runtime = assembleEffectBffRuntime(assembly);
     const denial = new Response('denied by policy', { status: 403 });
-    const validated = runtime.createHandler({ validateRequest: () => denial });
-    const strict = runtime.createHandler({
-      dataPlatform: { requireEnvelope: true },
-    });
+    return Effect.gen(function* () {
+      const validated = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          runtime.createHandler({ validateRequest: () => denial }),
+        ),
+        handler => Effect.promise(() => handler.dispose()),
+      );
+      const strict = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          runtime.createHandler({ dataPlatform: { requireEnvelope: true } }),
+        ),
+        handler => Effect.promise(() => handler.dispose()),
+      );
 
-    try {
       expect(
-        await validated.handler(new Request('http://localhost/status')),
+        yield* Effect.promise(() =>
+          validated.handler(new Request('http://localhost/status')),
+        ),
       ).toBe(denial);
-      const response = await strict.handler(
-        new Request('http://localhost/status'),
+      const response = yield* Effect.promise(() =>
+        strict.handler(new Request('http://localhost/status')),
       );
       expect(response.status).toBe(400);
-      await expect(response.json()).resolves.toEqual(
+      expect(yield* Effect.promise(() => response.json())).toEqual(
         expect.objectContaining({
           message: expect.stringContaining(
             'Missing required data envelope header',
           ),
         }),
       );
-    } finally {
-      await validated.dispose();
-      await strict.dispose();
-    }
+    }).pipe(Effect.scoped, Effect.runPromise);
   });
 
   test('acquires the supplied transport lazily and releases it once', async () => {

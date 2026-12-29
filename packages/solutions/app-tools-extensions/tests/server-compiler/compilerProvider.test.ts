@@ -189,7 +189,9 @@ describe('neutral server compiler provider', () => {
       const configFile = path.join(appDirectory, 'tsconfig.json');
       const roots = path.join(appDirectory, 'api');
       const declaration = path.join(roots, 'index.d.ts');
-      const disposed = rstest.fn(async () => {});
+      const disposed = rstest
+        .fn<() => Promise<void>>()
+        .mockResolvedValue(undefined);
       const readConfig = rstest.fn(async () => ({
         compilerOptions: { noEmitOnError },
         files: [declaration],
@@ -262,7 +264,9 @@ describe('neutral server compiler provider', () => {
     const appDirectory = await fs.mkdtemp(
       path.join(os.tmpdir(), 'server-compiler-provider-error-'),
     );
-    const dispose = rstest.fn(async () => {});
+    const dispose = rstest
+      .fn<() => Promise<void>>()
+      .mockResolvedValue(undefined);
     try {
       await expect(
         compile(
@@ -447,7 +451,9 @@ describe('neutral server compiler provider', () => {
         noEmitOnError,
       );
       const provider = declarationProvider(appDirectory);
-      const dispose = rstest.fn(async () => {});
+      const dispose = rstest
+        .fn<() => Promise<void>>()
+        .mockResolvedValue(undefined);
       try {
         const tsconfigPath = path.join(appDirectory, 'tsconfig.json');
         await fs.outputFile(

@@ -520,13 +520,10 @@ describe('React server build metadata', () => {
     ).toThrow();
   });
 
-  it('rejects an unknown configured UI entry during server preparation', async () => {
-    await expect(
-      metadataServer({ routes: [route('unknown')] }),
-    ).rejects.toThrow(
+  it('rejects an unknown configured UI entry during server preparation', () =>
+    expect(metadataServer({ routes: [route('unknown')] })).rejects.toThrow(
       'React server route has no renderer identity for unknown',
-    );
-  });
+    ));
 
   it('allows an API route without requiring or emitting a UI identity', async () => {
     const apiRoute = { ...route('api-only', '/api'), isApi: true };
@@ -542,9 +539,8 @@ describe('React server build metadata', () => {
     expect(response.headers.has(REACT_RENDERER_IDENTITY_HEADER)).toBe(false);
   });
 
-  it('rejects an already registered identity middleware', async () => {
-    await expect(metadataServer({ duplicateMiddleware: true })).rejects.toThrow(
+  it('rejects an already registered identity middleware', () =>
+    expect(metadataServer({ duplicateMiddleware: true })).rejects.toThrow(
       'Duplicate React server renderer identity plugin',
-    );
-  });
+    ));
 });

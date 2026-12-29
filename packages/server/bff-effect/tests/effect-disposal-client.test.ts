@@ -36,7 +36,7 @@ describe('Effect RPC client disposal', () => {
     expect(disposed).toHaveBeenCalledTimes(1);
   });
 
-  test('preserves the construction error when client scope creation fails', async () => {
+  test('preserves the construction error when client scope creation fails', () => {
     const scopeError = new Error('scope creation failed');
     const failedSetup: Effect.Effect<
       RpcMiddleware.RpcMiddlewareClient<never, never, never>,
@@ -44,7 +44,7 @@ describe('Effect RPC client disposal', () => {
     > = Effect.fail(scopeError);
     const failingLayer = RpcMiddleware.layerClient(DisposalProbe, failedSetup);
 
-    await expect(
+    return expect(
       Effect.runPromise(
         makeEffectRpcClient(group, {
           url: 'https://example.com/rpc',

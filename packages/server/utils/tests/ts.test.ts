@@ -67,12 +67,12 @@ describe('typescript', () => {
     }
   });
 
-  it('rejects relative excluded file paths', async () => {
+  it('rejects relative excluded file paths', () => {
     const appDirectory = path.resolve(
       os.tmpdir(),
       'server-utils-relative-exclusion',
     );
-    await expect(
+    return expect(
       compile(
         appDirectory,
         {},

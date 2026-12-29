@@ -188,9 +188,7 @@ describe('generateTanstackRouteArtifacts (headless routes-generate)', () => {
     const configLoadFailure = new Error(
       "Cannot find module './[lang]/deleted/route.meta'",
     );
-    cliInitMock.mockImplementationOnce(async () => {
-      throw configLoadFailure;
-    });
+    cliInitMock.mockRejectedValueOnce(configLoadFailure);
     try {
       await expect(
         generateTanstackRouteArtifacts({ appDirectory }),

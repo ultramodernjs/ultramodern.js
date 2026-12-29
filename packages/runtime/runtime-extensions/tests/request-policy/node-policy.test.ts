@@ -67,7 +67,7 @@ describe('configure', () => {
     });
   });
 
-  test('should throw for non-default requestId when producer client is not initialized', async () => {
+  test('should throw for non-default requestId when producer client is not initialized', () => {
     const request = createRequest({
       path,
       method,
@@ -86,13 +86,13 @@ describe('configure', () => {
     ).toThrow(ProducerDomainNotConfiguredError);
   });
 
-  test('should support secure resolveHeaders callback for non-default requestId', async () => {
+  test('should support secure resolveHeaders callback for non-default requestId', () => {
     const producer = 'producer-with-resolver';
     const authKey = 'token-def';
     const tenant = 'tenant-a';
     const producerUrl = 'http://127.0.0.1:9084';
 
-    await run(
+    return run(
       {
         authorization: authKey,
         'x-tenant-id': tenant,
@@ -136,11 +136,11 @@ describe('configure', () => {
     );
   });
 
-  test('should reject client-supplied tenant headers by default for non-default producer clients', async () => {
+  test('should reject client-supplied tenant headers by default for non-default producer clients', () => {
     const producer = 'producer-identity-strip';
     const producerUrl = 'http://127.0.0.1:9085';
 
-    await run({}, async () => {
+    return run({}, () => {
       nock(producerUrl, {
         badheaders: ['x-tenant-id'],
       })
@@ -174,11 +174,11 @@ describe('configure', () => {
     });
   });
 
-  test('should enforce server-derived tenant and subject context over client overrides', async () => {
+  test('should enforce server-derived tenant and subject context over client overrides', () => {
     const producer = 'producer-identity-derived';
     const producerUrl = 'http://127.0.0.1:9086';
 
-    await run(
+    return run(
       {
         'x-tenant-id': 'tenant-server',
         'x-subject-id': 'subject-server',
@@ -257,97 +257,83 @@ describe('configure', () => {
     ).toThrow(IdentityBindingViolationError);
   });
 
-  test('should require envelope and block cross-origin producer calls in production by default', async () => {
+  test('should require envelope and block cross-origin producer calls in production by default', () => {
     const producer = 'producer-envelope-default';
-    const previousEnv = process.env['NODE_ENV'];
-    process.env['NODE_ENV'] = 'production';
-
-    await run(
+    return run(
       {
         origin: 'https://consumer.internal',
       },
-      async () => {
-        try {
-          configure({
-            requestId: producer,
-            operationContract: {
-              enabled: false,
-            },
-            setDomain: () => 'https://producer.internal',
-          });
+      () => {
+        using _production = rs.stubEnv('NODE_ENV', 'production');
+        configure({
+          requestId: producer,
+          operationContract: {
+            enabled: false,
+          },
+          setDomain: () => 'https://producer.internal',
+        });
 
-          const request = createRequest(
-            path,
-            method,
-            8080,
-            undefined,
-            undefined,
-            producer,
-          );
+        const request = createRequest(
+          path,
+          method,
+          8080,
+          undefined,
+          undefined,
+          producer,
+        );
 
-          expect(() => request()).toThrow(CrossOriginEnvelopePolicyError);
-        } finally {
-          process.env['NODE_ENV'] = previousEnv;
-        }
+        expect(() => request()).toThrow(CrossOriginEnvelopePolicyError);
       },
     );
   });
 
-  test('should allow explicit cross-origin envelope policy and attach envelope header', async () => {
+  test('should allow explicit cross-origin envelope policy and attach envelope header', () => {
     const producer = 'producer-envelope-policy';
     const producerUrl = 'https://producer.internal';
-    const previousEnv = process.env['NODE_ENV'];
-    process.env['NODE_ENV'] = 'production';
-
-    await run(
+    return run(
       {
         origin: 'https://consumer.internal',
       },
       async () => {
-        try {
-          nock(producerUrl).get(path).reply(200, response);
-          const customRequest = rs.fn(fetch);
+        using _production = rs.stubEnv('NODE_ENV', 'production');
+        nock(producerUrl).get(path).reply(200, response);
+        const customRequest = rs.fn(fetch);
 
-          configure({
-            request: customRequest,
-            requestId: producer,
-            operationContract: {
-              enabled: false,
-            },
-            setDomain: () => producerUrl,
-            allowCrossOriginEnvelope: ({
-              requestId,
-              sourceOrigin,
-              targetOrigin,
-            }) =>
-              requestId === producer &&
-              sourceOrigin === 'https://consumer.internal' &&
-              targetOrigin === producerUrl,
-          });
+        configure({
+          request: customRequest,
+          requestId: producer,
+          operationContract: {
+            enabled: false,
+          },
+          setDomain: () => producerUrl,
+          allowCrossOriginEnvelope: ({
+            requestId,
+            sourceOrigin,
+            targetOrigin,
+          }) =>
+            requestId === producer &&
+            sourceOrigin === 'https://consumer.internal' &&
+            targetOrigin === producerUrl,
+        });
 
-          const request = createRequest(
-            path,
-            method,
-            8080,
-            undefined,
-            undefined,
-            producer,
-          );
-          const res = await request();
-          const data = await res.json();
+        const request = createRequest(
+          path,
+          method,
+          8080,
+          undefined,
+          undefined,
+          producer,
+        );
+        const res = await request();
+        const data = await res.json();
 
-          const headers = new Headers(
-            customRequest.mock.calls[0]?.[1]?.headers,
-          );
-          const raw = headers.get('x-modernjs-bff-envelope');
-          if (raw === null) throw new Error('Missing envelope');
-          const envelope = JSON.parse(raw);
-          expect(envelope.requestId).toBe(producer);
-          expect(envelope.target).toBe('server');
-          expect(data).toStrictEqual(response);
-        } finally {
-          process.env['NODE_ENV'] = previousEnv;
-        }
+        const headers = new Headers(customRequest.mock.calls[0]?.[1]?.headers);
+        const raw = headers.get('x-modernjs-bff-envelope');
+        if (raw === null) throw new Error('Missing envelope');
+        const envelope = JSON.parse(raw);
+        expect(envelope.requestId).toBe(producer);
+        expect(envelope.target).toBe('server');
+        expect(data).toStrictEqual(response);
       },
     );
   });
@@ -421,7 +407,7 @@ describe('configure', () => {
   });
 
   test('should enforce operation contract metadata for default requestId when strict-default mode is enabled', () => {
-    process.env['MODERN_BFF_STRICT_DEFAULT_REQUEST_ID'] = 'true';
+    using _strict = rs.stubEnv('MODERN_BFF_STRICT_DEFAULT_REQUEST_ID', 'true');
     try {
       configure({
         operationContract: {
@@ -440,7 +426,6 @@ describe('configure', () => {
           enabled: false,
         },
       });
-      delete process.env['MODERN_BFF_STRICT_DEFAULT_REQUEST_ID'];
     }
   });
 });

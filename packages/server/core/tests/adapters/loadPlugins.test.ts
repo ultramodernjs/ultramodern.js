@@ -8,9 +8,8 @@ describe('test load plugin', () => {
     expect(loaded[0]?.name).toBe('test-a');
   });
 
-  it('should throw error if plugin not found', async () => {
-    await expect(
-      loadServerPlugins([{ name: 'test-b' }], modulePath),
-    ).rejects.toThrow('Can not find module test-b.');
-  });
+  it('should throw error if plugin not found', () =>
+    expect(loadServerPlugins([{ name: 'test-b' }], modulePath)).rejects.toThrow(
+      'Can not find module test-b.',
+    ));
 });

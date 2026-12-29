@@ -249,10 +249,10 @@ test.each([
   await expect(restoreOctaneI18nSnapshot(wire)).rejects.toThrow();
 });
 
-test('aborted context restoration stops before allocation', async () => {
+test('aborted context restoration stops before allocation', () => {
   const controller = new AbortController();
   controller.abort(new Error('request aborted'));
-  await expect(
+  return expect(
     restoreOctaneI18nSnapshot(
       captureOctaneI18nSnapshot(context()),
       controller.signal,
@@ -279,28 +279,28 @@ test('resource accessors are rejected without running the getter', () => {
   expect(reads).toBe(0);
 });
 
-test('JSON escaping counts toward the complete wire budget', async () => {
+test('JSON escaping counts toward the complete wire budget', () => {
   const wire = captureOctaneI18nSnapshot(context());
   wire.resources = {
     cs: { translation: { escaped: '\u0000'.repeat(800_000) } },
   };
-  await expect(restoreOctaneI18nSnapshot(wire)).rejects.toThrow('budget');
+  return expect(restoreOctaneI18nSnapshot(wire)).rejects.toThrow('budget');
 });
 
-test('a sparse array with an extra enumerable key is rejected', async () => {
+test('a sparse array with an extra enumerable key is rejected', () => {
   const wire = captureOctaneI18nSnapshot(context());
   const languages: string[] = [];
   languages.length = 1;
   Reflect.set(languages, 'extra', 'cs');
   wire.languages = languages;
-  await expect(restoreOctaneI18nSnapshot(wire)).rejects.toThrow('dense');
+  return expect(restoreOctaneI18nSnapshot(wire)).rejects.toThrow('dense');
 });
 
-test('arrays with authored prototypes are outside the closed JSON contract', async () => {
+test('arrays with authored prototypes are outside the closed JSON contract', () => {
   const wire = captureOctaneI18nSnapshot(context());
   class LanguageList extends Array<string> {}
   wire.languages = new LanguageList('cs');
-  await expect(restoreOctaneI18nSnapshot(wire)).rejects.toThrow('plain JSON');
+  return expect(restoreOctaneI18nSnapshot(wire)).rejects.toThrow('plain JSON');
 });
 
 test('an aborted named factory settles promptly and disposes a late instance', async () => {

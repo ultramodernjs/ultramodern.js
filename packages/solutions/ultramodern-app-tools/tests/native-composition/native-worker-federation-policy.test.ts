@@ -307,10 +307,10 @@ describe('native Worker remote URL policy through public configuration', () => {
     expect(fs.readFileSync(remote.moduleMarker, 'utf8')).toBe('module\n');
   });
 
-  it('rejects multiple analyzed public prefixes instead of choosing an authored base URL', async () => {
+  it('rejects multiple analyzed public prefixes instead of choosing an authored base URL', () => {
     const fixture = workspaceFixture();
     writeNativeApp(fixture.remote, { baseUrl: ['/first', '/second'] });
-    await expect(
+    return expect(
       loadNativeWorkerFederationPolicies({
         appDirectory: fixture.host,
         services: [service()],

@@ -4,8 +4,8 @@ import { registerValidatorAwareHandlerFactory } from '../src/effect/entry-shape'
 import type { EffectBffHandlerFactory } from '../src/effect/module';
 
 describe('Effect edge dispatcher', () => {
-  test('rejects malformed normalized policy from direct edge callers', async () => {
-    await expect(
+  test('rejects malformed normalized policy from direct edge callers', () =>
+    expect(
       createEffectBffEdgeDispatcher({
         module: {},
         crossProjectPolicy: {
@@ -13,8 +13,7 @@ describe('Effect edge dispatcher', () => {
           expectedOperationContracts: {},
         } as never,
       }),
-    ).rejects.toThrow('requires boolean enabled');
-  });
+    ).rejects.toThrow('requires boolean enabled'));
 
   test('forwards Effect runtime config and enforces normalized cross-project policy', async () => {
     const openapi = { path: '/openapi.json' };
