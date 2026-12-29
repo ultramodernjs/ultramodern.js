@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import { RouterProvider } from '@modern-js/renderer-solid/router';
 import { hydrate } from '@solidjs/web';
 import { createProbeRouter } from './routes';
@@ -10,14 +11,16 @@ function assertImmutableMatches(
       throw new Error(
         'Native public route context was mutable at client publication',
       );
-    if (match.context.tenant && !Object.isFrozen(match.context.tenant))
+    const tenant: unknown = match.context.tenant;
+    if (tenant !== undefined && !Object.isFrozen(tenant))
       throw new Error(
         'Native public nested context was mutable at client publication',
       );
+    const loaderData: unknown = match.loaderData;
     if (
-      match.loaderData &&
-      typeof match.loaderData === 'object' &&
-      !Object.isFrozen(match.loaderData)
+      loaderData !== null &&
+      typeof loaderData === 'object' &&
+      !Object.isFrozen(loaderData)
     )
       throw new Error(
         'Native public loader data was mutable at client publication',
@@ -40,10 +43,9 @@ async function probe(mode: string) {
   }
   assertImmutableMatches(router);
   const original = document.getElementById('loader-value');
-  const dispose = hydrate(
-    () => <RouterProvider router={router} />,
-    document.getElementById('root')!,
-  );
+  const root = document.getElementById('root');
+  if (root === null) throw new Error('Missing binding hydration root');
+  const dispose = hydrate(() => <RouterProvider router={router} />, root);
   await new Promise(resolve => requestAnimationFrame(resolve));
   await new Promise(resolve => requestAnimationFrame(resolve));
   const result = {

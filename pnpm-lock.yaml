@@ -4199,6 +4199,9 @@ importers:
       '@modern-js/renderer-octane':
         specifier: workspace:*
         version: link:../packages/runtime/renderer-octane
+      '@modern-js/renderer-solid':
+        specifier: workspace:*
+        version: link:../packages/runtime/renderer-solid
       '@modern-js/runtime':
         specifier: workspace:*
         version: link:../packages/runtime/plugin-runtime
@@ -4226,6 +4229,12 @@ importers:
       '@scripts/rstest-config':
         specifier: workspace:*
         version: link:../scripts/rstest-config
+      '@solidjs/compiler':
+        specifier: 2.0.5
+        version: 2.0.5
+      '@solidjs/web':
+        specifier: 2.0.6
+        version: 2.0.6(solid-js@2.0.6)
       '@swc/core':
         specifier: 1.16.32
         version: 1.16.32(@swc/helpers@0.5.24)
@@ -4256,6 +4265,9 @@ importers:
       puppeteer:
         specifier: ^26.3.0
         version: 26.3.0
+      solid-js:
+        specifier: 2.0.6
+        version: 2.0.6
       tree-kill:
         specifier: ^1.2.2
         version: 1.2.2

@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import type { DocumentAsset } from '@modern-js/renderer-core/document';
 import { createRequestSession } from '@modern-js/renderer-core/session';
 import {
@@ -23,12 +24,11 @@ export async function beginDeferredDocument(assets: readonly DocumentAsset[]) {
       bindings: { token: 'PRIVATE_DEFERRED_REQUEST_TOKEN' },
     },
   });
-  let reject!: (reason: unknown) => void;
-  let resolve!: (value: unknown) => void;
-  const authored = new Promise<unknown>((accept, fail) => {
-    resolve = accept;
-    reject = fail;
-  });
+  const {
+    promise: authored,
+    resolve,
+    reject,
+  } = Promise.withResolvers<unknown>();
   return runApplicationRequest(session, async () => {
     const { router, counters } = createDeferredRouter(
       'server',

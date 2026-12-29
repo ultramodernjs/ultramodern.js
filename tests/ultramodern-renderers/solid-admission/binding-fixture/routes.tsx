@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import type { FileSystemRouteIR } from '@modern-js/renderer-core/data';
 import type { RequestSession } from '@modern-js/renderer-core/session';
 import {
@@ -78,7 +79,7 @@ export function createProbeRouter(
     { layout: rootModule, index: leafModule },
     {
       request: session?.request ?? privateRequest,
-      session,
+      ...(session === undefined ? {} : { session }),
       context: {
         authenticatedRequest: privateRequest,
         token: 'PRIVATE_REQUEST_TOKEN',

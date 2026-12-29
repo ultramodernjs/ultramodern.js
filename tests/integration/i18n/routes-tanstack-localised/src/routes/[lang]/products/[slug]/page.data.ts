@@ -14,8 +14,8 @@ export const loader = ({
   params: Record<string, string>;
   request: Request;
 }) => {
-  const language = params.lang || 'en';
-  const slug = params.slug || '';
+  const language = params['lang'] || 'en';
+  const slug = params['slug'] || '';
 
   return {
     language,

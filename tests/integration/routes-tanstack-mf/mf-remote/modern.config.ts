@@ -5,8 +5,9 @@ import { tanstackRouterPlugin } from '@modern-js/plugin-tanstack';
 import { ultramodernAppTools } from '@modern-js/ultramodern-app-tools';
 import { moduleFederationPlugin } from '@module-federation/modern-js-v3';
 
-const remotePort = Number(process.env.MF_REMOTE_PORT ?? 3010);
-const hostOrigin = process.env.MF_HOST_ORIGIN ?? 'http://localhost:3011';
+const remotePort = Number(getBuildConfigEnvironment('MF_REMOTE_PORT') ?? 3010);
+const hostOrigin =
+  getBuildConfigEnvironment('MF_HOST_ORIGIN') ?? 'http://localhost:3011';
 const isCloudflareBuild =
   getBuildConfigEnvironment('MODERNJS_DEPLOY') === 'cloudflare';
 

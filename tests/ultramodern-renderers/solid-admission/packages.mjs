@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parseSync } from '@babel/core';
+import fixture from './fixture/package.template.json' with { type: 'json' };
 
 const execute = promisify(execFile);
 const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -242,8 +243,19 @@ export async function prepareRendererPackages(
       await access(tarballs[name]);
     }
   }
-  // Transport unpublished owners and inherit only the generator's bounded
-  // serializer corrections. Native Solid/router requests remain unchanged.
+  // The consumer and the renderer must request the same native archive.
+  await writeFile(
+    path.join(consumerDirectory, 'package.json'),
+    JSON.stringify({
+      ...fixture,
+      dependencies: {
+        ...fixture.dependencies,
+        '@tanstack/router-core': acceptedRouter.request,
+      },
+    }),
+  );
+  // Only the two unpublished owners and the generator's bounded serializer
+  // corrections belong in workspace overrides.
   const serializerOverrides = admissionSerializerOverrides(
     await readFile(
       path.join(
@@ -282,7 +294,14 @@ export async function prepareRendererPackages(
 
 /** @param {string} consumerDirectory */
 export async function assertNativePackageGraph(consumerDirectory) {
-  const resolve = createRequire(path.join(consumerDirectory, 'package.json'));
+  const consumerManifest = path.join(consumerDirectory, 'package.json');
+  const consumer = JSON.parse(await readFile(consumerManifest, 'utf8'));
+  assert.equal(
+    consumer.dependencies?.['@tanstack/router-core'],
+    acceptedRouter.request,
+    'Native router request drift',
+  );
+  const resolve = createRequire(consumerManifest);
   const root = `${await realpath(consumerDirectory)}${path.sep}`;
   const router = await realpath(
     resolve.resolve('@modern-js/renderer-solid/router'),

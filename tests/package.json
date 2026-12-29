@@ -27,6 +27,7 @@
     "@modern-js/plugin-styled-components": "workspace:*",
     "@modern-js/renderer-core": "workspace:*",
     "@modern-js/renderer-octane": "workspace:*",
+    "@modern-js/renderer-solid": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/runtime-utils": "workspace:*",
     "@modern-js/server-core": "workspace:*",
@@ -36,6 +37,8 @@
     "@rsbuild/core": "2.3.10",
     "@rstest/core": "1.0.0",
     "@scripts/rstest-config": "workspace:*",
+    "@solidjs/compiler": "2.0.5",
+    "@solidjs/web": "2.0.6",
     "@swc/core": "1.16.32",
     "@types/fs-extra": "11.0.4",
     "@types/node": "^26.6.12",
@@ -46,6 +49,7 @@
     "playwright": "^1.66.1",
     "playwright-core": "1.66.1",
     "puppeteer": "^26.3.0",
+    "solid-js": "2.0.6",
     "tree-kill": "^1.2.2",
     "typescript": "7.1.2"
   }

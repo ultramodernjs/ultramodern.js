@@ -103,17 +103,21 @@ export async function compile(
   cache: string,
   index: number,
 ) {
-  if (project.roots !== undefined) {
-    if (project.programs !== undefined)
-      throw new Error(`Unexpected split sweep: ${project.name}`);
+  if (project.roots !== undefined && project.programs === undefined)
     return runCompiler(project, executable, cache, String(index));
-  }
   const results = [];
   const programs = project.programs ?? [project.config];
+  const { roots, ...context } = project;
+  if (roots !== undefined) {
+    const assigned = new Set(programs.flatMap(config => config.files ?? []));
+    for (const root of roots)
+      if (!assigned.has(root))
+        throw new Error(`${project.name} omitted sweep root: ${root}`);
+  }
   for (const [part, config] of programs.entries()) {
     const id = `${index}-${part}`;
     const result = await runCompiler(
-      { ...project, config },
+      { ...context, config },
       executable,
       cache,
       id,
@@ -125,7 +129,7 @@ export async function compile(
     if (options !== undefined) {
       const extra = await runCompiler(
         {
-          ...project,
+          ...context,
           config: {
             ...config,
             compilerOptions: { ...config.compilerOptions, ...options },
@@ -315,6 +319,7 @@ export async function proveSources(
     { source: string; proof: ReturnType<typeof probe> }
   >();
   const roots = new Set(project.roots);
+  const replacements = new Map<string, string>();
   try {
     const files = project.config.files.map(source => {
       if (!roots.has(source)) return source;
@@ -334,21 +339,27 @@ export async function proveSources(
       );
       writeFileSync(file, proof.contents, { flag: 'wx' });
       copies.set(file, { source, proof });
+      replacements.set(source, file);
       return file;
     });
     if (copies.size !== roots.size)
       throw new Error(`Missing probes in ${project.name}`);
-    const { diagnostics } = await compile(
-      {
-        ...project,
-        name: `proof/${project.name}`,
-        config: { ...project.config, files },
-        roots: [...copies.keys()],
-      },
-      executable,
-      cache,
-      -index - 1,
-    );
+    const task: Project = {
+      ...project,
+      name: `proof/${project.name}`,
+      config: { ...project.config, files },
+      roots: [...copies.keys()],
+    };
+    if (project.programs !== undefined)
+      task.programs = project.programs.map(config => {
+        if (config.files === undefined)
+          throw new Error(`Missing sweep inputs in ${project.name}`);
+        return {
+          ...config,
+          files: config.files.map(f => replacements.get(f) ?? f),
+        };
+      });
+    const { diagnostics } = await compile(task, executable, cache, -index - 1);
     const byFile = Map.groupBy(diagnostics, d => d.file);
     return [...copies].map(([file, { source, proof }]) => {
       const result = verifyProbe(proof, byFile.get(file) ?? []);

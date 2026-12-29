@@ -4,7 +4,7 @@ import { App } from './App';
 declare const __webpack_hash__: string;
 
 const container = document.querySelector<HTMLElement>('#app');
-if (!container) throw new Error('Missing Octane admission mount');
+if (container === null) throw new Error('Missing Octane admission mount');
 const props = {};
 const root = container.hasChildNodes()
   ? hydrateRoot(container, App, props)

@@ -8,6 +8,6 @@ export const loader = ({
 }: {
   params: Record<string, string | undefined>;
 }) => ({
-  language: params.lang || 'en',
-  slug: params.slug || 'none',
+  language: params['lang'] || 'en',
+  slug: params['slug'] || 'none',
 });

@@ -4,8 +4,9 @@ import { tanstackRouterPlugin } from '@modern-js/plugin-tanstack';
 import { ultramodernAppTools } from '@modern-js/ultramodern-app-tools';
 import { moduleFederationPlugin } from '@module-federation/modern-js-v3';
 
-const hostPort = Number(process.env.MF_HOST_PORT ?? 3011);
-const hostOrigin = process.env.MF_HOST_ORIGIN ?? `http://localhost:${hostPort}`;
+const hostPort = Number(process.env['MF_HOST_PORT'] ?? 3011);
+const hostOrigin =
+  process.env['MF_HOST_ORIGIN'] ?? `http://localhost:${hostPort}`;
 
 export default defineConfig({
   tools: {
