@@ -17,7 +17,7 @@ const item = createRoute({
   getParentRoute: () => root,
   path: '/items/$id',
   validateSearch: (input: Record<string, unknown>) => ({
-    q: String(input.q ?? 'resolved'),
+    q: String(input['q'] ?? 'resolved'),
   }),
   loader: ({ params }) => ({ title: `Tractor ${params.id}` }),
 });

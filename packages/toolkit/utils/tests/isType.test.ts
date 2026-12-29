@@ -72,12 +72,6 @@ describe('validate type', () => {
     expect(isPromise({})).toBeFalsy();
     expect(isPromise([])).toBeFalsy();
     expect(isPromise(/foo/)).toBeFalsy();
-    expect(
-      isPromise(
-        new Promise<void>(resolve => {
-          resolve();
-        }),
-      ),
-    ).toBeTruthy();
+    expect(isPromise(Promise.resolve())).toBeTruthy();
   });
 });

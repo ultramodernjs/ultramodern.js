@@ -36,14 +36,16 @@ try {
       }
     }
   }
-  for (const diagnostic of diagnostics) console.error(diagnostic);
-  console.log(`Checked ${examples.length} user example manifests`);
+  for (const diagnostic of diagnostics) process.stderr.write(`${diagnostic}\n`);
+  process.stdout.write(`Checked ${examples.length} user example manifests\n`);
   if (Boolean(diagnostics.length)) process.exitCode = 1;
 } catch (cause) {
   const error =
     typeof cause === 'object' && cause !== null && 'message' in cause
       ? cause
       : { message: undefined };
-  console.error(`User example dependency check failed: ${error.message}`);
+  process.stderr.write(
+    `User example dependency check failed: ${error.message}\n`,
+  );
   process.exitCode = 2;
 }

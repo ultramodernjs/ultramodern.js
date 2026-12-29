@@ -110,7 +110,10 @@ test.each(
       hookStart.resolve();
       loadGate.resolve();
       hookGate.resolve({ custom: 'cleanup' });
-      await Promise.allSettled([dehydration, ...(nested ? [nested] : [])]);
+      await Promise.allSettled([
+        dehydration,
+        ...(nested !== undefined ? [nested] : []),
+      ]);
       router.serverSsr?.cleanup();
       router.history.destroy();
     }
@@ -154,7 +157,7 @@ test.each(['render', 'redirect', 'failure'] as const)(
     const dehydration = router.serverSsr!.dehydrate({
       onBeforeDehydrate: () => {
         publications.push(calls);
-        if (!nested) {
+        if (nested === undefined) {
           nested = router.load();
           void nested.catch(() => {});
         }
@@ -171,7 +174,10 @@ test.each(['render', 'redirect', 'failure'] as const)(
       expect(publications).toEqual(outcome === 'render' ? [1, 2] : [1]);
     } finally {
       gate.resolve();
-      await Promise.allSettled([dehydration, ...(nested ? [nested] : [])]);
+      await Promise.allSettled([
+        dehydration,
+        ...(nested !== undefined ? [nested] : []),
+      ]);
       router.serverSsr?.cleanup();
       router.history.destroy();
     }

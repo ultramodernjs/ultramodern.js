@@ -101,7 +101,7 @@ function makeRouter(opts: MakeRouterOptions = {}): {
     const nextState =
       failure !== undefined
         ? HydrationScriptOutputState.Failed
-        : activeRecord
+        : activeRecord !== undefined
           ? HydrationScriptOutputState.Active
           : records.length > 0
             ? HydrationScriptOutputState.Ready
@@ -142,7 +142,7 @@ function makeRouter(opts: MakeRouterOptions = {}): {
       return chunk;
     },
     subscribe(onChange) {
-      if (listener) {
+      if (listener !== undefined) {
         throw new Error('Fake hydration output already has a subscriber');
       }
       listener = onChange;

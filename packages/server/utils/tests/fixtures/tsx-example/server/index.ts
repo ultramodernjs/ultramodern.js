@@ -17,8 +17,7 @@ export const loadLocaleTemplate = (lang: string) =>
 export const loadLocaleConcat = (lang: string) =>
   import('./locales/' + lang + '.js');
 
-const server = () => {
-  return `${Foo()}-${bar}-${helperName}-${legacy.legacyName}-${data.name}`;
-};
+const server = () =>
+  `${Foo()}-${bar}-${helperName}-${legacy.legacyName}-${data.name}`;
 
 export default server;

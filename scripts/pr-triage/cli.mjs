@@ -49,19 +49,21 @@ function options() {
   return values;
 }
 
-try {
+function documentText() {
   const values = options();
-  if (values.help) console.log(help);
-  else {
-    const result = analyze(values);
-    console.log(
-      values.markdown === true
-        ? render(result, { rulesPath: values.rules })
-        : JSON.stringify(result, null, 2),
-    );
-  }
+  if (values.help) return help;
+  const result = analyze(values);
+  return values.markdown === true
+    ? render(result, { rulesPath: values.rules })
+    : JSON.stringify(result, null, 2);
+}
+
+try {
+  process.stdout.write(`${documentText()}\n`);
 } catch (error) {
   if (!(error instanceof Error)) throw error;
-  console.error(`pr-triage：${error.message.trimEnd()}\n用法见 --help。`);
+  process.stderr.write(
+    `pr-triage：${error.message.trimEnd()}\n用法见 --help。\n`,
+  );
   process.exitCode = 1;
 }

@@ -49,7 +49,9 @@ export async function runCheck(root, { staged = false } = {}) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: pnpm check-source-dependencies [--staged] [--json]');
+    process.stdout.write(
+      'Usage: pnpm check-source-dependencies [--staged] [--json]\n',
+    );
     return;
   }
   if (args.some(argument => !['--staged', '--json'].includes(argument)))
@@ -57,15 +59,15 @@ async function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const result = await runCheck(root, { staged: args.includes('--staged') });
   if (args.includes('--json')) {
-    console.log(JSON.stringify(result, null, 2));
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else {
     for (const diagnostic of result.diagnostics) {
-      const print =
-        diagnostic.severity === 'error' ? console.error : console.warn;
-      print(`${diagnostic.path}: [${diagnostic.rule}] ${diagnostic.message}`);
+      process.stderr.write(
+        `${diagnostic.path}: [${diagnostic.rule}] ${diagnostic.message}\n`,
+      );
     }
-    console.log(
-      `Checked ${result.packages} packages, ${result.files} source files in ${(result.elapsedMs / 1000).toFixed(3)}s.`,
+    process.stdout.write(
+      `Checked ${result.packages} packages, ${result.files} source files in ${(result.elapsedMs / 1000).toFixed(3)}s.\n`,
     );
   }
   if (result.diagnostics.some(diagnostic => diagnostic.severity === 'error'))
@@ -78,7 +80,7 @@ if (
   (await realpath(process.argv[1])) === fileURLToPath(import.meta.url)
 ) {
   main().catch(error => {
-    console.error(`Source dependency check failed: ${error.message}`);
+    process.stderr.write(`Source dependency check failed: ${error.message}\n`);
     process.exitCode = 2;
   });
 }

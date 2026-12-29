@@ -130,14 +130,15 @@ function report(out, label) {
     result !== undefined
       ? `${label}: ${result.cores} vCPUs over ${result.seconds} s; busy cores mean ${result.mean.toFixed(1)}, p50 ${result.p50.toFixed(1)}, p90 ${result.p90.toFixed(1)}, max ${result.max.toFixed(1)}; ${(result.saturatedShare * 100).toFixed(0)}% of samples at >= 90% of all cores`
       : `${label}: no CPU samples`;
-  console.log(line);
+  const summaryLine = `${line}\n`;
+  process.stdout.write(summaryLine);
   if (result !== undefined)
-    console.log(
-      `${label} timeline from ${result.startedAt}, busy cores per 10 s: ${result.timeline.map(value => value?.toFixed(1) ?? '-').join(' ')}`,
+    process.stdout.write(
+      `${label} timeline from ${result.startedAt}, busy cores per 10 s: ${result.timeline.map(value => value?.toFixed(1) ?? '-').join(' ')}\n`,
     );
   const { GITHUB_STEP_SUMMARY: summary } = process.env;
   if (summary !== undefined && summary !== '')
-    fs.appendFileSync(summary, `${line}\n`);
+    fs.appendFileSync(summary, summaryLine);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

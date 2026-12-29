@@ -1140,6 +1140,15 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/server/utils/tests/fixtures/es-example/server/index.js","owner":"bleedingdev","reason":"2026-12-29: Return the ES fixture's server label directly from its shared alias.","dispositions":["inline-patch"]},
+    {"path":"packages/server/utils/tests/fixtures/es-example/shared/runtime/server.js","owner":"bleedingdev","reason":"2026-12-29: Return the ES runtime marker without an extra block in the emitted fixture.","dispositions":["inline-patch"]},
+    {"path":"packages/server/utils/tests/fixtures/ts-example/api/js-alias.ts","owner":"bleedingdev","reason":"2026-12-29: Return the JS-suffix alias value directly while preserving the original specifier.","dispositions":["inline-patch"]},
+    {"path":"packages/server/utils/tests/fixtures/ts-example/api/relative.ts","owner":"bleedingdev","reason":"2026-12-29: Keep the relative import fixture focused on its emitted module value.","dispositions":["inline-patch"]},
+    {"path":"packages/server/utils/tests/fixtures/ts-example/server/index.ts","owner":"bleedingdev","reason":"2026-12-29: Return the TypeScript server fixture label directly from its shared import.","dispositions":["inline-patch"]},
+    {"path":"packages/server/utils/tests/fixtures/ts-example/shared/runtime/server.ts","owner":"bleedingdev","reason":"2026-12-29: Return the TypeScript runtime marker in the same form as its JS counterpart.","dispositions":["inline-patch"]},
+    {"path":"packages/server/utils/tests/fixtures/tsx-example/server/index.ts","owner":"bleedingdev","reason":"2026-12-29: Keep all TSX, JSON, ESM and CommonJS fixture reads in the returned server label.","dispositions":["inline-patch"]},
+    {"path":"packages/server/utils/tests/helpers.ts","owner":"bleedingdev","reason":"2026-12-29: Return the normalized fixture path directly after joining every segment.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/utils/tests/isType.test.ts","owner":"bleedingdev","reason":"2026-12-29: Use an already fulfilled native promise for the promise recognition case.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-bff/tests/honoAdapter.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the rejected Hono adapter assertion directly so Rstest observes the unsupported framework error.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-data-loader/tests/routeIdResolver.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the route loader rejection check with the original resolver error identity.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-i18n/tests/reactI18nextRuntimeBoundary.test.ts","owner":"bleedingdev","reason":"2026-12-29: Let Rstest own the final bundler checks for the disabled i18n entry and provider selection.","dispositions":["inline-patch"]},
@@ -4555,6 +4564,15 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/server/utils/tests/fixtures/es-example/server/index.js` | bleedingdev | 2026-12-29: Return the ES fixture's server label directly from its shared alias. | `inline-patch` |
+| `packages/server/utils/tests/fixtures/es-example/shared/runtime/server.js` | bleedingdev | 2026-12-29: Return the ES runtime marker without an extra block in the emitted fixture. | `inline-patch` |
+| `packages/server/utils/tests/fixtures/ts-example/api/js-alias.ts` | bleedingdev | 2026-12-29: Return the JS-suffix alias value directly while preserving the original specifier. | `inline-patch` |
+| `packages/server/utils/tests/fixtures/ts-example/api/relative.ts` | bleedingdev | 2026-12-29: Keep the relative import fixture focused on its emitted module value. | `inline-patch` |
+| `packages/server/utils/tests/fixtures/ts-example/server/index.ts` | bleedingdev | 2026-12-29: Return the TypeScript server fixture label directly from its shared import. | `inline-patch` |
+| `packages/server/utils/tests/fixtures/ts-example/shared/runtime/server.ts` | bleedingdev | 2026-12-29: Return the TypeScript runtime marker in the same form as its JS counterpart. | `inline-patch` |
+| `packages/server/utils/tests/fixtures/tsx-example/server/index.ts` | bleedingdev | 2026-12-29: Keep all TSX, JSON, ESM and CommonJS fixture reads in the returned server label. | `inline-patch` |
+| `packages/server/utils/tests/helpers.ts` | bleedingdev | 2026-12-29: Return the normalized fixture path directly after joining every segment. | `inline-patch` |
+| `packages/toolkit/utils/tests/isType.test.ts` | bleedingdev | 2026-12-29: Use an already fulfilled native promise for the promise recognition case. | `inline-patch` |
 | `packages/cli/plugin-bff/tests/honoAdapter.test.ts` | bleedingdev | 2026-12-29: Return the rejected Hono adapter assertion directly so Rstest observes the unsupported framework error. | `inline-patch` |
 | `packages/cli/plugin-data-loader/tests/routeIdResolver.test.ts` | bleedingdev | 2026-12-29: Return the route loader rejection check with the original resolver error identity. | `inline-patch` |
 | `packages/runtime/plugin-i18n/tests/reactI18nextRuntimeBoundary.test.ts` | bleedingdev | 2026-12-29: Let Rstest own the final bundler checks for the disabled i18n entry and provider selection. | `inline-patch` |

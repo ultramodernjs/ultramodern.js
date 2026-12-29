@@ -503,8 +503,9 @@ function writeReport(options, summaries, evidence, readiness) {
   const markdownPath = path.join(options.outDir, 'readiness.md');
   writeJsonFile(latestPath, report, { atomic: false });
   fs.writeFileSync(markdownPath, markdownReport(report));
-  console.log(`[superapp-readiness] latest: ${latestPath}`);
-  console.log(`[superapp-readiness] markdown: ${markdownPath}`);
+  process.stdout.write(
+    `[superapp-readiness] latest: ${latestPath}\n[superapp-readiness] markdown: ${markdownPath}\n`,
+  );
   return report;
 }
 
