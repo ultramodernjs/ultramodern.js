@@ -555,8 +555,8 @@ export async function runCheck(
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log(
-      'Usage: pnpm check-test-governance [--staged | --base REV [--head REV]] [--require-approval] [--json]\nWith --require-approval, TEST_GOVERNANCE_PR_LABELS must contain a JSON array of PR label names.',
+    process.stdout.write(
+      'Usage: pnpm check-test-governance [--staged | --base REV [--head REV]] [--require-approval] [--json]\nWith --require-approval, TEST_GOVERNANCE_PR_LABELS must contain a JSON array of PR label names.\n',
     );
     return;
   }
@@ -582,19 +582,20 @@ async function main() {
     );
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const result = await runCheck(root, options);
-  if (json) console.log(JSON.stringify(result, null, 2));
+  if (json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   else {
-    for (const diagnostic of result.diagnostics)
-      console.error(
+    const report = result.diagnostics.map(
+      diagnostic =>
         `${diagnostic.path}${Boolean(diagnostic.line) ? `:${diagnostic.line}` : ''}: [${diagnostic.rule}] ${diagnostic.message}`,
-      );
+    );
     /** @type {Map<string, number>} */
     const counts = new Map();
     for (const { rule } of result.diagnostics)
       counts.set(rule, (counts.get(rule) ?? 0) + 1);
-    for (const [rule, count] of counts) console.error(`${rule}: ${count}`);
-    console.log(
-      `Checked ${result.directories} integration directories, ${result.packageFiles} full test files under packages/, and ${result.lines} changed lines in ${result.files} test files outside packages/.`,
+    for (const [rule, count] of counts) report.push(`${rule}: ${count}`);
+    if (report.length > 0) process.stderr.write(`${report.join('\n')}\n`);
+    process.stdout.write(
+      `Checked ${result.directories} integration directories, ${result.packageFiles} full test files under packages/, and ${result.lines} changed lines in ${result.files} test files outside packages/.\n`,
     );
   }
   if (result.diagnostics.length > 0) process.exitCode = 1;
@@ -606,7 +607,7 @@ if (
   (await realpath(process.argv[1])) === fileURLToPath(import.meta.url)
 ) {
   main().catch(error => {
-    console.error(`Test governance check failed: ${error.message}`);
+    process.stderr.write(`Test governance check failed: ${error.message}\n`);
     process.exitCode = 2;
   });
 }

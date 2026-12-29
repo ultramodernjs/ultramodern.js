@@ -37,6 +37,8 @@ function copyDir(src, dest) {
   }
 }
 
+/** @type {string[]} */
+const reportLines = [];
 let pass = 0;
 let fail = 0;
 /**
@@ -47,10 +49,10 @@ function check(name, cond) {
   const passed = Boolean(cond);
   if (passed) {
     pass += 1;
-    console.log(`  ✓ ${name}`);
+    reportLines.push(`  ✓ ${name}`);
   } else {
     fail += 1;
-    console.log(`  ✗ ${name}`);
+    reportLines.push(`  ✗ ${name}`);
   }
 }
 
@@ -409,7 +411,7 @@ async function executePage(fixture, relativePath, apiRelativePath) {
 
 try {
   // ===== BFF：未启用 → 启用 =====
-  console.log('== feature-enable bff (v3-app-no-bff) ==');
+  reportLines.push('== feature-enable bff (v3-app-no-bff) ==');
   const a = prepare('v3-app-no-bff');
   check(
     '[provenance] 含 PROVENANCE.md（裁剪自 create 模板）',
@@ -503,7 +505,7 @@ try {
   );
 
   // ===== 幂等：再次 enable 不重复改写 =====
-  console.log('== feature-enable bff idempotent (re-run) ==');
+  reportLines.push('== feature-enable bff idempotent (re-run) ==');
   const re = execFileSync(
     'node',
     [path.join(SCRIPTS, 'enable.mjs'), 'bff', a.work, '--json'],
@@ -528,7 +530,7 @@ try {
   );
 
   // ===== 负向 1：v2 项目（semver 2.x）→ enable 中止、零改动 =====
-  console.log('== guard: v2 app (semver 2.x) must abort ==');
+  reportLines.push('== guard: v2 app (semver 2.x) must abort ==');
   const v2 = prepare('v2-app-needs-migrate');
   changeConfig(
     v2,
@@ -558,7 +560,7 @@ try {
   );
 
   // ===== 负向 2：workspace:* + v2-only 信号 → 按 v2 中止 =====
-  console.log('== guard: workspace + v2 signal must abort ==');
+  reportLines.push('== guard: workspace + v2 signal must abort ==');
   const wv2 = prepare('v2-workspace-signal');
   changeConfig(wv2, 'appTools()', "appTools({ bundler: 'rspack' })");
   let wv2Blocked = false;
@@ -573,7 +575,7 @@ try {
   check('[guard] workspace+v2信号 enable 中止（不误判 v3）', wv2Blocked);
 
   // ===== 负向 3：link: 协议 → enable 放行，但 plugin-bff 进 manual（不照搬错路径）=====
-  console.log('== link: protocol → mapped dep manual ==');
+  reportLines.push('== link: protocol → mapped dep manual ==');
   const lk = prepare('v3-app-bff-link');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', lk.work], {
     encoding: 'utf8',
@@ -593,7 +595,7 @@ try {
   );
 
   // ===== SSG：未启用 → 启用（clean v3 app）=====
-  console.log('== feature-enable ssg (v3-app-no-bff) ==');
+  reportLines.push('== feature-enable ssg (v3-app-no-bff) ==');
   const s = prepare('v3-app-no-bff');
   const sScan = execFileSync('node', [path.join(SCRIPTS, 'scan.mjs'), s.work], {
     encoding: 'utf8',
@@ -618,7 +620,7 @@ try {
   check('[auto] SSG 插件只注册一次', countPlugin(sConfig, 'ssg') === 1);
 
   // SSG：已有 output 块 → 合并 ssg、保留其它 key
-  console.log('== feature-enable ssg (existing output → merge) ==');
+  reportLines.push('== feature-enable ssg (existing output → merge) ==');
   const so = prepare('v3-app-ssg-output');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'ssg', so.work], {
     encoding: 'utf8',
@@ -630,7 +632,7 @@ try {
   );
 
   // ===== CJS：module.exports/require 配置插 require 绑定（梅长苏 blocker）=====
-  console.log('== feature-enable bff (CJS module.exports config) ==');
+  reportLines.push('== feature-enable bff (CJS module.exports config) ==');
   const cjs = prepare('v3-app-cjs-config');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', cjs.work], {
     encoding: 'utf8',
@@ -655,7 +657,7 @@ try {
   );
 
   // ===== call 但缺绑定（半启用坏态）→ 补齐绑定、不重复加调用 =====
-  console.log('== feature-enable bff (call without binding → repair) ==');
+  reportLines.push('== feature-enable bff (call without binding → repair) ==');
   const nb = prepare('v3-app-bff-no-binding');
   changeConfig(nb, "import { bffPlugin } from '@modern-js/plugin-bff';\n", '');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', nb.work], {
@@ -673,7 +675,7 @@ try {
 
   // ===== 绑定解析 blocker（刺儿头 + 梅长苏）=====
   // B1：普通字符串里的伪 import 不算绑定 → 必须插入真实 import，字符串原样
-  console.log('== binding: string fake import ≠ real binding ==');
+  reportLines.push('== binding: string fake import ≠ real binding ==');
   const sf = prepare('v3-app-string-fake-import');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', sf.work], {
     encoding: 'utf8',
@@ -690,7 +692,7 @@ try {
   );
 
   // B2：specifier 在但缺 export + 有调用 → 把 export 加进现有大括号，调用不重复
-  console.log(
+  reportLines.push(
     '== binding: specifier present, export missing → add to braces ==',
   );
   const sm = prepare('v3-app-bff-specifier-missing');
@@ -709,7 +711,7 @@ try {
   );
 
   // B3：ESM alias 已启用 → 幂等（不重复 append alias 调用）
-  console.log('== idempotent: ESM alias already enabled ==');
+  reportLines.push('== idempotent: ESM alias already enabled ==');
   const al = prepare('v3-app-bff-alias');
   const alOut = execFileSync(
     'node',
@@ -726,7 +728,7 @@ try {
   );
 
   // B4：SSG 半启用（有 plugin、缺 output.ssg）→ 补齐 output.ssg
-  console.log(
+  reportLines.push(
     '== ssg: half-enabled (plugin, no output.ssg) → add output.ssg ==',
   );
   const sh = prepare('v3-app-ssg-half');
@@ -749,7 +751,7 @@ try {
   );
 
   // B5：type-only import 不算 value 绑定 → 另插一条 value import，type import 原样
-  console.log('== binding: import type ≠ value binding ==');
+  reportLines.push('== binding: import type ≠ value binding ==');
   const ti = prepare('v3-app-bff-type-import');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', ti.work], {
     encoding: 'utf8',
@@ -767,7 +769,7 @@ try {
   );
 
   // B6：output.ssg: false 不算已启用 → scan 未启用 + enable 翻成 true
-  console.log('== ssg: output.ssg false ≠ enabled → flip to true ==');
+  reportLines.push('== ssg: output.ssg false ≠ enabled → flip to true ==');
   const sff = prepare('v3-app-ssg-false');
   const sffScan = execFileSync(
     'node',
@@ -789,7 +791,7 @@ try {
   check('运行时不再暴露禁用的 SSG 值', sffConfig.output?.ssg !== false);
 
   // B7：output.ssg 结构化改写——只翻顶层真实 ssg，不动字符串/注释/嵌套 experimental.ssg
-  console.log(
+  reportLines.push(
     '== ssg: structural output.ssg (string/comment/nested untouched) ==',
   );
   const to = prepare('v3-app-ssg-tricky-output');
@@ -813,7 +815,9 @@ try {
   );
 
   // B8：output 值非对象字面量（动态表达式）→ 进 manual，不改坏表达式
-  console.log('== ssg: output value is expression → manual (untouched) ==');
+  reportLines.push(
+    '== ssg: output value is expression → manual (untouched) ==',
+  );
   const oe = prepare('v3-app-ssg-output-expr');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'ssg', oe.work], {
     encoding: 'utf8',
@@ -829,7 +833,7 @@ try {
   );
 
   // B9：output.ssg 值为 undefined（非启用字面量）→ scan 未启用 + enable 翻 true
-  console.log('== ssg: output.ssg undefined ≠ enabled → flip ==');
+  reportLines.push('== ssg: output.ssg undefined ≠ enabled → flip ==');
   const su = prepare('v3-app-ssg-undefined');
   changeConfig(su, 'ssg: false', 'ssg: undefined');
   const suScan = execFileSync(
@@ -849,7 +853,9 @@ try {
   check('运行时不再暴露 undefined SSG 值', suConfig.output?.ssg !== undefined);
 
   // B10：output 值是数组字面量（非对象）→ 同样进 manual、不下钻改写
-  console.log('== ssg: output value is array literal → manual (untouched) ==');
+  reportLines.push(
+    '== ssg: output value is array literal → manual (untouched) ==',
+  );
   const oa = prepare('v3-app-ssg-output-array');
   changeConfig(oa, 'output: { ssg: false }', 'output: [{ ssg: false }]');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'ssg', oa.work], {
@@ -867,7 +873,7 @@ try {
   );
 
   // B11：output.ssg 值为数组（类型非法 boolean|object）→ scan 不算已启用 + enable 进 manual
-  console.log('== ssg: output.ssg array value is invalid → manual ==');
+  reportLines.push('== ssg: output.ssg array value is invalid → manual ==');
   const av = prepare('v3-app-ssg-array-value');
   changeConfig(av, 'ssg: false', 'ssg: []');
   const avScan = execFileSync(
@@ -890,7 +896,7 @@ try {
   );
 
   // B12：ssgByEntries 值语义（与 ssg 同一套）—— 源码 util.ts:117 / adapterSSR.ts:214
-  console.log('== ssg: ssgByEntries value semantics ==');
+  reportLines.push('== ssg: ssgByEntries value semantics ==');
   // (a) 空对象 {} → 源码忽略，回落普通 ssg → scan 未启用 + enable 补 ssg: true（保留空 ssgByEntries）
   const be = prepare('v3-app-ssg-byentries-empty');
   const beScan = execFileSync(
@@ -974,7 +980,7 @@ try {
   );
 
   // ===== D. BFF 端到端示例：默认模板首页 → 安全接首页 =====
-  console.log('== D1. bff e2e: default template homepage → patch 首页 ==');
+  reportLines.push('== D1. bff e2e: default template homepage → patch 首页 ==');
   const dp = prepare('v3-app-default-page');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', dp.work], {
     encoding: 'utf8',
@@ -1007,7 +1013,7 @@ try {
   );
 
   // ===== D2. BFF：已有 api 不覆盖，复用真实函数 =====
-  console.log('== D2. bff e2e: existing api reused (no overwrite) ==');
+  reportLines.push('== D2. bff e2e: existing api reused (no overwrite) ==');
   const ea = prepare('v3-app-bff-existing-api');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', ea.work], {
     encoding: 'utf8',
@@ -1029,7 +1035,7 @@ try {
   );
 
   // ===== D3. server 骨架化 =====
-  console.log('== D3. enable server (scaffold) ==');
+  reportLines.push('== D3. enable server (scaffold) ==');
   const sv = prepare('v3-app-no-bff');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'server', sv.work], {
     encoding: 'utf8',
@@ -1075,7 +1081,7 @@ try {
   check('server 幂等：再跑不重复生成', parseReport(svRe).changed.length === 0);
 
   // ===== D4. styled-components（插件式自动化）=====
-  console.log('== D4. enable styled-components ==');
+  reportLines.push('== D4. enable styled-components ==');
   const sc = prepare('v3-app-no-bff');
   execFileSync(
     'node',
@@ -1091,7 +1097,7 @@ try {
   );
 
   // ===== D5. tailwindcss（Rsbuild 原生脚手架）=====
-  console.log('== D5. enable tailwindcss (Rsbuild-native scaffold) ==');
+  reportLines.push('== D5. enable tailwindcss (Rsbuild-native scaffold) ==');
   const tw = prepare('v3-app-no-bff');
   execFileSync(
     'node',
@@ -1142,7 +1148,7 @@ try {
   );
 
   // ===== D6. microFrontend：不自动化 → 可执行 checklist + 原因，不改文件 =====
-  console.log('== D6. enable microFrontend (manual plan checklist) ==');
+  reportLines.push('== D6. enable microFrontend (manual plan checklist) ==');
   const mf = prepare('v3-app-no-bff');
   const mfConfigBefore = JSON.stringify(loadConfig(mf));
   const mfOut = execFileSync(
@@ -1171,7 +1177,7 @@ try {
   );
 
   // ===== D7. BFF：已有 api/lambda/index.ts → import @api/index（不是裸 @api，alias 才解析得到）=====
-  console.log('== D7. bff e2e: existing index.ts → @api/index import ==');
+  reportLines.push('== D7. bff e2e: existing index.ts → @api/index import ==');
   const ix = prepare('v3-app-bff-index-api');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', ix.work], {
     encoding: 'utf8',
@@ -1189,7 +1195,9 @@ try {
   );
 
   // ===== D8. BFF 页面：自定义业务首页（非 generator 模板）不被覆盖 → 走 bff-demo =====
-  console.log('== D8. bff e2e: custom welcome homepage NOT overwritten ==');
+  reportLines.push(
+    '== D8. bff e2e: custom welcome homepage NOT overwritten ==',
+  );
   const cw = prepare('v3-app-custom-welcome');
   const cwBefore = await executePage(cw, 'src/routes/page.tsx');
   execFileSync('node', [path.join(SCRIPTS, 'enable.mjs'), 'bff', cw.work], {
@@ -1218,7 +1226,7 @@ try {
   );
 
   // ===== D11. styled-components 半启用：config 有插件但缺 peer → 仍补 peer（不直接 return）=====
-  console.log(
+  reportLines.push(
     '== D11. styled-components half-enabled (plugin present, peer missing) ==',
   );
   const shc = prepare('v3-app-styled-half');
@@ -1263,7 +1271,7 @@ try {
   );
 
   // ===== D12. BFF：已有 `export async function get` 也要复用（不只 export const get）=====
-  console.log(
+  reportLines.push(
     '== D12. bff e2e: existing `export async function get` reused ==',
   );
   const fg = prepare('v3-app-bff-fn-get');
@@ -1284,7 +1292,7 @@ try {
   );
 
   // ===== D13. --install 失败要诚实：非 0 退出 + report 给 stderr/补救命令，不报「一步到位完成」=====
-  console.log(
+  reportLines.push(
     '== D13. --install honest failure (broken dep → non-zero + hint) ==',
   );
   const inf = prepare('v3-app-install-fail');
@@ -1358,9 +1366,13 @@ try {
     infRetryThrew && infRetry.install != null && infRetry.install.ok === false,
   );
 
-  console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
-  if (fail > 0) process.exit(1);
-  console.log('✅ feature-enable skill 验证通过');
+  reportLines.push(`\n结果：${pass} 通过 / ${fail} 失败`);
+  if (fail > 0) process.exitCode = 1;
+  else reportLines.push('✅ feature-enable skill 验证通过');
 } finally {
-  for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true });
+  try {
+    process.stdout.write(`${reportLines.join('\n')}\n`);
+  } finally {
+    for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true });
+  }
 }

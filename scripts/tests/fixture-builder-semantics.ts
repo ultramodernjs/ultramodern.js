@@ -95,7 +95,7 @@ export async function assertCacheIsolation(configs: BundlerConfig[]) {
       try {
         const stats: any = await new Promise((resolve, reject) => {
           compiler.run((error: Error | null, result: any) => {
-            if (error || result?.hasErrors()) {
+            if (error != null || result?.hasErrors() === true) {
               reject(error ?? new Error(result.toString()));
             } else {
               resolve(result);
@@ -143,7 +143,7 @@ export async function assertCacheIsolation(configs: BundlerConfig[]) {
       } finally {
         await new Promise<void>((resolve, reject) =>
           compiler.close((error: Error | null) =>
-            error ? reject(error) : resolve(),
+            error != null ? reject(error) : resolve(),
           ),
         );
       }
@@ -164,7 +164,7 @@ export async function assertCacheIsolation(configs: BundlerConfig[]) {
     } finally {
       await new Promise<void>((resolve, reject) =>
         compiler.close((error: Error | null) =>
-          error ? reject(error) : resolve(),
+          error != null ? reject(error) : resolve(),
         ),
       );
     }
@@ -221,8 +221,10 @@ export async function assertCreateRequireBundling() {
       const {
         origin: { bundlerConfigs },
       } = await builder.inspectConfig();
+      const [bundlerConfig] = bundlerConfigs;
+      assert.ok(bundlerConfig);
       assert.equal(
-        bundlerConfigs[0].module?.parser?.javascript?.createRequire,
+        bundlerConfig.module?.parser?.javascript?.createRequire,
         !explicitFalse,
       );
       await builder.build();

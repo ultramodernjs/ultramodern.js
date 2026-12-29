@@ -5,9 +5,11 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-async function loadProof() {
-  return import('../operational-independence.mjs');
-}
+/** @type {typeof import('../operational-independence.mjs')} */
+let proof;
+test.before(async () => {
+  proof = await import('../operational-independence.mjs');
+});
 
 /** @param {string | Uint8Array} bytes */
 function digest(bytes) {
@@ -263,9 +265,8 @@ function createEnvelopeFixture(
   return { envelope, envelopePath, identity };
 }
 
-test('cross-target coherence accepts distinct markers from separately verified target carriers', async t => {
-  const { assertCrossTargetIdentity, readAndVerifyEnvelope } =
-    await loadProof();
+test('cross-target coherence accepts distinct markers from separately verified target carriers', t => {
+  const { assertCrossTargetIdentity, readAndVerifyEnvelope } = proof;
   const nodeRoot = makeRoot(t, 'operational-node-coherence');
   const cloudflareRoot = makeRoot(t, 'operational-cloudflare-coherence');
   const nodeFixture = createEnvelopeFixture(nodeRoot, {
@@ -358,8 +359,8 @@ test('cross-target coherence accepts distinct markers from separately verified t
   );
 });
 
-test('operational process environment preserves exact pnpm and scrubs build identity overrides', async () => {
-  const { createOperationalProcessEnv } = await loadProof();
+test('operational process environment preserves exact pnpm and scrubs build identity overrides', () => {
+  const { createOperationalProcessEnv } = proof;
   const env = createOperationalProcessEnv({
     PATH: '/exact/pnpm/bin',
     npm_config_registry: 'http://registry.example.test',
@@ -372,8 +373,8 @@ test('operational process environment preserves exact pnpm and scrubs build iden
   assert.equal(env['MODERNJS_DEPLOY'], undefined);
 });
 
-test('baseline build coverage fails closed on a missing or wrong-target MicroVertical envelope', async t => {
-  const { assertBaselineBuildCoverage } = await loadProof();
+test('baseline build coverage fails closed on a missing or wrong-target MicroVertical envelope', t => {
+  const { assertBaselineBuildCoverage } = proof;
   const root = makeRoot(t, 'operational-baseline-coverage');
   /** @param {string} appPath */
   const envelopeOf = appPath =>
@@ -448,8 +449,8 @@ test('baseline build coverage fails closed on a missing or wrong-target MicroVer
   );
 });
 
-test('final-envelope verification accepts v5 UI-only output with paired UI and SSR carriers', async t => {
-  const { readAndVerifyEnvelope } = await loadProof();
+test('final-envelope verification accepts v5 UI-only output with paired UI and SSR carriers', t => {
+  const { readAndVerifyEnvelope } = proof;
   const root = makeRoot(t, 'operational-ui-only-envelope');
   const fixture = createEnvelopeFixture(root, { apiEnabled: false });
 
@@ -471,8 +472,8 @@ test('final-envelope verification accepts v5 UI-only output with paired UI and S
   }
 });
 
-test('final-envelope verification accepts v5 API-only output without UI metadata', async t => {
-  const { readAndVerifyEnvelope } = await loadProof();
+test('final-envelope verification accepts v5 API-only output without UI metadata', t => {
+  const { readAndVerifyEnvelope } = proof;
   const root = makeRoot(t, 'operational-api-only-envelope');
   const fixture = createEnvelopeFixture(root, { uiEnabled: false });
 
@@ -492,8 +493,8 @@ test('final-envelope verification accepts v5 API-only output without UI metadata
   ]);
 });
 
-test('final-envelope verification rejects incomplete or inconsistent v5 surface pairs', async t => {
-  const { readAndVerifyEnvelope } = await loadProof();
+test('final-envelope verification rejects incomplete or inconsistent v5 surface pairs', t => {
+  const { readAndVerifyEnvelope } = proof;
   for (const [failure, message] of /** @type {const} */ ([
     [
       'missing-ssr',
@@ -534,8 +535,8 @@ test('final-envelope verification rejects incomplete or inconsistent v5 surface 
   }
 });
 
-test('final-envelope verification rejects carriers declared for absent executable surfaces', async t => {
-  const { readAndVerifyEnvelope } = await loadProof();
+test('final-envelope verification rejects carriers declared for absent executable surfaces', t => {
+  const { readAndVerifyEnvelope } = proof;
   for (const surfaceName of /** @type {const} */ ([
     'apiBackend',
     'backendFederation',
@@ -574,8 +575,8 @@ test('final-envelope verification rejects carriers declared for absent executabl
   }
 });
 
-test('a valid release cannot be reused as the changed build', async t => {
-  const { readAndVerifyEnvelope } = await loadProof();
+test('a valid release cannot be reused as the changed build', t => {
+  const { readAndVerifyEnvelope } = proof;
   const root = makeRoot(t, 'operational-independence-prior-carriers');
   const { identity } = createEnvelopeFixture(root);
   assert.throws(
@@ -584,8 +585,8 @@ test('a valid release cannot be reused as the changed build', async t => {
   );
 });
 
-test('final-envelope verification rejects a different immutable renderer profile even when all hashes are resealed', async t => {
-  const { readAndVerifyEnvelope } = await loadProof();
+test('final-envelope verification rejects a different immutable renderer profile even when all hashes are resealed', t => {
+  const { readAndVerifyEnvelope } = proof;
   for (const [component, field] of /** @type {const} */ ([
     ['compiler', 'version'],
     ['hydration', 'version'],
@@ -617,8 +618,8 @@ test('final-envelope verification rejects a different immutable renderer profile
   }
 });
 
-test('final-envelope verification requires the immutable build artifact to be bound in the release envelope', async t => {
-  const { readAndVerifyEnvelope } = await loadProof();
+test('final-envelope verification requires the immutable build artifact to be bound in the release envelope', t => {
+  const { readAndVerifyEnvelope } = proof;
   const root = makeRoot(t, 'operational-renderer-unbound-artifact');
   const fixture = createEnvelopeFixture(root);
   fixture.envelope.artifacts = fixture.envelope.artifacts.filter(
@@ -632,8 +633,8 @@ test('final-envelope verification requires the immutable build artifact to be bo
   );
 });
 
-test('final-envelope verification rejects stale artifact bytes and forged payloads', async t => {
-  const { readAndVerifyEnvelope } = await loadProof();
+test('final-envelope verification rejects stale artifact bytes and forged payloads', t => {
+  const { readAndVerifyEnvelope } = proof;
   const staleRoot = makeRoot(t, 'operational-independence-stale');
   const forgedRoot = makeRoot(t, 'operational-independence-forged');
   createEnvelopeFixture(staleRoot);
@@ -652,8 +653,8 @@ test('final-envelope verification rejects stale artifact bytes and forged payloa
   );
 });
 
-test('final-envelope verification rejects a fresh decoy beside a stale compiled surface artifact', async t => {
-  const { readAndVerifyEnvelope } = await loadProof();
+test('final-envelope verification rejects a fresh decoy beside a stale compiled surface artifact', t => {
+  const { readAndVerifyEnvelope } = proof;
   const root = makeRoot(t, 'operational-independence-mixed-surface');
   const fixture = createEnvelopeFixture(root);
   const stalePath = 'public/stale-client.js';
@@ -680,8 +681,8 @@ test('final-envelope verification rejects a fresh decoy beside a stale compiled 
   );
 });
 
-test('final-envelope verification rejects hostile symbolic-link targets and metadata', async t => {
-  const { readAndVerifyEnvelope } = await loadProof();
+test('final-envelope verification rejects hostile symbolic-link targets and metadata', t => {
+  const { readAndVerifyEnvelope } = proof;
   for (const [failure, expected] of /** @type {const} */ ([
     ['outside-root', /outside artifactRoot/],
     ['private-release', /private release metadata/],
@@ -746,8 +747,7 @@ function writeFile(root, logicalPath, contents) {
 }
 
 test('operational proof fails when the sibling differs from its C0 build snapshot', async t => {
-  const { captureOperationalBaseline, proveOperationalTarget } =
-    await loadProof();
+  const { captureOperationalBaseline, proveOperationalTarget } = proof;
   const root = fs.realpathSync(makeRoot(t, 'operational-sibling-snapshot'));
   writeFile(
     root,
@@ -852,8 +852,8 @@ test('operational proof fails when the sibling differs from its C0 build snapsho
   );
 });
 
-test('diagnostic runtime snapshot retains nested deploy bytes while excluding credentials and foreign dependencies', async t => {
-  const { captureDiagnosticLog, captureRuntimeDiagnostic } = await loadProof();
+test('diagnostic runtime snapshot retains nested deploy bytes while excluding credentials and foreign dependencies', t => {
+  const { captureDiagnosticLog, captureRuntimeDiagnostic } = proof;
   const root = makeRoot(t, 'erp-runtime-diagnostic-');
   const workspace = path.join(root, 'workspace');
   const app = { id: 'inventory', path: 'verticals/inventory' };
@@ -935,8 +935,8 @@ test('diagnostic runtime snapshot retains nested deploy bytes while excluding cr
   );
 });
 
-test('diagnostic response structure exposes only SSR enums and fixed tag counts', async () => {
-  const { diagnosticResponseStructure } = await loadProof();
+test('diagnostic response structure exposes only SSR enums and fixed tag counts', () => {
+  const { diagnosticResponseStructure } = proof;
   for (const script of [
     '<script>window._SSR_DATA = {"mode":"string","renderLevel":0,"data":{"password":"private"}};</script>',
     '<script id="__MODERN_SSR_DATA__" type="application/json">{"mode":"string","renderLevel":0,"initialData":{"token":"private"}}</script>',
@@ -956,7 +956,7 @@ test('diagnostic response structure exposes only SSR enums and fixed tag counts'
 
 test('diagnostic HTTP observation preserves the real response and original transport failure', async t => {
   const http = require('node:http');
-  const { diagnosticFetch } = await loadProof();
+  const { diagnosticFetch } = proof;
   const root = makeRoot(t, 'erp-http-diagnostic');
   const body =
     '<html><body><script>window._SSR_DATA = {"mode":"string","renderLevel":0,"data":{"token":"do-not-copy"}}</script></body></html>';

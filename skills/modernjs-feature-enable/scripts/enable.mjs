@@ -851,30 +851,25 @@ function main() {
   };
   const outDir = path.join(dir, '.agents', 'runs', 'modernjs-feature-enable');
   fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(outDir, 'report.json'),
-    `${JSON.stringify(report, null, 2)}\n`,
-  );
+  const reportJson = `${JSON.stringify(report, null, 2)}\n`;
+  fs.writeFileSync(path.join(outDir, 'report.json'), reportJson);
 
   if (json) {
-    console.log(JSON.stringify(report, null, 2));
+    process.stdout.write(reportJson);
     return;
   }
   if (isManualDecision) {
     // 架构决策项：不报「启用成功」，明确未改文件 + 给 checklist
-    console.log(`📋 ${label}：架构决策项（**未改任何文件**）（${dir}）`);
-    console.log('\n需按独立架构方案处理，可执行 checklist：');
-    for (const m of manual) console.log(`  - ${m}`);
-    console.log(
-      '\n（本项不在 scan 的「可启用项」矩阵里；详见 references/other-features.md）',
+    process.stdout.write(
+      [
+        `📋 ${label}：架构决策项（**未改任何文件**）（${dir}）`,
+        '\n需按独立架构方案处理，可执行 checklist：',
+        ...manual.map(m => `  - ${m}`),
+        '\n（本项不在 scan 的「可启用项」矩阵里；详见 references/other-features.md）\n',
+      ].join('\n'),
     );
     return;
   }
-  console.log(`🔧 启用功能：${label}（${dir}）`);
-  console.log(`\n✅ 已自动改写 ${changed.length} 项：`);
-  for (const c of changed) console.log(`  - ${c}`);
-  console.log(`\n🔴 人工清单 ${manual.length} 项：`);
-  for (const m of manual) console.log(`  - ${m}`);
   const nextHint =
     feature === 'bff'
       ? 'api/lambda/hello.ts(export const get) + 前端页面已 import 调用，modern dev 后访问页面可见 BFF 返回'
@@ -889,8 +884,15 @@ function main() {
     install?.ok === true
       ? `依赖已装（${install.pm}）→ 直接 modern dev/build`
       : 'pnpm install → modern dev/build';
-  console.log(
-    `\n下一步：${installStep}；${nextHint}。报告见 .agents/runs/modernjs-feature-enable/report.json`,
+  process.stdout.write(
+    [
+      `🔧 启用功能：${label}（${dir}）`,
+      `\n✅ 已自动改写 ${changed.length} 项：`,
+      ...changed.map(c => `  - ${c}`),
+      `\n🔴 人工清单 ${manual.length} 项：`,
+      ...manual.map(m => `  - ${m}`),
+      `\n下一步：${installStep}；${nextHint}。报告见 .agents/runs/modernjs-feature-enable/report.json\n`,
+    ].join('\n'),
   );
 }
 

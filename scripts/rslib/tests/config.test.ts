@@ -16,7 +16,9 @@ test('direct builds select the Effect declaration adapter without a launcher env
 });
 
 test('generates shared declarations from a single library target', () => {
-  const declarationTargets = rslibConfig.lib.filter(config => config.dts);
+  const declarationTargets = rslibConfig.lib.filter(
+    config => config.dts !== false,
+  );
 
   expect(declarationTargets).toHaveLength(1);
   expect(declarationTargets[0]).toMatchObject({
@@ -32,27 +34,27 @@ test('generates shared declarations from a single library target', () => {
 
 test('MCP libraries retain node and browser output with checked declarations', () => {
   expect(
-    mcpConfig.lib.map(config => ({
+    mcpConfig.lib?.map(config => ({
       format: config.format,
-      target: config.output.target,
-      directory: config.output.distPath.root,
+      target: config.output?.target,
+      distPath: config.output?.distPath,
     })),
   ).toEqual([
-    { format: 'esm', target: 'node', directory: 'dist/esm-node' },
-    { format: 'cjs', target: 'node', directory: 'dist/cjs' },
-    { format: 'esm', target: 'web', directory: 'dist/esm' },
+    { format: 'esm', target: 'node', distPath: { root: 'dist/esm-node' } },
+    { format: 'cjs', target: 'node', distPath: { root: 'dist/cjs' } },
+    { format: 'esm', target: 'web', distPath: { root: 'dist/esm' } },
   ]);
 
-  const declarationTargets = mcpConfig.lib.filter(config => config.dts);
+  const declarationTargets = mcpConfig.lib?.filter(
+    config => config.dts !== undefined && config.dts !== false,
+  );
   expect(declarationTargets).toHaveLength(1);
-  for (const config of declarationTargets) {
-    expect(config.dts).toEqual({
-      abortOnError: true,
-      bundle: false,
-      distPath: 'dist/types',
-      ...getDtsCompilerOptions(),
-    });
-  }
+  expect(declarationTargets?.[0]?.dts).toEqual({
+    abortOnError: true,
+    bundle: false,
+    distPath: 'dist/types',
+    ...getDtsCompilerOptions(),
+  });
 });
 
 test('preserves all JavaScript output targets', () => {
