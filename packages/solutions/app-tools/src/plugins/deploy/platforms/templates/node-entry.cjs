@@ -2,12 +2,13 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createProdServer } = require('@modern-js/prod-server');
 
-p_genPluginImportsCode;
+/** @typedef {import('@modern-js/prod-server').ProdServerOptions} ProdServerOptions */
+/** @typedef {NonNullable<ProdServerOptions['routes']>} Routes */
 
-if (!process.env.NODE_ENV) {
-  process.env.NODE_ENV = 'production';
-}
-
+/**
+ * @param {string} routeFilepath
+ * @returns {Promise<Routes>}
+ */
 async function loadRoutes(routeFilepath) {
   try {
     await fs.access(routeFilepath);
@@ -22,41 +23,46 @@ async function loadRoutes(routeFilepath) {
   }
 }
 
-async function main() {
-  const routeFilepath = path.join(__dirname, p_ROUTE_SPEC_FILE);
-  const routes = await loadRoutes(routeFilepath);
+/**
+ * @param {string} routeFile
+ * @param {(routes: Routes) => ProdServerOptions} createOptions
+ */
+function startServer(routeFile, createOptions) {
+  if (!Boolean(process.env['NODE_ENV'])) {
+    process.env['NODE_ENV'] = 'production';
+  }
 
-  const dynamicProdOptions = p_dynamicProdOptions;
-  const prodServerOptions = {
-    pwd: __dirname,
-    routes,
-    disableCustomHook: true,
-    appContext: {
-      sharedDirectory: p_sharedDirectory,
-      apiDirectory: p_apiDirectory,
-      lambdaDirectory: p_lambdaDirectory,
-      bffRuntimeFramework: p_bffRuntimeFramework,
-    },
-    plugins: p_plugins,
-    serverConfigPath: p_serverDirectory,
-    ...dynamicProdOptions,
-  };
+  async function main() {
+    const routeFilepath = path.join(__dirname, routeFile);
+    const routes = await loadRoutes(routeFilepath);
 
-  const app = await createProdServer(prodServerOptions);
-  const port = process.env.PORT || 8080;
-  app.listen(
-    {
-      port,
-    },
-    () => {
-      const address = app.address();
-      const loopback = address.family === 'IPv6' ? '[::1]' : '127.0.0.1';
-      console.log(
-        `\x1b[32mServer is listening on http://${loopback}:${address.port}`,
-        '\x1b[0m',
-      );
-    },
-  );
+    const prodServerOptions = createOptions(routes);
+
+    const app = await createProdServer(prodServerOptions);
+    const port = process.env['PORT'] || 8080;
+    app.listen(
+      {
+        port,
+      },
+      () => {
+        const address = app.address();
+        if (address === null) {
+          throw new TypeError('Server has no listening address');
+        }
+        const { family, port: boundPort } =
+          typeof address === 'string'
+            ? { family: undefined, port: undefined }
+            : address;
+        const loopback = family === 'IPv6' ? '[::1]' : '127.0.0.1';
+        console.log(
+          `\x1b[32mServer is listening on http://${loopback}:${boundPort}`,
+          '\x1b[0m',
+        );
+      },
+    );
+  }
+
+  main();
 }
 
-main();
+module.exports = startServer;

@@ -96,7 +96,7 @@ export const createNetlifyPreset: CreatePreset = ({
         `netlify-entry.${isEsmProject ? 'mjs' : 'cjs'}`,
       );
 
-      const code = await generateHandler({
+      const code = generateHandler({
         template,
         appContext,
         config: modernConfig,

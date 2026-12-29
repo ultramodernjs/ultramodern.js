@@ -1140,6 +1140,17 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/netlify.ts","owner":"bleedingdev","reason":"2026-12-29: Pass the rendered Netlify function directly to the deployment writer after loading its template.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/node.ts","owner":"bleedingdev","reason":"2026-12-29: Write the rendered Node startup entry directly after template loading.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/templates/netlify-entry.cjs","owner":"bleedingdev","reason":"2026-12-29: Make the CommonJS Netlify function share a single typed initialization across concurrent requests.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/templates/netlify-entry.mjs","owner":"bleedingdev","reason":"2026-12-29: Initialize the ESM Netlify handler once with the route list and deployment options factory.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/templates/node-entry.cjs","owner":"bleedingdev","reason":"2026-12-29: Start the CommonJS Node listener with checked route and address contracts.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/templates/node-entry.mjs","owner":"bleedingdev","reason":"2026-12-29: Use the bound socket address and typed server options when starting the ESM Node listener.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/templates/vercel-entry.cjs","owner":"bleedingdev","reason":"2026-12-29: Create the CommonJS Vercel listener once and pass the original request and response to it.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/templates/vercel-entry.mjs","owner":"bleedingdev","reason":"2026-12-29: Pass the selected BFF runtime to Vercel ESM and share the initialized request listener.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/vercel.ts","owner":"bleedingdev","reason":"2026-12-29: Write the Vercel function from the synchronous deployment source generator.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/plugins/deploy/utils/generator.ts","owner":"bleedingdev","reason":"2026-12-29: Serialize every required production configuration section and bind plugins and directories after route loading.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/deploy/generator.test.ts","owner":"bleedingdev","reason":"2026-12-29: Check the six generated deployment entries for complete defaults, framework selection and literal prefix preservation.","dispositions":["inline-patch"]},
     {"path":"packages/server/bff-core/src/router/index.ts","owner":"bleedingdev","reason":"2026-12-29: Use the server environment predicates when deciding whether to warn about handlers or report module failures.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/src/adapters/node/plugins/resource.ts","owner":"bleedingdev","reason":"2026-12-29: Give missing server, client and SSR manifests explicit undefined results in loose and strict projects.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/src/adapters/node/plugins/static.ts","owner":"bleedingdev","reason":"2026-12-29: Keep a failed static asset lookup null in both compiler modes.","dispositions":["inline-patch"]},
@@ -4502,6 +4513,17 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/solutions/app-tools/src/plugins/deploy/platforms/netlify.ts` | bleedingdev | 2026-12-29: Pass the rendered Netlify function directly to the deployment writer after loading its template. | `inline-patch` |
+| `packages/solutions/app-tools/src/plugins/deploy/platforms/node.ts` | bleedingdev | 2026-12-29: Write the rendered Node startup entry directly after template loading. | `inline-patch` |
+| `packages/solutions/app-tools/src/plugins/deploy/platforms/templates/netlify-entry.cjs` | bleedingdev | 2026-12-29: Make the CommonJS Netlify function share a single typed initialization across concurrent requests. | `inline-patch` |
+| `packages/solutions/app-tools/src/plugins/deploy/platforms/templates/netlify-entry.mjs` | bleedingdev | 2026-12-29: Initialize the ESM Netlify handler once with the route list and deployment options factory. | `inline-patch` |
+| `packages/solutions/app-tools/src/plugins/deploy/platforms/templates/node-entry.cjs` | bleedingdev | 2026-12-29: Start the CommonJS Node listener with checked route and address contracts. | `inline-patch` |
+| `packages/solutions/app-tools/src/plugins/deploy/platforms/templates/node-entry.mjs` | bleedingdev | 2026-12-29: Use the bound socket address and typed server options when starting the ESM Node listener. | `inline-patch` |
+| `packages/solutions/app-tools/src/plugins/deploy/platforms/templates/vercel-entry.cjs` | bleedingdev | 2026-12-29: Create the CommonJS Vercel listener once and pass the original request and response to it. | `inline-patch` |
+| `packages/solutions/app-tools/src/plugins/deploy/platforms/templates/vercel-entry.mjs` | bleedingdev | 2026-12-29: Pass the selected BFF runtime to Vercel ESM and share the initialized request listener. | `inline-patch` |
+| `packages/solutions/app-tools/src/plugins/deploy/platforms/vercel.ts` | bleedingdev | 2026-12-29: Write the Vercel function from the synchronous deployment source generator. | `inline-patch` |
+| `packages/solutions/app-tools/src/plugins/deploy/utils/generator.ts` | bleedingdev | 2026-12-29: Serialize every required production configuration section and bind plugins and directories after route loading. | `inline-patch` |
+| `packages/solutions/app-tools/tests/deploy/generator.test.ts` | bleedingdev | 2026-12-29: Check the six generated deployment entries for complete defaults, framework selection and literal prefix preservation. | `inline-patch` |
 | `packages/server/bff-core/src/router/index.ts` | bleedingdev | 2026-12-29: Use the server environment predicates when deciding whether to warn about handlers or report module failures. | `inline-patch` |
 | `packages/server/core/src/adapters/node/plugins/resource.ts` | bleedingdev | 2026-12-29: Give missing server, client and SSR manifests explicit undefined results in loose and strict projects. | `inline-patch` |
 | `packages/server/core/src/adapters/node/plugins/static.ts` | bleedingdev | 2026-12-29: Keep a failed static asset lookup null in both compiler modes. | `inline-patch` |

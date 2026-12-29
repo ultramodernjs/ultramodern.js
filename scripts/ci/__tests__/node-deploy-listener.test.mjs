@@ -26,24 +26,7 @@ if (configuredPort) {
 }
 process.env.PORT = requestedPort;
 
-const replacements = {
-  p_genPluginImportsCode: '',
-  p_ROUTE_SPEC_FILE: "'route.json'",
-  p_dynamicProdOptions: '{}',
-  p_sharedDirectory: "'shared'",
-  p_apiDirectory: "'api'",
-  p_lambdaDirectory: "'api/lambda'",
-  p_bffRuntimeFramework: "'hono'",
-  p_plugins: '[]',
-  p_serverDirectory: "'server'",
-};
-const source = fs.readFileSync(new URL(templateUrl), 'utf8').replace(
-  /\bp_[A-Za-z0-9_]+\b/g,
-  placeholder => {
-    assert.ok(Object.hasOwn(replacements, placeholder), placeholder);
-    return replacements[placeholder];
-  },
-);
+const source = fs.readFileSync(new URL(templateUrl), 'utf8');
 const entryUrl = new URL('./listener-test.' + (templateUrl.endsWith('.mjs') ? 'mjs' : 'cjs'), templateUrl).href;
 const serverModuleUrl = 'node-deploy-test:prod-server';
 const server = createServer((_request, response) => response.end('healthy'));
@@ -75,7 +58,13 @@ const originalLog = console.log;
 console.log = (...args) => messages.push(args.join(' '));
 try {
   const listening = once(server, 'listening');
-  await import(entryUrl);
+  const { default: startServer } = await import(entryUrl);
+  startServer('route.json', routes => ({
+    routes,
+    appContext: { bffRuntimeFramework: 'hono' },
+    plugins: [],
+    serverConfigPath: 'server',
+  }));
   await listening;
   const address = server.address();
   assert.ok(address && typeof address === 'object');
