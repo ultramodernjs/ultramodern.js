@@ -55,8 +55,9 @@ export const normalizeDeclaredPublicAssets = (
     index,
   }));
 
-interface DeclaredPublicAssetFile {
-  index: number;
+export interface DeclaredPublicAssetFile {
+  /** Source relative to the application, not the generated output. */
+  sourcePath: string;
   /** Destination relative to the deploy output root, POSIX separators. */
   logicalPath: string;
 }
@@ -78,14 +79,14 @@ const pathExists = async (filePath: string) => {
   }
 };
 
-const listDeclaredPublicAssetFiles = async (
+export const listDeclaredPublicAssetFiles = async (
   appDirectory: string,
   assets: readonly DeclaredPublicAsset[],
   scope: DeclaredPublicAssetScope,
 ): Promise<DeclaredPublicAssetFile[]> => {
   const files: DeclaredPublicAssetFile[] = [];
   const owners = new Map<string, number>();
-  const add = (index: number, logicalPath: string) => {
+  const add = (index: number, logicalPath: string, sourcePath: string) => {
     const owner = owners.get(logicalPath);
     if (owner !== undefined) {
       throw new Error(
@@ -93,7 +94,10 @@ const listDeclaredPublicAssetFiles = async (
       );
     }
     owners.set(logicalPath, index);
-    files.push({ index, logicalPath });
+    files.push({
+      sourcePath: path.relative(appDirectory, sourcePath).replace(/\\/gu, '/'),
+      logicalPath,
+    });
   };
   const visit = async (
     asset: DeclaredPublicAsset,
@@ -114,7 +118,7 @@ const listDeclaredPublicAssetFiles = async (
           `${scope.label}[${asset.index}].to must name a file when ${scope.label}[${asset.index}].from is a file.`,
         );
       }
-      add(asset.index, destination);
+      add(asset.index, destination, sourcePath);
       return;
     }
     if (!stat.isDirectory()) {
@@ -136,6 +140,17 @@ const listDeclaredPublicAssetFiles = async (
 
   for (const asset of assets) {
     const sourcePath = path.join(appDirectory, asset.from);
+    let parent = appDirectory;
+    for (const component of asset.from.split('/').slice(0, -1)) {
+      parent = path.join(parent, component);
+      if (
+        (await fs.lstat(parent, { throwIfNoEntry: false }))?.isSymbolicLink()
+      ) {
+        throw new Error(
+          `${scope.label}[${asset.index}].from must not contain symbolic links: ${asset.from}`,
+        );
+      }
+    }
     if (!(await pathExists(sourcePath))) {
       throw new Error(
         `${scope.label}[${asset.index}].from does not exist: ${asset.from}`,
@@ -204,18 +219,10 @@ export const stageDeclaredPublicAssets = async ({
   const files = await listDeclaredPublicAssetFiles(appDirectory, assets, scope);
   const added: string[] = [];
   for (const file of files) {
-    const asset = assets.find(candidate => candidate.index === file.index)!;
-    const relativePath = path.posix.relative(
-      path.posix.join(DECLARED_PUBLIC_ASSET_DIRECTORY, asset.to),
-      file.logicalPath,
-    );
     const destination = path.join(outputDirectory, file.logicalPath);
     const replacesGeneratedFile = await pathExists(destination);
     await fs.mkdir(path.dirname(destination), { recursive: true });
-    await fs.copyFile(
-      path.join(appDirectory, asset.from, relativePath),
-      destination,
-    );
+    await fs.copyFile(path.join(appDirectory, file.sourcePath), destination);
     if (!replacesGeneratedFile) {
       added.push(file.logicalPath);
     }

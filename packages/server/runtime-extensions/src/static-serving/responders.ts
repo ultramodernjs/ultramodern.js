@@ -25,6 +25,7 @@ import {
 type Context = Parameters<Middleware>[0];
 
 export type StaticExtensionPolicy = {
+  nodeEnv?: string;
   /** Release files never change while serving: keep found files and the federation inventory. */
   immutableAssets: boolean;
   /** Probe and serve `.br`/`.gz` variants. */
@@ -66,6 +67,7 @@ async function respondPrecompressedAsset(
 export function createStaticExtensionResponders({
   immutableAssets,
   precompressedAssets,
+  nodeEnv,
 }: StaticExtensionPolicy): ServerStaticPluginOptions {
   const statOptions = immutableAssets
     ? { stat: createImmutableAssetStat() }
@@ -96,7 +98,7 @@ export function createStaticExtensionResponders({
       return cache.pending;
     }
     const current = cache;
-    const pending = getModuleFederationAssetList(root)
+    const pending = getModuleFederationAssetList(root, nodeEnv)
       .then(assets => {
         current.assets = assets;
         current.expires = immutableAssets

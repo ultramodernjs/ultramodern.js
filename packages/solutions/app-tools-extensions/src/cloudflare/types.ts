@@ -1,5 +1,6 @@
 import type { BffUserConfig } from '@modern-js/server-core';
 import type { ServerPlugin } from '@modern-js/types';
+import type { DistPathConfig } from '@rsbuild/core';
 import type { CloudflareDeployConfig } from '../config';
 import type { DeployOutputContext } from '../deploy-output/target';
 
@@ -13,6 +14,11 @@ export interface CloudflareAppContext extends DeployOutputContext {
 export interface CloudflareModernConfig {
   bff?: BffUserConfig;
   deploy?: CloudflareDeployConfig;
+  server?: { publicDir?: string | string[] };
+  output?: {
+    assetPrefix?: string;
+    distPath?: DistPathConfig;
+  };
 }
 
 export interface CloudflarePresetApi {

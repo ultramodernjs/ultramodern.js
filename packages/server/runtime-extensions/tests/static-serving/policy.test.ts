@@ -5,6 +5,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { compatPlugin, createServerBase } from '@modern-js/server-core';
 import { serverStaticPlugin } from '@modern-js/server-core/node';
 import { fs } from '@modern-js/utils';
+import { injectMfAssetCacheHeadersPlugin } from '../../src/mfCache';
 import {
   createImmutableAssetStat,
   IMMUTABLE_ASSET_STAT_LIMIT,
@@ -43,6 +44,7 @@ const createFixture = async () => {
   });
   server.addPlugins([
     compatPlugin(),
+    injectMfAssetCacheHeadersPlugin(),
     staticServingExtensionsPlugin(),
     serverStaticPlugin(),
   ]);
@@ -79,6 +81,50 @@ afterEach(async () => {
 });
 
 describe('default static asset policy', () => {
+  it.each([true, false])(
+    'serves browser federation data only for producers (exposes: %s)',
+    async producer => {
+      const { pwd, request } = await createFixture();
+      const css = JSON.stringify({ css: ['static/global.css'] });
+      await writeFile(path.join(pwd, 'mf-route-css.json'), css);
+      await writeFile(
+        path.join(pwd, 'mf-manifest.json'),
+        JSON.stringify({
+          metaData: {
+            remoteEntry: { name: 'remoteEntry.js' },
+            types: { zip: '@mf-types.zip', api: '@mf-types.d.ts' },
+          },
+          exposes: producer ? [{ path: './Widget' }] : [],
+          remotes: [{ entry: 'https://other.example/mf-manifest.json' }],
+        }),
+      );
+      await writeFile(path.join(pwd, 'remoteEntry.js'), 'export {}');
+      for (const name of [
+        'routes-manifest.json',
+        'mf-stats.json',
+        '@mf-types.zip',
+        '@mf-types.d.ts',
+      ]) {
+        await writeFile(path.join(pwd, name), 'private');
+        expect((await request(`/${name}`, 'identity')).status).toBe(404);
+      }
+      for (const name of [
+        'mf-manifest.json',
+        'remoteEntry.js',
+        'mf-route-css.json',
+      ]) {
+        const response = await request(`/${name}`, 'identity');
+        expect(response.status).toBe(producer ? 200 : 404);
+        if (producer) {
+          expect(response.headers.get('access-control-allow-origin')).toBe('*');
+          if (name === 'mf-route-css.json') {
+            expect(await response.text()).toBe(css);
+            expect(response.headers.get('cache-control')).toContain('no-store');
+          }
+        }
+      }
+    },
+  );
   it('looks files up and negotiates variants on every request', async () => {
     const { filename, request } = await createFixture();
     const stats = countCalls('stat', [filename]);

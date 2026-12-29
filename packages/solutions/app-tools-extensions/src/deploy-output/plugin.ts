@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import type { NodePublicAssetConfig } from '../config';
+import { stageNodeFederationRouteCss } from './node-federation';
 import { preserveNpmAliases, readPackageIdentity } from './npmAliases';
 import {
   NODE_PUBLIC_ASSET_SCOPE,
@@ -76,9 +77,11 @@ export const createDeployOutputPublicAssetsPlugin = () => ({
       const { appDirectory } = appContext;
       const config = api.getNormalizedConfig();
 
+      const outputDirectory = getDeployStagingDirectory(appContext, 'node');
+      await stageNodeFederationRouteCss(outputDirectory);
       await stageDeclaredPublicAssets({
         appDirectory,
-        outputDirectory: getDeployStagingDirectory(appContext, 'node'),
+        outputDirectory,
         assets: normalizeDeclaredPublicAssets(
           config.deploy?.node?.publicAssets,
           NODE_PUBLIC_ASSET_SCOPE,

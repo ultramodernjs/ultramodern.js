@@ -78,7 +78,7 @@ async function emitWorker(
           'worker/__modern_bff_effect.js': `exports.__modern_create_effect_bff_dispatcher = () => ({
             dispatch: request => new Response('API ' + request.url), async dispose() {}
           });`,
-          'public/html/live.html': '<html>live</html>',
+          'html/live.html': '<html>live</html>',
         }
       : {}),
   };

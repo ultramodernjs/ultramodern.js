@@ -495,12 +495,16 @@ it('discovers split rendered remote markers and inserts each missing React resou
         },
       ],
     },
-    'https://remote.example/catalog/routes-manifest.json': {
-      routeAssets: {
-        main: { assets: ['static/shared.css', 'static/catalog-route.css'] },
-      },
+    'https://remote.example/catalog/mf-route-css.json': {
+      css: [
+        'static/shared.css',
+        'static/catalog-route.css',
+        'private.js',
+        null,
+      ],
     },
     'https://remote.example/billing/mf-manifest.json': {
+      metaData: { publicPath: 'https://cdn.example/billing/' },
       exposes: [
         {
           path: './Billing',
@@ -508,7 +512,9 @@ it('discovers split rendered remote markers and inserts each missing React resou
         },
       ],
     },
-    'https://remote.example/billing/routes-manifest.json': { routeAssets: {} },
+    'https://remote.example/billing/mf-route-css.json': {
+      css: ['static/billing-route.css'],
+    },
   };
   const runtime = emittedRuntime(
     async input => {
@@ -554,7 +560,8 @@ it('discovers split rendered remote markers and inserts each missing React resou
       resource('https://remote.example/catalog/static/shared.css') +
       resource('https://remote.example/catalog/static/catalog-route.css') +
       catalogMarker +
-      resource('https://remote.example/billing/static/billing.css') +
+      resource('https://cdn.example/billing/static/billing.css') +
+      resource('https://cdn.example/billing/static/billing-route.css') +
       billingMarker +
       catalogMarker +
       '</body></html>',
@@ -567,7 +574,7 @@ it('delivers the shell before delayed remote discovery when both arrive in one p
   const releaseManifest = Promise.withResolvers<void>();
   let discoveryFinished = false;
   const manifestUrl = 'https://remote.example/catalog/mf-manifest.json';
-  const routesUrl = 'https://remote.example/catalog/routes-manifest.json';
+  const stylesUrl = 'https://remote.example/catalog/mf-route-css.json';
   const remoteRequests: string[] = [];
   const runtime = emittedRuntime(
     async input => {
@@ -585,7 +592,7 @@ it('delivers the shell before delayed remote discovery when both arrive in one p
           ],
         });
       }
-      if (input === routesUrl) return Response.json({ routeAssets: {} });
+      if (input === stylesUrl) return new Response(null, { status: 404 });
       throw new Error(`Unexpected remote request ${input}`);
     },
     { remotes: [{ alias: 'catalog', entry: manifestUrl }] },
@@ -618,7 +625,7 @@ it('delivers the shell before delayed remote discovery when both arrive in one p
       ),
     );
     expect(await reader.read()).toEqual({ value: undefined, done: true });
-    expect(remoteRequests).toEqual([manifestUrl, routesUrl]);
+    expect(remoteRequests).toEqual([manifestUrl, stylesUrl]);
     expect(source.body.locked).toBe(false);
   } finally {
     releaseManifest.resolve();
@@ -916,9 +923,9 @@ describe('fragments whose components render the remote alias as their boundary i
     const runtime = emittedRuntime(
       async input => {
         publicRequests.push(input);
-        return input.endsWith('/routes-manifest.json')
+        return input.endsWith('/mf-route-css.json')
           ? Response.json({
-              routeAssets: { main: { assets: ['static/decide.css'] } },
+              css: ['static/decide.css'],
             })
           : Response.json({ exposes: [] });
       },
@@ -1023,7 +1030,7 @@ describe('fragments whose components render the remote alias as their boundary i
 
     expect(publicRequests).toEqual([
       'https://decide.example/mf-manifest.json',
-      'https://decide.example/routes-manifest.json',
+      'https://decide.example/mf-route-css.json',
     ]);
     expect(stylesheets(html)).toEqual(['/static/main.css', decideCss]);
   });
@@ -1078,7 +1085,7 @@ describe('fragments whose components render the remote alias as their boundary i
 
 it('preserves custom elements without treating their tag prefixes as raw text or stylesheet links', async () => {
   const manifestUrl = 'https://remote.example/catalog/mf-manifest.json';
-  const routesUrl = 'https://remote.example/catalog/routes-manifest.json';
+  const stylesUrl = 'https://remote.example/catalog/mf-route-css.json';
   const cssHref = 'https://remote.example/catalog/static/catalog.css';
   const remoteRequests: string[] = [];
   const runtime = emittedRuntime(
@@ -1094,7 +1101,7 @@ it('preserves custom elements without treating their tag prefixes as raw text or
           ],
         });
       }
-      if (input === routesUrl) return Response.json({ routeAssets: {} });
+      if (input === stylesUrl) return new Response(null, { status: 404 });
       throw new Error(`Unexpected remote request ${input}`);
     },
     { remotes: [{ alias: 'catalog', entry: manifestUrl }] },
@@ -1118,7 +1125,7 @@ it('preserves custom elements without treating their tag prefixes as raw text or
         tail,
     ),
   );
-  expect(remoteRequests).toEqual([manifestUrl, routesUrl]);
+  expect(remoteRequests).toEqual([manifestUrl, stylesUrl]);
 });
 
 it.each([

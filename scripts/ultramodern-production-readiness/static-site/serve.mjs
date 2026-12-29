@@ -57,6 +57,10 @@ async function assertPrivateInputs(baseURL, directory, target) {
     'server/route.json',
     'routes-manifest.json',
     'nestedRoutes.json',
+    'renderer-build.json',
+    'loadable-stats.json',
+    'release/microvertical-release-envelope.json',
+    'release/microvertical-release-identity-carriers.json',
     'mf-stats.json',
     '@mf-types.zip',
     'remoteEntry.js.map',
@@ -71,6 +75,42 @@ async function assertPrivateInputs(baseURL, directory, target) {
     await response.body?.cancel();
     assert.equal(response.status, 404, `${target} served /${file}`);
   }
+
+  // The host can discover producer styles without fetching the route graph.
+  // Compare to this target's private manifest, never to the last built dist.
+  const manifest = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        directory,
+        target === 'node' ? '' : 'server',
+        'routes-manifest.json',
+      ),
+      'utf8',
+    ),
+  );
+  const styles = new Set();
+  for (const route of Object.values(manifest.routeAssets)) {
+    for (const asset of [
+      ...(route.assets ?? []),
+      ...(route.referenceCssAssets ?? []),
+    ]) {
+      if (asset.endsWith('.css')) styles.add(asset);
+    }
+  }
+  const projection = await fetch(new URL('/mf-route-css.json', baseURL), {
+    redirect: 'manual',
+    headers: { Origin: 'http://127.0.0.1' },
+  });
+  if (!styles.size) {
+    await projection.body?.cancel();
+    assert.equal(projection.status, 404);
+    return;
+  }
+  assert.equal(projection.status, 200);
+  assert.equal(projection.headers.get('access-control-allow-origin'), '*');
+  const data = await projection.json();
+  assert.deepEqual(Object.keys(data), ['css']);
+  assert.deepEqual([...data.css].sort(), [...styles].sort());
 }
 
 /**

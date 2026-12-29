@@ -113,7 +113,7 @@ const stampReleaseIdentity = (
   };
 };
 
-const resolveTopologyApp = async (
+export const resolveTopologyApp = async (
   appDirectory: string,
 ): Promise<TopologyAppResolution | undefined> => {
   const workspaceRoot = await findWorkspaceRoot(appDirectory);

@@ -34,6 +34,15 @@ describe('localisedUrls', () => {
       shouldSkipLocaleRedirect('/en/static/app.js', ['en'], () => false),
     ).toBe(true);
   });
+  test('never redirects the cross-app route CSS projection to an HTML page', () => {
+    expect(shouldSkipLocaleRedirect('/mf-route-css.json', ['en'])).toBe(true);
+    expect(shouldSkipLocaleRedirect('/en/mf-route-css.json', ['en'])).toBe(
+      true,
+    );
+    expect(shouldSkipLocaleRedirect('/mf-route-css.json/about', ['en'])).toBe(
+      false,
+    );
+  });
   test('leaves framework-internal Module Federation routes unlocalised', () => {
     const internalRoute = createRoute('_mf', [
       createRoute('fragment', [createRoute('product-card')]),

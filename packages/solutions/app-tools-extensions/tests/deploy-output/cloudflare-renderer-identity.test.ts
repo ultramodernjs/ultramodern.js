@@ -511,6 +511,22 @@ describe('native worker resources', () => {
       ),
     );
     expect(manifest.nativeRenderer).toEqual(nativeResources);
+    for (const [file, inputValue] of [
+      ['renderer-build.json', input.build],
+      ['worker/native-renderer.json', nativeResources],
+    ] as const) {
+      expect(
+        JSON.parse(
+          await fs.readFile(
+            path.join(input.outputDirectory, 'server', file),
+            'utf8',
+          ),
+        ),
+      ).toEqual(inputValue);
+      await expect(
+        fs.stat(path.join(input.outputDirectory, 'public', file)),
+      ).rejects.toThrow('ENOENT');
+    }
     await expect(
       fs.stat(path.join(input.outputDirectory, 'worker/native-renderer.json')),
     ).rejects.toThrow('ENOENT');
