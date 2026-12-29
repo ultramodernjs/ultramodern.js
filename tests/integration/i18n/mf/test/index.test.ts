@@ -147,9 +147,9 @@ describe('mf-i18n-tests', () => {
   });
 
   describe('mf-component-provider standalone', () => {
-    beforeEach(async () => {
+    beforeEach(() => {
       componentProviderBrowserErrors.length = 0;
-      await clearI18nTestState(componentProviderPage);
+      return clearI18nTestState(componentProviderPage);
     });
 
     afterEach(() => {
@@ -210,9 +210,9 @@ describe('mf-i18n-tests', () => {
   });
 
   describe('mf-app-provider standalone', () => {
-    beforeEach(async () => {
+    beforeEach(() => {
       appProviderBrowserErrors.length = 0;
-      await clearI18nTestState(appProviderPage);
+      return clearI18nTestState(appProviderPage);
     });
 
     afterEach(() => {
@@ -344,9 +344,9 @@ describe('mf-i18n-tests', () => {
       });
     });
 
-    beforeEach(async () => {
+    beforeEach(() => {
       browserErrors.length = 0;
-      await clearI18nTestState(page);
+      return clearI18nTestState(page);
     });
 
     afterEach(() => {
@@ -468,9 +468,9 @@ describe('mf-i18n-tests', () => {
       });
     });
 
-    beforeEach(async () => {
+    beforeEach(() => {
       browserErrors.length = 0;
-      await clearI18nTestState(page);
+      return clearI18nTestState(page);
     });
 
     afterEach(() => {

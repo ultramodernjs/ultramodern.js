@@ -49,9 +49,7 @@ describe('plugin runtime cli', () => {
       await plugin?.setup?.(pluginAPI);
     }
   };
-  beforeAll(async () => {
-    await setup({ appDirectory: path.join(__dirname, './feature') });
-  });
+  beforeAll(() => setup({ appDirectory: path.join(__dirname, './feature') }));
   it('plugin is defined', () => {
     expect(documentPlugin).toBeDefined();
   });
@@ -205,9 +203,7 @@ describe('plugin runtime cli', () => {
       }) as Promise<string>;
     };
 
-    afterAll(async () => {
-      await setup({ appDirectory: path.join(__dirname, './feature') });
-    });
+    afterAll(() => setup({ appDirectory: path.join(__dirname, './feature') }));
 
     it.each([
       ['ssr: true', { ssr: true }],

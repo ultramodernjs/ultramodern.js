@@ -115,7 +115,8 @@ describe('bounded fallback reporting', () => {
   test('degraded UI settles before stalled reporting and exposes bounded delivery observation', async () => {
     const deliveries: Promise<{ posted: boolean }>[] = [];
     let reported: unknown;
-    let signal: AbortSignal | undefined;
+    const gate = Promise.withResolvers<Response>();
+    const fetchImpl = rs.fn<typeof fetch>().mockReturnValue(gate.promise);
     let received: unknown;
     const value = await consumeSurface<string>({
       ref: 'acme/checkout#cart',
@@ -131,10 +132,7 @@ describe('bounded fallback reporting', () => {
       telemetry: {
         endpoint: '/signals',
         timeoutMs: 20,
-        fetchImpl: (_url, init) => {
-          signal = init?.signal ?? undefined;
-          return new Promise(() => {});
-        },
+        fetchImpl,
         observe: (payload, delivery) => {
           reported = payload;
           deliveries.push(delivery);
@@ -143,17 +141,24 @@ describe('bounded fallback reporting', () => {
     });
     expect(value).toBe('fallback');
     expect(reported).toBe(received);
+    const signal = fetchImpl.mock.calls[0]?.[1]?.signal;
     expect(signal?.aborted).toBe(false);
     expect(await deliveries[0]).toMatchObject({ posted: false });
     expect(signal?.aborted).toBe(true);
+
+    gate.reject(new Error('late reporting failure'));
+    const turn = Promise.withResolvers<void>();
+    setImmediate(turn.resolve);
+    await turn.promise;
+    expect(deliveries).toHaveLength(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   test('preserves local browser events and authenticated HTTP reporting', async () => {
     const dispatchEvent = rs.fn<(event: CustomEvent) => boolean>();
-    const fetchImpl = rs.fn(
-      async (_url: string | URL | Request, _init?: RequestInit) =>
-        new Response(null, { status: 202 }),
-    );
+    const fetchImpl = rs
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 202 }));
     rs.stubGlobal('window', { dispatchEvent });
     try {
       await expect(

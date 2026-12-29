@@ -8,6 +8,7 @@ import {
   presetUltramodern,
 } from '@modern-js/ultramodern-app-tools';
 import { type Rspack, rspack } from '@rsbuild/core';
+import { rstest } from '@rstest/core';
 
 describe('presetUltramodern config', () => {
   it('builds CSS and module CSS through the cold public CLI with native JSX checking', async () => {
@@ -413,40 +414,26 @@ export default defineConfig({
   });
 
   it('evaluates telemetry endpoint environment variables for every call', () => {
-    const previousOtlp = process.env['MODERN_TELEMETRY_OTLP_ENDPOINT'];
-    const previousVictoria = process.env['MODERN_TELEMETRY_VICTORIA_ENDPOINT'];
-    delete process.env['MODERN_TELEMETRY_OTLP_ENDPOINT'];
-    delete process.env['MODERN_TELEMETRY_VICTORIA_ENDPOINT'];
+    using _env = rstest
+      .stubEnv('MODERN_TELEMETRY_OTLP_ENDPOINT', undefined)
+      .stubEnv('MODERN_TELEMETRY_VICTORIA_ENDPOINT', undefined);
+    const beforeEndpoint = createPresetUltramodernConfig();
+    _env.stubEnv(
+      'MODERN_TELEMETRY_OTLP_ENDPOINT',
+      'http://env-collector.internal:4318/v1/logs',
+    );
+    const afterEndpoint = createPresetUltramodernConfig();
 
-    try {
-      const beforeEndpoint = createPresetUltramodernConfig();
-      process.env['MODERN_TELEMETRY_OTLP_ENDPOINT'] =
-        'http://env-collector.internal:4318/v1/logs';
-      const afterEndpoint = createPresetUltramodernConfig();
-
-      expect(beforeEndpoint.server?.telemetry?.exporters).toBeUndefined();
-      expect(afterEndpoint.server?.telemetry?.exporters).toEqual({
-        otlp: {
-          enabled: true,
-          endpoint: 'http://env-collector.internal:4318/v1/logs',
-        },
-      });
-    } finally {
-      if (typeof previousOtlp === 'undefined') {
-        delete process.env['MODERN_TELEMETRY_OTLP_ENDPOINT'];
-      } else {
-        process.env['MODERN_TELEMETRY_OTLP_ENDPOINT'] = previousOtlp;
-      }
-      if (typeof previousVictoria === 'undefined') {
-        delete process.env['MODERN_TELEMETRY_VICTORIA_ENDPOINT'];
-      } else {
-        process.env['MODERN_TELEMETRY_VICTORIA_ENDPOINT'] = previousVictoria;
-      }
-    }
+    expect(beforeEndpoint.server?.telemetry?.exporters).toBeUndefined();
+    expect(afterEndpoint.server?.telemetry?.exporters).toEqual({
+      otlp: {
+        enabled: true,
+        endpoint: 'http://env-collector.internal:4318/v1/logs',
+      },
+    });
   });
 
   it('stamps minimized browser bytes before content hashes are finalized', async () => {
-    const previous = process.env['ULTRAMODERN_SOURCE_REVISION'];
     const previousCwd = process.cwd();
     const workspaceRoot = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), 'modern-preset-rspack-banner-')),
@@ -454,7 +441,7 @@ export default defineConfig({
     const sourceRevision = 'b'.repeat(40);
     const entry = path.join(workspaceRoot, 'entry.js');
     fs.writeFileSync(entry, 'globalThis.ultramodernClientLoaded = true;\n');
-    process.env['ULTRAMODERN_SOURCE_REVISION'] = sourceRevision;
+    using _env = rstest.stubEnv('ULTRAMODERN_SOURCE_REVISION', sourceRevision);
 
     try {
       process.chdir(workspaceRoot);
@@ -539,11 +526,6 @@ export default defineConfig({
     } finally {
       process.chdir(previousCwd);
       fs.rmSync(workspaceRoot, { recursive: true, force: true });
-      if (previous === undefined) {
-        delete process.env['ULTRAMODERN_SOURCE_REVISION'];
-      } else {
-        process.env['ULTRAMODERN_SOURCE_REVISION'] = previous;
-      }
     }
   });
 });

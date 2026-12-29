@@ -9,24 +9,14 @@ import {
 } from '../../src/plugins/analyze/utils';
 
 describe('checkIsBuildCommands', () => {
-  const originalModernArgv = process.env['MODERN_ARGV'];
-
-  afterEach(() => {
-    if (originalModernArgv === undefined) {
-      delete process.env['MODERN_ARGV'];
-    } else {
-      process.env['MODERN_ARGV'] = originalModernArgv;
-    }
-  });
-
   it('uses the argv command when it is a build command', () => {
-    process.env['MODERN_ARGV'] = 'node modern build';
+    using _env = rstest.stubEnv('MODERN_ARGV', 'node modern build');
 
     expect(checkIsBuildCommands()).toBe(true);
   });
 
   it('ignores non-build argv commands', () => {
-    process.env['MODERN_ARGV'] = 'node rstest test';
+    using _env = rstest.stubEnv('MODERN_ARGV', 'node rstest test');
 
     expect(checkIsBuildCommands()).toBe(false);
   });
@@ -34,7 +24,7 @@ describe('checkIsBuildCommands', () => {
   it.each(['build --help', 'build -h', 'dev --help', 'inspect -h'])(
     'treats %s as printing help instead of a build',
     argv => {
-      process.env['MODERN_ARGV'] = `node modern ${argv}`;
+      using _env = rstest.stubEnv('MODERN_ARGV', `node modern ${argv}`);
 
       expect(checkIsBuildCommands()).toBe(false);
     },
@@ -43,7 +33,7 @@ describe('checkIsBuildCommands', () => {
   it.each(['build --watch --help', 'build -wh', 'build --title -h'])(
     'keeps %s a build command',
     argv => {
-      process.env['MODERN_ARGV'] = `node modern ${argv}`;
+      using _env = rstest.stubEnv('MODERN_ARGV', `node modern ${argv}`);
 
       expect(checkIsBuildCommands()).toBe(true);
     },

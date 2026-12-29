@@ -14,14 +14,16 @@ describe('untilAborted', () => {
 
   it('rejects on abort although the work never settles', async () => {
     const controller = new AbortController();
-    const waiting = untilAborted(new Promise(() => {}), controller.signal);
-    controller.abort(new Error('released'));
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    const waiting = untilAborted(promise, controller.signal);
+    const reason = new Error('released');
+    controller.abort(reason);
     await expect(waiting).rejects.toThrow('released');
-    const aborted = new AbortController();
-    aborted.abort(new Error('already'));
-    await expect(
-      untilAborted(new Promise(() => {}), aborted.signal),
-    ).rejects.toThrow('already');
+    const cancel = rstest.fn();
+    resolve(new Response(new ReadableStream({ cancel })));
+    await promise;
+    expect(cancel).toHaveBeenCalledTimes(1);
+    await expect(waiting).rejects.toBe(reason);
   });
 
   it('observes a late rejection and cancels a late response body', async () => {
@@ -39,13 +41,15 @@ describe('untilAborted', () => {
       const responding = new AbortController();
       const { promise: respondingWork, resolve: respond } =
         Promise.withResolvers<Response>();
+      const reason = new Error('already');
+      responding.abort(reason);
       const response = untilAborted(respondingWork, responding.signal);
-      responding.abort(new Error('released'));
-      await expect(response).rejects.toThrow('released');
+      await expect(response).rejects.toThrow('already');
       const cancel = rstest.fn();
       respond(new Response(new ReadableStream({ cancel })));
       await new Promise(resolve => setTimeout(resolve, 0));
       expect(cancel).toHaveBeenCalledTimes(1);
+      await expect(response).rejects.toBe(reason);
       expect(unhandled).not.toHaveBeenCalled();
     } finally {
       process.off('unhandledRejection', unhandled);

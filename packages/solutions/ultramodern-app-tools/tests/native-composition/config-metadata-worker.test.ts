@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it, onTestFinished } from '@rstest/core';
+import { expect, it, onTestFinished, rstest } from '@rstest/core';
 import { loadUltramodernConfigMetadata } from '../../src/native-composition/config-metadata';
 
 it('loads a TypeScript config whose imports read import.meta in the worker', async () => {
@@ -55,11 +55,10 @@ it.each([false, true])(
     const appDirectory = fs.mkdtempSync(
       path.join(__dirname, '..', '.config-route-metadata-'),
     );
-    const previousArgv = process.env['MODERN_ARGV'];
-    // The active build's command must not make the metadata child generate
-    // application entries, empty its internal directory or create a compiler.
-    process.env['MODERN_ARGV'] = 'node modern build';
     try {
+      // The active build's command must not make the metadata child generate
+      // application entries, empty its internal directory or create a compiler.
+      using _env = rstest.stubEnv('MODERN_ARGV', 'node modern build');
       fs.mkdirSync(path.join(appDirectory, 'src'));
       fs.writeFileSync(
         path.join(appDirectory, 'package.json'),
@@ -121,8 +120,6 @@ export default defineConfig(context => {
       ]);
       expect(process.env['MODERN_ARGV']).toBe('node modern build');
     } finally {
-      if (previousArgv === undefined) delete process.env['MODERN_ARGV'];
-      else process.env['MODERN_ARGV'] = previousArgv;
       fs.rmSync(appDirectory, { recursive: true, force: true });
     }
   },

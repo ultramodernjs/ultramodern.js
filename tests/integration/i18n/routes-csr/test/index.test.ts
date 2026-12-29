@@ -32,9 +32,7 @@ describe('router-csr-i18n', () => {
     });
   });
 
-  beforeEach(async () => {
-    await clearI18nTestState(page);
-  });
+  beforeEach(() => clearI18nTestState(page));
   afterAll(async () => {
     if (browser !== undefined) {
       await browser.close();

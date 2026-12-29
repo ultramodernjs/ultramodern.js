@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { rs } from '@rstest/core';
 import { transformSync } from 'esbuild';
 import {
   addUltramodernVertical,
@@ -46,26 +47,18 @@ module.exports = createRemoteManifestUrl({
     'VERTICAL_CATALOG_PUBLIC_URL',
     'ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN',
   ]);
-  const previous = new Map([...names].map(name => [name, process.env[name]]));
-  try {
-    for (const name of names) {
-      if (env[name] === undefined) delete process.env[name];
-      else process.env[name] = env[name];
-    }
-    vm.runInNewContext(executableHelpers, {
-      module,
-      exports: module.exports,
-      require(specifier: string) {
-        assert.equal(specifier, '@modern-js/app-tools-extensions/config');
-        return config;
-      },
-    });
-  } finally {
-    for (const [name, value] of previous) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
+  using environment = new DisposableStack();
+  for (const name of names) {
+    environment.use(rs.stubEnv(name, env[name]));
   }
+  vm.runInNewContext(executableHelpers, {
+    module,
+    exports: module.exports,
+    require(specifier: string) {
+      assert.equal(specifier, '@modern-js/app-tools-extensions/config');
+      return config;
+    },
+  });
 
   return module.exports;
 }

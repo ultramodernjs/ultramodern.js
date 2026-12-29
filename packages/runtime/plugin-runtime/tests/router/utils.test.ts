@@ -16,21 +16,8 @@ import {
 } from '../../src/router/runtime/utils';
 
 function withNodeEnv<T>(nodeEnv: string | undefined, callback: () => T): T {
-  const previousNodeEnv = process.env['NODE_ENV'];
-  if (nodeEnv === undefined) {
-    delete process.env['NODE_ENV'];
-  } else {
-    process.env['NODE_ENV'] = nodeEnv;
-  }
-  try {
-    return callback();
-  } finally {
-    if (previousNodeEnv === undefined) {
-      delete process.env['NODE_ENV'];
-    } else {
-      process.env['NODE_ENV'] = previousNodeEnv;
-    }
-  }
+  using _env = rstest.stubEnv('NODE_ENV', nodeEnv);
+  return callback();
 }
 
 describe('test runtime router utils', () => {

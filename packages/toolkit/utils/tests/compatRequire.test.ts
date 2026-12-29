@@ -37,7 +37,6 @@ describe('compat require', () => {
     const directory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'modern-RUNNER~1 % # č-'),
     );
-    const previousFormat = process.env['MODERN_LIB_FORMAT'];
     try {
       const packageDirectory = path.join(directory, 'node_modules/example');
       fs.mkdirSync(packageDirectory, { recursive: true });
@@ -47,7 +46,7 @@ describe('compat require', () => {
       );
       const modulePath = path.join(packageDirectory, 'index.mjs');
       fs.writeFileSync(modulePath, 'export default "resolved";');
-      process.env['MODERN_LIB_FORMAT'] = 'esm';
+      using _env = rstest.stubEnv('MODERN_LIB_FORMAT', 'esm');
 
       const resolved = tryResolve('example', directory);
       expect(resolved).toBe(fs.realpathSync(modulePath));
@@ -55,11 +54,6 @@ describe('compat require', () => {
         'resolved',
       );
     } finally {
-      if (previousFormat === undefined) {
-        delete process.env['MODERN_LIB_FORMAT'];
-      } else {
-        process.env['MODERN_LIB_FORMAT'] = previousFormat;
-      }
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });

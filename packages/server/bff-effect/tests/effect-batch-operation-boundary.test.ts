@@ -8,17 +8,25 @@ import { createDataPlatformBatchRequestHandler } from '../src/effect/handler/bat
 
 describe('Effect batch operation boundary', () => {
   test('preserves the timeout instance passed to cancellation and rejection', async () => {
-    let cancellationError: BatchItemTimeoutError | undefined;
-    const pending = new Promise<never>(() => undefined);
+    const cancellations: BatchItemTimeoutError[] = [];
+    const { promise: pending, reject } = Promise.withResolvers<never>();
     const failure = await promiseWithTimeout(pending, 1, error => {
-      cancellationError = error;
+      cancellations.push(error);
     }).catch(error => error);
 
+    const [cancellationError] = cancellations;
     expect(failure).toBe(cancellationError);
     expect(failure).toBeInstanceOf(BatchItemTimeoutError);
     expect(failure).toBeInstanceOf(Error);
     expect(failure.name).toBe('Error');
     expect(failure.message).toBe('Batch item timeout after 1ms');
+
+    reject(new Error('late item failure'));
+    const turn = Promise.withResolvers<void>();
+    setImmediate(turn.resolve);
+    await turn.promise;
+    expect(cancellations).toHaveLength(1);
+    expect(cancellations[0]).toBe(failure);
   });
 
   test('isolates mixed item failures without leaking diagnostics or changing order', async () => {

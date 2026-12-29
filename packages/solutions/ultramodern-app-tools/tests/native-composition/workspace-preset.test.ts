@@ -498,26 +498,23 @@ export default createModuleFederationConfig({ exposes: ${exposes} });`,
 
   it('keeps an explicit empty build environment independent of process deployment variables', () => {
     const workspace = fixture();
-    const previous = process.env['MODERNJS_DEPLOY'];
     try {
-      process.env['MODERNJS_DEPLOY'] = 'cloudflare';
+      using _env = rstest.stubEnv('MODERNJS_DEPLOY', 'cloudflare');
       const { deployTarget: _target, ...options } = workspace.options();
       const config = createPresetUltramodernWorkspaceConfig(options);
       expect(config.output?.distPath?.root).toBe('dist');
       expect(config.deploy?.worker).toBeUndefined();
     } finally {
-      if (previous === undefined) delete process.env['MODERNJS_DEPLOY'];
-      else process.env['MODERNJS_DEPLOY'] = previous;
       workspace.cleanup();
     }
   });
 
   it('loads async native federation config with env and command while preserving authored worker settings', async () => {
     const workspace = fixture();
-    const previousArguments = process.env['MODERN_ARGV'];
     try {
-      rstest.stubEnv('NODE_ENV', 'production');
-      process.env['MODERN_ARGV'] = 'node modern build';
+      using _env = rstest
+        .stubEnv('NODE_ENV', 'production')
+        .stubEnv('MODERN_ARGV', 'node modern build');
       fs.writeFileSync(
         path.join(workspace.root, 'verticals/catalog/mf-base.ts'),
         `export default { name: 'verticalCatalog' };`,
@@ -589,9 +586,6 @@ export default async ({ env, command }) => {
         ],
       });
     } finally {
-      rstest.unstubAllEnvs();
-      if (previousArguments === undefined) delete process.env['MODERN_ARGV'];
-      else process.env['MODERN_ARGV'] = previousArguments;
       workspace.cleanup();
     }
   });
@@ -705,8 +699,6 @@ export default { exposes };`,
 
   it('keeps Zephyr optional, requires fail-build deploy policy, and resolves only the app uploader', async () => {
     const workspace = fixture();
-    const previousToken = process.env['ZE_CI_TOKEN'];
-    const previousFailBuild = process.env['ZE_FAIL_BUILD'];
     try {
       const registrations: unknown[] = [];
       const setup = async (environment: Record<string, string>) => {
@@ -741,18 +733,20 @@ export default { exposes };`,
   return config => ({ ...config, uploaded: true, token, failBuild });
 };`,
       );
-      process.env['ZE_CI_TOKEN'] = 'other-fixture-token';
-      process.env['ZE_FAIL_BUILD'] = 'true';
+      using _env = rstest
+        .stubEnv('ZE_CI_TOKEN', 'other-fixture-token')
+        .stubEnv('ZE_FAIL_BUILD', 'true');
       await expect(
         setup({ ZE_CI_TOKEN: 'fixture-token', ZE_FAIL_BUILD: 'true' }),
       ).rejects.toThrow('must match');
-      process.env['ZE_CI_TOKEN'] = 'fixture-token';
-      process.env['ZE_FAIL_BUILD'] = 'false';
+      _env
+        .stubEnv('ZE_CI_TOKEN', 'fixture-token')
+        .stubEnv('ZE_FAIL_BUILD', 'false');
       await expect(
         setup({ ZE_CI_TOKEN: 'fixture-token', ZE_FAIL_BUILD: 'true' }),
       ).rejects.toThrow('must match');
       expect(registrations).toEqual([]);
-      process.env['ZE_FAIL_BUILD'] = 'true';
+      _env.stubEnv('ZE_FAIL_BUILD', 'true');
       await setup({ ZE_CI_TOKEN: 'fixture-token', ZE_FAIL_BUILD: 'true' });
       expect(registrations).toHaveLength(1);
       expect((registrations[0] as Function)({ original: true })).toEqual({
@@ -764,10 +758,6 @@ export default { exposes };`,
       expect(process.env['ZE_CI_TOKEN']).toBe('fixture-token');
       expect(process.env['ZE_FAIL_BUILD']).toBe('true');
     } finally {
-      if (previousToken === undefined) delete process.env['ZE_CI_TOKEN'];
-      else process.env['ZE_CI_TOKEN'] = previousToken;
-      if (previousFailBuild === undefined) delete process.env['ZE_FAIL_BUILD'];
-      else process.env['ZE_FAIL_BUILD'] = previousFailBuild;
       workspace.cleanup();
     }
   });

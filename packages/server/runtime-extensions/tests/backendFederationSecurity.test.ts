@@ -420,13 +420,14 @@ describe('shared acquisition deadline', () => {
   test.each(['resource', 'entry'] as const)(
     '%s settles despite noncooperative stream cancellation',
     async kind => {
+      const cancellation = Promise.withResolvers<void>();
       let cancelled = false;
       const fetch = async () =>
         new Response(
           new ReadableStream<Uint8Array>({
             cancel() {
               cancelled = true;
-              return new Promise(() => {});
+              return cancellation.promise;
             },
           }),
         );
@@ -441,6 +442,8 @@ describe('shared acquisition deadline', () => {
             });
       await expect(operation).rejects.toMatchObject({ code: 'timeout' });
       expect(cancelled).toBe(true);
+
+      cancellation.reject(new Error('late cancellation failure'));
     },
   );
 
