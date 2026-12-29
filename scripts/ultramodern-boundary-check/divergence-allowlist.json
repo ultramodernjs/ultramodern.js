@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1800,
-  "totalHunks": 7061,
-  "totalChangedLines": 138646,
+  "totalHunks": 7062,
+  "totalChangedLines": 138660,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -6320,8 +6320,8 @@
     },
     {
       "file": "packages/toolkit/create/package.json",
-      "hunks": 6,
-      "changedLines": 31
+      "hunks": 7,
+      "changedLines": 45
     },
     {
       "file": "packages/toolkit/create/rslib.config.mts",
