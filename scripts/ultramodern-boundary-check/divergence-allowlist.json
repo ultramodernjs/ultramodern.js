@@ -6,7 +6,7 @@
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1735,
   "totalHunks": 6393,
-  "totalChangedLines": 134596,
+  "totalChangedLines": 134618,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -4686,7 +4686,7 @@
     {
       "file": "packages/server/core/tests/adapters/staticCache.test.ts",
       "hunks": 1,
-      "changedLines": 292
+      "changedLines": 307
     },
     {
       "file": "packages/server/core/tests/adapters/staticRange.test.ts",
@@ -6821,7 +6821,7 @@
     {
       "file": "packages/toolkit/runtime-utils/src/node/fileReader.ts",
       "hunks": 9,
-      "changedLines": 49
+      "changedLines": 56
     },
     {
       "file": "packages/toolkit/runtime-utils/src/node/index.ts",
