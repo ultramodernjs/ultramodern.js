@@ -5,11 +5,10 @@ import {
   routeMatches,
 } from './cloudflare-entry.002-assets-routes.mjs';
 
-/** @import { WorkerManifest, WorkerLocale as LocaleEntry } from './cloudflare-entry.001-bootstrap-security.mjs' */
+/** @import { WorkerManifest, WorkerRoute as LocaleRoute, WorkerLocale as LocaleEntry } from './cloudflare-entry.001-bootstrap-security.mjs' */
 /** @import { AssetEnvironment } from './cloudflare-entry.002-assets-routes.mjs' */
 
 /**
- * @typedef {{ entryName?: string, urlPath?: string, entryPath?: string }} LocaleRoute
  * @typedef {Record<string, Record<string, string>>} LocaleUrls
  */
 
@@ -98,6 +97,16 @@ function safeDecodeURIComponent(value) {
   } catch {
     return value;
   }
+}
+
+// Compare the URL spelling of each segment once, without interpreting an
+// escaped slash as another route boundary.
+/** @param {string} pathname */
+function documentKey(pathname) {
+  return normalizeRoutePath(pathname)
+    .split('/')
+    .map(segment => encodeURIComponent(safeDecodeURIComponent(segment)))
+    .join('/');
 }
 
 /**
@@ -555,6 +564,26 @@ function createLocaleRedirectResponse(location, entry) {
  */
 export function createWorkerLocales(manifest, assets) {
   const { fetchAssetByPath } = assets;
+  const { routes } = manifest.routeSpec;
+  const documents = new Map(
+    routes
+      .filter(route => route.isSSG)
+      .map(route => [documentKey(route.urlPath), route]),
+  );
+  const mounts = routes
+    .filter(route => !route.isSSG)
+    .sort(
+      (left, right) =>
+        (right.urlPath?.length || 0) - (left.urlPath?.length || 0),
+    );
+
+  /** @param {string} pathname */
+  function findRoute(pathname) {
+    return (
+      (documents.size > 0 ? documents.get(documentKey(pathname)) : undefined) ??
+      mounts.find(route => routeMatches(route, pathname))
+    );
+  }
 
   /**
    * @param {LocaleRoute | undefined} route
@@ -569,11 +598,11 @@ export function createWorkerLocales(manifest, assets) {
   }
 
   /**
-   * @param {LocaleRoute | undefined} route
+   * @param {LocaleRoute | undefined} match
    * @param {Request} request
    */
-  function createLocaleRedirectResponseForRequest(route, request) {
-    const entry = getRouteI18nEntry(route);
+  function createLocaleRedirectResponseForRequest(match, request) {
+    const entry = getRouteI18nEntry(match);
 
     if (
       entry == null ||
@@ -589,45 +618,34 @@ export function createWorkerLocales(manifest, assets) {
       return null;
     }
 
+    // A finalized /en page is not an entry mounted at /en. Resolve the
+    // language against its actual application mount (or the site root).
+    const route = match?.isSSG
+      ? mounts.find(
+          candidate =>
+            candidate.entryName === match.entryName &&
+            routeMatches(candidate, pathname),
+        )
+      : match;
     if (shouldIgnoreLocaleRedirect(pathname, route, entry)) {
       return null;
     }
 
     const language = getLanguageFromPath(route, pathname, entry.languages);
-
-    if (!hasLocaleText(language)) {
-      const targetLanguage =
-        detectRedirectLanguage(request, entry) || entry.fallbackLanguage;
-      return createLocaleRedirectResponse(
-        buildLocalizedUrl(route, request, targetLanguage, entry),
-        entry,
-      );
+    if (language && !entry.localisedUrls) return null;
+    const targetLanguage =
+      language ||
+      detectRedirectLanguage(request, entry) ||
+      normalizeLanguage(entry.fallbackLanguage, entry.languages);
+    if (!targetLanguage) return null;
+    const location = buildLocalizedUrl(route, request, targetLanguage, entry);
+    if (location === `${pathname}${search}`) return null;
+    if (match?.isSSG) {
+      const target = findRoute(new URL(location, request.url).pathname);
+      if (target === match || target?.entryName !== match.entryName)
+        return null;
     }
-
-    if (Boolean(entry.localisedUrls)) {
-      const expectedUrl = buildLocalizedUrl(route, request, language, entry);
-
-      if (expectedUrl !== `${pathname}${search}`) {
-        return createLocaleRedirectResponse(expectedUrl, entry);
-      }
-    }
-
-    return null;
-  }
-
-  /** @param {Request} request */
-  function findRoute(request) {
-    const { pathname } = new URL(request.url);
-    const routes = manifest.routeSpec.routes;
-
-    return [...routes]
-      .sort((left, right) => {
-        const leftLength = left.urlPath?.length || 0;
-        const rightLength = right.urlPath?.length || 0;
-
-        return rightLength - leftLength;
-      })
-      .find(route => routeMatches(route, pathname));
+    return createLocaleRedirectResponse(location, entry);
   }
 
   /**
@@ -643,5 +661,10 @@ export function createWorkerLocales(manifest, assets) {
     return fetchAssetByPath(route.entryPath, request, env);
   }
 
-  return { createLocaleRedirectResponseForRequest, fetchRouteHtml, findRoute };
+  return {
+    createLocaleRedirectResponseForRequest,
+    fetchRouteHtml,
+    findRoute,
+    hasDocuments: documents.size > 0,
+  };
 }

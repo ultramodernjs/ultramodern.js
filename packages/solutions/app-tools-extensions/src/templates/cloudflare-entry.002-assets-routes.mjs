@@ -1,7 +1,8 @@
 const ASSETS_BINDING = 'ASSETS';
+const MAX_ASSET_REDIRECTS = 2;
 
+/** @import { WorkerRoute as AssetRoute } from './cloudflare-entry.001-bootstrap-security.mjs' */
 /**
- * @typedef {{ urlPath?: unknown, isSSR: boolean }} AssetRoute
  * @typedef {{ fetch?: (request: Request) => Promise<Response> }} AssetBinding
  * @typedef {{ ASSETS?: AssetBinding | null }} AssetEnvironment
  */
@@ -65,11 +66,17 @@ export function routeMatches(route, pathname) {
   const routePath = normalizeRoutePath(route.urlPath);
   const requestPath = normalizeRoutePath(pathname);
 
-  return (
-    routePath === requestPath ||
-    (routePath === '/' && route.isSSR) ||
-    requestPath.startsWith(`${routePath}/`)
-  );
+  if (routePath === requestPath) return true;
+  // Both generated documents and public files can carry isSPA: true. Only
+  // an actual application mount owns descendants.
+  if (
+    route.isSSG ||
+    !route.entryName ||
+    !(route.isSSR || route.isSPA || route.worker)
+  ) {
+    return false;
+  }
+  return routePath === '/' || requestPath.startsWith(`${routePath}/`);
 }
 
 // Worker Static Assets decode percent-encoded paths, so an encoded spelling
@@ -202,6 +209,7 @@ export function createWorkerAssets(security) {
     const response = await assets.fetch(request);
 
     if (response.status === 404) {
+      response.body?.cancel().catch(() => undefined);
       return null;
     }
 
@@ -215,17 +223,49 @@ export function createWorkerAssets(security) {
    */
   async function fetchAssetByPath(pathname, request, env) {
     const url = new URL(request.url);
-    url.pathname = `/${pathname.replace(/^\/+/u, '')}`;
+    // entryPath names the stored file, not an already escaped URL.
+    url.pathname = `/${pathname.replace(/^\/+/u, '').split('/').map(encodeURIComponent).join('/')}`;
+    const canonical = url.pathname.replace(/(?:\/index)?\.html$/u, '') || '/';
+    const visited = new Set();
+    for (let hop = 0; hop <= MAX_ASSET_REDIRECTS; hop++) {
+      if (visited.has(url.pathname)) return null;
+      visited.add(url.pathname);
+      const response = await fetchAsset(
+        new Request(url, {
+          method: request.method,
+          headers: request.headers,
+          redirect: 'manual',
+          signal: request.signal,
+        }),
+        env,
+      );
+      if (
+        response == null ||
+        ![301, 302, 303, 307, 308].includes(response.status)
+      ) {
+        return response;
+      }
 
-    return fetchAsset(
-      new Request(url, {
-        method: 'GET',
-        headers: request.headers,
-        redirect: request.redirect,
-        signal: request.signal,
-      }),
-      env,
-    );
+      // ASSETS redirects /dir/index.html to /dir/ by default. Resolve that
+      // alias here, not in the browser or through the application's router.
+      response.body?.cancel().catch(() => undefined);
+      const location = response.headers.get('location');
+      if (!location) return null;
+      let next;
+      try {
+        next = new URL(location, url);
+      } catch {
+        return null;
+      }
+      if (
+        next.origin !== url.origin ||
+        normalizeRoutePath(next.pathname) !== canonical
+      ) {
+        return null;
+      }
+      url.pathname = next.pathname;
+    }
+    return null;
   }
 
   return { createCorsPreflightResponse, fetchAsset, fetchAssetByPath };

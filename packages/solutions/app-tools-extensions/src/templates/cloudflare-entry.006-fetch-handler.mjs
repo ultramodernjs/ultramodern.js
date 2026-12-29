@@ -25,8 +25,12 @@ export function createWorkerRuntime(manifest, loaders) {
   const dispatch = createWorkerDispatch(manifest, loaders, rendering);
   const { finalizeResponseForRequest, withAppCorsHeaders } = security;
   const { createCorsPreflightResponse, fetchAsset } = assets;
-  const { createLocaleRedirectResponseForRequest, fetchRouteHtml, findRoute } =
-    createWorkerLocales(manifest, assets);
+  const {
+    createLocaleRedirectResponseForRequest,
+    fetchRouteHtml,
+    findRoute,
+    hasDocuments,
+  } = createWorkerLocales(manifest, assets);
   const {
     createWorkerRendererGuardResponse,
     dispatchBffRequest,
@@ -80,10 +84,11 @@ export function createWorkerRuntime(manifest, loaders) {
         );
       }
 
-      const route = findRoute(request);
       const { pathname } = new URL(request.url);
+      const route = findRoute(pathname);
 
       if (
+        !route?.isSSG &&
         isAssetLikePathname(pathname) &&
         !routeMatchesExactly(route, pathname)
       ) {
@@ -104,7 +109,8 @@ export function createWorkerRuntime(manifest, loaders) {
 
       // Native entries resolve the request language in their own handler, with
       // the same resolver the Node host uses; the legacy detector would differ.
-      const hasWorker = route?.worker != null && route.worker !== '';
+      const hasWorker =
+        !route?.isSSG && route?.worker != null && route.worker !== '';
       const localeRedirectResponse =
         hasWorker && getNativeRouteIdentity(route) != null
           ? null
@@ -148,7 +154,12 @@ export function createWorkerRuntime(manifest, loaders) {
         return finalizeResponseForRequest(htmlResponse, request);
       }
 
-      const assetResponse = await fetchAsset(request, env);
+      // An absent document is a miss. Asking ASSETS again at the browser
+      // URL can substitute the platform's SPA shell for a missing page.
+      const assetResponse =
+        route?.isSSG || (!route && hasDocuments)
+          ? null
+          : await fetchAsset(request, env);
 
       if (assetResponse != null) {
         return finalizeResponseForRequest(assetResponse, request);

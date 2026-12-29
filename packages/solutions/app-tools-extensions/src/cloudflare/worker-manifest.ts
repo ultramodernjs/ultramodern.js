@@ -220,10 +220,14 @@ export const createWorkerManifest = async (
   const routeSpec = await readRouteSpec(outputDirectory);
   const routes = await Promise.all(
     routeSpec.routes.map(async (route: Record<string, any>) => {
+      const isSSG = route['isSSG'] === true;
+      const isSSR = !isSSG && Boolean(route['isSSR']);
       const worker =
-        typeof route['worker'] === 'string' ? route['worker'] : undefined;
+        !isSSG && typeof route['worker'] === 'string'
+          ? route['worker']
+          : undefined;
       const routeDataWorker =
-        Boolean(route['isSSR']) && typeof route['entryName'] === 'string'
+        isSSR && typeof route['entryName'] === 'string'
           ? `${WORKER_BUNDLE_DIRECTORY}/${getCloudflareWorkerRouteDataEntryName(
               route['entryName'],
             )}.js`
@@ -237,7 +241,9 @@ export const createWorkerManifest = async (
         urlPath: route['urlPath'],
         entryName: route['entryName'],
         entryPath: route['entryPath'],
-        isSSR: Boolean(route['isSSR']),
+        isSSG,
+        isSSR,
+        isSPA: route['isSPA'] === true,
         worker,
         workerExists:
           worker !== undefined && worker !== ''
