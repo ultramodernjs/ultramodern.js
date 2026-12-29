@@ -1,14 +1,11 @@
 import { promises as fs } from 'node:fs';
+import { wait } from '@modern-js/utils/universal';
 import path from 'path';
 import type { Page } from 'puppeteer';
 
 export const conditionalTest = test;
 
 const LOCK_DIR = path.resolve(__dirname, '.locks');
-
-async function sleep(ms: number): Promise<void> {
-  await new Promise(resolve => setTimeout(resolve, ms));
-}
 
 export async function acquireTestLock(
   name: string,
@@ -22,11 +19,11 @@ export async function acquireTestLock(
   const pollIntervalMs = options?.pollIntervalMs ?? 200;
   const staleMs = options?.staleMs ?? 15 * 60_000;
   const lockFile = path.join(LOCK_DIR, `${name}.lock`);
-  const startedAt = Date.now();
+  const startedAt = performance.now();
 
   await fs.mkdir(LOCK_DIR, { recursive: true });
 
-  while (Date.now() - startedAt <= timeoutMs) {
+  while (performance.now() - startedAt <= timeoutMs) {
     try {
       const handle = await fs.open(lockFile, 'wx');
       await handle.writeFile(String(process.pid));
@@ -54,7 +51,7 @@ export async function acquireTestLock(
         // lock may have been released between stat/unlink, retry loop
       }
 
-      await sleep(pollIntervalMs);
+      await wait(pollIntervalMs);
     }
   }
 

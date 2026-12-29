@@ -9,6 +9,7 @@ import { stringify as stringifyYaml } from 'yaml';
 import { generatorTestTempParent } from '../../tests/utils/generatorTestTemp.mjs';
 import { bleedingdevEdges } from '../../tests/utils/runWithPrerequisites.mjs';
 import { parsePnpmLockfile } from '../lib/parse-pnpm-lockfile.mjs';
+import processKit from '../lib/process-kit.js';
 import { inspectNpmTarball } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -288,7 +289,7 @@ function guardian(args) {
   if (process.platform !== 'darwin') return;
   const { DISK_GUARDIAN_ARTIFACTS } = process.env;
   // Guardian inspection can hold the shared lock for up to 120 seconds.
-  const deadline = Date.now() + 150_000;
+  const deadline = performance.now() + 150_000;
   while (true) {
     try {
       execFileSync(DISK_GUARDIAN_ARTIFACTS ?? 'disk-guardian-artifacts', args, {
@@ -315,7 +316,7 @@ function guardian(args) {
             return false;
           }
         });
-      const remaining = deadline - Date.now();
+      const remaining = deadline - performance.now();
       if (lockContention && remaining > 0) {
         Atomics.wait(
           new Int32Array(new SharedArrayBuffer(4)),
@@ -379,8 +380,8 @@ async function stopChild(child) {
  * @param {number} port
  * @param {() => string} output */
 async function waitForPort(child, port, output) {
-  const deadline = Date.now() + 240_000;
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + 240_000;
+  while (performance.now() < deadline) {
     if (
       child.pid === undefined ||
       child.pid === 0 ||
@@ -404,7 +405,7 @@ async function waitForPort(child, port, output) {
       socket.setTimeout(500, () => finish(false));
     });
     if (connected) return;
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await processKit.sleep(100);
   }
   throw new Error(
     `Native CLI did not listen on ${port} within 240s\n${output()}`,

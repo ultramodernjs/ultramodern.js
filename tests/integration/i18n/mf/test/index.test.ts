@@ -8,6 +8,7 @@ import {
   killApp,
   launchApp,
   launchOptions,
+  sleep,
 } from '../../../../utils/modernTestUtils';
 import {
   acquireTestLock,
@@ -33,7 +34,7 @@ async function waitForAppReady(
         return;
       }
     } catch {}
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await sleep(1000);
   }
   throw new Error(`Application on port ${port} did not become ready`);
 }

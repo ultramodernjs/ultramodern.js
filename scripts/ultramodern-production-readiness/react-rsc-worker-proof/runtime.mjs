@@ -147,7 +147,7 @@ export async function retireOwnedProcessGroup(
     }
     signalResult = 'absent';
   }
-  const deadline = Date.now() + 2000;
+  const deadline = performance.now() + 2000;
   let observationCount = 0;
   for (;;) {
     let after;
@@ -180,7 +180,7 @@ export async function retireOwnedProcessGroup(
       throw Object.assign(error, { membership: retirement });
     }
     if (after.liveMemberCount === 0) return retirement;
-    if (Date.now() >= deadline) {
+    if (performance.now() >= deadline) {
       const error = new Error(
         'Owned process group still contains live members',
       );

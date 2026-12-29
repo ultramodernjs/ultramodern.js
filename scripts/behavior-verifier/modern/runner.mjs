@@ -26,8 +26,8 @@ async function stopTestProcesses(child, timedOut) {
   // Give coverage-preload time to flush V8 data before escalating.
   try {
     process.kill(-child.pid, 'SIGTERM');
-    const deadline = Date.now() + 2000;
-    while (Date.now() < deadline) {
+    const deadline = performance.now() + 2000;
+    while (performance.now() < deadline) {
       await delay(50);
       process.kill(-child.pid, 0);
     }

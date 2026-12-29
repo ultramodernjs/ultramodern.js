@@ -28,10 +28,10 @@ async function waitForApiInfoReady(
   port: number,
   timeout = 15_000,
 ) {
-  const deadline = Date.now() + timeout;
+  const deadline = performance.now() + timeout;
   let lastError: unknown;
 
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     try {
       const response = await fetch(`${host}:${port}/api/info`);
       const text = await response.text();
@@ -46,7 +46,7 @@ async function waitForApiInfoReady(
       lastError = error;
     }
 
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await sleep(200);
   }
 
   throw lastError ?? new Error('Timed out waiting for /api/info');

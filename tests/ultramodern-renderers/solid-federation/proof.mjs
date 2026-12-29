@@ -25,6 +25,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import processKit from '../../../scripts/lib/process-kit.js';
 import { resolveSourceFederationDependencies } from '../../../scripts/ultramodern-renderers/native-federation-source-dependencies.mjs';
 
 const execute = promisify(execFile);
@@ -322,9 +323,9 @@ const evaluate = async source =>
  * @param {string} label
  */
 async function waitFor(check, label, timeout = 30_000) {
-  const deadline = Date.now() + timeout;
+  const deadline = performance.now() + timeout;
   let last;
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     try {
       const value = await check();
       const ready = Boolean(value);
@@ -332,7 +333,7 @@ async function waitFor(check, label, timeout = 30_000) {
     } catch (error) {
       last = error;
     }
-    await new Promise(resolve => setTimeout(resolve, 250));
+    await processKit.sleep(250);
   }
   throw new Error(
     `Timed out waiting for ${label}${last instanceof Error ? `: ${last.message}` : ''}`,

@@ -18,6 +18,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import processKit from '../../../scripts/lib/process-kit.js';
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -292,16 +293,16 @@ async function ultramodern(directory, command) {
 
 /** @param {()=>Promise<boolean>} check @param {string} label */
 async function waitFor(check, label, timeout = 30_000) {
-  const deadline = Date.now() + timeout;
+  const deadline = performance.now() + timeout;
   let last;
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     try {
       const value = await check();
       if (value) return value;
     } catch (error) {
       last = error;
     }
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await processKit.sleep(200);
   }
   throw new Error(
     `Timed out waiting for ${label}${last instanceof Error ? `: ${last.message}` : ''}`,

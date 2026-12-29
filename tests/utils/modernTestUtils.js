@@ -111,9 +111,7 @@ async function acquirePortAllocatorLock(packageDir) {
         process.platform === 'win32' &&
         (errorCode(error) === 'EPERM' || errorCode(error) === 'EACCES');
       if (releasing) {
-        await new Promise(resolve =>
-          setTimeout(resolve, kPortAllocatorLockPollInterval),
-        );
+        await sleep(kPortAllocatorLockPollInterval);
         continue;
       }
       if (errorCode(error) !== 'EEXIST') {
@@ -130,9 +128,7 @@ async function acquirePortAllocatorLock(packageDir) {
         continue;
       }
 
-      await new Promise(resolve =>
-        setTimeout(resolve, kPortAllocatorLockPollInterval),
-      );
+      await sleep(kPortAllocatorLockPollInterval);
     }
   }
 }
@@ -143,10 +139,10 @@ async function acquirePortAllocatorLock(packageDir) {
  */
 async function waitForTcpServer(port, timeoutMs = 10_000) {
   const numericPort = Number(port);
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   let lastError;
 
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     try {
       await new Promise((resolve, reject) => {
         const socket = net.createConnection({
@@ -168,7 +164,7 @@ async function waitForTcpServer(port, timeoutMs = 10_000) {
       return;
     } catch (error) {
       lastError = error;
-      await new Promise(resolve => setTimeout(resolve, 50));
+      await sleep(50);
     }
   }
 
@@ -911,7 +907,7 @@ function captureLinuxProcessTree(pid) {
 
 /** @param {ReturnType<typeof captureLinuxProcessTree>} processes */
 async function waitForLinuxProcessTree(processes) {
-  const deadline = Date.now() + 10_000;
+  const deadline = performance.now() + 10_000;
   while (true) {
     const live = processes.filter(process => {
       const current = readLinuxProcess(process.pid);
@@ -922,12 +918,12 @@ async function waitForLinuxProcessTree(processes) {
       );
     });
     if (live.length === 0) return;
-    if (Date.now() >= deadline) {
+    if (performance.now() >= deadline) {
       throw new Error(
         `App processes did not exit after termination: ${live.map(process => process.pid).join(', ')}`,
       );
     }
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await sleep(10);
   }
 }
 

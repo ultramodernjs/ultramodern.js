@@ -769,12 +769,11 @@ test('the prebuilt host uses only genuine preset bindings and preserves the remo
   );
 });
 
-test('packed Worker API requires native archives before creating proof resources', async () => {
-  await assert.rejects(
+test('packed Worker API requires native archives before creating proof resources', () =>
+  assert.rejects(
     runPackedNativeFederationWorkerProof({ renderer: 'octane' }),
     /requires authenticated native archives/u,
-  );
-});
+  ));
 
 test('packed Worker child context preserves each exact native archive request and integrity', () => {
   const nativeInputs = Object.fromEntries(

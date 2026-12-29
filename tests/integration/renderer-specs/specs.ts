@@ -16,6 +16,7 @@ import {
   modernBuild,
   modernServe,
   runModernCommand,
+  sleep,
 } from '../../utils/modernTestUtils';
 import { replaceSourceFile } from './replace-source-file';
 
@@ -877,7 +878,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
           });
           server.stdout.on('data', chunk => (deployedServerLog += chunk));
           server.stderr.on('data', chunk => (deployedServerLog += chunk));
-          const deadline = Date.now() + 60_000;
+          const deadline = performance.now() + 60_000;
           for (;;) {
             if (spawnError !== undefined) throw spawnError;
             if (server.exitCode !== null)
@@ -889,11 +890,11 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
               return server;
             } catch {
               if (spawnError !== undefined) throw spawnError;
-              if (Date.now() > deadline)
+              if (performance.now() > deadline)
                 throw new Error(
                   `deployed server did not start\n${deployedServerLog}`,
                 );
-              await new Promise(resolve => setTimeout(resolve, 250));
+              await sleep(250);
             }
           }
         },

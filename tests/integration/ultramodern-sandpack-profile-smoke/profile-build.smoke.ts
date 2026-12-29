@@ -170,14 +170,14 @@ test('the materialized profile builds and switches native i18n in the browser', 
   let browser: Browser | undefined;
   const pageErrors: string[] = [];
   try {
-    const deadline = Date.now() + 30_000;
+    const deadline = performance.now() + 30_000;
     for (;;) {
       assert.ok(
         running(),
         `modern serve exited before readiness: ${serverOutput}`,
       );
       assert.ok(
-        Date.now() < deadline,
+        performance.now() < deadline,
         `modern serve did not become ready: ${serverOutput}`,
       );
       let ready = false;

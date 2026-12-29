@@ -388,10 +388,10 @@ export function runChild(
     const confirmGroupClosure = async () => {
       if (!groupHasLiveMembers()) return;
       stop();
-      const deadline = Date.now() + 7_000;
+      const deadline = performance.now() + 7_000;
       while (groupHasLiveMembers()) {
         assert.ok(
-          Date.now() < deadline,
+          performance.now() < deadline,
           `Qualification process group ${child.pid} did not terminate`,
         );
         await sleep(25);

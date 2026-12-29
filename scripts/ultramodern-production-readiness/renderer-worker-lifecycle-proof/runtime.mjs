@@ -207,11 +207,14 @@ export async function verifyWorkerLifecycle({
 
   /** @param {Route} route @param {Form} form @param {(records:Observation[])=>boolean} predicate @param {string} label */
   async function observeUntil(route, form, predicate, label) {
-    const deadline = Date.now() + timeoutMs;
+    const deadline = performance.now() + timeoutMs;
     for (;;) {
       const packet = await diagnostic(route, form);
       if (predicate(packet)) return packet;
-      check(Date.now() < deadline, `Real workerd did not observe ${label}`);
+      check(
+        performance.now() < deadline,
+        `Real workerd did not observe ${label}`,
+      );
       await delay(25);
     }
   }

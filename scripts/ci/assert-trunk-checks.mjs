@@ -146,7 +146,7 @@ async function main() {
     shas.add(run.head_sha);
   }
   const wait = process.argv[2] === '--wait-for-current-tip';
-  const deadline = Date.now() + 90 * 60_000;
+  const deadline = performance.now() + 90 * 60_000;
   do {
     if (wait) {
       const ref = await api(`/git/ref/heads/${branch}`);
@@ -162,13 +162,13 @@ async function main() {
       );
       return;
     }
-    if (!wait || Date.now() >= deadline)
+    if (!wait || performance.now() >= deadline)
       throw new Error(
         `Missing successful trunk push runs: ${pending.join(', ')}`,
       );
     console.log(`Waiting for trunk push runs: ${pending.join(', ')}`);
     await sleep(60_000);
-  } while (Date.now() <= deadline);
+  } while (performance.now() <= deadline);
   throw new Error('Timed out waiting for successful trunk push runs');
 }
 

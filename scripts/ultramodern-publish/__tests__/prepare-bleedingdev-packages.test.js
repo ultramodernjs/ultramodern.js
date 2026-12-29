@@ -456,10 +456,10 @@ test('parseArgs confines destructive preparation to its owned output tree', asyn
   assert.equal(explicitOutput, candidate);
 });
 
-test('rewritten manifests name their canonical source package', async () => {
-  const { rewritePackageJson } = await import(
-    '../lib/prepare-bleedingdev-packages/rewrite.mjs'
-  );
+test('rewritten manifests name their canonical source package', () => {
+  const {
+    rewritePackageJson,
+  } = require('../lib/prepare-bleedingdev-packages/rewrite.mjs');
   const options = {
     scope: 'bleedingdev',
     prefix: 'modern-js-',

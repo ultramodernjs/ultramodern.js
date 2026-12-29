@@ -2004,6 +2004,41 @@ async function listenLocal(server) {
   return address.port;
 }
 
+test('SSR and manifest retries survive forward wall clock adjustments', t => {
+  let wallTime = 0;
+  t.mock.method(Date, 'now', () => wallTime);
+  const target = {
+    app: { id: 'inventory' },
+    baseUrl: 'http://localhost',
+    routes: { ssr: '/en', mfManifest: '/mf-manifest.json' },
+  };
+  /** @type {string[]} */
+  const attempts = [];
+  return httpValidateModule
+    .waitForTarget(target, {
+      fetchImpl: url => {
+        const route = new URL(url).pathname;
+        const retry = attempts.includes(route);
+        attempts.push(route);
+        if (!retry) wallTime += 3_600_000;
+        return Promise.resolve(
+          new Response('{}', { status: retry ? 200 : 503 }),
+        );
+      },
+      requireManifest: true,
+      retryDelayMs: 1,
+      timeoutMs: 10_000,
+    })
+    .then(() => {
+      assert.deepEqual(attempts, [
+        '/en',
+        '/en',
+        '/mf-manifest.json',
+        '/mf-manifest.json',
+      ]);
+    });
+});
+
 test('SSR readiness reports bounded real HTTP failure evidence without weakening marker checks', async t => {
   const { BrowserSmokeError, waitForTarget } = runBrowserSmokeModule;
   const server = http.createServer((request, reply) => {
@@ -2052,8 +2087,8 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
     '/foreign',
     '/fallback',
   ]) {
-    await t.test(route, async () => {
-      await assert.rejects(
+    await t.test(route, () =>
+      assert.rejects(
         waitForTarget(
           {
             ...target,
@@ -2108,8 +2143,8 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
           );
           return true;
         },
-      );
-    });
+      ),
+    );
   }
 });
 

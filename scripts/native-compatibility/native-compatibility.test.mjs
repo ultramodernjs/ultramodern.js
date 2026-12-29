@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import processKit from '../lib/process-kit.js';
 import {
   assertConsumerLockfile,
   assertInstalledConsumer,
@@ -211,7 +212,7 @@ descendant.stdout.once('data', () => {
       const descendantPid = Number(fs.readFileSync(pidFile, 'utf8'));
       fs.unlinkSync(pidFile);
       try {
-        const deadline = Date.now() + 1000;
+        const deadline = performance.now() + 1000;
         let state;
         do {
           state = spawnSync(
@@ -222,8 +223,8 @@ descendant.stdout.once('data', () => {
             },
           ).stdout.trim();
           if (state === '' || state.startsWith('Z')) break;
-          await new Promise(resolve => setTimeout(resolve, 10));
-        } while (Date.now() < deadline);
+          await processKit.sleep(10);
+        } while (performance.now() < deadline);
         assert.ok(
           state === '' || state.startsWith('Z'),
           'Native build descendant is alive',

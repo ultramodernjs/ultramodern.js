@@ -134,10 +134,10 @@ async function waitForFileContent(
   filePath: string,
   predicate: (content: string) => boolean,
 ) {
-  const deadline = Date.now() + 15_000;
+  const deadline = performance.now() + 15_000;
   let content = '';
 
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     if (fs.existsSync(filePath)) {
       content = fs.readFileSync(filePath, 'utf8');
       if (predicate(content)) {

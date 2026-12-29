@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
+import processKit from '../../../scripts/lib/process-kit.js';
 import { decodeOctaneSSRDocument } from './fixtures.mjs';
 import { createSSRMarkerProxy } from './marker-proxy.mjs';
 
@@ -27,10 +28,10 @@ async function retire(server) {
 
 /** @param {MarkerProxy} proxy */
 async function waitForBlocked(proxy, count = 1) {
-  const deadline = Date.now() + 2000;
+  const deadline = performance.now() + 2000;
   while (proxy.proof.blockedEntries < count) {
-    assert.ok(Date.now() < deadline, 'the browser requested its entry');
-    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(performance.now() < deadline, 'the browser requested its entry');
+    await processKit.sleep(10);
   }
 }
 

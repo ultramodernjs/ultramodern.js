@@ -21,6 +21,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  sleep,
 } from '../../../utils/modernTestUtils';
 
 const appDir = path.resolve(__dirname, '..');
@@ -545,11 +546,11 @@ describe('manifest-based MCP Apps', () => {
       try {
         resource = await rpc(port, 'resources/read', { uri: 'ui://app/local' });
       } catch {
-        await new Promise(resolve => setTimeout(resolve, 100));
+        await sleep(100);
         continue;
       }
       const frame = await mountCard(page, resource.contents[0].text);
-      await new Promise(resolve => setTimeout(resolve, 500));
+      await sleep(500);
       if (
         await frame.evaluate(() =>
           document.body.textContent?.includes('Local card updated label'),
@@ -558,7 +559,7 @@ describe('manifest-based MCP Apps', () => {
         updated = true;
         break;
       }
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await sleep(100);
     }
     expect(updated).toBe(true);
     const currentResource = await rpc(port, 'resources/read', {

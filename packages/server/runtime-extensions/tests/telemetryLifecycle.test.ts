@@ -4,6 +4,7 @@ import {
   createServerBase,
   type ServerPlugin,
 } from '@modern-js/server-core';
+import { wait } from '@modern-js/utils/universal';
 import { injectTelemetryPlugin } from '../src/telemetry';
 import { getDefaultAppContext, getDefaultConfig } from './helpers';
 
@@ -35,12 +36,12 @@ const waitFor = async (
   predicate: () => boolean | Promise<boolean>,
   timeoutMs = 2_000,
 ) => {
-  const startedAt = Date.now();
+  const startedAt = performance.now();
   while (!(await predicate())) {
-    if (Date.now() - startedAt > timeoutMs) {
+    if (performance.now() - startedAt > timeoutMs) {
       throw new Error('waitFor timed out');
     }
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await wait(10);
   }
 };
 

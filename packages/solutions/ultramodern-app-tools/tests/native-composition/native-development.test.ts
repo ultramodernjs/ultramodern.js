@@ -18,6 +18,7 @@ import { SERVICE_WORKER_ENVIRONMENT_NAME } from '@modern-js/builder';
 import type { RendererIdentity } from '@modern-js/renderer-core/identity';
 import { createRequestSession } from '@modern-js/renderer-core/session';
 import type { Entrypoint } from '@modern-js/types/cli/base';
+import { wait } from '@modern-js/utils/universal';
 import {
   createRsbuild,
   type RsbuildConfig,
@@ -141,7 +142,7 @@ async function render(app: DevApp, snapshot: NativeDevelopmentSnapshot) {
 
 /** Wait until the latest published compile renders the expected marker. */
 async function until(app: DevApp, marker: string) {
-  const deadline = Date.now() + 90_000;
+  const deadline = performance.now() + 90_000;
   const binding = app.session.routerBindings['main'];
   if (binding === undefined) throw new Error('Missing main router binding');
   let last: unknown;
@@ -170,9 +171,9 @@ async function until(app: DevApp, marker: string) {
       if (compilationFailure !== undefined) throw compilationFailure;
       last = error;
     }
-    if (Date.now() > deadline)
+    if (performance.now() > deadline)
       throw new Error(`Dev server never rendered ${marker}`, { cause: last });
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await wait(100);
   }
 }
 
@@ -192,7 +193,7 @@ async function untilCompilationAfter(
   manifestUrl: URL,
   previous: string,
 ) {
-  const deadline = Date.now() + 90_000;
+  const deadline = performance.now() + 90_000;
   for (;;) {
     const manifest = await (await fetch(manifestUrl)).json();
     const hashes = app.clientCompilationHashes();
@@ -202,13 +203,13 @@ async function untilCompilationAfter(
       hashes.indexOf(published) > hashes.indexOf(previous)
     )
       return { hash: published, manifest };
-    if (Date.now() > deadline)
+    if (performance.now() > deadline)
       throw new Error(
         `No client compilation after ${previous} was published: served ${String(
           published,
         )}, completed ${hashes.join(', ')}`,
       );
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await wait(50);
   }
 }
 
@@ -224,7 +225,7 @@ async function untilHydratedBy(
   marker: string,
   after?: string,
 ) {
-  const deadline = Date.now() + 90_000;
+  const deadline = performance.now() + 90_000;
   for (;;) {
     const published = await until(app, marker);
     const client =
@@ -236,7 +237,7 @@ async function untilHydratedBy(
       (after === undefined || hashes.indexOf(client) > hashes.indexOf(after))
     )
       return { ...published, clientCompilationHash: client };
-    if (Date.now() > deadline)
+    if (performance.now() > deadline)
       throw new Error(
         `The published snapshot for ${marker} never reached a client compilation${
           after !== undefined ? ` after ${after}` : ''
@@ -244,7 +245,7 @@ async function untilHydratedBy(
           published.snapshot.hydrationBuildId,
         )}, manifest ${client}, completed ${hashes.join(', ')}`,
       );
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await wait(50);
   }
 }
 
@@ -984,15 +985,15 @@ ${federation ? 'export const privateLazy = () => import("./private-lazy.js");' :
      * aggregate compile able to finish until the release.
      */
     async delayClientNotifications() {
-      const deadline = Date.now() + 90_000;
+      const deadline = performance.now() + 90_000;
       while (
         clientChangeReported ||
         lastClientCompilation === undefined ||
         publishedClientCompilation !== lastClientCompilation
       ) {
-        if (Date.now() > deadline)
+        if (performance.now() > deadline)
           throw new Error('The client compiler never settled');
-        await new Promise(resolve => setTimeout(resolve, 10));
+        await wait(10);
       }
       heldClientNotifications = [];
       const release = () => {
@@ -2042,7 +2043,7 @@ describe('native development', () => {
             app.identity,
             AbortSignal.timeout(30_000),
           );
-          await new Promise(resolve => setTimeout(resolve, 100));
+          await wait(100);
         }
       })(),
     ).rejects.toThrow(/identity/iu);

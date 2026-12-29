@@ -8,10 +8,10 @@ const test = require('node:test');
 
 const scriptPath = path.resolve(__dirname, '../build-bleedingdev-packages.mjs');
 
-test('release builds bypass both local and remote Nx caches', async () => {
-  const { createReleaseBuildCommand } = await import(
-    '../build-bleedingdev-packages.mjs'
-  );
+test('release builds bypass both local and remote Nx caches', () => {
+  const {
+    createReleaseBuildCommand,
+  } = require('../build-bleedingdev-packages.mjs');
   const { args } = createReleaseBuildCommand([
     '@modern-js/app-tools-extensions',
   ]);

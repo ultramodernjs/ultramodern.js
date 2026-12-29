@@ -51,8 +51,8 @@ async function stopServerProcess(child, exited) {
     return;
   }
 
-  const deadline = Date.now() + 5_000;
-  while (isProcessGroupAlive(child.pid) && Date.now() < deadline) {
+  const deadline = performance.now() + 5_000;
+  while (isProcessGroupAlive(child.pid) && performance.now() < deadline) {
     await sleep(50);
   }
   if (isProcessGroupAlive(child.pid)) {
