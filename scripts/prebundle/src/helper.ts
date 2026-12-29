@@ -97,17 +97,13 @@ export async function parseTasks(dependency?: string) {
       } else {
         result.push({
           minify: dep.minify ?? true,
-          ...(dep.ignoreDts === undefined ? {} : { ignoreDts: dep.ignoreDts }),
+          ignoreDts: dep.ignoreDts,
           emitDts: dep.emitDts ?? true,
           clear: dep.clear ?? true,
           externals: dep.externals ?? {},
           emitFiles: dep.emitFiles ?? [],
-          ...(dep.afterBundle === undefined
-            ? {}
-            : { afterBundle: dep.afterBundle }),
-          ...(dep.beforeBundle === undefined
-            ? {}
-            : { beforeBundle: dep.beforeBundle }),
+          afterBundle: dep.afterBundle,
+          beforeBundle: dep.beforeBundle,
           packageJsonField: dep.packageJsonField ?? [],
           ...info,
         });

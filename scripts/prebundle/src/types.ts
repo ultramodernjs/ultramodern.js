@@ -39,7 +39,7 @@ export type ParsedTask = {
   distPath: string;
   importPath: string;
   packageDir: string;
-  ignoreDts?: boolean;
+  ignoreDts?: DependencyConfig['ignoreDts'];
   emitDts?: boolean;
   clear?: boolean;
   packagePath: string;
@@ -48,7 +48,7 @@ export type ParsedTask = {
   depName: NonNullable<DependencyConfig['name']>;
   externals: NonNullable<DependencyConfig['externals']>;
   emitFiles: NonNullable<DependencyConfig['emitFiles']>;
-  afterBundle?: NonNullable<DependencyConfig['afterBundle']>;
-  beforeBundle?: NonNullable<DependencyConfig['beforeBundle']>;
+  afterBundle?: DependencyConfig['afterBundle'];
+  beforeBundle?: DependencyConfig['beforeBundle'];
   packageJsonField: NonNullable<DependencyConfig['packageJsonField']>;
 };

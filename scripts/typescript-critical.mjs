@@ -6,14 +6,10 @@ import os from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { resolveEffectTsgoCompiler } from '@modern-js/app-tools-extensions/config';
 import nativeCompilerConfig from '../packages/toolkit/ultramodern-create/templates/tsconfig.base.json' with {
   type: 'json',
 };
-
-/** @type {Pick<typeof import('../packages/solutions/app-tools-extensions/src/build-config/build-environment.ts'), 'resolveEffectTsgoCompiler'>} */
-const { resolveEffectTsgoCompiler } = await import(
-  import.meta.resolve('@modern-js/app-tools-extensions/config')
-);
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const configListPath = join(repoRoot, 'scripts/typescript-critical.txt');
