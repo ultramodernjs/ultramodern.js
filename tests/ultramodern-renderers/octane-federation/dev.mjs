@@ -8,6 +8,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import processKit from '../../../scripts/lib/process-kit.js';
 import { inspectOwnedProcessGroup } from '../../../scripts/ultramodern-production-readiness/react-rsc-worker-proof/runtime.mjs';
 import { claimPorts } from '../../../scripts/ultramodern-production-readiness/renderer-mf-lifecycle-proof/port-lease.mjs';
 import { resolveDiskGuardian } from '../../../scripts/ultramodern-production-readiness/renderer-worker-lifecycle-proof/support.mjs';
@@ -271,10 +272,10 @@ async function stopChild(child) {
         )
           throw error;
       }
-      const deadline = Date.now() + 5000;
+      const deadline = performance.now() + 5000;
       while (await groupAlive(child)) {
-        if (Date.now() >= deadline) break;
-        await new Promise(resolve => setTimeout(resolve, 50));
+        if (performance.now() >= deadline) break;
+        await processKit.sleep(50);
       }
     }
     assert.equal(
@@ -289,9 +290,9 @@ async function stopChild(child) {
 
 /** @template T @param {()=>Promise<T | false>} check @param {string} label @param {number} [timeout] */
 async function waitFor(check, label, timeout = 30_000) {
-  const deadline = Date.now() + timeout;
+  const deadline = performance.now() + timeout;
   let last;
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     cancellation.signal.throwIfAborted();
     for (const child of children)
       if (
@@ -307,7 +308,7 @@ async function waitFor(check, label, timeout = 30_000) {
     } catch (error) {
       last = error;
     }
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await processKit.sleep(100);
   }
   throw new Error(
     `Timed out waiting for ${label}${last !== undefined ? `: ${last instanceof Error ? last.message : String(last)}` : ''}`,
@@ -1283,7 +1284,7 @@ export default function Away() { const router = useRouter(); return <section dat
       'the observer never saw a transient outage fallback',
     );
     assert.deepEqual(document, sentinel);
-    await new Promise(resolve => setTimeout(resolve, compilerDebounceMs));
+    await processKit.sleep(compilerDebounceMs);
   } while (Date.now() < outageUntil || outageSamples.length < 2);
   const outageObservedMs = Date.now() - outageStarted;
   await startDev(remoteDirectory, remotePort);

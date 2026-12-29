@@ -354,10 +354,11 @@ test('the staged Redact sidecar packs the reviewed stream marker', async () => {
   }
 });
 
-test('staging changes no third-party dependency edge of a cohort package', async () => {
-  const { collectModernPackages, rewritePackageJson } = await import(
-    '../lib/prepare-bleedingdev-packages/rewrite.mjs'
-  );
+test('staging changes no third-party dependency edge of a cohort package', () => {
+  const {
+    collectModernPackages,
+    rewritePackageJson,
+  } = require('../lib/prepare-bleedingdev-packages/rewrite.mjs');
   const options = {
     homepage: 'https://github.com/ultramodernjs/ultramodern.js#readme',
     bugsUrl: 'https://github.com/ultramodernjs/ultramodern.js/issues',
@@ -477,10 +478,10 @@ test('object-form sidecar bins must still expose the upstream CLI name', async (
   );
 });
 
-test('release rewriting rejects npm: alias targets that point at upstream names', async () => {
-  const { rewritePackageJson } = await import(
-    '../lib/prepare-bleedingdev-packages/rewrite.mjs'
-  );
+test('release rewriting rejects npm: alias targets that point at upstream names', () => {
+  const {
+    rewritePackageJson,
+  } = require('../lib/prepare-bleedingdev-packages/rewrite.mjs');
   const options = {
     bugsUrl: 'https://github.com/BleedingDev/ultramodern.js/issues',
     dependencyVersion: '3.8.3-ultramodern.9',
@@ -527,10 +528,10 @@ test('release rewriting rejects npm: alias targets that point at upstream names'
   );
 });
 
-test('--include-sidecars is opt-in, staging-only, and leaves defaults untouched', async () => {
-  const { parseArgs } = await import(
-    '../lib/prepare-bleedingdev-packages/options.mjs'
-  );
+test('--include-sidecars is opt-in, staging-only, and leaves defaults untouched', () => {
+  const {
+    parseArgs,
+  } = require('../lib/prepare-bleedingdev-packages/options.mjs');
 
   const baseline = parseArgs(['--version', '3.8.3-ultramodern.9']);
   assert.equal(baseline.includeSidecars, false);

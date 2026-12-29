@@ -708,9 +708,12 @@ setInterval(() => {}, 1000);
     };
     /** @param {()=>boolean} predicate */
     const waitFor = async predicate => {
-      const deadline = Date.now() + 8_000;
+      const deadline = performance.now() + 8_000;
       while (!predicate()) {
-        assert.ok(Date.now() < deadline, 'Owned child fixture did not settle');
+        assert.ok(
+          performance.now() < deadline,
+          'Owned child fixture did not settle',
+        );
         await new Promise(resolve => setTimeout(resolve, 25));
       }
     };

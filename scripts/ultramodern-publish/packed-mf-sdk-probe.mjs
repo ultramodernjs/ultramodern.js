@@ -211,9 +211,12 @@ export async function packedMfSdkProbeMain(format) {
   };
   /** @param {ReturnType<typeof entry>} fixture @param {number} count */
   const waitForClosure = async (fixture, count) => {
-    const deadline = Date.now() + 2_000;
+    const deadline = performance.now() + 2_000;
     while (fixture.route.closed < count) {
-      assert.ok(Date.now() < deadline, 'Cancelled HTTP response stayed open');
+      assert.ok(
+        performance.now() < deadline,
+        'Cancelled HTTP response stayed open',
+      );
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   };

@@ -75,10 +75,10 @@ async function verifyPageContent(
 }
 
 async function waitForBuildFile(filePath: string, timeout = 15_000) {
-  const startTime = Date.now();
+  const startTime = performance.now();
 
   while (!fs.existsSync(filePath)) {
-    if (Date.now() - startTime > timeout) {
+    if (performance.now() - startTime > timeout) {
       throw new Error(`Timed out waiting for build output: ${filePath}`);
     }
     await sleep(200);

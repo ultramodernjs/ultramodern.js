@@ -642,8 +642,8 @@ test('signed and unsigned uid_t presentations bind the same observer and group o
   }
 });
 
-test('a selected signed nobody UID remains a foreign member and cannot authorize a signal', async () => {
-  await assert.rejects(
+test('a selected signed nobody UID remains a foreign member and cannot authorize a signal', () =>
+  assert.rejects(
     () =>
       retireOwnedProcessGroup(groupId, {
         ...inspectionOptions,
@@ -658,8 +658,7 @@ test('a selected signed nobody UID remains a foreign member and cannot authorize
       assert.partialDeepStrictEqual(before, { effectiveUid: 501 });
       return true;
     },
-  );
-});
+  ));
 
 test('process group retirement retains inspection failures and never signals without authority', async () => {
   const denied = Object.assign(new Error('Process inspection denied'), {

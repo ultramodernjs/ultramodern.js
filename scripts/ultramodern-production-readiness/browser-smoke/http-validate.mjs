@@ -213,10 +213,10 @@ async function waitForTargetSsr(
   target,
   { fetchImpl, retryDelayMs, timeoutMs },
 ) {
-  const startedAt = Date.now();
+  const startedAt = performance.now();
   let lastError;
   let ssrResponse;
-  while (Date.now() - startedAt < timeoutMs) {
+  while (performance.now() - startedAt < timeoutMs) {
     ssrResponse = undefined;
     try {
       const response = await fetchText(
@@ -283,9 +283,9 @@ async function waitForTargetManifest(
   { fetchImpl, retryDelayMs, timeoutMs },
 ) {
   const manifestUrl = joinUrl(target.baseUrl, target.routes.mfManifest);
-  const startedAt = Date.now();
+  const startedAt = performance.now();
   let lastError;
-  while (Date.now() - startedAt < timeoutMs) {
+  while (performance.now() - startedAt < timeoutMs) {
     try {
       const manifest = await fetchText(manifestUrl, fetchImpl);
       if (manifest.ok && isRecord(parseMaybeJson(manifest.body))) {

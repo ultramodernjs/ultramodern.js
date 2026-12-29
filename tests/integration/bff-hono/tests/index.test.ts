@@ -10,6 +10,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  sleep,
 } from '../../../utils/modernTestUtils';
 
 rstest.setConfig({ testTimeout: 1000 * 60 * 2, hookTimeout: 1000 * 60 * 2 });
@@ -158,7 +159,7 @@ describe('bff hono tests', () => {
 
       test('custom res', async () => {
         await page.goto(`${host}:${port}/${BASE_PAGE}`);
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        await sleep(1000);
 
         const imgElement = await page.$('.captcha-img');
         expect(imgElement).not.toBeNull();

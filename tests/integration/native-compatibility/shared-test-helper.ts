@@ -4,14 +4,14 @@ import {
   createNativeConsumer,
   readNativeErrorBody,
 } from '../../../scripts/native-compatibility/consumer.mjs';
-import { getPort } from '../../utils/modernTestUtils';
+import { getPort, sleep } from '../../utils/modernTestUtils';
 
 /**
  * A dev server can accept TCP before it answers HTTP. Poll until it responds
  * (any status) so the first assertion never races server startup.
  */
 async function waitForHttp(origin: string, timeoutMs = 60_000) {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   for (;;) {
     try {
       const response = await fetch(origin, {
@@ -20,8 +20,8 @@ async function waitForHttp(origin: string, timeoutMs = 60_000) {
       await response.body?.cancel();
       return;
     } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await new Promise(resolve => setTimeout(resolve, 250));
+      if (performance.now() > deadline) throw error;
+      await sleep(250);
     }
   }
 }

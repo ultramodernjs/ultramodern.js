@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import processKit from '../../../scripts/lib/process-kit.js';
 import { resolveDiskGuardian } from '../../../scripts/ultramodern-production-readiness/renderer-worker-lifecycle-proof/support.mjs';
 import { createAdmissionProcessScope } from './processes.mjs';
 
@@ -72,7 +73,7 @@ processes.signal.addEventListener('abort', interruptActiveProbe);
 /** @param {string[]} args */
 async function guardianCommand(args) {
   assert.ok(guardian, 'No disk guardian is configured');
-  const deadline = Date.now() + 30_000;
+  const deadline = performance.now() + 30_000;
   while (true) {
     try {
       // Cleanup registrations must remain available after interrupt.
@@ -86,10 +87,10 @@ async function guardianCommand(args) {
         !('stdout' in error) ||
         !('stderr' in error) ||
         !/lock/u.test(`${error.stdout ?? ''}${error.stderr ?? ''}`) ||
-        Date.now() >= deadline
+        performance.now() >= deadline
       )
         throw error;
-      await new Promise(resolve => setTimeout(resolve, 250));
+      await processKit.sleep(250);
     }
   }
 }

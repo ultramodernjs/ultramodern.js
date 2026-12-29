@@ -16,12 +16,12 @@ export async function waitFor(
   label,
   { signal, timeoutMs = 30_000 } = {},
 ) {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   for (;;) {
     signal?.throwIfAborted();
     const value = await predicate();
     if (value) return value;
-    assert(Date.now() < deadline, `Timed out waiting for ${label}`);
+    assert(performance.now() < deadline, `Timed out waiting for ${label}`);
     await delay(25, undefined, { signal });
   }
 }

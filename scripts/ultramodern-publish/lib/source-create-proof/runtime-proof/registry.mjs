@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import processKit from '../../../../lib/process-kit.js';
 import { createProcessEnv } from '../../../../ultramodern-production-readiness/published-create-proof/constants.mjs';
 import { createAcceptancePackageManagerEnv } from '../../../../ultramodern-production-readiness/published-create-proof/process.mjs';
 import { leasePort } from '../../../../ultramodern-production-readiness/renderer-mf-lifecycle-proof/port-lease.mjs';
@@ -150,9 +151,9 @@ function assertVerdaccioDistributionIntegrity(runImpl = runChecked, env) {
 
 /** @param {string} registryUrl @param {typeof fetch} fetchImpl @param {AbortSignal} signal */
 async function waitForRegistry(registryUrl, fetchImpl = fetch, signal) {
-  const deadline = Date.now() + 60_000;
+  const deadline = performance.now() + 60_000;
   let lastError;
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     signal.throwIfAborted();
     try {
       const response = await fetchImpl(new URL('-/ping', registryUrl), {
@@ -165,7 +166,7 @@ async function waitForRegistry(registryUrl, fetchImpl = fetch, signal) {
     } catch (error) {
       lastError = error;
     }
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await processKit.sleep(200);
   }
   throw new Error(
     `Verdaccio did not become ready at ${registryUrl}: ${

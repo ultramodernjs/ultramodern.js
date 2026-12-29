@@ -15,6 +15,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  sleep,
 } from '../../../utils/modernTestUtils';
 import { setSuiteTimeout } from '../../../utils/setSuiteTimeout';
 import { assertPluginDataLoaderRuntimeBuilt } from './pluginDataLoaderRuntime';
@@ -44,7 +45,7 @@ async function waitForAppReady(url: string, maxRetries = 60) {
     } catch {
       lastStatus = undefined;
     }
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await sleep(1000);
   }
   throw new Error(
     `App did not become ready: ${url} (last status: ${
@@ -274,7 +275,7 @@ async function waitForTraceSpans(
         return spans;
       }
     }
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await sleep(200);
   }
   throw new Error(
     `Timed out waiting for expected spans from ${url}. Last spans: ${lastSpanNames.join(
@@ -389,7 +390,7 @@ async function waitForEffectEntry(appDir: string) {
       await fs.access(effectEntry);
       return;
     } catch {
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await sleep(100);
     }
   }
   throw new Error(

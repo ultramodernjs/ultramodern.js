@@ -1,3 +1,4 @@
+import { wait } from '@modern-js/utils/universal';
 import type { Page } from 'puppeteer';
 
 function normalizeText(text: string) {
@@ -22,11 +23,11 @@ export async function expectPageToMatchTextContent(
 ) {
   const timeout = options.timeout ?? 30_000;
   const interval = options.interval ?? 100;
-  const deadline = Date.now() + timeout;
+  const deadline = performance.now() + timeout;
 
   let lastText = '';
 
-  while (Date.now() <= deadline) {
+  while (performance.now() <= deadline) {
     lastText = normalizeText(
       await page.evaluate(() => document.body?.textContent ?? ''),
     );
@@ -35,7 +36,7 @@ export async function expectPageToMatchTextContent(
       return;
     }
 
-    await new Promise(resolve => setTimeout(resolve, interval));
+    await wait(interval);
   }
 
   throw new Error(

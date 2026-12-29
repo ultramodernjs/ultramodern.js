@@ -55,13 +55,13 @@ const waitForEnvelope = async (
   name: string,
   timeoutMs = 5_000,
 ) => {
-  const startedAt = Date.now();
+  const startedAt = performance.now();
   for (;;) {
     const found = envelopes.find(item => item.name === name);
     if (found !== undefined) {
       return found;
     }
-    if (Date.now() - startedAt > timeoutMs) {
+    if (performance.now() - startedAt > timeoutMs) {
       throw new Error(`Timed out waiting for telemetry envelope "${name}"`);
     }
     await wait(25);

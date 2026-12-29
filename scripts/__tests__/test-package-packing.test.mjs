@@ -10,6 +10,7 @@ import {
   resolvePackConcurrency,
   runPackingCommand,
 } from '../../tests/utils/packagePacking.mjs';
+import processKit from '../lib/process-kit.js';
 
 /**
  * @typedef {['pack', '--out', string]} PackArgs
@@ -51,7 +52,7 @@ test('parallel packs obey the cap, pack exactly once and preserve integrity/orde
       active++;
       peak = Math.max(peak, active);
       started.push(options.cwd);
-      await new Promise(resolve => setTimeout(resolve, 20));
+      await processKit.sleep(20);
       fs.writeFileSync(args[2], options.cwd);
       active--;
     },
@@ -95,7 +96,7 @@ test('all lifecycle hooks finish serially before plain packages run', async t =>
       if (hook) assert.equal(active, 0);
       else assert.equal(hooksFinished, 3);
       active++;
-      await new Promise(resolve => setTimeout(resolve, 5));
+      await processKit.sleep(5);
       fs.writeFileSync(args[2], String(index));
       active--;
       if (hook) hooksFinished++;
@@ -120,7 +121,7 @@ test('pack failures propagate only after all started children finish', async t =
         active++;
         try {
           if (options.cwd === first.path) throw failure;
-          await new Promise(resolve => setTimeout(resolve, 20));
+          await processKit.sleep(20);
           fs.writeFileSync(args[2], 'packed');
         } finally {
           active--;
@@ -215,9 +216,9 @@ test('aborting a pack terminates its lifecycle child and grandchild', {
     () => undefined,
     error => error,
   );
-  const readyDeadline = Date.now() + 5000;
-  while (!fs.existsSync(pidFile) && Date.now() < readyDeadline)
-    await new Promise(resolve => setTimeout(resolve, 10));
+  const readyDeadline = performance.now() + 5000;
+  while (!fs.existsSync(pidFile) && performance.now() < readyDeadline)
+    await processKit.sleep(10);
   assert.ok(fs.existsSync(pidFile), 'the lifecycle subprocess did not start');
   /** @type {number[]} */
   const pids = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
@@ -234,8 +235,8 @@ test('aborting a pack terminates its lifecycle child and grandchild', {
       throw error;
     }
   };
-  const reapDeadline = Date.now() + 3000;
-  while (pids.some(alive) && Date.now() < reapDeadline)
-    await new Promise(resolve => setTimeout(resolve, 20));
+  const reapDeadline = performance.now() + 3000;
+  while (pids.some(alive) && performance.now() < reapDeadline)
+    await processKit.sleep(20);
   assert.deepEqual(pids.filter(alive), []);
 });

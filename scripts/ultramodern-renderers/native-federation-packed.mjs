@@ -303,11 +303,11 @@ export async function retirePackedNativeFederationInstaller(
   };
   if (inspectLeader()) {
     signal('SIGTERM');
-    const termDeadline = Date.now() + 1000;
-    while (inspectLeader() && Date.now() < termDeadline) await delay(25);
+    const termDeadline = performance.now() + 1000;
+    while (inspectLeader() && performance.now() < termDeadline) await delay(25);
     if (inspectLeader()) signal('SIGKILL');
-    const killDeadline = Date.now() + 2000;
-    while (inspectLeader() && Date.now() < killDeadline) await delay(25);
+    const killDeadline = performance.now() + 2000;
+    while (inspectLeader() && performance.now() < killDeadline) await delay(25);
     assert(!inspectLeader(), 'Packed MF installer still has a live leader');
   }
   return retireClosedGroup(pid);

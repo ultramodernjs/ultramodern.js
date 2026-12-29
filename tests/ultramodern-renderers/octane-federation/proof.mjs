@@ -26,6 +26,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import processKit from '../../../scripts/lib/process-kit.js';
 import { resolveDiskGuardian } from '../../../scripts/ultramodern-production-readiness/renderer-worker-lifecycle-proof/support.mjs';
 import {
   createOctaneFederationFixtures,
@@ -264,19 +265,19 @@ async function stopChild(child) {
   if (child.retirement !== undefined) return child.retirement;
   child.retirement = (async () => {
     await killChild(child, 'SIGTERM');
-    const deadline = Date.now() + 5000;
+    const deadline = performance.now() + 5000;
     while (await groupIsAlive(child)) {
-      if (Date.now() >= deadline) {
+      if (performance.now() >= deadline) {
         await killChild(child, 'SIGKILL');
         break;
       }
-      await new Promise(resolve => setTimeout(resolve, 50));
+      await processKit.sleep(50);
     }
-    const killedDeadline = Date.now() + 5000;
+    const killedDeadline = performance.now() + 5000;
     while (!child.closed || (await groupIsAlive(child))) {
-      if (Date.now() >= killedDeadline)
+      if (performance.now() >= killedDeadline)
         throw new Error('The proof process group or its pipes did not retire.');
-      await new Promise(resolve => setTimeout(resolve, 50));
+      await processKit.sleep(50);
     }
     await child.completion;
   })();
@@ -513,9 +514,9 @@ function text(value) {
  * @param {number} [timeout]
  */
 async function waitFor(check, label, timeout = 30_000) {
-  const deadline = Date.now() + timeout;
+  const deadline = performance.now() + timeout;
   let last;
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     cancellation.signal.throwIfAborted();
     try {
       const value = await check();
@@ -523,7 +524,7 @@ async function waitFor(check, label, timeout = 30_000) {
     } catch (error) {
       last = error;
     }
-    await new Promise(resolve => setTimeout(resolve, 250));
+    await processKit.sleep(250);
   }
   throw new Error(
     `Timed out waiting for ${label}${last === undefined ? '' : `: ${last instanceof Error ? last.message : String(last)}`}`,
@@ -1185,9 +1186,9 @@ try {
     process.stdout.write(
       `${JSON.stringify({ hostUrl, proxyUrl, csrUrl, remoteUrl, temporary })}\n`,
     );
-    await new Promise(resolve =>
-      cancellation.signal.addEventListener('abort', resolve, { once: true }),
-    );
+    if (!cancellation.signal.aborted) {
+      await once(cancellation.signal, 'abort');
+    }
     results.verdict = 'HELD';
   } else {
     await verifySSRInBrowser();
