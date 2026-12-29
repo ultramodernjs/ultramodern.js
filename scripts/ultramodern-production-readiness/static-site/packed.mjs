@@ -25,6 +25,44 @@ import { configureStaticSite, generateStaticSite } from './fixture.mjs';
 import { serveAndVerify } from './serve.mjs';
 import { verifyStandalone } from './standalone.mjs';
 
+/**
+ * Break an authored route, not a compiled artifact. Neither a CSR fallback
+ * nor the previous build's document may turn this into a successful release.
+ * @param {string} projectDir
+ * @param {{appDir:string, env:NodeJS.ProcessEnv}} context
+ */
+function rejectFailedPrerender(projectDir, { appDir, env }) {
+  const releases = ['node', 'cloudflare'].map(target => {
+    const file = path.join(
+      appDir,
+      '.output',
+      target,
+      'release/microvertical-release-envelope.json',
+    );
+    return { file, bytes: fs.readFileSync(file) };
+  });
+  fs.writeFileSync(
+    path.join(appDir, 'src/routes/en/blog/hello/page.tsx'),
+    `export default function Post(): never { throw new Error('Cannot render this post'); }\n`,
+  );
+  snapshotAcceptanceWorkspaceSource(projectDir, env);
+  const result = runCommand('pnpm', ['node:build'], {
+    cwd: appDir,
+    env: createProcessEnv(env),
+    stdio: 'pipe',
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null);
+  assert.notEqual(result.exitCode, 0, 'Published a failed prerender');
+  assert.match(
+    `${result.stdout}\n${result.stderr}`,
+    /(?:SSG render failed for|Skipping SSG route) \/en\/blog\/hello\b/u,
+  );
+  for (const { file, bytes } of releases) {
+    assert(fs.readFileSync(file).equals(bytes), `Replaced ${file}`);
+  }
+}
+
 /** @param {string} workDir @param {string} storeDir */
 async function verifyCandidate(workDir, storeDir) {
   const release = readReleaseManifest({
@@ -143,6 +181,7 @@ async function verifyCandidate(workDir, storeDir) {
     snapshotAcceptanceWorkspaceSource(projectDir, env);
     run('pnpm', ['cloudflare:build'], app);
     run('pnpm', ['node:build'], app);
+    rejectFailedPrerender(projectDir, context);
     await serveAndVerify(context, 'assets-only', 'none');
     await serveAndVerify(context, 'assets-only', 'none', 'custom404');
     await serveAndVerify(context, 'node', 'none');
