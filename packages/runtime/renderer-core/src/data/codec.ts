@@ -27,9 +27,8 @@ export function assertPublicData(
       );
     }
     if (current === null || current === undefined) return;
-    const type = typeof current;
     if (
-      (type === 'object' || type === 'function') &&
+      (typeof current === 'object' || typeof current === 'function') &&
       options.privateReferences?.has(current) === true
     ) {
       throw new DataProtocolError(
@@ -37,16 +36,18 @@ export function assertPublicData(
       );
     }
     if (
-      type === 'string' ||
-      type === 'boolean' ||
-      type === 'number' ||
-      type === 'bigint'
+      typeof current === 'string' ||
+      typeof current === 'boolean' ||
+      typeof current === 'number' ||
+      typeof current === 'bigint'
     )
       return;
-    if (type !== 'object') {
-      throw new DataProtocolError(`Unsupported public data type: ${type}`);
+    if (typeof current !== 'object') {
+      throw new DataProtocolError(
+        `Unsupported public data type: ${typeof current}`,
+      );
     }
-    const object = current as object;
+    const object = current;
     if (seen.has(object)) return;
     seen.add(object);
     const prototype = Object.getPrototypeOf(object);
@@ -68,7 +69,11 @@ export function assertPublicData(
     let hidden: string | undefined;
     for (const key of ownKeys) {
       const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
-      if (typeof key === 'symbol' || !('value' in descriptor)) {
+      if (
+        typeof key === 'symbol' ||
+        descriptor.get !== undefined ||
+        descriptor.set !== undefined
+      ) {
         throw new DataProtocolError(
           'Public data must not contain symbols or accessors',
         );
