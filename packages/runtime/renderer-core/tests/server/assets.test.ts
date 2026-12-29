@@ -8,7 +8,7 @@ const identity: RendererIdentity = {
   protocolVersion: 1,
   buildId: 'asset-build',
 };
-const manifest = () => ({
+const manifest = (scriptHref = '/actual-hash/main.mjs') => ({
   schema: 'ultramodern-renderer-assets',
   version: 1,
   renderer: 'solid',
@@ -17,7 +17,7 @@ const manifest = () => ({
       rendererIdentity: identity,
       assets: [
         { kind: 'stylesheet', href: '/actual-hash/style.css' },
-        { kind: 'script', href: '/actual-hash/main.mjs' },
+        { kind: 'script', href: scriptHref },
       ],
     },
   },
@@ -61,8 +61,7 @@ describe('native initial asset manifest', () => {
     expect(() => validateNativeClientAssetManifest(null, identity)).toThrow(
       'Rebuild',
     );
-    const invalid = manifest();
-    invalid.entries.main.assets[1].href = 'javascript:alert(1)';
+    const invalid = manifest('javascript:alert(1)');
     expect(() => validateNativeClientAssetManifest(invalid, identity)).toThrow(
       'HTTP URL',
     );

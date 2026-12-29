@@ -238,10 +238,7 @@ describe.each(['solid', 'octane'] as const)(
       const { pending, context } = executionContext();
       const env = { ASSETS: assetBinding(), DB: { name: 'd1' } };
       let observed: any;
-      let release!: () => void;
-      const held = new Promise<void>(resolve => {
-        release = resolve;
-      });
+      const { promise: held, resolve: release } = Promise.withResolvers<void>();
       const worker = emittedWorker(
         {
           rendererIdentities: { main: identity(renderer) },

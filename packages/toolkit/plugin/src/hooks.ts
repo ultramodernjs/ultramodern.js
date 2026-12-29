@@ -181,7 +181,7 @@ export function createAsyncPipelineHook<
       }
     }
 
-    return (params[0] as Promise<UnwrapPromise<ReturnType<Callback>>>) || [];
+    return params[0] || [];
   };
 
   return {

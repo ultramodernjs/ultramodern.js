@@ -16,14 +16,6 @@ const cacheControl = {
   customKey: '/',
 };
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
 function request(url: string) {
   return new Promise<{ body: string; cache: string | undefined }>(
     (resolve, reject) => {
@@ -114,8 +106,8 @@ it('finishes stale cache revalidation after the HTTP response closes', async () 
     cacheKey,
     JSON.stringify({ val: 'cached', cursor: Date.now() - 60_000 }),
   );
-  const loader = deferred<string>();
-  const responseClosed = deferred<void>();
+  const loader = Promise.withResolvers<string>();
+  const responseClosed = Promise.withResolvers<void>();
   const router = createStaticHandler([
     { id: 'page', path: '/', loader: () => loader.promise },
   ]);
@@ -210,7 +202,7 @@ describe.each(['http', 'http2'] as const)(
           if (previous !== undefined) await container.set(cacheKey, previous);
           const originalSet = container.set.bind(container);
           const setCache = rstest.spyOn(container, 'set');
-          const finishCacheWrite = deferred<void>();
+          const finishCacheWrite = Promise.withResolvers<void>();
           if (outcome === 'slow cache write') {
             setCache.mockImplementation(async (...args) => {
               await finishCacheWrite.promise;

@@ -58,6 +58,8 @@ export const setupBuildTsRuntime = async (api: CLIPluginAPI<AppTools>) => {
     .concat(resolvedConfig?.resolve?.alias ?? [])
     .concat(resolvedConfig?.source?.alias ?? []) as ConfigChain<Alias>;
 
+  const tsconfigPath = resolvedConfig?.server?.tsconfigPath;
+
   // Setup Node-native TypeScript path alias support.
   await setupTsRuntime(
     appContext.appDirectory,
@@ -65,7 +67,7 @@ export const setupBuildTsRuntime = async (api: CLIPluginAPI<AppTools>) => {
     combinedAlias,
     {
       moduleType: appContext.moduleType,
-      tsconfigPath: resolvedConfig?.server?.tsconfigPath,
+      ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
     },
   );
 };

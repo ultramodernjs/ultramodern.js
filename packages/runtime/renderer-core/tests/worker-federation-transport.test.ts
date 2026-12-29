@@ -545,10 +545,7 @@ test('deduplicates equal native requests within one document and separates nativ
 });
 
 test('one canceled consumer does not abort another consumer of the same native snapshot', async () => {
-  let finish!: () => void;
-  const gate = new Promise<void>(resolve => {
-    finish = resolve;
-  });
+  const { promise: gate, resolve: finish } = Promise.withResolvers<void>();
   let sharedSignal!: AbortSignal;
   const { transport, counts } = fixture({
     async render(request) {
@@ -575,14 +572,8 @@ test('one canceled consumer does not abort another consumer of the same native s
 });
 
 test('canceling the final consumer aborts transport and allows an immediate fresh retry', async () => {
-  let release!: () => void;
-  let entered!: () => void;
-  const started = new Promise<void>(resolve => {
-    entered = resolve;
-  });
-  const stalled = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: started, resolve: entered } = Promise.withResolvers<void>();
+  const { promise: stalled, resolve: release } = Promise.withResolvers<void>();
   let requests = 0;
   let firstSignal!: AbortSignal;
   const { transport, counts } = fixture({
@@ -853,14 +844,9 @@ test('settled snapshots stay with live boundaries rather than accumulating in th
 test('document retirement aborts all active snapshots and prevents reuse of accepted authority', async () => {
   const owner = new AbortController();
   let entered = 0;
-  let allEntered!: () => void;
-  const started = new Promise<void>(resolve => {
-    allEntered = resolve;
-  });
-  let release!: () => void;
-  const stalled = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: started, resolve: allEntered } =
+    Promise.withResolvers<void>();
+  const { promise: stalled, resolve: release } = Promise.withResolvers<void>();
   const signals: AbortSignal[] = [];
   const { transport, counts } = fixture({
     signal: owner.signal,
@@ -896,14 +882,10 @@ test('a late old-publisher failure cannot evict the replacement publication', as
   newManifest.metaData.ultramodernRenderer.identities.index.buildId =
     'replacement-build';
   let replacement = false;
-  let oldEntered!: () => void;
-  const started = new Promise<void>(resolve => {
-    oldEntered = resolve;
-  });
-  let rejectOld!: () => void;
-  const oldFailure = new Promise<void>(resolve => {
-    rejectOld = resolve;
-  });
+  const { promise: started, resolve: oldEntered } =
+    Promise.withResolvers<void>();
+  const { promise: oldFailure, resolve: rejectOld } =
+    Promise.withResolvers<void>();
   const { transport, counts } = fixture({
     async fetchManifest() {
       return Response.json(replacement ? newManifest : oldManifest);
@@ -996,7 +978,7 @@ test.each([
       ],
     });
     const instance: FederationInstance = {
-      loadRemote: async () => null,
+      loadRemote: () => Promise.resolve(null),
       remoteHandler: {
         idToRemoteMap: {
           'tractor/Widget': { name: 'tractor', expose: './Widget' },

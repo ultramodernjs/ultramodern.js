@@ -6,7 +6,7 @@ import {
   loadServerPlugins,
   loadServerRuntimeConfig,
 } from '@modern-js/server-core/node';
-import { logger } from '@modern-js/utils';
+import { isProd, logger } from '@modern-js/utils';
 import { applyPlugins } from './apply';
 import type { BaseEnv, ProdServerOptions } from './types';
 
@@ -24,10 +24,9 @@ export const createProdServer = async (
 
   const serverBaseOptions = options;
 
-  const serverCliConfig =
-    process.env['NODE_ENV'] === 'production'
-      ? loadServerCliConfig(options.pwd, options.config)
-      : options.config;
+  const serverCliConfig = isProd()
+    ? loadServerCliConfig(options.pwd, options.config)
+    : options.config;
 
   if (Boolean(serverCliConfig)) {
     serverBaseOptions.config = serverCliConfig;

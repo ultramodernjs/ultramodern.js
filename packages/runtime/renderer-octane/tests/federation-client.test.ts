@@ -57,12 +57,13 @@ test('native Suspense shows the fallback and then the remote with host props and
   let resolve!: (module: {
     default: (props: { label: string }) => unknown;
   }) => void;
-  const load = rstest.fn(
-    () =>
-      new Promise<{ default: (props: { label: string }) => unknown }>(done => {
-        resolve = done;
-      }),
-  );
+  const load = rstest.fn(() => {
+    const remote = Promise.withResolvers<{
+      default: (props: { label: string }) => unknown;
+    }>();
+    resolve = remote.resolve;
+    return remote.promise;
+  });
   const Widget = federatedComponent(load, {
     fallback: () => createElement('p', { 'data-pending': '' }, 'Loading'),
   });
@@ -72,13 +73,14 @@ test('native Suspense shows the fallback and then the remote with host props and
     container,
     identity,
     nativeHydrationBuildId: 'native-build',
-    load: async () => ({
-      default: () =>
-        createElement(Theme, {
-          value: 'host theme',
-          children: createElement(Widget, { label: 'host props' }),
-        }),
-    }),
+    load: () =>
+      Promise.resolve({
+        default: () =>
+          createElement(Theme, {
+            value: 'host theme',
+            children: createElement(Widget, { label: 'host props' }),
+          }),
+      }),
   });
   try {
     await waitFor(() =>
@@ -156,10 +158,11 @@ test('the uncompiled library wrapper registers and retires each mounted publishe
     nativeHydrationBuildId: 'native-build',
     federation: { instance: () => instance },
     options: { onUncaughtError: error => errors.push(error) },
-    load: async () => ({
-      default: App,
-      props: { first: true, label: 'first' },
-    }),
+    load: () =>
+      Promise.resolve({
+        default: App,
+        props: { first: true, label: 'first' },
+      }),
   });
   try {
     await clock.settle();
@@ -219,7 +222,7 @@ test('two host bindings cannot share the same remote load cache', async () => {
         identity: { ...identity, appId: `host-${index}` },
         nativeHydrationBuildId: 'native-build',
         federation: { instance: () => ({ loadRemote }) },
-        load: async () => ({ default: () => createElement(Widget) }),
+        load: () => Promise.resolve({ default: () => createElement(Widget) }),
       });
     }),
   );
@@ -259,7 +262,7 @@ test('application updates preserve the loaded remote and its native state while 
     identity,
     nativeHydrationBuildId: 'native-build',
     federation: { instance: () => ({ loadRemote }) },
-    load: async () => ({ default: App, props: { label: 'first' } }),
+    load: () => Promise.resolve({ default: App, props: { label: 'first' } }),
   });
   try {
     await waitFor(() => expect(container.textContent).toBe('first: 0'));
@@ -307,10 +310,11 @@ test('native publisher instances keep signal state and retire independently', as
     identity,
     nativeHydrationBuildId: 'native-build',
     federation: { instance: () => ({ loadRemote }) },
-    load: async () => ({
-      default: App,
-      props: { first: true, label: 'first' },
-    }),
+    load: () =>
+      Promise.resolve({
+        default: App,
+        props: { first: true, label: 'first' },
+      }),
   });
   try {
     await waitFor(() => expect(events).toHaveLength(2));
@@ -399,7 +403,8 @@ test('remote defaults and memo comparisons match an ordinary native publisher', 
             },
           }
         : {}),
-      load: async () => ({ default: App, props: { tick: 1, memoKey: 0 } }),
+      load: () =>
+        Promise.resolve({ default: App, props: { tick: 1, memoKey: 0 } }),
     });
     try {
       await waitFor(() => expect(container.textContent).toBe('native default'));
@@ -441,16 +446,17 @@ test('a browser rejection reaches the native ErrorBoundary and a new application
       container,
       identity,
       nativeHydrationBuildId: 'native-build',
-      load: async () => ({
-        default: () =>
-          createElement(ErrorBoundary, {
-            fallback: (caught: unknown) => {
-              failures.push(caught);
-              return createElement('p', { 'data-error': '' }, String(caught));
-            },
-            children: createElement(Widget),
-          }),
-      }),
+      load: () =>
+        Promise.resolve({
+          default: () =>
+            createElement(ErrorBoundary, {
+              fallback: (caught: unknown) => {
+                failures.push(caught);
+                return createElement('p', { 'data-error': '' }, String(caught));
+              },
+              children: createElement(Widget),
+            }),
+        }),
     });
     try {
       await waitFor(() =>
@@ -479,14 +485,15 @@ test('an invalid module and a missing host runtime reach the native ErrorBoundar
       container,
       identity,
       nativeHydrationBuildId: 'native-build',
-      load: async () => ({
-        default: () =>
-          createElement(ErrorBoundary, {
-            fallback: (error: unknown) =>
-              createElement('p', null, String(error)),
-            children: createElement(Widget),
-          }),
-      }),
+      load: () =>
+        Promise.resolve({
+          default: () =>
+            createElement(ErrorBoundary, {
+              fallback: (error: unknown) =>
+                createElement('p', null, String(error)),
+              children: createElement(Widget),
+            }),
+        }),
     });
     try {
       await waitFor(() => expect(container.textContent).toContain(message));
@@ -498,10 +505,9 @@ test('an invalid module and a missing host runtime reach the native ErrorBoundar
 
 test('aborting a pending remote releases its root and cannot render into its replacement', async () => {
   const Widget = federatedComponent('remote/Widget');
-  let resolve!: (module: { default: () => unknown }) => void;
-  const pending = new Promise<{ default: () => unknown }>(done => {
-    resolve = done;
-  });
+  const { promise: pending, resolve } = Promise.withResolvers<{
+    default: () => unknown;
+  }>();
   const container = document.createElement('div');
   const abort = new AbortController();
   const old = await mountOctaneApplication({
@@ -512,7 +518,7 @@ test('aborting a pending remote releases its root and cannot render into its rep
     federation: {
       instance: () => ({ loadRemote: remoteLoader(() => pending) }),
     },
-    load: async () => ({ default: () => createElement(Widget) }),
+    load: () => Promise.resolve({ default: () => createElement(Widget) }),
   });
   abort.abort(new Error('application stopped'));
   const afterAbort = Promise.withResolvers<void>();
@@ -531,7 +537,7 @@ test('aborting a pending remote releases its root and cannot render into its rep
         ),
       }),
     },
-    load: async () => ({ default: () => createElement(Widget) }),
+    load: () => Promise.resolve({ default: () => createElement(Widget) }),
   });
   try {
     resolve({ default: () => createElement('b', null, 'abandoned') });

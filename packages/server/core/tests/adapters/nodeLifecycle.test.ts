@@ -23,10 +23,8 @@ describe.each(['http', 'http2'])('%s request cancellation', protocol => {
       protocol === 'http'
         ? adapter
         : createServer(adapter.getRequestListener());
-    let responseClosed!: () => void;
-    const closed = new Promise<void>(resolve => {
-      responseClosed = resolve;
-    });
+    const { promise: closed, resolve: responseClosed } =
+      Promise.withResolvers<void>();
     server.once('request', (_req, res) => res.once('close', responseClosed));
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');

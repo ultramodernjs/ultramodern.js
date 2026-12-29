@@ -8,14 +8,6 @@ import {
 import { ultramodernServerPlugin } from '../src/serverPlugin';
 import { getDefaultAppContext, getDefaultConfig } from './helpers';
 
-const deferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>(next => {
-    resolve = next;
-  });
-  return { promise, resolve };
-};
-
 describe('server runtime lifecycle', () => {
   test('attempts every owned disposer when one fails synchronously', async () => {
     const owner = {};
@@ -45,8 +37,8 @@ describe('server runtime lifecycle', () => {
 
   test('drains in-flight requests before releasing their runtime', async () => {
     const owner = {};
-    const releaseRequest = deferred();
-    const dispose = rstest.fn(async () => {});
+    const releaseRequest = Promise.withResolvers<void>();
+    const dispose = rstest.fn(() => Promise.resolve());
     registerServerRuntimeDisposer(owner, dispose);
     const handle = createDisposableServerRuntimeHandle(owner, async () => {
       await releaseRequest.promise;
@@ -70,8 +62,8 @@ describe('server runtime lifecycle', () => {
   test('releases a failed candidate without touching the active runtime', async () => {
     const activeOwner = {};
     const candidateOwner = {};
-    const activeDispose = rstest.fn(async () => {});
-    const candidateDispose = rstest.fn(async () => {});
+    const activeDispose = rstest.fn(() => Promise.resolve());
+    const candidateDispose = rstest.fn(() => Promise.resolve());
     registerServerRuntimeDisposer(activeOwner, activeDispose);
     registerServerRuntimeDisposer(candidateOwner, candidateDispose);
     const setupError = new Error('candidate setup failed');
@@ -99,7 +91,7 @@ describe('native lifecycle bridge', () => {
       pwd: '',
       appContext: getDefaultAppContext(),
     });
-    const dispose = rstest.fn(async () => {});
+    const dispose = rstest.fn(() => Promise.resolve());
     let observedOwner: object | undefined;
     server.addPlugins([
       ...createDefaultPlugins({ logger: false }),
@@ -128,7 +120,7 @@ describe('native lifecycle bridge', () => {
       pwd: '',
       appContext: getDefaultAppContext(),
     });
-    const dispose = rstest.fn(async () => {});
+    const dispose = rstest.fn(() => Promise.resolve());
     const prepareError = new Error('later prepare failed');
     server.addPlugins([
       ...createDefaultPlugins({ logger: false }),

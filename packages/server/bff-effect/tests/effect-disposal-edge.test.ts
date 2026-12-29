@@ -4,14 +4,16 @@ import type { EffectBffHandlerFactory } from '../src/effect/module';
 
 describe('Effect edge dispatcher disposal', () => {
   test('retires immediately and drains a blocked dispatch before teardown', async () => {
-    let markStarted!: () => void;
-    const started = new Promise<void>(resolve => {
-      markStarted = resolve;
-    });
-    let releaseRequest!: () => void;
-    const blockedRequest = new Promise<void>(resolve => {
-      releaseRequest = resolve;
-    });
+    const {
+      promise: started,
+      resolve: markStarted,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
+    const {
+      promise: blockedRequest,
+      resolve: releaseRequest,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
     const events: string[] = [];
     const disposeRuntime = rs.fn(async () => {
       events.push('dispose');

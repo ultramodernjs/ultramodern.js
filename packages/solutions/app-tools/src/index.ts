@@ -84,14 +84,14 @@ export const appTools = (
     const userConfig = api.getConfig();
     const locale = getLocaleLanguage();
     i18n.changeLanguage({ locale });
+    const bffRuntimeFramework = userConfig.bff?.runtimeFramework;
     api.updateAppContext(
       initAppContext({
         metaName: context.metaName,
         appDirectory: context.appDirectory,
         runtimeConfigFile: DEFAULT_RUNTIME_CONFIG_FILE,
-        options: {
-          bffRuntimeFramework: userConfig.bff?.runtimeFramework,
-        },
+        options:
+          bffRuntimeFramework === undefined ? {} : { bffRuntimeFramework },
         tempDir: userConfig.output?.tempDir,
       }),
     );

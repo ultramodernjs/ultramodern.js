@@ -193,10 +193,8 @@ test('critical public-data rejection never reaches the response callback', async
 
 test('aborted native loading cancels native matches and releases the handler', async () => {
   const owner = createOwner();
-  let loadStarted!: () => void;
-  const started = new Promise<void>(resolve => {
-    loadStarted = resolve;
-  });
+  const { promise: started, resolve: loadStarted } =
+    Promise.withResolvers<void>();
   const aborted = rs.fn();
   const root = createRootRoute({
     loader: ({ abortController }) => {
@@ -226,10 +224,8 @@ test('a render callback that ignores cancellation releases the handler and its l
   const router = createRouter({ routeTree: root, isServer: true });
   const cleaned = rs.fn();
   const late = Promise.withResolvers<Response>();
-  let rendering!: () => void;
-  const started = new Promise<void>(resolve => {
-    rendering = resolve;
-  });
+  const { promise: started, resolve: rendering } =
+    Promise.withResolvers<void>();
   const pending = createOctaneRequestHandler({
     ...owner,
     createRouter: () => router,

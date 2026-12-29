@@ -58,11 +58,12 @@ export function registerBffCompilation(api: CLIPluginAPI<AppTools>) {
     const { bundleBuiltEffectEntryForNode } = await import(
       '@modern-js/plugin-bff-extensions/effect-source-loader'
     );
+    const effectEntry = api.getNormalizedConfig().bff?.effect?.entry;
     await bundleBuiltEffectEntryForNode({
       appDir: context.appDirectory,
       apiDir: context.apiDirectory,
       distDir: context.distDirectory,
-      effectEntry: api.getNormalizedConfig().bff?.effect?.entry,
+      ...(effectEntry !== undefined ? { effectEntry } : {}),
       format: context.moduleType === 'module' ? 'esm' : 'cjs',
     });
   });

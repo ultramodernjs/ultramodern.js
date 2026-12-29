@@ -30,11 +30,12 @@ export function registerBffClientArtifacts(
     if (api.getAppContext().bffRuntimeFramework === 'effect') {
       const { resolveEffectOperationContracts, resolveEffectEntryPaths } =
         await import('@modern-js/plugin-bff-extensions/effect-source-loader');
+      const effectEntry = config.bff?.effect?.entry;
       const { sourceEffectEntry, relativeEffectEntry } =
         resolveEffectEntryPaths({
           appDir: generation.appDirectory,
           apiDir: generation.apiDirectory,
-          effectEntry: config.bff?.effect?.entry,
+          ...(effectEntry !== undefined ? { effectEntry } : {}),
         });
       if (sourceEffectEntry === undefined || sourceEffectEntry === '')
         throw new Error(

@@ -202,10 +202,8 @@ it('aborts a pending partial body at the same monotonic deadline', async () => {
   const deadlineAt = performance.now() + 10;
   const checkDeadline = () =>
     checkWorkerFederationDeadline(deadlineAt, controller.signal, controller);
-  let entered!: () => void;
-  const pendingRead = new Promise<void>(resolve => {
-    entered = resolve;
-  });
+  const { promise: pendingRead, resolve: entered } =
+    Promise.withResolvers<void>();
   let pulls = 0;
   const cancel = rstest.fn();
   const body = new ReadableStream<Uint8Array>(

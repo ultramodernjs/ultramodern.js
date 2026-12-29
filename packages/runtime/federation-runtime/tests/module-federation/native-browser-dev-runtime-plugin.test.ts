@@ -79,8 +79,8 @@ function fixture() {
     initShareScopeMap() {
       throw new Error('Working host must remain untouched');
     },
-    async loadRemote() {
-      throw new Error('Working host must remain untouched');
+    loadRemote() {
+      return Promise.reject(new Error('Working host must remain untouched'));
     },
     loaderHook: {
       lifecycle: { fetch: { emit: (...args) => request(...args) } },
@@ -326,12 +326,11 @@ test('bounded abort settles discovery even when an authored transport ignores it
   const h = fixture();
   const release = h.bind(0, {});
   let settle!: (response: Response) => void;
-  h.setRequest(
-    () =>
-      new Promise(resolve => {
-        settle = resolve;
-      }),
-  );
+  h.setRequest(() => {
+    const transport = Promise.withResolvers<Response>();
+    settle = transport.resolve;
+    return transport.promise;
+  });
   const lifetime = new AbortController();
   const request = readNativeBrowserDevPublication(remote.name, {
     signal: lifetime.signal,

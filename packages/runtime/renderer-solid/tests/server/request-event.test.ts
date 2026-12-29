@@ -65,11 +65,8 @@ function requestEvent() {
   return event;
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(res => {
-    resolve = res;
-  });
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  const { promise, resolve } = Promise.withResolvers<T>();
   return { promise, resolve };
 }
 
@@ -150,10 +147,11 @@ describe('native Solid application request event', () => {
     const cleanup = rstest.fn();
     session.registerCleanup(cleanup);
     const late = Promise.withResolvers<Response>();
-    let working!: () => void;
-    const started = new Promise<void>(resolve => {
-      working = resolve;
-    });
+    const {
+      promise: started,
+      resolve: working,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
     const pending = runApplicationRequest(session, () => {
       working();
       return late.promise;

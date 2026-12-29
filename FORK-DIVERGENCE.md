@@ -1140,6 +1140,23 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/server/bff-core/src/router/index.ts","owner":"bleedingdev","reason":"2026-12-29: Use the server environment predicates when deciding whether to warn about handlers or report module failures.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/src/adapters/node/plugins/resource.ts","owner":"bleedingdev","reason":"2026-12-29: Give missing server, client and SSR manifests explicit undefined results in loose and strict projects.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/src/adapters/node/plugins/static.ts","owner":"bleedingdev","reason":"2026-12-29: Keep a failed static asset lookup null in both compiler modes.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/adapters/nodeLifecycle.test.ts","owner":"bleedingdev","reason":"2026-12-29: Give pending Node request shutdown an explicit point of release in the lifecycle test.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/adapters/resourceWarmup.test.ts","owner":"bleedingdev","reason":"2026-12-29: Keep resource warmup pending until the test releases the real request.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/plugins/ssrCacheLifecycle.test.ts","owner":"bleedingdev","reason":"2026-12-29: Control cache settlement and request teardown explicitly when testing SSR ownership.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/utils/storage.test.ts","owner":"bleedingdev","reason":"2026-12-29: Hold each asynchronous storage scope open with an independently controlled promise.","dispositions":["inline-patch"]},
+    {"path":"packages/server/prod-server/src/apply.ts","owner":"bleedingdev","reason":"2026-12-29: Use the production predicate after the debug override when selecting the server logger.","dispositions":["inline-patch"]},
+    {"path":"packages/server/prod-server/src/index.ts","owner":"bleedingdev","reason":"2026-12-29: Read the disk CLI configuration only when production mode is active at server creation.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/builder/generator/createBuilderProviderConfig.ts","owner":"bleedingdev","reason":"2026-12-29: Create a fresh plugin list using the normalized builder configuration type.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/commands/build.ts","owner":"bleedingdev","reason":"2026-12-29: Pass a configured TypeScript path to build initialization and omit the field when the project does not supply one.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/commands/dev.ts","owner":"bleedingdev","reason":"2026-12-29: Use the same optional TypeScript path semantics in the development command as in the build command.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/config/default.ts","owner":"bleedingdev","reason":"2026-12-29: Do not populate missing server route and SSR fields with undefined defaults.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/index.ts","owner":"bleedingdev","reason":"2026-12-29: Keep an unspecified BFF runtime out of initialization options so the context owns its default.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/utils/initAppContext.ts","owner":"bleedingdev","reason":"2026-12-29: Type the fresh plugin, route and entry arrays from the application context rather than inferring empty array elements.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/plugin/src/hooks.ts","owner":"bleedingdev","reason":"2026-12-29: Return the waterfall result directly without claiming that the value is already a promise.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/src/universal/async_storage.server.ts","owner":"bleedingdev","reason":"2026-12-29: Represent the explicit absence of monitors in the request storage created by both data handlers.","dispositions":["inline-patch"]},
     {"path":"packages/cli/adapter-rstest/src/index.ts","owner":"bleedingdev","reason":"2026-12-29: Omit a missing Rstest mode and disable RSC only when the server configuration supplies it.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-styled-components/src/extender/stream.ts","owner":"bleedingdev","reason":"2026-12-29: Track whether a stylesheet has been collected before interleaving it with the server stream.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-styled-components/src/runtime.ts","owner":"bleedingdev","reason":"2026-12-29: Register the string and streaming collectors against the runtime package’s public plugin type.","dispositions":["inline-patch"]},
@@ -4485,6 +4502,23 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/server/bff-core/src/router/index.ts` | bleedingdev | 2026-12-29: Use the server environment predicates when deciding whether to warn about handlers or report module failures. | `inline-patch` |
+| `packages/server/core/src/adapters/node/plugins/resource.ts` | bleedingdev | 2026-12-29: Give missing server, client and SSR manifests explicit undefined results in loose and strict projects. | `inline-patch` |
+| `packages/server/core/src/adapters/node/plugins/static.ts` | bleedingdev | 2026-12-29: Keep a failed static asset lookup null in both compiler modes. | `inline-patch` |
+| `packages/server/core/tests/adapters/nodeLifecycle.test.ts` | bleedingdev | 2026-12-29: Give pending Node request shutdown an explicit point of release in the lifecycle test. | `inline-patch` |
+| `packages/server/core/tests/adapters/resourceWarmup.test.ts` | bleedingdev | 2026-12-29: Keep resource warmup pending until the test releases the real request. | `inline-patch` |
+| `packages/server/core/tests/plugins/ssrCacheLifecycle.test.ts` | bleedingdev | 2026-12-29: Control cache settlement and request teardown explicitly when testing SSR ownership. | `inline-patch` |
+| `packages/server/core/tests/utils/storage.test.ts` | bleedingdev | 2026-12-29: Hold each asynchronous storage scope open with an independently controlled promise. | `inline-patch` |
+| `packages/server/prod-server/src/apply.ts` | bleedingdev | 2026-12-29: Use the production predicate after the debug override when selecting the server logger. | `inline-patch` |
+| `packages/server/prod-server/src/index.ts` | bleedingdev | 2026-12-29: Read the disk CLI configuration only when production mode is active at server creation. | `inline-patch` |
+| `packages/solutions/app-tools/src/builder/generator/createBuilderProviderConfig.ts` | bleedingdev | 2026-12-29: Create a fresh plugin list using the normalized builder configuration type. | `inline-patch` |
+| `packages/solutions/app-tools/src/commands/build.ts` | bleedingdev | 2026-12-29: Pass a configured TypeScript path to build initialization and omit the field when the project does not supply one. | `inline-patch` |
+| `packages/solutions/app-tools/src/commands/dev.ts` | bleedingdev | 2026-12-29: Use the same optional TypeScript path semantics in the development command as in the build command. | `inline-patch` |
+| `packages/solutions/app-tools/src/config/default.ts` | bleedingdev | 2026-12-29: Do not populate missing server route and SSR fields with undefined defaults. | `inline-patch` |
+| `packages/solutions/app-tools/src/index.ts` | bleedingdev | 2026-12-29: Keep an unspecified BFF runtime out of initialization options so the context owns its default. | `inline-patch` |
+| `packages/solutions/app-tools/src/utils/initAppContext.ts` | bleedingdev | 2026-12-29: Type the fresh plugin, route and entry arrays from the application context rather than inferring empty array elements. | `inline-patch` |
+| `packages/toolkit/plugin/src/hooks.ts` | bleedingdev | 2026-12-29: Return the waterfall result directly without claiming that the value is already a promise. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/universal/async_storage.server.ts` | bleedingdev | 2026-12-29: Represent the explicit absence of monitors in the request storage created by both data handlers. | `inline-patch` |
 | `packages/cli/adapter-rstest/src/index.ts` | bleedingdev | 2026-12-29: Omit a missing Rstest mode and disable RSC only when the server configuration supplies it. | `inline-patch` |
 | `packages/cli/plugin-styled-components/src/extender/stream.ts` | bleedingdev | 2026-12-29: Track whether a stylesheet has been collected before interleaving it with the server stream. | `inline-patch` |
 | `packages/cli/plugin-styled-components/src/runtime.ts` | bleedingdev | 2026-12-29: Register the string and streaming collectors against the runtime package’s public plugin type. | `inline-patch` |

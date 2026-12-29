@@ -392,14 +392,9 @@ it('waits for every source stat before returning any imports', async () => {
   const app = fixture();
   const first = app.writeProfile('./profiles/first.mjs');
   const second = app.writeProfile('./profiles/second.mjs');
-  let entered!: () => void;
-  const inspectedSecond = new Promise<void>(resolve => {
-    entered = resolve;
-  });
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: inspectedSecond, resolve: entered } =
+    Promise.withResolvers<void>();
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>();
   const originalStat = fsPromises.stat;
   rstest.spyOn(fsPromises, 'stat').mockImplementation(async (...args) => {
     if (args[0] === second) {
@@ -435,18 +430,11 @@ it('finishes other metadata work before rejecting a batch with an invalid later 
   const first = app.writeProfile('./profiles/first.mjs');
   const invalid = path.join(app.appDirectory, 'profiles/invalid.mjs');
   fs.mkdirSync(invalid);
-  let entered!: () => void;
-  const firstStat = new Promise<void>(resolve => {
-    entered = resolve;
-  });
-  let invalidInspected!: () => void;
-  const invalidStat = new Promise<void>(resolve => {
-    invalidInspected = resolve;
-  });
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: firstStat, resolve: entered } =
+    Promise.withResolvers<void>();
+  const { promise: invalidStat, resolve: invalidInspected } =
+    Promise.withResolvers<void>();
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>();
   const originalStat = fsPromises.stat;
   rstest.spyOn(fsPromises, 'stat').mockImplementation(async (...args) => {
     if (args[0] === first) {

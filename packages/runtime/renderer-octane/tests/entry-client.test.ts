@@ -14,10 +14,7 @@ test('HMR disposal during the initial load cancels its pending route matches', a
   const root = document.createElement('div');
   root.id = 'root';
   document.body.append(root);
-  let loading!: () => void;
-  const started = new Promise<void>(resolve => {
-    loading = resolve;
-  });
+  const { promise: started, resolve: loading } = Promise.withResolvers<void>();
   let loaderSignal: AbortSignal | undefined;
   let dispose: (() => void) | undefined;
   try {
@@ -25,28 +22,29 @@ test('HMR disposal during the initial load cancels its pending route matches', a
       identity,
       nativeHydrationBuildId: 'entry-disposal-client',
       hot: { dispose: (callback: () => void) => (dispose = callback) },
-      load: async () => ({
-        basePath: '/',
-        routeIR: [
-          {
-            id: 'home',
-            index: true,
-            modules: { data: '/home.data.ts' },
-            children: [],
-          },
-        ],
-        routeModules: { home: { component: { default: () => null } } },
-        dataModules: {
-          home: {
-            // A loader that never settles on its own.
-            loader: ({ request }: { request: Request }) => {
-              loaderSignal = request.signal;
-              loading();
-              return new Promise(() => {});
+      load: () =>
+        Promise.resolve({
+          basePath: '/',
+          routeIR: [
+            {
+              id: 'home',
+              index: true,
+              modules: { data: '/home.data.ts' },
+              children: [],
+            },
+          ],
+          routeModules: { home: { component: { default: () => null } } },
+          dataModules: {
+            home: {
+              // A loader that never settles on its own.
+              loader: ({ request }: { request: Request }) => {
+                loaderSignal = request.signal;
+                loading();
+                return new Promise(() => {});
+              },
             },
           },
-        },
-      }),
+        }),
     });
     await started;
     expect(loaderSignal?.aborted).toBe(false);

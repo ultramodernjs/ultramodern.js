@@ -186,10 +186,8 @@ test('releases a preparation resolving after the deadline without importing', as
 });
 
 test('request abort releases an admitted handle once and preserves its reason', async () => {
-  let entered!: () => void;
-  const rendering = new Promise<void>(resolve => {
-    entered = resolve;
-  });
+  const { promise: rendering, resolve: entered } =
+    Promise.withResolvers<void>();
   const controller = new AbortController();
   const { handler, calls } = handlerFixture({
     render: () => {
@@ -445,10 +443,7 @@ test('bounds native rendering, forwards abort, and accepts a fresh request after
 });
 
 test('caller disposal reaches native rendering through the same abort signal', async () => {
-  let entered!: () => void;
-  const started = new Promise<void>(resolve => {
-    entered = resolve;
-  });
+  const { promise: started, resolve: entered } = Promise.withResolvers<void>();
   const { handler, executions } = handlerFixture({
     render: () => {
       entered();

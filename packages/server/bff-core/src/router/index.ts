@@ -1,4 +1,4 @@
-import { fs, logger } from '@modern-js/utils';
+import { fs, isProd, isTest, logger } from '@modern-js/utils';
 import path from 'path';
 import 'reflect-metadata';
 import type { HttpMethodDecider } from '@modern-js/types';
@@ -166,7 +166,7 @@ export class ApiRouter {
           return HttpMethod.Get;
         }
         default:
-          if (process.env['NODE_ENV'] !== 'test') {
+          if (!isTest()) {
             logger.warn(
               `Only api handlers are allowd to be exported, please remove the function ${originHandlerName} from exports`,
             );
@@ -257,7 +257,7 @@ export class ApiRouter {
         module,
       };
     } catch (err) {
-      if (process.env['NODE_ENV'] === 'production') {
+      if (isProd()) {
         const error = new Error(
           `Failed to load BFF module '${filename}': ${(err as Error).message}`,
           { cause: err },

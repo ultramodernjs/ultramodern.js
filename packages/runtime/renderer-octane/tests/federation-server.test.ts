@@ -69,10 +69,12 @@ const fallback = () =>
 
 test('streams native remote HTML, props and provider context with styles before its segment', async () => {
   const Theme = createContext('missing');
-  const instance = host(async () => ({
-    default: (props: { label: string }) =>
-      createElement('button', null, `${props.label}: ${useContext(Theme)}`),
-  }));
+  const instance = host(() =>
+    Promise.resolve({
+      default: (props: { label: string }) =>
+        createElement('button', null, `${props.label}: ${useContext(Theme)}`),
+    }),
+  );
   const Widget = federatedComponent<{ label: string }>('remote/Widget', {
     fallback,
   });
@@ -189,9 +191,10 @@ test('concurrent requests using one component retain their own host and asset sn
 
 test('streams the assets captured with its module after the native snapshot advances', async () => {
   const instance = host(
-    async () => ({
-      default: () => ssrHtml('<b>captured remote</b>'),
-    }),
+    () =>
+      Promise.resolve({
+        default: () => ssrHtml('<b>captured remote</b>'),
+      }),
     'admitted',
   );
   Object.defineProperty(
@@ -202,7 +205,7 @@ test('streams the assets captured with its module after the native snapshot adva
         const module = await instance.loadRemote(id);
         const captured = capture(module);
         instance.snapshotHandler.getGlobalRemoteInfo = host(
-          async () => null,
+          () => Promise.resolve(null),
           'replacement',
         ).snapshotHandler.getGlobalRemoteInfo;
         return { module, captured };
@@ -233,7 +236,9 @@ test('the native server applies a remote component default prop', async () => {
   const response = await renderOctaneApplication({
     session: createSession(),
     App: () => createWidgetElement(Widget),
-    federation: { instance: () => host(async () => ({ default: Remote })) },
+    federation: {
+      instance: () => host(() => Promise.resolve({ default: Remote })),
+    },
     document,
   });
   expect(await response.text()).toContain('<b>native server default</b>');
@@ -277,9 +282,11 @@ test('a failed or timed-out remote renders the native fallback and makes the doc
 });
 
 test('browser loader functions never run on the server', async () => {
-  const load = rstest.fn(async () => ({
-    default: () => createElement('b', null, 'remote'),
-  }));
+  const load = rstest.fn(() =>
+    Promise.resolve({
+      default: () => createElement('b', null, 'remote'),
+    }),
+  );
   const Widget = federatedComponent(load, { fallback });
   const logged = rstest.spyOn(console, 'error').mockImplementation(() => {});
   try {
@@ -297,10 +304,13 @@ test('browser loader functions never run on the server', async () => {
 
 test('canceling a pending remote retires native rendering without leaking its late result into another request', async () => {
   const Widget = federatedComponent('remote/Widget', { fallback });
-  let resolve!: (module: { default: () => unknown }) => void;
-  const pending = new Promise<{ default: () => unknown }>(done => {
-    resolve = done;
-  });
+  const {
+    promise: pending,
+    resolve,
+  }: {
+    promise: Promise<{ default: () => unknown }>;
+    resolve: (module: { default: () => unknown }) => void;
+  } = Promise.withResolvers<{ default: () => unknown }>();
   const session = createSession();
   const cleanup = rstest.fn();
   session.registerCleanup(cleanup);
@@ -323,9 +333,10 @@ test('canceling a pending remote retires native rendering without leaking its la
     federation: {
       instance: () =>
         host(
-          async () => ({
-            default: () => createElement('b', null, 'replacement'),
-          }),
+          () =>
+            Promise.resolve({
+              default: () => createElement('b', null, 'replacement'),
+            }),
           'replacement',
         ),
     },

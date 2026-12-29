@@ -50,14 +50,6 @@ function preparation(routes: ServerRoute[] = [route]) {
   return { context, prepare: () => Promise.resolve(prepare()) };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
 beforeEach(() => {
   rstest.stubEnv('NODE_ENV', 'production');
   rstest.clearAllMocks();
@@ -245,7 +237,7 @@ describe('production SSR manifest warmup', () => {
 
 describe('resource preparation', () => {
   it('waits for entry warmup before completing production preparation', async () => {
-    const entry = deferred<unknown>();
+    const entry = Promise.withResolvers<unknown>();
     available.set(renderPath, entry.promise);
     const { prepare } = preparation();
     let prepared = false;
@@ -267,7 +259,7 @@ describe('resource preparation', () => {
   });
 
   it('also waits for loader loadModules, without calling route lazy imports', async () => {
-    const loaded = deferred<unknown>();
+    const loaded = Promise.withResolvers<unknown>();
     const lazyImport = rstest.fn();
     const loadModules = rstest.fn(() => loaded.promise);
     available.set(renderPath, { lazyImport });
@@ -313,7 +305,7 @@ describe('resource preparation', () => {
   });
 
   it('does not make a non-SSR route with a bundle block startup', async () => {
-    const entry = deferred<unknown>();
+    const entry = Promise.withResolvers<unknown>();
     available.set(renderPath, entry.promise);
     const { prepare } = preparation([{ ...route, isSSR: false }]);
     let prepared = false;
@@ -329,7 +321,7 @@ describe('resource preparation', () => {
   });
 
   it('keeps RSC warmup non-blocking', async () => {
-    const entry = deferred<unknown>();
+    const entry = Promise.withResolvers<unknown>();
     available.set(renderPath, entry.promise);
     try {
       await preparation([{ ...route, isRSC: true }]).prepare();

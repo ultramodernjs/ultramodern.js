@@ -22,7 +22,7 @@ import type { ProdServerOptions } from './types';
 
 function getLogger() {
   const debug = Boolean(process.env['DEBUG']);
-  if (debug || process.env['NODE_ENV'] === 'production') {
+  if (debug || isProd()) {
     return createLogger({
       level:
         (process.env['MODERN_SERVER_LOG_LEVEL'] as any) ||

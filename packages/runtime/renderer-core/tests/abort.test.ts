@@ -29,25 +29,17 @@ describe('untilAborted', () => {
     process.on('unhandledRejection', unhandled);
     try {
       const failing = new AbortController();
-      let fail!: (error: Error) => void;
-      const waiting = untilAborted(
-        new Promise((_resolve, reject) => {
-          fail = reject;
-        }),
-        failing.signal,
-      );
+      const { promise: failingWork, reject: fail } =
+        Promise.withResolvers<unknown>();
+      const waiting = untilAborted(failingWork, failing.signal);
       failing.abort(new Error('released'));
       await expect(waiting).rejects.toThrow('released');
       fail(new Error('late'));
 
       const responding = new AbortController();
-      let respond!: (response: Response) => void;
-      const response = untilAborted(
-        new Promise<Response>(resolve => {
-          respond = resolve;
-        }),
-        responding.signal,
-      );
+      const { promise: respondingWork, resolve: respond } =
+        Promise.withResolvers<Response>();
+      const response = untilAborted(respondingWork, responding.signal);
       responding.abort(new Error('released'));
       await expect(response).rejects.toThrow('released');
       const cancel = rstest.fn();

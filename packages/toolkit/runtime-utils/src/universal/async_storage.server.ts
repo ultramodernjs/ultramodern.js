@@ -47,7 +47,7 @@ const createStorage = <T>() => {
 };
 
 const storage = createStorage<{
-  monitors?: Monitors;
+  monitors?: Monitors | undefined;
   headers?: IncomingHttpHeaders;
   request?: Request;
   responseProxy?: {

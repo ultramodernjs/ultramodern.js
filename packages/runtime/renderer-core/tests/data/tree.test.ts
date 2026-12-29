@@ -13,7 +13,7 @@ const tree = (node: unknown, metadata: number[] = []): unknown => ({
 
 test('accepts every approved pure-data node including cycles, holes and object flags', () => {
   const cyclic: Record<string, unknown> = {};
-  cyclic.self = cyclic;
+  cyclic['self'] = cyclic;
   const sparse = [undefined, 'hole', null];
   Reflect.deleteProperty(sparse, 1);
   const set = new Set<unknown>();
