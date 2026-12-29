@@ -112,8 +112,7 @@ export const mcpAppsPlugin = (
   options: McpAppsPluginOptions = {},
 ): CliPlugin<AppTools> => ({
   name: '@modern-js/mcp-apps',
-  // The packaged plugin is part of the immutable build the envelope seals.
-  post: ['@modern-js/runtime', '@modern-js/ultramodern-release-envelope'],
+  post: ['@modern-js/runtime'],
   setup(api) {
     if (Boolean(options.plugin) && !Boolean(options.mcpServers))
       throw new Error('Plugin packaging requires mcpServers');

@@ -28,23 +28,26 @@ type PluginApi = Parameters<
 >[0] &
   ReleaseEnvelopePluginApi;
 
-it('seals browser manifests after Module Federation adds their server entry', async () => {
+it('seals the build after MCP Apps and Module Federation write their output', async () => {
   const events: string[] = [];
   const onAfterBuild = createAsyncHook<() => Promise<void>>();
   const manager = createPluginManager<PluginApi>();
-  const federation = {
-    name: '@modern-js/plugin-module-federation-ssr',
+  const writer = (name: string) => ({
+    name,
     setup(api: PluginApi) {
       api.onAfterBuild(() => {
-        events.push('federation');
+        events.push(name);
         return Promise.resolve();
       });
     },
-  };
-  // Applications register federation after the preset's envelope.
+  });
+  const mcpApps = '@modern-js/mcp-apps';
+  const federation = '@modern-js/plugin-module-federation-ssr';
+  // Applications register both after the preset's envelope.
   manager.addPlugins([
     createUltramodernReleaseEnvelopePlugin(),
-    { name: 'application-federation', usePlugins: [federation] },
+    writer(mcpApps),
+    { name: 'application-federation', usePlugins: [writer(federation)] },
   ]);
   rstest
     .mocked(emitFrameworkMicroVerticalReleaseEnvelope)
@@ -61,7 +64,7 @@ it('seals browser manifests after Module Federation adds their server entry', as
   } as unknown as PluginApi;
   for (const plugin of manager.getPlugins()) await plugin.setup?.(api);
   await onAfterBuild.call();
-  expect(events).toEqual(['federation', 'envelope']);
+  expect(events).toEqual([mcpApps, federation, 'envelope']);
 });
 
 it.each([

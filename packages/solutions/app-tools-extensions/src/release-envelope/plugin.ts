@@ -70,8 +70,9 @@ export const createUltramodernReleaseEnvelopePlugin = <
     '@modern-js/backend-federation-build',
     '@modern-js/plugin-bff',
     '@modern-js/plugin-ssg',
-    // Its build hook adds the server entry to the browser manifests, so their
-    // bytes are final only afterwards.
+    // Both still write build output: MCP Apps packages its plugin, and Module
+    // Federation adds the server entry to the browser manifests.
+    '@modern-js/mcp-apps',
     '@modern-js/plugin-module-federation-ssr',
     '@modern-js/deploy-output-aliases',
     '@modern-js/deploy-output-public-assets',

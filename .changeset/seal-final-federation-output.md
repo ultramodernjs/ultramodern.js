@@ -1,6 +1,5 @@
 ---
 '@modern-js/app-tools-extensions': patch
-'@modern-js/mcp-apps': patch
 ---
 
 fix: Seal release builds after Module Federation and MCP Apps finish writing their output, and accept the client assets declared by Solid and Octane builds.
