@@ -17,6 +17,7 @@ import {
   DATA_STREAM_CONTENT_TYPE,
   type DataOutcome,
   type PublicDataOutcome,
+  type SelectedDataRoute,
 } from '../../src/data/types';
 import type { RendererIdentity } from '../../src/identity';
 
@@ -38,15 +39,6 @@ const input = () => ({
   params: { id: 'a/b' },
   context: { secret: 'server-only' },
 });
-const deferred = <T>() => {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-};
 const success = (outcome: PublicDataOutcome): unknown => {
   if (outcome.kind !== 'success')
     throw new Error(`Expected success, got ${outcome.kind}`);
@@ -1127,6 +1119,8 @@ describe('renderer-neutral HTTP data outcomes', () => {
     const controller = new AbortController();
     const { promise: started, resolve: selecting } =
       Promise.withResolvers<void>();
+    const selection = Promise.withResolvers<SelectedDataRoute>();
+    const handler = rstest.fn(() => 'late');
     const pending = handleDataRequest({
       request: new Request('https://example.test/products?__loader=products', {
         signal: controller.signal,
@@ -1135,12 +1129,18 @@ describe('renderer-neutral HTTP data outcomes', () => {
       context: {},
       selectRoute: () => {
         selecting();
-        return deferred<never>().promise;
+        return selection.promise;
       },
     });
-    await started;
-    controller.abort(new DOMException('superseded', 'AbortError'));
-    await expect(pending).rejects.toThrow('superseded');
+    try {
+      await started;
+      controller.abort(new DOMException('superseded', 'AbortError'));
+      await expect(pending).rejects.toThrow('superseded');
+    } finally {
+      selection.resolve({ routeId: 'products', params: {}, handler });
+    }
+    await selection.promise;
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it('stops awaiting a data handler that ignores its aborted request', () => {
@@ -1264,7 +1264,7 @@ describe('deferred data stream', () => {
   });
 
   it('delivers critical data before unresolved work, then resolves rich values', async () => {
-    const late = deferred<unknown>();
+    const late = Promise.withResolvers<unknown>();
     const outcome = await normalizeDataResult(
       deferData({ critical: 'shell' }, { late: late.promise }),
     );
@@ -1289,7 +1289,7 @@ describe('deferred data stream', () => {
   });
 
   it('reports a late error through its promise without changing committed HTTP status', async () => {
-    const late = deferred<unknown>();
+    const late = Promise.withResolvers<unknown>();
     const outcome = await normalizeDataResult(
       deferData({ critical: true }, { late: late.promise }, { status: 202 }),
     );
@@ -1322,7 +1322,7 @@ describe('deferred data stream', () => {
 
   it('propagates reader cancellation into the request supplied to deferred work', async () => {
     let signal: AbortSignal | undefined;
-    const late = deferred<unknown>();
+    const late = Promise.withResolvers<unknown>();
     const response = await handleDataRequest({
       request: new Request('https://example.test/products?__loader=products'),
       identity,
@@ -1347,7 +1347,7 @@ describe('deferred data stream', () => {
   it('contains cancellation callback failures and invokes cleanup only once', async () => {
     for (const asynchronous of [false, true]) {
       let calls = 0;
-      const late = deferred<unknown>();
+      const late = Promise.withResolvers<unknown>();
       const outcome = await normalizeDataResult(
         deferData({}, { late: late.promise }),
       );
@@ -1568,10 +1568,8 @@ describe('client data proxies', () => {
   it('stops waiting for an injected fetch that ignores the aborted request', async () => {
     for (const operation of ['loader', 'action'] as const) {
       const controller = new AbortController();
-      let fetching!: () => void;
-      const started = new Promise<void>(resolve => {
-        fetching = resolve;
-      });
+      const { promise: started, resolve: fetching } =
+        Promise.withResolvers<void>();
       const client = createDataClient('products', identity, {
         fetch: (() => {
           fetching();

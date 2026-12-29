@@ -13,7 +13,7 @@ let releaseFixture: ReleaseFixtureLock | undefined;
 // The Redact Node/workerd contract builds this same app in a second test file.
 beforeAll(async () => {
   releaseFixture = await acquireFixtureLock(
-    process.env.RENDERER_TARGET_DIR ?? appDir,
+    process.env['RENDERER_TARGET_DIR'] ?? appDir,
   );
 });
 afterAll(async () => {

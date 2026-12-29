@@ -380,10 +380,8 @@ describe('Custom Container Integration', () => {
       const redisContainer = new RedisContainer();
       configureCache({ container: redisContainer });
 
-      let resolveRevalidation: (value: string) => void;
-      const revalidationPromise = new Promise<string>(resolve => {
-        resolveRevalidation = resolve;
-      });
+      const { promise: revalidationPromise, resolve: resolveRevalidation } =
+        Promise.withResolvers<string>();
 
       const mockFn = rs
         .fn()
@@ -407,7 +405,7 @@ describe('Custom Container Integration', () => {
       expect(results).toEqual(['initial data', 'initial data', 'initial data']);
       expect(mockFn).toHaveBeenCalledTimes(2);
 
-      resolveRevalidation!('updated data');
+      resolveRevalidation('updated data');
       await rs.runOnlyPendingTimersAsync();
       await Promise.resolve();
     });

@@ -3,8 +3,8 @@ import { i18nPlugin } from '@modern-js/plugin-i18n';
 import { ultramodernAppTools } from '@modern-js/ultramodern-app-tools';
 import { moduleFederationPlugin } from '@module-federation/modern-js-v3';
 
-const enableAppLevelMFSSR = process.env.MODERN_MF_APP_SSR === 'true';
-const enableFastTest = process.env.MODERN_FAST_TEST === 'true';
+const enableAppLevelMFSSR = process.env['MODERN_MF_APP_SSR'] === 'true';
+const enableFastTest = process.env['MODERN_FAST_TEST'] === 'true';
 
 export default defineConfig({
   server: {
@@ -26,11 +26,7 @@ export default defineConfig({
         }
       : {}),
   },
-  output: enableFastTest
-    ? {
-        disableTsChecker: true,
-      }
-    : undefined,
+  ...(enableFastTest ? { output: { disableTsChecker: true } } : {}),
   source: {
     define: {
       REMOTE_IP_STRATEGY: JSON.stringify('inherit'),

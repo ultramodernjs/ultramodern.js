@@ -24,7 +24,8 @@ export default {
       ): Promise<void> => {
         await next();
         // Only tests/serverReload.test.ts installs the ESM-only packages.
-        if (c.req.header('x-esm-import')) {
+        const esmImport = c.req.header('x-esm-import');
+        if (esmImport !== undefined && esmImport !== '') {
           c.res.headers.set('x-esm-import', await loadEsmOnly());
         }
       },

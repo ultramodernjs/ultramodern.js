@@ -248,10 +248,7 @@ describe.sequential('current React server-only data HTTP contract', () => {
 
 describe('current deferred wire framing', () => {
   test('round trips critical data and deferred values through the real encoder and decoder', async () => {
-    let resolve!: (value: string) => void;
-    const later = new Promise<string>(done => {
-      resolve = done;
-    });
+    const { promise: later, resolve } = Promise.withResolvers<string>();
     const source = new DeferredData({ critical: 'ready', later });
     const body = createDeferredReadableStream(
       source,

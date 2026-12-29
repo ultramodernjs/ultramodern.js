@@ -20,7 +20,7 @@ export function loader({ request }: DataHandlerInput) {
 export async function action({ request }: DataHandlerInput) {
   const form = await request.formData();
   const name = form.get('name');
-  if (typeof name !== 'string' || !name.trim())
+  if (typeof name !== 'string' || name.trim() === '')
     return Response.json(
       { fieldErrors: { name: 'Name required' } },
       { status: 422 },

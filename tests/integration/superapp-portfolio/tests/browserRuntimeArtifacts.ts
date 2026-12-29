@@ -13,7 +13,7 @@ export type BrowserRuntimeDiagnostics = {
 };
 
 const artifactRoot =
-  process.env.SUPERAPP_PORTFOLIO_BROWSER_RUNTIME_ARTIFACT_DIR ??
+  process.env['SUPERAPP_PORTFOLIO_BROWSER_RUNTIME_ARTIFACT_DIR'] ??
   '/tmp/modernjs-superapp-portfolio-browser-runtime';
 const brokenResourceTypes = new Set([
   'document',
@@ -168,7 +168,7 @@ export async function finishBrowserRuntimeArtifacts(input: {
         failed: input.failed,
         schemaVersion: 1,
         screenshotError,
-        screenshotPath: screenshotError ? undefined : screenshotPath,
+        screenshotPath: Boolean(screenshotError) ? undefined : screenshotPath,
         suite: 'superapp-portfolio-browser-runtime',
         testId: input.testId,
         tracePath,

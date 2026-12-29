@@ -171,10 +171,8 @@ describe('createRequestHandler native request hooks', () => {
       });
     });
     const encoder = new TextEncoder();
-    let releaseTail = () => {};
-    const tailReleased = new Promise<void>(resolve => {
-      releaseTail = resolve;
-    });
+    const { promise: tailReleased, resolve: releaseTail } =
+      Promise.withResolvers<void>();
     const { createRequestHandler } = await import(
       '../../../src/core/server/requestHandler'
     );
@@ -341,14 +339,10 @@ describe('createRequestHandler native request hooks', () => {
       const errors: unknown[][] = [];
       let renders = 0;
       let cleanupCalls = 0;
-      let releaseCancel = () => {};
-      let reportCancelStarted = () => {};
-      const cancelStarted = new Promise<void>(resolve => {
-        reportCancelStarted = resolve;
-      });
-      const cancelReleased = new Promise<void>(resolve => {
-        releaseCancel = resolve;
-      });
+      const { promise: cancelStarted, resolve: reportCancelStarted } =
+        Promise.withResolvers<void>();
+      const { promise: cancelReleased, resolve: releaseCancel } =
+        Promise.withResolvers<void>();
       const source = new ReadableStream<Uint8Array>({
         async cancel() {
           events.push('cancel:start');
@@ -496,14 +490,10 @@ describe('createRequestHandler native request hooks', () => {
     async enableRsc => {
       const events: unknown[] = [];
       let renders = 0;
-      let releaseCancel = () => {};
-      let reportCancelStarted = () => {};
-      const cancelStarted = new Promise<void>(resolve => {
-        reportCancelStarted = resolve;
-      });
-      const cancelReleased = new Promise<void>(resolve => {
-        releaseCancel = resolve;
-      });
+      const { promise: cancelStarted, resolve: reportCancelStarted } =
+        Promise.withResolvers<void>();
+      const { promise: cancelReleased, resolve: releaseCancel } =
+        Promise.withResolvers<void>();
       installRuntime(hooks => {
         hooks.onBeforeRender.tap((_, interrupt) => {
           interrupt(
@@ -604,14 +594,10 @@ describe('createRequestHandler native request hooks', () => {
       let cleanupCalls = 0;
       let disposalCalls = 0;
       let renders = 0;
-      let releaseCancel = () => {};
-      let reportCancelStarted = () => {};
-      const cancelStarted = new Promise<void>(resolve => {
-        reportCancelStarted = resolve;
-      });
-      const cancelReleased = new Promise<void>(resolve => {
-        releaseCancel = resolve;
-      });
+      const { promise: cancelStarted, resolve: reportCancelStarted } =
+        Promise.withResolvers<void>();
+      const { promise: cancelReleased, resolve: releaseCancel } =
+        Promise.withResolvers<void>();
       const source = new ReadableStream<Uint8Array>({
         async cancel() {
           events.push('cancel:start');
@@ -772,14 +758,10 @@ describe('createRequestHandler native request hooks', () => {
     const failure = new Error('first observer failed');
     const events: string[] = [];
     const errors: unknown[][] = [];
-    let releaseEnd = () => {};
-    let reportEndStarted = () => {};
-    const endStarted = new Promise<void>(resolve => {
-      reportEndStarted = resolve;
-    });
-    const endReleased = new Promise<void>(resolve => {
-      releaseEnd = resolve;
-    });
+    const { promise: endStarted, resolve: reportEndStarted } =
+      Promise.withResolvers<void>();
+    const { promise: endReleased, resolve: releaseEnd } =
+      Promise.withResolvers<void>();
     installRuntime(hooks => {
       hooks.onRequestEnd.tap(() => {
         events.push('first');

@@ -221,10 +221,8 @@ describe('server disposal', () => {
 
   it('retires synchronously and shares concurrent and repeated disposal', async () => {
     const server = createRuntime();
-    let release!: () => void;
-    const pending = new Promise<void>(resolve => {
-      release = resolve;
-    });
+    const { promise: pending, resolve: release } =
+      Promise.withResolvers<void>();
     const dispose = rstest.fn(() => pending);
     server.onDispose(dispose);
 

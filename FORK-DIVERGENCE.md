@@ -1140,6 +1140,11 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts","owner":"bleedingdev","reason":"2026-12-29: Attach response cancellation start and release directly to the promises asserted by the lifecycle tests.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/tests/ssr/deferredScriptOutputCoordinator.test.ts","owner":"bleedingdev","reason":"2026-12-29: Keep pending script resolution and template completion typed and remove uninitialized resolver variables.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/tests/ssr/serverRender/requestHandler.test.tsx","owner":"bleedingdev","reason":"2026-12-29: Use native gates to order stream tails, response cancellation and end-hook disposal in request tests.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/serverBase.test.ts","owner":"bleedingdev","reason":"2026-12-29: Share one test-owned completion for concurrent and repeated server disposal.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts","owner":"bleedingdev","reason":"2026-12-29: Represent the cache revalidation result and its release with one typed native promise control.","dispositions":["inline-patch"]},
     {"path":"packages/cli/adapter-rstest/src/index.ts","owner":"bleedingdev","reason":"2026-12-29: Return the modified Modern config directly to the awaited Rstest config loader.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/src/plugins/environmentDefaults.ts","owner":"bleedingdev","reason":"2026-12-29: Apply environment-specific bundler defaults in the synchronous portion of chain dispatch.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/src/plugins/runtimeChunk.ts","owner":"bleedingdev","reason":"2026-12-29: Set web runtime chunks in the existing awaited bundler chain hook.","dispositions":["inline-patch"]},
@@ -4540,6 +4545,11 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts` | bleedingdev | 2026-12-29: Attach response cancellation start and release directly to the promises asserted by the lifecycle tests. | `inline-patch` |
+| `packages/runtime/plugin-runtime/tests/ssr/deferredScriptOutputCoordinator.test.ts` | bleedingdev | 2026-12-29: Keep pending script resolution and template completion typed and remove uninitialized resolver variables. | `inline-patch` |
+| `packages/runtime/plugin-runtime/tests/ssr/serverRender/requestHandler.test.tsx` | bleedingdev | 2026-12-29: Use native gates to order stream tails, response cancellation and end-hook disposal in request tests. | `inline-patch` |
+| `packages/server/core/tests/serverBase.test.ts` | bleedingdev | 2026-12-29: Share one test-owned completion for concurrent and repeated server disposal. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts` | bleedingdev | 2026-12-29: Represent the cache revalidation result and its release with one typed native promise control. | `inline-patch` |
 | `packages/cli/adapter-rstest/src/index.ts` | bleedingdev | 2026-12-29: Return the modified Modern config directly to the awaited Rstest config loader. | `inline-patch` |
 | `packages/cli/builder/src/plugins/environmentDefaults.ts` | bleedingdev | 2026-12-29: Apply environment-specific bundler defaults in the synchronous portion of chain dispatch. | `inline-patch` |
 | `packages/cli/builder/src/plugins/runtimeChunk.ts` | bleedingdev | 2026-12-29: Set web runtime chunks in the existing awaited bundler chain hook. | `inline-patch` |

@@ -3,17 +3,23 @@ import getManaged, { exceptionManaged } from '@api/lambda/error/managed';
 
 import { useEffect, useState } from 'react';
 
-const serializeError = (error: any): string => {
-  if (!error) return 'null';
+const serializeError = (error: unknown): string => {
+  if (!Boolean(error)) return 'null';
 
   try {
-    const errorInfo: Record<string, any> = {};
-
-    if (error.status) errorInfo.status = error.status;
+    const errorInfo: Record<string, unknown> = {};
+    if (
+      ((typeof error === 'object' && error !== null) ||
+        typeof error === 'function') &&
+      'status' in error &&
+      Boolean(error.status)
+    ) {
+      errorInfo['status'] = error.status;
+    }
     if (typeof error === 'object' && error !== null) {
-      Object.keys(error).forEach(key => {
-        errorInfo[key] = error[key];
-      });
+      for (const [key, value] of Object.entries(error)) {
+        errorInfo[key] = value;
+      }
     }
 
     return JSON.stringify(errorInfo, null, 2);
@@ -22,7 +28,7 @@ const serializeError = (error: any): string => {
   }
 };
 
-const ErrorDisplay = ({ title, error }: { title: string; error: any }) => (
+const ErrorDisplay = ({ title, error }: { title: string; error: unknown }) => (
   <div className={title}>
     {title}: <pre>{serializeError(error)}</pre>
   </div>
@@ -30,37 +36,28 @@ const ErrorDisplay = ({ title, error }: { title: string; error: any }) => (
 
 const Page = () => {
   const apiCalls = [
-    { name: 'get', api: get, initialState: undefined },
-    { name: 'exception', api: exception, initialState: undefined },
-    { name: 'getManaged', api: getManaged, initialState: undefined },
+    { name: 'get', api: get },
+    { name: 'exception', api: exception },
+    { name: 'getManaged', api: getManaged },
     {
       name: 'exceptionManaged',
       api: exceptionManaged,
-      initialState: undefined,
     },
   ];
 
-  const [errorStates, setErrorStates] = useState(
-    apiCalls.reduce(
-      (acc, call) => {
-        acc[call.name] = call.initialState;
-        return acc;
-      },
-      {} as Record<string, any>,
-    ),
-  );
+  const [errorStates, setErrorStates] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
     apiCalls.forEach(call => {
       call
         .api()
-        .then(result => {
+        .then((result: unknown) => {
           setErrorStates(prev => ({
             ...prev,
             [call.name]: result,
           }));
         })
-        .catch(error => {
+        .catch((error: unknown) => {
           setErrorStates(prev => ({
             ...prev,
             [call.name]: error,

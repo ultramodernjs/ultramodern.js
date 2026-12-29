@@ -1,3 +1,3 @@
 export function loader({ params }: { params: Record<string, string> }) {
-  return { item: `Item ${params.id}` };
+  return { item: `Item ${params['id']}` };
 }

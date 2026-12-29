@@ -21,7 +21,7 @@ import {
   manifestFixture,
   requestCoordinate,
 } from './worker-federation.fixture';
-import { deferred, useDeadlineClock } from './worker-federation-clock.fixture';
+import { useDeadlineClock } from './worker-federation-clock.fixture';
 
 afterEach(() => {
   rstest.useRealTimers();
@@ -158,6 +158,7 @@ test.each([
 ])(
   'rejects $phase redirect $status and cancels its body without following Location',
   async ({ phase, status }) => {
+    const cancellation = Promise.withResolvers<void>();
     let canceled = false;
     const redirect = (body: unknown) =>
       new Response(
@@ -167,7 +168,7 @@ test.each([
           },
           cancel() {
             canceled = true;
-            return new Promise(() => {});
+            return cancellation.promise;
           },
         }),
         {
@@ -193,11 +194,15 @@ test.each([
         });
       },
     });
-    await expect(
-      transport.request({ ...coordinate, payload: nativePayload }),
-    ).rejects.toThrow(`publication request failed (${status})`);
-    expect(canceled).toBe(true);
-    expect(counts()).toEqual([1, phase === 'manifest' ? 0 : 1]);
+    try {
+      await expect(
+        transport.request({ ...coordinate, payload: nativePayload }),
+      ).rejects.toThrow(`publication request failed (${status})`);
+      expect(canceled).toBe(true);
+      expect(counts()).toEqual([1, phase === 'manifest' ? 0 : 1]);
+    } finally {
+      cancellation.resolve();
+    }
   },
 );
 
@@ -416,6 +421,7 @@ test.each([undefined, '1'])(
   async contentLength => {
     useDeadlineClock();
     let healthy = false;
+    const cancellation = Promise.withResolvers<void>();
     let canceled = false;
     const { transport, counts } = fixture({
       requestTimeout: 100,
@@ -430,7 +436,7 @@ test.each([undefined, '1'])(
             },
             cancel() {
               canceled = true;
-              return new Promise(() => undefined);
+              return cancellation.promise;
             },
           }),
           {
@@ -442,14 +448,20 @@ test.each([undefined, '1'])(
         );
       },
     });
-    await expect(
-      transport.request({ ...coordinate, payload: {} }),
-    ).rejects.toThrow('8 MiB');
-    expect(canceled).toBe(true);
-    healthy = true;
-    expect(
-      (await transport.request({ ...coordinate, payload: {} })).payload,
-    ).toBe(nativePayload);
+    try {
+      await expect(
+        transport.request({ ...coordinate, payload: {} }),
+      ).rejects.toThrow('8 MiB');
+      expect(canceled).toBe(true);
+      healthy = true;
+      expect(
+        (await transport.request({ ...coordinate, payload: {} })).payload,
+      ).toBe(nativePayload);
+      expect(counts()).toEqual([2, 2]);
+    } finally {
+      cancellation.resolve();
+    }
+    await transport.admit(coordinate);
     expect(counts()).toEqual([2, 2]);
   },
 );
@@ -651,7 +663,7 @@ test.each(['http503', 'header-hang', 'body-hang', 'manifest-body-hang'])(
   'bounds real HTTP %s through the full body and retries after recovery in the same transport',
   async failure => {
     useDeadlineClock();
-    const stalled = deferred();
+    const stalled = Promise.withResolvers<void>();
     let healthy = false;
     let manifestRequests = 0;
     let renderRequests = 0;

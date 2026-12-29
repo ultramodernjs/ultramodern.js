@@ -5,5 +5,5 @@ export async function loader({ params, request }: DataHandlerInput) {
   await observe(request, 'loader-entered');
   await barrier(request);
   await observe(request, 'loader-released');
-  return { item: `Item ${params.id}` };
+  return { item: `Item ${params['id']}` };
 }

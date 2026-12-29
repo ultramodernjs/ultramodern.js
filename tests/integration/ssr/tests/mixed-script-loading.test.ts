@@ -198,14 +198,10 @@ export default function App() {
         page.on('pageerror', error =>
           errors.push(error instanceof Error ? error.message : error),
         );
-        let release: () => void = () => {};
-        const gate = new Promise<void>(resolve => {
-          release = resolve;
-        });
-        let notifyHeld: () => void = () => {};
-        const held = new Promise<void>(resolve => {
-          notifyHeld = resolve;
-        });
+        const { promise: gate, resolve: release } =
+          Promise.withResolvers<void>();
+        const { promise: held, resolve: notifyHeld } =
+          Promise.withResolvers<void>();
         let navigation: Promise<unknown> | undefined;
         try {
           await page.evaluateOnNewDocument(() => {

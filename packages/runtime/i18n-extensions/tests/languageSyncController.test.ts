@@ -17,19 +17,14 @@ interface PendingChange {
 const deferredChanger = (target: Target) => {
   const pending: PendingChange[] = [];
   const changeLanguage = (_target: Target, language: string) => {
-    let resolvePromise!: () => void;
-    let rejectPromise!: (error: Error) => void;
-    const promise = new Promise<void>((resolve, reject) => {
-      resolvePromise = resolve;
-      rejectPromise = reject;
-    });
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
     pending.push({
       language,
       promise,
-      reject: rejectPromise,
+      reject,
       resolve: () => {
         target.language = language;
-        resolvePromise();
+        resolve();
       },
     });
     return promise;

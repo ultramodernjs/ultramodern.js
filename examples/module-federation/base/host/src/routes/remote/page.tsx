@@ -13,22 +13,18 @@ const Button = createLazyComponent({
   loader: () => import('remote/Button'),
   loading: 'loading...',
   export: 'Button',
-  fallback: ({ error }) => {
-    return (
-      <div>
-        <div>Fallback</div>
-        <div>{error instanceof Error ? error.message : String(error)}</div>
-      </div>
-    );
-  },
+  fallback: ({ error }) => (
+    <div>
+      <div>Fallback</div>
+      <div>{error instanceof Error ? error.message : String(error)}</div>
+    </div>
+  ),
 });
 
-const Index = (): React.JSX.Element => {
-  return (
-    <div>
-      <Button />
-    </div>
-  );
-};
+const Index = (): React.JSX.Element => (
+  <div>
+    <Button />
+  </div>
+);
 
 export default Index;
