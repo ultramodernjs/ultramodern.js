@@ -1,14 +1,12 @@
-import path from 'path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
   launchApp,
   launchOptions,
+  resolveTestApp,
   sleep,
 } from '../../../utils/modernTestUtils';
-
-const fixtures = path.resolve(__dirname, '../fixtures');
 
 async function gotoAndReadRootText(page: Page, url: string, text: string) {
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -33,26 +31,20 @@ async function gotoAndReadRootText(page: Page, url: string, text: string) {
 }
 
 describe('app-custom', () => {
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  const resources = new AsyncDisposableStack();
   let page: Page;
-  let browser: Browser | undefined;
   let appPort: number;
   beforeAll(async () => {
-    const appDir = path.join(fixtures, 'app-entry');
+    const appDir = resolveTestApp(__dirname, 'app-entry');
     appPort = await getPort();
-    app = await launchApp(appDir, appPort);
+    const app = await launchApp(appDir, appPort);
+    resources.defer(() => killApp(app));
 
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
   });
-  afterAll(async () => {
-    if (browser !== undefined) {
-      await browser.close();
-    }
-    if (app !== undefined) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('main', async () => {
     const targetText = await gotoAndReadRootText(

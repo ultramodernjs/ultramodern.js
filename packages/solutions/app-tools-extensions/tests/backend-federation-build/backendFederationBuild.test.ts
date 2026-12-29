@@ -17,6 +17,7 @@ import backendFederationBuildPlugin, {
   emitBackendFederationArtifacts,
 } from '../../src/backend-federation-build';
 import { findBackendFederationApp } from '../../src/backend-federation-build/config';
+import type { RendererBuildOutputOptions } from '../../src/release-envelope/renderer-output-stamp';
 import {
   reactReleaseUi,
   uiBuildArtifactOptions,
@@ -382,11 +383,8 @@ export const backendFederationContract = {};
   });
 
   it('requires and runs its finalized renderer resolver only after build', () => {
-    const resolveRendererBuild = rstest.fn(async () => ({
-      buildMarker: 'compiled-build',
-      sourceRevision: 'a'.repeat(40),
-      ui: reactReleaseUi('compiled-build', 'explore'),
-    }));
+    const resolveRendererBuild =
+      rstest.fn<RendererBuildOutputOptions['resolveRendererBuild']>();
     expect(() =>
       backendFederationBuildPlugin({ resolveRendererBuild }),
     ).toThrow(/owning metadata producer/);
@@ -430,17 +428,31 @@ export const backendFederationContract = {};
         },
       }),
     );
+    const resolveRendererBuild = rstest
+      .fn<RendererBuildOutputOptions['resolveRendererBuild']>()
+      .mockResolvedValueOnce({
+        buildMarker: 'compiled-build',
+        sourceRevision: 'b'.repeat(40),
+        ui: twoEntryUi,
+      });
     await emitBackendFederationArtifacts(appDirectory, distDirectory, {
       entrypoints: [
         { entryName: 'main', isMainEntry: true },
         { entryName: 'csr' },
       ],
-      resolveRendererBuild: async () => ({
-        buildMarker: 'compiled-build',
-        sourceRevision: 'b'.repeat(40),
-        ui: twoEntryUi,
-      }),
+      resolveRendererBuild,
     });
+    expect(resolveRendererBuild).toHaveBeenCalledOnce();
+    expect(resolveRendererBuild.mock.calls[0]).toStrictEqual([
+      {
+        appDirectory,
+        distDirectory,
+        entrypoints: [
+          { entryName: 'main', isMainEntry: true },
+          { entryName: 'csr' },
+        ],
+      },
+    ]);
     const actual = JSON.parse(
       await fs.readFile(
         path.join(distDirectory, 'ultramodern-build.json'),
@@ -457,16 +469,27 @@ export const backendFederationContract = {};
 
   it('rejects finalized bindings for an unbuilt or missing actual entry before output', async () => {
     const { appDirectory, distDirectory } = await createWorkspace();
+    const resolveRendererBuild = rstest
+      .fn<RendererBuildOutputOptions['resolveRendererBuild']>()
+      .mockResolvedValueOnce({
+        buildMarker: 'compiled-build',
+        sourceRevision: 'b'.repeat(40),
+        ui: reactReleaseUi('compiled-build', 'explore'),
+      });
     await expect(
       emitBackendFederationArtifacts(appDirectory, distDirectory, {
         entrypoints: [{ entryName: 'main' }, { entryName: 'csr' }],
-        resolveRendererBuild: async () => ({
-          buildMarker: 'compiled-build',
-          sourceRevision: 'b'.repeat(40),
-          ui: reactReleaseUi('compiled-build', 'explore'),
-        }),
+        resolveRendererBuild,
       }),
     ).rejects.toThrow(/required for the expected entry/);
+    expect(resolveRendererBuild).toHaveBeenCalledOnce();
+    expect(resolveRendererBuild.mock.calls[0]).toStrictEqual([
+      {
+        appDirectory,
+        distDirectory,
+        entrypoints: [{ entryName: 'main' }, { entryName: 'csr' }],
+      },
+    ]);
     await expect(
       fs.access(path.join(distDirectory, 'backendRemoteEntry.cjs')),
     ).rejects.toThrow();

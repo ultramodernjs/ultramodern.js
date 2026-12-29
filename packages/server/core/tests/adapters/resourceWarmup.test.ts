@@ -207,14 +207,15 @@ describe('production SSR manifest warmup', () => {
 
   it('logs the loader path and preserves loadModules errors', async () => {
     const error = new Error('loadModules failed');
-    available.set(loaderPath, {
-      loadModules: async () => {
-        throw error;
-      },
-    });
+    const loadModules = rstest
+      .fn<() => Promise<never>>()
+      .mockRejectedValue(error);
+    available.set(loaderPath, { loadModules });
     await expect(
       getServerManifest(pwd, [route], monitors, { failOnError: true }),
     ).rejects.toBe(error);
+    expect(loadModules).toHaveBeenCalledTimes(1);
+    expect(loadModules).toHaveBeenCalledWith();
     expect(errorLogger).toHaveBeenCalledWith(
       expect.stringContaining(loaderPath),
       error.stack,

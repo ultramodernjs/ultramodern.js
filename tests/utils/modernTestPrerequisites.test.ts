@@ -9,6 +9,7 @@ import {
   killApp,
   launchApp,
   modernBuild,
+  resolveTestApp,
 } from './modernTestUtils';
 
 const fixtures: string[] = [];
@@ -46,6 +47,35 @@ function command(source: string) {
 afterAll(() => {
   for (const fixture of fixtures)
     rmSync(fixture, { recursive: true, force: true });
+});
+
+test('only selects the package owned by the test or its named fixture', () => {
+  const suite = mkdtempSync(path.join(os.tmpdir(), 'modern-app-root-'));
+  fixtures.push(suite);
+  const tests = path.join(suite, 'tests');
+  const app = path.join(suite, 'fixtures', 'store');
+  fs.mkdirSync(tests);
+  fs.mkdirSync(app, { recursive: true });
+  writeFileSync(path.join(suite, 'package.json'), '{}');
+  expect(resolveTestApp(tests)).toBe(suite);
+  expect(() => resolveTestApp(tests, 'store')).toThrow(/package.json/);
+  expect(() => resolveTestApp(tests, '..')).toThrow(/fixture/);
+  expect(() => resolveTestApp(tests, '..\\store')).toThrow(/fixture/);
+  expect(() => resolveTestApp(tests, '../store')).toThrow(/fixture/);
+  expect(() => resolveTestApp(tests, app)).toThrow(/fixture/);
+  expect(() => resolveTestApp('tests')).toThrow(/absolute/);
+  const manifest = path.join(app, 'package.json');
+  fs.mkdirSync(manifest);
+  expect(() => resolveTestApp(tests, 'store')).toThrow(/package.json/);
+  fs.rmdirSync(manifest);
+  writeFileSync(manifest, '{}');
+  expect(resolveTestApp(tests, 'store')).toBe(app);
+  const nested = path.join(app, 'tests');
+  fs.mkdirSync(nested);
+  expect(resolveTestApp(nested)).toBe(app);
+  fs.unlinkSync(manifest);
+  expect(() => resolveTestApp(nested)).toThrow(/package.json/);
+  expect(() => resolveTestApp(tests, 'missing')).toThrow(/package.json/);
 });
 
 test('parallel commands consume prerequisites without blocking on a running server', async () => {

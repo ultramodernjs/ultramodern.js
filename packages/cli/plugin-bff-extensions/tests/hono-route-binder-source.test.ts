@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from '@modern-js/server-core';
+import type { Context, MiddlewareHandler } from '@modern-js/server-core';
 import {
   buildOperationContractMap,
   resolveCrossProjectPolicy,
@@ -48,9 +48,10 @@ describe('Hono route handler binding', () => {
   it('preserves the exact downstream Response on an allowed policy', async () => {
     const customerContract = contracts['GET:/api/customer']!;
     const downstream = new Response('downstream');
+    const handler = rstest.fn<MiddlewareHandler>();
     const bound = asHandlers(
       bindHonoRouteHandlers({
-        handler: async () => new Response('handler'),
+        handler,
         policy,
         routePath: '/api/customer',
       }),
@@ -62,20 +63,24 @@ describe('Hono route handler binding', () => {
     );
 
     expect(result).toBe(downstream);
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it('preserves an onError Response and wraps only the first route handler', () => {
     const expected = new Response('configured', { status: 418 });
-    const second: MiddlewareHandler = async () => new Response('second');
-    const onError = rstest.fn(async () => expected);
+    const second = rstest.fn<MiddlewareHandler>();
+    const context = createContext('GET', {});
+    const next = rstest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const routeError = new Error('route failed');
+    const handler = rstest
+      .fn<MiddlewareHandler>()
+      .mockRejectedValue(routeError);
+    const onError = rstest
+      .fn<(error: Error, context: Context) => Promise<Response>>()
+      .mockResolvedValueOnce(expected);
     const bound = asHandlers(
       bindHonoRouteHandlers({
-        handler: [
-          async () => {
-            throw new Error('route failed');
-          },
-          second,
-        ],
+        handler: [handler, second],
         routePath: '/api/customer',
         onError,
       }),
@@ -83,35 +88,51 @@ describe('Hono route handler binding', () => {
 
     expect(bound).toHaveLength(2);
     expect(bound[1]).toBe(second);
-    return expect(
-      bound[0]!(createContext('GET', {}), async () => undefined),
-    ).resolves.toBe(expected);
+    return expect(bound[0]!(context, next))
+      .resolves.toBe(expected)
+      .then(() => {
+        expect(second).not.toHaveBeenCalled();
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(handler.mock.calls[0]![0]).toBe(context);
+        expect(handler.mock.calls[0]![1]).toBe(next);
+        expect(onError).toHaveBeenCalledTimes(1);
+        expect(onError.mock.calls[0]![0]).toBe(routeError);
+        expect(onError.mock.calls[0]![1]).toBe(context);
+      });
   });
 
   it('returns a safe failure when onError throws', async () => {
+    const context = createContext('GET', {});
+    const next = rstest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const routeError = new Error('private route detail');
+    const handler = rstest
+      .fn<MiddlewareHandler>()
+      .mockRejectedValue(routeError);
+    const onError = rstest
+      .fn<(error: Error, context: Context) => Promise<Response>>()
+      .mockRejectedValue(new Error('configured handler failed'));
     const reportError = rstest.fn();
     const bound = asHandlers(
       bindHonoRouteHandlers({
-        handler: async () => {
-          throw new Error('private route detail');
-        },
+        handler,
         routePath: '/api/customer',
-        onError: async () => {
-          throw new Error('configured handler failed');
-        },
+        onError,
         reportError,
       }),
     );
 
-    const response = (await bound[0]!(
-      createContext('GET', {}),
-      async () => undefined,
-    )) as Response;
-
+    const response = (await bound[0]!(context, next)) as Response;
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler.mock.calls[0]![0]).toBe(context);
+    expect(handler.mock.calls[0]![1]).toBe(next);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]![0]).toBe(routeError);
+    expect(onError.mock.calls[0]![1]).toBe(context);
     expect(response.status).toBe(500);
     await expect(response.text()).resolves.not.toContain(
       'private route detail',
     );
+    expect(reportError).toHaveBeenCalledTimes(1);
     expect(reportError).toHaveBeenCalledWith(
       expect.stringContaining('configured handler failed'),
     );

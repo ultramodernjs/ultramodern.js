@@ -1,35 +1,27 @@
-import path from 'path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
   launchApp,
   launchOptions,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 
-const fixtures = path.resolve(__dirname, '../fixtures');
-
 describe('app-custom-entries', () => {
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  const resources = new AsyncDisposableStack();
   let page: Page;
-  let browser: Browser | undefined;
   let appPort: number;
   beforeAll(async () => {
-    const appDir = path.join(fixtures, 'app-custom-entries');
+    const appDir = resolveTestApp(__dirname, 'app-custom-entries');
     appPort = await getPort();
-    app = await launchApp(appDir, appPort);
+    const app = await launchApp(appDir, appPort);
+    resources.defer(() => killApp(app));
 
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
   });
-  afterAll(async () => {
-    if (browser !== undefined) {
-      await browser.close();
-    }
-    if (app !== undefined) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('main', async () => {
     await page.goto(`http://localhost:${appPort}`, {

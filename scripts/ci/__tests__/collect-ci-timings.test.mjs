@@ -66,9 +66,9 @@ function makeJob(id = 1) {
 
 /**
  * @typedef {{[K in keyof typeof sample]?: (typeof sample)[K] | undefined} & {collectEvidence?: boolean, testedSha?: string, jobNames?: string[]}} SampleChanges
- * @param {{runChanges?: {id?: number, run_attempt?: number, repository?: {full_name: string}, event?: string, status?: string, conclusion?: string | null}, jobs?: ReturnType<typeof makeJob>[], sampleChanges?: SampleChanges, logs?: (request: {repository: string, jobId: number}) => Promise<string>}} [options]
+ * @param {{runChanges?: {id?: number, run_attempt?: number, repository?: {full_name: string}, event?: string, status?: string, conclusion?: string | null}, jobs?: ReturnType<typeof makeJob>[], sampleChanges?: SampleChanges, jobLogs?: Record<number, () => string>}} [options]
  */
-function fixture({ runChanges = {}, jobs, sampleChanges = {}, logs } = {}) {
+function fixture({ runChanges = {}, jobs, sampleChanges = {}, jobLogs } = {}) {
   /** @type {string[]} */
   const calls = [];
   const run = {
@@ -111,7 +111,11 @@ function fixture({ runChanges = {}, jobs, sampleChanges = {}, logs } = {}) {
         repository,
         samples: [{ ...sample, ...sampleChanges, ...changes }],
         api,
-        logs,
+        ...(jobLogs && {
+          logs: async ({ jobId }) =>
+            jobLogs[jobId]?.() ??
+            assert.fail(`Unexpected log request for job ${jobId}`),
+        }),
       }),
   };
 }
@@ -181,7 +185,7 @@ test('cache markers record the exact bounded isolation protocol without promotin
   const extracted = extractCiEvidence(log, { repository });
   assert.deepEqual(extracted.cacheRecords, [cache]);
   assert.equal(JSON.stringify(extracted).includes('not-in-output'), false);
-  const api = fixture({ logs: async () => log });
+  const api = fixture({ jobLogs: { 1: () => log } });
   const result = first(
     (
       await api.collect({
@@ -254,8 +258,10 @@ test('job logs prove PR checkout, toolchain and input hashes without guessing th
   const evidence = recordedEvidence();
   const api = fixture({
     runChanges: { event: 'pull_request' },
-    logs: async () =>
-      `CI_BENCHMARK_EVIDENCE ${JSON.stringify(evidence)}\nCache restored from key: pnpm-store-Linux-key\n`,
+    jobLogs: {
+      1: () =>
+        `CI_BENCHMARK_EVIDENCE ${JSON.stringify(evidence)}\nCache restored from key: pnpm-store-Linux-key\n`,
+    },
   });
   const result = first(
     (await api.collect({ collectEvidence: true, cacheState: 'unknown' }))
@@ -281,7 +287,7 @@ test('missing native workflowRef remains optional while checkout and other evide
     const evidence = recordedEvidence();
     evidence.github.workflowRef = workflowRef;
     const api = fixture({
-      logs: async () => `CI_BENCHMARK_EVIDENCE ${JSON.stringify(evidence)}`,
+      jobLogs: { 1: () => `CI_BENCHMARK_EVIDENCE ${JSON.stringify(evidence)}` },
     });
     const result = first(
       (await api.collect({ collectEvidence: true })).samples,
@@ -319,8 +325,10 @@ test('historical checkout logs can prove merge SHA without inventing missing ins
   const commit = 'b'.repeat(40);
   const api = fixture({
     runChanges: { event: 'pull_request' },
-    logs: async () =>
-      `2026-10-11T00:00:00Z [command]/usr/bin/git log -1 --format=%H\n2026-10-11T00:00:01Z ${commit}\n`,
+    jobLogs: {
+      1: () =>
+        `2026-10-11T00:00:00Z [command]/usr/bin/git log -1 --format=%H\n2026-10-11T00:00:01Z ${commit}\n`,
+    },
   });
   const result = first(
     (await api.collect({ collectEvidence: true, toolchain: undefined }))
@@ -334,10 +342,10 @@ test('historical checkout logs can prove merge SHA without inventing missing ins
 test('partial log evidence cannot validate all selected benchmark jobs', async () => {
   const api = fixture({
     runChanges: { event: 'pull_request' },
-    logs: async ({ jobId }) =>
-      jobId === 1
-        ? `CI_BENCHMARK_EVIDENCE ${JSON.stringify(recordedEvidence())}`
-        : 'no evidence',
+    jobLogs: {
+      1: () => `CI_BENCHMARK_EVIDENCE ${JSON.stringify(recordedEvidence())}`,
+      2: () => 'no evidence',
+    },
   });
   api.rawJobs.push(api.makeJob(2));
   const result = first((await api.collect({ collectEvidence: true })).samples);

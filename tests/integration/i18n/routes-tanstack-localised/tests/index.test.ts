@@ -1,4 +1,3 @@
-import path from 'path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import { collectBrowserErrors } from '../../../../utils/browserErrors';
 import {
@@ -7,10 +6,11 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../../utils/modernTestUtils';
 import { clearI18nTestState } from '../../test-utils';
 
-const appDir = path.resolve(__dirname, '../');
+const appDir = resolveTestApp(__dirname);
 
 async function fetchHtml(url: string) {
   const res = await fetch(url, {
@@ -36,7 +36,7 @@ async function getReloadSentinel(page: Page) {
 
 describe('i18n TanStack localisedUrls', () => {
   let appPort: number;
-  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
+  const resources = new AsyncDisposableStack();
   let browser: Browser;
   let page: Page;
   const errors: string[] = [];
@@ -56,9 +56,12 @@ describe('i18n TanStack localisedUrls', () => {
       await modernBuild(appDir);
 
       appPort = await getPort();
-      app = await modernServe(appDir, appPort);
+      const app = await modernServe(appDir, appPort);
+      resources.defer(() => killApp(app));
 
-      browser = await puppeteer.launch(launchOptions as any);
+      const launchedBrowser = await puppeteer.launch(launchOptions);
+      resources.defer(() => launchedBrowser.close());
+      browser = launchedBrowser;
     },
     1000 * 60 * 5,
   );
@@ -68,20 +71,9 @@ describe('i18n TanStack localisedUrls', () => {
     page = await createTrackedPage();
   });
 
-  afterEach(async () => {
-    if (page !== undefined) {
-      await page.close();
-    }
-  });
+  afterEach(() => page?.close());
 
-  afterAll(async () => {
-    if (browser !== undefined) {
-      await browser.close();
-    }
-    if (app !== undefined) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('SSR renders localized TanStack route data and bootstrap', async () => {
     const html = await fetchHtml(

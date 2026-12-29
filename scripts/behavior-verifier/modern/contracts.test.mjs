@@ -886,6 +886,19 @@ it('guards writes only for tests sharing the same app', () =>
     const run = () =>
       guardSharedApp(app, modern, () => write(appDir + '/out', 'data'));
     await run();
+    const sibling = fixture + '/tests/sibling.test.ts';
+    write(
+      sibling,
+      `
+      import { resolveTestApp } from '../../../utils/modernTestUtils.js';
+      modernBuild(resolveTestApp(__dirname, 'app'));
+    `,
+    );
+    await expect(run()).rejects.toMatchObject({
+      gateCode: 'SHARED_APP_MUTATION',
+      evidence: { mutatedPaths: expect.arrayContaining(['out']) },
+    });
+    write(sibling, '');
     const other = fixture + '/tests/nested/other.spec.mts';
     write(fixture + '/fixtures/unrelated/tests/index.test.ts', 'INVALID !');
     write(appDir + '/dist-build/nested.test.ts', '');
@@ -1119,6 +1132,44 @@ it.each([
     ).toBe(expected);
   }),
 );
+
+it('tracks the selected test package for sharing and multi-app protection', () =>
+  temporary(root => {
+    const { write } = sample(root);
+    write('tests/behaviors/README.md', 'Empty suite');
+    const file = path.join(root, testFile);
+    const app = path.join(root, appDir);
+    const other = fixture + '/fixtures/other';
+    write(other + '/modern.config.ts', 'export default {}');
+    const setup = `
+      import { resolveTestApp as select } from '../../../utils/modernTestUtils';
+      const target = select(__dirname, 'app');
+      modernBuild(target);
+    `;
+    write(testFile, setup);
+    expect(referencesApp(file, app)).toBe(true);
+    expect(referencesApp(file, path.join(root, other))).toBe(false);
+    write(testFile, setup + "launchApp(select(__dirname, 'other'), port)");
+    expect(scanIntegrationCompatibility(root).redlineE2eFix).toEqual([
+      expect.objectContaining({
+        redlineE2eFix: expect.arrayContaining([
+          expect.objectContaining({ code: 'MULTI_APP' }),
+        ]),
+      }),
+    ]);
+    write(testFile, setup.replace('../../../utils/modernTestUtils', './other'));
+    expect(referencesApp(file, app)).toBe(false);
+    write(testFile, setup.replace('import {', 'import type {'));
+    expect(referencesApp(file, app)).toBe(false);
+    write(testFile, setup.replace('{ resolveTestApp', '{ type resolveTestApp'));
+    expect(referencesApp(file, app)).toBe(false);
+    write(testFile, `const __dirname = '/different';${setup}`);
+    expect(referencesApp(file, app)).toBe(false);
+    write(testFile, setup.replace("'app'", 'dynamicName'));
+    expect(referencesApp(file, app)).toBe(false);
+    write(testFile, setup.replace(", 'app'", ''));
+    expect(referencesApp(file, path.join(root, fixture))).toBe(true);
+  }));
 
 it('resolves stable let paths for sharing and MULTI_APP but skips reassigned paths', () =>
   temporary(root => {
