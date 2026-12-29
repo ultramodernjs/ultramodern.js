@@ -1140,6 +1140,21 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/toolkit/mcp-apps/src/cli/build.ts","owner":"bleedingdev","reason":"2026-12-29: Check script captures, manifest assets and optional CSP metadata in the MCP view builder before producing its inline and federated outputs.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/cli/index.ts","owner":"bleedingdev","reason":"2026-12-29: Distinguish absent MCP entries, compilation results and plugin options in the native build and watch lifecycle.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/cli/plugin-package.ts","owner":"bleedingdev","reason":"2026-12-29: Preserve the optional MCP package metadata and plugin path checks used by the fork CLI.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/cli/server-plugin.ts","owner":"bleedingdev","reason":"2026-12-29: Require an output directory only when the MCP server uses a production manifest instead of a development manifest.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/cli/stdio.ts","owner":"bleedingdev","reason":"2026-12-29: Narrow MCP stdio arguments, target resolvers and protocol messages before routing requests or tearing down sessions.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/manifest.ts","owner":"bleedingdev","reason":"2026-12-29: Check the MCP manifest and optional resource and CSP fields before combining defaults with per-view settings.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/server/index.ts","owner":"bleedingdev","reason":"2026-12-29: Keep required MCP request context distinct from optional callbacks, origins and UI metadata in the Fetch and BFF handlers.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/server/resources.ts","owner":"bleedingdev","reason":"2026-12-29: Validate manifest resource selection and preserve optional metadata on the MCP resource response.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/ui/entry-connection.ts","owner":"bleedingdev","reason":"2026-12-29: Make optional MCP connection state explicit through handshake, reconnect and teardown.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/ui/entry-state.ts","owner":"bleedingdev","reason":"2026-12-29: Allow the merge-based MCP entry store to clear stale connection and error values on a typed browser host.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/ui/mf-entry.ts","owner":"bleedingdev","reason":"2026-12-29: Check the root and injected configuration text together before mounting the federated MCP shell.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/ui/mf.tsx","owner":"bleedingdev","reason":"2026-12-29: Check the remote view export, omit absent error views and retain the React error boundary in the federated MCP shell.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/ui/react.ts","owner":"bleedingdev","reason":"2026-12-29: Keep teardown, error and handshake states distinct when choosing the MCP view to render.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/src/ui/state.ts","owner":"bleedingdev","reason":"2026-12-29: Check optional MCP view event and result values before reducing the view state.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/tests/state.test.ts","owner":"bleedingdev","reason":"2026-12-29: Exercise explicit MCP entry resets so stale apps and errors cannot survive reconnection in the merge-based store.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/src/shared/pluginOptions.ts","owner":"bleedingdev","reason":"2026-12-28: Accept the unset SVG options forwarded by the builder while preserving false, defaults and explicit export choices.","dispositions":["inline-patch"]},
     {"path":"packages/document/package.json","owner":"bleedingdev","reason":"2026-12-28: Declare the Rsbuild CSS module types used by the Rspress documentation workspace.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-bff/src/cli.ts","owner":"bleedingdev","reason":"2026-12-28: Expose all four registered BFF hooks with their production types so lifecycle tests exercise the real plugin.","dispositions":["inline-patch"]},
@@ -4052,6 +4067,21 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/toolkit/mcp-apps/src/cli/build.ts` | bleedingdev | 2026-12-29: Check script captures, manifest assets and optional CSP metadata in the MCP view builder before producing its inline and federated outputs. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/cli/index.ts` | bleedingdev | 2026-12-29: Distinguish absent MCP entries, compilation results and plugin options in the native build and watch lifecycle. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/cli/plugin-package.ts` | bleedingdev | 2026-12-29: Preserve the optional MCP package metadata and plugin path checks used by the fork CLI. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/cli/server-plugin.ts` | bleedingdev | 2026-12-29: Require an output directory only when the MCP server uses a production manifest instead of a development manifest. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/cli/stdio.ts` | bleedingdev | 2026-12-29: Narrow MCP stdio arguments, target resolvers and protocol messages before routing requests or tearing down sessions. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/manifest.ts` | bleedingdev | 2026-12-29: Check the MCP manifest and optional resource and CSP fields before combining defaults with per-view settings. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/server/index.ts` | bleedingdev | 2026-12-29: Keep required MCP request context distinct from optional callbacks, origins and UI metadata in the Fetch and BFF handlers. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/server/resources.ts` | bleedingdev | 2026-12-29: Validate manifest resource selection and preserve optional metadata on the MCP resource response. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/ui/entry-connection.ts` | bleedingdev | 2026-12-29: Make optional MCP connection state explicit through handshake, reconnect and teardown. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/ui/entry-state.ts` | bleedingdev | 2026-12-29: Allow the merge-based MCP entry store to clear stale connection and error values on a typed browser host. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/ui/mf-entry.ts` | bleedingdev | 2026-12-29: Check the root and injected configuration text together before mounting the federated MCP shell. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/ui/mf.tsx` | bleedingdev | 2026-12-29: Check the remote view export, omit absent error views and retain the React error boundary in the federated MCP shell. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/ui/react.ts` | bleedingdev | 2026-12-29: Keep teardown, error and handshake states distinct when choosing the MCP view to render. | `inline-patch` |
+| `packages/toolkit/mcp-apps/src/ui/state.ts` | bleedingdev | 2026-12-29: Check optional MCP view event and result values before reducing the view state. | `inline-patch` |
+| `packages/toolkit/mcp-apps/tests/state.test.ts` | bleedingdev | 2026-12-29: Exercise explicit MCP entry resets so stale apps and errors cannot survive reconnection in the merge-based store. | `inline-patch` |
 | `packages/cli/builder/src/shared/pluginOptions.ts` | bleedingdev | 2026-12-28: Accept the unset SVG options forwarded by the builder while preserving false, defaults and explicit export choices. | `inline-patch` |
 | `packages/document/package.json` | bleedingdev | 2026-12-28: Declare the Rsbuild CSS module types used by the Rspress documentation workspace. | `inline-patch` |
 | `packages/cli/plugin-bff/src/cli.ts` | bleedingdev | 2026-12-28: Expose all four registered BFF hooks with their production types so lifecycle tests exercise the real plugin. | `inline-patch` |
