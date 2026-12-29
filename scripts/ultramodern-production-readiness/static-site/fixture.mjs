@@ -61,6 +61,7 @@ export default function Page() {
       <Helmet htmlAttributes={{ lang: '${page.lang}' }}>
         <title>${page.title}</title>
         <meta name="description" content="${page.description}" />
+        <link rel="icon" href="data:," />
         <link rel="canonical" href="${siteOrigin}${page.path}" />
         <link rel="alternate" hrefLang="cs" href="${cs}" />
         <link rel="alternate" hrefLang="en" href="${en}" />

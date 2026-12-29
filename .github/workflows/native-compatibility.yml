@@ -338,6 +338,25 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
 
+      - name: Resolve the static-site browser runtime
+        id: site-browser
+        run: node scripts/lib/browser-provisioning.js --resolve --runtime scripts/ultramodern-production-readiness
+
+      - name: Restore Playwright browser cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.site-browser.outputs.cache_path }}
+          key: ${{ steps.site-browser.outputs.cache_key }}
+
+      - name: Serve the packed multilingual site on Node and local Wrangler
+        env:
+          PNPM_STORE_PATH: ${{ steps.pnpm-store.outputs.path }}
+        run: |
+          node --test scripts/ultramodern-production-readiness/__tests__/static-site.test.mjs
+          node scripts/lib/browser-provisioning.js --install --runtime scripts/ultramodern-production-readiness \
+            --version "${{ steps.site-browser.outputs.version }}"
+          node scripts/ultramodern-production-readiness/static-site/packed.mjs
+
   # The clean-room ERP-10 acceptance and the Tractor rehearsal do not run on
   # pull requests. publish-bleedingdev.yml calls the identical reusable
   # workflows (accept-release, tractor-downstream) on the real bundle before

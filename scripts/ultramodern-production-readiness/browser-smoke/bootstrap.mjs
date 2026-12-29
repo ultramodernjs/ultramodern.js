@@ -166,8 +166,21 @@ export function startServer(
       { nodeDeployEntry },
     );
   }
-  const child = spawn(process.execPath, ['index.js'], {
+  return startSmokeProcess(process.execPath, ['index.js'], {
     cwd: nodeDeployDirectory,
+    env,
+    logPath,
+  });
+}
+
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{cwd:string,env:NodeJS.ProcessEnv,logPath:string}} options
+ */
+export function startSmokeProcess(command, args, { cwd, env, logPath }) {
+  const child = spawn(command, args, {
+    cwd,
     detached: process.platform !== 'win32',
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
