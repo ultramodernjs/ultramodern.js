@@ -71,25 +71,32 @@ export function updateRootWorkspaceScripts(
     previousAdditionalShells,
     previousPrimaryShell,
   ) as Record<string, any>;
-  const existingScripts = rootPackage.scripts ?? {};
-  rootPackage.scripts = { ...generatedRootPackage.scripts, ...existingScripts };
-  if (existingScripts.dev === previousRootPackage.scripts.dev) {
-    rootPackage.scripts.dev = generatedRootPackage.scripts.dev;
+  const existingScripts = rootPackage['scripts'] ?? {};
+  rootPackage['scripts'] = {
+    ...generatedRootPackage['scripts'],
+    ...existingScripts,
+  };
+  if (existingScripts.dev === previousRootPackage['scripts'].dev) {
+    rootPackage['scripts'].dev = generatedRootPackage['scripts'].dev;
   }
-  for (const [name, command] of Object.entries(generatedRootPackage.scripts)) {
+  for (const [name, command] of Object.entries(
+    generatedRootPackage['scripts'],
+  )) {
     if (
       existingScripts[name] === undefined ||
-      existingScripts[name] === previousRootPackage.scripts[name]
+      existingScripts[name] === previousRootPackage['scripts'][name]
     ) {
-      rootPackage.scripts[name] = command;
+      rootPackage['scripts'][name] = command;
     }
   }
-  for (const [name, command] of Object.entries(previousRootPackage.scripts)) {
+  for (const [name, command] of Object.entries(
+    previousRootPackage['scripts'],
+  )) {
     if (
-      generatedRootPackage.scripts[name] === undefined &&
+      generatedRootPackage['scripts'][name] === undefined &&
       existingScripts[name] === command
     ) {
-      delete rootPackage.scripts[name];
+      delete rootPackage['scripts'][name];
     }
   }
   writeJsonFile(packagePath, rootPackage as JsonValue);
@@ -272,21 +279,21 @@ export function rewriteShellAppFiles(
         }
       : {}),
     dependencies: {
-      ...next.packageJson.dependencies,
-      ...existing.dependencies,
+      ...next.packageJson['dependencies'],
+      ...existing['dependencies'],
     },
     devDependencies: {
-      ...next.packageJson.devDependencies,
-      ...existing.devDependencies,
+      ...next.packageJson['devDependencies'],
+      ...existing['devDependencies'],
     },
-    scripts: { ...next.packageJson.scripts, ...existing.scripts },
+    scripts: { ...next.packageJson['scripts'], ...existing['scripts'] },
   };
-  for (const [name, command] of Object.entries(next.packageJson.scripts)) {
+  for (const [name, command] of Object.entries(next.packageJson['scripts'])) {
     if (
-      existing.scripts?.[name] === undefined ||
-      existing.scripts[name] === before.packageJson.scripts?.[name]
+      existing['scripts']?.[name] === undefined ||
+      existing['scripts'][name] === before.packageJson['scripts']?.[name]
     ) {
-      packageJson.scripts[name] = command;
+      packageJson['scripts'][name] = command;
     }
   }
   writeJsonFile(packagePath, packageJson as JsonValue);

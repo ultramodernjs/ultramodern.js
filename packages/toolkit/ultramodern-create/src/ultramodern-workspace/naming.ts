@@ -61,14 +61,15 @@ export function relativeRootFor(packageDir: string): string {
 function createTailwindPrefix(raw: string): string {
   const normalized = raw.toLowerCase().replace(/[^a-z0-9]/gu, '');
 
-  if (!normalized) {
+  if (normalized.length === 0) {
     throw new Error(`Cannot derive a Tailwind prefix from ${raw}`);
   }
 
-  return normalized.replace(
-    /[0-9]/gu,
-    digit => TAILWIND_PREFIX_DIGIT_WORDS[Number(digit)],
-  );
+  return normalized.replace(/[0-9]/gu, digit => {
+    const word = TAILWIND_PREFIX_DIGIT_WORDS[Number(digit)];
+    if (word === undefined) throw new Error(`Unknown digit: ${digit}`);
+    return word;
+  });
 }
 
 export function tailwindPrefixForApp(app: WorkspaceApp): string {
@@ -90,7 +91,7 @@ export function assertUniqueTailwindPrefixes(apps: WorkspaceApp[]) {
 
   for (const [id, prefix] of entries) {
     const previous = seen.get(prefix);
-    if (previous) {
+    if (previous !== undefined && previous.length > 0) {
       throw new Error(
         `Tailwind prefix ${prefix} for ${id} collides with ${previous}`,
       );

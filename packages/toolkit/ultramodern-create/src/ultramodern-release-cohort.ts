@@ -25,7 +25,7 @@ export type UltramodernReleaseCohort = {
 };
 
 function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) {
+  if (!Boolean(condition)) {
     throw new Error(message);
   }
 }
@@ -67,9 +67,11 @@ function sourcePackageSuffix(sourceName: string) {
 }
 
 function targetAliasProfile(sourceName: string, targetName: string) {
-  const match = /^@([^/]+)\/([^/]+)$/u.exec(targetName);
-  assert(match, `Release cohort targetName is invalid: ${targetName}.`);
-  const [, aliasScope, targetPackageName] = match;
+  const [, aliasScope, targetPackageName] =
+    /^@([^/]+)\/([^/]+)$/u.exec(targetName) ?? [];
+  if (aliasScope === undefined || targetPackageName === undefined) {
+    throw new Error(`Release cohort targetName is invalid: ${targetName}.`);
+  }
   const suffix = sourcePackageSuffix(sourceName);
   assert(
     targetPackageName.endsWith(suffix),
@@ -275,13 +277,16 @@ export function assertReleaseCohortAliasRequest(
 ) {
   if (typeof request !== 'string' || !request.startsWith('npm:@bleedingdev/'))
     return;
-  const match = /^npm:(@bleedingdev\/[^@]+)@([^@]+)$/u.exec(request);
-  assert(match, `${label} must name an exact authenticated owned alias.`);
+  const [, targetName, version] =
+    /^npm:(@bleedingdev\/[^@]+)@([^@]+)$/u.exec(request) ?? [];
+  if (targetName === undefined || version === undefined) {
+    throw new Error(`${label} must name an exact authenticated owned alias.`);
+  }
   const entry =
-    cohort.packages.find(item => item.targetName === match[1]) ??
-    cohort.sidecars.find(item => item.name === match[1]);
+    cohort.packages.find(item => item.targetName === targetName) ??
+    cohort.sidecars.find(item => item.name === targetName);
   assert(
-    entry && entry.version === match[2],
+    entry !== undefined && entry.version === version,
     `${label} owned alias disagrees with the installed release cohort: ${request}.`,
   );
 }

@@ -108,11 +108,12 @@ export const generatedToolingCommands = [
 export function selectGeneratedToolingCommands(
   options: { shellOnly?: boolean; hasBackendSurface?: boolean } = {},
 ) {
-  const backendSurface = options.hasBackendSurface ?? !options.shellOnly;
+  const backendSurface =
+    options.hasBackendSurface ?? options.shellOnly !== true;
   return generatedToolingCommands.filter(
     command =>
-      (!options.shellOnly || !command.requiresRemotes) &&
-      (backendSurface || !command.requiresBackendSurface),
+      (options.shellOnly !== true || command.requiresRemotes !== true) &&
+      (backendSurface || command.requiresBackendSurface !== true),
   );
 }
 

@@ -1,9 +1,6 @@
 import type {
   ResolvedPackageSource,
-  VerticalPreset,
-  WorkspaceApi,
   WorkspaceApp,
-  WorkspaceDeliveryUnitKind,
 } from '../../ultramodern-workspace/types';
 
 export type UltramodernToolingConfigApp = {
@@ -13,9 +10,9 @@ export type UltramodernToolingConfigApp = {
   package?: string;
   packageSuffix?: string;
   displayName?: string;
-  domain?: string;
-  surfaceProfile?: VerticalPreset;
-  deliveryUnitKind?: WorkspaceDeliveryUnitKind;
+  domain?: WorkspaceApp['domain'];
+  surfaceProfile?: WorkspaceApp['surfaceProfile'];
+  deliveryUnitKind?: WorkspaceApp['deliveryUnitKind'];
   deliveryUnit?: WorkspaceApp['deliveryUnit'];
   renderer?: WorkspaceApp['renderer'];
   rendererIdentity?: WorkspaceApp['rendererIdentity'];
@@ -29,12 +26,12 @@ export type UltramodernToolingConfigApp = {
     role?: 'host' | 'remote';
     name?: string;
     exposes?: string[];
-    exposePaths?: Record<string, string>;
-    verticalRefs?: string[];
+    exposePaths?: WorkspaceApp['exposes'];
+    verticalRefs?: WorkspaceApp['verticalRefs'];
     hostOnly?: boolean;
     noExposes?: boolean;
   };
-  api?: WorkspaceApi;
+  api?: WorkspaceApp['api'];
 };
 
 export type UltramodernToolingConfig = {

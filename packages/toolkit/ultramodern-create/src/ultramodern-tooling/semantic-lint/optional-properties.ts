@@ -44,7 +44,7 @@ export function checkOptionalProperties(context: SemanticContext): void {
     if (
       (isPropertySignatureDeclaration(node) || isPropertyDeclaration(node)) &&
       node.postfixToken?.kind === SyntaxKind.QuestionToken &&
-      node.type
+      node.type !== undefined
     ) {
       const constituents = unionConstituents(node.type);
       const writtenUndefined = constituents.filter(
@@ -62,7 +62,8 @@ export function checkOptionalProperties(context: SemanticContext): void {
           // compiler's inexact optional semantics already provide it.
           const redundant =
             remaining.length > 0 &&
-            (!exact || types.some(type => includesUndefined(type, undefinedId)))
+            (exact !== true ||
+              types.some(type => includesUndefined(type, undefinedId)))
               ? writtenUndefined
               : writtenUndefined.slice(1);
           for (const member of redundant) {

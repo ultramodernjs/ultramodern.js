@@ -10,13 +10,15 @@ import {
 } from './renderer-identity';
 import type { WorkspaceApp } from './types';
 
-export function isPlainObject(value: unknown): value is Record<string, any> {
+export function isPlainObject(
+  value: unknown,
+): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Stamp one topology app with identity derived from its package manifest. */
 export function stampDeliveryUnitIdentity(
-  entry: Record<string, any>,
+  entry: Record<string, unknown>,
   scope: string,
   app: WorkspaceApp,
   version: string,
@@ -42,7 +44,7 @@ export function stampDeliveryUnitIdentity(
     {
       ...app,
       deliveryUnit: record,
-      ...(app.rendererIdentity
+      ...(app.rendererIdentity !== undefined
         ? {
             rendererIdentity: {
               ...app.rendererIdentity,
@@ -50,12 +52,12 @@ export function stampDeliveryUnitIdentity(
             },
           }
         : {}),
-      ...(rendererIdentities ? { rendererIdentities } : {}),
+      ...(rendererIdentities !== undefined ? { rendererIdentities } : {}),
     },
     phase,
   );
-  entry.renderer = projection.renderer;
-  delete entry.rendererGenerationProfile;
+  entry['renderer'] = projection.renderer;
+  delete entry['rendererGenerationProfile'];
   for (const field of [
     'rendererIdentity',
     'rendererIdentities',
@@ -66,7 +68,7 @@ export function stampDeliveryUnitIdentity(
     if (!Object.hasOwn(projection, field)) delete entry[field];
   }
   Object.assign(entry, projection);
-  if (!projection.rendererCapabilities?.federation) {
+  if (projection.rendererCapabilities?.federation !== true) {
     for (const field of [
       'moduleFederation',
       'moduleFederationName',
@@ -78,31 +80,32 @@ export function stampDeliveryUnitIdentity(
   }
   if (
     projection.renderer !== 'none' &&
-    !projection.rendererCapabilities?.workers
+    projection.rendererCapabilities?.workers !== true
   )
-    delete entry.cloudflare;
+    delete entry['cloudflare'];
   const block = {
-    ...(isPlainObject(entry.deliveryUnit) ? entry.deliveryUnit : {}),
+    ...(isPlainObject(entry['deliveryUnit']) ? entry['deliveryUnit'] : {}),
     ...deliveryUnitContractBlock(record),
   };
 
-  entry.deliveryUnit = block;
+  entry['deliveryUnit'] = block;
 
-  if (isPlainObject(entry.backendFederation)) {
-    entry.backendFederation.deliveryUnit = {
-      ...(isPlainObject(entry.backendFederation.deliveryUnit)
-        ? entry.backendFederation.deliveryUnit
+  const backend = entry['backendFederation'];
+  if (isPlainObject(backend)) {
+    backend['deliveryUnit'] = {
+      ...(isPlainObject(backend['deliveryUnit'])
+        ? backend['deliveryUnit']
         : {}),
       ...block,
     };
-    if (!isPlainObject(entry.backendFederation.versionBoundary)) {
-      entry.backendFederation.versionBoundary = {};
-    }
-    entry.backendFederation.versionBoundary.identityRoot = 'deliveryUnit';
-    const node = entry.backendFederation.executionSurfaces?.node;
+    const boundary = backend['versionBoundary'];
+    if (isPlainObject(boundary)) boundary['identityRoot'] = 'deliveryUnit';
+    else backend['versionBoundary'] = { identityRoot: 'deliveryUnit' };
+    const surfaces = backend['executionSurfaces'];
+    const node = isPlainObject(surfaces) ? surfaces['node'] : undefined;
     if (isPlainObject(node)) {
-      node.expected = {
-        ...(isPlainObject(node.expected) ? node.expected : {}),
+      node['expected'] = {
+        ...(isPlainObject(node['expected']) ? node['expected'] : {}),
         unitId: record.unitId,
         buildMarker: record.buildMarker,
       };
@@ -115,6 +118,6 @@ export function stampDeliveryUnitIdentity(
     deliveryUnit: { ...app.deliveryUnit, ...block },
   });
   if (contract !== undefined) {
-    entry.backendFederation = contract;
+    entry['backendFederation'] = contract;
   }
 }

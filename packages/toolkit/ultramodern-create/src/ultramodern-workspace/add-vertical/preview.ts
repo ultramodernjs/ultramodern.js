@@ -14,8 +14,8 @@ export function describeJsonChanges(
   for (const change of changes) {
     if (
       !change.relativePath.endsWith('.json') ||
-      change.before?.symlink ||
-      change.after?.symlink
+      change.before?.symlink === true ||
+      change.after?.symlink === true
     )
       continue;
     let before: JsonValue | undefined;

@@ -19,7 +19,7 @@ export async function runValidate(context: CommandContext) {
     createWorkspaceValidationContract(
       config.workspace.packageScope,
       config.features.tailwind,
-      raw.topology.sharedPackages,
+      raw.topology['sharedPackages'],
       verticals,
       additionalShells,
       primaryShell,

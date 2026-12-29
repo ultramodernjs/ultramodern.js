@@ -373,7 +373,9 @@ function splitUnknown(
 export function parseDeliveryUnitDescriptor(
   source: JsonObject,
 ): DeliveryUnitDescriptor {
-  const rawSurfaces = Array.isArray(source.surfaces) ? source.surfaces : [];
+  const rawSurfaces = Array.isArray(source['surfaces'])
+    ? source['surfaces']
+    : [];
   const surfaces = rawSurfaces.map(entry => {
     const surface = entry as unknown as SurfaceDescriptor;
     const unknown = splitUnknown(entry as JsonObject, KNOWN_SURFACE_KEYS);
@@ -383,18 +385,19 @@ export function parseDeliveryUnitDescriptor(
   });
 
   const descriptor: DeliveryUnitDescriptor = {
-    unitId: source.unitId as string,
-    kind: source.kind as DeliveryUnitKind,
-    owner: source.owner as unknown as DeliveryUnitOwner,
-    sourceRevision: source.sourceRevision as string,
-    buildMarker: source.buildMarker as string,
-    baselineCohort: source.baselineCohort as unknown as BaselineCohort,
+    unitId: source['unitId'] as string,
+    kind: source['kind'] as DeliveryUnitKind,
+    owner: source['owner'] as unknown as DeliveryUnitOwner,
+    sourceRevision: source['sourceRevision'] as string,
+    buildMarker: source['buildMarker'] as string,
+    baselineCohort: source['baselineCohort'] as unknown as BaselineCohort,
     surfaces,
   };
 
-  if (source.publicationZone !== undefined) {
-    descriptor.publicationZone =
-      source.publicationZone as unknown as PublicationZone;
+  if (source['publicationZone'] !== undefined) {
+    descriptor.publicationZone = source[
+      'publicationZone'
+    ] as unknown as PublicationZone;
   }
 
   const unknown = splitUnknown(source, KNOWN_DESCRIPTOR_KEYS);

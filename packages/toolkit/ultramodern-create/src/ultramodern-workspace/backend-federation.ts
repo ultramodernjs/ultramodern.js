@@ -136,7 +136,7 @@ function createNodeExecutionSurface(
     expose: BACKEND_FEDERATION_EFFECT_EXPOSE,
     runtimePackage:
       '@modern-js/plugin-bff-extensions/backend-federation-manifest/node',
-    ...(deliveryUnit
+    ...(deliveryUnit !== undefined
       ? {
           expected: {
             unitId: deliveryUnit.unitId,
@@ -290,7 +290,7 @@ export function createBackendFederationMetadata(
 }
 
 export function createBackendFederationContractFile(app: WorkspaceApp) {
-  if (!app.api) {
+  if (app.api === undefined) {
     throw new Error(`App ${app.id} does not define an Effect API.`);
   }
 

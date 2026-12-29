@@ -1,7 +1,7 @@
 import type { JsonRecord } from './types';
 
 export function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) {
+  if (Boolean(condition) === false) {
     throw new Error(message);
   }
 }
@@ -151,7 +151,7 @@ export const assertSameIdCohort = (
   assert(entries && expectedIds, `${contract} must be an array`);
   assertUniqueIdEntries(entries, contract);
   assertSameJson(
-    entries.map(entry => entry.id).toSorted(),
+    entries.map(entry => entry['id']).toSorted(),
     [...expectedIds].toSorted(),
     `${contract} cohort`,
     fixArea,

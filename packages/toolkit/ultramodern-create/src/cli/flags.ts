@@ -28,6 +28,10 @@ const SUPPORTED_BFF_RUNTIMES = ['effect'] as const;
 
 type SupportedBffRuntime = (typeof SUPPORTED_BFF_RUNTIMES)[number];
 
+function isSeparateValue(value: string | undefined): value is string {
+  return value !== undefined && value !== '' && !value.startsWith('-');
+}
+
 export function getOptionValue(
   args: string[],
   names: string[],
@@ -35,13 +39,14 @@ export function getOptionValue(
   for (const name of names) {
     const prefix = `${name}=`;
     const byEquals = args.find(arg => arg.startsWith(prefix));
-    if (byEquals) {
+    if (byEquals !== undefined) {
       return byEquals.slice(prefix.length);
     }
 
     const index = args.findIndex(arg => arg === name);
-    if (index !== -1 && args[index + 1] && !args[index + 1].startsWith('-')) {
-      return args[index + 1];
+    const value = index === -1 ? undefined : args[index + 1];
+    if (isSeparateValue(value)) {
+      return value;
     }
   }
 
@@ -80,7 +85,7 @@ export function detectBffRuntime(args: string[]): SupportedBffRuntime {
   }
 
   const runtime = getOptionValue(args, [BFF_RUNTIME_OPTION]);
-  if (!runtime) {
+  if (runtime === undefined || runtime === '') {
     console.error(
       `${BFF_RUNTIME_OPTION} requires a value (supported: ${SUPPORTED_BFF_RUNTIMES.join(', ')})`,
     );
@@ -161,15 +166,14 @@ export function collectPositionalArgs(args: string[]): string[] {
   ]);
   const positionalArgs: string[] = [];
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-
+  const tokens = args.values();
+  for (const arg of tokens) {
     if (optionWithoutValue.has(arg)) {
       continue;
     }
 
     if (optionWithValue.has(arg)) {
-      i += 1;
+      tokens.next();
       continue;
     }
 
@@ -201,9 +205,8 @@ export function collectPositionalArgs(args: string[]): string[] {
   return positionalArgs;
 }
 
-function readRequiredVerticalNameValue(args: string[], index: number): string {
-  const value = args[index + 1];
-  if (!value || value.startsWith('-')) {
+function readRequiredVerticalNameValue(value: string | undefined): string {
+  if (!isSeparateValue(value)) {
     console.error(i18n.t(localeKeys.error.verticalNameMissing));
     process.exit(1);
   }
@@ -215,9 +218,8 @@ export function resolveVerticalCliInput(args: string[]): VerticalCliInput {
   const candidates: VerticalNameCandidate[] = [];
   let addVertical = false;
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-
+  const tokens = args.values();
+  for (const arg of tokens) {
     if (arg === VERTICAL_FLAG) {
       addVertical = true;
       continue;
@@ -235,10 +237,9 @@ export function resolveVerticalCliInput(args: string[]): VerticalCliInput {
     if (arg === VERTICAL_NAME_FLAG) {
       addVertical = true;
       candidates.push({
-        value: readRequiredVerticalNameValue(args, i),
+        value: readRequiredVerticalNameValue(tokens.next().value),
         source: VERTICAL_NAME_FLAG,
       });
-      i += 1;
       continue;
     }
 
@@ -261,24 +262,26 @@ export function resolveVerticalCliInput(args: string[]): VerticalCliInput {
     process.exit(1);
   }
 
-  if (positionalArgs[0]) {
+  if (positionalArgs[0] !== undefined && positionalArgs[0] !== '') {
     candidates.push({
       value: positionalArgs[0],
       source: 'positional argument',
     });
   }
 
-  const emptyCandidate = candidates.find(candidate => candidate.value === '');
-  if (!candidates.length || emptyCandidate) {
+  const [firstCandidate] = candidates;
+  if (
+    firstCandidate === undefined ||
+    candidates.some(candidate => candidate.value === '')
+  ) {
     console.error(i18n.t(localeKeys.error.verticalNameMissing));
     process.exit(1);
   }
 
-  const [firstCandidate] = candidates;
   const disagreement = candidates.find(
     candidate => candidate.value !== firstCandidate.value,
   );
-  if (disagreement) {
+  if (disagreement !== undefined) {
     console.error(
       i18n.t(localeKeys.error.verticalNameAmbiguous, {
         firstName: firstCandidate.value,
@@ -334,22 +337,21 @@ export function detectRendererFlag(
 export function detectCodeSmithOverlays(args: string[]) {
   const overlays: { generator: string }[] = [];
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
+  const tokens = args.values();
+  for (const arg of tokens) {
     if (arg === CODESMITH_OVERLAY_FLAG) {
-      const generator = args[i + 1];
-      if (!generator || generator.startsWith('-')) {
+      const generator = tokens.next().value;
+      if (!isSeparateValue(generator)) {
         console.error(`${CODESMITH_OVERLAY_FLAG} requires a package or path.`);
         process.exit(1);
       }
       overlays.push({ generator });
-      i += 1;
       continue;
     }
 
     if (arg.startsWith(`${CODESMITH_OVERLAY_FLAG}=`)) {
       const generator = arg.slice(`${CODESMITH_OVERLAY_FLAG}=`.length);
-      if (!generator) {
+      if (generator === '') {
         console.error(`${CODESMITH_OVERLAY_FLAG} requires a package or path.`);
         process.exit(1);
       }

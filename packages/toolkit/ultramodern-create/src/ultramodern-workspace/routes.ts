@@ -173,7 +173,7 @@ export function isConcretePublicPath(pathname: string): boolean {
 
 export function routeSegmentToDirectory(segment: string): string {
   const paramName = routePathParamName(segment);
-  if (paramName && segment.startsWith(':')) {
+  if (paramName != null && paramName !== '' && segment.startsWith(':')) {
     return segment.endsWith('?') ? `[${paramName}$]` : `[${paramName}]`;
   }
   return segment;

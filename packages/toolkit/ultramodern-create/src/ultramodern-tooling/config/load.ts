@@ -56,6 +56,8 @@ export async function readResolvedUltramodernWorkspaceInputs(
         apps: workspace.config.topology.apps.map((entry, index) => {
           const { moduleFederation, ...projection } = entry;
           const app = apps[index];
+          if (app === undefined)
+            throw new Error(`Missing resolved app: ${entry.id}.`);
           return {
             ...projection,
             deliveryUnit: app.deliveryUnit,
@@ -65,7 +67,9 @@ export async function readResolvedUltramodernWorkspaceInputs(
             rendererProfile: app.rendererProfile,
             routerBindings: app.routerBindings,
             rendererCapabilities: app.rendererCapabilities,
-            ...(appSupportsFederation(app) ? { moduleFederation } : {}),
+            ...(appSupportsFederation(app) && moduleFederation !== undefined
+              ? { moduleFederation }
+              : {}),
           };
         }),
       },

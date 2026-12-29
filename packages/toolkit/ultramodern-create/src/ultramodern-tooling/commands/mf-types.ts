@@ -55,7 +55,7 @@ Checks real Module Federation config files and target-specific DTS archives for 
   const { appDirs, target } = parseMfTypesArgs(args);
   validateModuleFederationTypes({
     workspaceRoot: context.workspaceRoot,
-    appDirs: appDirs.length > 0 ? appDirs : undefined,
+    ...(appDirs.length > 0 ? { appDirs } : {}),
     target,
   });
   return 0;

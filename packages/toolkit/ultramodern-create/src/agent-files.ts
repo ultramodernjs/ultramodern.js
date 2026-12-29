@@ -43,7 +43,11 @@ function applyAgentsMd(
   }
 
   const rest = content.replace(/^\s*/, '');
-  fs.writeFileSync(file, rest ? `${block}\n\n${rest}` : `${block}\n`, 'utf-8');
+  fs.writeFileSync(
+    file,
+    Boolean(rest) ? `${block}\n\n${rest}` : `${block}\n`,
+    'utf-8',
+  );
   return 'added';
 }
 

@@ -18,7 +18,7 @@ import { normalizeWorkspacePackages } from './workspace-packages';
 export function normalizeUltramodernBridgeConfig(
   bridge: UltramodernBridgeConfigInput | undefined,
 ): UltramodernBridgeConfig | undefined {
-  if (!bridge || bridge.enabled === false) {
+  if (bridge === undefined || bridge.enabled === false) {
     return undefined;
   }
 
@@ -35,7 +35,7 @@ export function normalizeUltramodernBridgeConfig(
   );
   const gates = normalizeBridgeGates(bridge.gates);
   const reactSingletons =
-    bridge.reactSingletons && bridge.reactSingletons.length > 0
+    bridge.reactSingletons !== undefined && bridge.reactSingletons.length > 0
       ? uniqueNonEmptyValues(bridge.reactSingletons, 'bridge.reactSingletons')
       : [...defaultReactSingletons];
 

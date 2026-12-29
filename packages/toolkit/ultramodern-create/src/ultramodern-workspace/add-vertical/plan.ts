@@ -79,7 +79,9 @@ function createVerticalPlan(
           },
         }
       : {}),
-    ...(vertical.api ? { apiPrefix: resolveApiPrefix(vertical) } : {}),
+    ...(vertical.api !== undefined
+      ? { apiPrefix: resolveApiPrefix(vertical) }
+      : {}),
     jsonMutations,
     shellDependencyChanges: createShellDependencyChanges(
       scope,

@@ -17,7 +17,7 @@ const resolveRoutesGenerateTargets = (
 
   const workspace = readUltramodernWorkspaceInputs(context.workspaceRoot);
   const targets = workspace.apps
-    .filter(app => !appId || app.id === appId)
+    .filter(app => appId === undefined || app.id === appId)
     .filter(appEmitsBrowserUi)
     .map(app => ({
       label: app.id,

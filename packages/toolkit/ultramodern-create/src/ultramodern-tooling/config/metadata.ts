@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { yaml } from '@modern-js/utils';
+import { isPlainObject, yaml } from '@modern-js/utils';
 import {
   readNativeArtifacts,
   readSupportArtifacts,
@@ -10,9 +10,9 @@ import { readOptionalJsonObject } from './json';
 
 export function packageScopeFromRoot(workspaceRoot: string): string {
   const manifestPath = path.join(workspaceRoot, 'package.json');
-  const rootPackage = readOptionalJsonObject(manifestPath);
-  return typeof rootPackage.name === 'string' && rootPackage.name.length > 0
-    ? rootPackage.name
+  const { name } = readOptionalJsonObject(manifestPath);
+  return typeof name === 'string' && name.length > 0
+    ? name
     : path.basename(workspaceRoot);
 }
 
@@ -25,20 +25,24 @@ export function readWorkspacePackageSource(
   const supportArtifacts = readSupportArtifacts(manifest);
   const nativeArtifacts = readNativeArtifacts(manifest);
   const support = {
-    ...(supportArtifacts ? { supportArtifacts } : {}),
-    ...(nativeArtifacts ? { nativeArtifacts } : {}),
+    ...(supportArtifacts !== undefined ? { supportArtifacts } : {}),
+    ...(nativeArtifacts !== undefined ? { nativeArtifacts } : {}),
   };
   const name = '@modern-js/ultramodern-create';
-  let request =
-    manifest.devDependencies?.[name] ?? manifest.dependencies?.[name];
+  const { devDependencies, dependencies } = manifest;
+  let request = devDependencies?.[name] ?? dependencies?.[name];
   if (typeof request !== 'string')
     throw new Error(`Missing ${name} dependency in package.json.`);
   if (request.startsWith('catalog:')) {
     const catalogPath = path.join(workspaceRoot, 'pnpm-workspace.yaml');
     const catalogSource = fs.readFileSync(catalogPath, 'utf8');
-    const config = yaml.load(catalogSource) as Record<string, any>;
+    const config: unknown = yaml.load(catalogSource);
     const catalog = request.slice('catalog:'.length);
-    request = (catalog ? config.catalogs?.[catalog] : config.catalog)?.[name];
+    const group = catalog.length > 0 ? 'catalogs' : 'catalog';
+    const entries: unknown = isPlainObject(config) ? config[group] : undefined;
+    const versions =
+      catalog.length > 0 && isPlainObject(entries) ? entries[catalog] : entries;
+    request = isPlainObject(versions) ? versions[name] : undefined;
     if (typeof request !== 'string')
       throw new Error(
         `Missing ${name} in pnpm catalog ${catalog || 'default'}.`,
@@ -51,10 +55,15 @@ export function readWorkspacePackageSource(
       ...support,
     };
   const alias = /^npm:@([^/]+)\/([^@]+)@([^@]+)$/u.exec(request);
-  if (alias) {
+  if (alias !== null) {
     const [, aliasScope, target, modernPackageVersion] = alias;
     const suffix = 'ultramodern-create';
-    if (!target.endsWith(suffix))
+    if (
+      aliasScope === undefined ||
+      target === undefined ||
+      modernPackageVersion === undefined ||
+      !target.endsWith(suffix)
+    )
       throw new Error(`Unsupported framework package alias: ${request}.`);
     return {
       strategy: 'install',

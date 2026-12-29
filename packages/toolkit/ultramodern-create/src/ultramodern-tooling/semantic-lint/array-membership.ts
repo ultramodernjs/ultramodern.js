@@ -59,8 +59,8 @@ function isBuiltinArrayCall(
   const access = call.expression;
   if (
     !isPropertyAccessExpression(access) ||
-    access.questionDotToken ||
-    call.questionDotToken ||
+    access.questionDotToken !== undefined ||
+    call.questionDotToken !== undefined ||
     !isArray(checker.getTypeAtLocation(access.expression), checker)
   ) {
     return false;
@@ -237,6 +237,7 @@ export function checkArrayMembership(context: SemanticContext): void {
       isPropertyAccessExpression(node.expression) &&
       membershipMethods.has(node.expression.name.text) &&
       node.arguments.length === 1 &&
+      node.arguments[0] !== undefined &&
       !isSpreadElement(node.arguments[0]) &&
       isBuiltinArrayCall(node, context)
     ) {
@@ -245,7 +246,7 @@ export function checkArrayMembership(context: SemanticContext): void {
         const symbol = context.checker.getSymbolAtLocation(receiver);
         const declaration = symbol?.valueDeclaration?.resolve();
         if (
-          !declaration ||
+          declaration === undefined ||
           (!isParameterDeclaration(declaration) &&
             !isVariableDeclaration(declaration)) ||
           !isIdentifier(declaration.name)

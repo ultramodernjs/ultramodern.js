@@ -136,7 +136,10 @@ export async function reconcileWorkspaceRendererIdentities(
       'package.json',
     );
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    if (typeof manifest.version !== 'string' || !manifest.version.trim()) {
+    if (
+      typeof manifest.version !== 'string' ||
+      manifest.version.trim() === ''
+    ) {
       throw new Error(
         `${manifestPath} requires a package version for renderer identity.`,
       );
@@ -163,7 +166,7 @@ export async function reconcileWorkspaceRendererIdentities(
       resolved = { ...membership, renderer: 'none' };
     } else {
       const evaluation = evaluations.get(app.id);
-      if (!evaluation)
+      if (evaluation === undefined)
         throw new Error(
           `Application ${app.id} is missing its checked config evaluation.`,
         );
@@ -180,8 +183,8 @@ export async function reconcileWorkspaceRendererIdentities(
       );
       const entryResolution = evaluation;
       if (
-        !entryResolution ||
-        !entryResolution.entries.length ||
+        entryResolution === undefined ||
+        entryResolution.entries.length === 0 ||
         !entryResolution.entries.some(
           entry => entry.entryName === entryResolution.primaryEntryName,
         )
@@ -241,7 +244,7 @@ export async function reconcileWorkspaceRendererIdentities(
       resolved,
       manifest.version,
     );
-    if (resolved.rendererIdentity) {
+    if (resolved.rendererIdentity !== undefined) {
       const renderer = resolved.rendererIdentity.renderer;
       resolved.rendererIdentities = Object.fromEntries(
         entryNames.map(entryName => [
@@ -257,7 +260,8 @@ export async function reconcileWorkspaceRendererIdentities(
       );
     }
     const immutable = options.immutableArtifacts?.get(app.id);
-    if (immutable) assertWorkspaceRendererArtifact(resolved, immutable);
+    if (immutable !== undefined)
+      assertWorkspaceRendererArtifact(resolved, immutable);
     reconciled.push(resolved);
   }
   return reconciled;
@@ -280,9 +284,9 @@ export function rendererMetadataProjection(
   if (!appEmitsBrowserUi(app)) return { renderer: 'none' };
   if (
     !isApplicationRenderer(app.renderer) ||
-    !app.rendererProfile ||
-    !app.rendererIdentity ||
-    !app.rendererIdentities
+    app.rendererProfile === undefined ||
+    app.rendererIdentity === undefined ||
+    app.rendererIdentities === undefined
   ) {
     throw new Error(
       `Application ${app.id} requires renderer identity reconciled from modern.config.`,
@@ -319,7 +323,7 @@ export function rendererMetadataProjection(
   }
   const primary = app.rendererIdentities[resolvedIdentity.entryName];
   if (
-    !primary ||
+    primary === undefined ||
     Object.keys(resolvedIdentity).some(
       field =>
         resolvedIdentity[field as keyof WorkspaceRendererIdentity] !==
@@ -330,7 +334,7 @@ export function rendererMetadataProjection(
       `Application ${app.id} primary renderer identity disagrees with its entry map.`,
     );
   }
-  if (phase === 'resolved' && !app.routerBindings) {
+  if (phase === 'resolved' && app.routerBindings === undefined) {
     throw new Error(
       `Application ${app.id} requires router bindings captured from modern.config.`,
     );
@@ -349,7 +353,7 @@ export function rendererMetadataProjection(
   return {
     renderer: app.renderer,
     rendererIdentity: { ...resolvedIdentity },
-    ...(app.rendererIdentities
+    ...(app.rendererIdentities !== undefined
       ? { rendererIdentities: structuredClone(app.rendererIdentities) }
       : {}),
     rendererProfile: {
@@ -402,13 +406,17 @@ export function assertWorkspaceRendererArtifact(
   const projection = rendererMetadataProjection(app);
   const ui = artifact.surfaces.ui;
   if (projection.renderer === 'none') {
-    if (ui)
+    if (ui !== undefined)
       throw new Error(
         `Headless unit ${app.id} cannot consume a UI build identity.`,
       );
     return;
   }
-  if (!ui || !projection.rendererProfile || !projection.rendererIdentity) {
+  if (
+    ui === undefined ||
+    projection.rendererProfile === undefined ||
+    projection.rendererIdentity === undefined
+  ) {
     throw new Error(
       `Application ${app.id} requires an immutable UI build identity.`,
     );

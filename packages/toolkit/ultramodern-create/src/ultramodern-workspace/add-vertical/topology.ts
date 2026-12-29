@@ -40,20 +40,27 @@ export function verticalTopologyEntry(
   const backendFederation = createBackendFederationContract(scope, vertical);
   const deliveryUnit = createDeliveryUnitRecord(scope, vertical);
 
+  const { rendererCapabilities, ...metadata } = rendererMetadataProjection(
+    { ...vertical, deliveryUnit },
+    phase,
+  );
+  const api = apiTopologyMetadata(vertical);
+
   return {
     id: vertical.id,
     kind: vertical.kind,
-    ...rendererMetadataProjection({ ...vertical, deliveryUnit }, phase),
+    ...metadata,
+    ...(rendererCapabilities === undefined ? {} : { rendererCapabilities }),
     // Additive v1 extensions are emitted only when present on the descriptor.
     // This keeps default output byte-identical while allowing an
     // extended-v1 value to survive a read/mutate/re-emit cycle.
-    ...(vertical.surfaceProfile
+    ...(Boolean(vertical.surfaceProfile)
       ? { surfaceProfile: vertical.surfaceProfile }
       : {}),
-    ...(vertical.deliveryUnitKind
+    ...(Boolean(vertical.deliveryUnitKind)
       ? { deliveryUnitKind: vertical.deliveryUnitKind }
       : {}),
-    ...(vertical.domain ? { domain: vertical.domain } : {}),
+    ...(Boolean(vertical.domain) ? { domain: vertical.domain } : {}),
     package: packageName(scope, vertical.packageSuffix),
     path: vertical.directory,
     ...(appSupportsFederation(vertical)
@@ -63,7 +70,7 @@ export function verticalTopologyEntry(
             name: vertical.mfName,
             manifestUrl: `http://localhost:${vertical.port}/mf-manifest.json`,
             exposes: Object.keys(vertical.exposes ?? {}),
-            ...(vertical.verticalRefs?.length
+            ...((vertical.verticalRefs?.length ?? 0) > 0
               ? {
                   verticalRefs: vertical.verticalRefs,
                   remotes: createModuleFederationRemoteContracts(
@@ -77,13 +84,11 @@ export function verticalTopologyEntry(
           },
         }
       : {}),
-    ...(backendFederation ? { backendFederation } : {}),
+    ...(backendFederation !== undefined ? { backendFederation } : {}),
     deliveryUnit: deliveryUnitContractBlock(deliveryUnit),
-    ...(apiTopologyMetadata(vertical)
-      ? { api: apiTopologyMetadata(vertical) }
-      : {}),
+    ...(api === undefined ? {} : { api }),
     ...(vertical.renderer === 'none' ||
-    resolveAppGenerationProfile(vertical)?.capabilities.workers
+    resolveAppGenerationProfile(vertical)?.capabilities.workers === true
       ? { cloudflare: createCloudflareDeployContract(scope, vertical) }
       : {}),
     ownership: vertical.ownership,
@@ -111,7 +116,7 @@ export function verticalsFromTopology(
   topology: Record<string, any>,
   ports: Record<string, unknown>,
 ) {
-  return (topology.verticals ?? []).map((vertical: any) => {
+  return (topology['verticals'] ?? []).map((vertical: any) => {
     const domain = vertical.domain ?? String(vertical.id);
     const packageSuffix = vertical.package?.split('/').at(-1) ?? domain;
     const apiTopology = vertical.api;
@@ -158,23 +163,25 @@ export function verticalsFromTopology(
       port: typeof ports[vertical.id] === 'number' ? ports[vertical.id] : 0,
       mfName:
         vertical.moduleFederation?.name ?? `vertical${toPascalCase(domain)}`,
-      ...(vertical.deliveryUnit ? { deliveryUnit: vertical.deliveryUnit } : {}),
+      ...(Boolean(vertical.deliveryUnit)
+        ? { deliveryUnit: vertical.deliveryUnit }
+        : {}),
       ...(vertical.renderer === undefined
         ? {}
         : { renderer: vertical.renderer }),
-      ...(vertical.rendererIdentity
+      ...(Boolean(vertical.rendererIdentity)
         ? { rendererIdentity: vertical.rendererIdentity }
         : {}),
-      ...(vertical.rendererIdentities
+      ...(Boolean(vertical.rendererIdentities)
         ? { rendererIdentities: vertical.rendererIdentities }
         : {}),
-      ...(vertical.rendererProfile
+      ...(Boolean(vertical.rendererProfile)
         ? { rendererProfile: vertical.rendererProfile }
         : {}),
       ...(vertical.routerBindings !== undefined
         ? { routerBindings: vertical.routerBindings }
         : {}),
-      ...(vertical.rendererCapabilities
+      ...(Boolean(vertical.rendererCapabilities)
         ? { rendererCapabilities: vertical.rendererCapabilities }
         : {}),
       ...(surfaceProfile === undefined ? {} : { surfaceProfile }),
@@ -203,7 +210,7 @@ export function verticalsFromTopology(
                 .filter((id: unknown): id is string => typeof id === 'string'),
             }
           : {}),
-      ...(api ? { api } : {}),
+      ...(api !== undefined ? { api } : {}),
       ownership: vertical.ownership ?? createNeutralOwnership(vertical.id),
     };
   }) as WorkspaceApp[];

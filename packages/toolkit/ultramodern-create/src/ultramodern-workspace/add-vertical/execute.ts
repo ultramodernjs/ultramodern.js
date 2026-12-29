@@ -134,14 +134,16 @@ export async function executeAddUltramodernVertical(
   const existingIds = new Set(existingVerticals.map(app => app.id));
   // Ownership recognition renders the workspace before this addition. The
   // target shell may already reference the new vertical in stale topology.
+  const previousShellProjection = (app: WorkspaceApp): WorkspaceApp =>
+    app.verticalRefs === undefined
+      ? app
+      : {
+          ...app,
+          verticalRefs: app.verticalRefs.filter(id => existingIds.has(id)),
+        };
   const previousProjection = (apps: WorkspaceApp[]) =>
     apps.map(app =>
-      app.id === targetShell.id
-        ? {
-            ...app,
-            verticalRefs: app.verticalRefs?.filter(id => existingIds.has(id)),
-          }
-        : app,
+      app.id === targetShell.id ? previousShellProjection(app) : app,
     );
   const previousApps = [
     primaryShell,
@@ -159,7 +161,7 @@ export async function executeAddUltramodernVertical(
     // api-only units are consumed via API clients, never as MF remotes.
     verticalRefs: targetVerticals
       .filter(appEmitsBrowserUi)
-      .map(remote => remote.id),
+      .map(remote => remote['id']),
   };
   const nextPrimaryShell =
     targetShell.id === primaryShell.id
@@ -219,20 +221,23 @@ export async function executeAddUltramodernVertical(
   for (const app of previousApps) {
     const entry =
       app.id === primaryShell.id
-        ? topology.shell
-        : (app.kind === 'shell' ? topology.shells : topology.verticals)?.find(
-            (candidate: Record<string, any>) => candidate.id === app.id,
+        ? topology['shell']
+        : (app.kind === 'shell'
+            ? topology['shells']
+            : topology['verticals']
+          )?.find(
+            (candidate: Record<string, any>) => candidate['id'] === app.id,
           );
-    if (entry) {
+    if (Boolean(entry)) {
       stampDeliveryUnitIdentity(
         entry,
         scope,
         app,
         app.deliveryUnit?.version ?? '0.1.0',
       );
-      if (!appSupportsFederation(app)) delete entry.moduleFederation;
+      if (!appSupportsFederation(app)) delete entry['moduleFederation'];
       if (
-        app.rendererGenerationProfile &&
+        app.rendererGenerationProfile !== undefined &&
         !app.rendererGenerationProfile.capabilities.workers
       ) {
         delete entry.cloudflare;
@@ -256,27 +261,22 @@ export async function executeAddUltramodernVertical(
   };
   writeJsonFile(newPackagePath, newPackage as JsonValue);
   if (targetShell.id === primaryShell.id) {
-    topology.shell ??= {};
+    topology['shell'] ??= {};
     // The primary shell is its own delivery unit (G29): stamp identity too.
-    topology.shell.deliveryUnit = {
+    topology['shell'].deliveryUnit = {
       ...deliveryUnitContractBlock(
         createDeliveryUnitRecord(scope, primaryShell),
       ),
       ...primaryShell.deliveryUnit,
-      ...topology.shell.deliveryUnit,
+      ...topology['shell'].deliveryUnit,
     };
-    topology.shell.verticalRefs = nextTargetShell.verticalRefs;
+    topology['shell'].verticalRefs = nextTargetShell.verticalRefs;
     if (appSupportsFederation(nextPrimaryShell)) {
-      topology.shell.moduleFederation ??= {};
-      topology.shell.moduleFederation.remotes = preserveAuthoredRemoteUrls(
-        topology.shell.moduleFederation.remotes,
+      topology['shell'].moduleFederation ??= {};
+      topology['shell'].moduleFederation.remotes = preserveAuthoredRemoteUrls(
+        topology['shell'].moduleFederation.remotes,
         createModuleFederationRemoteContracts(
-          {
-            ...primaryShell,
-            verticalRefs: primaryShell.verticalRefs?.filter(id =>
-              existingIds.has(id),
-            ),
-          },
+          previousShellProjection(primaryShell),
           existingVerticals,
         ),
         createModuleFederationRemoteContracts(
@@ -284,42 +284,44 @@ export async function executeAddUltramodernVertical(
           updatedVerticals,
         ),
       ).map(remote => ({
-        id: remote.id,
+        id: remote['id'],
         name: remote.name,
         manifestUrl: remote.manifestUrl,
       }));
     }
   }
-  topology.verticals ??= [];
-  topology.verticals = topology.verticals.map((entry: Record<string, any>) => {
-    const app = existingVerticals.find(app => app.id === entry.id);
-    if (!app) return entry;
-    const projected = verticalTopologyEntry(
-      scope,
-      app,
-      updatedVerticals,
-    ) as Record<string, any>;
-    return {
-      ...entry,
-      moduleFederation: preserveUnknownProjectionFields(
-        entry.moduleFederation,
-        projected.moduleFederation,
-      ),
-      ...(projected.backendFederation
-        ? {
-            backendFederation: preserveUnknownProjectionFields(
-              entry.backendFederation,
-              projected.backendFederation,
-            ),
-          }
-        : {}),
-    };
-  });
-  topology.verticals.push(
+  topology['verticals'] ??= [];
+  topology['verticals'] = topology['verticals'].map(
+    (entry: Record<string, any>) => {
+      const app = existingVerticals.find(app => app.id === entry['id']);
+      if (app === undefined) return entry;
+      const projected = verticalTopologyEntry(
+        scope,
+        app,
+        updatedVerticals,
+      ) as Record<string, any>;
+      return {
+        ...entry,
+        moduleFederation: preserveUnknownProjectionFields(
+          entry['moduleFederation'],
+          projected['moduleFederation'],
+        ),
+        ...(Boolean(projected['backendFederation'])
+          ? {
+              backendFederation: preserveUnknownProjectionFields(
+                entry['backendFederation'],
+                projected['backendFederation'],
+              ),
+            }
+          : {}),
+      };
+    },
+  );
+  topology['verticals'].push(
     verticalTopologyEntry(scope, vertical, [], 'source-authoring'),
   );
-  ownership.owners ??= [];
-  ownership.owners.push(ownershipEntry(scope, vertical));
+  ownership['owners'] ??= [];
+  ownership['owners'].push(ownershipEntry(scope, vertical));
   Object.assign(
     overlay,
     projectAddedVerticalDevelopmentOverlay(
@@ -333,9 +335,9 @@ export async function executeAddUltramodernVertical(
   writeJsonFile(ownershipPath, ownership as JsonValue);
   writeJsonFile(overlayPath, overlay as JsonValue);
   if (targetShell.id !== primaryShell.id) {
-    topology.shells = (topology.shells ?? []).map(
+    topology['shells'] = (topology['shells'] ?? []).map(
       (entry: Record<string, any>) =>
-        entry.id === nextTargetShell.id
+        entry['id'] === nextTargetShell.id
           ? updateShellComposition(entry, {
               verticalRefs: nextTargetShell.verticalRefs,
               ...(appSupportsFederation(nextTargetShell)
@@ -343,14 +345,9 @@ export async function executeAddUltramodernVertical(
                     moduleFederation: {
                       verticalRefs: nextTargetShell.verticalRefs,
                       remotes: preserveAuthoredRemoteUrls(
-                        entry.moduleFederation?.remotes,
+                        entry['moduleFederation']?.remotes,
                         createModuleFederationRemoteContracts(
-                          {
-                            ...targetShell,
-                            verticalRefs: targetShell.verticalRefs?.filter(id =>
-                              existingIds.has(id),
-                            ),
-                          },
+                          previousShellProjection(targetShell),
                           existingVerticals,
                         ),
                         createModuleFederationRemoteContracts(
@@ -442,11 +439,11 @@ export async function executeAddUltramodernVertical(
     deferredUiArtifactPaths: new Set(
       appEmitsBrowserUi(vertical) ? [buildArtifactPath] : [],
     ),
-    overlays: options.overlays,
+    ...(options.overlays !== undefined ? { overlays: options.overlays } : {}),
     result: preliminaryResult,
   });
   const afterOverlaysFiles = createFileSnapshot(options.workspaceRoot);
-  if (options.overlays?.length)
+  if ((options.overlays?.length ?? 0) > 0)
     assertOverlayKeptExistingSource(
       preliminaryAfterFiles,
       afterOverlaysFiles,
@@ -477,7 +474,7 @@ export async function executeAddUltramodernVertical(
       { evaluations },
     );
     const version = resolvedVertical?.deliveryUnit?.version;
-    if (!resolvedVertical || typeof version !== 'string') {
+    if (resolvedVertical === undefined || typeof version !== 'string') {
       throw new Error(
         `Generated application ${vertical.id} has no resolved delivery-unit version.`,
       );
@@ -491,10 +488,10 @@ export async function executeAddUltramodernVertical(
       ),
     );
     const finalTopology = readRequiredJsonObject(topologyPath);
-    const finalEntry = finalTopology.verticals?.find(
-      (entry: Record<string, any>) => entry.id === resolvedVertical.id,
+    const finalEntry = finalTopology['verticals']?.find(
+      (entry: Record<string, any>) => entry['id'] === resolvedVertical.id,
     );
-    if (!finalEntry) {
+    if (!Boolean(finalEntry)) {
       throw new Error(
         `Generated application ${resolvedVertical.id} is missing from the final topology.`,
       );
@@ -540,15 +537,18 @@ export async function executeAddUltramodernVertical(
       [vertical],
       { evaluations: new Map() },
     );
-    if (!resolvedVertical?.deliveryUnit?.version)
+    if (
+      resolvedVertical?.deliveryUnit?.version === undefined ||
+      resolvedVertical.deliveryUnit.version === ''
+    )
       throw new Error(
         `Headless application ${vertical.id} requires its package version.`,
       );
     const finalTopology = readRequiredJsonObject(topologyPath);
-    const entry = finalTopology.verticals?.find(
-      (entry: Record<string, any>) => entry.id === vertical.id,
+    const entry = finalTopology['verticals']?.find(
+      (entry: Record<string, any>) => entry['id'] === vertical.id,
     );
-    if (!entry)
+    if (!Boolean(entry))
       throw new Error(
         `Headless application ${vertical.id} is missing from topology.`,
       );
@@ -617,23 +617,24 @@ function updateShellComposition(
   current: Record<string, any>,
   generated: Record<string, any>,
 ) {
-  const previousRemotes = Array.isArray(current.moduleFederation?.remotes)
-    ? current.moduleFederation.remotes
+  const previousRemotes = Array.isArray(current['moduleFederation']?.remotes)
+    ? current['moduleFederation'].remotes
     : [];
   const updated = {
     ...current,
-    ...(Array.isArray(generated.verticalRefs)
-      ? { verticalRefs: generated.verticalRefs }
+    ...(Array.isArray(generated['verticalRefs'])
+      ? { verticalRefs: generated['verticalRefs'] }
       : {}),
-    ...(generated.moduleFederation
+    ...(Boolean(generated['moduleFederation'])
       ? {
           moduleFederation: {
-            ...current.moduleFederation,
-            verticalRefs: generated.moduleFederation.verticalRefs,
-            remotes: generated.moduleFederation.remotes.map(
+            ...current['moduleFederation'],
+            verticalRefs: generated['moduleFederation'].verticalRefs,
+            remotes: generated['moduleFederation'].remotes.map(
               (remote: Record<string, any>) => ({
                 ...previousRemotes.find(
-                  (previous: Record<string, any>) => previous.id === remote.id,
+                  (previous: Record<string, any>) =>
+                    previous['id'] === remote['id'],
                 ),
                 ...remote,
               }),
@@ -642,7 +643,7 @@ function updateShellComposition(
         }
       : {}),
   };
-  if (!generated.moduleFederation) delete updated.moduleFederation;
+  if (!Boolean(generated['moduleFederation'])) delete updated.moduleFederation;
   return updated;
 }
 
@@ -654,7 +655,7 @@ function preserveAuthoredRemoteUrls<
       ? current.find((entry: { id?: string }) => entry.id === remote.id)
       : undefined;
     const generated = previousGenerated.find(entry => entry.id === remote.id);
-    return previous?.manifestUrl &&
+    return Boolean(previous?.manifestUrl) &&
       previous.manifestUrl !== generated?.manifestUrl
       ? { ...remote, manifestUrl: previous.manifestUrl }
       : remote;

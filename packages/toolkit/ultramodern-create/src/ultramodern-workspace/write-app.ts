@@ -78,18 +78,20 @@ export function writeApp(
   // createShellHost. Additional shells (G28) keep their own descriptor identity
   // — id / directory / mfName / port / verticalRefs — so multiple shells never
   // collapse onto the primary shell's identity.
+  const host = app.kind === 'shell' ? createShellHost(remotes) : undefined;
   const resolvedApp =
-    app.kind === 'shell' && app.id === createShellHost(remotes).id
+    host !== undefined && app.id === host.id
       ? {
-          ...createShellHost(remotes),
+          ...host,
           ...app,
-          verticalRefs:
-            app.verticalRefs ?? createShellHost(remotes).verticalRefs,
+          ...(app.verticalRefs === undefined && host.verticalRefs !== undefined
+            ? { verticalRefs: host.verticalRefs }
+            : {}),
         }
       : app;
   const renderer = resolveWorkspaceRenderer(resolvedApp);
   if (hasNativeAppGeneration(renderer)) {
-    if (bridge)
+    if (bridge !== undefined)
       throw new Error(
         `Renderer ${renderer} does not support React bridge configuration.`,
       );
@@ -193,7 +195,7 @@ function writeAppConfigFiles({
   );
   // New UI source is authored before its sole config evaluation. Its strict
   // artifact is created only after the owning entry resolver supplies bindings.
-  if (!emitsUi || resolvedApp.routerBindings) {
+  if (!emitsUi || resolvedApp.routerBindings !== undefined) {
     writeFile(
       targetDir,
       `${resolvedApp.directory}/shared/ultramodern-build.json`,
@@ -379,7 +381,7 @@ function writeAppRemoteExposeFiles({
     for (const expose of Object.keys(resolvedApp.exposes ?? {})) {
       const outputPath = remoteComponentOutputPath(resolvedApp, expose);
 
-      if (outputPath) {
+      if (outputPath !== undefined && outputPath !== '') {
         writeAppFile(
           outputPath.slice(resolvedApp.directory.length + 1),
           createRemoteExposeComponent(resolvedApp, expose),

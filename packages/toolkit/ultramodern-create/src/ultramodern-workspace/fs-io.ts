@@ -104,7 +104,7 @@ function ensureInsideRoot(root: string, targetPath: string) {
   }
 
   const existingAncestor = findExistingAncestor(absoluteTargetPath);
-  if (!existingAncestor) {
+  if (existingAncestor === undefined) {
     return;
   }
 
@@ -165,7 +165,10 @@ export function formatGeneratedSourceCandidates(
   sources: readonly (readonly [relativePath: string, source: string])[],
   formattingWorkspaceRoot?: string,
 ) {
-  if (formattingWorkspaceRoot) {
+  if (
+    formattingWorkspaceRoot !== undefined &&
+    formattingWorkspaceRoot.length > 0
+  ) {
     const oxfmtBin = resolveOxfmtBin();
     return sources.map(([relativePath, source]) => {
       assertSafeRelativePath(relativePath);
@@ -316,7 +319,7 @@ function resolveOxfmtBin() {
   const binPath =
     typeof packageJson.bin === 'string'
       ? packageJson.bin
-      : packageJson.bin?.oxfmt;
+      : packageJson.bin?.['oxfmt'];
 
   if (typeof binPath !== 'string' || binPath.length === 0) {
     throw new Error('Unable to resolve oxfmt binary from package metadata.');

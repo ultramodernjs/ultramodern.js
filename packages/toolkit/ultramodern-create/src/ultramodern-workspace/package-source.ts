@@ -104,8 +104,8 @@ function parseArtifactDescriptor(
 ): unknown {
   exactKeys(value, ['protocol', 'producer', 'manifest', 'packages']);
   object(value);
-  assert.equal(value.protocol, policy.protocol);
-  const producer = value.producer;
+  assert.equal(value['protocol'], policy.protocol);
+  const producer = value['producer'];
   exactKeys(producer, [
     'repository',
     'repositoryId',
@@ -116,12 +116,12 @@ function parseArtifactDescriptor(
     'tag',
   ]);
   object(producer);
-  assert.equal(producer.repository, 'ultramodernjs/ultramodern.js');
-  assert.equal(producer.repositoryId, 1151231350);
-  assert.equal(producer.workflow, policy.workflow);
+  assert.equal(producer['repository'], 'ultramodernjs/ultramodern.js');
+  assert.equal(producer['repositoryId'], 1151231350);
+  assert.equal(producer['workflow'], policy.workflow);
   assert(
-    typeof producer.source === 'string' &&
-      /^[a-f0-9]{40}$/u.test(producer.source),
+    typeof producer['source'] === 'string' &&
+      /^[a-f0-9]{40}$/u.test(producer['source']),
   );
   for (const key of ['runId', 'runAttempt'])
     assert(
@@ -130,27 +130,28 @@ function parseArtifactDescriptor(
         producer[key] > 0,
     );
   assert.equal(
-    producer.tag,
-    `${policy.tagPrefix}-${producer.source}-${producer.runId}-${producer.runAttempt}`,
+    producer['tag'],
+    `${policy.tagPrefix}-${producer['source']}-${producer['runId']}-${producer['runAttempt']}`,
   );
-  const base = `${releaseBase}${producer.tag}/`;
+  const base = `${releaseBase}${producer['tag']}/`;
   const checkPin = (pin: JsonObject, filename: string) => {
     assert.equal(
-      pin.request,
+      pin['request'],
       `${base}${filename}`,
       `${policy.label} request differs from descriptor authority`,
     );
     assert(
-      typeof pin.integrity === 'string' && integrityPattern.test(pin.integrity),
+      typeof pin['integrity'] === 'string' &&
+        integrityPattern.test(pin['integrity']),
     );
   };
-  exactKeys(value.manifest, ['request', 'integrity']);
-  object(value.manifest);
-  checkPin(value.manifest, policy.manifestFilename);
-  exactKeys(value.packages, Object.keys(policy.versions));
-  object(value.packages);
+  exactKeys(value['manifest'], ['request', 'integrity']);
+  object(value['manifest']);
+  checkPin(value['manifest'], policy.manifestFilename);
+  exactKeys(value['packages'], Object.keys(policy.versions));
+  object(value['packages']);
   for (const [name, version] of Object.entries(policy.versions)) {
-    const pin: unknown = value.packages[name];
+    const pin: unknown = value['packages'][name];
     exactKeys(pin, [
       'version',
       'request',
@@ -160,7 +161,7 @@ function parseArtifactDescriptor(
     ]);
     object(pin);
     assert.equal(
-      pin.version,
+      pin['version'],
       version,
       `${name}: ${policy.label.toLowerCase()} version mismatch`,
     );
@@ -169,11 +170,11 @@ function parseArtifactDescriptor(
       `${name.replace(/^@/u, '').replace('/', '-')}-${version}.tgz`,
     );
     assert(
-      typeof pin.patchSha256 === 'string' &&
-        /^[a-f0-9]{64}$/u.test(pin.patchSha256),
+      typeof pin['patchSha256'] === 'string' &&
+        /^[a-f0-9]{64}$/u.test(pin['patchSha256']),
     );
-    object(pin.upstream);
-    policy.upstream?.(pin.upstream, name, version);
+    object(pin['upstream']);
+    policy.upstream?.(pin['upstream'], name, version);
   }
   // The publisher authenticates archive/provenance before writing this metadata.
   return structuredClone(value);
@@ -211,7 +212,7 @@ export function parseNativeArtifacts(value: unknown): NativeArtifacts {
       ]);
       object(upstream);
       assert.equal(
-        upstream.request,
+        upstream['request'],
         `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz`,
       );
       for (const key of ['integrity', 'sourceArchiveIntegrity'])
@@ -220,16 +221,16 @@ export function parseNativeArtifacts(value: unknown): NativeArtifacts {
             integrityPattern.test(upstream[key]),
         );
       assert(
-        typeof upstream.repository === 'string' &&
-          /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(upstream.repository),
+        typeof upstream['repository'] === 'string' &&
+          /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(upstream['repository']),
       );
       assert(
-        typeof upstream.commit === 'string' &&
-          /^[a-f0-9]{40}$/u.test(upstream.commit),
+        typeof upstream['commit'] === 'string' &&
+          /^[a-f0-9]{40}$/u.test(upstream['commit']),
       );
       assert(
-        typeof upstream.licenseSha256 === 'string' &&
-          /^[a-f0-9]{64}$/u.test(upstream.licenseSha256),
+        typeof upstream['licenseSha256'] === 'string' &&
+          /^[a-f0-9]{64}$/u.test(upstream['licenseSha256']),
       );
     },
   }) as NativeArtifacts;
@@ -241,7 +242,7 @@ function readArtifactMetadata<Descriptor>(
   parse: (value: unknown) => Descriptor,
 ): Descriptor | undefined {
   object(manifest);
-  const metadata = manifest.ultramodern;
+  const metadata = manifest['ultramodern'];
   if (metadata === undefined) return undefined;
   object(metadata);
   return Object.hasOwn(metadata, key) ? parse(metadata[key]) : undefined;
@@ -275,7 +276,7 @@ export function selectSupportRequests(
   for (const [name, request] of Object.entries(dependencies)) {
     if (!Object.hasOwn(supportVersions, name)) continue;
     const version = nativeRegistryVersion(name);
-    if (version) {
+    if (version !== undefined && version !== '') {
       assert.equal(
         request,
         version,
@@ -283,7 +284,7 @@ export function selectSupportRequests(
       );
       continue;
     }
-    if (!support) {
+    if (support === undefined) {
       assert(
         !request.startsWith(`${releaseBase}support-artifacts-`),
         `${name}: corrected input requires support descriptor`,
@@ -311,7 +312,7 @@ export function selectNativeCoreRequest(
 ): Record<string, string> {
   const request = dependencies[NATIVE_ROUTER_CORE];
   if (request === undefined) return dependencies;
-  if (!native) {
+  if (native === undefined) {
     assert(
       !request.startsWith(`${releaseBase}native-renderers-`),
       `${NATIVE_ROUTER_CORE}: native Core input requires native descriptor`,
@@ -335,36 +336,32 @@ export function resolvePackageSource(
   const supportArtifacts = readSupportArtifacts(createManifest);
   const nativeArtifacts = readNativeArtifacts(createManifest);
   const artifacts = {
-    ...(supportArtifacts ? { supportArtifacts } : {}),
-    ...(nativeArtifacts ? { nativeArtifacts } : {}),
+    ...(supportArtifacts !== undefined ? { supportArtifacts } : {}),
+    ...(nativeArtifacts !== undefined ? { nativeArtifacts } : {}),
   };
   const strategy = options.packageSource?.strategy ?? 'install';
-  if (strategy === 'workspace') {
-    return {
-      strategy,
-      ...artifacts,
-      modernPackageVersion: WORKSPACE_PACKAGE_VERSION,
-      registry: options.packageSource?.registry,
-      aliasScope: options.packageSource?.aliasScope,
-      aliasPackageNamePrefix: options.packageSource?.aliasPackageNamePrefix,
-    };
-  }
-
   const registry = options.packageSource?.registry;
   const aliasScope =
     options.packageSource?.aliasScope ??
-    (registry ? undefined : BLEEDINGDEV_PACKAGE_SCOPE);
-
+    (strategy !== 'workspace' && (registry ?? '') === ''
+      ? BLEEDINGDEV_PACKAGE_SCOPE
+      : undefined);
+  const aliasPackageNamePrefix =
+    options.packageSource?.aliasPackageNamePrefix ??
+    (strategy !== 'workspace' && (aliasScope ?? '') !== ''
+      ? BLEEDINGDEV_PACKAGE_NAME_PREFIX
+      : undefined);
   return {
     strategy,
     ...artifacts,
     modernPackageVersion:
-      options.packageSource?.modernPackageVersion ?? options.modernVersion,
-    registry,
-    aliasScope,
-    aliasPackageNamePrefix:
-      options.packageSource?.aliasPackageNamePrefix ??
-      (aliasScope ? BLEEDINGDEV_PACKAGE_NAME_PREFIX : undefined),
+      strategy === 'workspace'
+        ? WORKSPACE_PACKAGE_VERSION
+        : (options.packageSource?.modernPackageVersion ??
+          options.modernVersion),
+    ...(registry === undefined ? {} : { registry }),
+    ...(aliasScope === undefined ? {} : { aliasScope }),
+    ...(aliasPackageNamePrefix === undefined ? {} : { aliasPackageNamePrefix }),
   };
 }
 

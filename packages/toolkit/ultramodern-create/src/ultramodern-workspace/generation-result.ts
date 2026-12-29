@@ -111,7 +111,7 @@ export function assertOverlayKeptExistingSource(
         beforeOverlays.get(relativePath) !== afterOverlays.get(relativePath),
     )
     .sort();
-  if (changed.length) {
+  if (Boolean(changed.length)) {
     throw new Error(
       `CodeSmith overlay changed existing authored source: ${changed[0]}. Edit original source before add; overlays may only write inside the new application.`,
     );
@@ -204,7 +204,7 @@ function createGeneratedDeliveryUnitDescriptor(
       cohortId: BASELINE_COHORT_ID,
       resolved: {
         renderer: resolveWorkspaceRenderer(app),
-        ...(generation
+        ...(generation !== undefined
           ? {
               rendererVersion: generation.profile.hydration.version,
               compiler: generation.profile.compiler,
@@ -238,7 +238,7 @@ function createGeneratedAppDescriptor(
     ...(appSupportsFederation(app)
       ? {
           moduleFederationName: app.mfName,
-          ...(app.exposes ? { exposes: { ...app.exposes } } : {}),
+          ...(app.exposes !== undefined ? { exposes: { ...app.exposes } } : {}),
         }
       : {}),
     ...(appHasApi(app) ? { apiPrefix: app.api.prefix } : {}),

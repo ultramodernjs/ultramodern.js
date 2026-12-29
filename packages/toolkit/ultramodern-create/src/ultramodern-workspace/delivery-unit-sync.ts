@@ -52,7 +52,7 @@ export async function runSyncDeliveryUnit(
     strict: true,
     allowPositionals: false,
   });
-  if (parsed.values.help) {
+  if (parsed.values.help === true) {
     process.stdout.write(`Usage:
   ultramodern-create ultramodern sync-delivery-unit [--workspace <dir>]
 
@@ -62,9 +62,10 @@ Headless units have no UI identity. Authored source configs are preserved.
 `);
     return 0;
   }
-  const workspaceRoot = parsed.values.workspace
-    ? path.resolve(context.invocationCwd, parsed.values.workspace)
-    : context.workspaceRoot;
+  const workspaceRoot =
+    parsed.values.workspace !== undefined && parsed.values.workspace !== ''
+      ? path.resolve(context.invocationCwd, parsed.values.workspace)
+      : context.workspaceRoot;
   const { written, unchanged } = await runWorkspaceTransaction(
     workspaceRoot,
     async stagingRoot => {
@@ -74,9 +75,9 @@ Headless units have no UI identity. Authored source configs are preserved.
       const membership = readUltramodernWorkspaceInputs(stagingRoot);
       const scope = membership.config.workspace.packageScope;
       const entries = [
-        membership.raw.topology.shell,
-        ...membership.raw.topology.verticals,
-        ...(membership.raw.topology.shells ?? []),
+        membership.raw.topology['shell'],
+        ...membership.raw.topology['verticals'],
+        ...(membership.raw.topology['shells'] ?? []),
       ];
       const packageNames = new Map<string, string>();
       // Config presets require these delivery projections to match the authored
@@ -87,30 +88,41 @@ Headless units have no UI identity. Authored source configs are preserved.
           app.directory,
           'package.json',
         );
-        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-        packageNames.set(app.id, manifest.name);
-        if (typeof manifest.version !== 'string' || !manifest.version.trim()) {
+        const manifest: unknown = JSON.parse(
+          fs.readFileSync(manifestPath, 'utf8'),
+        );
+        if (!isPlainObject(manifest) || typeof manifest['name'] !== 'string')
+          throw new Error(
+            `${manifestPath} requires a package name for delivery-unit sync.`,
+          );
+        packageNames.set(app.id, manifest['name']);
+        if (
+          typeof manifest['version'] !== 'string' ||
+          manifest['version'].trim() === ''
+        ) {
           throw new Error(
             `${manifestPath} requires a package version for delivery-unit sync.`,
           );
         }
-        const entry = entries[index];
-        const deliveryUnit = isPlainObject(entry.deliveryUnit)
-          ? entry.deliveryUnit
+        const entry: unknown = entries[index];
+        if (!isPlainObject(entry))
+          throw new Error('Invalid topology application record.');
+        const deliveryUnit = isPlainObject(entry['deliveryUnit'])
+          ? entry['deliveryUnit']
           : {};
         const needsBootstrap = [
-          deliveryUnit.buildMarker,
-          deliveryUnit.unitId,
-        ].some(value => typeof value !== 'string' || !value.trim());
-        entry.deliveryUnit = {
+          deliveryUnit['buildMarker'],
+          deliveryUnit['unitId'],
+        ].some(value => typeof value !== 'string' || value.trim() === '');
+        entry['deliveryUnit'] = {
           ...deliveryUnit,
-          ...(needsBootstrap && app.renderer
+          ...(needsBootstrap && app.renderer !== undefined
             ? deliveryUnitContractBlock(
-                createDeliveryUnitRecord(scope, app, manifest.version),
+                createDeliveryUnitRecord(scope, app, manifest['version']),
               )
             : {}),
-          packageName: manifest.name,
-          version: manifest.version,
+          packageName: manifest['name'],
+          version: manifest['version'],
         };
       }
       writeTextIfChanged(
@@ -143,15 +155,16 @@ Headless units have no UI identity. Authored source configs are preserved.
       };
       const topology = workspace.raw.topology;
       for (const entry of [
-        topology.shell,
-        ...topology.verticals,
-        ...(topology.shells ?? []),
+        topology['shell'],
+        ...topology['verticals'],
+        ...(topology['shells'] ?? []),
       ]) {
         if (!isPlainObject(entry))
           throw new Error('Invalid topology application record.');
-        const app = appById.get(entry.id);
-        if (!app)
-          throw new Error(`Unknown topology application: ${String(entry.id)}.`);
+        const id = entry['id'];
+        const app = typeof id === 'string' ? appById.get(id) : undefined;
+        if (app === undefined)
+          throw new Error(`Unknown topology application: ${String(id)}.`);
         if (app.deliveryUnit?.packageName !== packageNames.get(app.id)) {
           throw new Error(
             `Application ${app.id} delivery-unit package identity disagrees with package.json.`,
@@ -191,7 +204,7 @@ Headless units have no UI identity. Authored source configs are preserved.
     },
   );
 
-  if (!written.length) {
+  if (written.length === 0) {
     process.stdout.write(
       '[ultramodern] sync-delivery-unit: already in sync; no files written.\n',
     );

@@ -25,7 +25,7 @@ export function discoverModuleFederationConfigs(
   const metadataAppDirs = new Set<string>();
   const apiOnlyDirs = collectMetadataAppDirs(metadata, metadataAppDirs);
 
-  if (options.appDirs && options.appDirs.length > 0) {
+  if (options.appDirs != null && options.appDirs.length > 0) {
     for (const appDir of options.appDirs) {
       appDirs.add(normalizeRelativePath(appDir));
     }
@@ -39,7 +39,7 @@ export function discoverModuleFederationConfigs(
 
     for (const appDir of appDirs) {
       const segment = firstSegment(appDir);
-      if (segment) {
+      if (segment !== undefined && segment !== '') {
         scanRoots.add(segment);
       }
     }

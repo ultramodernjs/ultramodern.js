@@ -23,8 +23,8 @@ export function createNativeFederationArtifacts(
   const generation = resolveAppGenerationProfile(app)!;
   if (!generation.capabilities.federation) {
     if (
-      (app.verticalRefs?.length ?? 0) ||
-      Object.keys(app.exposes ?? {}).length
+      (app.verticalRefs?.length ?? 0) > 0 ||
+      Object.keys(app.exposes ?? {}).length > 0
     )
       throw new Error(
         `Renderer ${generation.renderer} has no admitted federation template for ${app.id}.`,
@@ -103,7 +103,7 @@ export default function FederatedSurface(props: { label?: string }) {
     .join('\n');
   artifacts.push({
     path: 'src/routes/remotes/page.tsx',
-    content: `${widgets.length ? `import { federatedComponent } from ${JSON.stringify(endpoint)};\n` : ''}${routes.length ? `import { Link } from ${JSON.stringify(adapter.runtime.router)};\n` : ''}
+    content: `${Boolean(widgets.length) ? `import { federatedComponent } from ${JSON.stringify(endpoint)};\n` : ''}${Boolean(routes.length) ? `import { Link } from ${JSON.stringify(adapter.runtime.router)};\n` : ''}
 
 ${declarations}
 

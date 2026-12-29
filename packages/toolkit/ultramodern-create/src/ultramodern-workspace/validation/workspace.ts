@@ -32,7 +32,7 @@ export { validateApiOnlySourceSurface } from './renderer';
 import type { JsonRecord, WorkspaceValidationContract } from './types';
 
 function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+  if (Boolean(condition) === false) throw new Error(message);
 }
 
 function record(value: unknown, label: string): JsonRecord {
@@ -80,7 +80,8 @@ function developmentUrl(
     `${label} must be an HTTP URL`,
   );
   if (
-    generatedPath &&
+    generatedPath !== undefined &&
+    generatedPath.length > 0 &&
     parsed.pathname === generatedPath &&
     (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
   )
@@ -159,7 +160,7 @@ export function validateBackendFederationEntrypoints(
     requiredFile(root, `${appPath}/${relative}`, `${appId} API surface`);
 }
 
-type ExactVersion = { text: string; parts: number[] };
+type ExactVersion = { text: string; parts: [number, number, number] };
 
 function exactVersion(value: unknown): ExactVersion | undefined {
   if (
@@ -168,11 +169,13 @@ function exactVersion(value: unknown): ExactVersion | undefined {
   ) {
     return undefined;
   }
-  return { text: value, parts: value.split('.').map(part => Number(part)) };
+  const [major, minor, patch] = value.split('.');
+  return { text: value, parts: [Number(major), Number(minor), Number(patch)] };
 }
 
 function compareVersions(a: ExactVersion, b: ExactVersion): number {
-  for (const [index, part] of a.parts.entries()) {
+  for (const index of [0, 1, 2] as const) {
+    const part = a.parts[index];
     const other = b.parts[index];
     if (part < other) return -1;
     if (part > other) return 1;
@@ -185,15 +188,21 @@ function rangeConfinedToMajor(
   range: string | undefined,
   major: number,
 ): boolean {
-  if (!range || major < 1) return false;
+  if (range === undefined || major < 1) return false;
   const text = range.trim();
   const shorthand = /^[\^~]?(\d+)(?:\.(?:\d+|x|\*)){0,2}$/u.exec(text);
-  if (shorthand) return Number(shorthand[1]) === major;
+  if (shorthand !== null) return Number(shorthand[1]) === major;
   const comparators = text.split(/\s+/u);
-  if (comparators.length !== 2) return false;
+  if (
+    comparators.length !== 2 ||
+    comparators[0] === undefined ||
+    comparators[1] === undefined
+  )
+    return false;
   const lower = /^>=?\s*(\d+)\.\d+\.\d+$/u.exec(comparators[0]);
   const upper = /^<(=?)\s*(\d+)\.(\d+)\.(\d+)$/u.exec(comparators[1]);
-  if (!lower || !upper || Number(lower[1]) !== major) return false;
+  if (lower === null || upper === null || Number(lower[1]) !== major)
+    return false;
   const [, inclusive, upperMajor, upperMinor, upperPatch] = upper;
   return (
     Number(upperMajor) === major ||
@@ -210,7 +219,7 @@ export function assertWorkspaceDependencyOverrides(
   rootManifest: JsonRecord = {},
 ): void {
   const overrides = record(
-    workspace.overrides,
+    workspace['overrides'],
     'Workspace dependency overrides',
   );
   const support = readSupportArtifacts(rootManifest);
@@ -224,16 +233,16 @@ export function assertWorkspaceDependencyOverrides(
       `Workspace dependency override ${selector} must be present (producer correction: ${specifier})`,
     );
     assert(
-      floor
-        ? actual && compareVersions(actual, floor) >= 0
+      floor !== undefined
+        ? actual !== undefined && compareVersions(actual, floor) >= 0
         : overrides[selector] === specifier,
-      floor
+      floor !== undefined
         ? `Workspace dependency override ${selector} must be an exact version at or above the producer floor ${specifier}`
         : `Workspace dependency override ${selector} must be ${specifier}`,
     );
     const name = selector.slice(0, selector.indexOf('@', 1));
     const floors = floorsByPackage.get(name) ?? [];
-    if (floor) floors.push(floor);
+    if (floor !== undefined) floors.push(floor);
     floorsByPackage.set(name, floors);
   }
   const managed = [...floorsByPackage.keys()];
@@ -246,7 +255,7 @@ export function assertWorkspaceDependencyOverrides(
   for (const [selector, value] of Object.entries(overrides)) {
     if (Object.hasOwn(required, selector)) continue;
     const match = managedSelector.exec(selector);
-    if (!match) continue;
+    if (match === null || match[1] === undefined) continue;
     const [, name, range] = match;
     const version = exactVersion(value);
     const floors = floorsByPackage.get(name) ?? [];
@@ -258,23 +267,25 @@ export function assertWorkspaceDependencyOverrides(
     // example react-router@^7.0.0 when the producer corrects 8.x) cannot reach
     // a corrected edge, so it is the consumer's own in-major correction.
     if (
-      version &&
-      !sameMajor &&
+      version !== undefined &&
+      sameMajor === undefined &&
       version.parts[0] < (ranked[0]?.parts[0] ?? 0) &&
       rangeConfinedToMajor(range, version.parts[0])
     )
       continue;
     const floor = sameMajor ?? ranked[0];
     assert(
-      version && floor && compareVersions(version, floor) >= 0,
-      floor
+      version !== undefined &&
+        floor !== undefined &&
+        compareVersions(version, floor) >= 0,
+      floor !== undefined
         ? `Workspace dependency override ${selector} must be an exact version at or above the producer floor ${floor.text}`
         : `Workspace dependency override ${selector} has no exact-version producer floor and cannot be added`,
     );
   }
-  if (support) {
+  if (support !== undefined) {
     const rootHosts = record(
-      rootManifest.devDependencies,
+      rootManifest['devDependencies'],
       'Root support host dependencies',
     );
     assert(
@@ -283,7 +294,7 @@ export function assertWorkspaceDependencyOverrides(
       'Root support compiler host must use the exact descriptor request',
     );
     const extensions = record(
-      workspace.packageExtensions,
+      workspace['packageExtensions'],
       'Workspace support package extensions',
     );
     for (const [selector, extension] of Object.entries(
@@ -345,23 +356,25 @@ export function assertSupportDependencyPolicies(
     }
   };
   const pnpm =
-    manifest.pnpm === undefined ? {} : record(manifest.pnpm, `${label}.pnpm`);
+    manifest['pnpm'] === undefined
+      ? {}
+      : record(manifest['pnpm'], `${label}.pnpm`);
   for (const [prefix, policy] of [
-    ['overrides', manifest.overrides],
-    ['resolutions', manifest.resolutions],
-    ['pnpm.overrides', pnpm.overrides],
-    ['catalog', manifest.catalog],
-    ['catalogs', manifest.catalogs],
-    ['pnpm.catalog', pnpm.catalog],
-    ['pnpm.catalogs', pnpm.catalogs],
+    ['overrides', manifest['overrides']],
+    ['resolutions', manifest['resolutions']],
+    ['pnpm.overrides', pnpm['overrides']],
+    ['catalog', manifest['catalog']],
+    ['catalogs', manifest['catalogs']],
+    ['pnpm.catalog', pnpm['catalog']],
+    ['pnpm.catalogs', pnpm['catalogs']],
   ] as const) {
     if (policy !== undefined)
       inspect(policy, `${label}.${prefix}`, !prefix.includes('catalog'));
   }
   const requiredExtensions = workspaceSupportPackageExtensions(support);
   for (const [prefix, policy] of [
-    ['packageExtensions', manifest.packageExtensions],
-    ['pnpm.packageExtensions', pnpm.packageExtensions],
+    ['packageExtensions', manifest['packageExtensions']],
+    ['pnpm.packageExtensions', pnpm['packageExtensions']],
   ] as const) {
     if (policy === undefined) continue;
     for (const [selector, extension] of Object.entries(
@@ -398,44 +411,47 @@ export function validateWorkspace(
   );
   assertWorkspaceDependencyOverrides(workspace, rootManifest);
   const dependencyCatalogs = {
-    catalog: record(workspace.catalog ?? {}, 'workspace catalog'),
-    catalogs: record(workspace.catalogs ?? {}, 'workspace catalogs'),
+    catalog: record(workspace['catalog'] ?? {}, 'workspace catalog'),
+    catalogs: record(workspace['catalogs'] ?? {}, 'workspace catalogs'),
   };
   for (const [label, value] of [
     ['topology', topology],
     ['ownership', ownership],
     ['overlay', overlay],
   ] as const) {
-    assert(value.schemaVersion === 1, `${label} schemaVersion must be 1`);
+    assert(value['schemaVersion'] === 1, `${label} schemaVersion must be 1`);
   }
   assert(
-    rootManifest.name === expected.packageScope,
+    rootManifest['name'] === expected.packageScope,
     'Root package name disagrees with the workspace scope',
   );
 
-  const shell = record(topology.shell, 'topology.shell');
-  const verticals = entries(topology.verticals, 'topology.verticals');
-  const shells = [shell, ...entries(topology.shells ?? [], 'topology.shells')];
+  const shell = record(topology['shell'], 'topology.shell');
+  const verticals = entries(topology['verticals'], 'topology.verticals');
+  const shells = [
+    shell,
+    ...entries(topology['shells'] ?? [], 'topology.shells'),
+  ];
   const apps = [...shells, ...verticals];
   const shared = entries(
-    topology.sharedPackages ?? [],
+    topology['sharedPackages'] ?? [],
     'topology.sharedPackages',
   );
-  const owners = entries(ownership.owners, 'ownership.owners');
+  const owners = entries(ownership['owners'], 'ownership.owners');
   distinct(
-    apps.map(app => app.id),
+    apps.map(app => app['id']),
     'topology app ids',
   );
   distinct(
-    [...apps, ...shared].map(app => app.path),
+    [...apps, ...shared].map(app => app['path']),
     'topology package paths',
   );
   distinct(
-    shared.map(pkg => pkg.id),
+    shared.map(pkg => pkg['id']),
     'topology shared package ids',
   );
   distinct(
-    owners.map(owner => owner.id),
+    owners.map(owner => owner['id']),
     'ownership ids',
   );
   assert(
@@ -443,10 +459,10 @@ export function validateWorkspace(
     'Shared package membership disagrees with canonical inputs',
   );
   for (const expectedShared of expected.sharedPackages) {
-    const actual = shared.find(entry => entry.id === expectedShared.id);
+    const actual = shared.find(entry => entry['id'] === expectedShared.id);
     assert(
-      actual?.path === expectedShared.path &&
-        actual?.package === expectedShared.packageName,
+      actual?.['path'] === expectedShared.path &&
+        actual?.['package'] === expectedShared.packageName,
       `${expectedShared.id} shared package identity disagrees with canonical inputs`,
     );
   }
@@ -455,14 +471,14 @@ export function validateWorkspace(
     apps.length === expectedApps.size,
     'Topology app membership disagrees with canonical inputs',
   );
-  const verticalIds = new Set(verticals.map(vertical => vertical.id));
-  const ids = new Set(apps.map(app => app.id));
+  const verticalIds = new Set(verticals.map(vertical => vertical['id']));
+  const ids = new Set(apps.map(app => app['id']));
   for (const app of apps) {
-    const input = expectedApps.get(app.id);
-    assert(input, `Unexpected topology app ${app.id}`);
+    const input = expectedApps.get(app['id']);
+    assert(input, `Unexpected topology app ${app['id']}`);
     assert(
-      app.kind === input.kind,
-      `${app.id} kind disagrees with canonical inputs`,
+      app['kind'] === input.kind,
+      `${app['id']} kind disagrees with canonical inputs`,
     );
     // Structural-only contracts do not certify a renderer. Installed workspace
     // validation supplies the profile reconciled from the authored app config.
@@ -472,25 +488,26 @@ export function validateWorkspace(
       Object.hasOwn(app, 'rendererProfile')
         ? assertRendererProjection(app, input)
         : undefined;
-    const nativeRenderer = generation && generation.renderer !== 'react';
+    const nativeRenderer =
+      generation !== undefined && generation.renderer !== 'react';
     assert(
-      app.path === input.path,
-      `${app.id} path disagrees with canonical inputs`,
+      app['path'] === input.path,
+      `${app['id']} path disagrees with canonical inputs`,
     );
     assert(
-      app.package === input.packageName,
-      `${app.id} package identity disagrees with canonical inputs`,
+      app['package'] === input.packageName,
+      `${app['id']} package identity disagrees with canonical inputs`,
     );
-    const manifest = readJson(`${app.path}/package.json`);
+    const manifest = readJson(`${app['path']}/package.json`);
     assert(
-      manifest.name === app.package,
-      `${app.id} package name contradicts topology`,
+      manifest['name'] === app['package'],
+      `${app['id']} package name contradicts topology`,
     );
     assert(
-      manifest.modernjs?.appId === app.id,
-      `${app.id} modernjs.appId contradicts topology`,
+      manifest['modernjs']?.appId === app['id'],
+      `${app['id']} modernjs.appId contradicts topology`,
     );
-    if (generation || input.renderer === 'none') {
+    if (generation !== undefined || input.renderer === 'none') {
       assertRendererDependencies(
         manifest,
         generation?.renderer ?? 'none',
@@ -502,239 +519,252 @@ export function validateWorkspace(
       assertNativeRendererSourceSurface(root, app, generation, manifest);
       if (!generation.capabilities.federation) {
         assert(
-          !Object.hasOwn(overlay.manifests ?? {}, app.id),
-          `${app.id} renderer does not support a Module Federation manifest`,
+          !Object.hasOwn(overlay['manifests'] ?? {}, app['id']),
+          `${app['id']} renderer does not support a Module Federation manifest`,
         );
       }
     }
-    const owner = owners.find(candidate => candidate.id === app.id);
+    const owner = owners.find(candidate => candidate['id'] === app['id']);
     assert(
-      owner?.path === app.path && owner?.package === manifest.name,
-      `${app.id} ownership identity contradicts topology and package.json`,
+      owner?.['path'] === app['path'] &&
+        owner?.['package'] === manifest['name'],
+      `${app['id']} ownership identity contradicts topology and package.json`,
     );
-    const refs = app.moduleFederation?.verticalRefs ?? app.verticalRefs ?? [];
-    assert(Array.isArray(refs), `${app.id} verticalRefs must be an array`);
-    distinct(refs, `${app.id} verticalRefs`);
+    const refs =
+      app['moduleFederation']?.verticalRefs ?? app['verticalRefs'] ?? [];
+    assert(Array.isArray(refs), `${app['id']} verticalRefs must be an array`);
+    distinct(refs, `${app['id']} verticalRefs`);
     for (const ref of refs)
       assert(
         verticalIds.has(ref),
-        `${app.id} references unknown vertical ${ref}`,
+        `${app['id']} references unknown vertical ${ref}`,
       );
     assert(
       JSON.stringify(refs) === JSON.stringify(input.verticalRefs),
-      `${app.id} verticalRefs disagree with canonical inputs`,
+      `${app['id']} verticalRefs disagree with canonical inputs`,
     );
     const nativeFederationConfigured =
       nativeRenderer &&
-      (Boolean(app.moduleFederation) ||
+      (Boolean(app['moduleFederation']) ||
         refs.length > 0 ||
         Object.keys(input.exposes).length > 0 ||
-        Object.hasOwn(overlay.manifests ?? {}, app.id));
+        Object.hasOwn(overlay['manifests'] ?? {}, app['id']));
     if (nativeFederationConfigured && generation.capabilities.federation) {
       requiredFile(
         root,
-        `${app.path}/module-federation.config.ts`,
-        `${app.id} Module Federation config`,
+        `${app['path']}/module-federation.config.ts`,
+        `${app['id']} Module Federation config`,
       );
     }
-    const port = overlay.ports?.[app.id];
+    const port = overlay['ports']?.[app['id']];
     assert(
       Number.isInteger(port) && port > 0 && port < 65536,
-      `${app.id} has no development port`,
+      `${app['id']} has no development port`,
     );
     if (
       nativeRenderer &&
       generation.capabilities.federation &&
-      app.kind === 'shell' &&
-      Object.hasOwn(overlay.manifests ?? {}, app.id)
+      app['kind'] === 'shell' &&
+      Object.hasOwn(overlay['manifests'] ?? {}, app['id'])
     ) {
       developmentUrl(
-        overlay.manifests[app.id],
+        overlay['manifests'][app['id']],
         port,
-        `${app.id} MF manifest URL`,
+        `${app['id']} MF manifest URL`,
         '/mf-manifest.json',
       );
     }
     requiredFile(
       root,
-      `${app.path}/modern.config.ts`,
-      `${app.id} Modern.js config`,
+      `${app['path']}/modern.config.ts`,
+      `${app['id']} Modern.js config`,
     );
     if (input.emitsUi && !nativeRenderer) {
       requiredFile(
         root,
-        `${app.path}/src/modern.runtime.ts`,
-        `${app.id} runtime`,
+        `${app['path']}/src/modern.runtime.ts`,
+        `${app['id']} runtime`,
       );
     }
     requiredFile(
       root,
-      `${app.path}/shared/ultramodern-build.json`,
-      `${app.id} build stamp`,
+      `${app['path']}/shared/ultramodern-build.json`,
+      `${app['id']} build stamp`,
     );
     if (!nativeRenderer || generation.capabilities.workers) {
-      const cloudflare = record(app.cloudflare, `${app.id} cloudflare`);
+      const cloudflare = record(app['cloudflare'], `${app['id']} cloudflare`);
       for (const field of ['workerName', 'publicUrlEnv'])
         assert(
           typeof cloudflare[field] === 'string' && cloudflare[field].length > 0,
-          `${app.id} cloudflare.${field} is required`,
+          `${app['id']} cloudflare.${field} is required`,
         );
       const cloudflareRoutes = record(
-        cloudflare.routes,
-        `${app.id} cloudflare.routes`,
+        cloudflare['routes'],
+        `${app['id']} cloudflare.routes`,
       );
-      record(cloudflare.security, `${app.id} cloudflare.security`);
-      record(cloudflare.qualityGates, `${app.id} cloudflare.qualityGates`);
-      if (app.kind === 'shell')
+      record(cloudflare['security'], `${app['id']} cloudflare.security`);
+      record(
+        cloudflare['qualityGates'],
+        `${app['id']} cloudflare.qualityGates`,
+      );
+      if (app['kind'] === 'shell')
         assert(
-          typeof cloudflareRoutes.ssr === 'string' &&
-            cloudflareRoutes.ssr.startsWith('/'),
-          `${app.id} cloudflare SSR route is required`,
+          typeof cloudflareRoutes['ssr'] === 'string' &&
+            cloudflareRoutes['ssr'].startsWith('/'),
+          `${app['id']} cloudflare SSR route is required`,
         );
       if (input.emitsApi) {
-        const routeKey = app.api?.protocol === 'rpc' ? 'rpc' : 'apiReadiness';
+        const routeKey =
+          app['api']?.protocol === 'rpc' ? 'rpc' : 'apiReadiness';
         assert(
           typeof cloudflareRoutes[routeKey] === 'string' &&
             cloudflareRoutes[routeKey].startsWith('/'),
-          `${app.id} cloudflare API ${routeKey} route is required`,
+          `${app['id']} cloudflare API ${routeKey} route is required`,
         );
       }
     }
     if (
       input.emitsUi &&
-      app.kind !== 'shell' &&
+      app['kind'] !== 'shell' &&
       (!nativeRenderer ||
         (generation.capabilities.federation && nativeFederationConfigured))
     ) {
       assert(
-        typeof overlay.manifests?.[app.id] === 'string',
-        `${app.id} has no development MF manifest URL`,
+        typeof overlay['manifests']?.[app['id']] === 'string',
+        `${app['id']} has no development MF manifest URL`,
       );
       developmentUrl(
-        overlay.manifests[app.id],
+        overlay['manifests'][app['id']],
         port,
-        `${app.id} MF manifest URL`,
+        `${app['id']} MF manifest URL`,
         '/mf-manifest.json',
       );
       if (!nativeRenderer) {
         requiredFile(
           root,
-          `${app.path}/module-federation.config.ts`,
-          `${app.id} Module Federation config`,
+          `${app['path']}/module-federation.config.ts`,
+          `${app['id']} Module Federation config`,
         );
       }
       for (const [expose, relative] of Object.entries(input.exposes)) {
         assert(
           typeof relative === 'string' && relative.startsWith('./src/'),
-          `${app.id} ${expose} Module Federation expose must target a source file`,
+          `${app['id']} ${expose} Module Federation expose must target a source file`,
         );
         assert(
-          fs.existsSync(path.join(root, app.path, relative)),
-          `${app.id} ${expose} Module Federation expose source ${relative} is missing`,
+          fs.existsSync(path.join(root, app['path'], relative)),
+          `${app['id']} ${expose} Module Federation expose source ${relative} is missing`,
         );
       }
     }
     if (input.emitsApi)
       assert(
-        typeof overlay.apis?.[app.id] === 'string',
-        `${app.id} has no development API URL`,
+        typeof overlay['apis']?.[app['id']] === 'string',
+        `${app['id']} has no development API URL`,
       );
-    if (input.emitsApi && app.kind === 'vertical') {
+    if (input.emitsApi && app['kind'] === 'vertical') {
       const apiUrl = developmentUrl(
-        overlay.apis[app.id],
+        overlay['apis'][app['id']],
         port,
-        `${app.id} API URL`,
+        `${app['id']} API URL`,
       );
       const serverExecution = record(
-        overlay.serverExecution?.[app.id],
-        `${app.id} server execution`,
+        overlay['serverExecution']?.[app['id']],
+        `${app['id']} server execution`,
       );
       assert(
-        serverExecution.apiBaseUrl === apiUrl.href.replace(/\/$/, ''),
-        `${app.id} server execution API URL disagrees with overlay`,
+        serverExecution['apiBaseUrl'] === apiUrl.href.replace(/\/$/, ''),
+        `${app['id']} server execution API URL disagrees with overlay`,
       );
       const backend = record(
-        app.backendFederation,
-        `${app.id} backendFederation`,
+        app['backendFederation'],
+        `${app['id']} backendFederation`,
       );
       const node = record(
-        backend.executionSurfaces?.node,
-        `${app.id} backendFederation node`,
+        backend['executionSurfaces']?.node,
+        `${app['id']} backendFederation node`,
       );
       developmentUrl(
-        node.manifestUrl,
+        node['manifestUrl'],
         port,
-        `${app.id} backend manifest URL`,
+        `${app['id']} backend manifest URL`,
         '/backend-mf-manifest.json',
       );
       developmentUrl(
-        node.containerEntry,
+        node['containerEntry'],
         port,
-        `${app.id} backend container URL`,
+        `${app['id']} backend container URL`,
         '/backendRemoteEntry.cjs',
       );
-      validateBackendFederationEntrypoints(root, app.path, app.id);
-      const apiExport = manifest.exports?.['./api'];
+      validateBackendFederationEntrypoints(root, app['path'], app['id']);
+      const apiExport = manifest['exports']?.['./api'];
       assert(
         typeof apiExport === 'string' && apiExport.startsWith('./shared/'),
-        `${app.id} must export its shared API contract`,
+        `${app['id']} must export its shared API contract`,
       );
       assert(
-        fs.existsSync(path.join(root, app.path, apiExport)),
-        `${app.id} shared API contract ${apiExport} is missing`,
+        fs.existsSync(path.join(root, app['path'], apiExport)),
+        `${app['id']} shared API contract ${apiExport} is missing`,
       );
-      validateApiClientExports(root, app.path, app.id, manifest.exports);
+      validateApiClientExports(
+        root,
+        app['path'],
+        app['id'],
+        manifest['exports'],
+      );
       const backendDelivery = record(
-        backend.deliveryUnit,
-        `${app.id} backendFederation.deliveryUnit`,
+        backend['deliveryUnit'],
+        `${app['id']} backendFederation.deliveryUnit`,
       );
       assert(
-        backendDelivery.unitId === app.deliveryUnit?.unitId &&
-          backendDelivery.packageName === manifest.name &&
-          backendDelivery.buildMarker === app.deliveryUnit?.buildMarker,
-        `${app.id} backend federation delivery identity contradicts topology`,
+        backendDelivery['unitId'] === app['deliveryUnit']?.unitId &&
+          backendDelivery['packageName'] === manifest['name'] &&
+          backendDelivery['buildMarker'] === app['deliveryUnit']?.buildMarker,
+        `${app['id']} backend federation delivery identity contradicts topology`,
       );
       assert(
-        backend.versionBoundary?.identityRoot === 'deliveryUnit' &&
-          backend.versionBoundary?.packageName === manifest.name,
-        `${app.id} backend federation version boundary contradicts topology`,
+        backend['versionBoundary']?.identityRoot === 'deliveryUnit' &&
+          backend['versionBoundary']?.packageName === manifest['name'],
+        `${app['id']} backend federation version boundary contradicts topology`,
       );
       assert(
-        node.expected?.unitId === app.deliveryUnit?.unitId &&
-          node.expected?.buildMarker === app.deliveryUnit?.buildMarker,
-        `${app.id} backend federation node identity contradicts topology`,
+        node['expected']?.unitId === app['deliveryUnit']?.unitId &&
+          node['expected']?.buildMarker === app['deliveryUnit']?.buildMarker,
+        `${app['id']} backend federation node identity contradicts topology`,
       );
       assert(
-        serverExecution.deliveryUnit?.unitId === app.deliveryUnit?.unitId &&
-          serverExecution.deliveryUnit?.buildMarker ===
-            app.deliveryUnit?.buildMarker,
-        `${app.id} server execution identity contradicts topology`,
+        serverExecution['deliveryUnit']?.unitId ===
+          app['deliveryUnit']?.unitId &&
+          serverExecution['deliveryUnit']?.buildMarker ===
+            app['deliveryUnit']?.buildMarker,
+        `${app['id']} server execution identity contradicts topology`,
       );
       assert(
-        serverExecution.node?.manifestUrl === node.manifestUrl &&
-          serverExecution.node?.containerEntry === node.containerEntry,
-        `${app.id} server execution node endpoints contradict topology`,
+        serverExecution['node']?.manifestUrl === node['manifestUrl'] &&
+          serverExecution['node']?.containerEntry === node['containerEntry'],
+        `${app['id']} server execution node endpoints contradict topology`,
       );
-      if (Object.hasOwn(serverExecution.node ?? {}, 'expected'))
+      if (Object.hasOwn(serverExecution['node'] ?? {}, 'expected'))
         assert(
-          serverExecution.node.expected?.unitId === app.deliveryUnit?.unitId &&
-            serverExecution.node.expected?.buildMarker ===
-              app.deliveryUnit?.buildMarker,
-          `${app.id} server execution node identity contradicts topology`,
+          serverExecution['node'].expected?.unitId ===
+            app['deliveryUnit']?.unitId &&
+            serverExecution['node'].expected?.buildMarker ===
+              app['deliveryUnit']?.buildMarker,
+          `${app['id']} server execution node identity contradicts topology`,
         );
     }
-    if (app.kind === 'vertical' && !input.emitsUi) {
+    if (app['kind'] === 'vertical' && !input.emitsUi) {
       validateApiOnlySourceSurface(root, app);
     }
-    if (app.kind === 'vertical' && !input.emitsApi) {
+    if (app['kind'] === 'vertical' && !input.emitsApi) {
       assert(
-        !Object.hasOwn(overlay.apis ?? {}, app.id) &&
-          !Object.hasOwn(overlay.serverExecution ?? {}, app.id),
-        `${app.id} UI-only vertical must not declare API endpoints`,
+        !Object.hasOwn(overlay['apis'] ?? {}, app['id']) &&
+          !Object.hasOwn(overlay['serverExecution'] ?? {}, app['id']),
+        `${app['id']} UI-only vertical must not declare API endpoints`,
       );
       assert(
-        !app.backendFederation && !app.api,
-        `${app.id} UI-only vertical must not declare a backend API`,
+        !Boolean(app['backendFederation']) && !Boolean(app['api']),
+        `${app['id']} UI-only vertical must not declare a backend API`,
       );
       for (const relative of [
         'shared/api.ts',
@@ -743,77 +773,86 @@ export function validateWorkspace(
         'api/index.ts',
         'api/effect-api.ts',
         'api/backend-federation.ts',
-        `src/api/${app.id}-client.ts`,
-        `src/api/${app.id}-rpc-client.ts`,
+        `src/api/${app['id']}-client.ts`,
+        `src/api/${app['id']}-rpc-client.ts`,
       ])
         assert(
-          !fs.existsSync(path.join(root, app.path, relative)),
-          `Unexpected ${app.path}/${relative} for a ui-only unit`,
+          !fs.existsSync(path.join(root, app['path'], relative)),
+          `Unexpected ${app['path']}/${relative} for a ui-only unit`,
         );
     }
-    const delivery = record(app.deliveryUnit, `${app.id} deliveryUnit`);
+    const delivery = record(app['deliveryUnit'], `${app['id']} deliveryUnit`);
     assert(
-      typeof delivery.unitId === 'string' &&
-        delivery.unitId.length > 0 &&
-        delivery.packageName === manifest.name,
-      `${app.id} delivery unit identity contradicts package.json`,
+      typeof delivery['unitId'] === 'string' &&
+        delivery['unitId'].length > 0 &&
+        delivery['packageName'] === manifest['name'],
+      `${app['id']} delivery unit identity contradicts package.json`,
     );
-    const build = readJson(`${app.path}/shared/ultramodern-build.json`);
+    const build = readJson(`${app['path']}/shared/ultramodern-build.json`);
     assert(
-      build.deliveryUnit?.unitId === delivery.unitId &&
-        build.deliveryUnit?.packageName === manifest.name &&
-        build.deliveryUnit?.buildMarker === delivery.buildMarker,
-      `${app.id} build identity contradicts topology`,
+      build['deliveryUnit']?.unitId === delivery['unitId'] &&
+        build['deliveryUnit']?.packageName === manifest['name'] &&
+        build['deliveryUnit']?.buildMarker === delivery['buildMarker'],
+      `${app['id']} build identity contradicts topology`,
     );
-    if (generation) {
+    if (generation !== undefined) {
       assert(
-        sameJson(build.surfaces?.ui?.rendererProfile, app.rendererProfile) &&
-          sameJson(build.surfaces?.ui?.routerBindings, app.routerBindings) &&
-          sameJson(build.surfaces?.ui?.rendererIdentity, app.rendererIdentity),
-        `${app.id} build renderer profile/identity contradicts topology`,
+        sameJson(
+          build['surfaces']?.ui?.rendererProfile,
+          app['rendererProfile'],
+        ) &&
+          sameJson(
+            build['surfaces']?.ui?.routerBindings,
+            app['routerBindings'],
+          ) &&
+          sameJson(
+            build['surfaces']?.ui?.rendererIdentity,
+            app['rendererIdentity'],
+          ),
+        `${app['id']} build renderer profile/identity contradicts topology`,
       );
     } else if (input.renderer === 'none') {
       assert(
-        !build.surfaces?.ui,
-        `${app.id} headless build must omit its UI surface`,
+        !Boolean(build['surfaces']?.ui),
+        `${app['id']} headless build must omit its UI surface`,
       );
     }
   }
   for (const pkg of shared) {
-    const manifest = readJson(`${pkg.path}/package.json`);
+    const manifest = readJson(`${pkg['path']}/package.json`);
     assert(
-      manifest.name === pkg.package,
-      `${pkg.id} shared package identity contradicts topology`,
+      manifest['name'] === pkg['package'],
+      `${pkg['id']} shared package identity contradicts topology`,
     );
     assert(
       owners.some(
         owner =>
-          owner.id === pkg.id &&
-          owner.path === pkg.path &&
-          owner.package === manifest.name,
+          owner['id'] === pkg['id'] &&
+          owner['path'] === pkg['path'] &&
+          owner['package'] === manifest['name'],
       ),
-      `${pkg.id} ownership identity contradicts package.json`,
+      `${pkg['id']} ownership identity contradicts package.json`,
     );
   }
   for (const owner of owners)
     assert(
-      ids.has(owner.id) || shared.some(pkg => pkg.id === owner.id),
-      `Ownership names unknown package ${owner.id}`,
+      ids.has(owner['id']) || shared.some(pkg => pkg['id'] === owner['id']),
+      `Ownership names unknown package ${owner['id']}`,
     );
 
-  const catalogs = record(workspace.catalogs ?? {}, 'workspace catalogs');
-  const catalog = record(catalogs.ultramodern ?? {}, 'ultramodern catalog');
+  const catalogs = record(workspace['catalogs'] ?? {}, 'workspace catalogs');
+  const catalog = record(catalogs['ultramodern'] ?? {}, 'ultramodern catalog');
   // Only catalog requests resolve through the release cohort; a workspace
   // generated with the workspace package source links every framework package
   // with workspace:* and needs no cohort.
   const producer = hasCreateReleaseCohort()
     ? readCreateReleaseCohort()
     : undefined;
-  if (producer) {
+  if (producer !== undefined) {
     const policies = [
       [
         'workspace overrides',
-        record(workspace.overrides, 'workspace overrides'),
+        record(workspace['overrides'], 'workspace overrides'),
       ],
       ['workspace catalog', dependencyCatalogs.catalog],
       ...Object.entries(catalogs).map(
@@ -832,7 +871,9 @@ export function validateWorkspace(
   const cohort = new Map(
     producer?.packages.map(pkg => [pkg.sourceName, pkg]) ?? [],
   );
-  const members = [...apps, ...shared].map(app => `${app.path}/package.json`);
+  const members = [...apps, ...shared].map(
+    app => `${app['path']}/package.json`,
+  );
   members.push('package.json');
   const selectedRenderers = new Set(
     expected.apps
@@ -846,13 +887,14 @@ export function validateWorkspace(
   const native = readNativeArtifacts(rootManifest);
   for (const member of members) {
     const manifest = readJson(member);
-    if (support) assertSupportDependencyPolicies(manifest, support, member);
+    if (support !== undefined)
+      assertSupportDependencyPolicies(manifest, support, member);
     const memberNative = readNativeArtifacts(manifest);
     assert(
       memberNative === undefined || sameJson(memberNative, native),
       `${member} native descriptor differs from the workspace native authority`,
     );
-    if (uniformRenderer) {
+    if (uniformRenderer !== undefined) {
       if (member === 'package.json')
         assertWorkspaceRootToolingDependencies(
           manifest,
@@ -876,7 +918,7 @@ export function validateWorkspace(
       for (const [name, request] of Object.entries(
         record(manifest[group] ?? {}, `${member} ${group}`),
       )) {
-        if (producer) {
+        if (producer !== undefined) {
           assertReleaseCohortAliasRequest(
             producer,
             request,
@@ -884,7 +926,7 @@ export function validateWorkspace(
           );
           if (typeof request === 'string' && request.startsWith('catalog:')) {
             const catalogName = request.slice('catalog:'.length);
-            const values = catalogName
+            const values = Boolean(catalogName)
               ? record(catalogs[catalogName] ?? {}, `catalog ${catalogName}`)
               : dependencyCatalogs.catalog;
             assertReleaseCohortAliasRequest(
@@ -915,7 +957,7 @@ export function validateWorkspace(
           producer || sourceCheckout || request === 'workspace:*',
           `${member} ${name} uses the ultramodern catalog, but the installed ultramodern-create package is missing release-cohort.json. Install a published ultramodern-create release, or generate with --ultramodern-package-source workspace.`,
         );
-        if (producer && request !== 'workspace:*') {
+        if (producer !== undefined && request !== 'workspace:*') {
           const release = cohort.get(name);
           assert(
             release,
@@ -948,7 +990,11 @@ export function validateWorkspace(
         ) {
           assert(installedPath, `${member} ${name} is not installed`);
         }
-        if (installedPath && request !== 'workspace:*') {
+        if (
+          installedPath !== undefined &&
+          installedPath.length > 0 &&
+          request !== 'workspace:*'
+        ) {
           const installed = record(
             JSON.parse(fs.readFileSync(installedPath, 'utf8')),
             installedPath,
@@ -959,13 +1005,13 @@ export function validateWorkspace(
             `${member} ${name} catalog entry must name an installed package and version`,
           );
           assert(
-            installed.name === aliasMatch[1] &&
-              installed.version === aliasMatch[2],
+            installed['name'] === aliasMatch[1] &&
+              installed['version'] === aliasMatch[2],
             `${member} ${name} installed package identity/version disagrees with the catalog`,
           );
-          if (producer)
+          if (producer !== undefined)
             assert(
-              installed.version === producer.release.version,
+              installed['version'] === producer.release.version,
               `${member} ${name} installed version disagrees with the release cohort`,
             );
         }

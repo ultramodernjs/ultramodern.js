@@ -94,7 +94,7 @@ export function createWorkspaceValidationContract(
           srcDir: `${app.directory}/src`,
           remotes: (app.verticalRefs ?? []).map(id => {
             const remote = remotes.find(candidate => candidate.id === id);
-            if (!remote)
+            if (remote === undefined)
               throw new Error(
                 `Unknown remote vertical reference ${id} for ${app.id}.`,
               );

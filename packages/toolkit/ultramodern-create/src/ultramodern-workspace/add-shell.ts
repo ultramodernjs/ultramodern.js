@@ -111,10 +111,10 @@ async function prepareAddUltramodernShell(
   const overlay = readRequiredJsonObject(overlayPath);
   const topology = readRequiredJsonObject(topologyPath);
   const ownership = readRequiredJsonObject(ownershipPath);
-  overlay.ports ??= {};
+  overlay['ports'] ??= {};
 
   const scope = toPackageScope(
-    String(rootPackage.name ?? path.basename(options.workspaceRoot)),
+    String(rootPackage['name'] ?? path.basename(options.workspaceRoot)),
   );
 
   const workspace = normalizeWorkspaceInputs(options.workspaceRoot, {
@@ -155,7 +155,7 @@ async function prepareAddUltramodernShell(
   );
 
   const portsWithPrimary = {
-    ...overlay.ports,
+    ...overlay['ports'],
     [primaryShell.id]: primaryShell.port,
   };
   assertGlobalPortUniqueness(portsWithPrimary, existingAdditionalShells);
@@ -187,7 +187,7 @@ async function prepareAddUltramodernShell(
   );
   const composedVerticals = requestedVerticalIds.map(id => {
     const vertical = verticalsById.get(id);
-    if (!vertical) {
+    if (vertical === undefined) {
       const available =
         existingVerticals.map(candidate => candidate.id).join(', ') || 'none';
       throw new Error(
@@ -320,11 +320,15 @@ async function executeAddUltramodernShell(
   for (const app of previousApps) {
     const entry =
       app.id === primaryShell.id
-        ? topology.shell
-        : (app.kind === 'shell' ? topology.shells : topology.verticals)?.find(
-            (candidate: Record<string, any>) => candidate.id === app.id,
+        ? topology['shell']
+        : (app.kind === 'shell'
+            ? topology['shells']
+            : topology['verticals']
+          )?.find(
+            (candidate: Record<string, any>) => candidate['id'] === app.id,
           );
-    if (entry) {
+    const hasEntry = Boolean(entry);
+    if (hasEntry) {
       stampDeliveryUnitIdentity(
         entry,
         scope,
@@ -333,7 +337,7 @@ async function executeAddUltramodernShell(
       );
       if (!appSupportsFederation(app)) delete entry.moduleFederation;
       if (
-        app.rendererGenerationProfile &&
+        app.rendererGenerationProfile !== undefined &&
         !app.rendererGenerationProfile.capabilities.workers
       ) {
         delete entry.cloudflare;
@@ -346,11 +350,13 @@ async function executeAddUltramodernShell(
     );
   }
 
-  topology.shells ??= [];
-  topology.shells.push({
+  topology['shells'] ??= [];
+  topology['shells'].push({
     id: shell.id,
     kind: 'shell',
-    ...(shell.surfaceProfile ? { surfaceProfile: shell.surfaceProfile } : {}),
+    ...(shell.surfaceProfile !== undefined
+      ? { surfaceProfile: shell.surfaceProfile }
+      : {}),
     package: packageName(scope, shell.packageSuffix),
     path: shell.directory,
     displayName: shell.displayName,
@@ -375,7 +381,7 @@ async function executeAddUltramodernShell(
         }
       : {}),
     deliveryUnit: shellDeliveryUnitBlock(scope, shell),
-    ...(shell.rendererGenerationProfile?.capabilities.workers
+    ...(shell.rendererGenerationProfile?.capabilities.workers === true
       ? {
           cloudflare: createCloudflareDeployContract(scope, shell),
         }
@@ -383,15 +389,15 @@ async function executeAddUltramodernShell(
     ownership: shell.ownership,
   });
   stampDeliveryUnitIdentity(
-    topology.shells.at(-1),
+    topology['shells'].at(-1),
     scope,
     shell,
     shell.deliveryUnit?.version ?? '0.1.0',
     'source-authoring',
   );
   writeJsonFile(topologyPath, topology as JsonValue);
-  ownership.owners ??= [];
-  ownership.owners.push(ownershipEntry(scope, shell));
+  ownership['owners'] ??= [];
+  ownership['owners'].push(ownershipEntry(scope, shell));
   writeJsonFile(ownershipPath, ownership as JsonValue);
   Object.assign(
     preflight.overlay,
@@ -404,8 +410,8 @@ async function executeAddUltramodernShell(
     'package.json',
   );
   const newPackage = readRequiredJsonObject(newPackagePath);
-  newPackage.dependencies = {
-    ...newPackage.dependencies,
+  newPackage['dependencies'] = {
+    ...newPackage['dependencies'],
     ...config.inheritedWorkspaceDependencies,
   };
   writeJsonFile(newPackagePath, newPackage as JsonValue);
@@ -457,12 +463,12 @@ async function executeAddUltramodernShell(
   runCodeSmithOverlays({
     workspaceRoot: options.workspaceRoot,
     deferredUiArtifactPaths: new Set([buildArtifactPath]),
-    overlays: options.overlays,
+    ...(options.overlays === undefined ? {} : { overlays: options.overlays }),
     result: preliminaryResult,
   });
 
   const afterOverlaysFiles = createFileSnapshot(options.workspaceRoot);
-  if (options.overlays?.length)
+  if ((options.overlays?.length ?? 0) > 0)
     assertOverlayKeptExistingSource(
       preliminaryAfterFiles,
       afterOverlaysFiles,
@@ -492,7 +498,7 @@ async function executeAddUltramodernShell(
     { evaluations },
   );
   const version = resolvedShell?.deliveryUnit?.version;
-  if (!resolvedShell || typeof version !== 'string') {
+  if (resolvedShell === undefined || typeof version !== 'string') {
     throw new Error(
       `Generated application ${shell.id} has no resolved delivery-unit version.`,
     );
@@ -502,10 +508,11 @@ async function executeAddUltramodernShell(
     resolveRemoteRefs(resolvedShell, existingVerticals),
   );
   const finalTopology = readRequiredJsonObject(topologyPath);
-  const finalEntry = finalTopology.shells?.find(
-    (entry: Record<string, any>) => entry.id === resolvedShell.id,
+  const finalEntry = finalTopology['shells']?.find(
+    (entry: Record<string, any>) => entry['id'] === resolvedShell.id,
   );
-  if (!finalEntry) {
+  const hasFinalEntry = Boolean(finalEntry);
+  if (!hasFinalEntry) {
     throw new Error(
       `Generated application ${resolvedShell.id} is missing from the final topology.`,
     );

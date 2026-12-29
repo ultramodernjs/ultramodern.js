@@ -84,15 +84,17 @@ export function writeNativeApp(
     ? createBackendModuleFederationConfig(app)
     : undefined;
   const buildModule = createUltramodernBuildModule(scope, app);
-  const buildJson = app.routerBindings
-    ? createUltramodernBuildArtifactJson(scope, app)
-    : undefined;
+  const buildJson =
+    app.routerBindings != null
+      ? createUltramodernBuildArtifactJson(scope, app)
+      : undefined;
   const write = (relativePath: string, content: string) =>
     writeFile(targetDir, `${app.directory}/${relativePath}`, content);
   writeJson(targetDir, `${app.directory}/package.json`, manifest);
   writeJson(targetDir, `${app.directory}/tsconfig.json`, tsconfig);
   write('modern.config.ts', config);
-  if (backendConfig) write('backend-federation.config.ts', backendConfig);
+  if (backendConfig !== undefined && backendConfig !== '')
+    write('backend-federation.config.ts', backendConfig);
   write(
     'src/modern-app-env.d.ts',
     `/// <reference types="@modern-js/ultramodern-app-tools/types" />
@@ -101,7 +103,8 @@ export function writeNativeApp(
   );
   write('src/routes/index.css', createAppStyles(enableTailwind, scope, app));
   write('shared/ultramodern-build.ts', buildModule);
-  if (buildJson) write('shared/ultramodern-build.json', buildJson);
+  if (buildJson !== undefined && buildJson !== '')
+    write('shared/ultramodern-build.json', buildJson);
   write('src/ultramodern-build.ts', createUltramodernBuildReexportModule(app));
   if (enableTailwind) write('tailwind.config.ts', createTailwindConfig());
   for (const artifact of artifacts) write(artifact.path, artifact.content);

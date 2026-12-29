@@ -45,7 +45,7 @@ export function createModuleFederationRemotesConfig(
     })
     .join('\n');
 
-  if (!remoteEntries) {
+  if (!Boolean(remoteEntries)) {
     return '';
   }
 

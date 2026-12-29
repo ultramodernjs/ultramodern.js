@@ -228,7 +228,7 @@ async function generateUltramodernWorkspaceInPlace(
   if (!isApplicationRenderer(renderer))
     throw new Error(`Unsupported renderer ${String(renderer)}.`);
   const generation = getRendererGenerationProfile(renderer);
-  if (renderer !== 'react' && bridge)
+  if (renderer !== 'react' && bridge !== undefined)
     throw new Error(
       `Renderer ${renderer} does not support React bridge configuration.`,
     );
@@ -264,7 +264,7 @@ async function generateUltramodernWorkspaceInPlace(
       pnpmVersion: PNPM_VERSION,
       dependencyOverridesYaml: yaml.dump({
         overrides: ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides,
-        ...(packageSource.supportArtifacts
+        ...(packageSource.supportArtifacts !== undefined
           ? {
               packageExtensions: workspaceSupportPackageExtensions(
                 packageSource.supportArtifacts,
@@ -380,7 +380,7 @@ async function generateUltramodernWorkspaceInPlace(
   runCodeSmithOverlays({
     workspaceRoot: options.targetDir,
     deferredUiArtifactPaths,
-    overlays: options.overlays,
+    ...(options.overlays === undefined ? {} : { overlays: options.overlays }),
     result: preliminaryResult,
   });
   formatGeneratedWorkspaceFiles(options.targetDir);

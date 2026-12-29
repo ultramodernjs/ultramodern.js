@@ -62,6 +62,23 @@ function createReferenceRemoteContracts(
   }));
 }
 
+function verticalRendererMetadata(
+  app: WorkspaceApp,
+  phase: RendererMetadataPhase,
+) {
+  const { rendererCapabilities, ...metadata } = rendererMetadataProjection(
+    app,
+    phase,
+  );
+  return {
+    ...metadata,
+    ...optionalJsonEntry(
+      'rendererCapabilities',
+      resolveAppGenerationProfile(app)?.capabilities ?? rendererCapabilities,
+    ),
+  };
+}
+
 export function createTopology(
   scope: string,
   remotes: WorkspaceApp[] = [],
@@ -78,7 +95,7 @@ export function createTopology(
     shell: {
       id: shellHost.id,
       kind: 'shell',
-      ...(shellHost.surfaceProfile
+      ...(shellHost.surfaceProfile !== undefined
         ? { surfaceProfile: shellHost.surfaceProfile }
         : {}),
       package: packageName(scope, shellHost.packageSuffix),
@@ -115,22 +132,18 @@ export function createTopology(
     verticals: remotes.map(vertical => ({
       id: vertical.id,
       kind: vertical.kind,
-      ...(vertical.surfaceProfile
+      ...(vertical.surfaceProfile !== undefined
         ? { surfaceProfile: vertical.surfaceProfile }
         : {}),
-      ...(vertical.deliveryUnitKind
+      ...(vertical.deliveryUnitKind !== undefined
         ? { deliveryUnitKind: vertical.deliveryUnitKind }
         : {}),
-      ...(vertical.domain ? { domain: vertical.domain } : {}),
+      ...(vertical.domain !== undefined && vertical.domain !== ''
+        ? { domain: vertical.domain }
+        : {}),
       package: packageName(scope, vertical.packageSuffix),
       path: vertical.directory,
-      ...rendererMetadataProjection(vertical, phase),
-      ...(resolveAppGenerationProfile(vertical)
-        ? {
-            rendererCapabilities:
-              resolveAppGenerationProfile(vertical)!.capabilities,
-          }
-        : {}),
+      ...verticalRendererMetadata(vertical, phase),
       displayName: vertical.displayName,
       portEnv: vertical.portEnv,
       ...(appSupportsFederation(vertical)
@@ -140,7 +153,8 @@ export function createTopology(
               name: vertical.mfName,
               manifestUrl: `http://localhost:${vertical.port}/mf-manifest.json`,
               exposes: Object.keys(vertical.exposes ?? {}),
-              ...(vertical.verticalRefs?.length
+              ...(vertical.verticalRefs !== undefined &&
+              vertical.verticalRefs.length > 0
                 ? {
                     verticalRefs: vertical.verticalRefs,
                     remotes: createReferenceRemoteContracts(vertical, remotes),

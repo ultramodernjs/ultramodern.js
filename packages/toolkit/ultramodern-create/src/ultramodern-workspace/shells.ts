@@ -60,7 +60,7 @@ export function createShellDescriptor(
  */
 export function assertValidShellName(name: string): string {
   const normalized = toKebabCase(name);
-  if (!normalized || normalized !== name) {
+  if (!Boolean(normalized) || normalized !== name) {
     throw new Error(`Invalid Shell name "${name}". Use lowercase kebab-case.`);
   }
   if (

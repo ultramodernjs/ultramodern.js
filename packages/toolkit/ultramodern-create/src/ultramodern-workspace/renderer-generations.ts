@@ -31,18 +31,18 @@ export function resolveRendererGenerationAdapter(
   renderer: RegisteredRenderer,
 ): RendererGenerationAdapter {
   const cached = nativeGenerations.get(renderer);
-  if (cached) return cached;
+  if (cached !== undefined) return cached;
   const adapter = resolveRendererAdapter(renderer);
   if (adapter.kind === 'composed') {
     const generation = composedGenerations[renderer];
-    if (!generation)
+    if (generation === undefined)
       throw new Error(
         `Renderer ${renderer} has no registered generation owner.`,
       );
     return generation;
   }
   const create = adapter.create;
-  if (!create)
+  if (create == null)
     throw new Error(`Renderer ${renderer} has no registered generation owner.`);
   const generation: RendererGenerationAdapter = {
     renderer,
@@ -76,7 +76,7 @@ export function resolveRendererGenerationAdapter(
                 }
               : {}),
           },
-          ...(tsconfig ? { tsconfig: tsconfig as JsonObject } : {}),
+          ...(tsconfig != null ? { tsconfig: tsconfig as JsonObject } : {}),
         },
         create.templates,
       );
