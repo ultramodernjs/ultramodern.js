@@ -53,9 +53,7 @@ describe('getTsgoBinPath', () => {
     );
   });
 
-  afterEach(async () => {
-    await fs.remove(tmpDir);
-  });
+  afterEach(() => fs.remove(tmpDir));
 
   it('prefers the app-local stable TypeScript 7.1.2 compiler', async () => {
     const pkgDir = path.join(tmpDir, 'node_modules/typescript');

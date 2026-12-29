@@ -29,9 +29,7 @@ describe('static middleware', () => {
     await fs.outputFile(path.join(pwd, 'public/guide.txt'), 'guide');
   });
 
-  afterAll(async () => {
-    await fs.remove(pwd);
-  });
+  afterAll(() => fs.remove(pwd));
 
   const createRoutes = (): ServerRoute[] => [
     { urlPath: '/', entryName: 'main', entryPath: 'html/main/index.html' },

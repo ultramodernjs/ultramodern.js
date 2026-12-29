@@ -23,10 +23,9 @@ async function privateTmp(appDirectory: string) {
   const directory = path.join(appDirectory, '.tmp');
   await fs.ensureDir(directory);
   const variable = process.platform === 'win32' ? 'TEMP' : 'TMPDIR';
-  const previous = process.env[variable];
-  process.env[variable] = directory;
-  expect(await fs.realpath(os.tmpdir())).toBe(directory);
   return {
+    variable,
+    directory,
     adapters: async () =>
       (await fs.readdir(directory))
         .filter(name => name.startsWith('modern-server-tsrs-'))
@@ -36,10 +35,6 @@ async function privateTmp(appDirectory: string) {
       (await fs.readdir(directory)).filter(name =>
         name.startsWith('modern-server-compile-'),
       ),
-    restore: () => {
-      if (previous === undefined) delete process.env[variable];
-      else process.env[variable] = previous;
-    },
   };
 }
 
@@ -194,6 +189,8 @@ process.stdout.write(JSON.stringify({ executable, assignment: process.env.TSRS_C
   };
   const excluded = path.join(appDirectory, 'api/generated.d.ts');
   try {
+    using _env = rstest.stubEnv(tmp.variable, tmp.directory);
+    expect(await fs.realpath(os.tmpdir())).toBe(tmp.directory);
     await fs.outputFile(
       excluded,
       "import type { Missing } from 'not-installed';\n",
@@ -242,7 +239,6 @@ process.stdout.write(JSON.stringify({ executable, assignment: process.env.TSRS_C
     ).toEqual([]);
     expect(await tmp.adapters()).toEqual([]);
   } finally {
-    tmp.restore();
     for (const selected of providers) await selected.dispose?.();
     await fs.remove(appDirectory);
   }
@@ -250,15 +246,12 @@ process.stdout.write(JSON.stringify({ executable, assignment: process.env.TSRS_C
 
 test('rejects a configured non-Effect provider rather than silently selecting stable TypeScript', async () => {
   const { appDirectory } = await fixture();
-  const previous = process.env['EFFECT_TSGO_BIN'];
   try {
-    process.env['EFFECT_TSGO_BIN'] = process.execPath;
+    using _env = rstest.stubEnv('EFFECT_TSGO_BIN', process.execPath);
     await expect(nativeServerCompiler(appDirectory)).rejects.toThrow(
       'EFFECT_TSGO_BIN must select the official Effect tsrs executable',
     );
   } finally {
-    if (previous === undefined) delete process.env['EFFECT_TSGO_BIN'];
-    else process.env['EFFECT_TSGO_BIN'] = previous;
     await fs.remove(appDirectory);
   }
 });
@@ -273,6 +266,8 @@ test('preserves real TypeScript and Effect diagnostics and cleans adapters after
     return selected;
   };
   try {
+    using _env = rstest.stubEnv(tmp.variable, tmp.directory);
+    expect(await fs.realpath(os.tmpdir())).toBe(tmp.directory);
     await fs.writeJSON(tsconfigPath, {
       extends: './preset/base.json',
       compilerOptions: {
@@ -309,7 +304,6 @@ test('preserves real TypeScript and Effect diagnostics and cleans adapters after
       ),
     ).toEqual([]);
   } finally {
-    tmp.restore();
     for (const selected of providers) await selected.dispose?.();
     await fs.remove(appDirectory);
   }
@@ -320,6 +314,8 @@ test('fails on declaration-only diagnostics from the native plugin and cleans th
   const tmp = await privateTmp(appDirectory);
   const disposed: string[][] = [];
   try {
+    using _env = rstest.stubEnv(tmp.variable, tmp.directory);
+    expect(await fs.realpath(os.tmpdir())).toBe(tmp.directory);
     await fs.writeJSON(tsconfigPath, {
       extends: './preset/base.json',
       compilerOptions: { module: 'NodeNext' },
@@ -370,7 +366,6 @@ test('fails on declaration-only diagnostics from the native plugin and cleans th
       ),
     ).toEqual([]);
   } finally {
-    tmp.restore();
     await fs.remove(appDirectory);
   }
 });
@@ -380,6 +375,8 @@ test('sibling native providers emit real declarations with separate adapters', a
   const tmp = await privateTmp(apps[0].appDirectory);
   const seen = new Set<string>();
   try {
+    using _env = rstest.stubEnv(tmp.variable, tmp.directory);
+    expect(await fs.realpath(os.tmpdir())).toBe(tmp.directory);
     await Promise.all(
       apps.map(async ({ appDirectory, tsconfigPath }, index) => {
         await fs.writeFile(
@@ -418,7 +415,6 @@ test('sibling native providers emit real declarations with separate adapters', a
     ).toContain('export declare const sibling: number;');
     expect(await tmp.adapters()).toEqual([]);
   } finally {
-    tmp.restore();
     await Promise.all(apps.map(({ appDirectory }) => fs.remove(appDirectory)));
   }
 });
@@ -473,6 +469,8 @@ test('a transitive alias is checked under the inherited Effect policy and its sc
   const { appDirectory, tsconfigPath } = await fixture();
   const tmp = await privateTmp(appDirectory);
   try {
+    using _env = rstest.stubEnv(tmp.variable, tmp.directory);
+    expect(await fs.realpath(os.tmpdir())).toBe(tmp.directory);
     await fs.writeJSON(tsconfigPath, {
       extends: './preset/base.json',
       compilerOptions: {
@@ -525,7 +523,6 @@ test('a transitive alias is checked under the inherited Effect policy and its sc
     expect(await tmp.adapters()).toEqual([]);
     expect(await tmp.scratch()).toEqual([]);
   } finally {
-    tmp.restore();
     await fs.remove(appDirectory);
   }
 });

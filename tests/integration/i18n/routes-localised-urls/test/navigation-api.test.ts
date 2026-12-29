@@ -36,9 +36,7 @@ describe('router-ssr-i18n-localised-urls navigation and API exclusions', () => {
     page = await browser.newPage();
   });
 
-  beforeEach(async () => {
-    await clearI18nTestState(page);
-  });
+  beforeEach(() => clearI18nTestState(page));
 
   afterAll(async () => {
     if (browser !== undefined) {

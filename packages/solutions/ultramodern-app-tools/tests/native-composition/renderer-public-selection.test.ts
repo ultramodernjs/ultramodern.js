@@ -39,7 +39,6 @@ describe('public native selection through owning metadata and builder APIs', () 
       );
       const token = `__ultramodern_public_selection_${renderer}`;
       const registry = globalThis as unknown as Record<string, unknown>;
-      const previousArgv = process.env['MODERN_ARGV'];
       const events = [
         'SIGINT',
         'SIGTERM',
@@ -105,93 +104,94 @@ describe('public native selection through owning metadata and builder APIs', () 
           path.join(root, 'modern.config.ts'),
           'throw new Error("the owning JS config must win over TS");',
         );
-        process.env['MODERN_ARGV'] = 'node ultramodern build';
-        rstest.stubEnv('NODE_ENV', 'test');
-        const loaded = await loadUltramodernConfigFile({
-          appDirectory: root,
-          env: 'test',
-          command: 'build',
-        });
-        const launchOptions = await createRunOptions({
-          cwd: root,
-          version: '0.0.0-selection-proof',
-        });
-        expect(loaded.configFile).toBe(launchOptions.configFile);
-        const metadata = await resolveUltramodernEntryIdentities({
-          appDirectory: root,
-          config: loaded.config,
-          configFile: loaded.configFile,
-          command: 'build',
-        });
-        expect(evaluations).toBe(1);
-        expect(setups).toBe(1);
-        expect(metadata.entries).toEqual([
-          { entryName: 'build-entry', isMainEntry: true },
-        ]);
-        expect(metadata.primaryEntryName).toBe('build-entry');
-        expect(
-          fs.existsSync(
-            path.join(root, '.modern-js', renderer, 'main', 'index.ts'),
-          ),
-        ).toBe(false);
-        const names = getNames!();
-        expect(names).toContain(
-          `@modern-js/renderer-${renderer}-infrastructure`,
-        );
-        expect(
-          names.some(name =>
-            REACT_CLI_PLUGIN_NAMES.some(forbidden => forbidden === name),
-          ),
-        ).toBe(false);
-        expect(getBuilderPlugins!()).toEqual([]);
-        await dispose?.();
-        dispose = undefined;
-        // The operational CLI initializes the installed provider and compiler.
-        await createConfigOptions<UltramodernConfigLoader>({
-          cwd: root,
-          configFile: false,
-          command: 'build',
-          config: loaded.config,
-          internalPlugins: [
-            {
-              name: 'public-native-operational-context',
-              setup(api) {
-                api.updateAppContext({ configFile: loaded.configFile });
+        using _env = rstest
+          .stubEnv('MODERN_ARGV', 'node ultramodern build')
+          .stubEnv('NODE_ENV', 'test');
+        try {
+          const loaded = await loadUltramodernConfigFile({
+            appDirectory: root,
+            env: 'test',
+            command: 'build',
+          });
+          const launchOptions = await createRunOptions({
+            cwd: root,
+            version: '0.0.0-selection-proof',
+          });
+          expect(loaded.configFile).toBe(launchOptions.configFile);
+          const metadata = await resolveUltramodernEntryIdentities({
+            appDirectory: root,
+            config: loaded.config,
+            configFile: loaded.configFile,
+            command: 'build',
+          });
+          expect(evaluations).toBe(1);
+          expect(setups).toBe(1);
+          expect(metadata.entries).toEqual([
+            { entryName: 'build-entry', isMainEntry: true },
+          ]);
+          expect(metadata.primaryEntryName).toBe('build-entry');
+          expect(
+            fs.existsSync(
+              path.join(root, '.modern-js', renderer, 'main', 'index.ts'),
+            ),
+          ).toBe(false);
+          const names = getNames!();
+          expect(names).toContain(
+            `@modern-js/renderer-${renderer}-infrastructure`,
+          );
+          expect(
+            names.some(name =>
+              REACT_CLI_PLUGIN_NAMES.some(forbidden => forbidden === name),
+            ),
+          ).toBe(false);
+          expect(getBuilderPlugins!()).toEqual([]);
+          await dispose?.();
+          dispose = undefined;
+          // The operational CLI initializes the installed provider and compiler.
+          await createConfigOptions<UltramodernConfigLoader>({
+            cwd: root,
+            configFile: false,
+            command: 'build',
+            config: loaded.config,
+            internalPlugins: [
+              {
+                name: 'public-native-operational-context',
+                setup(api) {
+                  api.updateAppContext({ configFile: loaded.configFile });
+                },
               },
+            ],
+          });
+          expect(evaluations).toBe(1);
+          expect(setups).toBe(2);
+          expect(
+            (getBuilderPlugins!() ?? []).filter(
+              plugin =>
+                plugin &&
+                typeof plugin === 'object' &&
+                'name' in plugin &&
+                plugin.name === `ultramodern:${renderer}:compiler`,
+            ),
+          ).toHaveLength(1);
+          const rsbuild = await createRsbuild({
+            cwd: root,
+            rsbuildConfig: {
+              plugins: getBuilderPlugins!(),
+              source: { entry: { main: path.join(root, 'src', 'App.tsx') } },
+              tools: { htmlPlugin: false },
             },
-          ],
-        });
-        expect(evaluations).toBe(1);
-        expect(setups).toBe(2);
-        expect(
-          (getBuilderPlugins!() ?? []).filter(
-            plugin =>
-              plugin &&
-              typeof plugin === 'object' &&
-              'name' in plugin &&
-              plugin.name === `ultramodern:${renderer}:compiler`,
-          ),
-        ).toHaveLength(1);
-        const rsbuild = await createRsbuild({
-          cwd: root,
-          rsbuildConfig: {
-            plugins: getBuilderPlugins!(),
-            source: { entry: { main: path.join(root, 'src', 'App.tsx') } },
-            tools: { htmlPlugin: false },
-          },
-        });
-        const configs = await rsbuild.initConfigs();
-        expect(configs).toHaveLength(1);
-        expect(
-          configs
-            .flatMap(config => config.plugins ?? [])
-            .map(plugin => plugin?.constructor.name),
-        ).not.toContain('ReactRefreshRspackPlugin');
+          });
+          const configs = await rsbuild.initConfigs();
+          expect(configs).toHaveLength(1);
+          expect(
+            configs
+              .flatMap(config => config.plugins ?? [])
+              .map(plugin => plugin?.constructor.name),
+          ).not.toContain('ReactRefreshRspackPlugin');
+        } finally {
+          await dispose?.();
+        }
       } finally {
-        await dispose?.();
-        if (previousArgv === undefined) delete process.env['MODERN_ARGV'];
-        else process.env['MODERN_ARGV'] = previousArgv;
-        rstest.unstubAllEnvs();
         for (const { event, listeners } of previousListeners)
           for (const listener of process.listeners(event))
             if (!listeners.has(listener)) process.off(event, listener);

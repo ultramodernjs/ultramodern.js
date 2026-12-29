@@ -81,8 +81,9 @@ describe('native Solid filesystem routing and data', () => {
   );
 
   test('a beforeLoad hook that ignores the match abort does not hold the match', async () => {
+    const hook = Promise.withResolvers<Response>();
     const tree = createFileSystemRouteTree(routes, {
-      item: { beforeLoad: () => new Promise<never>(() => {}) },
+      item: { beforeLoad: () => hook.promise },
     });
     const router = createApplicationRouter({
       routeTree: tree,
@@ -94,8 +95,15 @@ describe('native Solid filesystem routing and data', () => {
     )!;
     const abortController = new AbortController();
     const pending = route.options.beforeLoad!({ abortController } as never);
-    abortController.abort(new Error('superseded'));
+    const reason = new Error('superseded');
+    abortController.abort(reason);
     await expect(pending).rejects.toThrow('superseded');
+
+    const cancel = rstest.fn();
+    hook.resolve(new Response(new ReadableStream({ cancel })));
+    await hook.promise;
+    expect(cancel).toHaveBeenCalledTimes(1);
+    await expect(pending).rejects.toBe(reason);
   });
 
   test('managed public router options are cloned and immutable without freezing the author', () => {

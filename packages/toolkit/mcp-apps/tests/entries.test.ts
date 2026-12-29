@@ -17,9 +17,7 @@ type ModifyEntrypoints = (input: {
 
 const packageRoot = path.resolve(__dirname, '..');
 let internalDirectory: string;
-afterEach(async () => {
-  await rm(internalDirectory, { recursive: true, force: true });
-});
+afterEach(() => rm(internalDirectory, { recursive: true, force: true }));
 
 async function setupEntries(enableAsyncEntry: boolean) {
   internalDirectory = await mkdtemp(path.join(os.tmpdir(), 'mcp-entries-'));

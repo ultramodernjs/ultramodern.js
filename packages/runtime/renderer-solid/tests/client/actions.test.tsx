@@ -499,19 +499,36 @@ describe('native Solid route actions', () => {
   });
 
   test('external request abort settles without waiting for an ignoring transport', async () => {
-    const { action } = actionFixture(async () => new Promise(() => {}));
-    const controller = new AbortController();
-    const submission = action.submit(
-      new Request(request(), { signal: controller.signal }),
-    );
-    flush();
-    expect(action.pending()).toBe(true);
-    controller.abort();
-    flush();
-    expect(action.pending()).toBe(false);
-    expect(await submission).toBeUndefined();
-    flush();
-    expect(action.error()).toBeUndefined();
+    for (const timing of ['before', 'during']) {
+      const { promise, resolve } = Promise.withResolvers<Response>();
+      const fetch = rstest.fn(() => promise);
+      const { action, loads } = actionFixture(fetch);
+      const controller = new AbortController();
+      const submission = action.submit(
+        new Request(request(), { signal: controller.signal }),
+      );
+      flush();
+      expect(action.pending()).toBe(true);
+      if (timing === 'during') await waitFor(() => fetch.mock.calls.length > 0);
+      expect(fetch).toHaveBeenCalledTimes(timing === 'during' ? 1 : 0);
+      controller.abort();
+      flush();
+      expect(action.pending()).toBe(false);
+      expect(await submission).toBeUndefined();
+      flush();
+      expect(action.error()).toBeUndefined();
+
+      const cancel = rstest.fn();
+      resolve(new Response(new ReadableStream({ cancel })));
+      await promise;
+      flush();
+      expect(fetch).toHaveBeenCalledTimes(timing === 'during' ? 1 : 0);
+      expect(cancel).toHaveBeenCalledTimes(timing === 'during' ? 1 : 0);
+      expect(action.pending()).toBe(false);
+      expect(action.error()).toBeUndefined();
+      expect(action.outcome()).toBeUndefined();
+      expect(loads()).toBe(0);
+    }
   });
 
   test('a resolved deferred value cannot hide truncated terminal framing', async () => {

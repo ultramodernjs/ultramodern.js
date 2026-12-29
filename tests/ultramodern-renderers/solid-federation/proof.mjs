@@ -97,7 +97,7 @@ async function freePort() {
   const address = server.address();
   assert.ok(address !== null && typeof address === 'object');
   const { port } = address;
-  await new Promise(resolve => server.close(resolve));
+  await server[Symbol.asyncDispose]();
   return port;
 }
 

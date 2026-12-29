@@ -1140,6 +1140,10 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/runtime/plugin-runtime/tests/document/cli.test.tsx","owner":"bleedingdev","reason":"2026-12-29: Return the document plugin setup promise directly from its Rstest hooks so initialization and restoration failures reach the runner.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/analyze/utils.test.ts","owner":"bleedingdev","reason":"2026-12-29: Scope each build-command override to its case so a failed assertion restores the actual caller environment.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/onPrepareCleanup.test.ts","owner":"bleedingdev","reason":"2026-12-29: Restore the command line after each cleanup scenario without resetting other tests to a suite-wide snapshot.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/tests/node/fileReader.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the temporary file removal promise to Rstest so teardown errors fail the cache test before the next write.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/mcp-apps/tests/resources.test.ts","owner":"bleedingdev","reason":"2026-12-29: Subscribe to the hosted manifest server before binding so startup failures reject the test and HTTP shutdown is awaited.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-i18n/tests/helpers/i18nInstance.ts","owner":"bleedingdev","reason":"2026-12-29: Keep the real i18next instance and record language changes with typed, already-resolved Rstest mocks.","dispositions":["inline-patch"]},
     {"path":"packages/server/server/tests/reloadManager.test.ts","owner":"bleedingdev","reason":"2026-12-29: Exercise reset rejection directly and preserve the original error while a pending request is held.","dispositions":["inline-patch"]},
@@ -4570,6 +4574,10 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/runtime/plugin-runtime/tests/document/cli.test.tsx` | bleedingdev | 2026-12-29: Return the document plugin setup promise directly from its Rstest hooks so initialization and restoration failures reach the runner. | `inline-patch` |
+| `packages/solutions/app-tools/tests/analyze/utils.test.ts` | bleedingdev | 2026-12-29: Scope each build-command override to its case so a failed assertion restores the actual caller environment. | `inline-patch` |
+| `packages/solutions/app-tools/tests/onPrepareCleanup.test.ts` | bleedingdev | 2026-12-29: Restore the command line after each cleanup scenario without resetting other tests to a suite-wide snapshot. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/node/fileReader.test.ts` | bleedingdev | 2026-12-29: Return the temporary file removal promise to Rstest so teardown errors fail the cache test before the next write. | `inline-patch` |
 | `packages/toolkit/mcp-apps/tests/resources.test.ts` | bleedingdev | 2026-12-29: Subscribe to the hosted manifest server before binding so startup failures reject the test and HTTP shutdown is awaited. | `inline-patch` |
 | `packages/runtime/plugin-i18n/tests/helpers/i18nInstance.ts` | bleedingdev | 2026-12-29: Keep the real i18next instance and record language changes with typed, already-resolved Rstest mocks. | `inline-patch` |
 | `packages/server/server/tests/reloadManager.test.ts` | bleedingdev | 2026-12-29: Exercise reset rejection directly and preserve the original error while a pending request is held. | `inline-patch` |

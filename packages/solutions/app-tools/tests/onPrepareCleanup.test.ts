@@ -63,18 +63,8 @@ const setupPrepare = ({
 };
 
 describe('app-tools onPrepare dist cleanup', () => {
-  const originalArgv = process.env['MODERN_ARGV'];
-
-  afterEach(() => {
-    if (originalArgv === undefined) {
-      delete process.env['MODERN_ARGV'];
-    } else {
-      process.env['MODERN_ARGV'] = originalArgv;
-    }
-  });
-
   it('does not clean dist when cleanDistPath is disabled', async () => {
-    process.env['MODERN_ARGV'] = 'node modern build';
+    using _env = rstest.stubEnv('MODERN_ARGV', 'node modern build');
     const harness = setupPrepare({ cleanDistPath: false });
     try {
       await harness.runPrepare();
@@ -85,7 +75,7 @@ describe('app-tools onPrepare dist cleanup', () => {
   });
 
   it('does not clean dist for unrelated commands', async () => {
-    process.env['MODERN_ARGV'] = 'node rstest test';
+    using _env = rstest.stubEnv('MODERN_ARGV', 'node rstest test');
     const harness = setupPrepare();
     try {
       await harness.runPrepare();
@@ -96,7 +86,7 @@ describe('app-tools onPrepare dist cleanup', () => {
   });
 
   it('does not clean dist from appContext.command alone', async () => {
-    process.env['MODERN_ARGV'] = 'node rstest test';
+    using _env = rstest.stubEnv('MODERN_ARGV', 'node rstest test');
     const harness = setupPrepare({ contextCommand: 'build' });
     try {
       await harness.runPrepare();
@@ -107,7 +97,7 @@ describe('app-tools onPrepare dist cleanup', () => {
   });
 
   it('empties dist for the CLI build command via argv', async () => {
-    process.env['MODERN_ARGV'] = 'node modern build';
+    using _env = rstest.stubEnv('MODERN_ARGV', 'node modern build');
     const harness = setupPrepare();
     try {
       await harness.runPrepare();
@@ -120,7 +110,7 @@ describe('app-tools onPrepare dist cleanup', () => {
   it.each(['build --help', 'dev -h'])(
     'keeps dist when %s only prints help',
     async argv => {
-      process.env['MODERN_ARGV'] = `node modern ${argv}`;
+      using _env = rstest.stubEnv('MODERN_ARGV', `node modern ${argv}`);
       const harness = setupPrepare();
       try {
         await harness.runPrepare();
@@ -132,7 +122,10 @@ describe('app-tools onPrepare dist cleanup', () => {
   );
 
   it('skips cleanup for CLI deploy --skip-build', async () => {
-    process.env['MODERN_ARGV'] = 'node modern deploy --skip-build';
+    using _env = rstest.stubEnv(
+      'MODERN_ARGV',
+      'node modern deploy --skip-build',
+    );
     const harness = setupPrepare();
     try {
       await harness.runPrepare();

@@ -129,9 +129,7 @@ describe('Module Federation runtime contexts', () => {
     await writeFile(path.join(root, 'render.tsx'), HOST_RENDER);
     await writeFile(path.join(root, 'Widget.tsx'), REMOTE_WIDGET);
   });
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
-  });
+  afterEach(() => rm(root, { recursive: true, force: true }));
 
   it('renders remote /head and /router with the host request value', async () => {
     const shared = withFrameworkShared(reactShared, packages);

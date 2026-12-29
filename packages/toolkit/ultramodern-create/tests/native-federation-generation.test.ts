@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { parse } from '@babel/parser';
 import { loadUltramodernConfigFile } from '@modern-js/ultramodern-app-tools';
+import { rs } from '@rstest/core';
 import { transformSync } from 'esbuild';
 import { WORKSPACE_PACKAGE_VERSION } from '../src/ultramodern-package-source';
 import {
@@ -92,25 +93,17 @@ async function loadAppConfig(
     'MODERN_ASSET_PREFIX',
     'ULTRAMODERN_ASSET_PREFIX',
   ]);
-  const previous = new Map([...names].map(name => [name, process.env[name]]));
-  try {
-    for (const name of names) {
-      if (env[name] === undefined) delete process.env[name];
-      else process.env[name] = env[name];
-    }
-    return (
-      await loadUltramodernConfigFile({
-        appDirectory,
-        env: 'production',
-        command: 'build',
-      })
-    ).config;
-  } finally {
-    for (const [name, value] of previous) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
+  using environment = new DisposableStack();
+  for (const name of names) {
+    environment.use(rs.stubEnv(name, env[name]));
   }
+  return (
+    await loadUltramodernConfigFile({
+      appDirectory,
+      env: 'production',
+      command: 'build',
+    })
+  ).config;
 }
 
 /** Execute config with real address policy and declared consumer package versions. */
@@ -128,51 +121,43 @@ function evaluateConfig(
     'VERTICAL_CATALOG_MF_MANIFEST',
     'ULTRAMODERN_PUBLIC_URL_CATALOG',
   ]);
-  const previous = new Map([...names].map(name => [name, process.env[name]]));
-  try {
-    for (const name of names) {
-      if (env[name] === undefined) delete process.env[name];
-      else process.env[name] = env[name];
-    }
-    const module = { exports: {} };
-    vm.runInNewContext(
-      transformSync(source, { format: 'cjs', loader: 'ts' }).code,
-      {
-        module,
-        exports: module.exports,
-        URL,
-        require(specifier: string) {
-          if (specifier === 'node:module')
-            return {
-              createRequire: () => (name: string) => {
-                const versions = {
-                  '@modern-js/plugin-bff/package.json':
-                    packageSource.modernPackageVersion,
-                  'effect/package.json': EFFECT_VERSION,
-                  '@module-federation/runtime/package.json':
-                    MODULE_FEDERATION_RUNTIME_FORK_VERSION,
-                };
-                assert.ok(Object.hasOwn(versions, name));
-                return { version: versions[name as keyof typeof versions] };
-              },
-            };
-          if (specifier === './package.json') return manifest;
-          if (specifier === '@modern-js/plugin-bff-build-extensions')
-            return { bffPlugin: () => ({ name: 'native-bff' }) };
-          if (specifier === '@modern-js/ultramodern-app-tools')
-            return { defineConfig: (input: unknown) => input };
-          assert.equal(specifier, '@modern-js/app-tools-extensions/config');
-          return config;
-        },
-      },
-    );
-    return JSON.parse(JSON.stringify(module.exports)).default;
-  } finally {
-    for (const [name, value] of previous) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
+  using environment = new DisposableStack();
+  for (const name of names) {
+    environment.use(rs.stubEnv(name, env[name]));
   }
+  const module = { exports: {} };
+  vm.runInNewContext(
+    transformSync(source, { format: 'cjs', loader: 'ts' }).code,
+    {
+      module,
+      exports: module.exports,
+      URL,
+      require(specifier: string) {
+        if (specifier === 'node:module')
+          return {
+            createRequire: () => (name: string) => {
+              const versions = {
+                '@modern-js/plugin-bff/package.json':
+                  packageSource.modernPackageVersion,
+                'effect/package.json': EFFECT_VERSION,
+                '@module-federation/runtime/package.json':
+                  MODULE_FEDERATION_RUNTIME_FORK_VERSION,
+              };
+              assert.ok(Object.hasOwn(versions, name));
+              return { version: versions[name as keyof typeof versions] };
+            },
+          };
+        if (specifier === './package.json') return manifest;
+        if (specifier === '@modern-js/plugin-bff-build-extensions')
+          return { bffPlugin: () => ({ name: 'native-bff' }) };
+        if (specifier === '@modern-js/ultramodern-app-tools')
+          return { defineConfig: (input: unknown) => input };
+        assert.equal(specifier, '@modern-js/app-tools-extensions/config');
+        return config;
+      },
+    },
+  );
+  return JSON.parse(JSON.stringify(module.exports)).default;
 }
 
 for (const renderer of ['solid', 'octane'] as const) {

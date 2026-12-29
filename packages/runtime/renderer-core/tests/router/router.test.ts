@@ -338,9 +338,10 @@ describe('native router glue', () => {
 
   it('stops waiting for a route loader that ignores the aborted match', async () => {
     const abortController = new AbortController();
+    const loader = Promise.withResolvers<never>();
     const pending = loadFileSystemRoute(
       route('item', { path: 'items/:id' }),
-      () => new Promise<never>(() => {}),
+      () => loader.promise,
       { request: new Request('http://localhost/items/42') },
       {
         params: { id: '42' },
@@ -348,8 +349,12 @@ describe('native router glue', () => {
         abortController,
       },
     );
-    abortController.abort(new Error('superseded'));
+    const reason = new Error('superseded');
+    abortController.abort(reason);
     await expect(pending).rejects.toThrow('superseded');
+
+    loader.reject(new Error('late loader failure'));
+    await expect(pending).rejects.toBe(reason);
   });
 
   it('loads route data under the public URL and both abort owners', async () => {

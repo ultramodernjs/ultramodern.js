@@ -8,6 +8,7 @@ import {
   presetUltramodern,
 } from '@modern-js/ultramodern-app-tools';
 import { createRsbuild, type RsbuildConfig, rspack } from '@rsbuild/core';
+import { rstest } from '@rstest/core';
 import { ULTRAMODERN_SERVER_MINIFY } from '../../src/native-composition/server-minify';
 
 type BuilderPlugin = NonNullable<RsbuildConfig['plugins']>[number];
@@ -104,7 +105,6 @@ describe('UltraModern production build defaults', () => {
   });
 
   it('keeps strict mode and named class static self-references after server minification', async () => {
-    const previous = process.env['ULTRAMODERN_SOURCE_REVISION'];
     const workspaceRoot = fs.realpathSync(
       fs.mkdtempSync(
         path.join(
@@ -113,7 +113,7 @@ describe('UltraModern production build defaults', () => {
         ),
       ),
     );
-    process.env['ULTRAMODERN_SOURCE_REVISION'] = 'c'.repeat(40);
+    using _env = rstest.stubEnv('ULTRAMODERN_SOURCE_REVISION', 'c'.repeat(40));
     try {
       const entry = path.join(workspaceRoot, 'entry.js');
       fs.writeFileSync(
@@ -213,11 +213,6 @@ describe('UltraModern production build defaults', () => {
       ).toBe(true);
     } finally {
       fs.rmSync(workspaceRoot, { recursive: true, force: true });
-      if (previous === undefined) {
-        delete process.env['ULTRAMODERN_SOURCE_REVISION'];
-      } else {
-        process.env['ULTRAMODERN_SOURCE_REVISION'] = previous;
-      }
     }
   });
 });

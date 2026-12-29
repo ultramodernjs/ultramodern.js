@@ -103,9 +103,7 @@ describe('superapp server Effect BFF contracts', () => {
     });
   });
 
-  afterAll(async () => {
-    await killApp(app);
-  });
+  afterAll(() => killApp(app));
 
   beforeEach(() => resetPortfolio(port));
 

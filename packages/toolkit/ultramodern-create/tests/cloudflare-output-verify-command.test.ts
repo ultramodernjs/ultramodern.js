@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { rs } from '@rstest/core';
 import { runCloudflareOutputVerify } from '../src/ultramodern-tooling/commands/cloudflare-output-verify';
 import { createWorkspace } from './helpers/workspace-kit';
 
@@ -85,10 +86,10 @@ test('--require-public-urls fails an app without a public origin before verifyin
     'MODERN_PUBLIC_SITE_URL',
     'ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN',
   ];
-  const previous = names.map(name => [name, process.env[name]] as const);
   const context = { workspaceRoot: workspaceDir, invocationCwd: workspaceDir };
   try {
-    for (const name of names) delete process.env[name];
+    using environment = new DisposableStack();
+    for (const name of names) environment.use(rs.stubEnv(name, undefined));
     process.env['ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN'] = '  ';
     await expect(
       runCloudflareOutputVerify(
@@ -107,10 +108,6 @@ test('--require-public-urls fails an app without a public origin before verifyin
     ).then(String, (error: Error) => error.message);
     expect(outcome).not.toContain('Cloudflare deploy for');
   } finally {
-    for (const [name, value] of previous) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });
