@@ -7,10 +7,10 @@ import path from 'path';
 async function run() {
   const cwd = process.cwd();
   const repoDir = path.join(cwd, '../../');
-  const changesets = await readChangesets(repoDir, process.env.BASE_BRANCH);
+  const changesets = await readChangesets(repoDir, process.env['BASE_BRANCH']);
   const packages = await getPackages(repoDir);
   const result = await readConfig(repoDir, packages);
-  if (result.errors) {
+  if (result.errors !== undefined) {
     throw new Error(result.errors.join('\n'));
   }
   const config = result.config;
@@ -23,11 +23,13 @@ async function run() {
   if (releasePlan.releases.length === 0) {
     return;
   }
-  const releaseVersion = `v${
-    releasePlan.releases.filter(
-      release => !release.name.includes('generator'),
-    )[0].newVersion
-  }`;
+  const release = releasePlan.releases.find(
+    item => !item.name.includes('generator'),
+  );
+  if (release === undefined) {
+    throw new Error('No non-generator release found');
+  }
+  const releaseVersion = `v${release.newVersion}`;
   console.log(releaseVersion);
 }
 

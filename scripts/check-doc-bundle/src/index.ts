@@ -42,7 +42,11 @@ execSync('node ./bin/modern-bundle-docs.js', {
 const packJson = JSON.parse(
   execSync('npm pack --dry-run --json', { cwd: appTools, encoding: 'utf-8' }),
 ) as { files: PackedFile[] }[];
-const bundled = packJson[0].files.filter(f => f.path.startsWith('docs/'));
+const [packed] = packJson;
+if (packed === undefined) {
+  throw new Error('[check-doc-bundle] npm pack returned no package');
+}
+const bundled = packed.files.filter(f => f.path.startsWith('docs/'));
 const pages = bundled.filter(f => f.path.endsWith('.md'));
 
 if (pages.length !== expected) {

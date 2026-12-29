@@ -29,11 +29,20 @@ import {
   topLevelProps,
 } from './lib.mjs';
 
+/**
+ * @typedef {{ dependencies?: Record<string, string>, devDependencies?: Record<string, string> }} PackageJson
+ * @typedef {{ compilerOptions?: { paths?: Record<string, string[]> }, include?: string[] }} TsConfig
+ */
+
+/** @type {string[]} */
 const changed = [];
+/** @type {string[]} */
 const manual = [];
+/** @param {string[]} list @param {string} msg */
 const note = (list, msg) => list.push(msg);
 
 // 读取 @modern-js/app-tools 的版本/协议，用作新装官方包的版本（官方包统一版本号发布）
+/** @param {PackageJson} pkg */
 function appToolsVersion(pkg) {
   return (
     pkg.devDependencies?.['@modern-js/app-tools'] ??
@@ -45,10 +54,16 @@ function appToolsVersion(pkg) {
 // 1) 依赖：加官方包 @modern-js/<pkg>。版本协议处理：
 //    普通 semver / workspace: / catalog:（名称无关）→ 复用 app-tools 的 spec；
 //    link: / file: / portal: / npm:（指向具体包路径/别名）→ 不写、进 manual（否则指错包）。
+/** @param {string} dir @param {string} pkgName */
 function addModernDep(dir, pkgName) {
   const file = path.join(dir, 'package.json');
+  /** @type {PackageJson} */
   const pkg = JSON.parse(readText(file));
-  if (pkg.dependencies?.[pkgName] || pkg.devDependencies?.[pkgName]) return;
+  if (
+    Boolean(pkg.dependencies?.[pkgName]) ||
+    Boolean(pkg.devDependencies?.[pkgName])
+  )
+    return;
   const ver = appToolsVersion(pkg);
   if (ver == null) {
     note(
@@ -74,9 +89,10 @@ function addModernDep(dir, pkgName) {
 
 // 2) modern.config：import <pluginName> + 追加到顶层 plugins。
 //    幂等：plugins 已有该 plugin() 调用则跳过；alias / 已有 import 都正确处理。
+/** @param {string} dir @param {{ importPkg: string, pluginName: string }} options */
 function addPluginToConfig(dir, { importPkg, pluginName }) {
   const configFile = findConfigFile(dir);
-  if (!configFile) {
+  if (configFile === undefined) {
     note(
       manual,
       `未找到 modern.config.*：请手动在 plugins 里加 ${pluginName}()`,
@@ -89,7 +105,7 @@ function addPluginToConfig(dir, { importPkg, pluginName }) {
 
   // **先确保绑定**（ESM import 或 CJS require，含 alias，仅认真实语句），拿不到就 manual、绝不写半成品
   const ens = ensureNamedImport(code, importPkg, pluginName);
-  if (ens.manual) {
+  if (ens.manual !== undefined) {
     note(manual, ens.manual);
     return;
   }
@@ -121,7 +137,7 @@ function addPluginToConfig(dir, { importPkg, pluginName }) {
     return;
   }
   const obj = extractBalanced(code, objStart, masked);
-  if (!obj) {
+  if (obj === null) {
     note(
       manual,
       `modern.config 解析失败，请手动把 ${pluginName}() 加进顶层 plugins`,
@@ -131,9 +147,10 @@ function addPluginToConfig(dir, { importPkg, pluginName }) {
   const props = topLevelProps(obj.body);
   const pluginsIdx = props.findIndex(p => /^plugins\s*:/.test(p));
   let newProps;
-  if (pluginsIdx !== -1) {
-    const appended = appendToPluginsArray(props[pluginsIdx], `${localName}()`);
-    if (!appended) {
+  const pluginsProp = props[pluginsIdx];
+  if (pluginsProp !== undefined) {
+    const appended = appendToPluginsArray(pluginsProp, `${localName}()`);
+    if (appended === null) {
       note(
         manual,
         `modern.config 顶层 plugins 解析失败，请手动加 ${pluginName}()`,
@@ -159,9 +176,10 @@ function addPluginToConfig(dir, { importPkg, pluginName }) {
 }
 
 // 2b) modern.config：合并 `output: { ssg: true }`（顶层 output 已存在则只补 ssg，不覆盖）。
+/** @param {string} dir */
 function setOutputSsg(dir) {
   const configFile = findConfigFile(dir);
-  if (!configFile) return;
+  if (configFile === undefined) return;
   const file = path.join(dir, configFile);
   const code = readText(file);
   const masked = maskCommentsAndStrings(code);
@@ -171,7 +189,7 @@ function setOutputSsg(dir) {
     return;
   }
   const obj = extractBalanced(code, objStart, masked);
-  if (!obj) {
+  if (obj === null) {
     note(manual, 'modern.config 解析失败：请手动设置 output.ssg = true');
     return;
   }
@@ -182,7 +200,7 @@ function setOutputSsg(dir) {
   let noteMsg = `配置 ${configFile}：output 合并 ssg: true`;
   if (st.state === 'no-output') {
     newProps = [...props, 'output: { ssg: true }'];
-  } else if (st.state === 'output-not-object') {
+  } else if (!('outProps' in st)) {
     note(
       manual,
       'output 值不是对象字面量（动态表达式/函数调用等）：请手动设置 output.ssg = true',
@@ -237,10 +255,12 @@ function setOutputSsg(dir) {
 }
 
 // 3) tsconfig：加 @api/* 路径别名 + include 加 api（依据 components/enable-bff.mdx）
+/** @param {string} dir */
 function patchTsconfig(dir) {
   const tsconfigPath = path.join(dir, 'tsconfig.json');
   if (!fs.existsSync(tsconfigPath)) return;
   const raw = readText(tsconfigPath);
+  /** @type {TsConfig} */
   let json;
   try {
     json = JSON.parse(raw);
@@ -254,7 +274,7 @@ function patchTsconfig(dir) {
   let touched = false;
   json.compilerOptions = json.compilerOptions || {};
   json.compilerOptions.paths = json.compilerOptions.paths || {};
-  if (!json.compilerOptions.paths['@api/*']) {
+  if (!Boolean(json.compilerOptions.paths['@api/*'])) {
     json.compilerOptions.paths['@api/*'] = ['./api/lambda/*'];
     touched = true;
   }
@@ -270,10 +290,13 @@ function patchTsconfig(dir) {
 }
 
 // 通用：加一个非 @modern-js 依赖（如 tailwindcss / styled-components 的 peer），幂等。新增即记 changed。
+/** @param {string} dir @param {string} name @param {string} version @param {boolean} [dev] */
 function addDep(dir, name, version, dev = true) {
   const file = path.join(dir, 'package.json');
+  /** @type {PackageJson} */
   const pkg = JSON.parse(readText(file));
-  if (pkg.dependencies?.[name] || pkg.devDependencies?.[name]) return false;
+  if (Boolean(pkg.dependencies?.[name]) || Boolean(pkg.devDependencies?.[name]))
+    return false;
   const field = dev ? 'devDependencies' : 'dependencies';
   pkg[field] = pkg[field] || {};
   pkg[field][name] = version;
@@ -283,9 +306,11 @@ function addDep(dir, name, version, dev = true) {
 }
 
 // tsconfig include 增加目录（幂等；JSONC/非标准 JSON → manual）
+/** @param {string} dir @param {string} entry */
 function ensureTsconfigInclude(dir, entry) {
   const tsconfigPath = path.join(dir, 'tsconfig.json');
   if (!fs.existsSync(tsconfigPath)) return;
+  /** @type {TsConfig} */
   let json;
   try {
     json = JSON.parse(readText(tsconfigPath));
@@ -307,6 +332,7 @@ const BFF_API_HELLO = "export const get = async () => 'Hello Modern.js';\n";
 // （自定义的 "Welcome to my app" 等不应命中——否则会覆盖用户首页；不确定就走 bff-demo 路由）。
 const DEFAULT_PAGE_MARKERS = /Get started by editing/;
 
+/** @param {string} importPath @param {string} fn */
 function bffExamplePage(importPath, fn) {
   const imp =
     fn === 'default'
@@ -328,17 +354,20 @@ export default function Page() {
 }
 
 // 探测/创建真实 BFF api 函数，返回 { importPath, fn }（fn 为导出名或 'default'）。已有文件一律不覆盖。
+/** @param {string} dir */
 function ensureBffApi(dir) {
   const lambdaDir = path.join(dir, 'api', 'lambda');
   // BFF GET 函数可写成 `export const get` / `export function get` / `export async function get`，
   // 名字大小写都按 GET 方法解析（get/Get/GET）。捕获实际导出名用于 import { <name> as hello }。
   const reGet = /export\s+(?:async\s+)?(?:function\s+|const\s+)(get|Get|GET)\b/;
+  /** @param {string} code */
   const matchGet = code => {
     const m = code.match(reGet);
-    return m ? m[1] : null;
+    return m?.[1];
   };
   const reDefault = /export\s+default\b/;
   if (fs.existsSync(lambdaDir)) {
+    /** @param {string} d @returns {string[]} */
     const walk = d =>
       fs.readdirSync(d, { withFileTypes: true }).flatMap(e => {
         const p = path.join(d, e.name);
@@ -349,6 +378,7 @@ function ensureBffApi(dir) {
     );
     // 注意：tsconfig alias 是 `@api/*` → `./api/lambda/*`，**裸 `@api` 不匹配该模式**。
     // 因此 index.* 也要用显式 `@api/index`（不能裁成 `@api`），否则 import 解析不到。
+    /** @param {string} f */
     const relImport = f => {
       const rel = path
         .relative(lambdaDir, f)
@@ -361,14 +391,14 @@ function ensureBffApi(dir) {
     const hello = files.find(f =>
       /(^|\/)hello\.[tj]sx?$/.test(f.replace(/\\/g, '/')),
     );
-    const helloFn = hello ? matchGet(readText(hello)) : null;
-    if (hello && helloFn) {
+    const helloFn = hello !== undefined ? matchGet(readText(hello)) : undefined;
+    if (hello !== undefined && helloFn !== undefined) {
       note(manual, `复用已有 api/lambda/hello（export ${helloFn}），未覆盖`);
       return { importPath: relImport(hello), fn: helloFn };
     }
-    const anyGet = files.find(f => matchGet(readText(f)));
-    if (anyGet) {
+    for (const anyGet of files) {
       const fn = matchGet(readText(anyGet));
+      if (fn === undefined) continue;
       note(
         manual,
         `复用已有 BFF 函数 ${path.relative(lambdaDir, anyGet)}（export ${fn}），未覆盖`,
@@ -376,7 +406,7 @@ function ensureBffApi(dir) {
       return { importPath: relImport(anyGet), fn };
     }
     const anyDefault = files.find(f => reDefault.test(readText(f)));
-    if (anyDefault) {
+    if (anyDefault !== undefined) {
       note(
         manual,
         `复用已有 BFF 函数 ${path.relative(lambdaDir, anyDefault)}（default export），未覆盖`,
@@ -402,13 +432,14 @@ function ensureBffApi(dir) {
 }
 
 // 把 BFF 调用示例接进项目真实页面：默认模板首页可安全替换则替换，否则新建 bff-demo 路由；已有 @api 引用则幂等跳过。
+/** @param {string} dir @param {ReturnType<typeof ensureBffApi>} api */
 function wireBffExample(dir, api) {
   const routesDir = path.join(dir, 'src', 'routes');
   const example = bffExamplePage(api.importPath, api.fn);
   const pageFile = ['page.tsx', 'page.jsx']
     .map(f => path.join(routesDir, f))
     .find(fs.existsSync);
-  if (pageFile) {
+  if (pageFile !== undefined) {
     const content = readText(pageFile);
     if (/@api\//.test(content)) {
       note(manual, 'src/routes/page 已引用 @api/*：未重复改写（幂等）');
@@ -447,11 +478,13 @@ function wireBffExample(dir, api) {
 }
 
 // 读 config 文本（无 config 返回空串）
+/** @param {string} dir */
 function readConfig(dir) {
   const configFile = findConfigFile(dir);
-  return configFile ? readText(path.join(dir, configFile)) : '';
+  return configFile !== undefined ? readText(path.join(dir, configFile)) : '';
 }
 
+/** @param {string} dir */
 function enableBff(dir) {
   // 插件部分幂等：已启用则不重复改 config；但 api/前端示例仍按需补齐（也各自幂等）
   if (isPluginEnabled(readConfig(dir), '@modern-js/plugin-bff', 'bffPlugin')) {
@@ -472,6 +505,7 @@ function enableBff(dir) {
   wireBffExample(dir, api);
 }
 
+/** @param {string} dir */
 function enableStyledComponents(dir) {
   // 插件部分幂等：已有则不重复改 config；但 peer 始终确保（半启用态：有插件缺 peer 也要补，否则缺库）
   if (
@@ -495,6 +529,7 @@ function enableStyledComponents(dir) {
 
 // Tailwind CSS：v3 不再是 @modern-js 插件，走 Rsbuild 现行口径（guides/basic-features/css/tailwindcss.mdx）。
 // 默认按 Tailwind v3 落地；v4 为可选分支（report 注明）。各步骤幂等、已有文件不覆盖。
+/** @param {string} dir */
 function enableTailwind(dir) {
   addDep(dir, 'tailwindcss', '^3.4.17');
   addDep(dir, 'postcss', '^8.5.35');
@@ -505,7 +540,7 @@ function enableTailwind(dir) {
     'tailwind.config.cjs',
     'tailwind.config.mjs',
   ].find(f => exists(dir, f));
-  if (!twConfig) {
+  if (twConfig === undefined) {
     fs.writeFileSync(
       path.join(dir, 'tailwind.config.ts'),
       `import type { Config } from 'tailwindcss';\n\nexport default {\n  content: ['./src/**/*.{ts,tsx,js,jsx,html}'],\n  theme: { extend: {} },\n  plugins: [],\n} satisfies Config;\n`,
@@ -520,7 +555,7 @@ function enableTailwind(dir) {
     'postcss.config.mjs',
     'postcss.config.ts',
   ].find(f => exists(dir, f));
-  if (!postcss) {
+  if (postcss === undefined) {
     fs.writeFileSync(
       path.join(dir, 'postcss.config.cjs'),
       'module.exports = {\n  plugins: {\n    tailwindcss: {},\n    autoprefixer: {},\n  },\n};\n',
@@ -542,7 +577,7 @@ function enableTailwind(dir) {
   const layout = ['src/routes/layout.tsx', 'src/routes/layout.jsx']
     .map(f => path.join(dir, f))
     .find(fs.existsSync);
-  if (layout) {
+  if (layout !== undefined) {
     const lc = readText(layout);
     if (/tailwind\.css/.test(lc)) {
       note(manual, 'src/routes/layout 已 import tailwind.css：未重复（幂等）');
@@ -607,13 +642,14 @@ export default defineServerConfig({
 
 // 自定义 Web Server：可生成可构建骨架（server-runtime + server/modern.server.ts + tsconfig include），
 // 但业务 middleware/render 语义需人工补（不声称已迁好）。幂等：已有 modern.server 不覆盖。
+/** @param {string} dir */
 function enableServer(dir) {
   addModernDep(dir, '@modern-js/server-runtime');
   const serverDir = path.join(dir, 'server');
   const existing = ['modern.server.ts', 'modern.server.js']
     .map(f => path.join(serverDir, f))
     .find(fs.existsSync);
-  if (existing) {
+  if (existing !== undefined) {
     note(manual, `已存在 ${path.relative(dir, existing)}：未覆盖（幂等）`);
   } else {
     fs.mkdirSync(serverDir, { recursive: true });
@@ -645,6 +681,7 @@ const MANUAL_PLANS = {
   },
 };
 
+/** @param {string} dir */
 function enableSsg(dir) {
   // SSG 双条件：ssgPlugin 真实绑定+调用 **且** output.ssg/ssgByEntries。两者都在才算已启用
   const code = readConfig(dir);
@@ -682,13 +719,14 @@ const FEATURES = {
 
 // 选包管理器：优先 package.json 的 `packageManager` 字段，其次 lockfile，默认 pnpm。
 // --install 显式触发才装；不无条件默认（install 改 lockfile/耗时/依赖网络）。
+/** @param {string} dir */
 function detectPackageManager(dir) {
   try {
     const pm = JSON.parse(
       readText(path.join(dir, 'package.json')),
     ).packageManager;
     const name = String(pm || '').split('@')[0];
-    if (['pnpm', 'yarn', 'npm'].includes(name)) return name;
+    if (name === 'pnpm' || name === 'yarn' || name === 'npm') return name;
   } catch {
     /* 无 packageManager 字段 → 退回 lockfile 判断 */
   }
@@ -697,6 +735,7 @@ function detectPackageManager(dir) {
   if (fs.existsSync(path.join(dir, 'package-lock.json'))) return 'npm';
   return 'pnpm';
 }
+/** @param {string} dir */
 function runInstall(dir) {
   const pm = detectPackageManager(dir);
   // 用 --ignore-scripts：跳过 postinstall/native build，避免 pnpm 10/11 的 ERR_PNPM_IGNORED_BUILDS
@@ -713,7 +752,13 @@ function runInstall(dir) {
       note: `已用 ${pm} install --ignore-scripts（跳过 postinstall/native build；如需原生构建脚本可 \`${pm} approve-builds\` 批准后重装）`,
     };
   } catch (e) {
-    const stderr = String(e.stderr || e.stdout || e.message || e).slice(0, 600);
+    const failure = typeof e === 'object' && e !== null ? e : {};
+    const stderr = String(
+      ('stderr' in failure && failure.stderr) ||
+        ('stdout' in failure && failure.stdout) ||
+        ('message' in failure && failure.message) ||
+        e,
+    ).slice(0, 600);
     return {
       pm,
       ok: false,
@@ -731,8 +776,10 @@ function main() {
   const json = args.includes('--json');
   const doInstall = args.includes('--install');
 
-  const plan = MANUAL_PLANS[feature];
-  if (!feature || !(FEATURES[feature] || plan)) {
+  const plan = Object.entries({ ...FEATURES, ...MANUAL_PLANS }).find(
+    ([key]) => key === feature,
+  )?.[1];
+  if (plan === undefined) {
     console.error(
       [
         '用法：node scripts/enable.mjs <feature> <projectDir>',
@@ -756,10 +803,10 @@ function main() {
     process.exit(1);
   }
 
-  const label = FEATURES[feature]?.label || plan.label;
-  const isManualDecision = !FEATURES[feature];
-  if (FEATURES[feature]) {
-    FEATURES[feature].run(dir);
+  const { label } = plan;
+  const isManualDecision = !('run' in plan);
+  if (!isManualDecision) {
+    plan.run(dir);
   } else {
     // 需架构决策：输出可执行 checklist + 原因（不 unsupported、不静默假启用、**未改任何文件**）
     note(
@@ -795,7 +842,7 @@ function main() {
     feature,
     featureLabel: label,
     // tier 来自能力矩阵：auto（完整启用）/ scaffold（骨架已生成 + 语义待人工，非完整）/ manual（仅 checklist）
-    tier: catalogTier || (FEATURES[feature] ? 'auto' : 'manual'),
+    tier: catalogTier || (isManualDecision ? 'manual' : 'auto'),
     complete: catalogTier === 'auto',
     install,
     changed,
@@ -838,9 +885,10 @@ function main() {
           : feature === 'server'
             ? 'server/modern.server.ts 为骨架，按需补 middlewares/renderMiddlewares'
             : '按对应 reference / checklist 完成后续配置';
-  const installStep = install?.ok
-    ? `依赖已装（${install.pm}）→ 直接 modern dev/build`
-    : 'pnpm install → modern dev/build';
+  const installStep =
+    install?.ok === true
+      ? `依赖已装（${install.pm}）→ 直接 modern dev/build`
+      : 'pnpm install → modern dev/build';
   console.log(
     `\n下一步：${installStep}；${nextHint}。报告见 .agents/runs/modernjs-feature-enable/report.json`,
   );

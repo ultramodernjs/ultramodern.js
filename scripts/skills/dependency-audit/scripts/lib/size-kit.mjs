@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** @param {string} dir */
 function findLockfile(dir) {
   let cur = dir;
   for (;;) {
@@ -12,6 +13,7 @@ function findLockfile(dir) {
   }
 }
 
+/** @param {string} dir */
 function findInstallRoot(dir, climb = true) {
   if (!climb) {
     return fs.existsSync(path.join(dir, 'node_modules')) ? dir : null;
@@ -22,13 +24,14 @@ function findInstallRoot(dir, climb = true) {
   for (;;) {
     const nodeModules = path.join(cur, 'node_modules');
     if (fs.existsSync(path.join(nodeModules, '.pnpm'))) return cur;
-    if (!fallback && fs.existsSync(nodeModules)) fallback = cur;
+    if (fallback === null && fs.existsSync(nodeModules)) fallback = cur;
     const parent = path.dirname(cur);
     if (parent === cur) return fallback;
     cur = parent;
   }
 }
 
+/** @param {string} p */
 function dirSize(p) {
   let stat;
   try {
@@ -47,6 +50,7 @@ function dirSize(p) {
   return total;
 }
 
+/** @param {string} entry */
 function parseStoreEntry(entry) {
   const cleaned = entry.replace(/[(_].*$/, '');
   if (cleaned.startsWith('@')) {
@@ -62,17 +66,19 @@ function parseStoreEntry(entry) {
   return { name: cleaned.slice(0, at), version: cleaned.slice(at + 1) };
 }
 
+/** @param {string} dir */
 function measureInstalled(dir) {
   const nodeModules = path.join(dir, 'node_modules');
   if (!fs.existsSync(nodeModules)) return null;
 
   const store = path.join(nodeModules, '.pnpm');
+  /** @type {Map<string, number>} */
   const sizes = new Map();
 
   if (fs.existsSync(store)) {
     for (const entry of fs.readdirSync(store)) {
       const parsed = parseStoreEntry(entry);
-      if (!parsed) continue;
+      if (parsed === null) continue;
       const packageDir = path.join(
         store,
         entry,
@@ -82,7 +88,7 @@ function measureInstalled(dir) {
       if (!fs.existsSync(packageDir)) continue;
       sizes.set(
         parsed.name,
-        (sizes.get(parsed.name) || 0) + dirSize(packageDir),
+        (sizes.get(parsed.name) ?? 0) + dirSize(packageDir),
       );
     }
   } else {
@@ -105,10 +111,14 @@ function measureInstalled(dir) {
   return sizes;
 }
 
+/**
+ * @param {string} dir
+ * @param {number} top
+ */
 function installedSizeReport(dir, top, climb = true) {
   const installRoot = findInstallRoot(dir, climb);
-  const installed = installRoot ? measureInstalled(installRoot) : null;
-  if (!installed) {
+  const installed = installRoot !== null ? measureInstalled(installRoot) : null;
+  if (installed === null) {
     return {
       installPresent: false,
       installRoot: null,
@@ -127,6 +137,7 @@ function installedSizeReport(dir, top, climb = true) {
   };
 }
 
+/** @param {number | null | undefined} bytes */
 const mb = bytes =>
   bytes === null || bytes === undefined
     ? 'N/A'

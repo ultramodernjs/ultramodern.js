@@ -20,6 +20,10 @@ export const compilerOptions = {
   rewriteRelativeImportExtensions: true,
   types: ['node'],
 };
+/**
+ * @param {string} root
+ * @returns {string[]}
+ */
 export function files(root) {
   return fs
     .readdirSync(root, { withFileTypes: true })
@@ -32,6 +36,7 @@ export function files(root) {
         : [entry.name],
     );
 }
+/** @param {string} root */
 export function tree(root) {
   return Object.fromEntries(
     files(root).map(file => [
@@ -42,15 +47,17 @@ export function tree(root) {
     ]),
   );
 }
+/** @param {string} root */
 export function assertOwned(root) {
+  const owned = process.env['OWNED_TEMP_DIR'];
   assert(
-    process.env.OWNED_TEMP_DIR &&
-      path
-        .resolve(root)
-        .startsWith(`${path.resolve(process.env.OWNED_TEMP_DIR)}/`),
+    owned !== undefined &&
+      owned !== '' &&
+      path.resolve(root).startsWith(`${path.resolve(owned)}/`),
     'build outputs must be inside owned temp directory',
   );
 }
+/** @param {string} root */
 export function validateMaps(root) {
   let count = 0;
   for (const emitted of files(path.join(root, 'dist')).filter(
@@ -64,11 +71,12 @@ export function validateMaps(root) {
     file.endsWith('.map'),
   )) {
     const absolute = path.join(root, 'dist', file);
+    /** @type {{ version: number, file: string, sources: string[], sourceRoot?: string, sourcesContent: string[], mappings: string, names: string[] }} */
     const map = JSON.parse(fs.readFileSync(absolute, 'utf8'));
     assert.equal(map.version, 3);
     assert(map.mappings.length > 0);
     assert.equal(map.sources.length, map.sourcesContent.length);
-    assert(!map.sourceRoot || !path.isAbsolute(map.sourceRoot));
+    assert(map.sourceRoot === undefined || !path.isAbsolute(map.sourceRoot));
     assert.equal(map.file, path.basename(file).replace(/\.map$/, ''));
     map.sources.forEach((source, index) => {
       assert(!path.isAbsolute(source) && !source.includes('://'));
@@ -91,6 +99,11 @@ export function validateMaps(root) {
   assert(count > 0);
   return count;
 }
+/**
+ * @param {string} root
+ * @param {string} modules
+ * @param {(build: string) => void} registerBuild
+ */
 export function rebuild(root, modules, registerBuild) {
   assertOwned(root);
   const config = path.join(
@@ -127,6 +140,7 @@ export function rebuild(root, modules, registerBuild) {
       file.endsWith('.d.ts.map'),
     )) {
       const absolute = path.join(root, 'dist', file);
+      /** @type {{ sources: string[], sourceRoot?: string, sourcesContent?: string[] }} */
       const map = JSON.parse(fs.readFileSync(absolute, 'utf8'));
       map.sourcesContent = map.sources.map(source =>
         fs.readFileSync(
@@ -142,6 +156,11 @@ export function rebuild(root, modules, registerBuild) {
     fs.unlinkSync(config);
   }
 }
+/**
+ * @param {string} original
+ * @param {string} corrected
+ * @param {string} destination
+ */
 export function createPatch(original, corrected, destination) {
   const scratch = path.join(path.dirname(corrected), 'patch-layout');
   assertOwned(scratch);

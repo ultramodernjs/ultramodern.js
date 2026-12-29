@@ -5,11 +5,11 @@
  */
 
 function whichPMRuns() {
-  if (!process.env.npm_config_user_agent) {
+  const userAgent = process.env['npm_config_user_agent'];
+  if (userAgent === undefined || userAgent === '') {
     return undefined;
   }
-  const userAgent = process.env.npm_config_user_agent;
-  const pmSpec = userAgent.split(' ')[0];
+  const [pmSpec = ''] = userAgent.split(' ');
   const separatorPos = pmSpec.lastIndexOf('/');
   const name = pmSpec.substring(0, separatorPos);
   return {
@@ -19,7 +19,7 @@ function whichPMRuns() {
 }
 
 const usedPM = whichPMRuns();
-if (usedPM && usedPM.name !== 'pnpm') {
+if (usedPM !== undefined && usedPM.name !== 'pnpm') {
   console.warn(`
   Please use "pnpm" in this project.
   If you don't have pnpm, install it via "npm i -g pnpm".

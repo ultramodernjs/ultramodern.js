@@ -34,6 +34,7 @@ const manifest = JSON.parse(
       '../../../packages/runtime/renderer-solid/package.json',
       import.meta.url,
     ),
+    'utf8',
   ),
 );
 
@@ -47,10 +48,12 @@ test('proof installs the Core tuple the renderer records in its own admitted des
     admittedRouterCore(manifest).version,
     native.cohort['@tanstack/router-core'],
   );
-  for (const [field, value, message] of [
+  /** @type {[string, string, RegExp][]} */
+  const cases = [
     ['devDependencies', '1.171.39', /admitted Core archive/],
     ['peerDependencies', '1.171.38', /admitted Core version/],
-  ]) {
+  ];
+  for (const [field, value, message] of cases) {
     const drifted = structuredClone(manifest);
     drifted[field]['@tanstack/router-core'] = value;
     assert.throws(() => admittedRouterCore(drifted), message);

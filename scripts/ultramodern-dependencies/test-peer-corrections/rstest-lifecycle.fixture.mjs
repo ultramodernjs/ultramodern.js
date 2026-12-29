@@ -1,14 +1,17 @@
 import { expect, test } from '@rstest/core';
 
 test('the actual runner supplies happyDOM and supports its asynchronous lifecycle', async () => {
+  if (!('happyDOM' in window)) throw new Error('Missing happyDOM');
   expect(window.happyDOM).toBeDefined();
   expect(location.href).toBe('https://qualification.invalid/runner');
   document.body.innerHTML = '<button>click</button>';
   let clicked = false;
-  document.querySelector('button').addEventListener('click', () => {
+  const button = document.querySelector('button');
+  if (button === null) throw new Error('Missing button');
+  button.addEventListener('click', () => {
     clicked = true;
   });
-  document.querySelector('button').click();
+  button.click();
   expect(clicked).toBe(true);
   const mutated = new Promise(resolve =>
     new MutationObserver(resolve).observe(document.body, { childList: true }),

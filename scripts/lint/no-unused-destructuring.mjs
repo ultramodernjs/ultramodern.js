@@ -1,34 +1,58 @@
-/** Find the binding itself so a read of a shadowed name does not count as use. */
+/**
+ * @typedef {{type: string, parent?: Ancestor | null, declare?: boolean, params?: Ancestor[], body?: unknown}} Ancestor
+ * @typedef {Ancestor & {type: 'Identifier', name: string}} Identifier
+ * @typedef {Identifier | {type: 'ObjectPattern' | 'ArrayPattern' | 'MemberExpression'}} Target
+ * @typedef {Target | {type: 'AssignmentPattern', left: Target}} Binding
+ * @typedef {{properties: ({type: 'Property', value: Binding} | {type: 'RestElement', argument: Binding})[]}} Pattern
+ * @typedef {{identifiers: Identifier[], references: {isRead(): boolean}[], eslintUsed?: boolean}} Variable
+ * @typedef {{variables: Variable[], upper: Scope | null}} Scope
+ * @typedef {{getScope(identifier: Identifier): Scope}} SourceCode
+ * @typedef {{sourceCode: SourceCode, report(issue: {node: Identifier, messageId: 'unused', data: {name: string}}): void}} Context
+ */
+
+/** Find the binding itself so a read of a shadowed name does not count as use.
+ * @param {SourceCode} sourceCode
+ * @param {Identifier} identifier
+ */
 function findVariable(sourceCode, identifier) {
+  /** @type {Scope | null} */
   let scope = sourceCode.getScope(identifier);
-  while (scope) {
+  while (scope !== null) {
     const variable = scope.variables.find(binding =>
       binding.identifiers.includes(identifier),
     );
-    if (variable) return variable;
+    if (variable !== undefined) return variable;
     scope = scope.upper;
   }
+  return undefined;
 }
 
-/** Exports and signature-only parameters are consumed outside this body. */
+/** Exports and signature-only parameters are consumed outside this body.
+ * @param {Identifier} identifier
+ */
 function isExternalBinding(identifier) {
+  /** @type {Ancestor} */
   let node = identifier;
-  while (node.parent) {
+  while (node.parent != null) {
     const parent = node.parent;
     if (parent.type === 'VariableDeclaration') {
-      return parent.declare || parent.parent?.type === 'ExportNamedDeclaration';
+      return (
+        parent.declare === true ||
+        parent.parent?.type === 'ExportNamedDeclaration'
+      );
     }
-    if (parent.params?.includes(node)) return !parent.body;
+    if (parent.params?.includes(node) === true) return !Boolean(parent.body);
     node = parent;
   }
   return false;
 }
 
+/** @param {Variable | undefined} variable */
 function isUsed(variable) {
   return (
-    variable?.eslintUsed ||
-    variable?.identifiers.some(isExternalBinding) ||
-    variable?.references.some(reference => reference.isRead())
+    variable?.eslintUsed === true ||
+    variable?.identifiers.some(isExternalBinding) === true ||
+    variable?.references.some(reference => reference.isRead()) === true
   );
 }
 
@@ -45,11 +69,14 @@ const noUnusedDestructuring = {
         "Destructured binding '{{name}}' is unused. Remove the unused destructuring instead of hiding it with an underscore prefix.",
     },
   },
+  /** @param {Context} context */
   create(context) {
+    /** @type {Pattern[]} */
     const patterns = [];
     const { sourceCode } = context;
 
     return {
+      /** @param {Pattern} node */
       ObjectPattern(node) {
         patterns.push(node);
       },
@@ -76,7 +103,7 @@ const noUnusedDestructuring = {
               continue;
 
             const variable = findVariable(sourceCode, binding);
-            if (!variable || isUsed(variable)) continue;
+            if (variable === undefined || isUsed(variable)) continue;
             context.report({
               node: binding,
               messageId: 'unused',

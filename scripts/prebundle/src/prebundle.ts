@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { globSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { ModuleResolutionKind } from '@typescript/typescript6';
-import ncc from '@vercel/ncc';
 import fs from 'fs-extra';
 import { dirname, join } from 'path';
 import { rollup } from 'rollup';
@@ -11,12 +10,21 @@ import { DEFAULT_EXTERNALS, ROOT_DIR } from './constant';
 import { findDepPath, pick } from './helper';
 import type { ParsedTask } from './types';
 
-function emitAssets(
-  assets: Record<string, { source: string }>,
-  distPath: string,
-) {
-  for (const key of Object.keys(assets)) {
-    const asset = assets[key];
+type Assets = Record<string, { source: string | Buffer }>;
+
+const ncc: (
+  entry: string,
+  options: {
+    externals: Record<string, string>;
+    assetBuilds: boolean;
+    minify: boolean;
+    esm: boolean;
+    license: string;
+  },
+) => Promise<{ code: string; assets: Assets }> = require('@vercel/ncc');
+
+function emitAssets(assets: Assets, distPath: string) {
+  for (const [key, asset] of Object.entries(assets)) {
     fs.outputFileSync(join(distPath, key), asset.source);
   }
 }
@@ -35,11 +43,11 @@ function emitESMIndex(code: string, distPath: string) {
 }
 
 async function emitDts(task: ParsedTask) {
-  if (!task.emitDts) {
+  if (task.emitDts !== true) {
     return [require.resolve(`@types/${task.depName}/package.json`)];
   }
   const manifest = fs.readJSONSync(join(task.depPath, 'package.json'));
-  const types =
+  const types: string | undefined =
     manifest.types ??
     manifest.typings ??
     manifest.exports?.types ??
@@ -47,12 +55,13 @@ async function emitDts(task: ParsedTask) {
     (fs.existsSync(join(task.depPath, 'index.d.ts'))
       ? 'index.d.ts'
       : undefined);
-  const input = types
-    ? join(task.depPath, types)
-    : join(
-        dirname(require.resolve(`@types/${task.depName}/package.json`)),
-        'index.d.ts',
-      );
+  const input =
+    types !== undefined && types !== ''
+      ? join(task.depPath, types)
+      : join(
+          dirname(require.resolve(`@types/${task.depName}/package.json`)),
+          'index.d.ts',
+        );
   const externals = { ...DEFAULT_EXTERNALS, ...task.externals };
   const bundle = await rollup({
     input,
@@ -96,17 +105,17 @@ function emitPackageJson(task: ParsedTask) {
     ...task.packageJsonField,
   ]);
 
-  pickedPackageJson.types = 'index.d.ts';
+  pickedPackageJson['types'] = 'index.d.ts';
 
   // The lodash forwarding package must not collide with the external package
   // when deployment tools group traced files by package name and version.
-  pickedPackageJson.name =
+  pickedPackageJson['name'] =
     task.depName === 'lodash' ? 'lodash-compiled' : task.depName;
 
-  if (task.ignoreDts) {
-    delete pickedPackageJson.typing;
-    delete pickedPackageJson.typings;
-    pickedPackageJson.types = 'index.d.ts';
+  if (task.ignoreDts === true) {
+    delete pickedPackageJson['typing'];
+    delete pickedPackageJson['typings'];
+    pickedPackageJson['types'] = 'index.d.ts';
   }
 
   fs.writeJSONSync(outputPath, pickedPackageJson);
@@ -202,11 +211,11 @@ function removeSourceMap(task: ParsedTask) {
 export async function prebundle(task: ParsedTask) {
   console.log(`==== Start prebundle "${task.depName}" ====`);
 
-  if (task.clear) {
+  if (task.clear === true) {
     fs.removeSync(task.distPath);
   }
 
-  if (task.beforeBundle) {
+  if (task.beforeBundle !== undefined) {
     await task.beforeBundle(task);
   }
 
@@ -221,8 +230,10 @@ export async function prebundle(task: ParsedTask) {
     license: 'licenses-cjs.txt',
   });
 
-  if (task.depEsmEntry) {
-    const { code: esmCode, assets: esmAssets } = await ncc(task.depEsmEntry, {
+  const { depEsmEntry } = task;
+  const hasEsmEntry = depEsmEntry !== undefined && depEsmEntry !== '';
+  if (hasEsmEntry) {
+    const { code: esmCode, assets: esmAssets } = await ncc(depEsmEntry, {
       externals: {
         ...DEFAULT_EXTERNALS,
         ...task.externals,
@@ -240,9 +251,8 @@ export async function prebundle(task: ParsedTask) {
   emitAssets(assets, task.distPath);
   const declarationInputs = await emitDts(task);
   if (
-    (task.depEsmEntry ||
-      task.emitFiles.some(file => file.path === 'index.mjs')) &&
-    task.emitDts
+    (hasEsmEntry || task.emitFiles.some(file => file.path === 'index.mjs')) &&
+    task.emitDts === true
   ) {
     fs.copySync(
       join(task.distPath, 'index.d.ts'),
@@ -254,7 +264,7 @@ export async function prebundle(task: ParsedTask) {
   removeSourceMap(task);
   emitExtraFiles(task);
 
-  if (task.afterBundle) {
+  if (task.afterBundle !== undefined) {
     await task.afterBundle(task);
   }
 

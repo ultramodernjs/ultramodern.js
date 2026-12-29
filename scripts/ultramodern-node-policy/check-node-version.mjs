@@ -3,9 +3,15 @@ import { pathToFileURL } from 'node:url';
 
 export const MINIMUM_NODE_VERSION = '26.15.1';
 
+/** @param {string} version */
 const parseNodeVersion = version => {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  return match?.slice(1).map(Number);
+  if (match === null) return undefined;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+  };
 };
 
 export const assertSupportedNodeVersion = (
@@ -14,9 +20,13 @@ export const assertSupportedNodeVersion = (
   const current = parseNodeVersion(currentVersion);
   const minimum = parseNodeVersion(MINIMUM_NODE_VERSION);
   const supported =
-    current &&
-    current.reduce((order, part, index) => order || part - minimum[index], 0) >=
-      0;
+    current !== undefined &&
+    minimum !== undefined &&
+    (current.major > minimum.major ||
+      (current.major === minimum.major &&
+        (current.minor > minimum.minor ||
+          (current.minor === minimum.minor &&
+            current.patch >= minimum.patch))));
 
   if (!supported) {
     throw new Error(
@@ -27,7 +37,8 @@ export const assertSupportedNodeVersion = (
 };
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
   try {

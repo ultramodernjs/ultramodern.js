@@ -7,6 +7,7 @@ import test from 'node:test';
 
 const source = new URL('../sync-skills.mjs', import.meta.url);
 
+/** @param {import('node:test').TestContext} t */
 function mirrorFixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-skills-ownership-'));
   t.after(() => fs.rmSync(root, { force: true, recursive: true }));
@@ -17,6 +18,7 @@ function mirrorFixture(t) {
   fs.writeFileSync(path.join(skill, 'SKILL.md'), '# Available\n');
   return {
     root,
+    /** @param {...string} args */
     sync: (...args) =>
       execFileSync(process.execPath, [cli, ...args], { cwd: root }),
   };

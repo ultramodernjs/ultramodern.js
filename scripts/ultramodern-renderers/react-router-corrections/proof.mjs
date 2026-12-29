@@ -13,16 +13,21 @@ import { authenticateArchive } from '../../ultramodern-dependencies/test-peer-co
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
-const inputs = JSON.parse(fs.readFileSync(path.join(here, 'inputs.json')));
+/** @type {{identities: Array<{name: string, version: string, integrity: string, signatures: {keyid: string, sig: string}[], tarball: string}>, corePatchSha256: string}} */
+const inputs = JSON.parse(
+  fs.readFileSync(path.join(here, 'inputs.json'), 'utf8'),
+);
+/** @param {Uint8Array} bytes */
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
+/** @param {string} work */
 export function isolatedEnvironment(work) {
   const env = Object.fromEntries(
     ['PATH', 'HOME', 'TMPDIR', 'SystemRoot']
       .filter(key => process.env[key])
       .map(key => [key, process.env[key]]),
   );
-  env.CI = 'true';
+  env['CI'] = 'true';
   for (const key of ['userconfig', 'globalconfig']) {
     const file = path.join(work, `${key}.npmrc`);
     fs.writeFileSync(file, '');
@@ -31,13 +36,16 @@ export function isolatedEnvironment(work) {
   return env;
 }
 
+/** @param {string} directory @param {Uint8Array} archiveBytes */
 export function assertInstalled(directory, archiveBytes) {
   const expected = readArchive(archiveBytes);
-  const actual = fs.readdirSync(directory, { recursive: true }).filter(file => {
-    if (file === 'node_modules' || file.startsWith(`node_modules${path.sep}`))
-      return false;
-    return fs.statSync(path.join(directory, file)).isFile();
-  });
+  const actual = fs
+    .readdirSync(directory, { recursive: true, encoding: 'utf8' })
+    .filter(file => {
+      if (file === 'node_modules' || file.startsWith(`node_modules${path.sep}`))
+        return false;
+      return fs.statSync(path.join(directory, file)).isFile();
+    });
   assert.deepEqual(actual.sort(), [...expected.keys()].sort());
   for (const [file, bytes] of expected) {
     assert(
@@ -53,6 +61,7 @@ export function assertInstalled(directory, archiveBytes) {
   return expected.size;
 }
 
+/** @param {string} directory @param {Uint8Array} rootCoreBytes @param {Uint8Array} reactBytes */
 export function graph(directory, rootCoreBytes, reactBytes) {
   const app = createRequire(path.join(directory, 'package.json'));
   const reactManifest = app.resolve('@tanstack/react-router/package.json');
@@ -63,6 +72,7 @@ export function graph(directory, rootCoreBytes, reactBytes) {
   const reactCore = fs.realpathSync(
     react.resolve('@tanstack/router-core/package.json'),
   );
+  /** @type {{rootCore: number, react: number, registryCore?: number}} */
   const files = {
     rootCore: assertInstalled(path.dirname(rootCore), rootCoreBytes),
     react: assertInstalled(path.dirname(reactManifest), reactBytes),
@@ -79,6 +89,7 @@ export function graph(directory, rootCoreBytes, reactBytes) {
   };
 }
 
+/** @param {{work: string, run: (cmd: string, args: string[], cwd: string, options: {input: Uint8Array}) => void}} options */
 export async function prepare({ work, run }) {
   const authenticated = [];
   for (const identity of inputs.identities) {
@@ -91,6 +102,7 @@ export async function prepare({ work, run }) {
     );
   }
   const [react, core] = authenticated;
+  assert(react && core);
   const original = path.join(work, 'core');
   fs.mkdirSync(original);
   for (const [file, bytes] of readArchive(core.archiveBytes)) {
@@ -103,9 +115,12 @@ export async function prepare({ work, run }) {
   );
   assert.equal(hash(patch), inputs.corePatchSha256);
   run('patch', ['-p1', '--fuzz=0', '--batch'], original, { input: patch });
-  const files = new Map();
-  files.modes = new Map();
-  for (const file of fs.readdirSync(original, { recursive: true })) {
+  /** @type {ReturnType<typeof readArchive>} */
+  const files = Object.assign(new Map(), { modes: new Map() });
+  for (const file of fs.readdirSync(original, {
+    recursive: true,
+    encoding: 'utf8',
+  })) {
     const target = path.join(original, file);
     if (!fs.statSync(target).isFile()) continue;
     files.set(file, fs.readFileSync(target));
@@ -114,6 +129,7 @@ export async function prepare({ work, run }) {
   return { react, core, coreBytes: packArchive(files), corePatch: patch };
 }
 
+/** @param {{directory: string, reactBytes: Uint8Array, coreBytes: Uint8Array, store: string}} options */
 export function writeConsumer({ directory, reactBytes, coreBytes, store }) {
   fs.mkdirSync(directory);
   fs.writeFileSync(path.join(directory, 'react.tgz'), reactBytes);
@@ -144,13 +160,14 @@ export function writeConsumer({ directory, reactBytes, coreBytes, store }) {
 }
 
 export async function main() {
-  assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir --run');
-  assert(process.env.REACT_ROUTER_STORE, 'External shared store required');
-  const work = process.env.OWNED_TEMP_DIR;
+  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir --run');
+  assert(process.env['REACT_ROUTER_STORE'], 'External shared store required');
+  const work = process.env['OWNED_TEMP_DIR'];
   const env = isolatedEnvironment(work);
+  /** @param {string} cmd @param {string[]} args @param {string} cwd @param {{input?: Uint8Array}} [options] */
   const run = (cmd, args, cwd, options = {}) =>
     execFileSync(
-      cmd === 'pnpm' ? (process.env.REACT_ROUTER_PNPM ?? cmd) : cmd,
+      cmd === 'pnpm' ? (process.env['REACT_ROUTER_PNPM'] ?? cmd) : cmd,
       args,
       { cwd, env, stdio: 'pipe', ...options },
     );
@@ -161,7 +178,7 @@ export async function main() {
     directory,
     reactBytes: prepared.react.archiveBytes,
     coreBytes: prepared.coreBytes,
-    store: process.env.REACT_ROUTER_STORE,
+    store: process.env['REACT_ROUTER_STORE'],
   });
   const deps = path.join(directory, 'node_modules');
   fs.mkdirSync(deps);

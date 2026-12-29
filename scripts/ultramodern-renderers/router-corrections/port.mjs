@@ -7,7 +7,7 @@ import { upstream } from './reconstruct.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reference =
-  process.env.ROUTER_REFERENCE_REPOSITORY ??
+  process.env['ROUTER_REFERENCE_REPOSITORY'] ??
   '/Users/satan/workspace/bleedingdev/projects/tanstack-router/code/router';
 const source = execFileSync('git', [
   '-C',

@@ -20,7 +20,7 @@ import {
 async function genReleaseNote() {
   const cwd = process.cwd();
   const repoDir = path.join(cwd, '../../');
-  const changesets = await readChangesets(repoDir, process.env.BASE_BRANCH);
+  const changesets = await readChangesets(repoDir, process.env['BASE_BRANCH']);
 
   if (changesets.length === 0) {
     console.warn('No unreleased changesets found.');
@@ -45,14 +45,18 @@ async function genReleaseNote() {
         { cwd: repoDir },
       );
 
-      const [id, message] = stdout.split('--');
-      const [firstLine, ...futureLines] = changeset.summary
+      const [id = '', message] = stdout.split('--');
+      const [firstLine = '', ...futureLines] = changeset.summary
         .split('\n')
         .map(l => l.trimRight());
 
+      const typeSource = changeset.summary || message;
+      if (typeSource === undefined) {
+        throw new Error('Missing changeset summary and commit message');
+      }
       let commitObj: CommitObj = {
         id,
-        type: getCommitType(changeset.summary || message),
+        type: getCommitType(typeSource),
         message: (message || changeset.summary).trim(),
         summary: firstLine,
         summary_zh: futureLines.filter(Boolean).join('\n'),
@@ -61,7 +65,7 @@ async function genReleaseNote() {
       commitObj = await getReleaseInfo(stdout, commitObj);
 
       releaseNote[commitObj.type].en.push(commitObj);
-      if (commitObj.summary_zh) {
+      if (commitObj.summary_zh !== '') {
         releaseNote[commitObj.type].zh.push(commitObj);
       }
     } catch (error) {
@@ -71,14 +75,16 @@ async function genReleaseNote() {
 
   try {
     const appToolsVersion = getAppToolsVersion(repoDir);
-    if (appToolsVersion) {
+    if (appToolsVersion !== undefined && appToolsVersion !== '') {
       const publishedRsbuildVersion =
         await getPublishedRsbuildVersion(appToolsVersion);
       const currentRsbuildVersion = getCurrentRsbuildVersion(repoDir);
 
       if (
-        publishedRsbuildVersion &&
-        currentRsbuildVersion &&
+        publishedRsbuildVersion !== undefined &&
+        publishedRsbuildVersion !== '' &&
+        currentRsbuildVersion !== undefined &&
+        currentRsbuildVersion !== '' &&
         isVersionUpgraded(publishedRsbuildVersion, currentRsbuildVersion)
       ) {
         const upgradeNoteEn = formatRsbuildUpgradeNote(

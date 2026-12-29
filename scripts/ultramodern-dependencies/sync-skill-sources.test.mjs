@@ -18,20 +18,22 @@ const template = fileURLToPath(
 );
 
 test('sync preserves selection/private config, copies exact bytes/license, removes stale files and is idempotent', () => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run tests through owned-temp-dir');
+  assert(process.env['OWNED_TEMP_DIR'], 'Run tests through owned-temp-dir');
   const temp = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'skill-test-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'skill-test-'),
   );
   try {
     const workspace = path.join(temp, 'workspace');
     fs.mkdirSync(path.join(workspace, '.codex'), { recursive: true });
+    /** @type {import('./sync-skill-sources.mjs').SkillLock} */
     const original = JSON.parse(
-      fs.readFileSync(path.join(template, '.codex/skills-lock.json')),
+      fs.readFileSync(path.join(template, '.codex/skills-lock.json'), 'utf8'),
     );
     fs.writeFileSync(
       path.join(workspace, '.codex/skills-lock.json'),
       JSON.stringify(original),
     );
+    /** @type {Record<string, string>} */
     const roots = {};
     const identities = Object.fromEntries(
       publicSources.map(spec => [spec.id, spec.commit]),
@@ -45,6 +47,7 @@ test('sync preserves selection/private config, copies exact bytes/license, remov
       const root = path.join(temp, spec.id);
       roots[spec.id] = root;
       const source = original.sources.find(item => item.id === spec.id);
+      assert(source);
       const baseline =
         source.baseline ??
         original.baseline.filter(skill => !explicit.has(skill.name));
@@ -59,6 +62,7 @@ test('sync preserves selection/private config, copies exact bytes/license, remov
       }
       fs.writeFileSync(path.join(root, 'LICENSE'), 'MIT License\nfixture\n');
     }
+    assert(roots['rstack-agent-skills']);
     const args = { templateDir: workspace, roots, identities };
     assert.throws(
       () =>
@@ -85,7 +89,8 @@ test('sync preserves selection/private config, copies exact bytes/license, remov
       fs.readFileSync(path.join(workspace, '.codex/skills-lock.json')),
       first,
     );
-    const after = JSON.parse(first);
+    /** @type {import('./sync-skill-sources.mjs').SkillLock} */
+    const after = JSON.parse(first.toString('utf8'));
     assert.deepEqual(after.baseline, original.baseline);
     assert.deepEqual(after.excludedByDefault, original.excludedByDefault);
     assert.deepEqual(
@@ -108,6 +113,8 @@ test('sync preserves selection/private config, copies exact bytes/license, remov
     // Exercise the real bootstrap, with an exact local Git commit and no network/private source.
     syncSkillSources(args);
     const localRepo = roots['module-federation-agent-skills'];
+    assert(localRepo);
+    /** @param {string[]} commands */
     const git = commands =>
       execFileSync('git', commands, {
         cwd: localRepo,
@@ -129,13 +136,15 @@ test('sync preserves selection/private config, copies exact bytes/license, remov
       '-m',
       'fixture',
     ]);
-    const lock = JSON.parse(first);
+    /** @type {import('./sync-skill-sources.mjs').SkillLock} */
+    const lock = JSON.parse(first.toString('utf8'));
     lock.sources = lock.sources.filter(
       source => source.visibility === 'public',
     );
     const mf = lock.sources.find(
       source => source.id === 'module-federation-agent-skills',
     );
+    assert(mf);
     mf.repository = `file://${localRepo}`;
     mf.commit = git(['rev-parse', 'HEAD']).trim();
     fs.writeFileSync(

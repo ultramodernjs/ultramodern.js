@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { portableExports, upstream } from './reconstruct.mjs';
 
 const provenance = JSON.parse(
-  fs.readFileSync(new URL('./provenance.json', import.meta.url)),
+  fs.readFileSync(new URL('./provenance.json', import.meta.url), 'utf8'),
 );
 test('canonical patch and source port are digest pinned', () => {
   for (const [file, digest] of [
@@ -45,18 +45,19 @@ test('portable and Node exports preserve package identity and unrelated entries'
       '.': { import: './dist/esm/index.js' },
     },
   };
-  portableExports(manifest);
+  const { exports } = portableExports(manifest);
   assert.equal(manifest.name, '@tanstack/router-core');
   assert.equal(manifest.version, '1.171.39');
   assert.deepEqual(manifest.exports['.'], { import: './dist/esm/index.js' });
-  for (const condition of ['browser', 'workerd', 'worker'])
-    assert.deepEqual(manifest.exports['./ssr/server'][condition], portable);
-  assert.deepEqual(
-    manifest.exports['./ssr/server.node'],
-    manifest.exports['./ssr/server'].node,
-  );
+  for (const condition of /** @type {const} */ ([
+    'browser',
+    'workerd',
+    'worker',
+  ]))
+    assert.deepEqual(exports['./ssr/server'][condition], portable);
+  assert.deepEqual(exports['./ssr/server.node'], exports['./ssr/server'].node);
   assert.equal(
-    manifest.exports['./ssr/server.node'].require.types,
+    exports['./ssr/server.node'].require.types,
     './dist/cjs/ssr/server.node.d.cts',
   );
 });

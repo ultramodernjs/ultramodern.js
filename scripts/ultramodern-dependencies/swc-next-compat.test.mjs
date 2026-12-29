@@ -5,11 +5,12 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
-const isolatedEntry = process.env.SWC_NEXT_CORE_ENTRY;
-if (isolatedEntry && !isAbsolute(isolatedEntry)) {
+const isolatedEntry = process.env['SWC_NEXT_CORE_ENTRY'];
+const isolated = isolatedEntry !== undefined && isolatedEntry !== '';
+if (isolated && !isAbsolute(isolatedEntry)) {
   throw new TypeError('SWC_NEXT_CORE_ENTRY must be an absolute module path');
 }
-const entry = isolatedEntry ? pathToFileURL(isolatedEntry) : '@swc-next/core';
+const entry = isolated ? pathToFileURL(isolatedEntry).href : '@swc-next/core';
 const { transformSync } = await import(entry);
 assert.equal(
   typeof transformSync,
@@ -18,12 +19,12 @@ assert.equal(
 );
 
 const requireHelpers = createRequire(
-  isolatedEntry
+  isolated
     ? entry
     : new URL('../../packages/cli/builder/package.json', import.meta.url),
 );
 const requireRuntime = createRequire(
-  isolatedEntry
+  isolated
     ? entry
     : new URL(
         '../../packages/runtime/plugin-runtime/package.json',
@@ -31,7 +32,12 @@ const requireRuntime = createRequire(
       ),
 );
 
+/**
+ * @param {string} code
+ * @param {{require?: (id: string) => unknown, $RefreshReg$?: (value: unknown, name: string) => void}} globals
+ */
 function evaluateCommonJs(code, globals = {}) {
+  /** @type {Record<string, unknown>} */
   const exports = {};
   runInNewContext(code, { exports, ...globals });
   return exports;
@@ -61,8 +67,11 @@ test('lowers TSX and registers the exported component only in refresh builds', (
         jsx: { development, refresh: development },
       },
     });
+    /** @type {string[]} */
     const imports = [];
+    /** @type {[unknown, string][]} */
     const registrations = [];
+    /** @param {string} tag @param {{children: string}} props */
     const jsx = (tag, props) => [tag, props.children];
     const { Panel } = evaluateCommonJs(code, {
       require(id) {
@@ -73,6 +82,7 @@ test('lowers TSX and registers the exported component only in refresh builds', (
         registrations.push([value, name]);
       },
     });
+    assert(typeof Panel === 'function');
     assert.deepEqual(Panel({ name: 'Modern' }), ['p', 'Modern']);
     assert.deepEqual(imports, [
       development ? 'react/jsx-dev-runtime' : 'react/jsx-runtime',
@@ -90,6 +100,7 @@ test('applies legacy decorators using real SWC helpers in CommonJS output', () =
     },
   );
   const { Subject } = evaluateCommonJs(code, { require: requireHelpers });
+  assert(typeof Subject === 'function' && 'marked' in Subject);
   assert.equal(Subject.marked, 7);
 });
 
@@ -104,16 +115,19 @@ test('lowers nullish syntax for Chrome 70 and returns a usable structured source
   assert.doesNotMatch(code, /\?\.|\?\?/);
   assert.match(transformSync(source, options).code, /\?\..*\?\?/);
   const { read } = evaluateCommonJs(code);
+  assert(typeof read === 'function');
   assert.equal(read(undefined), 4);
   assert.equal(read({ value: 0 }), 0);
   assert.equal(map.version, 3);
   assert.deepEqual(map.sourcesContent, [source]);
-  const line = code.split('\n').findIndex(part => part.includes('const read'));
+  /** @type {string[]} */
+  const lines = code.split('\n');
+  const line = lines.findIndex(part => part.includes('const read'));
   assert.notEqual(line, -1);
-  const origin = new SourceMap(map).findEntry(
-    line,
-    code.split('\n')[line].indexOf('read'),
-  );
+  const generated = lines[line];
+  assert(generated !== undefined);
+  const origin = new SourceMap(map).findEntry(line, generated.indexOf('read'));
+  assert('originalSource' in origin && 'originalLine' in origin);
   assert.equal(origin.originalSource, 'input.ts');
   assert.equal(origin.originalLine, 1);
 });
@@ -124,6 +138,7 @@ test('rejects invalid TypeScript with the filename and diagnostic span', () => {
     error => {
       assert(error instanceof SyntaxError);
       assert.match(error.message, /bad\.ts:1:22/u);
+      assert('diagnostics' in error && Array.isArray(error.diagnostics));
       assert.ok(
         error.diagnostics.some(
           ({ severity, start, end }) =>

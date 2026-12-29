@@ -5,6 +5,7 @@ const native = require('./ultramodern-renderers/native-artifacts/protocol.mjs');
 
 const core = '@tanstack/router-core';
 const root = path.join(__dirname, '..');
+/** @param {string} pathRelative */
 const readManifest = pathRelative =>
   JSON.parse(
     fs.readFileSync(path.join(root, pathRelative, 'package.json'), 'utf8'),
@@ -15,6 +16,7 @@ const readManifest = pathRelative =>
  * descriptor's canonical Core archive; every other consumer resolves the
  * registry release the native cohort corrects. The workspace admits one native
  * Core identity.
+ * @param {{ versions: readonly { version: string, packages: readonly { pathRelative: string }[] }[] }} dependency
  */
 function assertRendererRouterCore(dependency, read = readManifest) {
   let admitted;
@@ -22,12 +24,12 @@ function assertRendererRouterCore(dependency, read = readManifest) {
     for (const { pathRelative } of packages) {
       const descriptor = read(pathRelative).ultramodern?.nativeArtifacts;
       let expected = native.cohort[core];
-      if (descriptor) {
+      if (descriptor !== undefined && descriptor !== null) {
         try {
           native.validateDescriptor(descriptor);
         } catch (error) {
           throw new Error(
-            `${pathRelative}: invalid native artifact descriptor: ${error.message}`,
+            `${pathRelative}: invalid native artifact descriptor: ${error instanceof Error ? error.message : String(error)}`,
             { cause: error },
           );
         }

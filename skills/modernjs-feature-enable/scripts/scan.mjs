@@ -13,6 +13,7 @@ import {
   TIER_LABEL,
 } from './lib.mjs';
 
+/** @param {string} msg */
 function fail(msg) {
   console.error(`scan failed: ${msg}`);
   process.exit(1);
@@ -53,9 +54,11 @@ function main() {
   console.log(
     '\nModern.js v3 能力矩阵（不是「只有这些功能」，而是按自动化级别分层）：',
   );
-  for (const tier of ['auto', 'scaffold', 'manual']) {
+  /** @type {(keyof typeof TIER_LABEL)[]} */
+  const tiers = ['auto', 'scaffold', 'manual'];
+  for (const tier of tiers) {
     const items = matrix.filter(f => f.tier === tier);
-    if (!items.length) continue;
+    if (items.length === 0) continue;
     console.log(`\n[${TIER_LABEL[tier]}]`);
     for (const f of items) {
       const status =

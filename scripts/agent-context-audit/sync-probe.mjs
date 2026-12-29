@@ -5,6 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 const source = path.resolve(process.argv[2] ?? 'scripts/sync-skills.mjs');
+/**
+ * @typedef {(...args: string[]) => import('node:child_process').SpawnSyncReturns<string>} Run
+ * @typedef {{root: string, add: () => void, run: Run, runWithCollision: Run,
+ *   put: (host: string, entry: string, target: string) => void,
+ *   link: (host: string, name: string) => string}} Fixture
+ */
+/** @type {Record<string, (fixture: Fixture) => void>} */
 const cases = {
   'default creates all three host mirrors': ({ add, run, link }) => {
     add();
@@ -102,9 +109,16 @@ for (const [name, probe] of Object.entries(cases)) {
     const cli = path.join(root, 'scripts/sync-skills.mjs');
     fs.mkdirSync(path.dirname(cli));
     fs.copyFileSync(source, cli);
+    /** @type {Fixture['link']} */
     const hostEntry = (host, name) => path.join(root, host, 'skills', name);
+    /** @type {Run} */
     const run = (...args) => invoke(true, args);
+    /** @type {Run} */
     const runWithCollision = (...args) => invoke(false, args);
+    /**
+     * @param {boolean} requireSuccess
+     * @param {string[]} args
+     */
     const invoke = (requireSuccess, args) => {
       const result = spawnSync(process.execPath, [cli, ...args], {
         cwd: root,
@@ -123,6 +137,7 @@ for (const [name, probe] of Object.entries(cases)) {
       fs.mkdirSync(skill, { recursive: true });
       fs.writeFileSync(path.join(skill, 'SKILL.md'), '# Sample\n');
     };
+    /** @type {Fixture['put']} */
     const put = (host, entry, target) => {
       const file = hostEntry(host, entry);
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -138,7 +153,13 @@ for (const [name, probe] of Object.entries(cases)) {
     });
     results.push({ name, point: 1 });
   } catch (error) {
-    results.push({ name, point: 0, error: error.code ?? error.message });
+    const code =
+      error instanceof Error && 'code' in error ? error.code : undefined;
+    results.push({
+      name,
+      point: 0,
+      error: code ?? (error instanceof Error ? error.message : String(error)),
+    });
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }

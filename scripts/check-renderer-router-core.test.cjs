@@ -17,9 +17,11 @@ const recorded = JSON.parse(
 ).ultramodern.nativeArtifacts;
 const request = recorded.packages[core].request;
 const registry = native.cohort[core];
+assert.ok(registry);
 const legacyCore =
   'https://github.com/BleedingDev/router/releases/download/ultramodern-router-core-585d3233f7f5/tanstack-router-core-1.171.38.tgz';
 
+/** @param {[string, string, ReturnType<typeof recording>?][]} consumers */
 const check = consumers =>
   assertRendererRouterCore(
     {
@@ -28,9 +30,15 @@ const check = consumers =>
         packages: [{ pathRelative }],
       })),
     },
-    pathRelative =>
-      consumers.find(([candidate]) => candidate === pathRelative)[2] ?? {},
+    pathRelative => {
+      const consumer = consumers.find(
+        ([candidate]) => candidate === pathRelative,
+      );
+      assert.ok(consumer);
+      return consumer[2] ?? {};
+    },
   );
+/** @param {object} nativeArtifacts */
 const recording = nativeArtifacts => ({ ultramodern: { nativeArtifacts } });
 
 test('the workspace resolves its own recorded native Core', async () => {

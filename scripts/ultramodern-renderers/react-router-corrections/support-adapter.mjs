@@ -51,8 +51,10 @@ export function sourceEvidence(result, { packed = false } = {}) {
     artifact.upstream.authentication.scheme,
     'npm-registry-ecdsa-sha256+sha512',
   );
+  /** @type {Readonly<Record<string, unknown>>} */
+  const source = artifact.source;
   for (const [key, expected] of Object.entries(inputs.source))
-    assert.deepEqual(artifact.source[key], expected);
+    assert.deepEqual(source[key], expected);
   assert.equal(sha256(artifact.patchBytes), patchSha256);
   assert.equal(
     sha256(artifact.licenseBytes),
@@ -81,16 +83,21 @@ export async function qualifyReactSupport(options) {
     reactArchiveBytes,
     log = console.log,
   } = options;
-  let { coreArchiveBytes } = options;
+  let payloads;
   const packed = Object.hasOwn(options, 'reactArchiveBytes');
   if (packed) {
     assert(Buffer.isBuffer(reactArchiveBytes));
-    coreArchiveBytes ??= readCoreArchive();
+    const coreArchiveBytes = options.coreArchiveBytes ?? readCoreArchive();
     assert(Buffer.isBuffer(coreArchiveBytes));
+    payloads = {
+      '@tanstack/react-router': reactArchiveBytes,
+      '@tanstack/router-core': coreArchiveBytes,
+    };
   } else {
-    assert.equal(coreArchiveBytes, undefined);
+    assert.equal(options.coreArchiveBytes, undefined);
   }
-  assert(toolchain.storeDirectory && path.isAbsolute(toolchain.storeDirectory));
+  const { storeDirectory } = toolchain;
+  assert(storeDirectory && path.isAbsolute(storeDirectory));
   assert(path.isAbsolute(workDirectory));
   const work = fs.mkdtempSync(path.join(workDirectory, 'support-react-'));
   const env = isolatedEnvironment(work);
@@ -151,21 +158,21 @@ export async function qualifyReactSupport(options) {
     assert(path.isAbsolute(sourceRepository));
     const result = await qualifyReactRouter({
       workDirectory: work,
-      toolchain: { ...toolchain, sourceRepository },
-      lifecycle,
-      payloads: packed
-        ? {
-            '@tanstack/react-router': reactArchiveBytes,
-            '@tanstack/router-core': coreArchiveBytes,
-          }
-        : undefined,
+      toolchain: { ...toolchain, storeDirectory, sourceRepository },
+      ...(lifecycle === undefined ? {} : { lifecycle }),
+      ...(payloads === undefined ? {} : { payloads }),
       log,
     });
     const evidence = sourceEvidence(result, { packed });
-    if (packed) {
-      assert(result.artifacts?.[0]);
-      assert(result.artifacts[0].archiveBytes.equals(reactArchiveBytes));
-      assert(result.coreBytes.equals(coreArchiveBytes));
+    if (payloads !== undefined) {
+      assert(result.correctionRequired);
+      assert(result.artifacts[0]);
+      assert(
+        result.artifacts[0].archiveBytes.equals(
+          payloads['@tanstack/react-router'],
+        ),
+      );
+      assert(result.coreBytes.equals(payloads['@tanstack/router-core']));
     }
     return evidence;
   } finally {

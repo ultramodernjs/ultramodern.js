@@ -152,7 +152,9 @@ export async function qualifyPeerCorrections({
       const bytes = Buffer.from(await fetchBytes(identity.tarball));
       const authenticated = authenticateArchive(identity, bytes);
       const files = readArchive(bytes);
-      const metadata = JSON.parse(files.get('package.json'));
+      const manifest = files.get('package.json');
+      assert(manifest, `${identity.name}: archive missing package.json`);
+      const metadata = JSON.parse(manifest.toString('utf8'));
       assert.equal(metadata.name, identity.name);
       assert.equal(metadata.version, identity.version);
       originals.set(identity.name, files);

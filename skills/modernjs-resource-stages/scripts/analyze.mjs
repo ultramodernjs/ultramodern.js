@@ -5,22 +5,39 @@
 import { readFileSync } from 'node:fs';
 
 const [stagesFile, recordsFile] = process.argv.slice(2);
-if (!stagesFile || !recordsFile) {
+if (
+  stagesFile === undefined ||
+  stagesFile === '' ||
+  recordsFile === undefined ||
+  recordsFile === ''
+) {
   console.error(
     'Usage: node analyze.mjs <resource-stages.json> <records.json>',
   );
   process.exit(1);
 }
+/**
+ * @typedef {string | number} ChunkId
+ * @typedef {{file: string, line: number, request: string, stage: string, chunks: {id: ChunkId, size: number}[]}} Declaration
+ * @typedef {{bytes: number, requests: number, depth: number, time: number}} StageStats
+ * @typedef {{kind: string, name: string, stats: Record<string, StageStats>}} Target
+ * @typedef {{chunkId: ChunkId, stage?: string, prefetchStart?: number, prefetchEnd?: number, prefetchStatus?: string, requested?: number}} StageRecord
+ * @typedef {{records?: StageRecord[], stages?: Record<string, number>}} Report
+ */
+/** @type {{declarations: Declaration[], routeChunks?: ChunkId[], targets: Target[]}} */
 const stages = JSON.parse(readFileSync(stagesFile, 'utf-8'));
+/** @type {Report | Report[]} */
 const raw = JSON.parse(readFileSync(recordsFile, 'utf-8'));
 const reports = Array.isArray(raw) ? raw : [raw];
 
+/** @param {number[]} values */
 const median = values => {
-  if (!values.length) return undefined;
+  if (values.length === 0) return undefined;
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)];
 };
 
+/** @type {Set<string>} */
 const declared = new Set();
 const rows = stages.declarations.map(declaration => {
   const ids = declaration.chunks.map(chunk => String(chunk.id));
@@ -36,7 +53,7 @@ const rows = stages.declarations.map(declaration => {
       if (record.prefetchStart === undefined) continue;
       // A failed or timed out prefetch put nothing in the cache. Records of
       // builds before the status field count as ok.
-      if (record.prefetchStatus && record.prefetchStatus !== 'ok') {
+      if (Boolean(record.prefetchStatus) && record.prefetchStatus !== 'ok') {
         failed++;
         continue;
       }
@@ -62,14 +79,14 @@ const rows = stages.declarations.map(declaration => {
     kB:
       Math.round(declaration.chunks.reduce((s, c) => s + c.size, 0) / 102.4) /
       10,
-    hitRate: prefetched
-      ? `${Math.round((paired / prefetched) * 100)}%`
-      : 'unknown',
-    lateRate: paired ? `${Math.round((late / paired) * 100)}%` : 'unknown',
-    failRate:
-      prefetched + failed
-        ? `${Math.round((failed / (prefetched + failed)) * 100)}%`
+    hitRate:
+      prefetched > 0
+        ? `${Math.round((paired / prefetched) * 100)}%`
         : 'unknown',
+    lateRate: paired > 0 ? `${Math.round((late / paired) * 100)}%` : 'unknown',
+    failRate: Boolean(prefetched + failed)
+      ? `${Math.round((failed / (prefetched + failed)) * 100)}%`
+      : 'unknown',
     medianLeadMs: median(leads) ?? 'unknown',
   };
 });
@@ -78,9 +95,11 @@ console.table(rows);
 
 // Route JS is loaded by the router, not by an import() to declare.
 const routeChunks = new Set((stages.routeChunks ?? []).map(String));
+/** @type {Map<string, number>} */
 const undeclared = new Map();
 for (const report of reports) {
-  const interactive = report.stages?.interactive ?? Number.POSITIVE_INFINITY;
+  const interactive =
+    report.stages?.['interactive'] ?? Number.POSITIVE_INFINITY;
   for (const record of report.records ?? []) {
     const id = String(record.chunkId);
     if (

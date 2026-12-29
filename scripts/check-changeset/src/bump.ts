@@ -11,7 +11,7 @@ async function run() {
     { cwd: repoDir, stdio: 'inherit' },
   );
 
-  if (result.error) {
+  if (result.error !== undefined) {
     throw result.error;
   }
   if (result.status !== 0) {

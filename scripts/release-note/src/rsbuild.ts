@@ -53,7 +53,7 @@ export async function getPublishedRsbuildVersion(
       'dependencies.@rsbuild/core',
     ]);
     const version = stdout.trim();
-    return version ? version.replace(/^[\^~]/, '') : undefined;
+    return version !== '' ? version.replace(/^[\^~]/, '') : undefined;
   } catch {
     return undefined;
   }
@@ -117,7 +117,7 @@ function getVersionsBetween(oldVersion: string, newVersion: string): string[] {
 
     // Case 4: Stable version upgrades (patch, minor, major)
     const diffType = semver.diff(oldVersion, newVersion);
-    if (!diffType || diffType === 'prerelease') {
+    if (diffType === null || diffType === 'prerelease') {
       return [newVersion];
     }
 
@@ -164,16 +164,16 @@ function getPrereleaseVersionsBetween(
   let currentVersion = semver.inc(oldVersion, 'prerelease', identifier);
 
   const compareFn = includeNewVersion
-    ? (v: string | null) => v && semver.lte(v, newVersion)
-    : (v: string | null) => v && semver.lt(v, newVersion);
+    ? (v: string) => semver.lte(v, newVersion)
+    : (v: string) => semver.lt(v, newVersion);
 
-  while (currentVersion && compareFn(currentVersion)) {
+  while (currentVersion !== null && compareFn(currentVersion)) {
     versions.push(currentVersion);
     if (currentVersion === newVersion) {
       break;
     }
     const nextVersion = semver.inc(currentVersion, 'prerelease', identifier);
-    if (!nextVersion || !compareFn(nextVersion)) {
+    if (nextVersion === null || !compareFn(nextVersion)) {
       break;
     }
     currentVersion = nextVersion;
@@ -196,10 +196,10 @@ function getPatchVersionsBetween(
   const versions: string[] = [];
   let currentVersion = semver.inc(oldVersion, 'patch');
 
-  while (currentVersion && semver.lte(currentVersion, newVersion)) {
+  while (currentVersion !== null && semver.lte(currentVersion, newVersion)) {
     versions.push(currentVersion);
     const nextVersion = semver.inc(currentVersion, 'patch');
-    if (!nextVersion || semver.gt(nextVersion, newVersion)) {
+    if (nextVersion === null || semver.gt(nextVersion, newVersion)) {
       break;
     }
     currentVersion = nextVersion;
@@ -282,7 +282,7 @@ export function formatRsbuildUpgradeNote(
 
   let linksText: string;
   if (releaseLinks.length === 1) {
-    linksText = releaseLinks[0];
+    linksText = releaseLinks.join('');
   } else {
     const lastLink = releaseLinks[releaseLinks.length - 1];
     const otherLinks = releaseLinks.slice(0, -1);

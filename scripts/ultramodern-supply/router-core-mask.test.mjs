@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerOwnedRoot } from '../ultramodern-production-readiness/react-rsc-worker-proof/lifecycle.mjs';
 
 // owned-temp-dir --run router-core-mask -- node --conditions=development --test scripts/ultramodern-supply/router-core-mask.test.mjs
-assert(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
+assert(process.env['OWNED_TEMP_DIR'], 'Run through owned-temp-dir');
 assert(
   process.execArgv.includes('--conditions=development'),
   'Use --conditions=development so the published router can exercise native document navigation in Node',
@@ -18,7 +18,7 @@ assert(
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const repositoryRequire = createRequire(path.join(repository, 'package.json'));
 const typescript =
-  process.env.ROUTER_MASK_TYPESCRIPT ??
+  process.env['ROUTER_MASK_TYPESCRIPT'] ??
   (() => {
     const manifestPath = repositoryRequire.resolve('typescript/package.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -30,7 +30,7 @@ const typescript =
     return path.resolve(path.dirname(manifestPath), manifest.bin.tsc);
   })();
 const directory = fs.mkdtempSync(
-  path.join(process.env.OWNED_TEMP_DIR, 'router-core-mask-'),
+  path.join(process.env['OWNED_TEMP_DIR'], 'router-core-mask-'),
 );
 const owner = `router-core-mask-${process.pid}`;
 const artifacts = new Map();
@@ -55,6 +55,7 @@ const integrities = {
     'kiDK/Tb8IWZ61WEU8pA2PDmAuw37gKph9Y77OZlD56mg0Y2g0Bg7gZ1HeHhs5d40w+nRoUq/wj08V26ilbez9g==',
 };
 
+/** @param {string} identity @param {string} integrity */
 async function fetchArtifact(identity, integrity) {
   const separator = identity.lastIndexOf('@');
   const name = identity.slice(0, separator);
@@ -73,6 +74,7 @@ async function fetchArtifact(identity, integrity) {
   artifacts.set(identity, { name, version, tarball });
 }
 
+/** @param {string} identity @param {string} nodeModules */
 function extract(identity, nodeModules) {
   const { name, version, tarball } = artifacts.get(identity);
   const destination = path.join(nodeModules, name);
@@ -107,7 +109,7 @@ before(async () => {
   const failures = downloads
     .filter(result => result.status === 'rejected')
     .map(result => result.reason);
-  if (failures.length)
+  if (failures.length > 0)
     throw new AggregateError(failures, 'Cannot authenticate router fixtures');
 
   for (const version of ['1.171.34', '1.171.37']) {
@@ -152,6 +154,7 @@ before(async () => {
             ? require('@tanstack/router-core')
             : await import(
                 pathToFileURL(path.join(packageDirectory, 'dist/esm/index.js'))
+                  .href
               );
         const history =
           format === 'CJS'
@@ -159,7 +162,7 @@ before(async () => {
             : await import(
                 pathToFileURL(
                   path.join(nodeModules, '@tanstack/history/dist/esm/index.js'),
-                )
+                ).href
               );
         modules.set(`${version}:${format}:${state}`, {
           core,
@@ -186,12 +189,25 @@ after(() => {
   }
 });
 
+/**
+ * @typedef {{chain?:string, mode?:string, query?:string, cart?:number, seed?:string}} Search
+ * @typedef {{middleware:string[], validation:string[], stringify:Search[]}} Calls
+ * @typedef {{search:Search, searchStr:string, pathname:string, hash:string, state:{checkout?:boolean, public?:boolean}, publicHref:string}} RouteLocation
+ * @typedef {{action:string, href:string}} Navigation
+ * @typedef {{push(path:string):void, block(options:{blockerFn(event:{action:string}):Promise<boolean>, enableBeforeUnload?:boolean}):()=>void, destroy():void}} TestHistory
+ * @typedef {{update(options:{isServer:boolean}):void, updateLatestLocation():void, buildLocation(options:object):RouteLocation & {maskedLocation:RouteLocation}, navigate(options:object):Promise<void>}} TestRouter
+ * @typedef {{BaseRootRoute:new(options:object)=>{addChildren(children:object[]):void}, BaseRoute:new(options:object)=>object, RouterCore:new(options:object, stores:()=>object)=>TestRouter, defaultStringifySearch(search:Search):string, createNonReactiveMutableStore:unknown, createNonReactiveReadonlyStore:unknown}} Core
+ * @param {{core:Core, history:{createMemoryHistory(options:{initialEntries:string[]}):TestHistory}}} module
+ * @param {{automatic?:boolean, automaticSearch?:unknown, history?:TestHistory}} [options]
+ */
 function fixture(
   module,
   { automatic = false, automaticSearch, history: suppliedHistory } = {},
 ) {
   const { core, history: historyModule } = module;
+  /** @type {Calls} */
   const calls = { middleware: [], validation: [], stringify: [] };
+  /** @type {(label:string) => (context:{search:Search, next:(search:Search)=>Search})=>Search} */
   const middleware =
     label =>
     ({ search, next }) => {
@@ -209,6 +225,7 @@ function fixture(
   const product = new core.BaseRoute({
     getParentRoute: () => root,
     path: 'products/$slug',
+    /** @param {Search} search */
     validateSearch(search) {
       calls.validation.push('main');
       return { ...search, mode: search.mode ?? 'listing' };
@@ -218,6 +235,7 @@ function fixture(
   const localizedProduct = new core.BaseRoute({
     getParentRoute: () => root,
     path: 'cs/produkty/$slug',
+    /** @param {Search} search */
     validateSearch(search) {
       calls.validation.push('mask');
       return { ...search, mode: search.mode ?? 'public' };
@@ -238,6 +256,7 @@ function fixture(
       origin: 'https://router.test',
       basepath: '/store',
       search: { strict: true },
+      /** @param {Search} search */
       stringifySearch(search) {
         calls.stringify.push(search);
         return core.defaultStringifySearch(search);
@@ -263,6 +282,7 @@ function fixture(
     () => ({
       createMutableStore: core.createNonReactiveMutableStore,
       createReadonlyStore: core.createNonReactiveReadonlyStore,
+      /** @param {() => unknown} fn */
       batch: fn => fn(),
     }),
   );
@@ -273,6 +293,7 @@ function fixture(
   return { router, history, calls, reset };
 }
 
+/** @param {Search | true | ((current: Search & {cart:number}) => Search)} [search] */
 const destination = (search = { query: 'tractor' }) => ({
   to: '/products/$slug',
   params: { slug: 'red' },
@@ -290,6 +311,7 @@ const mask = (inheritSearch = true) => ({
   state: { public: true },
 });
 
+/** @param {RouteLocation & {maskedLocation:RouteLocation}} location @param {Calls} calls */
 function assertInherited(location, calls) {
   assert(location.maskedLocation);
   assert.strictEqual(location.maskedLocation.search, location.search);
@@ -311,16 +333,20 @@ function assertInherited(location, calls) {
   );
 }
 
+/** @param {TestRouter} router @param {(navigations:Navigation[])=>Promise<void>} run */
 async function documentWindow(router, run) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  /** @type {Navigation[]} */
   const navigations = [];
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
       location: {
+        /** @param {string} href */
         set href(href) {
           navigations.push({ action: 'PUSH', href });
         },
+        /** @param {string} href */
         replace(href) {
           navigations.push({ action: 'REPLACE', href });
         },
@@ -331,8 +357,9 @@ async function documentWindow(router, run) {
     router.update({ isServer: false });
     await run(navigations);
   } finally {
-    if (previous) Object.defineProperty(globalThis, 'window', previous);
-    else delete globalThis.window;
+    if (previous !== undefined)
+      Object.defineProperty(globalThis, 'window', previous);
+    else assert.ok(Reflect.deleteProperty(globalThis, 'window'));
   }
 }
 
@@ -403,7 +430,10 @@ for (const version of ['1.171.34', '1.171.37']) {
       ]) {
         const line = emitted.findIndex(value => value.includes(token));
         assert(line >= 0, `Missing emitted ${token}`);
-        const mapping = map.findEntry(line, emitted[line].indexOf(token));
+        const output = emitted[line];
+        assert.ok(output !== undefined);
+        const mapping = map.findEntry(line, output.indexOf(token));
+        assert.ok('originalLine' in mapping);
         assert(
           mapping.originalLine >= 0,
           `Missing source position for ${token}`,
@@ -439,6 +469,7 @@ for (const version of ['1.171.34', '1.171.37']) {
         const location = router.buildLocation(options);
         await router.navigate(options);
         assert.equal(navigations.length, 1);
+        assert.ok(navigations[0]);
         assert.equal(navigations[0].href, location.maskedLocation.publicHref);
         assert.notEqual(
           location.publicHref,
@@ -512,7 +543,8 @@ for (const version of ['1.171.34', '1.171.37']) {
           ...mask(inheritSearch),
           search: { query: 'public' },
         };
-        if (inheritSearch === undefined) delete independentMask.inheritSearch;
+        if (inheritSearch === undefined)
+          assert.ok(Reflect.deleteProperty(independentMask, 'inheritSearch'));
         const location = router.buildLocation({
           ...destination(),
           mask: independentMask,
@@ -644,8 +676,10 @@ const ambiguousAutomatic: RouteMask<AnyRoute> = { routeTree, from: '/products', 
       const { router, history } = fixture(
         modules.get(`${version}:${format}:baseline`),
       );
+      /** @type {string[]} */
       const actions = [];
       const unblock = history.block({
+        /** @param {{action:string}} event */
         async blockerFn({ action }) {
           actions.push(action);
           await Promise.resolve();
@@ -673,7 +707,9 @@ const ambiguousAutomatic: RouteMask<AnyRoute> = { routeTree, from: '/products', 
 
     test(`${label}: native browser history skips one before-unload prompt after an accepted document reload`, async () => {
       const handlers = new Map();
+      /** @type {Navigation[]} */
       const navigations = [];
+      /** @type {boolean[]} */
       const unloads = [];
       const initialHref = 'https://router.test/store/dashboard?cart=4';
       const beforeUnload = () => {
@@ -694,10 +730,12 @@ const ambiguousAutomatic: RouteMask<AnyRoute> = { routeTree, from: '/products', 
           get href() {
             return initialHref;
           },
+          /** @param {string} href */
           set href(href) {
             navigations.push({ action: 'PUSH', href });
             unloads.push(beforeUnload());
           },
+          /** @param {string} href */
           replace(href) {
             navigations.push({ action: 'REPLACE', href });
             unloads.push(beforeUnload());
@@ -713,9 +751,11 @@ const ambiguousAutomatic: RouteMask<AnyRoute> = { routeTree, from: '/products', 
             assert.fail('Document navigation must not replace browser history');
           },
         },
+        /** @param {string} name @param {(event:{preventDefault():void})=>void} handler */
         addEventListener(name, handler) {
           handlers.set(name, handler);
         },
+        /** @param {string} name */
         removeEventListener(name) {
           handlers.delete(name);
         },
@@ -736,8 +776,10 @@ const ambiguousAutomatic: RouteMask<AnyRoute> = { routeTree, from: '/products', 
         configurable: true,
         value: win.document,
       });
+      /** @type {string[]} */
       const actions = [];
       const unblock = history.block({
+        /** @param {{action:string}} event */
         async blockerFn({ action }) {
           actions.push(action);
           await Promise.resolve();
@@ -773,16 +815,19 @@ const ambiguousAutomatic: RouteMask<AnyRoute> = { routeTree, from: '/products', 
         unblock();
         history.destroy();
         for (const [name, descriptor] of previous) {
-          if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-          else delete globalThis[name];
+          if (descriptor !== undefined)
+            Object.defineProperty(globalThis, name, descriptor);
+          else assert.ok(Reflect.deleteProperty(globalThis, name));
         }
       }
     });
 
     test(`${label}: native reload honors async blockers, ignoreBlocker, and unregistering`, async () => {
       const { router, history } = fixture(module());
+      /** @type {string[]} */
       const actions = [];
       const unblock = history.block({
+        /** @param {{action:string}} event */
         async blockerFn({ action }) {
           actions.push(action);
           await Promise.resolve();

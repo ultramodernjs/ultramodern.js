@@ -8,23 +8,19 @@ const require = createRequire(import.meta.url);
 const root = path.dirname(require.resolve('@rstest/core/package.json'));
 // Execute the package's own environment, not a reimplementation or a Window-only smoke test.
 const { setupEnvironment, setupVM } = await import(
-  pathToFileURL(path.join(root, 'dist/happyDom~0.js'))
+  pathToFileURL(path.join(root, 'dist/happyDom~0.js')).href
 );
 const owner = require.resolve('happy-dom', { paths: [root] });
 assert.equal(owner, require.resolve('happy-dom'));
 for (const vm of [false, true]) {
   const target = {
     console,
-    ...Object.fromEntries(
-      [
-        'setTimeout',
-        'clearTimeout',
-        'setInterval',
-        'clearInterval',
-        'setImmediate',
-        'clearImmediate',
-      ].map(k => [k, globalThis[k]]),
-    ),
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    setImmediate,
+    clearImmediate,
   };
   const originalTimeout = target.setTimeout;
   const context = { scope: 'test' };

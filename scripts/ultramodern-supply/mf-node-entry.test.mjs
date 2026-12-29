@@ -12,7 +12,7 @@ import vm from 'node:vm';
 import { registerOwnedRoot } from '../ultramodern-production-readiness/react-rsc-worker-proof/lifecycle.mjs';
 import { verifySidecar } from './verify-sidecars.mjs';
 
-assert(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
+assert(process.env['OWNED_TEMP_DIR'], 'Run through owned-temp-dir');
 assert.equal(
   typeof vm.SourceTextModule,
   'function',
@@ -20,17 +20,19 @@ assert.equal(
 );
 
 const directory = fs.mkdtempSync(
-  path.join(process.env.OWNED_TEMP_DIR, 'mf-node-entry-'),
+  path.join(process.env['OWNED_TEMP_DIR'], 'mf-node-entry-'),
 );
 const packages = path.join(directory, 'node_modules/@module-federation');
 const owner = `mf-node-entry-${process.pid}`;
 const require = createRequire(path.join(directory, 'package.json'));
 const routes = new Map();
 const formats = new Map();
+/** @type {string} */
 let origin;
 let sequence = 0;
 let registered = false;
 
+/** @param {string} name */
 const container = (name, renderer = 'octane') => `
 module.exports = {
   renderer: ${JSON.stringify(renderer)},
@@ -104,23 +106,28 @@ before(async () => {
     ['CJS', 'cjs'],
     ['ESM', 'js'],
   ]) {
+    /** @param {string} filename */
     const module = filename => path.join(packages, filename);
     formats.set(format, {
       sdk:
         format === 'CJS'
-          ? require(module(`sdk/dist/node.${extension}`))
-          : await import(pathToFileURL(module(`sdk/dist/node.${extension}`))),
+          ? require(module(`sdk/dist/node.${extension}`)).href
+          : await import(
+              pathToFileURL(module(`sdk/dist/node.${extension}`)).href
+            ),
       core:
         format === 'CJS'
-          ? require(module(`runtime-core/dist/index.${extension}`))
+          ? require(module(`runtime-core/dist/index.${extension}`)).href
           : await import(
-              pathToFileURL(module(`runtime-core/dist/index.${extension}`))
+              pathToFileURL(module(`runtime-core/dist/index.${extension}`)).href
             ),
     });
   }
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  origin = `http://127.0.0.1:${server.address().port}`;
+  const address = server.address();
+  assert(address !== null && typeof address !== 'string');
+  origin = `http://127.0.0.1:${address.port}`;
 });
 
 after(async () => {
@@ -153,11 +160,30 @@ function entry(mode = 'healthy', renderer = 'octane') {
   return { route, url: `${origin}${url}` };
 }
 
+/**
+ * @typedef {{url: string, status: number, headers: Headers}} Observation
+ * @typedef {{name: string}} RemoteInfo
+ * @typedef {{error?: unknown, remoteEntryExports?: {renderer?: string}}} Admission
+ * @typedef {[string, RequestInit, RemoteInfo, unknown]} FetchArgs
+ * @typedef {{options: {remotes: RemoteInfo[]}, loadRemote(id: string): Promise<unknown>}} Host
+ * @typedef {{
+ *   ModuleFederation: new (options: object) => Host,
+ *   getRemoteInfo(remote: RemoteInfo): RemoteInfo,
+ *   getRemoteEntry(options: object): Promise<{renderer: string}>
+ * }} Core
+ */
+
+/**
+ * @param {number} [deadline]
+ * @param {Observation[]} [observations]
+ * @returns {(url: string, init: RequestInit) => Promise<Response>}
+ */
 function boundedFetch(deadline = 250, observations = []) {
   return async (url, init) => {
-    const signal = init.signal
-      ? AbortSignal.any([init.signal, AbortSignal.timeout(deadline)])
-      : AbortSignal.timeout(deadline);
+    const signal =
+      init.signal != null
+        ? AbortSignal.any([init.signal, AbortSignal.timeout(deadline)])
+        : AbortSignal.timeout(deadline);
     const response = await fetch(url, { ...init, signal });
     observations.push({
       url,
@@ -170,6 +196,12 @@ function boundedFetch(deadline = 250, observations = []) {
   };
 }
 
+/**
+ * @param {Core} core
+ * @param {ReturnType<typeof entry>} fixture
+ * @param {(...args: FetchArgs) => Promise<Response>} fetchHook
+ * @param {{afterLoadEntry?: (info: Admission) => void, createScript?: () => {url: string}}} [hooks]
+ */
 function host(core, fixture, fetchHook, hooks = {}, type = 'commonjs-module') {
   return new core.ModuleFederation({
     name: `node_entry_host_${++sequence}`,
@@ -185,6 +217,7 @@ function host(core, fixture, fetchHook, hooks = {}, type = 'commonjs-module') {
   });
 }
 
+/** @param {string} failure */
 function esmGraph(failure) {
   const remote = entry();
   const child = entry();
@@ -207,12 +240,14 @@ for (const format of ['CJS', 'ESM']) {
   test(`${format}: the SDK calls its declared fetch tuple and consumes its response`, async () => {
     const { sdk } = formats.get(format);
     const fixture = entry();
+    /** @type {Observation[]} */
     const observations = [];
     const fetchHook = boundedFetch(1000, observations);
     let tuple;
     await sdk.loadScriptNode(fixture.url, {
       attrs: { name: fixture.route.name, globalName: fixture.route.name },
       loaderHook: {
+        /** @param {[string, RequestInit]} args */
         async fetch(args) {
           tuple = args;
           return fetchHook(...args);
@@ -220,12 +255,20 @@ for (const format of ['CJS', 'ESM']) {
       },
     });
     assert.deepEqual(tuple, [fixture.url, {}]);
+    assert(observations[0]);
     assert.equal(observations[0].status, 200);
     assert.equal(
       observations[0].headers.get('x-entry-test'),
       fixture.route.name,
     );
-    assert.equal(globalThis[fixture.route.name].renderer, 'octane');
+    /** @type {unknown} */
+    const exported = Reflect.get(globalThis, fixture.route.name);
+    assert(
+      exported !== null &&
+        typeof exported === 'object' &&
+        'renderer' in exported,
+    );
+    assert.equal(exported.renderer, 'octane');
     assert.equal(fixture.route.requests, 1);
   });
 
@@ -237,7 +280,14 @@ for (const format of ['CJS', 'ESM']) {
       loaderHook: { fetch: () => false },
     });
     assert.equal(fixture.route.requests, 1);
-    assert.equal(globalThis[fixture.route.name].renderer, 'octane');
+    /** @type {unknown} */
+    const exported = Reflect.get(globalThis, fixture.route.name);
+    assert(
+      exported !== null &&
+        typeof exported === 'object' &&
+        'renderer' in exported,
+    );
+    assert.equal(exported.renderer, 'octane');
   });
 
   test(`${format}: the SDK propagates an aborted response body without evaluating it`, async () => {
@@ -248,6 +298,7 @@ for (const format of ['CJS', 'ESM']) {
       sdk.loadScriptNode(fixture.url, {
         attrs: { name: fixture.route.name, globalName: fixture.route.name },
         loaderHook: {
+          /** @param {[string, RequestInit]} args */
           async fetch([url, init]) {
             const response = await fetch(url, {
               ...init,
@@ -262,7 +313,7 @@ for (const format of ['CJS', 'ESM']) {
       /cancelled/u,
     );
     assert.equal(fixture.route.requests, 1);
-    assert.equal(globalThis[fixture.route.name], undefined);
+    assert.equal(Reflect.get(globalThis, fixture.route.name), undefined);
   });
 
   test(`${format}: the core forwards remote identity and current resource URL to fetch`, async () => {
@@ -276,6 +327,7 @@ for (const format of ['CJS', 'ESM']) {
       url: fixture.url,
       expose: './Card',
     };
+    /** @type {FetchArgs | undefined} */
     let observed;
     const instance = host(
       core,
@@ -293,6 +345,7 @@ for (const format of ['CJS', 'ESM']) {
       resourceContext: context,
     });
     assert.equal(loaded.renderer, 'octane');
+    assert(observed);
     assert.equal(observed[0], rewritten.url);
     assert.deepEqual(observed[1], {});
     assert.equal(observed[2], remoteInfo);
@@ -306,9 +359,12 @@ for (const format of ['CJS', 'ESM']) {
     test(`${format}: ${failure} can recover in the same host without deleting caches`, async () => {
       const { core } = formats.get(format);
       const fixture = entry(failure);
+      /** @type {Observation[]} */
       const observations = [];
+      /** @type {Admission[]} */
       const admissions = [];
       const fetchHook = boundedFetch(250, observations);
+      /** @type {RemoteInfo | undefined} */
       let remote;
       const instance = host(
         core,
@@ -321,12 +377,18 @@ for (const format of ['CJS', 'ESM']) {
       );
       const id = `${fixture.route.name}/Card`;
       await assert.rejects(instance.loadRemote(id));
+      assert(remote);
       assert.equal(remote.name, fixture.route.name);
       assert.equal(fixture.route.requests, 1);
       assert(admissions.some(info => info.error));
-      assert.equal(globalThis[`${fixture.route.name}_factoryCalls`], undefined);
-      if (failure === '503') assert.equal(observations[0].status, 503);
-      if (failure === 'body-hang') assert.equal(observations[0].status, 200);
+      assert.equal(
+        Reflect.get(globalThis, `${fixture.route.name}_factoryCalls`),
+        undefined,
+      );
+      if (failure === '503' || failure === 'body-hang') {
+        assert(observations[0]);
+        assert.equal(observations[0].status, failure === '503' ? 503 : 200);
+      }
 
       fixture.route.mode = 'healthy';
       assert.deepEqual(await instance.loadRemote(id), {
@@ -335,7 +397,10 @@ for (const format of ['CJS', 'ESM']) {
       });
       assert.equal(fixture.route.requests, 2);
       assert(admissions.some(info => info.remoteEntryExports));
-      assert.equal(globalThis[`${fixture.route.name}_factoryCalls`], 1);
+      assert.equal(
+        Reflect.get(globalThis, `${fixture.route.name}_factoryCalls`),
+        1,
+      );
     });
   }
 
@@ -389,7 +454,9 @@ for (const format of ['CJS', 'ESM']) {
       instance.loadRemote(id),
     ]);
     assert.deepEqual(loaded[0], loaded[1]);
-    assert.equal(loaded[0].value, 'healthy');
+    const result = loaded[0];
+    assert(result !== null && typeof result === 'object' && 'value' in result);
+    assert.equal(result.value, 'healthy');
     assert.equal(remote.route.requests, 1);
     assert.equal(child.route.requests, 1);
     assert.equal(leaf.route.requests, 1);
@@ -426,12 +493,12 @@ export function get() { return () => healthy; }`;
     assert.equal(good.status, 'fulfilled');
     assert.equal(good.value, 'retained');
     const retainedRequests = stable.route.requests;
-    assert.equal(globalThis[evaluationKey], 1);
+    assert.equal(Reflect.get(globalThis, evaluationKey), 1);
     leaf.route.mode = 'healthy';
     await badHost.loadRemote(`${remote.route.name}/Card`);
     assert.equal(child.route.requests, 2);
     assert.equal(stable.route.requests, retainedRequests);
-    assert.equal(globalThis[evaluationKey], 1);
+    assert.equal(Reflect.get(globalThis, evaluationKey), 1);
   });
 
   test(`${format}: invalid entry code and renderer admission fail before the remote factory`, async () => {
@@ -440,19 +507,22 @@ export function get() { return () => healthy; }`;
       const fixture = entry(mode, 'react');
       const instance = host(core, fixture, boundedFetch(1000), {
         afterLoadEntry({ remoteEntryExports }) {
-          if (remoteEntryExports)
+          if (remoteEntryExports != null)
             assert.equal(remoteEntryExports.renderer, 'octane');
         },
       });
       const id = `${fixture.route.name}/Card`;
       await assert.rejects(instance.loadRemote(id));
       assert.equal(fixture.route.requests, 1);
-      assert.equal(globalThis[`${fixture.route.name}_factoryCalls`], undefined);
+      assert.equal(
+        Reflect.get(globalThis, `${fixture.route.name}_factoryCalls`),
+        undefined,
+      );
       if (mode === 'healthy') {
         await assert.rejects(instance.loadRemote(id));
         assert.equal(fixture.route.requests, 1);
         assert.equal(
-          globalThis[`${fixture.route.name}_factoryCalls`],
+          Reflect.get(globalThis, `${fixture.route.name}_factoryCalls`),
           undefined,
         );
       }

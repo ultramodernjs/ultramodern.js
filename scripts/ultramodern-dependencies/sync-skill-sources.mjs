@@ -23,6 +23,19 @@ export const publicSources = [
   },
 ];
 
+/**
+ * @typedef {{name: string}} Skill
+ * @typedef {{id: string, repository: string, visibility: string, install: string,
+ *   commit?: string, baseline?: Skill[], license?: string, licensePath?: string}} Source
+ * @typedef {{source: {repository: string, commit: string}, sources: Source[],
+ *   baseline: Skill[], excludedByDefault: string[]}} SkillLock
+ */
+
+/**
+ * @param {string} root
+ * @param {string} [prefix]
+ * @returns {string[]}
+ */
 function files(root, prefix = '') {
   return fs
     .readdirSync(path.join(root, prefix), { withFileTypes: true })
@@ -37,6 +50,10 @@ function files(root, prefix = '') {
     });
 }
 
+/**
+ * @param {string} actual
+ * @param {string} expected
+ */
 export function assertSameTree(actual, expected) {
   const names = files(expected);
   assert.deepEqual(files(actual), names, `File inventory differs: ${actual}`);
@@ -49,6 +66,10 @@ export function assertSameTree(actual, expected) {
 }
 
 // Source roots are unpacked immutable public archives, never executed.
+/**
+ * @param {{templateDir?: string, roots: Record<string, string>,
+ *   identities: Record<string, string>, check?: boolean}} options
+ */
 export function syncSkillSources({
   templateDir = template,
   roots,
@@ -56,6 +77,7 @@ export function syncSkillSources({
   check = false,
 }) {
   const lockPath = path.join(templateDir, '.codex/skills-lock.json');
+  /** @type {SkillLock} */
   const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
   for (const spec of publicSources) {
     assert.equal(
@@ -64,8 +86,10 @@ export function syncSkillSources({
       `Wrong source identity: ${spec.id}`,
     );
     const source = lock.sources.find(item => item.id === spec.id);
+    assert(source, `Missing source: ${spec.id}`);
     assert.equal(source.repository, `https://github.com/${spec.repository}`);
     const root = roots[spec.id];
+    assert(root, `Missing source root: ${spec.id}`);
     const explicit = new Set(
       lock.sources.flatMap(item =>
         (item.baseline ?? []).map(skill => skill.name),
@@ -114,18 +138,21 @@ export function syncSkillSources({
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Run with owned-temp-dir --run public-skills -- node scripts/ultramodern-dependencies/sync-skill-sources.mjs [--check]',
   );
   const scratch = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'public-skills-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'public-skills-'),
   );
   try {
+    /** @type {Record<string, string>} */
     const roots = {};
+    /** @type {Record<string, string>} */
     const identities = {};
     for (const spec of publicSources) {
       const identity = JSON.parse(

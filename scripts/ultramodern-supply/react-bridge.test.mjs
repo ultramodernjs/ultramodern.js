@@ -44,6 +44,7 @@ const expectedExports = [
   'setSSREnv',
 ];
 
+/** @param {string} entry */
 function findPackageRoot(entry) {
   let directory = path.dirname(entry);
   while (!fs.existsSync(path.join(directory, 'package.json'))) {
@@ -54,8 +55,10 @@ function findPackageRoot(entry) {
   return directory;
 }
 
+/** @param {string} manifestPath */
 function readStandaloneSidecars(manifestPath) {
   const artifactRoot = path.dirname(manifestPath);
+  /** @param {string} filename */
   const readRegularFile = filename => {
     assert.ok(fs.lstatSync(filename).isFile(), `Unsafe file: ${filename}`);
     return fs.readFileSync(filename);
@@ -89,9 +92,28 @@ function readStandaloneSidecars(manifestPath) {
     fs.lstatSync(tarballsDir).isDirectory(),
     'Unsafe tarballs directory',
   );
+  /** @type {string[]} */
   const names = [];
+  /** @type {string[]} */
   const tarballNames = [];
-  const packages = manifest.packages.map(item => {
+  /**
+   * @type {{
+   *   name: string,
+   *   root: string,
+   *   tarballPath: string,
+   *   version: string,
+   *   size: number,
+   *   fileCount: number,
+   *   unpackedSize: number,
+   *   sha256: string,
+   *   packageJsonSha256: string,
+   *   fileListSha256: string,
+   *   shasum: string,
+   *   integrity: string
+   * }[]}
+   */
+  const descriptors = manifest.packages;
+  const packages = descriptors.map(item => {
     assert.deepEqual(Object.keys(item).sort(), [
       'fileCount',
       'fileListSha256',
@@ -106,7 +128,9 @@ function readStandaloneSidecars(manifestPath) {
       'unpackedSize',
       'version',
     ]);
-    for (const field of ['name', 'root', 'tarballPath', 'version']) {
+    /** @satisfies {(keyof typeof item)[]} */
+    const fields = ['name', 'root', 'tarballPath', 'version'];
+    for (const field of fields) {
       assert.equal(typeof item[field], 'string');
       assert.ok(item[field].trim());
     }
@@ -115,18 +139,24 @@ function readStandaloneSidecars(manifestPath) {
     const segments = item.tarballPath.split('/');
     assert.equal(segments.length, 2);
     assert.equal(segments[0], sidecarTarballsDirectory);
+    assert.ok(segments[1] !== undefined);
     assert.ok(segments[1].endsWith('.tgz'));
     assert.ok(!item.tarballPath.includes('\\'));
     assert.equal(path.posix.normalize(item.tarballPath), item.tarballPath);
-    for (const field of ['size', 'fileCount', 'unpackedSize']) {
+    /** @satisfies {(keyof typeof item)[]} */
+    const counts = ['size', 'fileCount', 'unpackedSize'];
+    for (const field of counts) {
       assert.ok(Number.isSafeInteger(item[field]) && item[field] > 0);
     }
-    for (const field of ['sha256', 'packageJsonSha256', 'fileListSha256']) {
+    /** @satisfies {(keyof typeof item)[]} */
+    const hashes = ['sha256', 'packageJsonSha256', 'fileListSha256'];
+    for (const field of hashes) {
       assert.match(item[field], /^[a-f0-9]{64}$/u);
     }
     assert.match(item.shasum, /^[a-f0-9]{40}$/u);
     assert.match(item.integrity, /^sha512-[A-Za-z0-9+/]+={0,2}$/u);
     const bytes = readRegularFile(path.join(artifactRoot, item.tarballPath));
+    /** @param {string} algorithm @param {'hex' | 'base64'} [encoding] */
     const hash = (algorithm, encoding = 'hex') =>
       crypto.createHash(algorithm).update(bytes).digest(encoding);
     assert.equal(bytes.length, item.size);
@@ -176,20 +206,23 @@ const modernRoot = findPackageRoot(
 const modernRequire = createRequire(path.join(modernRoot, 'package.json'));
 const bridgeRoot = findPackageRoot(modernRequire.resolve(baseSpecifier));
 const artifacts = new Map();
-const manifestPath = process.env.ULTRAMODERN_REACT_BRIDGE_MANIFEST;
+const manifestPath = process.env['ULTRAMODERN_REACT_BRIDGE_MANIFEST'];
 const sidecarsManifestPath =
-  process.env.ULTRAMODERN_REACT_BRIDGE_SIDECARS_MANIFEST;
+  process.env['ULTRAMODERN_REACT_BRIDGE_SIDECARS_MANIFEST'];
 assert.ok(
-  !(manifestPath && sidecarsManifestPath),
+  !(Boolean(manifestPath) && Boolean(sidecarsManifestPath)),
   'Choose either a release manifest or a standalone sidecar manifest',
 );
 
-if (manifestPath || sidecarsManifestPath) {
-  const inputPath = path.resolve(manifestPath ?? sidecarsManifestPath);
+if (Boolean(manifestPath) || Boolean(sidecarsManifestPath)) {
+  const selected = manifestPath ?? sidecarsManifestPath;
+  assert.ok(typeof selected === 'string');
+  const inputPath = path.resolve(selected);
   const artifactRoot = path.dirname(inputPath);
   // Standalone staging has no required publication-order consumer. Full
   // release inputs retain the release verifier's strict descriptor contract.
-  const sidecars = manifestPath
+  /** @type {{packages: {name: string, bytes: Buffer}[]} | undefined | null} */
+  const sidecars = Boolean(manifestPath)
     ? verifySidecarArtifacts(
         artifactRoot,
         JSON.parse(fs.readFileSync(inputPath, 'utf8')).sidecars,
@@ -203,13 +236,15 @@ if (manifestPath || sidecarsManifestPath) {
     [modernRoot, '@bleedingdev/mf-modern-js-v3'],
     [bridgeRoot, '@bleedingdev/mf-bridge-react'],
   ]) {
-    const item = sidecars.packages.find(item => item.name === name);
+    /** @type {{name: string, bytes: Buffer} | undefined} */
+    const item = sidecars.packages.find(candidate => candidate.name === name);
     assert.ok(item, `Candidate is missing ${name}`);
     const inspection = inspectNpmTarball(item.bytes);
     artifacts.set(root, inspection.fileContents);
   }
 }
 
+/** @param {string} filename */
 function readSource(filename) {
   for (const [root, files] of artifacts) {
     const relative = path.relative(root, filename);
@@ -252,6 +287,7 @@ const runtimeEntries = [
 // Execute the complete eager bridge graph and the real React dependencies.
 // Only React, React DOM, relative modules, and the bridge's /base entry resolve.
 // Remote loading and rendering are outside this import regression.
+/** @param {Record<string, symbol>} [baseOverride] */
 function createLoader(baseOverride) {
   assert.equal(
     typeof vm.SourceTextModule,
@@ -260,8 +296,10 @@ function createLoader(baseOverride) {
   );
   const context = vm.createContext({ console, process, URL, setTimeout });
   const cjsCache = new Map();
+  /** @type {Map<string, vm.Module>} */
   const esmCache = new Map();
 
+  /** @param {string} specifier @param {string} importer @param {'import' | 'require'} format */
   function resolve(specifier, importer, format) {
     assert.doesNotMatch(
       specifier,
@@ -282,14 +320,16 @@ function createLoader(baseOverride) {
     return createRequire(importer).resolve(specifier);
   }
 
+  /** @param {string} filename @returns {Record<string, unknown>} */
   function loadCjs(filename) {
     if (cjsCache.has(filename)) {
       return cjsCache.get(filename).exports;
     }
     const module = { exports: {} };
     cjsCache.set(filename, module);
+    /** @param {string} specifier */
     const require = specifier =>
-      specifier === baseSpecifier && baseOverride
+      specifier === baseSpecifier && baseOverride !== undefined
         ? baseOverride
         : loadCjs(resolve(specifier, filename, 'require'));
     const execute = vm.runInContext(
@@ -301,48 +341,44 @@ function createLoader(baseOverride) {
     return module.exports;
   }
 
+  /** @param {string} key @param {Record<string, unknown>} exports */
   function syntheticModule(key, exports) {
-    if (!esmCache.has(key)) {
-      const names = [...new Set(['default', ...Object.keys(exports)])];
-      esmCache.set(
-        key,
-        new vm.SyntheticModule(
-          names,
-          function () {
-            for (const name of names) {
-              this.setExport(
-                name,
-                name === 'default' ? exports : exports[name],
-              );
-            }
-          },
-          { context, identifier: key },
-        ),
-      );
-    }
-    return esmCache.get(key);
+    const cached = esmCache.get(key);
+    if (cached !== undefined) return cached;
+    const names = [...new Set(['default', ...Object.keys(exports)])];
+    const created = new vm.SyntheticModule(
+      names,
+      function () {
+        for (const name of names) {
+          this.setExport(name, name === 'default' ? exports : exports[name]);
+        }
+      },
+      { context, identifier: key },
+    );
+    esmCache.set(key, created);
+    return created;
   }
 
+  /** @param {string} filename */
   function esmModule(filename) {
-    if (!esmCache.has(filename)) {
-      esmCache.set(
-        filename,
-        new vm.SourceTextModule(readSource(filename), {
-          context,
-          identifier: filename,
-          initializeImportMeta(meta) {
-            meta.url = pathToFileURL(filename).href;
-          },
-        }),
-      );
-    }
-    return esmCache.get(filename);
+    const cached = esmCache.get(filename);
+    if (cached !== undefined) return cached;
+    const created = new vm.SourceTextModule(readSource(filename), {
+      context,
+      identifier: filename,
+      initializeImportMeta(meta) {
+        meta.url = pathToFileURL(filename).href;
+      },
+    });
+    esmCache.set(filename, created);
+    return created;
   }
 
+  /** @param {string} filename */
   async function loadEsm(filename) {
     const entry = esmModule(filename);
     await entry.link((specifier, importer) => {
-      if (specifier === baseSpecifier && baseOverride) {
+      if (specifier === baseSpecifier && baseOverride !== undefined) {
         return syntheticModule(baseSpecifier, baseOverride);
       }
       const dependency = resolve(specifier, importer.identifier, 'import');
@@ -373,7 +409,11 @@ for (const entry of runtimeEntries) {
     assert.deepEqual(Object.keys(base).sort(), expectedExports);
     assert.deepEqual(Object.keys(actual).sort(), expectedExports);
     for (const name of expectedExports) {
-      assert.equal(actual[name], base[name], `${entry.name}: ${name}`);
+      assert.equal(
+        Reflect.get(actual, name),
+        Reflect.get(base, name),
+        `${entry.name}: ${name}`,
+      );
     }
   });
 
@@ -386,7 +426,7 @@ for (const entry of runtimeEntries) {
     const actual = await load(path.resolve(modernRoot, entry.file));
     assert.deepEqual(Object.keys(actual).sort(), expectedExports);
     for (const name of expectedExports) {
-      assert.equal(actual[name], base[name], name);
+      assert.equal(Reflect.get(actual, name), Reflect.get(base, name), name);
     }
   });
 }
@@ -402,6 +442,10 @@ test('Public declaration barrel reexports the same router-free base entry', asyn
   );
   assert.deepEqual(Object.keys(declarations).sort(), expectedExports);
   for (const name of expectedExports) {
-    assert.equal(declarations[name], base[name], name);
+    assert.equal(
+      Reflect.get(declarations, name),
+      Reflect.get(base, name),
+      name,
+    );
   }
 });

@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import fs from 'node:fs';
 
+/** @type {{keyid: string, expires: string | null, key: string}[]} */
 const keys = JSON.parse(
-  fs.readFileSync(new URL('./registry-signing-keys.json', import.meta.url)),
+  fs.readFileSync(
+    new URL('./registry-signing-keys.json', import.meta.url),
+    'utf8',
+  ),
 );
+/** @template {{name: string, version: string, integrity: string, signatures: {keyid: string, sig: string}[]}} T @param {T} identity @param {Uint8Array} archiveBytes */
 export function authenticateArchive(identity, archiveBytes) {
   assert.equal(
     `sha512-${createHash('sha512').update(archiveBytes).digest('base64')}`,

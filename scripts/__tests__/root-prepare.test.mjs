@@ -30,10 +30,11 @@ test('root prepare installs an executable Git hook in an unbuilt checkout', t =>
   });
   execFileSync('git', ['init', '-q'], { cwd: tmp });
   const env = { ...process.env };
-  delete env.HUSKY;
-  env.PATH = [path.join(repoRoot, 'node_modules/.bin'), process.env.PATH].join(
-    path.delimiter,
-  );
+  delete env['HUSKY'];
+  env['PATH'] = [
+    path.join(repoRoot, 'node_modules/.bin'),
+    process.env['PATH'],
+  ].join(path.delimiter);
   const result = spawnSync(scripts.prepare, {
     cwd: tmp,
     env,

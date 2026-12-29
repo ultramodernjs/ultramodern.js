@@ -30,9 +30,12 @@ export function lintExportsField(packageJSONs: PackageJSON[]) {
   let failed = false;
 
   packageJSONs.forEach(({ path, content }) => {
-    if (content.exports && content.publishConfig?.exports) {
-      const keys1 = Object.keys(content.exports);
-      const keys2 = Object.keys(content.publishConfig.exports);
+    if (
+      Boolean(content['exports']) &&
+      Boolean(content['publishConfig']?.exports)
+    ) {
+      const keys1 = Object.keys(content['exports']);
+      const keys2 = Object.keys(content['publishConfig'].exports);
 
       if (!isArrayEqual(keys1, keys2)) {
         failed = true;

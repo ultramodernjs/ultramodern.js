@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 // Operates only on an authenticated, operation-owned source extraction.
+/** @param {string} root */
 export function port(root) {
   for (const file of [
     'src/NodeSdk.ts',

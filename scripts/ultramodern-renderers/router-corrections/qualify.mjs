@@ -5,6 +5,11 @@ import path from 'node:path';
 import { qualifyRoutePathTypes } from './route-path-consumer.mjs';
 
 // Run the same behavior suites against the emitted package, not a source alias.
+/**
+ * @param {{root: string, pkg: string, reconstructed: string, here: string,
+ * run: (command: string, args: string[], cwd: string) => void,
+ * register: (dir: string, kind: string) => void, disk: () => void}} options
+ */
 export function qualify({
   root,
   pkg,
@@ -66,7 +71,8 @@ export function qualify({
     require.resolve('@tanstack/router-core/package.json'),
   );
   assert.equal(
-    JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'))).version,
+    JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8'))
+      .version,
     '1.171.39',
   );
   for (const format of ['esm', 'cjs']) {

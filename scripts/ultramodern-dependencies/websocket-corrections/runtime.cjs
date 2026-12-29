@@ -3,9 +3,10 @@ const path = require('node:path');
 const { createRequire } = require('node:module');
 const { once } = require('node:events');
 const { resolvePackage } = require('./resolve-package.cjs');
-const fixtureRequire = createRequire(
-  path.join(process.argv[2], 'package.json'),
-);
+const [, , fixture, expectedVersion] = process.argv;
+assert(fixture, 'Expected fixture directory');
+assert(expectedVersion, 'Expected the qualified ws version');
+const fixtureRequire = createRequire(path.join(fixture, 'package.json'));
 const WebSocket = fixtureRequire('isomorphic-ws');
 const NativeWebSocket = fixtureRequire('ws');
 assert.equal(
@@ -13,7 +14,8 @@ assert.equal(
   NativeWebSocket,
   'Node wrapper must expose the actual ws implementation',
 );
-assert.equal(resolvePackage(fixtureRequire, 'ws').manifest.version, '8.23.0');
+const { version } = resolvePackage(fixtureRequire, 'ws').manifest;
+assert.equal(version, expectedVersion);
 assert.equal(
   resolvePackage(fixtureRequire, 'isomorphic-ws').manifest.peerDependencies.ws,
   '*',
@@ -22,13 +24,20 @@ const timeout = setTimeout(() => {
   console.error('websocket runtime timeout');
   process.exit(1);
 }, 10000);
+/** @typedef {import('node:events').EventEmitter & {send(data: string): void, ping(data: string): void, close(code: number, reason: string): void, terminate(): void}} Socket */
+/** @type {Socket | undefined} */
 let client;
+/** @type {import('node:events').EventEmitter & {clients: Set<Socket>, address(): import('node:net').AddressInfo | string | null, close(callback?: (error?: Error) => void): void}} */
 const server = new WebSocket.Server({ host: '127.0.0.1', port: 0 });
 (async () => {
   await once(server, 'listening');
   const connection = once(server, 'connection');
-  client = new WebSocket(`ws://127.0.0.1:${server.address().port}`);
+  const address = server.address();
+  assert(address !== null && typeof address !== 'string');
+  client = new WebSocket(`ws://127.0.0.1:${address.port}`);
+  assert(client !== undefined && client instanceof WebSocket);
   const [peer] = await connection;
+  assert(peer instanceof WebSocket);
   await once(client, 'open');
   const serverMessage = once(peer, 'message');
   client.send('client-to-server');
@@ -51,11 +60,13 @@ const server = new WebSocket.Server({ host: '127.0.0.1', port: 0 });
     assert.equal(closed[1].toString(), 'qualified');
   }
   await new Promise((resolve, reject) =>
-    server.close(error => (error ? reject(error) : resolve())),
+    server.close(error =>
+      error !== undefined ? reject(error) : resolve(undefined),
+    ),
   );
   console.log(
     JSON.stringify({
-      version: '8.23.0',
+      version,
       wrapperIdentity: true,
       bidirectionalSend: true,
       bidirectionalPingPong: true,

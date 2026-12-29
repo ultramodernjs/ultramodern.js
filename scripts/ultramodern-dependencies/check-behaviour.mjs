@@ -7,11 +7,13 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const script = fileURLToPath(import.meta.url);
+/** @param {string} root */
 const runtimeAt = root =>
   createRequire(
     path.join(root, 'packages/runtime/plugin-runtime/package.json'),
   );
 
+/** @param {string} root @param {string} directory */
 async function buildFixture(root, directory) {
   // Resolve what the framework installs, not a second list of approved versions.
   const builder = createRequire(
@@ -87,7 +89,9 @@ async function buildFixture(root, directory) {
       modules: true,
       cachedModules: true,
     });
-    const entry = modules.find(
+    /** @type {{nameForCondition?: string | null}[]} */
+    const compiledModules = modules;
+    const entry = compiledModules.find(
       module => module.nameForCondition === path.join(directory, 'index.js'),
     );
     assert.ok(entry, 'The fixture entry must be present in compiler stats.');
@@ -101,14 +105,16 @@ async function buildFixture(root, directory) {
   }
 }
 
+/** @param {string} root */
 export async function checkBehaviour(root) {
   const runtime = runtimeAt(root);
   const directory = fs.mkdtempSync(
     path.join(
-      process.env.OWNED_TEMP_DIR || os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] || os.tmpdir(),
       'dependency-behaviour-',
     ),
   );
+  /** @param {string} file @param {string} content */
   const write = (file, content) =>
     fs.writeFileSync(path.join(directory, file), content);
   try {
@@ -196,8 +202,13 @@ function Order() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === script) {
+if (
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
+  path.resolve(process.argv[1]) === script
+) {
   if (process.argv[2] === '--build') {
+    assert(process.argv[3] && process.argv[4]);
     await buildFixture(process.argv[3], process.argv[4]);
   } else {
     await checkBehaviour(fileURLToPath(new URL('../../', import.meta.url)));

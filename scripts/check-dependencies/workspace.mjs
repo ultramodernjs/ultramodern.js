@@ -3,14 +3,24 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import glob from 'fast-glob';
 import * as yaml from 'js-yaml';
 
+/**
+ * @typedef {{name?: string, private?: boolean, [field: string]: unknown}} Manifest
+ * @typedef {{path: string, directory: string, manifest: Manifest}} WorkspacePackage
+ */
+
 export const sourceExtensions = /\.[cm]?[jt]sx?$/;
 export const generatedDirectory =
   /(?:^|\/)(?:node_modules|compiled|dist|fixtures|__fixtures__|templates?|__tests__|tests)(?:\/|$)/;
 
+/** @param {string} path */
 export function slash(path) {
   return path.split(sep).join('/');
 }
 
+/**
+ * @param {string} directory
+ * @param {string} file
+ */
 export function contains(directory, file) {
   const path = relative(directory, file);
   return (
@@ -19,20 +29,31 @@ export function contains(directory, file) {
   );
 }
 
+/** @param {string} path */
 export async function exists(path) {
   try {
     await stat(path);
     return true;
   } catch (error) {
-    if (error.code === 'ENOENT') return false;
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'ENOENT'
+    )
+      return false;
     throw error;
   }
 }
 
+/** @param {string} source */
 export function workspacePatterns(source) {
   const configuration = yaml.load(source);
   if (
-    !Array.isArray(configuration?.packages) ||
+    typeof configuration !== 'object' ||
+    configuration === null ||
+    !('packages' in configuration) ||
+    !Array.isArray(configuration.packages) ||
     !configuration.packages.every(item => typeof item === 'string')
   ) {
     throw new Error('pnpm-workspace.yaml must contain a packages array');
@@ -40,6 +61,7 @@ export function workspacePatterns(source) {
   return configuration.packages;
 }
 
+/** @param {string} root */
 export async function readWorkspace(root) {
   const patterns = workspacePatterns(
     await readFile(resolve(root, 'pnpm-workspace.yaml'), 'utf8'),
@@ -63,6 +85,7 @@ export async function readWorkspace(root) {
       }
       continue;
     }
+    /** @type {Manifest} */
     const manifest = JSON.parse(
       await readFile(resolve(directory, 'package.json'), 'utf8'),
     );
@@ -71,12 +94,17 @@ export async function readWorkspace(root) {
   return packages;
 }
 
+/**
+ * @param {string} file
+ * @param {WorkspacePackage[]} packages
+ */
 export function ownerOf(file, packages) {
   return packages
     .filter(pkg => contains(pkg.directory, file))
     .sort((a, b) => b.directory.length - a.directory.length)[0];
 }
 
+/** @param {WorkspacePackage} pkg */
 export async function sourceFiles(pkg) {
   if (!pkg.path.startsWith('packages/')) return [];
   return glob('src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}', {
@@ -90,11 +118,18 @@ export async function sourceFiles(pkg) {
   });
 }
 
+/**
+ * @param {string[]} changes
+ * @param {WorkspacePackage[]} packages
+ */
 export function affectedPackages(changes, packages) {
+  /** @type {Set<WorkspacePackage>} */
   const selected = new Set();
   for (const file of changes) {
     const path = slash(file);
-    const owner = ownerOf(resolve(packages[0].directory, file), packages);
+    const root = packages[0];
+    if (root === undefined) throw new Error('Missing workspace root');
+    const owner = ownerOf(resolve(root.directory, file), packages);
     const configuration =
       /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|pnpm-workspace\.yaml)$/.test(
         path,
@@ -104,7 +139,7 @@ export function affectedPackages(changes, packages) {
     if (
       checker ||
       (configuration &&
-        (!owner ||
+        (owner === undefined ||
           owner.path === '.' ||
           !owner.path.startsWith('packages/') ||
           owner.path === 'packages/tsconfig'))
@@ -112,7 +147,7 @@ export function affectedPackages(changes, packages) {
       return packages;
     }
     if (
-      owner &&
+      owner !== undefined &&
       (configuration ||
         (sourceExtensions.test(path) && !generatedDirectory.test(path)))
     ) {

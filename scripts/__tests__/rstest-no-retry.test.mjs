@@ -21,12 +21,15 @@ const trackedFiles = execFileSync('git', ['ls-files', '-z'], {
   .split('\0')
   .filter(Boolean);
 
+/** @param {string} file */
 const read = file => readFileSync(path.join(repoRoot, file), 'utf8');
 
+/** @param {string} text */
 const mentionsRetry = text => /\bretry\b/.test(text);
 
 // The argument text of every `setConfig(...)` call, up to its balanced `)`.
 // Comments are dropped first so a parenthesis inside one cannot end a call.
+/** @param {string} text */
 function setConfigArguments(text) {
   const source = text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
   const calls = [];
