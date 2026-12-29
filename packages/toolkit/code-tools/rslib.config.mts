@@ -4,7 +4,7 @@ import { defineConfig } from '@rslib/core';
 export default defineConfig({
   ...rslibConfig,
   lib: rslibConfig.lib?.map(config =>
-    config.dts
+    config.dts !== undefined && config.dts !== false
       ? {
           ...config,
           redirect: {

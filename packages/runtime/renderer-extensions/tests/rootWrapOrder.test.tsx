@@ -22,7 +22,7 @@ const routerLikePlugin = (content: React.ReactNode) => ({
   setup(api: any) {
     api.wrapRoot((App: React.ComponentType<any> | undefined) => {
       const RouterWrapper = (props: any) =>
-        App
+        App !== undefined
           ? React.createElement(App, props, content)
           : React.createElement(React.Fragment, null, content);
       return RouterWrapper;
@@ -33,7 +33,11 @@ const routerLikePlugin = (content: React.ReactNode) => ({
 const renderRoot = () => {
   const hooks = getGlobalInternalRuntimeContext().hooks;
   // `App` is undefined for a routes entry until the router defines it.
-  const Root = hooks.wrapRoot.call(undefined as any);
+  const wrapRoot = hooks['wrapRoot'];
+  if (wrapRoot === undefined) {
+    throw new Error('Missing runtime hook: wrapRoot');
+  }
+  const Root = wrapRoot.call(undefined);
   return renderToString(React.createElement(Root));
 };
 

@@ -101,18 +101,24 @@ describe('latest language synchronization coordinator', () => {
     binding.request('cs');
     binding.request('de');
 
-    pending[1].resolve();
-    await pending[1].promise;
+    const latest = pending[1];
+    if (latest === undefined) throw new Error('Expected latest change');
+    latest.resolve();
+    await latest.promise;
     await flush();
     expect(commits).toEqual(['de']);
 
-    pending[0].resolve();
-    await pending[0].promise;
+    const stale = pending[0];
+    if (stale === undefined) throw new Error('Expected stale change');
+    stale.resolve();
+    await stale.promise;
     await flush();
     expect(target.language).toBe('cs');
 
-    pending[2].resolve();
-    await pending[2].promise;
+    const repair = pending[2];
+    if (repair === undefined) throw new Error('Expected repair change');
+    repair.resolve();
+    await repair.promise;
     await flush();
     expect(target.language).toBe('de');
     expect(commits.at(-1)).toBe('de');

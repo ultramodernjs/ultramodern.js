@@ -1,7 +1,6 @@
 import { describe, expect, test } from '@rstest/core';
 import {
   I18N_SSR_HANDOFF_ELEMENT_ID,
-  readI18nSsrHandoff,
   readI18nSsrHandoffFromText,
   serializeI18nSsrHandoff,
 } from '../src/ssrLanguageHandoff';
@@ -10,17 +9,6 @@ function extractTextContent(html: string): string {
   const start = html.indexOf('>') + 1;
   const end = html.lastIndexOf('</script>');
   return html.slice(start, end);
-}
-
-class FakeElement {
-  constructor(public textContent: string) {}
-}
-
-class FakeDocument {
-  constructor(private readonly elements: Record<string, FakeElement>) {}
-  getElementById(id: string) {
-    return this.elements[id] ?? null;
-  }
 }
 
 describe('serializeI18nSsrHandoff / read round trip', () => {
@@ -40,19 +28,7 @@ describe('serializeI18nSsrHandoff / read round trip', () => {
     });
   });
 
-  test('round-trips through a document-like reader', () => {
-    const html = serializeI18nSsrHandoff({ language: 'en' }, { id: 'custom' });
-    const doc = new FakeDocument({
-      custom: new FakeElement(extractTextContent(html)),
-    });
-    expect(readI18nSsrHandoff({ id: 'custom', doc })).toEqual({
-      language: 'en',
-    });
-  });
-
-  test('a missing element reads as undefined, not a throw', () => {
-    const doc = new FakeDocument({});
-    expect(readI18nSsrHandoff({ doc })).toBeUndefined();
+  test('rejects missing or malformed handoff text', () => {
     expect(readI18nSsrHandoffFromText(null)).toBeUndefined();
     expect(readI18nSsrHandoffFromText('not json')).toBeUndefined();
     expect(readI18nSsrHandoffFromText('{"not":"a payload"}')).toBeUndefined();
@@ -88,7 +64,7 @@ describe('serializeI18nSsrHandoff / read round trip', () => {
 
         const text = extractTextContent(html);
         const payload = readI18nSsrHandoffFromText(text);
-        expect(payload?.resources?.translation.value).toBe(value);
+        expect(payload?.resources?.['translation']?.['value']).toBe(value);
       });
     }
   });

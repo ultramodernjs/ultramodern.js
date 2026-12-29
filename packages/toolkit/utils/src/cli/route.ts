@@ -12,13 +12,13 @@ export function filterRoutesForServer(
       if (route.type !== 'nested') {
         return route;
       }
-      if (route.children && route.children.length > 0) {
+      if (route.children != null && route.children.length > 0) {
         route.children = filterRoutesForServer(
           route.children,
         ) as NestedRouteForCli[];
       }
 
-      if (route.inValidSSRRoute) {
+      if (Boolean(route.inValidSSRRoute)) {
         return null;
       }
 
@@ -36,13 +36,13 @@ export function filterRoutesLoader(routes: (NestedRouteForCli | PageRoute)[]) {
       if (route.type !== 'nested') {
         return route;
       }
-      if (route.children && route.children.length > 0) {
+      if (route.children != null && route.children.length > 0) {
         route.children = filterRoutesLoader(
           route.children,
         ) as NestedRouteForCli[];
       }
 
-      if (route.inValidSSRRoute) {
+      if (Boolean(route.inValidSSRRoute)) {
         delete route.loader;
         delete route.data;
         delete route.action;
@@ -64,18 +64,18 @@ export function markRoutes(
       return route;
     }
 
-    if (route.children && route.children.length > 0) {
+    if (route.children != null && route.children.length > 0) {
       route.children = markRoutes(
         route.children,
         routeIds,
       ) as NestedRouteForCli[];
     }
 
-    if (route.children && route.children.length > 0) {
+    if (route.children != null && route.children.length > 0) {
       route.inValidSSRRoute = route.children.every(
         child => child.inValidSSRRoute ?? false,
       );
-    } else if (route.id) {
+    } else if (route.id != null && route.id !== '') {
       route.inValidSSRRoute = !routeIds.includes(route.id);
     }
 

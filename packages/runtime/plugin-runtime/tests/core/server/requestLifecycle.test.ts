@@ -38,14 +38,10 @@ describe('createRequestLifecycle', () => {
 
   it('awaits asynchronous completion without calling the hook twice', async () => {
     const events: string[] = [];
-    let releaseEnd = () => {};
-    let reportEndStarted = () => {};
-    const endStarted = new Promise<void>(resolve => {
-      reportEndStarted = resolve;
-    });
-    const endReleased = new Promise<void>(resolve => {
-      releaseEnd = resolve;
-    });
+    const { promise: endStarted, resolve: reportEndStarted } =
+      Promise.withResolvers<void>();
+    const { promise: endReleased, resolve: releaseEnd } =
+      Promise.withResolvers<void>();
     const lifecycle = createRequestLifecycle(
       async () => {
         events.push('end:start');
@@ -93,10 +89,8 @@ describe('createRequestLifecycle', () => {
       () => {},
     );
     const encoder = new TextEncoder();
-    let releaseTail = () => {};
-    const tailReleased = new Promise<void>(resolve => {
-      releaseTail = resolve;
-    });
+    const { promise: tailReleased, resolve: releaseTail } =
+      Promise.withResolvers<void>();
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(encoder.encode('<shell>'));
@@ -153,18 +147,12 @@ describe('createRequestLifecycle', () => {
 
   it('awaits source cancellation before reporting the original cancellation reason', async () => {
     const events: unknown[] = [];
-    let releaseCancel = () => {};
-    let reportCancelStarted = () => {};
-    let reportReadStarted = () => {};
-    const cancelStarted = new Promise<void>(resolve => {
-      reportCancelStarted = resolve;
-    });
-    const readStarted = new Promise<void>(resolve => {
-      reportReadStarted = resolve;
-    });
-    const cancelReleased = new Promise<void>(resolve => {
-      releaseCancel = resolve;
-    });
+    const { promise: cancelStarted, resolve: reportCancelStarted } =
+      Promise.withResolvers<void>();
+    const { promise: readStarted, resolve: reportReadStarted } =
+      Promise.withResolvers<void>();
+    const { promise: cancelReleased, resolve: releaseCancel } =
+      Promise.withResolvers<void>();
     const lifecycle = createRequestLifecycle(
       terminal => {
         events.push(terminal);

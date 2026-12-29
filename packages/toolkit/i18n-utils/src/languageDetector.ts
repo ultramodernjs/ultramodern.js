@@ -1,19 +1,11 @@
 class I18CLILanguageDetector {
   private formatShellLocale(rawLC?: string): string {
-    if (!rawLC) {
+    if (rawLC == null || rawLC === '') {
       return '';
     }
 
-    // Get array of available languages
-    const LCs = rawLC.split(':');
-
-    const LC = LCs[0]
-      // Get `en_US` part from `en_US.UTF-8`
-      .split('.')[0]
-      // Slice en_US to en
-      .split('_')[0]
-      // slice en-US to en
-      .split('-')[0];
+    const separator = rawLC.search(/[:._-]/);
+    const LC = separator === -1 ? rawLC : rawLC.slice(0, separator);
 
     if (LC === 'C') {
       return '';
@@ -31,10 +23,10 @@ class I18CLILanguageDetector {
       }
     ).process?.env;
     const shellLocale =
-      env?.LC_ALL ??
-      env?.LC_MESSAGES ??
-      env?.LANG ??
-      env?.LANGUAGE ??
+      env?.['LC_ALL'] ??
+      env?.['LC_MESSAGES'] ??
+      env?.['LANG'] ??
+      env?.['LANGUAGE'] ??
       Intl.DateTimeFormat().resolvedOptions().locale;
 
     return this.formatShellLocale(shellLocale);

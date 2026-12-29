@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   DOCUMENT_COMMENT_PLACEHOLDER_END,
   DOCUMENT_COMMENT_PLACEHOLDER_START,

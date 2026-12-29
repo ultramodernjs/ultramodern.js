@@ -73,7 +73,7 @@ describe('resolveServerTsconfigInfo', () => {
       });
       expect(resolveServerTsconfig(appDir)).toBe(resolved.path);
       expect(info).toBeCalledTimes(1);
-      expect(info.mock.calls[0][0]).toContain(SERVER_TSCONFIG_FILENAME);
+      expect(info.mock.calls[0]?.[0]).toContain(SERVER_TSCONFIG_FILENAME);
     } finally {
       info.mockRestore();
     }
@@ -107,7 +107,7 @@ describe('resolveServerTsconfigInfo', () => {
       });
       expect(resolveServerTsconfig(appDir)).toBe(info.path);
       expect(warn).toBeCalledTimes(1);
-      expect(warn.mock.calls[0][0]).toContain(SERVER_TSCONFIG_FILENAME);
+      expect(warn.mock.calls[0]?.[0]).toContain(SERVER_TSCONFIG_FILENAME);
     } finally {
       warn.mockRestore();
     }
@@ -233,12 +233,12 @@ describe('readTsConfigWithExtends', () => {
     expect(result.files[0]).toBe(
       require.resolve('@modern-js/tsconfig/base.json'),
     );
-    expect(result.compilerOptions.module).toBe('ESNext');
-    expect(result.compilerOptions.moduleResolution).toBe('bundler');
-    expect(result.compilerOptions.paths).toEqual({ '@/*': ['./src/*'] });
+    expect(result.compilerOptions['module']).toBe('ESNext');
+    expect(result.compilerOptions['moduleResolution']).toBe('bundler');
+    expect(result.compilerOptions['paths']).toEqual({ '@/*': ['./src/*'] });
     expect(result.baseUrl).toBeUndefined();
     expect(result.pathsBaseDir).toBe(appDir);
-    expect(result.raw.extends).toBe('@modern-js/tsconfig/base');
+    expect(result.raw['extends']).toBe('@modern-js/tsconfig/base');
   });
 
   it('applies a multi-extends server preset on top of the main config', () => {
@@ -247,12 +247,12 @@ describe('readTsConfigWithExtends', () => {
       path.join(appDir, SERVER_TSCONFIG_FILENAME),
     );
 
-    expect(result.compilerOptions.module).toBe('NodeNext');
-    expect(result.compilerOptions.moduleResolution).toBe('NodeNext');
-    expect(result.compilerOptions.noEmit).toBe(false);
+    expect(result.compilerOptions['module']).toBe('NodeNext');
+    expect(result.compilerOptions['moduleResolution']).toBe('NodeNext');
+    expect(result.compilerOptions['noEmit']).toBe(false);
     // inherited from the main config through the first extends entry
-    expect(result.compilerOptions.strict).toBe(true);
-    expect(result.compilerOptions.paths).toEqual({ '@/*': ['./src/*'] });
+    expect(result.compilerOptions['strict']).toBe(true);
+    expect(result.compilerOptions['paths']).toEqual({ '@/*': ['./src/*'] });
     expect(result.pathsBaseDir).toBe(appDir);
   });
 
@@ -262,6 +262,6 @@ describe('readTsConfigWithExtends', () => {
 
     expect(result.baseUrl).toBe(appDir);
     expect(result.pathsBaseDir).toBe(appDir);
-    expect(result.compilerOptions.paths).toEqual({ '@src/*': ['src/*'] });
+    expect(result.compilerOptions['paths']).toEqual({ '@src/*': ['src/*'] });
   });
 });

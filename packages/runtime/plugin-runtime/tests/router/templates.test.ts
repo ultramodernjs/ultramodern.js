@@ -118,7 +118,7 @@ async function executeGeneratedModule(code: string) {
   });
 
   const output = result.outputFiles[0]?.text;
-  if (!output) {
+  if (output === undefined || output === '') {
     throw new Error('generated router bundle was empty');
   }
   const moduleRecord: { exports: Record<string, any> } = { exports: {} };
@@ -631,7 +631,7 @@ describe('ssrLoaderCombinedModule', () => {
       } as any,
       appContext as any,
     );
-    if (!code) {
+    if (code === null || code === '') {
       throw new Error('expected an SSR loader module');
     }
 
@@ -652,7 +652,7 @@ describe('ssrLoaderCombinedModule', () => {
       } as any,
       appContext as any,
     );
-    if (!code) {
+    if (code === null || code === '') {
       throw new Error('expected an async SSR loader module');
     }
 
@@ -674,7 +674,7 @@ describe('ssrLoaderCombinedModule', () => {
       appContext as any,
       { includeRouteServerLoaders: false },
     );
-    if (!code) {
+    if (code === null || code === '') {
       throw new Error('expected an SSR loader module');
     }
 
@@ -696,7 +696,7 @@ describe('ssrLoaderCombinedModule', () => {
       appContext as any,
       { includeRouteServerLoaders: false },
     );
-    if (!code) {
+    if (code === null || code === '') {
       throw new Error('expected an async SSR loader module');
     }
 

@@ -5,7 +5,7 @@ import { tryResolve } from '../src';
 
 describe('tryResolve', () => {
   let root: string;
-  const format = process.env.MODERN_LIB_FORMAT;
+  const format = process.env['MODERN_LIB_FORMAT'];
 
   beforeEach(() => {
     // `~` and spaces are percent-encoded in file URLs, e.g. Windows 8.3
@@ -21,15 +21,16 @@ describe('tryResolve', () => {
   });
 
   afterEach(() => {
-    process.env.MODERN_LIB_FORMAT = format;
     if (format === undefined) {
-      delete process.env.MODERN_LIB_FORMAT;
+      delete process.env['MODERN_LIB_FORMAT'];
+    } else {
+      process.env['MODERN_LIB_FORMAT'] = format;
     }
     fs.rmSync(root, { recursive: true, force: true });
   });
 
   test('returns a usable file path in the ESM build when the directory has encoded characters', () => {
-    process.env.MODERN_LIB_FORMAT = 'esm';
+    process.env['MODERN_LIB_FORMAT'] = 'esm';
     const resolved = tryResolve('@scope/pkg/base.json', root);
     expect(resolved).toBe(
       path.join(fs.realpathSync(root), 'node_modules/@scope/pkg/base.json'),

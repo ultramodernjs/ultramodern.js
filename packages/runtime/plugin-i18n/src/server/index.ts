@@ -31,15 +31,20 @@ export const i18nServerPlugin = (options: I18nPluginOptions): ServerPlugin => ({
     api.onPrepare(() => {
       const { middlewares, routes } = api.getServerContext();
       const serverConfig = api.getServerConfig();
-      const bffPrefix = serverConfig?.bff
-        ? (serverConfig.bff.prefix ?? '/api')
-        : undefined;
+      const bffPrefix =
+        serverConfig?.bff != null
+          ? (serverConfig.bff.prefix ?? '/api')
+          : undefined;
       const apiPrefixes = collectApiPrefixes(routes, bffPrefix);
 
       // Collect all non-root entry paths for cross-entry path detection
       const entryPaths = new Set<string>();
       routes.forEach(route => {
-        if (route.entryName && route.urlPath && route.urlPath !== '/') {
+        if (
+          Boolean(route.entryName) &&
+          Boolean(route.urlPath) &&
+          route.urlPath !== '/'
+        ) {
           const pathSegments = route.urlPath.split('/').filter(Boolean);
           if (pathSegments.length > 0) {
             entryPaths.add(`/${pathSegments[0]}`);
@@ -49,10 +54,10 @@ export const i18nServerPlugin = (options: I18nPluginOptions): ServerPlugin => ({
 
       routes.map(route => {
         const { entryName } = route;
-        if (!entryName) {
+        if (entryName == null || entryName === '') {
           return;
         }
-        if (!options.localeDetection) {
+        if (!Boolean(options.localeDetection)) {
           return;
         }
         const entryLocaleDetection = getLocaleDetectionOptions(
@@ -81,7 +86,7 @@ export const i18nServerPlugin = (options: I18nPluginOptions): ServerPlugin => ({
         const urlPath = originUrlPath.endsWith('/')
           ? `${originUrlPath}*`
           : `${originUrlPath}/*`;
-        if (localePathRedirect) {
+        if (Boolean(localePathRedirect)) {
           // Add languageDetector middleware before the redirect handler
           if (i18nextDetector) {
             const detectorOptions = convertToHonoLanguageDetectorOptions(
@@ -187,7 +192,7 @@ export const i18nServerPlugin = (options: I18nPluginOptions): ServerPlugin => ({
               }
 
               const language = getLanguageFromPath(c.req, urlPath, languages);
-              if (!language) {
+              if (language === null || language === '') {
                 // Get detected language from languageDetector middleware
                 let detectedLanguage: string | null = null;
                 if (i18nextDetector) {
@@ -204,7 +209,7 @@ export const i18nServerPlugin = (options: I18nPluginOptions): ServerPlugin => ({
                 );
                 return createLocaleRedirectResponse(localizedUrl);
               }
-              if (urlStrategy) {
+              if (urlStrategy != null) {
                 const expectedUrl = buildLocalizedUrl(
                   c.req,
                   originUrlPath,

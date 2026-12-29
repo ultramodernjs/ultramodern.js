@@ -37,7 +37,11 @@ export const applyLocalisedRoutes = (
   } = localeDetection ?? {};
   const resolved = resolveLocalisedUrlsConfig(localisedUrls);
 
-  if (!localePathRedirect || !languages.length || !resolved.enabled) {
+  if (
+    !Boolean(localePathRedirect) ||
+    languages.length === 0 ||
+    !resolved.enabled
+  ) {
     return routes;
   }
 
@@ -45,7 +49,7 @@ export const applyLocalisedRoutes = (
     routes,
     languages,
     resolved.map,
-    entrypoint &&
+    entrypoint != null &&
       getEntrypointRoutesOwner(entrypoint) === '@modern-js/plugin-tanstack'
       ? 'canonical'
       : 'physical',

@@ -4,22 +4,22 @@ import styles from './index.module.css';
 
 export interface ICardProps {
   desc: string;
-  icon: string;
+  icon: string | React.ComponentType<{ className: string | undefined }>;
   href: string;
 }
 
 const ListCard: React.FC<ICardProps> = ({ desc, icon: Icon, href }) => (
   <a
-    className={styles.card}
+    className={styles['card']}
     href={withBase(href)}
     style={{ textDecoration: 'none' }}
   >
     {typeof Icon === 'function' ? (
-      <Icon className={styles.icon} />
+      <Icon className={styles['icon']} />
     ) : (
-      <img src={Icon} className={styles.icon} />
+      <img src={Icon} className={styles['icon']} />
     )}
-    <span className={styles.desc}>{desc}</span>
+    <span className={styles['desc']}>{desc}</span>
   </a>
 );
 

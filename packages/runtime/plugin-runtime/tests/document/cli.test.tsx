@@ -83,7 +83,11 @@ describe('plugin runtime cli', () => {
 
     const use = applyChain({ main: 'html/main/index.html' });
     expect(use).toHaveBeenCalledTimes(1);
-    expect([...use.mock.calls[0][1][0]]).toEqual(['main']);
+    const [call] = use.mock.calls;
+    if (call === undefined) {
+      throw new Error('Expected the document plugin to be registered');
+    }
+    expect([...call[1][0]]).toEqual(['main']);
   });
 
   it('gives each compiler its own Document temp entry', () => {
@@ -109,11 +113,7 @@ describe('plugin runtime cli', () => {
       config.find((item: any) => item.tools.htmlPlugin)! as any
     ).tools;
 
-    const templateParameters = rs.fn(async () => {
-      return {
-        title: 'abc',
-      };
-    });
+    const templateParameters = rs.fn(() => Promise.resolve({ title: 'abc' }));
     const mockBuilderOptions = {
       templateParameters,
       k: 'k',
@@ -138,7 +138,7 @@ describe('plugin runtime cli', () => {
     const htmlPluginFn = result.templateContent;
 
     const compilation: Record<string, unknown> = {};
-    compilation.self = compilation;
+    compilation['self'] = compilation;
     const html = await htmlPluginFn({
       compilation,
       htmlPlugin: {

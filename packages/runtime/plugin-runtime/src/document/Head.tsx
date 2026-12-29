@@ -1,5 +1,5 @@
 // @effect-diagnostics strictBooleanExpressions:off
-import React, { useContext } from 'react';
+import { useContext } from 'react';
 import {
   DOCUMENT_META_PLACEHOLDER,
   HEAD_PARTICALS_SEPARATOR,

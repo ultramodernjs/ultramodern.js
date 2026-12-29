@@ -157,11 +157,11 @@ describe('DeferredScriptOutputCoordinator', () => {
       templateData: template,
       preResolved: Promise.resolve('already ready'),
     });
-    await deferred.data.preResolved;
+    await deferred.data['preResolved'];
 
     const serializedKeys = new Map([['route', deferred.pendingKeys]]);
     resolveTemplate!('template ready');
-    await deferred.data.templateData;
+    await deferred.data['templateData'];
     expect(deferred.pendingKeys).toEqual([]);
 
     const scripts: string[] = [];

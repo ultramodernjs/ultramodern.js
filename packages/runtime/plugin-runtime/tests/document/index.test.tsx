@@ -1,5 +1,5 @@
 import vm from 'node:vm';
-import React, { useContext } from 'react';
+import { useContext } from 'react';
 import ReactDomServer from 'react-dom/server';
 
 import {

@@ -1,4 +1,3 @@
-import React from 'react';
 import ReactDomServer from 'react-dom/server';
 import { Body, Head, Html, Root } from '../../src/document';
 

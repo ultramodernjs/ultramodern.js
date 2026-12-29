@@ -26,11 +26,11 @@ function fileterFiles(files: SandpackFiles, removeFiles: string[]) {
     return files;
   }
   const result: SandpackFiles = {};
-  Object.keys(files).forEach(filename => {
+  for (const [filename, file] of Object.entries(files)) {
     if (!removeFiles.includes(filename)) {
-      result[filename] = files[filename];
+      result[filename] = file;
     }
-  });
+  }
   return result;
 }
 

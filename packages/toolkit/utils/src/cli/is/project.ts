@@ -68,7 +68,7 @@ export const isApiOnly = async (
   );
   const options = minimist(getArgv());
   // env first
-  if (options['api-only']) {
+  if (Boolean(options['api-only'])) {
     return true;
   }
   // exist api/ && not exist ${entryDir}/
@@ -80,14 +80,13 @@ export const isWebOnly = async () => {
   return Boolean(options['web-only']);
 };
 
-export const isVersionBeyond17 = (version: string): boolean => {
-  return semver.gte(semver.minVersion(version)!, '17.0.0');
-};
+export const isVersionBeyond17 = (version: string): boolean =>
+  semver.gte(semver.minVersion(version)!, '17.0.0');
 
 export const getReactVersion = (cwd: string): string | false => {
   const pkgPath = pkgUp.sync({ cwd });
 
-  if (!pkgPath) {
+  if (pkgPath == null || pkgPath === '') {
     return false;
   }
 
@@ -117,7 +116,7 @@ export const getReactVersion = (cwd: string): string | false => {
 export const isBeyondReact17 = (cwd: string) => {
   const reactVersion = getReactVersion(cwd);
 
-  if (!reactVersion) {
+  if (reactVersion === false || reactVersion === '') {
     return false;
   }
   return isVersionBeyond17(reactVersion);
@@ -126,7 +125,7 @@ export const isBeyondReact17 = (cwd: string) => {
 export const isSupportAutomaticJsx = (cwd: string) => {
   const reactVersion = getReactVersion(cwd);
 
-  if (!reactVersion) {
+  if (reactVersion === false || reactVersion === '') {
     return false;
   }
 
@@ -136,7 +135,7 @@ export const isSupportAutomaticJsx = (cwd: string) => {
 export const isReact18 = (cwd: string = process.cwd()) => {
   const reactVersion = getReactVersion(cwd);
 
-  if (!reactVersion) {
+  if (reactVersion === false || reactVersion === '') {
     return false;
   }
   return semver.gte(semver.minVersion(reactVersion)!, '18.0.0');

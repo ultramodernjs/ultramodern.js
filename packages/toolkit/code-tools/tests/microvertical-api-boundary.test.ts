@@ -576,6 +576,11 @@ export const remove = HttpApiEndpoint.del('remove', '/remove', { error: fallback
     if (resolved?.kind !== 'declaration') throw new Error(name);
     return resolved.expression as t.CallExpression;
   };
+  const initializer = (declaration: t.VariableDeclaration) => {
+    const init = declaration.declarations[0]?.init;
+    if (init == null) throw new Error('Missing read initializer');
+    return init;
+  };
   const externals = (values: readonly GraphValue[]) =>
     values.map(value =>
       value.kind === 'external'
@@ -1454,7 +1459,7 @@ export const read = target.success;`,
     const read = (opaque.file.program.body.at(-1) as t.ExportNamedDeclaration)
       .declaration as t.VariableDeclaration;
     expect(
-      new Set(externals(graph.evaluate(opaque, read.declarations[0].init!))),
+      new Set(externals(graph.evaluate(opaque, initializer(read)))),
       name,
     ).toContain('unresolved');
   }
@@ -1476,11 +1481,7 @@ export const read = target.success;`,
     valueOfModule.file.program.body.at(-1) as t.ExportNamedDeclaration
   ).declaration as t.VariableDeclaration;
   expect(
-    new Set(
-      externals(
-        graph.evaluate(valueOfModule, valueOfRead.declarations[0].init!),
-      ),
-    ),
+    new Set(externals(graph.evaluate(valueOfModule, initializer(valueOfRead)))),
   ).toEqual(new Set(['effect:Schema.String', 'effect:Schema.Unknown']));
   // Static members of an anonymous default class are read through imports.
   const defaultClass = path.join(
@@ -1526,9 +1527,7 @@ export const read = target.success;`,
   ).declaration as t.VariableDeclaration;
   expect(
     new Set(
-      externals(
-        graph.evaluate(receiverModule, receiverRead.declarations[0].init!),
-      ),
+      externals(graph.evaluate(receiverModule, initializer(receiverRead))),
     ),
   ).toEqual(new Set(['effect:Schema.String', 'unresolved']));
   // `module.exports = exports = {}` keeps later `exports` writes live.
@@ -2789,7 +2788,7 @@ test('infers non-cart operations only from reachable named native endpoint group
       "searchPath: '/catalog-api/catalog/sear'",
     ],
     ['.add(searchGroup)', ''],
-  ])
+  ] as const)
     expect(validate(source.replace(before, after))).toBeDefined();
   // A correct-looking but disconnected endpoint must not lend identity to a connected wrong verb.
   expect(
@@ -2807,7 +2806,7 @@ test('every configured and topology app must declare a known kind', () => {
   const check = (configuredApps?: readonly { path: string; kind: string }[]) =>
     checkMicroVerticalApiConsumerFiles({
       workspaceRoot: root,
-      ...(configuredApps ? { configuredApps } : {}),
+      ...(configuredApps !== undefined ? { configuredApps } : {}),
     }).toolErrors.join('\n');
   expect(
     check([{ path: 'verticals/catalog' } as { path: string; kind: string }]),

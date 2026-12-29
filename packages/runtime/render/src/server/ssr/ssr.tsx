@@ -1,3 +1,4 @@
+/// <reference path="../../../env.d.ts" />
 import { ServerElementsProvider } from '@modern-js/render/elements';
 import type { ClientManifest } from '@modern-js/types/server';
 import { SSR_HYDRATION_ID_PREFIX } from '@modern-js/utils/universal/constants';
@@ -40,9 +41,9 @@ export const renderSSRStream = async (
 
   const hasRoutes = Boolean(routes && routes.length > 0);
 
-  if (!clientManifest || !serverConsumerModuleMap) {
+  if (!Boolean(clientManifest) || !Boolean(serverConsumerModuleMap)) {
     return renderToReadableStream(
-      wrapHtmlRoot ? wrapHtmlRoot(children) : children,
+      wrapHtmlRoot != null ? wrapHtmlRoot(children) : children,
       {
         ...reactOptions,
         identifierPrefix: SSR_HYDRATION_ID_PREFIX,
@@ -70,7 +71,7 @@ export const renderSSRStream = async (
 
     // Collect all CSS files from entryCssFiles when there are no routes
     let cssFiles: string[] = [];
-    if (!hasRoutes && entryCssFiles) {
+    if (!hasRoutes && entryCssFiles != null) {
       cssFiles = Object.values(entryCssFiles).flat();
     }
 
@@ -81,7 +82,7 @@ export const renderSSRStream = async (
       </ServerElementsProvider>
     );
     const htmlStream = await renderToReadableStream(
-      wrapHtmlRoot ? wrapHtmlRoot(htmlRoot) : htmlRoot,
+      wrapHtmlRoot != null ? wrapHtmlRoot(htmlRoot) : htmlRoot,
       {
         ...reactOptions,
         identifierPrefix: SSR_HYDRATION_ID_PREFIX,

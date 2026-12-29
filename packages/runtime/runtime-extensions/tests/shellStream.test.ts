@@ -85,14 +85,9 @@ describe('conserving web shell stream', () => {
 });
 
 test('cancellation waits for the owned source cancellation to finish once', async () => {
-  let release!: () => void;
-  let started!: () => void;
-  const cancelling = new Promise<void>(resolve => {
-    started = resolve;
-  });
-  const gate = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: cancelling, resolve: started } =
+    Promise.withResolvers<void>();
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>();
   const cancel = rstest.fn(async () => {
     started();
     await gate;

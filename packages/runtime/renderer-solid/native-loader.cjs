@@ -1,5 +1,9 @@
 const compiler = require('@solidjs/compiler');
 
+/**
+ * @this {{ getOptions(): { server: boolean }, resourcePath: string }}
+ * @param {string} source
+ */
 module.exports = function compileNativeSolid(source) {
   const { server } = this.getOptions();
   const filename = this.resourcePath;

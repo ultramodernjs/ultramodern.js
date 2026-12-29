@@ -39,7 +39,7 @@ const externalsMap = dependencies.map(name => ({
 const createExternals =
   (type?: string, noESM = false): Rspack.ExternalItem =>
   ({ request }, callback) => {
-    if (request) {
+    if (request !== undefined && request !== '') {
       for (const { name, regex } of externalsMap) {
         if (request === name) {
           throw new Error(
@@ -51,7 +51,12 @@ const createExternals =
             !noESM && request.endsWith('.mjs') ? 'index.mjs' : 'index.js';
           const base = request.replace(/[/\\]index\.[cm]?js$/, '');
           const external = `${base}/${index}`;
-          return callback(undefined, type ? `${type} ${external}` : external);
+          return callback(
+            undefined,
+            type !== undefined && type !== ''
+              ? `${type} ${external}`
+              : external,
+          );
         }
       }
     }

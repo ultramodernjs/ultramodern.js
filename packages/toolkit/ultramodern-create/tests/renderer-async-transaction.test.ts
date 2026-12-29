@@ -10,10 +10,7 @@ import {
 test('fresh publication waits for asynchronous config work and keeps staged output private', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'um-async-fresh-'));
   const target = path.join(root, 'workspace');
-  let release!: () => void;
-  const ready = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: ready, resolve: release } = Promise.withResolvers<void>();
   try {
     const generation = runFreshWorkspaceTransaction(target, async stage => {
       fs.writeFileSync(path.join(stage, 'before-config.txt'), 'staged');

@@ -1,5 +1,4 @@
 import { initHooks } from '@modern-js/plugin/runtime';
-import React from 'react';
 import { RenderLevel } from '../../../src/core/constants';
 import {
   getInitialContext,

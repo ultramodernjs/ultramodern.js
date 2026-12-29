@@ -96,7 +96,7 @@ async function createHostI18n() {
   await instance.init({
     defaultNS: 'inventory',
     fallbackLng: 'en',
-    initImmediate: false,
+    initAsync: false,
     lng: 'en',
     resources: {
       cs: {

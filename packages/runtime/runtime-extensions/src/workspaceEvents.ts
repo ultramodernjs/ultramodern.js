@@ -116,7 +116,7 @@ export const isUltramodernNavigatePayload = (
   payload: unknown,
 ): payload is UltramodernNavigatePayload =>
   isRecord(payload) &&
-  isNonEmptyString(payload.to) &&
+  isNonEmptyString(payload['to']) &&
   hasOptionalBoolean(payload, 'replace') &&
   hasOptionalRecord(payload, 'state');
 
@@ -124,7 +124,7 @@ export const isUltramodernRouteSettledPayload = (
   payload: unknown,
 ): payload is UltramodernRouteSettledPayload =>
   isRecord(payload) &&
-  isNonEmptyString(payload.pathname) &&
+  isNonEmptyString(payload['pathname']) &&
   hasOptionalLocale(payload, 'locale') &&
   hasOptionalString(payload, 'title');
 
@@ -132,7 +132,7 @@ export const isUltramodernRemoteReadyPayload = (
   payload: unknown,
 ): payload is UltramodernRemoteReadyPayload =>
   isRecord(payload) &&
-  isNonEmptyString(payload.appId) &&
+  isNonEmptyString(payload['appId']) &&
   hasOptionalString(payload, 'build') &&
   hasOptionalString(payload, 'surface') &&
   hasOptionalString(payload, 'version');
@@ -141,8 +141,8 @@ export const isUltramodernPerformanceSignalPayload = (
   payload: unknown,
 ): payload is UltramodernPerformanceSignalPayload =>
   isRecord(payload) &&
-  isPerformanceReadinessSignalId(payload.signalId) &&
-  isPerformanceReadinessSignalStatus(payload.status) &&
+  isPerformanceReadinessSignalId(payload['signalId']) &&
+  isPerformanceReadinessSignalStatus(payload['status']) &&
   hasOptionalNonNegativeNumber(payload, 'durationMs') &&
   hasOptionalRecord(payload, 'detail');
 

@@ -71,7 +71,7 @@ const unwrapRspackAsyncModule = (routeModule: unknown): unknown => {
   }
 
   if ('__webpack_exports__' in routeModule) {
-    return routeModule.__webpack_exports__;
+    return routeModule['__webpack_exports__'];
   }
 
   return routeModule;
@@ -82,7 +82,7 @@ export const createShouldRevalidate =
   arg => {
     const routeModule = getRouteModules()?.[routeId];
     if (isObjectLike(routeModule)) {
-      const shouldRevalidate = routeModule.shouldRevalidate;
+      const shouldRevalidate = routeModule['shouldRevalidate'];
       if (typeof shouldRevalidate === 'function') {
         return (shouldRevalidate as ShouldRevalidateFunction)(arg);
       }

@@ -17,7 +17,7 @@ export const resolveDefaultUrlStrategy = (
   localisedUrls: unknown,
 ): I18nUrlStrategy | undefined => {
   if (
-    !localisedUrls ||
+    localisedUrls === null ||
     typeof localisedUrls !== 'object' ||
     Object.keys(localisedUrls).length === 0
   ) {

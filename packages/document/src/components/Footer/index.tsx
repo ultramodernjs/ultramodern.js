@@ -1,11 +1,19 @@
 import { useI18n, useUrl } from '../../i18n';
 import styles from './styles.module.scss';
 
-const isExternalUrl = (url: string) => {
-  return url.startsWith('http://') || url.startsWith('https://');
-};
+const isExternalUrl = (url: string) =>
+  url.startsWith('http://') || url.startsWith('https://');
 
-function FooterLink({ to, href, label, ...props }: any) {
+function FooterLink({
+  to,
+  href,
+  label,
+  ...props
+}: {
+  to: string;
+  href?: string;
+  label: string;
+}) {
   return (
     <a
       className="linkItem"
@@ -13,7 +21,11 @@ function FooterLink({ to, href, label, ...props }: any) {
       {...{ href: href || to }}
       {...props}
     >
-      {href && isExternalUrl(href) ? <span>{label}</span> : label}
+      {href !== undefined && href !== '' && isExternalUrl(href) ? (
+        <span>{label}</span>
+      ) : (
+        label
+      )}
     </a>
   );
 }
@@ -96,11 +108,11 @@ export default function Footer() {
   ];
 
   const Links = links.map(linkItem => (
-    <div className={styles.linkWrapper} key={linkItem.title}>
-      <div className={styles.linkTitle}>{linkItem.title}</div>
-      <ul className={styles.items}>
+    <div className={styles['linkWrapper']} key={linkItem.title}>
+      <div className={styles['linkTitle']}>{linkItem.title}</div>
+      <ul className={styles['items']}>
         {linkItem.items.map((item, key) => (
-          <li key={item.to || key} className={styles.link}>
+          <li key={item.to || key} className={styles['link']}>
             <FooterLink {...item} />
           </li>
         ))}
@@ -109,9 +121,9 @@ export default function Footer() {
   ));
 
   return (
-    <footer className={styles.footer}>
-      <div className={styles.wrapper}>
-        <div className={styles.linksWrapper}>{Links}</div>
+    <footer className={styles['footer']}>
+      <div className={styles['wrapper']}>
+        <div className={styles['linksWrapper']}>{Links}</div>
       </div>
     </footer>
   );

@@ -40,14 +40,13 @@ export default {
           setup: api => {
             api.transform(
               { test: /document[\\/]+cli[\\/]+index\.ts$/ },
-              ({ code }: { code: string }) => {
-                return code.replace(
+              ({ code }: { code: string }) =>
+                code.replace(
                   "require.resolve('../')",
                   `require.resolve('../index.ts', {
         paths: [__dirname],
       });`,
-                );
-              },
+                ),
             );
           },
         },
@@ -125,8 +124,8 @@ export default {
           setup: api => {
             api.transform(
               { test: /PrefetchLink\.tsx$/ },
-              ({ code }: { code: string; resourcePath: string }) => {
-                return code
+              ({ code }: { code: string; resourcePath: string }) =>
+                code
                   .replace(
                     '__webpack_chunk_load__',
                     '__webpack_chunk_load_test__',
@@ -134,8 +133,7 @@ export default {
                   .replace(
                     '__webpack_public_path__',
                     '__webpack_public_path_test__',
-                  );
-              },
+                  ),
             );
           },
         },

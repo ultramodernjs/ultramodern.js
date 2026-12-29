@@ -6,7 +6,7 @@ import { findExists } from './fs';
 
 async function importPath(path: string) {
   const modulePath = isAbsolute(path) ? pathToFileURL(path).href : path;
-  if (process.env.NODE_ENV === 'development') {
+  if (process.env['NODE_ENV'] === 'development') {
     const timestamp = Date.now();
     // @ts-ignore
     return await import(`${modulePath}?t=${timestamp}`);
@@ -39,7 +39,7 @@ async function compatibleRequireESM(
   if (requiredModule['module.exports'] === value) {
     const seen = new Set();
     while (
-      value &&
+      value !== null &&
       typeof value === 'object' &&
       value.__esModule === true &&
       Object.hasOwn(value, 'default') &&
@@ -62,7 +62,7 @@ async function compatibleRequireCJS(
 
   try {
     const requiredModule = require(path);
-    return interop && requiredModule?.__esModule
+    return interop && Boolean(requiredModule?.__esModule)
       ? requiredModule.default
       : requiredModule;
   } catch (err: any) {
@@ -81,7 +81,7 @@ export async function compatibleRequire(
   path: string,
   interop = true,
 ): Promise<any> {
-  if (process.env.MODERN_LIB_FORMAT === 'esm') {
+  if (process.env['MODERN_LIB_FORMAT'] === 'esm') {
     return await compatibleRequireESM(path, interop);
   } else {
     return await compatibleRequireCJS(path, interop);
@@ -94,7 +94,7 @@ export async function loadFromProject(moduleName: string, appDir: string) {
 
   try {
     const modulePath = tryResolve(moduleName, ...paths);
-    if (process.env.MODERN_LIB_FORMAT === 'esm') {
+    if (process.env['MODERN_LIB_FORMAT'] === 'esm') {
       const moduleUrl = pathToFileURL(modulePath).href;
       requiredModule = await import(moduleUrl);
     } else {
@@ -123,7 +123,7 @@ export const requireExistModule = async (
     ...opt,
   };
   const exist = findExists(final.extensions.map(ext => `${filename}${ext}`));
-  if (!exist) {
+  if (typeof exist !== 'string' || exist === '') {
     return null;
   }
 
@@ -131,9 +131,9 @@ export const requireExistModule = async (
 };
 
 export const cleanRequireCache = (filelist: string[]) => {
-  if (process.env.MODERN_LIB_FORMAT !== 'esm') {
+  if (process.env['MODERN_LIB_FORMAT'] !== 'esm') {
     filelist.forEach(filepath => {
-      if (typeof require !== 'undefined' && require.cache) {
+      if (typeof require !== 'undefined' && Boolean(require.cache)) {
         delete require.cache[filepath];
       }
     });
@@ -167,7 +167,7 @@ const tryResolveESM = (name: string, ...resolvePath: string[]) => {
 export const tryResolve = (name: string, ...resolvePath: string[]) => {
   let filePath = '';
   try {
-    if (process.env.MODERN_LIB_FORMAT === 'esm') {
+    if (process.env['MODERN_LIB_FORMAT'] === 'esm') {
       filePath = tryResolveESM(name, ...resolvePath);
     } else {
       filePath = require.resolve(name, { paths: resolvePath });

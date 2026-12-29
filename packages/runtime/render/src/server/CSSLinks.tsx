@@ -19,10 +19,10 @@ export function CSSLinks({ cssFiles }: { cssFiles: string[] }) {
   }
 
   return (
-    <>
+    <React.Fragment>
       {cssFiles.map(css => (
         <link key={css} href={css} rel="stylesheet" />
       ))}
-    </>
+    </React.Fragment>
   );
 }

@@ -52,14 +52,18 @@ export function getInternalPlugins(
     ...Object.keys(internalPlugins)
       .filter(name => {
         const config = internalPlugins[name];
-        if (config && typeof config !== 'string' && config.forced === true) {
+        if (
+          typeof config === 'object' &&
+          config !== null &&
+          config.forced === true
+        ) {
           return true;
         }
         return isDepExists(appDirectory, name);
       })
       .map(name => {
         const config = internalPlugins[name];
-        if (config && typeof config !== 'string') {
+        if (typeof config === 'object' && config !== null) {
           return config.path;
         }
         if (typeof config === 'string') {
@@ -70,9 +74,8 @@ export function getInternalPlugins(
   ];
 }
 
-export const readTsConfig = (root: string) => {
-  return readTsConfigByFile(path.resolve(root, './tsconfig.json'));
-};
+export const readTsConfig = (root: string) =>
+  readTsConfigByFile(path.resolve(root, './tsconfig.json'));
 
 export const readTsConfigByFile = (filename: string) => {
   const content = fs.readFileSync(path.resolve(filename), 'utf-8');
@@ -96,15 +99,15 @@ export interface TsConfigWithExtends {
    */
   compilerOptions: Record<string, any>;
   /** Absolute `baseUrl`, resolved against the file that declares it. */
-  baseUrl?: string;
+  baseUrl?: string | undefined;
   /**
    * Directory that `paths` entries are resolved against: the resolved
    * `baseUrl` when one is declared, otherwise the directory of the file that
    * declares `paths`. Undefined when neither is declared.
    */
-  pathsBaseDir?: string;
+  pathsBaseDir?: string | undefined;
   /** Directory of the nearest file that declares `paths`. */
-  pathsDir?: string;
+  pathsDir?: string | undefined;
 }
 
 const TSCONFIG_EXTENDS_CANDIDATES = (spec: string) => [
@@ -163,7 +166,7 @@ export const substituteConfigDir = <T>(value: T, configDir: string): T => {
   if (Array.isArray(value)) {
     return value.map(item => substituteConfigDir(item, configDir)) as T;
   }
-  if (value && typeof value === 'object') {
+  if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         key,
@@ -207,7 +210,7 @@ export const readTsConfigWithExtends = (
     const dir = path.dirname(file);
     const parents: string[] = Array.isArray(raw.extends)
       ? raw.extends
-      : raw.extends
+      : Boolean(raw.extends)
         ? [raw.extends]
         : [];
 
@@ -217,7 +220,7 @@ export const readTsConfigWithExtends = (
         continue;
       }
       const parentFile = resolveTsConfigExtends(spec, dir);
-      if (!parentFile) {
+      if (parentFile === undefined || parentFile === '') {
         // tsc fails on this (TS6053); here the parent's options are lost, so
         // say so instead of silently compiling with different options.
         const key = `${file}\0${spec}`;
@@ -247,10 +250,10 @@ export const readTsConfigWithExtends = (
       path.dirname(entry),
     );
     merged.compilerOptions = { ...merged.compilerOptions, ...own };
-    if (typeof own.baseUrl === 'string') {
-      merged.baseUrl = path.resolve(dir, own.baseUrl);
+    if (typeof own['baseUrl'] === 'string') {
+      merged.baseUrl = path.resolve(dir, own['baseUrl']);
     }
-    if (own.paths && typeof own.paths === 'object') {
+    if (own['paths'] != null && typeof own['paths'] === 'object') {
       merged.pathsDir = dir;
     }
 

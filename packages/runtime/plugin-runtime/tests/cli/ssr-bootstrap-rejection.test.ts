@@ -107,7 +107,7 @@ describe('native RSC entry generation', () => {
         server: { rsc: input.rsc, ssr: input.ssr },
         html: { mountId: 'root' },
       };
-      const config: AppNormalizedConfig = {
+      const config: AppNormalizedConfig & { testing: Record<string, never> } = {
         resolve: {},
         server: {},
         source: {},

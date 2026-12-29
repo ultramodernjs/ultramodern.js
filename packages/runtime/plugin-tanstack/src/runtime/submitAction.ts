@@ -45,8 +45,12 @@ function resolveRouteHandlers(router: AnyRouter, actionTo: string) {
   const routeStaticData = foundRoute?.options?.staticData as
     | Record<string, unknown>
     | undefined;
-  const action = routeStaticData?.modernRouteAction as RouteAction | undefined;
-  const loader = routeStaticData?.modernRouteLoader as RouteLoader | undefined;
+  const action = routeStaticData?.['modernRouteAction'] as
+    | RouteAction
+    | undefined;
+  const loader = routeStaticData?.['modernRouteLoader'] as
+    | RouteLoader
+    | undefined;
 
   return {
     action,

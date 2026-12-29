@@ -31,7 +31,7 @@ const asPublicDirectories = (
     NonNullable<UserConfig['builderConfig']>['server']
   >['publicDir'],
 ) => {
-  if (!publicDir) {
+  if (publicDir === false || publicDir === undefined) {
     return [];
   }
   return Array.isArray(publicDir) ? publicDir : [publicDir];
@@ -41,8 +41,8 @@ export const applyUltraModernDocsPreset = (
   config: UserConfig,
   options: UltraModernDocsPresetOptions = {},
 ): UserConfig => {
-  const base = normalizeBase(options.base ?? process.env.DOCS_BASE);
-  const origin = (options.origin ?? process.env.DOCS_ORIGIN ?? defaultOrigin)
+  const base = normalizeBase(options.base ?? process.env['DOCS_BASE']);
+  const origin = (options.origin ?? process.env['DOCS_ORIGIN'] ?? defaultOrigin)
     .trim()
     .replace(/\/+$/, '');
   const siteUrl = new URL(base, `${origin || defaultOrigin}/`).toString();
@@ -53,13 +53,14 @@ export const applyUltraModernDocsPreset = (
   const builderConfig = config.builderConfig ?? {};
   const server = builderConfig.server ?? {};
   const themeConfig = config.themeConfig ?? {};
-  const documentStatic = config.root
-    ? { name: path.resolve(config.root, '..', 'static') }
-    : undefined;
+  const documentStatic =
+    config.root !== undefined && config.root !== ''
+      ? { name: path.resolve(config.root, '..', 'static') }
+      : undefined;
   const presetAssets = { name: fileURLToPath(ultraModernDocsAssets) };
   const publicDirectories = [
     ...asPublicDirectories(server.publicDir),
-    ...(documentStatic ? [documentStatic] : []),
+    ...(documentStatic !== undefined ? [documentStatic] : []),
     presetAssets,
   ].filter(
     (candidate, index, all) =>
@@ -85,7 +86,6 @@ export const applyUltraModernDocsPreset = (
       })),
       editLink: {
         docRepoBaseUrl: `${githubUrl}/tree/main-ultramodern/packages/document/docs`,
-        text: 'Edit this page on GitHub',
       },
       socialLinks: [
         ...(themeConfig.socialLinks ?? []).filter(
@@ -102,7 +102,11 @@ export const applyUltraModernDocsPreset = (
       },
       plugins: [
         ...(builderConfig.plugins ?? []).filter(
-          plugin => plugin.name !== 'rsbuild-plugin-open-graph',
+          plugin =>
+            plugin == null ||
+            plugin === false ||
+            !('name' in plugin) ||
+            plugin.name !== 'rsbuild-plugin-open-graph',
         ),
         pluginOpenGraph({
           title: siteTitle,

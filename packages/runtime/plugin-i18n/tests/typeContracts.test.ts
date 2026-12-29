@@ -9,18 +9,19 @@ const { scripts } = JSON.parse(
 
 // Runs the package's `test:types` fixture programs (default i18next types and
 // an application that enables selectors) as part of the unit suite.
-test.each(scripts['test:types'].split(' && '))(
-  'I18nInstance type contract: %s',
-  (command: string) => {
-    const [executable, ...args] = command.split(' ');
-    const result = spawnSync(
-      executable === 'node' ? process.execPath : executable,
-      args,
-      { cwd: packageRoot, encoding: 'utf8' },
-    );
-    expect(result.error).toBeUndefined();
-    if (result.status !== 0) {
-      throw new Error(`${command} failed:\n${result.stdout}${result.stderr}`);
-    }
-  },
-);
+const commands: string[] = scripts['test:types'].split(' && ');
+test.each(commands)('I18nInstance type contract: %s', (command: string) => {
+  const [executable, ...args] = command.split(' ');
+  if (executable === undefined) {
+    throw new Error(`Missing executable: ${command}`);
+  }
+  const result = spawnSync(
+    executable === 'node' ? process.execPath : executable,
+    args,
+    { cwd: packageRoot, encoding: 'utf8' },
+  );
+  expect(result.error).toBeUndefined();
+  if (result.status !== 0) {
+    throw new Error(`${command} failed:\n${result.stdout}${result.stderr}`);
+  }
+});

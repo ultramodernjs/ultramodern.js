@@ -317,14 +317,9 @@ test('Node stream errors reject the delivered body and report once', async () =>
 
 test('Node cancellation after shell awaits async transform destruction', async () => {
   const hooks = installHooks();
-  let release!: () => void;
-  let started!: () => void;
-  const destroying = new Promise<void>(resolve => {
-    started = resolve;
-  });
-  const gate = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: destroying, resolve: started } =
+    Promise.withResolvers<void>();
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>();
   const destroy = rs.fn((_error, callback) => {
     started();
     gate.then(() => callback());

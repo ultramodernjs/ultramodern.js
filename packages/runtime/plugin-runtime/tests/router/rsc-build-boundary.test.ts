@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { rspack } from '@rsbuild/core';
+import { type Rspack, rspack } from '@rsbuild/core';
 
 const routerEntryPath = path.resolve(
   __dirname,
@@ -84,35 +84,35 @@ const compileRouterPlugin = async (enableRsc: boolean) => {
       target: 'web',
     });
 
-    const stats = await new Promise<ReturnType<typeof compiler.getStats>>(
-      (resolve, reject) => {
-        compiler.run((runError, compilationStats) => {
-          compiler.close(closeError => {
-            const error = runError ?? closeError;
-            if (error !== null && error !== undefined) {
-              reject(error);
-              return;
-            }
-            if (
-              compilationStats === undefined ||
-              compilationStats.hasErrors()
-            ) {
-              reject(
-                new Error(
-                  compilationStats?.toString({
-                    all: false,
-                    errors: true,
-                    warnings: true,
-                  }) ?? 'Rspack did not return compilation stats.',
-                ),
-              );
-              return;
-            }
+    const { promise, resolve, reject } = Promise.withResolvers<Rspack.Stats>();
+    try {
+      compiler.run((runError, compilationStats) => {
+        compiler.close(closeError => {
+          const error = runError ?? closeError;
+          if (error != null) {
+            reject(error);
+          } else if (
+            compilationStats === undefined ||
+            compilationStats.hasErrors()
+          ) {
+            reject(
+              new Error(
+                compilationStats?.toString({
+                  all: false,
+                  errors: true,
+                  warnings: true,
+                }) ?? 'Rspack did not return compilation stats.',
+              ),
+            );
+          } else {
             resolve(compilationStats);
-          });
+          }
         });
-      },
-    );
+      });
+    } catch (error) {
+      reject(error);
+    }
+    const stats = await promise;
     const rscRouterModule = [...stats.compilation.modules].find(
       module =>
         module instanceof rspack.NormalModule &&

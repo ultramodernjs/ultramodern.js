@@ -64,16 +64,15 @@ test('localized URLs preserve native loader and params route identity in SSR and
   const history = createMemoryHistory({
     initialEntries: ['/base/cs/hledat?q=tractor#results'],
   });
-  const router = createRouter({
-    context: {
-      request: new Request(
-        'https://example.test/base/cs/hledat?q=tractor#results',
-      ),
-    },
-    routeTree: createRouteTreeFromRouteObjects(routeObjects),
-    history,
-    rewrite: createModernBasepathRewrite('/base', false, routeObjects),
-  });
+  const context = {
+    request: new Request(
+      'https://example.test/base/cs/hledat?q=tractor#results',
+    ),
+  };
+  const routeTree = createRouteTreeFromRouteObjects(routeObjects);
+  const rewrite = createModernBasepathRewrite('/base', false, routeObjects);
+  if (rewrite === undefined) throw new Error('Expected a basepath rewrite');
+  const router = createRouter({ context, routeTree, history, rewrite });
   await router.load();
   expect(router.state.matches.at(-1)?.routeId).toBe('/$lang/search');
   expect(renderToString(createElement(RouterProvider, { router }))).toContain(
@@ -81,10 +80,13 @@ test('localized URLs preserve native loader and params route identity in SSR and
   );
   expect(history.location.href).toBe('/base/cs/hledat?q=tractor#results');
 
-  await navigateOnClient(router, {
+  const searchLocation = router.buildLocation({
     to: '/en/search',
     search: { q: 'tractor' },
   });
+  router.history.push(searchLocation.publicHref);
+  router.updateLatestLocation();
+  await router.load();
   expect(history.location.href).toBe('/base/en/find?q=tractor');
   expect(router.state.matches.at(-1)?.routeId).toBe('/$lang/search');
   expect(renderToString(createElement(RouterProvider, { router }))).toContain(

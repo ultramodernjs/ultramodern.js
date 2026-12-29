@@ -152,10 +152,7 @@ test('request completion disposes the prepared router and waits for disposal', a
   const { end } = install();
   const context = {};
   const events: string[] = [];
-  let finish = () => {};
-  const disposal = new Promise<void>(resolve => {
-    finish = resolve;
-  });
+  const { promise: disposal, resolve: finish } = Promise.withResolvers<void>();
   applyRouterServerPrepareResult(context, {
     state: { framework: 'custom-router' },
     cleanup: async () => {

@@ -88,10 +88,8 @@ describe('registered native runtime/head compatibility', () => {
       );
     };
     const requests = ['first request', 'second request'].map(title => {
-      let release = () => {};
-      const ready = new Promise<void>(resolve => {
-        release = resolve;
-      });
+      const { promise: ready, resolve: release } =
+        Promise.withResolvers<void>();
       const context = getInitialContext(false);
       return { title, ready, release, context };
     });

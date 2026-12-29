@@ -58,20 +58,20 @@ function toTanstackRouteObject(
       isRoot: Reflect.get(route, 'isRoot'),
       path: route.path,
       id: route.id,
-      loader: route.loader,
-      action: route.action,
-      shouldRevalidate: route.shouldRevalidate,
+      loader: route['loader'],
+      action: route['action'],
+      shouldRevalidate: route['shouldRevalidate'],
       handle: mergeModernRouteHandle(route) ?? {},
-      index: route.index,
-      hasLoader: route.hasLoader || Boolean(route.loader),
-      hasClientLoader: route.hasClientLoader || Boolean(route.clientData),
-      hasAction: route.hasAction || Boolean(route.action),
-      ...(route.isClientComponent ? { isClientComponent: true } : {}),
-      ...(route.inValidSSRRoute ? { inValidSSRRoute: true } : {}),
-      lazyImport: route.lazyImport,
+      index: route['index'],
+      hasLoader: route['hasLoader'] || Boolean(route['loader']),
+      hasClientLoader: route['hasClientLoader'] || Boolean(route['clientData']),
+      hasAction: route['hasAction'] || Boolean(route['action']),
+      ...(route['isClientComponent'] ? { isClientComponent: true } : {}),
+      ...(route['inValidSSRRoute'] ? { inValidSSRRoute: true } : {}),
+      lazyImport: route['lazyImport'],
       Component: route.component ? route.component : undefined,
-      errorElement: route.error
-        ? React.createElement(route.error as React.ComponentType)
+      errorElement: route['error']
+        ? React.createElement(route['error'] as React.ComponentType)
         : undefined,
       children: route.children
         ? route.children

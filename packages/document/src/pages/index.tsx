@@ -1,3 +1,5 @@
+/// <reference path="../global.d.ts" />
+
 import { Head, useLocation } from '@rspress/core/runtime';
 import clsx from 'clsx';
 import { useEffect } from 'react';
@@ -7,40 +9,48 @@ import Footer from '../components/Footer';
 import { useI18n, useUrl } from '../i18n';
 import styles from './index.module.scss';
 
+declare global {
+  interface Window {
+    MODERN_THEME?: 'dark' | undefined;
+  }
+}
+
 const HomepageHeader = () => {
   const t = useI18n();
   return (
-    <div className={styles.header}>
-      <header className={clsx('hero hero--primary', styles.heroBanner)}>
-        <div className={styles.mask} />
+    <div className={styles['header']}>
+      <header className={clsx('hero hero--primary', styles['heroBanner'])}>
+        <div className={styles['mask']} />
         <a
           href={useUrl('/guides/get-started/ultramodern')}
-          className={styles.announcement}
+          className={styles['announcement']}
         >
-          <span className={styles.announcementLabel}>
+          <span className={styles['announcementLabel']}>
             {t('announcementLabel')}
           </span>
-          <span className={styles.announcementText}>
+          <span className={styles['announcementText']}>
             {t('announcementText')}
           </span>
-          <span className={styles.announcementArrow}>→</span>
+          <span className={styles['announcementArrow']}>→</span>
         </a>
-        <h1 className={styles.title}>
-          <span className={clsx([styles.titleGradient, styles.mainTitle])}>
+        <h1 className={styles['title']}>
+          <span
+            className={clsx([styles['titleGradient'], styles['mainTitle']])}
+          >
             UltraModern.js 3.0
           </span>
           <div>{t('slogan')}</div>
         </h1>
-        <div className={styles.buttons}>
+        <div className={styles['buttons']}>
           <a
             href={useUrl('/guides/get-started/ultramodern')}
-            className={styles.leftButton}
+            className={styles['leftButton']}
           >
             {t('introduction')}
           </a>
           <a
             href={useUrl('/guides/get-started/quick-start')}
-            className={styles.rightButton}
+            className={styles['rightButton']}
           >
             {t('quickStart')}
           </a>
@@ -113,7 +123,7 @@ export default function Home() {
       <HomepageHeader />
       <main className={styles['homepage-main']}>
         <FeatureLayout>
-          <div className={styles.cardContainer}>
+          <div className={styles['cardContainer']}>
             {features.map(card => (
               <ContentCard
                 key={card.id}

@@ -16,10 +16,8 @@ afterEach(() => {
 });
 
 test('an abandoned suspended render cannot publish an uncommitted target', async () => {
-  let resolveFirst!: () => void;
-  const firstChange = new Promise<void>(resolve => {
-    resolveFirst = resolve;
-  });
+  const { promise: firstChange, resolve: resolveFirst } =
+    Promise.withResolvers<void>();
   const changes: string[] = [];
   const commits: string[] = [];
   let suspended = false;

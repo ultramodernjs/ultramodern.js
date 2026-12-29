@@ -1,5 +1,4 @@
 import { pluginSass } from '@rsbuild/plugin-sass';
-import { transformerNotationHighlight } from '@shikijs/transformers';
 import path from 'path';
 import { defineUltraModernConfig as defineConfig } from './ultramodern-preset/src/index.ts';
 
@@ -21,10 +20,7 @@ export default defineConfig({
   lang: 'en',
   themeDir: path.join(__dirname, 'src'),
   markdown: {
-    checkDeadLinks: true,
-    shiki: {
-      transformers: [transformerNotationHighlight()],
-    },
+    link: { checkDeadLinks: true },
   },
   search: {
     codeBlocks: true,
@@ -47,7 +43,6 @@ export default defineConfig({
     editLink: {
       docRepoBaseUrl:
         'https://github.com/web-infra-dev/modern.js/tree/main/packages/document/docs',
-      text: 'Edit this page on GitHub',
     },
     socialLinks: [
       {
@@ -93,7 +88,7 @@ export default defineConfig({
       dataUriLimit: 0,
     },
     dev: {
-      lazyCompilation: process.env.LAZY !== 'false',
+      lazyCompilation: process.env['LAZY'] !== 'false',
     },
     resolve: {
       alias: {

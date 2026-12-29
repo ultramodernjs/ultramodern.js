@@ -1,5 +1,4 @@
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from '@rstest/core';
@@ -91,7 +90,7 @@ describe('react-i18next runtime boundary', () => {
       const [copyA, copyB] = copies;
       const instance = i18next.createInstance();
       await instance.init({
-        initImmediate: false,
+        initAsync: false,
         lng: 'cs',
         resources: { cs: { translation: { language: 'Jazyk' } } },
       });

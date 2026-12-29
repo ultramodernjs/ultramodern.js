@@ -35,7 +35,7 @@ export function serializeTanstackRscFlightValues(
       ? 'renderable'
       : 'composite';
     const slotUsagesStream =
-      process.env.NODE_ENV === 'development' && kind === 'composite'
+      process.env['NODE_ENV'] === 'development' && kind === 'composite'
         ? value[RSC_SLOT_USAGES_STREAM]
         : undefined;
 

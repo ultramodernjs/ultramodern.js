@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { AppTools, AppUserConfig, CliPlugin } from '@modern-js/app-tools';
 import { getPublicDirRoutePrefixes } from '@modern-js/server-core';
 import type { Entrypoint } from '@modern-js/types';
@@ -64,9 +62,10 @@ export const i18nPlugin = (
     api.config(() => ({ tools: { bundlerChain: eagerReactI18next } }));
 
     api._internalRuntimePlugins(({ entrypoint, plugins }) => {
-      const localeDetectionOptions = localeDetection
-        ? getLocaleDetectionOptions(entrypoint.entryName, localeDetection)
-        : undefined;
+      const localeDetectionOptions =
+        localeDetection != null
+          ? getLocaleDetectionOptions(entrypoint.entryName, localeDetection)
+          : undefined;
 
       // Auto-detect locales directory and enable backend if:
       // 1. User didn't explicitly set backend.enabled to false
@@ -80,7 +79,7 @@ export const i18nPlugin = (
         normalizedConfig,
       );
 
-      if (backend) {
+      if (backend != null) {
         const entryBackendOptions = getBackendOptions(
           entrypoint.entryName,
           backend,
@@ -89,14 +88,14 @@ export const i18nPlugin = (
         if (entryBackendOptions?.enabled === false) {
           backendOptions = entryBackendOptions;
         } else {
-          if (detectedLocales) {
+          if (detectedLocales != null) {
             backendOptions = applyDetectedBackendPaths(
               entryBackendOptions,
               detectedLocales,
             );
           } else if (
-            entryBackendOptions?.loadPath ||
-            entryBackendOptions?.addPath
+            Boolean(entryBackendOptions?.loadPath) ||
+            Boolean(entryBackendOptions?.addPath)
           ) {
             // If user configured loadPath or addPath, auto-enable backend even
             // when no local locales directory is detected.
@@ -110,7 +109,7 @@ export const i18nPlugin = (
         }
       } else {
         // No backend config provided, try auto-detection
-        if (detectedLocales) {
+        if (detectedLocales != null) {
           // Auto-enable backend if locales directory is detected
           backendOptions = applyDetectedBackendPaths(
             getBackendOptions(entrypoint.entryName, {
@@ -125,7 +124,7 @@ export const i18nPlugin = (
 
       // Transform extended config if transform function is provided
       let extendedConfig = restOptions;
-      if (transformRuntimeConfig) {
+      if (transformRuntimeConfig != null) {
         extendedConfig = transformRuntimeConfig(
           restOptions,
           entrypoint as Entrypoint,
@@ -144,8 +143,8 @@ export const i18nPlugin = (
       // JSON, so an object carrying functions arrives at the runtime with none
       // of them. Drop it rather than shipping a broken `{}` that every call
       // site would then have to survive, and say what to configure instead.
-      if (isUnusableI18nUrlStrategy(config.urlStrategy)) {
-        delete config.urlStrategy;
+      if (isUnusableI18nUrlStrategy(config['urlStrategy'])) {
+        delete config['urlStrategy'];
         logger.warn(
           '[i18n] `urlStrategy` cannot be passed through `modern.config.ts`: ' +
             'the generated runtime registration carries plugin options as ' +
@@ -189,7 +188,7 @@ export const i18nPlugin = (
       entrypoint,
       routes: applyLocalisedRoutes(
         routes as any,
-        localeDetection
+        localeDetection != null
           ? getLocaleDetectionOptions(entrypoint.entryName, localeDetection)
           : undefined,
         entrypoint,
@@ -201,12 +200,13 @@ export const i18nPlugin = (
       const normalizedConfig = api.getNormalizedConfig();
 
       let staticRoutePrefixes: string[] = [];
-      if (serverRoutes && Array.isArray(serverRoutes)) {
+      if (Array.isArray(serverRoutes)) {
         // Get static route prefixes from 'public' directories
         // 'public' routes are handled by static plugin
         staticRoutePrefixes = serverRoutes
           .filter(
-            route => !route.entryName && route.entryPath.startsWith('public'),
+            route =>
+              !Boolean(route.entryName) && route.entryPath.startsWith('public'),
           )
           .map(route => route.urlPath)
           .filter(Boolean);

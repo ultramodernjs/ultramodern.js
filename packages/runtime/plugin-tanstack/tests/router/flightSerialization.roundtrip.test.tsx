@@ -48,7 +48,7 @@ function createStream(): ServerComponentStream {
 test('round-trips TanStack RSC flight values across supported value types', async () => {
   const shared = { marker: 'shared' };
   const circular: Record<string, unknown> = { marker: 'circular' };
-  circular.self = circular;
+  circular['self'] = circular;
 
   const rscProxy = createRscProxy(() => ({ slot: 'server' }), {
     renderable: true,
@@ -113,7 +113,7 @@ test('round-trips TanStack RSC flight values across supported value types', asyn
   expect(revived.sharedB).toBe(revived.sharedA);
 
   expect(revived.circular).not.toBe(circular);
-  expect(revived.circular.self).toBe(revived.circular);
+  expect(revived.circular['self']).toBe(revived.circular);
 
   expect(revived.mapValue).toBeInstanceOf(Map);
   expect(revived.mapValue).not.toBe(mapValue);
@@ -136,7 +136,7 @@ test('round-trips TanStack RSC flight values across supported value types', asyn
     __modernTanstackRsc: true,
     kind: 'renderable',
   });
-  expect(serialized.rscProxy.stream).toBeInstanceOf(ReadableStream);
+  expect(serialized.rscProxy['stream']).toBeInstanceOf(ReadableStream);
 
   expect(revived.rscProxy).not.toBe(rscProxy);
   expect(isValidElement(revived.rscProxy)).toBe(true);

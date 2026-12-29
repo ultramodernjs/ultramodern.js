@@ -70,7 +70,9 @@ test('ordinary translation, warmed caches, resource loading and settled language
   });
   await instance.changeLanguage('en');
   await new Promise<void>((resolve, reject) => {
-    instance.loadResources(error => (error ? reject(error) : resolve()));
+    instance.loadResources(error =>
+      Boolean(error) ? reject(error) : resolve(),
+    );
   });
   instance.addResourceBundle('de', 'translation', { extra: 'Zusatz' });
   expect(getNativeI18nSnapshotSeed(instance).fallbackLng).toBe('en');
@@ -109,7 +111,7 @@ test.each([
   [
     'formatter registry identity',
     (instance: ReturnType<typeof createNativeI18nInstance>) => {
-      if (instance.services.formatter)
+      if (instance.services.formatter !== undefined)
         Reflect.set(instance.services.formatter, 'formats', {
           number: () => 'changed',
         });
@@ -193,7 +195,8 @@ test('a background native resource reload must settle before capture', async () 
   expect(() => getNativeI18nSnapshotSeed(instance)).toThrow(
     'explicit Worker profile',
   );
-  if (!finish) throw new Error('The native backend was not invoked');
+  if (finish === undefined)
+    throw new Error('The native backend was not invoked');
   finish();
   await pending;
   expect(getNativeI18nSnapshotSeed(instance).fallbackLng).toBe('en');

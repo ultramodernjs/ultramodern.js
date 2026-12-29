@@ -61,10 +61,11 @@ it('reloads development files after atomic replacement and retries invalid conte
 });
 
 it('coalesces concurrent remote loads across servers and canonical URL representations', async () => {
-  let finish!: (response: Response) => void;
-  const response = new Promise<Response>(resolve => {
-    finish = resolve;
-  });
+  const {
+    promise: response,
+    resolve: finish,
+  }: { promise: Promise<Response>; resolve: (response: Response) => void } =
+    Promise.withResolvers<Response>();
   const fetch = rs.spyOn(globalThis, 'fetch').mockReturnValue(response);
   const url = remoteUrl();
   const pending = [register(url), register(new URL(url)), register(url)];

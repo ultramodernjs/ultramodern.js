@@ -5,8 +5,8 @@ import { isRouteErrorResponse } from '@modern-js/runtime/routerHelper';
 export function shouldRedactServerError(status = 500) {
   return (
     status >= 500 &&
-    process.env.NODE_ENV !== 'development' &&
-    process.env.NODE_ENV !== 'test'
+    process.env['NODE_ENV'] !== 'development' &&
+    process.env['NODE_ENV'] !== 'test'
   );
 }
 

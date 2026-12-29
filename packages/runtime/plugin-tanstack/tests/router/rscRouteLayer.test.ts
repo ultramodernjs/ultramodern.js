@@ -8,11 +8,15 @@ type LayerContext = Parameters<typeof createTanstackRscRouteLayerPlugin>[0];
 
 function collectConfigHook(getContext: LayerContext) {
   const modifyRspackConfig = rstest.fn();
-  createTanstackRscRouteLayerPlugin(getContext).setup?.({
+  const plugin = createTanstackRscRouteLayerPlugin(getContext);
+  if (typeof plugin !== 'object' || plugin === null || !('setup' in plugin)) {
+    throw new Error('Expected a route layer plugin');
+  }
+  plugin.setup?.({
     modifyRspackConfig,
   } as never);
   const registration = modifyRspackConfig.mock.calls[0]?.[0];
-  if (!registration) throw new Error('Expected the route layer hook');
+  if (!Boolean(registration)) throw new Error('Expected the route layer hook');
   expect(registration.order).toBe('post');
   return registration.handler;
 }

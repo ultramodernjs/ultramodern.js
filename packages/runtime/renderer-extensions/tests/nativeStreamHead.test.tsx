@@ -124,10 +124,7 @@ describe('streaming Helmet collection', () => {
 
   describe('a Helmet in a boundary that completes after the shell', () => {
     const createLateTree = () => {
-      let resolve!: () => void;
-      const ready = new Promise<void>(done => {
-        resolve = done;
-      });
+      const { promise: ready, resolve } = Promise.withResolvers<void>();
       let settled = false;
       ready.then(() => {
         settled = true;

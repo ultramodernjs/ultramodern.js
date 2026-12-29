@@ -4,7 +4,9 @@ const settle = async () => {
   for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
 };
 
-afterEach(() => rstest.useRealTimers());
+afterEach(() => {
+  rstest.useRealTimers();
+});
 
 test('loads code on render and data on intent by default', async () => {
   rstest.useFakeTimers();
@@ -75,12 +77,21 @@ test('limits concurrent loads, removes cancelled queued keys, and retries reject
   const cancellations = Array.from({ length: 6 }, (_, id) => schedule(id));
   await settle();
   expect(started).toEqual([0, 1, 2, 3]);
-  cancellations[4]();
-  releases[0]();
+  const cancelFifth = cancellations[4];
+  const releaseFirst = releases[0];
+  if (cancelFifth === undefined || releaseFirst === undefined) {
+    throw new Error('Expected queued and active warmups');
+  }
+  cancelFifth();
+  releaseFirst();
   await settle();
   expect(started).toEqual([0, 1, 2, 3, 5]);
   schedule(4);
-  releases[1]();
+  const releaseSecond = releases[1];
+  if (releaseSecond === undefined) {
+    throw new Error('Expected a second active warmup');
+  }
+  releaseSecond();
   await settle();
   expect(started).toEqual([0, 1, 2, 3, 5, 4]);
   for (const release of releases) release();

@@ -33,7 +33,7 @@ function renderTemplate(
 
     while (true) {
       const match = tagRegex.exec(template);
-      if (!match) {
+      if (match === null) {
         return {
           rendered: rendered + template.slice(cursor),
           nextIndex: template.length,

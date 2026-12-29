@@ -148,10 +148,12 @@ export function createRouterPlugin<Hooks extends Record<string, unknown>>({
       [key: string]: any;
     }) {
       const mergedConfig = merge(
-        api.getRuntimeConfig().router || {},
+        api.getRuntimeConfig()['router'] || {},
         userConfig,
       );
-      const factory = resolveRouterProvider(mergedConfig.framework, { realm });
+      const factory = resolveRouterProvider(mergedConfig['framework'], {
+        realm,
+      });
       const provider = factory(userConfig);
       reportUnsupportedProviderRegistryHooks(provider, registryHooks);
       provider.setup?.(api);

@@ -4,9 +4,19 @@ import {
   parseSurfaceRef,
 } from '../../src/surface-resolution';
 
-function createUnitConfig(
-  overrides: Partial<EnvStaticUnitConfig> = {},
-): EnvStaticUnitConfig {
+type UnitOverrides = Partial<
+  Omit<EnvStaticUnitConfig, 'port' | 'workerName'>
+> & {
+  port?: EnvStaticUnitConfig['port'];
+  workerName?: EnvStaticUnitConfig['workerName'];
+};
+
+function createUnitConfig(overrides: UnitOverrides = {}): EnvStaticUnitConfig {
+  const { port, workerName, ...rest } = {
+    port: 3101,
+    workerName: 'acme-checkout',
+    ...overrides,
+  };
   return {
     unitId: 'acme/checkout',
     buildMarker: 'checkout-build-1',
@@ -14,8 +24,8 @@ function createUnitConfig(
     baselineCohortId: 'cohort-2026-07',
     envSegment: 'CHECKOUT',
     mfName: 'verticalCheckout',
-    port: 3101,
-    workerName: 'acme-checkout',
+    ...(port === undefined ? {} : { port }),
+    ...(workerName === undefined ? {} : { workerName }),
     surfaces: [
       {
         surfaceId: 'cart',
@@ -35,7 +45,7 @@ function createUnitConfig(
         },
       },
     ],
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -49,7 +59,7 @@ function ref(input: string) {
 
 function createProvider(
   env: Record<string, string | undefined> = {},
-  unitOverrides: Partial<EnvStaticUnitConfig> = {},
+  unitOverrides: UnitOverrides = {},
 ) {
   return createEnvStaticSurfaceResolutionProvider({
     env,

@@ -1,4 +1,4 @@
-import { ElementsContext } from '@modern-js/render/client';
+import { ElementsContext } from '@modern-js/render/elements';
 import type {
   RouteObject,
   StaticHandlerContext,
@@ -82,7 +82,7 @@ const MatchProbe = () => {
   return (
     <output>
       {matches
-        .map(match => `${match.route.id}:${match.params.id ?? ''}`)
+        .map(match => `${match.route.id}:${match.params['id'] ?? ''}`)
         .join('|')}
     </output>
   );

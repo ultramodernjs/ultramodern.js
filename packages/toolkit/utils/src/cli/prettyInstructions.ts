@@ -52,7 +52,7 @@ export const getAddressUrls = (
   const NETWORK_LABEL = 'Network:  ';
   const isLocalhost = (url: string) => url?.includes('localhost');
 
-  if (host && host !== DEFAULT_DEV_HOST) {
+  if (host != null && host !== '' && host !== DEFAULT_DEV_HOST) {
     return [
       {
         label: isLocalhost(host) ? LOCAL_LABEL : NETWORK_LABEL,
@@ -93,7 +93,7 @@ export const prettyInstructions = (appContext: any, config: any) => {
     isDev() && (config?.dev?.https || config?.tools?.devServer?.https);
 
   const urls = getAddressUrls(
-    isHttps ? 'https' : 'http',
+    Boolean(isHttps) ? 'https' : 'http',
     port,
     config.dev?.host,
   );
@@ -143,7 +143,7 @@ export const prettyInstructions = (appContext: any, config: any) => {
     );
   }
 
-  if (config.dev?.cliShortcuts) {
+  if (Boolean(config.dev?.cliShortcuts)) {
     message += `  ${chalk.dim('> press')} ${chalk.bold(
       'h + enter',
     )} ${chalk.dim('to show shortcuts')}\n`;

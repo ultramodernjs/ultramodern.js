@@ -105,10 +105,15 @@ export const selectMatchedResourcePreloads = (
   loaded?: ReadonlySet<string>,
   applied?: ReadonlySet<string>,
 ) => {
-  const routes = routeIds.map(id => plan.routes[id]).filter(Boolean);
+  const routes = routeIds
+    .map(id => plan.routes[id])
+    .filter((route): route is RoutePreloadPlan => Boolean(route));
   const useRouteRule = plan.routeRule && mode === 'stream';
-  const entry = entryName ? (plan.entries?.[entryName] ?? []) : [];
-  if (!plan.budget) {
+  const entry =
+    entryName !== undefined && entryName !== ''
+      ? (plan.entries?.[entryName] ?? [])
+      : [];
+  if (plan.budget === undefined) {
     return {
       entry,
       preloads: routes.flatMap(route => [
@@ -126,9 +131,10 @@ export const selectMatchedResourcePreloads = (
       ...routes.flatMap(route => route.shared ?? []),
     );
   }
-  const reserved = applied?.size
-    ? entry.filter(file => !applied.has(file.h))
-    : entry;
+  const reserved =
+    applied !== undefined && applied.size > 0
+      ? entry.filter(file => !applied.has(file.h))
+      : entry;
   return {
     entry,
     ...selectResourcePreloads(groups, plan.budget, loaded, reserved),

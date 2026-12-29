@@ -25,7 +25,7 @@ const isFile = (filepath: string) =>
 export const findSourceEntry = (resolvedPath: string) => {
   const ext = path.extname(resolvedPath);
 
-  if (ext) {
+  if (ext !== '') {
     if (isFile(resolvedPath)) {
       return resolvedPath;
     }
@@ -58,6 +58,7 @@ export const findSourceEntry = (resolvedPath: string) => {
       return indexPath;
     }
   }
+  return undefined;
 };
 
 // Allow `.js` specifiers to point at `.ts` source files so runtime loaders and
@@ -73,7 +74,7 @@ export const findMatchedSourcePath = (
     SOURCE_EXTENSIONS,
   );
 
-  if (!matchedPath && JS_LIKE_EXTENSION_RE.test(specifier)) {
+  if (!Boolean(matchedPath) && JS_LIKE_EXTENSION_RE.test(specifier)) {
     matchedPath = matchPath(
       specifier.replace(JS_LIKE_EXTENSION_RE, ''),
       undefined,
