@@ -2,6 +2,7 @@
   "extends": "@modern-js/tsconfig/base",
   "compilerOptions": {
     "noEmit": true,
+    "rewriteRelativeImportExtensions": true,
     "types": ["@rstest/core/globals"]
   }
 }

@@ -462,7 +462,7 @@ describe('ReloadManager', () => {
       build: async () => makeHandle('next'),
     });
     const error = new Error('reset failed');
-    const hold = manager.hold(async () => Promise.reject(error));
+    const hold = manager.hold(() => Promise.reject(error));
     const response = manager.handle(fakeRequest);
 
     await expect(hold).rejects.toBe(error);

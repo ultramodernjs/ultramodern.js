@@ -1,6 +1,4 @@
-import fs from 'node:fs';
 import { parseArgs } from 'node:util';
-import { assertAcceptanceReceipt } from '../ultramodern-production-readiness/published-create-proof/acceptance-receipt.mjs';
 import { readReleaseManifest } from '../ultramodern-publish/lib/source-create-proof/release-manifest.mjs';
 import { verifyRendererFeatureReceipt } from './feature-gates.mjs';
 
@@ -24,15 +22,8 @@ const receiptPath = required('receipt');
 const acceptanceReceiptPath = required('acceptance-receipt');
 const runIdentity = required('run-identity');
 const release = readReleaseManifest({ manifestPath });
-assertAcceptanceReceipt(
-  JSON.parse(fs.readFileSync(acceptanceReceiptPath, 'utf8')),
-  {
-    release,
-    expectedMode: 'source',
-    runIdentity,
-  },
-);
 verifyRendererFeatureReceipt({
+  release,
   receiptPath,
   acceptanceReceiptPath,
   runIdentity,

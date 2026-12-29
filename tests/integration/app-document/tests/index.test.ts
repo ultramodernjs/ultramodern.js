@@ -23,11 +23,10 @@ describe('test dev and build', () => {
     });
 
     test(`should get right alias build!`, () => {
-      if (buildRes.code !== 0) {
-        console.log('\n===> build failed, stdout: ', buildRes.stdout);
-        console.log('\n===> build failed, stderr: ', buildRes.stderr);
-      }
-      expect(buildRes.code).toEqual(0);
+      expect(
+        buildRes.code,
+        `stdout:\n${buildRes.stdout}\nstderr:\n${buildRes.stderr}`,
+      ).toEqual(0);
       expect(existsSync('route.json')).toBe(true);
       expect(existsSync('html/test/index.html')).toBe(true);
       expect(existsSync('html/sub/index.html')).toBe(true);

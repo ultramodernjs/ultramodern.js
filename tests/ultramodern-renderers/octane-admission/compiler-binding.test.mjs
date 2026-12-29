@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { admissionCompiler, admissionTuple } from './native-artifact.mjs';
+import {
+  admissionCompiler,
+  admissionTuple,
+  checkedNodeDeclarationRoot,
+} from './native-artifact.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 const adapter = path.join(workspace, 'packages/runtime/renderer-octane');
@@ -139,6 +143,48 @@ test('native inspection requires the checker’s actual tsrs and Effect compiler
   );
   assert.equal(compiler.fs.serverFS, require('tsrs/fs').serverFS);
   assert.ok(fs.statSync(compiler.tsserverPath).isFile());
+});
+
+test('only the consumer’s installed Node declarations may enter the native program', t => {
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'octane-node-types-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const consumer = createRequire(path.join(root, 'package.json'));
+  const link = path.join(root, 'node_modules/@types/node');
+  const installed = path.join(root, 'store/node_modules/@types/node');
+  const competing = path.join(root, 'fixture/node_modules/@types/node');
+  const manifest = {
+    name: '@types/node',
+    version: admissionTuple['@types/node'],
+  };
+  for (const directory of [installed, competing]) {
+    fs.mkdirSync(path.join(directory, 'ts5.7'), { recursive: true });
+    fs.writeFileSync(
+      path.join(directory, 'package.json'),
+      JSON.stringify(manifest),
+    );
+    fs.writeFileSync(path.join(directory, 'ts5.7/index.d.ts'), '');
+  }
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(installed, link, 'junction');
+  const selected = path.join(link, 'ts5.7/index.d.ts');
+  const other = path.join(competing, 'ts5.7/index.d.ts');
+  assert.equal(
+    checkedNodeDeclarationRoot(consumer, [selected]),
+    fs.realpathSync(installed),
+  );
+  for (const files of [[], [other], [selected, other]])
+    assert.throws(
+      () => checkedNodeDeclarationRoot(consumer, files),
+      /Node declaration roots/u,
+    );
+  fs.writeFileSync(
+    path.join(installed, 'package.json'),
+    JSON.stringify({ ...manifest, version: '0.0.0' }),
+  );
+  assert.throws(
+    () => checkedNodeDeclarationRoot(consumer, [selected]),
+    /Node declaration version/u,
+  );
 });
 
 test('the owning manifest producer forwards selected SDK versions', () => {

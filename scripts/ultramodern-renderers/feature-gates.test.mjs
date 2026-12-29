@@ -297,6 +297,23 @@ test('downloaded source results require all rows and the actual ERP digest', t =
   );
 });
 
+test('a symlink cannot stand in for the acceptance receipt even with identical bytes', t => {
+  const { root, options } = fixture(t);
+  writeRendererFeatureReceipt(options);
+  const link = path.join(root, 'linked-acceptance.json');
+  fs.symlinkSync(options.acceptanceReceiptPath, link);
+  const linked = { ...options, acceptanceReceiptPath: link };
+  assert.throws(() => verifyRendererFeatureReceipt(linked), /regular file/u);
+  assert.throws(
+    () =>
+      writeRendererFeatureReceipt({
+        ...linked,
+        receiptPath: path.join(root, 'other.json'),
+      }),
+    /regular file/u,
+  );
+});
+
 for (const mutation of ['outside', 'empty', 'cross-row'])
   test(`rejects ${mutation} runtime evidence`, t => {
     const { options, rows, root, refresh } = fixture(t);
