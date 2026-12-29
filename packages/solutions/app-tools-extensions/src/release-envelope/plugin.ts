@@ -54,30 +54,26 @@ export interface ReleaseEnvelopePlugin<
 > {
   name: string;
   pre: string[];
-  post: string[];
+  post?: string[];
+  usePlugins?: ReleaseEnvelopePlugin<Config>[];
   setup(api: ReleaseEnvelopePluginApi<Config>): void;
 }
 
-export const createUltramodernReleaseEnvelopePlugin = <
-  Config extends ReleaseEnvelopeConfig,
->({
-  resolveRendererProfile,
-}: {
-  resolveRendererProfile?: (config: Config) => RendererProfile;
-} = {}): ReleaseEnvelopePlugin<Config> => ({
-  name: '@modern-js/ultramodern-release-envelope',
+const RELEASE_ENVELOPE_PLUGIN = '@modern-js/ultramodern-release-envelope';
+
+/** Hash the finished build. Deployment checks must precede app-tools' deploy
+ * plugin, but application plugins that follow app-tools still write output:
+ * Module Federation adds the server entry to the browser manifests and MCP Apps
+ * packages its plugin. Nothing may depend on this last build step. */
+const createBuildSealPlugin = <Config extends ReleaseEnvelopeConfig>(
+  resolveRendererProfile?: (config: Config) => RendererProfile,
+): ReleaseEnvelopePlugin<Config> => ({
+  name: `${RELEASE_ENVELOPE_PLUGIN}-build`,
   pre: [
-    '@modern-js/backend-federation-build',
-    '@modern-js/plugin-bff',
-    '@modern-js/plugin-ssg',
-    // Both still write build output: MCP Apps packages its plugin, and Module
-    // Federation adds the server entry to the browser manifests.
+    RELEASE_ENVELOPE_PLUGIN,
     '@modern-js/mcp-apps',
     '@modern-js/plugin-module-federation-ssr',
-    '@modern-js/deploy-output-aliases',
-    '@modern-js/deploy-output-public-assets',
   ],
-  post: ['@modern-js/plugin-deploy'],
   setup(api) {
     api.onAfterBuild(async () => {
       const { apiOnly, appDirectory, distDirectory, deployTarget } =
@@ -105,7 +101,27 @@ export const createUltramodernReleaseEnvelopePlugin = <
           : {}),
       });
     });
+  },
+});
 
+export const createUltramodernReleaseEnvelopePlugin = <
+  Config extends ReleaseEnvelopeConfig,
+>({
+  resolveRendererProfile,
+}: {
+  resolveRendererProfile?: (config: Config) => RendererProfile;
+} = {}): ReleaseEnvelopePlugin<Config> => ({
+  name: RELEASE_ENVELOPE_PLUGIN,
+  pre: [
+    '@modern-js/backend-federation-build',
+    '@modern-js/plugin-bff',
+    '@modern-js/plugin-ssg',
+    '@modern-js/deploy-output-aliases',
+    '@modern-js/deploy-output-public-assets',
+  ],
+  post: ['@modern-js/plugin-deploy'],
+  usePlugins: [createBuildSealPlugin(resolveRendererProfile)],
+  setup(api) {
     api.onBeforeDeploy(async () => {
       const context = api.getAppContext();
       if (getDeployingTarget(context) !== 'node') return;

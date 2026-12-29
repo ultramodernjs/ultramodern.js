@@ -43,11 +43,19 @@ it('seals the build after MCP Apps and Module Federation write their output', as
   });
   const mcpApps = '@modern-js/mcp-apps';
   const federation = '@modern-js/plugin-module-federation-ssr';
-  // Applications register both after the preset's envelope.
+  // App-tools bundles the deploy plugin that the envelope precedes, while
+  // application plugins may follow app-tools itself.
   manager.addPlugins([
     createUltramodernReleaseEnvelopePlugin(),
-    writer(mcpApps),
-    { name: 'application-federation', usePlugins: [writer(federation)] },
+    {
+      name: '@modern-js/app-tools',
+      usePlugins: [{ name: '@modern-js/plugin-deploy' }],
+    },
+    { ...writer(mcpApps), pre: ['@modern-js/app-tools'] },
+    {
+      name: 'application-federation',
+      usePlugins: [{ ...writer(federation), pre: ['@modern-js/app-tools'] }],
+    },
   ]);
   rstest
     .mocked(emitFrameworkMicroVerticalReleaseEnvelope)
