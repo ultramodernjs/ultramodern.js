@@ -18,7 +18,7 @@ function globalName(
   node: NodePath['node'],
   scope: NodePath['scope'],
 ): string | undefined {
-  if (node.type === 'Identifier' && !scope.getBinding(node.name)) {
+  if (node.type === 'Identifier' && scope.getBinding(node.name) === undefined) {
     return node.name;
   }
   if (
@@ -34,7 +34,7 @@ function globalName(
 
 function isRead(path: NodePath): boolean {
   const { parentPath, key } = path;
-  if (!parentPath || !path.isReferenced()) return false;
+  if (parentPath == null || !path.isReferenced()) return false;
   if (
     parentPath.isUpdateExpression() ||
     parentPath.isUnaryExpression({ operator: 'delete' })
@@ -106,7 +106,7 @@ async function finalizeFile(
       replace(path, globalName(path.node, path.scope));
     },
   });
-  if (releaseIdentityBanner) {
+  if (releaseIdentityBanner !== '') {
     const hashbangEnd = ast.program.interpreter?.end;
     if (hashbangEnd != null) {
       code.appendLeft(hashbangEnd, `\n${releaseIdentityBanner.trimEnd()}`);

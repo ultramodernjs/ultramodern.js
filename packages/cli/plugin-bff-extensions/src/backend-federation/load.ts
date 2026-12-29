@@ -24,7 +24,12 @@ export function loadBackendFederatedEffectApi(
     );
   }
 
-  if (!options.expected?.unitId || !options.expected.buildMarker) {
+  if (
+    typeof options.expected?.unitId !== 'string' ||
+    options.expected.unitId.length === 0 ||
+    typeof options.expected.buildMarker !== 'string' ||
+    options.expected.buildMarker.length === 0
+  ) {
     return Promise.reject(
       new Error(
         '[BFF][Effect] Backend federation requires expected.unitId and expected.buildMarker.',

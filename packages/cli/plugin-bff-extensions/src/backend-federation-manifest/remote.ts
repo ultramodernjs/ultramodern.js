@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off extendsNativeError:off globalTimers:off newPromise:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off extendsNativeError:off globalTimers:off newPromise:off
 
 import { backendFederationExposeNames } from '@modern-js/backend-federation-contracts';
 import {
@@ -31,19 +31,19 @@ export function resolveBackendFederationRemoteFromManifest(
   const remoteEntry = recordField(metaData, 'remoteEntry');
   const remoteName =
     remoteOverride.name ??
-    stringValue(backendFederation?.name) ??
-    stringValue(manifest.name) ??
-    stringValue(manifest.id);
+    stringValue(backendFederation?.['name']) ??
+    stringValue(manifest['name']) ??
+    stringValue(manifest['id']);
   const manifestEntryUrl =
-    stringValue(backendFederation?.containerEntry) ??
-    stringValue(entry?.url) ??
+    stringValue(backendFederation?.['containerEntry']) ??
+    stringValue(entry?.['url']) ??
     resolveRemoteEntryFromMetadata(manifest);
   const remoteEntryUrl = remoteOverride.entry ?? manifestEntryUrl;
   const remoteType =
     remoteOverride.type ??
-    stringValue(backendFederation?.remoteType) ??
-    stringValue(entry?.type) ??
-    stringValue(remoteEntry?.type) ??
+    stringValue(backendFederation?.['remoteType']) ??
+    stringValue(entry?.['type']) ??
+    stringValue(remoteEntry?.['type']) ??
     'module';
   const expose =
     remoteOverride.expose ??
@@ -90,7 +90,7 @@ export function resolveBackendFederationRemoteFromManifest(
     name: remoteName,
     entry: remoteEntryUrl,
     type: remoteType,
-    ...(verification ? { verification } : {}),
+    ...(verification !== undefined ? { verification } : {}),
     expose,
   };
 }

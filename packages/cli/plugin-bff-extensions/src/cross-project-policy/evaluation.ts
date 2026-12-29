@@ -16,7 +16,7 @@ export const checkCrossProjectPolicyResponse = (
   policy: ResolvedCrossProjectPolicy | undefined,
   observedRequest?: CrossProjectRequestObservation,
 ): Response | null => {
-  if (!policy?.enabled) {
+  if (policy?.enabled !== true) {
     return null;
   }
 
@@ -25,7 +25,7 @@ export const checkCrossProjectPolicyResponse = (
     policy,
     observedRequest,
   );
-  if (!violation) {
+  if (violation === null) {
     return null;
   }
 
@@ -46,7 +46,7 @@ export const checkCrossProjectPolicyForRequest = (
   request: Request,
   policy: ResolvedCrossProjectPolicy | undefined,
 ): Response | null => {
-  if (!policy?.enabled) {
+  if (policy?.enabled !== true) {
     return null;
   }
 

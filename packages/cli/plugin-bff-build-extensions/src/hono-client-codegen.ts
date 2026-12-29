@@ -9,6 +9,7 @@ const REQUEST_RUNTIME = '@modern-js/runtime-extensions/request-policy';
 
 export const modifyClient: ClientCodegenPlugin = (draft, context) => {
   const { appDir, requestId } = context.options;
+  const hasRequestId = Boolean(requestId);
   draft.requestCreator = context.options.requestCreator || REQUEST_RUNTIME;
   const { operationVersion, requestId: normalizedRequestId } =
     resolveOperationProducer({
@@ -42,7 +43,7 @@ export const modifyClient: ClientCodegenPlugin = (draft, context) => {
     normalizedRequestId,
   );
   for (const { handlerInfo, optionProperties } of draft.handlers) {
-    if (handlerInfo.action === 'upload' && !requestId) continue;
+    if (handlerInfo.action === 'upload' && !hasRequestId) continue;
     const method = handlerInfo.httpMethod.toUpperCase();
     const operationContext = {
       operationId: handlerInfo.name,
@@ -57,7 +58,7 @@ export const modifyClient: ClientCodegenPlugin = (draft, context) => {
       `operationContext: ${JSON.stringify(operationContext)}`,
     );
   }
-  if (requestId) {
+  if (hasRequestId) {
     draft.imports.push(
       `import * as requestRuntime from ${JSON.stringify(draft.requestCreator)};`,
       'import { createProducerClient } from "@modern-js/plugin-bff-extensions/producer-runtime";',

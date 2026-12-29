@@ -32,8 +32,8 @@ export const toBackendFederationExposeNames = (value: unknown): string[] => {
     for (const expose of value) {
       const name =
         nonEmptyString(expose) ??
-        (isRecord(expose) ? nonEmptyString(expose.name) : undefined);
-      if (name) {
+        (isRecord(expose) ? nonEmptyString(expose['name']) : undefined);
+      if (name !== undefined) {
         names.push(name);
       }
     }
@@ -49,9 +49,11 @@ export const backendFederationExposeNames = (value: unknown): string[] => {
     return [];
   }
 
-  const exposes = toBackendFederationExposeNames(value.exposes);
-  const expose = nonEmptyString(value.expose);
-  return Array.from(new Set([...exposes, ...(expose ? [expose] : [])]));
+  const exposes = toBackendFederationExposeNames(value['exposes']);
+  const expose = nonEmptyString(value['expose']);
+  return Array.from(
+    new Set([...exposes, ...(expose !== undefined ? [expose] : [])]),
+  );
 };
 
 export const backendFederationMetadata = (
@@ -76,10 +78,16 @@ export const validateBackendFederationMetadata = (
     return validationResult(errors);
   }
 
-  if (options.requireEffectRuntime && value.runtimeFramework !== 'effect') {
+  if (
+    options.requireEffectRuntime === true &&
+    value['runtimeFramework'] !== 'effect'
+  ) {
     addError(errors, `${path}.runtimeFramework`, 'must be "effect".');
   }
-  if (options.requireEffectRuntime && value.strictEffectApproach !== true) {
+  if (
+    options.requireEffectRuntime === true &&
+    value['strictEffectApproach'] !== true
+  ) {
     addError(errors, `${path}.strictEffectApproach`, 'must be true.');
   }
 
@@ -102,7 +110,7 @@ export const validateBackendFederationMetadata = (
   );
 
   if (
-    options.requireEffectExpose &&
+    options.requireEffectExpose === true &&
     !backendFederationExposeNames(value).includes(
       BACKEND_FEDERATION_EFFECT_EXPOSE,
     )
@@ -116,7 +124,7 @@ export const validateBackendFederationMetadata = (
 
   if (options.validateDeliveryUnit ?? true) {
     const deliveryUnit = recordField(value, 'deliveryUnit');
-    if (deliveryUnit) {
+    if (deliveryUnit !== undefined) {
       errors.push(
         ...validateDeliveryUnitContractBlock(deliveryUnit, {
           path: `${path}.deliveryUnit`,
@@ -129,7 +137,7 @@ export const validateBackendFederationMetadata = (
       versionBoundary,
       'deliveryUnit',
     );
-    if (versionBoundaryDeliveryUnit) {
+    if (versionBoundaryDeliveryUnit !== undefined) {
       errors.push(
         ...validateDeliveryUnitBoundaryIdentity(
           versionBoundaryDeliveryUnit,
@@ -138,7 +146,10 @@ export const validateBackendFederationMetadata = (
       );
     }
 
-    if (deliveryUnit && versionBoundaryDeliveryUnit) {
+    if (
+      deliveryUnit !== undefined &&
+      versionBoundaryDeliveryUnit !== undefined
+    ) {
       for (const field of DELIVERY_UNIT_IDENTITY_FIELDS) {
         const deliveryUnitValue = deliveryUnitIdentityFieldValue(
           deliveryUnit,
@@ -150,8 +161,8 @@ export const validateBackendFederationMetadata = (
         );
 
         if (
-          deliveryUnitValue &&
-          versionBoundaryDeliveryUnitValue &&
+          deliveryUnitValue !== undefined &&
+          versionBoundaryDeliveryUnitValue !== undefined &&
           deliveryUnitValue !== versionBoundaryDeliveryUnitValue
         ) {
           addError(
@@ -180,8 +191,8 @@ export const validateBackendFederationManifest = (
   }
 
   if (
-    value.schemaVersion !== undefined &&
-    value.schemaVersion !== DELIVERY_UNIT_SCHEMA_VERSION
+    value['schemaVersion'] !== undefined &&
+    value['schemaVersion'] !== DELIVERY_UNIT_SCHEMA_VERSION
   ) {
     addError(
       errors,
@@ -191,7 +202,7 @@ export const validateBackendFederationManifest = (
   }
 
   const metadata = backendFederationMetadata(value);
-  if (!metadata) {
+  if (metadata === undefined) {
     if (options.requireBackendFederation ?? true) {
       addError(errors, `${path}.backendFederation`, 'must be an object.');
     }
@@ -205,8 +216,10 @@ export const validateBackendFederationManifest = (
     );
   }
 
-  if (options.requireEffectExpose) {
-    const topLevelExposeNames = toBackendFederationExposeNames(value.exposes);
+  if (options.requireEffectExpose === true) {
+    const topLevelExposeNames = toBackendFederationExposeNames(
+      value['exposes'],
+    );
     const metadataExposeNames = backendFederationExposeNames(metadata);
     const exposeNames = new Set([
       ...topLevelExposeNames,

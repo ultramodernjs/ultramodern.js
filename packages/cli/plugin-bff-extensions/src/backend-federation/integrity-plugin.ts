@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off globalFetch:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off globalFetch:off
 
 import {
   evaluateBackendFederationCommonJsEntry,
@@ -58,7 +58,9 @@ function loadContainer(
     return loadVerifiedBackendFederationEntry({
       ...options.entryPolicy,
       remote,
-      ...(remote.verification ? { verification: remote.verification } : {}),
+      ...(remote.verification !== undefined
+        ? { verification: remote.verification }
+        : {}),
     });
   }
   if (verified) {
@@ -88,10 +90,16 @@ export function registerRemoteContainer(
   remoteInfo: RemoteInfo,
   container: BackendFederationEntryExports,
 ) {
+  // Module.get awaits the original get() result before notifying expose hooks.
+  // Keep the SDK boundary here: its declaration only models synchronous get().
+  const entry = container as InstanceType<typeof Module>['remoteEntryExports'];
+  if (typeof entry?.get !== 'function') {
+    throw new Error(
+      `[BFF][Effect] Backend federation remote ${remoteInfo.name} entry must expose get().`,
+    );
+  }
   const module = new Module({ host: origin, remoteInfo });
-  module.remoteEntryExports = container as InstanceType<
-    typeof Module
-  >['remoteEntryExports'];
+  module.remoteEntryExports = entry;
   origin.moduleCache.set(remoteInfo.name, module);
 }
 
@@ -127,11 +135,6 @@ export function createBackendFederationIntegrityPlugin(
       return;
     }
     const container = await loadContainer(remote, options);
-    if (typeof container?.get !== 'function') {
-      throw new Error(
-        `[BFF][Effect] Backend federation remote ${remote.name} entry must expose get().`,
-      );
-    }
     registerRemoteContainer(origin, remoteInfo, container);
   };
 
@@ -139,7 +142,7 @@ export function createBackendFederationIntegrityPlugin(
     name: 'modernjs-backend-federation-integrity',
     afterMatchRemote({ origin, remoteInfo }) {
       if (remoteInfo === undefined) {
-        return;
+        return undefined;
       }
       let pending = loading.get(remoteInfo.name);
       if (pending === undefined) {

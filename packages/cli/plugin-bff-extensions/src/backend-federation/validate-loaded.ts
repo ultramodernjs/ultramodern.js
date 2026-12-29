@@ -20,28 +20,28 @@ export function validateLoadedBackendFederatedEffectApi(
     );
   }
 
-  const backendContract = loaded.backendFederationContract;
+  const backendContract = loaded['backendFederationContract'];
   if (
     !isRecord(backendContract) ||
-    backendContract.strictEffectApproach !== true
+    backendContract['strictEffectApproach'] !== true
   ) {
     throw new Error(
       `[BFF][Effect] Backend federation expose ${options.remoteRequest} must expose strict Effect metadata (strictEffectApproach: true).`,
     );
   }
 
-  if (backendContract.runtimeFramework !== 'effect') {
+  if (backendContract['runtimeFramework'] !== 'effect') {
     throw new Error(
       `[BFF][Effect] Backend federation expose ${options.remoteRequest} must expose strict Effect metadata (runtimeFramework: "effect").`,
     );
   }
 
   if (
-    typeof backendContract.name === 'string' &&
-    backendContract.name !== options.remoteName
+    typeof backendContract['name'] === 'string' &&
+    backendContract['name'] !== options.remoteName
   ) {
     throw new Error(
-      `[BFF][Effect] Backend federation expose ${options.remoteRequest} metadata name mismatch: expected ${options.remoteName}, received ${backendContract.name}.`,
+      `[BFF][Effect] Backend federation expose ${options.remoteRequest} metadata name mismatch: expected ${options.remoteName}, received ${backendContract['name']}.`,
     );
   }
 

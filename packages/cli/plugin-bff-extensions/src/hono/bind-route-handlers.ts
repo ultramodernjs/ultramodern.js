@@ -23,13 +23,13 @@ export const bindHonoRouteHandlers = ({
   const [firstHandler, ...restHandlers] = handlers;
   let routeHandlers: MiddlewareHandler | MiddlewareHandler[] = handler;
 
-  if (firstHandler) {
+  if (firstHandler !== undefined) {
     const errorBoundary: MiddlewareHandler = async (context, next) => {
       try {
         return await firstHandler(context, next);
       } catch (error) {
         try {
-          if (onError) {
+          if (onError !== undefined) {
             const result = await onError(error as Error, context);
             if (result instanceof Response) {
               return result;
@@ -51,7 +51,7 @@ export const bindHonoRouteHandlers = ({
       : errorBoundary;
   }
 
-  if (!policy) {
+  if (policy === undefined) {
     return routeHandlers;
   }
 

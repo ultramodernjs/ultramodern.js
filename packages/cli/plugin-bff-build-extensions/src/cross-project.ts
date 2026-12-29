@@ -22,24 +22,28 @@ export function createCrossProjectBffPlugin(
     modifyResolvedConfig: (resolvedConfig, { sdkDistDirectory, api }) => {
       const config = api.getConfig();
       const configuredRuntimeFramework = config?.bff?.runtimeFramework;
+      const hasRuntimeFramework = Boolean(configuredRuntimeFramework);
       if (
-        configuredRuntimeFramework &&
+        hasRuntimeFramework &&
         configuredRuntimeFramework !== descriptor.runtimeFramework
       ) {
         throw new Error(
           `[${descriptor.native.packageName}] Runtime framework mismatch for cross-project BFF. Detected "${configuredRuntimeFramework}", but producer SDK requires "${descriptor.runtimeFramework}".`,
         );
       }
-      const effectEntry = descriptor.relativeEffectEntry
-        ? path.join(sdkDistDirectory, descriptor.relativeEffectEntry)
-        : undefined;
+      const effectEntry =
+        descriptor.relativeEffectEntry !== ''
+          ? path.join(sdkDistDirectory, descriptor.relativeEffectEntry)
+          : undefined;
       api.updateAppContext({
-        ...(effectEntry ? { apiDirectory: path.dirname(effectEntry) } : {}),
+        ...(effectEntry !== undefined
+          ? { apiDirectory: path.dirname(effectEntry) }
+          : {}),
         bffRuntimeFramework: descriptor.runtimeFramework,
       });
       resolvedConfig.bff ??= {};
       resolvedConfig.bff.runtimeFramework = descriptor.runtimeFramework;
-      if (effectEntry)
+      if (effectEntry !== undefined)
         resolvedConfig.bff.effect = {
           ...resolvedConfig.bff.effect,
           entry: effectEntry,

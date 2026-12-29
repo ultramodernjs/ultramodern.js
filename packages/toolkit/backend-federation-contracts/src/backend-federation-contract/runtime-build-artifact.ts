@@ -32,15 +32,17 @@ export function resolveUltramodernBuildArtifact(
   readers?: BuildIdentityReaders,
 ) {
   assertUltramodernBuildArtifact(artifact);
-  const buildMarker = readers
-    ? readBuildValue(readers.buildMarker, artifact.deliveryUnit.buildMarker)
-    : artifact.deliveryUnit.buildMarker;
-  const sourceRevision = readers
-    ? readBuildValue(
-        readers.sourceRevision,
-        artifact.deliveryUnit.sourceRevision,
-      )
-    : artifact.deliveryUnit.sourceRevision;
+  const buildMarker =
+    readers !== undefined
+      ? readBuildValue(readers.buildMarker, artifact.deliveryUnit.buildMarker)
+      : artifact.deliveryUnit.buildMarker;
+  const sourceRevision =
+    readers !== undefined
+      ? readBuildValue(
+          readers.sourceRevision,
+          artifact.deliveryUnit.sourceRevision,
+        )
+      : artifact.deliveryUnit.sourceRevision;
   return stampUltramodernBuildArtifactIdentity(artifact, {
     buildMarker,
     sourceRevision,

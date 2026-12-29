@@ -20,9 +20,13 @@ export const resolveAdapterCrossProjectPolicy = (
   };
 
   return resolveCrossProjectPolicy({
-    crossProjectPolicy: bff?.crossProjectPolicy,
+    ...(bff?.crossProjectPolicy !== undefined
+      ? { crossProjectPolicy: bff?.crossProjectPolicy }
+      : {}),
     handlers,
-    isCrossProjectServer: bff?.isCrossProjectServer,
+    ...(bff?.isCrossProjectServer !== undefined
+      ? { isCrossProjectServer: bff?.isCrossProjectServer }
+      : {}),
     ...(producer ??
       resolveOperationProducer({
         directories: [apiDirectory, appDirectory],
