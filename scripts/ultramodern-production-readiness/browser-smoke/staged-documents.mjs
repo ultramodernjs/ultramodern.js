@@ -6,7 +6,7 @@ import {
   stylesheetReferences,
 } from '../../../packages/solutions/app-tools-extensions/src/release-envelope/browser-documents.ts';
 import {
-  browserFiles,
+  createBrowserResolver,
   isScript,
   publicBase,
 } from '../../../packages/solutions/app-tools-extensions/src/release-envelope/browser-references.ts';
@@ -492,7 +492,7 @@ export function verifyBrowserPublication(
       'private consumer manifest cannot declare a remoteEntry',
     );
   }
-  const { resolve } = browserFiles(root, files, browser);
+  const resolve = createBrowserResolver(files, browser, path.posix);
   const base =
     manifest !== undefined ? publicBase(manifest.metaData?.publicPath) : '/';
   const needsScripts =

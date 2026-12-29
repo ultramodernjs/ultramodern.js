@@ -1,3 +1,4 @@
+import { fs, upath as path } from '@modern-js/utils';
 import {
   MODULE_FEDERATION_MANIFEST_FILE,
   PUBLIC_ASSETS_DIRECTORY,
@@ -13,8 +14,8 @@ import {
 import { resolveBrowserFederationDemand } from '../module-federation-config/demand';
 import { documentReferences, stylesheetReferences } from './browser-documents';
 import {
-  browserFiles,
   check,
+  createBrowserResolver,
   isScript,
   publicBase,
 } from './browser-references';
@@ -140,9 +141,45 @@ function federation(
   return { base, producer, consumer, assets };
 }
 
+function browserInputs(root: string, files: ReadonlySet<string>) {
+  const checked = new Set<string>();
+  const verify = (file: string) => {
+    check(files.has(file), `ENOENT: missing browser input ${file}`);
+    const parts = file.split('/');
+    check(
+      parts.every(
+        part => part && part !== '.' && part !== '..' && !part.includes('\\'),
+      ),
+      `unsafe path ${file}`,
+    );
+    parts.pop();
+    let directory = root;
+    return Array.fromAsync(['', ...parts], part => {
+      directory = path.join(directory, part);
+      if (checked.has(directory)) return;
+      return fs.promises.lstat(directory).then(stat => {
+        check(stat.isDirectory(), `unsafe directory for ${file}`);
+        checked.add(directory);
+      });
+    })
+      .then(() => fs.promises.lstat(path.join(root, file)))
+      .then(stat => {
+        check(
+          stat.isFile() && (!isScript(file) || stat.size > 0),
+          `invalid browser file ${file}`,
+        );
+      });
+  };
+  const read = (file: string) =>
+    verify(file).then(() =>
+      fs.promises.readFile(path.join(root, file), 'utf8'),
+    );
+  return { verify, read };
+}
+
 /** Resolve browser evidence from the same compiler declarations at build and
  * promotion. Private manifests are inputs, never browser execution evidence. */
-export async function readBrowserExecution({
+export function readBrowserExecution({
   root,
   files,
   layout,
@@ -164,116 +201,129 @@ export async function readBrowserExecution({
   const published = cloudflare ? `${PUBLIC_ASSETS_DIRECTORY}/` : '';
   const internal = cloudflare ? `${SERVER_OUTPUT_DIRECTORY}/` : '';
   const inventory = new Set(files);
-  const { read, resolve, verify } = browserFiles(root, inventory, published);
+  const { read, verify } = browserInputs(root, inventory);
+  const resolve = createBrowserResolver(inventory, published, path.posix);
   const routesPath = `${internal}${ROUTE_MANIFEST_FILE}`;
   const privateMF = `${internal}${MODULE_FEDERATION_MANIFEST_FILE}`;
   const publicMF = `${published}${MODULE_FEDERATION_MANIFEST_FILE}`;
   const mfPath = inventory.has(publicMF) ? publicMF : privateMF;
-  const mf = inventory.has(mfPath)
-    ? federation(JSON.parse(await read(mfPath)), resolve)
-    : undefined;
-  const { producer = false, consumer = false, base = '/' } = mf ?? {};
-  if (cloudflare) {
-    check(
-      !inventory.has(ROUTE_MANIFEST_FILE) &&
-        !inventory.has(MODULE_FEDERATION_MANIFEST_FILE) &&
-        !inventory.has(`${published}${ROUTE_MANIFEST_FILE}`) &&
-        !inventory.has(producer ? privateMF : publicMF),
-      'incorrect Cloudflare browser manifest mapping',
-    );
-  }
-  const assets = new Set<string>();
+  const ui = new Set<string>();
   const execution = new Set<string>();
+  const routeModules = new Map<string, Set<string>>();
   const add = (file: string, executable: boolean) => {
-    assets.add(file);
+    ui.add(file);
     if (executable && isScript(file)) execution.add(file);
   };
-  const scripts =
-    !staticOnly || producer || consumer || documents.some(doc => doc.hydrate);
-  for (const file of mf?.assets ?? []) {
-    if (scripts || !isScript(file)) add(file, true);
-  }
-  const routeModules = new Map<string, Set<string>>();
-  if (inventory.has(routesPath) || !staticOnly || consumer) {
-    const routes: unknown = JSON.parse(await read(routesPath));
-    check(
-      isRecord(routes) && isRecord(routes['routeAssets']),
-      'invalid routes-manifest.json',
-    );
-    for (const [entry, route] of Object.entries(routes['routeAssets'])) {
-      const modules = new Set<string>();
-      check(isRecord(route), 'invalid routeAssets member');
-      for (const reference of strings(route['assets'], 'route assets')) {
-        const file = resolve(reference, base);
-        if (isScript(file)) {
-          if (!scripts) continue;
-          modules.add(file);
-        }
-        add(file, true);
-      }
-      if (modules.size > 0) routeModules.set(entry, modules);
-      if (route['referenceCssAssets'] !== undefined) {
-        for (const reference of strings(
-          route['referenceCssAssets'],
-          'route CSS',
-        )) {
-          check(
-            reference.endsWith('.css'),
-            `invalid CSS reference ${reference}`,
-          );
-          add(resolve(reference, base), false);
-        }
-      }
-    }
-    check(
-      (staticOnly && !consumer) || routeModules.size > 0,
-      'missing route execution',
-    );
-  }
-  for (const document of documents) {
-    const logicalPath = staticDocumentPath(document, layout);
-    const from =
-      layout === 'assets-only'
-        ? `/${logicalPath.slice(published.length)}`
-        : document.urlPath;
-    const html = await read(logicalPath);
-    let hydrated = false;
-    for (const { reference, executable } of documentReferences(html)) {
-      const file = resolve(reference, base, from);
-      if (file === undefined) continue;
-      add(file, executable);
-      if (
-        executable &&
-        isScript(file) &&
-        (routeModules.size === 0 ||
-          routeModules.get(document.entryName)?.has(file) === true ||
-          routeModules.get(`async-${document.entryName}`)?.has(file) === true)
-      )
-        hydrated = true;
-    }
-    check(
-      !document.hydrate || hydrated,
-      `missing hydration script for ${document.urlPath}`,
-    );
-  }
-  for (const file of assets) {
-    if (!file.endsWith('.css')) {
-      await verify(file);
-      continue;
-    }
-    for (const reference of stylesheetReferences(await read(file))) {
-      const dependency = resolve(
-        reference,
-        base,
-        `/${file.slice(published.length)}`,
+  const readFederation = () =>
+    inventory.has(mfPath)
+      ? read(mfPath).then(value => federation(JSON.parse(value), resolve))
+      : undefined;
+  return Promise.try(readFederation).then(mf => {
+    const { producer = false, consumer = false, base = '/' } = mf ?? {};
+    if (cloudflare) {
+      check(
+        !inventory.has(ROUTE_MANIFEST_FILE) &&
+          !inventory.has(MODULE_FEDERATION_MANIFEST_FILE) &&
+          !inventory.has(`${published}${ROUTE_MANIFEST_FILE}`) &&
+          !inventory.has(producer ? privateMF : publicMF),
+        'incorrect Cloudflare browser manifest mapping',
       );
-      if (dependency !== undefined) add(dependency, false);
     }
-  }
-  return {
-    clientExecutionPaths: [...execution].sort((a, b) => a.localeCompare(b)),
-    clientAssetPaths: [...assets].sort((a, b) => a.localeCompare(b)),
-    producer,
-    consumer,
-  };
+    const scripts =
+      !staticOnly || producer || consumer || documents.some(doc => doc.hydrate);
+    for (const file of mf?.assets ?? []) {
+      if (scripts || !isScript(file)) add(file, true);
+    }
+    const registerRoutes = (text: string) => {
+      const routes: unknown = JSON.parse(text);
+      check(
+        isRecord(routes) && isRecord(routes['routeAssets']),
+        'invalid routes-manifest.json',
+      );
+      for (const [entry, route] of Object.entries(routes['routeAssets'])) {
+        const modules = new Set<string>();
+        check(isRecord(route), 'invalid routeAssets member');
+        for (const reference of strings(route['assets'], 'route assets')) {
+          const file = resolve(reference, base);
+          if (isScript(file)) {
+            if (!scripts) continue;
+            modules.add(file);
+          }
+          add(file, true);
+        }
+        if (modules.size > 0) routeModules.set(entry, modules);
+        if (route['referenceCssAssets'] !== undefined) {
+          for (const reference of strings(
+            route['referenceCssAssets'],
+            'route CSS',
+          )) {
+            check(
+              reference.endsWith('.css'),
+              `invalid CSS reference ${reference}`,
+            );
+            add(resolve(reference, base), false);
+          }
+        }
+      }
+      check(
+        (staticOnly && !consumer) || routeModules.size > 0,
+        'missing route execution',
+      );
+    };
+    const registerDocument = (document: StaticDocument) => {
+      const logicalPath = staticDocumentPath(document, layout);
+      const from =
+        layout === 'assets-only'
+          ? `/${logicalPath.slice(published.length)}`
+          : document.urlPath;
+      return read(logicalPath).then(html => {
+        let hydrated = false;
+        for (const { reference, executable } of documentReferences(html)) {
+          const file = resolve(reference, base, from);
+          if (file === undefined) continue;
+          add(file, executable);
+          if (
+            executable &&
+            isScript(file) &&
+            (routeModules.size === 0 ||
+              routeModules.get(document.entryName)?.has(file) === true ||
+              routeModules.get(`async-${document.entryName}`)?.has(file) ===
+                true)
+          )
+            hydrated = true;
+        }
+        check(
+          !document.hydrate || hydrated,
+          `missing hydration script for ${document.urlPath}`,
+        );
+      });
+    };
+    const verifyAsset = (file: string) => {
+      if (!file.endsWith('.css')) return verify(file);
+      return read(file).then(css => {
+        for (const reference of stylesheetReferences(css)) {
+          const dependency = resolve(
+            reference,
+            base,
+            `/${file.slice(published.length)}`,
+          );
+          if (dependency !== undefined) add(dependency, false);
+        }
+      });
+    };
+    const routes =
+      inventory.has(routesPath) || !staticOnly || consumer
+        ? read(routesPath).then(registerRoutes)
+        : Promise.resolve();
+    // The live Set iterator also visits transitive CSS dependencies once.
+    return routes
+      .then(() => Array.fromAsync(documents, registerDocument))
+      .then(() => Array.fromAsync(ui, verifyAsset))
+      .then(() => ({
+        clientExecutionPaths: [...execution].sort((a, b) => a.localeCompare(b)),
+        clientAssetPaths: [...ui].sort((a, b) => a.localeCompare(b)),
+        producer,
+        consumer,
+      }));
+  });
 }

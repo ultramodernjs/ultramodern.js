@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type BrowserManifestAddressOptions,
   resolveBrowserManifestAddress,
 } from '@modern-js/surface-resolution';
+import { fs, upath as path } from '@modern-js/utils';
 import { resolveDeployTarget } from '../deploy-output/target';
 import {
   DEVELOPMENT_OVERLAY_PATH,
@@ -28,7 +27,7 @@ function localRemote({ from, id, portEnv }: WorkspaceRemote) {
   if (root === undefined)
     throw new Error(`No workspace topology for remote ${id}.`);
   const overlay: DevelopmentOverlay = JSON.parse(
-    readFileSync(path.join(root, DEVELOPMENT_OVERLAY_PATH), 'utf8'),
+    fs.readFileSync(path.join(root, DEVELOPMENT_OVERLAY_PATH), 'utf8'),
   );
   const defaultPort = Number(overlay.ports?.[id]);
   const port = Number(getBuildConfigEnvironment(portEnv) ?? defaultPort);

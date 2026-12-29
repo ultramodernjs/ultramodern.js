@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BACKEND_FEDERATION_MANIFEST_FILE,
@@ -7,6 +6,7 @@ import {
   ULTRAMODERN_BUILD_ARTIFACT_FILE,
   validateRendererProfileCompatibility,
 } from '@modern-js/backend-federation-contracts';
+import { upath as path } from '@modern-js/utils';
 import { uncompressedPath } from '../cloudflare/browser-assets';
 import {
   MODULE_FEDERATION_MANIFEST_FILE,
@@ -59,105 +59,108 @@ const forbiddenPublicFiles = new Set(
   ].map(file => file.toLowerCase()),
 );
 
-async function verifyStaticRelease(
+function verifyStaticRelease(
   issues: CloudflareOutputVerifierIssue[],
   root: string,
   declared?: CloudflareDeliveryUnitIdentity,
 ) {
   const file = path.join(root, MICROVERTICAL_RELEASE_ENVELOPE_PATH);
-  const hasRelease = await pathPresent(path.dirname(file));
-  if (
-    declared === undefined &&
-    !hasRelease &&
-    !(await pathPresent(
+  return Promise.all([
+    pathPresent(path.dirname(file)),
+    pathPresent(
       path.join(root, PUBLIC_ASSETS_DIRECTORY, ULTRAMODERN_BUILD_ARTIFACT_FILE),
-    ))
-  )
-    return;
-  try {
-    const envelope = await verifyCloudflareReleaseEnvelopeStaging(
-      root,
-      'assets-only',
-    );
-    if (
-      envelope?.kind !== MICROVERTICAL_RELEASE_ENVELOPE_KIND ||
-      envelope.ui === undefined ||
-      envelope.surfaces.staticDocuments?.mode !== 'assets-only' ||
-      envelope.surfaces.staticDocuments.phase !== 'staged' ||
-      envelope.surfaces.apiBackend.length > 0 ||
-      envelope.surfaces.ssr.length > 0
-    ) {
-      throw new Error(
-        'Cloudflare assets-only requires a staged UI-only static document release.',
-      );
-    }
-    if (declared === undefined) return;
-    const drift = (field: string) =>
-      addIssue(issues, {
-        code: 'delivery-unit-drift',
-        message: `Cloudflare assets-only release ${field} must match the declared UI-only delivery unit.`,
-        path: file,
+    ),
+  ]).then(([hasRelease, hasBuild]) => {
+    if (declared === undefined && !hasRelease && !hasBuild) return;
+    return verifyCloudflareReleaseEnvelopeStaging(root, 'assets-only')
+      .then(envelope => {
+        if (
+          envelope?.kind !== MICROVERTICAL_RELEASE_ENVELOPE_KIND ||
+          envelope.ui === undefined ||
+          envelope.surfaces.staticDocuments?.mode !== 'assets-only' ||
+          envelope.surfaces.staticDocuments.phase !== 'staged' ||
+          envelope.surfaces.apiBackend.length > 0 ||
+          envelope.surfaces.ssr.length > 0
+        ) {
+          throw new Error(
+            'Cloudflare assets-only requires a staged UI-only static document release.',
+          );
+        }
+        if (declared === undefined) return;
+        const drift = (field: string) =>
+          addIssue(issues, {
+            code: 'delivery-unit-drift',
+            message: `Cloudflare assets-only release ${field} must match the declared UI-only delivery unit.`,
+            path: file,
+          });
+        const { surfaces } = declared;
+        const ui = surfaces?.ui;
+        if (
+          surfaces !== undefined &&
+          (ui?.surface !== 'ui' || surfaces.api !== undefined)
+        )
+          drift('surfaces');
+        for (const field of DELIVERY_UNIT_IDENTITY_FIELDS) {
+          if (
+            envelope.identity[field] !== declared[field] ||
+            (ui !== undefined && ui[field] !== declared[field])
+          )
+            drift(field);
+        }
+        if (ui?.rendererIdentity !== undefined) {
+          if (
+            !isDeepStrictEqual(
+              ui.rendererIdentity,
+              envelope.ui.rendererIdentity,
+            )
+          )
+            drift('rendererIdentity');
+          if (!isDeepStrictEqual(ui.routerBindings, envelope.ui.routerBindings))
+            drift('routerBindings');
+          if (
+            validateRendererProfileCompatibility(
+              ui.rendererProfile,
+              envelope.ui.rendererProfile,
+            ).errors.length > 0
+          )
+            drift('rendererProfile');
+        }
+      })
+      .catch((error: unknown) => {
+        addIssue(issues, {
+          code: hasRelease ? 'invalid-release' : 'missing-delivery-unit',
+          message: error instanceof Error ? error.message : String(error),
+          path: file,
+        });
       });
-    const { surfaces } = declared;
-    const ui = surfaces?.ui;
-    if (
-      surfaces !== undefined &&
-      (ui?.surface !== 'ui' || surfaces.api !== undefined)
-    )
-      drift('surfaces');
-    for (const field of DELIVERY_UNIT_IDENTITY_FIELDS) {
-      if (
-        envelope.identity[field] !== declared[field] ||
-        (ui !== undefined && ui[field] !== declared[field])
-      )
-        drift(field);
-    }
-    if (ui?.rendererIdentity !== undefined) {
-      if (!isDeepStrictEqual(ui.rendererIdentity, envelope.ui.rendererIdentity))
-        drift('rendererIdentity');
-      if (!isDeepStrictEqual(ui.routerBindings, envelope.ui.routerBindings))
-        drift('routerBindings');
-      if (
-        validateRendererProfileCompatibility(
-          ui.rendererProfile,
-          envelope.ui.rendererProfile,
-        ).errors.length > 0
-      )
-        drift('rendererProfile');
-    }
-  } catch (error) {
-    addIssue(issues, {
-      code: hasRelease ? 'invalid-release' : 'missing-delivery-unit',
-      message: error instanceof Error ? error.message : String(error),
-      path: file,
-    });
-  }
+  });
 }
 
-export async function verifyStaticOutput(
+export function verifyStaticOutput(
   issues: CloudflareOutputVerifierIssue[],
   plan: Extract<CloudflareOutputPlan, { mode: 'assets-only' }>,
   declared?: CloudflareDeliveryUnitIdentity,
 ) {
   const { outputDirectory: root, mode } = plan;
-  let documents: readonly StaticDocument[] = [];
-  try {
-    const evidence = await readStaticDocuments(root, mode);
-    if (evidence?.complete !== true) {
-      throw new Error(
-        'Cloudflare assets-only requires complete private route.json.ssg evidence without skipped, unresolved or live routes.',
-      );
-    }
-    documents = evidence.documents;
-  } catch (error) {
-    addIssue(issues, {
-      code: 'invalid-static-output',
-      message: error instanceof Error ? error.message : String(error),
-      path: path.join(root, ROUTE_SPEC_OUTPUT),
+  const documents = readStaticDocuments(root, mode)
+    .then(evidence => {
+      if (evidence?.complete !== true) {
+        throw new Error(
+          'Cloudflare assets-only requires complete private route.json.ssg evidence without skipped, unresolved or live routes.',
+        );
+      }
+      return evidence.documents;
+    })
+    .catch((error: unknown): readonly StaticDocument[] => {
+      addIssue(issues, {
+        code: 'invalid-static-output',
+        message: error instanceof Error ? error.message : String(error),
+        path: path.join(root, ROUTE_SPEC_OUTPUT),
+      });
+      return [];
     });
-  }
 
-  for (const file of [
+  const forbidden = [
     WORKER_ENTRY,
     WORKER_MANIFEST,
     OUTPUT_PACKAGE_FILE,
@@ -166,41 +169,56 @@ export async function verifyStaticOutput(
     'server/worker',
     'server/bundles',
     'server/package.json',
-  ]) {
+  ];
+  const checkForbidden = (file: string) => {
     const target = path.join(root, file);
-    if (await pathPresent(target)) {
-      addIssue(issues, {
-        code: 'invalid-static-output',
-        message: `Cloudflare assets-only output must not contain ${file}.`,
-        path: target,
-      });
-    }
-  }
-  try {
-    const files = new Set(await collectFiles(root));
-    assertStaticDocumentUrls(documents, files);
-    const manifest = `${PUBLIC_ASSETS_DIRECTORY}/${MODULE_FEDERATION_MANIFEST_FILE}`;
-    const { producer } = resolveBrowserFederationDemand({
-      config: files.has(manifest)
-        ? await readJson(path.join(root, manifest))
-        : undefined,
-    });
-    assertPrivacy(files, mode, producer);
-    for (const file of files) {
-      if (!file.startsWith(`${PUBLIC_ASSETS_DIRECTORY}/`)) continue;
-      const name = uncompressedPath(
-        file.slice(PUBLIC_ASSETS_DIRECTORY.length + 1),
-      );
-      if (forbiddenPublicFiles.has(name.toLowerCase())) {
-        throw new Error(`Cloudflare assets-only must not publish ${file}.`);
+    return pathPresent(target).then(present => {
+      if (present) {
+        addIssue(issues, {
+          code: 'invalid-static-output',
+          message: `Cloudflare assets-only output must not contain ${file}.`,
+          path: target,
+        });
       }
-    }
-  } catch (error) {
-    addIssue(issues, {
-      code: 'public-output-leak',
-      message: error instanceof Error ? error.message : String(error),
-      path: plan.paths.publicAssets,
     });
-  }
-  await verifyStaticRelease(issues, root, declared);
+  };
+  const checkInventory = (pages: readonly StaticDocument[]) =>
+    collectFiles(root)
+      .then(entries => {
+        const files = new Set(entries);
+        assertStaticDocumentUrls(pages, files);
+        const manifest = `${PUBLIC_ASSETS_DIRECTORY}/${MODULE_FEDERATION_MANIFEST_FILE}`;
+        const input = files.has(manifest)
+          ? readJson(path.join(root, manifest))
+          : Promise.resolve(undefined);
+        return input.then(config => {
+          const { producer } = resolveBrowserFederationDemand({ config });
+          assertPrivacy(files, mode, producer);
+          for (const file of files) {
+            if (!file.startsWith(`${PUBLIC_ASSETS_DIRECTORY}/`)) continue;
+            const name = uncompressedPath(
+              file.slice(PUBLIC_ASSETS_DIRECTORY.length + 1),
+            );
+            if (forbiddenPublicFiles.has(name.toLowerCase())) {
+              throw new Error(
+                `Cloudflare assets-only must not publish ${file}.`,
+              );
+            }
+          }
+        });
+      })
+      .catch((error: unknown) => {
+        addIssue(issues, {
+          code: 'public-output-leak',
+          message: error instanceof Error ? error.message : String(error),
+          path: plan.paths.publicAssets,
+        });
+      });
+  return documents
+    .then(pages =>
+      Array.fromAsync(forbidden, checkForbidden).then(() =>
+        checkInventory(pages),
+      ),
+    )
+    .then(() => verifyStaticRelease(issues, root, declared));
 }

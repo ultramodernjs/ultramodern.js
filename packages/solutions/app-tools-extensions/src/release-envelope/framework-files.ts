@@ -1,23 +1,26 @@
-import { createHash } from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
+import { fs, upath } from '@modern-js/utils';
 import { isRecord } from '../cloudflare/utils';
+import { sha256 } from './canonical';
 
-export const readJson = async (filePath: string): Promise<unknown> => {
-  if (!(await fs.lstat(filePath)).isFile())
-    throw new Error(
-      `[ultramodern-release-envelope] Expected a regular file at ${filePath}.`,
-    );
-  return JSON.parse(await fs.readFile(filePath, 'utf8')) as unknown;
-};
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 
-export const fileDigest = async (root: string, logicalPath: string) => {
-  const bytes = await fs.readFile(path.join(root, logicalPath));
-  return {
+export const readJson = (filePath: string): Promise<unknown> =>
+  fs.promises
+    .lstat(filePath)
+    .then(stat => {
+      if (!stat.isFile())
+        throw new Error(
+          `[ultramodern-release-envelope] Expected a regular file at ${filePath}.`,
+        );
+      return fs.promises.readFile(filePath, 'utf8');
+    })
+    .then(text => JSON.parse(text) as unknown);
+
+export const fileDigest = (root: string, logicalPath: string) =>
+  fs.promises.readFile(path.join(root, logicalPath)).then(bytes => ({
     byteLength: bytes.byteLength,
-    sha256: createHash('sha256').update(bytes).digest('hex'),
-  };
-};
+    sha256: sha256(bytes),
+  }));
 
 export const isFilesystemPathInside = (root: string, candidate: string) => {
   const relative = path.relative(root, candidate);
@@ -32,101 +35,99 @@ export const isFilesystemPathInside = (root: string, candidate: string) => {
 export const isMissingPathError = (error: unknown) =>
   isRecord(error) && error['code'] === 'ENOENT';
 
-export async function pathPresent(file: string): Promise<boolean> {
-  try {
-    await fs.lstat(file);
-    return true;
-  } catch (error) {
-    if (isMissingPathError(error)) return false;
-    throw error;
-  }
-}
+export const pathPresent = (file: string): Promise<boolean> =>
+  fs.promises.lstat(file).then(
+    () => true,
+    error => {
+      if (isMissingPathError(error)) return false;
+      throw error;
+    },
+  );
 
-export const collectFiles = async (root: string): Promise<string[]> => {
-  const resolvedRoot = path.resolve(root);
-  if (!(await fs.lstat(resolvedRoot)).isDirectory())
-    throw new Error(
-      '[ultramodern-release-envelope] Expected a real artifact root.',
-    );
-  const realRoot = await fs.realpath(resolvedRoot);
-
-  const collectDirectory = async (
-    relativeDirectory: string,
-  ): Promise<string[]> => {
-    const directory = path.join(
-      resolvedRoot,
-      ...relativeDirectory.split('/').filter(Boolean),
-    );
-    const entries = await fs.readdir(directory, { withFileTypes: true });
-    const files: string[] = [];
-    for (const entry of entries) {
-      const logicalPath = path.posix.join(relativeDirectory, entry.name);
-      if (logicalPath === 'release' || logicalPath.startsWith('release/')) {
-        continue;
-      }
-      if (entry.isDirectory()) {
-        files.push(...(await collectDirectory(logicalPath)));
-        continue;
-      }
-      if (entry.isFile()) {
-        files.push(logicalPath);
-        continue;
-      }
-      // Package aliases are part of the Node deployment. A link is never
-      // evidence for a public asset, compiled surface or private input.
-      if (!entry.isSymbolicLink() || !logicalPath.startsWith('node_modules/')) {
-        throw new Error(
-          `[ultramodern-release-envelope] Expected a regular file, not a symbolic link or special file: ${logicalPath}.`,
-        );
-      }
-
-      const lexicalPath = path.join(resolvedRoot, ...logicalPath.split('/'));
-      let realPath: string;
-      try {
-        realPath = await fs.realpath(lexicalPath);
-      } catch {
-        throw new Error(
-          `[ultramodern-release-envelope] symbolic link ${logicalPath} cannot be resolved.`,
-        );
-      }
+// Package aliases belong to Node deployment only. They must not be used as
+// evidence for a public asset, compiled surface or private input.
+function verifyPackageLink(realRoot: string, logicalPath: string) {
+  const lexicalPath = path.join(realRoot, logicalPath);
+  return fs.promises
+    .realpath(lexicalPath)
+    .catch(() => {
+      throw new Error(
+        `[ultramodern-release-envelope] symbolic link ${logicalPath} cannot be resolved.`,
+      );
+    })
+    .then(realPath => {
       if (!isFilesystemPathInside(realRoot, realPath)) {
         throw new Error(
           `[ultramodern-release-envelope] symbolic link ${logicalPath} resolves outside artifactRoot.`,
         );
       }
-      const targetStat = await fs.stat(realPath);
-      if (!targetStat.isFile() && !targetStat.isDirectory()) {
-        throw new Error(
-          `[ultramodern-release-envelope] symbolic link ${logicalPath} must resolve to a file or directory.`,
-        );
-      }
-      const targetLogicalPath = path
-        .relative(realRoot, realPath)
-        .split(path.sep)
-        .join('/');
-      if (
-        targetLogicalPath === 'release' ||
-        targetLogicalPath.startsWith('release/')
-      ) {
+      if (isFilesystemPathInside(path.join(realRoot, 'release'), realPath)) {
         throw new Error(
           `[ultramodern-release-envelope] symbolic link ${logicalPath} targets private release metadata.`,
         );
       }
-      if (
-        targetStat.isDirectory() &&
-        isFilesystemPathInside(
-          realPath,
-          await fs.realpath(path.dirname(lexicalPath)),
-        )
-      ) {
-        throw new Error(
-          `[ultramodern-release-envelope] symbolic link ${logicalPath} targets an ancestor directory.`,
-        );
-      }
-      files.push(logicalPath);
-    }
-    return files;
-  };
+      return fs.promises.stat(realPath).then(stat => {
+        if (!stat.isFile() && !stat.isDirectory()) {
+          throw new Error(
+            `[ultramodern-release-envelope] symbolic link ${logicalPath} must resolve to a file or directory.`,
+          );
+        }
+        if (
+          stat.isDirectory() &&
+          isFilesystemPathInside(realPath, path.dirname(lexicalPath))
+        ) {
+          throw new Error(
+            `[ultramodern-release-envelope] symbolic link ${logicalPath} targets an ancestor directory.`,
+          );
+        }
+      });
+    });
+}
 
-  return (await collectDirectory('')).sort();
-};
+export function collectFiles(root: string): Promise<string[]> {
+  const resolvedRoot = path.resolve(root);
+  const files: string[] = [];
+  const links: string[] = [];
+  // Walk only real directories, excluding the release metadata subtree. Never
+  // follow a link when collecting; validate package links against the real root.
+  const directories = new Set(['']);
+  const visit = (relative: string) =>
+    fs.promises
+      .readdir(path.join(resolvedRoot, relative), { withFileTypes: true })
+      .then(entries => {
+        for (const entry of entries) {
+          const logicalPath = path.posix.join(relative, entry.name);
+          if (logicalPath === 'release') continue;
+          if (entry.isDirectory()) {
+            directories.add(logicalPath);
+            continue;
+          }
+          if (
+            entry.isSymbolicLink() &&
+            logicalPath.startsWith('node_modules/')
+          ) {
+            links.push(logicalPath);
+          } else if (!entry.isFile()) {
+            throw new Error(
+              `[ultramodern-release-envelope] Expected a regular file, not a symbolic link or special file: ${logicalPath}.`,
+            );
+          }
+          files.push(logicalPath);
+        }
+      });
+  return fs.promises
+    .lstat(resolvedRoot)
+    .then(stat => {
+      if (!stat.isDirectory())
+        throw new Error(
+          '[ultramodern-release-envelope] Expected a real artifact root.',
+        );
+      return fs.promises.realpath(resolvedRoot);
+    })
+    .then(realRoot =>
+      Array.fromAsync(directories, visit).then(() =>
+        Array.fromAsync(links, file => verifyPackageLink(realRoot, file)),
+      ),
+    )
+    .then(() => files.sort());
+}

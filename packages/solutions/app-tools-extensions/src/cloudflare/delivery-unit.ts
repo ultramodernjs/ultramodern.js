@@ -113,60 +113,63 @@ const stampReleaseIdentity = (
   };
 };
 
-export const resolveTopologyApp = async (
+export const resolveTopologyApp = (
   appDirectory: string,
-): Promise<TopologyAppResolution | undefined> => {
-  const workspaceRoot = await findWorkspaceRoot(appDirectory);
-  if (workspaceRoot === undefined) {
-    return undefined;
-  }
-
-  const topology: unknown = await fse.readJSON(
-    path.join(workspaceRoot, TOPOLOGY_PATH),
-  );
-  if (
-    !isRecord(topology) ||
-    !isRecord(topology['shell']) ||
-    !Array.isArray(topology['verticals']) ||
-    (topology['shells'] !== undefined && !Array.isArray(topology['shells']))
-  ) {
-    throw new Error(
-      '[cloudflare-delivery-unit] Invalid declared reference topology.',
-    );
-  }
-  const apps = [
-    topology['shell'],
-    ...topology['verticals'],
-    ...(Array.isArray(topology['shells']) ? topology['shells'] : []),
-  ];
-
-  const resolvedAppDirectory = path.resolve(appDirectory);
-  const app = apps.find(candidate => {
-    if (!isRecord(candidate)) {
-      return false;
+): Promise<TopologyAppResolution | undefined> =>
+  findWorkspaceRoot(appDirectory).then(workspaceRoot => {
+    if (workspaceRoot === undefined) {
+      return undefined;
     }
-    const appPath = nonEmptyString(candidate['path']);
-    return (
-      appPath !== undefined &&
-      path.resolve(workspaceRoot, appPath.replace(/^\.\/+/u, '')) ===
-        resolvedAppDirectory
-    );
+
+    return fse
+      .readJSON(path.join(workspaceRoot, TOPOLOGY_PATH))
+      .then((topology: unknown): TopologyAppResolution => {
+        if (
+          !isRecord(topology) ||
+          !isRecord(topology['shell']) ||
+          !Array.isArray(topology['verticals']) ||
+          (topology['shells'] !== undefined &&
+            !Array.isArray(topology['shells']))
+        ) {
+          throw new Error(
+            '[cloudflare-delivery-unit] Invalid declared reference topology.',
+          );
+        }
+        const apps = [
+          topology['shell'],
+          ...topology['verticals'],
+          ...(Array.isArray(topology['shells']) ? topology['shells'] : []),
+        ];
+
+        const resolvedAppDirectory = path.resolve(appDirectory);
+        const app = apps.find(candidate => {
+          if (!isRecord(candidate)) {
+            return false;
+          }
+          const appPath = nonEmptyString(candidate['path']);
+          return (
+            appPath !== undefined &&
+            path.resolve(workspaceRoot, appPath.replace(/^\.\/+/u, '')) ===
+              resolvedAppDirectory
+          );
+        });
+        if (!isRecord(app)) {
+          throw new Error(
+            `[cloudflare-delivery-unit] ${appDirectory} is missing from the declared reference topology.`,
+          );
+        }
+        return {
+          app,
+          role:
+            app === topology['shell'] ||
+            (Array.isArray(topology['shells']) &&
+              topology['shells'].includes(app))
+              ? 'shell'
+              : 'microvertical',
+          workspaceRoot,
+        };
+      });
   });
-  if (!isRecord(app)) {
-    throw new Error(
-      `[cloudflare-delivery-unit] ${appDirectory} is missing from the declared reference topology.`,
-    );
-  }
-  return {
-    app,
-    role:
-      app === topology['shell'] ||
-      (Array.isArray(topology['shells']) && topology['shells'].includes(app))
-        ? 'shell'
-        : 'microvertical',
-    workspaceRoot,
-  };
-};
 
 /** Resolve the producer role from this app's authoritative topology membership. */
 export const resolveTopologyReleaseRole = async (

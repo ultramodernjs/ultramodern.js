@@ -1,10 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CloudflarePublicationMode } from '../cloudflare/mode';
-import {
-  type CloudflareOutputPlan,
-  createCloudflareOutputPlan,
-} from '../cloudflare-output-plan';
+import { createCloudflareOutputPlan } from '../cloudflare-output-plan';
 import { pathPresent } from '../release-envelope/framework-files';
 import {
   MICROVERTICAL_RELEASE_ENVELOPE_PATH,
@@ -54,8 +51,10 @@ export interface VerifyCloudflareOutputOptions {
   deliveryUnit?: CloudflareDeliveryUnitIdentity;
 }
 
-const hasFile = async (filePath: string) =>
-  (await fs.stat(filePath, { throwIfNoEntry: false }))?.isFile() === true;
+const hasFile = (filePath: string) =>
+  fs
+    .stat(filePath, { throwIfNoEntry: false })
+    .then(stat => stat?.isFile() === true);
 
 const readJson = async (filePath: string) =>
   JSON.parse(await fs.readFile(filePath, 'utf-8')) as JsonObject;
@@ -124,31 +123,20 @@ export const verifyCloudflareOutput = async (
 
   if (outputPlan.mode === 'assets-only') {
     await verifyStaticOutput(issues, outputPlan, options.deliveryUnit);
-  } else {
-    await verifyWorkerOutput(issues, outputPlan, options);
+    return { ok: issues.length === 0, issues };
   }
-  return { ok: issues.length === 0, issues };
-};
 
-async function verifyWorkerOutput(
-  issues: CloudflareOutputVerifierIssue[],
-  outputPlan: Extract<CloudflareOutputPlan, { mode: 'worker' }>,
-  options: VerifyCloudflareOutputOptions,
-) {
-  const { outputDirectory } = outputPlan;
   const manifestPath = outputPlan.paths.workerManifest;
   const packagePath = outputPlan.paths.outputPackage;
   const workerPackagePath = outputPlan.paths.workerPackage;
 
-  const manifest = (await hasFile(manifestPath))
-    ? await readJson(manifestPath)
-    : undefined;
-  const outputPackage = (await hasFile(packagePath))
-    ? await readJson(packagePath)
-    : undefined;
-  const workerPackage = (await hasFile(workerPackagePath))
-    ? await readJson(workerPackagePath)
-    : undefined;
+  const readIfPresent = (file: string) =>
+    hasFile(file).then(present => (present ? readJson(file) : undefined));
+  const [manifest, outputPackage, workerPackage] = await Promise.all([
+    readIfPresent(manifestPath),
+    readIfPresent(packagePath),
+    readIfPresent(workerPackagePath),
+  ]);
 
   if (manifest !== undefined) {
     verifyManifestShape(issues, manifest, manifestPath);
@@ -166,7 +154,7 @@ async function verifyWorkerOutput(
         ? Object.keys(dependencies)
         : [],
     );
-    if (workerReferences.length > 0 && !(await hasFile(workerPackagePath))) {
+    if (workerReferences.length > 0 && workerPackage === undefined) {
       addIssue(issues, {
         code: 'missing-file',
         message:
@@ -266,7 +254,8 @@ async function verifyWorkerOutput(
   ) {
     await verifyWorkerImport(issues, outputPlan.paths.workerEntry, manifest);
   }
-}
+  return { ok: issues.length === 0, issues };
+};
 
 export const assertCloudflareOutput = async (
   options: VerifyCloudflareOutputOptions,

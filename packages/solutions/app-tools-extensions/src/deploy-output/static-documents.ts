@@ -1,6 +1,5 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type { SSGFinalization, SSGRouteKey } from '@modern-js/types';
+import { fs, upath as path } from '@modern-js/utils';
 import {
   PUBLIC_ASSETS_DIRECTORY,
   ROUTE_SPEC_FILE,
@@ -127,45 +126,38 @@ export function staticDocumentPath(
     : entryPath;
 }
 
-async function readFile(root: string, relative: string) {
-  let directory = root;
+function readFile(root: string, relative: string) {
   const parts = relative.split('/');
   const name = parts.pop()!;
-  for (const part of parts) {
-    directory = path.join(directory, part);
-    check(
-      (await fs.lstat(directory)).isDirectory(),
-      `unsafe directory for ${relative}`,
-    );
-  }
-  const file = path.join(directory, name);
-  const stat = await fs.lstat(file);
-  check(
-    stat.isFile() && stat.size > 0,
-    `expected a nonempty regular file at ${relative}`,
+  // Check each parent before descending so malformed specifications cannot
+  // direct validation through a symlink outside the artifact.
+  const parent = parts.reduce(
+    (directory, part) =>
+      directory.then(dir => {
+        const child = path.join(dir, part);
+        return fs.promises.lstat(child).then(stat => {
+          check(stat.isDirectory(), `unsafe directory for ${relative}`);
+          return child;
+        });
+      }),
+    Promise.resolve(root),
   );
-  return fs.readFile(file, 'utf8');
+  return parent.then(dir => {
+    const file = path.join(dir, name);
+    return fs.promises.lstat(file).then(stat => {
+      check(
+        stat.isFile() && stat.size > 0,
+        `expected a nonempty regular file at ${relative}`,
+      );
+      return fs.promises.readFile(file, 'utf8');
+    });
+  });
 }
 
-/** No finalization record means no static exemption. A valid partial build
- * keeps its successful documents, but still needs a request-time deployment.
- * Malformed or stale evidence is an error, never a reason to guess a mode. */
-export async function readStaticDocuments(
-  root: string,
-  layout: StaticDocumentLayout = 'dist',
-): Promise<StaticDocumentEvidence | undefined> {
-  const specPath =
-    layout === 'worker' || layout === 'assets-only'
-      ? ROUTE_SPEC_OUTPUT
-      : ROUTE_SPEC_FILE;
-  check((await fs.lstat(root)).isDirectory(), 'invalid artifact root');
-  let source: string;
-  try {
-    source = await readFile(root, specPath);
-  } catch (error) {
-    if (isRecord(error) && error['code'] === 'ENOENT') return undefined;
-    throw error;
-  }
+function parseDocuments(
+  source: string,
+  layout: StaticDocumentLayout,
+): StaticDocumentEvidence | undefined {
   const spec: unknown = JSON.parse(source);
   check(isRecord(spec), 'expected a route specification');
   if (spec['ssg'] === undefined) return undefined;
@@ -241,8 +233,6 @@ export async function readStaticDocuments(
       `invalid hydration for ${urlPath}`,
     );
     remaining.delete(urlPath);
-    const html = await readFile(root, staticDocumentPath(intended, layout));
-    check(/\S/u.test(html), `empty document ${urlPath}`);
     documents.push({ ...intended, hydrate: hydrate ?? true });
   }
   check(
@@ -263,4 +253,36 @@ export async function readStaticDocuments(
       unresolved.length === 0 &&
       liveRoutes.length === 0,
   };
+}
+
+/** No finalization record means no static exemption. A valid partial build
+ * keeps its successful documents, but still needs a request-time deployment.
+ * Malformed or stale evidence is an error, never a reason to guess a mode. */
+export function readStaticDocuments(
+  root: string,
+  layout: StaticDocumentLayout = 'dist',
+): Promise<StaticDocumentEvidence | undefined> {
+  const specPath =
+    layout === 'worker' || layout === 'assets-only'
+      ? ROUTE_SPEC_OUTPUT
+      : ROUTE_SPEC_FILE;
+  return fs.promises
+    .lstat(root)
+    .then(stat => {
+      check(stat.isDirectory(), 'invalid artifact root');
+      return readFile(root, specPath).catch((error: unknown) => {
+        if (isRecord(error) && error['code'] === 'ENOENT') return undefined;
+        throw error;
+      });
+    })
+    .then(source => {
+      if (source === undefined) return undefined;
+      const evidence = parseDocuments(source, layout);
+      if (evidence === undefined) return undefined;
+      return Array.fromAsync(evidence.documents, document =>
+        readFile(root, staticDocumentPath(document, layout)).then(html => {
+          check(/\S/u.test(html), `empty document ${document.urlPath}`);
+        }),
+      ).then(() => evidence);
+    });
 }

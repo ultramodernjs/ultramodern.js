@@ -84,12 +84,14 @@ const createEffectBffWorkerManifest = (
   };
 };
 
-const readBuildJson = async (
+const readBuildJson = (
   distDirectory: string,
   filename: string,
 ): Promise<unknown> => {
   const filePath = path.join(distDirectory, filename);
-  return (await fse.pathExists(filePath)) ? fse.readJson(filePath) : undefined;
+  return fse
+    .pathExists(filePath)
+    .then(exists => (exists ? fse.readJson(filePath) : undefined));
 };
 
 // Rendering inputs are fixed at deploy time, so the worker carries them instead

@@ -1,6 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
-
 export function check(value: unknown, detail: string): asserts value {
   if (!Boolean(value)) {
     throw new Error(
@@ -38,43 +35,13 @@ export function publicBase(value: unknown) {
   return value;
 }
 
-export function browserFiles(
-  root: string,
-  files: Set<string>,
+/** URL-to-inventory mapping shared by the framework and its independent
+ * readiness reader. It never follows a link or reads the filesystem. */
+export function createBrowserResolver(
+  files: ReadonlySet<string>,
   published: string,
+  posix: { dirname(file: string): string; join(...parts: string[]): string },
 ) {
-  const checked = new Set<string>();
-  async function verify(file: string) {
-    check(files.has(file), `ENOENT: missing browser input ${file}`);
-    const parts = file.split('/');
-    check(
-      parts.every(
-        part => part && part !== '.' && part !== '..' && !part.includes('\\'),
-      ),
-      `unsafe path ${file}`,
-    );
-    parts.pop();
-    let directory = root;
-    for (const part of ['', ...parts]) {
-      directory = path.join(directory, part);
-      if (checked.has(directory)) continue;
-      check(
-        (await fs.lstat(directory)).isDirectory(),
-        `unsafe directory for ${file}`,
-      );
-      checked.add(directory);
-    }
-    const stat = await fs.lstat(path.join(root, file));
-    check(
-      stat.isFile() && (!isScript(file) || stat.size > 0),
-      `invalid browser file ${file}`,
-    );
-  }
-  async function read(file: string) {
-    await verify(file);
-    return fs.readFile(path.join(root, file), 'utf8');
-  }
-
   // Manifest assets are emitted names, not links. Only document/stylesheet
   // links can be external or relative to a referring URL.
   function resolve(reference: string, base: string): string;
@@ -114,8 +81,8 @@ export function browserFiles(
         from.endsWith('.css') || !url.split('/').includes('..'),
         `unsafe reference ${reference}`,
       );
-      const parent = path.posix.dirname(from.slice(1));
-      relative = path.posix.join(parent, url);
+      const parent = posix.dirname(from.slice(1));
+      relative = posix.join(parent, url);
     } else {
       relative = url;
     }
@@ -139,5 +106,5 @@ export function browserFiles(
       return `public/${relative}`;
     return relative;
   }
-  return { read, resolve, verify };
+  return resolve;
 }

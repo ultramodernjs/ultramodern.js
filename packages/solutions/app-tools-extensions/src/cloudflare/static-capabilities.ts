@@ -1,9 +1,9 @@
-import path from 'node:path';
 import {
   BACKEND_FEDERATION_MANIFEST_FILE,
   BACKEND_FEDERATION_REMOTE_ENTRY_FILE,
 } from '@modern-js/backend-federation-contracts';
 import type { ServerRoute } from '@modern-js/types';
+import { upath as path } from '@modern-js/utils';
 import {
   readStaticDocuments,
   type StaticDocument,
@@ -265,40 +265,49 @@ const backendArtifacts = new Set([
   `public/${BACKEND_FEDERATION_REMOTE_ENTRY_FILE}`,
 ]);
 
-export async function assertStaticCapabilities(
+export function assertStaticCapabilities(
   appContext: CloudflareAppContext,
   modernConfig: CloudflareModernConfig,
 ): Promise<void> {
-  assertConfiguration(appContext, modernConfig);
   const { distDirectory } = appContext;
-  const evidence = await readStaticDocuments(distDirectory);
-  if (evidence?.complete !== true) {
-    throw new Error(
-      'Cloudflare assets-only requires complete route.json.ssg evidence without skipped, unresolved or live routes.',
-    );
-  }
-  const spec = await readJson(path.join(distDirectory, ROUTE_SPEC_FILE));
-  const { routes } = isRecord(spec) ? spec : {};
-  if (!Array.isArray(routes) || !routes.every(isRoute))
-    unsupported('invalid route.json routes');
-  const files = new Set(await collectFiles(distDirectory));
-  // bundles/ (including *-server-loaders.js) is a build-time SSG input.
-  // Worker bundles, API modules and a built custom server are not.
-  for (const file of files) {
-    if (
-      backendArtifacts.has(file) ||
-      file.startsWith(`${WORKER_BUNDLE_DIRECTORY}/`) ||
-      /^(?:api\/.+|server\/(?:[^/]+\.server|cache))\.[cm]?js$/u.test(file)
-    )
-      unsupported(`request-time artifact ${file}`);
-  }
-  assertRoutes(routes, files, appContext.serverRoutes);
-  assertStaticDocumentUrls(
-    evidence.documents,
-    evidence.documents.map(doc => staticDocumentPath(doc, 'assets-only')),
-  );
-  assertServerPlugins(appContext, routes);
-  const build = await readWorkerRendererBuild(distDirectory, routes);
-  if (build?.renderer.nativeDocuments === true)
-    unsupported(`${build.renderer.name} native renderer documents`);
+  return Promise.try(assertConfiguration, appContext, modernConfig)
+    .then(() => readStaticDocuments(distDirectory))
+    .then(evidence => {
+      if (evidence?.complete !== true) {
+        throw new Error(
+          'Cloudflare assets-only requires complete route.json.ssg evidence without skipped, unresolved or live routes.',
+        );
+      }
+      assertStaticDocumentUrls(
+        evidence.documents,
+        evidence.documents.map(doc => staticDocumentPath(doc, 'assets-only')),
+      );
+      return Promise.all([
+        readJson(path.join(distDirectory, ROUTE_SPEC_FILE)),
+        collectFiles(distDirectory),
+      ]);
+    })
+    .then(([spec, inventory]) => {
+      const { routes } = isRecord(spec) ? spec : {};
+      if (!Array.isArray(routes) || !routes.every(isRoute))
+        unsupported('invalid route.json routes');
+      const files = new Set(inventory);
+      // bundles/ (including *-server-loaders.js) is a build-time SSG input.
+      // Worker bundles, API modules and a built custom server are not.
+      for (const file of files) {
+        if (
+          backendArtifacts.has(file) ||
+          file.startsWith(`${WORKER_BUNDLE_DIRECTORY}/`) ||
+          /^(?:api\/.+|server\/(?:[^/]+\.server|cache))\.[cm]?js$/u.test(file)
+        )
+          unsupported(`request-time artifact ${file}`);
+      }
+      assertRoutes(routes, files, appContext.serverRoutes);
+      assertServerPlugins(appContext, routes);
+      return readWorkerRendererBuild(distDirectory, routes);
+    })
+    .then(build => {
+      if (build?.renderer.nativeDocuments === true)
+        unsupported(`${build.renderer.name} native renderer documents`);
+    });
 }

@@ -1,5 +1,4 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
+import { fs, upath as path } from '@modern-js/utils';
 import type { CloudflareModernConfig } from './types';
 import { isRecord } from './utils';
 
@@ -53,7 +52,7 @@ function emittedReference(
 /** Browser entry files are declared in the route, native and federation
  * manifests. Lazy chunks and media are emitted under the client dist paths;
  * these need not occur in any entry's direct dependency list. */
-export async function collectBrowserAssets({
+export function collectBrowserAssets({
   files,
   distDirectory,
   config,
@@ -155,46 +154,57 @@ export async function collectBrowserAssets({
       }
     }
   }
-  for (const file of documents) {
-    const html = await fs.readFile(path.join(distDirectory, file), 'utf8');
-    for (const [, reference] of html.matchAll(
-      /<(?:link|script|img|video|audio|source)\s[^>]*?\b(?:src|href|poster)\s*=\s*["']([^"']+)["']/giu,
-    ))
-      add(reference, file);
-  }
+  const read = (file: string) =>
+    fs.promises.readFile(path.join(distDirectory, file), 'utf8');
+  const scanDocument = (file: string) =>
+    read(file).then(html => {
+      for (const [, reference] of html.matchAll(
+        /<(?:link|script|img|video|audio|source)\s[^>]*?\b(?:src|href|poster)\s*=\s*["']([^"']+)["']/giu,
+      ))
+        add(reference, file);
+    });
   // CSS can name fonts and images outside the default asset directories.
-  for (const file of assets) {
-    if (!file.endsWith('.css')) continue;
-    const css = await fs.readFile(path.join(distDirectory, file), 'utf8');
-    for (const [, reference] of css.matchAll(/url\(\s*["']?([^"')\s]+)/giu))
-      add(reference, file);
-  }
-  return assets;
+  const scanStylesheet = (file: string) => {
+    if (!file.endsWith('.css')) return;
+    return read(file).then(css => {
+      for (const [, reference] of css.matchAll(/url\(\s*["']?([^"')\s]+)/giu))
+        add(reference, file);
+    });
+  };
+  return Array.fromAsync(documents, scanDocument)
+    .then(() => Array.fromAsync(assets, scanStylesheet))
+    .then(() => assets);
 }
 
 /** Maps inherit visibility only from a published carrier with a real
  * sourceMappingURL. Never scan SSR bundles or unrelated build files. */
-export async function collectBrowserVariants(
+export function collectBrowserVariants(
   distDirectory: string,
   files: Set<string>,
   carriers: Set<string>,
 ) {
   const variants = new Set<string>();
-  if ([...files].some(file => file.endsWith('.map'))) {
-    for (const file of carriers) {
-      if (!/\.(?:[cm]?js|css|html?)$/iu.test(file)) continue;
-      const text = await fs.readFile(path.join(distDirectory, file), 'utf8');
-      for (const [, reference] of text.matchAll(SOURCE_MAP_REFERENCE)) {
-        if (reference?.endsWith('.map') !== true) continue;
-        const map = emittedReference(files, reference, file);
-        if (map !== undefined) variants.add(map);
-      }
+  const inspect = (file: string) => {
+    if (!/\.(?:[cm]?js|css|html?)$/iu.test(file)) return;
+    return fs.promises
+      .readFile(path.join(distDirectory, file), 'utf8')
+      .then(text => {
+        for (const [, reference] of text.matchAll(SOURCE_MAP_REFERENCE)) {
+          if (reference?.endsWith('.map') !== true) continue;
+          const map = emittedReference(files, reference, file);
+          if (map !== undefined) variants.add(map);
+        }
+      });
+  };
+  const maps = [...files].some(file => file.endsWith('.map'))
+    ? Array.fromAsync(carriers, inspect)
+    : Promise.resolve();
+  return maps.then(() => {
+    for (const file of files) {
+      const source = uncompressedPath(file);
+      if (source !== file && (carriers.has(source) || variants.has(source)))
+        variants.add(file);
     }
-  }
-  for (const file of files) {
-    const source = uncompressedPath(file);
-    if (source !== file && (carriers.has(source) || variants.has(source)))
-      variants.add(file);
-  }
-  return variants;
+    return variants;
+  });
 }

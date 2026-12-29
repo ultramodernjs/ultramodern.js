@@ -1,6 +1,9 @@
-import { posix } from 'node:path';
 import type { SSGConfig, SSGMultiEntryOptions } from '@modern-js/types';
-import { getSSGEntryOptions, SSG_TEMPLATE_DIRECTORY } from '@modern-js/utils';
+import {
+  getSSGEntryOptions,
+  SSG_TEMPLATE_DIRECTORY,
+  upath,
+} from '@modern-js/utils';
 import type {
   HtmlRspackPlugin,
   ModifyBundlerChainUtils,
@@ -86,7 +89,7 @@ export function applySSGTemplates(
     if (environment.config.html.implementation === 'native') {
       normal.tap(([options]) => [{ ...options, minify: false }]);
     }
-    const filename = posix.join(
+    const filename = upath.posix.join(
       SSG_TEMPLATE_DIRECTORY,
       outputName.replaceAll('\\', '/'),
     );

@@ -51,40 +51,6 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
   let headers: string | undefined;
   let wrangler: string;
 
-  async function writeWorkerFiles(
-    worker: Extract<typeof plan, { mode: 'worker' }>,
-  ) {
-    await fse.ensureDir(path.dirname(worker.paths.workerEntry));
-    const bundles = path.join(distDirectory, WORKER_BUNDLE_DIRECTORY);
-    if (await fse.pathExists(bundles)) {
-      await fse.copy(bundles, worker.paths.workerBundle, {
-        filter: src => shouldCopyToWorkerBundle(src, bundles),
-      });
-      await fse.writeJSON(worker.paths.workerPackage, worker.packages.worker);
-    }
-    await copyCloudflareArtifacts(
-      appDirectory,
-      outputDirectory,
-      getCloudflareArtifacts(modernConfig),
-    );
-    await copyCloudflareD1Migrations(
-      appDirectory,
-      outputDirectory,
-      modernConfig,
-    );
-    await fse.writeJSON(
-      worker.paths.workerManifest,
-      await createWorkerManifest(
-        outputDirectory,
-        modernConfig,
-        appContext,
-        await resolveWorkerDeliveryUnitStamp(appDirectory, distDirectory),
-      ),
-      { spaces: 2 },
-    );
-    await fse.writeJSON(worker.paths.outputPackage, worker.packages.output);
-  }
-
   return {
     async writeOutput() {
       if (releaseEnvelopeEnabled) {
@@ -119,7 +85,37 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
           );
         }
       } else {
-        await writeWorkerFiles(plan);
+        const { paths, packages } = plan;
+        await fse.ensureDir(path.dirname(paths.workerEntry));
+        const bundles = path.join(distDirectory, WORKER_BUNDLE_DIRECTORY);
+        if (await fse.pathExists(bundles)) {
+          await fse.copy(bundles, paths.workerBundle, {
+            filter: src => shouldCopyToWorkerBundle(src, bundles),
+          });
+          await fse.writeJSON(paths.workerPackage, packages.worker);
+        }
+        await copyCloudflareArtifacts(
+          appDirectory,
+          outputDirectory,
+          getCloudflareArtifacts(modernConfig),
+        );
+        await copyCloudflareD1Migrations(
+          appDirectory,
+          outputDirectory,
+          modernConfig,
+        );
+        const stamp = await resolveWorkerDeliveryUnitStamp(
+          appDirectory,
+          distDirectory,
+        );
+        const manifest = await createWorkerManifest(
+          outputDirectory,
+          modernConfig,
+          appContext,
+          stamp,
+        );
+        await fse.writeJSON(paths.workerManifest, manifest, { spaces: 2 });
+        await fse.writeJSON(paths.outputPackage, packages.output);
       }
       await fse.writeFile(plan.paths.wranglerConfig, wrangler);
     },

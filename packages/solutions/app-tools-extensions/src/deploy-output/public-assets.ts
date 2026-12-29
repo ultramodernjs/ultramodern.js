@@ -67,18 +67,13 @@ const isMissingPathError = (error: unknown) =>
   'code' in error &&
   (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-const pathInfo = async (filePath: string) => {
-  try {
-    return await fs.lstat(filePath);
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return undefined;
-    }
+const pathInfo = (filePath: string) =>
+  fs.lstat(filePath).catch((error: unknown) => {
+    if (isMissingPathError(error)) return undefined;
     throw error;
-  }
-};
+  });
 
-export const listDeclaredPublicAssetFiles = async (
+export const listDeclaredPublicAssetFiles = (
   appDirectory: string,
   assets: readonly DeclaredPublicAsset[],
   scope: DeclaredPublicAssetScope,
@@ -137,29 +132,33 @@ export const listDeclaredPublicAssetFiles = async (
     }
   };
 
-  for (const asset of assets) {
+  return Array.fromAsync(assets, asset => {
     const sourcePath = path.join(appDirectory, asset.from);
+    const parents = asset.from.split('/').slice(0, -1);
     let parent = appDirectory;
-    for (const component of asset.from.split('/').slice(0, -1)) {
+    return Array.fromAsync(parents, component => {
       parent = path.join(parent, component);
-      if ((await pathInfo(parent))?.isSymbolicLink() === true) {
-        throw new Error(
-          `${scope.label}[${asset.index}].from must not contain symbolic links: ${asset.from}`,
+      return pathInfo(parent).then(stat => {
+        if (stat?.isSymbolicLink() === true) {
+          throw new Error(
+            `${scope.label}[${asset.index}].from must not contain symbolic links: ${asset.from}`,
+          );
+        }
+      });
+    })
+      .then(() => pathInfo(sourcePath))
+      .then(stat => {
+        if (stat === undefined)
+          throw new Error(
+            `${scope.label}[${asset.index}].from does not exist: ${asset.from}`,
+          );
+        return visit(
+          asset,
+          sourcePath,
+          path.posix.join(DECLARED_PUBLIC_ASSET_DIRECTORY, asset.to),
         );
-      }
-    }
-    if ((await pathInfo(sourcePath)) === undefined) {
-      throw new Error(
-        `${scope.label}[${asset.index}].from does not exist: ${asset.from}`,
-      );
-    }
-    await visit(
-      asset,
-      sourcePath,
-      path.posix.join(DECLARED_PUBLIC_ASSET_DIRECTORY, asset.to),
-    );
-  }
-  return files;
+      });
+  }).then(() => files);
 };
 
 /**
