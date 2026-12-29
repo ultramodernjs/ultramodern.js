@@ -27,12 +27,29 @@ else
     source,
     'Source port no longer matches pinned fork behavior',
   );
-for (const file of fs.readdirSync(path.join(here, 'tests'))) {
-  if (file === 'dehydration-hook-loads.test.ts') continue; // Core port of Start hook tests.
-  // Framework-owned route path type correction (route-path-types.patch).
-  if (file.startsWith('route-path-types.') || file === 'routePathFixtures.ts')
-    continue;
-  const bytes = execFileSync(
+
+const forkTests = [
+  'commit-location-public-href.test.ts',
+  'headers.test-d.ts',
+  'mask-inherit-search-navigation.test.ts',
+  'mask-inherit-search.test-d.ts',
+  'mask-inherit-search.test.ts',
+  'server-load-dehydration.test.ts',
+  'server-route-lifecycle.test.ts',
+  'transformStreamWithRouter.test-d.ts',
+  'transformStreamWithRouter.test.ts',
+];
+const frameworkTests = [
+  'dehydration-hook-loads.test.ts',
+  'route-path-types.test-d.ts',
+  'route-path-types.test.ts',
+  'routePathFixtures.ts',
+];
+const root = path.resolve(here, '../../..');
+const biome = fileURLToPath(import.meta.resolve('@biomejs/biome/bin/biome'));
+const tests = path.join(here, 'tests');
+for (const file of forkTests) {
+  const raw = execFileSync(
     'git',
     [
       '-C',
@@ -42,15 +59,48 @@ for (const file of fs.readdirSync(path.join(here, 'tests'))) {
     ],
     { maxBuffer: 4 * 1024 ** 2 },
   );
-  if (process.argv.includes('--write'))
-    fs.writeFileSync(path.join(here, 'tests', file), bytes);
+  // Only normalize the pinned input, never the tracked bytes under test.
+  const target = path.join(tests, file);
+  let bytes = execFileSync(
+    process.execPath,
+    [
+      biome,
+      'check',
+      '--linter-enabled=false',
+      '--vcs-enabled=false',
+      '--write',
+      `--stdin-file-path=${target}`,
+    ],
+    { cwd: root, input: raw },
+  );
+  if (file === 'transformStreamWithRouter.test.ts') {
+    // The local strict checks require explicit presence tests for both handles.
+    let text = bytes.toString();
+    for (const [before, after] of new Map([
+      [
+        '\n        : activeRecord\n',
+        '\n        : activeRecord !== undefined\n',
+      ],
+      ['\n      if (listener) {\n', '\n      if (listener !== undefined) {\n'],
+    ])) {
+      assert.equal(text.split(before).length, 2, `Expected one ${before}`);
+      text = text.replace(before, after);
+    }
+    bytes = Buffer.from(text);
+  }
+  if (process.argv.includes('--write')) fs.writeFileSync(target, bytes);
   else
     assert.deepEqual(
-      fs.readFileSync(path.join(here, 'tests', file)),
+      fs.readFileSync(target),
       bytes,
       `Fork test changed: ${file}`,
     );
 }
+assert.deepEqual(
+  fs.readdirSync(tests).sort(),
+  [...forkTests, ...frameworkTests].sort(),
+  'Unexpected or missing router regression fixtures',
+);
 console.log(
   'SOURCE_PORT_PASS pinned fork corrections and focused regression fixtures',
 );

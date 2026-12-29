@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   admissionCompiler,
+  checkedNodeDeclarationRoot,
   validateAdmissionPackages,
 } from './native-artifact.mjs';
 
@@ -519,12 +520,7 @@ if (prepareSourceHost) {
         'The isolated fragment must retain the canonical Octane projection contract.',
       );
       assert.deepEqual(config.include, ['./**/*']);
-      config.files = [
-        path.join(
-          path.dirname(require.resolve('@types/node/package.json')),
-          'index.d.ts',
-        ),
-      ];
+      assert.deepEqual(config.compilerOptions.types, ['node']);
       config.compilerOptions.customConditions = ['modern:source'];
       config.include = ['fixture/**/*'];
       const checkedConfig = path.join(sourceHost, 'strict-tsconfig.json');
@@ -820,7 +816,10 @@ if (prepareSourceHost) {
           sha256: checkedConfigSha256,
           removed: !fs.existsSync(checkedConfig),
         },
-        nodeDeclarationImportRoot: path.dirname(config.files[0]),
+        nodeDeclarationImportRoot: checkedNodeDeclarationRoot(
+          require,
+          typeFiles,
+        ),
         nativeChecker: {
           typescript: compiler.typescriptEntry,
           samePhysicalCompiler: compiler.tsrsManifest,

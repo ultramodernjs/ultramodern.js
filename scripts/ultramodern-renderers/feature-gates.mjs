@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { BlockList, isIP } from 'node:net';
 import path from 'node:path';
+import {
+  assertAcceptanceReceipt,
+  readAcceptanceReceipt,
+} from '../ultramodern-production-readiness/published-create-proof/acceptance-receipt.mjs';
 
 const loopbackAddresses = new BlockList();
 loopbackAddresses.addSubnet('127.0.0.0', 8, 'ipv4');
@@ -228,9 +232,11 @@ function assertErpBinding(acceptance, binding, mode, runIdentity) {
  * Verify downloaded immutable metadata without rerunning or inventing runtime observations.
  * @param {{receiptPath: string, acceptanceReceiptPath: string, runIdentity: string,
  *   binding: {sourceRevision: string, releaseVersion: string, manifestSha256: string, frameworkCohortDigest: string},
+ *   release?: ReturnType<typeof import('../ultramodern-publish/lib/source-create-proof/release-manifest.mjs').readReleaseManifest>,
  *   mode?: string, registryUrl?: string}} options
  */
 export function verifyRendererFeatureReceipt({
+  release,
   receiptPath,
   acceptanceReceiptPath,
   binding,
@@ -261,12 +267,19 @@ export function verifyRendererFeatureReceipt({
     binding,
     'Renderer features used another cohort',
   );
+  const acceptance = readAcceptanceReceipt(acceptanceReceiptPath);
+  if (release !== undefined) {
+    assertAcceptanceReceipt(acceptance, {
+      release,
+      expectedMode: mode,
+      runIdentity,
+    });
+  }
   assert.equal(
     receipt.acceptanceReceiptSha256,
     digestFile(acceptanceReceiptPath),
     'Renderer features must bind the actual ERP receipt bytes',
   );
-  const acceptance = JSON.parse(fs.readFileSync(acceptanceReceiptPath, 'utf8'));
   assertErpBinding(acceptance, binding, mode, runIdentity);
   assert.equal(typeof receipt.evidenceRoot, 'string');
   assert(path.isAbsolute(receipt.evidenceRoot));
@@ -345,7 +358,7 @@ export function writeRendererFeatureReceipt({
       evidencePaths.add(evidence.path);
     }
   }
-  const acceptance = JSON.parse(fs.readFileSync(acceptanceReceiptPath, 'utf8'));
+  const acceptance = readAcceptanceReceipt(acceptanceReceiptPath);
   assertErpBinding(acceptance, binding, mode, runIdentity);
   const actualRegistryUrl = normalizeRegistryUrl(registryUrl);
   if (mode === 'published')

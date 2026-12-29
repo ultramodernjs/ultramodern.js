@@ -35,10 +35,12 @@ test('registry preflight cannot treat a rejected lookup as an absent tag or pack
         { tag: 'latest', dryRun: true, version },
         provenanceExpectation,
         {
-          lookupRegistryDistTag: async () =>
-            phase === 'tag' ? Promise.reject(undefined) : '1.0.0',
-          lookupRegistryPackageDist: async () =>
-            phase === 'package' ? Promise.reject('') : null,
+          lookupRegistryDistTag: () =>
+            phase === 'tag'
+              ? Promise.reject(undefined)
+              : Promise.resolve('1.0.0'),
+          lookupRegistryPackageDist: () =>
+            phase === 'package' ? Promise.reject('') : Promise.resolve(null),
         },
       ),
       /Registry publish preflight failed for 1\.0\.1/u,
@@ -46,14 +48,14 @@ test('registry preflight cannot treat a rejected lookup as an absent tag or pack
   }
 });
 
-test('a rejected verifier with a falsey reason still fails the published cohort', async () => {
+test('a rejected verifier with a falsey reason still fails the published cohort', () => {
   const version = '1.0.1';
-  await assert.rejects(
+  return assert.rejects(
     validateRegistryCohort(
       { packages: [{ targetName: pkg, version }], release: { version } },
       { tag: 'latest', provenanceExpectation },
       {
-        verifyRegistryPackage: async () => Promise.reject(null),
+        verifyRegistryPackage: () => Promise.reject(null),
         verifyRegistryDistTag: async () => assert.fail('unverified member'),
       },
     ),

@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import {
   admissionCompiler,
   admissionTuple,
+  checkedNodeDeclarationRoot,
   validateAdmissionPackages,
 } from './native-artifact.mjs';
 
@@ -98,15 +99,7 @@ for (const flag of [
 assert.equal(config.compilerOptions.skipLibCheck, false);
 assert.notEqual(config.compilerOptions.skipDefaultLibCheck, true);
 assert.notEqual(config.compilerOptions.noCheck, true);
-assert.deepEqual(config.compilerOptions.types, []);
-// Explicit native Node declarations keep automatic ambient package discovery off.
-// Preserve pnpm's actual package adjacency for its undici-types dependency.
-config.files = [
-  path.join(
-    path.dirname(require.resolve('@types/node/package.json')),
-    'index.d.ts',
-  ),
-];
+assert.deepEqual(config.compilerOptions.types, ['node']);
 const checkedConfig = path.join(root, 'tooling-native-tsconfig.json');
 /** @param {string} executable @param {string[]} args */
 function command(executable, args) {
@@ -610,7 +603,7 @@ async function maintainedTypeInterop(inspection, typeFiles) {
     foreignRendererTypes: [],
     foreignRendererAugmentations: [],
     nonNativeRuntime: false,
-    types: [],
+    types: config.compilerOptions.types,
     skipLibCheck: false,
   };
 }
@@ -646,6 +639,10 @@ try {
     [...new Set(reportedFiles)].sort(),
     typeFiles,
     'The installed Octane binary and public API must check the same native closure',
+  );
+  const nodeDeclarationImportRoot = checkedNodeDeclarationRoot(
+    require,
+    typeFiles,
   );
   inspection = nativeInspection(typeFiles);
   const foreignRouterTypes = typeFiles.filter(file =>
@@ -722,6 +719,7 @@ export function Broken() @{
     noPropertyAccessFromIndexSignature:
       config.compilerOptions.noPropertyAccessFromIndexSignature === true,
     isolatedRouterTypes: true,
+    nodeDeclarationImportRoot,
     rendererOwnedJsxTypeFiles: nativeJsxTypes,
     reactRuntimeInstalled: false,
     nativeFormatting: true,

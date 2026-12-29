@@ -19,12 +19,11 @@
     "noImplicitReturns": true,
     "resolveJsonModule": true,
     "skipLibCheck": false,
-    "types": [],
+    "types": ["node"],
     "lib": ["DOM", "DOM.Iterable", "ESNext"],
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
   "tsrx": { "compiler": "octane/compiler/volar", "platform": "web" },
-  "files": ["node_modules/@types/node/index.d.ts"],
   "include": ["src/**/*"]
 }

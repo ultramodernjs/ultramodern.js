@@ -2,14 +2,14 @@ import assembleReleasePlan from '@changesets/assemble-release-plan';
 import { readConfig } from '@changesets/config';
 import readChangesets from '@changesets/read';
 import { getPackages } from '@manypkg/get-packages';
-import path from 'path';
 
 async function run() {
-  const cwd = process.cwd();
-  const repoDir = path.join(cwd, '../../');
-  const changesets = await readChangesets(repoDir, process.env['BASE_BRANCH']);
-  const packages = await getPackages(repoDir);
-  const result = await readConfig(repoDir, packages);
+  const packages = await getPackages(process.cwd());
+  const changesets = await readChangesets(
+    packages.rootDir,
+    process.env['BASE_BRANCH'],
+  );
+  const result = await readConfig(packages.rootDir, packages);
   if (result.errors !== undefined) {
     throw new Error(result.errors.join('\n'));
   }
