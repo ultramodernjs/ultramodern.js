@@ -272,11 +272,14 @@ describe('tanstack router type generation', () => {
       path.join(modules, '@modern-js', 'plugin-tanstack'),
       'junction',
     );
-    await symlink(
-      path.resolve(__dirname, '../../node_modules/@types'),
-      path.join(modules, '@types'),
-      'junction',
-    );
+    await mkdir(path.join(modules, '@types'));
+    for (const name of ['react', '@types/react']) {
+      await symlink(
+        path.dirname(packageRequire.resolve(`${name}/package.json`)),
+        path.join(modules, name),
+        'junction',
+      );
+    }
     await mkdir(path.join(tempDir, 'src'));
     await writeFile(
       path.join(tempDir, 'src', 'link.tsx'),

@@ -20,8 +20,12 @@ export const workspacePublicSurfacePlugin = (
       // This is the generated workspace's pinned CLI, not a dependency of
       // app-tools. Resolve it only at build time, never during scaffolding.
       await execa(
-        path.join(workspaceRoot, 'node_modules/.bin/ultramodern-create'),
+        process.execPath,
         [
+          path.join(
+            workspaceRoot,
+            'node_modules/@modern-js/ultramodern-create/bin/run.js',
+          ),
           'ultramodern',
           'public-surface',
           '--app',

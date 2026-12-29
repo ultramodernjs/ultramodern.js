@@ -96,7 +96,7 @@ it('checks served directory indexes, never the original compiler path or an empt
   );
   await fs.unlink(path.join(root, document));
   await expect(assertCloudflareOutput(options)).rejects.toThrow(
-    'en/blog/hello/index.html',
+    path.join(root, document),
   );
   await write(root, document, '  \n');
   await expect(assertCloudflareOutput(options)).rejects.toThrow(

@@ -149,15 +149,12 @@ describe('native workspace build policy', () => {
         item => item.name === '@modern-js/ultramodern-public-surface',
       )!;
       expect(plugin.post).toContain('@modern-js/ultramodern-release-envelope');
-      const bin = path.join(root, 'node_modules/.bin');
-      fs.mkdirSync(bin, { recursive: true });
+      const scope = path.join(root, 'node_modules/@modern-js');
+      fs.mkdirSync(scope, { recursive: true });
       fs.symlinkSync(
-        path.resolve(
-          __dirname,
-          '../../../../toolkit/ultramodern-create/bin/run.js',
-        ),
-        path.join(bin, 'ultramodern-create'),
-        'file',
+        path.resolve(__dirname, '../../../../toolkit/ultramodern-create'),
+        path.join(scope, 'ultramodern-create'),
+        process.platform === 'win32' ? 'junction' : 'dir',
       );
       let target = 'node';
       const handlers: Array<() => Promise<void>> = [];

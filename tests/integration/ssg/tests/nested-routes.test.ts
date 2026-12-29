@@ -262,7 +262,7 @@ describe('route-level ssgParams', () => {
     const hello = generated.find(
       (route: { urlPath: string }) => route.urlPath === '/prefix/blog/en/hello',
     );
-    expect(hello.entryPath).toBe(path.join('custom', 'hello.html'));
+    expect(hello.entryPath).toBe('custom/hello.html');
     expect(
       await fs.readFile(join(paramsDistDir, hello.entryPath), 'utf8'),
     ).toContain('<main>en: hello (preview)</main>');
