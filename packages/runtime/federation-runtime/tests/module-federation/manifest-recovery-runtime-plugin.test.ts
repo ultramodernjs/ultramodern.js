@@ -17,6 +17,22 @@ const manifest = {
   shared: [],
 };
 
+function countedFetch(respond: (attempt: number) => Response) {
+  let calls = 0;
+  const fetchImpl: typeof fetch = async () => {
+    calls += 1;
+    return respond(calls);
+  };
+  return { fetchImpl, calls: () => calls };
+}
+
+const transientResponse = (status: number) => (attempt: number) =>
+  attempt === 1
+    ? new Response('temporarily unavailable', { status })
+    : Response.json(manifest);
+
+const malformedResponse = () => new Response('{broken', { status: 200 });
+
 function hook(
   options: ModuleFederationManifestRecoveryPluginOptions = {},
 ): RecoveryHook {
@@ -59,13 +75,7 @@ describe('Module Federation manifest recovery runtime plugin', () => {
 
   test('retries an explicitly transient HTTP 503 response', async () => {
     const status = 503;
-    let calls = 0;
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1;
-      return calls === 1
-        ? new Response('temporarily unavailable', { status })
-        : Response.json(manifest);
-    };
+    const { fetchImpl, calls } = countedFetch(transientResponse(status));
 
     await expect(
       hook({
@@ -75,18 +85,12 @@ describe('Module Federation manifest recovery runtime plugin', () => {
         timeoutMs: 50,
       })(args(Object.assign(new Error(`HTTP ${status}`), { status }))),
     ).resolves.toEqual(manifest);
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
   });
 
   // The runtime parses a 503 error page as JSON and reports the SyntaxError.
   test('recovers a transient HTTP 503 that the runtime saw as malformed JSON', async () => {
-    let calls = 0;
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1;
-      return calls === 1
-        ? new Response('temporarily unavailable', { status: 503 })
-        : Response.json(manifest);
-    };
+    const { fetchImpl, calls } = countedFetch(transientResponse(503));
 
     await expect(
       hook({
@@ -96,15 +100,11 @@ describe('Module Federation manifest recovery runtime plugin', () => {
         timeoutMs: 50,
       })(args(new SyntaxError('Unexpected token'))),
     ).resolves.toEqual(manifest);
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
   });
 
   test('checks a malformed manifest once and leaves a successful response alone', async () => {
-    let calls = 0;
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1;
-      return new Response('{broken', { status: 200 });
-    };
+    const { fetchImpl, calls } = countedFetch(malformedResponse);
 
     await expect(
       hook({
@@ -114,15 +114,13 @@ describe('Module Federation manifest recovery runtime plugin', () => {
         timeoutMs: 50,
       })(args(new SyntaxError('Unexpected token'))),
     ).resolves.toBeUndefined();
-    expect(calls).toBe(1);
+    expect(calls()).toBe(1);
   });
 
   test('stops after the configured bounded attempt count', async () => {
-    let calls = 0;
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1;
+    const { fetchImpl, calls } = countedFetch(() => {
       throw new TypeError('fetch failed');
-    };
+    });
 
     await expect(
       hook({
@@ -132,7 +130,7 @@ describe('Module Federation manifest recovery runtime plugin', () => {
         timeoutMs: 50,
       })(args()),
     ).resolves.toBeUndefined();
-    expect(calls).toBe(3);
+    expect(calls()).toBe(3);
   });
 
   test('abandons a manifest fetch at the configured timeout', async () => {
@@ -200,11 +198,7 @@ describe('Module Federation manifest recovery runtime plugin', () => {
       name: 'identity incompatibility',
     },
   ])('never intercepts $name', async ({ error, id, lifecycle }) => {
-    let calls = 0;
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1;
-      return Response.json(manifest);
-    };
+    const { fetchImpl, calls } = countedFetch(() => Response.json(manifest));
 
     await expect(
       hook({ attempts: 2, fetchImpl })({
@@ -213,15 +207,11 @@ describe('Module Federation manifest recovery runtime plugin', () => {
         lifecycle,
       }),
     ).resolves.toBeUndefined();
-    expect(calls).toBe(0);
+    expect(calls()).toBe(0);
   });
 
   test('does not recover a successful HTTP response containing malformed JSON', async () => {
-    let calls = 0;
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1;
-      return new Response('{broken', { status: 200 });
-    };
+    const { fetchImpl, calls } = countedFetch(malformedResponse);
 
     await expect(
       hook({
@@ -231,7 +221,7 @@ describe('Module Federation manifest recovery runtime plugin', () => {
         timeoutMs: 50,
       })(args()),
     ).resolves.toBeUndefined();
-    expect(calls).toBe(1);
+    expect(calls()).toBe(1);
   });
 
   test('returns structurally invalid JSON to runtime-core for typed RUNTIME-013 validation', () => {

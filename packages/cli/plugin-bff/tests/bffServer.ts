@@ -6,12 +6,14 @@ import {
 } from '@modern-js/server-core';
 import bffPlugin from '../src/server';
 
+export const functionFixture = path.join(__dirname, 'fixtures/function');
+
 export async function createBffServer(
   prefix = '/api',
   framework: 'hono' = 'hono',
 ) {
   const server = createServerBase({
-    pwd: path.join(__dirname, 'fixtures/function'),
+    pwd: functionFixture,
     config: {
       html: {},
       output: {},

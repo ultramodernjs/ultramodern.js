@@ -6,11 +6,13 @@ import {
   createBuilder,
 } from '../src';
 
+export const builderRoot = join(__dirname, '..');
+
 export async function getRules(config: BuilderConfig, testFile: string) {
   const builder = await createBuilder({
     bundlerType: 'rspack',
     config,
-    cwd: join(__dirname, '..'),
+    cwd: builderRoot,
   });
   const bundlerConfig = await unwrapConfig(builder);
   return (

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, rstest } from '@rstest/core';
-import { join } from 'path';
 import { createBuilder } from '../src';
 import { pluginEnvironmentDefaults } from '../src/plugins/environmentDefaults';
+import { builderRoot } from './helper';
 
 const createEnvironmentDefaultsBundlerChainHandler = () => {
   let handler: ((chain: any, utils: any) => Promise<void>) | undefined;
@@ -66,7 +66,7 @@ describe('builder environment compat', () => {
           },
         },
       },
-      cwd: join(__dirname, '..'),
+      cwd: builderRoot,
     });
 
     const {
@@ -164,7 +164,7 @@ describe('builder environment compat', () => {
           },
         },
       },
-      cwd: join(__dirname, '..'),
+      cwd: builderRoot,
     });
 
     const {

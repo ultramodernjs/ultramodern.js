@@ -1140,6 +1140,12 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/builder/tests/environment.test.ts","owner":"bleedingdev","reason":"2026-12-29: Run client and worker environment assertions from the same package root as the builder test fixture.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/tests/helper.ts","owner":"bleedingdev","reason":"2026-12-29: Define the builder test root once beside its config reader so every builder scenario uses the same working directory.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/tests/reactCompiler.test.ts","owner":"bleedingdev","reason":"2026-12-29: Use the builder fixture root for compiler transforms and for both worker-target exclusion cases.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-bff/tests/bffServer.ts","owner":"bleedingdev","reason":"2026-12-29: Expose the absolute function fixture directory used by the BFF test server for the direct server initialization path too.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-bff/tests/server.test.ts","owner":"bleedingdev","reason":"2026-12-29: Initialize both BFF prefix snapshots from the handler directory used by the test server instead of recomputing its path.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts","owner":"bleedingdev","reason":"2026-12-29: Give each request-cache scenario a fresh handler that performs the same two sequential reads, including separate enabled and disabled handlers.","dispositions":["inline-patch"]},
     {"path":"packages/server/server/tests/reloadManager.test.ts","owner":"bleedingdev","reason":"2026-12-29: Build a fresh manager and next handle for each reload test while sharing the same initial and draining handle setup.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/types/tests/neutralCliTypes.test.ts","owner":"bleedingdev","reason":"2026-12-29: Create the neutral CLI declaration fixture exclusively in its package root and never remove another worker’s file on collision.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-bff/tests/clientGenerator.test.ts","owner":"bleedingdev","reason":"2026-12-29: Assert invalid paths, artifact collisions, extension failures and changed generation identity never reach publication, even if a publisher error would be caught.","dispositions":["inline-patch"]},
@@ -4593,6 +4599,12 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/builder/tests/environment.test.ts` | bleedingdev | 2026-12-29: Run client and worker environment assertions from the same package root as the builder test fixture. | `inline-patch` |
+| `packages/cli/builder/tests/helper.ts` | bleedingdev | 2026-12-29: Define the builder test root once beside its config reader so every builder scenario uses the same working directory. | `inline-patch` |
+| `packages/cli/builder/tests/reactCompiler.test.ts` | bleedingdev | 2026-12-29: Use the builder fixture root for compiler transforms and for both worker-target exclusion cases. | `inline-patch` |
+| `packages/cli/plugin-bff/tests/bffServer.ts` | bleedingdev | 2026-12-29: Expose the absolute function fixture directory used by the BFF test server for the direct server initialization path too. | `inline-patch` |
+| `packages/cli/plugin-bff/tests/server.test.ts` | bleedingdev | 2026-12-29: Initialize both BFF prefix snapshots from the handler directory used by the test server instead of recomputing its path. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts` | bleedingdev | 2026-12-29: Give each request-cache scenario a fresh handler that performs the same two sequential reads, including separate enabled and disabled handlers. | `inline-patch` |
 | `packages/server/server/tests/reloadManager.test.ts` | bleedingdev | 2026-12-29: Build a fresh manager and next handle for each reload test while sharing the same initial and draining handle setup. | `inline-patch` |
 | `packages/toolkit/types/tests/neutralCliTypes.test.ts` | bleedingdev | 2026-12-29: Create the neutral CLI declaration fixture exclusively in its package root and never remove another worker’s file on collision. | `inline-patch` |
 | `packages/cli/plugin-bff/tests/clientGenerator.test.ts` | bleedingdev | 2026-12-29: Assert invalid paths, artifact collisions, extension failures and changed generation identity never reach publication, even if a publisher error would be caught. | `inline-patch` |

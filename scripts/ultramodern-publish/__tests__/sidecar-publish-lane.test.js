@@ -367,11 +367,25 @@ const stubReads = reads => {
   return async () => (queue.length > 1 ? queue.shift() : queue[0]);
 };
 
+function propagationClock() {
+  /** @type {number[]} */
+  const waits = [];
+  return {
+    waits,
+    get elapsedMs() {
+      return waits.reduce((sum, delay) => sum + delay, 0);
+    },
+    /** @param {number} ms */
+    wait: async ms => {
+      waits.push(ms);
+    },
+  };
+}
+
 test('a missing dist-tag and an unindexed version are retried until they settle', async () => {
   const { awaitPublishedSidecar } = await importCli();
   const sidecar = stagedMfCli();
-  /** @type {number[]} */
-  const waits = [];
+  const { wait, waits } = propagationClock();
 
   // Exactly the sequence a fresh publish walks through: the packument is not
   // readable, then the version is readable but untagged, then both are there.
@@ -384,9 +398,7 @@ test('a missing dist-tag and an unindexed version are retried until they settle'
         untaggedPackument(sidecar),
         packumentFor(sidecar),
       ]),
-      wait: async ms => {
-        waits.push(ms);
-      },
+      wait,
     },
   );
   assert.equal(decision.action, 'reuse');
@@ -423,7 +435,7 @@ const priorReleaseOnly = sidecar => {
 test('a published version absent for minutes is still verified by exact integrity', async () => {
   const { awaitPublishedSidecar } = await importCli();
   const sidecar = stagedMfCli();
-  let waitedMs = 0;
+  const clock = propagationClock();
   // The version stays absent until more than five minutes of waiting have
   // passed, then appears byte-identical and tagged.
   const decision = await awaitPublishedSidecar(
@@ -431,32 +443,30 @@ test('a published version absent for minutes is still verified by exact integrit
     { tag: 'latest' },
     {
       readPackument: async () =>
-        waitedMs > 300_000 ? packumentFor(sidecar) : priorReleaseOnly(sidecar),
-      wait: async ms => {
-        waitedMs += ms;
-      },
+        clock.elapsedMs > 300_000
+          ? packumentFor(sidecar)
+          : priorReleaseOnly(sidecar),
+      wait: clock.wait,
     },
   );
   assert.equal(decision.action, 'reuse');
   assert.equal(decision.currentTag, '3.2.0');
 
   // Propagation that finally surfaces different bytes is terminal, not a pass.
-  waitedMs = 0;
+  clock.waits.length = 0;
   await assert.rejects(
     awaitPublishedSidecar(
       sidecar,
       { tag: 'latest' },
       {
         readPackument: async () =>
-          waitedMs > 300_000
+          clock.elapsedMs > 300_000
             ? packumentFor({
                 ...sidecar,
                 integrity: `sha512-${Buffer.from('drift').toString('base64')}`,
               })
             : priorReleaseOnly(sidecar),
-        wait: async ms => {
-          waitedMs += ms;
-        },
+        wait: clock.wait,
       },
     ),
     /integrity/u,
@@ -465,25 +475,25 @@ test('a published version absent for minutes is still verified by exact integrit
 
 test('a sidecar that never propagates fails after the whole shared schedule', async () => {
   const { awaitPublishedSidecar } = await importCli();
-  const { registryPropagationBudgetMs } = await import(
-    '../lib/prepare-bleedingdev-packages/registry-propagation.mjs'
-  );
+  const { registryPropagationBudgetMs, registryPropagationDelaysMs } =
+    await import(
+      '../lib/prepare-bleedingdev-packages/registry-propagation.mjs'
+    );
   const sidecar = stagedMfCli();
-  let waitedMs = 0;
+  const clock = propagationClock();
   await assert.rejects(
     awaitPublishedSidecar(
       sidecar,
       { tag: 'latest' },
       {
         readPackument: async () => priorReleaseOnly(sidecar),
-        wait: async ms => {
-          waitedMs += ms;
-        },
+        wait: clock.wait,
       },
     ),
     /did not become verifiable.*@bleedingdev\/mf-cli@3\.2\.0 is still absent from the registry/u,
   );
-  assert.equal(waitedMs, registryPropagationBudgetMs);
+  assert.equal(clock.elapsedMs, registryPropagationBudgetMs);
+  assert.deepEqual(clock.waits, registryPropagationDelaysMs);
 });
 
 /** @param {import('node:test').TestContext} t */
@@ -792,12 +802,7 @@ for (const settlesDuring of ['registry read', 'token exchange']) {
 test('a dist-tag on a different real version is terminal, never retried', async () => {
   const { awaitPublishedSidecar } = await importCli();
   const sidecar = stagedMfCli();
-  /** @type {number[]} */
-  const waits = [];
-  /** @param {number} ms */
-  const wait = async ms => {
-    waits.push(ms);
-  };
+  const { wait, waits } = propagationClock();
 
   const elsewhere = packumentFor(sidecar, { tag: '3.3.0' });
   await assert.rejects(
@@ -877,6 +882,22 @@ test('the trusted-publishing lane refuses to bootstrap a package npm cannot crea
   );
 });
 
+/** @param {readonly string[]} [available] */
+function recordingRegistry(available) {
+  /** @type {string[]} */
+  const reads = [];
+  return {
+    reads,
+    /** @param {string} name */
+    readPackument: async name => {
+      reads.push(name);
+      return available === undefined || available.includes(name)
+        ? { name }
+        : null;
+    },
+  };
+}
+
 test('--check-registry fails on a missing sidecar name before any bundle exists', async () => {
   const { checkSidecarRegistry, parseArgs } = await importCli();
   assert.equal(parseArgs(['--check-registry']).checkRegistry, true);
@@ -885,8 +906,7 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
     /mutually exclusive/u,
   );
 
-  /** @type {string[]} */
-  const reads = [];
+  const registry = recordingRegistry(['@bleedingdev/mf-cli']);
   const recipes = () => [
     { name: '@bleedingdev/mf-cli', version: '3.2.2' },
     { name: '@bleedingdev/new-sidecar', version: '1.0.0' },
@@ -895,10 +915,7 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
   // No propagation wait applies, so the gate answers on the first read.
   await assert.rejects(
     checkSidecarRegistry({
-      readPackument: async name => {
-        reads.push(name);
-        return name === '@bleedingdev/mf-cli' ? { name } : null;
-      },
+      readPackument: registry.readPackument,
       readRecipes: recipes,
     }),
     error =>
@@ -911,17 +928,14 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
       ) &&
       !error.message.includes('@bleedingdev/mf-cli'),
   );
-  assert.deepEqual(reads, ['@bleedingdev/mf-cli', '@bleedingdev/new-sidecar']);
+  assert.deepEqual(registry.reads, [
+    '@bleedingdev/mf-cli',
+    '@bleedingdev/new-sidecar',
+  ]);
 
   // The default recipe source is the committed sidecars.json.
-  /** @type {string[]} */
-  const checked = [];
-  const result = await checkSidecarRegistry({
-    readPackument: async name => {
-      checked.push(name);
-      return { name };
-    },
-  });
+  const all = recordingRegistry();
+  const result = await checkSidecarRegistry(all);
   const committed = JSON.parse(
     fs.readFileSync(
       path.join(repoRoot, 'scripts/ultramodern-supply/sidecars.json'),
@@ -929,7 +943,7 @@ test('--check-registry fails on a missing sidecar name before any bundle exists'
     ),
   ).map((/** @type {Recipe} */ recipe) => recipe.fork.name);
   assert.deepEqual(result.checked, committed);
-  assert.deepEqual(checked, committed);
+  assert.deepEqual(all.reads, committed);
 });
 
 test('bundle-free sidecar registry checks read only their closed profile', async () => {
@@ -949,19 +963,10 @@ test('bundle-free sidecar registry checks read only their closed profile', async
       profile,
       '--check-registry',
     ]);
-    /** @type {string[]} */
-    const reads = [];
-    const result = await checkSidecarRegistry(
-      {
-        readPackument: async name => {
-          reads.push(name);
-          // Every name outside this profile is uncreated on the registry.
-          return expected.includes(name) ? { name } : null;
-        },
-      },
-      options,
-    );
-    assert.deepEqual(reads, expected);
+    // Every name outside this profile is uncreated on the registry.
+    const registry = recordingRegistry(expected);
+    const result = await checkSidecarRegistry(registry, options);
+    assert.deepEqual(registry.reads, expected);
     assert.deepEqual(result.checked, expected);
   }
 });
@@ -1375,8 +1380,7 @@ test('reuse provenance re-reads a fresh version until it verifies, never an old 
   });
   /** @type {Packument[]} */
   const verified = [];
-  /** @type {number[]} */
-  const waits = [];
+  const { wait, waits } = propagationClock();
   await awaitSidecarReuseProvenance(
     sidecar,
     unattested,
@@ -1393,9 +1397,7 @@ test('reuse provenance re-reads a fresh version until it verifies, never an old 
           throw new Error('registry provenance returned HTTP 404');
         }
       },
-      wait: async ms => {
-        waits.push(ms);
-      },
+      wait,
     },
   );
   assert.deepEqual(verified, [unattested, attested, attested]);
@@ -1606,7 +1608,7 @@ test('settled fresh bytes wait only for absent provenance, never mismatched sign
   const verifyFreshTarball = t.mock.fn(checkTarball);
   let reads = 0;
   let provenanceReads = 0;
-  let waits = 0;
+  const { wait, waits } = propagationClock();
   let chronology = 0;
   await verifyFreshSidecar(
     sidecar,
@@ -1627,19 +1629,17 @@ test('settled fresh bytes wait only for absent provenance, never mismatched sign
       verifyReuse: async () => {
         chronology += 1;
       },
-      wait: async () => {
-        waits += 1;
-      },
+      wait,
     },
   );
   assert.equal(reads, 3);
   assert.equal(verifyFreshTarball.mock.callCount(), 3);
   verifyFreshTarball.mock.resetCalls();
   assert.equal(provenanceReads, 2);
-  assert.equal(waits, 2);
+  assert.equal(waits.length, 2);
   assert.equal(chronology, 1);
   current = visible();
-  waits = 0;
+  waits.length = 0;
   await assert.rejects(
     verifyFreshSidecar(
       sidecar,
@@ -1658,16 +1658,14 @@ test('settled fresh bytes wait only for absent provenance, never mismatched sign
           assert.fail(
             'untrusted signed provenance cannot authorize chronology',
           ),
-        wait: async () => {
-          waits += 1;
-        },
+        wait,
       },
     ),
     /mismatched signed source/,
   );
   assert.equal(verifyFreshTarball.mock.callCount(), 1);
   assert.equal(
-    waits,
+    waits.length,
     0,
     'fresh timestamps cannot turn mismatched signed provenance into a propagation state',
   );

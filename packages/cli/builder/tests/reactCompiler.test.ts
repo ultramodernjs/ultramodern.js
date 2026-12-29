@@ -1,9 +1,9 @@
 import type { Rspack } from '@rsbuild/core';
 import { describe, expect, test } from '@rstest/core';
-import { join } from 'path';
 import { createBuilder } from '../src';
 import { parseCommonConfig } from '../src/shared/parseCommonConfig';
 import type { BuilderConfig } from '../src/types';
+import { builderRoot } from './helper';
 
 function getSwcTransformOptions(config: Rspack.Configuration) {
   for (const rule of config.module?.rules || []) {
@@ -29,7 +29,7 @@ async function getBundlerConfig(config: BuilderConfig) {
   const rsbuild = await createBuilder({
     bundlerType: 'rspack',
     config,
-    cwd: join(__dirname, '..'),
+    cwd: builderRoot,
   });
   const {
     origin: { bundlerConfigs },
@@ -91,7 +91,7 @@ describe('source.reactCompiler', () => {
           workerSSR: { output: { target: 'web-worker' } },
         },
       },
-      cwd: join(__dirname, '..'),
+      cwd: builderRoot,
     });
     const {
       origin: { bundlerConfigs },
@@ -123,7 +123,7 @@ describe('source.reactCompiler', () => {
           workerSSR: { output: { target: 'web' } },
         },
       },
-      cwd: join(__dirname, '..'),
+      cwd: builderRoot,
     });
     const {
       origin: { bundlerConfigs },

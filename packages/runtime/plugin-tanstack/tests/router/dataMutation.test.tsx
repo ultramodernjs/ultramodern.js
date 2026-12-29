@@ -169,15 +169,15 @@ describe('tanstack data mutation fetcher', () => {
 
     render(<FetcherHarness />);
 
-    await act(async () => {
-      await latestFetcher!.submit(
+    await act(() =>
+      latestFetcher!.submit(
         { amount: 2 },
         {
           method: 'post',
           action: '/users/42?tab=edit#details',
         },
-      );
-    });
+      ),
+    );
 
     expect(action).toHaveBeenCalledTimes(1);
     const call = action.mock.calls[0];
@@ -254,12 +254,9 @@ describe('tanstack data mutation fetcher', () => {
     });
     render(<FetcherHarness />);
 
-    await act(async () => {
-      await latestFetcher!.submit(
-        { name: 'Grace' },
-        { method: 'post', action: '/' },
-      );
-    });
+    await act(() =>
+      latestFetcher!.submit({ name: 'Grace' }, { method: 'post', action: '/' }),
+    );
 
     expect(currentRouter.navigate).toHaveBeenCalledExactlyOnceWith({
       to: '/about',
@@ -293,11 +290,11 @@ describe('tanstack data mutation fetcher', () => {
     });
     render(<FetcherHarness />);
 
-    await act(async () => {
-      await expect(
+    await act(() =>
+      expect(
         latestFetcher!.submit({ name: '' }, { method: 'post', action: '/' }),
-      ).rejects.toBe(failure);
-    });
+      ).rejects.toBe(failure),
+    );
 
     expect(currentRouter.navigate).not.toHaveBeenCalled();
     expect(currentRouter.invalidate).not.toHaveBeenCalled();
@@ -489,9 +486,7 @@ describe('tanstack data mutation fetcher', () => {
     });
 
     invalidateResults[1].resolve();
-    await act(async () => {
-      await Promise.all([firstSubmit, secondSubmit]);
-    });
+    await act(() => Promise.all([firstSubmit, secondSubmit]));
 
     expect(screen.getByTestId('state').textContent).toBe('idle');
     expect(screen.getByTestId('data').textContent).toBe('{"count":3}');
