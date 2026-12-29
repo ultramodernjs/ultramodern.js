@@ -10,8 +10,14 @@ import { transformSync } from 'esbuild';
 import { readWorkspacePackageSource } from '../../dist/esm-node/ultramodern-tooling/config/metadata.js';
 import { parseUltramodernReleaseCohort } from '../../dist/esm-node/ultramodern-release-cohort.js';
 
+/**
+ * @typedef {string | string[]} PlatformField
+ * @typedef {{name?: string, version?: string, private?: boolean, scripts?: {serve?: string}, dependencies?: Record<string, string>, optionalDependencies?: Record<string, string>, os?: PlatformField, cpu?: PlatformField, exports?: unknown}} PackageJson
+ */
+/** @type {('dependencies' | 'optionalDependencies')[]} */
+const dependencySections = ['dependencies', 'optionalDependencies'];
 const workspaceRoot = path.resolve(
-  process.env.ULTRAMODERN_WORKSPACE_ROOT ?? process.cwd(),
+  process.env['ULTRAMODERN_WORKSPACE_ROOT'] ?? process.cwd(),
 );
 const { values: args } = parseArgs({
   strict: true,
@@ -24,23 +30,32 @@ const { values: args } = parseArgs({
   },
 });
 
+/**
+ * @param {string} message
+ * @returns {never}
+ */
 function fail(message) {
   console.error(`[ultramodern:zerops] ${message}`);
   process.exit(1);
 }
 
+/** @param {'app' | 'package' | 'package-dir' | 'runtime-dir'} name */
 function readFlag(name) {
-  const value = args[name.slice(2)];
-  if (value !== undefined && (!value || value.startsWith('--'))) {
-    fail(`${name} requires a value`);
+  const value = args[name];
+  if (value !== undefined && (value === '' || value.startsWith('--'))) {
+    fail(`--${name} requires a value`);
   }
 
   return value;
 }
 
+/**
+ * @param {string} label
+ * @param {string} value
+ */
 function assertRelativePath(label, value) {
   if (
-    !value ||
+    value === '' ||
     path.isAbsolute(value) ||
     value.split(/[\\/]/u).includes('..')
   ) {
@@ -48,6 +63,10 @@ function assertRelativePath(label, value) {
   }
 }
 
+/**
+ * @param {string} label
+ * @param {string} targetPath
+ */
 function assertInsideWorkspace(label, targetPath) {
   const relativePath = path.relative(workspaceRoot, targetPath);
   if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
@@ -66,14 +85,27 @@ function assertInsideWorkspace(label, targetPath) {
   }
 }
 
+/**
+ * @param {string} filePath
+ * @returns {PackageJson}
+ */
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 }
 
+/**
+ * @param {string} filePath
+ * @param {unknown} value
+ */
 function writeJson(filePath, value) {
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf-8');
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} commandArgs
+ * @param {{cwd?: string}} options
+ */
 function run(command, commandArgs, options = {}) {
   const result = execaSync(command, commandArgs, {
     cwd: options.cwd ?? workspaceRoot,
@@ -86,7 +118,7 @@ function run(command, commandArgs, options = {}) {
   });
 
   if (result.failed && result.exitCode === undefined) {
-    fail(result.shortMessage ?? result.message);
+    fail(result.shortMessage ?? result.message ?? `${command} failed`);
   }
 
   if (result.exitCode !== 0) {
@@ -103,6 +135,7 @@ const sourceSnapshotSkipSegments = new Set([
   'repos',
 ]);
 
+/** @param {string} relativePath */
 function shouldSnapshotSourcePath(relativePath) {
   return !relativePath
     .split(path.sep)
@@ -114,6 +147,7 @@ function listWorkspaceSourceFiles() {
   const queue = [workspaceRoot];
   while (queue.length > 0) {
     const current = queue.shift();
+    if (current === undefined) break;
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       const absolute = path.join(current, entry.name);
       const relativePath = path.relative(workspaceRoot, absolute);
@@ -139,6 +173,7 @@ function snapshotWorkspaceSourceFiles() {
   );
 }
 
+/** @param {Map<string, Buffer>} snapshot */
 function restoreWorkspaceSourceFiles(snapshot) {
   for (const relativePath of listWorkspaceSourceFiles()) {
     if (!snapshot.has(relativePath)) {
@@ -157,21 +192,21 @@ function restoreWorkspaceSourceFiles(snapshot) {
   }
 }
 
-const appId = readFlag('--app');
-const packageName = readFlag('--package');
-const packageDir = readFlag('--package-dir');
+const appId = readFlag('app');
+const packageName = readFlag('package');
+const packageDir = readFlag('package-dir');
 const finalizeOnly = args['finalize-only'];
-const requestedRuntimeDir = readFlag('--runtime-dir');
+const requestedRuntimeDir = readFlag('runtime-dir');
 
-if (!appId) {
+if (appId === undefined || appId === '') {
   fail('--app is required');
 }
 
-if (!packageName) {
+if (packageName === undefined || packageName === '') {
   fail('--package is required');
 }
 
-if (!packageDir) {
+if (packageDir === undefined || packageDir === '') {
   fail('--package-dir is required');
 }
 
@@ -183,13 +218,13 @@ if (appId.split(/[\\/]/u).length !== 1 || appId === '.') {
 if (Boolean(requestedRuntimeDir) !== finalizeOnly) {
   fail('--finalize-only and --runtime-dir must be used together');
 }
-if (requestedRuntimeDir) {
+if (requestedRuntimeDir !== undefined) {
   assertRelativePath('--runtime-dir', requestedRuntimeDir);
 }
 
 const appRoot = path.resolve(workspaceRoot, packageDir);
 const appOutputDir = path.join(appRoot, '.output');
-const runtimeDir = requestedRuntimeDir
+const runtimeDir = requestedRuntimeDir !== undefined
   ? path.resolve(workspaceRoot, requestedRuntimeDir)
   : path.join(workspaceRoot, '.zerops/runtime', appId);
 
@@ -200,7 +235,7 @@ const runtimeRelative = path.relative(
   runtimeDir,
 );
 if (
-  !runtimeRelative ||
+  runtimeRelative === '' ||
   runtimeRelative.startsWith('..') ||
   path.isAbsolute(runtimeRelative)
 ) {
@@ -211,7 +246,7 @@ if (
 let runtimeAncestor = runtimeDir;
 while (runtimeAncestor !== workspaceRoot) {
   if (
-    fs.lstatSync(runtimeAncestor, { throwIfNoEntry: false })?.isSymbolicLink()
+    fs.lstatSync(runtimeAncestor, { throwIfNoEntry: false })?.isSymbolicLink() === true
   ) {
     fail('runtime directory must not contain symlinks');
   }
@@ -251,19 +286,20 @@ const packageJsonPath = path.join(runtimeDir, 'package.json');
 const packageJsonStat = fs.lstatSync(packageJsonPath, {
   throwIfNoEntry: false,
 });
-if (packageJsonStat?.isSymbolicLink()) {
+if (packageJsonStat?.isSymbolicLink() === true) {
   fail('runtime package.json must not be a symlink');
 }
-if (finalizeOnly && !packageJsonStat?.isFile()) {
+if (finalizeOnly && packageJsonStat?.isFile() !== true) {
   fail('--finalize-only requires an existing runtime package.json');
 }
+/** @type {PackageJson} */
 const runtimePackage = fs.existsSync(packageJsonPath)
   ? readJson(packageJsonPath)
   : {};
 if (
   finalizeOnly &&
   (typeof runtimePackage.scripts?.serve !== 'string' ||
-    !runtimePackage.scripts.serve.trim())
+    runtimePackage.scripts.serve.trim() === '')
 ) {
   fail('--finalize-only requires an existing runtime serve script');
 }
@@ -287,13 +323,16 @@ console.log(
   )}`,
 );
 
+/** @param {PackageJson} packageJson */
 function normalizeRuntimePackageDependencies(packageJson) {
   const cohortFile = path.join(
     workspaceRoot,
     'node_modules/@modern-js/ultramodern-create/release-cohort.json',
   );
   const cohort = fs.existsSync(cohortFile)
-    ? parseUltramodernReleaseCohort(readJson(cohortFile))
+    ? parseUltramodernReleaseCohort(
+        JSON.parse(fs.readFileSync(cohortFile, 'utf-8')),
+      )
     : undefined;
   const packageSource = readWorkspacePackageSource(workspaceRoot);
   const { modernPackageVersion } = packageSource;
@@ -307,10 +346,10 @@ function normalizeRuntimePackageDependencies(packageJson) {
       source,
     ]),
   );
-  for (const section of ['dependencies', 'optionalDependencies']) {
+  for (const section of dependencySections) {
     const dependencies = packageJson[section];
     if (
-      !dependencies ||
+      dependencies === null ||
       typeof dependencies !== 'object' ||
       Array.isArray(dependencies)
     ) {
@@ -332,18 +371,18 @@ function normalizeRuntimePackageDependencies(packageJson) {
       if (dependencies[dependencyName].startsWith('catalog:')) {
         if (
           dependencies[dependencyName] !== 'catalog:ultramodern' ||
-          !cohort ||
-          (!targetName && !officialPackageName)
+          cohort === undefined ||
+          (!Boolean(targetName) && !Boolean(officialPackageName))
         ) {
           fail(
             `Runtime dependency ${dependencyName} has no installed release identity for ${dependencies[dependencyName]}`,
           );
         }
-        dependencies[dependencyName] = targetName
+        dependencies[dependencyName] = Boolean(targetName)
           ? `npm:${targetName}@${cohort.release.version}`
           : cohort.release.version;
       }
-      if (officialPackageName) {
+      if (officialPackageName !== undefined && officialPackageName !== '') {
         const version = cohort?.release.version ?? modernPackageVersion;
         dependencies[dependencyName] = version;
         dependencies[officialPackageName] ??=
@@ -353,6 +392,10 @@ function normalizeRuntimePackageDependencies(packageJson) {
   }
 }
 
+/**
+ * @param {PlatformField | undefined} field
+ * @param {string} current
+ */
 function platformFieldAllows(field, current) {
   const values = typeof field === 'string' ? [field] : (field ?? []);
   if (values.includes(`!${current}`) || values.includes('!*')) {
@@ -360,10 +403,11 @@ function platformFieldAllows(field, current) {
   }
   const allowed = values.filter((value) => !value.startsWith('!'));
   return (
-    !allowed.length || allowed.includes(current) || allowed.includes('any')
+    allowed.length === 0 || allowed.includes(current) || allowed.includes('any')
   );
 }
 
+/** @param {PackageJson} manifest */
 function removeIncompatiblePlatformDependencies(manifest) {
   const modulesFile = path.join(workspaceRoot, 'node_modules/.modules.yaml');
   const modules = fs.existsSync(modulesFile)
@@ -372,12 +416,17 @@ function removeIncompatiblePlatformDependencies(manifest) {
   const virtualStore = path.resolve(
     workspaceRoot,
     'node_modules',
-    modules?.virtualStoreDir ?? '.pnpm',
+    typeof modules === 'object' &&
+      modules !== null &&
+      'virtualStoreDir' in modules &&
+      typeof modules.virtualStoreDir === 'string'
+      ? modules.virtualStoreDir
+      : '.pnpm',
   );
   const storeEntries = fs.existsSync(virtualStore)
     ? fs.readdirSync(virtualStore)
     : [];
-  for (const section of ['dependencies', 'optionalDependencies']) {
+  for (const section of dependencySections) {
     for (const [name, version] of Object.entries(manifest[section] ?? {})) {
       const candidates = [appRoot, workspaceRoot].map((root) =>
         path.join(root, 'node_modules', name, 'package.json'),
@@ -400,11 +449,11 @@ function removeIncompatiblePlatformDependencies(manifest) {
         .map(readJson)
         .find((value) => value.name === name && value.version === version);
       if (
-        installed &&
+        installed !== undefined &&
         (!platformFieldAllows(installed.os, process.platform) ||
           !platformFieldAllows(installed.cpu, process.arch))
       ) {
-        delete manifest[section][name];
+        delete manifest[section]?.[name];
         console.log(
           `[ultramodern:zerops] excluded ${name}@${version} from ${process.platform}/${process.arch} runtime`,
         );
@@ -413,10 +462,21 @@ function removeIncompatiblePlatformDependencies(manifest) {
   }
 }
 
+/** @param {string} lockfileText */
 function lockedRegistryOverrides(lockfileText) {
+  /** @type {Map<string, Set<string>>} */
   const versions = new Map();
   for (const document of yaml.loadAll(lockfileText)) {
-    for (const key of Object.keys(document?.packages ?? {})) {
+    if (
+      typeof document !== 'object' ||
+      document === null ||
+      !('packages' in document) ||
+      typeof document.packages !== 'object' ||
+      document.packages === null
+    ) {
+      continue;
+    }
+    for (const key of Object.keys(document.packages)) {
       const separator = key.lastIndexOf('@');
       const name = key.slice(0, separator);
       const version = key.slice(separator + 1);
@@ -425,10 +485,9 @@ function lockedRegistryOverrides(lockfileText) {
         !name.includes('@', 1) &&
         /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/u.test(version)
       ) {
-        if (!versions.has(name)) {
-          versions.set(name, new Set());
-        }
-        versions.get(name).add(version);
+        const requests = versions.get(name) ?? new Set();
+        requests.add(version);
+        versions.set(name, requests);
       }
     }
   }
@@ -439,6 +498,7 @@ function lockedRegistryOverrides(lockfileText) {
   );
 }
 
+/** @param {PackageJson} runtimePackage */
 function installRuntimeDependencies(runtimePackage) {
   const installDir = fs.mkdtempSync(
     path.join(os.tmpdir(), `ultramodern-zerops-${appId}-`),
@@ -446,7 +506,7 @@ function installRuntimeDependencies(runtimePackage) {
 
   try {
     const workspacePackages = collectWorkspacePackages();
-    const installPackage = JSON.parse(JSON.stringify(runtimePackage));
+    const installPackage = structuredClone(runtimePackage);
     const localDependencies = removeWorkspaceDependencies(
       installPackage,
       workspacePackages,
@@ -504,6 +564,7 @@ function installRuntimeDependencies(runtimePackage) {
 }
 
 function collectWorkspacePackages() {
+  /** @type {Map<string, string>} */
   const packages = new Map();
 
   for (const directory of ['packages', 'apps', 'verticals']) {
@@ -535,12 +596,16 @@ function collectWorkspacePackages() {
   return packages;
 }
 
+/**
+ * @param {PackageJson} packageJson
+ * @param {Map<string, string>} workspacePackages
+ */
 function removeWorkspaceDependencies(packageJson, workspacePackages) {
   const localDependencies = [];
-  for (const section of ['dependencies', 'optionalDependencies']) {
+  for (const section of dependencySections) {
     const dependencies = packageJson[section];
     if (
-      !dependencies ||
+      dependencies === null ||
       typeof dependencies !== 'object' ||
       Array.isArray(dependencies)
     ) {
@@ -558,9 +623,13 @@ function removeWorkspaceDependencies(packageJson, workspacePackages) {
   return localDependencies;
 }
 
+/**
+ * @param {string} packageName
+ * @param {Map<string, string>} workspacePackages
+ */
 function copyWorkspacePackage(packageName, workspacePackages) {
   const sourceDirectory = workspacePackages.get(packageName);
-  if (!sourceDirectory) {
+  if (sourceDirectory === undefined || sourceDirectory === '') {
     return;
   }
 
@@ -578,6 +647,7 @@ function copyWorkspacePackage(packageName, workspacePackages) {
   makeWorkspacePackageRuntimeSafe(targetDirectory);
 }
 
+/** @param {string} packageDirectory */
 function makeWorkspacePackageRuntimeSafe(packageDirectory) {
   const packageJsonPath = path.join(packageDirectory, 'package.json');
   if (fs.existsSync(packageJsonPath)) {
@@ -596,6 +666,10 @@ function makeWorkspacePackageRuntimeSafe(packageDirectory) {
   }
 }
 
+/**
+ * @param {unknown} value
+ * @returns {unknown}
+ */
 function rewriteTsExports(value) {
   if (typeof value === 'string') {
     return value.replace(/\.ts$/u, '.js');
@@ -605,7 +679,7 @@ function rewriteTsExports(value) {
     return value.map(rewriteTsExports);
   }
 
-  if (value && typeof value === 'object') {
+  if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
       Object.entries(value).map(([key, entry]) => [
         key,
@@ -617,6 +691,10 @@ function rewriteTsExports(value) {
   return value;
 }
 
+/**
+ * @param {string} directory
+ * @returns {string[]}
+ */
 function listTsFiles(directory) {
   const files = [];
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -635,6 +713,10 @@ function listTsFiles(directory) {
   return files;
 }
 
+/**
+ * @param {string} source
+ * @param {string} sourcefile
+ */
 function transpileGeneratedPackageTs(source, sourcefile) {
   let code = transformSync(source, {
     loader: 'ts',
@@ -643,15 +725,23 @@ function transpileGeneratedPackageTs(source, sourcefile) {
     sourcefile,
     legalComments: 'inline',
   }).code;
+  /** @type {{start: number, end: number, value: string}[]} */
   const replacements = [];
+  /** @param {unknown} node */
   function visit(node) {
     if (Array.isArray(node)) {
       for (const child of node) visit(child);
       return;
     }
-    if (!node || typeof node !== 'object' || typeof node.type !== 'string')
+    if (
+      node === null ||
+      typeof node !== 'object' ||
+      !('type' in node) ||
+      typeof node.type !== 'string'
+    )
       return;
 
+    /** @type {unknown} */
     let specifier;
     if (
       node.type === 'ImportDeclaration' ||
@@ -659,15 +749,30 @@ function transpileGeneratedPackageTs(source, sourcefile) {
       node.type === 'ExportAllDeclaration' ||
       node.type === 'ImportExpression'
     ) {
-      specifier = node.source;
+      if ('source' in node) specifier = node.source;
     } else if (
       node.type === 'CallExpression' &&
-      node.callee.type === 'Import'
+      'callee' in node &&
+      node.callee !== null &&
+      typeof node.callee === 'object' &&
+      'type' in node.callee &&
+      node.callee.type === 'Import' &&
+      'arguments' in node &&
+      Array.isArray(node.arguments)
     ) {
       specifier = node.arguments[0];
     }
     if (
-      specifier?.type === 'StringLiteral' &&
+      specifier !== null &&
+      typeof specifier === 'object' &&
+      'type' in specifier &&
+      specifier.type === 'StringLiteral' &&
+      'value' in specifier &&
+      typeof specifier.value === 'string' &&
+      'start' in specifier &&
+      typeof specifier.start === 'number' &&
+      'end' in specifier &&
+      typeof specifier.end === 'number' &&
       /^\.{1,2}\//u.test(specifier.value) &&
       specifier.value.endsWith('.ts')
     ) {

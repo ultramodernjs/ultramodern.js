@@ -10,7 +10,7 @@ import {
 } from './generate-public-surface-assets.mjs';
 
 const workspaceRoot = path.resolve(
-  process.env.ULTRAMODERN_WORKSPACE_ROOT ??
+  process.env['ULTRAMODERN_WORKSPACE_ROOT'] ??
     path.join(path.dirname(fileURLToPath(import.meta.url)), '..'),
 );
 const topologyPath = path.join(workspaceRoot, 'topology/reference-topology.json');
@@ -23,10 +23,23 @@ const defaultOut = path.join(
   '.codex/reports/cloudflare-version-proof/public-url-proof.json',
 );
 
+/**
+ * @typedef {NonNullable<NonNullable<Parameters<typeof validateApp>[0]['deploy']>['cloudflare']>} Cloudflare
+ * @typedef {{
+ *   id: string, kind: 'shell' | 'vertical', domain?: string, path: string,
+ *   api?: {stem: string}, surfaceProfile?: string, cloudflare: Cloudflare,
+ *   deliveryUnit?: {unitId: string, buildMarker: string}, backendFederation?: object
+ * }} TopologyApp
+ * @typedef {ReturnType<typeof releaseIdentityFor>} Identity
+ * @typedef {Awaited<ReturnType<typeof readGeneratedContractView>>['apps'][number]} GeneratedApp
+ */
+
+/** @param {string} filePath */
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
+/** @param {string} value */
 function toKebabCase(value) {
   return String(value)
     .trim()
@@ -38,10 +51,12 @@ function toKebabCase(value) {
     .replace(/^-+|-+$/gu, '');
 }
 
+/** @param {string} value */
 function toEnvSegment(value) {
   return toKebabCase(value).replace(/-/gu, '_').toUpperCase();
 }
 
+/** @param {TopologyApp} app */
 function appNamespace(app) {
   return app.kind === 'shell' ? 'shell' : (app.domain ?? app.id);
 }
@@ -49,6 +64,7 @@ function appNamespace(app) {
 // Deployed workers carry the release identity their build derived from the
 // topology generation marker and the source revision, so the proof expects
 // that same identity for the revision it is proving.
+/** @param {TopologyApp} app */
 function releaseIdentityFor(app) {
   const unitId = app.deliveryUnit?.unitId;
   const generationBuildMarker = app.deliveryUnit?.buildMarker;
@@ -72,13 +88,14 @@ function releaseIdentityFor(app) {
   };
 }
 
+/** @param {(TopologyApp & {emitsUi: boolean})} app @param {Identity} identity */
 function createDeliveryUnit(app, identity) {
   return {
     ...app.deliveryUnit,
     ...identity,
     surfaces: {
       ...(app.emitsUi ? { ui: { ...identity, surface: 'ui' } } : {}),
-      ...(app.api ? { api: { ...identity, surface: 'api' } } : {}),
+      ...(Boolean(app.api) ? { api: { ...identity, surface: 'api' } } : {}),
     },
   };
 }
@@ -92,7 +109,9 @@ function createPublicHead() {
   };
 }
 
+/** @param {TopologyApp} app */
 function createRpcProbe(app) {
+  if (app.api == null) throw new Error(`${app.id} is missing its RPC API`);
   const id = `${app.id}-cloudflare-proof`;
   return {
     method: 'POST',
@@ -101,10 +120,12 @@ function createRpcProbe(app) {
   };
 }
 
+/** @param {TopologyApp} app */
 function createWorkerBindingName(app) {
   return `VERTICAL_${toEnvSegment(app.domain ?? app.id)}_WORKER`;
 }
 
+/** @param {GeneratedApp} app */
 function createProofTarget(app) {
   const cloudflare = app.deploy?.cloudflare;
   return {
@@ -118,32 +139,37 @@ function createProofTarget(app) {
       jsonSmokeChecks: cloudflare?.jsonSmokeChecks,
     },
     publicSurface: app.routes?.publicSurface,
-    ...(app.backendFederation
+    ...(app.backendFederation != null
       ? { backendFederation: app.backendFederation }
       : {}),
-    ...(app.serverExecution ? { serverExecution: app.serverExecution } : {}),
-    ...(app.deliveryUnit ? { deliveryUnit: app.deliveryUnit } : {}),
+    ...(app.serverExecution != null ? { serverExecution: app.serverExecution } : {}),
+    ...(app.deliveryUnit != null ? { deliveryUnit: app.deliveryUnit } : {}),
   };
 }
 
+/** @param {TopologyApp} app @param {TopologyApp[]} apps @param {Map<string, Identity>} identities */
 function createShellServiceBindingProof(app, apps, identities) {
   if (app.kind !== 'shell') {
     return undefined;
   }
 
   const bindings = apps
-    .filter(candidate => candidate.kind !== 'shell' && candidate.api)
+    .filter(candidate => candidate.kind !== 'shell' && Boolean(candidate.api))
     .map(candidate => {
       const rpc = candidate.cloudflare.routes?.rpc;
+      const route = rpc ?? candidate.cloudflare.routes?.apiReadiness;
+      if (typeof route !== 'string') throw new Error(`${candidate.id} is missing its service binding route`);
+      const identity = identities.get(candidate.id);
+      if (identity === undefined) throw new Error(`${candidate.id} is missing its release identity`);
       return {
         appId: candidate.id,
         binding: createWorkerBindingName(candidate),
-        route: rpc ?? candidate.cloudflare.routes?.apiReadiness,
+        route,
         service: candidate.cloudflare.workerName,
         interface: 'fetch',
-        ...(rpc
+        ...(Boolean(rpc)
           ? createRpcProbe(candidate)
-          : { expectedMarker: identities.get(candidate.id).buildMarker }),
+          : { expectedMarker: identity.buildMarker }),
       };
     });
 
@@ -151,9 +177,11 @@ function createShellServiceBindingProof(app, apps, identities) {
 }
 
 async function readGeneratedContractView() {
+  /** @type {{schemaVersion: number, shell: TopologyApp, verticals: TopologyApp[], shells?: TopologyApp[]}} */
   const topology = readJson(topologyPath);
+  /** @type {{serverExecution?: Record<string, object>}} */
   const localOverlay = readJson(localOverlayPath);
-  if (topology.schemaVersion !== 1 || !topology.shell || !Array.isArray(topology.verticals)) {
+  if (topology.schemaVersion !== 1 || !Boolean(topology.shell) || !Array.isArray(topology.verticals)) {
     throw new Error('Invalid topology/reference-topology.json');
   }
   const apps = [topology.shell, ...topology.verticals, ...(topology.shells ?? [])];
@@ -162,17 +190,21 @@ async function readGeneratedContractView() {
   return {
     sourcePath: topologyPath,
     apps: await Promise.all(apps.map(async app => {
-      if (typeof app.path !== 'string' || !app.path || !app.cloudflare) {
+      if (typeof app.path !== 'string' || app.path.length === 0 || !Boolean(app.cloudflare)) {
         throw new Error(`${app.id} is missing its topology path or Cloudflare contract`);
       }
       const identity = identities.get(app.id);
+      if (identity === undefined) throw new Error(`${app.id} is missing its release identity`);
+      const publicApp = publicApps.get(app.id);
+      if (publicApp === undefined) throw new Error(`${app.id} is missing its public surface contract`);
+      const serverExecution = localOverlay.serverExecution?.[app.id];
       const serviceBindings = createShellServiceBindingProof(app, apps, identities);
       return {
         id: app.id,
         deploy: {
           cloudflare: {
             ...app.cloudflare,
-            ...(serviceBindings ? { serviceBindings } : {}),
+            ...(serviceBindings !== undefined ? { serviceBindings } : {}),
           },
         },
         i18n: { namespace: appNamespace(app) },
@@ -184,13 +216,13 @@ async function readGeneratedContractView() {
           },
           identity,
         ),
-        ...(app.backendFederation ? { backendFederation: app.backendFederation } : {}),
-        ...(localOverlay.serverExecution?.[app.id]
-          ? { serverExecution: localOverlay.serverExecution[app.id] }
+        ...(app.backendFederation != null ? { backendFederation: app.backendFederation } : {}),
+        ...(serverExecution != null
+          ? { serverExecution }
           : {}),
         routes: {
           publicHead: createPublicHead(),
-          publicSurface: await resolvePublicSurface(publicApps.get(app.id)),
+          publicSurface: await resolvePublicSurface(publicApp),
         },
         styling: { federation: { rootSelector: `[data-app-id="${app.id}"]` } },
       };
@@ -198,7 +230,9 @@ async function readGeneratedContractView() {
   };
 }
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
+  /** @type {{appId: string | undefined, out: string | undefined, requirePublicUrls: boolean, help?: boolean}} */
   const parsed = {
     appId: undefined,
     out: defaultOut,
@@ -236,6 +270,7 @@ Set each app's public URL using the contract env key, for example:
 `);
 }
 
+/** @param {boolean} condition @param {string} message */
 function assert(condition, message) {
   if (!condition) {
     throw new Error(message);
@@ -244,13 +279,13 @@ function assert(condition, message) {
 
 async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
-  if (args.help) {
+  if (args.help === true) {
     printHelp();
     return 0;
   }
 
   const contract = await readGeneratedContractView();
-  const apps = args.appId
+  const apps = Boolean(args.appId)
     ? contract.apps.filter(app => app.id === args.appId)
     : contract.apps;
   assert(apps.length > 0, `No generated app matched ${args.appId}`);
@@ -260,7 +295,7 @@ async function main(argv = process.argv.slice(2)) {
   for (const app of apps) {
     const publicUrlEnv = app.deploy?.cloudflare?.publicUrlEnv;
     const publicUrl = publicUrlEnv && process.env[publicUrlEnv];
-    if (!publicUrl) {
+    if (publicUrl === undefined || publicUrl === '') {
       const skippedEntry = {
         appId: app.id,
         status: args.requirePublicUrls ? 'fail' : 'skipped',
@@ -286,6 +321,7 @@ async function main(argv = process.argv.slice(2)) {
     skipped,
   };
 
+  if (args.out === undefined) throw new Error('--out requires a path');
   fs.mkdirSync(path.dirname(args.out), { recursive: true });
   fs.writeFileSync(args.out, `${JSON.stringify(report, null, 2)}\n`);
   process.stdout.write(

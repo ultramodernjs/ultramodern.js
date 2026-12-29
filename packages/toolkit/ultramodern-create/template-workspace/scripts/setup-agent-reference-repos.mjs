@@ -2,35 +2,44 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+/**
+ * @typedef {{id: string, name: string, url: string, ref: string, path: string, readOnly?: boolean}} ReferenceRepo
+ * @typedef {{defaultEnabled?: boolean, repositories?: ReferenceRepo[]}} ReferenceConfig
+ */
 const root = process.cwd();
 const args = new Set(process.argv.slice(2));
 const checkOnly = args.has('--check');
 const configPath = path.join(root, '.agents', 'agent-reference-repos.json');
 const manifestPath = path.join(root, '.modernjs', 'agent-reference-repos.json');
 
+/** @param {string | undefined} value */
 const truthy = value => /^(1|true|yes|on)$/i.test(String(value ?? ''));
+/** @param {string | undefined} value */
 const falsy = value => /^(0|false|no|off)$/i.test(String(value ?? ''));
 
 const skipRequested =
-  truthy(process.env.ULTRAMODERN_SKIP_AGENT_REPOS) ||
-  falsy(process.env.ULTRAMODERN_AGENT_REPOS);
-const required = truthy(process.env.ULTRAMODERN_AGENT_REPOS_REQUIRED);
-const refresh = truthy(process.env.ULTRAMODERN_AGENT_REPOS_REFRESH);
+  truthy(process.env['ULTRAMODERN_SKIP_AGENT_REPOS']) ||
+  falsy(process.env['ULTRAMODERN_AGENT_REPOS']);
+const required = truthy(process.env['ULTRAMODERN_AGENT_REPOS_REQUIRED']);
+const refresh = truthy(process.env['ULTRAMODERN_AGENT_REPOS_REFRESH']);
 
 const gitIdentityEnv = {
   GIT_AUTHOR_NAME:
-    process.env.GIT_AUTHOR_NAME || 'UltraModern Agent Reference Setup',
+    process.env['GIT_AUTHOR_NAME'] || 'UltraModern Agent Reference Setup',
   GIT_AUTHOR_EMAIL:
-    process.env.GIT_AUTHOR_EMAIL || 'ultramodern-agent-refs@local',
+    process.env['GIT_AUTHOR_EMAIL'] || 'ultramodern-agent-refs@local',
   GIT_COMMITTER_NAME:
-    process.env.GIT_COMMITTER_NAME || 'UltraModern Agent Reference Setup',
+    process.env['GIT_COMMITTER_NAME'] || 'UltraModern Agent Reference Setup',
   GIT_COMMITTER_EMAIL:
-    process.env.GIT_COMMITTER_EMAIL || 'ultramodern-agent-refs@local',
+    process.env['GIT_COMMITTER_EMAIL'] || 'ultramodern-agent-refs@local',
 };
 
+/** @param {string} message */
 const log = message => console.log(`[agent-reference-repos] ${message}`);
+/** @param {string} message */
 const warn = message => console.warn(`[agent-reference-repos] ${message}`);
 
+/** @param {string} message */
 function fail(message) {
   if (required || checkOnly) {
     throw new Error(message);
@@ -38,10 +47,19 @@ function fail(message) {
   warn(message);
 }
 
+/**
+ * @param {string} filePath
+ * @returns {ReferenceConfig}
+ */
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} commandArgs
+ * @param {{cwd?: string, stdio?: import('node:child_process').StdioOptions, env?: NodeJS.ProcessEnv, timeout?: number}} options
+ */
 function run(command, commandArgs, options = {}) {
   const result = spawnSync(command, commandArgs, {
     cwd: options.cwd ?? root,
@@ -55,20 +73,21 @@ function run(command, commandArgs, options = {}) {
     timeout: options.timeout ?? 120000,
   });
 
-  if (result.error) {
+  if (result.error !== undefined) {
     throw result.error;
   }
   if (result.status !== 0) {
     const stderr = result.stderr?.trim();
     throw new Error(
       `${command} ${commandArgs.join(' ')} failed${
-        stderr ? `: ${stderr}` : ''
+        Boolean(stderr) ? `: ${stderr}` : ''
       }`,
     );
   }
   return result.stdout?.trim() ?? '';
 }
 
+/** @param {string} relativePath */
 function assertSafeRepoPath(relativePath) {
   if (
     typeof relativePath !== 'string' ||
@@ -122,6 +141,7 @@ function porcelainStatus() {
   return run('git', ['status', '--porcelain'], { timeout: 30000 });
 }
 
+/** @param {string} message */
 function commitInstallerChanges(message) {
   run('git', ['commit', '-m', message], {
     timeout: 120000,
@@ -150,7 +170,7 @@ function ensureGitRepository() {
   }
 
   const status = porcelainStatus();
-  if (status) {
+  if (Boolean(status)) {
     fail(
       'workspace has uncommitted changes; commit or stash them before installing reference subtrees',
     );
@@ -160,11 +180,12 @@ function ensureGitRepository() {
   return true;
 }
 
+/** @param {ReferenceRepo} repo */
 function remoteCommit(repo) {
   let output = run('git', ['ls-remote', repo.url, `refs/heads/${repo.ref}`], {
     timeout: 120000,
   });
-  if (!output) {
+  if (output === '') {
     output = run('git', ['ls-remote', repo.url, repo.ref], {
       timeout: 120000,
     });
@@ -176,6 +197,7 @@ function remoteCommit(repo) {
   return commit;
 }
 
+/** @param {ReferenceRepo} repo */
 function subtreeCommitExists(repo) {
   const result = spawnSync(
     'git',
@@ -196,6 +218,7 @@ function subtreeCommitExists(repo) {
   return result.status === 0 && result.stdout.trim().length > 0;
 }
 
+/** @param {ReferenceRepo} repo */
 function installedManifestEntry(repo) {
   if (!fs.existsSync(manifestPath)) {
     return undefined;
@@ -208,6 +231,7 @@ function installedManifestEntry(repo) {
   }
 }
 
+/** @param {ReferenceRepo} repo */
 function assertSubtreePresent(repo) {
   assertSafeRepoPath(repo.path);
   const targetPath = path.join(root, repo.path);
@@ -233,6 +257,7 @@ function assertSubtreePresent(repo) {
   );
 }
 
+/** @param {ReferenceRepo} repo */
 function addSubtree(repo) {
   assertSafeRepoPath(repo.path);
   const targetPath = path.join(root, repo.path);
@@ -289,6 +314,7 @@ function addSubtree(repo) {
   };
 }
 
+/** @param {ReferenceRepo[]} entries */
 function writeManifest(entries) {
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
   fs.writeFileSync(
@@ -311,7 +337,7 @@ function commitManifestIfChanged() {
   const status = run('git', ['status', '--porcelain', '--', manifestPath], {
     timeout: 30000,
   });
-  if (!status) {
+  if (!Boolean(status)) {
     return;
   }
   run('git', ['add', manifestPath], { timeout: 30000 });
@@ -347,7 +373,7 @@ function main() {
   const entries = [];
   for (const repo of config.repositories ?? []) {
     const result = checkOnly ? assertSubtreePresent(repo) : addSubtree(repo);
-    if (result) {
+    if (result !== undefined) {
       entries.push(result);
     }
   }
@@ -360,7 +386,8 @@ function main() {
 
 try {
   main();
-} catch (error) {
+} catch (cause) {
+  const error = cause instanceof Error ? cause : new Error(String(cause));
   if (required || checkOnly) {
     console.error(`[agent-reference-repos] ${error.message}`);
     process.exitCode = 1;

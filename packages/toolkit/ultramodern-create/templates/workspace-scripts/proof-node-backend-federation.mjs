@@ -11,7 +11,7 @@ import {
   verifyMicroVerticalReleaseEnvelope,
 } from '@modern-js/app-tools-extensions/release-envelope';
 
-const workspaceRoot = path.resolve(process.env.ULTRAMODERN_WORKSPACE_ROOT ?? process.cwd());
+const workspaceRoot = path.resolve(process.env['ULTRAMODERN_WORKSPACE_ROOT'] ?? process.cwd());
 const workspaceRequire = createRequire(path.join(workspaceRoot, 'package.json'));
 const topologyPath = path.join(workspaceRoot, 'topology/reference-topology.json');
 const localOverlayPath = path.join(workspaceRoot, 'topology/local-overlays/development.json');
@@ -28,10 +28,54 @@ const nodeAdapterVersion = 'backend-mf-effect-v2';
 const backendExpose = './effect-api';
 const releaseEnvelopePath = 'release/microvertical-release-envelope.json';
 
+/**
+ * @typedef {{ unitId: string, packageName: string, version: string, sourceRevision: string, buildMarker: string, build?: string }} DeliveryUnit
+ * @typedef {{ id?: string, method?: string, route: string, body?: { method?: string, id?: unknown, params?: { limit?: number } },
+ *   expectations?: { path: string, value: unknown }[], expect?: Record<string, unknown> }} SmokeCheck
+ * @typedef {{ remoteName?: string, remoteType?: string, manifestUrl: string, containerEntry: string }} NodeExecution
+ * @typedef {{ node: NodeExecution, cloudflare?: { apiReadiness?: string } }} Execution
+ * @typedef {{ id: string, kind: string, domain?: string, path: string, package: string, portEnv?: string, port?: number,
+ *   api: { protocol?: string, bff?: { prefix?: string }, prefix?: string | undefined, rpcPath?: string, rpcSerialization?: string },
+ *   surfaceProfile?: string, rendererProfile?: NonNullable<Parameters<typeof verifyMicroVerticalReleaseEnvelope>[1]['expectedRendererProfile']>,
+ *   cloudflare?: { publicUrlEnv?: string, jsonSmokeChecks?: SmokeCheck[] }, deliveryUnit?: Partial<DeliveryUnit>,
+ *   moduleFederation?: { name?: string }, serverExecution?: Execution,
+ *   backendFederation?: { name?: string, executionSurfaces?: { node?: Partial<NodeExecution> },
+ *     exposes?: { './effect-api'?: { readiness?: string } }, versionBoundary?: { api?: { readiness?: string } } } }} Vertical
+ * @typedef {ReturnType<typeof topologyApps>[number]} ProofApp
+ * @typedef {ReturnType<typeof readBuildIdentity>} BuildIdentity
+ * @typedef {{ name: string, type: string, url: string }} Entry
+ * @typedef {{ schemaVersion: number, name: string, id: string, version: string, buildVersion: string,
+ *   metaData: { name: string, buildInfo: { buildName: string, buildVersion: string }, remoteEntry: Entry },
+ *   entry: Entry, exposes: { name: string }[], backendFederation: {
+ *     role: string, runtimeFramework: string, strictEffectApproach: boolean, contractVersion: string,
+ *     nodeAdapterVersion: string, manifestUrl: string, containerEntry: string, expose: string,
+ *     deliveryUnit?: DeliveryUnit, versionBoundary: { packageName: string, version: string, buildVersion: string, deliveryUnit?: DeliveryUnit },
+ *     readinessPath?: string, rpcPath?: string, rpcSerialization?: string } }} Manifest
+ * @typedef {Awaited<ReturnType<typeof verifyMicroVerticalReleaseEnvelope>>['artifacts'][number]} Artifact
+ * @typedef {Awaited<ReturnType<typeof readBoundReleaseEnvelope>>} ReleaseBinding
+ * @typedef {{ api: unknown, runtime: unknown, contract: { protocol: string, path?: string, group?: string,
+ *   serialization?: string, servicePrefix?: string, apiPrefix?: string }, backendFederationContract: {
+ *   strictEffectApproach: boolean, runtimeFramework: string, role: string, name: string, compatibility: {
+ *     contractVersion: string, nodeAdapterVersion: string, packageName: string, build: string, unitId?: string } } }} LoadedBackend
+ * @typedef {(url: string | URL, init?: RequestInit) => Promise<Response>} EntryFetch
+ * @typedef {{ loadBackendFederatedEffectApiFromManifest: (options: { hostName: string, manifest: unknown,
+ *   entryPolicy: { fetch: EntryFetch }, expected: Record<string, string | undefined> }) => Promise<LoadedBackend>,
+ *   createEffectBffTestHandler: (options: { module: unknown, prefix: string }) => Promise<{
+ *     handler: (request: Request) => Promise<Response>, dispose?: () => Promise<void> }> }} BackendRuntime
+ * @typedef {{ exitCode: number | null, signal: NodeJS.Signals | null, spawnError: string | undefined }} ExitResult
+ * @typedef {{ appId: string, child: import('node:child_process').ChildProcess, exitResult: ExitResult | undefined,
+ *   exited?: Promise<ExitResult>, logPath: string, logStream: fs.WriteStream, manifestUrl: string, startupTimeoutMs?: number }} NodeRuntime
+ */
+
+/** @param {string} filePath */
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {string} target
+ */
 function readBuildIdentity(app, target) {
   const buildArtifactPath = path.join(
     workspaceRoot,
@@ -40,6 +84,7 @@ function readBuildIdentity(app, target) {
     'ultramodern-build.json',
   );
   assertFile(buildArtifactPath, app.id, 'stamped target build identity');
+  /** @type {{ deliveryUnit?: Partial<DeliveryUnit> }} */
   const artifact = readJson(buildArtifactPath);
   const deliveryUnit = artifact.deliveryUnit ?? {};
   return {
@@ -52,10 +97,12 @@ function readBuildIdentity(app, target) {
   };
 }
 
+/** @param {{ loadBackendFederatedEffectApiFromManifest?: unknown }} runtime */
 function hasBackendFederationManifestAdapter(runtime) {
   return typeof runtime?.loadBackendFederatedEffectApiFromManifest === 'function';
 }
 
+/** @returns {Promise<BackendRuntime>} */
 export async function importBackendFederationRuntime() {
   const runtimePath = workspaceRequire.resolve(
     '@modern-js/plugin-bff-extensions/backend-federation-manifest/node',
@@ -82,12 +129,14 @@ export async function importBackendFederationRuntime() {
   };
 }
 
+/** @param {unknown} value */
 function normalizeRelativePath(value) {
   return String(value ?? '')
     .replace(/\\/gu, '/')
     .replace(/^\.\/+/u, '');
 }
 
+/** @param {unknown} value */
 function toPascalCase(value) {
   return String(value)
     .split(/[^a-zA-Z0-9]+/u)
@@ -96,6 +145,7 @@ function toPascalCase(value) {
     .join('');
 }
 
+/** @param {Vertical} app */
 function createBackendName(app) {
   return (
     app.backendFederation?.name ??
@@ -106,6 +156,7 @@ function createBackendName(app) {
   );
 }
 
+/** @param {Vertical} app */
 function createBackendManifestUrl(app) {
   return (
     app.serverExecution?.node?.manifestUrl ??
@@ -113,6 +164,7 @@ function createBackendManifestUrl(app) {
   );
 }
 
+/** @param {Vertical} app */
 function createBackendContainerEntry(app) {
   return (
     app.serverExecution?.node?.containerEntry ??
@@ -120,6 +172,7 @@ function createBackendContainerEntry(app) {
   );
 }
 
+/** @param {Vertical} app */
 function resolveRemoteType(app) {
   return (
     app.serverExecution?.node?.remoteType ??
@@ -128,14 +181,19 @@ function resolveRemoteType(app) {
   );
 }
 
+/** @param {unknown} value */
 function normalizeRoutePath(value) {
   const route = String(value ?? '').trim();
-  if (!route) {
+  if (route === '') {
     return '/';
   }
   return route.startsWith('/') ? route : `/${route}`;
 }
 
+/**
+ * @param {Vertical[]} apps
+ * @param {Vertical} targetApp
+ */
 function collectJsonSmokeChecks(apps, targetApp) {
   const apiPrefix = normalizeRoutePath(targetApp.api?.prefix ?? `/${targetApp.id}-api`);
 
@@ -179,14 +237,19 @@ function collectJsonSmokeChecks(apps, targetApp) {
   ];
 }
 
+/**
+ * @param {{ verticals: Vertical[] }} topology
+ * @param {{ ports: Record<string, number>, serverExecution: Record<string, Execution> }} localOverlay
+ * @param {string} [appFilter]
+ */
 export function topologyApps(topology, localOverlay, appFilter, env = process.env) {
-  if (!Array.isArray(topology?.verticals) || !localOverlay?.ports || !localOverlay?.serverExecution) {
+  if (!Array.isArray(topology?.verticals) || !Boolean(localOverlay?.ports) || !Boolean(localOverlay?.serverExecution)) {
     throw new Error('Node proof requires declared reference topology and development overlay.');
   }
   const apps = topology.verticals;
   const filteredApps = apps
-    .filter((app) => app?.kind === 'vertical' && app.api)
-    .filter((app) => !appFilter || app.id === appFilter)
+    .filter((app) => app?.kind === 'vertical' && Boolean(app.api))
+    .filter((app) => !Boolean(appFilter) || app.id === appFilter)
     .map((app) => {
       const overlayPort = localOverlay.ports[app.id];
       const domain = app.domain ?? app.id;
@@ -195,9 +258,10 @@ export function topologyApps(topology, localOverlay, appFilter, env = process.en
       const configuredPort = env[portEnv];
       const port = configuredPort === undefined ? overlayPort : Number(configuredPort);
       const serverExecution = localOverlay.serverExecution[app.id];
-      if (!app.path || !Number.isInteger(overlayPort) || !Number.isInteger(port) || port < 1 || port > 65535 || !serverExecution?.node) {
+      if (!Boolean(app.path) || !Number.isInteger(overlayPort) || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535 || serverExecution === undefined || !Boolean(serverExecution?.node)) {
         throw new Error(`${app.id} is missing its declared path, port or Node server execution.`);
       }
+      /** @type {{ name: string, version: string }} */
       const appManifest = readJson(path.join(workspaceRoot, app.path, 'package.json'));
       if (app.package !== appManifest.name || typeof appManifest.version !== 'string') {
         throw new Error(`${app.id} topology package identity must match package.json`);
@@ -205,13 +269,14 @@ export function topologyApps(topology, localOverlay, appFilter, env = process.en
       const api = { ...app.api, prefix: app.api.bff?.prefix };
       const declared = { ...app, api, serverExecution };
       const publicUrlEnv = app.cloudflare?.publicUrlEnv;
-      const configuredPublicUrl = publicUrlEnv ? env[publicUrlEnv] : undefined;
-      const publicOrigin = configuredPublicUrl
+      const configuredPublicUrl = typeof publicUrlEnv === 'string' && publicUrlEnv !== '' ? env[publicUrlEnv] : undefined;
+      const publicOrigin = configuredPublicUrl !== undefined && configuredPublicUrl !== ''
         ? new URL(configuredPublicUrl).origin
         : `http://localhost:${port}`;
       if (!/^https?:\/\//u.test(publicOrigin)) {
         throw new Error(`${app.id} has an invalid declared public URL.`);
       }
+      /** @param {string} declaredUrl */
       const nodeUrl = (declaredUrl) => {
         const url = new URL(declaredUrl);
         return url.origin === new URL(`http://localhost:${overlayPort}`).origin &&
@@ -234,10 +299,10 @@ export function topologyApps(topology, localOverlay, appFilter, env = process.en
       rpcPath: app.api.rpcPath,
       rpcSerialization: app.api.rpcSerialization,
       apiOnly: app.surfaceProfile === 'api-only',
-      ...(app.rendererProfile ? { rendererProfile: app.rendererProfile } : {}),
+      ...(app.rendererProfile !== undefined && Boolean(app.rendererProfile) ? { rendererProfile: app.rendererProfile } : {}),
       smokeChecks: collectJsonSmokeChecks(apps, declared),
       topologyDeliveryUnit:
-        app.deliveryUnit && typeof app.deliveryUnit === 'object'
+        Boolean(app.deliveryUnit) && typeof app.deliveryUnit === 'object'
           ? app.deliveryUnit
           : undefined,
       packageName: appManifest.name,
@@ -245,7 +310,7 @@ export function topologyApps(topology, localOverlay, appFilter, env = process.en
     };
     });
 
-  if (appFilter && filteredApps.length === 0) {
+  if (Boolean(appFilter) && filteredApps.length === 0) {
     throw new Error(`No vertical API app matched --app ${appFilter}`);
   }
 
@@ -254,6 +319,7 @@ export function topologyApps(topology, localOverlay, appFilter, env = process.en
 
 // Public URLs remain manifest identity inputs; proof traffic only targets the
 // resolved local app port, including when servers are supplied in existing mode.
+/** @param {ProofApp} app */
 function nodeProofOrigin(app) {
   if (!Number.isInteger(app.port) || app.port < 1 || app.port > 65535) {
     throw new Error(`${app.id} has no valid Node proof port`);
@@ -261,6 +327,11 @@ function nodeProofOrigin(app) {
   return `http://127.0.0.1:${app.port}`;
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {string} declaredUrl
+ * @param {string} logicalPath
+ */
 function nodeProofArtifactUrl(app, declaredUrl, logicalPath) {
   const expectedUrl = logicalPath === 'backend-mf-manifest.json'
     ? app.manifestUrl
@@ -269,7 +340,7 @@ function nodeProofArtifactUrl(app, declaredUrl, logicalPath) {
       : undefined;
   const url = new URL(declaredUrl);
   if (expectedUrl === undefined || declaredUrl !== expectedUrl ||
-      !['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+      !['http:', 'https:'].includes(url.protocol) || url.username !== '' || url.password !== '' ||
       !url.pathname.endsWith(`/${logicalPath}`)) {
     throw new Error(`${app.id} unsupported Node proof artifact URL ${declaredUrl}`);
   }
@@ -279,6 +350,10 @@ function nodeProofArtifactUrl(app, declaredUrl, logicalPath) {
   return `${nodeProofOrigin(app)}/${logicalPath}`;
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {string} route
+ */
 function nodeProofApiUrl(app, route) {
   const origin = nodeProofOrigin(app);
   const url = new URL(route, origin);
@@ -286,15 +361,20 @@ function nodeProofApiUrl(app, route) {
   if (typeof prefix !== 'string' || prefix === '/' ||
       !prefix.startsWith('/') || (!route.startsWith(`${prefix}/`) && route !== prefix) ||
       url.origin !== origin || url.pathname !== route ||
-      url.search || url.hash || route.includes('\\')) {
+      url.search !== '' || url.hash !== '' || route.includes('\\')) {
     throw new Error(`${app.id} unsupported or cross-app Node proof API path ${route}`);
   }
   return url.href;
 }
 
+/** @param {number} durationMs */
 const sleep = (durationMs) =>
   new Promise((resolve) => setTimeout(resolve, durationMs));
 
+/**
+ * @param {number} port
+ * @param {string} appId
+ */
 async function assertPortAvailable(port, appId) {
   for (const host of ['127.0.0.1', '::']) {
     await new Promise((resolve, reject) => {
@@ -303,9 +383,9 @@ async function assertPortAvailable(port, appId) {
       server.once('error', (error) => {
         if (
           host === '::' &&
-          ['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error?.code)
+          'code' in error && (error.code === 'EAFNOSUPPORT' || error.code === 'EADDRNOTAVAIL')
         ) {
-          resolve();
+          resolve(undefined);
           return;
         }
         reject(
@@ -315,12 +395,13 @@ async function assertPortAvailable(port, appId) {
         );
       });
       server.listen({ host, port }, () => {
-        server.close((error) => (error ? reject(error) : resolve()));
+        server.close((error) => (Boolean(error) ? reject(error) : resolve(undefined)));
       });
     });
   }
 }
 
+/** @param {string} logPath */
 function runtimeLogTail(logPath) {
   if (!fs.existsSync(logPath)) {
     return '';
@@ -329,15 +410,19 @@ function runtimeLogTail(logPath) {
   return source.length > 8_000 ? source.slice(-8_000) : source;
 }
 
+/**
+ * @param {NodeRuntime} runtime
+ * @param {number} startupTimeoutMs
+ */
 async function waitForNodeRuntime(runtime, startupTimeoutMs) {
   const deadline = Date.now() + startupTimeoutMs;
   let lastError;
   while (Date.now() < deadline) {
-    if (runtime.exitResult) {
+    if (runtime.exitResult != null) {
       const tail = runtimeLogTail(runtime.logPath);
       throw new Error(
         `${runtime.appId} Node runtime exited before readiness (code ${runtime.exitResult.exitCode}, signal ${runtime.exitResult.signal})${
-          tail ? `\n${tail}` : ''
+          tail !== '' ? `\n${tail}` : ''
         }`,
       );
     }
@@ -366,6 +451,12 @@ async function waitForNodeRuntime(runtime, startupTimeoutMs) {
   );
 }
 
+/** @typedef {{ deferReadiness?: boolean, startupTimeoutMs?: number, workspaceRoot?: string }} StartOptions */
+/**
+ * @param {ProofApp} app
+ * @param {string} target
+ * @param {StartOptions} [options]
+ */
 export async function startNodeRuntime(
   app,
   target,
@@ -409,6 +500,7 @@ export async function startNodeRuntime(
   child.stdout.pipe(logStream);
   child.stderr.pipe(logStream);
 
+  /** @type {NodeRuntime} */
   const runtime = {
     appId: app.id,
     child,
@@ -418,6 +510,7 @@ export async function startNodeRuntime(
     manifestUrl,
   };
   runtime.exited = new Promise((resolve) => {
+    /** @type {string | undefined} */
     let spawnError;
     child.once('error', (error) => {
       spawnError = error instanceof Error ? error.message : String(error);
@@ -443,8 +536,9 @@ export async function startNodeRuntime(
   }
 }
 
+/** @param {number | undefined} pid */
 function processGroupIsAlive(pid) {
-  if (process.platform === 'win32' || !pid) {
+  if (process.platform === 'win32' || pid === undefined || pid === 0) {
     return false;
   }
   try {
@@ -455,8 +549,12 @@ function processGroupIsAlive(pid) {
   }
 }
 
+/**
+ * @param {NodeRuntime} runtime
+ * @param {NodeJS.Signals} signal
+ */
 function signalRuntime(runtime, signal) {
-  if (!runtime.child.pid) {
+  if (runtime.child.pid === undefined || runtime.child.pid === 0) {
     return;
   }
   if (process.platform === 'win32') {
@@ -468,8 +566,9 @@ function signalRuntime(runtime, signal) {
   } catch {}
 }
 
+/** @param {NodeRuntime} runtime */
 export async function stopNodeRuntime(runtime) {
-  if (!runtime?.child || runtime.exitResult) {
+  if (!Boolean(runtime?.child) || Boolean(runtime.exitResult)) {
     return;
   }
   signalRuntime(runtime, 'SIGTERM');
@@ -487,7 +586,7 @@ export async function stopNodeRuntime(runtime) {
 }
 
 export function resolveNodeProofServerMode(env = process.env) {
-  const mode = env.ULTRAMODERN_NODE_PROOF_SERVER_MODE ?? 'owned';
+  const mode = env['ULTRAMODERN_NODE_PROOF_SERVER_MODE'] ?? 'owned';
   if (mode !== 'owned' && mode !== 'existing') {
     throw new Error(
       `ULTRAMODERN_NODE_PROOF_SERVER_MODE must be "owned" or "existing", received ${JSON.stringify(mode)}`,
@@ -496,12 +595,22 @@ export function resolveNodeProofServerMode(env = process.env) {
   return mode;
 }
 
+/**
+ * @param {unknown} actual
+ * @param {unknown} expected
+ * @param {string} message
+ */
 function assertEqual(actual, expected, message) {
   if (actual !== expected) {
     throw new Error(`${message}: expected ${expected}, received ${actual}`);
   }
 }
 
+/**
+ * @param {string} filePath
+ * @param {string} appId
+ * @param {string} label
+ */
 function assertFile(filePath, appId, label) {
   if (!fs.existsSync(filePath)) {
     throw new Error(
@@ -517,10 +626,15 @@ function assertFile(filePath, appId, label) {
   }
 }
 
+/** @param {Uint8Array} bytes */
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {string} target
+ */
 export async function readBoundReleaseEnvelope(app, target) {
   const targetDirectory = path.join(workspaceRoot, app.directory, target);
   const envelopePath = path.join(targetDirectory, releaseEnvelopePath);
@@ -541,10 +655,10 @@ export async function readBoundReleaseEnvelope(app, target) {
     if (envelope.surfaces?.uiClient?.length !== 0 || envelope.surfaces?.ssr?.length !== 0) {
       throw new Error(`${app.id} API-only release envelope must declare empty UI/client and SSR surfaces`);
     }
-  } else if (!envelope.surfaces?.uiClient?.length || !envelope.surfaces?.ssr?.length) {
+  } else if (!Boolean(envelope.surfaces?.uiClient?.length) || !Boolean(envelope.surfaces?.ssr?.length)) {
     throw new Error(`${app.id} full-stack release envelope must bind UI/client and SSR surfaces`);
   }
-  if (!app.apiOnly && !app.rendererProfile) {
+  if (!app.apiOnly && !Boolean(app.rendererProfile)) {
     throw new Error(`${app.id} full-stack Node proof requires its resolved renderer profile`);
   }
 
@@ -575,6 +689,7 @@ export async function readBoundReleaseEnvelope(app, target) {
     );
   }
 
+  /** @type {Artifact[]} */
   const artifacts = Array.isArray(envelope.artifacts) ? envelope.artifacts : [];
   const artifactByPath = new Map(
     artifacts.map((artifact) => [artifact.logicalPath, artifact]),
@@ -584,9 +699,10 @@ export async function readBoundReleaseEnvelope(app, target) {
     containerLogicalPath,
     ...apiBackendPaths,
   ];
-  const boundArtifacts = requiredPaths.map((logicalPath) => {
+  /** @param {string} logicalPath */
+  const requireArtifact = (logicalPath) => {
     const artifact = artifactByPath.get(logicalPath);
-    if (!artifact) {
+    if (artifact === undefined) {
       throw new Error(
         `${app.id} release envelope surface references unbound artifact ${logicalPath}`,
       );
@@ -596,6 +712,10 @@ export async function readBoundReleaseEnvelope(app, target) {
         `${app.id} release envelope surface references non-file artifact ${logicalPath}`,
       );
     }
+    return artifact;
+  };
+  const boundArtifacts = requiredPaths.map((logicalPath) => {
+    const artifact = requireArtifact(logicalPath);
     const artifactPath = path.join(targetDirectory, logicalPath);
     assertFile(artifactPath, app.id, `release-envelope artifact ${logicalPath}`);
     const bytes = fs.readFileSync(artifactPath);
@@ -614,9 +734,12 @@ export async function readBoundReleaseEnvelope(app, target) {
   const verifiedEnvelope = await verifyMicroVerticalReleaseEnvelope(envelope, {
     artifactRoot: targetDirectory,
     expectedTarget: 'node',
-    ...(app.apiOnly ? {} : { expectedRendererProfile: app.rendererProfile }),
+    ...(app.apiOnly || app.rendererProfile === undefined ? {} : { expectedRendererProfile: app.rendererProfile }),
   });
   if (!app.apiOnly) {
+    if (verifiedEnvelope.ui === undefined) {
+      throw new TypeError(`${app.id} full-stack release envelope missing renderer identity`);
+    }
     assertEqual(
       verifiedEnvelope.ui.rendererIdentity.appId,
       app.id,
@@ -627,14 +750,20 @@ export async function readBoundReleaseEnvelope(app, target) {
   return {
     envelope: verifiedEnvelope,
     envelopePath,
-    manifestArtifact: artifactByPath.get(manifestLogicalPath),
-    containerArtifact: artifactByPath.get(containerLogicalPath),
+    manifestArtifact: requireArtifact(manifestLogicalPath),
+    containerArtifact: requireArtifact(containerLogicalPath),
     apiBackendArtifacts: boundArtifacts.filter((artifact) =>
       apiBackendPaths.includes(artifact.logicalPath),
     ),
   };
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {string} url
+ * @param {Extract<Artifact, { kind: 'file' }>} artifact
+ * @param {string} label
+ */
 export async function fetchBoundArtifact(
   app,
   url,
@@ -685,6 +814,10 @@ export async function fetchBoundArtifact(
   };
 }
 
+/**
+ * @param {{ app: ProofApp, buildIdentity: BuildIdentity, container: { bytes: Uint8Array },
+ *   manifest: { bytes: Uint8Array }, loadImpl: BackendRuntime['loadBackendFederatedEffectApiFromManifest'] }} options
+ */
 export async function loadBackendFromVerifiedArtifacts({
   app,
   buildIdentity,
@@ -697,7 +830,7 @@ export async function loadBackendFromVerifiedArtifacts({
     manifestDocument = JSON.parse(Buffer.from(manifest.bytes).toString('utf8'));
   } catch (error) {
     throw new Error(
-      `${app.id} verified live backend manifest is invalid JSON: ${error.message}`,
+      `${app.id} verified live backend manifest is invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   const verifiedContainerBytes = Buffer.from(container.bytes);
@@ -705,6 +838,7 @@ export async function loadBackendFromVerifiedArtifacts({
   // Match native backend-federation-security's HTTP resource identity. Fragments
   // remain exact manifest inputs, but are never part of its entry fetch URL.
   verifiedEntryUrl.hash = '';
+  /** @type {EntryFetch} */
   const fetchVerifiedEntry = async (url, init = {}) => {
     const requestedEntryUrl = new URL(url);
     requestedEntryUrl.hash = '';
@@ -713,7 +847,7 @@ export async function loadBackendFromVerifiedArtifacts({
       verifiedEntryUrl.href,
       `${app.id} verified backend container URL`,
     );
-    if (init.signal?.aborted) {
+    if (init.signal?.aborted === true) {
       throw init.signal.reason ?? new Error('Verified entry load was aborted');
     }
     return new Response(verifiedContainerBytes, {
@@ -741,6 +875,11 @@ export async function loadBackendFromVerifiedArtifacts({
   });
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {Manifest} manifest
+ * @param {ReleaseBinding} releaseBinding
+ */
 async function proveLiveApi(app, manifest, releaseBinding) {
   const route = normalizeRoutePath(
     manifest.backendFederation?.readinessPath,
@@ -759,7 +898,7 @@ async function proveLiveApi(app, manifest, releaseBinding) {
     body = bodyText.length > 0 ? JSON.parse(bodyText) : undefined;
   } catch (error) {
     throw new Error(
-      `${app.id} live API GET ${route} did not return JSON: ${error.message}`,
+      `${app.id} live API GET ${route} did not return JSON: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   if (!response.ok) {
@@ -813,6 +952,12 @@ async function proveLiveApi(app, manifest, releaseBinding) {
   };
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {LoadedBackend} loaded
+ * @param {Manifest} manifest
+ * @param {ReleaseBinding} releaseBinding
+ */
 export async function proveLiveRpcApi(app, loaded, manifest, releaseBinding) {
   const contract = loaded.contract;
   if (contract?.protocol !== 'rpc' || typeof contract.group !== 'string' ||
@@ -824,7 +969,7 @@ export async function proveLiveRpcApi(app, loaded, manifest, releaseBinding) {
   assertEqual(contract.serialization, app.rpcSerialization, `${app.id} RPC contract/topology serialization`);
   assertEqual(contract.serialization, manifest.backendFederation?.rpcSerialization, `${app.id} RPC contract/manifest serialization`);
   const check = app.smokeChecks.find((entry) => entry?.body?.method === 'list' && entry.route === contract.path);
-  if (!check || !Number.isInteger(check.body?.params?.limit) || check.body.params.limit < 1) {
+  if (check === undefined || typeof check.body?.params?.limit !== 'number' || !Number.isInteger(check.body.params.limit) || check.body.params.limit < 1) {
     throw new Error(`${app.id} has no declared RPC list smoke check`);
   }
   const route = normalizeRoutePath(contract.path);
@@ -835,6 +980,7 @@ export async function proveLiveRpcApi(app, loaded, manifest, releaseBinding) {
   const clientModule = appRequire(`${app.packageName}/api/rpc-client`);
   const { FetchHttpClient } = await import(pathToFileURL(appRequire.resolve('effect/http')).href);
   // Scope redirect policy to these native client effects, never global fetch.
+  /** @param {unknown} effect */
   const runRpc = (effect) => clientModule.Effect.runPromise(
     clientModule.Effect.provideService(effect, FetchHttpClient.RequestInit, { redirect: 'error' }),
   );
@@ -876,8 +1022,8 @@ export async function proveLiveRpcApi(app, loaded, manifest, releaseBinding) {
     const missingId = `__ultramodern-proof-missing-${item.id}__`;
     const missing = await runRpc(
       clientModule.Effect.match(client.get({ id: missingId }), {
-        onFailure: (error) => ({ error }),
-        onSuccess: (value) => ({ value }),
+        onFailure: (/** @type {unknown} */ error) => ({ error }),
+        onSuccess: (/** @type {unknown} */ value) => ({ value }),
       }),
     );
     const expectedErrorTag = `${toPascalCase(contract.group)}NotFoundRpc`;
@@ -911,6 +1057,10 @@ export async function proveLiveRpcApi(app, loaded, manifest, releaseBinding) {
   }
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} path
+ */
 function jsonPathValue(value, path) {
   const segments = String(path ?? '')
     .split('.')
@@ -927,16 +1077,17 @@ function jsonPathValue(value, path) {
     if (typeof current !== 'object' || !Object.hasOwn(current, segment)) {
       return undefined;
     }
-    current = current[segment];
+    current = Reflect.get(current, segment);
   }
   return current;
 }
 
+/** @param {SmokeCheck} check */
 function normalizeJsonExpectations(check) {
   if (Array.isArray(check.expectations)) {
     return check.expectations;
   }
-  if (check.expect && typeof check.expect === 'object') {
+  if (check.expect !== null && typeof check.expect === 'object') {
     return Object.entries(check.expect).map(([path, value]) => ({
       path,
       value,
@@ -945,6 +1096,11 @@ function normalizeJsonExpectations(check) {
   return [];
 }
 
+/**
+ * @param {unknown} actual
+ * @param {unknown} expected
+ * @param {string} message
+ */
 function assertJsonEqual(actual, expected, message) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
     throw new Error(
@@ -953,6 +1109,11 @@ function assertJsonEqual(actual, expected, message) {
   }
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {LoadedBackend} loaded
+ * @param {BackendRuntime['createEffectBffTestHandler']} createEffectBffTestHandler
+ */
 async function runSmokeChecks(app, loaded, createEffectBffTestHandler) {
   if (!Array.isArray(app.smokeChecks) || app.smokeChecks.length === 0) {
     throw new Error(
@@ -984,7 +1145,9 @@ async function runSmokeChecks(app, loaded, createEffectBffTestHandler) {
     for (const check of app.smokeChecks) {
       const method = String(check.method ?? 'GET').toUpperCase();
       const route = normalizeRoutePath(check.route);
+      /** @type {Record<string, string>} */
       const headers = {};
+      /** @type {RequestInit} */
       const init = { method, headers };
       if (check.body !== undefined) {
         headers['content-type'] = 'application/json';
@@ -997,7 +1160,7 @@ async function runSmokeChecks(app, loaded, createEffectBffTestHandler) {
       try {
         body = bodyText.length > 0 ? JSON.parse(bodyText) : undefined;
       } catch (error) {
-        throw new Error(`${app.id} ${method} ${route} did not return JSON: ${error.message}`);
+        throw new Error(`${app.id} ${method} ${route} did not return JSON: ${error instanceof Error ? error.message : String(error)}`);
       }
 
       if (!response.ok) {
@@ -1034,6 +1197,10 @@ async function runSmokeChecks(app, loaded, createEffectBffTestHandler) {
   }
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {string} target
+ */
 function resolveArtifacts(app, target) {
   const targetDirectory = path.join(workspaceRoot, app.directory, target);
 
@@ -1043,6 +1210,11 @@ function resolveArtifacts(app, target) {
   };
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {Manifest} manifest
+ * @param {BuildIdentity} buildIdentity
+ */
 function validateManifest(app, manifest, buildIdentity) {
   assertEqual(manifest.schemaVersion, 1, `${app.id} backend manifest schema`);
   assertEqual(manifest.name, app.backendName, `${app.id} backend manifest name`);
@@ -1133,7 +1305,7 @@ function validateManifest(app, manifest, buildIdentity) {
   );
 
   const manifestDeliveryUnit = manifest.backendFederation?.deliveryUnit;
-  if (manifestDeliveryUnit) {
+  if (manifestDeliveryUnit !== undefined && Boolean(manifestDeliveryUnit)) {
     assertEqual(
       manifestDeliveryUnit.unitId,
       buildIdentity.unitId,
@@ -1163,7 +1335,7 @@ function validateManifest(app, manifest, buildIdentity) {
 
   const versionBoundaryDeliveryUnit =
     manifest.backendFederation?.versionBoundary?.deliveryUnit;
-  if (versionBoundaryDeliveryUnit) {
+  if (versionBoundaryDeliveryUnit !== undefined && Boolean(versionBoundaryDeliveryUnit)) {
     assertEqual(
       versionBoundaryDeliveryUnit.unitId,
       buildIdentity.unitId,
@@ -1182,13 +1354,19 @@ function validateManifest(app, manifest, buildIdentity) {
   }
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {BuildIdentity} buildIdentity
+ */
 function assertTopologyStableIdentityMatchesBuild(app, buildIdentity) {
   const topologyDeliveryUnit = app.topologyDeliveryUnit;
-  if (!topologyDeliveryUnit) {
+  if (topologyDeliveryUnit === undefined || !Boolean(topologyDeliveryUnit)) {
     throw new Error(`${app.id} is missing its declared topology delivery-unit identity`);
   }
 
+  /** @type {string[]} */
   const mismatches = [];
+  /** @type {(label: string, a: string | undefined, b: string | undefined) => void} */
   const compare = (label, a, b) => {
     if (a !== undefined && b !== undefined && a !== b) {
       mismatches.push(`${label}: deliveryUnit=${a} vs ultramodern-build=${b}`);
@@ -1217,6 +1395,11 @@ function assertTopologyStableIdentityMatchesBuild(app, buildIdentity) {
   }
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {BackendRuntime} backendRuntime
+ * @param {string} target
+ */
 export async function proveBackend(app, backendRuntime, target) {
   const {
     createEffectBffTestHandler,
@@ -1229,6 +1412,7 @@ export async function proveBackend(app, backendRuntime, target) {
 
   const buildIdentity = readBuildIdentity(app, target);
   assertTopologyStableIdentityMatchesBuild(app, buildIdentity);
+  /** @type {Manifest} */
   const manifest = readJson(manifestPath);
   validateManifest(app, manifest, buildIdentity);
   const releaseBinding = await readBoundReleaseEnvelope(app, target);
@@ -1365,7 +1549,9 @@ export async function proveBackend(app, backendRuntime, target) {
   };
 }
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
+  /** @type {{ app: string | undefined, out: string | undefined, target: string | undefined, help?: boolean }} */
   const parsed = { app: undefined, out: defaultOut, target: '.output' };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -1386,14 +1572,14 @@ function parseArgs(argv) {
     }
   }
 
-  if (!parsed.out) {
+  if (parsed.out === undefined || parsed.out === '') {
     throw new Error('--out requires a path');
   }
-  if (!parsed.target) {
+  if (parsed.target === undefined || parsed.target === '') {
     throw new Error('--target requires a directory name');
   }
 
-  return parsed;
+  return { ...parsed, out: parsed.out, target: parsed.target };
 }
 
 function printHelp() {
@@ -1404,7 +1590,7 @@ function printHelp() {
 
 async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
-  if (args.help) {
+  if (args.help === true) {
     printHelp();
     return 0;
   }
@@ -1412,7 +1598,7 @@ async function main(argv = process.argv.slice(2)) {
   const topology = readJson(topologyPath);
   const localOverlay = readJson(localOverlayPath);
   const runtimeApps = topologyApps(topology, localOverlay);
-  const apps = args.app ? topologyApps(topology, localOverlay, args.app) : runtimeApps;
+  const apps = Boolean(args.app) ? topologyApps(topology, localOverlay, args.app) : runtimeApps;
   const results = [];
   const backendRuntime =
     apps.length > 0 ? await importBackendFederationRuntime() : undefined;
@@ -1427,13 +1613,18 @@ async function main(argv = process.argv.slice(2)) {
         );
       }
       await Promise.all(
-        runtimes.map((runtime) =>
-          waitForNodeRuntime(runtime, runtime.startupTimeoutMs),
-        ),
+        runtimes.map((runtime) => {
+          if (runtime.startupTimeoutMs === undefined) {
+            throw new Error(`${runtime.appId} missing deferred startup timeout`);
+          }
+          return waitForNodeRuntime(runtime, runtime.startupTimeoutMs);
+        }),
       );
     }
-    for (const app of apps) {
-      results.push(await proveBackend(app, backendRuntime, args.target));
+    if (backendRuntime !== undefined) {
+      for (const app of apps) {
+        results.push(await proveBackend(app, backendRuntime, args.target));
+      }
     }
   } finally {
     await Promise.allSettled(

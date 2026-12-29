@@ -6,11 +6,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const workspaceRoot = path.resolve(
-  process.env.ULTRAMODERN_WORKSPACE_ROOT ??
+  process.env['ULTRAMODERN_WORKSPACE_ROOT'] ??
     path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'),
 );
 const topologyPath = path.join(workspaceRoot, 'topology/reference-topology.json');
 const overlayPath = path.join(workspaceRoot, 'topology/local-overlays/development.json');
+/**
+ * @typedef {{
+ *   absWorkingDir: string, bundle: true, format: 'cjs', logLevel: 'silent', platform: 'node',
+ *   stdin: {contents: string, loader: 'ts', resolveDir: string, sourcefile: string},
+ *   target: string, write: false
+ * }} ContainerBuild
+ * @type {{build: (options: ContainerBuild) => Promise<{outputFiles: {text: string}[]}>}}
+ */
 const { build } = createRequire(import.meta.url)('esbuild');
 // Keep these constants/checks in sync with
 // @modern-js/backend-federation-contracts backend-federation-contract. Generated workspace
@@ -18,29 +26,55 @@ const { build } = createRequire(import.meta.url)('esbuild');
 const contractVersion = 'microvertical-server-effect-v1';
 const nodeAdapterVersion = 'backend-mf-effect-v2';
 
+/**
+ * @typedef {{unitId: string, buildMarker: string, sourceRevision: string}} Identity
+ * @typedef {Identity & {appId: string, packageName: string, version: string}} StampedUnit
+ * @typedef {{
+ *   remoteName?: string, remoteType?: string, manifestUrl: string, containerEntry: string,
+ *   runtimePackage?: string, adapterVersion?: string, expose?: string
+ * }} NodeExecution
+ * @typedef {{
+ *   name?: string, remoteType?: string, manifestUrl?: string, containerEntry?: string,
+ *   runtimePackage?: string, contractVersion?: string, compatibility?: {contractVersion?: string},
+ *   nodeAdapterVersion?: string, expose?: string, exposes?: unknown[] | Record<string, unknown>,
+ *   role?: string, runtimeFramework?: string, strictEffectApproach?: boolean
+ * }} Backend
+ * @typedef {{id: string, kind: string, package: string, path: string, deliveryUnit?: Identity, backendFederation?: Backend}} Vertical
+ * @typedef {Vertical & {backendFederation: Backend, nodeExecution: NodeExecution}} BackendApp
+ * @typedef {{schemaVersion: number, verticals: Vertical[]}} Topology
+ */
+
+/** @param {string} filePath */
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 }
 
+/** @param {BackendApp} app */
 function readBuildIdentity(app) {
   const buildArtifactPath = path.join(
     workspaceRoot,
     app.path,
     'shared/ultramodern-build.json',
   );
+  /** @type {unknown} */
   const artifact = readJson(buildArtifactPath);
   const appRequire = createRequire(path.join(workspaceRoot, app.path, 'package.json'));
-  const { assertUltramodernBuildArtifact, DELIVERY_UNIT_IDENTITY_FIELDS, deliveryUnitIdentityFieldValue } =
-    appRequire('@modern-js/backend-federation-contracts');
-  assertUltramodernBuildArtifact(artifact, buildArtifactPath);
+  /** @type {{
+   *   assertUltramodernBuildArtifact: (value: unknown, path: string) => asserts value is {deliveryUnit: StampedUnit},
+   *   DELIVERY_UNIT_IDENTITY_FIELDS: readonly (keyof Identity)[],
+   *   deliveryUnitIdentityFieldValue: (unit: unknown, field: keyof Identity) => string | undefined
+   * }} */
+  const contracts = appRequire('@modern-js/backend-federation-contracts');
+  contracts.assertUltramodernBuildArtifact(artifact, buildArtifactPath);
   const deliveryUnit = artifact.deliveryUnit;
+  /** @type {{name: string, version: string}} */
   const manifest = readJson(path.join(workspaceRoot, app.path, 'package.json'));
   if (
     app.package !== manifest.name ||
     app.id !== deliveryUnit.appId ||
-    DELIVERY_UNIT_IDENTITY_FIELDS.some(field =>
-      deliveryUnitIdentityFieldValue(app.deliveryUnit, field) !==
-      deliveryUnitIdentityFieldValue(deliveryUnit, field)
+    contracts.DELIVERY_UNIT_IDENTITY_FIELDS.some(field =>
+      contracts.deliveryUnitIdentityFieldValue(app.deliveryUnit, field) !==
+      contracts.deliveryUnitIdentityFieldValue(deliveryUnit, field)
     ) ||
     deliveryUnit.packageName !== manifest.name ||
     deliveryUnit.version !== manifest.version
@@ -56,7 +90,9 @@ function readBuildIdentity(app) {
   };
 }
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
+  /** @type {{app: string | undefined, target: string}} */
   const options = {
     app: undefined,
     target: 'dist',
@@ -83,27 +119,21 @@ function parseArgs(argv) {
   return options;
 }
 
+/** @param {Topology} topology @param {string | undefined} appFilter */
 function backendApps(topology, appFilter) {
-  return topology.verticals.filter(app => {
-    if (app.kind !== 'vertical') {
-      return false;
-    }
-    if (!backendFederationMetadata(app)) {
-      return false;
-    }
-    return appFilter ? app.id === appFilter : true;
-  });
+  return topology.verticals.filter(
+    /** @returns {app is Vertical & {backendFederation: Backend}} */
+    app => app.kind === 'vertical' && Boolean(app.backendFederation) &&
+      (appFilter === undefined || appFilter === '' || app.id === appFilter),
+  );
 }
 
-function backendFederationMetadata(app) {
-  return app.backendFederation;
-}
-
+/** @param {BackendApp} app */
 function backendFederationExposes(app) {
-  const backend = backendFederationMetadata(app);
+  const backend = app.backendFederation;
   const exposes = Array.isArray(backend.exposes)
     ? backend.exposes.filter(expose => typeof expose === 'string')
-    : backend.exposes &&
+    : backend.exposes !== null &&
         typeof backend.exposes === 'object' &&
         !Array.isArray(backend.exposes)
       ? Object.keys(backend.exposes)
@@ -120,9 +150,10 @@ function backendFederationExposes(app) {
   throw new Error(`${app.id} backend federation expose metadata is missing`);
 }
 
+/** @param {BackendApp} app */
 function normalizeBackendFederation(app) {
-  const backend = backendFederationMetadata(app);
-  const nodeSurface = app.nodeExecution ?? {};
+  const backend = app.backendFederation;
+  const nodeSurface = app.nodeExecution;
   const exposes = backendFederationExposes(app);
 
   return {
@@ -147,6 +178,7 @@ function normalizeBackendFederation(app) {
   };
 }
 
+/** @param {BackendApp} app @param {string} outputDir */
 async function createRemoteEntrySource(app, outputDir) {
   const backend = normalizeBackendFederation(app);
   if (backend.remoteType !== 'commonjs-module') {
@@ -218,12 +250,13 @@ module.exports = { init, get };
     write: false,
   });
   const output = result.outputFiles[0];
-  if (!output) {
+  if (output === undefined) {
     throw new Error(`${app.id} backend federation container emitted no output`);
   }
   return output.text;
 }
 
+/** @param {BackendApp} app @param {string} outputDir @param {string} entrySource */
 function createManifest(app, outputDir, entrySource) {
   const backend = normalizeBackendFederation(app);
   if (backend.remoteType !== 'commonjs-module') {
@@ -303,7 +336,7 @@ function createManifest(app, outputDir, entrySource) {
       containerEntry: backend.containerEntry,
       expose: backend.expose,
       runtimePackage: backend.runtimePackage,
-      ...(unitId && buildIdentity.buildVersion
+      ...(Boolean(unitId) && Boolean(buildIdentity.buildVersion)
         ? {
             deliveryUnit: {
               schemaVersion: 1,
@@ -320,7 +353,7 @@ function createManifest(app, outputDir, entrySource) {
         packageName: buildIdentity.packageName,
         version: buildIdentity.version,
         buildVersion: buildIdentity.buildVersion,
-        ...(unitId && buildIdentity.buildVersion
+        ...(Boolean(unitId) && Boolean(buildIdentity.buildVersion)
           ? {
               deliveryUnit: {
                 unitId,
@@ -334,7 +367,9 @@ function createManifest(app, outputDir, entrySource) {
 }
 
 const options = parseArgs(process.argv.slice(2));
+/** @type {Topology} */
 const topology = readJson(topologyPath);
+/** @type {{serverExecution?: Record<string, {node?: NodeExecution}>}} */
 const overlay = readJson(overlayPath);
 if (topology.schemaVersion !== 1 || !Array.isArray(topology.verticals)) {
   throw new Error('Invalid topology/reference-topology.json');
@@ -343,15 +378,15 @@ const apps = backendApps(topology, options.app).map(app => {
   const nodeExecution = overlay.serverExecution?.[app.id]?.node;
   if (
     typeof app.path !== 'string' ||
-    !nodeExecution?.manifestUrl ||
-    !nodeExecution?.containerEntry
+    typeof nodeExecution?.manifestUrl !== 'string' || nodeExecution.manifestUrl.length === 0 ||
+    typeof nodeExecution.containerEntry !== 'string' || nodeExecution.containerEntry.length === 0
   ) {
     throw new Error(`${app.id} requires a topology path and Node execution URLs`);
   }
   return { ...app, nodeExecution };
 });
 
-if (options.app && apps.length === 0) {
+if (Boolean(options.app) && apps.length === 0) {
   throw new Error(`No generated backend federation app matched ${options.app}`);
 }
 

@@ -1,11 +1,60 @@
+/**
+ * @typedef {{path: string, equals: unknown}} Expectation
+ * @typedef {{route: string, method?: string, body?: unknown, expectations?: Expectation[], expect?: Record<string, unknown>}} Probe
+ * @typedef {{localhost?: boolean, workersDev?: boolean, previewHostnames?: string[]}} Noindex
+ * @typedef {{
+ *   enabled?: boolean,
+ *   headers?: {referrerPolicy?: string | false, contentTypeOptions?: string | false, permissionsPolicy?: string | false},
+ *   contentSecurityPolicy?: {mode?: 'off' | 'enforce' | 'report-only'},
+ *   noindex?: Noindex | false
+ * }} Security
+ * @typedef {{
+ *   statusCodes?: {notFoundRoute?: string, unknownRouteStatus?: number},
+ *   assets?: {cacheControlRequiredForCss?: boolean},
+ *   budgets?: {cssAssetMaxBytes?: number, sitemapXmlMaxBytes?: number, ssrHtmlMaxBytes?: number, mfManifestMaxBytes?: number, localeJsonMaxBytes?: number}
+ * }} QualityGates
+ * @typedef {{ssr?: string, locale?: string, mfManifest?: string, apiReadiness?: string, rpc?: string}} ProofRoutes
+ * @typedef {{
+ *   workerName?: string, publicUrlEnv?: string, routes?: ProofRoutes,
+ *   security?: Security, qualityGates?: QualityGates,
+ *   serviceBindings?: (Probe & {appId: string, binding: string, expectedMarker?: string})[],
+ *   jsonSmokeChecks?: (Probe & {id?: string, payload?: unknown, requestBody?: unknown})[]
+ * }} Cloudflare
+ * @typedef {{
+ *   publicRoutes?: unknown[], contentSources?: unknown[], concreteUrlPaths?: string[],
+ *   routeEntries?: {localeUrlPaths?: Record<string, string>}[]
+ * }} PublicSurface
+ * @typedef {{buildMarker: string}} Surface
+ * @typedef {{
+ *   id: string, marker?: {build?: string}, deploy?: {cloudflare?: Cloudflare},
+ *   deliveryUnit?: Surface & {unitId: string, surfaces?: {ui?: Surface, api?: Surface}},
+ *   styling?: {federation?: {rootSelector?: string}}, i18n?: {namespace?: string},
+ *   moduleFederation?: {exposes?: unknown},
+ *   routes?: {publicSurface?: PublicSurface, publicHead?: {alternates?: {hreflang?: string[]}}}
+ * }} ProofApp
+ * @typedef {{type: string, status: 'pass' | 'fail', route?: string, statusCode?: number} & Record<string, unknown>} Assertion
+ * @typedef {ReturnType<typeof createAppEvidence>} Evidence
+ * @typedef {Awaited<ReturnType<typeof fetchText>>} TextResponse
+ * @typedef {{method?: string, body?: string, headers?: Record<string, string>}} ProbeRequest
+ */
+
+/**
+ * @param {string} baseUrl
+ * @param {string} routePath
+ */
 function joinUrl(baseUrl, routePath) {
   return new URL(routePath, baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`);
 }
 
+/** @param {string} url */
 function normalizeUrlWithTrailingSlash(url) {
   return url.endsWith('/') ? url : `${url}/`;
 }
 
+/**
+ * @param {unknown} publicPath
+ * @param {string | URL} manifestUrl
+ */
 function resolveModuleFederationPublicPath(publicPath, manifestUrl) {
   if (typeof publicPath !== 'string' || publicPath.trim().length === 0) {
     return undefined;
@@ -22,13 +71,14 @@ function resolveModuleFederationPublicPath(publicPath, manifestUrl) {
 
 // A deployment behind Cloudflare Access admits the proof through an Access service token. Cloudflare
 // reads its id and secret from these request headers on every probe, so set both or neither.
+/** @returns {Record<string, string>} */
 function cloudflareAccessHeaders() {
-  const clientId = process.env.CF_ACCESS_CLIENT_ID?.trim() ?? '';
-  const clientSecret = process.env.CF_ACCESS_CLIENT_SECRET?.trim() ?? '';
-  if (!clientId && !clientSecret) {
+  const clientId = process.env['CF_ACCESS_CLIENT_ID']?.trim() ?? '';
+  const clientSecret = process.env['CF_ACCESS_CLIENT_SECRET']?.trim() ?? '';
+  if (clientId === '' && clientSecret === '') {
     return {};
   }
-  if (!clientId || !clientSecret) {
+  if (clientId === '' || clientSecret === '') {
     throw new Error(
       'Set both CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET to prove a deployment behind Cloudflare Access, or neither',
     );
@@ -42,6 +92,10 @@ function cloudflareAccessHeaders() {
 const MAX_REDIRECTS = 20;
 
 // The same rewrite fetch applies: 303 turns anything but HEAD into GET, 301 and 302 turn POST into GET.
+/**
+ * @param {number} status
+ * @param {string} [method]
+ */
 function redirectBecomesGet(status, method = 'GET') {
   const upper = String(method).toUpperCase();
   if (status === 303) {
@@ -53,6 +107,12 @@ function redirectBecomesGet(status, method = 'GET') {
 // The service token only ever goes to the origin of the deployment under proof. fetch would carry
 // custom headers across a cross-origin redirect, so redirects are followed here, dropping the token
 // on any other origin, the way fetch drops Authorization.
+/**
+ * @param {string} publicUrl
+ * @param {string | URL} url
+ * @param {ProbeRequest} init
+ * @param {Record<string, string>} accessHeaders
+ */
 async function fetchWithAccessToken(publicUrl, url, init, accessHeaders) {
   const trustedOrigin = new URL(publicUrl).origin;
   let current = new URL(url);
@@ -65,7 +125,7 @@ async function fetchWithAccessToken(publicUrl, url, init, accessHeaders) {
       redirect: 'manual',
     });
     const location = response.headers.get('location');
-    if (response.status < 300 || response.status > 399 || !location) {
+    if (response.status < 300 || response.status > 399 || location === null || location === '') {
       return response;
     }
     current = new URL(location, current);
@@ -78,6 +138,11 @@ async function fetchWithAccessToken(publicUrl, url, init, accessHeaders) {
   throw new Error(`${url} redirected more than ${MAX_REDIRECTS} times`);
 }
 
+/**
+ * @param {string} publicUrl
+ * @param {string | URL} url
+ * @param {ProbeRequest} [init]
+ */
 async function fetchText(publicUrl, url, init = {}) {
   const accessHeaders = cloudflareAccessHeaders();
   const response =
@@ -102,6 +167,10 @@ async function fetchText(publicUrl, url, init = {}) {
   };
 }
 
+/**
+ * @param {string} body
+ * @returns {unknown}
+ */
 function parseMaybeJson(body) {
   try {
     return JSON.parse(body);
@@ -110,6 +179,18 @@ function parseMaybeJson(body) {
   }
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+  return value !== null && typeof value === 'object';
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} path
+ */
 function jsonPathValue(value, path) {
   const segments = String(path ?? '')
     .split('.')
@@ -126,7 +207,7 @@ function jsonPathValue(value, path) {
       continue;
     }
 
-    if (typeof current === 'object' && Object.hasOwn(current, segment)) {
+    if (isRecord(current) && Object.hasOwn(current, segment)) {
       current = current[segment];
       continue;
     }
@@ -137,16 +218,24 @@ function jsonPathValue(value, path) {
   return current;
 }
 
+/**
+ * @param {unknown} left
+ * @param {unknown} right
+ */
 function jsonValuesEqual(left, right) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+/**
+ * @param {Probe} check
+ * @returns {Expectation[]}
+ */
 function normalizeJsonSmokeExpectations(check) {
   if (Array.isArray(check.expectations)) {
     return check.expectations;
   }
 
-  if (check.expect && typeof check.expect === 'object') {
+  if (isRecord(check.expect)) {
     return Object.entries(check.expect).map(([path, equals]) => ({
       path,
       equals,
@@ -156,27 +245,31 @@ function normalizeJsonSmokeExpectations(check) {
   return [];
 }
 
+/**
+ * @param {unknown} value
+ * @returns {string | undefined}
+ */
 function markerFromJson(value) {
-  if (!value || typeof value !== 'object') {
+  if (!isRecord(value)) {
     return undefined;
   }
-  if (value.marker && typeof value.marker.build === 'string') {
-    return value.marker.build;
+  if (isRecord(value['marker']) && typeof value['marker']['build'] === 'string') {
+    return value['marker']['build'];
   }
-  if (typeof value.build === 'string') {
-    return value.build;
+  if (typeof value['build'] === 'string') {
+    return value['build'];
   }
   for (const nested of Object.values(value)) {
     if (Array.isArray(nested)) {
       for (const item of nested) {
         const marker = markerFromJson(item);
-        if (marker) {
+        if (marker !== undefined && marker !== '') {
           return marker;
         }
       }
     } else {
       const marker = markerFromJson(nested);
-      if (marker) {
+      if (marker !== undefined && marker !== '') {
         return marker;
       }
     }
@@ -184,20 +277,33 @@ function markerFromJson(value) {
   return undefined;
 }
 
+/** @param {string} html */
 function extractUiMarker(html) {
   return html.match(/data-build-marker=["']([^"']+)["']/u)?.[1];
 }
 
+/**
+ * @param {unknown} condition
+ * @param {string} message
+ * @returns {asserts condition}
+ */
 function assert(condition, message) {
-  if (!condition) {
+  if (!Boolean(condition)) {
     throw new Error(message);
   }
 }
 
+/** @param {TextResponse} response */
 function responseByteLength(response) {
   return Buffer.byteLength(response.body, 'utf8');
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {TextResponse} response
+ * @param {{route: string, label: string, maxBytes: number}} options
+ */
 function assertByteBudget(evidence, app, response, options) {
   const bytes = responseByteLength(response);
   const passed = bytes <= options.maxBytes;
@@ -215,6 +321,12 @@ function assertByteBudget(evidence, app, response, options) {
   );
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {TextResponse} response
+ * @param {{route: string, includes: string}} options
+ */
 function assertContentType(evidence, app, response, options) {
   const actual = response.contentType ?? '';
   const passed = actual.toLowerCase().includes(options.includes);
@@ -228,6 +340,12 @@ function assertContentType(evidence, app, response, options) {
   assert(passed, app.id + ' ' + options.route + ' content-type must include ' + options.includes);
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {TextResponse} response
+ * @param {{route: string, required: boolean | undefined}} options
+ */
 function assertCacheControl(evidence, app, response, options) {
   const actual = response.cacheControl ?? '';
   const passed = options.required === false || actual.trim() !== '';
@@ -240,11 +358,15 @@ function assertCacheControl(evidence, app, response, options) {
   assert(passed, app.id + ' ' + options.route + ' is missing cache-control');
 }
 
+/**
+ * @param {string} hostname
+ * @param {string} pattern
+ */
 function matchesPreviewHostname(hostname, pattern) {
   const normalizedHostname = hostname.toLowerCase();
-  const normalizedPattern = String(pattern || '').toLowerCase();
+  const normalizedPattern = String(pattern ?? '').toLowerCase();
 
-  if (!normalizedPattern) {
+  if (normalizedPattern === '') {
     return false;
   }
 
@@ -255,8 +377,12 @@ function matchesPreviewHostname(hostname, pattern) {
   return normalizedHostname === normalizedPattern;
 }
 
+/**
+ * @param {string} publicUrl
+ * @param {Noindex | false | undefined} noindex
+ */
 function shouldNoindexUrl(publicUrl, noindex) {
-  if (!noindex || noindex === false) {
+  if (noindex == null || noindex === false) {
     return false;
   }
 
@@ -279,11 +405,17 @@ function shouldNoindexUrl(publicUrl, noindex) {
     return true;
   }
 
-  return (noindex.previewHostnames || []).some(pattern =>
+  return (noindex.previewHostnames ?? []).some(pattern =>
     matchesPreviewHostname(normalizedHostname, pattern),
   );
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {TextResponse} response
+ * @param {string | false | undefined} expected
+ * @param {{appId: string, route: string, header: string, field: 'referrerPolicy' | 'xContentTypeOptions' | 'permissionsPolicy'}} options
+ */
 function assertHeader(evidence, response, expected, options) {
   if (expected === false || expected === undefined) {
     return;
@@ -301,14 +433,22 @@ function assertHeader(evidence, response, expected, options) {
   assert(actual === expected, `${options.appId} ${options.route} is missing ${options.header}`);
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {TextResponse} response
+ * @param {string} route
+ * @param {string} publicUrl
+ * @param {{html?: boolean | undefined}} [options]
+ */
 function assertCloudflareSecurity(evidence, app, response, route, publicUrl, options = {}) {
   const security = app.deploy?.cloudflare?.security;
 
-  if (!security || security.enabled === false) {
+  if (security == null || security.enabled === false) {
     return;
   }
 
-  const headers = security.headers || {};
+  const headers = security.headers ?? {};
   assertHeader(evidence, response, headers.referrerPolicy, {
     appId: app.id,
     field: 'referrerPolicy',
@@ -329,7 +469,7 @@ function assertCloudflareSecurity(evidence, app, response, route, publicUrl, opt
   });
 
   const csp = security.contentSecurityPolicy;
-  if (options.html && csp?.mode !== 'off') {
+  if (options.html === true && csp?.mode !== 'off') {
     const header =
       csp?.mode === 'enforce'
         ? 'content-security-policy'
@@ -340,7 +480,7 @@ function assertCloudflareSecurity(evidence, app, response, route, publicUrl, opt
         : response.contentSecurityPolicyReportOnly;
     const expectedDirectives = ['script-src', 'style-src', 'connect-src'];
     const missingDirectives = expectedDirectives.filter(
-      directive => !actual?.includes(directive),
+      directive => actual?.includes(directive) !== true,
     );
 
     evidence.assertions.push({
@@ -350,7 +490,7 @@ function assertCloudflareSecurity(evidence, app, response, route, publicUrl, opt
       mode: csp?.mode ?? 'report-only',
       actual,
       missingDirectives,
-      status: actual && missingDirectives.length === 0 ? 'pass' : 'fail',
+      status: Boolean(actual) && missingDirectives.length === 0 ? 'pass' : 'fail',
     });
     assert(actual, `${app.id} ${route} is missing ${header}`);
     assert(
@@ -373,6 +513,10 @@ function assertCloudflareSecurity(evidence, app, response, route, publicUrl, opt
   }
 }
 
+/**
+ * @param {unknown} value
+ * @param {string[]} [results]
+ */
 function collectStringValues(value, results = []) {
   if (typeof value === 'string') {
     results.push(value);
@@ -384,7 +528,7 @@ function collectStringValues(value, results = []) {
     }
     return results;
   }
-  if (value && typeof value === 'object') {
+  if (isRecord(value)) {
     for (const item of Object.values(value)) {
       collectStringValues(item, results);
     }
@@ -392,6 +536,11 @@ function collectStringValues(value, results = []) {
   return results;
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {unknown} manifestJson
+ */
 function assertNoPublicSourcemapRefs(evidence, app, manifestJson) {
   const sourcemapRefs = collectStringValues(manifestJson).filter(value =>
     /\.map(?:$|[?#])/u.test(value),
@@ -407,14 +556,23 @@ function assertNoPublicSourcemapRefs(evidence, app, manifestJson) {
   );
 }
 
+/**
+ * @param {string | null} linkHeader
+ * @param {string} publicUrl
+ */
 function extractPreloadStyleUrls(linkHeader, publicUrl) {
   const urls = [];
-  for (const match of String(linkHeader || '').matchAll(/<([^>]+)>\s*;[^,]*rel=preload[^,]*as=style/giu)) {
+  for (const match of String(linkHeader ?? '').matchAll(/<([^>]+)>\s*;[^,]*rel=preload[^,]*as=style/giu)) {
+    assert(match[1] !== undefined, 'Missing CSS preload URL');
     urls.push(String(joinUrl(publicUrl, match[1])));
   }
   return urls;
 }
 
+/**
+ * @param {string} html
+ * @param {string} expectedContent
+ */
 function htmlHasRobotsDirective(html, expectedContent) {
   return htmlHasTagWithAttributes(html, 'meta', {
     name: 'robots',
@@ -422,13 +580,19 @@ function htmlHasRobotsDirective(html, expectedContent) {
   });
 }
 
+/** @param {unknown} value */
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * @param {string} html
+ * @param {string} tagName
+ * @param {Record<string, string>} attributes
+ */
 function htmlHasTagWithAttributes(html, tagName, attributes) {
   const tagPattern = new RegExp(`<${tagName}\\b[^>]*>`, 'giu');
-  const tags = html.match(tagPattern) || [];
+  const tags = html.match(tagPattern) ?? [];
   return tags.some(tag =>
     Object.entries(attributes).every(([name, value]) => {
       const attrPattern = new RegExp(
@@ -440,6 +604,11 @@ function htmlHasTagWithAttributes(html, tagName, attributes) {
   );
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {string} html
+ * @param {{appId: string, route: string, label: string, tag: string, attributes: Record<string, string>}} options
+ */
 function assertHeadTag(evidence, html, options) {
   const found = htmlHasTagWithAttributes(
     html,
@@ -456,6 +625,13 @@ function assertHeadTag(evidence, html, options) {
   assert(found, `${options.appId} ${options.route} SSR head is missing ${options.label}`);
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ * @param {string} ssrRoute
+ * @param {TextResponse} ssr
+ */
 async function validateSsrHead(evidence, app, publicUrl, ssrRoute, ssr) {
   const titleFound = /<title\b[^>]*>[^<]+<\/title>/iu.test(ssr.body);
   evidence.assertions.push({
@@ -482,7 +658,7 @@ async function validateSsrHead(evidence, app, publicUrl, ssrRoute, ssr) {
 
   const publicSurface = app.routes?.publicSurface ?? {};
   const routeEntry = (publicSurface.routeEntries ?? [])[0];
-  if (!routeEntry) {
+  if (routeEntry == null) {
     const canonicalFound = htmlHasTagWithAttributes(ssr.body, 'link', {
       rel: 'canonical',
     });
@@ -495,8 +671,8 @@ async function validateSsrHead(evidence, app, publicUrl, ssrRoute, ssr) {
     return;
   }
 
-  const publicRoute = routeEntry.localeUrlPaths?.en ?? publicSurface.concreteUrlPaths?.[0];
-  const headRoute = publicRoute || ssrRoute;
+  const publicRoute = routeEntry.localeUrlPaths?.['en'] ?? publicSurface.concreteUrlPaths?.[0];
+  const headRoute = publicRoute === undefined || publicRoute === '' ? ssrRoute : publicRoute;
   const headResponse =
     headRoute === ssrRoute ? ssr : await fetchText(publicUrl, joinUrl(publicUrl, headRoute));
   if (headRoute !== ssrRoute) {
@@ -583,6 +759,11 @@ async function validateSsrHead(evidence, app, publicUrl, ssrRoute, ssr) {
   });
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ */
 async function validateNotFound(evidence, app, publicUrl) {
   const qualityGates = app.deploy?.cloudflare?.qualityGates ?? {};
   const notFoundRoute =
@@ -606,6 +787,12 @@ async function validateNotFound(evidence, app, publicUrl) {
   });
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ * @param {TextResponse} ssr
+ */
 async function validateCssAsset(evidence, app, publicUrl, ssr) {
   const qualityGates = app.deploy?.cloudflare?.qualityGates ?? {};
   const budgets = qualityGates.budgets ?? {};
@@ -615,9 +802,9 @@ async function validateCssAsset(evidence, app, publicUrl, ssr) {
     actual: styleUrls,
     status: styleUrls.length > 0 ? 'pass' : 'fail',
   });
-  assert(styleUrls.length > 0, `${app.id} SSR response did not expose preloadable CSS assets`);
-
   const styleUrl = styleUrls[0];
+  assert(styleUrl !== undefined, `${app.id} SSR response did not expose preloadable CSS assets`);
+
   const route = new URL(styleUrl).pathname;
   const css = await fetchText(publicUrl, styleUrl);
   evidence.assertions.push({
@@ -643,6 +830,11 @@ async function validateCssAsset(evidence, app, publicUrl, ssr) {
   });
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ */
 async function validatePublicSurface(evidence, app, publicUrl) {
   const publicSurface = app.routes?.publicSurface ?? {};
   const qualityGates = app.deploy?.cloudflare?.qualityGates ?? {};
@@ -730,7 +922,7 @@ async function validatePublicSurface(evidence, app, publicUrl) {
   evidence.assertions.push({
     type: 'public-surface-webmanifest',
     route: manifestRoute,
-    status: webManifest.ok && webManifestJson ? 'pass' : 'fail',
+    status: webManifest.ok && Boolean(webManifestJson) ? 'pass' : 'fail',
     statusCode: webManifest.status,
   });
   assert(webManifest.ok, `${app.id} site.webmanifest returned HTTP ${webManifest.status}`);
@@ -741,6 +933,10 @@ async function validatePublicSurface(evidence, app, publicUrl) {
   });
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ */
 function createAppEvidence(app, publicUrl) {
   const cloudflare = app.deploy?.cloudflare;
 
@@ -749,10 +945,17 @@ function createAppEvidence(app, publicUrl) {
     publicUrl,
     workerName: cloudflare?.workerName,
     publicUrlEnv: cloudflare?.publicUrlEnv,
+    /** @type {Assertion[]} */
     assertions: [],
   };
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ * @param {ProofRoutes} routes
+ */
 async function validateSsrEvidence(evidence, app, publicUrl, routes) {
   const cloudflare = app.deploy?.cloudflare;
   const qualityGates = cloudflare?.qualityGates ?? {};
@@ -786,6 +989,11 @@ async function validateSsrEvidence(evidence, app, publicUrl, routes) {
   return ssr;
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {TextResponse} ssr
+ */
 function validateUiMarkerEvidence(evidence, app, ssr) {
   const uiMarker = extractUiMarker(ssr.body);
   evidence.assertions.push({
@@ -796,7 +1004,7 @@ function validateUiMarkerEvidence(evidence, app, ssr) {
   });
   assert(uiMarker === app.marker?.build, `${app.id} UI marker mismatch`);
 
-  if (app.deliveryUnit) {
+  if (app.deliveryUnit != null) {
     const expectedUiMarker =
       app.deliveryUnit.surfaces?.ui?.buildMarker ?? app.deliveryUnit.buildMarker;
     evidence.assertions.push({
@@ -817,6 +1025,11 @@ function validateUiMarkerEvidence(evidence, app, ssr) {
   }
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {TextResponse} ssr
+ */
 function validateCssRootMarkerEvidence(evidence, app, ssr) {
   const cssRootSelector = app.styling?.federation?.rootSelector;
   const expectedAppId = cssRootSelector?.match(/data-app-id="([^"]+)"/u)?.[1];
@@ -824,16 +1037,21 @@ function validateCssRootMarkerEvidence(evidence, app, ssr) {
     type: 'css-root-marker',
     expected: cssRootSelector,
     status:
-      expectedAppId && ssr.body.includes(`data-app-id="${expectedAppId}"`)
+      expectedAppId !== undefined && expectedAppId !== '' && ssr.body.includes(`data-app-id="${expectedAppId}"`)
         ? 'pass'
         : 'fail',
   });
   assert(
-    expectedAppId && ssr.body.includes(`data-app-id="${expectedAppId}"`),
+    expectedAppId !== undefined && expectedAppId !== '' && ssr.body.includes(`data-app-id="${expectedAppId}"`),
     `${app.id} SSR response is missing CSS root marker ${cssRootSelector}`,
   );
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {TextResponse} ssr
+ */
 function validateCssPreloadLinkEvidence(evidence, app, ssr) {
   const cssPreloadLinkHeader = ssr.link ?? '';
   evidence.assertions.push({
@@ -852,6 +1070,12 @@ function validateCssPreloadLinkEvidence(evidence, app, ssr) {
   );
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ * @param {TextResponse} ssr
+ */
 async function validateRenderedAssetEvidence(evidence, app, publicUrl, ssr) {
   validateUiMarkerEvidence(evidence, app, ssr);
   validateCssRootMarkerEvidence(evidence, app, ssr);
@@ -859,6 +1083,12 @@ async function validateRenderedAssetEvidence(evidence, app, publicUrl, ssr) {
   await validateCssAsset(evidence, app, publicUrl, ssr);
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ * @param {ProofRoutes} routes
+ */
 async function validateModuleFederationManifestEvidence(evidence, app, publicUrl, routes) {
   const qualityGates = app.deploy?.cloudflare?.qualityGates ?? {};
   const budgets = qualityGates.budgets ?? {};
@@ -901,7 +1131,7 @@ async function validateModuleFederationManifestEvidence(evidence, app, publicUrl
   const expectedPublicPath = normalizeUrlWithTrailingSlash(
     new URL('.', manifestUrl).toString(),
   );
-  const manifestPublicPath = manifestJson?.metaData?.publicPath;
+  const manifestPublicPath = jsonPathValue(manifestJson, 'metaData.publicPath');
   const resolvedPublicPath = resolveModuleFederationPublicPath(
     manifestPublicPath,
     manifestUrl,
@@ -921,6 +1151,12 @@ async function validateModuleFederationManifestEvidence(evidence, app, publicUrl
   );
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ * @param {ProofRoutes} routes
+ */
 async function validateI18nEvidence(evidence, app, publicUrl, routes) {
   const qualityGates = app.deploy?.cloudflare?.qualityGates ?? {};
   const budgets = qualityGates.budgets ?? {};
@@ -928,14 +1164,15 @@ async function validateI18nEvidence(evidence, app, publicUrl, routes) {
   const localeRoute = routes.locale ?? `/locales/en/${app.i18n?.namespace}.json`;
   const locale = await fetchText(publicUrl, joinUrl(publicUrl, localeRoute));
   const localeJson = parseMaybeJson(locale.body);
+  const hasNamespace = localeJson != null && Boolean(localeJson) &&
+    Object.hasOwn(localeJson, String(app.i18n?.namespace));
   evidence.assertions.push({
     type: 'i18n-marker',
     namespace: app.i18n?.namespace,
     route: localeRoute,
     status:
       locale.ok &&
-      localeJson &&
-      Object.hasOwn(localeJson, app.i18n?.namespace)
+      hasNamespace
         ? 'pass'
         : 'fail',
     statusCode: locale.status,
@@ -962,13 +1199,19 @@ async function validateI18nEvidence(evidence, app, publicUrl, routes) {
     `${app.id} locale JSON is missing Cloudflare CORS headers`,
   );
   assert(
-    localeJson && Object.hasOwn(localeJson, app.i18n?.namespace),
+    hasNamespace,
     `${app.id} locale JSON is missing namespace ${app.i18n?.namespace}`,
   );
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ * @param {ProofRoutes} routes
+ */
 async function validateReadinessEvidence(evidence, app, publicUrl, routes) {
-  if (routes.apiReadiness) {
+  if (routes.apiReadiness !== undefined && Boolean(routes.apiReadiness)) {
     const readiness = await fetchText(publicUrl, joinUrl(publicUrl, routes.apiReadiness));
     const readinessJson = parseMaybeJson(readiness.body);
     const apiMarker = markerFromJson(readinessJson);
@@ -986,7 +1229,7 @@ async function validateReadinessEvidence(evidence, app, publicUrl, routes) {
     );
     assert(apiMarker === app.marker?.build, `${app.id} API marker mismatch`);
 
-    if (app.deliveryUnit) {
+    if (app.deliveryUnit != null) {
       const expectedApiMarker =
         app.deliveryUnit.surfaces?.api?.buildMarker ??
         app.deliveryUnit.buildMarker;
@@ -1010,6 +1253,11 @@ async function validateReadinessEvidence(evidence, app, publicUrl, routes) {
   }
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ */
 async function validateServiceBindingEvidence(evidence, app, publicUrl) {
   const serviceBindings = app.deploy?.cloudflare?.serviceBindings ?? [];
 
@@ -1064,6 +1312,11 @@ async function validateServiceBindingEvidence(evidence, app, publicUrl) {
   }
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ */
 async function validateJsonSmokeEvidence(evidence, app, publicUrl) {
   const checks = app.deploy?.cloudflare?.jsonSmokeChecks ?? [];
 
@@ -1132,12 +1385,17 @@ async function validateJsonSmokeEvidence(evidence, app, publicUrl) {
   }
 }
 
+/** @param {unknown} value */
 function isProofRoute(value) {
   return typeof value === 'string' && value.startsWith('/') &&
     !value.startsWith('//') && !/[\\\\%?#\s]/u.test(value) &&
     !value.split('/').some(segment => segment === '.' || segment === '..');
 }
 
+/**
+ * @param {ProofApp} app
+ * @param {string} publicUrl
+ */
 async function validateApp(app, publicUrl) {
   const routes = app.deploy?.cloudflare?.routes ?? {};
   const evidence = createAppEvidence(app, publicUrl);
@@ -1150,9 +1408,10 @@ async function validateApp(app, publicUrl) {
     check => check.route === routes.rpc && String(check.method ?? 'GET').toUpperCase() === 'POST',
   );
   const apiOnlyRoutes = noFrontendExposes && (
-    isProofRoute(routes.apiReadiness) || (isProofRoute(routes.rpc) && rpcSmokeCheck)
+    isProofRoute(routes.apiReadiness) || (isProofRoute(routes.rpc) && rpcSmokeCheck !== undefined)
   );
-  for (const field of ['ssr', 'locale']) {
+  const requiredRoutes = /** @type {const} */ (['ssr', 'locale']);
+  for (const field of requiredRoutes) {
     if (Object.hasOwn(routes, field)) {
       assert(isProofRoute(routes[field]), `${app.id} declared ${field} route must be a root-relative path`);
     } else {
@@ -1160,7 +1419,7 @@ async function validateApp(app, publicUrl) {
     }
   }
 
-  if (routes.rpc) {
+  if (Boolean(routes.rpc)) {
     assert(isProofRoute(routes.rpc), `${app.id} declared RPC route must be a root-relative path`);
     assert(
       rpcSmokeCheck,
@@ -1168,11 +1427,11 @@ async function validateApp(app, publicUrl) {
     );
   }
 
-  if (routes.ssr) {
+  if (routes.ssr != null && routes.ssr !== '') {
     const ssr = await validateSsrEvidence(evidence, app, publicUrl, routes);
     await validateRenderedAssetEvidence(evidence, app, publicUrl, ssr);
   }
-  if (routes.mfManifest) {
+  if (Boolean(routes.mfManifest)) {
     await validateModuleFederationManifestEvidence(
       evidence,
       app,
@@ -1180,7 +1439,7 @@ async function validateApp(app, publicUrl) {
       routes,
     );
   }
-  if (routes.locale) {
+  if (routes.locale != null && routes.locale !== '') {
     await validateI18nEvidence(evidence, app, publicUrl, routes);
   }
   await validateReadinessEvidence(evidence, app, publicUrl, routes);

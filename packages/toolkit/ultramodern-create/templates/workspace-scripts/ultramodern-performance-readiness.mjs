@@ -17,16 +17,34 @@ const signalIds = [
   'cloudflare-ssr-cache-hints',
 ];
 
+/**
+ * @typedef {{
+ *   id: string, path: string, renderer?: string, surfaceProfile?: string,
+ *   api?: {protocol: string},
+ *   routes?: {localisedUrls?: Record<string, Record<string, unknown>>},
+ *   moduleFederation?: {remotes?: {id: string, manifestUrl: string}[]},
+ *   cloudflare?: {
+ *     routes?: {rpc?: string, apiReadiness?: string, ssr?: string, mfManifest?: string},
+ *     qualityGates?: {assets?: {cacheControlRequiredForCss?: boolean}},
+ *     compatibilityFlags?: string[]
+ *   }
+ * }} TopologyApp
+ * @typedef {ReturnType<typeof readGeneratedContractView>} Contract
+ */
+
+/** @param {string} relativePath */
 const readText = relativePath =>
   fs.readFileSync(path.join(root, relativePath), 'utf-8');
-const readJson = relativePath => JSON.parse(readText(relativePath));
+/** @param {string} relativePath */
 const exists = relativePath => fs.existsSync(path.join(root, relativePath));
+/** @param {boolean} condition @param {string} message */
 const assert = (condition, message) => {
   if (!condition) {
     throw new Error(message);
   }
 };
 
+/** @param {{enabled?: unknown, failOn?: unknown, reportPath?: unknown}} value */
 const normalizeConfig = value => ({
   enabled: value?.enabled !== false,
   failOn: value?.failOn === 'never' ? 'never' : 'framework-invariant',
@@ -46,12 +64,18 @@ const loadConfig = async () => {
   return normalizeConfig(module.default ?? {});
 };
 
+/** @param {string} reportPath @param {object} report */
 const writeReport = (reportPath, report) => {
   const absoluteReportPath = path.join(root, reportPath);
   fs.mkdirSync(path.dirname(absoluteReportPath), { recursive: true });
   fs.writeFileSync(absoluteReportPath, `${JSON.stringify(report, null, 2)}\n`);
 };
 
+/**
+ * @param {string} id
+ * @param {'configuration-valid' | 'configuration-invalid'} status
+ * @param {string[]} evidence
+ */
 const createSignal = (id, status, evidence) => ({
   id,
   evidenceKind: 'static-source-and-configuration',
@@ -60,6 +84,7 @@ const createSignal = (id, status, evidence) => ({
   evidence,
 });
 
+/** @param {string[]} values */
 const unique = values => new Set(values).size === values.length;
 
 const createPerformanceReadinessContract = () => ({
@@ -77,14 +102,15 @@ const createPerformanceReadinessContract = () => ({
 });
 
 const readGeneratedContractView = () => {
-  const topology = readJson(topologyPath);
-  assert(topology.schemaVersion === 1 && topology.shell && Array.isArray(topology.verticals), 'Invalid topology/reference-topology.json');
+  /** @type {{schemaVersion: number, shell: TopologyApp, verticals: TopologyApp[], shells?: TopologyApp[]}} */
+  const topology = JSON.parse(readText(topologyPath));
+  assert(topology.schemaVersion === 1 && Boolean(topology.shell) && Array.isArray(topology.verticals), 'Invalid topology/reference-topology.json');
   const apps = [topology.shell, ...topology.verticals, ...(topology.shells ?? [])];
   return {
     sourcePath: topologyPath,
     performanceReadiness: createPerformanceReadinessContract(),
     apps: apps.map(app => {
-      assert(typeof app.path === 'string' && app.path, `${app.id} topology path is missing`);
+      assert(typeof app.path === 'string' && app.path.length > 0, `${app.id} topology path is missing`);
       return {
         id: app.id,
         path: app.path,
@@ -102,6 +128,7 @@ const readGeneratedContractView = () => {
   };
 };
 
+/** @param {Contract['apps'][number]} app */
 const appGeneratedFiles = app => [
   `${app.path}/modern.config.ts`,
   `${app.path}/module-federation.config.ts`,
@@ -110,6 +137,7 @@ const appGeneratedFiles = app => [
   `${app.path}/src/routes/ultramodern-route-head.tsx`,
 ].filter(exists);
 
+/** @param {ReturnType<typeof createSignal>} signal @param {string} failOn */
 const assertConfigurationValid = (signal, failOn) => {
   if (failOn === 'framework-invariant') {
     assert(
@@ -119,12 +147,13 @@ const assertConfigurationValid = (signal, failOn) => {
   }
 };
 
+/** @param {Contract['apps'][number]} app @param {Contract} contract @param {string} failOn */
 const evaluateApp = (app, contract, failOn) => {
   const files = appGeneratedFiles(app);
   const generatedSource = files.map(readText).join('\n');
   const localisedUrls = Object.values(app.routes?.localisedUrls ?? {}).flatMap(
     value =>
-      value && typeof value === 'object'
+      value !== null && typeof value === 'object'
         ? Object.values(value).filter(entry => typeof entry === 'string')
         : [],
   );
@@ -136,13 +165,13 @@ const evaluateApp = (app, contract, failOn) => {
   const apiRouteKey = app.api?.protocol === 'rpc' ? 'rpc' : 'apiReadiness';
   const otherApiRouteKey = apiRouteKey === 'rpc' ? 'apiReadiness' : 'rpc';
   const cloudflareRoutesValid = apiOnly
-    ? app.api &&
+    ? Boolean(app.api) &&
       typeof cloudflareRoutes?.[apiRouteKey] === 'string' &&
       cloudflareRoutes[apiRouteKey].startsWith('/') &&
       cloudflareRoutes?.[otherApiRouteKey] === undefined &&
       cloudflareRoutes?.ssr === undefined &&
       cloudflareRoutes?.mfManifest === undefined
-    : cloudflareRoutes?.ssr && cloudflareRoutes?.mfManifest;
+    : Boolean(cloudflareRoutes?.ssr) && Boolean(cloudflareRoutes?.mfManifest);
   const signals = [
     createSignal(
       'bfcache',
@@ -206,7 +235,7 @@ const evaluateApp = (app, contract, failOn) => {
     createSignal(
       'cloudflare-ssr-cache-hints',
       cloudflareRoutesValid &&
-        app.deploy?.cloudflare?.compatibilityFlags?.includes('nodejs_compat')
+        app.deploy?.cloudflare?.compatibilityFlags?.includes('nodejs_compat') === true
         ? 'configuration-valid'
         : 'configuration-invalid',
       [
