@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { DeferredData } from '@modern-js/runtime-utils/browser';
 import type { RequestContext } from '@modern-js/runtime-utils/node';
@@ -335,7 +336,9 @@ describe('browser request helpers over a real HTTP boundary', () => {
         response.setHeader(key, value);
       response.end(await outcome.text());
     });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const listening = once(server, 'listening');
+    server.listen(0, '127.0.0.1');
+    await listening;
     try {
       const address = server.address();
       if (address === null || typeof address === 'string')
@@ -388,11 +391,7 @@ describe('browser request helpers over a real HTTP boundary', () => {
       expect(observed).toHaveLength(2);
     } finally {
       server.closeAllConnections();
-      await new Promise<void>((resolve, reject) =>
-        server.close(error =>
-          error === undefined ? resolve() : reject(error),
-        ),
-      );
+      await server[Symbol.asyncDispose]();
     }
   });
 });

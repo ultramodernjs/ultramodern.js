@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -63,10 +64,9 @@ export async function createSolidConsumerObserver(signal) {
     }
     response.writeHead(404).end();
   });
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve(undefined));
-  });
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  await listening;
   const address = server.address();
   assert(address !== null && typeof address !== 'string');
   return {
@@ -107,11 +107,7 @@ export async function createSolidConsumerObserver(signal) {
     async close() {
       for (const response of pending.values()) response.destroy();
       server.closeAllConnections();
-      await new Promise((resolve, reject) =>
-        server.close(error =>
-          error !== undefined ? reject(error) : resolve(undefined),
-        ),
-      );
+      await server[Symbol.asyncDispose]();
     },
   };
 }

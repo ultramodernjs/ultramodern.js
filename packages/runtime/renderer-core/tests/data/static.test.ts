@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from '@rstest/core';
+import { afterEach, describe, expect, it, rstest } from '@rstest/core';
 import { createDataClient } from '../../src/data/client';
 import {
   createDataResponse,
@@ -25,6 +25,10 @@ const identity: RendererIdentity = {
   protocolVersion: 1,
   buildId: 'build-1',
 };
+
+function requestedUrl([input]: Parameters<typeof fetch>) {
+  return String(input instanceof Request ? input.url : input);
+}
 
 function prerenderedDocument(prerendered: boolean) {
   Object.defineProperty(globalThis, 'document', {
@@ -71,13 +75,11 @@ describe('static loader payloads', () => {
   it('replays a prerendered payload without a server data request', async () => {
     prerenderedDocument(true);
     const payload = await payloadFor({ name: 'tractor' });
-    const requested: string[] = [];
+    const fetchData = rstest
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(payload));
     const client = createDataClient('products/(id)/page', identity, {
-      fetch: (async (input: Request | URL) => {
-        const url = String(input instanceof Request ? input.url : input);
-        requested.push(url);
-        return Response.json(payload);
-      }) as typeof fetch,
+      fetch: fetchData,
     });
     const outcome = await client.loader({
       request: new Request('https://example.test/products/7'),
@@ -86,7 +88,7 @@ describe('static loader payloads', () => {
       kind: 'success',
       value: { name: 'tractor' },
     });
-    expect(requested).toEqual([
+    expect(fetchData.mock.calls.map(requestedUrl)).toEqual([
       `https://example.test${staticDataPayloadPath('/products/7', 'products/(id)/page')}`,
     ]);
   });
@@ -125,11 +127,13 @@ describe('static loader payloads', () => {
       /exceeds the \d+ bytes the data client replays/,
     );
     const fitting = encodeStaticDataPayload(await deferredPayload(3));
+    const fetchData = rstest.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(fitting, {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
     const client = createDataClient('products/(id)/page', identity, {
-      fetch: (async () =>
-        new Response(fitting, {
-          headers: { 'content-type': 'application/json' },
-        })) as typeof fetch,
+      fetch: fetchData,
     });
     const outcome = await client.loader({
       request: new Request('https://example.test/products/7'),
@@ -137,6 +141,9 @@ describe('static loader payloads', () => {
     const value = (outcome as { value: Record<string, unknown> }).value;
     expect(value['critical']).toBe(true);
     expect(await value['part2']).toHaveLength(700 * 1024);
+    expect(fetchData.mock.calls.map(requestedUrl)).toEqual([
+      `https://example.test${staticDataPayloadPath('/products/7', 'products/(id)/page')}`,
+    ]);
   });
 
   it('stops waiting for a static payload fetch that ignores the aborted loader', async () => {
@@ -239,19 +246,19 @@ describe('static loader payloads', () => {
   it('never replays a search-dependent loader from static output', async () => {
     prerenderedDocument(true);
     const payload = await payloadFor({ name: 'search' });
-    const requested: string[] = [];
+    const fetchData = rstest.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(payload.body, {
+        headers: { 'content-type': payload.contentType },
+      }),
+    );
     const client = createDataClient('products/(id)/page', identity, {
-      fetch: (async (input: Request | URL) => {
-        requested.push(String(input instanceof Request ? input.url : input));
-        return new Response(payload.body, {
-          headers: { 'content-type': payload.contentType },
-        });
-      }) as typeof fetch,
+      fetch: fetchData,
     });
     await client.loader({
       request: new Request('https://example.test/products/7?sort=asc'),
     });
-    expect(requested).toHaveLength(1);
-    expect(requested[0]).toContain('__loader=');
+    expect(fetchData.mock.calls.map(requestedUrl)).toEqual([
+      'https://example.test/products/7?sort=asc&__loader=products%2F%28id%29%2Fpage&__ssrDirect=true',
+    ]);
   });
 });

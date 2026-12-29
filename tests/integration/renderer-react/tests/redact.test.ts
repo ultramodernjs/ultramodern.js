@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { readdir, readFile } from 'node:fs/promises';
 import { createServer, request as proxyRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -335,13 +336,9 @@ for (const runtime of ['node', 'workerd'] as const) {
       });
       let navigation: ReturnType<Page['goto']> | undefined;
       try {
-        await new Promise<void>((resolve, reject) => {
-          transport.once('error', reject);
-          transport.listen(0, '127.0.0.1', () => {
-            transport.off('error', reject);
-            resolve();
-          });
-        });
+        const listening = once(transport, 'listening');
+        transport.listen(0, '127.0.0.1');
+        await listening;
         const port = (transport.address() as AddressInfo).port;
         navigation = page.goto(`http://127.0.0.1:${port}/redact`, {
           waitUntil: 'networkidle0',
@@ -411,11 +408,7 @@ for (const runtime of ['node', 'workerd'] as const) {
         } finally {
           if (transport.listening) {
             transport.closeAllConnections();
-            await new Promise<void>((resolve, reject) => {
-              transport.close(error =>
-                error !== undefined ? reject(error) : resolve(),
-              );
-            });
+            await transport[Symbol.asyncDispose]();
           }
         }
       }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   lstat,
   mkdir,
@@ -130,10 +131,9 @@ test('the materialized profile builds and switches native i18n in the browser', 
   assert.match(html, /<script\b/u);
 
   const reservation = createServer();
-  await new Promise<void>((resolve, reject) => {
-    reservation.once('error', reject);
-    reservation.listen(0, '127.0.0.1', resolve);
-  });
+  const listening = once(reservation, 'listening');
+  reservation.listen(0, '127.0.0.1');
+  await listening;
   const address = reservation.address();
   assert.ok(address && typeof address === 'object');
   const port = address.port;

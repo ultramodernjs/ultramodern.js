@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -192,7 +193,9 @@ describe('@modern-js/image IPX route', () => {
         res.end();
       }),
     );
-    await new Promise<void>(resolve => server.listen(0, resolve));
+    const listening = once(server, 'listening');
+    server.listen(0);
+    await listening;
     try {
       const address = server.address();
       if (address === null || typeof address === 'string')

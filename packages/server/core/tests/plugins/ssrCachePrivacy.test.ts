@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import type { CacheControl, CacheOption, Container } from '@modern-js/types';
 import type { Hono, ToSchema } from 'hono';
 import { hc } from 'hono/client';
@@ -275,10 +276,9 @@ describe('SSR cache privacy', () => {
       }),
     );
     try {
-      await new Promise<void>((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(0, '127.0.0.1', resolve);
-      });
+      const listening = once(server, 'listening');
+      server.listen(0, '127.0.0.1');
+      await listening;
       const address = server.address();
       if (address === null || typeof address === 'string')
         throw new Error('No address');
@@ -314,11 +314,7 @@ describe('SSR cache privacy', () => {
       expect(renders).toBe(7);
     } finally {
       if ('closeAllConnections' in server) server.closeAllConnections();
-      await new Promise<void>((resolve, reject) =>
-        server.close(error =>
-          error !== undefined ? reject(error) : resolve(),
-        ),
-      );
+      await server[Symbol.asyncDispose]();
     }
   });
 });

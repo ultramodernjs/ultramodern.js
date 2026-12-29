@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import net from 'node:net';
@@ -314,12 +315,9 @@ test('generated Worker compilation receives its generated sources and installed 
         );
         for (const { origin } of options.applications) {
           const server = net.createServer();
-          await new Promise((resolve, reject) => {
-            server.once('error', reject);
-            server.listen(Number(new URL(origin).port), '127.0.0.1', () =>
-              resolve(undefined),
-            );
-          });
+          const listening = once(server, 'listening');
+          server.listen(Number(new URL(origin).port), '127.0.0.1');
+          await listening;
           await new Promise(resolve => server.close(resolve));
         }
         compiled = true;

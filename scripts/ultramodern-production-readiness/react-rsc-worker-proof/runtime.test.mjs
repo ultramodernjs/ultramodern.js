@@ -1201,15 +1201,10 @@ test('HTTP bridge uses the compiled origin port and releases it after native for
   closed = true;
   await assert.rejects(openResponse(t, bridge.url), { code: 'ECONNREFUSED' });
   const replacement = http.createServer();
-  await new Promise((resolve, reject) => {
-    replacement.once('error', reject);
-    replacement.listen(port, '127.0.0.1', () => resolve(undefined));
-  });
-  await new Promise((resolve, reject) =>
-    replacement.close(error =>
-      error !== undefined ? reject(error) : resolve(undefined),
-    ),
-  );
+  const listening = once(replacement, 'listening');
+  replacement.listen(port, '127.0.0.1');
+  await listening;
+  await replacement[Symbol.asyncDispose]();
 });
 
 test('HTTP bridge forwards native redirects for the browser to follow', async t => {
@@ -1225,17 +1220,12 @@ test('HTTP bridge forwards native redirects for the browser to follow', async t 
       outgoing.end(`canonical page: ${incoming.url}`);
     }
   });
-  await new Promise((resolve, reject) => {
-    target.once('error', reject);
-    target.listen(0, '127.0.0.1', () => resolve(undefined));
-  });
-  t.after(async () => {
+  const listening = once(target, 'listening');
+  target.listen(0, '127.0.0.1');
+  await listening;
+  t.after(() => {
     target.closeAllConnections();
-    await new Promise((resolve, reject) =>
-      target.close(error =>
-        error !== undefined ? reject(error) : resolve(undefined),
-      ),
-    );
+    return target[Symbol.asyncDispose]();
   });
   const address = target.address();
   assert(address !== null && typeof address !== 'string');
@@ -1306,18 +1296,10 @@ test('HTTP bridge refuses an occupied compiled port without dispatching', {
   timeout: 5000,
 }, async t => {
   const owner = http.createServer();
-  await new Promise((resolve, reject) => {
-    owner.once('error', reject);
-    owner.listen(0, '127.0.0.1', () => resolve(undefined));
-  });
-  t.after(
-    () =>
-      new Promise((resolve, reject) =>
-        owner.close(error =>
-          error !== undefined ? reject(error) : resolve(undefined),
-        ),
-      ),
-  );
+  const listening = once(owner, 'listening');
+  owner.listen(0, '127.0.0.1');
+  await listening;
+  t.after(() => owner[Symbol.asyncDispose]());
   const address = owner.address();
   assert(address !== null && typeof address !== 'string');
   const { port } = address;

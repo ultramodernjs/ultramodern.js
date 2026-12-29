@@ -1605,7 +1605,7 @@ test('Worker bridges use the reserved compiled origins and forward native bytes 
     await assert.rejects(fetch(bridge.url));
 });
 
-test('duplicate compiled origins fail before starting workerd', async t => {
+test('duplicate compiled origins fail before starting workerd', t => {
   const { applications } = fixtures(t);
   class Runtime extends ReadyRuntime {
     constructor() {
@@ -1613,7 +1613,7 @@ test('duplicate compiled origins fail before starting workerd', async t => {
       throw new Error('must not start');
     }
   }
-  await assert.rejects(
+  return assert.rejects(
     startWorkerFederationRuntime({
       applications,
       provider: provider(Runtime),
@@ -1624,7 +1624,7 @@ test('duplicate compiled origins fail before starting workerd', async t => {
   );
 });
 
-test('packed execution cannot silently fall back to a source generator', async t => {
+test('packed execution cannot silently fall back to a source generator', t => {
   const { root } = fixtures(t);
   const generatorPackageRoot = path.join(root, 'generator');
   fs.mkdirSync(generatorPackageRoot);
@@ -1632,7 +1632,7 @@ test('packed execution cannot silently fall back to a source generator', async t
     path.join(generatorPackageRoot, 'package.json'),
     JSON.stringify({ name: '@modern-js/ultramodern-create', version: '3.9.0' }),
   );
-  await assert.rejects(
+  return assert.rejects(
     readWorkerFederationProvider({
       mode: 'packed',
       generatorPackageRoot,
@@ -1642,7 +1642,7 @@ test('packed execution cannot silently fall back to a source generator', async t
   );
 });
 
-test('provider resolution rejects a changed Miniflare dependency pin before importing it', async t => {
+test('provider resolution rejects a changed Miniflare dependency pin before importing it', t => {
   const { root } = fixtures(t);
   const generatorPackageRoot = path.join(root, 'generator');
   const miniflare = path.join(generatorPackageRoot, 'node_modules/miniflare');
@@ -1663,7 +1663,7 @@ test('provider resolution rejects a changed Miniflare dependency pin before impo
     path.join(miniflare, 'index.cjs'),
     'throw new Error("must not execute");',
   );
-  await assert.rejects(
+  return assert.rejects(
     readWorkerFederationProvider({
       mode: 'source',
       generatorPackageRoot,
@@ -1839,14 +1839,14 @@ test('Worker browser retains temporary files when browser retirement fails', asy
   assert.equal(control.events.includes('cleanup'), false);
 });
 
-test('Worker browser startup and cleanup failures retain the original error first', async () => {
+test('Worker browser startup and cleanup failures retain the original error first', () => {
   const failure = new Error('launch failed');
   const cleanupFailure = new Error('identity changed');
   const control = workerBrowserControl({
     launchFailure: failure,
     cleanupFailure,
   });
-  await assert.rejects(
+  return assert.rejects(
     openWorkerFixtureBrowser(control.chromium, control.plan, control.options),
     error => {
       assert(error instanceof AggregateError);

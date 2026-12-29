@@ -28,7 +28,7 @@ const createRegistry = (maxQueueSize = 1_000) =>
   });
 
 describe('telemetry health monitor', () => {
-  test('reports hysteretic health transitions without deployment actions', async () => {
+  test('reports hysteretic health transitions without deployment actions', () => {
     const registry = createRegistry();
     const onEvaluate = rs.fn();
     const onTransition = rs.fn();
@@ -86,10 +86,10 @@ describe('telemetry health monitor', () => {
     expect(onTransition).toHaveBeenNthCalledWith(1, unhealthy);
     expect(onTransition).toHaveBeenNthCalledWith(2, recovered);
 
-    await registry.shutdown();
+    return registry.shutdown();
   });
 
-  test('observes missing and failed required contract gates', async () => {
+  test('observes missing and failed required contract gates', () => {
     const registry = createRegistry();
     const monitor = new TelemetryHealthMonitor({
       registry,
@@ -125,10 +125,10 @@ describe('telemetry health monitor', () => {
       failures: [],
     });
 
-    await registry.shutdown();
+    return registry.shutdown();
   });
 
-  test('observes telemetry queue drops', async () => {
+  test('observes telemetry queue drops', () => {
     const registry = createRegistry(2);
     registry.enqueue(createEnvelope({ name: 'a' }));
     registry.enqueue(createEnvelope({ name: 'b' }));
@@ -149,10 +149,10 @@ describe('telemetry health monitor', () => {
       expect.objectContaining({ reason: 'queue_dropped' }),
     );
 
-    await registry.shutdown();
+    return registry.shutdown();
   });
 
-  test('isolates health observer failures from the server path', async () => {
+  test('isolates health observer failures from the server path', () => {
     const registry = createRegistry();
     const onEvaluate = rs.fn(() => {
       throw new Error('evaluate observer failed');
@@ -178,6 +178,6 @@ describe('telemetry health monitor', () => {
     expect(onEvaluate).toHaveBeenCalledTimes(1);
     expect(onTransition).toHaveBeenCalledTimes(1);
 
-    await registry.shutdown();
+    return registry.shutdown();
   });
 });

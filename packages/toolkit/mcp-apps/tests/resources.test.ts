@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import {
   mkdir,
   mkdtemp,
@@ -203,7 +204,9 @@ it('loads a hosted manifest and resolves relative HTML from its URL', async () =
       response.end('<html><head></head><body>Hosted</body></html>');
     else response.writeHead(404).end();
   });
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve));
+  const listening = once(http, 'listening');
+  http.listen(0, '127.0.0.1');
+  await listening;
   const address = http.address();
   assert(address !== null && typeof address !== 'string');
   try {
@@ -226,9 +229,7 @@ it('loads a hosted manifest and resolves relative HTML from its URL', async () =
     }
   } finally {
     http.closeAllConnections();
-    await new Promise<void>((resolve, reject) =>
-      http.close(error => (error !== undefined ? reject(error) : resolve())),
-    );
+    await http[Symbol.asyncDispose]();
   }
 });
 

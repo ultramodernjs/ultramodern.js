@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
@@ -591,10 +592,9 @@ async function markingProxy(target, port, allowedEntrySources) {
     socket.once('error', () => upstream.destroy());
     socket.once('close', () => upstream.destroy());
   });
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', () => resolve(undefined));
-  });
+  const listening = once(server, 'listening');
+  server.listen(port, '127.0.0.1');
+  await listening;
   const close = async () => {
     for (const socket of sockets) socket.destroy();
     await new Promise(resolve => server.close(resolve));

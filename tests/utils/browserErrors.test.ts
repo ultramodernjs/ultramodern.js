@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import puppeteer, { type Browser } from 'puppeteer';
@@ -33,7 +34,9 @@ beforeAll(async () => {
     response.writeHead(200, { 'content-type': 'text/html' });
     response.end('<!doctype html><script src="/emitter.js"></script>');
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  await listening;
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   browser = await puppeteer.launch(launchOptions as any);
 }, 60_000);

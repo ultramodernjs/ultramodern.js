@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -964,9 +965,9 @@ test('diagnostic HTTP observation preserves the real response and original trans
     reply.writeHead(200, { 'content-type': 'text/html' });
     reply.end(body);
   });
-  await new Promise(resolve =>
-    server.listen({ host: '127.0.0.1', port: 0 }, () => resolve(undefined)),
-  );
+  const listening = once(server, 'listening');
+  server.listen({ host: '127.0.0.1', port: 0 });
+  await listening;
   t.after(() => new Promise(resolve => server.close(resolve)));
   const address = server.address();
   assert.ok(address !== null && typeof address !== 'string');

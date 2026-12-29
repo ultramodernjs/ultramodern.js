@@ -286,7 +286,7 @@ test('DTS-only admission reconstructs the shipped archive and fetches only its i
     ]),
   );
 });
-test('DTS-only admission rejects re-sealed tar padding even with identical files', async () => {
+test('DTS-only admission rejects re-sealed tar padding even with identical files', () => {
   const f = fixture();
   const name = 'rsbuild-plugin-dts';
   const filename = p.assetFilename(name, required(p.cohort[name]));
@@ -295,7 +295,7 @@ test('DTS-only admission rejects re-sealed tar padding even with identical files
   f.payloads.set(filename, bytes);
   required(f.manifest.packages[name]).integrity = p.integrity(bytes);
   f.seal();
-  await assert.rejects(
+  return assert.rejects(
     verifySupportInputs({ ...f, owningPackages: [dtsOwner(f)] }),
     /canonical corrected archive authority: tar bytes mismatch/,
   );
@@ -363,10 +363,10 @@ const evidenceMutations = {
   },
 };
 for (const [label, mutate] of Object.entries(evidenceMutations))
-  test(`rejects authenticated evidence mutation: ${label}`, async () => {
+  test(`rejects authenticated evidence mutation: ${label}`, () => {
     const f = fixture();
     mutate(f);
-    await assert.rejects(verifySupportInputs(f));
+    return assert.rejects(verifySupportInputs(f));
   });
 /** @type {Record<string,(m:Manifest)=>void>} */
 const packedOwnersMutations = {
@@ -390,9 +390,9 @@ const packedOwnersMutations = {
   },
 };
 for (const [label, mutate] of Object.entries(packedOwnersMutations))
-  test(`packed owner rejects ${label}`, async () => {
+  test(`packed owner rejects ${label}`, () => {
     const f = fixture();
-    await assert.rejects(
+    return assert.rejects(
       verifySupportInputs({ ...f, owningPackages: [owner(f, mutate)] }),
     );
   });
@@ -412,7 +412,7 @@ test('authenticated transport may use another gzip provider but must preserve ev
     assert.equal(item.integrity, p.integrity(f.payload(item.filename)));
 });
 
-test('re-sealing gzip and metadata cannot hide changed canonical tar content', async () => {
+test('re-sealing gzip and metadata cannot hide changed canonical tar content', () => {
   const f = fixture();
   const filename = p.assetFilename(R, routerVersion);
   const tar = gunzipSync(f.payload(filename));
@@ -424,7 +424,7 @@ test('re-sealing gzip and metadata cannot hide changed canonical tar content', a
   f.payloads.set(filename, bytes);
   required(f.manifest.packages[R]).integrity = p.integrity(bytes);
   f.seal();
-  await assert.rejects(
+  return assert.rejects(
     verifySupportInputs(f),
     /canonical corrected archive authority: tar bytes mismatch/,
   );
@@ -442,7 +442,7 @@ test('transport corruption with unchanged descriptor fails SHA512, and abort is 
   );
 });
 
-test('a partial root must still host every selected framework peer', async () => {
+test('a partial root must still host every selected framework peer', () => {
   const f = fixture();
   const packed = owner(f, manifest => {
     manifest.dependencies = {
@@ -451,7 +451,7 @@ test('a partial root must still host every selected framework peer', async () =>
     manifest.peerDependencies = { [R]: routerVersion };
   });
   packed.supportPackages = [R];
-  await assert.rejects(
+  return assert.rejects(
     verifySupportInputs({ ...f, owningPackages: [packed, frameworkOwner(f)] }),
     /requires a selected direct host/,
   );
@@ -493,13 +493,15 @@ test('root direct URL authority does not need redundant peers', async () => {
   assert.equal(pins[R].request, required(f.descriptor.packages[R]).request);
 });
 
-test('ambiguous packed input has no default role', async () => {
+test('ambiguous packed input has no default role', () => {
   const f = fixture();
   const packed = owner(f);
   /** @type {Partial<Owner>} */
   const ambiguous = packed;
   delete ambiguous.role;
-  await assert.rejects(verifySupportInputs({ ...f, owningPackages: [packed] }));
+  return assert.rejects(
+    verifySupportInputs({ ...f, owningPackages: [packed] }),
+  );
 });
 
 /** @param {WithDescriptor} f @param {(manifest:Manifest)=>void} [mutate] */
@@ -555,10 +557,10 @@ const frameworkPeersMutations = {
   },
 };
 for (const [label, mutate] of Object.entries(frameworkPeersMutations))
-  test(`framework-peer rejects ${label} even beside a valid root`, async () => {
+  test(`framework-peer rejects ${label} even beside a valid root`, () => {
     const f = fixture();
     const framework = frameworkOwner(f, manifest => mutate(manifest, f));
-    await assert.rejects(
+    return assert.rejects(
       verifySupportInputs({ ...f, owningPackages: [owner(f), framework] }),
     );
   });
@@ -596,9 +598,9 @@ const rootsMutations = {
   },
 };
 for (const [label, mutate] of Object.entries(rootsMutations))
-  test(`root-direct rejects ${label}`, async () => {
+  test(`root-direct rejects ${label}`, () => {
     const f = fixture();
-    await assert.rejects(
+    return assert.rejects(
       verifySupportInputs({ ...f, owningPackages: [owner(f, mutate)] }),
     );
   });
@@ -619,11 +621,11 @@ test('root-direct accepts exact dev authority without imposing framework peers',
 });
 
 for (const role of ['framework-peer', 'root-direct'])
-  test(`${role} rejects concealed support edges`, async () => {
+  test(`${role} rejects concealed support edges`, () => {
     const f = fixture();
     const packed = role === 'framework-peer' ? frameworkOwner(f) : owner(f);
     packed.supportPackages = [R];
-    await assert.rejects(
+    return assert.rejects(
       verifySupportInputs({ ...f, owningPackages: [packed] }),
       /undeclared owner edge/,
     );
@@ -671,11 +673,11 @@ const boundaryMutations = {
   },
 };
 for (const [label, mutate] of Object.entries(boundaryMutations))
-  test(`closed packed boundary rejects ${label}`, async () => {
+  test(`closed packed boundary rejects ${label}`, () => {
     const f = fixture();
     const packed = owner(f);
     mutate(packed);
-    await assert.rejects(
+    return assert.rejects(
       verifySupportInputs({ ...f, owningPackages: [packed] }),
     );
   });

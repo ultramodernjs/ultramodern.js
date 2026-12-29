@@ -1610,19 +1610,16 @@ describe('client data proxies', () => {
       duplex: 'half',
       signal: controller.signal,
     } as RequestInit);
-    let fetched = false;
-    const proxy = createDataClient('products', identity, {
-      fetch: (async () => {
-        fetched = true;
-        return new Response(null);
-      }) as typeof fetch,
-    });
+    const fetchData = rstest
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(null));
+    const proxy = createDataClient('products', identity, { fetch: fetchData });
     const action = proxy.action({ request });
     await Promise.race([secondRead.promise, action]);
     controller.abort(new Error('superseded'));
     await expect(action).rejects.toThrow('superseded');
     expect(cancelled).toBeInstanceOf(Error);
-    expect(fetched).toBe(false);
+    expect(fetchData).not.toHaveBeenCalled();
   });
 
   it('sends a multipart action body from its source, not a JavaScript copy', async () => {
@@ -1666,21 +1663,18 @@ describe('client data proxies', () => {
     });
     const body = Promise.withResolvers<Blob>();
     const blob = rstest.spyOn(request, 'blob').mockReturnValue(body.promise);
-    let fetched = false;
-    const proxy = createDataClient('products', identity, {
-      fetch: (async () => {
-        fetched = true;
-        return new Response(null);
-      }) as typeof fetch,
-    });
+    const fetchData = rstest
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(null));
+    const proxy = createDataClient('products', identity, { fetch: fetchData });
     const action = proxy.action({ request });
     expect(blob).toHaveBeenCalledTimes(1);
     controller.abort(new Error('superseded'));
     await expect(action).rejects.toThrow('superseded');
-    expect(fetched).toBe(false);
+    expect(fetchData).not.toHaveBeenCalled();
     body.resolve(new Blob(['late upload']));
     await body.promise;
-    expect(fetched).toBe(false);
+    expect(fetchData).not.toHaveBeenCalled();
   });
 
   it('releases the body of a response it rejects by content type', async () => {
@@ -1700,25 +1694,29 @@ describe('client data proxies', () => {
   });
 
   it('does not accept a non-protocol server response or follow a native redirect itself', async () => {
-    const proxy = createDataClient('products', identity, {
-      fetch: (async () =>
-        new Response('Forbidden', { status: 403 })) as typeof fetch,
-    });
+    const forbidden = rstest
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Forbidden', { status: 403 }));
+    const proxy = createDataClient('products', identity, { fetch: forbidden });
     await expect(proxy.loader({ request: input().request })).rejects.toThrow(
       /HTTP 403/,
     );
+    expect(forbidden).toHaveBeenCalledTimes(1);
     const redirect = await normalizeDataResult(
       Response.redirect('https://other.test/target', 307),
     );
+    const redirectFetch = rstest
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(createDataResponse(redirect, identity, expected));
     const native = createDataClient('products', identity, {
-      fetch: (async () =>
-        createDataResponse(redirect, identity, expected)) as typeof fetch,
+      fetch: redirectFetch,
     });
     expect(await native.loader({ request: input().request })).toEqual({
       kind: 'redirect',
       location: 'https://other.test/target',
       status: 307,
     });
+    expect(redirectFetch).toHaveBeenCalledTimes(1);
   });
 
   it('preserves multipart file data and a caller abort after Fetch starts', async () => {

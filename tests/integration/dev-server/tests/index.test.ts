@@ -306,9 +306,7 @@ describe('dev', () => {
       } finally {
         if (caller.listening) {
           caller.closeAllConnections();
-          await new Promise<void>((resolve, reject) =>
-            caller.close(err => (err !== undefined ? reject(err) : resolve())),
-          );
+          await caller[Symbol.asyncDispose]();
         }
       }
     } finally {
