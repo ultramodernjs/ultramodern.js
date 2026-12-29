@@ -40,7 +40,7 @@ describe('RSC serve HTML closing tags', () => {
   });
 
   afterAll(async () => {
-    if (app) {
+    if (Boolean(app)) {
       await killApp(app);
     }
   });
@@ -68,7 +68,7 @@ describe('RSC dev HTML closing tags', () => {
   });
 
   afterAll(async () => {
-    if (app) {
+    if (Boolean(app)) {
       await killApp(app);
     }
   });

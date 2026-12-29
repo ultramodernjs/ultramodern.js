@@ -45,7 +45,7 @@ async function readLockOwner(lockDir: string) {
 
 async function isStaleLock(lockDir: string) {
   const owner = await readLockOwner(lockDir);
-  if (owner && isProcessAlive(owner.pid)) {
+  if (isProcessAlive(owner?.pid)) {
     return false;
   }
 

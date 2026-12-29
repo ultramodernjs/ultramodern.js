@@ -17,9 +17,6 @@ export class SequenceWait {
   }
 
   async done(waitIndex: string) {
-    const targetResolve = this.sequenceResolveList.get(waitIndex);
-    if (targetResolve) {
-      targetResolve(null);
-    }
+    this.sequenceResolveList.get(waitIndex)?.(null);
   }
 }

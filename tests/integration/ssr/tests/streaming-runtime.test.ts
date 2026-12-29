@@ -83,7 +83,7 @@ export default applyBaseConfig({
 
     afterAll(async () => {
       try {
-        if (app) await killApp(app);
+        if (app !== undefined) await killApp(app);
       } finally {
         await fixture?.cleanup();
       }
@@ -101,6 +101,7 @@ export default applyBaseConfig({
       );
       expect(runtimeScripts).toHaveLength(1);
       const runtime = runtimeScripts[0];
+      if (runtime === undefined) throw new Error('Missing runtime script');
       const initialData = scripts.find(script =>
         script[0].includes('data-script-src="modern-inline"'),
       );
@@ -135,7 +136,7 @@ export default applyBaseConfig({
             link[0].includes(`href="${src}"`),
         );
         expect(preloads).toHaveLength(1);
-        expect(preloads[0].index).toBeLessThan(html.indexOf('</head>'));
+        expect(preloads[0]?.index).toBeLessThan(html.indexOf('</head>'));
       }
       const initialScripts = scripts.filter(
         script => /<script\b[^>]*\ssrc="/.test(script[0]) && script !== runtime,
@@ -155,7 +156,12 @@ export default applyBaseConfig({
           ...html
             .slice(0, html.indexOf('</head>'))
             .matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g),
-        ].map(script => script[1]);
+        ].map(script => {
+          const src = script[1];
+          if (src === undefined)
+            throw new Error('Missing initial script source');
+          return src;
+        });
         expect(initialScriptSrcs.length).toBeGreaterThan(0);
         if (separateRuntime) expect(initialScriptSrcs).toContain(entrySrc);
         const initialDataOffset = html.indexOf(
@@ -210,7 +216,7 @@ export default applyBaseConfig({
           });
         });
         const proxyAddress = proxy.address();
-        if (!proxyAddress || typeof proxyAddress === 'string') {
+        if (proxyAddress === null || typeof proxyAddress === 'string') {
           throw new Error('Expected the proxy to listen on a TCP port');
         }
         const proxyPort = proxyAddress.port;
@@ -226,10 +232,12 @@ export default applyBaseConfig({
           await page.goto(`${proxyOrigin}/hydration`, {
             waitUntil: 'networkidle0',
           });
-          const errors: string[] = [];
+          const errors: unknown[] = [];
           const loaderRequests: string[] = [];
           let entryFromCache = false;
-          page.on('pageerror', error => errors.push(error.message));
+          page.on('pageerror', error =>
+            errors.push(error instanceof Error ? error.message : error),
+          );
           page.on('request', request => {
             if (new URL(request.url()).searchParams.has('__loader')) {
               loaderRequests.push(request.url());
@@ -309,7 +317,7 @@ export default applyBaseConfig({
           // SSR markup alone does not prove hydration. A same-document route
           // change confirms the entry actually started and attached handlers.
           await page.evaluate(() => {
-            document.body.dataset.runtimeNavigation = 'same-document';
+            document.body.dataset['runtimeNavigation'] = 'same-document';
           });
           await page.click('#about-btn');
           await page.waitForFunction(
@@ -318,11 +326,13 @@ export default applyBaseConfig({
               document.body.textContent?.includes('About content'),
           );
           expect(
-            await page.evaluate(() => document.body.dataset.runtimeNavigation),
+            await page.evaluate(
+              () => document.body.dataset['runtimeNavigation'],
+            ),
           ).toBe('same-document');
           expect(errors).toEqual([]);
         } finally {
-          if (pendingResponse && !pendingResponse.writableEnded) {
+          if (pendingResponse !== undefined && !pendingResponse.writableEnded) {
             pendingResponse.end(html.slice(splitOffset));
           }
           try {
@@ -332,7 +342,9 @@ export default applyBaseConfig({
               await browser?.close();
             } finally {
               await new Promise<void>((resolve, reject) => {
-                proxy.close(error => (error ? reject(error) : resolve()));
+                proxy.close(error =>
+                  error !== undefined ? reject(error) : resolve(),
+                );
                 proxy.closeAllConnections();
               });
             }

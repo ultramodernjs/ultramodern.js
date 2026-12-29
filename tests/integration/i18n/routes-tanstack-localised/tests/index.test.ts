@@ -36,7 +36,7 @@ async function getReloadSentinel(page: Page) {
 
 describe('i18n TanStack localisedUrls', () => {
   let appPort: number;
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
   let browser: Browser;
   let page: Page;
   const errors: string[] = [];
@@ -69,16 +69,16 @@ describe('i18n TanStack localisedUrls', () => {
   });
 
   afterEach(async () => {
-    if (page) {
+    if (page !== undefined) {
       await page.close();
     }
   });
 
   afterAll(async () => {
-    if (browser) {
+    if (browser !== undefined) {
       await browser.close();
     }
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
   });

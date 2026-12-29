@@ -6,9 +6,7 @@ export function setSuiteTimeout(timeoutMs: number) {
       };
     }
   ).jest;
-  if (maybeJest?.setTimeout) {
-    maybeJest.setTimeout(timeoutMs);
-  }
+  maybeJest?.setTimeout?.(timeoutMs);
 
   const maybeVi = (
     globalThis as {
@@ -36,9 +34,7 @@ export function setSuiteTimeout(timeoutMs: number) {
       };
     }
   ).rstest;
-  if (maybeRstest?.setTimeout) {
-    maybeRstest.setTimeout(timeoutMs);
-  }
+  maybeRstest?.setTimeout?.(timeoutMs);
   maybeRstest?.setConfig?.({
     testTimeout: timeoutMs,
     hookTimeout: timeoutMs,

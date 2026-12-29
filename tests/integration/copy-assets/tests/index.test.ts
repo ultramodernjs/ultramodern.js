@@ -39,7 +39,7 @@ test('serves the public HTML page and applies the CDN prefix only to templated d
     try {
       await browser?.close();
     } finally {
-      if (app) await killApp(app);
+      if (app !== undefined) await killApp(app);
     }
   }
 });

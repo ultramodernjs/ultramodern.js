@@ -38,6 +38,9 @@ test('the harness packs exactly the sidecars the release publishes', async () =>
       expect(fs.statSync(tarball).isFile()).toBe(true);
     }
     const braces = packed['@bleedingdev/braces'];
+    if (braces === undefined) {
+      throw new Error('Missing packed @bleedingdev/braces');
+    }
     const bytes = fs.readFileSync(braces.tarball);
     const registry = await startSidecarRegistry([
       {
@@ -55,7 +58,7 @@ test('the harness packs exactly the sidecars the release publishes', async () =>
     try {
       const consumer = path.join(outputDir, 'consumer');
       fs.mkdirSync(consumer);
-      const options = {
+      const options: Parameters<typeof runPnpmAsync>[1] = {
         cwd: consumer,
         stdio: 'pipe',
         env: {

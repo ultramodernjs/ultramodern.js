@@ -1,3 +1,7 @@
+/**
+ * @param {string} name
+ * @param {URL} pathURL
+ */
 const moduleResolve = (name, pathURL) => {
   const p = pathURL.pathname;
 

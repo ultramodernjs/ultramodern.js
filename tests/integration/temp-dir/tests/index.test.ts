@@ -9,7 +9,7 @@ function existsSync(filePath: string) {
 }
 
 describe('test temp-dir', () => {
-  let buildRes: { code: number };
+  let buildRes: Awaited<ReturnType<typeof modernBuild>>;
   beforeAll(async () => {
     buildRes = await modernBuild(appDir);
   });

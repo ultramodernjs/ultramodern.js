@@ -42,7 +42,7 @@ async function checkAppRun(host: string) {
 
 // bff project's dependencies is more complex, so use bff project to test
 describe('deploy', () => {
-  const apps = new Set();
+  const apps = new Set<import('node:child_process').ChildProcess>();
   let appDir: string;
   let isolatedApp: Awaited<ReturnType<typeof createIsolatedTestApp>>;
 

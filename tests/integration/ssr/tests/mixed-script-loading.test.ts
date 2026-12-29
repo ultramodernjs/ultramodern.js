@@ -17,7 +17,11 @@ type OrderState = {
   dcl: boolean;
   businessDcl: number;
 };
-type OrderWindow = Window & { __scriptOrder: OrderState };
+declare global {
+  interface Window {
+    __scriptOrder?: OrderState;
+  }
+}
 
 // Cover both HTML implementations and runtime embedded in the entry itself.
 describe.each([
@@ -132,7 +136,7 @@ export default function App() {
         await browser?.close();
       } finally {
         try {
-          if (app) await killApp(app);
+          if (app !== undefined) await killApp(app);
         } finally {
           await fixture?.cleanup();
         }
@@ -150,12 +154,18 @@ export default function App() {
         expect(html.includes('id="counter"')).toBe(entry !== 'csr');
         const scripts = [
           ...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"[^>]*>/g),
-        ].filter(match => match[1].startsWith('/static/'));
+        ]
+          .map(match => {
+            const src = match[1];
+            if (src === undefined) throw new Error('Missing script source');
+            return { match, src };
+          })
+          .filter(({ src }) => src.startsWith('/static/'));
         expect(scripts.length).toBeGreaterThan(0);
-        for (const script of scripts) {
+        for (const { match: script, src } of scripts) {
           const isRuntime =
-            /\/builder-runtime(?:\.|\.js)/.test(script[1]) ||
-            (!separateRuntime && /\/stream\./.test(script[1]));
+            /\/builder-runtime(?:\.|\.js)/.test(src) ||
+            (!separateRuntime && /\/stream\./.test(src));
           if (entry === 'stream') {
             expect(script[0]).toMatch(/\sasync(?:[\s=>])/);
             expect(script[0]).not.toMatch(/\sdefer(?:[\s=>])/);
@@ -184,8 +194,10 @@ export default function App() {
       'preserves SDK order and DOMContentLoaded for %s with a held %s script',
       async (entry, heldScript) => {
         const page = await browser!.newPage();
-        const errors: string[] = [];
-        page.on('pageerror', error => errors.push(error.message));
+        const errors: unknown[] = [];
+        page.on('pageerror', error =>
+          errors.push(error instanceof Error ? error.message : error),
+        );
         let release: () => void = () => {};
         const gate = new Promise<void>(resolve => {
           release = resolve;
@@ -198,7 +210,7 @@ export default function App() {
         try {
           await page.evaluateOnNewDocument(() => {
             const state: OrderState = { dcl: false, businessDcl: 0 };
-            (window as OrderWindow).__scriptOrder = state;
+            window.__scriptOrder = state;
             document.addEventListener('DOMContentLoaded', () => {
               state.dcl = true;
             });
@@ -233,9 +245,9 @@ export default function App() {
           ]);
           // Finish every other request while the selected script is still held.
           await page.waitForNetworkIdle({ concurrency: 1, idleTime: 200 });
-          const before = await page.evaluate(
-            () => (window as OrderWindow).__scriptOrder,
-          );
+          const before = await page.evaluate(() => window.__scriptOrder);
+          if (before === undefined)
+            throw new Error('Missing script order state before release');
           expect(before.business).toBeUndefined();
           expect(before.dcl).toBe(false);
           release();
@@ -245,9 +257,9 @@ export default function App() {
           await page.waitForFunction(
             () => document.querySelector('#counter')?.textContent === 'count:1',
           );
-          const after = await page.evaluate(
-            () => (window as OrderWindow).__scriptOrder,
-          );
+          const after = await page.evaluate(() => window.__scriptOrder);
+          if (after === undefined)
+            throw new Error('Missing script order state after release');
           expect(after.business).toEqual({ sdkReady: true });
           expect(after.dcl).toBe(true);
           expect(after.businessDcl).toBe(1);

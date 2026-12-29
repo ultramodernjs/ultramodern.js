@@ -106,7 +106,7 @@ test('renders component docs and hot-updates a newly added story', async () => {
         })
         .toContain('New preview');
       await page.evaluate(() => {
-        document.documentElement.dataset.hmr = 'mounted';
+        document.documentElement.dataset['hmr'] = 'mounted';
       });
       const componentPath = path.join(app.appDir, 'src/Button.tsx');
       const component = await readFile(componentPath, 'utf8');
@@ -120,7 +120,7 @@ test('renders component docs and hot-updates a newly added story', async () => {
         })
         .toContain('NEW PREVIEW');
       expect(
-        await page.evaluate(() => document.documentElement.dataset.hmr),
+        await page.evaluate(() => document.documentElement.dataset['hmr']),
       ).toBe('mounted');
     } finally {
       await browser.close();

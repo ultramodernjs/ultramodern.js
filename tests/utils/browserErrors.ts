@@ -7,7 +7,7 @@ const ASYNC_STACK_DEPTH = 32;
 function formatFrame(frame: Protocol.Runtime.CallFrame) {
   // CDP reports 0-based positions; print 1-based so the frame opens in editors.
   const location = `${frame.url || '<anonymous>'}:${frame.lineNumber + 1}:${frame.columnNumber + 1}`;
-  return frame.functionName
+  return frame.functionName !== ''
     ? `    at ${frame.functionName} (${location})`
     : `    at ${location}`;
 }
@@ -24,7 +24,10 @@ function formatStackTrace(stackTrace: Protocol.Runtime.StackTrace | undefined) {
 }
 
 function formatArgument(argument: Protocol.Runtime.RemoteObject) {
-  if (argument.unserializableValue) {
+  if (
+    argument.unserializableValue !== undefined &&
+    argument.unserializableValue !== ''
+  ) {
     return argument.unserializableValue;
   }
   if (argument.value !== undefined) {
@@ -60,7 +63,11 @@ export async function collectBrowserErrors(page: Page, errors: string[]) {
   });
   page.on('pageerror', error => {
     errors.push(
-      error instanceof Error ? error.stack || error.message : String(error),
+      error instanceof Error
+        ? error.stack === undefined || error.stack === ''
+          ? error.message
+          : error.stack
+        : String(error),
     );
   });
   await session.send('Runtime.enable');

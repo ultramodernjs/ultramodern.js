@@ -91,7 +91,11 @@ export default applyBaseConfig({
 
 const payloads = (html: string) =>
   [...html.matchAll(/__MODERN_RS__\|\|\[\]\)\.push\((.+?)\)<\/script>/g)].map(
-    match => JSON.parse(match[1]),
+    match => {
+      const payload = match[1];
+      if (payload === undefined) throw new Error('Missing resource payload');
+      return JSON.parse(payload);
+    },
   );
 
 const preloads = (html: string) =>
@@ -144,7 +148,7 @@ describe.each([
 
   afterAll(async () => {
     await browser?.close();
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
     await fixture?.cleanup?.();
@@ -244,7 +248,10 @@ describe.each([
       const route = payloads(html).find(payload => payload.r)?.r['stages/page'];
       expect(Object.keys(route.p)).toEqual(chunkIds('./Critical'));
       const files = (Object.values(route.p).flat() as string[][]).map(
-        ([url]) => url,
+        ([url]) => {
+          if (url === undefined) throw new Error('Missing critical asset URL');
+          return url;
+        },
       );
       for (const file of declaration('./Critical').chunks.flatMap(
         chunk => chunk.files,
@@ -295,8 +302,10 @@ describe.each([
 
   test('prefetches each stage when it arrives', async () => {
     const page = await browser.newPage();
-    const errors: string[] = [];
-    page.on('pageerror', error => errors.push(error.message));
+    const errors: unknown[] = [];
+    page.on('pageerror', error =>
+      errors.push(error instanceof Error ? error.message : error),
+    );
     await page.goto(`http://127.0.0.1:${port}/stages`, {
       waitUntil: ['networkidle0'],
     });
@@ -364,9 +373,17 @@ describe.each([
         prefetchEnd?: number;
       }[];
     };
-    expect(stages.visible).toBeLessThanOrEqual(stages.interactive);
-    expect(stages.interactive).toBeLessThanOrEqual(stages.firstReply);
-    expect(stages.firstReply).toBeLessThanOrEqual(stages.idle);
+    const { visible, interactive, firstReply, idle } = stages;
+    if (
+      interactive === undefined ||
+      firstReply === undefined ||
+      idle === undefined
+    ) {
+      throw new Error('Missing resource stage timestamp');
+    }
+    expect(visible).toBeLessThanOrEqual(interactive);
+    expect(interactive).toBeLessThanOrEqual(firstReply);
+    expect(firstReply).toBeLessThanOrEqual(idle);
     const stageOf = (request: string) =>
       chunkIds(request).map(
         id => records.find(record => String(record.chunkId) === id)?.stage,
@@ -404,7 +421,7 @@ describe.each([
   let app: ChildProcess | undefined;
 
   afterAll(async () => {
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
     await fixture?.cleanup?.();
@@ -449,7 +466,7 @@ describe.each([
     let app: ChildProcess | undefined;
 
     afterAll(async () => {
-      if (app) {
+      if (app !== undefined) {
         await killApp(app);
       }
       await fixture?.cleanup?.();
@@ -555,7 +572,7 @@ describe.each([
     let app: ChildProcess | undefined;
 
     afterAll(async () => {
-      if (app) {
+      if (app !== undefined) {
         await killApp(app);
       }
       await fixture?.cleanup?.();
@@ -682,7 +699,7 @@ describe('resource stages (client rendered, declared in the route only)', () => 
 
   afterAll(async () => {
     await browser?.close();
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
     await fixture?.cleanup?.();
@@ -771,7 +788,7 @@ describe('resource stages (not used)', () => {
 
   afterAll(async () => {
     await browser?.close();
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
     await fixture?.cleanup?.();
@@ -927,7 +944,7 @@ export default () => <Outlet />;
 
   afterAll(async () => {
     await browser?.close();
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
     await fixture?.cleanup?.();
@@ -1073,7 +1090,7 @@ export default applyBaseConfig({
   });
 
   afterAll(async () => {
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
     await fixture?.cleanup?.();
@@ -1111,7 +1128,7 @@ describe.each([
     let app: ChildProcess | undefined;
 
     afterAll(async () => {
-      if (app) {
+      if (app !== undefined) {
         await killApp(app);
       }
       await fixture?.cleanup?.();

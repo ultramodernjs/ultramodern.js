@@ -65,7 +65,7 @@ function parseRouteManifest(html: string): RouteManifest {
 // chunks must still compile eagerly, so first-screen async route assets (JS +
 // CSS) are emitted, recorded in the route manifest, and injected.
 describe('Streaming SSR with lazy compilation', () => {
-  let app: any;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let appDir: string;
   let appPort: number;
   let page: Page;
@@ -80,10 +80,10 @@ describe('Streaming SSR with lazy compilation', () => {
   });
 
   afterAll(async () => {
-    if (browser) {
+    if (browser !== undefined) {
       await browser.close();
     }
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
   });
@@ -109,6 +109,8 @@ describe('Streaming SSR with lazy compilation', () => {
     const inlineManifest = parseRouteManifest(body);
     const inlineAbout = inlineManifest.routeAssets['about/page'];
     expect(inlineAbout).toBeDefined();
+    if (inlineAbout === undefined)
+      throw new Error('Missing inline about route');
     expect(inlineAbout.chunkIds).toEqual(['about/page']);
     expect(inlineAbout.assets).toBeUndefined();
     expect(inlineAbout.referenceCssAssets).toBeUndefined();
@@ -117,6 +119,7 @@ describe('Streaming SSR with lazy compilation', () => {
       fs.readFileSync(join(appDir, 'dist/routes-manifest.json'), 'utf-8'),
     ) as RouteManifest;
     const about = diskManifest.routeAssets['about/page'];
+    if (about === undefined) throw new Error('Missing on-disk about route');
     expect(about.assets?.some(a => /async\/about\/page\.js$/.test(a))).toBe(
       true,
     );

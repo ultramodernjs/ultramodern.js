@@ -6,7 +6,7 @@ const appDir = path.resolve(__dirname, '../');
 rstest.setConfig({ testTimeout: 1000 * 60 * 2, hookTimeout: 1000 * 60 * 2 });
 
 describe('test transformImport type', () => {
-  let buildRes: { code: number };
+  let buildRes: Awaited<ReturnType<typeof modernBuild>>;
   beforeAll(async () => {
     buildRes = await modernBuild(appDir);
   });

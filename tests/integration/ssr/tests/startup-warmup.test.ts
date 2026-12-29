@@ -92,7 +92,7 @@ function startServe(appDir: string, port: number) {
 }
 
 async function stopServe(app?: ChildProcess) {
-  if (app && app.exitCode === null && app.signalCode === null) {
+  if (app?.exitCode === null && app.signalCode === null) {
     await killApp(app, true);
   }
 }

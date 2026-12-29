@@ -82,17 +82,16 @@ async function buildProduction(distRoot: string, env: Record<string, string>) {
 async function expectPortfolioHome(page: Page) {
   await page.getByTestId('portfolio-ready').waitFor();
   await page.getByTestId('pilot-command-center').waitFor();
-  await page.waitForFunction(() => {
-    return document
+  await page.waitForFunction(() =>
+    document
       .querySelector('[data-testid="shell-mode"]')
-      ?.textContent?.includes('tanstack-effect-superapp-portfolio');
-  });
-  await page.waitForFunction(() => {
-    return (
+      ?.textContent?.includes('tanstack-effect-superapp-portfolio'),
+  );
+  await page.waitForFunction(
+    () =>
       document.querySelector('[data-testid="summary-apps"]')?.textContent ===
-      'apps:5'
-    );
-  });
+      'apps:5',
+  );
   expect(new URL(page.url()).pathname).toBe('/');
 }
 
@@ -133,7 +132,7 @@ async function fetchStaticAsset(port: number, pathname: string) {
 describe('superapp portfolio browser runtime boundaries', () => {
   let browser: Browser | undefined;
   let releaseFixtureLock: ReleaseFixtureLock | undefined;
-  const runningApps: unknown[] = [];
+  const runningApps: Awaited<ReturnType<typeof modernServe>>[] = [];
 
   beforeAll(async () => {
     releaseFixtureLock = await acquireFixtureLock(appDir);
@@ -204,8 +203,10 @@ describe('superapp portfolio browser runtime boundaries', () => {
       SUPERAPP_PORTFOLIO_DIST_ROOT: assetPrefixDistRoot,
     };
     const assets = await buildProduction(assetPrefixDistRoot, env);
-    const scriptAssets = assets.filter(asset => asset.endsWith('.js'));
-    expect(scriptAssets.length).toBeGreaterThan(0);
+    const scriptAsset = assets.find(asset => asset.endsWith('.js'));
+    if (scriptAsset === undefined) {
+      throw new Error(`No JavaScript asset in ${assetPrefixDistRoot}`);
+    }
     expect(assets.every(asset => asset.startsWith(matrixAssetPrefix))).toBe(
       true,
     );
@@ -221,7 +222,7 @@ describe('superapp portfolio browser runtime boundaries', () => {
     let failed = false;
 
     try {
-      await fetchStaticAsset(port, scriptAssets[0]);
+      await fetchStaticAsset(port, scriptAsset);
       await runtimePage.page.goto(`${host}:${port}`, {
         waitUntil: 'networkidle',
       });

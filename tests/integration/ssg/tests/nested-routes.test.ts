@@ -17,14 +17,10 @@ const fixtureDir = path.resolve(__dirname, '../fixtures');
 const appDir = join(fixtureDir, 'nested-routes');
 
 describe('ssg', () => {
-  let app: any;
   let distDir: string;
   beforeAll(async () => {
     distDir = join(appDir, './dist');
     await modernBuild(appDir);
-  });
-  afterAll(async () => {
-    await killApp(app);
   });
 
   test('should nested-routes ssg access / work correctly', async () => {
@@ -58,9 +54,9 @@ describe('ssg', () => {
 });
 
 describe('test ssg request', () => {
-  let buildRes: { code: number };
-  let app: any;
-  let port: any;
+  let buildRes: Awaited<ReturnType<typeof modernBuild>>;
+  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
+  let port: number;
   beforeAll(async () => {
     port = await getPort();
 

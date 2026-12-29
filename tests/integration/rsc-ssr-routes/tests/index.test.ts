@@ -34,9 +34,7 @@ async function verifyUserPageElements(page: Page) {
   for (const { name, selector } of elementsToCheck) {
     const elementExists = await page.$eval(
       selector,
-      (el, name) => {
-        return el.textContent?.includes(name);
-      },
+      (el, name) => el.textContent?.includes(name),
       name,
     );
     expect(elementExists).toBe(true);
@@ -45,7 +43,7 @@ async function verifyUserPageElements(page: Page) {
 
 function runTests({ mode }: TestConfig) {
   describe(`${mode}`, () => {
-    let app: any;
+    let app: Awaited<ReturnType<typeof launchApp>> | undefined;
     let appPort: number;
     let page: Page;
     let browser: Browser;
@@ -63,7 +61,7 @@ function runTests({ mode }: TestConfig) {
         });
       }
 
-      browser = await puppeteer.launch(launchOptions as any);
+      browser = await puppeteer.launch(launchOptions);
       page = await browser.newPage();
 
       if (mode === 'build') {
@@ -74,9 +72,15 @@ function runTests({ mode }: TestConfig) {
     });
 
     afterAll(async () => {
-      await killApp(app);
-      await page.close();
-      await browser.close();
+      try {
+        if (app !== undefined) await killApp(app);
+      } finally {
+        try {
+          await page?.close();
+        } finally {
+          await browser?.close();
+        }
+      }
     });
 
     describe('ssr-rsc-routes-with-loader', () => {
@@ -152,9 +156,7 @@ async function suppportRouteAsClientComponentAndNavigation({
   for (const { name, selector } of elementsToCheck) {
     const elementExists = await page.$eval(
       selector,
-      (el, name) => {
-        return el.textContent?.includes(name);
-      },
+      (el, name) => el.textContent?.includes(name),
       name,
     );
     expect(elementExists).toBe(true);
@@ -235,9 +237,7 @@ async function supportClientLoader({ baseUrl, appPort, page }: TestOptions) {
   for (const { name, selector } of elementsToCheck) {
     const elementExists = await page.$eval(
       selector,
-      (el, name) => {
-        return el.textContent?.includes(name);
-      },
+      (el, name) => el.textContent?.includes(name),
       name,
     );
     expect(elementExists).toBe(true);
@@ -415,9 +415,9 @@ async function skipRscFetchForClientOnlyRoute({
   await page.waitForSelector('.root-layout', { timeout: 5000 });
 
   const rscRequests: string[] = [];
-  const onRequest = (req: any) => {
+  const onRequest = (req: import('puppeteer').HTTPRequest) => {
     const headers = req.headers();
-    if (headers['x-rsc-tree']) {
+    if (Boolean(headers['x-rsc-tree'])) {
       rscRequests.push(req.url());
     }
   };
@@ -461,9 +461,9 @@ async function requestRscPayloadForClientOnlyRouteWithLoader({
   await page.waitForSelector('.root-layout', { timeout: 5000 });
 
   const rscRequests: string[] = [];
-  const onRequest = (req: any) => {
+  const onRequest = (req: import('puppeteer').HTTPRequest) => {
     const headers = req.headers();
-    if (headers['x-rsc-tree']) {
+    if (Boolean(headers['x-rsc-tree'])) {
       rscRequests.push(req.url());
     }
   };

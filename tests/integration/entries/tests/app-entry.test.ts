@@ -11,21 +11,16 @@ import {
 const fixtures = path.resolve(__dirname, '../fixtures');
 
 async function gotoAndReadRootText(page: Page, url: string, text: string) {
-  let lastError: unknown;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       await page.goto(url, {
         waitUntil: ['domcontentloaded'],
       });
-      lastError = undefined;
       break;
     } catch (error) {
-      lastError = error;
       await sleep(1000);
+      if (attempt === 4) throw error;
     }
-  }
-  if (lastError) {
-    throw lastError;
   }
   await page.waitForFunction(
     expected =>
@@ -38,9 +33,9 @@ async function gotoAndReadRootText(page: Page, url: string, text: string) {
 }
 
 describe('app-custom', () => {
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let page: Page;
-  let browser: Browser;
+  let browser: Browser | undefined;
   let appPort: number;
   beforeAll(async () => {
     const appDir = path.join(fixtures, 'app-entry');
@@ -51,10 +46,10 @@ describe('app-custom', () => {
     page = await browser.newPage();
   });
   afterAll(async () => {
-    if (browser) {
+    if (browser !== undefined) {
       await browser.close();
     }
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
   });

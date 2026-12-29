@@ -19,7 +19,7 @@ const appDir = path.resolve(__dirname, '../');
 
 describe('routes-tanstack-create-routes', () => {
   let appPort: number;
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
   let browser: Browser;
   let page: Page;
   let releaseFixtureLock: ReleaseFixtureLock | undefined;
@@ -30,7 +30,7 @@ describe('routes-tanstack-create-routes', () => {
     await modernBuild(appDir);
     appPort = await getPort();
     app = await modernServe(appDir, appPort);
-    browser = await puppeteer.launch(launchOptions as any);
+    browser = await puppeteer.launch(launchOptions);
     page = await browser.newPage();
     page.on('pageerror', error => {
       pageErrors.push(error instanceof Error ? error.message : String(error));
@@ -39,11 +39,12 @@ describe('routes-tanstack-create-routes', () => {
 
   afterAll(async () => {
     try {
-      if (browser) {
-        await browser.close();
-      }
-      if (app) {
-        await killApp(app);
+      try {
+        await browser?.close();
+      } finally {
+        if (app !== undefined) {
+          await killApp(app);
+        }
       }
     } finally {
       await releaseFixtureLock?.();

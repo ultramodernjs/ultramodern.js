@@ -423,7 +423,7 @@ const supportEntryAndLazyAssets = async (
     ['one', '.description'],
     ['two', '.two-home'],
     ['three', '.recent-users-link'],
-  ];
+  ] as const;
   const filename = (url: string) => path.posix.basename(new URL(url).pathname);
   const versioned = (url: string) => /\.[a-f0-9]{8,}\.js$/.test(filename(url));
 
@@ -477,7 +477,7 @@ const supportEntryAndLazyAssets = async (
               '.user-profile',
               '/three/user/profile',
             ],
-          ]) {
+          ] as const) {
             const before = new Set(delivered);
             await page.click(link);
             await page.waitForSelector(marker, { visible: true });
@@ -516,7 +516,7 @@ const supportActionInSSR = async (
     for (const [name, saved] of [
       ['sandy', 'SANDY'],
       ['harper', 'HARPER'],
-    ]) {
+    ] as const) {
       await page.locator('input[name="name"]').fill(name);
       expect(await page.$eval(output, el => el.textContent)).toBe(previous);
       await page.locator('button[type="submit"]').click();
@@ -576,7 +576,7 @@ const supportShouldRevalidateInSSR = async (
       ['.should-revalidate', '111', '', '111'],
       ['.skip-revalidation-on-click', '222', '?revalidate=false', '111'],
       ['.force-revalidate', '333', '?revalidate=true', '333'],
-    ]) {
+    ] as const) {
       const url = `${origin}/three/user/${selectedId}${query}`;
       await page.click(link);
       await page.waitForFunction(
@@ -612,7 +612,7 @@ const supportPrefetchInIntentMode = async (
       if (
         request.resourceType() === 'script' &&
         new URL(request.url()).origin === origin &&
-        request.response()?.ok()
+        request.response()?.ok() === true
       ) {
         delivered.add(request.url());
       }
@@ -659,7 +659,7 @@ const supportPrefetchInIntentMode = async (
   });
   page.on('requestfinished', request => {
     const response = request.response();
-    if (requested.has(request.url()) && response?.ok()) {
+    if (requested.has(request.url()) && response?.ok() === true) {
       received.set(request.url(), response.headers()['x-fixture-loader']);
     }
   });
@@ -728,7 +728,7 @@ const supportPrefetchWithShouldRevalidate = async (
   };
   const onFinished = (request: import('puppeteer').HTTPRequest) => {
     const response = request.response();
-    if (requested.has(request.url()) && response?.ok()) {
+    if (requested.has(request.url()) && response?.ok() === true) {
       received.set(request.url(), response.headers()['x-fixture-loader']);
     }
   };
@@ -839,7 +839,7 @@ const supportHybridRoutes = async (
       'custom tab from config route',
       '.item-page',
     ],
-  ];
+  ] as const;
   for (const [pathname, selector, text, unexpected] of cases) {
     const response = await page.goto(`http://localhost:${appPort}${pathname}`, {
       waitUntil: 'networkidle0',
@@ -967,7 +967,7 @@ const supportMemoryHistory = async (
 };
 
 describe('dev with rspack', () => {
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let appPort: number;
   let page: Page;
   let browser: Browser;
@@ -1073,14 +1073,14 @@ describe('dev with rspack', () => {
     try {
       await browser?.close();
     } finally {
-      if (app) await killApp(app);
+      if (app !== undefined) await killApp(app);
     }
   });
 });
 
 describe('build with rspack', () => {
   let appPort: number;
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let page: Page;
   let browser: Browser;
   const errors: string[] = [];
@@ -1197,7 +1197,7 @@ describe('build with rspack', () => {
     try {
       await browser?.close();
     } finally {
-      if (app) await killApp(app);
+      if (app !== undefined) await killApp(app);
     }
   });
 });
@@ -1241,15 +1241,16 @@ test('reports the merged route tree and its source files by entry', async () => 
     'two',
   ]);
   for (const entry of ['memory-csr', 'memory-ssr', 'three', 'two']) {
-    expect(report[entry].routes, `${entry} route roots`).toHaveLength(1);
+    expect(report[entry]?.routes, `${entry} route roots`).toHaveLength(1);
   }
   for (const entry of ['memory-csr', 'memory-ssr']) {
-    expect(report[entry].routes[0]).toMatchObject({
+    expect(report[entry]?.routes[0]).toMatchObject({
       path: '/',
       component: sourceFile(`${entry}/routes/layout`),
     });
   }
-  const [two] = report.two.routes;
+  const two = report['two']?.routes[0];
+  if (two === undefined) throw new Error('Missing two route root');
   expect(two).toMatchObject({
     component: sourceFile('two/routes/MainLayout'),
     error: sourceFile('two/routes/MainLayout.error'),
@@ -1265,7 +1266,8 @@ test('reports the merged route tree and its source files by entry', async () => 
     params: ['id'],
   });
 
-  const [three] = report.three.routes;
+  const three = report['three']?.routes[0];
+  if (three === undefined) throw new Error('Missing three route root');
   expect(three).toMatchObject({
     path: '/',
     component: sourceFile('three/routes/layout'),

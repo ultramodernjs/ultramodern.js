@@ -20,7 +20,7 @@ describe('ssg', () => {
   });
 
   afterAll(async () => {
-    if (releaseLock) {
+    if (releaseLock !== undefined) {
       await releaseLock();
     }
   });

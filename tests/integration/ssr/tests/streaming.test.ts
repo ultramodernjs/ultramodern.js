@@ -150,10 +150,10 @@ describe('Streaming SSR', () => {
   });
 
   afterAll(async () => {
-    if (browser) {
+    if (Boolean(browser)) {
       await browser.close();
     }
-    if (app) {
+    if (Boolean(app)) {
       await killApp(app);
     }
   });

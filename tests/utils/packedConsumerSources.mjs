@@ -1,10 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/**
+ * @param {string} root
+ * @param {string} target
+ * @param {string} label
+ */
 function assertContained(root, target, label) {
   const relative = path.relative(root, target);
   if (
-    !relative ||
+    relative === '' ||
     relative === '..' ||
     relative.startsWith(`..${path.sep}`) ||
     path.isAbsolute(relative)
@@ -14,6 +19,12 @@ function assertContained(root, target, label) {
   return target;
 }
 
+/**
+ * @param {typeof fs} filesystem
+ * @param {string} root
+ * @param {string} target
+ * @param {fs.Dirent} [entry]
+ */
 function directory(filesystem, root, target, entry) {
   const info = entry ?? filesystem.lstatSync(target);
   if (info.isDirectory()) return target;
@@ -29,13 +40,18 @@ function directory(filesystem, root, target, entry) {
 }
 
 /** Enumerate the virtual store once, then strip only the exact packed names.
- * Collect and validate every candidate before changing the disposable consumer. */
+ * Collect and validate every candidate before changing the disposable consumer.
+ * @param {string} consumer
+ * @param {Iterable<string>} packageNames
+ * @param {{ filesystem?: typeof fs }} [options]
+ */
 export function stripPackedFrameworkSources(
   consumer,
   packageNames,
   { filesystem = fs } = {},
 ) {
   const names = new Set(packageNames);
+  /** @type {Set<string>} */
   const scopes = new Set();
   for (const name of names) {
     if (
@@ -44,7 +60,7 @@ export function stripPackedFrameworkSources(
     ) {
       throw new Error(`Invalid packed framework package name: ${name}`);
     }
-    if (name.startsWith('@')) scopes.add(name.split('/')[0]);
+    if (name.startsWith('@')) scopes.add(name.slice(0, name.indexOf('/')));
   }
 
   const root = filesystem.realpathSync(consumer);
@@ -54,10 +70,17 @@ export function stripPackedFrameworkSources(
     path.join(root, 'node_modules'),
   );
   const store = directory(filesystem, root, path.join(nodeModules, '.pnpm'));
+  /** @type {Map<string, { names: Set<string>, packageDir: string, source: string, hasSource: boolean }>} */
   const packages = new Map();
+  /** @param {string} target */
   const read = target =>
     filesystem.readdirSync(target, { withFileTypes: true });
 
+  /**
+   * @param {string} name
+   * @param {string} parent
+   * @param {fs.Dirent} entry
+   */
   function collect(name, parent, entry) {
     if (!names.has(name)) return;
     const packageDir = assertContained(
@@ -65,8 +88,9 @@ export function stripPackedFrameworkSources(
       filesystem.realpathSync(path.join(parent, entry.name)),
       `package ${name}`,
     );
-    if (packages.has(packageDir)) {
-      packages.get(packageDir).names.add(name);
+    const existing = packages.get(packageDir);
+    if (existing !== undefined) {
+      existing.names.add(name);
       return;
     }
     // npm aliases keep their target's manifest name. Selection must use the
@@ -78,7 +102,7 @@ export function stripPackedFrameworkSources(
     );
     const source = path.join(packageDir, 'src');
     const sourceInfo = filesystem.lstatSync(source, { throwIfNoEntry: false });
-    if (sourceInfo?.isSymbolicLink()) {
+    if (sourceInfo?.isSymbolicLink() === true) {
       assertContained(
         root,
         filesystem.realpathSync(source),
@@ -89,7 +113,7 @@ export function stripPackedFrameworkSources(
       names: new Set([name]),
       packageDir,
       source,
-      hasSource: !!sourceInfo,
+      hasSource: sourceInfo !== undefined,
     });
   }
 

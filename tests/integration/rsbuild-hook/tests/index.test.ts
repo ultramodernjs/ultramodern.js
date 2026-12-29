@@ -13,7 +13,8 @@ function verifyOrder(output: string, expectedOrder: string[]): boolean {
   const lines = output.split('\n');
 
   for (const line of lines) {
-    if (line.includes(expectedOrder[currentIndex])) {
+    const expected = expectedOrder[currentIndex];
+    if (expected !== undefined && line.includes(expected)) {
       currentIndex++;
     }
     if (currentIndex === expectedOrder.length) {

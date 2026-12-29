@@ -29,10 +29,10 @@ describe('enableAsyncPreEntry', () => {
   });
 
   afterAll(async () => {
-    if (browser) {
+    if (Boolean(browser)) {
       await browser.close();
     }
-    if (app) {
+    if (Boolean(app)) {
       await killApp(app);
     }
   });
@@ -43,9 +43,9 @@ describe('enableAsyncPreEntry', () => {
     });
 
     await page.waitForSelector('#pre-entry-flag');
-    await page.waitForFunction(() => {
-      return document.querySelector('#pre-entry-flag')?.textContent === '1';
-    });
+    await page.waitForFunction(
+      () => document.querySelector('#pre-entry-flag')?.textContent === '1',
+    );
 
     const text = await page.$eval('#pre-entry-flag', el => el.textContent);
     expect(text).toBe('1');

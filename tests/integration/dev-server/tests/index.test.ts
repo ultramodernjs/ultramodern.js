@@ -35,7 +35,7 @@ export default {
 describe.each(['default', 'relative', 'absolute'])(
   'TypeScript mocks in a %s directory',
   directory => {
-    let app: unknown;
+    let app: Awaited<ReturnType<typeof launchApp>> | undefined;
     let isolated: Awaited<ReturnType<typeof createIsolatedTestApp>>;
     let externalMockDir: string | undefined;
     let mockFile: string;
@@ -68,7 +68,7 @@ describe.each(['default', 'relative', 'absolute'])(
           path.join(path.dirname(isolated.appDir), 'modern-mock-'),
         );
         mockDir = externalMockDir;
-        env.MODERN_TEST_MOCK_DIR =
+        env['MODERN_TEST_MOCK_DIR'] =
           directory === 'relative'
             ? path.relative(isolated.appDir, mockDir)
             : mockDir;
@@ -126,10 +126,12 @@ describe.each(['default', 'relative', 'absolute'])(
 
     afterEach(async () => {
       try {
-        if (app) await killApp(app);
+        if (app !== undefined) await killApp(app);
       } finally {
         await isolated?.cleanup();
-        if (externalMockDir) await fs.remove(externalMockDir);
+        if (externalMockDir !== undefined && externalMockDir !== '') {
+          await fs.remove(externalMockDir);
+        }
         app = undefined;
         externalMockDir = undefined;
       }
@@ -138,7 +140,7 @@ describe.each(['default', 'relative', 'absolute'])(
 );
 
 describe('dev', () => {
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let isolated: Awaited<ReturnType<typeof createIsolatedTestApp>>;
   let appPort: number;
   let page: Page;
@@ -153,7 +155,7 @@ describe('dev', () => {
     caller.listen(0, '127.0.0.1');
     await once(caller, 'listening');
     const address = caller.address();
-    if (!address || typeof address === 'string') {
+    if (address === null || typeof address === 'string') {
       throw new Error('Expected a TCP address for the CORS caller');
     }
     callerPort = address.port;
@@ -200,7 +202,7 @@ describe('dev', () => {
 
   test('opens and refreshes each SPA deep link without visiting the homepage', async () => {
     const isolated = await createIsolatedTestApp(appDir);
-    let server: unknown;
+    let server: Awaited<ReturnType<typeof launchApp>> | undefined;
     try {
       const port = await getPort();
       server = await launchApp(
@@ -230,7 +232,7 @@ describe('dev', () => {
       }
     } finally {
       try {
-        if (server) await killApp(server);
+        if (server !== undefined) await killApp(server);
       } finally {
         await isolated.cleanup();
       }
@@ -278,7 +280,7 @@ describe('dev', () => {
 
   test('still serves the homepage without the custom header when unconfigured', async () => {
     const isolated = await createIsolatedTestApp(appDir);
-    let unconfigured: unknown;
+    let unconfigured: Awaited<ReturnType<typeof launchApp>> | undefined;
     try {
       const port = await getPort();
       unconfigured = await launchApp(
@@ -290,7 +292,7 @@ describe('dev', () => {
       expect(await homepageHeader(port)).toBeUndefined();
     } finally {
       try {
-        if (unconfigured) await killApp(unconfigured);
+        if (unconfigured !== undefined) await killApp(unconfigured);
       } finally {
         await isolated.cleanup();
       }
@@ -305,13 +307,13 @@ describe('dev', () => {
         if (caller.listening) {
           caller.closeAllConnections();
           await new Promise<void>((resolve, reject) =>
-            caller.close(err => (err ? reject(err) : resolve())),
+            caller.close(err => (err !== undefined ? reject(err) : resolve())),
           );
         }
       }
     } finally {
       try {
-        if (app) await killApp(app);
+        if (app !== undefined) await killApp(app);
       } finally {
         await isolated?.cleanup();
       }

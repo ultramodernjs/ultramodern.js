@@ -72,27 +72,27 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
   const { renderer } = options;
   const notFoundMarker =
     options.notFoundMarker ?? 'data-testid="native-not-found"';
-  const appDir = process.env.RENDERER_TARGET_DIR ?? options.appDir;
-  const modernBin = process.env.RENDERER_TARGET_BIN ?? workspaceBin;
+  const appDir = process.env['RENDERER_TARGET_DIR'] ?? options.appDir;
+  const modernBin = process.env['RENDERER_TARGET_BIN'] ?? workspaceBin;
   if (
     renderer !== 'react' &&
-    process.env.RENDERER_TARGET_DIR &&
-    (!process.env.RENDERER_NODE_DEPLOY_DIR ||
-      !process.env.RENDERER_NODE_DEPLOY_BIN)
+    Boolean(process.env['RENDERER_TARGET_DIR']) &&
+    (!Boolean(process.env['RENDERER_NODE_DEPLOY_DIR']) ||
+      !Boolean(process.env['RENDERER_NODE_DEPLOY_BIN']))
   )
     throw new Error(
       'Packed native specs require RENDERER_NODE_DEPLOY_DIR and RENDERER_NODE_DEPLOY_BIN for an ordinary packed deployment fixture',
     );
-  const nodeDeployDir = process.env.RENDERER_NODE_DEPLOY_DIR ?? appDir;
-  const nodeDeployBin = process.env.RENDERER_NODE_DEPLOY_BIN ?? modernBin;
+  const nodeDeployDir = process.env['RENDERER_NODE_DEPLOY_DIR'] ?? appDir;
+  const nodeDeployBin = process.env['RENDERER_NODE_DEPLOY_BIN'] ?? modernBin;
   const spec = (
     name: SpecName,
     body: () => Promise<void>,
     timeout?: number,
   ) => {
     const reason = options.skip?.[name];
-    if (reason) test.skip(`${name} (${reason})`, body);
-    else test(name, body, timeout);
+    const skip = Boolean(reason);
+    test.skipIf(skip)(skip ? `${name} (${reason})` : name, body, timeout);
   };
 
   let origin: string;
@@ -108,13 +108,13 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
     start: (
       port: number,
       ownServer: (app: ChildProcess) => void,
-    ) => Promise<unknown>,
+    ) => Promise<ChildProcess>,
     ownedDirectories: () => string[] = () => [],
   ) {
     let app: ChildProcess | undefined;
     let appClosed: Promise<void> | undefined;
     let ownedBrowser: Browser | undefined;
-    const ownServer = (instance: unknown) => {
+    const ownServer = (instance: ChildProcess) => {
       if (!(instance instanceof ChildProcess))
         throw new TypeError('Renderer server must return a child process');
       app = instance;
@@ -125,9 +125,9 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
     beforeAll(async () => {
       const port = await getPort();
       const started = await start(port, ownServer);
-      if (!app) ownServer(started);
+      if (app === undefined) ownServer(started);
       origin = `http://localhost:${port}`;
-      ownedBrowser = await puppeteer.launch(launchOptions as any);
+      ownedBrowser = await puppeteer.launch(launchOptions);
       browser = ownedBrowser;
     });
     afterAll(async () => {
@@ -139,8 +139,12 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
         errors.push(error);
       }
       try {
-        if (app) {
-          if (app.exitCode === null && app.signalCode === null && app.pid)
+        if (app !== undefined) {
+          if (
+            app.exitCode === null &&
+            app.signalCode === null &&
+            Boolean(app.pid)
+          )
             await killApp(app);
           // tree-kill's callback can precede close, especially on Windows.
           await appClosed;
@@ -150,7 +154,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
         errors.push(error);
       }
       for (const directory of ownedDirectories()) {
-        if (app || ownedBrowser) {
+        if (app !== undefined || ownedBrowser !== undefined) {
           errors.push(
             new Error(
               `Retained ${directory}: renderer resources did not close`,
@@ -164,7 +168,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
           errors.push(error);
         }
       }
-      if (errors.length)
+      if (errors.length > 0)
         throw new AggregateError(errors, 'Renderer teardown failed');
     });
 
@@ -213,9 +217,12 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
                 const found = node.matches(selector)
                   ? node
                   : node.querySelector(selector);
-                if (found) nodes[testId] ??= found;
+                if (found !== null) nodes[testId] ??= found;
               }
-              if (nodes['native-layout'] && nodes['native-lazy'])
+              if (
+                nodes['native-layout'] !== undefined &&
+                nodes['native-lazy'] !== undefined
+              )
                 return observer.disconnect();
             }
         });
@@ -320,7 +327,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
       sockets,
     };
     try {
-      evidence.page = await page.evaluate(() => {
+      evidence['page'] = await page.evaluate(() => {
         const tsr: unknown = Reflect.get(window, '$_TSR');
         const state = (name: string): unknown =>
           tsr !== null && typeof tsr === 'object'
@@ -341,12 +348,13 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
           title: document.title,
           nativeRoute:
             document.querySelector('[data-testid="native-route"]') !== null,
-          increment: increment
-            ? {
-                hydrated: increment.hasAttribute('data-hydrated'),
-                html: increment.outerHTML.slice(0, 200),
-              }
-            : null,
+          increment:
+            increment !== null
+              ? {
+                  hydrated: increment.hasAttribute('data-hydrated'),
+                  html: increment.outerHTML.slice(0, 200),
+                }
+              : null,
           // Deleted by the bootstrap itself once hydrated and stream-ended.
           tsr:
             tsr === undefined
@@ -373,7 +381,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
         };
       });
     } catch (evaluateError) {
-      evidence.page = `unavailable: ${String(evaluateError)}`;
+      evidence['page'] = `unavailable: ${String(evaluateError)}`;
     }
     try {
       const requestedAt = Date.now();
@@ -385,7 +393,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
       const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)]
         .map(match => match[1])
         .slice(0, 12);
-      evidence.serverNow = {
+      evidence['serverNow'] = {
         status: again.status,
         ms: Date.now() - requestedAt,
         bytes: html.length,
@@ -394,6 +402,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
         scripts: await Promise.all(
           scripts.map(async source => {
             try {
+              if (source === undefined) throw new Error('Missing script src');
               const asset = await fetch(new URL(source, origin), {
                 signal: AbortSignal.timeout(10_000),
               });
@@ -406,7 +415,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
         tail: html.slice(-600),
       };
     } catch (fetchError) {
-      evidence.serverNow = `unavailable: ${String(fetchError)}`;
+      evidence['serverNow'] = `unavailable: ${String(fetchError)}`;
     }
     const original = error instanceof Error ? error : new Error(String(error));
     const described = new Error(
@@ -433,6 +442,13 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
       testId,
     );
 
+  function requireStylesheetHref(tag: string, index: number) {
+    const href = /\bhref="([^"]+)"/.exec(tag)?.[1];
+    if (href === undefined)
+      throw new TypeError(`Missing stylesheet href at offset ${index}: ${tag}`);
+    return href;
+  }
+
   /** The stylesheets a server document links, with their offsets in it. */
   const linkedStyles = (html: string) =>
     Promise.all(
@@ -441,7 +457,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
         .map(async ({ 0: tag, index }) => ({
           index,
           css: await fetch(
-            new URL(/\bhref="([^"]+)"/.exec(tag)![1], origin),
+            new URL(requireStylesheetHref(tag, index), origin),
           ).then(response => response.text()),
         })),
     );
@@ -496,7 +512,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
       for (const [pathname, selector, testId] of [
         ['/', 'native-layout', 'native-layout'],
         ['/about', 'native-about-route', 'native-about'],
-      ]) {
+      ] as const) {
         const { html } = await fetchHtml(pathname);
         const markup = html.indexOf(`data-testid="${testId}"`);
         expect(markup).toBeGreaterThan(-1);
@@ -737,7 +753,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
           ['/no-such-route', 'native-not-found'],
           ['/?case=not-found', 'native-not-found'],
           ['/?case=error', 'native-error'],
-        ]) {
+        ] as const) {
           const { response, html } = await fetchHtml(pathname);
           expect(response.status).toBe(200);
           expect(html).toContain('id="root"');
@@ -842,7 +858,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
             PORT: String(port),
             NODE_ENV: 'production',
           };
-          delete env.NODE_PATH;
+          delete env['NODE_PATH'];
           const server = spawn(
             process.execPath,
             [
@@ -863,7 +879,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
           server.stderr.on('data', chunk => (deployedServerLog += chunk));
           const deadline = Date.now() + 60_000;
           for (;;) {
-            if (spawnError) throw spawnError;
+            if (spawnError !== undefined) throw spawnError;
             if (server.exitCode !== null)
               throw new Error(`deployed server exited\n${deployedServerLog}`);
             try {
@@ -872,7 +888,7 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
               });
               return server;
             } catch {
-              if (spawnError) throw spawnError;
+              if (spawnError !== undefined) throw spawnError;
               if (Date.now() > deadline)
                 throw new Error(
                   `deployed server did not start\n${deployedServerLog}`,

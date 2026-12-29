@@ -63,7 +63,7 @@ test('styles the streaming SSR shell while later content is pending', async () =
   await listening;
   try {
     const address = dataServer.address();
-    if (!address || typeof address === 'string') {
+    if (address === null || typeof address === 'string') {
       throw new Error('Expected a TCP address for the deferred data server');
     }
     await withServerPage(

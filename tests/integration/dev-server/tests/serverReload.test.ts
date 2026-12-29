@@ -17,7 +17,7 @@ describe('server runtime reload without ts-node', () => {
   let output = '';
   let appPort: number;
   let appDir: string;
-  let worktreesDir: string;
+  let worktreesDir: string | undefined;
 
   const getReloadHeader = async () => {
     const res = await fetch(`http://localhost:${appPort}/`);
@@ -62,11 +62,11 @@ describe('server runtime reload without ts-node', () => {
       "await Promise.resolve();\nexport const value = 'esm-tla';\n",
     );
     appPort = await getPort();
-    app = (await launchApp(appDir, appPort, {
+    app = await launchApp(appDir, appPort, {
       onStdout: (message: string) => {
         output += message;
       },
-    })) as ChildProcess;
+    });
     app.stderr?.on('data', chunk => {
       output += chunk.toString();
     });
@@ -74,10 +74,10 @@ describe('server runtime reload without ts-node', () => {
 
   afterEach(async () => {
     try {
-      if (app) await killApp(app);
+      if (app !== undefined) await killApp(app);
     } finally {
       app = undefined;
-      if (worktreesDir) {
+      if (worktreesDir !== undefined && worktreesDir !== '') {
         await fs.rm(worktreesDir, {
           recursive: true,
           force: true,

@@ -15,7 +15,7 @@ test('serves the CSR homepage without writing its HTML or scripts to disk', asyn
     path.resolve(__dirname, '..'),
   );
   const dist = path.join(appDir, 'dist');
-  let app: Awaited<ReturnType<typeof launchApp>>;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let browser: Browser | undefined;
   try {
     const port = await getPort();
@@ -58,6 +58,6 @@ test('serves the CSR homepage without writing its HTML or scripts to disk', asyn
       [],
     );
   } finally {
-    await Promise.all([browser?.close(), app && killApp(app)]).finally(cleanup);
+    await Promise.all([browser?.close(), killApp(app)]).finally(cleanup);
   }
 });
