@@ -23,7 +23,7 @@ test.each([
   'onBrowserBailout',
   'late error',
   'late shell error',
-])('static stream rejects on %s and terminates exactly once', async stage => {
+])('static stream rejects on %s and terminates exactly once', stage => {
   setGlobalContext({ enableRsc: false });
   const hooks = initHooks<{}, ReturnType<typeof getInitialContext>>();
   setGlobalInternalRuntimeContext({ hooks });
@@ -72,18 +72,24 @@ test.each([
       onError,
     }),
   );
-  if (stage === 'late error' || stage === 'late shell error') {
-    const reader = (await rendering).getReader();
-    expect(new TextDecoder().decode((await reader.read()).value)).toContain(
-      'partial',
-    );
-    if (stage === 'late error') callbacks.onError!(error, {});
-    else callbacks.onShellError!(error);
-    await expect(reader.read()).rejects.toBe(error);
-  } else {
-    await expect(rendering).rejects.toBe(error);
-  }
-  expect(terminal).toHaveBeenCalledExactlyOnceWith({ status: 'error', error });
-  expect(onError).toHaveBeenCalledExactlyOnceWith(error);
-  if (stage !== 'throw') expect(abort).toHaveBeenCalledTimes(1);
+  const rejected =
+    stage === 'late error' || stage === 'late shell error'
+      ? rendering.then(stream => {
+          const reader = stream.getReader();
+          return reader.read().then(({ value }) => {
+            expect(new TextDecoder().decode(value)).toContain('partial');
+            if (stage === 'late error') callbacks.onError!(error, {});
+            else callbacks.onShellError!(error);
+            return expect(reader.read()).rejects.toBe(error);
+          });
+        })
+      : expect(rendering).rejects.toBe(error);
+  return rejected.then(() => {
+    expect(terminal).toHaveBeenCalledExactlyOnceWith({
+      status: 'error',
+      error,
+    });
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error);
+    if (stage !== 'throw') expect(abort).toHaveBeenCalledTimes(1);
+  });
 });

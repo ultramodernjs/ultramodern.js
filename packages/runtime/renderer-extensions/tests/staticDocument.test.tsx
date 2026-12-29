@@ -105,13 +105,20 @@ const install = (Page: React.ComponentType) => {
   return terminal;
 };
 
+function documentHandler(mode: string) {
+  const render = mode === 'stream' ? renderStreaming : renderString;
+  return createRequestHandler((request, Root, options) =>
+    render(request, <Root />, options).then(body => new Response(body)),
+  );
+}
+
 afterEach(() => {
   rs.unstubAllEnvs();
 });
 
 test.each(['stream', 'string'])(
   'static-only %s rendering waits for the full page without affecting a hydrated sibling or live request',
-  async mode => {
+  mode => {
     rs.stubEnv('MODERN_RESOURCE_STAGES', 'true');
     const started = Promise.withResolvers<void>();
     const content = Promise.withResolvers<string>();
@@ -143,66 +150,82 @@ test.each(['stream', 'string'])(
         </Suspense>
       </article>
     ));
-    const render = mode === 'stream' ? renderStreaming : renderString;
-    const handler = await createRequestHandler(
-      async (request, Root, options) =>
-        new Response(await render(request, <Root />, options)),
-    );
-    const staticPage = handler(
-      new Request('http://localhost/article'),
-      requestOptions(true, false),
-    );
-    await started.promise;
-    const sibling = handler(
-      new Request('http://localhost/interactive'),
-      requestOptions(true),
-    );
-    content.resolve('Final article');
-    const html = await (await staticPage).text();
-    expect(html).toContain('<h1>Final article</h1>');
-    expect(html).toContain(body);
-    expect(html).toContain('href="/interactive"');
-    expect(html).toContain('>Final article</title>');
-    expect(html).toContain('name="description" content="delayed"');
-    expect(html).toContain(
-      '<script type="application/ld+json">{"name":"author"}</script>',
-    );
-    expect(html.match(/<script\b/g)).toHaveLength(1);
-    expect(html).not.toMatch(
-      /waiting|hidden|\$_TSR|_SSR_DATA|_ROUTER_DATA|routerBootstrap|\.js\b|\b(?:modulepreload|preload|prefetch)\b|<!--<\?-/,
-    );
-    for (const style of ['main', 'async', 'article', 'lazy', 'remote']) {
-      expect(html.split(`href="/${style}.css"`)).toHaveLength(2);
-    }
-    if (mode === 'stream') {
-      expect(html.indexOf('/lazy.css')).toBeLessThan(
-        html.indexOf('/async.css'),
-      );
-    }
-    const live = await handler(
-      new Request('http://localhost/live', {
-        headers: { 'x-modern-ssg-render': 'true' },
-      }),
-      requestOptions(false, false),
-    );
-    for (const response of [await sibling, live]) {
-      const hydrated = await response.text();
-      expect(hydrated).toContain('window._SSR_DATA');
-      expect(hydrated).toContain('window._ROUTER_DATA');
-      expect(hydrated).toContain('window.routerBootstrap');
-      expect(hydrated).toContain('/main.js');
-      expect(hydrated).toContain('/article.js');
-      expect(hydrated).toContain('as="script" href="/critical.js"');
-    }
-    expect(terminal.mock.calls).toEqual(
-      Array.from({ length: 3 }, () => [{ status: 'complete' }]),
-    );
+    return documentHandler(mode)
+      .then(handler => {
+        const staticPage = handler(
+          new Request('http://localhost/article'),
+          requestOptions(true, false),
+        );
+        return started.promise
+          .then(() => {
+            const sibling = handler(
+              new Request('http://localhost/interactive'),
+              requestOptions(true),
+            );
+            content.resolve('Final article');
+            return Promise.all([
+              staticPage.then(response => response.text()),
+              sibling,
+            ]);
+          })
+          .then(([html, sibling]) => {
+            expect(html).toContain('<h1>Final article</h1>');
+            expect(html).toContain(body);
+            expect(html).toContain('href="/interactive"');
+            expect(html).toContain('>Final article</title>');
+            expect(html).toContain('name="description" content="delayed"');
+            expect(html).toContain(
+              '<script type="application/ld+json">{"name":"author"}</script>',
+            );
+            expect(html.match(/<script\b/g)).toHaveLength(1);
+            expect(html).not.toMatch(
+              /waiting|hidden|\$_TSR|_SSR_DATA|_ROUTER_DATA|routerBootstrap|\.js\b|\b(?:modulepreload|preload|prefetch)\b|<!--<\?-/,
+            );
+            for (const style of [
+              'main',
+              'async',
+              'article',
+              'lazy',
+              'remote',
+            ]) {
+              expect(html.split(`href="/${style}.css"`)).toHaveLength(2);
+            }
+            if (mode === 'stream') {
+              expect(html.indexOf('/lazy.css')).toBeLessThan(
+                html.indexOf('/async.css'),
+              );
+            }
+            const live = handler(
+              new Request('http://localhost/live', {
+                headers: { 'x-modern-ssg-render': 'true' },
+              }),
+              requestOptions(false, false),
+            );
+            return Promise.all([
+              sibling.text(),
+              live.then(response => response.text()),
+            ]);
+          });
+      })
+      .then(documents => {
+        for (const hydrated of documents) {
+          expect(hydrated).toContain('window._SSR_DATA');
+          expect(hydrated).toContain('window._ROUTER_DATA');
+          expect(hydrated).toContain('window.routerBootstrap');
+          expect(hydrated).toContain('/main.js');
+          expect(hydrated).toContain('/article.js');
+          expect(hydrated).toContain('as="script" href="/critical.js"');
+        }
+        expect(terminal.mock.calls).toEqual(
+          Array.from({ length: 3 }, () => [{ status: 'complete' }]),
+        );
+      });
   },
 );
 
 test.each(['stream', 'string'])(
   'static-only %s rendering rejects a failed Suspense boundary without a client retry',
-  async mode => {
+  mode => {
     const error = new Error('article unavailable');
     const Broken = (): never => {
       throw error;
@@ -212,20 +235,20 @@ test.each(['stream', 'string'])(
         <Broken />
       </Suspense>
     ));
-    const render = mode === 'stream' ? renderStreaming : renderString;
-    const handler = await createRequestHandler(
-      async (request, Root, options) =>
-        new Response(await render(request, <Root />, options)),
-    );
-    await expect(
-      handler(
-        new Request('http://localhost/article'),
-        requestOptions(true, false),
-      ),
-    ).rejects.toBe(error);
-    expect(terminal).toHaveBeenCalledExactlyOnceWith({
-      status: 'error',
-      error,
-    });
+    return documentHandler(mode)
+      .then(handler =>
+        expect(
+          handler(
+            new Request('http://localhost/article'),
+            requestOptions(true, false),
+          ),
+        ).rejects.toBe(error),
+      )
+      .then(() => {
+        expect(terminal).toHaveBeenCalledExactlyOnceWith({
+          status: 'error',
+          error,
+        });
+      });
   },
 );

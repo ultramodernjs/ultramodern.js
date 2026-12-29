@@ -44,11 +44,11 @@ const render = (
 
 test.each(['node', 'worker'])(
   '%s only serializes deferred resolvers and JSON data for hydrated documents',
-  async platform => {
+  platform => {
     install();
     const createStream =
       platform === 'node' ? createNodeStream : createReadableStreamFromElement;
-    const document = async (hydrate: boolean) => {
+    const document = (hydrate: boolean) => {
       const opts = options();
       opts.staticGenerate = true;
       opts.runtimeContext.ssrContext!.hydrate = hydrate;
@@ -58,37 +58,38 @@ test.each(['node', 'worker'])(
       const data = new DeferredData({
         item: Promise.resolve('resolver payload'),
       });
-      const stream = await storage.run(
-        {
-          activeDeferreds: new Map([['article', data]]),
-          deferredScriptKeys: new Map([['article', ['item']]]),
-        },
-        () =>
-          createStream(
-            new Request('http://localhost/'),
-            <>
-              <main>article</main>
-              {JSX_SHELL_STREAM_END_MARK}
-            </>,
-            opts,
-          ),
-      );
-      return new Response(stream).text();
+      return storage
+        .run(
+          {
+            activeDeferreds: new Map([['article', data]]),
+            deferredScriptKeys: new Map([['article', ['item']]]),
+          },
+          () =>
+            createStream(
+              new Request('http://localhost/'),
+              <>
+                <main>article</main>
+                {JSX_SHELL_STREAM_END_MARK}
+              </>,
+              opts,
+            ),
+        )
+        .then(stream => new Response(stream).text());
     };
-    const [page, sibling] = await Promise.all([
-      document(false),
-      document(true),
-    ]);
-    expect(page).toBe('<body><main>article</main></body>');
-    expect(sibling).toContain('type="application/json"');
-    expect(sibling).toContain('modern-run-router-data-fn');
-    expect(sibling).toContain('resolver payload');
+    return Promise.all([document(false), document(true)]).then(
+      ([page, sibling]) => {
+        expect(page).toBe('<body><main>article</main></body>');
+        expect(sibling).toContain('type="application/json"');
+        expect(sibling).toContain('modern-run-router-data-fn');
+        expect(sibling).toContain('resolver payload');
+      },
+    );
   },
 );
 
 test.each(['shell', 'suspense'])(
   'worker static rendering fails on a React %s error instead of returning client markup',
-  async stage => {
+  stage => {
     const hooks = install();
     const terminal = rs.fn();
     hooks.extendStreamSSR.tap(() => ({ onTerminal: terminal }));
@@ -97,7 +98,7 @@ test.each(['shell', 'suspense'])(
       throw error;
     };
     const opts = { ...options(), staticGenerate: true };
-    await expect(
+    return expect(
       render(
         <>
           {stage === 'shell' ? (
@@ -111,12 +112,15 @@ test.each(['shell', 'suspense'])(
         </>,
         opts,
       ),
-    ).rejects.toBe(error);
-    expect(terminal).toHaveBeenCalledExactlyOnceWith({
-      status: 'error',
-      error,
-    });
-    expect(opts.onError).toHaveBeenCalledTimes(1);
+    )
+      .rejects.toBe(error)
+      .then(() => {
+        expect(terminal).toHaveBeenCalledExactlyOnceWith({
+          status: 'error',
+          error,
+        });
+        expect(opts.onError).toHaveBeenCalledTimes(1);
+      });
   },
 );
 

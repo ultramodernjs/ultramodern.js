@@ -761,7 +761,7 @@ describe('native TanStack response serialization', () => {
 
   test.each(['stream', 'string'] as const)(
     'does not start TanStack serialization for a static-only %s document',
-    async mode => {
+    mode => {
       const { context } = createServerContext('/article');
       context.ssrContext.mode = mode;
       context.ssrContext.hydrate = false;
@@ -774,25 +774,29 @@ describe('native TanStack response serialization', () => {
           Component: () => null,
         },
       ]);
-      await beforeRender(context, value => value);
-      const router = serverRouter(context);
-      const ssr = required(router.serverSsr, 'server SSR hooks');
-      const cleanup = rstest.spyOn(ssr, 'cleanup');
-      expect(getRouterServerSnapshot(context)).toMatchObject({
-        statusCode: 200,
-        matchedRouteIds: ['article'],
-        hydrationScripts: [],
+      return Promise.resolve(beforeRender(context, value => value)).then(() => {
+        const router = serverRouter(context);
+        const ssr = required(router.serverSsr, 'server SSR hooks');
+        const cleanup = rstest.spyOn(ssr, 'cleanup');
+        expect(getRouterServerSnapshot(context)).toMatchObject({
+          statusCode: 200,
+          matchedRouteIds: ['article'],
+          hydrationScripts: [],
+        });
+        expect(ssr.takeInitialHydrationScriptTags()).toBeUndefined();
+        const extension = createTanstackSsrStreamExtender(
+          router,
+          required(context.ssrContext.request.raw, 'SSR request'),
+        );
+        expect(extension.completedBody).toBeUndefined();
+        expect(extension.processResponseStream).toBeUndefined();
+        resolve('rendered by React, not serialized for the client');
+        return Promise.resolve(
+          getRouterRuntimeState(context)?.cleanup?.(),
+        ).then(() => {
+          expect(cleanup).toHaveBeenCalledTimes(1);
+        });
       });
-      expect(ssr.takeInitialHydrationScriptTags()).toBeUndefined();
-      const extension = createTanstackSsrStreamExtender(
-        router,
-        required(context.ssrContext.request.raw, 'SSR request'),
-      );
-      expect(extension.completedBody).toBeUndefined();
-      expect(extension.processResponseStream).toBeUndefined();
-      resolve('rendered by React, not serialized for the client');
-      await getRouterRuntimeState(context)?.cleanup?.();
-      expect(cleanup).toHaveBeenCalledTimes(1);
     },
   );
 

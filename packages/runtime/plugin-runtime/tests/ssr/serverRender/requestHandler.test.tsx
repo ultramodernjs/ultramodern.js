@@ -54,54 +54,64 @@ const requestOptions = (
 describe('createRequestHandler native request hooks', () => {
   it.each([false, true])(
     'uses the server option, not the SSG header, for render mode (staticGenerate=%s)',
-    async staticGenerate => {
+    staticGenerate => {
       installRuntime();
-      const { createRequestHandler } = await import(
-        '../../../src/core/server/requestHandler'
-      );
-      const handler = await createRequestHandler(async (_, __, options) => {
-        expect(options.staticGenerate).toBe(staticGenerate);
-        return new Response(
-          String(options.runtimeContext.ssrContext?.['mode']),
-        );
-      });
       const request = new Request('http://localhost/', {
         headers: staticGenerate ? {} : { 'x-modern-ssg-render': 'true' },
       });
-      const response = await handler(request, {
-        ...requestOptions(),
-        config: { ssr: { mode: 'string' } },
-        staticGenerate,
-      });
-      expect(await response.text()).toBe(staticGenerate ? 'stream' : 'string');
+      return import('../../../src/core/server/requestHandler')
+        .then(({ createRequestHandler }) =>
+          createRequestHandler((_, __, options) => {
+            expect(options.staticGenerate).toBe(staticGenerate);
+            return Promise.resolve(
+              new Response(String(options.runtimeContext.ssrContext?.['mode'])),
+            );
+          }),
+        )
+        .then(handler =>
+          handler(request, {
+            ...requestOptions(),
+            config: { ssr: { mode: 'string' } },
+            staticGenerate,
+          }),
+        )
+        .then(response =>
+          expect(response.text()).resolves.toBe(
+            staticGenerate ? 'stream' : 'string',
+          ),
+        );
     },
   );
 
-  it('rejects static-only Flight output before rendering and still ends the request', async () => {
+  it('rejects static-only Flight output before rendering and still ends the request', () => {
     const terminal = rs.fn();
     installRuntime(hooks =>
       hooks.onRequestEnd.tap(info => terminal(info.terminal)),
     );
-    const { createRequestHandler } = await import(
-      '../../../src/core/server/requestHandler'
-    );
-    const render = rs.fn(async () => new Response('Flight'));
-    const handler = await createRequestHandler(render, { enableRsc: true });
+    const render = rs.fn(() => Promise.resolve(new Response('Flight')));
     const options = requestOptions();
     options.resource.route.hydrate = false;
-    await expect(
-      handler(new Request('http://localhost/'), {
-        ...options,
-        staticGenerate: true,
-      }),
-    ).rejects.toThrow(
-      'hydrate: false is not supported with React Server Components',
-    );
-    expect(render).not.toHaveBeenCalled();
-    expect(terminal).toHaveBeenCalledExactlyOnceWith({
-      status: 'error',
-      error: expect.any(Error),
-    });
+    return import('../../../src/core/server/requestHandler')
+      .then(({ createRequestHandler }) =>
+        createRequestHandler(render, { enableRsc: true }),
+      )
+      .then(handler =>
+        expect(
+          handler(new Request('http://localhost/'), {
+            ...options,
+            staticGenerate: true,
+          }),
+        ).rejects.toThrow(
+          'hydrate: false is not supported with React Server Components',
+        ),
+      )
+      .then(() => {
+        expect(render).not.toHaveBeenCalled();
+        expect(terminal).toHaveBeenCalledExactlyOnceWith({
+          status: 'error',
+          error: expect.any(Error),
+        });
+      });
   });
 
   it('preserves native routerContext loader status and errors', async () => {
