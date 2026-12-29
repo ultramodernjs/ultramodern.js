@@ -93,6 +93,10 @@ export function buildEnvironment(env = process.env) {
     Object.entries(env).filter(([key]) => allowed.has(key)),
   );
 }
+/**
+ * @typedef {(command:string,args:string[],cwd:string,extra?:import('node:child_process').ExecFileSyncOptions)=>string|Buffer|void} Execute
+ * @type {Execute}
+ */
 const run = (command, args, cwd, extra = {}) =>
   execFileSync(command, args, {
     cwd,
@@ -100,8 +104,15 @@ const run = (command, args, cwd, extra = {}) =>
     stdio: 'inherit',
     ...extra,
   });
+/**
+ * @param {string} algorithm
+ * @param {Buffer} bytes
+ */
 const digest = (algorithm, bytes) =>
   createHash(algorithm).update(bytes).digest('hex');
+/**
+ * @param {Buffer} bytes
+ */
 const integrity = bytes =>
   `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
 
@@ -109,6 +120,10 @@ const integrity = bytes =>
  * Exact byte equality with a bounded report. assert.deepEqual renders a diff
  * whose cost grows superlinearly with Buffer size, so a mismatch in a
  * multi-MiB patch or emitted file exhausts the runner instead of failing.
+ *
+ * @param {Buffer} actual
+ * @param {Buffer} expected
+ * @param {string} label
  */
 export function assertSameBytes(actual, expected, label) {
   if (actual.equals(expected)) return;
@@ -121,11 +136,18 @@ export function assertSameBytes(actual, expected, label) {
   );
 }
 
+/**
+ * @param {string} directory
+ */
 function disk(directory) {
   const { bavail, bsize } = fs.statfsSync(directory);
   assert(bavail * bsize >= 20 * 1024 ** 3, 'Below 20 GiB: stop allocation');
 }
 
+/**
+ * @param {string} root
+ * @param {string} patch
+ */
 export function applyExact(root, patch, execute = run) {
   const checked = spawnSync('git', ['apply', '--check', '--verbose', patch], {
     cwd: root,
@@ -137,6 +159,10 @@ export function applyExact(root, patch, execute = run) {
   execute('git', ['apply', patch], root);
 }
 
+/**
+ * @param {string} url
+ * @param {string} expected
+ */
 async function download(url, expected) {
   const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
   assert(response.ok, `${response.status}: ${url}`);
@@ -145,6 +171,10 @@ async function download(url, expected) {
   return bytes;
 }
 
+/**
+ * @param {Buffer} bytes
+ * @param {string} directory
+ */
 function extract(bytes, directory, execute = run) {
   fs.mkdirSync(directory, { recursive: true });
   const archive = `${directory}.tgz`;
@@ -156,14 +186,20 @@ function extract(bytes, directory, execute = run) {
   );
 }
 
+/**
+ * @param {string} directory
+ */
 function files(directory) {
   return fs
-    .readdirSync(directory, { recursive: true })
+    .readdirSync(directory, { recursive: true, encoding: 'utf8' })
     .filter(name => fs.lstatSync(path.join(directory, name)).isFile())
     .sort();
 }
 
-/** A deterministic npm-layout diff, containing owning build output, never a dist rewrite. */
+/** A deterministic npm-layout diff, containing owning build output, never a dist rewrite. *
+ * @param {string} pristine
+ * @param {string} built
+ */
 export function packagePatch(pristine, built) {
   let patch = '';
   for (const name of [
@@ -215,6 +251,12 @@ export function packagePatch(pristine, built) {
   return Buffer.from(patch);
 }
 
+/**
+ * @param {string} upstream
+ * @param {string} sourcePackage
+ * @param {string} destination
+ * @param {string} expectedVersion
+ */
 export function assemblePackage(
   upstream,
   sourcePackage,
@@ -227,7 +269,7 @@ export function assemblePackage(
     recursive: true,
   });
   const file = path.join(destination, 'package.json');
-  const manifest = JSON.parse(fs.readFileSync(file));
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(manifest.name, 'octane');
   assert.equal(manifest.version, expectedVersion);
   manifest.dependencies['@tsrx/core'] = '^0.6.1';
@@ -238,7 +280,13 @@ export function assemblePackage(
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-/** Run the same authored behavioral suites against source or emitted npm modules. */
+/** Run the same authored behavioral suites against source or emitted npm modules. *
+ * @param {string} root
+ * @param {string} modules
+ * @param {string|undefined} packed
+ * @param {Execute} [execute]
+ * @param {{upstream?:boolean,parityOnly?:boolean,jsonReport?:string,suites?:string[],authoritativeIds?:boolean}} [options]
+ */
 export function qualifyRuntimeTree(
   root,
   modules,
@@ -253,9 +301,10 @@ export function qualifyRuntimeTree(
   } = {},
 ) {
   const pkg = path.join(root, 'packages/octane');
-  const target = packed ? path.join(packed, 'dist') : path.join(pkg, 'src');
+  const isPacked = packed !== undefined && packed !== '';
+  const target = isPacked ? path.join(packed, 'dist') : path.join(pkg, 'src');
   const manifest = JSON.parse(
-    fs.readFileSync(path.join(packed ?? pkg, 'package.json')),
+    fs.readFileSync(path.join(packed ?? pkg, 'package.json'), 'utf8'),
   );
   const aliases = Object.entries(manifest.exports)
     .filter(
@@ -305,7 +354,7 @@ export function qualifyRuntimeTree(
   ];
   const config = path.join(
     root,
-    packed ? 'packed-runtime.config.mjs' : 'source-runtime.config.mjs',
+    isPacked ? 'packed-runtime.config.mjs' : 'source-runtime.config.mjs',
   );
   // Relative private ABI imports in the historical regressions also go to the
   // emitted tree. No runtime source module is allowed into the packed graph.
@@ -318,7 +367,7 @@ import path from 'node:path';
 const src=${JSON.stringify(path.join(pkg, 'src') + path.sep)}, target=${JSON.stringify(target)};
 export default defineConfig({
  plugins:[${
-   packed
+   isPacked
      ? `{name:'emitted-runtime-only',enforce:'pre',resolveId(id,importer){
  if(!importer||!id.startsWith('.'))return;
  const absolute=path.resolve(path.dirname(importer.split('?')[0]),id);
@@ -342,7 +391,7 @@ export default defineConfig({
       'run',
       '--config',
       config,
-      ...(jsonReport
+      ...(jsonReport !== undefined && jsonReport !== ''
         ? [
             `--reporter=${authoritativeIds ? reporter : 'json'}`,
             `--outputFile=${jsonReport}`,
@@ -353,7 +402,10 @@ export default defineConfig({
   );
 }
 
-/** Run unchanged native compilation, factory-transfer and HMR assertions. */
+/** Run unchanged native compilation, factory-transfer and HMR assertions. *
+ * @param {string} root
+ * @param {string} modules
+ */
 export function qualifyRspackTree(root, modules, execute = run) {
   const runtimePackage = fs.realpathSync(path.join(root, 'packages/octane'));
   const sourceRuntime = fs.existsSync(path.join(runtimePackage, 'src'));
@@ -389,6 +441,12 @@ export default defineConfig({
   );
 }
 
+/**
+ * @param {string} root
+ * @param {string} modules
+ * @param {string} runtimePackage
+ * @param {string} rspackPackage
+ */
 export function qualifyPackedRspack(
   root,
   modules,
@@ -442,6 +500,11 @@ export function qualifyPackedRspack(
   qualifyRspackTree(staged, modules, execute);
 }
 
+/**
+ * @param {string} root
+ * @param {string} modules
+ * @param {string} runtimePackage
+ */
 export function qualifyPackedApi(root, modules, runtimePackage, execute = run) {
   const consumer = path.join(root, 'packed-api-consumer');
   fs.mkdirSync(path.join(consumer, 'node_modules'), { recursive: true });
@@ -476,21 +539,28 @@ export function qualifyPackedApi(root, modules, runtimePackage, execute = run) {
  * Names the current phase and the last started command, so an actual failure
  * (including a signal-terminated child) reports where it happened. Never
  * changes the thrown error or retries.
+ *
+ * @param {(line:string)=>void} [write]
  */
 export function phaseTracker(write = line => process.stderr.write(line)) {
+  /** @type {string|undefined} */
   let current;
+  /** @type {number} */
   let started;
+  /** @type {string|undefined} */
   let command;
   const seconds = () => ((Date.now() - started) / 1000).toFixed(1);
   return {
+    /** @param {string} name */
     enter(name) {
-      if (current)
+      if (current !== undefined && current !== '')
         write(`[octane-runtime] ${current}: passed in ${seconds()}s\n`);
       current = name;
       started = Date.now();
       command = undefined;
       write(`[octane-runtime] ${name}: started\n`);
     },
+    /** @param {Execute} execute @returns {Execute} */
     trace(execute) {
       return (file, args, cwd, ...rest) => {
         command = `${[file, ...args].join(' ')} (cwd ${cwd})`;
@@ -500,11 +570,16 @@ export function phaseTracker(write = line => process.stderr.write(line)) {
     finish() {
       write(`[octane-runtime] ${current}: passed in ${seconds()}s\n`);
     },
+    /** @param {unknown} error */
     fail(error) {
+      const details = typeof error === 'object' && error !== null ? error : {};
+      const status = 'status' in details ? details.status : undefined;
+      const signal = 'signal' in details ? details.signal : undefined;
+      const message = 'message' in details ? details.message : undefined;
       write(
         `[octane-runtime] ${current}: FAILED after ${seconds()}s; ` +
-          `last command: ${command ?? 'none'}; exit ${error?.status ?? 'none'}; ` +
-          `signal ${error?.signal ?? 'none'}; ${String(error?.message).split('\n')[0]}\n`,
+          `last command: ${command ?? 'none'}; exit ${status ?? 'none'}; ` +
+          `signal ${signal ?? 'none'}; ${String(message).split('\n')[0]}\n`,
       );
     },
   };
@@ -517,6 +592,13 @@ export function phaseTracker(write = line => process.stderr.write(line)) {
  * license bytes) only after source tests, the owning build, packed tests, and
  * exact reconstruction of both packages pass. An optional empty, absolute
  * patchOutputDirectory stages both patches without changing accepted artifacts.
+ *
+ * @typedef {{run?:Execute,disk?:()=>void,register?:(directory:string,kind:string)=>void}} Runner
+ * @typedef {{url:string,integrity:string}} Archive
+ * @param {{work:string,expectedPatches?:Record<string,Buffer>,inputs?:{
+ * source:Archive & {sha256:string},sourceIntegrity:string,packages:(Archive & {name:string,version:string})[],
+ * runtimePair:Record<string,{patchPath:string,licenseSha256:string}>,dependencyDirectory:string,patches:readonly string[]},
+ * writePatch?:boolean|undefined,patchOutputDirectory?:string,runner?:Runner,pnpm?:string,storeDirectory?:string,phases?:ReturnType<typeof phaseTracker>}} options
  */
 export async function qualifyRuntimePair({
   work,
@@ -525,10 +607,19 @@ export async function qualifyRuntimePair({
   writePatch = false,
   patchOutputDirectory,
   runner = {},
-  pnpm = process.env.PNPM_BINARY ?? 'pnpm',
-  storeDirectory = path.join(process.env.HOME, '.local/share/pnpm/store'),
+  pnpm,
+  storeDirectory,
   phases = phaseTracker(),
 }) {
+  if (pnpm === undefined) {
+    const { PNPM_BINARY } = process.env;
+    pnpm = PNPM_BINARY ?? 'pnpm';
+  }
+  if (storeDirectory === undefined) {
+    const { HOME: home } = process.env;
+    assert(home !== undefined);
+    storeDirectory = path.join(home, '.local/share/pnpm/store');
+  }
   const {
     packages,
     runtimePair,
@@ -553,7 +644,7 @@ export async function qualifyRuntimePair({
       const output = path.resolve(patchRoot, patchPath);
       const relative = path.relative(patchRoot, output);
       assert(
-        relative &&
+        relative !== '' &&
           relative !== '..' &&
           !relative.startsWith(`..${path.sep}`) &&
           !path.isAbsolute(relative) &&
@@ -590,12 +681,17 @@ export async function qualifyRuntimePair({
     'Qualification directory must be empty',
   );
   const owner = `octane-runtime-${process.pid}`;
+  /** @type {string[]} */
   const registered = [];
   const execute = phases.trace(runner.run ?? run);
   const checkDisk = runner.disk ?? (() => disk(work));
+  /**
+   * @param {string} directory
+   * @param {string} kind
+   */
   const register = (directory, kind) => {
     fs.mkdirSync(directory, { recursive: true });
-    if (runner.register) return runner.register(directory, kind);
+    if (runner.register !== undefined) return runner.register(directory, kind);
     if (process.platform !== 'darwin') return;
     execute(
       '/Users/satan/bin/disk-guardian-artifacts',
@@ -623,12 +719,14 @@ export async function qualifyRuntimePair({
     const root = path.join(work, 'source');
     extract(sourceArchiveBytes, root, execute);
     const npmInput = packages.find(input => input.name === 'octane');
+    assert(npmInput);
     const npmBytes = await download(npmInput.url, npmInput.integrity);
     const upstream = path.join(work, 'npm');
     extract(npmBytes, upstream, execute);
     const rspackInput = packages.find(
       input => input.name === '@octanejs/rspack-plugin',
     );
+    assert(rspackInput);
     const rspackUpstream = path.join(work, 'rspack-npm');
     extract(
       await download(rspackInput.url, rspackInput.integrity),
@@ -656,9 +754,10 @@ export async function qualifyRuntimePair({
     const pnpmVersion = execute(pnpm, ['--version'], deps, {
       encoding: 'utf8',
       stdio: 'pipe',
-    }).trim();
+    });
+    assert(typeof pnpmVersion === 'string');
     assert.equal(
-      pnpmVersion,
+      pnpmVersion.trim(),
       '12.31.0',
       'Runtime lock requires independently qualified pnpm 12.31.0',
     );
@@ -789,15 +888,20 @@ export async function qualifyRuntimePair({
       },
     };
     for (const [name, receipt] of Object.entries(receipts)) {
-      if (expectedPatches)
+      if (expectedPatches !== undefined) {
+        const expected = expectedPatches[name];
+        assert(expected);
         assertSameBytes(
           receipt.builtPatchBytes,
-          expectedPatches[name],
+          expected,
           `${name}: owning build differs from expected patch`,
         );
+      }
+      const pair = runtimePair[name];
+      assert(pair);
       assert.equal(
         digest('sha256', receipt.licenseBytes),
-        runtimePair[name].licenseSha256,
+        pair.licenseSha256,
         `${name}: owning license differs`,
       );
     }
@@ -805,6 +909,9 @@ export async function qualifyRuntimePair({
     // source and packed gate for both halves of this owning build has passed.
     for (const [name, receipt] of Object.entries(receipts)) {
       const output = patchPaths[name];
+      assert(output !== undefined);
+      const pair = runtimePair[name];
+      assert(pair);
       if (writePatch) {
         fs.mkdirSync(path.dirname(output), { recursive: true });
         fs.writeFileSync(output, receipt.builtPatchBytes);
@@ -812,7 +919,7 @@ export async function qualifyRuntimePair({
         assertSameBytes(
           receipt.builtPatchBytes,
           fs.readFileSync(output),
-          `Canonical patch drift: ${runtimePair[name].patchPath}`,
+          `Canonical patch drift: ${pair.patchPath}`,
         );
     }
     phases.finish();
@@ -832,20 +939,19 @@ export async function qualifyRuntimePair({
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
 ) {
+  const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
   assert(
-    process.env.OWNED_TEMP_DIR,
+    ownedTempDir,
     'Run via owned-temp-dir --need-gib 20 --run octane-runtime -- node <this-file>',
   );
   const inputs = octane20RuntimeInputs();
   const receipts = await qualifyRuntimePair({
     inputs,
-    work: path.join(
-      fs.realpathSync(process.env.OWNED_TEMP_DIR),
-      'qualification',
-    ),
+    work: path.join(fs.realpathSync(ownedTempDir), 'qualification'),
     writePatch: process.argv.includes('--write-patch'),
   });
   console.log({

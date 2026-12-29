@@ -21,10 +21,19 @@ import { emitSvgrDeclarations } from '../prebundle/ultramodern/public-declaratio
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const producer = join(root, 'packages/solutions/app-tools-extensions');
+/**
+ * @param {string} file
+ * @returns {{version: string, dependencies: Record<string, string>, peerDependencies: Record<string, string>, devDependencies: Record<string, string>}}
+ */
 const manifest = file => JSON.parse(readFileSync(file, 'utf8'));
 const extensions = manifest(join(producer, 'package.json'));
 const windows = process.platform === 'win32';
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} cwd
+ */
 function run(command, args, cwd) {
   const result = spawnSync(command, args, {
     cwd,
@@ -33,7 +42,7 @@ function run(command, args, cwd) {
     maxBuffer: 64 * 1024 * 1024,
     shell: windows,
   });
-  if (result.error) throw result.error;
+  if (result.error !== undefined) throw result.error;
   assert.equal(
     result.status,
     0,
@@ -41,6 +50,10 @@ function run(command, args, cwd) {
   );
 }
 
+/**
+ * @param {string} consumer
+ * @param {string} file
+ */
 function compile(consumer, file) {
   const invocation = tsgoInvocation.createTsgoInvocation({
     requireFrom: createRequire(import.meta.url),
@@ -68,7 +81,7 @@ function compile(consumer, file) {
     timeout: 120_000,
     shell: invocation.shell,
   });
-  if (result.error) throw result.error;
+  if (result.error !== undefined) throw result.error;
   const lines = `${result.stdout}${result.stderr}`.split(/\r?\n/);
   return {
     status: result.status,
@@ -82,10 +95,17 @@ function compile(consumer, file) {
 }
 
 // The installed package that owns a loaded declaration file.
+/**
+ * @param {string} file
+ */
 function owner(file) {
   const path = file.slice(file.lastIndexOf('/node_modules/') + 14);
   const parts = path.split('/');
-  return parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0];
+  const [scope, name] = parts;
+  assert.ok(scope);
+  if (!scope.startsWith('@')) return scope;
+  assert.ok(name);
+  return `${scope}/${name}`;
 }
 
 const source = `import type { PluginSvgrOptions } from '@modern-js/app-tools-extensions/svgr';
@@ -122,16 +142,18 @@ export const invalidTemplate: number = tpl\`x\`;
 `;
 
 test('packed app-tools-extensions publishes self-contained SVGR option declarations', () => {
-  const temp = mkdtempSync(
-    join(process.env.OWNED_TEMP_DIR ?? tmpdir(), 'packed-svgr-'),
-  );
+  const { OWNED_TEMP_DIR } = process.env;
+  const temp = mkdtempSync(join(OWNED_TEMP_DIR ?? tmpdir(), 'packed-svgr-'));
   try {
     const tarballs = join(temp, 'tarballs');
     mkdirSync(tarballs);
     run('pnpm', ['pack', '--pack-destination', tarballs], producer);
-    const tarball = join(tarballs, readdirSync(tarballs)[0]);
+    const [archive] = readdirSync(tarballs);
+    assert.ok(archive);
+    const tarball = join(tarballs, archive);
     // Unreleased workspace packages are not in the SVGR declaration graph;
     // the listed files below prove no stub is loaded.
+    /** @type {Record<string, string>} */
     const overrides = {};
     for (const [name, range] of Object.entries({
       ...extensions.dependencies,
@@ -219,14 +241,16 @@ test('packed app-tools-extensions publishes self-contained SVGR option declarati
     );
     const svgr = join(installed, 'svgr.d.ts');
     writeFileSync(svgr, readFileSync(join(producer, 'src/svgr.ts'), 'utf8'));
-    emitSvgrDeclarations(installed, name =>
-      realpathSync(
-        join(
-          name === '@rsbuild/plugin-svgr' ? consumer : producer,
-          'node_modules',
-          name,
+    emitSvgrDeclarations(
+      installed,
+      /** @param {string} name */ name =>
+        realpathSync(
+          join(
+            name === '@rsbuild/plugin-svgr' ? consumer : producer,
+            'node_modules',
+            name,
+          ),
         ),
-      ),
     );
     const fresh = compile(consumer, 'consumer.ts');
     assert.equal(fresh.status, 0, fresh.output);

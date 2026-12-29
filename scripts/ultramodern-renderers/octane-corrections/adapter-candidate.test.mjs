@@ -19,10 +19,11 @@ import {
 } from './shared-core-peer.mjs';
 
 const here = import.meta.dirname;
+/** @param {import('node:test').TestContext} t */
 const temporary = t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir');
+  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir');
   const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'adapter-candidate-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'adapter-candidate-'),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
@@ -31,10 +32,12 @@ const temporary = t => {
 const upstream = JSON.parse(
   fs.readFileSync(
     path.join(here, 'octane-0.20.0/upstream-adapter-package.json'),
+    'utf8',
   ),
 );
 const manifest = sharedCoreManifest(JSON.parse(upstream));
 const neverRun = () => assert.fail('No process may start');
+/** @param {{name:string, version:string}} value */
 const archive = value =>
   packFiles(
     new Map([
@@ -49,15 +52,17 @@ test('the shared-core manifest binds adapter 0.3.6 to octane ^0.20.0 only', () =
   assert.equal(manifest.version, '0.3.6');
   assertSharedCoreManifest(manifest);
   // Neither half of the tuple may drift independently.
-  for (const mutate of [
-    m => (m.peerDependencies.octane = '^0.18.0'),
+  /** @type {Array<(m:typeof manifest)=>void>} */
+  const mutations = [
+    m => (m.peerDependencies['octane'] = '^0.18.0'),
     m => (m.version = '0.3.4'),
     m => (m.version = '0.3.5'),
     m => {
       m.version = '0.3.4';
-      m.peerDependencies.octane = '^0.18.0';
+      m.peerDependencies['octane'] = '^0.18.0';
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const wrong = structuredClone(manifest);
     mutate(wrong);
     assert.throws(() => assertSharedCoreManifest(wrong));
@@ -88,11 +93,12 @@ test('the 0.20.0 runtime build locks the same octane tarball the adapter pins', 
 
 test('the qualifier rejects old or mixed source releases before any process or fetch', async t => {
   const root = temporary(t);
+  /** @param {string} octane @param {string} adapter */
   const tree = (octane, adapter) => {
-    for (const [directory, name, version] of [
+    for (const [directory, name, version] of /** @type {const} */ ([
       ['packages/octane', 'octane', octane],
       ['packages/tanstack-router', '@octanejs/tanstack-router', adapter],
-    ]) {
+    ])) {
       fs.mkdirSync(path.join(root, directory), { recursive: true });
       fs.writeFileSync(
         path.join(root, directory, 'package.json'),
@@ -103,11 +109,11 @@ test('the qualifier rejects old or mixed source releases before any process or f
   const pinned = pinnedAdapterCandidate();
   tree('0.20.0', '0.3.6');
   assertCandidateSource(root, pinned);
-  for (const [octane, adapter] of [
+  for (const [octane, adapter] of /** @type {const} */ ([
     ['0.18.0', '0.3.4'],
     ['0.18.0', '0.3.6'],
     ['0.20.0', '0.3.4'],
-  ]) {
+  ])) {
     tree(octane, adapter);
     assert.throws(() => assertCandidateSource(root, pinned));
     await assert.rejects(
@@ -131,12 +137,15 @@ test('the qualifier rejects old or mixed source releases before any process or f
 test('shared-core controls reject old adapters and wrong Core before installing', t => {
   const work = temporary(t);
   const core = archive({ name: '@tanstack/router-core', version: '1.171.39' });
+  /** @type {string[][]} */
   const calls = [];
+  /** @param {string} _command @param {string[]} args */
   const run = (_command, args) => {
     calls.push(args);
     if (args[0] === '--version') return '12.31.0\n';
     assert.fail('Install must not start for a rejected tuple');
   };
+  /** @param {{name:string, version:string}} value @param {Buffer} coreBytes */
   const attempt = (value, coreBytes) =>
     qualifySharedCorePeer({
       work,
@@ -180,6 +189,7 @@ test('the 0.20.0 shared-core install enforces strict peers without dependency ov
         pnpm: '/nonexistent/pnpm',
         disk: () => {},
         register: () => {},
+        /** @param {string} command @param {string[]} args @param {string} root */
         run: (command, args, root) => {
           assert.equal(command, '/nonexistent/pnpm');
           if (args[0] === '--version') return '12.31.0\n';
@@ -191,7 +201,9 @@ test('the 0.20.0 shared-core install enforces strict peers without dependency ov
             args.includes('--config.manage-package-manager-versions=false'),
           );
           assert.deepEqual(
-            JSON.parse(fs.readFileSync(path.join(root, 'package.json'))),
+            JSON.parse(
+              fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
+            ),
             {
               private: true,
               dependencies: {

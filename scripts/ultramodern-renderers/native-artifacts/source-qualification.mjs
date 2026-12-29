@@ -18,6 +18,23 @@ import { assetFilename, exactKeys, integrity, sha256 } from './protocol.mjs';
 import { applyExactPatch } from './reconstruct.mjs';
 import { readBytes } from './transport.mjs';
 
+/**
+ * @typedef {Omit<import('node:child_process').ExecFileSyncOptions,'cwd'|'env'>} RunOptions
+ * @typedef {(command:string,args:string[],options:RunOptions & {cwd:string,env:NodeJS.ProcessEnv})=>string|Buffer|undefined} Execute
+ * @typedef {{execute?:Execute,owner?:string,pnpmBinary?:string}} BuildOptions
+ * @typedef {{(command:string,args:string[],cwd:string,options:RunOptions & {encoding:'utf8'}):string, (command:string,args:string[],cwd:string,options:RunOptions & {stdio:'pipe',encoding?:null}):Buffer, (command:string,args:string[],cwd?:string,options?:RunOptions):string|Buffer|undefined}} Run
+ * @typedef {{run:Run,disk:()=>void,register:(directory:string,kind:string)=>void}} Runner
+ * @typedef {Runner & {root:string,env:NodeJS.ProcessEnv,pnpmBinary:string}} Workspace
+ * @typedef {{patchPath:string,patchSha256:string,upstream:{repository:string,commit:string,request:string,integrity:string,licenseSha256:string,sourceArchiveIntegrity:string}}} Recipe
+ * @typedef {(url:string, init:RequestInit)=>Promise<Response>} FetchArtifact
+ * @typedef {{workDirectory:string,packedDirectory?:string|undefined}} Directories
+ * @typedef {Directories & {item:Recipe,fetchArtifact?:FetchArtifact}} SourceOptions
+ * @typedef {'octane'|'@octanejs/rspack-plugin'} RuntimeName
+ * @typedef {{sourceArchiveBytes:Buffer,builtPatchBytes:Buffer,licenseBytes:Buffer}} Receipt
+ * @typedef {{source:{commit:string,url:string,sha256:string},sourceIntegrity:string,packages:{name:string,url:string,integrity:string,version:string}[],runtimePair:Record<RuntimeName,{licenseSha256:string,patchPath:string}>,dependencyDirectory:string,patches:string[]}} RuntimeInputs
+ * @typedef {(options:{work:string,expectedPatches:Record<RuntimeName,Buffer>,writePatch:false,runner:Runner,pnpm:string,inputs:RuntimeInputs})=>Promise<Record<RuntimeName,Receipt>>} RuntimeQualifier
+ */
+
 const repo = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../..',
@@ -48,9 +65,22 @@ export const owningLicenses = Object.freeze({
     '4b83c082bc5305628aceda4130f495f30a6b992389b8d19229d508d38bc09a36',
   octane: 'fe9a7b24f2d1540df1a4d273ba9b4b081844ecd1142839def5b7f242a13203b8',
 });
+/**
+ * @template {object} T
+ * @param {T} table
+ * @param {string} name
+ * @returns {name is keyof T & string}
+ */
+function hasOwner(table, name) {
+  return Object.hasOwn(table, name);
+}
+/**
+ * @param {string} name
+ * @param {string} licenseSha256
+ */
 export function assertOwningLicense(name, licenseSha256) {
   assert(
-    Object.hasOwn(owningLicenses, name),
+    hasOwner(owningLicenses, name),
     'Unknown native package license authority',
   );
   assert.equal(
@@ -59,9 +89,12 @@ export function assertOwningLicense(name, licenseSha256) {
     `${name}: recipe differs from its owning package license`,
   );
 }
+/**
+ * @param {string} owner
+ */
 function toolchainFor(owner) {
   assert(
-    Object.hasOwn(qualificationToolchains, owner),
+    hasOwner(qualificationToolchains, owner),
     'Unknown native owning toolchain',
   );
   return qualificationToolchains[owner];
@@ -90,6 +123,9 @@ export function buildEnvironment(env = process.env) {
     Object.entries(env).filter(([key]) => allowed.has(key)),
   );
 }
+/**
+ * @param {Buffer} bytes
+ */
 export function assertRouterBuildLock(bytes) {
   assert.equal(
     sha256(bytes),
@@ -97,6 +133,10 @@ export function assertRouterBuildLock(bytes) {
     'Router source qualification build lock differs from the owning build',
   );
 }
+/**
+ * @param {{node?:string,pnpm?:string}} versions
+ * @param {string} owner
+ */
 export function assertToolchain(
   { node = process.versions.node, pnpm } = {},
   owner = 'router',
@@ -113,6 +153,13 @@ export function assertToolchain(
     `${owner}: Native owning build needs pnpm ${expected.pnpm}`,
   );
 }
+/**
+ * @template T
+ * @param {string} workDirectory
+ * @param {string} label
+ * @param {(workspace:Workspace)=>T} operation
+ * @param {BuildOptions} options
+ */
 export async function ownedQualification(
   workDirectory,
   label,
@@ -137,9 +184,41 @@ export async function ownedQualification(
     path.join(fs.realpathSync(workDirectory), `native-${label}-`),
   );
   const artifactOwner = `native-qualification-${process.pid}-${path.basename(root)}`;
+  /** @type {Set<string>} */
   const registered = new Set();
+  /** @type {NodeJS.ProcessEnv} */
   const env = { ...buildEnvironment(), OWNED_TEMP_DIR: root };
-  const run = (command, args, cwd = root, options = {}) => {
+  /**
+   * @overload
+   * @param {string} command
+   * @param {string[]} args
+   * @param {string} cwd
+   * @param {RunOptions & {encoding:'utf8'}} options
+   * @returns {string}
+   */
+  /**
+   * @overload
+   * @param {string} command
+   * @param {string[]} args
+   * @param {string} cwd
+   * @param {RunOptions & {stdio:'pipe',encoding?:null}} options
+   * @returns {Buffer}
+   */
+  /**
+   * @overload
+   * @param {string} command
+   * @param {string[]} args
+   * @param {string} [cwd]
+   * @param {RunOptions} [options]
+   * @returns {string|Buffer|undefined}
+   */
+  /**
+   * @param {string} command
+   * @param {string[]} args
+   * @param {string} [cwd]
+   * @param {RunOptions} [options]
+   */
+  function run(command, args, cwd = root, options = {}) {
     assert(
       cwd === root || cwd.startsWith(`${root}${path.sep}`),
       'Build commands stay inside their operation',
@@ -154,10 +233,12 @@ export async function ownedQualification(
           args[i - 1] !== '--store-dir' &&
           !arg.startsWith('--config.package-import-method='),
       );
+      const { HOME } = env;
+      assert(typeof HOME === 'string');
       args = [
         ...args,
         '--store-dir',
-        path.join(env.HOME, '.local/share/pnpm/store'),
+        path.join(HOME, '.local/share/pnpm/store'),
         '--config.package-import-method=clone-or-copy',
       ];
     }
@@ -176,7 +257,7 @@ export async function ownedQualification(
             register(directory, 'dependencies');
       }
     }
-  };
+  }
   const disk = () => {
     let stats = fs.statfsSync(root);
     if (
@@ -191,6 +272,7 @@ export async function ownedQualification(
       'Native qualification needs at least 20 GiB free',
     );
   };
+  /** @type {Runner['register']} */
   const register = (directory, kind) => {
     assert(
       directory.startsWith(`${root}${path.sep}`),
@@ -234,6 +316,10 @@ export async function ownedQualification(
     }
   }
 }
+/**
+ * @param {Buffer} bytes
+ * @param {string} directory
+ */
 export function unpackNpm(bytes, directory) {
   const inspected = inspectNpmTarball(bytes);
   fs.mkdirSync(directory);
@@ -247,9 +333,12 @@ export function unpackNpm(bytes, directory) {
   }
   return inspected;
 }
+/**
+ * @param {string} root
+ */
 function tree(root) {
   return fs
-    .readdirSync(root, { recursive: true })
+    .readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter(file => fs.lstatSync(path.join(root, file)).isFile())
     .sort();
 }
@@ -257,6 +346,10 @@ function tree(root) {
  * Exact byte equality with a bounded report. assert.deepEqual renders a diff
  * whose cost grows superlinearly with Buffer size, so a mismatch in a
  * multi-MiB patch or emitted file exhausts the runner instead of failing.
+
+ * @param {Buffer} actual
+ * @param {Buffer} expected
+ * @param {string} label
  */
 export function assertSameBytes(actual, expected, label) {
   if (actual.equals(expected)) return;
@@ -268,6 +361,10 @@ export function assertSameBytes(actual, expected, label) {
       `sha256 ${sha256(expected)}`,
   );
 }
+/**
+ * @param {string} actual
+ * @param {string} expected
+ */
 export function assertSameLayout(actual, expected) {
   const files = tree(actual);
   assert.deepEqual(files, tree(expected), 'Qualified npm file layout differs');
@@ -284,7 +381,10 @@ export function assertSameLayout(actual, expected) {
     );
   }
 }
-/** The reviewed canonical patches are histogram diffs; no git config may change their bytes. */
+/** The reviewed canonical patches are histogram diffs; no git config may change their bytes.
+ * @param {string} original
+ * @param {string} corrected
+ */
 export function builtPatch(original, corrected, abbreviation = 10) {
   const result = spawnSync(
     'git',
@@ -328,9 +428,18 @@ export function builtPatch(original, corrected, abbreviation = 10) {
       .replaceAll(`b/${original.slice(1)}/`, 'b/'),
   );
 }
+/**
+ * @param {string} filename
+ * @param {unknown} value
+ */
 function json(filename, value) {
   fs.writeFileSync(filename, `${JSON.stringify(value, null, 2)}\n`);
 }
+/**
+ * @param {Recipe} item
+ * @param {string} directory
+ * @param {FetchArtifact} fetchArtifact
+ */
 async function originalPackage(item, directory, fetchArtifact) {
   const bytes = await readBytes(item.upstream.request, { fetchArtifact });
   assert.equal(integrity(bytes), item.upstream.integrity);
@@ -341,6 +450,10 @@ async function originalPackage(item, directory, fetchArtifact) {
   );
   return bytes;
 }
+/**
+ * @param {Recipe} item
+ * @param {Buffer} bytes
+ */
 function assertPatch(item, bytes) {
   assert.equal(
     sha256(bytes),
@@ -353,15 +466,19 @@ function assertPatch(item, bytes) {
     'Actual owning build differs from canonical npm-layout patch',
   );
 }
+/**
+ * @param {{packedDirectory:string|undefined,name:string,corrected:string,root:string}} options
+ */
 function qualifiedTarget({ packedDirectory, name, corrected, root }) {
-  if (!packedDirectory) return corrected;
+  if (packedDirectory === undefined || packedDirectory === '') return corrected;
   const archive = fs.readFileSync(
     path.join(
       packedDirectory,
       assetFilename(
         name,
-        JSON.parse(fs.readFileSync(path.join(corrected, 'package.json')))
-          .version,
+        JSON.parse(
+          fs.readFileSync(path.join(corrected, 'package.json'), 'utf8'),
+        ).version,
       ),
     ),
   );
@@ -371,7 +488,9 @@ function qualifiedTarget({ packedDirectory, name, corrected, root }) {
   return target;
 }
 
-/** Rebuild router CJS/ESM/maps/declarations, then run the owning source and packed suites. */
+/** Rebuild router CJS/ESM/maps/declarations, then run the owning source and packed suites.
+ * @param {SourceOptions & {provenance:{sourcePatchSha256:string,routePathTypesPatchSha256:string}}} options
+ */
 export async function qualifyRouterSource({
   item,
   provenance,
@@ -449,7 +568,7 @@ export async function qualifyRouterSource({
           path.join(pkg, 'tests', file),
         );
       const manifest = JSON.parse(
-        fs.readFileSync(path.join(pkg, 'package.json')),
+        fs.readFileSync(path.join(pkg, 'package.json'), 'utf8'),
       );
       manifest.dependencies = {
         '@tanstack/history': '1.162.5',
@@ -511,7 +630,9 @@ export async function qualifyRouterSource({
       json(
         path.join(corrected, 'package.json'),
         portableExports(
-          JSON.parse(fs.readFileSync(path.join(original, 'package.json'))),
+          JSON.parse(
+            fs.readFileSync(path.join(original, 'package.json'), 'utf8'),
+          ),
         ),
       );
       const builtPatchBytes = builtPatch(original, corrected);
@@ -555,7 +676,6 @@ export async function qualifyRouterSource({
       const actual = qualifiedTarget({
         packedDirectory,
         name: '@tanstack/router-core',
-        item,
         corrected: reconstructed,
         root,
       });
@@ -573,7 +693,9 @@ export async function qualifyRouterSource({
   );
 }
 
-/** The adapter's published layout is source; its actual compilation is the owning Vite test plugin. */
+/** The adapter's published layout is source; its actual compilation is the owning Vite test plugin.
+ * @param {SourceOptions} options
+ */
 export async function qualifyAdapterSource({
   item,
   workDirectory,
@@ -637,12 +759,11 @@ export async function qualifyAdapterSource({
       const actual = qualifiedTarget({
         packedDirectory,
         name: '@octanejs/tanstack-router',
-        item,
         corrected,
         root,
       });
       assertSharedCoreManifest(
-        JSON.parse(fs.readFileSync(path.join(actual, 'package.json'))),
+        JSON.parse(fs.readFileSync(path.join(actual, 'package.json'), 'utf8')),
       );
       await qualifyAdapter({
         packedDirectory,
@@ -654,8 +775,10 @@ export async function qualifyAdapterSource({
         run,
         disk,
         register,
+        /** @param {string} directory @param {string} patch */
         applyExactPatch: (directory, patch) =>
           applyExactPatch(fs.readFileSync(patch), directory),
+        /** @param {Buffer} bytes @param {string} expected */
         verifyIntegrity: (bytes, expected) =>
           assert.equal(integrity(bytes), expected),
       });
@@ -672,7 +795,7 @@ export async function qualifyAdapterSource({
         recursive: true,
       });
       const emittedManifest = JSON.parse(
-        fs.readFileSync(path.join(original, 'package.json')),
+        fs.readFileSync(path.join(original, 'package.json'), 'utf8'),
       );
       const peerManifest = sharedCoreManifest(emittedManifest);
       assertSharedCoreManifest(peerManifest);
@@ -689,11 +812,17 @@ export async function qualifyAdapterSource({
   );
 }
 
+/** @type {readonly RuntimeName[]} */
 export const runtimePairNames = Object.freeze([
   'octane',
   '@octanejs/rspack-plugin',
 ]);
 const runtimeOwnerModule = '../octane-corrections/qualify-runtime.mjs';
+/**
+ * @param {RuntimeName} name
+ * @param {Recipe} item
+ * @param {RuntimeInputs} inputs
+ */
 function assertRuntimeIdentity(name, item, inputs) {
   assertOwningLicense(name, item.upstream.licenseSha256);
   assert.equal(
@@ -749,32 +878,41 @@ function assertRuntimeIdentity(name, item, inputs) {
  * Rspack plugin together. Every package receipt is checked against its own
  * recipe. A failed query/HMR gate propagates; reconstruction or a current
  * unqualified patch can never produce this receipt. Every identity is checked
- * against the same owning 0.20 inputs passed to the qualifier. */
+ * against the same owning 0.20 inputs passed to the qualifier.
+ * @param {Directories & {items:Record<RuntimeName,Recipe>}} options
+ * @param {{qualifier?:RuntimeQualifier,execute?:Execute,pnpmBinary?:string}} dependencies
+ */
 export async function qualifyRuntimePairSource(
   { items, workDirectory, packedDirectory },
   { qualifier, execute = execFileSync, pnpmBinary } = {},
 ) {
   // Keep the owning build out of the producer CLI's inventory/publish closure.
   const owner = await import(runtimeOwnerModule);
+  /** @type {RuntimeInputs} */
   const inputs = owner.octane20RuntimeInputs();
-  qualifier ??= owner.qualifyRuntimePair;
+  /** @type {RuntimeQualifier} */
+  const qualify = qualifier ?? owner.qualifyRuntimePair;
   exactKeys(inputs.runtimePair, runtimePairNames, 'owning runtime pair');
   exactKeys(items, runtimePairNames, 'runtime owning pair recipe');
-  const identities = Object.fromEntries(
-    runtimePairNames.map(name => [
-      name,
-      assertRuntimeIdentity(name, items[name], inputs),
-    ]),
-  );
+  const identities = {
+    octane: assertRuntimeIdentity('octane', items.octane, inputs),
+    '@octanejs/rspack-plugin': assertRuntimeIdentity(
+      '@octanejs/rspack-plugin',
+      items['@octanejs/rspack-plugin'],
+      inputs,
+    ),
+  };
   return ownedQualification(
     workDirectory,
     'runtime',
     async ({ root, run, disk, register, pnpmBinary }) => {
-      const receipts = await qualifier({
+      const receipts = await qualify({
         work: path.join(root, 'owning-build'),
-        expectedPatches: Object.fromEntries(
-          runtimePairNames.map(name => [name, identities[name].expectedPatch]),
-        ),
+        expectedPatches: {
+          octane: identities.octane.expectedPatch,
+          '@octanejs/rspack-plugin':
+            identities['@octanejs/rspack-plugin'].expectedPatch,
+        },
         writePatch: false,
         runner: { run, disk, register },
         pnpm: pnpmBinary,
@@ -809,7 +947,7 @@ export async function qualifyRuntimePairSource(
           items[name].upstream.sourceArchiveIntegrity,
           `${name}: owning runtime source archive`,
         );
-      if (packedDirectory)
+      if (packedDirectory !== undefined && packedDirectory !== '')
         for (const name of runtimePairNames) {
           // The owning qualifier already ran source/build/packed gates. Bind
           // each transported layout as well, without replacing those gates.
@@ -835,6 +973,10 @@ export async function qualifyRuntimePairSource(
         }
       return receipts;
     },
-    { owner: 'runtime', execute, ...(pnpmBinary ? { pnpmBinary } : {}) },
+    {
+      owner: 'runtime',
+      execute,
+      ...(pnpmBinary !== undefined && pnpmBinary !== '' ? { pnpmBinary } : {}),
+    },
   );
 }

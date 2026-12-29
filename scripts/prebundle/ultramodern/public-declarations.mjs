@@ -12,18 +12,29 @@ import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { types as babelTypes, parseSync } from '@babel/core';
 
+/**
+ * @param {string} root
+ */
 function declarationFiles(root) {
-  return readdirSync(root, { recursive: true })
+  return readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter(file => file.endsWith('.d.ts'))
     .map(file => join(root, file));
 }
 
+/**
+ * @param {string} file
+ * @param {(text: string) => string} transform
+ */
 function rewrite(file, transform) {
   const before = readFileSync(file, 'utf8');
   const after = transform(before);
   if (before !== after) writeFileSync(file, after);
 }
 
+/**
+ * @param {string} file
+ * @param {string} target
+ */
 function modulePath(file, target) {
   const path = relative(dirname(file), target).replaceAll('\\', '/');
   return path.startsWith('.') ? path : `./${path}`;
@@ -32,6 +43,13 @@ function modulePath(file, target) {
 // A plugin's configuration aliases do not need its compiler class or private
 // implementation declarations. Copy the reachable aliases from the installed
 // version so supported options stay in sync without importing Webpack's API.
+/**
+ * @param {string} packageRoot
+ * @param {string} target
+ * @param {string[]} roots
+ * @param {string} footer
+ * @param {Record<string, string>} overrides
+ */
 function emitOptionDeclarations(
   packageRoot,
   target,
@@ -50,19 +68,28 @@ function emitOptionDeclarations(
       plugins: [['typescript', { dts: true }]],
     },
   });
+  if (ast === null)
+    throw new Error(`Cannot parse declarations in ${packageRoot}`);
   const aliases = new Map(
     ast.program.body
       .filter(node => node.type === 'TSTypeAliasDeclaration')
       .map(node => [node.id.name, node]),
   );
-  const selected = new Set();
+  /** @type {Map<string, string>} */
+  const selected = new Map();
+  /** @param {string} name */
   function visit(name) {
     if (selected.has(name)) return;
     const alias = aliases.get(name);
-    if (!alias)
+    if (alias === undefined)
       throw new Error(`Missing declaration input ${name} in ${packageRoot}`);
-    selected.add(name);
-    if (Object.hasOwn(overrides, name)) return;
+    if (Object.hasOwn(overrides, name)) {
+      selected.set(name, `type ${name} = ${overrides[name]};`);
+      return;
+    }
+    if (alias.start == null || alias.end == null)
+      throw new Error(`Missing declaration range for ${name}`);
+    selected.set(name, source.slice(alias.start, alias.end));
     babelTypes.traverseFast(alias.typeAnnotation, node => {
       if (
         node.type === 'TSTypeReference' &&
@@ -74,12 +101,7 @@ function emitOptionDeclarations(
   }
   roots.forEach(visit);
   mkdirSync(target, { recursive: true });
-  const declarations = [...selected].map(name => {
-    if (Object.hasOwn(overrides, name))
-      return `type ${name} = ${overrides[name]};`;
-    const node = aliases.get(name);
-    return source.slice(node.start, node.end);
-  });
+  const declarations = [...selected.values()];
   writeFileSync(
     join(target, 'index.d.ts'),
     `${declarations.join('\n')}\n${footer}\n`,
@@ -88,6 +110,10 @@ function emitOptionDeclarations(
 }
 
 /** Keep Builder's optional Sass configuration graph on the actual Rspack/Sass implementation. */
+/**
+ * @param {string} types
+ * @param {(name: string) => string} resolvePackage
+ */
 export function emitBuilderDeclarations(types, resolvePackage) {
   const css = join(types, 'css-minimizer');
   const cssPlugin = packageResolver(
@@ -149,6 +175,10 @@ export function emitBuilderDeclarations(types, resolvePackage) {
   }
 }
 
+/**
+ * @param {string} types
+ * @param {(name: string) => string} resolvePackage
+ */
 export function emitAppToolsExtensionsDeclarations(types, resolvePackage) {
   const target = join(types, 'precompress');
   emitOptionDeclarations(
@@ -167,12 +197,17 @@ export function emitAppToolsExtensionsDeclarations(types, resolvePackage) {
   emitSvgrDeclarations(types, resolvePackage);
 }
 
+/**
+ * @param {string} source
+ */
 function moduleSpecifiers(source) {
   const ast = parseSync(source, {
     babelrc: false,
     configFile: false,
     parserOpts: { plugins: [['typescript', { dts: true }]] },
   });
+  if (ast === null) throw new Error('Cannot parse declaration specifiers');
+  /** @type {Array<{value: string, start: number, end: number}>} */
   const specifiers = [];
   babelTypes.traverseFast(ast.program, node => {
     if (
@@ -180,20 +215,31 @@ function moduleSpecifiers(source) {
         node.type === 'ExportNamedDeclaration' ||
         node.type === 'ExportAllDeclaration' ||
         node.type === 'TSImportType') &&
-      node.source
-    )
-      specifiers.push(node.source);
+      node.source != null
+    ) {
+      const { value, start, end } = node.source;
+      if (start == null || end == null)
+        throw new Error(`Missing specifier range for ${value}`);
+      specifiers.push({ value, start, end });
+    }
   });
   return specifiers.sort((a, b) => a.start - b.start);
 }
 
 // Copy one declaration file and the relative declarations it reaches, mapping
 // bare specifiers through `rename` (a function of the copied file's target).
+/**
+ * @param {string} packageRoot
+ * @param {string} entry
+ * @param {string} target
+ * @param {(file: string, specifier: string) => string} rename
+ */
 function vendorDeclarations(packageRoot, entry, target, rename) {
   const pending = [entry];
   const copied = new Set();
-  while (pending.length) {
+  for (;;) {
     const file = pending.pop();
+    if (file === undefined) break;
     if (copied.has(file)) continue;
     copied.add(file);
     const output = join(target, file);
@@ -213,7 +259,7 @@ function vendorDeclarations(packageRoot, entry, target, rename) {
             candidate.endsWith('.d.ts') &&
             existsSync(join(packageRoot, candidate)),
         );
-        if (!reached)
+        if (reached === undefined)
           throw new Error(`Cannot vendor ${specifier} from ${file}`);
         pending.push(reached);
       } else replacement = rename(output, specifier);
@@ -232,6 +278,10 @@ function vendorDeclarations(packageRoot, entry, target, rename) {
 // specifier maps to the declarations of the package SVGR runs with (Babel 7
 // through its DefinitelyTyped types, SVGO from @svgr/plugin-svgo). Only the
 // Rsbuild peer stays external; any other import fails the build.
+/**
+ * @param {string} types
+ * @param {(name: string) => string} resolvePackage
+ */
 export function emitSvgrDeclarations(types, resolvePackage) {
   const target = join(types, 'svgr');
   const plugin = resolvePackage('@rsbuild/plugin-svgr');
@@ -240,6 +290,7 @@ export function emitSvgrDeclarations(types, resolvePackage) {
   const preset = packageResolver(core)('@svgr/babel-preset');
   const babel = resolvePackage('@types/babel__core');
   const fromBabel = packageResolver(babel);
+  /** @type {Record<string, [string, string]>} */
   const sources = {
     '@rsbuild/plugin-svgr': [plugin, 'dist/index.d.ts'],
     '@svgr/core': [core, 'dist/index.d.ts'],
@@ -261,11 +312,13 @@ export function emitSvgrDeclarations(types, resolvePackage) {
     '@babel/types': [fromBabel('@babel/types'), 'lib/index.d.ts'],
   };
   rmSync(target, { recursive: true, force: true });
+  /** @type {(file: string, specifier: string) => string} */
   const rename = (file, specifier) => {
     if (specifier === '@rsbuild/core') return specifier;
-    if (!Object.hasOwn(sources, specifier))
+    const dependency = sources[specifier];
+    if (!Object.hasOwn(sources, specifier) || dependency === undefined)
       throw new Error(`Undeclared SVGR declaration dependency ${specifier}`);
-    const [, entry] = sources[specifier];
+    const [, entry] = dependency;
     return modulePath(
       file,
       join(target, specifier, entry.replace(/\.d\.ts$/, '.js')),
@@ -288,6 +341,10 @@ export function emitSvgrDeclarations(types, resolvePackage) {
 }
 
 // Node's package directory lookup, which also finds types-only packages.
+/**
+ * @param {string} packageRoot
+ * @returns {(name: string) => string}
+ */
 function packageResolver(packageRoot) {
   const require = createRequire(join(packageRoot, 'package.json'));
   return name => {
@@ -299,6 +356,10 @@ function packageResolver(packageRoot) {
   };
 }
 
+/**
+ * @param {'builder' | 'app-tools-extensions'} kind
+ * @returns {import('@rsbuild/core').RsbuildPlugin}
+ */
 export function publicDeclarationsPlugin(kind) {
   return {
     name: `ultramodern:${kind}-public-declarations`,

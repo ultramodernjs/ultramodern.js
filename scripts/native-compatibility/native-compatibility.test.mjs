@@ -5,6 +5,7 @@ import childProcess, {
   spawnSync,
 } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
@@ -22,6 +23,7 @@ import {
 } from './consumer.mjs';
 import { compatibilityCommand } from './run-native-compatibility.mjs';
 
+/** @param {(root: string) => void} callback */
 const ownedDirectory = callback => {
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), 'native-compatibility-test-'),
@@ -33,23 +35,28 @@ const ownedDirectory = callback => {
   }
 };
 
+/** @param {import("node:test").TestContext} t @param {(cwd: string) => void} install @param {() => void} [guardian] */
 function consumerFixture(t, install, guardian) {
   const root = fs.realpathSync.native(
     fs.mkdtempSync(path.join(os.tmpdir(), 'native-consumer-')),
   );
-  const previous = process.env.MODERN_TEST_PACKAGE_MANIFEST;
+  const previous = process.env['MODERN_TEST_PACKAGE_MANIFEST'];
   const manifest = path.join(root, 'packed.json');
   fs.writeFileSync(manifest, JSON.stringify(packedAliasCohort(root)));
-  process.env.MODERN_TEST_PACKAGE_MANIFEST = manifest;
+  process.env['MODERN_TEST_PACKAGE_MANIFEST'] = manifest;
   const execute = childProcess.execFileSync;
   const command = t.mock.method(
     childProcess,
     'execFileSync',
+    /** @param {string} file @param {string[]} args @param {childProcess.ExecFileSyncOptions} options */
     (file, args, options) => {
-      if (file === 'pnpm') return install(options.cwd);
+      if (file === 'pnpm') {
+        assert.ok(typeof options.cwd === 'string');
+        return install(options.cwd);
+      }
       if (
         file ===
-        (process.env.DISK_GUARDIAN_ARTIFACTS ?? 'disk-guardian-artifacts')
+        (process.env['DISK_GUARDIAN_ARTIFACTS'] ?? 'disk-guardian-artifacts')
       )
         return guardian?.();
       return execute(file, args, options);
@@ -59,8 +66,9 @@ function consumerFixture(t, install, guardian) {
   t.after(() => {
     command.mock.restore();
     syncBuiltinESMExports();
-    if (previous === undefined) delete process.env.MODERN_TEST_PACKAGE_MANIFEST;
-    else process.env.MODERN_TEST_PACKAGE_MANIFEST = previous;
+    if (previous === undefined)
+      delete process.env['MODERN_TEST_PACKAGE_MANIFEST'];
+    else process.env['MODERN_TEST_PACKAGE_MANIFEST'] = previous;
     fs.rmSync(root, { recursive: true, force: true });
   });
   return root;
@@ -71,35 +79,41 @@ test('native installs select the supported compilers and preserve diagnostics on
     stdout: 'Resolving dependencies',
     stderr: 'Registry stalled',
   });
-  let appDir;
-  let manifest;
+  /** @type {{appDir?: string, manifest?: {devDependencies: Record<string, string>}}} */
+  const observed = {};
   const root = consumerFixture(t, cwd => {
-    appDir = cwd;
-    manifest = JSON.parse(
+    observed.appDir = cwd;
+    observed.manifest = JSON.parse(
       fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'),
     );
     throw timeout;
   });
-  const previous = process.env.RUNNER_TEMP;
+  const previous = process.env['RUNNER_TEMP'];
   const existing = fs.readdirSync(root);
   try {
-    for (const target of ['upstream', 'fork']) {
-      process.env.RUNNER_TEMP = target === 'fork' ? 'invalid' : root;
+    /** @type {Parameters<typeof createNativeConsumer>[0][]} */
+    const targets = ['upstream', 'fork'];
+    for (const target of targets) {
+      process.env['RUNNER_TEMP'] = target === 'fork' ? 'invalid' : root;
       const options = target === 'fork' ? { tempDir: root } : undefined;
       assert.throws(
         () => createNativeConsumer(target, options),
         error => {
+          assert.ok(error instanceof Error);
+          assert.ok(observed.appDir);
           assert.equal(error.cause, timeout);
           assert.ok(
             error.message.includes(`Native ${target} consumer install failed`),
           );
-          assert.ok(error.message.includes(appDir));
+          assert.ok(error.message.includes(observed.appDir));
           assert.match(error.message, /ETIMEDOUT/);
           assert.match(error.message, /Resolving dependencies/);
           assert.match(error.message, /Registry stalled/);
           return true;
         },
       );
+      const { appDir, manifest } = observed;
+      assert.ok(appDir && manifest);
       assert.equal(path.dirname(path.dirname(appDir)), root);
       assert.deepEqual(fs.readdirSync(root), existing);
       if (target === 'upstream') {
@@ -119,14 +133,15 @@ test('native installs select the supported compilers and preserve diagnostics on
       }
     }
   } finally {
-    if (previous === undefined) delete process.env.RUNNER_TEMP;
-    else process.env.RUNNER_TEMP = previous;
+    if (previous === undefined) delete process.env['RUNNER_TEMP'];
+    else process.env['RUNNER_TEMP'] = previous;
   }
 });
 
 test('artifact registration recovers from lock contention but rejects ownership errors', {
   skip: process.platform !== 'darwin',
 }, t => {
+  /** @param {string} reason */
   const failure = reason =>
     Object.assign(new Error('registration failed'), {
       status: 1,
@@ -151,6 +166,7 @@ test('artifact registration recovers from lock contention but rejects ownership 
   assert.deepEqual(fs.readdirSync(root), existing);
 });
 
+/** @param {import("node:test").TestContext} t */
 function buildFixture(t) {
   const root = consumerFixture(t, cwd => {
     fs.writeFileSync(path.join(cwd, 'pnpm-lock.yaml'), 'packages: {}\n');
@@ -205,11 +221,11 @@ descendant.stdout.once('data', () => {
               encoding: 'utf8',
             },
           ).stdout.trim();
-          if (!state || state.startsWith('Z')) break;
+          if (state === '' || state.startsWith('Z')) break;
           await new Promise(resolve => setTimeout(resolve, 10));
         } while (Date.now() < deadline);
         assert.ok(
-          !state || state.startsWith('Z'),
+          state === '' || state.startsWith('Z'),
           'Native build descendant is alive',
         );
       } catch (error) {
@@ -276,6 +292,7 @@ test('non-ending HTTP error diagnostics return partial text even if cancellation
   });
   assert.match(body, /^Native loader failed\n\[Diagnostic body timed out/);
   assert.equal(controller.signal.aborted, true);
+  assert.ok(response.body);
   assert.equal(response.body.locked, false);
   assert.equal(cancelled, true);
 });
@@ -301,6 +318,7 @@ test('oversized HTTP error diagnostics cancel the remaining body at the byte cap
     'Native\n[Diagnostic body truncated at 6 bytes]',
   );
   assert.equal(controller.signal.aborted, true);
+  assert.ok(response.body);
   assert.equal(response.body.locked, false);
   assert.equal(cancelled, true);
 });
@@ -323,6 +341,7 @@ test('HTTP error diagnostics retain text when a later body read fails', async ()
     'Native loader failed\n[Diagnostic body read failed: socket closed]',
   );
   assert.equal(controller.signal.aborted, true);
+  assert.ok(response.body);
   assert.equal(response.body.locked, false);
 });
 
@@ -336,6 +355,8 @@ test('audited upstream packages resolve to the published baseline', () => {
   assert.throws(() => upstreamDependencies(() => 'different-commit'));
 });
 
+/** @typedef {{name:string, version:string, dependencies?: Record<string,string>}} FixturePackage */
+/** @param {string} root @param {FixturePackage} packageJson @param {string} marker */
 function packFixture(root, packageJson, marker) {
   const source = fs.mkdtempSync(path.join(root, 'source-'));
   fs.mkdirSync(path.join(source, 'package'));
@@ -362,7 +383,9 @@ function packFixture(root, packageJson, marker) {
 
 const aliasEdge = 'npm:@bleedingdev/mf-runtime@2.9.5';
 
+/** @param {string} root */
 function packedAliasCohort(root) {
+  /** @param {FixturePackage} packageJson */
   const supplied = packageJson => packFixture(root, packageJson, 'supplied');
   return {
     packages: Object.fromEntries(
@@ -402,6 +425,8 @@ test('packed consumers reject mismatched sidecars, substituted packages and chan
   ownedDirectory(root => {
     const manifest = packedAliasCohort(root);
     const { packages, sidecars } = manifest;
+    const appTools = packages['@modern-js/app-tools'];
+    assert.ok(appTools);
     assert.throws(
       () =>
         packedOverrides({
@@ -422,11 +447,12 @@ test('packed consumers reject mismatched sidecars, substituted packages and chan
           ...manifest,
           packages: {
             ...packages,
-            '@modern-js/runtime': packages['@modern-js/app-tools'],
+            '@modern-js/runtime': appTools,
           },
         }),
       /Packed identity/,
     );
+    assert.ok(packages['@modern-js/runtime']);
     fs.appendFileSync(packages['@modern-js/runtime'].tarball, 'changed');
     assert.throws(
       () => packedOverrides(manifest),
@@ -434,6 +460,7 @@ test('packed consumers reject mismatched sidecars, substituted packages and chan
     );
   }));
 
+/** @param {string[]} args @param {string} cwd @param {NodeJS.ProcessEnv} env */
 async function runFixturePnpm(args, cwd, env) {
   const child = spawn('pnpm', args, { cwd, env, stdio: 'pipe' });
   let output = '';
@@ -469,10 +496,12 @@ test('real pnpm installs exactly the packed alias closure, normally and frozen',
       },
       'upstream-parent': { '@module-federation/runtime': '2.9.5' },
     };
+    /** @type {Record<string, string[]>} */
     const registryPackages = {
       '@bleedingdev/mf-runtime': ['2.9.4', '2.9.5'],
       '@module-federation/runtime': ['2.9.5'],
     };
+    /** @type {Record<string, Buffer>} */
     const published = {};
     for (const [name, versions] of Object.entries(registryPackages)) {
       for (const version of versions) {
@@ -484,14 +513,15 @@ test('real pnpm installs exactly the packed alias closure, normally and frozen',
       }
     }
     const server = http.createServer((request, response) => {
+      assert.ok(request.url);
       const pathname = decodeURIComponent(request.url.slice(1));
       const tarball = published[pathname.replace(/^tarballs\//u, '')];
-      if (tarball) {
+      if (tarball !== undefined) {
         response.writeHead(200).end(tarball);
         return;
       }
       const versions = registryPackages[pathname];
-      if (!versions) {
+      if (versions === undefined) {
         response.writeHead(404).end('{}');
         return;
       }
@@ -504,6 +534,7 @@ test('real pnpm installs exactly the packed alias closure, normally and frozen',
           versions: Object.fromEntries(
             versions.map(version => {
               const bytes = published[`${pathname}@${version}`];
+              assert.ok(bytes);
               return [
                 version,
                 {
@@ -522,8 +553,11 @@ test('real pnpm installs exactly the packed alias closure, normally and frozen',
       );
     });
     servers.push(server);
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const registryUrl = `http://127.0.0.1:${server.address().port}/`;
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address !== null && typeof address !== 'string');
+    const registryUrl = `http://127.0.0.1:${address.port}/`;
     const appDir = path.join(root, 'app');
     fs.mkdirSync(appDir);
     const overrides = packedOverrides(manifest);
@@ -569,6 +603,7 @@ test('real pnpm installs exactly the packed alias closure, normally and frozen',
       CI: 'true',
       NODE_PATH: '',
     };
+    /** @param {string} parent @param {string} dependency */
     const resolved = (parent, dependency) => {
       const parentDir = fs.realpathSync.native(
         path.join(appDir, 'node_modules', parent),
@@ -582,9 +617,11 @@ test('real pnpm installs exactly the packed alias closure, normally and frozen',
       const { name, version } = JSON.parse(
         fs.readFileSync(manifestFile, 'utf8'),
       );
-      const marker = fs
+      const match = fs
         .readFileSync(path.join(path.dirname(manifestFile), 'index.js'), 'utf8')
-        .match(/"(\w+)"/u)[1];
+        .match(/"(\w+)"/u);
+      assert.ok(match);
+      const marker = match[1];
       return `${name}@${version}:${marker}`;
     };
     const assertClosure = () => {
@@ -780,7 +817,7 @@ test('acceptance subprocess failure is the runner exit status', () =>
       {
         env: {
           ...process.env,
-          PATH: `${root}${path.delimiter}${process.env.PATH ?? ''}`,
+          PATH: `${root}${path.delimiter}${process.env['PATH'] ?? ''}`,
         },
         encoding: 'utf8',
       },

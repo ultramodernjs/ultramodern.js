@@ -12,12 +12,12 @@ import {
   workflow,
 } from './protocol.mjs';
 
-assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir');
+const { OWNED_TEMP_DIR: temp } = process.env;
+/** @param {import('node:test').TestContext} t */
 function control(t) {
+  assert(temp, 'Use owned-temp-dir');
   const f = fixture();
-  const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'native-main-'),
-  );
+  const root = fs.mkdtempSync(path.join(temp, 'native-main-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const env = {
     GITHUB_REPOSITORY: repository,
@@ -37,9 +37,11 @@ function control(t) {
 }
 test('produce cannot reconstruct or publish before actual owning source byte proofs pass', async t => {
   const f = control(t);
+  /** @type {string[]} */
   const calls = [];
   const patchPath = path.join(f.root, 'unit.patch');
   fs.writeFileSync(patchPath, 'unit patch');
+  /** @type {import('../../ultramodern-artifacts/reconstruct.mjs').Recipe} */
   const recipe = {
     packages: Object.fromEntries(
       Object.entries(f.manifest.packages).map(([name, item]) => [
@@ -71,6 +73,7 @@ test('produce cannot reconstruct or publish before actual owning source byte pro
     },
   };
   const output = path.join(f.root, 'output');
+  /** @type {NonNullable<Parameters<typeof main>[1]>['reconstructArtifacts']} */
   const reconstructArtifacts = async ({ directory }) => {
     calls.push('reconstruct');
     assert.equal(directory, output);
@@ -81,8 +84,8 @@ test('produce cannot reconstruct or publish before actual owning source byte pro
   ]) {
     await main(['produce', output], {
       env,
-      recipeFactory: options => {
-        assert.equal(options, undefined);
+      recipeFactory: (...args) => {
+        assert.deepEqual(args, []);
         return recipe;
       },
       reconstructArtifacts,
@@ -119,7 +122,7 @@ test('qualification rejects substituted downloaded bytes before any owning suite
     /payload integrity/u,
   );
   const manifest = JSON.parse(
-    fs.readFileSync(path.join(directory, manifestFilename)),
+    fs.readFileSync(path.join(directory, manifestFilename), 'utf8'),
   );
   manifest.producer.runAttempt++;
   fs.writeFileSync(

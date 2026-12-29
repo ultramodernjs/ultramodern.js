@@ -5,6 +5,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { stripPackedFrameworkSources } from '../../tests/utils/packedConsumerSources.mjs';
 
+/**
+ * @param {import('node:test').TestContext} t
+ */
 function fixture(t) {
   const temp = fs.mkdtempSync(
     path.join(os.tmpdir(), 'modern-consumer-source-'),
@@ -14,6 +17,10 @@ function fixture(t) {
   const store = path.join(consumer, 'node_modules/.pnpm');
   fs.mkdirSync(path.join(store, 'node_modules'), { recursive: true });
   fs.writeFileSync(path.join(store, 'lock.yaml'), 'lockfileVersion: 9.0\n');
+  /**
+   * @param {string} storeEntry
+   * @param {string} name
+   */
   function installed(storeEntry, name, manifestName = name) {
     const dir = path.join(store, storeEntry, 'node_modules', name);
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
@@ -32,6 +39,10 @@ function fixture(t) {
     );
     return dir;
   }
+  /**
+   * @param {string} target
+   * @param {string} destination
+   */
   function link(target, destination) {
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.symlinkSync(
@@ -128,21 +139,21 @@ test('rejects an external scope before enumerating its children', t => {
   const external = path.join(temp, 'external-scope');
   fs.mkdirSync(external);
   link(external, path.join(store, 'dependent@1/node_modules/@modern-js'));
-  const reads = [];
+  const read = t.mock.fn(fs.readdirSync);
   assert.throws(
     () =>
       stripPackedFrameworkSources(consumer, ['@modern-js/framework'], {
         filesystem: {
           ...fs,
-          readdirSync(target, options) {
-            reads.push(target);
-            return fs.readdirSync(target, options);
-          },
+          readdirSync: read,
         },
       }),
     /escaped its consumer/u,
   );
-  assert.equal(reads.includes(external), false);
+  assert.equal(
+    read.mock.calls.some(call => call.arguments[0] === external),
+    false,
+  );
 });
 
 test('npm aliases retain each logical name once while stripping the physical target', t => {
@@ -205,9 +216,9 @@ test('invalid package paths and filesystem failures propagate without mutation',
       stripPackedFrameworkSources(consumer, ['@modern-js/framework'], {
         filesystem: {
           ...fs,
-          readdirSync(target, options) {
-            if (target === fs.realpathSync(store)) throw failure;
-            return fs.readdirSync(target, options);
+          readdirSync(target) {
+            assert.equal(target, fs.realpathSync(store));
+            throw failure;
           },
         },
       }),

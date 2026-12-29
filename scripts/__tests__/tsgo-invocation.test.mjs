@@ -15,6 +15,10 @@ import tsgoInvocation from '../lib/tsgo-invocation.js';
 
 const { createTsgoInvocation, resolveTsgoBin } = tsgoInvocation;
 
+/**
+ * @typedef {string | Record<string, string>} CompilerBin
+ * @param {CompilerBin | undefined} bin
+ */
 function createTypeScriptFixture(bin, version = '7.1.2') {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), 'tsgo invocation ')),
@@ -37,10 +41,12 @@ function createTypeScriptFixture(bin, version = '7.1.2') {
   };
 }
 
-for (const [label, bin] of [
+/** @type {[string, CompilerBin | undefined][]} */
+const missingEntries = [
   ['missing bin', undefined],
   ['preview-only bin', { tsgo: './bin/tsgo.js' }],
-]) {
+];
+for (const [label, bin] of missingEntries) {
   test(`rejects ${label} instead of inventing a compiler entry`, () => {
     const fixture = createTypeScriptFixture(bin);
     try {
@@ -68,10 +74,12 @@ for (const version of ['7.1.1', '7.1.3']) {
   });
 }
 
-for (const [label, bin, entry] of [
+/** @type {[string, CompilerBin, string][]} */
+const compilerEntries = [
   ['string', './bin/compiler.js', 'compiler.js'],
   ['named', { tsc: './bin/tsc.js' }, 'tsc.js'],
-]) {
+];
+for (const [label, bin, entry] of compilerEntries) {
   test(`executes the ${label} bin with argv preserved exactly`, () => {
     const fixture = createTypeScriptFixture(bin);
     try {

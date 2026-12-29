@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // Fixture construction only: leave all upstream test bodies and assertions intact.
+/** @param {string} pkg */
 export function prepareNativeSuite(pkg) {
   const file=path.join(pkg,'tests/compiler/native-read-types.test.ts');
   let source=fs.readFileSync(file,'utf8');

@@ -21,6 +21,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const utils = join(root, 'packages/toolkit/utils');
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} cwd
+ */
 function run(command, args, cwd) {
   const result = spawnSync(command, args, {
     cwd,
@@ -40,11 +45,13 @@ test('prebundle distinguishes native CommonJS paths from separate ESM entries', 
   const { parseTasks } = require('../dist/helper.js');
   for (const name of ['debug', 'minimist', 'json5', 'fs-extra', 'lodash']) {
     const [task] = await parseTasks(name);
+    assert.ok(task, `Missing CommonJS task for ${name}`);
     assert.equal(task.depEsmEntry, '', name);
   }
   // js-yaml has split exports; glob's module-sync and execa use shared ESM.
   for (const name of ['js-yaml', 'glob', 'execa']) {
     const [task] = await parseTasks(name);
+    assert.ok(task, `Missing ESM task for ${name}`);
     assert.equal(task.depEntry, require.resolve(name), name);
     assert.equal(
       task.depEsmEntry,
@@ -72,7 +79,7 @@ test('prebundle selects one dependency and rejects unsupported CLI arguments', (
 
 test('packed utils contains generated bundles and works without workspace source in Node import and require', () => {
   const fixture = mkdtempSync(
-    join(process.env.OWNED_TEMP_DIR ?? tmpdir(), 'packed-utils-'),
+    join(process.env['OWNED_TEMP_DIR'] ?? tmpdir(), 'packed-utils-'),
   );
   try {
     const tarballs = join(fixture, 'tarballs');
@@ -80,10 +87,10 @@ test('packed utils contains generated bundles and works without workspace source
     mkdirSync(tarballs);
     mkdirSync(consumer);
     run(pnpm, ['pack', '--pack-destination', tarballs], utils);
-    const tarball = join(
-      tarballs,
-      readdirSync(tarballs).find(file => file.endsWith('.tgz')),
-    );
+    const archive = readdirSync(tarballs).find(file => file.endsWith('.tgz'));
+    assert.ok(archive, 'pnpm pack did not produce a utils tarball');
+    const tarball = join(tarballs, archive);
+    /** @type {{name: string, exports: Record<string, {types: string}>}} */
     const manifest = JSON.parse(
       readFileSync(join(utils, 'package.json'), 'utf8'),
     );

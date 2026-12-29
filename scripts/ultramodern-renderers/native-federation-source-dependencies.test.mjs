@@ -4,26 +4,31 @@ import path from 'node:path';
 import test from 'node:test';
 import { resolveSourceFederationDependencies } from './native-federation-source-dependencies.mjs';
 
-assert(
-  process.env.OWNED_TEMP_DIR,
-  'Run these filesystem tests through owned-temp-dir',
-);
+const ownedDirectory = process.env['OWNED_TEMP_DIR'];
+assert(ownedDirectory, 'Run these filesystem tests through owned-temp-dir');
+const ownedRoot = ownedDirectory;
 
+/** @param {import('node:test').TestContext} t */
 function declaredGraph(t) {
   const root = fs.realpathSync(
-    fs.mkdtempSync(path.join(process.env.OWNED_TEMP_DIR, 'source-mf-graph-')),
+    fs.mkdtempSync(path.join(ownedRoot, 'source-mf-graph-')),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const owner = path.join(root, 'packages/solutions/app-tools-extensions');
+  const ownerFile = path.join(owner, 'package.json');
+  /** @type {Record<string,string>} */
   const manifests = {
-    owner: path.join(owner, 'package.json'),
+    owner: ownerFile,
   };
+  /** @type {Record<string,{root:string,version:string,entry:string}>} */
   const expected = {};
+  /** @type {Record<string,string>} */
   const roots = {};
+  /** @type {Record<string,string>} */
   const links = {};
   fs.mkdirSync(owner, { recursive: true });
   fs.writeFileSync(
-    manifests.owner,
+    ownerFile,
     JSON.stringify({
       name: '@modern-js/app-tools-extensions',
       devDependencies: { '@module-federation/modern-js-v3': '2.9.2' },
@@ -45,9 +50,10 @@ function declaredGraph(t) {
     const directory = path.join(root, 'physical-packages', key);
     const entry = path.join(directory, 'dist/index.cjs');
     fs.mkdirSync(path.dirname(entry), { recursive: true });
-    manifests[key] = path.join(directory, 'package.json');
+    const filename = path.join(directory, 'package.json');
+    manifests[key] = filename;
     fs.writeFileSync(
-      manifests[key],
+      filename,
       JSON.stringify({ ...manifest, main: './dist/index.cjs' }),
     );
     fs.writeFileSync(
@@ -63,16 +69,18 @@ function declaredGraph(t) {
       expected[key] = { root: directory, version: manifest.version, entry };
   }
   for (const [key, manifest] of Object.entries(packages)) {
-    const consumer = key === 'plugin' ? owner : roots.plugin;
+    const consumer = key === 'plugin' ? owner : roots['plugin'];
+    const target = roots[key];
+    assert(consumer && target);
     const link = path.join(consumer, 'node_modules', manifest.name);
     fs.mkdirSync(path.dirname(link), { recursive: true });
-    fs.symlinkSync(roots[key], link, 'dir');
+    fs.symlinkSync(target, link, 'dir');
     links[key] = link;
   }
-  for (const [name, version] of [
-    ['@module-federation/enhanced', '2.9.1'],
-    ['@module-federation/node', '2.7.50'],
-  ]) {
+  for (const [name, version] of Object.entries({
+    '@module-federation/enhanced': '2.9.1',
+    '@module-federation/node': '2.7.50',
+  })) {
     const directory = path.join(
       root,
       'node_modules/.pnpm',
@@ -90,11 +98,20 @@ function declaredGraph(t) {
       'module.exports = {};\n',
     );
   }
-  return { root, roots, links, manifests, expected };
+  const enhancedRoot = roots['enhanced'];
+  const enhancedLink = links['enhanced'];
+  assert(enhancedRoot && enhancedLink);
+  return { root, enhancedRoot, enhancedLink, manifests, expected };
 }
 
+/**
+ * @param {ReturnType<typeof declaredGraph>} supplied
+ * @param {string} key
+ * @param {(manifest:import('./native-federation-source-dependencies.mjs').Manifest)=>void} change
+ */
 function changeManifest(supplied, key, change) {
   const filename = supplied.manifests[key];
+  assert(filename);
   const manifest = JSON.parse(fs.readFileSync(filename, 'utf8'));
   change(manifest);
   fs.writeFileSync(filename, JSON.stringify(manifest));
@@ -111,6 +128,7 @@ test('resolves the declared plugin graph instead of stale virtual-store entries'
 test('requires the owner to declare its installed federation plugin', async t => {
   const supplied = declaredGraph(t);
   changeManifest(supplied, 'owner', manifest => {
+    assert(manifest.devDependencies);
     delete manifest.devDependencies['@module-federation/modern-js-v3'];
   });
   await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
@@ -133,6 +151,7 @@ for (const name of ['@module-federation/enhanced', '@module-federation/node']) {
   test(`requires the installed plugin to declare ${name}`, async t => {
     const supplied = declaredGraph(t);
     changeManifest(supplied, 'plugin', manifest => {
+      assert(manifest.dependencies);
       delete manifest.dependencies[name];
     });
     await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
@@ -155,16 +174,19 @@ for (const key of ['plugin', 'enhanced', 'node']) {
   });
 }
 
-for (const [key, declaration, version] of [
+/** @type {[string,string,string][]} */
+const pins = [
   ['owner', '@module-federation/modern-js-v3', '2.9.1'],
   ['plugin', '@module-federation/enhanced', '2.9.1'],
   ['plugin', '@module-federation/node', '2.7.50'],
-]) {
+];
+for (const [key, declaration, version] of pins) {
   test(`rejects ${declaration} metadata that differs from its exact declared pin`, async t => {
     const supplied = declaredGraph(t);
     changeManifest(supplied, key, manifest => {
-      (manifest.dependencies ?? manifest.devDependencies)[declaration] =
-        version;
+      const dependencies = manifest.dependencies ?? manifest.devDependencies;
+      assert(dependencies);
+      dependencies[declaration] = version;
     });
     await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
       code: 'ERR_ASSERTION',
@@ -176,7 +198,7 @@ for (const [key, declaration, version] of [
 test('rejects a named foreign manifest above the resolved dependency entry', async t => {
   const supplied = declaredGraph(t);
   fs.writeFileSync(
-    path.join(supplied.roots.enhanced, 'dist/package.json'),
+    path.join(supplied.enhancedRoot, 'dist/package.json'),
     JSON.stringify({ name: '@unowned/entry', version: '2.9.2' }),
   );
   await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
@@ -198,7 +220,7 @@ test('rejects resolved dependency metadata without a version', async t => {
 
 test('requires a resolvable declared dependency even when its stale copy exists', async t => {
   const supplied = declaredGraph(t);
-  fs.unlinkSync(supplied.links.enhanced);
+  fs.unlinkSync(supplied.enhancedLink);
   await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
     code: 'MODULE_NOT_FOUND',
     message: /Cannot find module '@module-federation\/enhanced'/u,

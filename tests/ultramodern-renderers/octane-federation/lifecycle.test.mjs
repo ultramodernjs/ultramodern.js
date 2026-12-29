@@ -9,6 +9,8 @@ const initial = () => ({
   currentOwner: 1,
   effects: [{ id: 1, ownerId: 1, cleanups: 0 }],
 });
+/** @typedef {import('./lifecycle.mjs').Activation} Activation */
+/** @returns {import('./lifecycle.mjs').Lifecycle & {effects: [Activation, Activation]}} */
 const edited = () => ({
   owners: 1,
   activations: 2,
@@ -19,6 +21,7 @@ const edited = () => ({
     { id: 2, ownerId: 1, cleanups: 0 },
   ],
 });
+/** @satisfies {import('./lifecycle.mjs').LifecycleOptions} */
 const compatible = {
   previous: initial(),
   transition: 'compatible',
@@ -104,6 +107,7 @@ test('a balanced burst cannot briefly reactivate an already retired hook owner',
       { id: 4, ownerId: 2, cleanups: 0 },
     ],
   };
+  /** @satisfies {import('./lifecycle.mjs').LifecycleOptions} */
   const options = {
     previous,
     transition: 'compatible',
@@ -113,11 +117,13 @@ test('a balanced burst cannot briefly reactivate an already retired hook owner',
     () => assertLifecycle(current, options),
     /every new activation/,
   );
+  assert.ok(current.effects[2]);
   current.effects[2].ownerId = 2;
   assertLifecycle(current, options);
 });
 
-for (const [name, corrupt] of [
+/** @type {[string, (value: ReturnType<typeof edited>) => void][]} */
+const corruptions = [
   [
     'leaked previous effect',
     value => {
@@ -169,7 +175,8 @@ for (const [name, corrupt] of [
       value.owners++;
     },
   ],
-])
+];
+for (const [name, corrupt] of corruptions)
   test(`rejects ${name}`, () => {
     const value = edited();
     corrupt(value);

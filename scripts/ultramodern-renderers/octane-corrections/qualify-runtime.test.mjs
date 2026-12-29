@@ -19,19 +19,20 @@ import {
 
 for (const gate of ['transport failure', 'unauthenticated archive'])
   test(`the default runtime qualifier authenticates the sole current owning source before builds: ${gate}`, async t => {
-    assert(process.env.OWNED_TEMP_DIR, 'Run tests inside owned-temp-dir');
-    const parent = fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR, 'runtime-default-'),
-    );
+    const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+    assert(ownedTempDir, 'Run tests inside owned-temp-dir');
+    const parent = fs.mkdtempSync(path.join(ownedTempDir, 'runtime-default-'));
     t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
     const work = path.join(parent, 'qualification');
     const failure = new Error('owning source transport failed');
+    /** @type {string[]} */
     const requests = [];
-    t.mock.method(globalThis, 'fetch', async url => {
+    t.mock.method(globalThis, 'fetch', async (/** @type {string} */ url) => {
       requests.push(url);
       if (gate === 'transport failure') throw failure;
       return new Response('tampered archive');
     });
+    /** @type {string[]} */
     const lines = [];
     await assert.rejects(
       qualifyRuntimePair({
@@ -50,13 +51,16 @@ for (const gate of ['transport failure', 'unauthenticated archive'])
       'https://codeload.github.com/octanejs/octane/tar.gz/1cdd9d2027bef63e6cec601952795e9ed84e1344',
     ]);
     assert.equal(fs.existsSync(work), false);
-    assert.match(lines.at(-1), /authenticate inputs: FAILED/u);
+    const lastLine = lines.at(-1);
+    assert(lastLine !== undefined);
+    assert.match(lastLine, /authenticate inputs: FAILED/u);
   });
 
 test('patch output rejects verification-only, relative, escaping and nonempty destinations before work starts', async t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run tests inside owned-temp-dir');
+  const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+  assert(ownedTempDir, 'Run tests inside owned-temp-dir');
   const parent = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'patch-output-boundary-'),
+    path.join(ownedTempDir, 'patch-output-boundary-'),
   );
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
   t.mock.method(globalThis, 'fetch', () =>
@@ -129,22 +133,33 @@ test('patch output rejects verification-only, relative, escaping and nonempty de
  * orchestration and output writes without installs, compilation or Vitest.
  * All fixture bytes and reports stay in scratch; writes to accepted patches
  * are intercepted and fail before touching the repository.
+ * @param {import('node:test').TestContext} t
  */
 function outputFixture(t, { failApi = false } = {}) {
-  assert(process.env.OWNED_TEMP_DIR, 'Run tests inside owned-temp-dir');
-  const parent = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'runtime-output-'),
-  );
+  const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+  assert(ownedTempDir, 'Run tests inside owned-temp-dir');
+  const parent = fs.mkdtempSync(path.join(ownedTempDir, 'runtime-output-'));
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
   const write = fs.writeFileSync;
-  t.mock.method(fs, 'writeFileSync', (file, ...args) => {
-    assert(
-      path.resolve(file).startsWith(`${parent}${path.sep}`),
-      `Fixture must never write outside scratch: ${file}`,
-    );
-    return write(file, ...args);
-  });
+  t.mock.method(
+    fs,
+    'writeFileSync',
+    (
+      /** @type {string} */ file,
+      /** @type {[Parameters<typeof write>[1], Parameters<typeof write>[2]?]} */ ...args
+    ) => {
+      assert(
+        path.resolve(file).startsWith(`${parent}${path.sep}`),
+        `Fixture must never write outside scratch: ${file}`,
+      );
+      return write(file, ...args);
+    },
+  );
   t.mock.method(console, 'log', () => {});
+  /**
+   * @param {string} root
+   * @param {Record<string,string>} files
+   */
   const stage = (root, files) => {
     for (const [file, bytes] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -201,7 +216,12 @@ function outputFixture(t, { failApi = false } = {}) {
     'src/index.js': 'export const original = true;\n',
     'types/index.d.ts': 'export {};\n',
   });
+  /** @type {Map<string,Buffer<ArrayBuffer>>} */
   const archives = new Map();
+  /**
+   * @param {string} directory
+   * @param {string} name
+   */
   const archive = (directory, name) => {
     const file = path.join(parent, `${name}.tgz`);
     execFileSync('tar', ['-czf', file, '-C', directory, '.']);
@@ -230,10 +250,10 @@ function outputFixture(t, { failApi = false } = {}) {
     dependencyDirectory: path.join(parent, 'dependencies'),
     patches: [correction],
   };
-  for (const [name, text] of [
+  for (const [name, text] of /** @satisfies {[string,string][]} */ ([
     ['octane', 'fixture Octane license\n'],
     ['@octanejs/rspack-plugin', 'fixture plugin license\n'],
-  ])
+  ]))
     inputs.runtimePair[name].licenseSha256 = createHash('sha256')
       .update(text)
       .digest('hex');
@@ -241,10 +261,11 @@ function outputFixture(t, { failApi = false } = {}) {
     'runtime-build-package.json': '{}\n',
     'runtime-build-pnpm-lock.yaml': '# scratch lock\n',
   });
-  t.mock.method(globalThis, 'fetch', async url => {
+  t.mock.method(globalThis, 'fetch', async (/** @type {string} */ url) => {
     assert(archives.has(url), `Unexpected fixture download: ${url}`);
     return new Response(archives.get(url));
   });
+  /** @satisfies {import('./qualify-runtime.mjs').Runner} */
   const runner = {
     disk() {},
     register() {},
@@ -263,12 +284,14 @@ function outputFixture(t, { failApi = false } = {}) {
           'packages/octane/dist/index.js': 'export const built = true;\n',
         });
       const report = args.find(arg => arg.startsWith('--outputFile='));
-      if (report) {
-        const config = fs.readFileSync(
-          args[args.indexOf('--config') + 1],
-          'utf8',
-        );
-        const suites = JSON.parse(/include:(\[[^\n]*\])/u.exec(config)[1]);
+      if (report !== undefined) {
+        const configPath = args[args.indexOf('--config') + 1];
+        assert(configPath);
+        const config = fs.readFileSync(configPath, 'utf8');
+        const match = /include:(\[[^\n]*\])/u.exec(config)?.[1];
+        assert(match);
+        /** @type {string[]} */
+        const suites = JSON.parse(match);
         fs.writeFileSync(
           report.slice('--outputFile='.length),
           JSON.stringify({
@@ -287,10 +310,15 @@ function outputFixture(t, { failApi = false } = {}) {
           }),
         );
       }
-      if (failApi && args[0].endsWith('/qualify-required-apis.mjs'))
-        throw new Error('synthetic packed API failure');
+      if (failApi) {
+        assert(args[0]);
+        if (args[0].endsWith('/qualify-required-apis.mjs'))
+          throw new Error('synthetic packed API failure');
+      }
+      return;
     },
   };
+  /** @type {string[]} */
   const lines = [];
   return {
     parent,
@@ -328,7 +356,9 @@ test('qualified pair writes both generated patches only to the owned output dire
     ],
   );
   assert.equal(fs.existsSync(fixture.work), false);
-  assert.match(fixture.lines.at(-1), /pair receipt: passed/u);
+  const lastLine = fixture.lines.at(-1);
+  assert(lastLine !== undefined);
+  assert.match(lastLine, /pair receipt: passed/u);
 });
 
 test('a failed packed API gate leaves owned patch output empty', async t => {
@@ -339,14 +369,15 @@ test('a failed packed API gate leaves owned patch output empty', async t => {
   );
   assert.deepEqual(fs.readdirSync(fixture.patchOutputDirectory), []);
   assert.equal(fs.existsSync(fixture.work), false);
-  assert.match(fixture.lines.at(-1), /packed Rspack and API suites: FAILED/u);
+  const lastLine = fixture.lines.at(-1);
+  assert(lastLine !== undefined);
+  assert.match(lastLine, /packed Rspack and API suites: FAILED/u);
 });
 
 test('hydration qualifier rejects test-name filters instead of weakening whole suites', () => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run tests inside owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'suite-boundary-'),
-  );
+  const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+  assert(ownedTempDir, 'Run tests inside owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'suite-boundary-'));
   try {
     fs.mkdirSync(path.join(root, 'packages/octane'), { recursive: true });
     fs.writeFileSync(
@@ -413,12 +444,10 @@ test('composed TS worker inputs preserve the consumed correction bytes', () => {
 });
 
 test('differential receipt rejects a new failure and a missing baseline assertion', () => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run tests inside owned-temp-dir');
+  const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+  assert(ownedTempDir, 'Run tests inside owned-temp-dir');
   const work = fs.mkdtempSync(
-    path.join(
-      fs.realpathSync(process.env.OWNED_TEMP_DIR),
-      'differential-test-',
-    ),
+    path.join(fs.realpathSync(ownedTempDir), 'differential-test-'),
   );
   try {
     const baselineRoot = path.join(work, 'baseline'),
@@ -430,13 +459,14 @@ test('differential receipt rejects a new failure and a missing baseline assertio
         JSON.stringify({ exports: { '.': './src/index.ts' } }),
       );
     }
+    /** @param {string} status @returns {import('./qualify-runtime.mjs').Execute} */
     function executeFor(status, name = 'retains server query') {
       return (_command, args, cwd) => {
         const failure = cwd === composedRoot && status === 'failed';
+        const report = args.find(arg => arg.startsWith('--outputFile='));
+        assert(report);
         fs.writeFileSync(
-          args
-            .find(arg => arg.startsWith('--outputFile='))
-            .slice('--outputFile='.length),
+          report.slice('--outputFile='.length),
           JSON.stringify({
             numPassedTests: failure ? 0 : 1,
             numFailedTests: failure ? 1 : 0,
@@ -492,9 +522,10 @@ test('differential receipt rejects a new failure and a missing baseline assertio
 });
 
 test('npm layout reconstruction preserves identity and actual compiler/map/license outputs', () => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run tests inside owned-temp-dir');
+  const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+  assert(ownedTempDir, 'Run tests inside owned-temp-dir');
   const work = fs.mkdtempSync(
-    path.join(fs.realpathSync(process.env.OWNED_TEMP_DIR), 'recipe-test-'),
+    path.join(fs.realpathSync(ownedTempDir), 'recipe-test-'),
   );
   try {
     const upstream = path.join(work, 'original'),
@@ -542,7 +573,7 @@ test('npm layout reconstruction preserves identity and actual compiler/map/licen
         bytes,
       );
     const manifest = JSON.parse(
-      fs.readFileSync(path.join(reconstructed, 'package.json')),
+      fs.readFileSync(path.join(reconstructed, 'package.json'), 'utf8'),
     );
     assert.equal(manifest.name, 'octane');
     assert.equal(manifest.version, '0.20.0');
@@ -559,10 +590,9 @@ test('npm layout reconstruction preserves identity and actual compiler/map/licen
 });
 
 test('canonical package patch bytes do not depend on the user Git configuration', () => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run tests inside owned-temp-dir');
-  const work = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'patch-config-'),
-  );
+  const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+  assert(ownedTempDir, 'Run tests inside owned-temp-dir');
+  const work = fs.mkdtempSync(path.join(ownedTempDir, 'patch-config-'));
   try {
     const original = path.join(work, 'original');
     const built = path.join(work, 'built');
@@ -576,6 +606,9 @@ test('canonical package patch bytes do not depend on the user Git configuration'
       path.join(built, 'index.js'),
       '1\n2\n3\n4\n3\n3\n4\n3\n3\n0\n4\n3\n1\n1\n3\n4\n0\n0\n1\n1\n',
     );
+    /**
+     * @param {string} algorithm
+     */
     const rawDiff = algorithm =>
       spawnSync(
         'git',
@@ -589,6 +622,10 @@ test('canonical package patch bytes do not depend on the user Git configuration'
         { encoding: 'utf8' },
       ).stdout;
     assert.notEqual(rawDiff('myers'), rawDiff('histogram'));
+    /**
+     * @param {string} name
+     * @param {string} config
+     */
     const generate = (name, config) => {
       const home = path.join(work, name);
       fs.mkdirSync(home);
@@ -630,6 +667,7 @@ test('patch-size byte mismatch fails promptly with offset and digests, never a r
   assert.throws(
     () => assertSameBytes(actual, expected, 'octane: expected patch'),
     error =>
+      error instanceof Error &&
       /^octane: expected patch: bytes differ from offset 1234567; actual 2097152 bytes sha256 [0-9a-f]{64}, expected 2097152 bytes sha256 [0-9a-f]{64}$/u.test(
         error.message,
       ),
@@ -642,8 +680,10 @@ test('patch-size byte mismatch fails promptly with offset and digests, never a r
 });
 
 test('phase tracker reports the failed phase, last command and signal without replacing the error', () => {
+  /** @type {string[]} */
   const lines = [];
   const phases = phaseTracker(line => lines.push(line));
+  /** @type {Parameters<import("./qualify-runtime.mjs").Execute>[]} */
   const calls = [];
   const execute = phases.trace((...args) => {
     calls.push(args);
@@ -671,6 +711,12 @@ test('phase tracker reports the failed phase, last command and signal without re
     },
   );
   phases.fail(failure);
+  assert(
+    lines[0] !== undefined &&
+      lines[1] !== undefined &&
+      lines[2] !== undefined &&
+      lines[3] !== undefined,
+  );
   assert.match(
     lines[0],
     /^\[octane-runtime\] install owning dependencies: started\n$/u,
@@ -691,7 +737,8 @@ test('phase tracker reports the failed phase, last command and signal without re
 });
 
 test('the sole owning inputs bind the current runtime, dependencies and output identity', t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run tests inside owned-temp-dir');
+  const { OWNED_TEMP_DIR: ownedTempDir } = process.env;
+  assert(ownedTempDir, 'Run tests inside owned-temp-dir');
   const inputs = octane20RuntimeInputs();
   assert.deepEqual(
     inputs.packages.map(({ name, version }) => [name, version]),
@@ -729,9 +776,7 @@ test('the sole owning inputs bind the current runtime, dependencies and output i
     ],
   );
   for (const patch of inputs.patches) assert.ok(fs.statSync(patch).isFile());
-  const work = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'octane020-'),
-  );
+  const work = fs.mkdtempSync(path.join(ownedTempDir, 'octane020-'));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
   const upstream = path.join(work, 'upstream');
   const source = path.join(work, 'source');

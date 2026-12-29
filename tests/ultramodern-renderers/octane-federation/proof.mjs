@@ -19,6 +19,7 @@
 //   renderer runtime gate on the server and in the browser.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
 import net from 'node:net';
@@ -45,7 +46,7 @@ const packedHelpers =
       )
     : undefined;
 const packed =
-  packedHelpers === undefined
+  packedHelpers === undefined || packedInput === undefined
     ? undefined
     : {
         helpers: packedHelpers,
@@ -60,9 +61,34 @@ const appTools =
   packed?.context.appToolsRoot ??
   path.join(root, 'packages/solutions/ultramodern-app-tools');
 let browserSession = `octane-mf-proof-${process.pid}`;
+/**
+ * @typedef {'down' | 'hung'} Failure
+ * @typedef {{failure: Failure | undefined, serverRequests: {pathname:string, failure:Failure | undefined}[]}} RemoteControl
+ * @typedef {{code:number|null, signal:NodeJS.Signals|null}} Exit
+ * @typedef {import('node:child_process').ChildProcessByStdio<null, import('node:stream').Readable, import('node:stream').Readable> & {
+ * failure?:Error, cleanupFailure?:unknown, retirement?:Promise<void>, closed:boolean, log:string, directory:string,
+ * exited:Promise<Exit>, completion:Promise<void>}} ProofChild
+ * @typedef {ReturnType<typeof markingProxy>} ProxyServer
+ * @typedef {import('node:http').Server} HTTPServer
+ * @typedef {Partial<{
+ * owner:string, labelBefore:string, path:string, counterBefore:string, counter:string, labelAfter:string,
+ * color:unknown, remoteModuleRequested:unknown, reactRejected:string, shareScope:Record<string,unknown>,
+ * console:string, pageErrors:string, browserVersion:string, counterAfterRapidClicks:string, rapidClickEvents:unknown[],
+ * retainedSSRNode:unknown, markerBeforeHydration:boolean, entryScripts:unknown[], fallbackShown:string,
+ * fallbackSeenDuringHydration:unknown, slowFailed:string, clickedSSRNode:unknown, entryBarrier:ProxyServer['proof'],
+ * initialSSRWidget:unknown, initialFallback:unknown, widgetCount:string, remainingFallbacks:string
+ * }>} BrowserResult
+ * @typedef {{status:number, ms:number, fallback:boolean, widget:boolean, containerRequested:boolean, browser:BrowserResult,
+ * requestsBeforeRestore?:number, requestsAfterRestore?:number, restoredStatus?:number, sameHostRecovered?:boolean,
+ * renderErrors?:string[], restoredHTML?:string, hostLog?:string}} Recovery
+ */
+/** @type {Set<string>} */
 const openedSessions = new Set();
+/** @type {ProofChild[]} */
 const children = [];
+/** @type {Set<HTTPServer>} */
 const httpServers = new Set();
+/** @type {Set<string>} */
 const artifacts = new Set();
 const owner = `octane-mf-proof-${process.pid}`;
 const cancellation = new AbortController();
@@ -76,9 +102,13 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
 // A configured guardian that cannot run still fails this proof loudly.
 const guardian = resolveDiskGuardian();
 
+/**
+ * @param {string} directory
+ * @param {string} kind
+ */
 async function registerArtifact(directory, kind) {
   await fs.mkdir(directory, { recursive: true });
-  if (guardian)
+  if (guardian !== undefined && guardian !== '')
     await execute(guardian, [
       'register',
       directory,
@@ -94,34 +124,46 @@ async function registerArtifact(directory, kind) {
   artifacts.add(directory);
 }
 
+/**
+ * @param {string} directory
+ * @param {string[]} arguments_
+ * @param {Partial<NodeJS.ProcessEnv>} [env]
+ */
 function nodeProcess(directory, arguments_, env) {
   cancellation.signal.throwIfAborted();
-  const child = spawn(process.execPath, arguments_, {
+  const subprocess = spawn(process.execPath, arguments_, {
     cwd: directory,
     env: { ...process.env, NODE_PATH: '', ...env },
     detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  child.directory = directory;
-  child.log = '';
+  /** @type {PromiseWithResolvers<Exit>} */
+  const exited = Promise.withResolvers();
+  /** @type {PromiseWithResolvers<void>} */
+  const completion = Promise.withResolvers();
+  /** @type {ProofChild} */
+  const child = Object.assign(subprocess, {
+    directory,
+    log: '',
+    closed: false,
+    exited: exited.promise,
+    completion: completion.promise,
+  });
+  child.once('error', error => {
+    child.failure = error;
+    exited.resolve({ code: null, signal: null });
+  });
+  child.once('exit', (code, signal) => exited.resolve({ code, signal }));
+  child.once('close', () => {
+    child.closed = true;
+    completion.resolve();
+  });
+  /** @param {Buffer} chunk */
   const append = chunk => {
     child.log = (child.log + chunk).slice(-32 * 1024 * 1024);
   };
   child.stdout.on('data', append);
   child.stderr.on('data', append);
-  child.exited = new Promise(resolve => {
-    child.once('error', error => {
-      child.failure = error;
-      resolve({ code: null, signal: null });
-    });
-    child.once('exit', (code, signal) => resolve({ code, signal }));
-  });
-  child.completion = new Promise(resolve => {
-    child.once('close', () => {
-      child.closed = true;
-      resolve();
-    });
-  });
   children.push(child);
   const abort = () => {
     void stopChild(child).catch(error => {
@@ -135,6 +177,9 @@ function nodeProcess(directory, arguments_, env) {
   return child;
 }
 
+/**
+ * @param {ProofChild} child
+ */
 async function recordPackedChild(child) {
   if (packed === undefined || typeof child.pid !== 'number' || child.pid <= 0)
     return;
@@ -151,7 +196,7 @@ async function recordPackedChild(child) {
     // A short-lived startup failure can finish before ps records its birth.
     await new Promise(resolve => setImmediate(resolve));
     if (
-      child.failure ||
+      child.failure !== undefined ||
       (child.exitCode !== null && child.exitCode !== 0) ||
       child.signalCode !== null
     )
@@ -161,8 +206,11 @@ async function recordPackedChild(child) {
   }
 }
 
+/**
+ * @param {ProofChild} child
+ */
 async function groupIsAlive(child) {
-  if (!child.pid) return false;
+  if (child.pid === undefined || child.pid === 0) return false;
   if (process.platform === 'win32')
     return child.exitCode === null && child.signalCode === null;
   const leaderHadExited = child.exitCode !== null || child.signalCode !== null;
@@ -178,8 +226,10 @@ async function groupIsAlive(child) {
       return values.slice(1).map(Number);
     })
     .filter(([, group]) => group === child.pid);
+  const { getuid } = process;
+  assert.ok(getuid);
   assert.ok(
-    rows.every(([, , uid]) => uid === process.getuid()),
+    rows.every(([, , uid]) => uid === getuid()),
     'the proof owns every member of its process group',
   );
   // Once the original leader closes, a new leader with this PID belongs to a
@@ -189,18 +239,29 @@ async function groupIsAlive(child) {
   return rows.length > 0;
 }
 
+/**
+ * @param {ProofChild} child
+ * @param {NodeJS.Signals} signal
+ */
 async function killChild(child, signal) {
   if (!(await groupIsAlive(child))) return;
   try {
     if (process.platform === 'win32') child.kill(signal);
-    else process.kill(-child.pid, signal);
+    else {
+      assert.ok(child.pid);
+      process.kill(-child.pid, signal);
+    }
   } catch (error) {
-    if (error.code !== 'ESRCH') throw error;
+    if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH'))
+      throw error;
   }
 }
 
+/**
+ * @param {ProofChild} child
+ */
 async function stopChild(child) {
-  if (child.retirement) return child.retirement;
+  if (child.retirement !== undefined) return child.retirement;
   child.retirement = (async () => {
     await killChild(child, 'SIGTERM');
     const deadline = Date.now() + 5000;
@@ -224,12 +285,18 @@ async function stopChild(child) {
 
 async function freePort() {
   const server = net.createServer();
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
   await new Promise(resolve => server.close(resolve));
-  return port;
+  assert.ok(address !== null && typeof address !== 'string');
+  return address.port;
 }
 
+/**
+ * @param {string} directory
+ * @param {Record<string,string>} files
+ */
 async function writeApp(directory, files) {
   for (const [file, content] of Object.entries(files)) {
     const target = path.join(directory, file);
@@ -251,6 +318,11 @@ async function writeApp(directory, files) {
     });
 }
 
+/**
+ * @param {string} directory
+ * @param {'build'} command
+ * @param {Partial<NodeJS.ProcessEnv>} [env]
+ */
 async function ultramodern(directory, command, env) {
   if (command === 'build')
     await registerArtifact(path.join(directory, 'dist'), 'build');
@@ -268,7 +340,7 @@ async function ultramodern(directory, command, env) {
   const result = await child.exited;
   await stopChild(child);
   cancellation.signal.throwIfAborted();
-  if (child.failure || result.code !== 0) {
+  if (child.failure !== undefined || result.code !== 0) {
     process.stderr.write(child.log);
     throw (
       child.failure ??
@@ -278,12 +350,19 @@ async function ultramodern(directory, command, env) {
   return result;
 }
 
+/**
+ * @param {import('node:http').RequestListener} handler
+ */
 function ownedHTTPServer(handler) {
   const server = createServer(handler);
   httpServers.add(server);
   return server;
 }
 
+/**
+ * @param {HTTPServer} server
+ * @param {number} port
+ */
 async function listen(server, port) {
   cancellation.signal.throwIfAborted();
   await new Promise((resolve, reject) => {
@@ -291,6 +370,7 @@ async function listen(server, port) {
       server.off('error', failed);
       cancellation.signal.removeEventListener('abort', aborted);
     };
+    /** @param {unknown} error */
     const failed = error => {
       cleanup();
       reject(error);
@@ -303,7 +383,7 @@ async function listen(server, port) {
         { port, host: '127.0.0.1', signal: cancellation.signal },
         () => {
           cleanup();
-          resolve();
+          resolve(undefined);
         },
       );
     } catch (error) {
@@ -312,7 +392,13 @@ async function listen(server, port) {
   });
 }
 
+/**
+ * @param {string} directory
+ * @param {Record<string,string>} extra
+ * @param {RemoteControl} control
+ */
 function staticServer(directory, extra, control) {
+  /** @type {Record<string,string>} */
   const types = {
     '.js': 'text/javascript',
     '.json': 'application/json',
@@ -322,6 +408,7 @@ function staticServer(directory, extra, control) {
   return ownedHTTPServer((request, response) => {
     void (async () => {
       response.setHeader('access-control-allow-origin', '*');
+      assert.ok(request.url !== undefined);
       const pathname = decodeURIComponent(
         new URL(request.url, 'http://x').pathname,
       );
@@ -333,7 +420,7 @@ function staticServer(directory, extra, control) {
         if (control.failure === 'down')
           return void response.writeHead(503).end('SSR container unavailable');
       }
-      if (extra[pathname]) {
+      if (extra[pathname] !== undefined && extra[pathname] !== '') {
         response.setHeader('content-type', 'application/json');
         response.end(extra[pathname]);
         return;
@@ -357,12 +444,19 @@ function staticServer(directory, extra, control) {
   });
 }
 
+/**
+ * @param {string} target
+ */
 function markingProxy(target) {
   const server = createSSRMarkerProxy({ target, signal: cancellation.signal });
   httpServers.add(server);
   return server;
 }
 
+/**
+ * @param {number} timeout
+ * @param {...string} args
+ */
 async function browserWithTimeout(timeout, ...args) {
   if (args[0] === 'open') openedSessions.add(browserSession);
   const { stdout } = await execute('agent-browser', args, {
@@ -380,11 +474,44 @@ async function browserWithTimeout(timeout, ...args) {
   return stdout.trim();
 }
 
+/** @param {...string} args */
 const browser = (...args) => browserWithTimeout(180_000, ...args);
 
-const evaluate = async source =>
-  JSON.parse(JSON.parse(await browser('eval', `JSON.stringify(${source})`)));
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function isRecord(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
+/** @param {unknown} value */
+function record(value) {
+  assert.ok(isRecord(value));
+  return value;
+}
+
+/** @param {unknown} value @returns {unknown[]} */
+function array(value) {
+  assert.ok(Array.isArray(value));
+  return value;
+}
+
+/** @param {string} source @returns {Promise<unknown>} */
+const evaluate = async source =>
+  JSON.parse(
+    text(JSON.parse(await browser('eval', `JSON.stringify(${source})`))),
+  );
+
+/** @param {unknown} value */
+function text(value) {
+  assert.ok(typeof value === 'string');
+  return value;
+}
+
+/**
+ * @template {string | boolean} T
+ * @param {() => Promise<T>} check
+ * @param {string} label
+ * @param {number} [timeout]
+ */
 async function waitFor(check, label, timeout = 30_000) {
   const deadline = Date.now() + timeout;
   let last;
@@ -392,14 +519,14 @@ async function waitFor(check, label, timeout = 30_000) {
     cancellation.signal.throwIfAborted();
     try {
       const value = await check();
-      if (value) return value;
+      if (value !== false && value !== '') return value;
     } catch (error) {
       last = error;
     }
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   throw new Error(
-    `Timed out waiting for ${label}${last ? `: ${last.message}` : ''}`,
+    `Timed out waiting for ${label}${last === undefined ? '' : `: ${last instanceof Error ? last.message : String(last)}`}`,
   );
 }
 
@@ -412,6 +539,9 @@ const shareScopeSource = `(() => {
   ]));
 })()`;
 
+/**
+ * @param {BrowserResult} result
+ */
 async function exerciseRemoteWidget(result) {
   result.owner = await browser(
     'get',
@@ -471,7 +601,7 @@ async function exerciseRemoteWidget(result) {
     async () => browser('get', 'text', '[data-testid="react-rejected"]'),
     'React remote rejection',
   );
-  result.shareScope = await evaluate(shareScopeSource);
+  result.shareScope = record(await evaluate(shareScopeSource));
   result.console = await browser('console');
   result.pageErrors = await browser('errors');
   assert.equal(result.owner, 'host-owned');
@@ -484,7 +614,7 @@ async function exerciseRemoteWidget(result) {
     'Count 2',
     'a host props update preserves the remote signal',
   );
-  result.browserVersion = await evaluate('navigator.userAgent');
+  result.browserVersion = text(await evaluate('navigator.userAgent'));
   await evaluate(`(() => {
     const button = document.querySelector('[data-testid="remote-increment"]');
     window.__nativeRapidClicks = [];
@@ -512,9 +642,11 @@ async function exerciseRemoteWidget(result) {
     'text',
     '[data-testid="remote-increment"]',
   );
-  result.rapidClickEvents = await evaluate('window.__nativeRapidClicks');
+  result.rapidClickEvents = array(await evaluate('window.__nativeRapidClicks'));
   assert.equal(result.rapidClickEvents.length, 2, 'two native clicks occurred');
-  assert.ok(result.rapidClickEvents.every(event => event.isTrusted));
+  assert.ok(
+    result.rapidClickEvents.every(event => record(event)['isTrusted'] === true),
+  );
   assert.equal(result.counterAfterRapidClicks, 'Count 4');
   result.console = await browser('console');
   result.pageErrors = await browser('errors');
@@ -528,17 +660,25 @@ async function exerciseRemoteWidget(result) {
     result.reactRejected,
     /Renderer federation manifest contract: rendererProfile\.renderer: cross-renderer components are unsupported\./u,
   );
-  for (const [name, versions] of Object.entries(result.shareScope)) {
+  for (const [name, value] of Object.entries(result.shareScope)) {
+    const versions = array(value);
     assert.equal(versions.length, 1, `${name} has exactly one shared version`);
-    assert.equal(versions[0].loaded, true, `${name} loads the shared runtime`);
+    assert.equal(
+      record(versions[0])['loaded'],
+      true,
+      `${name} loads the shared runtime`,
+    );
   }
   assert.equal(result.pageErrors, '', 'no uncaught page errors');
   assert.doesNotMatch(result.console, /hydrat/iu, 'no hydration diagnostics');
 }
 
 async function verifySSRInBrowser() {
+  assert.ok(entryBarrier);
   browserSession = owner;
-  const result = (results.ssrBrowser = {});
+  /** @type {BrowserResult} */
+  const result = {};
+  results.ssrBrowser = result;
   await browser('open', proxyUrl);
   await waitFor(
     async () =>
@@ -556,10 +696,9 @@ async function verifySSRInBrowser() {
   result.retainedSSRNode = await evaluate(
     `window.__ssrRemoteWidget !== null && window.__ssrRemoteWidget === document.querySelector('[data-testid="remote-widget"]') && window.__ssrRemoteWidget.isConnected`,
   );
-  result.markerBeforeHydration = !(await evaluate(
-    'window.__ssrRemoteAlreadyHydrated',
-  ));
-  result.entryScripts = await evaluate('window.__ssrEntryScripts');
+  result.markerBeforeHydration =
+    (await evaluate('window.__ssrRemoteAlreadyHydrated')) === false;
+  result.entryScripts = array(await evaluate('window.__ssrEntryScripts'));
   result.fallbackShown = await browser(
     'get',
     'count',
@@ -583,7 +722,7 @@ async function verifySSRInBrowser() {
     'SSR DOM is captured before the native hydration effect',
   );
   assert.ok(result.entryScripts.length > 0);
-  result.entryBarrier = proxy.proof;
+  result.entryBarrier = entryBarrier;
   assert.equal(result.entryBarrier.markerCaptured, true);
   assert.equal(
     result.entryBarrier.deliveredEntries.length,
@@ -610,7 +749,9 @@ async function verifySSRInBrowser() {
 }
 
 async function verifyCSRInBrowser() {
-  const result = (results.csrBrowser = {});
+  /** @type {BrowserResult} */
+  const result = {};
+  results.csrBrowser = result;
   // A separate session: no page state carries over from the SSR document.
   browserSession = `${owner}-csr`;
   await browser('open', csrUrl);
@@ -631,6 +772,11 @@ async function verifyCSRInBrowser() {
   await browser('close');
 }
 
+/**
+ * @param {string} url
+ * @param {Failure} failure
+ * @param {BrowserResult} result
+ */
 async function verifyServerFailureInBrowser(url, failure, result) {
   browserSession = `${owner}-recover-${failure}`;
   await browser('open', url);
@@ -670,6 +816,10 @@ async function verifyServerFailureInBrowser(url, failure, result) {
   await browser('close');
 }
 
+/**
+ * @param {string} directory
+ * @param {number} port
+ */
 async function startHost(directory, port) {
   const child = nodeProcess(
     directory,
@@ -699,6 +849,9 @@ async function startHost(directory, port) {
   return child;
 }
 
+/**
+ * @param {string} url
+ */
 async function document(url) {
   const started = Date.now();
   const response = await fetch(url, {
@@ -713,16 +866,21 @@ async function document(url) {
   };
 }
 
+/**
+ * @param {Failure} failure
+ */
 async function verifyServerEntryRecovery(failure) {
   remoteControl.failure = failure;
   const requestStart = remoteControl.serverRequests.length;
   let failureHost;
-  let failureProxy;
+  /** @type {ProxyServer | undefined} */
+  let recoveryProxy;
   try {
     const port = await freePort();
     const url = `http://127.0.0.1:${port}`;
     failureHost = await startHost(hostDirectory, port);
     const failed = await document(url);
+    /** @type {Recovery} */
     const result = (results[
       failure === 'down' ? 'serverEntryDown' : 'serverEntryHung'
     ] = {
@@ -752,8 +910,8 @@ async function verifyServerEntryRecovery(failure) {
       'a failed server entry cannot hold the document',
     );
     const proxyPort = await freePort();
-    failureProxy = markingProxy(url);
-    await listen(failureProxy, proxyPort);
+    recoveryProxy = markingProxy(url);
+    await listen(recoveryProxy, proxyPort);
     await verifyServerFailureInBrowser(
       `http://127.0.0.1:${proxyPort}`,
       failure,
@@ -790,12 +948,23 @@ async function verifyServerEntryRecovery(failure) {
     );
   } finally {
     remoteControl.failure = undefined;
-    if (failureProxy?.listening) {
+    const failureProxy = recoveryProxy;
+    if (failureProxy?.listening === true) {
       failureProxy.closeAllConnections();
       await new Promise(resolve => failureProxy.close(resolve));
     }
-    if (failureHost) await stopChild(failureHost);
+    if (failureHost !== undefined) await stopChild(failureHost);
   }
+}
+
+/** @param {unknown} manifest */
+function sharedVersions(manifest) {
+  return array(record(manifest)['shared'])
+    .map(value => {
+      const item = record(value);
+      return `${text(item['name'])}@${text(item['version'])}`;
+    })
+    .sort();
 }
 
 const remotePort = await freePort();
@@ -810,8 +979,22 @@ const remoteDirectory = path.join(temporary, 'remote');
 const hostDirectory = path.join(temporary, 'host');
 const csrDirectory = path.join(temporary, 'host-csr');
 let remoteServer;
-let proxy;
+/** @type {ProxyServer['proof'] | undefined} */
+let entryBarrier;
+/** @type {Partial<{
+ * ssrBrowser: BrowserResult, csrBrowser: BrowserResult, serverEntryDown:Recovery, serverEntryHung:Recovery,
+ * cleanupErrors:string[], retainedArtifacts:string[], hostLogs:string[], console:string, pageErrors:string, html:string,
+ * verdict:'HELD'|'PASS'|'FAIL', serverRequests:RemoteControl['serverRequests'],
+ * remoteManifest:{remoteEntry:unknown, ssrRemoteEntry:Record<string,unknown>, publicPath:unknown, ssrPublicPath:unknown, renderer:unknown, shared:string[], serverShared:string[]},
+ * hostServerShared:string[], remoteDown:{status:number, fallback:boolean, widget:boolean, ms:number},
+ * remoteOwnDocument:{status:number, root:boolean, widget:boolean, label:boolean},
+ * ssr:{status:number, ms:number, widget:boolean, ownerOnServer:boolean, label:boolean, initialFallback:boolean,
+ * nativeSegments:{id:unknown,completed:boolean,remoteWidget:boolean}[], remoteCss:string[],cssLinked:boolean,
+ * remoteEntryPreloaded:boolean,slowFallback:boolean,foreignWidgetAbsent:boolean,renderErrors:string[],html?:string,hostLog?:string},
+ * rapidSignalUpdates:{scenario:string,expected:string,actual:string|undefined}[]
+ * }>} */
 const results = {};
+/** @type {RemoteControl} */
 const remoteControl = { failure: 'down', serverRequests: [] };
 
 try {
@@ -822,8 +1005,10 @@ try {
 
   await ultramodern(remoteDirectory, 'build');
   const remoteDist = path.join(remoteDirectory, 'dist');
-  const manifest = JSON.parse(
-    await fs.readFile(path.join(remoteDist, 'mf-manifest.json'), 'utf8'),
+  const manifest = record(
+    JSON.parse(
+      await fs.readFile(path.join(remoteDist, 'mf-manifest.json'), 'utf8'),
+    ),
   );
   const serverManifest = JSON.parse(
     await fs.readFile(
@@ -831,36 +1016,42 @@ try {
       'utf8',
     ),
   );
+  const metadata = record(manifest['metaData']);
+  const publication = record(metadata['ultramodernRenderer']);
   results.remoteManifest = {
-    remoteEntry: manifest.metaData.remoteEntry,
-    ssrRemoteEntry: manifest.metaData.ssrRemoteEntry,
-    publicPath: manifest.metaData.publicPath,
-    ssrPublicPath: manifest.metaData.ssrPublicPath,
-    renderer: manifest.metaData.ultramodernRenderer?.profile?.renderer,
-    shared: manifest.shared.map(item => `${item.name}@${item.version}`).sort(),
-    serverShared: serverManifest.shared
-      .map(item => `${item.name}@${item.version}`)
-      .sort(),
+    remoteEntry: metadata['remoteEntry'],
+    ssrRemoteEntry: record(metadata['ssrRemoteEntry']),
+    publicPath: metadata['publicPath'],
+    ssrPublicPath: metadata['ssrPublicPath'],
+    renderer: record(publication['profile'])['renderer'],
+    shared: sharedVersions(manifest),
+    serverShared: sharedVersions(serverManifest),
   };
   assert.equal(results.remoteManifest.renderer, 'octane');
-  assert.equal(results.remoteManifest.ssrRemoteEntry?.type, 'commonjs-module');
+  assert.equal(
+    results.remoteManifest.ssrRemoteEntry['type'],
+    'commonjs-module',
+  );
   assert.equal(results.remoteManifest.ssrPublicPath, `${remoteUrl}/bundles/`);
   await fs.access(path.join(remoteDist, 'bundles', 'remoteEntry.js'));
 
   // A structurally valid publication claiming a foreign renderer must fail
   // before its container loads. This does not require installing that renderer.
   const reactManifest = structuredClone(manifest);
-  const contract = reactManifest.metaData.ultramodernRenderer;
-  reactManifest.name = 'reactremote';
-  reactManifest.metaData.name = 'reactremote';
-  reactManifest.metaData.ultramodernRenderer = {
+  const reactMetadata = record(reactManifest['metaData']);
+  const contract = record(reactMetadata['ultramodernRenderer']);
+  reactManifest['name'] = 'reactremote';
+  reactMetadata['name'] = 'reactremote';
+  reactMetadata['ultramodernRenderer'] = {
     ...contract,
-    profile: { ...contract.profile, renderer: 'react' },
+    profile: { ...record(contract['profile']), renderer: 'react' },
     identities: Object.fromEntries(
-      Object.entries(contract.identities).map(([entry, identity]) => [
-        entry,
-        { ...identity, renderer: 'react' },
-      ]),
+      Object.entries(record(contract['identities'])).map(
+        ([entry, identity]) => [
+          entry,
+          { ...record(identity), renderer: 'react' },
+        ],
+      ),
     ),
   };
   remoteServer = staticServer(
@@ -873,14 +1064,14 @@ try {
 
   await ultramodern(hostDirectory, 'build');
   await ultramodern(csrDirectory, 'build');
-  results.hostServerShared = JSON.parse(
-    await fs.readFile(
-      path.join(hostDirectory, 'dist/bundles/mf-manifest.json'),
-      'utf8',
+  results.hostServerShared = sharedVersions(
+    JSON.parse(
+      await fs.readFile(
+        path.join(hostDirectory, 'dist/bundles/mf-manifest.json'),
+        'utf8',
+      ),
     ),
-  )
-    .shared.map(item => `${item.name}@${item.version}`)
-    .sort();
+  );
 
   // The remote is down: the host still answers 200 with the fallbacks.
   const host = await startHost(hostDirectory, hostPort);
@@ -898,17 +1089,25 @@ try {
 
   await listen(remoteServer, remotePort);
   remoteControl.failure = undefined;
-  proxy = markingProxy(hostUrl);
+  const proxy = markingProxy(hostUrl);
+  entryBarrier = proxy.proof;
   await listen(proxy, proxyPort);
   const up = await document(hostUrl);
+  /** @param {string} rel @param {string} href */
   const link = (rel, href) =>
     new RegExp(
       `<link(?=[^>]*rel="${rel}")(?=[^>]*href="${href.replace(/[.?/]/gu, '\\$&')}")[^>]*>`,
       'u',
     ).test(up.html);
-  const remoteCss = manifest.exposes
-    .find(expose => expose.path === './Widget')
-    .assets.css.sync.map(file => `${remoteUrl}/${file}`);
+  const widget = array(manifest['exposes'])
+    .map(record)
+    .find(expose => expose['path'] === './Widget');
+  assert.ok(widget);
+  const css = record(record(widget['assets'])['css']);
+  const remoteCss = array(css['sync']).map(file => {
+    assert.ok(typeof file === 'string');
+    return `${remoteUrl}/${file}`;
+  });
   const ssrMarkup = up.markup.replace(/<!--[\s\S]*?-->/gu, '');
   results.ssr = {
     status: up.status,
@@ -981,7 +1180,7 @@ try {
 
   const csrHost = await startHost(csrDirectory, csrPort);
 
-  if (process.env.MF_PROOF_HOLD) {
+  if ((process.env['MF_PROOF_HOLD'] ?? '') !== '') {
     // Debugging: keep the servers up until this process is terminated.
     process.stdout.write(
       `${JSON.stringify({ hostUrl, proxyUrl, csrUrl, remoteUrl, temporary })}\n`,
@@ -1004,12 +1203,20 @@ try {
     await verifyServerEntryRecovery('hung');
     // Collect this separately so a rapid native-signal failure cannot conceal
     // independent transport recovery. The complete proof still fails hard.
-    results.rapidSignalUpdates = [
+    assert.ok(
+      results.ssrBrowser &&
+        results.csrBrowser &&
+        results.serverEntryDown &&
+        results.serverEntryHung,
+    );
+    /** @type {[string, BrowserResult][]} */
+    const scenarios = [
       ['SSR hydration', results.ssrBrowser],
       ['CSR', results.csrBrowser],
       ['503 recovery', results.serverEntryDown.browser],
       ['hung-entry recovery', results.serverEntryHung.browser],
-    ].map(([scenario, result]) => ({
+    ];
+    results.rapidSignalUpdates = scenarios.map(([scenario, result]) => ({
       scenario,
       expected: 'Count 4',
       actual: result.counterAfterRapidClicks,
@@ -1024,7 +1231,7 @@ try {
   }
 } finally {
   results.serverRequests = remoteControl.serverRequests;
-  if (!results.verdict) {
+  if (results.verdict === undefined) {
     results.verdict = 'FAIL';
     if (openedSessions.has(browserSession) && !cancellation.signal.aborted) {
       results.console = await browserWithTimeout(5000, 'console').catch(error =>
@@ -1053,6 +1260,7 @@ try {
     }).catch(error => {
       (results.cleanupErrors ??= []).push(String(error));
     });
+  /** @type {string[]} */
   const failedRetirements = [];
   for (const child of children)
     await stopChild(child).catch(error => {
@@ -1063,7 +1271,7 @@ try {
       child.unref();
     });
   for (const server of httpServers)
-    if (server?.listening) {
+    if (server.listening) {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     }
@@ -1074,13 +1282,13 @@ try {
       )
     )
       (results.retainedArtifacts ??= []).push(directory);
-    else if (guardian)
+    else if (guardian !== undefined && guardian !== '')
       await execute(guardian, ['release', directory, '--owner', owner]).catch(
         error => {
           (results.cleanupErrors ??= []).push(String(error));
         },
       );
-  if (results.cleanupErrors?.length) {
+  if ((results.cleanupErrors?.length ?? 0) > 0) {
     results.verdict = 'FAIL';
     process.exitCode = 1;
   }

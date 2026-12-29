@@ -24,7 +24,9 @@ import {
   verifyPackedNativeFederationInputs,
 } from './native-federation-packed.mjs';
 
+/** @param {string} filename */
 const readJson = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
+/** @param {string} filename */
 const digest = filename =>
   createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
 
@@ -47,6 +49,14 @@ const requiredFaults = [
 ];
 
 /** Only complete results from the original workerd/browser proof admit a receipt. */
+/**
+ * @typedef {{appId:string,pathname:string,language:string,greeting:string,match:unknown}} RouteContext
+ * @typedef {{ssrBeforeHydration:boolean,exactNodeAdoption:boolean}} ConsumerProof
+ * @typedef {{mode:string,positive:ConsumerProof[],concurrent:ConsumerProof[],requestDigests:string[],counterCompilations:unknown[],
+ * routes:{adopted:boolean,nestedDisposed:boolean,observed:(RouteContext & {host:RouteContext})[]}[],
+ * hops:{routes:unknown[],requests:{method:string,status:number}[]}[],
+ * faults:{mode:string,activeRequests:number,cancellations:number,proof:{browserRecovery:boolean,ssrElapsedMs:number},requests:{mode:string,method:string,mutation?:unknown}[]}[]}} WorkerProof
+ * @param {WorkerProof} result */
 export function verifyPackedWorkerProofResult(result) {
   assert.equal(result.mode, 'packed');
   assert.equal(result.positive.length, 2);
@@ -123,6 +133,7 @@ export function verifyPackedWorkerProofResult(result) {
 }
 
 /** Reject receipts from any other run or authenticated publication. */
+/** @param {{schemaVersion:number,binding:unknown,nonce:string,evidence:unknown[],result:WorkerProof}} envelope @param {{binding:unknown,nonce:string}} expected */
 export function verifyPackedWorkerProofEnvelope(envelope, { binding, nonce }) {
   assert.equal(envelope.schemaVersion, 1);
   assert.deepEqual(envelope.binding, binding);
@@ -136,23 +147,27 @@ export function verifyPackedWorkerProofEnvelope(envelope, { binding, nonce }) {
 }
 
 /** Inspect genuine preset output, rejecting duplicate or missing service owners. */
+/** @param {{role:string,remote?:string,wrangler:{services?:{binding:string,service:string}[]}}[]} applications @param {string[]} remoteNames */
 export function verifyPrebuiltWorkerServices(applications, remoteNames) {
   const host = applications.find(application => application.role === 'host');
   const remotes = applications.filter(
     application => application.role === 'remote',
   );
   assert.equal(remotes.length, 2);
+  assert(host);
   const expectedTargets = [remoteNames, remoteNames.slice(1), []];
   const evidence = [host, ...remotes].map((application, index) => {
+    const targets = expectedTargets[index];
+    assert(targets);
     const services = application.wrangler.services ?? [];
-    assert.equal(services.length, expectedTargets[index].length);
+    assert.equal(services.length, targets.length);
     assert.equal(
       new Set(services.map(service => service.binding)).size,
       services.length,
     );
     assert.deepEqual(
       services.map(service => service.service).toSorted(),
-      expectedTargets[index].toSorted(),
+      targets.toSorted(),
     );
     return { role: application.role, remote: application.remote, services };
   });
@@ -160,6 +175,8 @@ export function verifyPrebuiltWorkerServices(applications, remoteNames) {
 }
 
 /** Serve the compiler's genuine client publication while dependent apps build. */
+/** @typedef {{appRoot:string,origin:string,role:string,dependencyNames:string[],remote?:string,clientRoot?:string,buildRoot?:string,outputRoot?:string,manifestPath?:string,wranglerPath?:string}} WorkerApplication
+ * @param {WorkerApplication} application */
 async function serveCompiledAssets(application) {
   const root =
     application.clientRoot ??
@@ -170,7 +187,8 @@ async function serveCompiledAssets(application) {
   assert.equal(origin.protocol, 'http:');
   const server = http.createServer((request, response) => {
     try {
-      assert(['GET', 'HEAD'].includes(request.method));
+      assert(request.method === 'GET' || request.method === 'HEAD');
+      assert(request.url !== undefined);
       const url = new URL(request.url, application.origin);
       const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
       const filename = confinedPath(root, relative);
@@ -200,11 +218,15 @@ async function serveCompiledAssets(application) {
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(Number(origin.port), origin.hostname, resolve);
+    server.listen(Number(origin.port), origin.hostname, () =>
+      resolve(undefined),
+    );
   });
   return async () => {
     const closed = new Promise((resolve, reject) =>
-      server.close(error => (error ? reject(error) : resolve())),
+      server.close(error =>
+        error !== undefined ? reject(error) : resolve(undefined),
+      ),
     );
     server.closeAllConnections();
     await closed;
@@ -212,6 +234,7 @@ async function serveCompiledAssets(application) {
 }
 
 /** Carry the actual failed command output across the proof's workspace cleanup. */
+/** @param {string} command @param {string[]} args @param {Parameters<typeof runPackedNativeFederationCommand>[2] & {log:string}} options */
 export async function runWorkerCompilationCommand(command, args, options) {
   try {
     return await runPackedNativeFederationCommand(command, args, options);
@@ -240,13 +263,16 @@ export async function runWorkerCompilationCommand(command, args, options) {
   }
 }
 
-const workerSourceEnvironment = () =>
-  Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => !name.toUpperCase().startsWith('GIT_'),
-    ),
-  );
+const workerSourceEnvironment = () => {
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) {
+    if (name.toUpperCase().startsWith('GIT_')) delete env[name];
+  }
+  return env;
+};
 
+/** @typedef {{directory:string,context:{workRoot:string},signal:AbortSignal}} SourceWorkspace
+ * @param {string[]} args @param {SourceWorkspace & {label:string}} options */
 async function runWorkerSourceGit(args, { directory, context, label, signal }) {
   const log = path.join(context.workRoot, `${label}.log`);
   await runWorkerCompilationCommand('git', args, {
@@ -260,6 +286,7 @@ async function runWorkerSourceGit(args, { directory, context, label, signal }) {
 }
 
 /** The fixture's own committed sources, rather than the framework SHA, qualify deployment. */
+/** @param {SourceWorkspace & {label:string,sourceRevision?:string}} options */
 export async function assertPackedWorkerSource({
   directory,
   context,
@@ -273,7 +300,8 @@ export async function assertPackedWorkerSource({
     label: `${label}-revision`,
   });
   assert.match(revision, /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u);
-  if (sourceRevision) assert.equal(revision, sourceRevision);
+  if (sourceRevision !== undefined && sourceRevision.length > 0)
+    assert.equal(revision, sourceRevision);
   const status = await runWorkerSourceGit(
     ['status', '--porcelain', '--untracked-files=all'],
     { ...options, label: `${label}-status` },
@@ -292,6 +320,7 @@ export async function assertPackedWorkerSource({
 }
 
 /** Commit the actual owned app sources and installed lockfile before a promotable build. */
+/** @param {SourceWorkspace} options */
 export async function preparePackedWorkerSource({
   directory,
   context,
@@ -322,7 +351,8 @@ export async function preparePackedWorkerSource({
       'The Worker fixture must own its Git repository.',
     );
   }
-  for (const [label, args] of [
+  /** @type {[string,string[]][]} */
+  const commands = [
     ['init', ['init', '--quiet']],
     ['add', ['add', '--all']],
     [
@@ -338,7 +368,8 @@ export async function preparePackedWorkerSource({
         'Record actual authored Worker sources and installed lockfile',
       ],
     ],
-  ])
+  ];
+  for (const [label, args] of commands)
     await runWorkerSourceGit(args, {
       directory: workspace,
       context,
@@ -354,6 +385,8 @@ export async function preparePackedWorkerSource({
 }
 
 /** Compile actual installed apps; no fixture may substitute a fabricated output plan. */
+/** @typedef {Awaited<ReturnType<typeof readPackedNativeFederationContext>>} PackedContext
+ * @param {{applications:WorkerApplication[],context:PackedContext,sourceDirectory:string,sourceRevision:string,signal:AbortSignal}} options */
 export async function buildCompiledWorkerApplications({
   applications,
   context,
@@ -363,13 +396,15 @@ export async function buildCompiledWorkerApplications({
 }) {
   assert.equal(applications.filter(app => app.role === 'host').length, 1);
   assert.equal(applications.filter(app => app.role === 'remote').length, 2);
+  const host = applications.find(app => app.role === 'host');
+  assert(host);
   const ordered = [
     ...applications.filter(app => app.role === 'remote').toReversed(),
-    applications.find(app => app.role === 'host'),
+    host,
   ];
   const closeServers = [];
-  let failure;
-  const cleanupErrors = [];
+  /** @type {unknown[]} */
+  const failures = [];
   try {
     for (const [index, application] of ordered.entries()) {
       signal?.throwIfAborted();
@@ -379,10 +414,12 @@ export async function buildCompiledWorkerApplications({
         dependencyNames: application.dependencyNames,
         packageIdentities: context.packageIdentities,
       });
-      for (const [label, args] of [
+      /** @type {[string,string[]][]} */
+      const commands = [
         ['build', ['build']],
         ['deploy', ['deploy', '--skip-build']],
-      ]) {
+      ];
+      for (const [label, args] of commands) {
         await runWorkerCompilationCommand(
           process.execPath,
           [installedBin(application.appRoot), ...args],
@@ -415,20 +452,17 @@ export async function buildCompiledWorkerApplications({
         closeServers.push(await serveCompiledAssets(application));
     }
   } catch (error) {
-    failure = error;
+    failures.push(error);
   } finally {
     for (const close of closeServers.reverse())
       try {
         await close();
       } catch (error) {
-        cleanupErrors.push(error);
+        failures.push(error);
       }
   }
-  if (failure || cleanupErrors.length)
-    throw new AggregateError(
-      [...(failure ? [failure] : []), ...cleanupErrors],
-      'Installed Worker compilation failed.',
-    );
+  if (failures.length > 0)
+    throw new AggregateError(failures, 'Installed Worker compilation failed.');
   return applications.map(application => {
     const buildRoot =
       application.buildRoot ??
@@ -448,6 +482,7 @@ export async function buildCompiledWorkerApplications({
   });
 }
 
+/** @param {string} directory @param {Record<string,string>} files */
 function writeFiles(directory, files) {
   for (const [relative, content] of Object.entries(files)) {
     const filename = confinedPath(directory, relative);
@@ -457,6 +492,10 @@ function writeFiles(directory, files) {
 }
 
 /** Generate identities through the SDK; author deployment coordinates separately. */
+/**
+ * @typedef {{id:string,path:string,package:string,renderer:string,rendererIdentity:{appId:string},deliveryUnit:{packageName:string,buildMarker:string},moduleFederation:{name:string},rendererCapabilities:{workers:boolean},cloudflare:{target:string,assetsBinding:string,workerName:string}}} TopologyApp
+ * @typedef {{modernVersion:string,enableTailwind:boolean,packageSource:{strategy:string,modernPackageVersion?:string,registry?:string|undefined,aliasScope?:string,aliasPackageNamePrefix?:string}}} WorkspaceOptions
+ * @param {{sdk:{generateUltramodernWorkspace:(options:WorkspaceOptions & {targetDir:string,packageName:string,renderer:string,generateAgentFiles:boolean})=>Promise<unknown>,addUltramodernVertical:(options:WorkspaceOptions & {workspaceRoot:string,name:string,preset:string,renderer:string})=>Promise<unknown>},workspaceRoot:string,options:WorkspaceOptions}} params */
 export async function generatePackedWorkerWorkspace({
   sdk,
   workspaceRoot,
@@ -477,10 +516,12 @@ export async function generatePackedWorkerWorkspace({
       preset: 'ui-only',
       renderer: 'octane',
     });
+  /** @type {{shell:TopologyApp,verticals:TopologyApp[]}} */
   const topology = readJson(
     path.join(workspaceRoot, 'topology/reference-topology.json'),
   );
   assert.equal(topology.verticals.length, 2);
+  /** @param {TopologyApp} app */
   const descriptor = app => {
     const manifest = readJson(
       path.join(workspaceRoot, app.path, 'package.json'),
@@ -508,6 +549,8 @@ export async function generatePackedWorkerWorkspace({
   };
   const host = descriptor(topology.shell);
   const remotes = topology.verticals.map(descriptor);
+  assert(remotes[0] && remotes[1]);
+  /** @param {ReturnType<typeof descriptor>} app */
   const service = app => ({
     binding: `REMOTE_${app.id.replace(/\W/gu, '_').toUpperCase()}`,
     service: app.deployment.workerName,
@@ -530,9 +573,11 @@ export async function generatePackedWorkerWorkspace({
 }
 
 /** Preserve the seed's exact native compiler peers in every authored app. */
+/** @param {Omit<import('./native-federation-packed.mjs').ManifestContext,'packageRoots'>} context */
 export function packedWorkerDependencies(context) {
   const { cohort, packageRequests } = context;
   const startRequests = nativeStartArchiveRequests(packageRequests);
+  /** @type {Record<string,string>} */
   const dependencies = {};
   for (const name of [
     '@modern-js/ultramodern-app-tools',
@@ -547,7 +592,7 @@ export function packedWorkerDependencies(context) {
     '@tsrx/oxc',
   ]) {
     const artifact = cohort.artifacts.find(value => value.sourceName === name);
-    if (artifact)
+    if (artifact !== undefined)
       dependencies[name] = `npm:${artifact.targetName}@${artifact.version}`;
     else {
       const request = packageRequests[name];
@@ -558,12 +603,17 @@ export function packedWorkerDependencies(context) {
       dependencies[name] = request;
     }
   }
-  dependencies.i18next = packedI18nextRequest(context);
-  for (const name of ['@tanstack/router-core', ...Object.keys(startRequests)])
-    if (packageRequests[name]) dependencies[name] = packageRequests[name];
+  dependencies['i18next'] = packedI18nextRequest(context);
+  for (const name of ['@tanstack/router-core', ...Object.keys(startRequests)]) {
+    const request = packageRequests[name];
+    if (request !== undefined && request.length > 0)
+      dependencies[name] = request;
+  }
   return dependencies;
 }
 
+/** @typedef {{proofBinding:unknown,proofNonce:string,proofEvidenceDirectory:string,proofEvidencePath:string}} ProofInput
+ * @param {PackedContext} context @param {ProofInput} input @param {AbortSignal} signal */
 async function provePackedWorkers(context, input, signal) {
   const actualBinding = {
     sourceRevision: context.cohort.sourceRevision,
@@ -589,7 +639,7 @@ async function provePackedWorkers(context, input, signal) {
     packageSource: {
       strategy: 'install',
       modernPackageVersion: context.release.release.version,
-      registry: process.env.npm_config_registry,
+      registry: process.env['npm_config_registry'],
       aliasScope: context.release.targetScope,
       aliasPackageNamePrefix: 'modern-js-',
     },
@@ -617,6 +667,7 @@ async function provePackedWorkers(context, input, signal) {
   }
 }
 
+/** @param {PackedContext} context @param {ProofInput} input @param {AbortSignal} signal @param {Omit<Awaited<ReturnType<typeof generatePackedWorkerWorkspace>>, "topology"> & {portClaim:Awaited<ReturnType<typeof claimPorts>>,workspaceRoot:string,target:string,actualBinding:ProofInput["proofBinding"]}} options */
 async function provePackedWorkersOnClaimedPorts(
   context,
   input,
@@ -693,12 +744,15 @@ async function provePackedWorkersOnClaimedPorts(
         .getOctaneRspackBuildInfo,
       'function',
     );
+    const origin = origins[index];
+    const installedRoot = installedRoots[index];
+    assert(origin && installedRoot);
     applications.push({
       role: index === 0 ? 'host' : 'remote',
-      ...(index ? { remote: app.id } : {}),
-      dependencyNames: Object.keys(installedRoots[index]),
+      ...(index !== 0 ? { remote: app.id } : {}),
+      dependencyNames: Object.keys(installedRoot),
       appRoot,
-      origin: origins[index],
+      origin,
     });
   }
   await portClaim.release();
@@ -732,9 +786,13 @@ async function provePackedWorkersOnClaimedPorts(
     plan.applications,
     remotes.map(remote => remote.deployment.workerName),
   );
-  const result = await runWorkerFixtureProof(plan, { signal });
-  result.authoredSourceRevision = sourceRevision;
-  result.workerServices = workerServices;
+  const proof = await runWorkerFixtureProof(plan, { signal });
+  assert(proof);
+  const result = {
+    ...proof,
+    authoredSourceRevision: sourceRevision,
+    workerServices,
+  };
   const files = [
     planPath,
     path.join(context.workRoot, 'source-git-commit-result.json'),
@@ -769,6 +827,7 @@ async function provePackedWorkersOnClaimedPorts(
 }
 
 /** Preserve the exact authenticated native archive inputs across the child boundary. */
+/** @template {{nativeInputs:import('./native-federation-packed.mjs').NativeInputs}} T @param {T} context */
 export function packedWorkerProofContext(context) {
   assert(
     context.nativeInputs,
@@ -790,7 +849,7 @@ export function packedWorkerProofContext(context) {
 /** The original proof and all process cleanup must pass before an acceptance receipt exists.
  * @param {(import('./native-federation-packed.mjs').NativeProofLaunch & {
  *   receiptPath: string, binding: unknown, generatorConsumerRoot: string,
- *   browserDependencyRoot: string, browserExecutable: string, nativeInputs: unknown
+ *   browserDependencyRoot: string, browserExecutable: string, nativeInputs: import('./native-federation-packed.mjs').NativeInputs
  * }) | {renderer: 'octane'}} launch
  */
 export async function runPackedNativeFederationWorkerProof(launch) {
@@ -820,7 +879,9 @@ export async function runPackedNativeFederationWorkerProof(launch) {
     !fs.existsSync(receiptPath),
     'Worker acceptance receipt already exists.',
   );
-  const leaseRoot = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+  const ownedTemp = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTemp);
+  const leaseRoot = fs.realpathSync(ownedTemp);
   const relativeEvidence = path.relative(leaseRoot, proofEvidenceDirectory);
   assert(
     relativeEvidence &&
@@ -881,10 +942,11 @@ export async function runPackedNativeFederationWorkerProof(launch) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const filename = process.env.ULTRAMODERN_MF_PACKED_CONTEXT;
+  const filename = process.env['ULTRAMODERN_MF_PACKED_CONTEXT'];
   assert(
     filename,
     'Worker acceptance requires an authenticated installed cohort.',
@@ -892,6 +954,7 @@ if (
   const input = readJson(filename);
   const context = await readPackedNativeFederationContext(filename, 'octane');
   const controller = new AbortController();
+  /** @type {[string,()=>void][]} */
   const interrupts = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(event => [
     event,
     () =>

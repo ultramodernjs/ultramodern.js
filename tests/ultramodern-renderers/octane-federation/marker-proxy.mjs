@@ -3,9 +3,30 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 
 /**
+ * @typedef {{ url: string, markerCaptured: boolean }} EntryReceipt
+ * @typedef {{
+ *   markerPath: string,
+ *   markerCaptured: boolean,
+ *   entryScripts: string[],
+ *   blockedEntries: number,
+ *   deliveredEntries: EntryReceipt[],
+ *   redirectedEntries: EntryReceipt[],
+ *   additionalDocuments: number
+ * }} MarkerProof
+ */
+
+/**
  * Capture native SSR nodes before hydration. Only the original entry responses
  * wait for the read-only marker. Absolute entries can redirect to their native
  * URL after capture, without serving native bytes under a proxy URL.
+ * @param {object} options
+ * @param {string | URL} options.target
+ * @param {AbortSignal} [options.signal]
+ * @param {number} [options.markerTimeout]
+ * @param {string} [options.widgetSelector]
+ * @param {string} [options.counterSelector]
+ * @param {'redirect' | undefined} [options.absoluteEntries]
+ * @param {readonly string[] | Set<string> | undefined} [options.allowedEntrySources]
  */
 export function createSSRMarkerProxy({
   target,
@@ -22,14 +43,15 @@ export function createSSRMarkerProxy({
     'absolute entries use the explicit redirect mode',
   );
   const redirectEntries = absoluteEntries === 'redirect';
+  /** @type {Set<string>} */
   const allowedSources = new Set();
   if (redirectEntries) {
     assert.ok(
       ['http:', 'https:'].includes(upstreamOrigin.protocol) &&
         ['127.0.0.1', 'localhost', '[::1]'].includes(upstreamOrigin.hostname) &&
-        upstreamOrigin.port &&
-        !upstreamOrigin.username &&
-        !upstreamOrigin.password,
+        upstreamOrigin.port !== '' &&
+        upstreamOrigin.username === '' &&
+        upstreamOrigin.password === '',
       'absolute entries require an explicit owned loopback origin and port',
     );
     assert.ok(
@@ -42,8 +64,8 @@ export function createSSRMarkerProxy({
       assert.ok(
         ['http:', 'https:'].includes(url.protocol) &&
           url.origin === upstreamOrigin.origin &&
-          !url.username &&
-          !url.password,
+          url.username === '' &&
+          url.password === '',
         'allowed entry sources belong to the exact owned target origin',
       );
       allowedSources.add(source);
@@ -51,6 +73,7 @@ export function createSSRMarkerProxy({
   }
   const markerPath = `/__octane_mf_marker_${randomUUID()}`;
   const closed = new AbortController();
+  /** @type {MarkerProof} */
   const state = {
     markerPath,
     markerCaptured: false,
@@ -60,16 +83,16 @@ export function createSSRMarkerProxy({
     redirectedEntries: [],
     additionalDocuments: 0,
   };
+  /** @type {Set<string>} */
   const entryURLs = new Set();
+  /** @type {Map<string, string>} */
   const entryRedirects = new Map();
   let capturedDocument = false;
-  let releaseMarker;
-  const captured = new Promise(resolve => {
-    releaseMarker = resolve;
-  });
+  /** @type {PromiseWithResolvers<void>} */
+  const { promise: captured, resolve: releaseMarker } = Promise.withResolvers();
   const marker = `<script>
 window.__ssrRemoteWidget = document.querySelector(${JSON.stringify(widgetSelector)});
-window.__ssrRemoteCounter = ${counterSelector ? `document.querySelector(${JSON.stringify(counterSelector)})` : 'null'};
+window.__ssrRemoteCounter = ${counterSelector !== undefined && counterSelector !== '' ? `document.querySelector(${JSON.stringify(counterSelector)})` : 'null'};
 window.__ssrRemoteAlreadyHydrated = window.__ssrRemoteWidget?.getAttribute('data-hydrated') === 'true';
 window.__ssrRemoteWidgetCapture = {
   present: window.__ssrRemoteWidget !== null,
@@ -94,6 +117,7 @@ void fetch(${JSON.stringify(markerPath)}, { cache: 'no-store' }).catch(() => {})
     const abort = () => disconnected.abort(new Error('Proxy request closed'));
     response.once('close', abort);
     void (async () => {
+      assert.ok(request.url !== undefined, 'proxy request has a URL');
       const url = new URL(request.url, upstreamOrigin);
       if (url.pathname === markerPath) {
         state.markerCaptured = true;
@@ -102,14 +126,14 @@ void fetch(${JSON.stringify(markerPath)}, { cache: 'no-store' }).catch(() => {})
         return;
       }
       const cancellation = AbortSignal.any([
-        ...(signal ? [signal] : []),
+        ...(signal === undefined ? [] : [signal]),
         closed.signal,
         disconnected.signal,
         AbortSignal.timeout(30_000),
       ]);
       const redirect = entryRedirects.get(url.pathname + url.search);
       const entry = entryURLs.has(url.href);
-      if (entry || redirect) {
+      if (entry || redirect !== undefined) {
         state.blockedEntries++;
         const timed = new AbortController();
         const waiting = AbortSignal.any([cancellation, timed.signal]);
@@ -118,24 +142,20 @@ void fetch(${JSON.stringify(markerPath)}, { cache: 'no-store' }).catch(() => {})
             timed.abort(new Error('SSR marker did not capture the document')),
           markerTimeout,
         );
-        let stopWaiting;
+        const { promise: aborted, reject } = Promise.withResolvers();
+        const stopWaiting = () => reject(waiting.reason);
         try {
           waiting.throwIfAborted();
-          await Promise.race([
-            captured,
-            new Promise((_, reject) => {
-              stopWaiting = () => reject(waiting.reason);
-              waiting.addEventListener('abort', stopWaiting, { once: true });
-            }),
-          ]);
+          waiting.addEventListener('abort', stopWaiting, { once: true });
+          await Promise.race([captured, aborted]);
           waiting.throwIfAborted();
           assert.equal(state.markerCaptured, true);
         } finally {
           clearTimeout(timer);
-          if (stopWaiting) waiting.removeEventListener('abort', stopWaiting);
+          waiting.removeEventListener('abort', stopWaiting);
         }
       }
-      if (redirect) {
+      if (redirect !== undefined) {
         state.redirectedEntries.push({
           url: redirect,
           markerCaptured: state.markerCaptured,
@@ -151,7 +171,7 @@ void fetch(${JSON.stringify(markerPath)}, { cache: 'no-store' }).catch(() => {})
       });
       const type = upstream.headers.get('content-type') ?? '';
       response.statusCode = upstream.status;
-      if (type) response.setHeader('content-type', type);
+      if (type !== '') response.setHeader('content-type', type);
       response.setHeader('cache-control', 'no-store');
       if (!type.includes('text/html')) {
         const body = Buffer.from(await upstream.arrayBuffer());
@@ -172,9 +192,10 @@ void fetch(${JSON.stringify(markerPath)}, { cache: 'no-store' }).catch(() => {})
       assert.equal(capturedDocument, false, 'one document per marker proxy');
       assert.match(html, /\bid="root"/u, 'the document holds its native root');
       const nativeEntries = [...html.matchAll(/<script\b[^>]*>/giu)]
-        .map(match => readModuleEntry(match))
-        .filter(Boolean);
+        .map(readModuleEntry)
+        .filter(entry => entry !== null);
       assert.ok(nativeEntries.length > 0, 'the document has native entries');
+      /** @type {Set<string>} */
       const relativeEntries = new Set();
       const redirects = [];
       for (const entry of nativeEntries) {
@@ -238,20 +259,21 @@ void fetch(${JSON.stringify(markerPath)}, { cache: 'no-store' }).catch(() => {})
       })
       .finally(() => response.off('close', abort));
   });
-  server.proof = state;
   server.once('close', () => closed.abort(new Error('Marker proxy retired')));
-  return server;
+  return Object.assign(server, { proof: state });
 }
 
+/** @param {RegExpExecArray} match */
 function readModuleEntry(match) {
   const script = match[0];
+  /** @type {Map<string, {value: string | undefined, offset: number}>} */
   const attributes = new Map();
   for (const attribute of script
     .slice(7, -1)
     .matchAll(
       /\s+([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu,
     )) {
-    const name = attribute[1].toLowerCase();
+    const name = attribute[1]?.toLowerCase();
     const value = attribute[2] ?? attribute[3] ?? attribute[4];
     if (name !== 'type' && name !== 'src') continue;
     assert.ok(!attributes.has(name), `native script has one ${name} attribute`);
@@ -268,7 +290,10 @@ function readModuleEntry(match) {
   }
   if (attributes.get('type')?.value !== 'module') return null;
   const source = attributes.get('src');
-  assert.ok(source?.value, 'native entry modules have an external source');
+  assert.ok(
+    source?.value !== undefined && source.value !== '',
+    'native entry modules have an external source',
+  );
   return {
     script,
     source: source.value,

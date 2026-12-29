@@ -1,8 +1,9 @@
 export const marker = '<!-- modern-api-compat -->';
+/** @param {import('./diff.mjs').BreakingChange} f */
 export function line(f) {
   const location = [
     f.pkg + f.subpath.slice(1),
-    f.condition && '[' + f.condition + ']',
+    f.condition !== undefined && f.condition !== '' && '[' + f.condition + ']',
     f.symbol,
     f.member,
   ]
@@ -16,8 +17,9 @@ export function line(f) {
     (f.maybeDependencyInduced ? '（可能来自依赖变更）' : '')
   );
 }
+/** @param {import('./diff.mjs').DiffResult} result */
 export function card({ breaking }) {
-  if (!breaking.length) return '';
+  if (breaking.length === 0) return '';
   return [
     marker,
     '**公开类型兼容性提醒**',

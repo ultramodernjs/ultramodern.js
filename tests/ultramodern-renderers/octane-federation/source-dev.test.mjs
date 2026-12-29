@@ -1,11 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cohort } from '../../../scripts/ultramodern-renderers/native-artifacts/protocol.mjs';
-import { createOctaneFederationFixtures } from './fixtures.mjs';
+import { createOctaneFederationFixtures, editWidget } from './fixtures.mjs';
 import {
   assertSourceNativeArchives,
   sourceDevManifest,
 } from './source-dev.mjs';
+
+test('a hot update changes exactly one widget marker or fails before writing', () => {
+  const { remote } = createOctaneFederationFixtures({
+    remoteUrl: 'http://127.0.0.1:3001',
+    failures: false,
+    development: true,
+  });
+  const widget = remote['src/components/Widget.tsx'];
+  const original = 'Remote native v1';
+  const next = 'Remote native v2';
+  const update = editWidget(widget, [original, next]);
+  assert.notEqual(update, widget);
+  assert.equal(editWidget(update, [next, original]), widget);
+  assert.throws(() => editWidget(update, [original, next]), /exactly once/);
+  assert.throws(
+    () => editWidget(widget + widget, [original, next]),
+    /exactly once/,
+  );
+});
 
 test('actual source dev context cannot install historical native candidates or omit shared Core', () => {
   const archives = new Map(
@@ -16,12 +35,14 @@ test('actual source dev context cannot install historical native candidates or o
   );
   const tools = { '@tsrx/oxc': '0.24.0', typescript: '7.1.2' };
   assertSourceNativeArchives(archives, tools);
-  archives.get('octane').metadata.version = '0.13.8';
+  const octane = archives.get('octane');
+  assert(octane);
+  octane.metadata.version = '0.13.8';
   assert.throws(
     () => assertSourceNativeArchives(archives, tools),
     /Source candidate version/,
   );
-  archives.get('octane').metadata.version = cohort.octane;
+  octane.metadata.version = cohort.octane;
   archives.delete('@tanstack/router-core');
   assert.throws(
     () => assertSourceNativeArchives(archives, tools),
@@ -71,8 +92,7 @@ for (const request of [
   });
 
 test('missing candidate request cannot fall back to the old fixture pin', () => {
-  const packageRequests = requests();
-  delete packageRequests.octane;
+  const { octane: _omitted, ...packageRequests } = requests();
   assert.throws(() => sourceDevManifest(fixture, { packageRequests }));
 });
 
@@ -83,7 +103,7 @@ test('real source dev apps directly supply the explicitly selected shared core a
     development: true,
   });
   const coreArchive = `file:/owned/tanstack-router-core-${cohort['@tanstack/router-core']}.tgz`;
-  for (const label of ['host', 'remote']) {
+  for (const label of /** @type {const} */ (['host', 'remote'])) {
     const original = JSON.parse(fixtures[label]['package.json']);
     const packageRequests = Object.fromEntries(
       Object.keys(original.dependencies).map(name => [

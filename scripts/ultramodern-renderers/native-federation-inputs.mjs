@@ -20,12 +20,22 @@ import {
   readBytes,
 } from './native-artifacts/transport.mjs';
 
+/**
+ * @typedef {Record<string,string>} Requests
+ * @typedef {{dependencies?:Requests,devDependencies?:Requests,optionalDependencies?:Requests,peerDependencies?:Requests,peerDependenciesMeta?:Record<string,{optional?:boolean}>}} Blocks
+ * @typedef {Blocks & {name:string,ultramodern:{sourceName:string,nativeArtifacts?:unknown}}} RendererManifest
+ * @typedef {{sourceName:string,targetName:string,packageJson:Blocks & {name:string,ultramodern?:unknown}}} Renderer
+ * @typedef {import('../ultramodern-artifacts/transport.mjs').Transfer & {readGithub?:import('../ultramodern-artifacts/transport.mjs').Reader}} Transport
+ * @typedef {Record<string,{request:string,archivePath:string,integrity:string}>} Inputs
+ */
+/** @type {Requests} */
 const startPackages = {
   '@tanstack/start-storage-context': 'storage',
   '@tanstack/start-client-core': 'client',
   '@tanstack/start-server-core': 'server',
 };
 const startNames = ['@octanejs/tanstack-start', ...Object.keys(startPackages)];
+/** @type {Readonly<Record<string,string[]>>} */
 export const nativeStartSharedPeers = Object.freeze({
   '@tanstack/start-storage-context': ['@tanstack/router-core'],
   '@tanstack/start-client-core': [
@@ -39,7 +49,8 @@ export const nativeStartSharedPeers = Object.freeze({
   ],
 });
 
-/** Consumer roots must agree on shared native requests in every direct block. */
+/** Consumer roots must agree on shared native requests in every direct block.
+ * @param {Blocks} manifest */
 export function nativeFederationPackageRequests(manifest) {
   for (const name of [...Object.keys(cohort), ...startNames]) {
     const production = manifest.dependencies?.[name];
@@ -59,21 +70,22 @@ export function nativeFederationPackageRequests(manifest) {
   return { ...manifest.dependencies, ...manifest.devDependencies };
 }
 
-/** Start uses one explicitly declared host authority, never inferred registry peers. */
+/** Start uses one explicitly declared host authority, never inferred registry peers.
+ * @param {Requests} requests */
 export function nativeStartArchiveRequests(requests) {
   if (!startNames.some(name => Object.hasOwn(requests, name))) return {};
   return Object.fromEntries(
     ['@tanstack/router-core', ...Object.keys(startPackages)].map(name => {
       const request = requests[name];
-      assert.equal(
-        typeof request,
-        'string',
+      assert(
+        typeof request === 'string',
         `Incomplete native Start closure: ${name}`,
       );
       const profile = startPackages[name];
-      const prefix = profile
-        ? `ultramodern-start-${profile}`
-        : 'ultramodern-router-core';
+      const prefix =
+        profile !== undefined
+          ? `ultramodern-start-${profile}`
+          : 'ultramodern-router-core';
       const basename = name.slice('@tanstack/'.length);
       assert.match(
         request,
@@ -88,6 +100,7 @@ export function nativeStartArchiveRequests(requests) {
   );
 }
 
+/** @param {Blocks & {name:string}} manifest @param {Requests} versions */
 export function assertNativeStartPeers(manifest, versions) {
   for (const name of nativeStartSharedPeers[manifest.name] ?? []) {
     assert.equal(
@@ -105,35 +118,49 @@ export function assertNativeStartPeers(manifest, versions) {
     assert.equal(manifest.optionalDependencies?.[name], undefined);
   }
 }
+/** @param {string} parent @param {string} child */
 const inside = (parent, child) => {
   const relative = path.relative(parent, child);
   return (
-    relative &&
+    relative.length > 0 &&
     relative !== '..' &&
     !relative.startsWith(`..${path.sep}`) &&
     !path.isAbsolute(relative)
   );
 };
 
-/** Read only the canonical typed descriptor carried by the packed renderer. */
-export function nativeFederationArtifacts(rendererPackage) {
+/** Read only the canonical typed descriptor carried by the packed renderer.
+ * @param {Renderer} rendererPackage */
+function inspectRenderer(rendererPackage) {
   assert.equal(rendererPackage.sourceName, '@modern-js/renderer-octane');
   const manifest = rendererPackage.packageJson;
   assert.equal(manifest.name, rendererPackage.targetName);
-  assert.equal(manifest.ultramodern?.sourceName, rendererPackage.sourceName);
+  const metadata = manifest.ultramodern;
+  const fields =
+    typeof metadata === 'object' && metadata !== null ? metadata : {};
+  assert.equal(
+    'sourceName' in fields ? fields.sourceName : undefined,
+    rendererPackage.sourceName,
+  );
   nativeFederationPackageRequests(manifest);
-  const { packages } = validateDescriptor(manifest.ultramodern.nativeArtifacts);
+  /** @type {import('../ultramodern-artifacts/transport.mjs').Descriptor} */
+  const descriptor = validateDescriptor(
+    'nativeArtifacts' in fields ? fields.nativeArtifacts : undefined,
+  );
+  const { packages } = descriptor;
+  /** @type {(keyof Omit<Blocks,'peerDependenciesMeta'>)[]} */
+  const blocks = [
+    'dependencies',
+    'devDependencies',
+    'optionalDependencies',
+    'peerDependencies',
+  ];
   for (const name of startNames)
     assert(
-      ![
-        'dependencies',
-        'devDependencies',
-        'optionalDependencies',
-        'peerDependencies',
-      ].some(block => Object.hasOwn(manifest[block] ?? {}, name)),
+      !blocks.some(block => Object.hasOwn(manifest[block] ?? {}, name)),
       'Typed native producer v1 does not qualify a Start closure',
     );
-  return Object.fromEntries(
+  const artifacts = Object.fromEntries(
     Object.entries(packages).map(([name, artifact]) => {
       assert(
         !Object.hasOwn(manifest.dependencies ?? {}, name),
@@ -145,7 +172,7 @@ export function nativeFederationArtifacts(rendererPackage) {
       );
       if (Object.hasOwn(manifest.devDependencies ?? {}, name))
         assert.equal(
-          manifest.devDependencies[name],
+          manifest.devDependencies?.[name],
           artifact.request,
           `${name} differs from its packed renderer devDependencies request`,
         );
@@ -166,22 +193,29 @@ export function nativeFederationArtifacts(rendererPackage) {
       ];
     }),
   );
+  return { descriptor, artifacts };
 }
 
-/** Stage exact expected bytes inside this invocation's existing owned workspace. */
+/** @param {Renderer} rendererPackage */
+export function nativeFederationArtifacts(rendererPackage) {
+  return inspectRenderer(rendererPackage).artifacts;
+}
+
+/** Stage exact expected bytes inside this invocation's existing owned workspace.
+ * @param {Transport & {rendererPackage:Renderer,directory:string}} options */
 export async function stageNativeFederationInputs({
   rendererPackage,
   directory,
   signal,
   fetchArtifact = fetch,
-  readGithub = githubReader({ token: process.env.GH_TOKEN, signal }),
+  readGithub = githubReader({ token: process.env['GH_TOKEN'], signal }),
 }) {
-  const artifacts = nativeFederationArtifacts(rendererPackage);
+  const { descriptor, artifacts } = inspectRenderer(rendererPackage);
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Stage native inputs through the current owned operation',
   );
-  const ownerRoot = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+  const ownerRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
   assert(path.isAbsolute(directory) && path.resolve(directory) === directory);
   assert.equal(
     fs.realpathSync(path.dirname(directory)),
@@ -194,10 +228,12 @@ export async function stageNativeFederationInputs({
   signal?.throwIfAborted();
   fs.mkdirSync(directory);
   try {
-    const release = await authenticateDescriptor(
-      rendererPackage.packageJson.ultramodern.nativeArtifacts,
-      { readGithub, fetchArtifact, signal },
-    );
+    const release = await authenticateDescriptor(descriptor, {
+      readGithub,
+      fetchArtifact,
+      signal,
+    });
+    /** @type {Inputs} */
     const inputs = {};
     for (const [name, artifact] of Object.entries(artifacts)) {
       signal?.throwIfAborted();
@@ -226,12 +262,15 @@ export async function stageNativeFederationInputs({
         artifact.version,
         'Native archive has another package version',
       );
-      if (name === '@octanejs/tanstack-router')
+      if (name === '@octanejs/tanstack-router') {
+        const core = artifacts['@tanstack/router-core'];
+        assert(core);
         assert.equal(
           packed.packageJson.peerDependencies?.['@tanstack/router-core'],
-          artifacts['@tanstack/router-core'].version,
+          core.version,
           'Native router must require the selected exact shared core',
         );
+      }
       signal?.throwIfAborted();
       const archivePath = path.join(directory, artifact.filename);
       fs.writeFileSync(archivePath, bytes, { flag: 'wx' });
@@ -260,7 +299,8 @@ export async function stageNativeFederationInputs({
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1].length > 0 &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const { values } = parseArgs({
@@ -273,6 +313,7 @@ if (
   );
   assert(rendererPackage, 'Release cohort is missing its Octane renderer');
   const cancellation = new AbortController();
+  /** @type {[string,()=>void][]} */
   const interrupts = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(event => [
     event,
     () => cancellation.abort(new Error(`Interrupted: ${event}`)),

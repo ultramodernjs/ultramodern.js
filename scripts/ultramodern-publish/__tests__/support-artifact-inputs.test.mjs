@@ -23,11 +23,21 @@ import {
 // Explicit synthetic GitHub producer/API evidence; never a hosted acceptance receipt.
 // Archive bytes are REAL pinned npm inputs + the actual reviewed canonical patches.
 // No installs/builds/qualification callbacks.
+/**
+ * @import {Owner, Manifest, Descriptor} from '../lib/support-artifact-inputs.mjs'
+ * @typedef {{descriptor:Descriptor}} WithDescriptor
+ * @typedef {ReturnType<typeof fixture>} Fixture
+ * @typedef {Pick<Owner,'supportPackages'> & {role?:string,bytes:Owner['bytes'] | {name:string},packageJson?:Manifest}} MalformedOwner
+ */
+/** @type {string} */
 let directory;
+/** @type {Awaited<ReturnType<typeof reconstructArtifact>>} */
 let canonical;
 // The admission seam requires an owned scratch root in OWNED_TEMP_DIR. This
 // suite creates its own under the OS temp dir and restores the caller's env.
-const callerOwnedTempDir = process.env.OWNED_TEMP_DIR;
+const ownedTempKey = 'OWNED_TEMP_DIR';
+const callerOwnedTempDir = process.env[ownedTempKey];
+/** @type {Map<string,ArrayBuffer>} */
 const upstreamBytes = new Map();
 const R = '@tanstack/react-router';
 const source = 'a'.repeat(40);
@@ -40,6 +50,7 @@ const producer = {
   runAttempt: 2,
   tag: `support-artifacts-${source}-123-2`,
 };
+/** @param {string} url */
 async function upstreamFetch(url) {
   assert(
     Object.values(inputs).some(input => input.upstream.request === url),
@@ -48,13 +59,13 @@ async function upstreamFetch(url) {
   if (!upstreamBytes.has(url)) {
     const response = await fetch(url);
     assert(response.ok);
-    upstreamBytes.set(url, Buffer.from(await response.arrayBuffer()));
+    upstreamBytes.set(url, await response.arrayBuffer());
   }
   return new Response(upstreamBytes.get(url));
 }
 before(async () => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), 'support-test-'));
-  process.env.OWNED_TEMP_DIR = directory;
+  process.env[ownedTempKey] = directory;
   canonical = await reconstructArtifact({
     protocol: p,
     recipe: {
@@ -72,10 +83,16 @@ before(async () => {
   });
 });
 after(() => {
-  if (directory) fs.rmSync(directory, { recursive: true, force: true });
-  if (callerOwnedTempDir === undefined) delete process.env.OWNED_TEMP_DIR;
-  else process.env.OWNED_TEMP_DIR = callerOwnedTempDir;
+  if (directory !== undefined)
+    fs.rmSync(directory, { recursive: true, force: true });
+  if (callerOwnedTempDir === undefined) delete process.env[ownedTempKey];
+  else process.env[ownedTempKey] = callerOwnedTempDir;
 });
+/** @template T @param {T | undefined} value @returns {T} */
+function required(value) {
+  assert(value !== undefined, 'Missing fixture input');
+  return value;
+}
 function fixture() {
   const manifest = structuredClone(canonical);
   const payloads = new Map(
@@ -141,6 +158,10 @@ function fixture() {
   const f = {
     manifest,
     payloads,
+    /** @param {string} filename */
+    payload(filename) {
+      return required(payloads.get(filename));
+    },
     repo,
     run,
     jobs,
@@ -176,11 +197,13 @@ function fixture() {
     const entry = [...payloads].find(
       ([name]) => p.releaseUrl(producer, name) === url,
     );
-    return new Response(entry?.[1] ?? 'missing', { status: entry ? 200 : 404 });
+    return new Response(entry?.[1] ?? 'missing', {
+      status: entry !== undefined ? 200 : 404,
+    });
   }
   return f;
 }
-/** @returns {import('../lib/support-artifact-inputs.mjs').Owner} */
+/** @param {WithDescriptor} f @param {(manifest:Manifest)=>void} [mutate] @returns {Owner} */
 function owner(f, mutate = () => {}) {
   const manifest = {
     name: '@unit/packed-owner',
@@ -213,7 +236,7 @@ test('full byte-backed admission returns immutable canonical pins and checks pac
   const pins = await verifySupportInputs(f);
   assert.deepEqual(Object.keys(pins).sort(), Object.keys(p.cohort).sort());
   for (const [name, pin] of Object.entries(pins)) {
-    assert.equal(pin.integrity, p.integrity(f.payloads.get(pin.filename)));
+    assert.equal(pin.integrity, p.integrity(f.payload(pin.filename)));
     assert(f.downloads.includes(pin.request));
     assert(Object.isFrozen(pin) && Object.isFrozen(pin.upstream));
     assert.throws(() => {
@@ -224,11 +247,14 @@ test('full byte-backed admission returns immutable canonical pins and checks pac
   assert(Object.isFrozen(pins));
   assert(f.downloads.includes(f.descriptor.manifest.request));
 });
+/** @param {WithDescriptor} f */
 function dtsOwner(f) {
   const name = 'rsbuild-plugin-dts';
   return {
     ...owner(f, manifest => {
-      manifest.dependencies = { [name]: f.descriptor.packages[name].request };
+      manifest.dependencies = {
+        [name]: required(f.descriptor.packages[name]).request,
+      };
       manifest.peerDependencies = { [name]: p.cohort[name] };
     }),
     supportPackages: [name],
@@ -239,7 +265,7 @@ test('DTS-only admission reconstructs the shipped archive and fetches only its i
   const name = 'rsbuild-plugin-dts';
   // Independent uncompressed tar digest from shipped run 44174451205.1.
   assert.equal(
-    p.sha256(gunzipSync(f.payloads.get(p.assetFilename(name, '1.0.7')))),
+    p.sha256(gunzipSync(f.payload(p.assetFilename(name, '1.0.7')))),
     '2a34a746890003c8b13e45375803a34fd3d7edd62a20dd0f9a52b9c2f2d42ba6',
   );
   const pins = await verifySupportInputs({
@@ -254,7 +280,7 @@ test('DTS-only admission reconstructs the shipped archive and fetches only its i
     new Set(f.downloads),
     new Set([
       f.descriptor.manifest.request,
-      f.descriptor.packages[name].request,
+      required(f.descriptor.packages[name]).request,
       inputs[name].upstream.request,
     ]),
   );
@@ -263,10 +289,10 @@ test('DTS-only admission rejects re-sealed tar padding even with identical files
   const f = fixture();
   const name = 'rsbuild-plugin-dts';
   const filename = p.assetFilename(name, p.cohort[name]);
-  const tar = gunzipSync(f.payloads.get(filename));
+  const tar = gunzipSync(f.payload(filename));
   const bytes = gzipSync(Buffer.concat([tar, Buffer.alloc(512)]));
   f.payloads.set(filename, bytes);
-  f.manifest.packages[name].integrity = p.integrity(bytes);
+  required(f.manifest.packages[name]).integrity = p.integrity(bytes);
   f.seal();
   await assert.rejects(
     verifySupportInputs({ ...f, owningPackages: [dtsOwner(f)] }),
@@ -295,7 +321,8 @@ test('validation-only or forged authority cannot admit pins', async () => {
     /Selected packed support owners required/,
   );
 });
-for (const [label, mutate] of Object.entries({
+/** @type {Record<string,(f:Fixture)=>void>} */
+const evidenceMutations = {
   source: f => {
     f.run.head_sha = 'b'.repeat(40);
   },
@@ -315,36 +342,41 @@ for (const [label, mutate] of Object.entries({
     f.ref.object.sha = 'b'.repeat(40);
   },
   'failed qualification': f => {
-    f.jobs.jobs[1].conclusion = 'failure';
+    required(f.jobs.jobs[1]).conclusion = 'failure';
   },
   'missing asset': f => {
     f.release.assets.pop();
   },
   'extra asset': f => {
-    f.release.assets.push({ ...f.release.assets[0], name: 'other.tgz' });
+    f.release.assets.push({
+      ...required(f.release.assets[0]),
+      name: 'other.tgz',
+    });
   },
   'asset digest': f => {
-    f.release.assets[1].digest = `sha256:${'0'.repeat(64)}`;
+    required(f.release.assets[1]).digest = `sha256:${'0'.repeat(64)}`;
   },
   'manifest digest': f => {
-    f.release.assets.find(a => a.name === p.manifestFilename).digest =
+    required(f.release.assets.find(a => a.name === p.manifestFilename)).digest =
       `sha256:${'0'.repeat(64)}`;
   },
-}))
+};
+for (const [label, mutate] of Object.entries(evidenceMutations))
   test(`rejects authenticated evidence mutation: ${label}`, async () => {
     const f = fixture();
     mutate(f);
     await assert.rejects(verifySupportInputs(f));
   });
-for (const [label, mutate] of Object.entries({
+/** @type {Record<string,(m:Manifest)=>void>} */
+const packedOwnersMutations = {
   request: m => {
-    m.dependencies[R] = p.cohort[R];
+    required(m.dependencies)[R] = p.cohort[R];
   },
   peer: m => {
-    m.peerDependencies[R] = '^1.170.46';
+    required(m.peerDependencies)[R] = '^1.170.46';
   },
   missing: m => {
-    delete m.dependencies[R];
+    delete required(m.dependencies)[R];
   },
   'conflicting dev authority': m => {
     m.devDependencies = { [R]: p.cohort[R] };
@@ -353,9 +385,10 @@ for (const [label, mutate] of Object.entries({
     m.peerDependenciesMeta = { [R]: { optional: true } };
   },
   descriptor: m => {
-    m.ultramodern.supportArtifacts = { [R]: 'legacy' };
+    required(m.ultramodern).supportArtifacts = { [R]: 'legacy' };
   },
-}))
+};
+for (const [label, mutate] of Object.entries(packedOwnersMutations))
   test(`packed owner rejects ${label}`, async () => {
     const f = fixture();
     await assert.rejects(
@@ -366,7 +399,7 @@ test('authenticated transport may use another gzip provider but must preserve ev
   const f = fixture();
   for (const [name, item] of Object.entries(f.manifest.packages)) {
     const filename = p.assetFilename(name, item.version);
-    const original = f.payloads.get(filename);
+    const original = f.payload(filename);
     const recompressed = gzipSync(gunzipSync(original), { level: 1 });
     assert(!recompressed.equals(original), 'Control must change encoded bytes');
     f.payloads.set(filename, recompressed);
@@ -375,20 +408,20 @@ test('authenticated transport may use another gzip provider but must preserve ev
   f.seal();
   const pins = await verifySupportInputs(f);
   for (const item of Object.values(pins))
-    assert.equal(item.integrity, p.integrity(f.payloads.get(item.filename)));
+    assert.equal(item.integrity, p.integrity(f.payload(item.filename)));
 });
 
 test('re-sealing gzip and metadata cannot hide changed canonical tar content', async () => {
   const f = fixture();
   const filename = p.assetFilename(R, p.cohort[R]);
-  const tar = gunzipSync(f.payloads.get(filename));
+  const tar = gunzipSync(f.payload(filename));
   const source = Buffer.from('"@tanstack/router-core": "1.171.39"');
   const index = tar.indexOf(source);
   assert(index >= 0);
   tar[index + source.length - 2] = '8'.charCodeAt(0);
   const bytes = gzipSync(tar, { level: 1 });
   f.payloads.set(filename, bytes);
-  f.manifest.packages[R].integrity = p.integrity(bytes);
+  required(f.manifest.packages[R]).integrity = p.integrity(bytes);
   f.seal();
   await assert.rejects(
     verifySupportInputs(f),
@@ -434,7 +467,7 @@ test('authenticated descriptor is a frozen snapshot, not mutable caller authorit
     fetchArtifact: f.fetchArtifact,
   });
   assert(pins[R] !== undefined);
-  assert.equal(pins[R].request, canonical.packages[R].request);
+  assert.equal(pins[R].request, required(canonical.packages[R]).request);
 });
 
 // pnpm12.21 blockExoticSubdeps rejects a framework's transitive URL even when
@@ -461,10 +494,13 @@ test('root direct URL authority does not need redundant peers', async () => {
 test('ambiguous packed input has no default role', async () => {
   const f = fixture();
   const packed = owner(f);
-  delete packed.role;
+  /** @type {Partial<Owner>} */
+  const ambiguous = packed;
+  delete ambiguous.role;
   await assert.rejects(verifySupportInputs({ ...f, owningPackages: [packed] }));
 });
 
+/** @param {WithDescriptor} f @param {(manifest:Manifest)=>void} [mutate] */
 function frameworkOwner(f, mutate = () => {}) {
   const packed = owner(f, manifest => {
     delete manifest.dependencies;
@@ -474,7 +510,8 @@ function frameworkOwner(f, mutate = () => {}) {
   return packed;
 }
 
-for (const [label, mutate] of Object.entries({
+/** @type {Record<string,(m:Manifest,f:Fixture)=>void>} */
+const frameworkPeersMutations = {
   'URL runtime dependency': (m, f) => {
     m.dependencies = { [R]: f.descriptor.packages[R].request };
   },
@@ -487,13 +524,13 @@ for (const [label, mutate] of Object.entries({
     };
   },
   'missing peer': m => {
-    delete m.peerDependencies[R];
+    delete required(m.peerDependencies)[R];
   },
   'range peer': m => {
-    m.peerDependencies[R] = '^1.170.46';
+    required(m.peerDependencies)[R] = '^1.170.46';
   },
   'URL peer': (m, f) => {
-    m.peerDependencies[R] = f.descriptor.packages[R].request;
+    required(m.peerDependencies)[R] = f.descriptor.packages[R].request;
   },
   'optional peer': m => {
     m.peerDependenciesMeta = { [R]: { optional: true } };
@@ -512,7 +549,8 @@ for (const [label, mutate] of Object.entries({
   'missing descriptor': m => {
     delete m.ultramodern;
   },
-}))
+};
+for (const [label, mutate] of Object.entries(frameworkPeersMutations))
   test(`framework-peer rejects ${label} even beside a valid root`, async () => {
     const f = fixture();
     const framework = frameworkOwner(f, manifest => mutate(manifest, f));
@@ -526,7 +564,7 @@ test('framework dev-only exact URL or version is not required as a shipping depe
   for (const request of [f.descriptor.packages[R].request, p.cohort[R]]) {
     const framework = frameworkOwner(f, manifest => {
       manifest.devDependencies = { [R]: request };
-      delete manifest.peerDependencies[R];
+      delete required(manifest.peerDependencies)[R];
     });
     const pins = await verifySupportInputs({
       ...f,
@@ -537,18 +575,20 @@ test('framework dev-only exact URL or version is not required as a shipping depe
   }
 });
 
-for (const [label, mutate] of Object.entries({
+/** @type {Record<string,(m:Manifest)=>void>} */
+const rootsMutations = {
   'optional-only selection': m => {
-    m.optionalDependencies = m.dependencies;
+    m.optionalDependencies = required(m.dependencies);
     delete m.dependencies;
   },
   'optional duplicate': m => {
-    m.optionalDependencies = { [R]: m.dependencies[R] };
+    m.optionalDependencies = { [R]: required(required(m.dependencies)[R]) };
   },
   'missing descriptor': m => {
     delete m.ultramodern;
   },
-}))
+};
+for (const [label, mutate] of Object.entries(rootsMutations))
   test(`root-direct rejects ${label}`, async () => {
     const f = fixture();
     await assert.rejects(
@@ -559,7 +599,7 @@ for (const [label, mutate] of Object.entries({
 test('root-direct accepts exact dev authority without imposing framework peers', async () => {
   const f = fixture();
   const root = owner(f, manifest => {
-    manifest.devDependencies = manifest.dependencies;
+    manifest.devDependencies = required(manifest.dependencies);
     delete manifest.dependencies;
     delete manifest.peerDependencies;
   });
@@ -595,14 +635,18 @@ test('only the owning Effect integration may declare a descriptor-bound optional
     owningPackages: [owner(f), framework],
   });
   assert(pins[name] !== undefined);
-  assert.equal(pins[name].request, f.descriptor.packages[name].request);
+  assert.equal(
+    pins[name].request,
+    required(f.descriptor.packages[name]).request,
+  );
   await assert.rejects(
     verifySupportInputs({ ...f, owningPackages: [framework] }),
     /Effect.*direct|direct.*Effect/,
   );
 });
 
-for (const [label, mutate] of Object.entries({
+/** @type {Record<string,(packed:MalformedOwner)=>void>} */
+const boundaryMutations = {
   'unknown role': packed => {
     packed.role = 'source-build';
   },
@@ -618,7 +662,8 @@ for (const [label, mutate] of Object.entries({
   'unknown ownership': packed => {
     packed.supportPackages.push('octane');
   },
-}))
+};
+for (const [label, mutate] of Object.entries(boundaryMutations))
   test(`closed packed boundary rejects ${label}`, async () => {
     const f = fixture();
     const packed = owner(f);

@@ -10,16 +10,25 @@ import {
   validateRunnerJobLease,
 } from './lifecycle.mjs';
 
+/** @typedef {Parameters<typeof registerRoot>[0]} Proof */
+/** @typedef {NonNullable<Parameters<typeof registerRoot>[1]>} Configuration */
+/** @param {Proof} proof @param {Configuration} configuration */
 const registerOwnedRoot = (proof, configuration) =>
   registerRoot(proof, { env: {}, ...configuration });
+
+function currentUid() {
+  assert(process.getuid !== undefined);
+  return process.getuid();
+}
 
 const markerName = '.disk-guardian-owner';
 const lockReason = 'another maintenance operation holds the lock';
 
+/** @param {import('node:test').TestContext} t */
 function ownedDirectory(t) {
-  const parent = process.env.ULTRAMODERN_RSC_WORKER_PROOF_TEST_ROOT;
+  const { ULTRAMODERN_RSC_WORKER_PROOF_TEST_ROOT: parent } = process.env;
   assert(
-    parent && path.isAbsolute(parent),
+    parent !== undefined && path.isAbsolute(parent),
     'Set ULTRAMODERN_RSC_WORKER_PROOF_TEST_ROOT to an owned, registered test parent',
   );
   const root = fs.mkdtempSync(
@@ -29,6 +38,7 @@ function ownedDirectory(t) {
   return root;
 }
 
+/** @param {import('node:test').TestContext} t */
 function lease(t, overrides = {}) {
   const root = ownedDirectory(t);
   const now = Math.floor(Date.now() / 1000);
@@ -50,6 +60,7 @@ function lease(t, overrides = {}) {
   return { root, marker, fields };
 }
 
+/** @param {string} root @param {Partial<Proof>} [overrides] */
 function options(root, overrides = {}) {
   return {
     workDir: path.join(root, 'react-rsc'),
@@ -71,12 +82,14 @@ function registrationFailure(overrides = {}) {
   });
 }
 
+/** @param {Error} error */
 function failedRegistration(error) {
   return () => {
     throw error;
   };
 }
 
+/** @param {import('node:test').TestContext} t */
 function runnerJob(t) {
   const root = ownedDirectory(t);
   fs.chmodSync(root, 0o700);
@@ -112,7 +125,7 @@ function runnerJob(t) {
     proof: options(root),
     configuration: {
       env,
-      platform: 'linux',
+      platform: /** @type {const} */ ('linux'),
       registerImpl: () =>
         assert.fail('A runner job lease is not guardian registration'),
     },
@@ -123,6 +136,9 @@ test('hosted runner owns only its job temporary descendant and records cleanup p
   const job = runnerJob(t);
   const result = registerOwnedRoot(job.proof, job.configuration);
   assert.equal(result.status, 'runner-job-lease');
+  assert(
+    result.enclosingLease !== undefined && 'provider' in result.enclosingLease,
+  );
   assert.equal(result.enclosingLease.provider, 'github-actions');
   assert.equal(result.enclosingLease.assurance, 'runner-environment-asserted');
   assert.equal(result.enclosingLease.attested, false);
@@ -152,6 +168,9 @@ test('Depot runner uses the same job lease checks and records its actual cleanup
   });
   const result = registerOwnedRoot(job.proof, job.configuration);
   assert.equal(result.status, 'runner-job-lease');
+  assert(
+    result.enclosingLease !== undefined && 'provider' in result.enclosingLease,
+  );
   assert.equal(result.enclosingLease.provider, 'github-actions');
   assert.equal(result.enclosingLease.cleanupOwner, 'depot-runner');
   assert.equal(result.enclosingLease.attested, false);
@@ -334,21 +353,25 @@ test('runner event cannot come from outside its leased temporary directory', t =
   assert(!fs.existsSync(job.proof.workDir));
 });
 
-for (const [statKey, identityKey] of [
+for (const [statKey, identityKey] of /** @type {const} */ ([
   ['dev', 'device'],
   ['ino', 'inode'],
-]) {
+])) {
   test(`runner root ${identityKey} cannot change between registration validations`, t => {
     const job = runnerJob(t);
     const original = fs.lstatSync;
     let inspections = 0;
-    t.mock.method(fs, 'lstatSync', target => {
-      const stat = original(target);
-      if (target !== job.root || ++inspections <= 2) return stat;
-      return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, {
-        [statKey]: stat[statKey] + 1,
-      });
-    });
+    t.mock.method(
+      fs,
+      'lstatSync',
+      /** @param {fs.PathLike} target */ target => {
+        const stat = original(target);
+        if (target !== job.root || ++inspections <= 2) return stat;
+        return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, {
+          [statKey]: stat[statKey] + 1,
+        });
+      },
+    );
     assert.throws(
       () => registerOwnedRoot(job.proof, job.configuration),
       new RegExp(
@@ -362,12 +385,13 @@ for (const [statKey, identityKey] of [
 
 test('runner lease uses the injected owner snapshot while enforcing same-UID ownership', t => {
   const job = runnerJob(t);
+  /** @type {number[]} */
   const inspected = [];
   registerOwnedRoot(job.proof, {
     ...job.configuration,
     ownerSnapshotImpl: pid => {
       inspected.push(pid);
-      return `${pid} ${process.getuid()} S\n`;
+      return `${pid} ${currentUid()} S\n`;
     },
   });
   assert.deepEqual(inspected, [process.pid, process.pid]);
@@ -375,7 +399,7 @@ test('runner lease uses the injected owner snapshot while enforcing same-UID own
     () =>
       registerOwnedRoot(job.proof, {
         ...job.configuration,
-        ownerSnapshotImpl: pid => `${pid} ${process.getuid() + 1} S\n`,
+        ownerSnapshotImpl: pid => `${pid} ${currentUid() + 1} S\n`,
       }),
     /Runner proof requires a live same-UID owner/u,
   );
@@ -401,6 +425,7 @@ test('runner lease rejects writable temporary roots and preserves existing evide
 
 test('maintenance retry accepts only the exact async guardian lock failure', async () => {
   let clock = 0;
+  /** @type {number[]} */
   const attempts = [];
   const lock = registrationFailure({ status: undefined, code: 1 });
   const result = await retryMaintenanceOperation(
@@ -448,6 +473,7 @@ test('maintenance retry handles real async command errors and retains exact argu
 
 test('maintenance retry keeps the original lock error when its total deadline expires', async () => {
   let clock = 0;
+  /** @type {number[]} */
   const attempts = [];
   const lock = registrationFailure({ status: undefined, code: 1 });
   await assert.rejects(
@@ -531,6 +557,7 @@ test('maintenance retry immediately preserves every nonexact failure', async () 
   }
 });
 
+/** @param {Proof} proofOptions @param {Configuration} configuration @param {Error} expected */
 function assertRejectedWithoutResidue(proofOptions, configuration, expected) {
   assert.throws(
     () => registerOwnedRoot(proofOptions, configuration),
@@ -546,25 +573,32 @@ test('normal guardian registration does not require or inspect an enclosing leas
   const root = ownedDirectory(t);
   const proof = options(root);
   let calls = 0;
+  /** @typedef {import('node:child_process').ExecFileSyncOptionsWithStringEncoding} TextOptions */
+  /** @typedef {import('node:child_process').ExecFileSyncOptions} ExecOptions */
+  /** @overload @param {string} command @param {TextOptions} args @returns {never} */
+  /** @overload @param {string} command @param {readonly string[]} args @param {TextOptions} configuration @returns {never} */
+  /** @overload @param {string} command @param {readonly string[]|ExecOptions} [args] @param {ExecOptions} [configuration] @returns {Buffer<ArrayBuffer>} */
+  /** @param {string} command @param {readonly string[]|ExecOptions} [args] @param {ExecOptions} [configuration] */
+  function registerImpl(command, args, configuration) {
+    calls += 1;
+    assert.equal(command, 'disk-guardian-artifacts');
+    assert.deepEqual(args, [
+      'register',
+      '--owner',
+      proof.owner,
+      '--kind',
+      'temp',
+      '--owner-pid',
+      String(process.pid),
+      proof.workDir,
+    ]);
+    assert.deepEqual(configuration, { stdio: 'pipe' });
+    return Buffer.from('{"status":"registered"}\n');
+  }
   const result = registerOwnedRoot(proof, {
     ownedTempDir: undefined,
     ownerSnapshotImpl: () => assert.fail('Normal registration does not defer'),
-    registerImpl: (command, args, configuration) => {
-      calls += 1;
-      assert.equal(command, 'disk-guardian-artifacts');
-      assert.deepEqual(args, [
-        'register',
-        '--owner',
-        proof.owner,
-        '--kind',
-        'temp',
-        '--owner-pid',
-        String(process.pid),
-        proof.workDir,
-      ]);
-      assert.deepEqual(configuration, { stdio: 'pipe' });
-      return Buffer.from('{"status":"registered"}\n');
-    },
+    registerImpl,
   });
   assert.deepEqual(result, { status: 'registered' });
   assert.equal(calls, 1);
@@ -658,14 +692,16 @@ for (const [name, overrides] of [
   });
 }
 
-for (const [name, parentValue] of [
+/** @type {[string, (parent:ReturnType<typeof lease>, proof:Proof)=>string|undefined][]} */
+const parents = [
   ['absent', () => undefined],
   ['relative', () => 'relative'],
   ['noncanonical', parent => `${parent.root}/.`],
   ['equal to the proof root', (_parent, proof) => proof.workDir],
   ['missing', parent => path.join(parent.root, 'missing')],
   ['sibling', parent => `${parent.root}-sibling`],
-]) {
+];
+for (const [name, parentValue] of parents) {
   test(`${name} OWNED_TEMP_DIR cannot defer registration`, t => {
     const parent = lease(t);
     const proof = options(parent.root);
@@ -678,7 +714,9 @@ for (const [name, parentValue] of [
       },
       error,
     );
-    assert(error.deferredOwnershipFailure);
+    assert(
+      'deferredOwnershipFailure' in error && error.deferredOwnershipFailure,
+    );
     assert(fs.existsSync(parent.marker));
   });
 }
@@ -701,7 +739,9 @@ for (const [name, markerFields] of [
       { ownedTempDir: parent.root, registerImpl: failedRegistration(error) },
       error,
     );
-    assert(error.deferredOwnershipFailure);
+    assert(
+      'deferredOwnershipFailure' in error && error.deferredOwnershipFailure,
+    );
     assert.deepEqual(fs.readFileSync(parent.marker), markerBefore);
   });
 }
@@ -752,15 +792,17 @@ test('symlink enclosing paths and intermediate paths cannot authorize deferral',
 });
 
 test('foreign and uninspectable live owners cannot defer registration', t => {
-  for (const ownerSnapshotImpl of [
-    pid => `${pid} ${process.getuid() + 1} S\n`,
-    pid => `${pid} ${process.getuid()} Z\n`,
-    pid => `${pid} ${process.getuid()} ?\n`,
-    pid => `${pid} ${process.getuid()} S`,
+  /** @type {((pid:number)=>string)[]} */
+  const snapshots = [
+    pid => `${pid} ${currentUid() + 1} S\n`,
+    pid => `${pid} ${currentUid()} Z\n`,
+    pid => `${pid} ${currentUid()} ?\n`,
+    pid => `${pid} ${currentUid()} S`,
     () => {
       throw new Error('Process ownership unavailable');
     },
-  ]) {
+  ];
+  for (const ownerSnapshotImpl of snapshots) {
     const parent = lease(t);
     const error = registrationFailure();
     assertRejectedWithoutResidue(
@@ -772,13 +814,16 @@ test('foreign and uninspectable live owners cannot defer registration', t => {
       },
       error,
     );
-    assert(error.deferredOwnershipFailure);
+    assert(
+      'deferredOwnershipFailure' in error && error.deferredOwnershipFailure,
+    );
   }
 });
 
 test('the supplied owner is inspected independently from the enclosing lease owner', t => {
   const parent = lease(t, { owner_pid: process.ppid });
   const error = registrationFailure();
+  /** @type {number[]} */
   const inspected = [];
   assertRejectedWithoutResidue(
     options(parent.root),
@@ -787,7 +832,7 @@ test('the supplied owner is inspected independently from the enclosing lease own
       registerImpl: failedRegistration(error),
       ownerSnapshotImpl: pid => {
         inspected.push(pid);
-        return `${pid} ${process.getuid() + (pid === process.pid ? 1 : 0)} S\n`;
+        return `${pid} ${currentUid() + (pid === process.pid ? 1 : 0)} S\n`;
       },
     },
     error,
@@ -795,24 +840,30 @@ test('the supplied owner is inspected independently from the enclosing lease own
   assert.deepEqual(inspected, [process.ppid, process.pid]);
 });
 
-for (const targetName of ['root', 'marker']) {
+for (const targetName of /** @type {const} */ (['root', 'marker'])) {
   test(`a foreign-UID enclosing ${targetName} cannot defer registration`, t => {
     const parent = lease(t);
     const error = registrationFailure();
     const original = fs.lstatSync;
-    t.mock.method(fs, 'lstatSync', target => {
-      const stat = original(target);
-      if (target !== parent[targetName]) return stat;
-      return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, {
-        uid: process.getuid() + 1,
-      });
-    });
+    t.mock.method(
+      fs,
+      'lstatSync',
+      /** @param {fs.PathLike} target */ target => {
+        const stat = original(target);
+        if (target !== parent[targetName]) return stat;
+        return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, {
+          uid: currentUid() + 1,
+        });
+      },
+    );
     assertRejectedWithoutResidue(
       options(parent.root),
       { ownedTempDir: parent.root, registerImpl: failedRegistration(error) },
       error,
     );
-    assert(error.deferredOwnershipFailure);
+    assert(
+      'deferredOwnershipFailure' in error && error.deferredOwnershipFailure,
+    );
   });
 }
 
@@ -826,7 +877,7 @@ test('a dead enclosing lease owner cannot defer registration', t => {
     { ownedTempDir: parent.root, registerImpl: failedRegistration(error) },
     error,
   );
-  assert(error.deferredOwnershipFailure);
+  assert('deferredOwnershipFailure' in error && error.deferredOwnershipFailure);
 });
 
 test('a dead supplied owner fails before creating proof resources', t => {
@@ -902,6 +953,7 @@ test('rollback preserves the primary registration error when a created root gain
     fs.readFileSync(path.join(proof.workDir, 'retained-evidence'), 'utf8'),
     'retain',
   );
+  assert('cleanupErrors' in error && Array.isArray(error.cleanupErrors));
   assert.equal(error.cleanupErrors.length, 1);
   assert.equal(error.cleanupErrors[0].path, proof.workDir);
 });

@@ -1,4 +1,5 @@
 // Fabricated controls only. Never use these identities or bytes as a recipe.
+import assert from 'node:assert/strict';
 import { releaseBody } from '../../ultramodern-artifacts/transport.mjs';
 import * as nativeProtocol from './protocol.mjs';
 import { packFiles } from './reconstruct.mjs';
@@ -17,6 +18,7 @@ export function fixture(artifactProtocol = nativeProtocol) {
     sha256,
     workflow,
   } = artifactProtocol;
+  /** @type {import('../../ultramodern-artifacts/transport.mjs').Producer} */
   const producer = {
     repository,
     repositoryId,
@@ -26,9 +28,11 @@ export function fixture(artifactProtocol = nativeProtocol) {
     runAttempt: 2,
     tag: `native-renderers-${'a'.repeat(40)}-123-2`,
   };
+  /** @type {Map<string, Buffer<ArrayBuffer>>} */
   const payloads = new Map();
   const packages = Object.fromEntries(
     Object.entries(cohort).map(([name, version]) => {
+      assert(typeof version === 'string');
       const pkg = {
         name,
         version,
@@ -80,7 +84,16 @@ export function fixture(artifactProtocol = nativeProtocol) {
       ];
     }),
   );
-  const manifest = { protocol, producer, packages };
+  const { octane, '@tanstack/router-core': routerCore } = packages;
+  assert(octane && routerCore);
+  /** @type {typeof packages & {octane: typeof octane, '@tanstack/router-core': typeof routerCore}} */
+  const artifacts = {
+    ...packages,
+    octane,
+    '@tanstack/router-core': routerCore,
+  };
+  const manifest = { protocol, producer, packages: artifacts };
+  /** @type {typeof manifest & {manifest: import('../../ultramodern-artifacts/transport.mjs').Pin}} */
   const descriptor = descriptorFor(manifest);
   payloads.set(manifestFilename, manifestBytes(manifest));
   const release = {
@@ -99,14 +112,14 @@ export function fixture(artifactProtocol = nativeProtocol) {
       browser_download_url: releaseUrl(producer, name),
     })),
   };
-  const repo = { id: repositoryId, full_name: repository };
+  const repo = { id: producer.repositoryId, full_name: producer.repository };
   const run = {
     id: producer.runId,
     run_attempt: producer.runAttempt,
     repository: repo,
     head_repository: repo,
     head_sha: producer.source,
-    path: workflow,
+    path: producer.workflow,
     event: 'workflow_dispatch',
     head_branch: 'main-ultramodern',
     actor: { login: 'BleedingDev' },
@@ -128,6 +141,7 @@ export function fixture(artifactProtocol = nativeProtocol) {
     object: { type: 'commit', sha: producer.source },
   };
   const evidence = { repo, run, jobs, ref, release };
+  /** @param {string} route */
   const readGithub = async route => {
     if (route === `/repositories/${repositoryId}`) return evidence.repo;
     if (route.endsWith('/jobs?per_page=100')) return evidence.jobs;
@@ -136,9 +150,13 @@ export function fixture(artifactProtocol = nativeProtocol) {
     if (route.includes('/releases/tags/')) return evidence.release;
     throw new Error(`Unexpected API request ${route}`);
   };
+  /** @param {string} url */
   const fetchArtifact = async url => {
-    const bytes = payloads.get(new URL(url).pathname.split('/').at(-1));
-    return new Response(bytes ?? 'missing', { status: bytes ? 200 : 404 });
+    const { pathname } = new URL(url);
+    const bytes = payloads.get(pathname.slice(pathname.lastIndexOf('/') + 1));
+    return new Response(bytes ?? 'missing', {
+      status: bytes === undefined ? 404 : 200,
+    });
   };
   return {
     producer,

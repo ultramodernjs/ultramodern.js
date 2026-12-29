@@ -24,10 +24,11 @@ import {
 import { runCommand } from './main.mjs';
 import { retireOwnedProcessGroup } from './runtime.mjs';
 
+/** @param {import('node:test').TestContext} t */
 function ownedDirectory(t) {
-  const parent = process.env.ULTRAMODERN_RSC_WORKER_PROOF_TEST_ROOT;
+  const { ULTRAMODERN_RSC_WORKER_PROOF_TEST_ROOT: parent } = process.env;
   assert(
-    parent && path.isAbsolute(parent),
+    parent !== undefined && path.isAbsolute(parent),
     'Set ULTRAMODERN_RSC_WORKER_PROOF_TEST_ROOT to an owned, registered test parent',
   );
   const root = fs.mkdtempSync(
@@ -37,6 +38,7 @@ function ownedDirectory(t) {
   return root;
 }
 
+/** @param {string} root @param {string} relative @param {string|Buffer} [contents] */
 function write(root, relative, contents = 'export default {};\n') {
   const file = path.join(root, relative);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -57,6 +59,7 @@ test('a failed command preserves its bounded diagnostic tail before its workspac
       { cwd: root, env: process.env, log, signal: t.signal },
     ),
     error => {
+      assert(error instanceof assert.AssertionError);
       assert.equal(error.actual, 7);
       assert.equal(error.expected, 0);
       assert.match(error.message, /actual nested failure/u);
@@ -73,17 +76,22 @@ for (const exitCode of [7, 0]) {
   }, async t => {
     const root = ownedDirectory(t);
     const log = path.join(root, 'command.log');
+    /** @type {import('./main.mjs').CleanupError[]} */
     const cleanupErrors = [];
     const denied = Object.assign(new Error('Owned group signal denied'), {
       code: 'EPERM',
     });
-    const kill = t.mock.method(process, 'kill', (pid, signal) => {
-      const { groupId } = JSON.parse(fs.readFileSync(log, 'utf8'));
-      assert(Number.isSafeInteger(groupId) && groupId > 0);
-      assert.equal(pid, -groupId, 'Only the actual owned group is signalled');
-      assert.equal(signal, 'SIGKILL');
-      throw denied;
-    });
+    const kill = t.mock.method(
+      process,
+      'kill',
+      /** @type {typeof process.kill} */ (pid, signal) => {
+        const { groupId } = JSON.parse(fs.readFileSync(log, 'utf8'));
+        assert(Number.isSafeInteger(groupId) && groupId > 0);
+        assert.equal(pid, -groupId, 'Only the actual owned group is signalled');
+        assert.equal(signal, 'SIGKILL');
+        throw denied;
+      },
+    );
     try {
       await assert.rejects(
         runCommand(
@@ -108,9 +116,10 @@ descendant.stdio[3].once('data', ready => {
           },
         ),
         error => {
+          assert(error instanceof assert.AssertionError);
           assert.notEqual(error, denied);
           assert.equal(error.name, 'AssertionError');
-          if (exitCode) {
+          if (exitCode !== 0) {
             assert.equal(error.actual, exitCode);
             assert.equal(error.expected, 0);
             assert.match(error.message, /Command failed; see/u);
@@ -132,6 +141,7 @@ descendant.stdio[3].once('data', ready => {
       );
       assert.equal(cleanupErrors.length, 1);
       const [error] = cleanupErrors;
+      assert(error !== undefined);
       assert.equal(error.name, denied.name);
       assert.equal(error.message, denied.message);
       assert.equal(error.code, 'EPERM');
@@ -139,19 +149,42 @@ descendant.stdio[3].once('data', ready => {
       assert.equal(error.pid, groupId);
       assert.equal(error.exitCode, exitCode);
       assert.equal(error.terminatedBy, null);
-      assert.equal(error.membership.before.groupId, groupId);
-      assert(error.membership.before.liveMemberCount > 0);
+      const { membership } = error;
       assert(
-        error.membership.before.members.some(
-          member =>
+        typeof membership === 'object' &&
+          membership !== null &&
+          'before' in membership,
+      );
+      const { before } = membership;
+      assert(
+        typeof before === 'object' &&
+          before !== null &&
+          'groupId' in before &&
+          'liveMemberCount' in before &&
+          typeof before.liveMemberCount === 'number' &&
+          'members' in before &&
+          Array.isArray(before.members),
+      );
+      assert(process.geteuid !== undefined);
+      const uid = process.geteuid();
+      assert.equal(before.groupId, groupId);
+      assert(before.liveMemberCount > 0);
+      assert(
+        before.members.some(
+          (/** @type {unknown} */ member) =>
+            typeof member === 'object' &&
+            member !== null &&
+            'pid' in member &&
+            'live' in member &&
+            'uid' in member &&
             member.pid === descendantPid &&
-            member.live &&
-            member.uid === process.geteuid(),
+            member.live === true &&
+            member.uid === uid,
         ),
       );
     } finally {
       kill.mock.restore();
-      if (fs.existsSync(log) && fs.statSync(log).size) {
+      if (fs.existsSync(log) && fs.statSync(log).size > 0) {
         const { groupId } = JSON.parse(fs.readFileSync(log, 'utf8'));
         await retireOwnedProcessGroup(groupId);
       }
@@ -161,6 +194,7 @@ descendant.stdio[3].once('data', ready => {
 
 test('owned command retains a spawn failure without signalling a nonexistent process', async t => {
   const root = ownedDirectory(t);
+  /** @type {import('./main.mjs').CleanupError[]} */
   const cleanupErrors = [];
   const kill = t.mock.method(process, 'kill', () => {
     assert.fail('A failed spawn has no owned process group');
@@ -179,6 +213,7 @@ test('owned command retains a spawn failure without signalling a nonexistent pro
   assert.deepEqual(cleanupErrors, []);
 });
 
+/** @param {string} root @param {Record<string,string>} [overrides] */
 function args(root, overrides = {}) {
   return Object.entries({
     '--manifest': path.join(root, 'release', 'manifest.json'),
@@ -194,6 +229,7 @@ function args(root, overrides = {}) {
   }).flat();
 }
 
+/** @param {import('node:test').TestContext} t */
 function workerFixture(t) {
   const root = ownedDirectory(t);
   const output = path.join(root, 'output');
@@ -222,6 +258,7 @@ function workerFixture(t) {
 
 // These tiny archives exercise the real artifact reader. They are unit inputs,
 // not a production capture or evidence that a renderer package works.
+/** @param {Record<string,string>} files */
 function tarBytes(files) {
   const blocks = [];
   for (const [relative, contents] of Object.entries(files)) {
@@ -250,6 +287,10 @@ function tarBytes(files) {
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
 }
 
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {{react?:unknown,reactDom?:unknown,builderRsc?:string,rscCompiler?:string,reactRouter?:string,renderRsc?:string,policy?:string,toolsDependencies?:Record<string,string>,sidecars?:{name:string,version:string,dependencies?:Record<string,string>}[]}} [options]
+ */
 function releaseFixture(
   t,
   {
@@ -290,6 +331,7 @@ function releaseFixture(
   const packages = Object.entries(definitions).map(([name, definition]) => {
     const sourceName = `@modern-js/${name}`;
     const targetName = `@bleedingdev/modern-js-${name}`;
+    /** @type {Record<string,string>} */
     const files = {
       'package.json': canonicalJson({
         name: targetName,
@@ -307,6 +349,7 @@ function releaseFixture(
     const bytes = tarBytes(files);
     const inspection = inspectNpmTarball(bytes);
     const artifactPath = write(root, `${name}.tgz`, bytes);
+    /** @param {string} algorithm @param {crypto.BinaryToTextEncoding} [encoding] */
     const digest = (algorithm, encoding = 'hex') =>
       crypto.createHash(algorithm).update(bytes).digest(encoding);
     const record = {
@@ -339,6 +382,7 @@ function releaseFixture(
       const inspection = inspectNpmTarball(bytes);
       const tarballPath = `sidecar-tarballs/${name}.tgz`;
       write(root, tarballPath, bytes);
+      /** @param {string} algorithm @param {crypto.BinaryToTextEncoding} [encoding] */
       const digest = (algorithm, encoding = 'hex') =>
         crypto.createHash(algorithm).update(bytes).digest(encoding);
       return {
@@ -389,6 +433,7 @@ function releaseFixture(
     template: JSON.parse(
       fs.readFileSync(
         new URL('./fixture/package.json.template', import.meta.url),
+        'utf8',
       ),
     ),
   };
@@ -477,6 +522,7 @@ test('materializes the proof favicon through the ordinary public asset directory
   assert.deepEqual(fs.readFileSync(materialized), bytes);
 });
 
+/** @param {import('node:test').TestContext} t */
 function priorFixture(t) {
   const root = ownedDirectory(t);
   const fixtureRoot = path.join(root, 'fixture');
@@ -507,6 +553,7 @@ function priorFixture(t) {
     manifestSha256: release.manifestSha256,
     frameworkCohortDigest: release.cohortDigest,
     fixture,
+    /** @type {{exitCode:number}[]} */
     commands: [],
   };
   const priorReceipt = write(
@@ -529,6 +576,7 @@ test('fixture continuation copies recorded sources and attributes reuse while le
   write(input.sourceRoot, 'package.json', '{"stale":"dependency input"}\n');
   write(input.sourceRoot, 'pnpm-workspace.yaml', 'overrides: {}\n');
   const result = materializeFixtureSources(input);
+  assert(result.reusedFixture !== undefined);
   assert.deepEqual(result.fixture, input.receipt.fixture);
   assert.equal(
     result.reusedFixture.qualification,
@@ -559,7 +607,8 @@ test('fixture continuation copies recorded sources and attributes reuse while le
 });
 
 test('fixture continuation rejects success, completed commands, foreign candidate identity and changed source inventory before copying', t => {
-  for (const mutate of [
+  /** @type {((receipt:ReturnType<typeof priorFixture>['receipt'])=>void)[]} */
+  const mutations = [
     receipt => {
       receipt.status = 'passed';
     },
@@ -581,7 +630,8 @@ test('fixture continuation rejects success, completed commands, foreign candidat
     receipt => {
       receipt.fixture.pop();
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const input = priorFixture(t);
     mutate(input.receipt);
     fs.writeFileSync(input.priorReceipt, JSON.stringify(input.receipt));
@@ -824,6 +874,7 @@ test('consumer inputs authenticate mapped tar bytes and retain their exact pins 
       const item = release.packages.find(
         candidate => candidate.sourceName === name,
       );
+      assert(item !== undefined);
       assert.equal(specifier, `npm:${item.targetName}@${item.version}`);
     }
   }
@@ -857,7 +908,7 @@ test('consumer inputs authenticate mapped tar bytes and retain their exact pins 
   });
   assert.equal(inputs.manifest.devDependencies['rsbuild-plugin-rsc'], '0.1.1');
   assert(inspection.packageJson.dependencies !== undefined);
-  for (const name of ['react', 'react-dom']) {
+  for (const name of /** @type {const} */ (['react', 'react-dom'])) {
     assert.equal(
       inputs.manifest.dependencies[name],
       inspection.packageJson.dependencies[name],
@@ -871,18 +922,20 @@ test('consumer inputs authenticate mapped tar bytes and retain their exact pins 
 
 test('consumer input authentication rejects changed tarball bytes', t => {
   const { root, release, template } = releaseFixture(t);
+  const { createPackage } = release;
+  assert(createPackage !== undefined);
   const changed = path.join(root, 'changed.tgz');
   fs.writeFileSync(
     changed,
     Buffer.concat([
-      fs.readFileSync(release.createPackage.artifactPath),
+      fs.readFileSync(createPackage.artifactPath),
       Buffer.from('tampered'),
     ]),
   );
   const forged = {
     ...release,
     packages: release.packages.map(item =>
-      item.sourceName === release.createPackage.sourceName
+      item.sourceName === createPackage.sourceName
         ? { ...item, artifactPath: changed }
         : item,
     ),
@@ -1103,7 +1156,7 @@ test('consumer inputs pin exact and single-caret React declarations to the same 
   ]) {
     const { release, template } = releaseFixture(t, { react, reactDom });
     const inputs = releaseConsumerInputs(release, template);
-    for (const name of ['react', 'react-dom']) {
+    for (const name of /** @type {const} */ (['react', 'react-dom'])) {
       assert.equal(inputs.manifest.dependencies[name], '19.3.0');
       assert.equal(inputs.exactPackages[name], '19.3.0');
     }

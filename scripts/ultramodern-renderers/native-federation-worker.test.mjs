@@ -45,7 +45,7 @@ test('Worker manifests preserve complete direct Start archives and reject partia
     ],
     core,
   );
-  delete packageRequests.i18next;
+  delete packageRequests['i18next'];
   assert.equal(
     packedWorkerDependencies({
       cohort: { artifacts: [] },
@@ -58,10 +58,10 @@ test('Worker manifests preserve complete direct Start archives and reject partia
           },
         ],
       },
-    }).i18next,
+    })['i18next'],
     '26.1.3',
   );
-  packageRequests.i18next = '1.0.0';
+  packageRequests['i18next'] = '1.0.0';
   const start = Object.fromEntries(
     Object.entries({
       '@tanstack/start-storage-context': 'storage',
@@ -89,11 +89,11 @@ test('Worker manifests preserve complete direct Start archives and reject partia
 
 test('packed Worker builds derive their identity from the actual clean fixture commit', async t => {
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Run filesystem tests through owned-temp-dir',
   );
   const workRoot = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'worker-source-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'worker-source-'),
   );
   t.after(() => fs.rmSync(workRoot, { recursive: true, force: true }));
   const directory = path.join(workRoot, 'workspace');
@@ -194,11 +194,11 @@ test('packed Worker builds derive their identity from the actual clean fixture c
 
 test('packed Worker source preparation rejects a linked foreign Git directory', async t => {
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Run filesystem tests through owned-temp-dir',
   );
   const workRoot = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'worker-foreign-source-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'worker-foreign-source-'),
   );
   t.after(() => fs.rmSync(workRoot, { recursive: true, force: true }));
   const directory = path.join(workRoot, 'workspace');
@@ -224,14 +224,15 @@ test('packed Worker source preparation rejects a linked foreign Git directory', 
 
 test('failed Worker commands preserve bounded compiler output after log cleanup', async t => {
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Run filesystem tests through owned-temp-dir',
   );
   const directory = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'worker-command-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'worker-command-'),
   );
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const log = path.join(directory, 'deploy.log');
+  /** @type {Error|undefined} */
   let failure;
   await assert.rejects(
     runWorkerCompilationCommand(
@@ -249,11 +250,15 @@ test('failed Worker commands preserve bounded compiler output after log cleanup'
       },
     ),
     error => {
+      assert(
+        error instanceof Error && error.cause instanceof assert.AssertionError,
+      );
       failure = error;
       return error.cause?.code === 'ERR_ASSERTION' && error.cause.actual === 7;
     },
   );
   fs.rmSync(log);
+  assert(failure);
   const evidence = failure.message.slice(
     failure.message.indexOf('[earlier output omitted]'),
   );
@@ -265,12 +270,12 @@ test('failed Worker commands preserve bounded compiler output after log cleanup'
 
 test('real SDK Octane Worker contracts preserve authored and topology service bindings', async t => {
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Run filesystem tests through owned-temp-dir',
   );
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const workspaceRoot = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'worker-sdk-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'worker-sdk-'),
   );
   t.after(() => fs.rmSync(workspaceRoot, { recursive: true, force: true }));
   // The built SDK source checkout intentionally supports workspace mode only.
@@ -296,7 +301,7 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
     assert.equal(app.cloudflare.assetsBinding, 'ASSETS');
     assert.match(app.cloudflare.workerName, /^[a-z0-9][a-z0-9-]{0,62}$/u);
   }
-  const fixtureOptions = {
+  const baseOptions = {
     ...plan,
     deploymentSource: 'authored',
     remoteOrigins: ['http://127.0.0.1:41001', 'http://127.0.0.1:41002'],
@@ -327,7 +332,7 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
       }),
     /consumer's declared/u,
   );
-  const missingParser = { ...fixtureOptions.dependencies };
+  const missingParser = { ...baseOptions.dependencies };
   delete missingParser['@tsrx/oxc'];
   assert.throws(
     () =>
@@ -340,12 +345,16 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
   assert.throws(
     () =>
       createOctaneWorkerFederationFixtures({
-        ...fixtureOptions,
+        ...baseOptions,
+        sharedCounterPackage: undefined,
         dependencies: missingParser,
       }),
     /Missing native fixture dependency @tsrx\/oxc/u,
   );
-  fixtureOptions.sharedCounterPackage = '@authored-worker/shared-counter';
+  const fixtureOptions = {
+    ...baseOptions,
+    sharedCounterPackage: '@authored-worker/shared-counter',
+  };
   fixtureOptions.dependencies[fixtureOptions.sharedCounterPackage] =
     'workspace:*';
   const fixture = createOctaneWorkerFederationFixtures(fixtureOptions);
@@ -366,6 +375,7 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
   });
   try {
     for (const [index, { app, files }] of fixture.applications.entries()) {
+      assert(originals[index]);
       assert.deepEqual(app.deliveryUnit, originals[index].deliveryUnit);
       assert.equal(
         JSON.parse(files['package.json']).dependencies[
@@ -374,9 +384,9 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
         'workspace:*',
       );
       assert(
-        !JSON.parse(files['tsconfig.json']).include.includes(
+        JSON.parse(files['tsconfig.json']).include.includes(
           '../../shared/Counter.tsx',
-        ),
+        ) === false,
       );
       assert(
         Object.values(files).some(value =>
@@ -433,12 +443,15 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
         config.source.globalVars.ULTRAMODERN_BUILD_MARKER,
         app.deliveryUnit.buildMarker,
       );
+      /** @type {{uniqueName?:string,chunkLoadingGlobal?:string}} */
       const output = {};
       const chainOutput = {
+        /** @param {string} value */
         uniqueName(value) {
           output.uniqueName = value;
           return this;
         },
+        /** @param {string} value */
         chunkLoadingGlobal(value) {
           output.chunkLoadingGlobal = value;
           return this;
@@ -449,13 +462,14 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
         : [config.tools.bundlerChain];
       for (const hook of bundlerHooks) hook({ output: chainOutput }, {});
       assert.equal(output.uniqueName, app.moduleFederationName);
+      assert(output.chunkLoadingGlobal);
       assert.match(
         output.chunkLoadingGlobal,
         /^__ULTRAMODERN_.*_LOADED_CHUNKS__$/u,
       );
       assert.equal(
         config.output.assetPrefix,
-        index ? `http://127.0.0.1:${41000 + index}/` : '/',
+        index !== 0 ? `http://127.0.0.1:${41000 + index}/` : '/',
       );
       assert.deepEqual(
         config.deploy.worker.services,
@@ -469,12 +483,16 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
       deploymentSource: 'topology',
       hostServiceSource: 'authored',
     });
-    const topologyServices = plan.services.map((service, index) => ({
-      ...service,
-      binding:
-        index === 0 ? 'VERTICAL_WORKER_A_WORKER' : 'VERTICAL_WORKER_B_WORKER',
-      service: originals[index + 1].cloudflare.workerName,
-    }));
+    const topologyServices = plan.services.map((service, index) => {
+      const original = originals[index + 1];
+      assert(original);
+      return {
+        ...service,
+        binding:
+          index === 0 ? 'VERTICAL_WORKER_A_WORKER' : 'VERTICAL_WORKER_B_WORKER',
+        service: original.cloudflare.workerName,
+      };
+    });
     for (const [
       index,
       { app, files },
@@ -488,6 +506,7 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
       fs.writeFileSync(filename, files['modern.config.ts']);
       const { default: config } = await import(pathToFileURL(filename).href);
       assert.equal(config.deploy.target, 'cloudflare');
+      assert(originals[index]);
       assert.equal(
         config.deploy.worker.name,
         originals[index].cloudflare.workerName,
@@ -503,10 +522,15 @@ test('real SDK Octane Worker contracts preserve authored and topology service bi
     hooks.deregister();
   }
   const invalid = structuredClone(plan);
-  delete invalid.host.deliveryUnit;
+  const { deliveryUnit, ...host } = invalid.host;
+  assert(deliveryUnit);
   assert.throws(
     () =>
-      createOctaneWorkerFederationFixtures({ ...fixtureOptions, ...invalid }),
+      createOctaneWorkerFederationFixtures({
+        ...fixtureOptions,
+        ...invalid,
+        host,
+      }),
     /Authored Worker requires its original deliveryUnit package identity/u,
   );
 });
@@ -592,47 +616,60 @@ test('the installed Worker receipt requires actual isolation, browser, hop and c
       Boolean,
     ),
   );
-  for (const field of [
+  /** @type {(keyof Omit<ReturnType<typeof completeProof>,"mode">)[]} */
+  const fields = [
     'positive',
     'concurrent',
     'routes',
     'hops',
     'counterCompilations',
     'faults',
-  ]) {
+  ];
+  for (const field of fields) {
     const incomplete = completeProof();
     incomplete[field] = [];
     assert.throws(() => verifyPackedWorkerProofResult(incomplete));
   }
-  for (const mutate of [
+  /** @type {((result:ReturnType<typeof completeProof>)=>void)[]} */
+  const mutations = [
     result => {
       result.mode = 'source';
     },
     result => {
+      assert(result.requestDigests[1]);
       result.requestDigests[0] = result.requestDigests[1];
     },
     result => {
+      assert(result.positive[0]);
       result.positive[0].ssrBeforeHydration = false;
     },
     result => {
+      assert(result.positive[0]);
       result.positive[0].exactNodeAdoption = false;
     },
     result => {
+      assert(result.routes[0]?.observed[0]);
       result.routes[0].observed[0].host.language = 'cs';
     },
     result => {
+      assert(result.hops[0]);
       result.hops[0].requests = [];
     },
     result => {
+      assert(result.faults[1]);
       result.faults[1].cancellations = 0;
     },
     result => {
+      assert(result.faults[0]);
       result.faults[0].activeRequests = 1;
     },
     result => {
+      assert(result.faults[1]);
+      assert(result.faults[0]);
       result.faults[0] = result.faults[1];
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const result = completeProof();
     mutate(result);
     assert.throws(() => verifyPackedWorkerProofResult(result));
@@ -702,6 +739,7 @@ test('the prebuilt host uses only genuine preset bindings and preserves the remo
     3,
   );
   const duplicate = structuredClone(services);
+  assert(duplicate[0]);
   duplicate[0].wrangler.services.push({
     binding: 'AUTHORED_A',
     service: 'worker-a',
@@ -710,6 +748,7 @@ test('the prebuilt host uses only genuine preset bindings and preserves the remo
     verifyPrebuiltWorkerServices(duplicate, ['worker-a', 'worker-b']),
   );
   const missingHop = structuredClone(services);
+  assert(missingHop[1]);
   missingHop[1].wrangler.services = [];
   assert.throws(() =>
     verifyPrebuiltWorkerServices(missingHop, ['worker-a', 'worker-b']),

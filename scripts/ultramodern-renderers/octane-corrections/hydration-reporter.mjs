@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 
-/** Extend the owning Vitest reporter with its real deterministic task IDs. */
+/** Extend the owning Vitest reporter with its real deterministic task IDs.
+ * @param {string} reportFile
+ */
 export function hydrationReporterSource(reportFile) {
   return `
 import fs from 'node:fs';
@@ -21,6 +23,10 @@ export default class HydrationReporter extends JsonReporter {
 }`;
 }
 
+/**
+ * @param {string} file
+ * @param {string} reportFile
+ */
 export function writeHydrationReporter(file, reportFile) {
   fs.writeFileSync(file, hydrationReporterSource(reportFile));
 }

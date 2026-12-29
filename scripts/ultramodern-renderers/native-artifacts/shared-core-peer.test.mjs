@@ -7,9 +7,9 @@ import { completedRecipes } from './recipes.mjs';
 import { applyExactPatch } from './reconstruct.mjs';
 
 test('actual reconstructed production adapter requires one exact application core before admission', t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir');
+  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir');
   const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'adapter-manifest-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'adapter-manifest-'),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   // Apply the selected production manifest hunk to the exact npm manifest.
@@ -22,6 +22,7 @@ test('actual reconstructed production adapter requires one exact application cor
         '../octane-corrections/octane-0.20.0/upstream-adapter-package.json',
         import.meta.url,
       ),
+      'utf8',
     ),
   );
   fs.writeFileSync(path.join(root, 'package.json'), manifest);
@@ -33,9 +34,14 @@ test('actual reconstructed production adapter requires one exact application cor
     Buffer.from(patch.slice(0, patch.indexOf('diff --git a/src/'))),
     root,
   );
-  const actual = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
-  assertSharedCoreManifest(actual, 'octane-0.20.0');
-  for (const mutate of [
+  /** @typedef {{dependencies:Record<string,string>,peerDependencies:Record<string,string>,peerDependenciesMeta?:Record<string,{optional:boolean}>}} Adapter */
+  /** @type {Adapter} */
+  const actual = JSON.parse(
+    fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
+  );
+  assertSharedCoreManifest(actual);
+  /** @type {((manifest:Adapter)=>void)[]} */
+  const mutations = [
     m => {
       m.dependencies['@tanstack/router-core'] = '1.171.39';
     },
@@ -52,15 +58,16 @@ test('actual reconstructed production adapter requires one exact application cor
       m.dependencies['@tanstack/store'] = '^0.9.3';
     },
     m => {
-      delete m.dependencies.isbot;
+      delete m.dependencies['isbot'];
     },
     m => {
-      m.peerDependencies.octane = '*';
+      m.peerDependencies['octane'] = '*';
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const wrong = structuredClone(actual);
     mutate(wrong);
-    assert.throws(() => assertSharedCoreManifest(wrong, 'octane-0.20.0'));
+    assert.throws(() => assertSharedCoreManifest(wrong));
   }
 });
 
@@ -98,6 +105,7 @@ test('current full npm-layout patch preserves the reviewed source corrections', 
     completedRecipes().packages['@octanejs/tanstack-router'].patchPath,
     'utf8',
   );
+  /** @param {string} patch */
   const sourceHunks = patch => patch.slice(patch.indexOf('diff --git a/src/'));
   assert.deepEqual(sourceHunks(selected), sourceHunks(historical));
 });

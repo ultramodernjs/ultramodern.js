@@ -27,12 +27,25 @@ const upstreamPackages = {
   '@modern-js/server-runtime': 'packages/server/server-runtime/package.json',
 };
 
+/**
+ * @typedef {import('node:child_process').ChildProcess} ChildProcess
+ * @typedef {'upstream' | 'fork'} Target
+ * @typedef {Record<string, string>} Versions
+ * @typedef {{tarball: string, integrity: string, version: string}} Packed
+ * @typedef {{packages: Record<string, Packed>, sidecars?: Record<string, Packed>}} PackedManifest
+ * @typedef {{name: string, version: string, private?: boolean, dependencies?: Versions, optionalDependencies?: Versions}} PackageJson
+ */
+
+/**
+ * @param {Pick<Response, 'body'>} response
+ * @param {AbortController} controller
+ */
 export async function readNativeErrorBody(
   response,
   controller,
   { timeoutMs = 5000, maxBytes = 65_536 } = {},
 ) {
-  if (!response.body) {
+  if (response.body === null) {
     controller.abort();
     return '';
   }
@@ -41,7 +54,9 @@ export async function readNativeErrorBody(
   let body = '';
   let bytes = 0;
   let note = '';
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
+  /** @type {Promise<undefined>} */
   const deadline = new Promise(resolve => {
     timer = setTimeout(() => {
       note = `Diagnostic body timed out after ${timeoutMs}ms`;
@@ -52,7 +67,7 @@ export async function readNativeErrorBody(
   try {
     while (true) {
       const chunk = await Promise.race([reader.read(), deadline]);
-      if (!chunk || chunk.done) break;
+      if (chunk === undefined || chunk.done) break;
       const value = chunk.value.subarray(0, maxBytes - bytes);
       bytes += value.byteLength;
       body += decoder.decode(value, { stream: true });
@@ -62,7 +77,8 @@ export async function readNativeErrorBody(
       }
     }
   } catch (error) {
-    note ||= `Diagnostic body read failed: ${error.message}`;
+    if (note === '')
+      note = `Diagnostic body read failed: ${error instanceof Error ? error.message : String(error)}`;
   } finally {
     clearTimeout(timer);
     controller.abort();
@@ -71,9 +87,10 @@ export async function readNativeErrorBody(
     reader.releaseLock();
   }
   body += decoder.decode();
-  return note ? `${body}\n[${note}]` : body;
+  return note !== '' ? `${body}\n[${note}]` : body;
 }
 
+/** @param {(args: string[]) => string} [readGit] */
 export function upstreamDependencies(
   readGit = args =>
     execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' }),
@@ -84,6 +101,7 @@ export function upstreamDependencies(
   );
   return Object.fromEntries(
     Object.entries(upstreamPackages).map(([name, manifestPath]) => {
+      /** @type {PackageJson} */
       const manifest = JSON.parse(
         readGit(['show', `${upstreamCommit}:${manifestPath}`]),
       );
@@ -102,9 +120,10 @@ export function upstreamDependencies(
   );
 }
 
+/** @type {Versions | undefined} */
 let pinnedFrameworkCohort;
 function upstreamOverrides() {
-  if (pinnedFrameworkCohort) return pinnedFrameworkCohort;
+  if (pinnedFrameworkCohort !== undefined) return pinnedFrameworkCohort;
   const manifests = execFileSync(
     'git',
     ['ls-tree', '-r', '--name-only', upstreamCommit, '--', 'packages'],
@@ -115,13 +134,17 @@ function upstreamOverrides() {
     .filter(file => file.endsWith('/package.json'));
   pinnedFrameworkCohort = {};
   for (const manifestPath of manifests) {
+    /** @type {PackageJson} */
     const manifest = JSON.parse(
       execFileSync('git', ['show', `${upstreamCommit}:${manifestPath}`], {
         cwd: repoRoot,
         encoding: 'utf8',
       }),
     );
-    if (manifest.name?.startsWith('@modern-js/') && !manifest.private) {
+    if (
+      manifest.name?.startsWith('@modern-js/') === true &&
+      manifest.private !== true
+    ) {
       assert.match(manifest.version, /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/);
       pinnedFrameworkCohort[manifest.name] = manifest.version;
     }
@@ -129,7 +152,9 @@ function upstreamOverrides() {
   return pinnedFrameworkCohort;
 }
 
+/** @param {PackedManifest} manifest */
 export function packedOverrides(manifest) {
+  /** @type {Versions} */
   const overrides = {};
   for (const [name, packed] of Object.entries({
     ...manifest.packages,
@@ -146,15 +171,18 @@ export function packedOverrides(manifest) {
     // pnpm selectors cannot name an `npm:` alias spec, and an unscoped alias
     // name would capture every edge of that name. The exact packed parent
     // scopes each override to the edge these authenticated bytes declare.
-    const parent = JSON.parse(inspectNpmTarball(bytes).packageJsonBytes);
+    /** @type {PackageJson} */
+    const parent = inspectNpmTarball(bytes).packageJson;
     assert.equal(parent.name, name, `Packed identity: ${packed.tarball}`);
     for (const edge of bleedingdevEdges(parent)) {
+      assert.ok(edge.target !== undefined && edge.version !== undefined);
       const sidecar = manifest.sidecars?.[edge.target];
       assert.equal(
         sidecar?.version,
         edge.version,
         `Missing packed sidecar: ${edge.target}@${edge.version}`,
       );
+      assert.ok(sidecar);
       overrides[`${parent.name}@${parent.version}>${edge.name}`] =
         `file:${sidecar.tarball}`;
     }
@@ -165,15 +193,18 @@ export function packedOverrides(manifest) {
   return overrides;
 }
 
+/** @param {string} source
+ * @param {Target} target */
 export function assertConsumerLockfile(source, target) {
   const lock = parsePnpmLockfile(source);
   const references = [
     ...Object.keys(lock.packages ?? {}),
     ...Object.keys(lock.snapshots ?? {}),
   ];
+  /** @param {unknown} value */
   const collectValues = value => {
     if (typeof value === 'string') references.push(value);
-    else if (value && typeof value === 'object') {
+    else if (value !== null && typeof value === 'object') {
       for (const nested of Object.values(value)) collectValues(nested);
     }
   };
@@ -199,6 +230,9 @@ export function assertConsumerLockfile(source, target) {
   }
 }
 
+/** @param {string} appDir
+ * @param {Target} target
+ * @param {Versions} dependencies */
 export function assertInstalledConsumer(appDir, target, dependencies) {
   const consumer = fs.realpathSync.native(appDir);
   for (const [name, version] of Object.entries(dependencies)) {
@@ -209,14 +243,18 @@ export function assertInstalledConsumer(appDir, target, dependencies) {
       packageDir.startsWith(`${consumer}${path.sep}`),
       `${name} resolved outside the isolated consumer`,
     );
+    /** @type {PackageJson} */
     const manifest = JSON.parse(
       fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8'),
     );
     assert.equal(manifest.name, name);
     if (target === 'upstream') assert.equal(manifest.version, version);
-    for (const block of ['dependencies', 'optionalDependencies']) {
+    for (const block of [
+      manifest.dependencies,
+      manifest.optionalDependencies,
+    ]) {
       assert.ok(
-        Object.values(manifest[block] ?? {}).every(
+        Object.values(block ?? {}).every(
           spec => !spec.startsWith('workspace:'),
         ),
         `${name} leaked workspace protocol into its installed artifact`,
@@ -245,24 +283,26 @@ export function assertInstalledConsumer(appDir, target, dependencies) {
   }
 }
 
+/** @param {string[]} args */
 function guardian(args) {
   if (process.platform !== 'darwin') return;
+  const { DISK_GUARDIAN_ARTIFACTS } = process.env;
   // Guardian inspection can hold the shared lock for up to 120 seconds.
   const deadline = Date.now() + 150_000;
   while (true) {
     try {
-      execFileSync(
-        process.env.DISK_GUARDIAN_ARTIFACTS ?? 'disk-guardian-artifacts',
-        args,
-        { stdio: 'pipe' },
-      );
+      execFileSync(DISK_GUARDIAN_ARTIFACTS ?? 'disk-guardian-artifacts', args, {
+        stdio: 'pipe',
+      });
       return;
     } catch (error) {
+      if (!(error instanceof Error)) throw error;
       const messages = [
-        error.stdout?.toString().trim(),
-        error.stderr?.toString().trim(),
-      ].filter(Boolean);
+        'stdout' in error ? (error.stdout?.toString().trim() ?? '') : '',
+        'stderr' in error ? (error.stderr?.toString().trim() ?? '') : '',
+      ].filter(message => message !== '');
       const lockContention =
+        'status' in error &&
         error.status === 1 &&
         messages.some(message => {
           try {
@@ -286,15 +326,17 @@ function guardian(args) {
         continue;
       }
       const output = messages.join('\n');
-      throw new Error(`${error.message}${output ? `\n${output}` : ''}`, {
+      throw new Error(`${error.message}${output !== '' ? `\n${output}` : ''}`, {
         cause: error,
       });
     }
   }
 }
 
+/** @param {ChildProcess} child
+ * @param {NodeJS.Signals} signal */
 function terminate(child, signal) {
-  if (!child.pid) return;
+  if (child.pid === undefined || child.pid === 0) return;
   if (process.platform === 'win32') {
     if (child.exitCode === null && child.signalCode === null) {
       execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], {
@@ -306,10 +348,16 @@ function terminate(child, signal) {
   try {
     process.kill(-child.pid, signal);
   } catch (error) {
-    if (error.code !== 'ESRCH') throw error;
+    if (
+      !(error instanceof Error) ||
+      !('code' in error) ||
+      error.code !== 'ESRCH'
+    )
+      throw error;
   }
 }
 
+/** @param {ChildProcess} child */
 async function stopChild(child) {
   const closed =
     child.exitCode !== null || child.signalCode !== null
@@ -327,16 +375,26 @@ async function stopChild(child) {
   }
 }
 
+/** @param {ChildProcess} child
+ * @param {number} port
+ * @param {() => string} output */
 async function waitForPort(child, port, output) {
   const deadline = Date.now() + 240_000;
   while (Date.now() < deadline) {
-    if (!child.pid || child.exitCode !== null || child.signalCode !== null) {
+    if (
+      child.pid === undefined ||
+      child.pid === 0 ||
+      child.exitCode !== null ||
+      child.signalCode !== null
+    ) {
       throw new Error(
         `Native CLI exited before listening on ${port}: ${child.exitCode ?? child.signalCode}\n${output()}`,
       );
     }
+    /** @type {boolean} */
     const connected = await new Promise(resolve => {
       const socket = net.createConnection({ host: '127.0.0.1', port });
+      /** @param {boolean} ready */
       const finish = ready => {
         socket.destroy();
         resolve(ready);
@@ -354,7 +412,9 @@ async function waitForPort(child, port, output) {
 }
 
 /** This operation owns every byte below its unique root; ambient fixtures and
- * the external pnpm content store are never removed by this cleanup. */
+ * the external pnpm content store are never removed by this cleanup.
+ * @param {Target} target
+ */
 export function createNativeConsumer(
   target,
   { tempDir = generatorTestTempParent(repoRoot) } = {},
@@ -368,8 +428,11 @@ export function createNativeConsumer(
   const root = fs.realpathSync.native(createdRoot);
   const appDir = path.join(root, 'app');
   const owner = `native-compatibility-${process.pid}-${path.basename(root)}`;
+  /** @type {string[]} */
   const artifacts = [];
+  /** @type {Set<ChildProcess>} */
   const children = new Set();
+  /** @type {Array<() => string>} */
   const commandOutputs = [];
   let cleaned = false;
   const remove = () => {
@@ -389,7 +452,7 @@ export function createNativeConsumer(
     const failures = results
       .filter(result => result.status === 'rejected')
       .map(result => result.reason);
-    if (failures.length)
+    if (failures.length > 0)
       throw new AggregateError(
         failures,
         `Cannot release live native consumer: ${root}`,
@@ -417,23 +480,28 @@ export function createNativeConsumer(
       `${JSON.stringify({ owner, pid: process.pid })}\n`,
     );
     const pinned = upstreamDependencies();
+    const { MODERN_TEST_PACKAGE_MANIFEST } = process.env;
+    /** @type {PackedManifest & {allowBuilds: Record<string, boolean>} | undefined} */
     const manifest =
       target === 'fork'
         ? JSON.parse(
-            fs.readFileSync(
-              process.env.MODERN_TEST_PACKAGE_MANIFEST ?? '',
-              'utf8',
-            ),
+            fs.readFileSync(MODERN_TEST_PACKAGE_MANIFEST ?? '', 'utf8'),
           )
         : undefined;
-    const overrides = manifest
-      ? packedOverrides(manifest)
-      : upstreamOverrides();
+    const overrides =
+      manifest !== undefined ? packedOverrides(manifest) : upstreamOverrides();
     const dependencies =
       target === 'upstream'
         ? pinned
         : Object.fromEntries(
-            Object.keys(pinned).map(name => [name, overrides[name]]),
+            Object.keys(pinned).map(name => {
+              const version = overrides[name];
+              assert.ok(
+                version !== undefined,
+                `Missing packed native prerequisite: ${name}`,
+              );
+              return [name, version];
+            }),
           );
     fs.writeFileSync(
       path.join(appDir, 'package.json'),
@@ -476,15 +544,16 @@ export function createNativeConsumer(
         packageImportMethod: 'clone-or-copy',
         strictPeerDependencies: false,
         overrides,
-        allowBuilds: manifest
-          ? manifest.allowBuilds
-          : { '@swc/core': true, esbuild: true, 'core-js': true },
+        allowBuilds:
+          manifest !== undefined
+            ? manifest.allowBuilds
+            : { '@swc/core': true, esbuild: true, 'core-js': true },
       }),
     );
-    for (const [name, kind] of [
-      ['node_modules', 'dependencies'],
-      ['dist', 'build'],
-    ]) {
+    for (const [name, kind] of Object.entries({
+      node_modules: 'dependencies',
+      dist: 'build',
+    })) {
       const artifact = path.join(appDir, name);
       fs.mkdirSync(artifact);
       guardian([
@@ -511,11 +580,12 @@ export function createNativeConsumer(
         stdio: 'pipe',
       });
     } catch (error) {
+      if (!(error instanceof Error)) throw error;
       throw new Error(
         [
           `Native ${target} consumer install failed after ${Date.now() - installStarted}ms in ${appDir}: ${error.message}`,
-          `stdout:\n${error.stdout ?? ''}`,
-          `stderr:\n${error.stderr ?? ''}`,
+          `stdout:\n${'stdout' in error ? (error.stdout ?? '') : ''}`,
+          `stderr:\n${'stderr' in error ? (error.stderr ?? '') : ''}`,
         ].join('\n'),
         { cause: error },
       );
@@ -524,6 +594,8 @@ export function createNativeConsumer(
     console.log(
       `[native-compatibility] ${target}: ${target === 'upstream' ? upstreamCommit : 'built fork artifacts'}`,
     );
+    /** @param {string[]} args
+     * @param {Partial<NodeJS.ProcessEnv>} env */
     const startCommand = (args, env) => {
       const child = spawn(
         process.execPath,
@@ -547,6 +619,7 @@ export function createNativeConsumer(
       child.stderr.on('data', chunk => {
         output += chunk;
       });
+      /** @type {Promise<void>} */
       const exited = new Promise((resolve, reject) => {
         child.once('error', reject);
         child.once('close', (code, signal) => {
@@ -572,18 +645,19 @@ export function createNativeConsumer(
         `Consumer root: ${createdRoot}\nNative root: ${root}\n${commandOutputs
           .map(output => output())
           .join('\n')}`,
+      /** @param {string} mode */
       async build(mode) {
         const { child, exited } = startCommand(['build'], {
           NODE_ENV: 'production',
           NATIVE_SSR_MODE: mode,
         });
         const timer = setTimeout(() => terminate(child, 'SIGKILL'), 300_000);
-        let buildError;
-        let cleanupError;
+        /** @type {unknown[]} */
+        const failures = [];
         try {
           await exited;
         } catch (error) {
-          buildError = error;
+          failures.push(error);
         } finally {
           clearTimeout(timer);
           try {
@@ -605,18 +679,17 @@ export function createNativeConsumer(
               ]);
             }
           } catch (error) {
-            cleanupError = error;
+            failures.push(error);
           }
         }
-        if (buildError && cleanupError) {
-          throw new AggregateError(
-            [buildError, cleanupError],
-            'Native build and cleanup failed',
-          );
+        if (failures.length > 1) {
+          throw new AggregateError(failures, 'Native build and cleanup failed');
         }
-        if (buildError) throw buildError;
-        if (cleanupError) throw cleanupError;
+        if (failures.length === 1) throw failures[0];
       },
+      /** @param {string} phase
+       * @param {string} mode
+       * @param {number} port */
       async start(phase, mode, port) {
         const { child, exited, output } = startCommand([phase], {
           NODE_ENV: phase === 'dev' ? 'development' : 'production',
@@ -633,6 +706,7 @@ export function createNativeConsumer(
         ]);
         return child;
       },
+      /** @param {ChildProcess} child */
       async stop(child) {
         await stopChild(child);
         children.delete(child);

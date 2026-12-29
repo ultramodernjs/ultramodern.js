@@ -27,6 +27,7 @@ test('keeps the original server exception after later requests replace the tail'
     'error   Server Error - ReferenceError: cached module export\n',
   );
   const first = capture.startup().firstServerError;
+  assert.ok(first !== undefined);
   assert.match(
     first,
     /^Server Error - Internal server error: original cause\n/u,

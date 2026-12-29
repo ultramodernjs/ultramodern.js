@@ -8,15 +8,37 @@ import {
   nativeAdmissionPlan,
 } from '../octane-admission/native-artifact.mjs';
 
-/** Decode only server segments that Octane completed in the same document. */
+/**
+ * Prepare the complete HMR update before writing a watched file.
+ * @param {string} source
+ * @param {[string, string][]} changes
+ */
+export function editWidget(source, ...changes) {
+  for (const [marker, replacement] of changes) {
+    const parts = source.split(marker);
+    assert.equal(
+      parts.length,
+      2,
+      `Expected ${marker} exactly once in the remote widget`,
+    );
+    source = parts.join(replacement);
+  }
+  return source;
+}
+
+/** Decode only server segments that Octane completed in the same document.
+ * @param {string} html
+ */
 export function decodeOctaneSSRDocument(html) {
   const segments = Array.from(
     html.matchAll(
       /<div\b(?=[^>]*\bhidden)(?=[^>]*\bdata-oct-s="([^"]+)")[^>]*>\s*<script\b(?=[^>]*\btype="application\/json")(?=[^>]*\bdata-octane-stream\b)[^>]*>([\s\S]*?)<\/script>\s*<\/div>/gu,
     ),
     ([, id, payload]) => {
+      assert.ok(id !== undefined && payload !== undefined);
+      /** @type {unknown} */
       const markup = JSON.parse(payload);
-      assert.equal(typeof markup, 'string', 'native SSR segment holds HTML');
+      assert.ok(typeof markup === 'string', 'native SSR segment holds HTML');
       const completion = `<script data-octane-stream>$OCTRC(${JSON.stringify(id)})</script>`;
       return { id, markup, completed: html.includes(completion) };
     },
@@ -32,6 +54,7 @@ export function decodeOctaneSSRDocument(html) {
   };
 }
 
+/** @param {{root: string, directory: string, registerArtifact: (directory: string, kind: "dependencies") => Promise<void>}} options */
 export async function linkOctaneFederationDependencies({
   root,
   directory,
@@ -39,6 +62,7 @@ export async function linkOctaneFederationDependencies({
 }) {
   const appTools = path.join(root, 'packages/solutions/ultramodern-app-tools');
   const renderer = path.join(root, 'packages/runtime/renderer-octane');
+  /** @param {string} from @param {string} request */
   const real = (from, request) =>
     fs.realpath(path.join(from, 'node_modules', request));
   const rendererManifest = JSON.parse(
@@ -54,16 +78,16 @@ export async function linkOctaneFederationDependencies({
         root,
         'scripts/ultramodern-renderers/native-artifacts/transport.mjs',
       ),
-    )
+    ).href
   );
   await authenticateDescriptor(rendererManifest.ultramodern.nativeArtifacts);
-  for (const name of [
+  for (const name of /** @type {const} */ ([
     'octane',
     '@octanejs/tanstack-router',
     '@octanejs/rspack-plugin',
     '@tanstack/router-core',
     '@tsrx/oxc',
-  ]) {
+  ])) {
     const installed = JSON.parse(
       await fs.readFile(
         path.join(await real(renderer, name), 'package.json'),
@@ -81,7 +105,7 @@ export async function linkOctaneFederationDependencies({
   const manifest = JSON.parse(
     await fs.readFile(path.join(directory, 'package.json'), 'utf8'),
   );
-  for (const name of ['enhanced', 'node']) {
+  for (const name of /** @type {const} */ (['enhanced', 'node'])) {
     const request = `@module-federation/${name}`;
     manifest.dependencies[request] = federation[name].version;
   }
@@ -128,12 +152,15 @@ export async function linkOctaneFederationDependencies({
   }
 }
 
-/** Ordinary native apps shared by the production and development MF proofs. */
+/** Ordinary native apps shared by the production and development MF proofs.
+ * @param {{remoteUrl: string, failures?: boolean, development?: boolean}} options
+ */
 export function createOctaneFederationFixtures({
   remoteUrl,
   failures = true,
   development = false,
 }) {
+  /** @param {string} name */
   const packageJson = name =>
     JSON.stringify({
       name,
@@ -272,6 +299,7 @@ export default function Home() {
         : {}),
     },
   });
+  /** @param {string} name @param {boolean} ssr */
   const host = (name, ssr) => ({
     'package.json': packageJson(name),
     'tsconfig.json': tsconfig,

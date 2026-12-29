@@ -101,10 +101,12 @@ snapshots:
   ws@8.21.3: {}
 `;
 
+/** @type {Record<string, ReturnType<Parameters<typeof findForcedMajors>[1]>>} */
 const manifests = {
   'miniflare@5.0.0': { dependencies: { ws: '8.21.0' } },
   'ts-node@10.9.2': { dependencies: { diff: '^4.0.1' } },
 };
+/** @type {Parameters<typeof findForcedMajors>[1]} */
 const readManifest = (name, version) => manifests[`${name}@${version}`];
 
 test('a dependent forced across a major fails; a patch inside its major passes', () => {
@@ -176,14 +178,17 @@ const importerNames = new Map([
 test('dead, inverted and unmatched overrides each name their fix', () => {
   const violations = findOverrideViolations(overrideLockfile, importerNames);
   assert.equal(violations.length, 3);
+  assert.ok(violations[0]);
   assert.match(
     violations[0],
     /^'@remix-run\/router': nothing in the lockfile resolves @remix-run\/router\. Delete/,
   );
+  assert.ok(violations[1]);
   assert.match(
     violations[1],
     /workspace package.*set react-router in packages\/toolkit\/runtime-utils\/package\.json/,
   );
+  assert.ok(violations[2]);
   assert.match(
     violations[2],
     /'brace-expansion@' has an empty version selector/,
@@ -233,6 +238,7 @@ test('a parent that no longer depends on the target fails', () => {
 });
 
 test('a removal override passes once the edge is gone and fails while it stays', () => {
+  /** @param {string} override */
   const withOverride = override =>
     overrideLockfile.replace(
       /overrides:[\s\S]*?importers:/,
@@ -355,6 +361,7 @@ snapshots:
     dependencies:
       picomatch: '@bleedingdev/picomatch-v4@4.0.8'
 `;
+  /** @type {Parameters<typeof findForcedMajors>[1]} */
   const installed = name => ({
     dependencies: { picomatch: name === 'micromatch' ? '^2.3.1' : '^4.0.3' },
   });
@@ -377,6 +384,7 @@ snapshots:
       new Map(),
     );
     assert.equal(violations.length, 1);
+    assert.ok(violations[0]);
     assert(violations[0].startsWith(`'picomatch@${selector}':`));
   }
   assert.notDeepEqual(
@@ -434,13 +442,13 @@ test('a parent selector that excludes the workspace version targets registry cop
     ['minimatch', { path: 'packages/minimatch', version: '10.0.0' }],
   ]);
   assert.deepEqual(findOverrideViolations(lockfile, workspaceMinimatch), []);
+  const [violation] = findOverrideViolations(
+    lockfile,
+    new Map([['minimatch', { path: 'packages/minimatch', version: '3.0.0' }]]),
+  );
+  assert.ok(violation);
   assert.match(
-    findOverrideViolations(
-      lockfile,
-      new Map([
-        ['minimatch', { path: 'packages/minimatch', version: '3.0.0' }],
-      ]),
-    )[0],
+    violation,
     /workspace package.*set brace-expansion in packages\/minimatch\/package\.json/,
   );
 });
@@ -465,13 +473,12 @@ test('a parent override of a peer without a snapshot edge is live', () => {
     'minimatch@3.1.5:\n    dependencies:\n      react: 19.3.0',
   );
   assert.deepEqual(findOverrideViolations(withEdge, importerNames), []);
-  assert.match(
-    findOverrideViolations(
-      withEdge.replace("    peerDependencies:\n      react: '19.3.0'\n", ''),
-      importerNames,
-    )[0],
-    /no nx in the lockfile depends on react\. Delete/,
+  const [violation] = findOverrideViolations(
+    withEdge.replace("    peerDependencies:\n      react: '19.3.0'\n", ''),
+    importerNames,
   );
+  assert.ok(violation);
+  assert.match(violation, /no nx in the lockfile depends on react\. Delete/);
 });
 
 test('an unranged override judges git and file edges too', () => {
@@ -517,12 +524,14 @@ test('peer ranges prove liveness but are not judged', () => {
 });
 
 test('a tarball dependent resolves its own hashed name in a warm virtual store', t => {
+  const { OWNED_TEMP_DIR } = process.env;
   const root = mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'overrides-store-'),
+    path.join(OWNED_TEMP_DIR ?? os.tmpdir(), 'overrides-store-'),
   );
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const url =
     'https://example.com/releases/download/fork-1/fork-core-1.2.3.tgz';
+  /** @param {string} dir @param {string} version */
   const install = (dir, version) => {
     const packageDir = path.join(
       root,

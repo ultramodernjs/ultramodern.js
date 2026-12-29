@@ -6,8 +6,11 @@ import {
   exactKeys,
   hash,
 } from '../../ultramodern-artifacts/protocol.mjs';
+import { assertRecord } from '../../ultramodern-artifacts/transport.mjs';
 
+/** @param {unknown} value @param {string} name @param {string} version */
 function validateUpstream(value, name, version) {
+  assertRecord(value);
   exactKeys(
     value,
     [
@@ -20,15 +23,24 @@ function validateUpstream(value, name, version) {
     ],
     'upstream',
   );
+  const {
+    request,
+    integrity: upstreamIntegrity,
+    repository: upstreamRepository,
+    commit: upstreamCommit,
+    sourceArchiveIntegrity,
+    licenseSha256,
+  } = value;
   assert.equal(
-    value.request,
+    request,
     `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz`,
   );
-  digest(value.integrity);
-  assert.match(value.repository, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u);
-  commit(value.commit);
-  digest(value.sourceArchiveIntegrity);
-  hash(value.licenseSha256);
+  digest(upstreamIntegrity);
+  assert(typeof upstreamRepository === 'string');
+  assert.match(upstreamRepository, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u);
+  commit(upstreamCommit);
+  digest(sourceArchiveIntegrity);
+  hash(licenseSha256);
 }
 
 const nativePolicy = Object.freeze({

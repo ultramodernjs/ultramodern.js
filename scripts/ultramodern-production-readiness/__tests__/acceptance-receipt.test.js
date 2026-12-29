@@ -17,10 +17,28 @@ const receiptCliPath = path.resolve(
   '../published-create-proof/acceptance-receipt.mjs',
 );
 
+/**
+ * @typedef {{packageName:string,version:string}} FederationPackage
+ * @typedef {{targetName:string,version:string,integrity:string}} ArtifactPackage
+ * @typedef {{appId:string,buildMarker:string,releaseVersion:string,sourceRevision:string,moduleFederation:FederationPackage[]}} RuntimeApp
+ * @typedef {{id:string,status:string,details:{apps?:RuntimeApp[],closureIdentities?:[{version:string},...{version:string}[]],artifactMode?:string,assertionCount?:number,evidencePath?:string,mutations?:{apiResponse:{value:string}}}}} ReceiptResult
+ * @typedef {{schemaVersion:number,profile:{version:number,requiredResults:string[]},binding:{profile:{version:number},manifest:{cohortDigest:string},runtimeIdentity:{node:[RuntimeApp,...RuntimeApp[]],workerd:[RuntimeApp,...RuntimeApp[]]},artifacts:{moduleFederation:FederationPackage[],runtimeModuleFederation:FederationPackage[],packages:[ArtifactPackage,...ArtifactPackage[]]},create:{targetName:string,integrity:string},supplyChain:{closureSha256:string}},results:ReceiptResult[]}} Receipt
+ * @typedef {{rendererProfile:{compiler:{version:string},router:{coreVersion:string}},routerBindings:{main:{owner:string}}}} ChangedUi
+ */
+
+/** @param {Receipt} receipt @param {string} id */
+function requiredResult(receipt, id) {
+  const result = receipt.results.find(item => item.id === id);
+  assert.ok(result, `Missing fixture result: ${id}`);
+  return result;
+}
+
+/** @param {string} value */
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 
+/** @param {string} root */
 async function createReceiptFixture(root, mode = 'source') {
-  const receiptApi = await import(pathToFileURL(receiptCliPath));
+  const receiptApi = await import(pathToFileURL(receiptCliPath).href);
   const { bindSupplyChainEvidence, createAcceptanceReceipt } = receiptApi;
   const { createReleaseArtifacts } = await import(
     '../../ultramodern-publish/prepare-bleedingdev-packages.mjs'
@@ -38,7 +56,7 @@ async function createReceiptFixture(root, mode = 'source') {
     '@modern-js/i18n-utils': '@bleedingdev/modern-js-i18n-utils',
   };
   const packages = Object.entries(aliases).map(([sourceName, targetName]) => {
-    const packageDir = path.join(root, 'staged', sourceName.split('/')[1]);
+    const packageDir = path.join(root, 'staged', path.basename(sourceName));
     const isCreate = sourceName === '@modern-js/ultramodern-create';
     const exports = {
       '.': './index.js',
@@ -152,18 +170,19 @@ async function createReceiptFixture(root, mode = 'source') {
     receipt,
     receiptApi,
   });
+  assert.ok(operationalEvidence.evidenceSource !== undefined);
   const runtimeModuleFederation =
     receipt.binding.artifacts.moduleFederation.filter(
-      item => item.packageName === '@module-federation/runtime',
+      /** @param {FederationPackage} item */ item =>
+        item.packageName === '@module-federation/runtime',
     );
   for (const platform of ['node', 'workerd']) {
     for (const app of receipt.binding.runtimeIdentity[platform]) {
       app.moduleFederation = structuredClone(runtimeModuleFederation);
       app.buildMarker = digest(`${platform}:${app.appId}`);
     }
-    receipt.results.find(
-      result => result.id === `${platform}-release-identity`,
-    ).details.apps = structuredClone(receipt.binding.runtimeIdentity[platform]);
+    requiredResult(receipt, `${platform}-release-identity`).details.apps =
+      structuredClone(receipt.binding.runtimeIdentity[platform]);
   }
   fs.writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`);
   return {
@@ -178,6 +197,7 @@ async function createReceiptFixture(root, mode = 'source') {
   };
 }
 
+/** @param {{manifestPath:string,receiptPath:string,runIdentity:string}} fixture */
 function verifyReceipt({ manifestPath, receiptPath, runIdentity }) {
   return spawnSync(
     process.execPath,
@@ -207,7 +227,8 @@ test('producer receipt preserves runtime-only MF identity and distinct native ta
     assert.equal(valid.status, 0, valid.stderr || valid.stdout);
     assert.match(valid.stdout, /Verified ERP-10 acceptance receipt/);
 
-    for (const [name, mutate, message] of [
+    /** @type {[string,(receipt:Receipt)=>void,RegExp][]} */
+    const mutations = [
       [
         'stale schema version',
         receipt => {
@@ -255,8 +276,10 @@ test('producer receipt preserves runtime-only MF identity and distinct native ta
       [
         'wrong served runtime version',
         receipt => {
-          receipt.binding.runtimeIdentity.workerd[0].moduleFederation[0].version =
-            '2.9.0';
+          const [runtime] =
+            receipt.binding.runtimeIdentity.workerd[0].moduleFederation;
+          assert.ok(runtime);
+          runtime.version = '2.9.0';
         },
         /MicroVertical identity is stale or mixed/,
       ],
@@ -278,6 +301,7 @@ test('producer receipt preserves runtime-only MF identity and distinct native ta
       [
         'duplicate selected runtime',
         receipt => {
+          assert.ok(receipt.binding.artifacts.runtimeModuleFederation[0]);
           receipt.binding.artifacts.runtimeModuleFederation.push(
             receipt.binding.artifacts.runtimeModuleFederation[0],
           );
@@ -287,6 +311,7 @@ test('producer receipt preserves runtime-only MF identity and distinct native ta
       [
         'invalid selected runtime version',
         receipt => {
+          assert.ok(receipt.binding.artifacts.runtimeModuleFederation[0]);
           receipt.binding.artifacts.runtimeModuleFederation[0].version =
             '^2.9.3';
         },
@@ -305,12 +330,12 @@ test('producer receipt preserves runtime-only MF identity and distinct native ta
       [
         'duplicate authenticated runtime',
         receipt => {
+          const runtime = receipt.binding.artifacts.moduleFederation.find(
+            item => item.packageName === '@module-federation/runtime',
+          );
+          assert.ok(runtime);
           receipt.binding.artifacts.moduleFederation.push(
-            structuredClone(
-              receipt.binding.artifacts.moduleFederation.find(
-                item => item.packageName === '@module-federation/runtime',
-              ),
-            ),
+            structuredClone(runtime),
           );
         },
         /requires one exact Module Federation runtime/,
@@ -333,17 +358,21 @@ test('producer receipt preserves runtime-only MF identity and distinct native ta
       [
         'closure identities that do not hash to the bound closure',
         receipt => {
-          receipt.results.find(
-            result => result.id === 'dependency-closure-audit',
-          ).details.closureIdentities[0].version = '9.9.9';
+          const { closureIdentities } = requiredResult(
+            receipt,
+            'dependency-closure-audit',
+          ).details;
+          assert.ok(closureIdentities);
+          closureIdentities[0].version = '9.9.9';
         },
         /closure identities do not match the bound closureSha256/,
       ],
       [
         'operational-independence artifact mode drift',
         receipt => {
-          receipt.results.find(
-            result => result.id === 'operational-independence',
+          requiredResult(
+            receipt,
+            'operational-independence',
           ).details.artifactMode = 'published';
         },
         /artifactMode must be source/,
@@ -351,9 +380,11 @@ test('producer receipt preserves runtime-only MF identity and distinct native ta
       [
         'operational-independence mutation expectation drift',
         receipt => {
-          const details = receipt.results.find(
-            result => result.id === 'operational-independence',
+          const details = requiredResult(
+            receipt,
+            'operational-independence',
           ).details;
+          assert.ok(details.mutations);
           details.mutations.apiResponse.value = 'forged expected value';
         },
         /did not observe the exact C1 API and UI mutations/,
@@ -363,8 +394,9 @@ test('producer receipt preserves runtime-only MF identity and distinct native ta
         receipt => {
           const copy = path.join(root, 'other.operational-independence.json');
           fs.copyFileSync(fixture.operationalEvidencePath, copy);
-          receipt.results.find(
-            result => result.id === 'operational-independence',
+          requiredResult(
+            receipt,
+            'operational-independence',
           ).details.evidencePath = copy;
         },
         /not the receipt-owned raw evidence path/u,
@@ -372,13 +404,15 @@ test('producer receipt preserves runtime-only MF identity and distinct native ta
       [
         'operational-independence evidence path drift',
         receipt => {
-          receipt.results.find(
-            result => result.id === 'operational-independence',
+          requiredResult(
+            receipt,
+            'operational-independence',
           ).details.evidencePath = 'relative/evidence.json';
         },
         /evidence path is invalid/,
       ],
-    ]) {
+    ];
+    for (const [name, mutate, message] of mutations) {
       const altered = structuredClone(receipt);
       mutate(altered);
       fs.writeFileSync(fixture.receiptPath, JSON.stringify(altered));
@@ -410,7 +444,8 @@ test('receipt validates the recorded source trust exemptions and keeps published
       else
         invalid.push(
           receipt.binding.artifacts.packages.map(
-            item => `${item.targetName}@${item.version}`,
+            /** @param {ArtifactPackage} item */ item =>
+              `${item.targetName}@${item.version}`,
           ),
         );
       for (const value of invalid) {
@@ -432,10 +467,11 @@ test('published receipt accepts its own closure only with complete runtime and i
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'published-receipt-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const fixture = await createReceiptFixture(root, 'published');
+  /** @type {Receipt} */
   const published = JSON.parse(fixture.receiptSource);
-  const closure = published.results.find(
-    result => result.id === 'dependency-closure-audit',
-  ).details.closureIdentities;
+  const closure = requiredResult(published, 'dependency-closure-audit').details
+    .closureIdentities;
+  assert.ok(closure);
   closure[0].version = '1.0.1';
   const { canonicalJson, sha256 } = await import(
     '../published-create-proof/dependency-closure-audit.mjs'
@@ -445,6 +481,7 @@ test('published receipt accepts its own closure only with complete runtime and i
     assertAcceptanceReceipt,
     verifyAcceptanceReceiptOperationalEvidence,
   } = fixture.receiptApi;
+  /** @param {Receipt} receipt */
   const verify = receipt =>
     assertAcceptanceReceipt(receipt, {
       expectedMode: 'published',
@@ -459,30 +496,27 @@ test('published receipt accepts its own closure only with complete runtime and i
     assert.throws(() => verify(missing), /every required result/u, id);
     for (const status of ['not-run', 'fail', 'skipped']) {
       const bad = structuredClone(published);
-      bad.results.find(result => result.id === id).status = status;
-      assert.throws(() => verify(bad), undefined, `${id}: ${status}`);
+      requiredResult(bad, id).status = status;
+      assert.throws(() => verify(bad), `${id}: ${status}`);
     }
   }
-  for (const [mutate, message] of [
+  /** @type {[(receipt:Receipt)=>void,RegExp][]} */
+  const mutations = [
     [
       receipt => {
-        receipt.binding.runtimeIdentity = null;
+        Object.assign(receipt.binding, { runtimeIdentity: null });
       },
       /runtimeIdentity/u,
     ],
     [
       receipt => {
-        receipt.results.find(
-          result => result.id === 'node-ssr',
-        ).details.assertionCount = 0;
+        requiredResult(receipt, 'node-ssr').details.assertionCount = 0;
       },
       /assertion count/u,
     ],
     [
       receipt => {
-        receipt.results.find(
-          result => result.id === 'workerd-api',
-        ).details.artifactMode = 'source';
+        requiredResult(receipt, 'workerd-api').details.artifactMode = 'source';
       },
       /wrong artifact mode/u,
     ],
@@ -498,7 +532,8 @@ test('published receipt accepts its own closure only with complete runtime and i
       },
       /strict release manifest/u,
     ],
-  ]) {
+  ];
+  for (const [mutate, message] of mutations) {
     const bad = structuredClone(published);
     mutate(bad);
     assert.throws(() => verify(bad), message);
@@ -515,7 +550,8 @@ test('runtime projection retains the complete authenticated artifact cohort', as
     const fixture = await createReceiptFixture(root);
     const { assertAcceptanceReceipt } = fixture.receiptApi;
     const receipt = JSON.parse(fixture.receiptSource);
-    for (const mutate of [
+    /** @type {((receipt:Receipt)=>void)[]} */
+    const mutations = [
       receipt => {
         receipt.binding.artifacts.moduleFederation =
           receipt.binding.artifacts.moduleFederation.filter(
@@ -523,17 +559,22 @@ test('runtime projection retains the complete authenticated artifact cohort', as
           );
       },
       receipt => {
-        receipt.binding.artifacts.moduleFederation.find(
+        const plugin = receipt.binding.artifacts.moduleFederation.find(
           item => item.packageName === '@module-federation/modern-js-v3',
-        ).version = '2.9.0';
+        );
+        assert.ok(plugin);
+        plugin.version = '2.9.0';
       },
       receipt => {
-        receipt.binding.artifacts.packages.find(
+        const create = receipt.binding.artifacts.packages.find(
           item => item.targetName === receipt.binding.create.targetName,
-        ).integrity = 'sha512-foreign';
+        );
+        assert.ok(create);
+        create.integrity = 'sha512-foreign';
         receipt.binding.create.integrity = 'sha512-foreign';
       },
-    ]) {
+    ];
+    for (const mutate of mutations) {
       const forged = structuredClone(receipt);
       mutate(forged);
       assert.throws(
@@ -588,6 +629,7 @@ test('receipt rejects missing, forged, or hardcoded operational proof across tar
   const fixture = await createReceiptFixture(root);
   const receipt = JSON.parse(fixture.receiptSource);
   const readEvidence = () => JSON.parse(fixture.operationalEvidenceSource);
+  /** @param {unknown} evidence */
   const verify = evidence => {
     fs.writeFileSync(fixture.operationalEvidencePath, JSON.stringify(evidence));
     fixture.receiptApi.verifyAcceptanceReceiptOperationalEvidence(
@@ -618,7 +660,8 @@ test('receipt rejects missing, forged, or hardcoded operational proof across tar
       field,
     );
   }
-  for (const mutate of [
+  /** @type {((ui:ChangedUi)=>void)[]} */
+  const mutations = [
     ui => {
       ui.rendererProfile.compiler.version = '99.0.0';
     },
@@ -628,7 +671,8 @@ test('receipt rejects missing, forged, or hardcoded operational proof across tar
     ui => {
       ui.routerBindings.main.owner = '@foreign/router';
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const foreign = readEvidence();
     mutate(foreign.targets.cloudflare.comparison.changed.afterUi);
     assert.throws(() => verify(foreign), /changed identities differ/u);

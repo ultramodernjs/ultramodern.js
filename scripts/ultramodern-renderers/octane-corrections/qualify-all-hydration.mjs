@@ -3,18 +3,34 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+/**
+ * @typedef {{name:string, message?:string, assertionResults:{fullName:string, status:string, meta?:{octaneTaskId?:string}, failureMessages?:string[]}[]}} VitestSuite
+ * @typedef {{testResults:VitestSuite[], runEndReason:string, unhandledErrors?:unknown[]}} BatchReport
+ * @typedef {{id:string,status:string,failures?:string[]}} Assertion
+ * @typedef {{suite:string,loadError:string|null,assertions:Assertion[]}} Suite
+ * @typedef {{suites:Suite[],commandFailures:{batch:number,message:string}[],unhandledErrors?:unknown[],runEndReasons?:string[]}} Evidence
+ * @typedef {(file:string,args:string[],cwd:string)=>void} Execute
+ * @typedef {(root:string,modules:string,packed:string|undefined,execute:Execute,options:{suites:string[],jsonReport:string,authoritativeIds:true})=>void} Qualify
+ * @typedef {{modules:string,work:string,qualifyTree:Qualify,execute:Execute,batchSize?:number,record?:(event:InventoryEvent|BatchEvent)=>void}} Runner
+ * @typedef {{phase:'inventory',baseline:number,composed:number,additional:string[],baselineDigest:string,composedDigest:string}} InventoryEvent
+ * @typedef {{lane:string,batch:number,batches:number,suites:{suite:string,assertions:number,idsDigest:string,loadError:string|null}[],passed:number,failures:(Assertion & {suite:string})[],commandFailed:boolean}} BatchEvent
+ */
+
+/** @param {string[]} value */
 export const hashInventory = value =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
+/** @param {string} root */
 export function hydrationSuites(root) {
   const directory = path.join(root, 'packages/octane/tests/hydration');
   return fs
-    .readdirSync(directory, { recursive: true })
+    .readdirSync(directory, { recursive: true, encoding: 'utf8' })
     .filter(name => name.endsWith('.test.ts'))
     .map(name => `packages/octane/tests/hydration/${name}`)
     .sort();
 }
 
+/** @param {string[]} suites */
 export function partitionSuites(suites, size = 8) {
   assert(
     Number.isInteger(size) && size >= 1 && size <= 12,
@@ -30,6 +46,11 @@ export function partitionSuites(suites, size = 8) {
   );
 }
 
+/**
+ * @param {{testResults:VitestSuite[]}} report
+ * @param {string} root
+ * @param {string[]} expected
+ */
 export function readBatch(report, root, expected, requireTaskIds = false) {
   if (requireTaskIds) {
     for (const suite of report.testResults)
@@ -43,13 +64,17 @@ export function readBatch(report, root, expected, requireTaskIds = false) {
   const suites = report.testResults
     .map(suite => ({
       suite: path.relative(root, suite.name),
-      loadError: suite.assertionResults.length
-        ? null
-        : suite.message || 'No assertions loaded',
+      loadError:
+        suite.assertionResults.length > 0
+          ? null
+          : suite.message !== undefined && suite.message !== ''
+            ? suite.message
+            : 'No assertions loaded',
       assertions: suite.assertionResults.map(test => ({
-        id: test.meta?.octaneTaskId
-          ? `${test.meta.octaneTaskId}: ${test.fullName}`
-          : test.fullName,
+        id:
+          (test.meta?.octaneTaskId ?? '').length > 0
+            ? `${test.meta?.octaneTaskId}: ${test.fullName}`
+            : test.fullName,
         status: test.status,
         failures: test.failureMessages ?? [],
       })),
@@ -69,6 +94,10 @@ export function readBatch(report, root, expected, requireTaskIds = false) {
   return suites;
 }
 
+/**
+ * @param {Evidence} evidence
+ * @param {string[]} expectedSuites
+ */
 export function assertHydrationEvidence(evidence, expectedSuites) {
   assert.deepEqual(
     evidence.suites.map(suite => suite.suite).sort(),
@@ -101,7 +130,7 @@ export function assertHydrationEvidence(evidence, expectedSuites) {
     );
   }
   const failures = evidence.suites.flatMap(suite => [
-    ...(suite.loadError
+    ...(suite.loadError !== null && suite.loadError !== ''
       ? [{ suite: suite.suite, loadError: suite.loadError }]
       : []),
     ...suite.assertions
@@ -115,25 +144,29 @@ export function assertHydrationEvidence(evidence, expectedSuites) {
   );
 }
 
+/**
+ * @param {{suites:Pick<Suite,'suite'|'assertions'>[]}} baseline
+ * @param {{suites:Pick<Suite,'suite'|'assertions'>[]}} composed
+ */
 export function assertCommonAssertions(baseline, composed) {
   const bySuite = new Map(composed.suites.map(suite => [suite.suite, suite]));
   for (const suite of baseline.suites) {
+    const match = bySuite.get(suite.suite);
     assert(
-      bySuite.has(suite.suite),
+      match !== undefined,
       `Composed dropped baseline suite: ${suite.suite}`,
     );
     assert.deepEqual(
-      bySuite
-        .get(suite.suite)
-        .assertions.map(test => test.id)
-        .sort(),
+      match.assertions.map(test => test.id).sort(),
       suite.assertions.map(test => test.id).sort(),
       `Common assertion parity: ${suite.suite}`,
     );
   }
 }
 
-/** Collection only; not acceptance or a producer receipt. */
+/** Collection only; not acceptance or a producer receipt.
+ * @param {Runner & {lane:string,root:string,packed?:string,suites:string[]}} options
+ */
 export function collectHydrationLane({
   lane,
   root,
@@ -156,6 +189,7 @@ export function collectHydrationLane({
     'Lane must collect its whole current inventory',
   );
   fs.mkdirSync(work, { recursive: true });
+  /** @type {Required<Evidence>} */
   const result = {
     suites: [],
     commandFailures: [],
@@ -177,18 +211,19 @@ export function collectHydrationLane({
         authoritativeIds: true,
       });
     } catch (failure) {
-      error = failure;
+      error = failure instanceof Error ? failure : new Error(String(failure));
     }
     assert(
       fs.existsSync(reportFile),
       error?.message ?? `Missing batch report: ${lane}/${index}`,
     );
-    const report = JSON.parse(fs.readFileSync(reportFile));
+    /** @type {BatchReport} */
+    const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
     result.runEndReasons.push(report.runEndReason);
     result.unhandledErrors.push(...(report.unhandledErrors ?? []));
     const actual = readBatch(report, root, selection, true);
     result.suites.push(...actual);
-    if (error)
+    if (error !== undefined)
       result.commandFailures.push({ batch: index, message: error.message });
     fs.writeFileSync(
       path.join(work, `${lane}-statuses.json`),
@@ -212,26 +247,29 @@ export function collectHydrationLane({
           .filter(test => test.status !== 'passed')
           .map(test => ({ suite: suite.suite, ...test })),
       ),
-      commandFailed: Boolean(error),
+      commandFailed: error !== undefined,
     });
   }
   result.suites.sort((a, b) => a.suite.localeCompare(b.suite));
-  result.inventoryDigest = hashInventory(suites);
-  result.assertionIdsDigest = hashInventory(
+  const inventoryDigest = hashInventory(suites);
+  const assertionIdsDigest = hashInventory(
     result.suites
       .flatMap(suite =>
         suite.assertions.map(test => `${suite.suite}: ${test.id}`),
       )
       .sort(),
   );
+  const complete = { ...result, inventoryDigest, assertionIdsDigest };
   fs.writeFileSync(
     path.join(work, `${lane}-statuses.json`),
-    JSON.stringify(result, null, 2),
+    JSON.stringify(complete, null, 2),
   );
-  return result;
+  return complete;
 }
 
-/** Full sorted inventory, bounded whole-suite shards, with durable caller-owned evidence. */
+/** Full sorted inventory, bounded whole-suite shards, with durable caller-owned evidence.
+ * @param {Runner & {baselineRoot:string,composedRoot:string,packed?:string,sourceEvidence?:{baseline:Evidence,composed:Evidence}}} options
+ */
 export function qualifyAllHydration({
   baselineRoot,
   composedRoot,
@@ -282,45 +320,51 @@ export function qualifyAllHydration({
     baselineDigest: hashInventory(baselineSuites),
     composedDigest: hashInventory(composedSuites),
   });
-  const lanes = packed
-    ? [['packed', composedRoot, composedSuites, packed]]
-    : [
-        ['baseline', baselineRoot, baselineSuites],
-        ['composed', composedRoot, composedSuites],
-      ];
-  const evidence = {};
-  for (const [lane, root, suites, target] of lanes) {
-    evidence[lane] = collectHydrationLane({
-      lane,
-      root,
-      suites,
-      packed: target,
-      work,
-      modules,
-      qualifyTree,
-      execute,
-      batchSize,
-      record,
-    });
+  const runner = { work, modules, qualifyTree, execute, batchSize, record };
+  /** @param {object} combined */
+  function save(combined) {
+    fs.writeFileSync(
+      path.join(work, 'complete-statuses.json'),
+      JSON.stringify(combined, null, 2),
+    );
   }
-  const combined = { inventory, ...sourceEvidence, ...evidence };
-  fs.writeFileSync(
-    path.join(work, 'complete-statuses.json'),
-    JSON.stringify(combined, null, 2),
-  );
   // Validate only after collecting every shard, including failed lanes.
-  for (const [lane, , suites] of lanes)
-    assertHydrationEvidence(evidence[lane], suites);
-  if (packed) {
+  if (packed !== undefined && packed !== '') {
+    const target = collectHydrationLane({
+      ...runner,
+      lane: 'packed',
+      root: composedRoot,
+      suites: composedSuites,
+      packed,
+    });
+    save({ inventory, ...sourceEvidence, packed: target });
+    assertHydrationEvidence(target, composedSuites);
     assert(
-      sourceEvidence?.baseline && sourceEvidence?.composed,
+      sourceEvidence?.baseline !== undefined &&
+        sourceEvidence.composed !== undefined,
       'Source full inventory evidence required',
     );
     assertHydrationEvidence(sourceEvidence.baseline, baselineSuites);
     assertHydrationEvidence(sourceEvidence.composed, composedSuites);
-    assertCommonAssertions(sourceEvidence.composed, evidence.packed);
-  } else {
-    assertCommonAssertions(evidence.baseline, evidence.composed);
+    assertCommonAssertions(sourceEvidence.composed, target);
+    return { inventory, ...sourceEvidence, packed: target };
   }
+  const baseline = collectHydrationLane({
+    ...runner,
+    lane: 'baseline',
+    root: baselineRoot,
+    suites: baselineSuites,
+  });
+  const composed = collectHydrationLane({
+    ...runner,
+    lane: 'composed',
+    root: composedRoot,
+    suites: composedSuites,
+  });
+  const combined = { inventory, ...sourceEvidence, baseline, composed };
+  save(combined);
+  assertHydrationEvidence(baseline, baselineSuites);
+  assertHydrationEvidence(composed, composedSuites);
+  assertCommonAssertions(baseline, composed);
   return combined;
 }

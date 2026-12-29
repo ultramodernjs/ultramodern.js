@@ -8,9 +8,24 @@ import {
 } from '../../../scripts/ultramodern-production-readiness/react-rsc-worker-proof/lifecycle.mjs';
 import { isSupportedHostedJob } from '../../../scripts/ultramodern-renderers/hosted-job.mjs';
 
+/**
+ * @typedef {{directory:string, kind:string, identity:{device:number,inode:number,uid:number}, released:boolean,
+ * status:'pending'|'registered'|'operation-local-lease'|'runner-job-lease', owner?:string, ownerPid?:number,
+ * enclosingLease?:ReturnType<typeof validateRunnerJobLease>, releaseMethod?:'guardian'|'operation-local', guardianReleaseDeferred?:boolean}} Artifact
+ * @typedef {{workRoot:string, owner:string, ownerPid:number, guardianCommand:(args:string[],signal?:AbortSignal)=>Promise<unknown>,
+ * env?:Record<string,string|undefined>, platform?:NodeJS.Platform, ownerSnapshotImpl?:(pid:number)=>string,
+ * readGuardianRecord?:(directory:string)=>unknown}} OwnershipOptions
+ */
+
+/** @param {unknown} value @returns {value is Partial<Record<'released'|'owner'|'owner_pid'|'identity'|'signal'|'status'|'code'|'killed'|'stdout'|'stderr',unknown>>} */
+function isRecord(value) {
+  return typeof value === 'object' && value !== null;
+}
+
 /** Inner outputs borrow a hosted job or the current proof's physical local root.
  * released ends this operation's lease, not necessarily its guardian record:
  * guardianReleaseDeferred explicitly leaves registry reconciliation to the owner.
+ * @param {OwnershipOptions} options
  */
 export function createDevArtifactOwnership({
   workRoot,
@@ -31,9 +46,11 @@ export function createDevArtifactOwnership({
   },
 }) {
   const hosted = isSupportedHostedJob(env);
+  /** @type {Map<string, Artifact>} */
   const records = new Map();
   const root = fs.realpathSync(workRoot);
   assert.equal(root, path.resolve(workRoot), 'Dev proof root must be physical');
+  /** @param {string} directory */
   const identity = directory => {
     const stat = fs.lstatSync(directory);
     assert(
@@ -43,6 +60,7 @@ export function createDevArtifactOwnership({
     return { device: stat.dev, inode: stat.ino, uid: stat.uid };
   };
   const rootIdentity = identity(root);
+  /** @param {string} directory */
   const physicalArtifact = (directory, allowMissing = false) => {
     assert.deepEqual(
       identity(root),
@@ -70,11 +88,12 @@ export function createDevArtifactOwnership({
       try {
         identity(current);
       } catch (error) {
-        if (allowMissing && error.code === 'ENOENT') return;
+        if (allowMissing && isRecord(error) && error.code === 'ENOENT') return;
         throw error;
       }
     }
   };
+  /** @param {Artifact} record */
   const verifyLocal = record => {
     physicalArtifact(record.directory);
     assert.deepEqual(
@@ -88,19 +107,26 @@ export function createDevArtifactOwnership({
       'Local artifact must belong to the current proof process',
     );
     process.kill(ownerPid, 0);
-    if (process.getuid)
+    if (typeof process.getuid === 'function')
       assert.equal(
         record.identity.uid,
         process.getuid(),
         'Dev artifact owner UID changed',
       );
   };
+  /** @param {Artifact} record */
   const verifyGuardianOwner = record => {
     verifyLocal(record);
     const registered = readGuardianRecord(record.directory);
-    if (registered) {
+    const present = Boolean(registered);
+    if (present) {
       assert(
-        !registered.released &&
+        isRecord(registered),
+        'Dev artifact belongs to another guardian owner',
+      );
+      const released = Boolean(registered.released);
+      assert(
+        !released &&
           registered.owner === owner &&
           registered.owner_pid === ownerPid,
         'Dev artifact belongs to another guardian owner',
@@ -115,24 +141,28 @@ export function createDevArtifactOwnership({
         record.status !== 'registered',
         'Guardian artifact ownership disappeared',
       );
-    return registered;
+    return present;
   };
-  const busy = error =>
-    error !== null &&
-    typeof error === 'object' &&
-    maintenanceLockFailure({
+  /** @param {unknown} error */
+  const busy = error => {
+    if (!isRecord(error)) return false;
+    const signalled = Boolean(error.signal);
+    const killed = Boolean(error.killed);
+    return maintenanceLockFailure({
       status: error.status ?? error.code,
-      signal: error.signal || (error.killed ? 'killed' : null),
+      signal: signalled ? error.signal : killed ? 'killed' : null,
       stdout: error.stdout,
       stderr: error.stderr,
     });
+  };
+  /** @param {unknown} error */
   const cleanupTimeout = error =>
-    error !== null &&
-    typeof error === 'object' &&
+    isRecord(error) &&
     error.killed === true &&
     error.code === null &&
-    ['SIGTERM', 'SIGKILL'].includes(error.signal);
+    (error.signal === 'SIGTERM' || error.signal === 'SIGKILL');
 
+  /** @param {string} directory */
   const runnerLease = (directory, allowMissing = false) => {
     const relative = path.relative(workRoot, directory);
     assert(
@@ -144,16 +174,26 @@ export function createDevArtifactOwnership({
     );
     return validateRunnerJobLease(
       { workDir: directory, ownerPid },
-      { env, platform, allowMissing, ownerSnapshotImpl },
+      {
+        env,
+        platform,
+        allowMissing,
+        ...(ownerSnapshotImpl === undefined ? {} : { ownerSnapshotImpl }),
+      },
     );
   };
   return {
+    /** @param {string} directory @param {string} kind @param {AbortSignal} [signal] */
     async register(directory, kind, signal) {
       signal?.throwIfAborted();
       const initialLease = hosted ? runnerLease(directory, true) : undefined;
       physicalArtifact(directory, true);
       const existing = records.get(directory);
-      if (existing && !existing.released && existing.status !== 'pending') {
+      if (
+        existing !== undefined &&
+        !existing.released &&
+        existing.status !== 'pending'
+      ) {
         assert.equal(existing.kind, kind, 'Dev artifact kind changed');
         if (hosted)
           assert.deepEqual(
@@ -184,6 +224,7 @@ export function createDevArtifactOwnership({
         });
       } else {
         // An interrupted guardian invocation may already have registered it.
+        /** @type {Artifact} */
         const record = {
           directory,
           kind,
@@ -220,9 +261,13 @@ export function createDevArtifactOwnership({
       }
       signal?.throwIfAborted();
     },
+    /** @param {string} directory */
     async release(directory) {
       const record = records.get(directory);
-      assert(record && !record.released, 'Dev artifact has no active owner');
+      assert(
+        record !== undefined && !record.released,
+        'Dev artifact has no active owner',
+      );
       if (record.status === 'runner-job-lease') {
         assert.deepEqual(
           runnerLease(directory),

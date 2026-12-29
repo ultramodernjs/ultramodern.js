@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
+/** @param {readonly string[]} [argv] */
 export function compatibilityCommand(argv = []) {
   let prepared = false;
   let target = 'all';
@@ -14,7 +15,7 @@ export function compatibilityCommand(argv = []) {
     const argument = argv[index];
     if (argument === '--prepared') prepared = true;
     else if (argument === '--native-only') nativeOnly = true;
-    else if (argument === '--target') target = argv[++index];
+    else if (argument === '--target') target = argv[++index] ?? '';
     else throw new Error(`Unknown native compatibility argument: ${argument}`);
   }
   if (!['all', 'upstream', 'fork'].includes(target)) {
@@ -70,7 +71,9 @@ async function main() {
   try {
     process.exitCode = await new Promise((resolve, reject) => {
       child.once('error', reject);
-      child.once('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
+      child.once('exit', (code, signal) =>
+        resolve(code ?? (signal !== null ? 1 : 0)),
+      );
     });
   } finally {
     process.off('SIGINT', interrupt);
@@ -79,7 +82,8 @@ async function main() {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   await main();

@@ -27,13 +27,28 @@ import {
   runPackedNativeFederationCommand,
 } from './native-federation-packed.mjs';
 
+/**
+ * @typedef {import('./native-federation-inputs.mjs').Inputs} Inputs
+ * @typedef {import('./native-federation-inputs.mjs').Renderer & {packageJson:{ultramodern?:{nativeArtifacts?:unknown}}}} NavigationRenderer
+ * @typedef {'solid'|'octane'} RendererName
+ * @typedef {ReturnType<typeof localizedNavigationInputs>['expectedNativeTuples']} Tuples
+ * @typedef {{nonce:string,binding:{sourceRevision:string},mode:string,registryUrl:string}} Operation
+ * @typedef {Operation & {schemaVersion:number,renderers:Record<RendererName,{strictGeneratedTypes:boolean,nativeTuple:Tuples[RendererName],checks:Record<string,boolean>}>}} NavigationResult
+ */
+/** @param {string} filename */
 const readJson = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
+/** @param {string} filename @param {unknown} value */
 const writeJson = (filename, value) =>
   fs.writeFileSync(filename, `${JSON.stringify(value, null, 2)}\n`, {
     flag: 'wx',
     mode: 0o600,
   });
+/** @param {string} name @param {string|undefined} version */
 const identity = (name, version) => {
+  assert(
+    typeof version === 'string',
+    `${name} must have an exact accepted version`,
+  );
   assert.match(
     version,
     /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u,
@@ -60,8 +75,11 @@ export const localizedNavigationSharedCheckCommand = Object.freeze([
   'typecheck',
 ]);
 
-/** Derive expected identities from authenticated packs, never a historical recipe. */
+/** Derive expected identities from authenticated packs, never a historical recipe.
+ * @param {{packages:readonly NavigationRenderer[]}} release @param {Inputs} nativeInputs
+ */
 export function localizedNavigationInputs(release, nativeInputs) {
+  /** @param {RendererName} name */
   const renderer = name => {
     const item = release.packages.find(
       item => item.sourceName === `@modern-js/renderer-${name}`,
@@ -70,6 +88,7 @@ export function localizedNavigationInputs(release, nativeInputs) {
     return item;
   };
   const artifacts = nativeFederationArtifacts(renderer('octane'));
+  /** @type {Record<string,{name:string,version:string,dependencies?:Record<string,string>,peerDependencies?:Record<string,string>}>} */
   const manifests = {};
   for (const [name, artifact] of Object.entries(artifacts)) {
     const input = nativeInputs?.[name];
@@ -92,10 +111,10 @@ export function localizedNavigationInputs(release, nativeInputs) {
     manifests[name] = manifest;
   }
   const core = manifests['@tanstack/router-core'];
+  const router = manifests['@octanejs/tanstack-router'];
+  assert(core && router);
   assert.equal(
-    manifests['@octanejs/tanstack-router'].peerDependencies?.[
-      '@tanstack/router-core'
-    ],
+    router.peerDependencies?.['@tanstack/router-core'],
     core.version,
   );
   const octane = {
@@ -116,6 +135,7 @@ export function localizedNavigationInputs(release, nativeInputs) {
   const solidUsesNativeCore = solidArtifact !== undefined;
   if (solidUsesNativeCore) {
     const accepted = artifacts['@tanstack/router-core'];
+    assert(accepted);
     assert.deepEqual(
       {
         request: solidArtifact.request,
@@ -158,7 +178,9 @@ export function localizedNavigationInputs(release, nativeInputs) {
   return { expectedNativeTuples, nativeInputs, solidUsesNativeCore };
 }
 
-/** A fresh nonce and exact registry mode bind both independently executed browsers. */
+/** A fresh nonce and exact registry mode bind both independently executed browsers.
+ * @param {NavigationResult} result @param {Operation & {expectedNativeTuples:Tuples}} expected
+ */
 export function verifyLocalizedNavigationResult(result, expected) {
   assert.equal(result?.schemaVersion, 1);
   assert.equal(result.nonce, expected.nonce);
@@ -169,7 +191,9 @@ export function verifyLocalizedNavigationResult(result, expected) {
     normalizeRegistryUrl(expected.registryUrl),
   );
   assert.deepEqual(Object.keys(result.renderers).sort(), ['octane', 'solid']);
-  for (const renderer of ['solid', 'octane']) {
+  /** @type {RendererName[]} */
+  const renderers = ['solid', 'octane'];
+  for (const renderer of renderers) {
     const actual = result.renderers[renderer];
     assert.equal(
       actual.strictGeneratedTypes,
@@ -198,7 +222,9 @@ export function verifyLocalizedNavigationResult(result, expected) {
   };
 }
 
-/** Puppeteer resolves only through its declared, directly installed test owner. */
+/** Puppeteer resolves only through its declared, directly installed test owner.
+ * @param {string} ownerRoot
+ */
 export function localizedNavigationBrowserRequest(ownerRoot) {
   const owner = fs.realpathSync(ownerRoot);
   const manifest = readJson(path.join(owner, 'package.json'));
@@ -223,7 +249,10 @@ export function localizedNavigationBrowserRequest(ownerRoot) {
   return request;
 }
 
-/** Keep the source userconfig and npm default; only its cohort scope is ephemeral. */
+/** Keep the source userconfig and npm default; only its cohort scope is ephemeral.
+ * @param {'source'|'published'} mode @param {string} registryUrl
+ * @param {NodeJS.ProcessEnv} environment @param {string} targetScope
+ */
 export function localizedNavigationRegistry(
   mode,
   registryUrl,
@@ -242,7 +271,7 @@ export function localizedNavigationRegistry(
         pnpm_config_registry: selected,
       },
     };
-  const userconfig = environment.npm_config_userconfig;
+  const userconfig = environment['npm_config_userconfig'];
   assert(
     userconfig && fs.existsSync(userconfig),
     'Source navigation needs its inherited registry userconfig',
@@ -257,15 +286,19 @@ export function localizedNavigationRegistry(
     1,
     'Source navigation needs one cohort registry selection',
   );
+  const [selection] = scoped;
+  assert(selection);
   assert.equal(
-    normalizeRegistryUrl(scoped[0].slice(scoped[0].indexOf('=') + 1)),
+    normalizeRegistryUrl(selection.slice(selection.indexOf('=') + 1)),
     selected,
     'Source navigation userconfig selects another cohort registry',
   );
   return { registryUrl: selected, env: {} };
 }
 
-/** Equal package versions do not make registry and fork archive requests equal. */
+/** Equal package versions do not make registry and fork archive requests equal.
+ * @param {string} directory @param {Inputs[string]} nativeInput @param {boolean} solidUsesNativeCore
+ */
 export function verifyLocalizedNavigationCore(
   directory,
   nativeInput,
@@ -301,9 +334,13 @@ export function verifyLocalizedNavigationCore(
     files,
     'Solid registry core unexpectedly contains the fork archive bytes',
   );
+  return undefined;
 }
 
-/** Preserve a failed command together with any failed process retirement. */
+/** Preserve a failed command together with any failed process retirement.
+ * @param {string} command @param {string[]} args
+ * @param {Parameters<typeof runPackedNativeFederationCommand>[2] & {witness:string,log:string}} options
+ */
 export async function runLocalizedNavigationCommand(
   command,
   args,
@@ -333,14 +370,16 @@ export async function runLocalizedNavigationCommand(
     failures.push(error);
   }
   if (failures.length === 1) throw failures[0];
-  if (failures.length)
+  if (failures.length > 0)
     throw new AggregateError(
       failures,
       'Navigation command and process cleanup failed',
     );
 }
 
-/** Run the original public-generator navigation proof against this acceptance registry. */
+/** Run the original public-generator navigation proof against this acceptance registry.
+ * @param {{acceptanceMode:'source'|'published',binding:ReturnType<typeof rendererFeatureBinding>,receiptPath:string,storeDir:string,manifestPath:string,nativeInputs:Inputs,log:string,workDir:string,registryUrl:string,pnpmExecutable:string,browserDependencyRoot:string,browserExecutable:string,env:NodeJS.ProcessEnv,signal:AbortSignal}} context
+ */
 export async function runPackedLocalizedNavigationProof(context) {
   assert(['source', 'published'].includes(context.acceptanceMode));
   assert(context.binding && context.receiptPath && context.storeDir);
@@ -350,7 +389,9 @@ export async function runPackedLocalizedNavigationProof(context) {
     context.binding,
   );
   const inputs = localizedNavigationInputs(release, context.nativeInputs);
-  const ownerRoot = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+  const owned = process.env['OWNED_TEMP_DIR'];
+  assert(owned);
+  const ownerRoot = fs.realpathSync(owned);
   for (const filename of [context.receiptPath, context.log, context.workDir]) {
     assert(path.isAbsolute(filename));
     const relative = path.relative(ownerRoot, filename);

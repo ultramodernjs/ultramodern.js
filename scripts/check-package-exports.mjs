@@ -9,6 +9,11 @@ import {
   readWorkspace,
 } from './check-api-compat/workspace.mjs';
 
+/** @import { ExportTarget, WorkspacePackage } from './check-api-compat/workspace.mjs' */
+/**
+ * @typedef {[name: string, target: string, execute: boolean]} Probe
+ * @typedef {{directory: string, mode: 'esm' | 'cjs', environment: string, specs: Probe[]}} Job
+ */
 const exec = promisify(execFile);
 const usage =
   'Usage: node scripts/check-package-exports.mjs [--filter <package>] [package ...]';
@@ -33,6 +38,11 @@ const octaneBindings = new Set([
   './router-external-snapshot',
 ]);
 
+/**
+ * @param {ExportTarget} value
+ * @param {string} condition
+ * @returns {{target: string, load: boolean} | null | undefined}
+ */
 function nodeEntry(value, condition, explicit = false) {
   if (value == null) return value;
   if (typeof value === 'string') {
@@ -58,10 +68,12 @@ function nodeEntry(value, condition, explicit = false) {
     const entry = nodeEntry(branch, condition, true);
     if (entry !== undefined) return entry;
   }
-  return nodeEntry(value.default, condition, explicit);
+  return nodeEntry(value['default'], condition, explicit);
 }
 
+/** @param {WorkspacePackage} pkg @param {string[]} errors */
 function inspectPackage({ directory, manifest }, errors) {
+  /** @type {Job[]} */
   const entries = [];
   const bins = new Set(
     (typeof manifest.bin === 'string'
@@ -69,7 +81,9 @@ function inspectPackage({ directory, manifest }, errors) {
       : Object.values(manifest.bin ?? {})
     ).map(file => resolve(directory, file)),
   );
+  /** @type {Map<string, string>} */
   const paths = new Map();
+  /** @param {string} subpath @param {ExportTarget} value @param {string[]} conditions */
   function checkFiles(subpath, value, conditions, requireDotSlash = true) {
     if (typeof value === 'string') {
       const target = resolve(directory, value);
@@ -81,14 +95,14 @@ function inspectPackage({ directory, manifest }, errors) {
         paths.set(value, realpathSync(target));
       } catch (error) {
         errors.push(
-          `${manifest.name} ${subpath} [${conditions.join('.') || 'file'}] ${value}: ${error.message}`,
+          `${manifest.name} ${subpath} [${conditions.join('.') || 'file'}] ${value}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     } else if (Array.isArray(value)) {
       for (const branch of value) {
         checkFiles(subpath, branch, conditions, requireDotSlash);
       }
-    } else if (value) {
+    } else if (value != null) {
       for (const [key, branch] of Object.entries(value)) {
         checkFiles(subpath, branch, [...conditions, key], requireDotSlash);
       }
@@ -96,9 +110,13 @@ function inspectPackage({ directory, manifest }, errors) {
   }
 
   const exports = manifest.exports;
-  const subpaths = Object.keys(exports).some(key => key.startsWith('.'))
-    ? exports
-    : { '.': exports };
+  const subpaths =
+    typeof exports === 'object' &&
+    exports !== null &&
+    !Array.isArray(exports) &&
+    Object.keys(exports).some(key => key.startsWith('.'))
+      ? exports
+      : { '.': exports };
   for (const [subpath, value] of Object.entries(
     expandPatterns(subpaths, directory),
   )) {
@@ -107,31 +125,35 @@ function inspectPackage({ directory, manifest }, errors) {
     // Resolve every conditional target. Execute Node entries only: web ESM
     // (including Flight) needs Rspack to split `use client` references. The
     // rsc-ssr-routes and rsc-csr-routes suites execute those built graphs.
+    const conditions =
+      typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? value
+        : undefined;
+    /** @type {[string, ExportTarget][]} */
     const branches = [['', value]];
     for (const key of ['browser', 'react-server']) {
-      if (value?.[key] != null) branches.push([key, value[key]]);
+      const target = conditions?.[key];
+      if (target != null) branches.push([key, target]);
     }
     for (const [environment, branch] of branches) {
-      for (const [mode, condition] of [
-        ['esm', 'import'],
-        ['cjs', 'require'],
-      ]) {
+      for (const mode of modes) {
+        const condition = mode === 'esm' ? 'import' : 'require';
         const entry = nodeEntry(branch, condition);
-        if (!entry) continue;
+        if (entry == null) continue;
         const target = resolve(directory, entry.target);
         const cli =
           bins.has(target) ||
           (subpath === '.' && executableRoots.has(manifest.name));
         const adapter =
           manifest.name === '@modern-js/renderer-octane' &&
-          !value.node &&
+          !Boolean(conditions?.['node']) &&
           octaneBindings.has(subpath);
         const execute =
           entry.load && !cli && !adapter && environment !== 'browser';
         let job = entries.find(
           item => item.mode === mode && item.environment === environment,
         );
-        if (!job) {
+        if (job === undefined) {
           job = { directory, mode, environment, specs: [] };
           entries.push(job);
         }
@@ -139,11 +161,15 @@ function inspectPackage({ directory, manifest }, errors) {
       }
     }
   }
-  if (manifest.main) checkFiles('.', manifest.main, ['main'], false);
+  if (manifest.main !== undefined && manifest.main !== '')
+    checkFiles('.', manifest.main, ['main'], false);
   return entries;
 }
 
+/** @type {Job['mode'][]} */
+const modes = ['esm', 'cjs'];
 const completion = '::exports-loaded::';
+/** @param {Job} job @param {Probe[]} specs */
 async function load({ directory, mode, environment }, specs) {
   const esm = mode === 'esm';
   const source = `
@@ -157,7 +183,7 @@ async function load({ directory, mode, environment }, specs) {
   const { stdout } = await exec(
     process.execPath,
     [
-      ...(environment ? [`--conditions=${environment}`] : []),
+      ...(environment !== '' ? [`--conditions=${environment}`] : []),
       `--input-type=${esm ? 'module' : 'commonjs'}`,
       '-e',
       source,
@@ -176,14 +202,27 @@ async function load({ directory, mode, environment }, specs) {
     throw new Error('Node exited before loading all exports');
 }
 
+/** @param {Job} job @param {Probe[]} specs @param {unknown} error */
 function diagnostic({ mode, environment }, specs, error) {
-  const label = environment ? `${mode}:${environment}` : mode;
-  const cause = error.killed
-    ? 'Node timed out after 30s'
-    : error.stderr?.trim() || error.message;
+  const label = environment !== '' ? `${mode}:${environment}` : mode;
+  const stderr =
+    error instanceof Error &&
+    'stderr' in error &&
+    typeof error.stderr === 'string'
+      ? error.stderr.trim()
+      : '';
+  const cause =
+    error instanceof Error && 'killed' in error && error.killed === true
+      ? 'Node timed out after 30s'
+      : stderr !== ''
+        ? stderr
+        : error instanceof Error
+          ? error.message
+          : String(error);
   return `${specs.map(([name]) => name).join(', ')} [${label}]: ${cause}`;
 }
 
+/** @param {Job} job */
 async function checkBatch(job) {
   try {
     await load(job, job.specs);
@@ -199,7 +238,9 @@ async function checkBatch(job) {
       }
     }
     // Don't hide a failure that only reproduces when entries are loaded together.
-    return errors.length ? errors : [diagnostic(job, job.specs, batchError)];
+    return errors.length > 0
+      ? errors
+      : [diagnostic(job, job.specs, batchError)];
   }
 }
 
@@ -211,7 +252,10 @@ async function main() {
       help: { type: 'boolean' },
     },
   });
-  if (values.help) return console.log(usage);
+  if (values.help === true) {
+    process.stdout.write(`${usage}\n`);
+    return;
+  }
   const names = new Set([...positionals, ...(values.filter ?? [])]);
   const packages = (
     await readWorkspace(resolve(import.meta.dirname, '..'))
@@ -219,17 +263,18 @@ async function main() {
     ({ path, manifest }) =>
       path.startsWith('packages/') &&
       !generatedDirectory.test(path) &&
-      !manifest.private &&
-      manifest.exports &&
-      (!names.size || names.has(manifest.name)),
+      manifest.private !== true &&
+      Boolean(manifest.exports) &&
+      (names.size === 0 || names.has(manifest.name)),
   );
   for (const name of names) {
     if (!packages.some(({ manifest }) => manifest.name === name))
       throw new Error(`No publishable package with exports named ${name}`);
   }
-  if (!packages.length)
+  if (packages.length === 0)
     throw new Error('No publishable packages with exports found');
 
+  /** @type {string[]} */
   const errors = [];
   const jobs = packages.flatMap(pkg => inspectPackage(pkg, errors));
   const queue = jobs.values();
@@ -241,7 +286,8 @@ async function main() {
       },
     ),
   );
-  for (const error of errors) console.error(error);
+  for (const error of errors) process.stderr.write(`${error}\n`);
+  /** @param {Job['mode']} mode */
   const count = mode =>
     jobs
       .filter(job => job.mode === mode)
@@ -250,18 +296,18 @@ async function main() {
         0,
       );
   const resolved = jobs.reduce((sum, job) => sum + job.specs.length, 0);
-  console.log(
-    `Checked ${packages.length} package${packages.length === 1 ? '' : 's'} (${resolved} resolution probes; ${count('esm')} ESM, ${count('cjs')} CJS load probes).`,
+  process.stdout.write(
+    `Checked ${packages.length} package${packages.length === 1 ? '' : 's'} (${resolved} resolution probes; ${count('esm')} ESM, ${count('cjs')} CJS load probes).\n`,
   );
-  if (errors.length) {
-    console.error(
-      'Check the declared exports and build outputs. For CommonJS-only dependencies, prefer a working CommonJS entry over deep imports of upstream build files.',
+  if (errors.length > 0) {
+    process.stderr.write(
+      'Check the declared exports and build outputs. For CommonJS-only dependencies, prefer a working CommonJS entry over deep imports of upstream build files.\n',
     );
     process.exitCode = 1;
   }
 }
 
 main().catch(error => {
-  console.error(error.message);
+  process.stderr.write(`${error.message}\n`);
   process.exitCode = 1;
 });

@@ -56,10 +56,12 @@ test('browser invocations ignore ambient providers and profiles and explicitly s
 
 function diagnostics() {
   const target = new EventTarget();
+  /** @type {{addEventListener:EventTarget['addEventListener'],__octaneMFStartupErrors?:import('./browser-errors.mjs').Diagnostic[]}} */
   const context = {
     addEventListener: target.addEventListener.bind(target),
   };
   runInNewContext(browserErrorDiagnosticsSource, context);
+  assert(context.__octaneMFStartupErrors !== undefined);
   return { target, records: context.__octaneMFStartupErrors };
 }
 
@@ -68,8 +70,7 @@ test('captures the original browser error stack and nested cause without suppres
   const error = new Error('publisher startup failed', {
     cause: new TypeError('missing native function'),
   });
-  const event = new Event('error', { cancelable: true });
-  Object.assign(event, {
+  const event = Object.assign(new Event('error', { cancelable: true }), {
     message: error.message,
     filename: 'http://localhost:62271/native-runtime.mjs',
     lineno: 3,
@@ -78,10 +79,11 @@ test('captures the original browser error stack and nested cause without suppres
   });
   assert.equal(target.dispatchEvent(event), true);
   assert.equal(event.defaultPrevented, false);
+  assert(records[0]?.type === 'error');
   assert.equal(records[0].message, error.message);
   assert.equal(records[0].filename, event.filename);
   assert.equal(records[0].error.stack, error.stack);
-  assert.equal(records[0].error.cause.message, 'missing native function');
+  assert.equal(records[0].error.cause?.message, 'missing native function');
 });
 
 test('captures rejected aggregate and primitive reasons without handling the rejection', () => {
@@ -95,12 +97,18 @@ test('captures rejected aggregate and primitive reasons without handling the rej
     assert.equal(target.dispatchEvent(event), true);
     assert.equal(event.defaultPrevented, false);
   }
+  assert(records[0]?.type === 'unhandledrejection');
+  assert(records[1]?.type === 'unhandledrejection');
   assert.equal(records[0].reason.message, 'outer');
-  assert.equal(records[0].reason.errors[0].message, 'inner');
+  assert.equal(records[0].reason.errors?.[0]?.message, 'inner');
   assert.equal(records[1].reason.type, 'string');
   assert.equal(records[1].reason.value, 'failed');
 });
 
+/**
+ * @typedef {{id:number,method:string,params:{expression?:string,targetId?:string,source?:string,returnByValue?:boolean,flatten?:boolean,sessionId?:string},sessionId?:string}} Command
+ * @param {{missing?:boolean,scriptError?:boolean,diagnosticErrors?:import('./browser-errors.mjs').Diagnostic[],evaluationError?:boolean,missingObserver?:boolean,pageEnableError?:boolean}} [options]
+ */
 function cdp({
   missing = false,
   scriptError = false,
@@ -109,13 +117,16 @@ function cdp({
   missingObserver = false,
   pageEnableError = false,
 } = {}) {
+  /** @type {Command[]} */
   const commands = [];
   let closes = 0;
+  /** @type {Socket} */
   let socket;
   let pageEnabled = false;
   const targetURL = 'about:blank#owned-native-startup-proof';
   class Socket extends EventTarget {
     static OPEN = 1;
+    /** @type {WebSocket['readyState']} */
     readyState = 0;
     constructor() {
       super();
@@ -125,11 +136,15 @@ function cdp({
         this.dispatchEvent(new Event('open'));
       });
     }
+    /** @param {string} encoded */
     send(encoded) {
+      /** @type {Command} */
       const command = JSON.parse(encoded);
       commands.push(command);
       if (command.method === 'Page.enable' && !pageEnableError)
         pageEnabled = true;
+      if (command.method === 'Runtime.evaluate')
+        assert.equal(typeof command.params.expression, 'string');
       const result =
         command.method === 'Target.getTargets'
           ? {
@@ -153,7 +168,7 @@ function cdp({
                     result: {
                       type: missingObserver ? 'undefined' : 'object',
                       value: runInNewContext(
-                        command.params.expression,
+                        String(command.params.expression),
                         missingObserver
                           ? {}
                           : { __octaneMFStartupErrors: diagnosticErrors },
@@ -192,6 +207,7 @@ function cdp({
     input: {
       targetURL,
       WebSocketImpl: Socket,
+      /** @param {['get','cdp-url']} args */
       browser: async (...args) => {
         assert.deepEqual(args, ['get', 'cdp-url']);
         return 'ws://127.0.0.1:9222/devtools/browser/owned-browser';
@@ -212,17 +228,17 @@ test('installs only in the exact owned CDP page and retains its session until di
       'Page.addScriptToEvaluateOnNewDocument',
     ],
   );
-  assert.equal(control.commands[1].params.targetId, 'owned');
-  assert.equal(control.commands[2].sessionId, 'owned-session');
-  assert.equal(control.commands[3].sessionId, 'owned-session');
+  assert.equal(control.commands[1]?.params.targetId, 'owned');
+  assert.equal(control.commands[2]?.sessionId, 'owned-session');
+  assert.equal(control.commands[3]?.sessionId, 'owned-session');
   assert.equal(
-    control.commands[3].params.source,
+    control.commands[3]?.params.source,
     browserErrorDiagnosticsSource,
   );
   assert.equal(control.closes(), 0);
   await dispose();
   await dispose();
-  assert.equal(control.commands.at(-1).method, 'Target.detachFromTarget');
+  assert.equal(control.commands.at(-1)?.method, 'Target.detachFromTarget');
   assert.equal(control.closes(), 1);
 });
 
@@ -240,6 +256,7 @@ test('missing owned target never attaches to another page and closes its CDP soc
 });
 
 test('snapshot reads only diagnostic errors through the retained exact page session', async () => {
+  /** @type {import('./browser-errors.mjs').Diagnostic[]} */
   const errors = [
     {
       type: 'unhandledrejection',
@@ -255,6 +272,7 @@ test('snapshot reads only diagnostic errors through the retained exact page sess
   const dispose = await installBrowserErrorDiagnosticsViaCDP(control.input);
   assert.deepEqual(await dispose.snapshot(), errors);
   const evaluation = control.commands.at(-1);
+  assert(evaluation !== undefined);
   assert.equal(evaluation.method, 'Runtime.evaluate');
   assert.equal(evaluation.sessionId, 'owned-session');
   assert.deepEqual(evaluation.params, {
@@ -291,8 +309,8 @@ test('snapshot rejects an absent observer instead of reporting an empty error li
     dispose.snapshot(),
     /snapshot is not an error list \(target owned, observed URL http:\/\/localhost:62271\/\)/,
   );
-  assert.equal(control.commands.at(-1).method, 'Page.getFrameTree');
-  assert.equal(control.commands.at(-1).sessionId, 'owned-session');
+  assert.equal(control.commands.at(-1)?.method, 'Page.getFrameTree');
+  assert.equal(control.commands.at(-1)?.sessionId, 'owned-session');
   await dispose();
 });
 
@@ -311,7 +329,7 @@ test('a refused Page domain aborts registration and detaches only the owned sess
       'Target.detachFromTarget',
     ],
   );
-  assert.equal(control.commands[2].sessionId, 'owned-session');
+  assert.equal(control.commands[2]?.sessionId, 'owned-session');
   assert.equal(control.closes(), 1);
 });
 
@@ -321,6 +339,6 @@ test('failed script installation detaches its owned session and preserves the or
     installBrowserErrorDiagnosticsViaCDP(control.input),
     /script installation failed/,
   );
-  assert.equal(control.commands.at(-1).method, 'Target.detachFromTarget');
+  assert.equal(control.commands.at(-1)?.method, 'Target.detachFromTarget');
   assert.equal(control.closes(), 1);
 });

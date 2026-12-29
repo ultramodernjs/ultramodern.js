@@ -3926,6 +3926,9 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
     devDependencies:
+      '@rsbuild/core':
+        specifier: 2.3.10
+        version: 2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0)
       '@svgr/core':
         specifier: 8.1.0
         version: 8.1.0(supports-color@10.2.2)(typescript@7.1.2)

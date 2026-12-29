@@ -37,7 +37,18 @@ import {
 } from './native-federation-worker.mjs';
 import { verifyWorkerFederationModule } from './native-federation-workers.mjs';
 
+/**
+ * @typedef {typeof generatedWorkerCoordinates.host} Coordinate
+ * @typedef {Coordinate & {renderer:string}} Descriptor
+ * @typedef {{origins:string[], applications:(Descriptor & {buildIdentity:{renderer:string}})[], operations:{operation:string,warnings:unknown[],createdApps:Descriptor[]}[]}} Generation
+ * @typedef {{id:string,services:{binding:string,service:string,fragments:{remote:string,boundaryId:string,expose:string,path:string}[]}[]}[]} WorkerServices
+ * @typedef {{id:string,origin:string,publicPath:string,remoteEntry:string,assets:string[]}[]} Publications
+ * @typedef {Awaited<ReturnType<typeof readPackedNativeFederationContext>>} PackedContext
+ */
+
+/** @param {string} filename */
 const readJson = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
+/** @param {string} filename */
 const digest = filename =>
   createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
 const generatedScript = fileURLToPath(
@@ -47,7 +58,8 @@ const generatedScript = fileURLToPath(
   ),
 );
 
-/** Validate the exact public operations and captured native build identities. */
+/** Validate the exact public operations and captured native build identities.
+ * @param {Generation} generation */
 export function verifyGeneratedWorkerGeneration(generation) {
   const coordinates = [
     generatedWorkerCoordinates.host,
@@ -66,11 +78,15 @@ export function verifyGeneratedWorkerGeneration(generation) {
   for (const [index, coordinate] of coordinates.entries()) {
     const app = generation.applications[index];
     const operation = generation.operations[index];
-    assert.equal(operation.operation, index ? 'vertical' : 'workspace');
+    assert(app && operation);
+    assert.equal(operation.operation, index !== 0 ? 'vertical' : 'workspace');
     assert.deepEqual(operation.warnings, []);
     assert.equal(operation.createdApps.length, 1);
     for (const descriptor of [app, operation.createdApps[0]]) {
-      for (const key of ['id', 'directory', 'moduleFederationName'])
+      assert(descriptor);
+      /** @type {(keyof Coordinate)[]} */
+      const keys = ['id', 'directory', 'moduleFederationName'];
+      for (const key of keys)
         assert.equal(
           descriptor[key],
           coordinate[key],
@@ -83,7 +99,8 @@ export function verifyGeneratedWorkerGeneration(generation) {
   return true;
 }
 
-/** Check the compiler's remote publications against their actual public topology. */
+/** Check the compiler's remote publications against their actual public topology.
+ * @param {Publications} publications @param {string[]} origins */
 export function verifyGeneratedWorkerPublications(publications, origins) {
   assert.equal(origins.length, 3);
   assert.equal(publications.length, generatedWorkerCoordinates.remotes.length);
@@ -92,6 +109,7 @@ export function verifyGeneratedWorkerPublications(publications, origins) {
     coordinate,
   ] of generatedWorkerCoordinates.remotes.entries()) {
     const publication = publications[index];
+    assert(publication);
     assert.equal(publication.id, coordinate.id);
     assert.equal(publication.origin, origins[index + 1]);
     const origin = new URL(publication.origin);
@@ -109,7 +127,8 @@ export function verifyGeneratedWorkerPublications(publications, origins) {
   return true;
 }
 
-/** The real preset must produce one topology-owned binding per host remote. */
+/** The real preset must produce one topology-owned binding per host remote.
+ * @param {WorkerServices} applications */
 export function verifyGeneratedWorkerServices(applications) {
   const coordinates = [
     generatedWorkerCoordinates.host,
@@ -117,7 +136,9 @@ export function verifyGeneratedWorkerServices(applications) {
   ];
   assert.equal(applications.length, 3);
   for (const [index, app] of applications.entries()) {
-    assert.equal(app.id, coordinates[index].id);
+    const coordinate = coordinates[index];
+    assert(coordinate);
+    assert.equal(app.id, coordinate.id);
     assert.equal(
       new Set(app.services.map(service => service.binding)).size,
       app.services.length,
@@ -131,6 +152,7 @@ export function verifyGeneratedWorkerServices(applications) {
           : [];
     assert.equal(app.services.length, expected.length);
     for (const remote of expected) {
+      assert(remote);
       const service = app.services.find(
         item => item.service === `proof-${remote.id}`,
       );
@@ -159,7 +181,8 @@ export function verifyGeneratedWorkerServices(applications) {
   return true;
 }
 
-/** Every receipt check is derived from actual generation or transport observations. */
+/** Every receipt check is derived from actual generation or transport observations.
+ * @param {Parameters<typeof verifyPackedWorkerProofResult>[0] & {generation:Generation & {workerServices:WorkerServices},publications:Publications}} result */
 export function assertGeneratedWorkerResult(result) {
   const checks = verifyPackedWorkerProofResult(result);
   return {
@@ -180,6 +203,8 @@ export function assertGeneratedWorkerResult(result) {
   };
 }
 
+/** @param {Omit<import('./native-federation-packed.mjs').NativeProofLaunch,'renderer'|'proofScript'> & {
+ * receiptPath:string,binding:unknown,generatorConsumerRoot:string,browserDependencyRoot:string,browserExecutable:string,nativeInputs:import('./native-federation-packed.mjs').NativeInputs}} context */
 export async function runPackedNativeFederationGeneratedWorkerProof(context) {
   const requests = nativeFederationPackageRequests(
     readJson(path.join(context.consumerRoot, 'package.json')),
@@ -189,15 +214,18 @@ export async function runPackedNativeFederationGeneratedWorkerProof(context) {
     context.consumerRoot,
     context.nativeInputs,
   );
-  assert(context.receiptPath && context.binding);
+  assert(context.receiptPath);
+  assert(context.binding);
   assert(path.isAbsolute(context.receiptPath));
   assert(!fs.existsSync(context.receiptPath));
   const proofNonce = randomUUID();
   const evidenceDirectory = `${context.receiptPath}.proof-${proofNonce}`;
-  const leaseRoot = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+  const { OWNED_TEMP_DIR: owned } = process.env;
+  assert(owned);
+  const leaseRoot = fs.realpathSync(owned);
   const relative = path.relative(leaseRoot, evidenceDirectory);
   assert(
-    relative && !relative.startsWith('..') && !path.isAbsolute(relative),
+    relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative),
     'Generated Worker evidence must belong to the active release lease.',
   );
   const proofResultPath = path.join(evidenceDirectory, 'proof.json');
@@ -258,6 +286,7 @@ export async function runPackedNativeFederationGeneratedWorkerProof(context) {
   return receipt;
 }
 
+/** @param {Parameters<typeof nativeFederationPackageRequests>[0]} manifest @param {Record<string,string>} packageRequests */
 export function verifyGeneratedWorkerNativeRequests(manifest, packageRequests) {
   assert.deepEqual(
     nativeStartArchiveRequests(nativeFederationPackageRequests(manifest)),
@@ -266,8 +295,10 @@ export function verifyGeneratedWorkerNativeRequests(manifest, packageRequests) {
   );
 }
 
+/** @param {Pick<import('./native-federation-packed.mjs').ManifestContext,'packageRequests'|'release'|'cohort'>} context */
 export function generatedWorkerDependencies(context) {
   nativeStartArchiveRequests(context.packageRequests);
+  /** @type {Record<string,string>} */
   const dependencies = {};
   for (const name of [
     '@modern-js/ultramodern-app-tools',
@@ -279,21 +310,20 @@ export function generatedWorkerDependencies(context) {
     const artifact = context.cohort.artifacts.find(
       item => item.sourceName === name,
     );
-    dependencies[name] = artifact
-      ? `npm:${artifact.targetName}@${artifact.version}`
-      : context.packageRequests[name];
-    assert(
-      dependencies[name],
-      `The installed source cohort must declare ${name}.`,
-    );
-    assert(!/^(?:workspace:|link:|file:)/u.test(dependencies[name]));
+    const request =
+      artifact !== undefined
+        ? `npm:${artifact.targetName}@${artifact.version}`
+        : context.packageRequests[name];
+    assert(request, `The installed source cohort must declare ${name}.`);
+    assert(!/^(?:workspace:|link:|file:)/u.test(request));
+    dependencies[name] = request;
   }
-  dependencies.i18next = packedI18nextRequest(context);
-  return dependencies;
+  return { ...dependencies, i18next: packedI18nextRequest(context) };
 }
 
-/** A public generator invocation and ordinary install, followed by real workerd. */
-export async function runGeneratedWorkerConsumer(context, { signal } = {}) {
+/** A public generator invocation and ordinary install, followed by real workerd.
+ * @param {PackedContext} context @param {{signal:AbortSignal}} options */
+export async function runGeneratedWorkerConsumer(context, { signal }) {
   assert(
     context.generatorConsumerRoot,
     'Generated Workers need the installed public generator consumer.',
@@ -337,6 +367,8 @@ export async function runGeneratedWorkerConsumer(context, { signal } = {}) {
   }
 }
 
+/** @param {PackedContext} context
+ * @param {{signal:AbortSignal,portClaim:Awaited<ReturnType<typeof claimPorts>>,generatorArtifact:{targetName:string},generator:{directory:string},generatorConsumerRoot:string,dependencies:Record<string,string>}} options */
 async function runGeneratedWorkerOnClaimedPorts(
   context,
   {
@@ -349,8 +381,9 @@ async function runGeneratedWorkerOnClaimedPorts(
   },
 ) {
   const origins = portClaim.ports.map(port => `http://127.0.0.1:${port}`);
+  /** @param {Coordinate} remote @param {number} index */
   const binding = (remote, index) => ({
-    binding: `VERTICAL_REMOTE_${index ? 'B' : 'A'}_WORKER`,
+    binding: `VERTICAL_REMOTE_${index !== 0 ? 'B' : 'A'}_WORKER`,
     service: `proof-${remote.id}`,
     fragments: [
       {
@@ -361,9 +394,11 @@ async function runGeneratedWorkerOnClaimedPorts(
       },
     ],
   });
+  const secondRemote = generatedWorkerCoordinates.remotes[1];
+  assert(secondRemote);
   const services = {
     host: generatedWorkerCoordinates.remotes.map(binding),
-    remoteA: [binding(generatedWorkerCoordinates.remotes[1], 1)],
+    remoteA: [binding(secondRemote, 1)],
   };
   const workspaceRoot = path.join(context.workRoot, 'generated-workspace');
   const overlayRoot = path.join(context.workRoot, 'authored-worker-overlay');
@@ -410,6 +445,7 @@ async function runGeneratedWorkerOnClaimedPorts(
       signal,
     },
   );
+  /** @type {Generation & {workerServices?:WorkerServices}} */
   const generation = readJson(resultPath);
   verifyGeneratedWorkerGeneration(generation);
   for (const app of generation.applications)
@@ -425,7 +461,7 @@ async function runGeneratedWorkerOnClaimedPorts(
     const actual = topologyApps.find(item => item.id === app.id);
     assert(actual?.cloudflare?.publicUrlEnv);
     process.env[actual.cloudflare.publicUrlEnv] = origins[index];
-    if (index)
+    if (index !== 0)
       process.env[`VERTICAL_REMOTE_${index === 1 ? 'A' : 'B'}_WORKER_NAME`] =
         `proof-${app.id}`;
   }
@@ -477,13 +513,15 @@ async function runGeneratedWorkerOnClaimedPorts(
       cohort: context.cohort,
       dependencyNames,
     });
-    if (Object.keys(nativeStartArchiveRequests(requests)).length)
+    if (Object.keys(nativeStartArchiveRequests(requests)).length > 0)
       verifyPackedNativeFederationInputs(appRoot, context.nativeInputs);
+    const origin = origins[index];
+    assert(origin);
     return {
-      role: index ? 'remote' : 'host',
-      ...(index ? { remote: app.id } : {}),
+      role: index !== 0 ? 'remote' : 'host',
+      ...(index !== 0 ? { remote: app.id } : {}),
       appRoot,
-      origin: origins[index],
+      origin,
       dependencyNames,
       buildRoot: path.join(appRoot, 'dist-cloudflare'),
       clientRoot: path.join(appRoot, 'dist-cloudflare'),
@@ -491,6 +529,7 @@ async function runGeneratedWorkerOnClaimedPorts(
   });
   generation.workerServices = applications.map((application, index) => {
     const app = generation.applications[index];
+    assert(app);
     const appRequest = createRequire(
       path.join(application.appRoot, 'package.json'),
     );
@@ -536,6 +575,7 @@ async function runGeneratedWorkerOnClaimedPorts(
   const publications = compiled
     .filter(app => app.role === 'remote')
     .map(app => {
+      assert(app.remote && app.manifestPath);
       const manifest = readJson(app.manifestPath);
       const publicPath = manifest.metaData.publicPath;
       const remoteEntry = manifest.metaData.remoteEntry;
@@ -563,17 +603,15 @@ async function runGeneratedWorkerOnClaimedPorts(
       };
     });
   verifyGeneratedWorkerPublications(publications, generation.origins);
+  const host = generation.applications[0];
+  assert(host);
   const fixtures = createOctaneWorkerFederationFixtures({
-    host: generation.applications[0],
+    host,
+    sharedCounterPackage: undefined,
     remotes: generation.applications.slice(1),
     dependencies: {
-      ...readJson(
-        path.join(
-          workspaceRoot,
-          generation.applications[0].directory,
-          'package.json',
-        ),
-      ).dependencies,
+      ...readJson(path.join(workspaceRoot, host.directory, 'package.json'))
+        .dependencies,
       ...dependencies,
     },
     remoteOrigins: origins.slice(1),
@@ -603,6 +641,9 @@ async function runGeneratedWorkerOnClaimedPorts(
   const proof = await runWorkerFixtureProof(readWorkerFixturePlan(planPath), {
     signal,
   });
+  assert(proof && 'requestDigests' in proof);
+  const { requestDigests } = proof;
+  assert(Array.isArray(requestDigests));
   const evidencePaths = [
     planPath,
     inputPath,
@@ -624,14 +665,23 @@ async function runGeneratedWorkerOnClaimedPorts(
       .readdirSync(path.join(context.workRoot, 'process-witnesses'))
       .map(name => path.join(context.workRoot, 'process-witnesses', name)),
   ];
-  return { result: { ...proof, generation, publications }, evidencePaths };
+  return {
+    result: {
+      ...proof,
+      requestDigests,
+      generation: { ...generation, workerServices: generation.workerServices },
+      publications,
+    },
+    evidencePaths,
+  };
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const filename = process.env.ULTRAMODERN_MF_PACKED_CONTEXT;
+  const { ULTRAMODERN_MF_PACKED_CONTEXT: filename } = process.env;
   assert(
     filename,
     'Run the generated consumer through the authenticated packed harness.',
@@ -647,6 +697,7 @@ if (
   assert.deepEqual(input.proofBinding, actualBinding);
   assert.match(input.proofNonce, /^[a-f0-9-]{36}$/u);
   const cancellation = new AbortController();
+  /** @type {[string, () => void][]} */
   const handlers = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => [
     signal,
     () =>
@@ -670,7 +721,9 @@ if (
       const source = fs.realpathSync(filename);
       const relative = path.relative(fs.realpathSync(context.workRoot), source);
       assert(
-        relative && !relative.startsWith('..') && !path.isAbsolute(relative),
+        relative !== '' &&
+          !relative.startsWith('..') &&
+          !path.isAbsolute(relative),
       );
       const copied = path.join(
         input.proofEvidenceDirectory,

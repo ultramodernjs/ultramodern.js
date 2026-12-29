@@ -28,10 +28,18 @@ const history = git(
   '--format=%H%x09%P%x09%s',
   end,
 );
+/**
+ * @import {BreakingChange, Snapshot} from './diff.mjs'
+ * @import {Tree} from './history.mjs'
+ * @typedef {{sha: string, base: string, pr: number, subject: string, affected: string[], breaking: BreakingChange[], status: 'package-touching' | 'untouched'}} Row
+ */
+/** @type {Row[]} */
 const rows = [];
 let releases = 0;
 for (const row of history.trimEnd().split('\n')) {
   const [sha, parents, subject] = row.split('\t');
+  if (sha === undefined || parents === undefined || subject === undefined)
+    throw new Error('Malformed first-parent history');
   if (
     /^\w+ (?:Release:? v|chore\(release\): )\d+\.\d+\.\d+ \(#\d+\)$/i.test(
       sha + ' ' + subject,
@@ -42,14 +50,33 @@ for (const row of history.trimEnd().split('\n')) {
   }
   const pr =
     subject.match(/\(#(\d+)\)$/) ?? subject.match(/^Merge pull request #(\d+)/);
-  if (pr)
-    rows.push({ sha, base: parents.split(' ')[0], pr: Number(pr[1]), subject });
+  if (pr !== null) {
+    const [base] = parents.split(' ');
+    if (base === undefined || base === '')
+      throw new Error(`Missing parent for ${sha}`);
+    rows.push({
+      sha,
+      base,
+      pr: Number(pr[1]),
+      subject,
+      affected: [],
+      breaking: [],
+      status: 'untouched',
+    });
+  }
   if (rows.length === 500) break;
 }
-if (rows.length !== 500)
-  throw new Error('Insufficient first-parent PR history');
 rows.reverse();
+const first = rows[0],
+  last = rows.at(-1);
+if (rows.length !== 500 || first === undefined || last === undefined)
+  throw new Error('Insufficient first-parent PR history');
+/**
+ * @param {string[]} files
+ * @param {Tree[]} trees
+ */
 function affected(files, trees) {
+  /** @type {Set<string>} */
   const names = new Set();
   const all = trees.flatMap(t => t.packages);
   const published = all.filter(publishable);
@@ -93,7 +120,9 @@ function affected(files, trees) {
   ].sort();
 }
 const started = Date.now();
+/** @type {{sha:string, selection:string, snapshot:Snapshot} | undefined} */
 let lastSnapshot;
+/** @type {Tree | undefined} */
 let previous;
 const cache = extractionCache();
 for (const [i, row] of rows.entries()) {
@@ -108,7 +137,6 @@ for (const [i, row] of rows.entries()) {
   )
     .split('\0')
     .filter(Boolean);
-  row.affected = [];
   if (
     files.some(f => f.startsWith('packages/') || f.startsWith('scripts/rslib/'))
   ) {
@@ -117,7 +145,7 @@ for (const [i, row] of rows.entries()) {
     const head = revision(repository, row.sha);
     previous = head;
     row.affected = affected(files, [base, head]);
-    if (row.affected.length) {
+    if (row.affected.length > 0) {
       const opts = { packages: row.affected, fromSource: true, cache };
       const selection = JSON.stringify(row.affected);
       const a =
@@ -131,9 +159,8 @@ for (const [i, row] of rows.entries()) {
       }).breaking;
     }
   }
-  row.breaking ??= [];
-  row.status = row.affected.length ? 'package-touching' : 'untouched';
-  if (row.breaking.length)
+  row.status = row.affected.length > 0 ? 'package-touching' : 'untouched';
+  if (row.breaking.length > 0)
     console.log('#' + row.pr, row.breaking.length, row.subject);
   if ((i + 1) % 50 === 0)
     console.log(
@@ -149,6 +176,7 @@ for (const name of [
   '@modern-js/plugin-i18n',
 ]) {
   const pkg = tree.packages.find(p => p.manifest.name === name);
+  if (pkg === undefined) throw new Error(`Missing parity package ${name}`);
   if (
     name !== '@modern-js/types' &&
     !existsSync(join(pkg.directory, 'dist/types'))
@@ -162,6 +190,8 @@ for (const name of [
   let symbolsCompared = 0;
   const dist = a.packages[name],
     source = b.packages[name];
+  if (dist === undefined || source === undefined)
+    throw new Error(`Missing parity snapshot for ${name}`);
   for (const path of new Set([...Object.keys(dist), ...Object.keys(source)])) {
     const variants = dist[path] ?? {},
       others = source[path] ?? {};
@@ -173,8 +203,8 @@ for (const name of [
       const entry = variants[condition],
         other = others[condition];
       if (
-        !entry?.available ||
-        !other?.available ||
+        entry?.available !== true ||
+        other?.available !== true ||
         entry.target !== other.target ||
         entry.incomplete !== other.incomplete ||
         Boolean(entry.symbols) !== Boolean(other.symbols)
@@ -197,20 +227,22 @@ for (const name of [
   }
   parity.push({ name, entries, symbolsCompared, gaps });
 }
+/** @param {'rule' | 'pkg'} field */
 const count = field => {
+  /** @type {Record<string, number>} */
   const counts = {};
   for (const f of rows.flatMap(r => r.breaking))
     counts[f[field]] = (counts[f[field]] ?? 0) + 1;
   return counts;
 };
 const summary = {
-  base: rows[0].base,
-  head: rows.at(-1).sha,
+  base: first.base,
+  head: last.sha,
   releases,
   prs: rows.length,
-  untouched: rows.filter(r => !r.affected.length).length,
-  packageTouching: rows.filter(r => r.affected.length).length,
-  flagged: rows.filter(r => r.breaking.length).length,
+  untouched: rows.filter(r => r.affected.length === 0).length,
+  packageTouching: rows.filter(r => r.affected.length > 0).length,
+  flagged: rows.filter(r => r.breaking.length > 0).length,
   byRule: count('rule'),
   byPackage: count('pkg'),
   parity,

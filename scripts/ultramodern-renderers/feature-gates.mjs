@@ -49,14 +49,22 @@ export const requiredRendererFeatureRows = Object.freeze({
     'boundedRecovery',
   ],
 });
+/**
+ * @typedef {ReturnType<typeof rendererFeatureBinding>} Binding
+ * @typedef {{status?: string | undefined, binding: Binding, checks: Record<string,boolean>, evidence: {path:string,sha256:string}[]}} FeatureRow
+ * @typedef {{passed:boolean,mode:string,binding:{runIdentity:string,source:{commit:string},release:{version:string},manifest:{sha256:string,cohortDigest:string}}}} Acceptance
+ */
+/** @param {string} file */
 export const digestFile = file =>
   createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+/** @param {{sourceRevision:string, release:{version:string},manifestSha256:string,cohortDigest:string}} cohort */
 export const rendererFeatureBinding = cohort => ({
   sourceRevision: cohort.sourceRevision,
   releaseVersion: cohort.release.version,
   manifestSha256: cohort.manifestSha256,
   frameworkCohortDigest: cohort.cohortDigest,
 });
+/** @param {unknown} value */
 export function normalizeRegistryUrl(value) {
   assert(
     typeof value === 'string' && value.trim().length > 0,
@@ -65,10 +73,10 @@ export function normalizeRegistryUrl(value) {
   const url = new URL(value);
   assert(
     ['https:', 'http:'].includes(url.protocol) &&
-      !url.username &&
-      !url.password &&
-      !url.hash &&
-      !url.search,
+      url.username === '' &&
+      url.password === '' &&
+      url.hash === '' &&
+      url.search === '',
     'Invalid acceptance registry URL',
   );
   url.pathname = `${url.pathname.replace(/\/+$/u, '')}/`;
@@ -112,11 +120,13 @@ export function rendererAcceptanceRegistryUrl(
   );
   return selected;
 }
+/** @param {string} row @returns {row is keyof typeof requiredRendererFeatureRows} */
+function isFeatureRow(row) {
+  return Object.hasOwn(requiredRendererFeatureRows, row);
+}
+/** @param {string} row @param {FeatureRow} receipt @param {Binding} binding @param {{evidenceRoot:string|undefined,verifyFiles:boolean}} options */
 function assertRow(row, receipt, binding, { evidenceRoot, verifyFiles }) {
-  assert(
-    Object.hasOwn(requiredRendererFeatureRows, row),
-    `Unknown renderer feature row ${row}`,
-  );
+  assert(isFeatureRow(row), `Unknown renderer feature row ${row}`);
   assert.equal(receipt?.status, 'passed', `${row} did not pass`);
   assert.deepEqual(
     receipt.binding,
@@ -146,7 +156,7 @@ function assertRow(row, receipt, binding, { evidenceRoot, verifyFiles }) {
       `${row} has invalid evidence digest`,
     );
     assert(path.isAbsolute(evidence.path), `${row} evidence must be absolute`);
-    if (evidenceRoot) {
+    if (evidenceRoot !== undefined && evidenceRoot !== '') {
       const relative = path.relative(path.resolve(evidenceRoot), evidence.path);
       assert(
         !path.isAbsolute(relative) &&
@@ -175,6 +185,7 @@ function assertRow(row, receipt, binding, { evidenceRoot, verifyFiles }) {
   }
   return receipt;
 }
+/** @param {string} row @param {FeatureRow} receipt @param {Binding} binding @param {{evidenceRoot?:string}} [options] */
 export function assertRendererFeatureRow(
   row,
   receipt,
@@ -183,6 +194,7 @@ export function assertRendererFeatureRow(
 ) {
   return assertRow(row, receipt, binding, { evidenceRoot, verifyFiles: true });
 }
+/** @param {Acceptance} acceptance @param {Binding} binding @param {string} mode @param {string} runIdentity */
 function assertErpBinding(acceptance, binding, mode, runIdentity) {
   assert.equal(acceptance.passed, true, 'ERP acceptance did not pass');
   assert.equal(acceptance.mode, mode, 'ERP acceptance mode mismatch');
@@ -234,6 +246,7 @@ export function verifyRendererFeatureReceipt({
     typeof runIdentity === 'string' && runIdentity.trim().length > 0,
     'Producer run identity is required',
   );
+  /** @type {{schema:string,schemaVersion:number,status:string,mode:string,runIdentity:string,binding:Binding,acceptanceReceiptSha256:string,evidenceRoot:string,rows:Record<string,FeatureRow>,registryUrl:string,sourceFeatureReceiptSha256:string|null}} */
   const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
   assert.equal(
     receipt.schema,
@@ -291,6 +304,7 @@ export function verifyRendererFeatureReceipt({
   }
   return receipt;
 }
+/** @param {{receiptPath:string,rows:Record<string,FeatureRow>,binding:Binding,mode:string,runIdentity:string,acceptanceReceiptPath:string,sourceFeatureReceiptPath?:string|undefined,sourceAcceptanceReceiptPath?:string|undefined,registryUrl:string,evidenceRoot:string}} options */
 export function writeRendererFeatureReceipt({
   receiptPath,
   rows,
@@ -356,7 +370,8 @@ export function writeRendererFeatureReceipt({
     sourceFeatureReceiptSha256 = digestFile(sourceFeatureReceiptPath);
   } else
     assert(
-      !sourceFeatureReceiptPath && !sourceAcceptanceReceiptPath,
+      (sourceFeatureReceiptPath ?? '') === '' &&
+        (sourceAcceptanceReceiptPath ?? '') === '',
       'Source features cannot consume source receipts',
     );
   const receipt = {

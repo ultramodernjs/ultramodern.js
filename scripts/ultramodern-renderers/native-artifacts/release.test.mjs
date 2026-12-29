@@ -4,6 +4,8 @@ import { fixture } from './fixtures.test-support.mjs';
 import { releaseUrl, sha256 } from './protocol.mjs';
 import { publishRelease } from './release.mjs';
 
+/** @typedef {import('../../ultramodern-artifacts/release.mjs').Writer} Writer */
+/** @param {ReturnType<typeof fixture>} f */
 function service(
   f,
   {
@@ -16,6 +18,7 @@ function service(
 ) {
   const draftTag = 'untagged-9931cd253409dc75b459';
   const draftUrl = `https://github.com/${f.producer.repository}/releases/tag/${draftTag}`;
+  /** @param {typeof f.evidence.release} release */
   const useDraftUrls = release => {
     if (!untaggedDraft || !release.draft) return;
     release.html_url = draftUrl;
@@ -25,28 +28,32 @@ function service(
         `/download/${draftTag}/`,
       );
   };
-  f.evidence.run.status = 'in_progress';
-  f.evidence.run.conclusion = null;
+  const run = { ...f.evidence.run, status: 'in_progress', conclusion: null };
   let release = existing ? structuredClone(f.evidence.release) : null;
-  if (release) {
+  if (release !== null) {
     release.draft = draft;
     if (partial) release.assets = release.assets.slice(0, 2);
     useDraftUrls(release);
   }
   let ref = (existing && !draft) || bareTag ? f.evidence.ref : null;
+  /** @type {{method:string,route:string}[]} */
   const calls = [];
+  /** @type {Writer} */
   const api = async (method, route, body) => {
     calls.push({ method, route });
     if (method === 'GET') {
       if (route.includes('/git/ref/')) return ref;
       if (route.includes('/releases/assets/')) {
+        assert(release);
         const asset = release.assets.find(
           item => String(item.id) === route.split('/').at(-1),
         );
+        assert(asset);
         return f.payloads.get(asset.name);
       }
       if (route.includes('/releases/')) return release;
-      return f.readGithub(route);
+      const evidence = await f.readGithub(route);
+      return evidence === f.evidence.run ? run : evidence;
     }
     if (method === 'POST') {
       assert.equal(release, null);
@@ -55,10 +62,13 @@ function service(
       return release;
     }
     if (method === 'UPLOAD') {
+      assert(release);
+      assert(Buffer.isBuffer(body));
       assert(release.draft, 'Never upload to published release');
       const name = new URL(`https://api.github.com${route}`).searchParams.get(
         'name',
       );
+      assert(name);
       assert(!release.assets.some(asset => asset.name === name));
       const asset = {
         id: release.assets.length + 1,
@@ -72,6 +82,7 @@ function service(
       return asset;
     }
     if (method === 'PATCH') {
+      assert(release);
       assert.equal(
         release.assets.length,
         5,
@@ -90,6 +101,7 @@ function service(
     api,
     calls,
     get release() {
+      assert(release);
       return release;
     },
   };
@@ -158,11 +170,15 @@ for (const kind of ['body', 'bytes', 'source', 'qualification'])
     const remote = service(f, { existing: true, draft: true, partial: true });
     if (kind === 'body') remote.release.body = 'unit forged';
     if (kind === 'source') remote.release.target_commitish = 'main';
-    if (kind === 'qualification')
-      f.evidence.jobs.jobs[1].conclusion = 'failure';
+    if (kind === 'qualification') {
+      const job = f.evidence.jobs.jobs[1];
+      assert(job);
+      job.conclusion = 'failure';
+    }
+    /** @type {Writer} */
     const api =
       kind === 'bytes'
-        ? (method, route, body, options) =>
+        ? async (method, route, body, options) =>
             route.includes('/releases/assets/')
               ? Buffer.from('other bytes')
               : remote.api(method, route, body, options)

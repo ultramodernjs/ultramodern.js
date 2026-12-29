@@ -19,8 +19,19 @@ import { admissionTuple } from '../octane-admission/native-artifact.mjs';
 
 export { installedBin, recordPackedNativeFederationProcess };
 
+/**
+ * @typedef {Record<string, string>} Requests
+ * @typedef {{name:string, version:string}} Identity
+ * @typedef {Identity & {owner:string, archive?:string, integrity?:string}} Installed
+ * @typedef {{appRoot:string, virtualStore:string, compilerOwner:string, packages:Record<string, Installed>}} Installation
+ * @typedef {{schemaVersion:number, packageRequests:Requests, frameworkOverrides:Requests, allowBuilds:Record<string,boolean>, pnpmExecutable:string, storeDir:string, virtualStoreRoot:string, browserExecutable:string}} SourceInput
+ * @typedef {ReturnType<typeof readSourceDevContext>} SourceContext
+ */
+
+/** @param {string} filename */
 const readJson = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
 const exactVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
+/** @param {string} request */
 function normalRequest(request) {
   assert.equal(typeof request, 'string');
   if (request.startsWith('file:')) return;
@@ -32,6 +43,7 @@ function normalRequest(request) {
     'Use an exact normal registry or archive request',
   );
 }
+/** @param {string} parent @param {string} child */
 const inside = (parent, child) => {
   const relative = path.relative(parent, child);
   return (
@@ -41,6 +53,7 @@ const inside = (parent, child) => {
     !path.isAbsolute(relative)
   );
 };
+/** @param {string} request */
 const archivePath = request => {
   if (!request.startsWith('file:')) return undefined;
   const filename = request.slice('file:'.length);
@@ -49,17 +62,19 @@ const archivePath = request => {
   assert(fs.statSync(filename).isFile());
   return filename;
 };
+/** @param {string} filename */
 const archiveDigest = filename =>
   createHash('sha512').update(fs.readFileSync(filename)).digest('base64');
 
+/**
+ * @param {{name:string, version?:string, pnpm?:unknown, dependencies?:Requests}} manifest
+ * @param {{packageRequests:Requests}} input
+ */
 export function sourceDevManifest(manifest, input) {
+  /** @param {string} name */
   const select = name => {
     const request = input.packageRequests[name];
-    assert.equal(
-      typeof request,
-      'string',
-      `Missing installed request: ${name}`,
-    );
+    assert(typeof request === 'string', `Missing installed request: ${name}`);
     assert(
       !/^(?:workspace:|link:|catalog:)/u.test(request),
       `${name} must use a normal archive or exact registry request`,
@@ -77,18 +92,22 @@ export function sourceDevManifest(manifest, input) {
     '@modern-js/federation-runtime',
     '@tanstack/router-core',
   ])
-    if (input.packageRequests[name]) dependencies[name] = select(name);
+    if ((input.packageRequests[name] ?? '') !== '')
+      dependencies[name] = select(name);
   return { ...manifest, dependencies };
 }
 
-/** Local candidates are source-only evidence, but must still be the latest tuple. */
+/** Local candidates are source-only evidence, but must still be the latest tuple.
+ * @param {ReadonlyMap<string, {metadata:Identity}>} archives
+ * @param {Requests} packageRequests
+ */
 export function assertSourceNativeArchives(archives, packageRequests) {
-  for (const name of [
+  for (const name of /** @type {const} */ ([
     'octane',
     '@octanejs/tanstack-router',
     '@octanejs/rspack-plugin',
     '@tanstack/router-core',
-  ]) {
+  ])) {
     const artifact = archives.get(name);
     assert(artifact, `Missing exact native candidate archive: ${name}`);
     assert.equal(
@@ -102,7 +121,7 @@ export function assertSourceNativeArchives(archives, packageRequests) {
       `Source candidate version: ${name}`,
     );
   }
-  for (const name of ['@tsrx/oxc', 'typescript']) {
+  for (const name of /** @type {const} */ (['@tsrx/oxc', 'typescript'])) {
     const local = archives.get(name);
     assert.equal(
       local?.metadata.version ?? packageRequests[name],
@@ -112,13 +131,22 @@ export function assertSourceNativeArchives(archives, packageRequests) {
   }
 }
 
+/** @param {string} filename */
 export function readSourceDevContext(filename) {
-  assert(!process.env.ULTRAMODERN_MF_PACKED_CONTEXT);
-  assert(!process.env.ULTRAMODERN_MF_DEV_OBSERVATIONS);
-  assert(process.env.OWNED_TEMP_DIR, 'Run source dev through owned-temp-dir');
+  assert((process.env['ULTRAMODERN_MF_PACKED_CONTEXT'] ?? '') === '');
+  assert((process.env['ULTRAMODERN_MF_DEV_OBSERVATIONS'] ?? '') === '');
+  assert(
+    process.env['OWNED_TEMP_DIR'],
+    'Run source dev through owned-temp-dir',
+  );
+  /** @type {SourceInput} */
   const input = readJson(filename);
   assert.equal(input.schemaVersion, 1);
-  for (const field of ['packageRequests', 'frameworkOverrides', 'allowBuilds'])
+  for (const field of /** @type {const} */ ([
+    'packageRequests',
+    'frameworkOverrides',
+    'allowBuilds',
+  ]))
     assert(input[field] && typeof input[field] === 'object');
   assert(path.isAbsolute(input.pnpmExecutable));
   assert.equal(fs.realpathSync(input.storeDir), input.storeDir);
@@ -137,13 +165,14 @@ export function readSourceDevContext(filename) {
     !fs.existsSync(externalRoot),
     'Never reuse another operation dependency tree',
   );
-  const workRoot = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+  const workRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
   for (const label of ['remote', 'host'])
     assert(
       !fs.existsSync(path.join(workRoot, label)),
       'Source dev apps must belong to a fresh owned invocation',
     );
   assert(!inside(workRoot, externalRoot), 'Use an external virtual store');
+  /** @type {Map<string, {archive:string, integrity:string, metadata:Identity}>} */
   const archives = new Map();
   for (const [name, request] of Object.entries({
     ...input.packageRequests,
@@ -151,7 +180,7 @@ export function readSourceDevContext(filename) {
   })) {
     normalRequest(request);
     const archive = archivePath(request);
-    if (archive) {
+    if (archive !== undefined) {
       const metadata = JSON.parse(
         execFileSync('tar', ['-xOf', archive, 'package/package.json'], {
           encoding: 'utf8',
@@ -180,11 +209,12 @@ export function readSourceDevContext(filename) {
     externalRoot,
     externalCreated: false,
     archives,
-    installations: [],
-    installerWitnesses: [],
+    installations: /** @type {Installation[]} */ ([]),
+    installerWitnesses: /** @type {string[]} */ ([]),
   };
 }
 
+/** @param {{directory:string, context:SourceContext, registerArtifact:(directory:string, kind:'dependencies') => Promise<unknown>, signal:AbortSignal}} options */
 export async function prepareSourceDevApp({
   directory,
   context,
@@ -264,6 +294,7 @@ export async function prepareSourceDevApp({
   const policy = parseYaml(fs.readFileSync(policyPath, 'utf8'));
   assert.deepEqual(policy.overrides, context.frameworkOverrides);
   assert.equal(fs.realpathSync(virtualStore), virtualStore);
+  /** @type {Record<string, Installed>} */
   const installed = {};
   for (const name of Object.keys(manifest.dependencies)) {
     const owner = fs.realpathSync(path.join(appRoot, 'node_modules', name));
@@ -273,7 +304,7 @@ export async function prepareSourceDevApp({
     );
     const metadata = readJson(path.join(owner, 'package.json'));
     const expected = context.archives.get(name);
-    if (expected) {
+    if (expected !== undefined) {
       assert.equal(
         `sha512-${archiveDigest(expected.archive)}`,
         expected.integrity,
@@ -286,6 +317,7 @@ export async function prepareSourceDevApp({
     } else {
       const selected =
         context.frameworkOverrides[name] ?? manifest.dependencies[name];
+      assert(typeof selected === 'string');
       normalRequest(selected);
       const alias = selected.startsWith('npm:');
       const separator = selected.lastIndexOf('@');
@@ -299,18 +331,22 @@ export async function prepareSourceDevApp({
       owner,
       name: metadata.name,
       version: metadata.version,
-      ...(expected
+      ...(expected !== undefined
         ? { archive: expected.archive, integrity: expected.integrity }
         : {}),
     };
   }
+  const plugin = installed['@octanejs/rspack-plugin'];
+  const runtime = installed['octane'];
+  assert(plugin);
+  assert(runtime);
   const compilerOwner = fs.realpathSync(
-    createRequire(
-      path.join(installed['@octanejs/rspack-plugin'].owner, 'package.json'),
-    ).resolve('octane/compiler'),
+    createRequire(path.join(plugin.owner, 'package.json')).resolve(
+      'octane/compiler',
+    ),
   );
   assert(
-    inside(installed.octane.owner, compilerOwner),
+    inside(runtime.owner, compilerOwner),
     'The compiler must belong to the same installed native runtime archive',
   );
   context.installations.push({
@@ -321,6 +357,7 @@ export async function prepareSourceDevApp({
   });
 }
 
+/** @param {SourceContext} context */
 export function cleanupSourceDevContext(context) {
   if (context.externalCreated) {
     // Creation above was exclusive and this path belongs only to this invocation.
@@ -330,6 +367,7 @@ export function cleanupSourceDevContext(context) {
   }
 }
 
+/** @param {SourceContext} context */
 export async function retireSourceDevInstallers(context) {
   const errors = [];
   for (const witness of context.installerWitnesses) {
@@ -340,12 +378,13 @@ export async function retireSourceDevInstallers(context) {
       errors.push(error);
     }
   }
-  if (errors.length)
+  if (errors.length > 0)
     throw new AggregateError(errors, 'Source dev installers did not retire');
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   assert.equal(
@@ -353,14 +392,16 @@ if (
     3,
     'Usage: source-dev.mjs <source-input.json>',
   );
-  assert(!process.env.ULTRAMODERN_MF_PACKED_CONTEXT);
-  assert(!process.env.ULTRAMODERN_MF_DEV_OBSERVATIONS);
-  process.env.ULTRAMODERN_MF_SOURCE_DEV_CONTEXT = fs.realpathSync(
+  assert((process.env['ULTRAMODERN_MF_PACKED_CONTEXT'] ?? '') === '');
+  assert((process.env['ULTRAMODERN_MF_DEV_OBSERVATIONS'] ?? '') === '');
+  assert(process.argv[2] !== undefined);
+  process.env['ULTRAMODERN_MF_SOURCE_DEV_CONTEXT'] = fs.realpathSync(
     process.argv[2],
   );
-  process.env.NODE_PATH = '';
-  process.env.NODE_OPTIONS = '';
-  process.env.PATH = `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`;
+  process.env['NODE_PATH'] = '';
+  process.env['NODE_OPTIONS'] = '';
+  process.env['PATH'] =
+    `${path.dirname(process.execPath)}${path.delimiter}${process.env['PATH'] ?? ''}`;
   // Finish evaluating this helper before the proof imports it for preparation.
   setImmediate(() => {
     void import('./dev.mjs').catch(error => {

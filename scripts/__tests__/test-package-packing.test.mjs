@@ -11,6 +11,14 @@ import {
   runPackingCommand,
 } from '../../tests/utils/packagePacking.mjs';
 
+/**
+ * @typedef {['pack', '--out', string]} PackArgs
+ * @typedef {{cwd:string, stdio:'pipe', signal:AbortSignal}} PackOptions
+ */
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {('prepack'|'prepare'|'postpack'|undefined)[]} [hooks]
+ */
 function fixture(t, hooks = [undefined, undefined, undefined, undefined]) {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-pack-pool-'));
   t.after(() => fs.rmSync(output, { recursive: true, force: true }));
@@ -19,7 +27,9 @@ function fixture(t, hooks = [undefined, undefined, undefined, undefined]) {
     fs.mkdirSync(projectPath);
     fs.writeFileSync(
       path.join(projectPath, 'package.json'),
-      JSON.stringify({ scripts: hook ? { [hook]: 'build' } : {} }),
+      JSON.stringify({
+        scripts: hook !== undefined ? { [hook]: 'build' } : {},
+      }),
     );
     return { name: `@modern-js/package-${index}`, path: projectPath };
   });
@@ -30,10 +40,14 @@ test('parallel packs obey the cap, pack exactly once and preserve integrity/orde
   const { output, projects } = fixture(t);
   let active = 0;
   let peak = 0;
+  /** @type {string[]} */
   const started = [];
   const packages = await packProjects(projects, output, {
     concurrency: 2,
-    run: async (args, options) => {
+    run: async (
+      /** @type {PackArgs} */ args,
+      /** @type {PackOptions} */ options,
+    ) => {
       active++;
       peak = Math.max(peak, active);
       started.push(options.cwd);
@@ -72,7 +86,10 @@ test('all lifecycle hooks finish serially before plain packages run', async t =>
   let active = 0;
   await packProjects(projects, output, {
     concurrency: 4,
-    run: async (args, options) => {
+    run: async (
+      /** @type {PackArgs} */ args,
+      /** @type {PackOptions} */ options,
+    ) => {
       const index = projects.findIndex(project => project.path === options.cwd);
       const hook = [1, 2, 3].includes(index);
       if (hook) assert.equal(active, 0);
@@ -90,14 +107,19 @@ test('all lifecycle hooks finish serially before plain packages run', async t =>
 test('pack failures propagate only after all started children finish', async t => {
   const { output, projects } = fixture(t);
   let active = 0;
+  const [first] = projects;
+  assert.ok(first);
   const failure = new Error('pack failed');
   await assert.rejects(
     packProjects(projects, output, {
       concurrency: 2,
-      run: async (args, options) => {
+      run: async (
+        /** @type {PackArgs} */ args,
+        /** @type {PackOptions} */ options,
+      ) => {
         active++;
         try {
-          if (options.cwd === projects[0].path) throw failure;
+          if (options.cwd === first.path) throw failure;
           await new Promise(resolve => setTimeout(resolve, 20));
           fs.writeFileSync(args[2], 'packed');
         } finally {
@@ -118,7 +140,10 @@ test('interrupt aborts active packs and leaves no signal listeners or queued wor
   await assert.rejects(
     packProjects(projects, output, {
       concurrency: 2,
-      run: async (_args, options) => {
+      run: async (
+        /** @type {PackArgs} */ _args,
+        /** @type {PackOptions} */ options,
+      ) => {
         active++;
         started++;
         if (started === 2) queueMicrotask(() => process.emit('SIGTERM'));
@@ -194,15 +219,18 @@ test('aborting a pack terminates its lifecycle child and grandchild', {
   while (!fs.existsSync(pidFile) && Date.now() < readyDeadline)
     await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(fs.existsSync(pidFile), 'the lifecycle subprocess did not start');
+  /** @type {number[]} */
   const pids = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
   controller.abort();
   assert.equal((await result)?.name, 'AbortError');
+  /** @param {number} pid */
   const alive = pid => {
     try {
       process.kill(pid, 0);
       return true;
     } catch (error) {
-      if (error.code === 'ESRCH') return false;
+      if (error instanceof Error && 'code' in error && error.code === 'ESRCH')
+        return false;
       throw error;
     }
   };

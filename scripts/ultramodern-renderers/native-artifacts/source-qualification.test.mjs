@@ -28,11 +28,12 @@ import {
   unpackNpm,
 } from './source-qualification.mjs';
 
-assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir');
+const { OWNED_TEMP_DIR } = process.env;
+assert(OWNED_TEMP_DIR, 'Use owned-temp-dir');
+const tempPrefix = path.join(OWNED_TEMP_DIR, 'recipe-controls-');
+/** @param {import('node:test').TestContext} t */
 function root(t) {
-  const directory = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'recipe-controls-'),
-  );
+  const directory = fs.mkdtempSync(tempPrefix);
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   return directory;
 }
@@ -209,17 +210,18 @@ test('built patch bytes are the reviewed histogram diff under any user git confi
     path.join(adversarial, '.gitconfig'),
     '[diff]\n\talgorithm = patience\n\tindentHeuristic = false\n\tcontext = 1\n\tinterHunkContext = 4\n\tnoprefix = true\n[core]\n\tabbrev = 16\n[color]\n\tdiff = always\n',
   );
-  const home = process.env.HOME;
+  const home = process.env['HOME'];
   t.after(() => {
-    process.env.HOME = home;
+    if (home === undefined) delete process.env['HOME'];
+    else process.env['HOME'] = home;
   });
   const expected =
     'diff --git a/index.js b/index.js\nindex 410d0bfd9c..ea8dfbc8f5 100644\n--- a/index.js\n+++ b/index.js\n@@ -1,10 +1,8 @@\n-x\n-x\n-{\n-}\n-{\n y\n-}\n+z\n+x\n+z\n+y\n 1\n 2\n 3\n@@ -12,4 +10,4 @@ y\n 5\n 6\n 7\n-old\n+new\n';
   for (const candidate of [clean, adversarial]) {
-    process.env.HOME = candidate;
+    process.env['HOME'] = candidate;
     assert.equal(builtPatch(a, b).toString(), expected);
     const ambient = spawnSync('git', ['diff', '--no-index', a, b], {
-      env: { PATH: process.env.PATH, HOME: candidate },
+      env: { PATH: process.env['PATH'], HOME: candidate },
       encoding: 'utf8',
     }).stdout;
     assert.notEqual(
@@ -233,32 +235,41 @@ test('unpacks the full npm layout without executing a package script', t => {
   const directory = root(t);
   const f = fixture();
   const target = path.join(directory, 'package');
-  const inspected = unpackNpm(f.payloads.get('octane-0.20.0.tgz'), target);
+  const archive = f.payloads.get('octane-0.20.0.tgz');
+  assert.ok(archive, 'fixture includes the Octane package archive');
+  const inspected = unpackNpm(archive, target);
   assert.equal(inspected.packageJson.name, 'octane');
   assert(fs.existsSync(path.join(target, 'LICENSE')));
 });
 test('composition couples source and packed owning suites to exact archives and provenance', async t => {
   const directory = root(t);
   const completed = completedRecipes();
+  /** @type {[string, {workDirectory: string, packedDirectory?: string | undefined}][]} */
   const calls = [];
   const runtime = {
     packages: runtimeRecipes().packages,
+    /** @param {{workDirectory: string}} options */
     async qualifySource(options) {
       calls.push(['runtime-source', options]);
       return {};
     },
+    /** @param {{workDirectory: string, directory: string}} options */
     async qualifyPacked(options) {
       calls.push(['runtime-packed', options]);
     },
   };
-  const stub = name => async options => {
-    calls.push([name, options]);
-    return {
-      sourceArchiveBytes: Buffer.from('unit'),
-      builtPatchBytes: Buffer.from('unit'),
-      licenseBytes: Buffer.from('unit'),
+  /** @param {string} name */
+  const stub =
+    name =>
+    /** @param {{workDirectory: string, packedDirectory?: string | undefined}} options */
+    async options => {
+      calls.push([name, options]);
+      return {
+        sourceArchiveBytes: Buffer.from('unit'),
+        builtPatchBytes: Buffer.from('unit'),
+        licenseBytes: Buffer.from('unit'),
+      };
     };
-  };
   const recipe = composeRecipe({
     completed,
     runtime,
@@ -281,8 +292,10 @@ test('composition couples source and packed owning suites to exact archives and 
     recipe.qualifySource({ workDirectory: directory }),
     /qualification cohort/u,
   );
-  assert.equal(calls[0][0], 'runtime-source');
-  runtime.packages.octane.upstream.commit = 'f'.repeat(40);
+  assert.equal(calls[0]?.[0], 'runtime-source');
+  const octane = runtime.packages['octane'];
+  assert(octane);
+  octane.upstream.commit = 'f'.repeat(40);
   assert.throws(
     () =>
       composeRecipe({
@@ -304,8 +317,11 @@ test('router source build lock is coupled to its reviewed actual build, not rege
   );
 });
 
+/** @type {(keyof typeof qualificationToolchains)[]} */
+const owners = ['adapter', 'router', 'runtime'];
 test('mixed owning toolchains accept only each owner’s exact Node/pnpm pair', () => {
-  for (const [owner, expected] of Object.entries(qualificationToolchains)) {
+  for (const owner of owners) {
+    const expected = qualificationToolchains[owner];
     assertToolchain(expected, owner);
     const other = expected.pnpm === '11.21.0' ? '12.31.0' : '11.21.0';
     assert.throws(
@@ -325,13 +341,16 @@ test('mixed owning toolchains accept only each owner’s exact Node/pnpm pair', 
 
 test('mixed owner binary routing fails before an owning operation with the wrong pnpm', async t => {
   const directory = root(t);
-  for (const owner of ['router', 'adapter', 'runtime']) {
+  assert.deepEqual(Object.keys(qualificationToolchains).sort(), owners);
+  for (const owner of owners) {
     const expected = qualificationToolchains[owner];
     const binary = `/unit/pnpm-${expected.pnpm}`;
+    /** @type {{command:string, args:readonly string[]}[]} */
     const calls = [];
     let operations = 0;
-    const execute = (command, args, options) => {
-      calls.push({ command, args, options });
+    /** @param {string} command @param {readonly string[]} args */
+    const execute = (command, args) => {
+      calls.push({ command, args });
       return `${expected.pnpm}\n`;
     };
     await ownedQualification(
@@ -346,7 +365,7 @@ test('mixed owner binary routing fails before an owning operation with the wrong
     );
     assert.equal(operations, 1);
     assert(calls.every(call => call.command === binary));
-    assert.deepEqual(calls[0].args, ['--version']);
+    assert.deepEqual(calls[0]?.args, ['--version']);
     await assert.rejects(
       ownedQualification(
         directory,
@@ -369,8 +388,14 @@ test('mixed owner binary routing fails before an owning operation with the wrong
 });
 
 test('each package authenticates its own license rather than source-root equality', () => {
-  for (const [name, digest] of Object.entries(owningLicenses))
-    assertOwningLicense(name, digest);
+  /** @type {(keyof typeof owningLicenses)[]} */
+  const names = [
+    ...pairNames,
+    '@tanstack/router-core',
+    '@octanejs/tanstack-router',
+  ];
+  assert.deepEqual(Object.keys(owningLicenses).sort(), names.sort());
+  for (const name of names) assertOwningLicense(name, owningLicenses[name]);
   assert.notEqual(
     owningLicenses.octane,
     owningLicenses['@octanejs/rspack-plugin'],
@@ -394,33 +419,38 @@ test('each package authenticates its own license rather than source-root equalit
   );
 });
 
+/** @param {import('node:test').TestContext} t */
 function runtimeControl(t) {
   const directory = root(t);
   const inputs = octane20RuntimeInputs();
-  const patches = {};
-  const items = Object.fromEntries(
-    Object.entries(runtimeRecipes().packages).map(([name, item]) => {
-      const patch = fs.readFileSync(item.patchPath);
-      const patchPath = path.join(
-        directory,
-        inputs.runtimePair[name].patchPath,
-      );
-      fs.mkdirSync(path.dirname(patchPath), { recursive: true });
-      fs.writeFileSync(patchPath, patch);
-      patches[name] = patch;
-      return [name, { ...structuredClone(item), patchPath }];
-    }),
-  );
+  const packages = runtimeRecipes().packages;
+  assert.deepEqual(Object.keys(packages).sort(), [...pairNames].sort());
+  /** @param {PairName} name */
+  function copy(name) {
+    const item = packages[name];
+    assert(item);
+    const patch = fs.readFileSync(item.patchPath);
+    const patchPath = path.join(directory, inputs.runtimePair[name].patchPath);
+    fs.mkdirSync(path.dirname(patchPath), { recursive: true });
+    fs.writeFileSync(patchPath, patch);
+    return { item: { ...structuredClone(item), patchPath }, patch };
+  }
+  const octane = copy('octane');
+  const plugin = copy('@octanejs/rspack-plugin');
   return {
     directory,
-    items,
-    patches,
+    items: { octane: octane.item, '@octanejs/rspack-plugin': plugin.item },
+    patches: { octane: octane.patch, '@octanejs/rspack-plugin': plugin.patch },
     inputs,
     controls: fs.readdirSync(directory),
   };
 }
+/** @typedef {'octane'|'@octanejs/rspack-plugin'} PairName */
+/** @type {PairName[]} */
 const pairNames = ['octane', '@octanejs/rspack-plugin'];
-const otherPair = name => pairNames.find(other => other !== name);
+/** @param {PairName} name @returns {PairName} */
+const otherPair = name =>
+  name === 'octane' ? '@octanejs/rspack-plugin' : 'octane';
 const neverRuns = {
   execute: () => assert.fail('must reject before toolchain'),
   qualifier: () => assert.fail('must reject before owning build'),
@@ -431,7 +461,10 @@ test('runtime pair adapter checks pnpm 12 before calling the owning runtime qual
   let calls = 0;
   await assert.rejects(
     qualifyRuntimePairSource(
-      { items: f.items, workDirectory: f.directory },
+      {
+        items: f.items,
+        workDirectory: f.directory,
+      },
       {
         execute: () => '11.21.0\n',
         qualifier: async () => {
@@ -452,7 +485,10 @@ for (const gate of ['real query regression', 'HMR 12 failures'])
     let calls = 0;
     await assert.rejects(
       qualifyRuntimePairSource(
-        { items: f.items, workDirectory: f.directory },
+        {
+          items: f.items,
+          workDirectory: f.directory,
+        },
         {
           pnpmBinary: '/unit/pnpm-12.31.0',
           execute: () => '12.31.0\n',
@@ -514,7 +550,7 @@ for (const name of pairNames)
       if (kind === 'patch') item.patchSha256 = other.patchSha256;
       if (kind === 'patch bytes') {
         const changed = Buffer.from(f.patches[name]);
-        changed[0] ^= 1;
+        changed.writeUInt8(changed.readUInt8(0) ^ 1, 0);
         fs.writeFileSync(item.patchPath, changed);
       }
       if (kind === 'foreign patch path') {
@@ -525,10 +561,14 @@ for (const name of pairNames)
       const controls = fs.readdirSync(f.directory);
       await assert.rejects(
         qualifyRuntimePairSource(
-          { items: f.items, workDirectory: f.directory },
+          {
+            items: f.items,
+            workDirectory: f.directory,
+          },
           neverRuns,
         ),
         error =>
+          error instanceof Error &&
           error.message.includes(name) &&
           !error.message.includes('must reject'),
       );
@@ -538,8 +578,10 @@ for (const name of pairNames)
 test('runtime pair adapter accepts exactly the closed octane/Rspack pair recipe', async t => {
   const f = runtimeControl(t);
   const adapter = completedRecipes().packages['@octanejs/tanstack-router'];
+  const incomplete = { ...f.items };
+  assert(Reflect.deleteProperty(incomplete, '@octanejs/rspack-plugin'));
   for (const items of [
-    { octane: f.items.octane },
+    incomplete,
     { ...f.items, '@octanejs/tanstack-router': adapter },
   ])
     await assert.rejects(
@@ -558,13 +600,17 @@ test('runtime pair receipt checks each package’s own bytes from the single own
   const f = runtimeControl(t);
   // Fabricated bytes are protocol controls; none of them can satisfy the
   // authenticated source archive gate, so no case below can be accepted.
+  /** @param {PairName} name */
   const receipt = name => ({
     sourceArchiveBytes: Buffer.from('fabricated source archive control'),
     builtPatchBytes: f.patches[name],
     licenseBytes: Buffer.from('fabricated license control'),
   });
-  const pair = () =>
-    Object.fromEntries(pairNames.map(name => [name, receipt(name)]));
+  const pair = () => ({
+    octane: receipt('octane'),
+    '@octanejs/rspack-plugin': receipt('@octanejs/rspack-plugin'),
+  });
+  /** @type {[string, () => ReturnType<typeof pair>, RegExp][]} */
   const cases = [
     [
       'swapped patches',
@@ -587,7 +633,11 @@ test('runtime pair receipt checks each package’s own bytes from the single own
     ],
     [
       'only one package',
-      () => ({ octane: receipt('octane') }),
+      () => {
+        const value = pair();
+        assert(Reflect.deleteProperty(value, '@octanejs/rspack-plugin'));
+        return value;
+      },
       /runtime owning pair receipt/u,
     ],
     [
@@ -599,7 +649,7 @@ test('runtime pair receipt checks each package’s own bytes from the single own
       'an extra receipt field',
       () => {
         const value = pair();
-        value.octane.packedBytes = Buffer.from('unreviewed');
+        Object.assign(value.octane, { packedBytes: Buffer.from('unreviewed') });
         return value;
       },
       /octane: runtime owning byte receipt/u,
@@ -608,7 +658,9 @@ test('runtime pair receipt checks each package’s own bytes from the single own
       'non-byte evidence',
       () => {
         const value = pair();
-        value['@octanejs/rspack-plugin'].licenseBytes = 'license';
+        Object.assign(value['@octanejs/rspack-plugin'], {
+          licenseBytes: 'license',
+        });
         return value;
       },
       /rspack-plugin: owning runtime must return actual bytes/u,
@@ -623,7 +675,10 @@ test('runtime pair receipt checks each package’s own bytes from the single own
     let calls = 0;
     await assert.rejects(
       qualifyRuntimePairSource(
-        { items: f.items, workDirectory: f.directory },
+        {
+          items: f.items,
+          workDirectory: f.directory,
+        },
         {
           pnpmBinary: '/unit/pnpm-12.31.0',
           execute: () => '12.31.0\n',
@@ -659,10 +714,8 @@ test('closed pair composition authenticates per-package licenses before any qual
   };
   composeRecipe({ completed, runtime });
   assert.equal(calls, 0);
-  for (const [name, other] of [
-    ['octane', '@octanejs/rspack-plugin'],
-    ['@octanejs/rspack-plugin', 'octane'],
-  ]) {
+  for (const name of pairNames) {
+    const other = otherPair(name);
     const altered = { ...runtime, packages: structuredClone(runtime.packages) };
     altered.packages[name].upstream.licenseSha256 = owningLicenses[other];
     assert.throws(
@@ -687,12 +740,16 @@ test('closed pair composition authenticates per-package licenses before any qual
     /owning package license/u,
   );
   for (const kind of ['request', 'archive', 'cohort', 'source']) {
-    const altered = { ...runtime, packages: structuredClone(runtime.packages) };
+    const packages = structuredClone(runtime.packages);
+    const altered = {
+      ...runtime,
+      packages: kind === 'cohort' ? { octane: packages.octane } : packages,
+    };
     if (kind === 'request')
       altered.packages.octane.upstream.request = input.url;
     if (kind === 'archive')
       altered.packages.octane.upstream.integrity = input.integrity;
-    if (kind === 'cohort') delete altered.packages['@octanejs/rspack-plugin'];
+
     if (kind === 'source')
       altered.packages.octane.upstream.commit = 'f'.repeat(40);
     assert.throws(() =>
@@ -708,14 +765,21 @@ test('closed pair composition authenticates per-package licenses before any qual
 test('router and adapter reject another package license before creating a build workspace', async t => {
   const directory = root(t);
   const completed = completedRecipes();
-  for (const [name, qualifier] of [
+  /** @type {[keyof typeof completed.packages, typeof qualifyRouterSource | typeof qualifyAdapterSource][]} */
+  const qualifiers = [
     ['@tanstack/router-core', qualifyRouterSource],
     ['@octanejs/tanstack-router', qualifyAdapterSource],
-  ]) {
+  ];
+  for (const [name, qualifier] of qualifiers) {
     const item = structuredClone(completed.packages[name]);
     item.upstream.licenseSha256 = owningLicenses.octane;
     await assert.rejects(
-      qualifier({ item, workDirectory: directory }),
+      qualifier({
+        item,
+        provenance: completed.provenance,
+        workDirectory: directory,
+        fetchArtifact: () => assert.fail('license mismatch reached transport'),
+      }),
       /owning package license/u,
     );
     assert.deepEqual(fs.readdirSync(directory), []);
@@ -725,14 +789,16 @@ test('router and adapter reject another package license before creating a build 
 test('adapter rejects a mixed release tuple before fetching or building', async t => {
   const workDirectory = root(t);
   const current = completedRecipes().packages['@octanejs/tanstack-router'];
-  for (const [upstream, expected] of [
+  /** @type {[typeof current.upstream,RegExp][]} */
+  const tuples = [
     [{ ...current.upstream, commit: 'f'.repeat(40) }, /Adapter source commit/u],
     [
       { ...current.upstream, request: 'https://registry.npmjs.org/other.tgz' },
       /Adapter npm request/u,
     ],
     [{ ...current.upstream, integrity: 'other' }, /Adapter npm digest/u],
-  ]) {
+  ];
+  for (const [upstream, expected] of tuples) {
     await assert.rejects(
       qualifyAdapterSource({
         item: { ...current, upstream },
@@ -748,9 +814,12 @@ test('adapter rejects a mixed release tuple before fetching or building', async 
 const corrections = 'scripts/ultramodern-renderers/octane-corrections';
 const candidateDirectory = `${corrections}/octane-0.20.0`;
 const handoffPath = `${candidateDirectory}/css-properties-runtime-handoff.json`;
+/** @typedef {{path:string,bytes:number,sha256:string}} Entry */
+/** @type {{run:{id:string,attempt:string},sourceSha:string,inputs:Entry[],patches:[Entry, Entry]}} */
 const handoff = JSON.parse(
-  fs.readFileSync(new URL(`../../../${handoffPath}`, import.meta.url)),
+  fs.readFileSync(new URL(`../../../${handoffPath}`, import.meta.url), 'utf8'),
 );
+/** @param {import('node:test').TestContext} t */
 function owningTree(t) {
   const directory = root(t);
   const relatives = [
@@ -790,10 +859,21 @@ test('the production recipe requires its handoff and keeps the adapter patch in 
     recipe.packages['@octanejs/tanstack-router'].upstream.request,
     /tanstack-router-0\.3\.6\.tgz$/u,
   );
+  /** @type {Parameters<typeof qualifyRuntimePairSource>[0][]} */
+  const calls = [];
   const runtime = runtimeRecipes(options, {
-    pairQualifier: async args => args,
+    pairQualifier: async args => {
+      calls.push(args);
+      return routingReceipt(args.items);
+    },
   });
-  const selected = await runtime.qualifySource({ workDirectory: directory });
+  await runtime.qualifySource({
+    workDirectory: directory,
+    directory: undefined,
+  });
+  assert.equal(calls.length, 1);
+  const [selected] = calls;
+  assert(selected);
   assert.deepEqual(Object.keys(selected).sort(), [
     'items',
     'packedDirectory',
@@ -803,7 +883,7 @@ test('the production recipe requires its handoff and keeps the adapter patch in 
   const poisoned = path.join(directory, handoff.patches[0].path);
   fs.writeFileSync(poisoned, Buffer.alloc(handoff.patches[0].bytes));
   await assert.rejects(
-    runtime.qualifyPacked({ workDirectory: directory }),
+    runtime.qualifyPacked({ workDirectory: directory, directory }),
     /Handoff digest: patches\/octane/u,
   );
   assert.throws(() => releaseRecipe(options), /Handoff digest/u);
@@ -843,22 +923,28 @@ test('production pair pins exactly CSS properties runtime handoff 44543237408/1'
     ],
   );
   const pair = runtimeRecipes();
+  const octane = pair.packages['octane'];
+  const plugin = pair.packages['@octanejs/rspack-plugin'];
+  assert(octane && plugin);
   assert.equal(
-    pair.packages.octane.patchSha256,
+    octane.patchSha256,
     'b8130841d8fbda74f63395fce4b0f7a32d6b78bee600b4e8896f8f3152718512',
   );
   assert.equal(
-    pair.packages.octane.patchPath,
+    octane.patchPath,
     path.resolve(
       import.meta.dirname,
       '../../../patches/octane@0.20.0.css-properties.patch',
     ),
   );
   assert.equal(
-    pair.packages['@octanejs/rspack-plugin'].patchSha256,
+    plugin.patchSha256,
     'bd448e034c50f526e9a580e4595ab73417cf19273ddf9fc1254cdfe71b51fcfb',
   );
-  for (const [name, item] of Object.entries(pair.packages)) {
+  assert.deepEqual(Object.keys(pair.packages).sort(), [...pairNames].sort());
+  for (const name of pairNames) {
+    const item = pair.packages[name];
+    assert(item);
     assert.equal(
       item.upstream.commit,
       '1cdd9d2027bef63e6cec601952795e9ed84e1344',
@@ -883,7 +969,7 @@ for (const { path: relative } of [...handoff.inputs, ...handoff.patches])
     // Whitespace preserves valid JSON but still changes authenticated bytes.
     if (relative.endsWith('.json')) fs.appendFileSync(filename, ' ');
     else {
-      changed[0] ^= 1;
+      changed.writeUInt8(changed.readUInt8(0) ^ 1, 0);
       fs.writeFileSync(filename, changed);
     }
     assert.throws(
@@ -892,11 +978,26 @@ for (const { path: relative } of [...handoff.inputs, ...handoff.patches])
     );
   });
 
+/** @param {Parameters<typeof qualifyRuntimePairSource>[0]['items']} items */
+function routingReceipt(items) {
+  /** @param {PairName} name */
+  const receipt = name => ({
+    sourceArchiveBytes: Buffer.from(`unit source: ${name}`),
+    builtPatchBytes: fs.readFileSync(items[name].patchPath),
+    licenseBytes: Buffer.from(`unit license: ${name}`),
+  });
+  return {
+    octane: receipt('octane'),
+    '@octanejs/rspack-plugin': receipt('@octanejs/rspack-plugin'),
+  };
+}
+
 test('production pair runs one owning invocation for both packages with the exact archive directory', async t => {
   const directory = owningTree(t);
+  /** @type {Parameters<typeof qualifyRuntimePairSource>[0][]} */
   const calls = [];
   // A fabricated receipt exercises routing only; it cannot qualify production bytes.
-  const receipt = { unitOnly: 'pair' };
+  const receipt = routingReceipt(runtimeControl(t).items);
   const pair = runtimeRecipes(
     { root: directory },
     {
@@ -906,8 +1007,15 @@ test('production pair runs one owning invocation for both packages with the exac
       },
     },
   );
-  assert.equal(await pair.qualifySource({ workDirectory: directory }), receipt);
+  assert.equal(
+    await pair.qualifySource({
+      workDirectory: directory,
+      directory: undefined,
+    }),
+    receipt,
+  );
   assert.equal(calls.length, 1);
+  assert(calls[0]);
   assert.equal(calls[0].items, pair.packages);
   assert.equal(calls[0].workDirectory, directory);
   assert.equal(calls[0].packedDirectory, undefined);
@@ -922,6 +1030,7 @@ test('production pair runs one owning invocation for both packages with the exac
     directory: '/unit/exact-verified-archives',
   });
   assert.equal(calls.length, 1);
+  assert(calls[0]);
   assert.equal(calls[0].items, pair.packages);
   assert.equal(calls[0].packedDirectory, '/unit/exact-verified-archives');
   fs.appendFileSync(
@@ -930,7 +1039,7 @@ test('production pair runs one owning invocation for both packages with the exac
   );
   calls.length = 0;
   await assert.rejects(
-    pair.qualifySource({ workDirectory: directory }),
+    pair.qualifySource({ workDirectory: directory, directory: undefined }),
     /Handoff (size|digest)/u,
   );
   assert.equal(calls.length, 0);
@@ -950,7 +1059,7 @@ test('production pair never turns an owning classification/load failure into a s
     },
   );
   await assert.rejects(
-    pair.qualifySource({ workDirectory: directory }),
+    pair.qualifySource({ workDirectory: directory, directory: undefined }),
     error => error === failure,
   );
   await assert.rejects(
@@ -965,6 +1074,7 @@ test('production pair never turns an owning classification/load failure into a s
 
 test('owning installs normalize clone-or-copy once and renew replaced dependency output identities', async t => {
   const directory = root(t);
+  /** @type {{command:string,args:readonly string[]}[]} */
   const calls = [];
   await ownedQualification(
     directory,

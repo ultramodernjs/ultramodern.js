@@ -12,13 +12,25 @@ const source = {
   sha256:'e12e4846d57c0e4913f60bd1d010637cfe175b833158cb50e2d175c7452f5900',
 };
 const integrity = 'sha512-nMuONCV3pMMJhWjlXmC08Dn+i/bXju1micX/kKyAxY1b+dGK0zvCY6dCuMn791pyQfgXBs0jQ2X8apPysVrOhQ==';
-const run = (cmd,args,cwd,extra={}) => execFileSync(cmd,args,{cwd,stdio:'inherit',...extra});
+/** @overload @param {string} cmd @param {string[]} args @param {string} cwd @param {{stdio:'pipe', encoding:'utf8'}} extra @returns {string} */
+/** @overload @param {string} cmd @param {string[]} args @param {string} [cwd] @param {{env?:NodeJS.ProcessEnv}} [extra] @returns {void} */
+/** @param {string} cmd @param {string[]} args @param {string} [cwd] @param {import('node:child_process').ExecFileSyncOptions} [extra] */
+function run(cmd,args,cwd,extra={}) {
+  const output=execFileSync(cmd,args,{cwd,stdio:'inherit',...extra});
+  if(extra.encoding==='utf8') {
+    assert(typeof output==='string');
+    return output;
+  }
+  return undefined;
+}
+/** @param {Buffer} bytes */
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 function disk() {
   run('df',['-h','/System/Volumes/Data']);
   const {bavail,bsize}=fs.statfsSync('/System/Volumes/Data');
   assert(bavail*bsize>=20*1024**3,'Below 20 GiB; stop');
 }
+/** @param {string} url @param {string} name @param {string} work @param {(bytes: Buffer) => void} check */
 async function archive(url,name,work,check) {
   const response=await fetch(url,{signal:AbortSignal.timeout(30000)});
   assert(response.ok,`${response.status} ${url}`);
@@ -31,11 +43,13 @@ async function archive(url,name,work,check) {
   return dir;
 }
 
-assert(process.env.OWNED_TEMP_DIR,'Use owned-temp-dir --need-gib 20 --run octane-typescript-compat -- node <this-file>');
-const work=path.join(fs.realpathSync(process.env.OWNED_TEMP_DIR),'qualification');
+assert(process.env['OWNED_TEMP_DIR'],'Use owned-temp-dir --need-gib 20 --run octane-typescript-compat -- node <this-file>');
+const work=path.join(fs.realpathSync(process.env['OWNED_TEMP_DIR']),'qualification');
 fs.mkdirSync(work);
 const owner=`octane-typescript-compat-${process.pid}`;
+/** @type {string[]} */
 const registered=[];
+/** @param {string} dir @param {string} kind */
 function register(dir,kind) {
   fs.mkdirSync(dir,{recursive:true});
   run('/Users/satan/bin/disk-guardian-artifacts',['register',dir,'--owner',owner,'--owner-pid',String(process.pid),'--kind',kind,'--grace-hours','24'],work);
@@ -49,8 +63,8 @@ try {
   const original=fs.readFileSync(path.join(pkg,'src/compiler/text-types-ts7.js'));
   assert.deepEqual(original,fs.readFileSync(path.join(npm,'dist/compiler/text-types-ts7.js')),'npm/source backend must be byte-identical');
   const deps=path.join(work,'deps');fs.mkdirSync(deps);
-  for(const [a,b] of [['latest-build-package.json','package.json'],['latest-build-pnpm-lock.yaml','pnpm-lock.yaml']]) fs.copyFileSync(path.join(here,a),path.join(deps,b));
-  const pnpm=process.env.PNPM_BINARY ?? '/Users/satan/.local/share/mise/installs/pnpm/12.21.0/pnpm';
+  for(const [a,b] of /** @type {const} */ ([['latest-build-package.json','package.json'],['latest-build-pnpm-lock.yaml','pnpm-lock.yaml']])) fs.copyFileSync(path.join(here,a),path.join(deps,b));
+  const pnpm=process.env['PNPM_BINARY'] ?? '/Users/satan/.local/share/mise/installs/pnpm/12.21.0/pnpm';
   assert.equal(run(pnpm,['--version'],deps,{stdio:'pipe',encoding:'utf8'}).trim(),'12.21.0');
   disk();register(path.join(deps,'node_modules'),'dependencies');
   run(pnpm,['install','--frozen-lockfile','--ignore-scripts','--config.manage-package-manager-versions=false','--store-dir','/Users/satan/.pnpm-store','--config.package-import-method=clone-or-copy'],deps);
@@ -75,6 +89,7 @@ try {
   fs.writeFileSync(helper,fs.readFileSync(helper,'utf8').replace("{ name: 'the classic API', typescript: undefined }","{ name: 'the classic API', typescript: dirname(createRequire(import.meta.url).resolve('typescript-classic/package.json')) }"));
   prepareNativeSuite(pkg);
   for(const name of ['compat.test.ts','followup.test.ts']) fs.copyFileSync(path.join(here,name),path.join(work,name));
+  /** @param {string} mode */
   function config(mode) {
     const compiler=mode==='source'?path.join(pkg,'src/compiler'):path.join(npm,'dist/compiler');
     const cfg=path.join(work,`${mode}.config.mjs`);
@@ -108,12 +123,15 @@ try {
   // esbuild boundary: core/parser bundled, other Octane modules external.
   // Full declaration emit/license-generation gates stay in the parent's build.
   disk();
-  const {build}=await import(pathToFileURL(modules+'/esbuild/lib/main.js'));
+  const {build}=await import(pathToFileURL(modules+'/esbuild/lib/main.js').href);
   const compilerDirectory=path.join(pkg,'src/compiler');
   const parserModules=new Set(['parser.browser.js','parser-output.js'].map(n=>path.join(compilerDirectory,n)));
-  const bundled=await build({absWorkingDir:pkg,entryPoints:[compilerDirectory+'/volar.js'],outfile:path.join(work,'dist/volar.js'),bundle:true,write:false,metafile:true,format:'esm',platform:'neutral',target:'esnext',legalComments:'inline',banner:{js:'// Bundled compiler dependency notices: ./volar.LICENSES.txt'},plugins:[{name:'preserve-octane-compiler-modules',setup(api){api.onResolve({filter:/^\./},({path:specifier,importer})=>{
+  const bundled=await build({absWorkingDir:pkg,entryPoints:[compilerDirectory+'/volar.js'],outfile:path.join(work,'dist/volar.js'),bundle:true,write:false,metafile:true,format:'esm',platform:'neutral',target:'esnext',legalComments:'inline',banner:{js:'// Bundled compiler dependency notices: ./volar.LICENSES.txt'},plugins:[{name:'preserve-octane-compiler-modules',
+/** @param {{onResolve(options: {filter: RegExp}, resolve: (args: {path:string, importer:string}) => {path:string, external:boolean} | undefined): void}} api */
+setup(api){api.onResolve({filter:/^\./},({path:specifier,importer})=>{
     const relative=path.relative(compilerDirectory,importer);
     if(!relative.startsWith('..'+path.sep)&&!path.isAbsolute(relative)&&!parserModules.has(path.resolve(path.dirname(importer),specifier)))return {path:specifier,external:true};
+    return undefined;
   });}}]});
   assert(Object.keys(bundled.metafile.inputs).some(n=>n.includes('@tsrx+core@0.6.1')),'Volar must actually bundle core 0.6.1');
   assert(Object.keys(bundled.metafile.inputs).some(n=>n.includes('esrap@2.4.0')),'Volar must actually bundle esrap 2.4.0');
