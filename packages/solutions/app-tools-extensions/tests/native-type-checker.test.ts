@@ -1,17 +1,21 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import * as NodeChildProcessSpawner from '@effect/platform-node-shared/NodeChildProcessSpawner';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
 import {
   createRsbuild,
   type RsbuildPluginAPI,
   type Rspack,
   rspack,
 } from '@rsbuild/core';
-import { Data, Effect } from 'effect';
+import { Data, Effect, Layer, Schema } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as ChildProcess from 'effect/process/ChildProcess';
 import { resolveNativeCompilerEnvironment } from '../src/build-config/native-compiler-profile';
 import {
   configureUltramodernTypeChecker,
@@ -35,6 +39,42 @@ const effectGo = fs.realpathSync(
   ),
 );
 
+const services = Layer.provideMerge(
+  NodeChildProcessSpawner.layer,
+  Layer.merge(NodeFileSystem.layer, NodePath.layer),
+);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+// Windows runners expose short temporary paths; native resolution expands them.
+const makeRoot = (prefix: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix });
+    return fs.realpathSync.native(directory);
+  });
+
+const writeFile = (file: string, value: string | object) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+    yield* fileSystem.writeFileString(
+      file,
+      typeof value === 'string' ? value : yield* encodeJson(value),
+    );
+  });
+
+/** Restores each variable, including its absence, when the test ends. */
+const ownEnvironment = (env: NodeJS.ProcessEnv, names: string[]) =>
+  Effect.acquireRelease(
+    Effect.sync(() => names.map(name => [name, env[name]] as const)),
+    previous =>
+      Effect.sync(() => {
+        for (const [name, value] of previous)
+          if (value === undefined) delete env[name];
+          else env[name] = value;
+      }),
+  );
+
 const compilerCommand = resolveNativeTypeCheckerCommand(import.meta.filename);
 
 test('the native checker selects the official Effect tsrs binary and matching API', () => {
@@ -56,38 +96,33 @@ test('the native checker selects the official Effect tsrs binary and matching AP
   expect(selected.args).toEqual([]);
 });
 
-test('the checker preserves real TypeScript and Effect failures and their exit codes', async () => {
-  const root = fs.realpathSync.native(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'native-checker-effect-')),
-  );
-  const configFile = path.join(root, 'tsconfig.json');
-  const source = path.join(root, 'index.ts');
-  try {
+test('the checker preserves real TypeScript and Effect failures and their exit codes', () =>
+  Effect.gen(function* () {
+    const root = yield* makeRoot('native-checker-effect-');
+    const configFile = path.join(root, 'tsconfig.json');
+    const source = path.join(root, 'index.ts');
     fs.mkdirSync(path.join(root, 'node_modules'));
     fs.symlinkSync(
       path.dirname(require.resolve('effect/package.json')),
       path.join(root, 'node_modules/effect'),
       'dir',
     );
-    fs.writeFileSync(
-      configFile,
-      JSON.stringify({
-        compilerOptions: {
-          target: 'ESNext',
-          module: 'ESNext',
-          moduleResolution: 'Bundler',
-          strict: true,
-          types: [],
-          plugins: [
-            {
-              name: '@effect/language-service',
-              diagnosticSeverity: { floatingEffect: 'error' },
-            },
-          ],
-        },
-        files: ['index.ts'],
-      }),
-    );
+    yield* writeFile(configFile, {
+      compilerOptions: {
+        target: 'ESNext',
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+        strict: true,
+        types: [],
+        plugins: [
+          {
+            name: '@effect/language-service',
+            diagnosticSeverity: { floatingEffect: 'error' },
+          },
+        ],
+      },
+      files: ['index.ts'],
+    });
     const selected = compilerCommand;
     const checker = new UltramodernNativeTypeChecker({
       compiler: () => selected,
@@ -99,58 +134,68 @@ test('the checker preserves real TypeScript and Effect failures and their exit c
       ['export const broken: string = 1;', 'TS2322'],
       ['import { Effect } from "effect"; Effect.succeed(1);', 'floatingEffect'],
     ] as const) {
-      fs.writeFileSync(source, authored);
-      let directFailure: any;
-      try {
-        execFileSync(
-          selected.executable,
-          ['--project', configFile, '--noEmit', '--pretty', 'false'],
-          {
-            encoding: 'utf8',
-            env: { ...process.env, TSRS_CHECKER_ASSIGNMENT: 'locality' },
-          },
-        );
-      } catch (error) {
-        directFailure = error;
-      }
-      expect(directFailure?.status).toBeGreaterThan(0);
-      const failure = await checker.check().then(
-        () => undefined,
-        (error: Error & { code: number; cause: { code: number } }) => error,
+      yield* writeFile(source, authored);
+      const direct = yield* ChildProcess.make(
+        selected.executable,
+        ['--project', configFile, '--noEmit', '--pretty', 'false'],
+        {
+          extendEnv: true,
+          env: { TSRS_CHECKER_ASSIGNMENT: 'locality' },
+          stdin: 'ignore',
+          stdout: 'ignore',
+          stderr: 'ignore',
+        },
+      );
+      const status = yield* direct.exitCode;
+      expect(status).toBeGreaterThan(0);
+      const failure = yield* Effect.promise(() =>
+        checker.check().then(
+          () => undefined,
+          (error: Error & { code: number; cause: { code: number } }) => error,
+        ),
       );
       expect(failure?.message).toContain(diagnostic);
-      expect(failure?.code).toBe(directFailure.status);
-      expect(failure?.cause.code).toBe(directFailure.status);
+      expect(failure?.code).toBe(status);
+      expect(failure?.cause.code).toBe(status);
       expect(
         fs
           .readdirSync(root)
           .filter(file => file.startsWith('.ultramodern-native-checker.')),
       ).toEqual([]);
     }
-    fs.writeFileSync(source, 'export const valid: string = "checked";');
-    await checker.check();
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
+    yield* writeFile(source, 'export const valid: string = "checked";');
+    yield* Effect.promise(() => checker.check());
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-test('every checker subprocess uses the workspace typecheck profile without changing the parent environment', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'native-checker-env-'));
-  const { env } = process;
-  const previous = env['TSRS_CHECKER_ASSIGNMENT'];
-  const previousFast = env['TSRS_FAST'];
-  delete env['TSRS_FAST'];
-  const configFile = path.join(root, 'tsconfig.json');
-  const probe = path.join(root, 'probe.cjs');
-  const log = path.join(root, 'children.jsonl');
-  try {
-    fs.writeFileSync(configFile, JSON.stringify({ files: ['index.ts'] }));
-    fs.writeFileSync(
+const decodeChild = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      assignment: Schema.optionalKey(Schema.String),
+      fast: Schema.optionalKey(Schema.String),
+      args: Schema.Array(Schema.String),
+    }),
+  ),
+);
+
+test('every checker subprocess uses the workspace typecheck profile without changing the parent environment', () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: 'native-checker-env-',
+    });
+    const { env } = process;
+    yield* ownEnvironment(env, ['TSRS_CHECKER_ASSIGNMENT', 'TSRS_FAST']);
+    delete env['TSRS_FAST'];
+    const configFile = path.join(root, 'tsconfig.json');
+    const probe = path.join(root, 'probe.cjs');
+    const log = path.join(root, 'children.jsonl');
+    yield* writeFile(configFile, { files: ['index.ts'] });
+    yield* writeFile(
       probe,
       `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ assignment: process.env.TSRS_CHECKER_ASSIGNMENT, fast: process.env.TSRS_FAST, args }) + '\\n');
+fs.appendFileSync(${yield* encodeJson(log)}, JSON.stringify({ assignment: process.env.TSRS_CHECKER_ASSIGNMENT, fast: process.env.TSRS_FAST, args }) + '\\n');
 if (args.includes('--showConfig')) console.log(JSON.stringify({ files: ['index.ts'], references: [{ path: './lib' }] }));
 else if (!args.includes('--build')) { console.log('error TS2322: TypeScript diagnostic'); console.error('error TS99999: Effect diagnostic'); process.exit(2); }
 `,
@@ -165,7 +210,7 @@ else if (!args.includes('--build')) { console.log('error TS2322: TypeScript diag
     for (const assignment of ['locality', '', undefined]) {
       if (assignment === undefined) delete env['TSRS_CHECKER_ASSIGNMENT'];
       else env['TSRS_CHECKER_ASSIGNMENT'] = assignment;
-      fs.writeFileSync(log, '');
+      yield* writeFile(log, '');
       for (const command of commands) {
         const checker = new UltramodernNativeTypeChecker({
           compiler: () => command,
@@ -173,19 +218,18 @@ else if (!args.includes('--build')) { console.log('error TS2322: TypeScript diag
           build: false,
           configOverwrite: { compilerOptions: { strict: true } },
         });
-        const failure = await checker
-          .check()
-          .catch((error: Error & { code: number }) => error);
+        const failure = yield* Effect.promise(() =>
+          checker.check().catch((error: Error & { code: number }) => error),
+        );
         expect(failure).toMatchObject({ code: 2 });
         expect((failure as Error).message).toContain('TypeScript diagnostic');
         expect((failure as Error).message).toContain('Effect diagnostic');
         expect(env['TSRS_CHECKER_ASSIGNMENT']).toBe(assignment);
       }
-      const children = fs
-        .readFileSync(log, 'utf8')
-        .trim()
-        .split('\n')
-        .map(line => JSON.parse(line));
+      const children = yield* Effect.forEach(
+        fs.readFileSync(log, 'utf8').trim().split('\n'),
+        line => decodeChild(line),
+      );
       // The fast preset keeps an explicit assignment and otherwise uses its own.
       expect(
         children.every(
@@ -207,252 +251,262 @@ else if (!args.includes('--build')) { console.log('error TS2322: TypeScript diag
         .readdirSync(root)
         .filter(file => file.startsWith('.ultramodern-native-checker.')),
     ).toEqual([]);
-  } finally {
-    if (previous === undefined) delete env['TSRS_CHECKER_ASSIGNMENT'];
-    else env['TSRS_CHECKER_ASSIGNMENT'] = previous;
-    if (previousFast === undefined) delete env['TSRS_FAST'];
-    else env['TSRS_FAST'] = previousFast;
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-test('watch rebuilds on checker-only inputs and removes projections after failure and recovery', async () => {
-  const root = fs.realpathSync.native(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'native-checker-watch-')),
-  );
-  const configFile = path.join(root, 'tsconfig.json');
-  const source = path.join(root, 'checked.ts');
-  let host: Rspack.Compiler | undefined;
-  let watcher: ReturnType<Rspack.Compiler['watch']> | undefined;
-  try {
-    fs.writeFileSync(path.join(root, 'entry.js'), 'console.log("bundled");');
-    fs.writeFileSync(source, 'export const checked: string = "valid";');
-    fs.writeFileSync(
-      configFile,
-      JSON.stringify({
+test(
+  'watch rebuilds on checker-only inputs and removes projections after failure and recovery',
+  () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot('native-checker-watch-');
+      const configFile = path.join(root, 'tsconfig.json');
+      const source = path.join(root, 'checked.ts');
+      let watcher: ReturnType<Rspack.Compiler['watch']> | undefined;
+      yield* writeFile(path.join(root, 'entry.js'), 'console.log("bundled");');
+      yield* writeFile(source, 'export const checked: string = "valid";');
+      yield* writeFile(configFile, {
         compilerOptions: { types: [], module: 'ESNext', strict: true },
         files: ['checked.ts'],
-      }),
-    );
-    host = rspack({
-      context: root,
-      mode: 'development',
-      devtool: false,
-      entry: './entry.js',
-      output: { path: path.join(root, 'dist') },
-      plugins: [
-        new UltramodernNativeTypeChecker({
-          compiler: () => compilerCommand,
-          configFile,
-          build: false,
-          configOverwrite: { compilerOptions: { strict: true } },
-        }),
-      ],
-    });
-    await new Promise<void>((resolve, reject) => {
-      let builds = 0;
-      const timeout = setTimeout(
-        () => reject(new Error('Checker-only watch input did not invalidate')),
-        15_000,
-      );
-      watcher = host!.watch({ aggregateTimeout: 20 }, (error, stats) => {
-        try {
-          if (error != null) throw error;
-          expect(stats).toBeDefined();
-          expect(stats!.compilation.fileDependencies.has(source)).toBe(true);
-          expect(
-            fs
-              .readdirSync(root)
-              .filter(file => file.startsWith('.ultramodern-native-checker.')),
-          ).toEqual([]);
-          builds += 1;
-          if (builds === 2) {
-            expect(stats!.toString({ all: false, errors: true })).toContain(
-              'TS2322',
-            );
-            expect(stats!.hasErrors()).toBe(true);
-            fs.writeFileSync(
-              source,
-              'export const checked: string = "recovered";',
-            );
-          } else {
-            expect(stats!.hasErrors()).toBe(false);
-            if (builds === 1)
-              fs.writeFileSync(source, 'export const checked: string = 1;');
-            else {
-              clearTimeout(timeout);
-              resolve();
-            }
-          }
-        } catch (cause) {
-          clearTimeout(timeout);
-          reject(cause);
-        }
       });
-    });
-  } finally {
-    if (watcher !== undefined)
-      await new Promise<void>((resolve, reject) =>
-        watcher!.close((error?: Error) =>
-          error != null ? reject(error) : resolve(),
-        ),
-      );
-    if (host !== undefined)
-      await new Promise<void>((resolve, reject) =>
-        host!.close(error => (error != null ? reject(error) : resolve())),
-      );
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-}, 20_000);
-
-test('the resolved checker overwrite reaches native JSX and type inputs without changing authored config', async () => {
-  const root = fs.realpathSync.native(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'native-checker-jsx-')),
-  );
-  const configFile = path.join(root, 'tsconfig.json');
-  const config = JSON.stringify({
-    compilerOptions: {
-      target: 'ESNext',
-      module: 'ESNext',
-      moduleResolution: 'Bundler',
-      jsx: 'preserve',
-      allowJs: true,
-      checkJs: true,
-      strict: true,
-      skipLibCheck: false,
-      noEmit: true,
-      types: ['node'],
-    },
-    include: ['src'],
-  });
-  try {
-    fs.mkdirSync(path.join(root, 'src'));
-    fs.mkdirSync(path.join(root, 'node_modules/@types'), {
-      recursive: true,
-    });
-    for (const name of ['node', 'react'])
-      fs.symlinkSync(
-        path.dirname(require.resolve(`@types/${name}/package.json`)),
-        path.join(root, 'node_modules/@types', name),
-        'dir',
-      );
-    const source = path.join(root, 'src/App.jsx');
-    fs.writeFileSync(
-      source,
-      'export default function App() { return <main id="native-jsx"><button type="button">Native React</button></main>; }',
-    );
-    fs.writeFileSync(configFile, config);
-    await expect(
-      new UltramodernNativeTypeChecker({
-        compiler: () => compilerCommand,
-        configFile,
-        build: false,
-      }).check(),
-    ).rejects.toThrow('TS7026');
-    // This error is excluded only by the actual resolved checker option.
-    fs.writeFileSync(
-      path.join(root, 'src/ignored.ts'),
-      'export const ignored: string = 1;',
-    );
-    fs.writeFileSync(
-      path.join(root, 'main.js'),
-      'console.info("native JSX check");',
-    );
-    const builderRequire = createRequire(require.resolve('@modern-js/builder'));
-    const { pluginTypeCheck } = await import(
-      pathToFileURL(builderRequire.resolve('@rsbuild/plugin-type-check')).href
-    );
-    const completed: Array<{ hasErrors: boolean; diagnostics: string }> = [];
-    const host = await createRsbuild({
-      cwd: root,
-      config: {
-        mode: 'production',
-        source: { entry: { main: path.join(root, 'main.js') } },
-        output: { distPath: { root: path.join(root, 'dist') } },
-        plugins: [
-          pluginTypeCheck({
-            tsCheckerOptions: {
-              typescript: {
+      const host = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          rspack({
+            context: root,
+            mode: 'development',
+            devtool: false,
+            entry: './entry.js',
+            output: { path: path.join(root, 'dist') },
+            plugins: [
+              new UltramodernNativeTypeChecker({
+                compiler: () => compilerCommand,
                 configFile,
-                tsgo: true,
-                configOverwrite: {
-                  exclude: ['src/ignored.ts'],
-                  compilerOptions: {
-                    jsxImportSource: 'react',
-                    types: ['node', 'react'],
+                build: false,
+                configOverwrite: { compilerOptions: { strict: true } },
+              }),
+            ],
+          }),
+        ),
+        compiler =>
+          Effect.callback<void>(resume => {
+            compiler.close(error =>
+              resume(error != null ? Effect.die(error) : Effect.void),
+            );
+          }),
+      );
+      yield* Effect.addFinalizer(() =>
+        Effect.callback<void>(resume => {
+          if (watcher === undefined) return resume(Effect.void);
+          watcher.close((error?: Error) =>
+            resume(error != null ? Effect.die(error) : Effect.void),
+          );
+        }),
+      );
+      yield* Effect.callback<void>(resume => {
+        let builds = 0;
+        watcher = host.watch({ aggregateTimeout: 20 }, (error, stats) => {
+          try {
+            if (error != null) throw error;
+            expect(stats).toBeDefined();
+            expect(stats!.compilation.fileDependencies.has(source)).toBe(true);
+            expect(
+              fs
+                .readdirSync(root)
+                .filter(file =>
+                  file.startsWith('.ultramodern-native-checker.'),
+                ),
+            ).toEqual([]);
+            builds += 1;
+            if (builds === 2) {
+              expect(stats!.toString({ all: false, errors: true })).toContain(
+                'TS2322',
+              );
+              expect(stats!.hasErrors()).toBe(true);
+              fs.writeFileSync(
+                source,
+                'export const checked: string = "recovered";',
+              );
+            } else {
+              expect(stats!.hasErrors()).toBe(false);
+              if (builds === 1)
+                fs.writeFileSync(source, 'export const checked: string = 1;');
+              else resume(Effect.void);
+            }
+          } catch (cause) {
+            resume(Effect.die(cause));
+          }
+        });
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: 15_000,
+          orElse: () =>
+            Effect.die(
+              new Error('Checker-only watch input did not invalidate'),
+            ),
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
+  20_000,
+);
+
+test(
+  'the resolved checker overwrite reaches native JSX and type inputs without changing authored config',
+  () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot('native-checker-jsx-');
+      const configFile = path.join(root, 'tsconfig.json');
+      const config = yield* encodeJson({
+        compilerOptions: {
+          target: 'ESNext',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          jsx: 'preserve',
+          allowJs: true,
+          checkJs: true,
+          strict: true,
+          skipLibCheck: false,
+          noEmit: true,
+          types: ['node'],
+        },
+        include: ['src'],
+      });
+      fs.mkdirSync(path.join(root, 'node_modules/@types'), {
+        recursive: true,
+      });
+      for (const name of ['node', 'react'])
+        fs.symlinkSync(
+          path.dirname(require.resolve(`@types/${name}/package.json`)),
+          path.join(root, 'node_modules/@types', name),
+          'dir',
+        );
+      const source = path.join(root, 'src/App.jsx');
+      yield* writeFile(
+        source,
+        'export default function App() { return <main id="native-jsx"><button type="button">Native React</button></main>; }',
+      );
+      yield* writeFile(configFile, config);
+      yield* Effect.promise(() =>
+        expect(
+          new UltramodernNativeTypeChecker({
+            compiler: () => compilerCommand,
+            configFile,
+            build: false,
+          }).check(),
+        ).rejects.toThrow('TS7026'),
+      );
+      // This error is excluded only by the actual resolved checker option.
+      yield* writeFile(
+        path.join(root, 'src/ignored.ts'),
+        'export const ignored: string = 1;',
+      );
+      yield* writeFile(
+        path.join(root, 'main.js'),
+        'console.info("native JSX check");',
+      );
+      const builderRequire = createRequire(
+        require.resolve('@modern-js/builder'),
+      );
+      const { pluginTypeCheck } = yield* Effect.promise(
+        () =>
+          import(
+            pathToFileURL(builderRequire.resolve('@rsbuild/plugin-type-check'))
+              .href
+          ),
+      );
+      const completed: Array<{ hasErrors: boolean; diagnostics: string }> = [];
+      const host = yield* Effect.promise(() =>
+        createRsbuild({
+          cwd: root,
+          config: {
+            mode: 'production',
+            source: { entry: { main: path.join(root, 'main.js') } },
+            output: { distPath: { root: path.join(root, 'dist') } },
+            plugins: [
+              pluginTypeCheck({
+                tsCheckerOptions: {
+                  typescript: {
+                    configFile,
+                    tsgo: true,
+                    configOverwrite: {
+                      exclude: ['src/ignored.ts'],
+                      compilerOptions: {
+                        jsxImportSource: 'react',
+                        types: ['node', 'react'],
+                      },
+                    },
                   },
                 },
-              },
-            },
-          }),
-          {
-            name: 'native-checker-overwrite-regression',
-            setup(api: RsbuildPluginAPI) {
-              api.onAfterBuild(({ stats }) => {
-                if (stats === undefined) throw new Error('Missing build stats');
-                completed.push({
-                  hasErrors: stats.hasErrors(),
-                  diagnostics: stats.toString({
-                    all: false,
-                    errors: true,
-                    errorDetails: true,
-                  }),
-                });
-              });
-              api.modifyBundlerChain({
-                order: 'post',
-                handler(chain, { CHAIN_ID }) {
-                  configureUltramodernTypeChecker(
-                    chain,
-                    CHAIN_ID.PLUGIN.TS_CHECKER,
-                    () => compilerCommand,
-                  );
+              }),
+              {
+                name: 'native-checker-overwrite-regression',
+                setup(api: RsbuildPluginAPI) {
+                  api.onAfterBuild(({ stats }) => {
+                    if (stats === undefined)
+                      throw new Error('Missing build stats');
+                    completed.push({
+                      hasErrors: stats.hasErrors(),
+                      diagnostics: stats.toString({
+                        all: false,
+                        errors: true,
+                        errorDetails: true,
+                      }),
+                    });
+                  });
+                  api.modifyBundlerChain({
+                    order: 'post',
+                    handler(chain, { CHAIN_ID }) {
+                      configureUltramodernTypeChecker(
+                        chain,
+                        CHAIN_ID.PLUGIN.TS_CHECKER,
+                        () => compilerCommand,
+                      );
+                    },
+                  });
                 },
-              });
-            },
+              },
+            ],
           },
-        ],
-      },
-    });
-    const result = await host.build();
-    await result.close();
-    expect(completed).toHaveLength(1);
-    expect(completed[0]?.hasErrors).toBe(false);
-    expect(fs.readFileSync(configFile, 'utf8')).toBe(config);
-    expect(
-      fs
-        .readdirSync(root)
-        .filter(file => file.startsWith('.ultramodern-native-checker.')),
-    ).toEqual([]);
-    fs.writeFileSync(
-      source,
-      'export default function App() { return <main definitelyNotAReactAttribute={true} />; }',
-    );
-    await expect(host.build()).rejects.toThrow('Rspack build failed.');
-    expect(completed).toHaveLength(2);
-    expect(completed[1]?.hasErrors).toBe(true);
-    expect(completed[1]?.diagnostics).toContain('TS2322');
-    expect(completed[1]?.diagnostics).toContain('App.jsx');
-    expect(completed[1]?.diagnostics).toContain('definitelyNotAReactAttribute');
-    expect(fs.readFileSync(configFile, 'utf8')).toBe(config);
-    expect(
-      fs
-        .readdirSync(root)
-        .filter(file => file.startsWith('.ultramodern-native-checker.')),
-    ).toEqual([]);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-}, 30000);
+        }),
+      );
+      const result = yield* Effect.promise(() => host.build());
+      yield* Effect.promise(() => result.close());
+      expect(completed).toHaveLength(1);
+      expect(completed[0]?.hasErrors).toBe(false);
+      expect(fs.readFileSync(configFile, 'utf8')).toBe(config);
+      expect(
+        fs
+          .readdirSync(root)
+          .filter(file => file.startsWith('.ultramodern-native-checker.')),
+      ).toEqual([]);
+      yield* writeFile(
+        source,
+        'export default function App() { return <main definitelyNotAReactAttribute={true} />; }',
+      );
+      yield* Effect.promise(() =>
+        expect(host.build()).rejects.toThrow('Rspack build failed.'),
+      );
+      expect(completed).toHaveLength(2);
+      expect(completed[1]?.hasErrors).toBe(true);
+      expect(completed[1]?.diagnostics).toContain('TS2322');
+      expect(completed[1]?.diagnostics).toContain('App.jsx');
+      expect(completed[1]?.diagnostics).toContain(
+        'definitelyNotAReactAttribute',
+      );
+      expect(fs.readFileSync(configFile, 'utf8')).toBe(config);
+      expect(
+        fs
+          .readdirSync(root)
+          .filter(file => file.startsWith('.ultramodern-native-checker.')),
+      ).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
+  30000,
+);
 
-test('the checker overwrite selects inputs before validation and preserves the authored incremental output path', async () => {
-  const root = fs.realpathSync.native(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'native-checker-input-overwrite-')),
-  );
-  const configFile = path.join(root, 'tsconfig.application.json');
-  const buildInfoFile = path.join(root, 'tsconfig.application.tsbuildinfo');
-  const source = path.join(root, 'src/index.ts');
-  const config = `\uFEFF{
+test('the checker overwrite selects inputs before validation and preserves the authored incremental output path', () =>
+  Effect.gen(function* () {
+    const root = yield* makeRoot('native-checker-input-overwrite-');
+    const configFile = path.join(root, 'tsconfig.application.json');
+    const buildInfoFile = path.join(root, 'tsconfig.application.tsbuildinfo');
+    const source = path.join(root, 'src/index.ts');
+    const config = `\uFEFF{
     // The base project has no inputs until the checker overwrite is applied.
     "compilerOptions": {
       "target": "ESNext",
@@ -464,23 +518,23 @@ test('the checker overwrite selects inputs before validation and preserves the a
     },
     "include": ["empty-base"],
   }\n`;
-  try {
-    fs.mkdirSync(path.join(root, 'src'));
-    fs.writeFileSync(source, 'export const value: string = "checked";');
-    fs.writeFileSync(configFile, config);
+    yield* writeFile(source, 'export const value: string = "checked";');
+    yield* writeFile(configFile, config);
     const options = {
       build: false,
       compiler: () => compilerCommand,
       configFile,
     };
-    await expect(
-      new UltramodernNativeTypeChecker(options).check(),
-    ).rejects.toThrow('TS18003');
+    yield* Effect.promise(() =>
+      expect(new UltramodernNativeTypeChecker(options).check()).rejects.toThrow(
+        'TS18003',
+      ),
+    );
     const checker = new UltramodernNativeTypeChecker({
       ...options,
       configOverwrite: { include: ['src'] },
     });
-    await checker.check();
+    yield* Effect.promise(() => checker.check());
     expect(fs.readFileSync(configFile, 'utf8')).toBe(config);
     expect(fs.existsSync(buildInfoFile)).toBe(true);
     expect(fs.readdirSync(root).sort()).toEqual(
@@ -491,8 +545,10 @@ test('the checker overwrite selects inputs before validation and preserves the a
       ].sort(),
     );
     expect(fs.readdirSync(path.join(root, 'src'))).toEqual(['index.ts']);
-    fs.writeFileSync(source, 'export const value: string = 1;');
-    await expect(checker.check()).rejects.toThrow('TS2322');
+    yield* writeFile(source, 'export const value: string = 1;');
+    yield* Effect.promise(() =>
+      expect(checker.check()).rejects.toThrow('TS2322'),
+    );
     expect(fs.readFileSync(configFile, 'utf8')).toBe(config);
     expect(fs.existsSync(buildInfoFile)).toBe(true);
     expect(fs.readdirSync(root).sort()).toEqual(
@@ -503,11 +559,11 @@ test('the checker overwrite selects inputs before validation and preserves the a
       ].sort(),
     );
     expect(fs.readdirSync(path.join(root, 'src'))).toEqual(['index.ts']);
-    fs.writeFileSync(source, 'export const value: string = "checked";');
-    await checker.check();
+    yield* writeFile(source, 'export const value: string = "checked";');
+    yield* Effect.promise(() => checker.check());
     const buildInfo = fs.readFileSync(buildInfoFile);
     const buildInfoState = fs.statSync(buildInfoFile, { bigint: true });
-    await checker.check();
+    yield* Effect.promise(() => checker.check());
     expect(fs.readFileSync(buildInfoFile)).toEqual(buildInfo);
     const unchangedBuildInfo = fs.statSync(buildInfoFile, { bigint: true });
     expect(unchangedBuildInfo.ino).toBe(buildInfoState.ino);
@@ -521,10 +577,7 @@ test('the checker overwrite selects inputs before validation and preserves the a
       ].sort(),
     );
     expect(fs.readdirSync(path.join(root, 'src'))).toEqual(['index.ts']);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
 test.each([
   {
@@ -543,56 +596,48 @@ test.each([
   },
 ])(
   'rejects authored JSONC with $description before normalizing a checker overwrite',
-  async ({ config }) => {
-    const root = fs.realpathSync.native(
-      fs.mkdtempSync(path.join(os.tmpdir(), 'native-checker-invalid-jsonc-')),
-    );
-    const configFile = path.join(root, 'tsconfig.json');
-    try {
-      fs.writeFileSync(
+  ({ config }) =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot('native-checker-invalid-jsonc-');
+      const configFile = path.join(root, 'tsconfig.json');
+      yield* writeFile(
         path.join(root, 'index.ts'),
         'export const value = "valid";',
       );
-      fs.writeFileSync(configFile, config);
+      yield* writeFile(configFile, config);
       const options = {
         build: false,
         compiler: () => compilerCommand,
         configFile,
       };
-      await expect(
-        new UltramodernNativeTypeChecker(options).check(),
-      ).rejects.toThrow(/TS\d+/);
+      yield* Effect.promise(() =>
+        expect(
+          new UltramodernNativeTypeChecker(options).check(),
+        ).rejects.toThrow(/TS\d+/),
+      );
       expect(fs.readFileSync(configFile, 'utf8')).toBe(config);
-      await expect(
-        new UltramodernNativeTypeChecker({
-          ...options,
-          configOverwrite: { compilerOptions: { strict: true } },
-        }).check(),
-      ).rejects.toThrow(/requires valid JSONC/);
+      yield* Effect.promise(() =>
+        expect(
+          new UltramodernNativeTypeChecker({
+            ...options,
+            configOverwrite: { compilerOptions: { strict: true } },
+          }).check(),
+        ).rejects.toThrow(/requires valid JSONC/),
+      );
       expect(fs.readFileSync(configFile, 'utf8')).toBe(config);
       expect(fs.readdirSync(root).sort()).toEqual([
         'index.ts',
         'tsconfig.json',
       ]);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  },
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
 );
 
-test('checks and rebuilds referenced projects without overriding their emit contracts', async () => {
-  const root = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'native-reference-check-'),
-  );
-  const write = (file: string, value: string | object) => {
-    const target = path.join(root, file);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(
-      target,
-      typeof value === 'string' ? value : JSON.stringify(value),
-    );
-  };
-  try {
+test('checks and rebuilds referenced projects without overriding their emit contracts', () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: 'native-reference-check-',
+    });
     const compilerOptions = {
       composite: true,
       declaration: true,
@@ -601,69 +646,75 @@ test('checks and rebuilds referenced projects without overriding their emit cont
       strict: true,
       types: [],
     };
-    write('lib/tsconfig.json', { compilerOptions, files: ['index.ts'] });
-    write('lib/index.ts', 'export interface Value { name: string }');
-    write('app/tsconfig.json', {
+    yield* writeFile(path.join(root, 'lib/tsconfig.json'), {
+      compilerOptions,
+      files: ['index.ts'],
+    });
+    yield* writeFile(
+      path.join(root, 'lib/index.ts'),
+      'export interface Value { name: string }',
+    );
+    yield* writeFile(path.join(root, 'app/tsconfig.json'), {
       compilerOptions,
       references: [{ path: '../lib' }],
       files: ['index.ts'],
     });
-    write(
-      'app/index.ts',
+    yield* writeFile(
+      path.join(root, 'app/index.ts'),
       "import type { Value } from '../lib'; export const item: Value = { name: 'ok' };",
     );
-    write('tsconfig.json', { files: [], references: [{ path: './app' }] });
+    yield* writeFile(path.join(root, 'tsconfig.json'), {
+      files: [],
+      references: [{ path: './app' }],
+    });
     const checker = new UltramodernNativeTypeChecker({
       build: true,
       compiler: () => compilerCommand,
       configFile: path.join(root, 'tsconfig.json'),
       configOverwrite: { compilerOptions: { strict: true, noEmit: true } },
     });
-    await checker.check();
+    yield* Effect.promise(() => checker.check());
     expect(fs.existsSync(path.join(root, 'lib/index.d.ts'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'app/index.d.ts'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'app/index.js'))).toBe(false);
-    write('lib/index.ts', 'export interface Value { name: number }');
-    await expect(checker.check()).rejects.toThrow('TS2322');
-    write('lib/index.ts', 'export interface Value { name: string }');
-    await checker.check();
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
+    yield* writeFile(
+      path.join(root, 'lib/index.ts'),
+      'export interface Value { name: number }',
+    );
+    yield* Effect.promise(() =>
+      expect(checker.check()).rejects.toThrow('TS2322'),
+    );
+    yield* writeFile(
+      path.join(root, 'lib/index.ts'),
+      'export interface Value { name: string }',
+    );
+    yield* Effect.promise(() => checker.check());
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
 test.each([undefined, { fast: false }])(
   'references prepared by the workspace typecheck (%o) stay current for app checks',
-  async typecheck => {
-    // tsrs treats tsbuildinfo written under another performance profile as
-    // absent. Parallel app builds then rewrote these shared declarations in
-    // place while sibling checks read them: TS2306 "is not a module".
-    const root = fs.realpathSync.native(
-      fs.mkdtempSync(path.join(os.tmpdir(), 'native-reference-profile-')),
-    );
-    const { env } = process;
-    const previousFast = env['TSRS_FAST'];
-    const previousAssignment = env['TSRS_CHECKER_ASSIGNMENT'];
-    delete env['TSRS_FAST'];
-    delete env['TSRS_CHECKER_ASSIGNMENT'];
-    const write = (file: string, value: string | object) => {
-      const target = path.join(root, file);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(
-        target,
-        typeof value === 'string' ? value : JSON.stringify(value),
-      );
-    };
-    const moduleOptions = {
-      allowImportingTsExtensions: true,
-      module: 'preserve',
-      moduleResolution: 'bundler',
-      strict: true,
-      types: [],
-    };
-    try {
-      write('package.json', { private: true, ultramodern: { typecheck } });
-      write('packages/shared/tsconfig.json', {
+  typecheck =>
+    Effect.gen(function* () {
+      // tsrs treats tsbuildinfo written under another performance profile as
+      // absent. Parallel app builds then rewrote these shared declarations in
+      // place while sibling checks read them: TS2306 "is not a module".
+      const root = yield* makeRoot('native-reference-profile-');
+      const { env } = process;
+      yield* ownEnvironment(env, ['TSRS_FAST', 'TSRS_CHECKER_ASSIGNMENT']);
+      delete env['TSRS_FAST'];
+      delete env['TSRS_CHECKER_ASSIGNMENT'];
+      const moduleOptions = {
+        allowImportingTsExtensions: true,
+        module: 'preserve',
+        moduleResolution: 'bundler',
+        strict: true,
+        types: [],
+      };
+      yield* writeFile(path.join(root, 'package.json'), {
+        private: true,
+        ultramodern: { typecheck },
+      });
+      yield* writeFile(path.join(root, 'packages/shared/tsconfig.json'), {
         compilerOptions: {
           composite: true,
           declaration: true,
@@ -674,18 +725,20 @@ test.each([undefined, { fast: false }])(
         },
         include: ['src'],
       });
-      write(
-        'packages/shared/src/catalog.ts',
+      yield* writeFile(
+        path.join(root, 'packages/shared/src/catalog.ts'),
         'export const products = [{ name: "tractor" }];',
       );
-      write('apps/web/package.json', { private: true });
-      write('apps/web/tsconfig.json', {
+      yield* writeFile(path.join(root, 'apps/web/package.json'), {
+        private: true,
+      });
+      yield* writeFile(path.join(root, 'apps/web/tsconfig.json'), {
         compilerOptions: moduleOptions,
         include: ['src'],
         references: [{ path: '../../packages/shared' }],
       });
-      write(
-        'apps/web/src/index.ts',
+      yield* writeFile(
+        path.join(root, 'apps/web/src/index.ts'),
         "import { products } from '../../../packages/shared/src/catalog.ts';\nexport const names = products.map(product => product.name);",
       );
       // The installed typecheck command prepares references before app builds.
@@ -708,99 +761,90 @@ test.each([undefined, { fast: false }])(
       const snapshot = () =>
         outputs.map(file => ({
           file: path.relative(root, file),
-          sha256: createHash('sha256')
-            .update(fs.readFileSync(file))
-            .digest('hex'),
+          contents: fs.readFileSync(file, 'utf8'),
           mtimeMs: fs.statSync(file).mtimeMs,
         }));
       const prepared = snapshot();
-      await new UltramodernNativeTypeChecker({
-        build: false,
-        compiler: () => compilerCommand,
-        configFile: path.join(root, 'apps/web/tsconfig.json'),
-      }).check();
+      yield* Effect.promise(() =>
+        new UltramodernNativeTypeChecker({
+          build: false,
+          compiler: () => compilerCommand,
+          configFile: path.join(root, 'apps/web/tsconfig.json'),
+        }).check(),
+      );
       expect(snapshot()).toEqual(prepared);
-    } finally {
-      if (previousFast === undefined) delete env['TSRS_FAST'];
-      else env['TSRS_FAST'] = previousFast;
-      if (previousAssignment === undefined) {
-        delete env['TSRS_CHECKER_ASSIGNMENT'];
-      } else env['TSRS_CHECKER_ASSIGNMENT'] = previousAssignment;
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  },
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
 );
 
 test.each(['selected', 'effect-go'])(
   '%s ordinary project checks build references but emit no app output and surface compiler failures',
-  async backend => {
-    const selected =
-      backend === 'effect-go'
-        ? { executable: effectGo, args: [] }
-        : compilerCommand;
-    const root = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'native-project-check-'),
-    );
-    try {
-      fs.mkdirSync(path.join(root, 'lib'));
-      fs.writeFileSync(
+  backend =>
+    Effect.gen(function* () {
+      const selected =
+        backend === 'effect-go'
+          ? { executable: effectGo, args: [] }
+          : compilerCommand;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const root = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'native-project-check-',
+      });
+      yield* writeFile(
         path.join(root, 'lib/index.ts'),
         'export interface Value { name: string }',
       );
-      fs.writeFileSync(
-        path.join(root, 'lib/tsconfig.json'),
-        JSON.stringify({
-          compilerOptions: {
-            composite: true,
-            declaration: true,
-            emitDeclarationOnly: true,
-            types: [],
-          },
-          files: ['index.ts'],
-        }),
-      );
-      fs.writeFileSync(
+      yield* writeFile(path.join(root, 'lib/tsconfig.json'), {
+        compilerOptions: {
+          composite: true,
+          declaration: true,
+          emitDeclarationOnly: true,
+          types: [],
+        },
+        files: ['index.ts'],
+      });
+      yield* writeFile(
         path.join(root, 'index.ts'),
         "import type { Value } from './lib'; export const value: Value = { name: 'ok' };",
       );
-      fs.writeFileSync(
-        path.join(root, 'tsconfig.json'),
-        JSON.stringify({
-          compilerOptions: { types: [] },
-          files: ['index.ts'],
-          references: [{ path: './lib' }],
-        }),
-      );
+      yield* writeFile(path.join(root, 'tsconfig.json'), {
+        compilerOptions: { types: [] },
+        files: ['index.ts'],
+        references: [{ path: './lib' }],
+      });
       const options = {
         build: false,
         compiler: () => selected,
         configFile: path.join(root, 'tsconfig.json'),
       };
-      await new UltramodernNativeTypeChecker(options).check();
-      await new UltramodernNativeTypeChecker({
-        ...options,
-        configOverwrite: { compilerOptions: { strict: true } },
-      }).check();
+      yield* Effect.promise(() =>
+        new UltramodernNativeTypeChecker(options).check(),
+      );
+      yield* Effect.promise(() =>
+        new UltramodernNativeTypeChecker({
+          ...options,
+          configOverwrite: { compilerOptions: { strict: true } },
+        }).check(),
+      );
       expect(fs.existsSync(path.join(root, 'index.js'))).toBe(false);
       expect(fs.existsSync(path.join(root, 'index.d.ts'))).toBe(false);
       expect(fs.existsSync(path.join(root, 'lib/index.d.ts'))).toBe(true);
-      fs.writeFileSync(
+      yield* writeFile(
         path.join(root, 'lib/index.ts'),
         'export interface Value { name: number }',
       );
-      await expect(
-        new UltramodernNativeTypeChecker(options).check(),
-      ).rejects.toThrow('TS2322');
-      await expect(
-        new UltramodernNativeTypeChecker({
-          ...options,
-          compiler: () => path.join(root, 'missing'),
-        }).check(),
-      ).rejects.toThrow(/UltramodernNativeTypeChecker failed:\n.*ENOENT/);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  },
+      yield* Effect.promise(() =>
+        expect(
+          new UltramodernNativeTypeChecker(options).check(),
+        ).rejects.toThrow('TS2322'),
+      );
+      yield* Effect.promise(() =>
+        expect(
+          new UltramodernNativeTypeChecker({
+            ...options,
+            compiler: () => path.join(root, 'missing'),
+          }).check(),
+        ).rejects.toThrow(/UltramodernNativeTypeChecker failed:\n.*ENOENT/),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
 );
 
 function withPluginProject(
@@ -1118,42 +1162,38 @@ test(
   30000,
 );
 
-test('a missing renderer JSX runtime failure names the selected jsxImportSource', async () => {
-  const root = fs.realpathSync.native(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'native-checker-jsx-runtime-')),
-  );
-  const configFile = path.join(root, 'tsconfig.json');
-  try {
-    fs.mkdirSync(path.join(root, 'src'));
-    fs.writeFileSync(
+test('a missing renderer JSX runtime failure names the selected jsxImportSource', () =>
+  Effect.gen(function* () {
+    const root = yield* makeRoot('native-checker-jsx-runtime-');
+    const configFile = path.join(root, 'tsconfig.json');
+    yield* writeFile(
       path.join(root, 'src/page.tsx'),
       'export default function Page() { return <main>authored for another renderer</main>; }',
     );
-    fs.writeFileSync(
-      configFile,
-      JSON.stringify({
-        compilerOptions: {
-          module: 'ESNext',
-          moduleResolution: 'Bundler',
-          jsx: 'preserve',
-          noEmit: true,
-          strict: true,
-          types: [],
-        },
-        include: ['src'],
-      }),
+    yield* writeFile(configFile, {
+      compilerOptions: {
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+        jsx: 'preserve',
+        noEmit: true,
+        strict: true,
+        types: [],
+      },
+      include: ['src'],
+    });
+    const failure = yield* Effect.promise(() =>
+      new UltramodernNativeTypeChecker({
+        compiler: () => compilerCommand,
+        configFile,
+        build: false,
+        configOverwrite: { compilerOptions: { jsxImportSource: 'octane' } },
+      })
+        .check()
+        .then(
+          () => undefined,
+          (error: Error) => error.message,
+        ),
     );
-    const failure = await new UltramodernNativeTypeChecker({
-      compiler: () => compilerCommand,
-      configFile,
-      build: false,
-      configOverwrite: { compilerOptions: { jsxImportSource: 'octane' } },
-    })
-      .check()
-      .then(
-        () => undefined,
-        (error: Error) => error.message,
-      );
     expect(failure).toContain(
       "error TS2875: This JSX tag requires the module path 'octane/jsx-runtime'",
     );
@@ -1161,7 +1201,4 @@ test('a missing renderer JSX runtime failure names the selected jsxImportSource'
       "Hint: JSX compiles against jsxImportSource 'octane', the selected renderer's runtime, but 'octane/jsx-runtime' cannot be resolved from this app.",
     );
     expect(missingJsxRuntimeHint('error TS2322: unrelated')).toBe('');
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
