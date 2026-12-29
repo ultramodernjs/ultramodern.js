@@ -125,17 +125,16 @@ export async function proveReactSupport({ workDirectory, toolchain }) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir --run');
-  assert(
-    process.env['SUPPORT_PNPM_STORE'],
-    'Explicit external pnpm store required',
-  );
+  const workDirectory = process.env['OWNED_TEMP_DIR'];
+  assert(workDirectory, 'Use owned-temp-dir --run');
+  const storeDirectory = process.env['SUPPORT_PNPM_STORE'];
+  assert(storeDirectory, 'Explicit external pnpm store required');
   await proveReactSupport({
-    workDirectory: process.env['OWNED_TEMP_DIR'],
+    workDirectory,
     toolchain: {
       node: process.execPath,
       pnpm: process.env['SUPPORT_PNPM_BINARY'] ?? 'pnpm',
-      storeDirectory: process.env['SUPPORT_PNPM_STORE'],
+      storeDirectory,
       sourceRepository: process.env['SUPPORT_REACT_SOURCE_REPOSITORY'],
     },
   });

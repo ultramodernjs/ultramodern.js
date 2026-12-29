@@ -418,7 +418,7 @@ describe('ReloadManager', () => {
 
   it('retires a draining handle immediately and shares one disposal promise', async () => {
     const release = Promise.withResolvers<void>();
-    const dispose = rstest.fn(async () => release.promise);
+    const dispose = rstest.fn(() => release.promise);
     const handle = createDrainingHandle(makeHandle('initial'), dispose);
     const first = handle.dispose();
     expect(handle.dispose()).toBe(first);

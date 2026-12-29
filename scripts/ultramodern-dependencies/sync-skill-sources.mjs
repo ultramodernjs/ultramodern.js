@@ -142,13 +142,12 @@ if (
   process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
   assert(
-    process.env['OWNED_TEMP_DIR'],
+    ownedTempDir,
     'Run with owned-temp-dir --run public-skills -- node scripts/ultramodern-dependencies/sync-skill-sources.mjs [--check]',
   );
-  const scratch = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'public-skills-'),
-  );
+  const scratch = fs.mkdtempSync(path.join(ownedTempDir, 'public-skills-'));
   try {
     /** @type {Record<string, string>} */
     const roots = {};

@@ -8,10 +8,8 @@ import { qualifyCSSProperties } from './qualify-css-properties.mjs';
 // Strict public-API and genuine stable-TypeScript consumer acceptance.
 // Run inside owned-temp-dir with the consumer directory as the argument.
 // Missing APIs and stable-TS failures must never become successful receipts.
-assert(
-  process.env['OWNED_TEMP_DIR'],
-  'Use owned-temp-dir --run for the fixture lifecycle',
-);
+const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+assert(ownedTempDir, 'Use owned-temp-dir --run for the fixture lifecycle');
 assert(process.argv[2], 'Pass the installed consumer root');
 const consumer = fs.realpathSync(process.argv[2]);
 const request = createRequire(path.join(consumer, 'package.json'));
@@ -19,7 +17,7 @@ const results = [];
 try {
   const evidence = await qualifyCSSProperties({
     consumer,
-    work: process.env['OWNED_TEMP_DIR'],
+    work: ownedTempDir,
   });
   results.push({
     check: 'complete CSS declaration semantics and negative controls',
@@ -78,9 +76,7 @@ for (const [specifier, required] of requirements) {
     });
   }
 }
-const fixture = fs.mkdtempSync(
-  path.join(process.env['OWNED_TEMP_DIR'], 'stable-ts7-'),
-);
+const fixture = fs.mkdtempSync(path.join(ownedTempDir, 'stable-ts7-'));
 /**
  * @typedef {[number,number]} TextRange
  * @typedef {{snapshot(file:string):{stringChildRanges:TextRange[],primitiveTextChildRanges:TextRange[]},dispose():void}} TextProject

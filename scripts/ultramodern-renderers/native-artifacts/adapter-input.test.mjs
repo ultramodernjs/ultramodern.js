@@ -7,10 +7,9 @@ import { references } from '../octane-corrections/inputs.mjs';
 import { installRouterRenderSnapshot } from '../octane-corrections/qualify.mjs';
 
 test('adapter installs the digest-pinned source bytes under the original upstream filename', t => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'snapshot-input-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Use owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'snapshot-input-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const here = path.join(root, 'inputs');
   const sourcePackage = path.join(root, 'package');

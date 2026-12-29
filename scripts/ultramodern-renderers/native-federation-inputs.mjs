@@ -211,11 +211,12 @@ export async function stageNativeFederationInputs({
   readGithub = githubReader({ token: process.env['GH_TOKEN'], signal }),
 }) {
   const { descriptor, artifacts } = inspectRenderer(rendererPackage);
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
   assert(
-    process.env['OWNED_TEMP_DIR'],
+    ownedTempDir,
     'Stage native inputs through the current owned operation',
   );
-  const ownerRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
+  const ownerRoot = fs.realpathSync(ownedTempDir);
   assert(path.isAbsolute(directory) && path.resolve(directory) === directory);
   assert.equal(
     fs.realpathSync(path.dirname(directory)),

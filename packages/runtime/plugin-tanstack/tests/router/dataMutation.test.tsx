@@ -100,13 +100,13 @@ describe('tanstack data mutation fetcher', () => {
     async ({ amount, count, method }) => {
       const actionResult = Promise.withResolvers<Response>();
       const invalidateResult = Promise.withResolvers<void>();
-      const action = rstest.fn(async () => actionResult.promise);
+      const action = rstest.fn(() => actionResult.promise);
       const loader = rstest.fn(() => Promise.resolve({ count: 0 }));
 
       currentRouter = createRouter({
         action,
         loader,
-        invalidate: async () => invalidateResult.promise,
+        invalidate: () => invalidateResult.promise,
       });
 
       render(<FetcherHarness />);
@@ -309,7 +309,7 @@ describe('tanstack data mutation fetcher', () => {
   test('surfaces non-2xx action responses as fetcher errors', async () => {
     const actionResult = Promise.withResolvers<Response>();
     currentRouter = createRouter({
-      action: async () => actionResult.promise,
+      action: () => actionResult.promise,
     });
 
     render(<FetcherHarness />);
@@ -355,7 +355,7 @@ describe('tanstack data mutation fetcher', () => {
     const loaderResult = Promise.withResolvers<{ count: number }>();
 
     currentRouter = createRouter({
-      loader: async () => loaderResult.promise,
+      loader: () => loaderResult.promise,
     });
 
     render(<FetcherHarness />);

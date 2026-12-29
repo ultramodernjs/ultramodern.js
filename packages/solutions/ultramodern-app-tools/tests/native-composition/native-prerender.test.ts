@@ -424,11 +424,11 @@ describe('native prerender output', () => {
     ).rejects.toThrow('needs a directory-style URL (for example /guide');
   });
 
-  it('fails the build for a deferred payload the client could not replay', async () => {
+  it('fails the build for a deferred payload the client could not replay', () => {
     // Every frame is small; only the whole stream exceeds the replay limit.
     const frame = `${'x'.repeat(512 * 1024)}\n`;
     const frames = Math.ceil(STATIC_DATA_PAYLOAD_MAX_BYTES / frame.length) + 1;
-    await expect(
+    return expect(
       prerenderRoute({
         route,
         entry: {} as never,

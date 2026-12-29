@@ -177,10 +177,9 @@ test('native manifest preserves historical bytes except proven provider-local ar
 });
 
 test('actual reconstruction preserves four historical archives and strict manifest parity', async t => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'golden-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Use owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'golden-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const f = fixture(historical);
   const patch = Buffer.from(

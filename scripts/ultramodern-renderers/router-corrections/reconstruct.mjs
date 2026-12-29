@@ -81,11 +81,11 @@ export function portableExports(manifest) {
   return Object.assign(manifest, { exports });
 }
 export async function main() {
+  const root = process.env['OWNED_TEMP_DIR'];
   assert(
-    process.env['OWNED_TEMP_DIR'],
+    root,
     'Use owned-temp-dir --run router-core-corrections -- node .../reconstruct.mjs',
   );
-  const root = process.env['OWNED_TEMP_DIR'];
   const owner = `router-corrections-${process.pid}`;
   const sourceRepo =
     process.env['ROUTER_REFERENCE_REPOSITORY'] ??

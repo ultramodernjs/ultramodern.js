@@ -86,10 +86,9 @@ test('a receipt without owning gates cannot become source evidence', () => {
 });
 
 test('production packed recipe requires an actual corrected core, not a registry fallback', async t => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir --run');
-  const directory = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'packed-seam-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Use owned-temp-dir --run');
+  const directory = fs.mkdtempSync(path.join(ownedTempDir, 'packed-seam-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const source = 'a'.repeat(40);
   const producer = {
@@ -131,7 +130,7 @@ test('production packed recipe requires an actual corrected core, not a registry
       releaseRecipe().qualifyPacked({
         directory,
         manifest,
-        workDirectory: process.env['OWNED_TEMP_DIR'],
+        workDirectory: ownedTempDir,
       }),
       /SUPPORT_REACT_CORE_ARCHIVE/,
     );

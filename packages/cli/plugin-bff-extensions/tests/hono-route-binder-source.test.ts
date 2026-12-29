@@ -64,7 +64,7 @@ describe('Hono route handler binding', () => {
     expect(result).toBe(downstream);
   });
 
-  it('preserves an onError Response and wraps only the first route handler', async () => {
+  it('preserves an onError Response and wraps only the first route handler', () => {
     const expected = new Response('configured', { status: 418 });
     const second: MiddlewareHandler = async () => new Response('second');
     const onError = rstest.fn(async () => expected);
@@ -83,7 +83,7 @@ describe('Hono route handler binding', () => {
 
     expect(bound).toHaveLength(2);
     expect(bound[1]).toBe(second);
-    await expect(
+    return expect(
       bound[0]!(createContext('GET', {}), async () => undefined),
     ).resolves.toBe(expected);
   });
