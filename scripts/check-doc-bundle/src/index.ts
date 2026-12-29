@@ -17,57 +17,66 @@ interface PackedFile {
   size: number;
 }
 
-if (!fs.existsSync(docsBuild)) {
-  console.error(`[check-doc-bundle] docs site output not found: ${docsBuild}`);
-  console.error('[check-doc-bundle] run `pnpm build:docs` first');
-  process.exit(1);
-}
-
-// Expected pages: the English Markdown emitted by the docs site.
-const expected = fs
-  .readdirSync(docsBuild, { recursive: true, withFileTypes: true })
-  .filter(entry => entry.isFile() && entry.name.endsWith('.md'))
-  .filter(entry => {
-    const rel = path.relative(
-      docsBuild,
-      path.join(entry.parentPath, entry.name),
+function main(): number {
+  if (!fs.existsSync(docsBuild)) {
+    process.stderr.write(
+      `[check-doc-bundle] docs site output not found: ${docsBuild}\n`,
     );
-    return !rel.startsWith(`zh${path.sep}`);
-  }).length;
+    process.stderr.write('[check-doc-bundle] run `pnpm build:docs` first\n');
+    return 1;
+  }
 
-execSync('node ./bin/modern-bundle-docs.js', {
-  cwd: appTools,
-  stdio: 'inherit',
-});
-const packJson = JSON.parse(
-  execSync('npm pack --dry-run --json', { cwd: appTools, encoding: 'utf-8' }),
-) as { files: PackedFile[] }[];
-const [packed] = packJson;
-if (packed === undefined) {
-  throw new Error('[check-doc-bundle] npm pack returned no package');
-}
-const bundled = packed.files.filter(f => f.path.startsWith('docs/'));
-const pages = bundled.filter(f => f.path.endsWith('.md'));
+  // Expected pages: the English Markdown emitted by the docs site.
+  const expected = fs
+    .readdirSync(docsBuild, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith('.md'))
+    .filter(entry => {
+      const rel = path.relative(
+        docsBuild,
+        path.join(entry.parentPath, entry.name),
+      );
+      return !rel.startsWith(`zh${path.sep}`);
+    }).length;
 
-if (pages.length !== expected) {
-  console.error(
-    `[check-doc-bundle] tarball has ${pages.length} pages, docs site emitted ${expected}`,
+  execSync('node ./bin/modern-bundle-docs.js', {
+    cwd: appTools,
+    stdio: 'inherit',
+  });
+  const packJson = JSON.parse(
+    execSync('npm pack --dry-run --json', { cwd: appTools, encoding: 'utf-8' }),
+  ) as { files: PackedFile[] }[];
+  const [packed] = packJson;
+  if (packed === undefined) {
+    throw new Error('[check-doc-bundle] npm pack returned no package');
+  }
+  const bundled = packed.files.filter(f => f.path.startsWith('docs/'));
+  const pages = bundled.filter(f => f.path.endsWith('.md'));
+
+  if (pages.length !== expected) {
+    process.stderr.write(
+      `[check-doc-bundle] tarball has ${pages.length} pages, docs site emitted ${expected}\n`,
+    );
+    return 1;
+  }
+  if (!bundled.some(f => f.path === 'docs/llms.txt')) {
+    process.stderr.write(
+      '[check-doc-bundle] docs/llms.txt is missing from the tarball\n',
+    );
+    return 1;
+  }
+
+  const bundleSize = bundled.reduce((sum, f) => sum + f.size, 0);
+  if (bundleSize > SIZE_LIMIT) {
+    process.stderr.write(
+      `[check-doc-bundle] bundle size ${bundleSize} exceeds limit ${SIZE_LIMIT}\n`,
+    );
+    return 1;
+  }
+
+  process.stdout.write(
+    `[check-doc-bundle] OK — ${pages.length} pages + llms.txt, ${(bundleSize / 1024 / 1024).toFixed(2)}MB\n`,
   );
-  process.exit(1);
-}
-if (!bundled.some(f => f.path === 'docs/llms.txt')) {
-  console.error('[check-doc-bundle] docs/llms.txt is missing from the tarball');
-  process.exit(1);
+  return 0;
 }
 
-const bundleSize = bundled.reduce((sum, f) => sum + f.size, 0);
-if (bundleSize > SIZE_LIMIT) {
-  console.error(
-    `[check-doc-bundle] bundle size ${bundleSize} exceeds limit ${SIZE_LIMIT}`,
-  );
-  process.exit(1);
-}
-
-console.log(
-  `[check-doc-bundle] OK — ${pages.length} pages + llms.txt, ${(bundleSize / 1024 / 1024).toFixed(2)}MB`,
-);
+process.exitCode = main();

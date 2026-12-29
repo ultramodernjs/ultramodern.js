@@ -159,8 +159,9 @@ function main() {
   } = parseArgs(process.argv);
   const pkgPath = path.join(dir, 'package.json');
   if (!fs.existsSync(pkgPath)) {
-    console.error(`未找到 package.json: ${pkgPath}`);
-    process.exit(1);
+    process.stderr.write(`未找到 package.json: ${pkgPath}\n`);
+    process.exitCode = 1;
+    return;
   }
   /** @type {{name?: string, dependencies?: Record<string, string>, devDependencies?: Record<string, string>, optionalDependencies?: Record<string, string>}} */
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
@@ -200,47 +201,46 @@ function main() {
   };
 
   if (json) {
-    console.log(JSON.stringify(report, null, 2));
-    process.exit(0);
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    return;
   }
 
-  console.log(`📦 体积 & 耗时归因：${report.package}`);
+  const lines = [`📦 体积 & 耗时归因：${report.package}`];
 
   if (report.totalBytes === null) {
-    console.log(
+    lines.push(
       '\nℹ️ 未发现 node_modules（已向上查找安装根）—— install 结果不可用，**不推断体积**。',
-    );
-    console.log(
       '   请先 `pnpm install`；或用 `--install-root=<装了依赖的目录>` 指定安装根。',
     );
   } else {
-    console.log(
+    lines.push(
       `\n📊 已安装总体积：${mb(report.totalBytes)}（安装根：${report.installRoot}，按包累加真实落盘字节）`,
+      `\n体积最大的 ${report.largest.length} 个包：`,
     );
-    console.log(`\n体积最大的 ${report.largest.length} 个包：`);
     for (const { name, bytes } of report.largest) {
-      console.log(`  - ${name.padEnd(36)} ${mb(bytes)}`);
+      lines.push(`  - ${name.padEnd(36)} ${mb(bytes)}`);
     }
     if (report.declaredNotInstalled.length > 0) {
-      console.log(
+      lines.push(
         `\n⚠️ 声明但未安装（manifest 有、node_modules 无）${report.declaredNotInstalled.length} 个：`,
+        `  ${report.declaredNotInstalled.join(', ')}`,
       );
-      console.log(`  ${report.declaredNotInstalled.join(', ')}`);
     }
-    console.log(
+    lines.push(
       '\n建议（仅基于上面实测体积）：对体积大头评估能否换轻量替代 / 按需引入 / 移到 optionalDependencies。',
     );
   }
 
   if (lockNames !== null) {
-    console.log(
+    lines.push(
       `\n（lockfile ${report.lockfile} 解析到 ${lockNames.size} 个包名，可与上面安装结果交叉核对版本/缺失）`,
     );
   }
 
-  console.log(
+  lines.push(
     '\n⏱️ 安装耗时本工具不推断；实测：`/usr/bin/time -v pnpm install`（或 pnpm `--reporter=ndjson` 采时），把真实耗时填入归因结论。',
   );
+  process.stdout.write(`${lines.join('\n')}\n`);
 }
 
 main();

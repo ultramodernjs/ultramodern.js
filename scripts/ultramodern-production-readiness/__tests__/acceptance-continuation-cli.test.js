@@ -60,8 +60,13 @@ test('the CLI reports unsupported cursors without installed packages', () => {
   assert.match(result.stderr, /--continue-from.*source-node.*source-workerd/u);
 });
 
-test('prepublish acceptance keeps its defaults without continuation', async () => {
-  const { parseArgs } = await import(cliModule);
+/** @type {typeof import('../../ultramodern-publish/run-release-acceptance.mjs').parseArgs} */
+let parseArgs;
+test.before(async () => {
+  ({ parseArgs } = await import(cliModule));
+});
+
+test('prepublish acceptance keeps its defaults without continuation', () => {
   const options = parseArgs(requiredArgs);
 
   assert.equal(options.mode, 'prepublish');
@@ -75,8 +80,7 @@ test('prepublish acceptance keeps its defaults without continuation', async () =
   assert.equal(options.nodeReportPath, undefined);
 });
 
-test('published acceptance remains valid without continuation', async () => {
-  const { parseArgs } = await import(cliModule);
+test('published acceptance remains valid without continuation', () => {
   const options = parseArgs([
     ...requiredArgs,
     '--mode',
@@ -101,8 +105,7 @@ test('published acceptance remains valid without continuation', async () => {
   assert.equal(options.nodeReportPath, undefined);
 });
 
-test('receipt verification remains valid without continuation', async () => {
-  const { parseArgs } = await import(cliModule);
+test('receipt verification remains valid without continuation', () => {
   const options = parseArgs([
     ...requiredArgs,
     '--verify-receipt',
@@ -151,8 +154,7 @@ const workerdArgs = [
   ...priorLog,
 ];
 
-test('source-node can run Node or reuse its report', async () => {
-  const { parseArgs } = await import(cliModule);
+test('source-node can run Node or reuse its report', () => {
   const options = parseArgs(nodeArgs);
   assert.equal(options.mode, 'prepublish');
   assert.equal(options.continueFrom, 'source-node');
@@ -166,8 +168,7 @@ test('source-node can run Node or reuse its report', async () => {
   );
 });
 
-test('source-workerd accepts completed builds or separate shell finalization', async () => {
-  const { parseArgs } = await import(cliModule);
+test('source-workerd accepts completed builds or separate shell finalization', () => {
   const args = [...workerdArgs, ...nodeReport, ...cloudflareLog];
   const options = parseArgs(args);
   assert.equal(options.mode, 'prepublish');
@@ -188,8 +189,7 @@ for (const modeArgs of [
   ['--mode', 'verify'],
   ['--verify-receipt'],
 ]) {
-  test(`continuation rejects ${modeArgs.join(' ')}`, async () => {
-    const { parseArgs } = await import(cliModule);
+  test(`continuation rejects ${modeArgs.join(' ')}`, () => {
     assert.throws(
       () =>
         parseArgs([
@@ -223,8 +223,7 @@ for (const [missing, args] of /** @satisfies {[string,string[]][]} */ ([
   ['--node-report', [...workerdArgs, ...cloudflareLog]],
   ['--cloudflare-run-log', [...workerdArgs, ...nodeReport]],
 ])) {
-  test(`continuation requires ${missing}`, async () => {
-    const { parseArgs } = await import(cliModule);
+  test(`continuation requires ${missing}`, () => {
     assert.throws(() => parseArgs(args), new RegExp(missing, 'u'));
   });
 }
@@ -248,8 +247,7 @@ for (const [mode, modeArgs] of /** @satisfies {[string,string[]][]} */ ([
     [cloudflareLog, /source-workerd/u],
     [finalization, /source-workerd/u],
   ])) {
-    test(`${mode} rejects ${evidence[0]} without continuation`, async () => {
-      const { parseArgs } = await import(cliModule);
+    test(`${mode} rejects ${evidence[0]} without continuation`, () => {
       assert.throws(
         () => parseArgs([...requiredArgs, ...modeArgs, ...evidence]),
         reason,
@@ -259,8 +257,7 @@ for (const [mode, modeArgs] of /** @satisfies {[string,string[]][]} */ ([
 }
 
 for (const evidence of [cloudflareLog, finalization]) {
-  test(`source-node rejects ${evidence[0]}`, async () => {
-    const { parseArgs } = await import(cliModule);
+  test(`source-node rejects ${evidence[0]}`, () => {
     assert.throws(
       () => parseArgs([...nodeArgs, ...evidence]),
       /source-workerd/u,

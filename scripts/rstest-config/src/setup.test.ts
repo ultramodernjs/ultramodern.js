@@ -1,8 +1,27 @@
 import { expect, it } from '@rstest/core';
 import path from 'path';
+import { withTestPreset } from './index';
 
 const workspace = path.resolve(__dirname, '../../..');
 const loader = '@rsbuild/core/compiled/css-loader/index.js';
+
+it('preserves project globs and applies test defaults only to inline projects', () => {
+  const glob = './packages/**/rstest.config.mts';
+  const config = withTestPreset({
+    projects: [glob, { name: 'browser', testTimeout: 1200 }],
+  });
+
+  expect(config.passWithNoTests).toBe(false);
+  expect(config.projects?.[0]).toBe(glob);
+  const project = config.projects?.[1];
+  expect(project).toMatchObject({
+    name: 'browser',
+    testTimeout: 1200,
+    restoreMocks: true,
+  });
+  expect(project).not.toHaveProperty('passWithNoTests');
+  expect(project).not.toHaveProperty('coverage');
+});
 
 it('collapses workspace pnpm paths without adding a workspace prefix', () => {
   expect(

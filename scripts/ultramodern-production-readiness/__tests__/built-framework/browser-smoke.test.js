@@ -32,13 +32,43 @@ const {
   stampUltramodernBuildArtifactIdentity,
 } = generatorRequire('@modern-js/backend-federation-contracts');
 
-async function loadSmoke() {
-  return import('../../run-browser-smoke.mjs');
-}
+/** @type {typeof import('../../browser-smoke/contract.mjs')} */
+let contractModule;
+/** @type {typeof import('../../browser-smoke/runtime-evidence.mjs')} */
+let runtimeEvidenceModule;
+/** @type {typeof import('../../browser-smoke/http-validate.mjs')} */
+let httpValidateModule;
+/** @type {typeof import('../../run-browser-smoke.mjs')} */
+let runBrowserSmokeModule;
+/** @type {typeof import('../../published-create-proof/acceptance-assertions.mjs')} */
+let acceptanceAssertionsModule;
+/** @type {typeof import('../../browser-smoke/backend-evidence.mjs')} */
+let backendEvidenceModule;
+/** @type {typeof import('../../browser-smoke/browser-validate.mjs')} */
+let browserValidateModule;
+/** @type {typeof import('../../browser-smoke/backend-proof-contract.mjs')} */
+let backendProofContractModule;
 
-async function loadAcceptanceAssertions() {
-  return import('../../published-create-proof/acceptance-assertions.mjs');
-}
+test.before(async () => {
+  contractModule = await import('../../browser-smoke/contract.mjs');
+  runtimeEvidenceModule = await import(
+    '../../browser-smoke/runtime-evidence.mjs'
+  );
+  httpValidateModule = await import('../../browser-smoke/http-validate.mjs');
+  runBrowserSmokeModule = await import('../../run-browser-smoke.mjs');
+  acceptanceAssertionsModule = await import(
+    '../../published-create-proof/acceptance-assertions.mjs'
+  );
+  backendEvidenceModule = await import(
+    '../../browser-smoke/backend-evidence.mjs'
+  );
+  browserValidateModule = await import(
+    '../../browser-smoke/browser-validate.mjs'
+  );
+  backendProofContractModule = await import(
+    '../../browser-smoke/backend-proof-contract.mjs'
+  );
+});
 
 function tempRoot() {
   return fs.realpathSync(
@@ -256,13 +286,9 @@ const rendererStamps = [
   ['octane', ['e100cf585da1e1ac', 'fbc7c05363280d9e']],
 ];
 for (const [renderer, stamps] of rendererStamps) {
-  test(`browser smoke retains stamped ${renderer} identity across source and release versions`, async t => {
-    const { readSmokeContract } = await import(
-      '../../browser-smoke/contract.mjs'
-    );
-    const { bindContractToExpectedReleaseIdentities } = await import(
-      '../../browser-smoke/runtime-evidence.mjs'
-    );
+  test(`browser smoke retains stamped ${renderer} identity across source and release versions`, t => {
+    const { readSmokeContract } = contractModule;
+    const { bindContractToExpectedReleaseIdentities } = runtimeEvidenceModule;
     const root = tempRoot();
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     for (const [index, version] of ['0.2.0', '1.4.0'].entries()) {
@@ -381,13 +407,9 @@ const shellChanges = [
   ],
 ];
 for (const [label, change, expected] of shellChanges) {
-  test(`browser smoke rejects finalized shell ${label}`, async t => {
-    const { readSmokeContract } = await import(
-      '../../browser-smoke/contract.mjs'
-    );
-    const { bindContractToExpectedReleaseIdentities } = await import(
-      '../../browser-smoke/runtime-evidence.mjs'
-    );
+  test(`browser smoke rejects finalized shell ${label}`, t => {
+    const { readSmokeContract } = contractModule;
+    const { bindContractToExpectedReleaseIdentities } = runtimeEvidenceModule;
     const root = tempRoot();
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const topology = writeStampedShell(
@@ -419,16 +441,10 @@ for (const [label, change, expected] of shellChanges) {
 }
 
 test('browser smoke compares executed shell SSR with its coherent finalized compiler marker', async t => {
-  const { readSmokeContract } = await import(
-    '../../browser-smoke/contract.mjs'
-  );
-  const { bindContractToExpectedReleaseIdentities } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
-  const { validateHttpTarget } = await import(
-    '../../browser-smoke/http-validate.mjs'
-  );
-  const { createSmokeTargets } = await loadSmoke();
+  const { readSmokeContract } = contractModule;
+  const { bindContractToExpectedReleaseIdentities } = runtimeEvidenceModule;
+  const { validateHttpTarget } = httpValidateModule;
+  const { createSmokeTargets } = runBrowserSmokeModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const topology = writeStampedShell(
@@ -725,10 +741,8 @@ async function writeVerticalRelease(
   };
 }
 
-test('browser smoke preserves and validates the topology declared UI-only surface profile', async t => {
-  const { readSmokeContract } = await import(
-    '../../browser-smoke/contract.mjs'
-  );
+test('browser smoke preserves and validates the topology declared UI-only surface profile', t => {
+  const { readSmokeContract } = contractModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const topology = writeStampedShell(
@@ -752,9 +766,7 @@ test('browser smoke preserves and validates the topology declared UI-only surfac
 });
 
 test('browser smoke reads the canonical public Cloudflare compiler manifest with strict release binding', async t => {
-  const { releaseIdentity } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+  const { releaseIdentity } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const built = await writeVerticalRelease(root, { platform: 'workerd' });
@@ -787,9 +799,7 @@ test('browser smoke reads the canonical public Cloudflare compiler manifest with
 });
 
 test('browser smoke rejects wrong-path or symbolic-link Cloudflare compiler manifests without a Node fallback', async t => {
-  const { releaseIdentity } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+  const { releaseIdentity } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const built = await writeVerticalRelease(root, { platform: 'workerd' });
@@ -816,9 +826,7 @@ for (const { uiOnly, surfaceProfile } of [
   { uiOnly: false, surfaceProfile: 'full-stack' },
 ]) {
   test(`browser smoke binds ${surfaceProfile} Cloudflare Shell surfaces with ${uiOnly ? 'no' : 'an'} owned API`, async t => {
-    const { bindContractToExpectedReleaseIdentities } = await import(
-      '../../browser-smoke/runtime-evidence.mjs'
-    );
+    const { bindContractToExpectedReleaseIdentities } = runtimeEvidenceModule;
     const root = tempRoot();
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const built = await writeVerticalRelease(root, {
@@ -913,13 +921,9 @@ for (const { uiOnly, surfaceProfile } of [
   });
 }
 
-test('browser smoke requires the ordinary finalized renderer manifest instead of deriving a UI marker', async t => {
-  const { readSmokeContract } = await import(
-    '../../browser-smoke/contract.mjs'
-  );
-  const { bindContractToExpectedReleaseIdentities } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+test('browser smoke requires the ordinary finalized renderer manifest instead of deriving a UI marker', t => {
+  const { readSmokeContract } = contractModule;
+  const { bindContractToExpectedReleaseIdentities } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const topology = writeStampedShell(
@@ -951,9 +955,7 @@ test('browser smoke requires the ordinary finalized renderer manifest instead of
 
 for (const apiOnly of [false, true]) {
   test(`browser smoke validates public ${apiOnly ? 'API-only' : 'renderer-bound'} release envelopes and their finalized marker`, async t => {
-    const { bindContractToExpectedReleaseIdentities } = await import(
-      '../../browser-smoke/runtime-evidence.mjs'
-    );
+    const { bindContractToExpectedReleaseIdentities } = runtimeEvidenceModule;
     const root = tempRoot();
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const built = await writeVerticalRelease(root, { apiOnly });
@@ -979,9 +981,7 @@ for (const apiOnly of [false, true]) {
 }
 
 test('browser smoke verifies a public v5 UI-only shell envelope without API/backend evidence', async t => {
-  const { releaseIdentity } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+  const { releaseIdentity } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const built = await writeVerticalRelease(root, { uiOnly: true });
@@ -998,9 +998,7 @@ test('browser smoke verifies a public v5 UI-only shell envelope without API/back
 });
 
 test('browser smoke rejects incomplete API/backend declarations', async t => {
-  const { releaseIdentity } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+  const { releaseIdentity } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const built = await writeVerticalRelease(root, { uiOnly: true });
@@ -1042,9 +1040,7 @@ test('browser smoke rejects incomplete API/backend declarations', async t => {
 });
 
 test('browser smoke binds the native manifest producer separately from the runtime fork', async t => {
-  const { releaseIdentity } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+  const { releaseIdentity } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const built = await writeVerticalRelease(root, {
@@ -1170,9 +1166,7 @@ test('browser smoke binds the native manifest producer separately from the runti
 });
 
 test('browser smoke still rejects deployed artifact bytes changed after envelope stamping', async t => {
-  const { bindContractToExpectedReleaseIdentities } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+  const { bindContractToExpectedReleaseIdentities } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const built = await writeVerticalRelease(root);
@@ -1192,10 +1186,8 @@ test('browser smoke still rejects deployed artifact bytes changed after envelope
   );
 });
 
-test('browser smoke rejects absent stamps and inconsistent stamped app identities', async t => {
-  const { readSmokeContract } = await import(
-    '../../browser-smoke/contract.mjs'
-  );
+test('browser smoke rejects absent stamps and inconsistent stamped app identities', t => {
+  const { readSmokeContract } = contractModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const topology = writeStampedShell(
@@ -1236,10 +1228,8 @@ test('browser smoke rejects absent stamps and inconsistent stamped app identitie
   assert.equal(readSmokeContract(root).contract.apps[0]?.marker.appId, 'shell');
 });
 
-test('browser smoke reads canonical topology, overlay and app security choices', async t => {
-  const { readSmokeContract } = await import(
-    '../../browser-smoke/contract.mjs'
-  );
+test('browser smoke reads canonical topology, overlay and app security choices', t => {
+  const { readSmokeContract } = contractModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const write = writeJson.bind(null, root);
@@ -1457,8 +1447,8 @@ function createNodeBackendProofResult() {
   };
 }
 
-test('release acceptance requires the browser shell to run in workerd', async () => {
-  const { assertBrowserRuntimeAcceptance } = await loadAcceptanceAssertions();
+test('release acceptance requires the browser shell to run in workerd', () => {
+  const { assertBrowserRuntimeAcceptance } = acceptanceAssertionsModule;
 
   assert.throws(
     () =>
@@ -1537,7 +1527,7 @@ function html({ appId = 'shell-super-app', marker = 'build-shell' } = {}) {
 }
 
 test('parses browser smoke CLI options with stable validation behavior', async () => {
-  const { parseArgs, runUltramodernBrowserSmoke } = await loadSmoke();
+  const { parseArgs, runUltramodernBrowserSmoke } = runBrowserSmokeModule;
   const parsed = parseArgs([
     '--project-dir',
     '.',
@@ -1592,8 +1582,8 @@ test('parses browser smoke CLI options with stable validation behavior', async (
   );
 });
 
-test('Node browser continuation CLI is limited to the source/node cursor', async () => {
-  const { parseArgs } = await loadSmoke();
+test('Node browser continuation CLI is limited to the source/node cursor', () => {
+  const { parseArgs } = runBrowserSmokeModule;
   const args = [
     '--project-dir',
     '.',
@@ -1621,8 +1611,8 @@ test('Node browser continuation CLI is limited to the source/node cursor', async
   );
 });
 
-test('Node browser continuation uses strict native policy without requiring trust exclusions', async t => {
-  const { createAcceptedNodeProofEnvironment } = await loadSmoke();
+test('Node browser continuation uses strict native policy without requiring trust exclusions', t => {
+  const { createAcceptedNodeProofEnvironment } = runBrowserSmokeModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const settings = {
@@ -1657,10 +1647,8 @@ test('Node browser continuation uses strict native policy without requiring trus
 });
 
 test('Node browser continuation pins prior observations and rejects stale identity or changed output bytes', async t => {
-  const { readNodeBrowserContinuation } = await loadSmoke();
-  const { bindContractToExpectedReleaseIdentities } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+  const { readNodeBrowserContinuation } = runBrowserSmokeModule;
+  const { bindContractToExpectedReleaseIdentities } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const built = await writeVerticalRelease(root);
@@ -1791,10 +1779,8 @@ test('Node browser continuation pins prior observations and rejects stale identi
   assert.throws(read, /unchanged passed Node browser stage/);
 });
 
-test('Node browser continuation reuses only a backend proof bound to the current artifact set', async t => {
-  const { readNodeBackendFederationProof } = await import(
-    '../../browser-smoke/backend-evidence.mjs'
-  );
+test('Node browser continuation reuses only a backend proof bound to the current artifact set', t => {
+  const { readNodeBackendFederationProof } = backendEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const item = createNodeBackendProofResult();
@@ -1831,8 +1817,9 @@ test('Node browser continuation reuses only a backend proof bound to the current
   assert.throws(read, /exactly cover current artifacts/);
 });
 
-test('orders remote consumers after their remote producers are ready', async () => {
-  const { createSmokeTargets, orderTargetsForLocalStartup } = await loadSmoke();
+test('orders remote consumers after their remote producers are ready', () => {
+  const { createSmokeTargets, orderTargetsForLocalStartup } =
+    runBrowserSmokeModule;
   const contract = createContract();
   const [shell] = contract.apps;
   assert.ok(shell);
@@ -1872,10 +1859,8 @@ test('orders remote consumers after their remote producers are ready', async () 
   assert.equal(ordered.validation.at(-1)?.app.id, 'shell-super-app');
 });
 
-test('shell federation proof matches each remote against its deployed target URL', async () => {
-  const { remoteFederationNetworkEvidence } = await import(
-    '../../browser-smoke/browser-validate.mjs'
-  );
+test('shell federation proof matches each remote against its deployed target URL', () => {
+  const { remoteFederationNetworkEvidence } = browserValidateModule;
   const remotes = [
     { id: 'inventory', manifestUrl: 'http://localhost:4101/mf-manifest.json' },
     { id: 'finance', manifestUrl: 'http://localhost:4102/mf-manifest.json' },
@@ -2020,7 +2005,7 @@ async function listenLocal(server) {
 }
 
 test('SSR readiness reports bounded real HTTP failure evidence without weakening marker checks', async t => {
-  const { BrowserSmokeError, waitForTarget } = await loadSmoke();
+  const { BrowserSmokeError, waitForTarget } = runBrowserSmokeModule;
   const server = http.createServer((request, reply) => {
     assert.ok(request.url !== undefined);
     const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -2130,7 +2115,7 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
 
 test('fails readiness immediately when the owned serve process exits', async () => {
   const { BrowserSmokeError, createSmokeTargets, waitForTarget } =
-    await loadSmoke();
+    runBrowserSmokeModule;
   const [target] = createSmokeTargets(createContract()).targets;
   assert.ok(target);
   const root = tempRoot();
@@ -2177,7 +2162,7 @@ test('fails readiness immediately when the owned serve process exits', async () 
 });
 
 test('rejects occupied local smoke ports before startup', async () => {
-  const { assertLocalPortsAvailable } = await loadSmoke();
+  const { assertLocalPortsAvailable } = runBrowserSmokeModule;
   const server = net.createServer();
   const port = await listenLocal(server);
 
@@ -2200,7 +2185,7 @@ test('rejects occupied local smoke ports before startup', async () => {
 
 test('HTTP smoke validates the shell, federation manifest, locale and backend command', async t => {
   const { createSmokeTargets, validateHttpTarget, waitForTarget } =
-    await loadSmoke();
+    runBrowserSmokeModule;
   const contract = createContract();
   const [shell] = contract.apps;
   assert.ok(shell);
@@ -2278,10 +2263,8 @@ test('HTTP smoke validates the shell, federation manifest, locale and backend co
   );
 });
 
-test('extracts the rendered title from REST and RPC API response JSON', async () => {
-  const { extractBackendDrivenTitle } = await import(
-    '../../browser-smoke/browser-validate.mjs'
-  );
+test('extracts the rendered title from REST and RPC API response JSON', () => {
+  const { extractBackendDrivenTitle } = browserValidateModule;
 
   assert.equal(
     extractBackendDrivenTitle({
@@ -2304,11 +2287,9 @@ test('extracts the rendered title from REST and RPC API response JSON', async ()
   assert.equal(extractBackendDrivenTitle({ items: [] }), undefined);
 });
 
-test('strict runtime evidence fails closed when executed results omit required dimensions', async () => {
-  const { assertStrictRuntimeEvidence } = await loadSmoke();
-  const { createRuntimeEvidence } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+test('strict runtime evidence fails closed when executed results omit required dimensions', () => {
+  const { assertStrictRuntimeEvidence } = runBrowserSmokeModule;
+  const { createRuntimeEvidence } = runtimeEvidenceModule;
   const root = tempRoot();
   fs.writeFileSync(
     path.join(root, 'package.json'),
@@ -2381,10 +2362,8 @@ test('strict runtime evidence fails closed when executed results omit required d
   }
 });
 
-test('Node backend proof uses the live browser servers and rejects file-loaded federation', async t => {
-  const { runNodeBackendFederationProof } = await import(
-    '../../browser-smoke/backend-evidence.mjs'
-  );
+test('Node backend proof uses the live browser servers and rejects file-loaded federation', t => {
+  const { runNodeBackendFederationProof } = backendEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const item = createNodeBackendProofResult();
@@ -2416,10 +2395,9 @@ test('Node backend proof uses the live browser servers and rejects file-loaded f
   assert.equal(runProof()?.status, 'fail');
 });
 
-test('canonical backend proof shape contract rejects missing live correlation while executed-envelope verification owns digest recomputation', async () => {
-  const { validateNodeBackendFederationProofResult } = await import(
-    '../../browser-smoke/backend-proof-contract.mjs'
-  );
+test('canonical backend proof shape contract rejects missing live correlation while executed-envelope verification owns digest recomputation', () => {
+  const { validateNodeBackendFederationProofResult } =
+    backendProofContractModule;
   const valid = createNodeBackendProofResult();
   assert.equal(validateNodeBackendFederationProofResult(valid).ok, true);
 
@@ -2477,10 +2455,9 @@ test('canonical backend proof shape contract rejects missing live correlation wh
   );
 });
 
-test('Node backend proof correlates loopback transport separately from exact public artifact identities', async () => {
-  const { validateNodeBackendFederationProofResult } = await import(
-    '../../browser-smoke/backend-proof-contract.mjs'
-  );
+test('Node backend proof correlates loopback transport separately from exact public artifact identities', () => {
+  const { validateNodeBackendFederationProofResult } =
+    backendProofContractModule;
   const valid = createNodeBackendProofResult();
   valid.manifestUrl =
     'https://stage.example.test//edge/inventory/backend-mf-manifest.json?revision=1#manifest';
@@ -2548,10 +2525,9 @@ test('Node backend proof correlates loopback transport separately from exact pub
   }
 });
 
-test('Node backend proof accepts native RPC operations only when live URL, envelope, and backend artifacts remain bound', async () => {
-  const { validateNodeBackendFederationProofResult } = await import(
-    '../../browser-smoke/backend-proof-contract.mjs'
-  );
+test('Node backend proof accepts native RPC operations only when live URL, envelope, and backend artifacts remain bound', () => {
+  const { validateNodeBackendFederationProofResult } =
+    backendProofContractModule;
   const base = createNodeBackendProofResult();
   const valid = {
     ...base,
@@ -2604,10 +2580,8 @@ test('Node backend proof accepts native RPC operations only when live URL, envel
   }
 });
 
-test('workerd RPC response evidence requires the declared POST result without inventing a release marker', async () => {
-  const { verifyWorkerdResponse } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+test('workerd RPC response evidence requires the declared POST result without inventing a release marker', () => {
+  const { verifyWorkerdResponse } = runtimeEvidenceModule;
   const app = {
     id: 'inventory',
     api: { protocol: 'rpc' },
@@ -2673,10 +2647,8 @@ test('workerd RPC response evidence requires the declared POST result without in
   );
 });
 
-test('workerd API proof requires the actual service binding or an unbound headless worker', async () => {
-  const { assertWorkerdApiProofTarget } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+test('workerd API proof requires the actual service binding or an unbound headless worker', () => {
+  const { assertWorkerdApiProofTarget } = runtimeEvidenceModule;
   const app = { id: 'inventory', surfaceProfile: 'api-only' };
   const worker = 'fixture-inventory';
   const envelopeDigest = 'a'.repeat(64);
@@ -2728,10 +2700,8 @@ test('workerd API proof requires the actual service binding or an unbound headle
   );
 });
 
-test('workerd correlation accepts reordered exact identity and binds each mixed-topology shell', async t => {
-  const { verifyWorkerdRuntimeCorrelation } = await import(
-    '../../browser-smoke/runtime-evidence.mjs'
-  );
+test('workerd correlation accepts reordered exact identity and binds each mixed-topology shell', t => {
+  const { verifyWorkerdRuntimeCorrelation } = runtimeEvidenceModule;
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const write = writeJson.bind(null, root);
@@ -2911,8 +2881,8 @@ test('workerd correlation accepts reordered exact identity and binds each mixed-
   );
 });
 
-test('finds duplicate stylesheet hrefs in browser validation', async () => {
-  const { findDuplicateStylesheetHrefs } = await loadSmoke();
+test('finds duplicate stylesheet hrefs in browser validation', () => {
+  const { findDuplicateStylesheetHrefs } = runBrowserSmokeModule;
   const duplicateHref = 'https://shell.example/static/app.css';
 
   assert.deepEqual(

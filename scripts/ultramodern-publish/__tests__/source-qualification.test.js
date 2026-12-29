@@ -10,11 +10,39 @@ const { parse } = require('yaml');
 
 const scriptPath = path.join(__dirname, '..', 'source-qualification.mjs');
 
-const loadHelper = () => import(pathToFileURL(scriptPath).href);
+/** @type {typeof import('../lib/source-create-proof/runtime-proof/registry.mjs')} */
+let registryProof;
+/** @type {typeof import('../source-qualification.mjs')} */
+let qualification;
+/** @type {typeof import('../run-release-acceptance.mjs')} */
+let acceptance;
+/** @type {typeof import('../../ultramodern-artifacts/reconstruct.mjs')} */
+let artifacts;
+/** @type {typeof import('../lib/prepare-bleedingdev-packages/release-artifacts.mjs')} */
+let releaseArtifacts;
+
+test.before(async () => {
+  registryProof = await import(
+    '../lib/source-create-proof/runtime-proof/registry.mjs'
+  );
+  qualification = await import('../source-qualification.mjs');
+  acceptance = await import('../run-release-acceptance.mjs');
+  artifacts = await import('../../ultramodern-artifacts/reconstruct.mjs');
+  releaseArtifacts = await import(
+    '../lib/prepare-bleedingdev-packages/release-artifacts.mjs'
+  );
+});
 
 const repository = 'BleedingDev/ultramodern.js';
 const qualifiedCommit = 'a'.repeat(40);
 const otherCommit = 'b'.repeat(40);
+
+/** @param {import('node:test').TestContext} t */
+const receiptDir = t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'source-qualification-'));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  return root;
+};
 
 /** @param {(root: string) => Promise<void>} body */
 const withTempDir = async body => {
@@ -68,10 +96,8 @@ const verifyArgs = {
   runId: '77',
 };
 
-test('source registry keeps a finite npm publish request limit', async () => {
-  const { createVerdaccioConfig } = await import(
-    '../lib/source-create-proof/runtime-proof/registry.mjs'
-  );
+test('source registry keeps a finite npm publish request limit', () => {
+  const { createVerdaccioConfig } = registryProof;
   const config = createVerdaccioConfig({
     storageDir: '/fixture/storage',
     htpasswdPath: '/fixture/htpasswd',
@@ -82,213 +108,206 @@ test('source registry keeps a finite npm publish request limit', async () => {
   assert.ok(Number(limit[1]) > 0 && Number(limit[1]) <= 100);
 });
 
-test('a qualification receipt binds the qualified commit to its own run', async () => {
+test('a qualification receipt binds the qualified commit to its own run', t => {
   const { createSourceQualification, verifySourceQualification } =
-    await loadHelper();
-  await withTempDir(async root => {
-    const outPath = path.join(root, 'nested', 'source-qualification.json');
-    const receipt = createSourceQualification({
-      commit: qualifiedCommit,
-      integrationDecision: 'run',
-      outPath,
-      repository,
-      runAttempt: '2',
-      runId: '77',
-    });
-
-    assert.deepEqual(receipt, acceptedReceipt());
-    assert.deepEqual(
-      verifySourceQualification({ ...verifyArgs, receiptPath: outPath }),
-      acceptedReceipt(),
-    );
+    qualification;
+  const root = receiptDir(t);
+  const outPath = path.join(root, 'nested', 'source-qualification.json');
+  const receipt = createSourceQualification({
+    commit: qualifiedCommit,
+    integrationDecision: 'run',
+    outPath,
+    repository,
+    runAttempt: '2',
+    runId: '77',
   });
+
+  assert.deepEqual(receipt, acceptedReceipt());
+  assert.deepEqual(
+    verifySourceQualification({ ...verifyArgs, receiptPath: outPath }),
+    acceptedReceipt(),
+  );
 });
 
-test('a qualification receipt cannot be minted for an unresolved source', async () => {
-  const { createSourceQualification } = await loadHelper();
-  await withTempDir(async root => {
-    const outPath = path.join(root, 'source-qualification.json');
-    for (const invalid of [
-      { commit: 'HEAD' },
-      { commit: qualifiedCommit.toUpperCase() },
-      { repository: 'ultramodern.js' },
-      { runId: '0' },
-      { runAttempt: 'latest' },
-    ]) {
-      assert.throws(
-        () =>
-          createSourceQualification({
-            commit: qualifiedCommit,
-            integrationDecision: 'run',
-            outPath,
-            repository,
-            runAttempt: '2',
-            runId: '77',
-            ...invalid,
-          }),
-        /is not a valid/u,
-      );
-    }
-    assert.equal(fs.existsSync(outPath), false);
-  });
-});
-
-test('an ancestral bundle cannot promote another commit qualification', async () => {
-  const { verifySourceQualification } = await loadHelper();
-  await withTempDir(async root => {
-    const receiptPath = path.join(root, 'source-qualification.json');
-    writeReceipt(receiptPath, acceptedReceipt());
-
-    assert.throws(
-      () =>
-        verifySourceQualification({
-          ...verifyArgs,
-          expectedCommit: otherCommit,
-          receiptPath,
-        }),
-      /was not qualified at its own source commit/u,
-    );
-  });
-});
-
-test('verification rejects a receipt from another run, attempt, or repository', async () => {
-  const { verifySourceQualification } = await loadHelper();
-  await withTempDir(async root => {
-    const receiptPath = path.join(root, 'source-qualification.json');
-
-    for (const forged of [
-      { runId: '78', runIdentity: `github:${repository}:run:78:attempt:2` },
-      { runAttempt: '1', runIdentity: `github:${repository}:run:77:attempt:1` },
-      {
-        source: { repository: 'BleedingDev/other', commit: qualifiedCommit },
-        runIdentity: 'github:BleedingDev/other:run:77:attempt:2',
-      },
-      // Self-consistent fields, forged identity string: the receipt claims a
-      // run that never qualified anything.
-      { runIdentity: `github:${repository}:run:99:attempt:9` },
-    ]) {
-      writeReceipt(receiptPath, { ...acceptedReceipt(), ...forged });
-      assert.throws(
-        () => verifySourceQualification({ ...verifyArgs, receiptPath }),
-        /was not produced by the recovered run/u,
-      );
-    }
-  });
-});
-
-test('verification rejects a receipt that is not the strict schema', async () => {
-  const { verifySourceQualification } = await loadHelper();
-  await withTempDir(async root => {
-    const receiptPath = path.join(root, 'source-qualification.json');
-
-    writeReceipt(receiptPath, { ...acceptedReceipt(), extra: true });
-    assert.throws(
-      () => verifySourceQualification({ ...verifyArgs, receiptPath }),
-      /strict receipt shape/u,
-    );
-  });
-});
-
-test('a receipt records the reused integration run only for the identical tree', async () => {
-  const { createSourceQualification, verifySourceQualification } =
-    await loadHelper();
-  await withTempDir(async root => {
-    const outPath = path.join(root, 'source-qualification.json');
-    const receipt = createSourceQualification({
-      commit: qualifiedCommit,
-      integrationDecision: 'reuse',
-      outPath,
-      repository,
-      reusedIntegration: reusedIntegration(),
-      runAttempt: '2',
-      runId: '77',
-      sourceTree: qualifiedTree,
-    });
-    assert.deepEqual(receipt, reusedReceipt());
-    assert.deepEqual(
-      verifySourceQualification({ ...verifyArgs, receiptPath: outPath }),
-      reusedReceipt(),
-    );
-
-    /** @type {[Record<string, unknown>, string | undefined][]} */
-    const invalidReuse = [
-      [{}, 'f'.repeat(40)],
-      [{}, undefined],
-      [
-        {
-          runId: '77',
-          url: `https://github.com/${repository}/actions/runs/77`,
-        },
-        qualifiedTree,
-      ],
-      [{ url: `https://github.com/other/repo/actions/runs/66` }, qualifiedTree],
-      [{ lockfileSha256: 'short' }, qualifiedTree],
-      [{ runAttempt: undefined }, qualifiedTree],
-    ];
-    for (const [overrides, sourceTree] of invalidReuse) {
-      assert.throws(() =>
-        createSourceQualification({
-          commit: qualifiedCommit,
-          integrationDecision: 'reuse',
-          outPath: path.join(root, 'rejected.json'),
-          repository,
-          reusedIntegration: { ...reusedIntegration(), ...overrides },
-          runAttempt: '2',
-          runId: '77',
-          sourceTree,
-        }),
-      );
-    }
+test('a qualification receipt cannot be minted for an unresolved source', t => {
+  const { createSourceQualification } = qualification;
+  const root = receiptDir(t);
+  const outPath = path.join(root, 'source-qualification.json');
+  for (const invalid of [
+    { commit: 'HEAD' },
+    { commit: qualifiedCommit.toUpperCase() },
+    { repository: 'ultramodern.js' },
+    { runId: '0' },
+    { runAttempt: 'latest' },
+  ]) {
     assert.throws(
       () =>
         createSourceQualification({
           commit: qualifiedCommit,
-          integrationDecision: 'skip',
-          outPath: path.join(root, 'rejected.json'),
+          integrationDecision: 'run',
+          outPath,
           repository,
           runAttempt: '2',
           runId: '77',
+          ...invalid,
         }),
-      /Unknown integration decision/u,
+      /is not a valid/u,
     );
-    assert.equal(fs.existsSync(path.join(root, 'rejected.json')), false);
-  });
+  }
+  assert.equal(fs.existsSync(outPath), false);
 });
 
-test('verification rejects missing integration, unknown schemas, and forged evidence', async () => {
-  const { verifySourceQualification } = await loadHelper();
-  await withTempDir(async root => {
-    const receiptPath = path.join(root, 'source-qualification.json');
-    const { integration, ...withoutEvidence } = acceptedReceipt();
-    writeReceipt(receiptPath, withoutEvidence);
+test('an ancestral bundle cannot promote another commit qualification', t => {
+  const { verifySourceQualification } = qualification;
+  const root = receiptDir(t);
+  const receiptPath = path.join(root, 'source-qualification.json');
+  writeReceipt(receiptPath, acceptedReceipt());
+
+  assert.throws(
+    () =>
+      verifySourceQualification({
+        ...verifyArgs,
+        expectedCommit: otherCommit,
+        receiptPath,
+      }),
+    /was not qualified at its own source commit/u,
+  );
+});
+
+test('verification rejects a receipt from another run, attempt, or repository', t => {
+  const { verifySourceQualification } = qualification;
+  const root = receiptDir(t);
+  const receiptPath = path.join(root, 'source-qualification.json');
+
+  for (const forged of [
+    { runId: '78', runIdentity: `github:${repository}:run:78:attempt:2` },
+    { runAttempt: '1', runIdentity: `github:${repository}:run:77:attempt:1` },
+    {
+      source: { repository: 'BleedingDev/other', commit: qualifiedCommit },
+      runIdentity: 'github:BleedingDev/other:run:77:attempt:2',
+    },
+    // Self-consistent fields, forged identity string: the receipt claims a
+    // run that never qualified anything.
+    { runIdentity: `github:${repository}:run:99:attempt:9` },
+  ]) {
+    writeReceipt(receiptPath, { ...acceptedReceipt(), ...forged });
     assert.throws(
       () => verifySourceQualification({ ...verifyArgs, receiptPath }),
-      /strict receipt shape/u,
+      /was not produced by the recovered run/u,
     );
-    writeReceipt(receiptPath, { ...acceptedReceipt(), schemaVersion: 1 });
-    assert.throws(
-      () => verifySourceQualification({ ...verifyArgs, receiptPath }),
-      /Unknown source qualification schema/u,
-    );
-    for (const forged of [
-      { ...integration, runId: '78' },
-      { ...integration, runAttempt: '1' },
-      { mode: 'in-run', runId: '77', runAttempt: '2', extra: true },
-      { mode: 'skipped', runId: '77', runAttempt: '2' },
-      {
-        ...reusedReceipt().integration,
-        workflow: '.github/workflows/other.yml',
-      },
-      { ...reusedReceipt().integration, repository: 'someone/fork' },
-      { ...reusedReceipt().integration, tree: 'HEAD' },
-    ]) {
-      writeReceipt(receiptPath, { ...acceptedReceipt(), integration: forged });
-      assert.throws(
-        () => verifySourceQualification({ ...verifyArgs, receiptPath }),
-        /does not record valid integration evidence/u,
-      );
-    }
+  }
+});
+
+test('verification rejects a receipt that is not the strict schema', t => {
+  const { verifySourceQualification } = qualification;
+  const root = receiptDir(t);
+  const receiptPath = path.join(root, 'source-qualification.json');
+
+  writeReceipt(receiptPath, { ...acceptedReceipt(), extra: true });
+  assert.throws(
+    () => verifySourceQualification({ ...verifyArgs, receiptPath }),
+    /strict receipt shape/u,
+  );
+});
+
+test('a receipt records the reused integration run only for the identical tree', t => {
+  const { createSourceQualification, verifySourceQualification } =
+    qualification;
+  const root = receiptDir(t);
+  const outPath = path.join(root, 'source-qualification.json');
+  const receipt = createSourceQualification({
+    commit: qualifiedCommit,
+    integrationDecision: 'reuse',
+    outPath,
+    repository,
+    reusedIntegration: reusedIntegration(),
+    runAttempt: '2',
+    runId: '77',
+    sourceTree: qualifiedTree,
   });
+  assert.deepEqual(receipt, reusedReceipt());
+  assert.deepEqual(
+    verifySourceQualification({ ...verifyArgs, receiptPath: outPath }),
+    reusedReceipt(),
+  );
+
+  /** @type {[Record<string, unknown>, string | undefined][]} */
+  const invalidReuse = [
+    [{}, 'f'.repeat(40)],
+    [{}, undefined],
+    [
+      {
+        runId: '77',
+        url: `https://github.com/${repository}/actions/runs/77`,
+      },
+      qualifiedTree,
+    ],
+    [{ url: `https://github.com/other/repo/actions/runs/66` }, qualifiedTree],
+    [{ lockfileSha256: 'short' }, qualifiedTree],
+    [{ runAttempt: undefined }, qualifiedTree],
+  ];
+  for (const [overrides, sourceTree] of invalidReuse) {
+    assert.throws(() =>
+      createSourceQualification({
+        commit: qualifiedCommit,
+        integrationDecision: 'reuse',
+        outPath: path.join(root, 'rejected.json'),
+        repository,
+        reusedIntegration: { ...reusedIntegration(), ...overrides },
+        runAttempt: '2',
+        runId: '77',
+        sourceTree,
+      }),
+    );
+  }
+  assert.throws(
+    () =>
+      createSourceQualification({
+        commit: qualifiedCommit,
+        integrationDecision: 'skip',
+        outPath: path.join(root, 'rejected.json'),
+        repository,
+        runAttempt: '2',
+        runId: '77',
+      }),
+    /Unknown integration decision/u,
+  );
+  assert.equal(fs.existsSync(path.join(root, 'rejected.json')), false);
+});
+
+test('verification rejects missing integration, unknown schemas, and forged evidence', t => {
+  const { verifySourceQualification } = qualification;
+  const root = receiptDir(t);
+  const receiptPath = path.join(root, 'source-qualification.json');
+  const { integration, ...withoutEvidence } = acceptedReceipt();
+  writeReceipt(receiptPath, withoutEvidence);
+  assert.throws(
+    () => verifySourceQualification({ ...verifyArgs, receiptPath }),
+    /strict receipt shape/u,
+  );
+  writeReceipt(receiptPath, { ...acceptedReceipt(), schemaVersion: 1 });
+  assert.throws(
+    () => verifySourceQualification({ ...verifyArgs, receiptPath }),
+    /Unknown source qualification schema/u,
+  );
+  for (const forged of [
+    { ...integration, runId: '78' },
+    { ...integration, runAttempt: '1' },
+    { mode: 'in-run', runId: '77', runAttempt: '2', extra: true },
+    { mode: 'skipped', runId: '77', runAttempt: '2' },
+    {
+      ...reusedReceipt().integration,
+      workflow: '.github/workflows/other.yml',
+    },
+    { ...reusedReceipt().integration, repository: 'someone/fork' },
+    { ...reusedReceipt().integration, tree: 'HEAD' },
+  ]) {
+    writeReceipt(receiptPath, { ...acceptedReceipt(), integration: forged });
+    assert.throws(
+      () => verifySourceQualification({ ...verifyArgs, receiptPath }),
+      /does not record valid integration evidence/u,
+    );
+  }
 });
 
 test('the CLI fails closed on an unknown command', () => {
@@ -306,7 +325,7 @@ test('source-create-proof gate runs erp-10 source acceptance and refuses weaker 
       path.join(__dirname, '..', 'validate-source-create-proof.mjs'),
     ).href
   );
-  const { parseArgs } = await import('../run-release-acceptance.mjs');
+  const { parseArgs } = acceptance;
   const release = path.resolve(
     __dirname,
     '../../../.modern/bleedingdev-publish',
@@ -341,10 +360,8 @@ test('source-create-proof gate runs erp-10 source acceptance and refuses weaker 
   }
 });
 
-test('an optional acceptance store preserves release bindings in every mode', async () => {
-  const { parseArgs } = await import(
-    pathToFileURL(path.join(__dirname, '..', 'run-release-acceptance.mjs')).href
-  );
+test('an optional acceptance store preserves release bindings in every mode', () => {
+  const { parseArgs } = acceptance;
   const manifest = path.resolve('release', 'manifest.json');
   const receipt = path.resolve('release', 'acceptance-receipt.json');
   const storeInput =
@@ -383,10 +400,8 @@ test('an optional acceptance store preserves release bindings in every mode', as
   }
 });
 
-test('an optional prepublish work directory preserves release, run, scale, and store bindings', async () => {
-  const { parseArgs } = await import(
-    pathToFileURL(path.join(__dirname, '..', 'run-release-acceptance.mjs')).href
-  );
+test('an optional prepublish work directory preserves release, run, scale, and store bindings', () => {
+  const { parseArgs } = acceptance;
   const manifest = path.resolve('release', 'manifest.json');
   const receipt = path.resolve('release', 'acceptance-receipt.json');
   const store = path.resolve('shared-pnpm-store');
@@ -428,8 +443,8 @@ test('an optional prepublish work directory preserves release, run, scale, and s
 });
 
 for (const option of ['--store-dir', '--work-dir']) {
-  test(`acceptance rejects relative, empty, duplicate, and invalid ${option} arguments`, async () => {
-    const { parseArgs } = await import('../run-release-acceptance.mjs');
+  test(`acceptance rejects relative, empty, duplicate, and invalid ${option} arguments`, () => {
+    const { parseArgs } = acceptance;
     const base = [
       '--manifest',
       path.resolve('release', 'manifest.json'),
@@ -461,10 +476,8 @@ for (const option of ['--store-dir', '--work-dir']) {
   });
 }
 
-test('a caller-owned work directory is rejected for published and verify modes', async () => {
-  const { parseArgs } = await import(
-    pathToFileURL(path.join(__dirname, '..', 'run-release-acceptance.mjs')).href
-  );
+test('a caller-owned work directory is rejected for published and verify modes', () => {
+  const { parseArgs } = acceptance;
   const base = [
     '--manifest',
     path.resolve('release', 'manifest.json'),
@@ -492,9 +505,6 @@ test('source-create-proof forwards the optional store without weakening ERP acce
     pathToFileURL(
       path.join(__dirname, '..', 'validate-source-create-proof.mjs'),
     ).href
-  );
-  const acceptance = await import(
-    pathToFileURL(path.join(__dirname, '..', 'run-release-acceptance.mjs')).href
   );
   const store = path.resolve('shared-pnpm-store');
   const manifest = path.resolve('release', 'manifest.json');
@@ -538,9 +548,7 @@ test('source-create-proof forwards the optional store without weakening ERP acce
 });
 
 test('the source registry requires both hashes from the exact version, not latest', async () => {
-  const { readRegistryDistFromPackument } = await import(
-    '../lib/source-create-proof/runtime-proof/registry.mjs'
-  );
+  const { readRegistryDistFromPackument } = registryProof;
   const registry = { registryUrl: 'http://127.0.0.1:12345/' };
   const dist = { integrity: 'fixture-integrity', shasum: 'fixture-shasum' };
   /** @param {unknown} versions */
@@ -569,9 +577,7 @@ test('the source registry requires both hashes from the exact version, not lates
 });
 
 test('a source registry cannot leak a port lease when writing its configuration fails', async () => {
-  const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = await import(
-    '../lib/source-create-proof/runtime-proof/registry.mjs'
-  );
+  const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = registryProof;
   await withTempDir(async rootDir => {
     fs.mkdirSync(path.join(rootDir, 'verdaccio.yaml'));
     let bound = false;
@@ -579,7 +585,7 @@ test('a source registry cannot leak a port lease when writing its configuration 
       startEphemeralRegistry({
         rootDir,
         releaseDir: rootDir,
-        release: await registryRelease(rootDir),
+        release: registryRelease(rootDir),
         runImpl: () => JSON.stringify(VERDACCIO_INTEGRITY),
         leasePortImpl: async () => {
           bound = true;
@@ -600,14 +606,10 @@ test('a source registry cannot leak a port lease when writing its configuration 
 });
 
 /** @param {string} rootDir */
-async function registryRelease(rootDir) {
+function registryRelease(rootDir) {
   const { createHash } = require('node:crypto');
-  const { packFiles } = await import(
-    '../../ultramodern-artifacts/reconstruct.mjs'
-  );
-  const { inspectNpmTarball } = await import(
-    '../lib/prepare-bleedingdev-packages/release-artifacts.mjs'
-  );
+  const { packFiles } = artifacts;
+  const { inspectNpmTarball } = releaseArtifacts;
   const targetName = '@bleedingdev/cohort';
   const version = '1.0.0';
   const bytes = packFiles(
@@ -653,9 +655,7 @@ async function registryRelease(rootDir) {
 }
 
 test('the source registry uses the same explicit external store for its integrity probe and dlx process', async () => {
-  const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = await import(
-    '../lib/source-create-proof/runtime-proof/registry.mjs'
-  );
+  const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = registryProof;
   await withTempDir(async root => {
     const rootDir = path.join(root, 'registry');
     const storeDir = path.join(root, 'external-store');
@@ -664,7 +664,7 @@ test('the source registry uses the same explicit external store for its integrit
     const stopped = new Error('stop before creating a registry child');
     await assert.rejects(
       startEphemeralRegistry({
-        release: await registryRelease(rootDir),
+        release: registryRelease(rootDir),
         releaseDir: rootDir,
         rootDir,
         storeDir,
@@ -704,9 +704,7 @@ test('the source registry uses the same explicit external store for its integrit
 });
 
 test('invalid source-registry stores fail before integrity, allocation, or child startup', async () => {
-  const { startEphemeralRegistry } = await import(
-    '../lib/source-create-proof/runtime-proof/registry.mjs'
-  );
+  const { startEphemeralRegistry } = registryProof;
   await withTempDir(async rootDir => {
     const unexpected = () => {
       throw new Error('invalid stores must not start work');
@@ -720,7 +718,7 @@ test('invalid source-registry stores fail before integrity, allocation, or child
         startEphemeralRegistry({
           rootDir,
           releaseDir: rootDir,
-          release: await registryRelease(rootDir),
+          release: registryRelease(rootDir),
           storeDir,
           runImpl: unexpected,
           leasePortImpl: unexpected,
@@ -814,16 +812,14 @@ function registryPhaseFixture(
 }
 
 test('invalid publisher responses stop the seed process before writing credentials', async () => {
-  const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = await import(
-    '../lib/source-create-proof/runtime-proof/registry.mjs'
-  );
+  const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = registryProof;
   for (const body of ['{', 'null', '{"token":""}', '{"token":123}']) {
     await withTempDir(async rootDir => {
       const fixture = registryPhaseFixture(rootDir);
       await assert.rejects(
         startEphemeralRegistry({
           ...fixture,
-          release: await registryRelease(rootDir),
+          release: registryRelease(rootDir),
           rootDir,
           releaseDir: rootDir,
           pnpmExecutable: '/qualified/pnpm',
@@ -850,16 +846,14 @@ test('invalid publisher responses stop the seed process before writing credentia
 
 for (const failure of [undefined, 'seed', 'restart']) {
   test(`source registry isolates seed publication and restores consumer history${failure !== undefined ? `; ${failure} failure stops the active child` : ''}`, async () => {
-    const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = await import(
-      '../lib/source-create-proof/runtime-proof/registry.mjs'
-    );
+    const { startEphemeralRegistry, VERDACCIO_INTEGRITY } = registryProof;
     await withTempDir(async rootDir => {
       const fixture = registryPhaseFixture(rootDir, {
         failSeed: failure === 'seed',
         failRestart: failure === 'restart',
       });
       const operation = startEphemeralRegistry({
-        release: await registryRelease(rootDir),
+        release: registryRelease(rootDir),
         releaseDir: rootDir,
         pnpmExecutable: '/qualified/pnpm',
         rootDir,

@@ -5,6 +5,30 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
+/** @type {typeof import('../published-create-proof/acceptance-contract.mjs')} */
+let acceptanceContract;
+/** @type {typeof import('../published-create-proof/dependency-closure-audit.mjs')} */
+let dependencyClosureAudit;
+/** @type {typeof import('../published-create-proof/acceptance-assertions.mjs')} */
+let acceptanceAssertions;
+/** @type {typeof import('../published-create-proof/acceptance-profile.mjs')} */
+let acceptanceProfile;
+
+test.before(async () => {
+  acceptanceContract = await import(
+    '../published-create-proof/acceptance-contract.mjs'
+  );
+  dependencyClosureAudit = await import(
+    '../published-create-proof/dependency-closure-audit.mjs'
+  );
+  acceptanceAssertions = await import(
+    '../published-create-proof/acceptance-assertions.mjs'
+  );
+  acceptanceProfile = await import(
+    '../published-create-proof/acceptance-profile.mjs'
+  );
+});
+
 /** @param {string} prefix */
 function tempRoot(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -28,10 +52,8 @@ function yamlProcess(stdout) {
   };
 }
 
-test('source and published ERP-10 require the same complete runtime acceptance', async () => {
-  const { requiredAcceptanceResultIdsForMode } = await import(
-    '../published-create-proof/acceptance-contract.mjs'
-  );
+test('source and published ERP-10 require the same complete runtime acceptance', () => {
+  const { requiredAcceptanceResultIdsForMode } = acceptanceContract;
   const required = [
     'registry-cohort-integrity',
     'native-create',
@@ -64,10 +86,8 @@ test('source and published ERP-10 require the same complete runtime acceptance',
   }
 });
 
-test('pinned YAML file parsing keeps lockfile document merging by default', async () => {
-  const { parseYamlFile } = await import(
-    '../published-create-proof/dependency-closure-audit.mjs'
-  );
+test('pinned YAML file parsing keeps lockfile document merging by default', () => {
+  const { parseYamlFile } = dependencyClosureAudit;
   const packageManager = {
     importers: { '.': { packageManagerDependencies: { pnpm: '12.11.2' } } },
     lockfileVersion: '9.0',
@@ -98,10 +118,8 @@ test('pinned YAML file parsing keeps lockfile document merging by default', asyn
   );
 });
 
-test('single-document YAML file parsing preserves mappings and parser errors', async () => {
-  const { parseYamlFile } = await import(
-    '../published-create-proof/dependency-closure-audit.mjs'
-  );
+test('single-document YAML file parsing preserves mappings and parser errors', () => {
+  const { parseYamlFile } = dependencyClosureAudit;
   const workspace = {
     catalog: {
       '@modern-js/runtime': 'npm:@bleedingdev/modern-js-runtime@1.0.0',
@@ -121,13 +139,13 @@ test('single-document YAML file parsing preserves mappings and parser errors', a
   );
 });
 
-test('acceptance topology binds app manifests, federation remotes and API routes', async t => {
+test('acceptance topology binds app manifests, federation remotes and API routes', t => {
   const {
     readWorkspaceAcceptanceArtifacts,
     assertTopologyAcceptance,
     assertModuleFederationAcceptance,
     assertApiAcceptance,
-  } = await import('../published-create-proof/acceptance-assertions.mjs');
+  } = acceptanceAssertions;
   const root = tempRoot('acceptance-canonical-topology-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   /**
@@ -198,10 +216,8 @@ test('acceptance topology binds app manifests, federation remotes and API routes
   );
 });
 
-test('workspace check requires the installed backend proof command', async t => {
-  const { assertWorkspaceCheckContract } = await import(
-    '../published-create-proof/acceptance-assertions.mjs'
-  );
+test('workspace check requires the installed backend proof command', t => {
+  const { assertWorkspaceCheckContract } = acceptanceAssertions;
   const root = tempRoot('acceptance-installed-proof-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const manifest = {
@@ -223,10 +239,8 @@ test('workspace check requires the installed backend proof command', async t => 
   );
 });
 
-test('runtime cross-target coherence preserves separate native markers and rejects unit or MF drift', async () => {
-  const { runtimeIdentityBinding } = await import(
-    '../published-create-proof/acceptance-contract.mjs'
-  );
+test('runtime cross-target coherence preserves separate native markers and rejects unit or MF drift', () => {
+  const { runtimeIdentityBinding } = acceptanceContract;
   const app = {
     appId: 'inventory',
     unitId: 'acceptance/inventory',
@@ -283,10 +297,8 @@ test('runtime cross-target coherence preserves separate native markers and rejec
 // Guards consumers installing a framework build whose Module Federation
 // runtime can float: a range specifier must fail the release binding instead
 // of shipping a host and remotes that resolve different runtimes.
-test('artifact binding rejects non-exact Module Federation provenance', async () => {
-  const { createReleaseArtifactBinding } = await import(
-    '../published-create-proof/acceptance-contract.mjs'
-  );
+test('artifact binding rejects non-exact Module Federation provenance', () => {
+  const { createReleaseArtifactBinding } = acceptanceContract;
   const release = {
     source: { commit: 'a'.repeat(40), repository: 'BleedingDev/modern.js' },
     release: { tag: 'latest', version: '3.5.0-ultramodern.50' },
@@ -428,10 +440,8 @@ test('registry cohort verification fails closed when downloaded bytes differ', a
 // Guards a published release whose lockfile resolves the framework cohort from
 // a stale revision or a third-party registry: the consumer install would pull
 // packages this release never produced.
-test('cohort resolution provenance rejects stale revisions and foreign tarball origins', async () => {
-  const { assertCohortResolutionProvenance } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('cohort resolution provenance rejects stale revisions and foreign tarball origins', () => {
+  const { assertCohortResolutionProvenance } = acceptanceProfile;
   const root = tempRoot('acceptance-cohort-provenance-');
   const release = {
     ...provenanceFixture,
@@ -525,10 +535,8 @@ test('cohort resolution provenance rejects stale revisions and foreign tarball o
   }
 });
 
-test('published consumer provenance permits third-party tarballs from npm without relaxing cohort integrity', async t => {
-  const { assertCohortResolutionProvenance } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('published consumer provenance permits third-party tarballs from npm without relaxing cohort integrity', t => {
+  const { assertCohortResolutionProvenance } = acceptanceProfile;
   const root = tempRoot('published-cohort-provenance-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const runtime = {

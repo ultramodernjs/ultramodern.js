@@ -10,6 +10,26 @@ const { writeJsonFile } = require('../../lib/fs-kit');
 const { createGitFixture } = require('../../lib/git-fixture');
 const { createProcessEnv } = require('../../lib/process-kit');
 
+/** @type {typeof import('../published-create-proof/acceptance-profile.mjs')} */
+let acceptanceProfile;
+/** @type {typeof import('../published-create-proof/acceptance-contract.mjs')} */
+let acceptanceContract;
+/** @type {typeof import('../published-create-proof/package-cohort.mjs')} */
+let packageCohort;
+/** @type {typeof import('../published-create-proof/process.mjs')} */
+let proofProcess;
+
+test.before(async () => {
+  acceptanceProfile = await import(
+    '../published-create-proof/acceptance-profile.mjs'
+  );
+  acceptanceContract = await import(
+    '../published-create-proof/acceptance-contract.mjs'
+  );
+  packageCohort = await import('../published-create-proof/package-cohort.mjs');
+  proofProcess = await import('../published-create-proof/process.mjs');
+});
+
 /**
  * @param {string} root
  * @param {string} relativePath
@@ -199,12 +219,10 @@ function makeNormalAcceptanceReport(platform, moduleFederation) {
   };
 }
 
-test('served identities require the release runtime without SDK tooling', async () => {
-  const { createRuntimeArtifactBinding } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('served identities require the release runtime without SDK tooling', () => {
+  const { createRuntimeArtifactBinding } = acceptanceProfile;
   const { assertRuntimeAcceptanceDimension, createReleaseArtifactBinding } =
-    await import('../published-create-proof/acceptance-contract.mjs');
+    acceptanceContract;
   const release = makeNormalAcceptanceRelease();
   const binding = createRuntimeArtifactBinding(release);
   const runtime = [
@@ -242,12 +260,10 @@ test('served identities require the release runtime without SDK tooling', async 
   }
 });
 
-test('runtime acceptance binds the verified sidecar instead of the SDK upstream version', async () => {
-  const { createRuntimeArtifactBinding } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('runtime acceptance binds the verified sidecar instead of the SDK upstream version', () => {
+  const { createRuntimeArtifactBinding } = acceptanceProfile;
   const { createReleaseArtifactBinding, assertRuntimeAcceptanceDimension } =
-    await import('../published-create-proof/acceptance-contract.mjs');
+    acceptanceContract;
   const base = makeNormalAcceptanceRelease();
   base.createPackage.packageJson.dependencies['@module-federation/runtime'] =
     '2.9.2';
@@ -298,10 +314,8 @@ test('runtime acceptance binds the verified sidecar instead of the SDK upstream 
   }
 });
 
-test('normal acceptance rejects missing or invalid packed runtime declarations', async () => {
-  const { createRuntimeArtifactBinding } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('normal acceptance rejects missing or invalid packed runtime declarations', () => {
+  const { createRuntimeArtifactBinding } = acceptanceProfile;
   /** @type {Array<[(release: ReturnType<typeof makeNormalAcceptanceRelease>) => void, RegExp]>} */
   const cases = [
     [
@@ -346,10 +360,8 @@ test('normal acceptance rejects missing or invalid packed runtime declarations',
   }
 });
 
-test('fails closed when the authenticated create closure is omitted or version-skewed', async () => {
-  const { resolveCreatePackage } = await import(
-    '../published-create-proof/package-cohort.mjs'
-  );
+test('fails closed when the authenticated create closure is omitted or version-skewed', () => {
+  const { resolveCreatePackage } = packageCohort;
 
   const omitted = makeBootstrapRelease();
   omitted.dependencyGraph[omitted.createPackage.targetName] = [];
@@ -375,10 +387,8 @@ function makeBootstrapSidecar(name, version, packageJson = {}) {
   return { name, version, packageJson: { name, version, ...packageJson } };
 }
 
-test('bootstrap rejects mismatched or inexact sidecar dependency identities', async () => {
-  const { resolveCreatePackage } = await import(
-    '../published-create-proof/package-cohort.mjs'
-  );
+test('bootstrap rejects mismatched or inexact sidecar dependency identities', () => {
+  const { resolveCreatePackage } = packageCohort;
   for (const specifier of [
     'npm:@bleedingdev/jiti@2.6.0',
     'npm:@bleedingdev/jiti@^2.7.0',
@@ -408,10 +418,8 @@ test('bootstrap rejects mismatched or inexact sidecar dependency identities', as
   );
 });
 
-test('bootstrap rejects inexact or conflicting authenticated compiler pins', async () => {
-  const { resolveCreatePackage } = await import(
-    '../published-create-proof/package-cohort.mjs'
-  );
+test('bootstrap rejects inexact or conflicting authenticated compiler pins', () => {
+  const { resolveCreatePackage } = packageCohort;
   for (const compiler of ['tsrs', '@effect/tsgo']) {
     for (const version of [
       'latest',
@@ -443,10 +451,8 @@ test('bootstrap rejects inexact or conflicting authenticated compiler pins', asy
   }
 });
 
-test('generated workspace commands cannot inherit release-age or trust policy overrides', async t => {
-  const { createAcceptanceWorkspaceEnv } = await import(
-    '../published-create-proof/process.mjs'
-  );
+test('generated workspace commands cannot inherit release-age or trust policy overrides', t => {
+  const { createAcceptanceWorkspaceEnv } = proofProcess;
   const overrides = {
     npm_config_minimum_release_age: '0',
     npm_config_minimumReleaseAge: '0',
@@ -482,9 +488,7 @@ test('generated workspace commands cannot inherit release-age or trust policy ov
 });
 
 test('source candidate trust exempts only the verified Modern cohort and never release age', async () => {
-  const { createAcceptanceWorkspaceEnv } = await import(
-    '../published-create-proof/process.mjs'
-  );
+  const { createAcceptanceWorkspaceEnv } = proofProcess;
   const { createRegistryEnv } = await import(
     '../../ultramodern-publish/lib/source-create-proof/runtime-proof/registry.mjs'
   );
@@ -578,7 +582,7 @@ test('source candidate trust exempts only the verified Modern cohort and never r
 
 test('acceptance production builds and runtime proofs use the same explicit local deployment addresses', async () => {
   const { createAcceptanceBuildEnv, createAcceptanceDeploymentEnv } =
-    await import('../published-create-proof/acceptance-profile.mjs');
+    acceptanceProfile;
   const { createSmokeTargets } = await import('../browser-smoke/targets.mjs');
   const contract = {
     apps: [
@@ -652,7 +656,7 @@ test('acceptance production builds and runtime proofs use the same explicit loca
 
 test('acceptance smoke ports stay reserved through build and release for runtime startup', async () => {
   const { createAcceptanceDeploymentEnv, reserveAcceptanceSmokePorts } =
-    await import('../published-create-proof/acceptance-profile.mjs');
+    acceptanceProfile;
   const contract = {
     apps: [
       {
@@ -703,10 +707,8 @@ test('acceptance smoke ports stay reserved through build and release for runtime
   await bind();
 });
 
-test('acceptance children never inherit a source create bin or framework override', async () => {
-  const { createAcceptancePackageManagerEnv } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('acceptance children never inherit a source create bin or framework override', () => {
+  const { createAcceptancePackageManagerEnv } = acceptanceProfile;
   const inherited = {
     MODERN_CREATE_ULTRAMODERN_FRAMEWORK_VERSION:
       process.env['MODERN_CREATE_ULTRAMODERN_FRAMEWORK_VERSION'],
@@ -752,10 +754,8 @@ test('acceptance children never inherit a source create bin or framework overrid
   }
 });
 
-test('default package-manager cache and store stay inside the work directory', async () => {
-  const { createAcceptancePackageManagerEnv } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('default package-manager cache and store stay inside the work directory', () => {
+  const { createAcceptancePackageManagerEnv } = acceptanceProfile;
   const workDir = path.resolve(os.tmpdir(), 'acceptance-default-env');
   const env = createAcceptancePackageManagerEnv(workDir);
   for (const directory of [
@@ -769,10 +769,8 @@ test('default package-manager cache and store stay inside the work directory', a
   assert.notEqual(env['npm_config_cache'], env['npm_config_store_dir']);
 });
 
-test('installer uses the pinned pnpm and isolated imports from the external store', async t => {
-  const { createAcceptanceRuntimeContext } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('installer uses the pinned pnpm and isolated imports from the external store', t => {
+  const { createAcceptanceRuntimeContext } = acceptanceProfile;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acceptance-store-'));
   t.after(() => fs.rmSync(root, { force: true, recursive: true }));
   const workDir = path.join(root, 'work');
@@ -840,10 +838,8 @@ test('installer uses the pinned pnpm and isolated imports from the external stor
   assert.equal(env['pnpm_config_ignore_scripts'], undefined);
 });
 
-test('explicit acceptance stores reject relative paths and disposable workspace descendants', async () => {
-  const { createAcceptancePackageManagerEnv } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('explicit acceptance stores reject relative paths and disposable workspace descendants', () => {
+  const { createAcceptancePackageManagerEnv } = acceptanceProfile;
   const workDir = path.resolve(os.tmpdir(), 'acceptance-store-validation');
   for (const storeDir of ['store', '', ' ', `${workDir}\0bad`]) {
     assert.throws(
@@ -877,10 +873,8 @@ test('explicit acceptance stores reject relative paths and disposable workspace 
   }
 });
 
-test('default-off clean-room install excludes and cannot resolve RSC runtimes', async t => {
-  const { assertDefaultOffRscInstall } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('default-off clean-room install excludes and cannot resolve RSC runtimes', t => {
+  const { assertDefaultOffRscInstall } = acceptanceProfile;
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), 'ultramodern-default-off-rsc-'),
   );
@@ -960,10 +954,8 @@ test('default-off clean-room install excludes and cannot resolve RSC runtimes', 
   );
 });
 
-test('acceptance Git setup refuses to commit into an enclosing repository', async () => {
-  const { configureAcceptanceWorkspaceGit } = await import(
-    '../published-create-proof/acceptance-profile.mjs'
-  );
+test('acceptance Git setup refuses to commit into an enclosing repository', () => {
+  const { configureAcceptanceWorkspaceGit } = acceptanceProfile;
   const fixture = createGitFixture({ prefix: 'acceptance-git-root-' });
   const parent = fixture.repoDir;
   const nested = path.join(parent, 'generated');
@@ -1048,10 +1040,8 @@ test('browser smoke diagnostics redact structured and embedded JSON secrets', as
   }
 });
 
-test('asserts generated cohorts only from strict manifest expectations', async () => {
-  const { assertGeneratedCohort } = await import(
-    '../published-create-proof/package-cohort.mjs'
-  );
+test('asserts generated cohorts only from strict manifest expectations', () => {
+  const { assertGeneratedCohort } = packageCohort;
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), 'published-create-cohort-'),
   );
@@ -1248,17 +1238,13 @@ test('asserts generated cohorts only from strict manifest expectations', async (
   }
 });
 
-test('pnpm dlx forwards the pinned release and only authenticated trust exemptions', async () => {
-  const { createPnpmDlxArgs, resolveCreatePackage } = await import(
-    '../published-create-proof/package-cohort.mjs'
-  );
+test('pnpm dlx forwards the pinned release and only authenticated trust exemptions', () => {
+  const { createPnpmDlxArgs, resolveCreatePackage } = packageCohort;
   const release = makeBootstrapRelease('3.99.0-ultramodern.999');
   release.createPackage.packageJson.dependencies['tsrs'] = '7.1.0-rc.3';
   const createPackage = resolveCreatePackage(release);
   const args = createPnpmDlxArgs(createPackage, ['new-app']);
-  const { createAcceptanceWorkspaceEnv } = await import(
-    '../published-create-proof/process.mjs'
-  );
+  const { createAcceptanceWorkspaceEnv } = proofProcess;
   const cohort = release.packages
     .map(item => `${item.targetName}@${item.version}`)
     .sort();

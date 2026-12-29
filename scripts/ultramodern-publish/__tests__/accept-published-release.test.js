@@ -12,8 +12,13 @@ const publicationJobs = [
   'Publish accepted @bleedingdev tarballs',
 ];
 
-async function fixture() {
-  const api = await import('../accept-published-release.mjs');
+/** @type {typeof import('../accept-published-release.mjs')} */
+let publishedRelease;
+test.before(async () => {
+  publishedRelease = await import('../accept-published-release.mjs');
+});
+
+function fixture() {
   // The automatic acceptance authorizes while the original run is still
   // finishing start-release-acceptance.
   const run = {
@@ -85,7 +90,7 @@ async function fixture() {
     acceptanceReceiptSha256: 'd'.repeat(64),
   };
   return {
-    api,
+    api: publishedRelease,
     run,
     jobs,
     artifacts,
@@ -95,8 +100,8 @@ async function fixture() {
   };
 }
 
-test('an owner-dispatched main publish binds the bundle to both attempts', async () => {
-  const { api, run, jobs, artifacts, expected } = await fixture();
+test('an owner-dispatched main publish binds the bundle to both attempts', () => {
+  const { api, run, jobs, artifacts, expected } = fixture();
   const [firstJob] = jobs;
   const [firstArtifact] = artifacts;
   assert(firstJob);
@@ -200,8 +205,8 @@ test('an owner-dispatched main publish binds the bundle to both attempts', async
 // publish-bleedingdev.yml skips the sidecar publisher when reconcile-sidecars
 // decided `reuse` (every exact sidecar version already on npm), and publish
 // runs after that skip only on that decision.
-test('a skipped sidecar publisher is accepted only beside a passed reconciliation', async () => {
-  const { api, run, jobs, artifacts, expected } = await fixture();
+test('a skipped sidecar publisher is accepted only beside a passed reconciliation', () => {
+  const { api, run, jobs, artifacts, expected } = fixture();
   const [firstJob] = jobs;
   assert(firstJob);
   const reconcile = {
@@ -304,8 +309,8 @@ test('a skipped sidecar publisher is accepted only beside a passed reconciliatio
   );
 });
 
-test('expired, duplicate, wrong-source and foreign-run identity artifacts fail closed', async () => {
-  const { api, run, jobs, artifacts, expected } = await fixture();
+test('expired, duplicate, wrong-source and foreign-run identity artifacts fail closed', () => {
+  const { api, run, jobs, artifacts, expected } = fixture();
   const [firstArtifact] = artifacts;
   assert(firstArtifact);
   for (const patch of [
@@ -338,8 +343,8 @@ test('expired, duplicate, wrong-source and foreign-run identity artifacts fail c
   );
 });
 
-test('the acceptance run is dispatched by the owner or by start-release-acceptance only', async () => {
-  const { api } = await fixture();
+test('the acceptance run is dispatched by the owner or by start-release-acceptance only', () => {
+  const { api } = fixture();
   const environment = { GITHUB_SHA: '3'.repeat(40), GITHUB_RUN_ATTEMPT: '1' };
   const executor = {
     repository: { id: repositoryId },
@@ -384,8 +389,8 @@ test('the acceptance run is dispatched by the owner or by start-release-acceptan
     );
 });
 
-test('the original published identity cannot be relabeled as the acceptance invocation', async () => {
-  const { api, release, identity, expected } = await fixture();
+test('the original published identity cannot be relabeled as the acceptance invocation', () => {
+  const { api, release, identity, expected } = fixture();
   api.assertOriginalPublishedIdentity(identity, release, expected);
   for (const patch of [
     { releaseRunId: '999' },
@@ -415,8 +420,8 @@ const verifierEnvironment = {
   GITHUB_REF: 'refs/heads/main-ultramodern',
 };
 
-test('registry verification rejects a foreign repository or branch', async () => {
-  const { api, release } = await fixture();
+test('registry verification rejects a foreign repository or branch', () => {
+  const { api, release } = fixture();
   for (const patch of [
     { GITHUB_REF: 'refs/heads/other' },
     { GITHUB_REPOSITORY_ID: '1' },
@@ -439,7 +444,7 @@ test('registry verification rejects a foreign repository or branch', async () =>
  * @param {Change} [change]
  */
 async function verifyPublishedMember(change = statement => statement) {
-  const { api, release } = await fixture();
+  const { api, release } = fixture();
   const { slsaProvenanceV1, githubActionsBuildType } = await import(
     '../lib/prepare-bleedingdev-packages/provenance.mjs'
   );
@@ -610,7 +615,7 @@ test('members not signed by the trusted publish workflow over the exact bytes fa
 });
 
 test('acceptance requires every member at both the origin and the installer cache', async () => {
-  const { api, release } = await fixture();
+  const { api, release } = fixture();
   const {
     awaitRegistryInstallView,
     validateRegistryCohort,
@@ -752,8 +757,8 @@ test('the install view is read like pnpm reads it, and every member must show th
     );
 });
 
-test('an advanced Tractor pin is reported, never refused', async () => {
-  const { api } = await fixture();
+test('an advanced Tractor pin is reported, never refused', () => {
+  const { api } = fixture();
   const rehearsed = '1'.repeat(40);
   assert.match(
     api.describeTractorBaseline(rehearsed, rehearsed),
@@ -766,8 +771,8 @@ test('an advanced Tractor pin is reported, never refused', async () => {
   assert.throws(() => api.describeTractorBaseline(rehearsed, 'main'));
 });
 
-test('record-only retries retain the actual successful Tractor attempt of this acceptance run', async () => {
-  const { api } = await fixture();
+test('record-only retries retain the actual successful Tractor attempt of this acceptance run', () => {
+  const { api } = fixture();
   const baseline = '1'.repeat(40);
   const artifactName = `ultramodern-tractor-downstream-acceptance-${baseline}-attempt-1`;
   const options = {

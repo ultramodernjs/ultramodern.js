@@ -49,17 +49,17 @@ function main() {
     `${JSON.stringify(context, null, 2)}\n`,
   );
 
-  console.log(`projectDir: ${dir}`);
-  console.log(`modern: ${appTools} (v3)`);
-  console.log(
+  const lines = [
+    `projectDir: ${dir}`,
+    `modern: ${appTools} (v3)`,
     '\nModern.js v3 能力矩阵（不是「只有这些功能」，而是按自动化级别分层）：',
-  );
+  ];
   /** @type {(keyof typeof TIER_LABEL)[]} */
   const tiers = ['auto', 'scaffold', 'manual'];
   for (const tier of tiers) {
     const items = matrix.filter(f => f.tier === tier);
     if (items.length === 0) continue;
-    console.log(`\n[${TIER_LABEL[tier]}]`);
+    lines.push(`\n[${TIER_LABEL[tier]}]`);
     for (const f of items) {
       const status =
         f.enabled === true
@@ -75,15 +75,14 @@ function main() {
           : f.tier === 'scaffold'
             ? `enable.mjs ${f.key}（骨架自动 + 语义人工）`
             : `enable.mjs ${f.key}（输出 checklist）`;
-      console.log(`  - ${f.key}（${f.label}）：${status} —— ${how}`);
+      lines.push(`  - ${f.key}（${f.label}）：${status} —— ${how}`);
     }
   }
-  console.log(
+  lines.push(
     `\n说明：Less/Sass 默认支持、Data Loader/SSR/RSC 是约定或配置，不属于「启用插件」，故不在本矩阵。`,
-  );
-  console.log(
     `⚠️ 废弃命令（勿引导用户使用）：${DEPRECATED.removedCommands.join(' / ')} 已在 v3 移除（${DEPRECATED.evidence}）`,
   );
+  process.stdout.write(`${lines.join('\n')}\n`);
 }
 
 main();

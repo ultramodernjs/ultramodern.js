@@ -1,12 +1,9 @@
-import { Console } from 'node:console';
 import path from 'node:path';
 import { expect } from '@rstest/core';
 import { createSnapshotSerializer } from 'path-serializer';
 
-global.console.Console = Console;
-
 // Disable chalk in test
-process.env.FORCE_COLOR = '0';
+process.env['FORCE_COLOR'] = '0';
 
 expect.addSnapshotSerializer(
   createSnapshotSerializer({

@@ -840,20 +840,17 @@ const mb = bytes =>
  * @param {ReturnType<typeof aggregatePackageReports>} aggregate
  * @param {string} rootDir
  */
-function printIssueSummary(title, aggregate, rootDir) {
-  console.log(`\n## ${title}`);
-  console.log(
+function issueSummaryLines(title, aggregate, rootDir) {
+  const lines = [
+    '',
+    `## ${title}`,
     `- packages: ${aggregate.packageCount}, source files: ${aggregate.sourceFiles}`,
-  );
-  console.log(
     `- phantom dependency packages: ${aggregate.phantomPackages.length}`,
-  );
-  console.log(
     `- circular dependency packages: ${aggregate.circularPackages.length}`,
-  );
+  ];
 
   for (const item of aggregate.phantomPackages.slice(0, 10)) {
-    console.log(
+    lines.push(
       `  - ${item.package} (${path.relative(rootDir, item.dir)}): ${item.phantom
         .map(dep => dep.package)
         .slice(0, 8)
@@ -861,125 +858,93 @@ function printIssueSummary(title, aggregate, rootDir) {
     );
   }
   if (aggregate.phantomPackages.length > 10) {
-    console.log(`  ...(+${aggregate.phantomPackages.length - 10} packages)`);
+    lines.push(`  ...(+${aggregate.phantomPackages.length - 10} packages)`);
   }
 
   for (const item of aggregate.circularPackages.slice(0, 5)) {
-    console.log(
+    lines.push(
       `  - ${item.package} (${path.relative(rootDir, item.dir)}): ${
         item.circular.length
       } cycles`,
     );
   }
   if (aggregate.circularPackages.length > 5) {
-    console.log(`  ...(+${aggregate.circularPackages.length - 5} packages)`);
+    lines.push(`  ...(+${aggregate.circularPackages.length - 5} packages)`);
   }
+  return lines;
+}
+
+/**
+ * @param {{name: string, bytes: number}[]} items
+ * @param {number} top
+ */
+function sizeLines(items, top) {
+  return items.slice(0, top).map(item => `  - ${item.name}: ${mb(item.bytes)}`);
+}
+
+/**
+ * @param {ReturnType<typeof buildRepositoryReport>['maintainer'] | ReturnType<typeof buildUserAppReport>} perspective
+ * @param {number} top
+ */
+function installLines({ installSize, installTime }, top) {
+  const timing =
+    installTime.measured === false
+      ? `not measured; run ${installTime.command}`
+      : `${installTime.realSeconds ?? 'unknown'}s (exit ${installTime.exitCode})`;
+  return [
+    `- installed size: ${mb(installSize.totalBytes)} (install root: ${installSize.installRoot ?? 'not found'})`,
+    ...sizeLines(installSize.largest, top),
+    `- install time: ${timing}`,
+  ];
 }
 
 /**
  * @param {ReturnType<typeof buildRepositoryReport>} report
  * @param {number} top
  */
-function printRepositoryReport(report, top) {
-  console.log('# dependency-audit report');
-  console.log(`target: ${report.target}`);
-
-  printIssueSummary(
-    'Maintainer / whole repository',
-    report.maintainer,
-    report.target,
-  );
-
-  console.log(
-    `- duplicate lockfile packages: ${report.maintainer.duplicateVersions.length}`,
-  );
-  for (const duplicate of report.maintainer.duplicateVersions.slice(0, 10)) {
-    console.log(`  - ${duplicate.package}: ${duplicate.versions.join(', ')}`);
+function renderRepositoryReport({ target, maintainer, userApp }, top) {
+  const duplicates = maintainer.duplicateVersions;
+  const lines = [
+    '# dependency-audit report',
+    `target: ${target}`,
+    ...issueSummaryLines('Maintainer / whole repository', maintainer, target),
+    `- duplicate lockfile packages: ${duplicates.length}`,
+    ...duplicates
+      .slice(0, 10)
+      .map(item => `  - ${item.package}: ${item.versions.join(', ')}`),
+  ];
+  if (duplicates.length > 10) {
+    lines.push(`  ...(+${duplicates.length - 10} more)`);
   }
-  if (report.maintainer.duplicateVersions.length > 10) {
-    console.log(
-      `  ...(+${report.maintainer.duplicateVersions.length - 10} more)`,
-    );
-  }
-
-  console.log(
-    `- installed size: ${mb(report.maintainer.installSize.totalBytes)} (install root: ${
-      report.maintainer.installSize.installRoot ?? 'not found'
-    })`,
-  );
-  for (const item of report.maintainer.installSize.largest.slice(0, top)) {
-    console.log(`  - ${item.name}: ${mb(item.bytes)}`);
-  }
-  console.log(
-    `- install time: ${
-      report.maintainer.installTime.measured === false
-        ? `not measured; run ${report.maintainer.installTime.command}`
-        : `${report.maintainer.installTime.realSeconds ?? 'unknown'}s (exit ${report.maintainer.installTime.exitCode})`
-    }`,
-  );
-
-  printIssueSummary(
-    'Modern user app perspective',
-    report.userApp.app,
-    report.target,
-  );
-  console.log(
-    `- fixture: ${report.userApp.fixtureDir} (${
-      report.userApp.generated ? 'generated from create template' : 'provided'
-    })`,
-  );
-  console.log(
-    `- duplicate lockfile packages: ${report.userApp.duplicateVersions.length}`,
-  );
-  console.log(
-    `- installed size: ${mb(report.userApp.installSize.totalBytes)} (install root: ${
-      report.userApp.installSize.installRoot ?? 'not found'
-    })`,
-  );
-  for (const item of report.userApp.installSize.largest.slice(0, top)) {
-    console.log(`  - ${item.name}: ${mb(item.bytes)}`);
-  }
-  console.log(
-    `- install time: ${
-      report.userApp.installTime.measured === false
-        ? `not measured; run ${report.userApp.installTime.command}`
-        : `${report.userApp.installTime.realSeconds ?? 'unknown'}s (exit ${report.userApp.installTime.exitCode})`
-    }`,
-  );
-  console.log(`- manifest: ${report.userApp.manifestSource}`);
-  console.log(
-    `- declared direct dependency installed size (${report.userApp.declaredDirectDependencySizeSource}):`,
-  );
-  for (const item of report.userApp.declaredDirectDependencySize.slice(
-    0,
-    top,
-  )) {
-    console.log(`  - ${item.name}: ${mb(item.bytes)}`);
-  }
-
-  console.log(
+  return [
+    ...lines,
+    ...installLines(maintainer, top),
+    ...issueSummaryLines('Modern user app perspective', userApp.app, target),
+    `- fixture: ${userApp.fixtureDir} (${userApp.generated ? 'generated from create template' : 'provided'})`,
+    `- duplicate lockfile packages: ${userApp.duplicateVersions.length}`,
+    ...installLines(userApp, top),
+    `- manifest: ${userApp.manifestSource}`,
+    `- declared direct dependency installed size (${userApp.declaredDirectDependencySizeSource}):`,
+    ...sizeLines(userApp.declaredDirectDependencySize, top),
     '\nNotes: phantom/cycle detection is static analysis. User app install is measured by default; use --skip-user-app-install to skip it. Use --measure-install only when you intentionally want to run pnpm install timing for the repository root too.',
-  );
+  ].join('\n');
 }
 
 /**
  * @param {ReturnType<typeof buildPackageReport>} report
  * @param {number} top
  */
-function printPackageReport(report, top) {
-  console.log(`# dependency-audit package report: ${report.package.name}`);
-  console.log(`target: ${report.target}`);
-  console.log(`source files: ${report.package.sourceFiles}`);
-  console.log(`phantom dependencies: ${report.package.phantom.length}`);
-  console.log(`circular dependencies: ${report.package.circular.length}`);
-  console.log(
+function renderPackageReport(report, top) {
+  return [
+    `# dependency-audit package report: ${report.package.name}`,
+    `target: ${report.target}`,
+    `source files: ${report.package.sourceFiles}`,
+    `phantom dependencies: ${report.package.phantom.length}`,
+    `circular dependencies: ${report.package.circular.length}`,
     `duplicate lockfile packages: ${report.duplicateVersions.length}`,
-  );
-  console.log(`installed size: ${mb(report.installSize.totalBytes)}`);
-
-  for (const item of report.installSize.largest.slice(0, top)) {
-    console.log(`  - ${item.name}: ${mb(item.bytes)}`);
-  }
+    `installed size: ${mb(report.installSize.totalBytes)}`,
+    ...sizeLines(report.installSize.largest, top),
+  ].join('\n');
 }
 
 /** @param {InstallTime} installTime */
@@ -1019,15 +984,13 @@ function main() {
     ? buildRepositoryReport(options)
     : buildPackageReport(options);
 
-  if (options.json) {
-    console.log(JSON.stringify(report, null, 2));
-  } else if (report.mode === 'modernjs-monorepo') {
-    printRepositoryReport(report, options.top);
-  } else {
-    printPackageReport(report, options.top);
-  }
-
-  process.exit(options.failOnFindings && hasFindings(report) ? 1 : 0);
+  const output = options.json
+    ? JSON.stringify(report, null, 2)
+    : report.mode === 'modernjs-monorepo'
+      ? renderRepositoryReport(report, options.top)
+      : renderPackageReport(report, options.top);
+  process.stdout.write(`${output}\n`);
+  return options.failOnFindings && hasFindings(report) ? 1 : 0;
 }
 
-main();
+process.exitCode = main();
