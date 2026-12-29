@@ -1,7 +1,10 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import type { GateSnapshot } from '../src/contract-gate-snapshot-store';
+import type {
+  ContractGateSnapshotStore,
+  GateSnapshot,
+} from '../src/contract-gate-snapshot-store';
 import { ContractGateSnapshotObserver } from '../src/contractGateSnapshotObserver';
 import { TelemetryHealthMonitor, TelemetryRegistry } from '../src/telemetry';
 
@@ -172,6 +175,9 @@ describe('contract gate observer', () => {
       registry,
       minConsecutiveFailedEvaluations: 1,
     });
+    const writeSnapshot = rstest
+      .fn<ContractGateSnapshotStore['writeSnapshot']>()
+      .mockResolvedValue(undefined);
     const snapshotResolvers: Array<
       (snapshot: GateSnapshot | undefined) => void
     > = [];
@@ -186,7 +192,7 @@ describe('contract gate observer', () => {
           snapshotResolvers.push(resolve);
           return promise;
         },
-        writeSnapshot: async () => {},
+        writeSnapshot,
       },
       gateStaleAfterMs: 0,
     });
@@ -221,6 +227,7 @@ describe('contract gate observer', () => {
         },
       });
       await olderSync;
+      expect(writeSnapshot).not.toHaveBeenCalled();
 
       expect(monitor.evaluate().failures).toHaveLength(0);
     } finally {

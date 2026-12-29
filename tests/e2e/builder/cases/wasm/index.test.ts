@@ -2,49 +2,34 @@ import { expect, test } from '@playwright/test';
 import path, { join } from 'path';
 import { build, getHrefByEntryName } from '../../scripts/shared';
 
-test('should allow to import wasm file', async ({ page }) => {
-  const root = join(__dirname, 'wasm-basic');
-  const builder = await build({
-    cwd: root,
-    entry: { main: path.resolve(root, 'src/index.js') },
-    runServer: true,
+for (const { fixture, expected } of [
+  { fixture: 'wasm-basic', expected: '6' },
+  { fixture: 'wasm-async', expected: '1, 2, 6' },
+]) {
+  test.describe(fixture, () => {
+    test('should allow to import wasm file', async ({ page }) => {
+      const root = join(__dirname, fixture);
+      const builder = await build({
+        cwd: root,
+        entry: { main: path.resolve(root, 'src/index.js') },
+        runServer: true,
+      });
+      try {
+        const files = await builder.unwrapOutputJSON();
+        const wasmFile = Object.keys(files).find(file =>
+          file.endsWith('.module.wasm'),
+        );
+        expect(wasmFile).toBeTruthy();
+        expect(wasmFile?.includes('static/wasm/')).toBeTruthy();
+
+        await page.goto(getHrefByEntryName('main', builder.port));
+        await expect(page.locator('#root')).toHaveText(expected);
+      } finally {
+        builder.close();
+      }
+    });
   });
-  const files = await builder.unwrapOutputJSON();
-
-  const wasmFile = Object.keys(files).find(file =>
-    file.endsWith('.module.wasm'),
-  );
-
-  expect(wasmFile).toBeTruthy();
-  expect(wasmFile?.includes('static/wasm/')).toBeTruthy();
-
-  await page.goto(getHrefByEntryName('main', builder.port));
-
-  await page.waitForFunction(() =>
-    Boolean(document.querySelector('#root')?.innerHTML),
-  );
-
-  const locator = page.locator('#root');
-  await expect(locator).toHaveText('6');
-
-  builder.close();
-});
-
-test('should allow to dynamic import wasm file', async () => {
-  const root = join(__dirname, 'wasm-async');
-  const builder = await build({
-    cwd: root,
-    entry: { main: path.resolve(root, 'src/index.js') },
-  });
-  const files = await builder.unwrapOutputJSON();
-
-  const wasmFile = Object.keys(files).find(file =>
-    file.endsWith('.module.wasm'),
-  );
-
-  expect(wasmFile).toBeTruthy();
-  expect(wasmFile?.includes('static/wasm/')).toBeTruthy();
-});
+}
 
 test('should allow to use new URL to get path of wasm file', async ({
   page,

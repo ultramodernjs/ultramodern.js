@@ -509,8 +509,8 @@ async function checkStarter(appRoot, renderer, env) {
 function browserExecutable() {
   if (nonempty(opts['browser-executable']))
     return path.resolve(opts['browser-executable']);
-  if (nonempty(process.env['PUPPETEER_EXECUTABLE_PATH']))
-    return process.env['PUPPETEER_EXECUTABLE_PATH'];
+  const puppeteerPath = process.env['PUPPETEER_EXECUTABLE_PATH'];
+  if (nonempty(puppeteerPath)) return puppeteerPath;
   // The same Playwright Chromium the shared renderer specs launch.
   const executable = createRequire(path.join(playwrightRoot(), 'package.json'))(
     'playwright-core',
