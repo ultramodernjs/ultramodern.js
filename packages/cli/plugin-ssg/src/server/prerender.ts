@@ -1,9 +1,12 @@
 import { EventEmitter } from 'node:events';
+import type { ModernServerContext } from '@modern-js/types/server';
 import httpMocks from 'node-mocks-http';
 
 // Node middleware and the Web renderer must see the same URL and authored
 // headers. A binding belongs to one request, never to the shared entry mount.
-export function createPrerenderBindings(request: Request) {
+export function createPrerenderBindings(
+  request: Request,
+): Pick<ModernServerContext, 'req' | 'res'> {
   const url = new URL(request.url);
   const socket = {};
   return httpMocks.createMocks(
