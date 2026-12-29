@@ -30,8 +30,8 @@ const setup = () => {
     close: rstest.fn(),
   });
   const builderDevServer = {
-    close: rstest.fn(async () => {}),
-    afterListen: rstest.fn(async () => {}),
+    close: rstest.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    afterListen: rstest.fn<() => Promise<void>>().mockResolvedValue(undefined),
   };
   const builder = {
     onAfterCreateCompiler: rstest.fn(),
@@ -57,8 +57,8 @@ const setup = () => {
     const runtime = {
       serverOptions,
       handle: rstest.fn(() => new Response(String(index))),
-      init: rstest.fn(async () => {}),
-      dispose: rstest.fn(async () => {}),
+      init: rstest.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      dispose: rstest.fn<() => Promise<void>>().mockResolvedValue(undefined),
       addPlugins: rstest.fn(),
     };
     runtimes.push(runtime);

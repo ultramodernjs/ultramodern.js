@@ -34,7 +34,7 @@ const setup = (init: () => Promise<void>) => {
   const server = {
     handle: rstest.fn(),
     init: rstest.fn(init),
-    dispose: rstest.fn(async () => {}),
+    dispose: rstest.fn<() => Promise<void>>().mockResolvedValue(undefined),
   };
   const nodeServer = new EventEmitter();
   rstest.mocked(createServerBase).mockReturnValue(server as never);

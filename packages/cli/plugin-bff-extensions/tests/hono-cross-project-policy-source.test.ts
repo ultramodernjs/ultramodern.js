@@ -57,7 +57,9 @@ describe('exact-route Hono cross-project policy', () => {
       policy,
       '/api/customer',
     );
-    const next = rstest.fn(async () => undefined);
+    const next = rstest
+      .fn<() => Promise<undefined>>()
+      .mockResolvedValue(undefined);
 
     const result = await middleware(
       createContext('GET', createHeaders(orderContract)),
@@ -94,7 +96,9 @@ describe('exact-route Hono cross-project policy', () => {
 
   it('preserves the standard void next contract', async () => {
     const customerContract = operation('GET:/api/customer');
-    const next = rstest.fn(async () => undefined);
+    const next = rstest
+      .fn<() => Promise<undefined>>()
+      .mockResolvedValue(undefined);
     const middleware = createHonoCrossProjectPolicyMiddleware(
       policy,
       '/api/customer',

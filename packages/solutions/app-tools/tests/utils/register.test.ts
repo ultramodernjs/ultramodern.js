@@ -1,11 +1,13 @@
 import path from 'node:path';
 import * as utils from '@modern-js/utils' with { rstest: 'importActual' };
 
+import { resolveTsRuntimeRegisterMode } from '../../src/utils/register';
+
 const mockPathExists = rstest.fn();
 const mockGetAliasConfig = rstest.fn();
 const mockRegisterPathsLoader = rstest.fn();
 
-const originalTypeScriptFeature = (process.features as any).typescript;
+const originalTypeScriptFeature = process.features.typescript;
 
 const setNativeTypeScriptSupport = (value: boolean | string | undefined) => {
   Object.defineProperty(process.features, 'typescript', {
@@ -31,44 +33,29 @@ rstest.mock('@modern-js/utils', () => ({
 }));
 
 describe('setupTsRuntime', () => {
-  it('should reject a missing native TypeScript capability', async () => {
-    const { resolveTsRuntimeRegisterMode } = await import(
-      '../../src/utils/register'
-    );
+  it('should reject a missing native TypeScript capability', () => {
     setNativeTypeScriptSupport(undefined);
     const expected = 'unsupported';
     expect(resolveTsRuntimeRegisterMode()).toBe(expected);
   });
 
-  it('should prefer native capability over node version', async () => {
+  it('should prefer native capability over node version', () => {
     setNativeTypeScriptSupport(true);
-    const { resolveTsRuntimeRegisterMode } = await import(
-      '../../src/utils/register'
-    );
     expect(resolveTsRuntimeRegisterMode()).toBe('node-loader');
   });
 
-  it('should treat string native capability as supported', async () => {
+  it('should treat string native capability as supported', () => {
     setNativeTypeScriptSupport('strip');
-    const { resolveTsRuntimeRegisterMode } = await import(
-      '../../src/utils/register'
-    );
     expect(resolveTsRuntimeRegisterMode()).toBe('node-loader');
   });
 
-  it('should reject unknown native TypeScript capabilities', async () => {
+  it('should reject unknown native TypeScript capabilities', () => {
     setNativeTypeScriptSupport('bogus');
-    const { resolveTsRuntimeRegisterMode } = await import(
-      '../../src/utils/register'
-    );
     expect(resolveTsRuntimeRegisterMode()).toBe('unsupported');
   });
 
-  it('should reject disabled native TypeScript support without a version fallback', async () => {
+  it('should reject disabled native TypeScript support without a version fallback', () => {
     setNativeTypeScriptSupport(false);
-    const { resolveTsRuntimeRegisterMode } = await import(
-      '../../src/utils/register'
-    );
     expect(resolveTsRuntimeRegisterMode()).toBe('unsupported');
   });
 

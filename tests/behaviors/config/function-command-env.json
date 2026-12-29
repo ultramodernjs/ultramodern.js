@@ -6,7 +6,7 @@
   },
   "control": {
     "type": "configReplace",
-    "from": "({ env, command }) =>\n  applyBaseConfig({ html: { title: titles[`${env}/${command}`] } })",
+    "from": "({ env, command }) => {\n  const title = titles[`${env}/${command}`];\n  return applyBaseConfig({ html: title === undefined ? {} : { title } });\n}",
     "to": "applyBaseConfig({})"
   },
   "matrix": [

@@ -28,8 +28,8 @@ async function withTempDirs<T>(
 }
 
 describe('bundleBuiltEffectEntryForNode', () => {
-  test('rejects an Effect entry that escapes the application directory', async () => {
-    await withTempDirs(
+  test('rejects an Effect entry that escapes the application directory', () =>
+    withTempDirs(
       ['modern-built-entry-app-', 'modern-built-entry-outside-'],
       async ([appDirectory, outsideDirectory]) => {
         if (outsideDirectory === undefined)
@@ -49,8 +49,7 @@ describe('bundleBuiltEffectEntryForNode', () => {
           `Effect BFF entry must be inside the application directory: ${outsideEntry.replaceAll(path.sep, '/')}`,
         );
       },
-    );
-  });
+    ));
 
   test('rejects when the compiler never emitted the entry into the dist directory', async () => {
     await withTempDirs(['modern-built-entry-app-'], async ([appDirectory]) => {
@@ -75,8 +74,8 @@ describe('bundleBuiltEffectEntryForNode', () => {
 });
 
 describe('resolveEffectEntryPaths', () => {
-  test('rewrites the resolved TypeScript entry to its emitted JavaScript path', async () => {
-    await withTempDirs(['modern-built-entry-app-'], ([appDirectory]) => {
+  test('rewrites the resolved TypeScript entry to its emitted JavaScript path', () =>
+    withTempDirs(['modern-built-entry-app-'], ([appDirectory]) => {
       const apiDirectory = path.join(appDirectory, 'api');
       fs.mkdirSync(apiDirectory, { recursive: true });
       const sourceEntry = path.join(apiDirectory, 'index.ts');
@@ -91,11 +90,10 @@ describe('resolveEffectEntryPaths', () => {
         sourceEntry.replaceAll(path.sep, '/'),
       );
       expect(resolved.relativeEffectEntry).toBe('api/index.js');
-    });
-  });
+    }));
 
-  test('falls back to an empty relative entry when no Effect entry exists', async () => {
-    await withTempDirs(['modern-built-entry-app-'], ([appDirectory]) => {
+  test('falls back to an empty relative entry when no Effect entry exists', () =>
+    withTempDirs(['modern-built-entry-app-'], ([appDirectory]) => {
       const resolved = resolveEffectEntryPaths({
         appDir: appDirectory,
         apiDir: path.join(appDirectory, 'api'),
@@ -103,6 +101,5 @@ describe('resolveEffectEntryPaths', () => {
 
       expect(resolved.sourceEffectEntry).toBeUndefined();
       expect(resolved.relativeEffectEntry).toBe('');
-    });
-  });
+    }));
 });

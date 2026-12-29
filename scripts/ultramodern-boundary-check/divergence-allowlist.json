@@ -5,7 +5,7 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1790,
-  "totalHunks": 6983,
+  "totalHunks": 6987,
   "totalChangedLines": 138067,
   "files": [
     {
@@ -536,7 +536,7 @@
     {
       "file": "packages/cli/plugin-data-loader/tests/compiler.test.ts",
       "hunks": 1,
-      "changedLines": 439
+      "changedLines": 437
     },
     {
       "file": "packages/cli/plugin-data-loader/tests/fixtures/loader/loader.ts",
@@ -2946,7 +2946,7 @@
     {
       "file": "packages/runtime/plugin-i18n/tests/navigation.test.tsx",
       "hunks": 1,
-      "changedLines": 537
+      "changedLines": 541
     },
     {
       "file": "packages/runtime/plugin-i18n/tests/reactI18nextRegistration.test.ts",
@@ -3746,7 +3746,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts",
       "hunks": 1,
-      "changedLines": 706
+      "changedLines": 687
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/core/server/streamDisconnect.test.ts",
@@ -6240,8 +6240,8 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/utils/register.test.ts",
-      "hunks": 20,
-      "changedLines": 170
+      "hunks": 24,
+      "changedLines": 187
     },
     {
       "file": "packages/solutions/app-tools/tests/utils/serverPluginPaths.test.ts",

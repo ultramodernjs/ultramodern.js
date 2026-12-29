@@ -80,7 +80,7 @@ async function probe(cwd, preload, args, env, terminate = false) {
   }
 }
 const wait = "process.send('ready'); setInterval(()=>{},1000);";
-it('flushes executed V8 ranges for a long-lived process on SIGTERM', async () =>
+it('flushes executed V8 ranges for a long-lived process on SIGTERM', () =>
   temporary(async dir => {
     const cov = path.join(dir, 'cov');
     mkdirSync(cov);
@@ -108,7 +108,7 @@ it('flushes executed V8 ranges for a long-lived process on SIGTERM', async () =>
   }));
 it.each(['build', 'dev'])(
   'captures swallowed compiler stderr and termination evidence for modern %s',
-  async cmd =>
+  cmd =>
     temporary(async dir => {
       writeFileSync(
         path.join(dir, 'modern.js'),
@@ -130,7 +130,7 @@ it.each(['build', 'dev'])(
 );
 it.each(['cjs', 'mjs'])(
   'counts %s expression evaluations, not module loads, including hot and interrupted batches',
-  async ext =>
+  ext =>
     temporary(async dir => {
       const filePath = path.join(dir, `subject.${ext}`);
       const source =
@@ -177,7 +177,7 @@ it.each(['cjs', 'mjs'])(
       }
     }),
 );
-it('discovers a Node-bundled branch and records execution only in the rebuilt bundle', async () =>
+it('discovers a Node-bundled branch and records execution only in the rebuilt bundle', () =>
   temporary(async dir => {
     const file = path.join(realPath(dir), 'subject.js');
     writeFileSync(
@@ -273,7 +273,7 @@ it('discovers a Node-bundled branch and records execution only in the rebuilt bu
     expect(await run([bundle, 'on'], mutation)).not.toContain('enabled');
     expect(readHitCount(markerFile, mutant.id)).toBe(1);
   }));
-it('restores a clean app snapshot without copying outputs or retaining custom module caches', async () =>
+it('restores a clean app snapshot without copying outputs or retaining custom module caches', () =>
   temporary(dir => {
     const app = path.join(dir, 'app');
     const snapshot = path.join(dir, 'snapshot');
@@ -326,7 +326,7 @@ function miniSuite(dir, source, testFile = 'sample.test.js') {
   );
   writeFileSync(path.join(dir, testFile), source);
 }
-it('falls back to real filtered collection without executing dynamic test bodies', async () =>
+it('falls back to real filtered collection without executing dynamic test bodies', () =>
   temporary(async root => {
     const tests = path.join(root, 'tests');
     mkdirSync(path.join(tests, 'app'), { recursive: true });
@@ -362,16 +362,14 @@ it.each([
     1,
   ],
   ["beforeAll(()=>{throw Error('hook')}); test('collected',()=>{})", 0],
-])(
-  'counts real executed failures via the reporter: %s',
-  async (source, passed) =>
-    temporary(async dir => {
-      miniSuite(dir, source);
-      expect(await runTest(dir, 'sample.test.js')).toMatchObject({
-        passed,
-        failed: 1,
-      });
-    }),
+])('counts real executed failures via the reporter: %s', (source, passed) =>
+  temporary(async dir => {
+    miniSuite(dir, source);
+    expect(await runTest(dir, 'sample.test.js')).toMatchObject({
+      passed,
+      failed: 1,
+    });
+  }),
 );
 it.each([
   [
@@ -382,7 +380,7 @@ it.each([
   ["test('collected',()=>{})", 'no-match', /passed 0, failed 0/],
 ])(
   'rejects real runs without execution evidence: %s',
-  async (source, pattern, message) =>
+  (source, pattern, message) =>
     temporary(async dir => {
       miniSuite(dir, source);
       writeFileSync(

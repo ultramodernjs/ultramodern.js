@@ -1,10 +1,10 @@
 import './style.css';
 
-window.test = 'aaaa';
+Object.assign(window, { test: 'aaaa' });
 
 import(
   /* webpackChunkName: "foo" */
   './foo'
 ).then(({ foo }) => {
-  window.answer = foo();
+  Object.assign(window, { answer: foo() });
 });

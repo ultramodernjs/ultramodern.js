@@ -81,7 +81,9 @@ describe('headless Cloudflare worker build', () => {
   });
 
   it('uses the native builder once for API-only Cloudflare before release validation', async () => {
-    const build = rstest.fn(async () => undefined);
+    const build = rstest
+      .fn<() => Promise<undefined>>()
+      .mockResolvedValue(undefined);
     const removePlugins = rstest.fn(() => undefined);
     const createBuilder = rstest.fn(async () => ({ build, removePlugins }));
     createBuilderGenerator.mockResolvedValue(createBuilder);

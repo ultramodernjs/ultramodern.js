@@ -1,1 +1,1 @@
-window.aa = { a: 1 };
+Object.assign(window, { aa: { a: 1 } });

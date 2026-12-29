@@ -6,8 +6,8 @@
   },
   "control": {
     "type": "configReplace",
-    "from": "mockDir: process.env.MODERN_TEST_MOCK_DIR",
-    "to": "mockDir: undefined"
+    "from": "&& { mockDir }",
+    "to": "&& { mockDir: undefined }"
   },
   "matrix": [
     {

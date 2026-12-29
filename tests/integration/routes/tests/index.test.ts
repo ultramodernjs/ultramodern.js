@@ -966,241 +966,139 @@ const supportMemoryHistory = async (
   expect(errors).toEqual([]);
 };
 
-describe('dev with rspack', () => {
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
-  let appPort: number;
-  let page: Page;
-  let browser: Browser;
-  const errors: string[] = [];
-  beforeAll(async () => {
-    appPort = await getPort();
-    app = await launchApp(
-      appDir,
-      appPort,
-      {},
-      {
-        BUNDLER: 'rspack',
-      },
-    );
-    browser = await puppeteer.launch({ ...launchOptions, headless: true });
-  });
+for (const mode of ['development', 'production'] as const) {
+  const isProduction = mode === 'production';
+  describe(isProduction ? 'build with rspack' : 'dev with rspack', () => {
+    let appPort: number;
+    let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+    let page: Page;
+    let browser: Browser;
+    const errors: string[] = [];
+    beforeAll(async () => {
+      appPort = await getPort();
+      if (isProduction) {
+        const buildResult = await modernBuild(appDir, [], {
+          env: {
+            BUNDLER: 'rspack',
+          },
+        });
 
-  beforeEach(async () => {
-    errors.length = 0;
-    page = await browser.newPage();
-    page.on('pageerror', error => errors.push(String(error)));
-  });
-
-  afterEach(async () => {
-    await page?.close();
-  });
-
-  test('serves App and managed routes at their own entry URLs', async () => {
-    await expectIndependentEntries(browser, appPort);
-  });
-
-  describe('nested routes', () => {
-    test('shows only the active child inside its nested layouts', async () =>
-      supportNestedRoutes(page, errors, appPort));
-
-    test('passes URL parameters through a directory without a layout', async () =>
-      supportDynamicPaths(page, errors, appPort));
-
-    test('accepts one optional URL segment without swallowing extra segments', async () =>
-      supportOptionalSegment(page, appPort));
-
-    test('scopes pathless layouts to their descendants without exposing directory names', async () =>
-      supportPathlessLayout(page, errors, appPort));
-
-    test('shows breadcrumbs only for the layouts matched by a dotted path', async () =>
-      supportDottedPath(page, errors, appPort));
-  });
-
-  describe('loader', () => {
-    test('renders request-specific layout data in HTML and after navigation', async () =>
-      supportLayoutLoader(page, errors, appPort));
-
-    test('redirects within the entry for direct requests and client navigation', async () =>
-      supportLoaderRedirect(page, errors, appPort));
-    test('distinguishes thrown errors from returned loader responses', async () =>
-      supportLoaderResponses(page, errors, appPort, 'development'));
-  });
-
-  test('serves the current entry and lazy route scripts needed for navigation', async () =>
-    supportEntryAndLazyAssets(browser, appPort, false));
-
-  describe('client data', () => {
-    test('uses client and server loader results for the routes that declare them', async () => {
-      await supportClientLoader(page, errors, appPort);
+        expect(
+          buildResult.code,
+          `${buildResult.stderr}\n${buildResult.stdout}`,
+        ).toBe(0);
+        app = await modernServe(appDir, appPort, {
+          cwd: appDir,
+        });
+      } else {
+        app = await launchApp(
+          appDir,
+          appPort,
+          {},
+          {
+            BUNDLER: 'rspack',
+          },
+        );
+      }
+      browser = await puppeteer.launch({ ...launchOptions, headless: true });
     });
-  });
 
-  describe('support action', () => {
-    test('follows both action redirects to their distinct URLs under the entry basename', async () =>
-      checkActionRedirect(page, errors, appPort));
-    test('refreshes saved loader data after an action without reloading', async () => {
-      await supportActionInSSR(page, errors, appPort);
+    beforeEach(async () => {
+      errors.length = 0;
+      page = await browser.newPage();
+      page.on('pageerror', error => errors.push(String(error)));
     });
-  });
 
-  describe('prefetch', () => {
-    test('loads only the hovered route resources before the user navigates', async () =>
-      supportPrefetchInIntentMode(browser, appPort));
-    test('prefetches layout data while skipping page data disallowed by shouldRevalidate', async () => {
-      await supportPrefetchWithShouldRevalidate(page, errors, appPort);
+    afterEach(async () => {
+      await page?.close();
     });
-  });
 
-  describe('support shouldRevalidate', () => {
-    test('updates the URL but only changes loader data when revalidation is allowed', async () => {
-      await supportShouldRevalidateInSSR(page, errors, appPort);
+    test('serves App and managed routes at their own entry URLs', () =>
+      expectIndependentEntries(browser, appPort));
+
+    describe('nested routes', () => {
+      test('shows only the active child inside its nested layouts', () =>
+        supportNestedRoutes(page, errors, appPort));
+
+      test('passes URL parameters through a directory without a layout', () =>
+        supportDynamicPaths(page, errors, appPort));
+
+      test('accepts one optional URL segment without swallowing extra segments', () =>
+        supportOptionalSegment(page, appPort));
+
+      test('scopes pathless layouts to their descendants without exposing directory names', () =>
+        supportPathlessLayout(page, errors, appPort));
+
+      test('shows breadcrumbs only for the layouts matched by a dotted path', () =>
+        supportDottedPath(page, errors, appPort));
     });
-  });
 
-  describe('config-only routes (two)', () => {
-    test('matches only the configured index, dynamic, or catch-all page', async () =>
-      supportConfigOnlyRoutes(page, errors, appPort));
-    test('shows the configured layout error and can return to the index', async () =>
-      supportConfigOnlyErrorBoundary(page, errors, appPort));
-  });
+    describe('loader', () => {
+      test('renders request-specific layout data in HTML and after navigation', () =>
+        supportLayoutLoader(page, errors, appPort));
 
-  describe('memory route', () => {
-    test('uses independent in-memory history and reuses streaming SSR data', async () =>
-      supportMemoryHistory(page, errors, appPort));
-  });
+      test('redirects within the entry for direct requests and client navigation', () =>
+        supportLoaderRedirect(page, errors, appPort));
+      test('distinguishes thrown errors from returned loader responses', () =>
+        supportLoaderResponses(page, errors, appPort, mode));
+    });
 
-  afterAll(async () => {
-    try {
-      await browser?.close();
-    } finally {
-      if (app !== undefined) await killApp(app);
+    test('serves the current entry and lazy route scripts needed for navigation', () =>
+      supportEntryAndLazyAssets(browser, appPort, isProduction));
+
+    describe('client data', () => {
+      test('uses client and server loader results for the routes that declare them', () =>
+        supportClientLoader(page, errors, appPort));
+    });
+
+    describe('support action', () => {
+      test('follows both action redirects to their distinct URLs under the entry basename', () =>
+        checkActionRedirect(page, errors, appPort));
+      test('refreshes saved loader data after an action without reloading', () =>
+        supportActionInSSR(page, errors, appPort));
+    });
+
+    describe('prefetch', () => {
+      test('loads only the hovered route resources before the user navigates', () =>
+        supportPrefetchInIntentMode(browser, appPort));
+      test('prefetches layout data while skipping page data disallowed by shouldRevalidate', () =>
+        supportPrefetchWithShouldRevalidate(page, errors, appPort));
+    });
+
+    describe('support shouldRevalidate', () => {
+      test('updates the URL but only changes loader data when revalidation is allowed', () =>
+        supportShouldRevalidateInSSR(page, errors, appPort));
+    });
+
+    describe('config-only routes (two)', () => {
+      test('matches only the configured index, dynamic, or catch-all page', () =>
+        supportConfigOnlyRoutes(page, errors, appPort));
+      test('shows the configured layout error and can return to the index', () =>
+        supportConfigOnlyErrorBoundary(page, errors, appPort));
+    });
+
+    if (isProduction) {
+      describe('hybrid routes (three)', () => {
+        test('replaces and adds configured pages without losing filesystem siblings', () =>
+          supportHybridRoutes(page, errors, appPort));
+        test('loads product data and handles its failure with the configured page companions', () =>
+          supportConfigWithCompanionFiles(page, errors, appPort));
+      });
     }
-  });
-});
-
-describe('build with rspack', () => {
-  let appPort: number;
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
-  let page: Page;
-  let browser: Browser;
-  const errors: string[] = [];
-  beforeAll(async () => {
-    appPort = await getPort();
-    const buildResult = await modernBuild(appDir, [], {
-      env: {
-        BUNDLER: 'rspack',
-      },
+    describe('memory route', () => {
+      test('uses independent in-memory history and reuses streaming SSR data', () =>
+        supportMemoryHistory(page, errors, appPort));
     });
 
-    expect(
-      buildResult.code,
-      `${buildResult.stderr}\n${buildResult.stdout}`,
-    ).toBe(0);
-    app = await modernServe(appDir, appPort, {
-      cwd: appDir,
-    });
-    browser = await puppeteer.launch({ ...launchOptions, headless: true });
-  });
-
-  beforeEach(async () => {
-    errors.length = 0;
-    page = await browser.newPage();
-    page.on('pageerror', error => errors.push(String(error)));
-  });
-
-  afterEach(async () => {
-    await page?.close();
-  });
-
-  test('serves App and managed routes at their own entry URLs', async () => {
-    await expectIndependentEntries(browser, appPort);
-  });
-
-  describe('nested routes', () => {
-    test('shows only the active child inside its nested layouts', async () =>
-      supportNestedRoutes(page, errors, appPort));
-
-    test('passes URL parameters through a directory without a layout', async () =>
-      supportDynamicPaths(page, errors, appPort));
-
-    test('accepts one optional URL segment without swallowing extra segments', async () =>
-      supportOptionalSegment(page, appPort));
-
-    test('scopes pathless layouts to their descendants without exposing directory names', async () =>
-      supportPathlessLayout(page, errors, appPort));
-
-    test('shows breadcrumbs only for the layouts matched by a dotted path', async () =>
-      supportDottedPath(page, errors, appPort));
-  });
-
-  describe('loader', () => {
-    test('renders request-specific layout data in HTML and after navigation', async () =>
-      supportLayoutLoader(page, errors, appPort));
-
-    test('redirects within the entry for direct requests and client navigation', async () =>
-      supportLoaderRedirect(page, errors, appPort));
-    test('distinguishes thrown errors from returned loader responses', async () =>
-      supportLoaderResponses(page, errors, appPort, 'production'));
-  });
-
-  test('serves the current entry and lazy route scripts needed for navigation', async () =>
-    supportEntryAndLazyAssets(browser, appPort, true));
-
-  describe('client data', () => {
-    test('uses client and server loader results for the routes that declare them', async () => {
-      await supportClientLoader(page, errors, appPort);
+    afterAll(async () => {
+      try {
+        await browser?.close();
+      } finally {
+        if (app !== undefined) await killApp(app);
+      }
     });
   });
-
-  describe('support action', () => {
-    test('follows both action redirects to their distinct URLs under the entry basename', async () =>
-      checkActionRedirect(page, errors, appPort));
-    test('refreshes saved loader data after an action without reloading', async () => {
-      await supportActionInSSR(page, errors, appPort);
-    });
-  });
-
-  describe('prefetch', () => {
-    test('loads only the hovered route resources before the user navigates', async () =>
-      supportPrefetchInIntentMode(browser, appPort));
-    test('prefetches layout data while skipping page data disallowed by shouldRevalidate', async () => {
-      await supportPrefetchWithShouldRevalidate(page, errors, appPort);
-    });
-  });
-
-  describe('support shouldRevalidate', () => {
-    test('updates the URL but only changes loader data when revalidation is allowed', async () => {
-      await supportShouldRevalidateInSSR(page, errors, appPort);
-    });
-  });
-
-  describe('config-only routes (two)', () => {
-    test('matches only the configured index, dynamic, or catch-all page', async () =>
-      supportConfigOnlyRoutes(page, errors, appPort));
-    test('shows the configured layout error and can return to the index', async () =>
-      supportConfigOnlyErrorBoundary(page, errors, appPort));
-  });
-
-  describe('hybrid routes (three)', () => {
-    test('replaces and adds configured pages without losing filesystem siblings', async () =>
-      supportHybridRoutes(page, errors, appPort));
-    test('loads product data and handles its failure with the configured page companions', async () =>
-      supportConfigWithCompanionFiles(page, errors, appPort));
-  });
-
-  describe('memory route', () => {
-    test('uses independent in-memory history and reuses streaming SSR data', async () =>
-      supportMemoryHistory(page, errors, appPort));
-  });
-
-  afterAll(async () => {
-    try {
-      await browser?.close();
-    } finally {
-      if (app !== undefined) await killApp(app);
-    }
-  });
-});
+}
 
 type ReportRoute = {
   path?: string;

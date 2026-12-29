@@ -62,7 +62,7 @@ describe('httpCallBack2HonoMid finalization gate', () => {
   it('should mark the context finalized when the handler destroyed the response', async () => {
     const res = createLiveResponse();
     const context = createContext(res);
-    const next = rstest.fn(async () => {});
+    const next = rstest.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
     const mid = httpCallBack2HonoMid((_req, response: any) => {
       response.destroyed = true;
@@ -78,7 +78,7 @@ describe('httpCallBack2HonoMid finalization gate', () => {
   it('should continue to the next middleware when the response is still live', async () => {
     const res = createLiveResponse();
     const context = createContext(res);
-    const next = rstest.fn(async () => {});
+    const next = rstest.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
     const mid = httpCallBack2HonoMid(() => {});
 
@@ -91,7 +91,7 @@ describe('httpCallBack2HonoMid finalization gate', () => {
   it('should continue to the next middleware when the response has no socket yet', async () => {
     const res = createLiveResponse({ socket: undefined });
     const context = createContext(res);
-    const next = rstest.fn(async () => {});
+    const next = rstest.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
     const mid = httpCallBack2HonoMid(() => {});
 

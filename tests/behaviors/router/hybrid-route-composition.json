@@ -7,7 +7,7 @@
   "control": {
     "type": "configReplace",
     "file": "src/three/modern.routes.ts",
-    "from": "    userRoute.children.push(page('routes/user/CustomTab.tsx', 'custom-tab'));\n",
+    "from": "  userRoute?.children?.push(page('routes/user/CustomTab.tsx', 'custom-tab'));\n",
     "to": ""
   },
   "matrix": [

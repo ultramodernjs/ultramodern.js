@@ -133,7 +133,7 @@ describe('current framework actions with an actual TanStack router', () => {
       options: { action: '/items/42' },
       isFetcher: true,
     }).then(
-      () => undefined,
+      (): undefined => undefined,
       error => error,
     );
     expect(result).toBeInstanceOf(RouteActionResponseError);
@@ -157,7 +157,7 @@ describe('current framework actions with an actual TanStack router', () => {
         options: { action: '/items/42' },
         isFetcher,
       }).then(
-        () => undefined,
+        (): undefined => undefined,
         error => error,
       );
       expect(result).toBe(response);

@@ -43,12 +43,13 @@ type ProofModule = {
   };
 };
 
-const loadProofModule = async () =>
-  (await import(pathToFileURL(templatePath).href)) as ProofModule;
+let planner: ProofModule;
 
 async function loadPlanner() {
-  return (await loadProofModule()).planWorkerdSsrProof;
+  planner = (await import(pathToFileURL(templatePath).href)) as ProofModule;
 }
+
+beforeAll(loadPlanner);
 
 type TopologyShell = Record<string, unknown> & {
   cloudflare?: Record<string, unknown>;
@@ -98,8 +99,8 @@ const planFor = (plans: ProofPlan[], id: string) => {
 };
 
 describe('workerd SSR proof topology planning', () => {
-  test('reads every app route from cloudflare.routes.ssr instead of a hard-coded locale', async () => {
-    const planWorkerdSsrProof = await loadPlanner();
+  test('reads every app route from cloudflare.routes.ssr instead of a hard-coded locale', () => {
+    const { planWorkerdSsrProof } = planner;
     const { plans } = planWorkerdSsrProof(topology(shell()));
 
     assert.deepEqual(planFor(plans, 'shell').ssrRoutes, ['/en']);
@@ -112,8 +113,8 @@ describe('workerd SSR proof topology planning', () => {
     assert.equal(planFor(plans, 'pricing').apiOnly, true);
   });
 
-  test('requires shell boundaries only for remotes that declare a distributed SSR expose', async () => {
-    const planWorkerdSsrProof = await loadPlanner();
+  test('requires shell boundaries only for remotes that declare a distributed SSR expose', () => {
+    const { planWorkerdSsrProof } = planner;
     const shellPlan = planFor(
       planWorkerdSsrProof(topology(shell())).plans,
       'shell',
@@ -126,8 +127,8 @@ describe('workerd SSR proof topology planning', () => {
     assert.deepEqual(shellPlan.verticalRefs, ['contacts', 'catalog']);
   });
 
-  test('declared distributed SSR routes replace the shell composition route', async () => {
-    const planWorkerdSsrProof = await loadPlanner();
+  test('declared distributed SSR routes replace the shell composition route', () => {
+    const { planWorkerdSsrProof } = planner;
     const shellPlan = planFor(
       planWorkerdSsrProof(
         topology(shell({ distributedSsrProofRoutes: ['/en/home'] })),
@@ -154,8 +155,8 @@ describe('workerd SSR proof topology planning', () => {
     );
   });
 
-  test('an empty distributed SSR route list declares a client-composed shell', async () => {
-    const planWorkerdSsrProof = await loadPlanner();
+  test('an empty distributed SSR route list declares a client-composed shell', () => {
+    const { planWorkerdSsrProof } = planner;
     const shellPlan = planFor(
       planWorkerdSsrProof(topology(shell({ distributedSsrProofRoutes: [] })))
         .plans,
@@ -167,8 +168,8 @@ describe('workerd SSR proof topology planning', () => {
     assert.deepEqual(shellPlan.ssrRoutes, ['/en']);
   });
 
-  test('rejects UI apps without an SSR route and dangling vertical refs', async () => {
-    const planWorkerdSsrProof = await loadPlanner();
+  test('rejects UI apps without an SSR route and dangling vertical refs', () => {
+    const { planWorkerdSsrProof } = planner;
 
     assert.throws(
       () =>
@@ -637,8 +638,8 @@ describe('workerd SSR proof fixture execution', () => {
 });
 
 describe('workerd SSR proof artifact root', () => {
-  test('keeps topology paths inside the selected artifact root', async () => {
-    const { resolveAppOutputRoot } = await loadProofModule();
+  test('keeps topology paths inside the selected artifact root', () => {
+    const { resolveAppOutputRoot } = planner;
     const root = path.resolve('/proof/artifacts');
 
     assert.equal(
@@ -742,14 +743,14 @@ const proofFixture = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe('workerd SSR proof fixture validation', () => {
-  test('accepts declared KV seeds, HTTPS owners and Shell API mounts', async () => {
-    const { validateWorkerdProofFixture } = await loadProofModule();
+  test('accepts declared KV seeds, HTTPS owners and Shell API mounts', () => {
+    const { validateWorkerdProofFixture } = planner;
     const fixture = proofFixture();
     assert.equal(validateWorkerdProofFixture(fixture, proofApps), fixture);
   });
 
-  test('rejects fixture data the executed Workers do not declare', async () => {
-    const { validateWorkerdProofFixture } = await loadProofModule();
+  test('rejects fixture data the executed Workers do not declare', () => {
+    const { validateWorkerdProofFixture } = planner;
     const rejects = (fixture: unknown, message: RegExp) =>
       assert.throws(
         () => validateWorkerdProofFixture(fixture, proofApps),
@@ -999,8 +1000,8 @@ describe('workerd SSR proof fixture placement', () => {
 });
 
 describe('workerd SSR proof envelope surfaces', () => {
-  it('lets a Shell that is not ui-only own an API backend, never backend federation', async () => {
-    const { expectedEnvelopeSurfaces } = await loadProofModule();
+  it('lets a Shell that is not ui-only own an API backend, never backend federation', () => {
+    const { expectedEnvelopeSurfaces } = planner;
     expect(expectedEnvelopeSurfaces('shell', undefined)).toEqual({
       apiBackend: 'optional',
       backendFederation: false,
@@ -1013,8 +1014,8 @@ describe('workerd SSR proof envelope surfaces', () => {
     });
   });
 
-  it('expects MicroVertical surfaces from the declared profile', async () => {
-    const { expectedEnvelopeSurfaces } = await loadProofModule();
+  it('expects MicroVertical surfaces from the declared profile', () => {
+    const { expectedEnvelopeSurfaces } = planner;
     expect(expectedEnvelopeSurfaces('vertical', undefined)).toEqual({
       apiBackend: 'required',
       backendFederation: true,

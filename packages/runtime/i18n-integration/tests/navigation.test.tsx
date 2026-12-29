@@ -159,7 +159,9 @@ function createMutableTanstackRouter(pathname = '/en') {
   const listeners = new Set<() => void>();
 
   return {
-    navigate: rstest.fn(async () => undefined),
+    navigate: rstest
+      .fn<() => Promise<undefined>>()
+      .mockResolvedValue(undefined),
     get state() {
       return { location, matches };
     },

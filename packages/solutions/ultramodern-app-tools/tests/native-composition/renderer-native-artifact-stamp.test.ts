@@ -211,7 +211,7 @@ describe.each(['solid', 'octane'] as const)(
       expect(names).not.toContain('@modern-js/renderer-react-build-metadata');
     });
 
-    it('stamps the compiled primary identity and full final router map into both generated output carriers', async () =>
+    it('stamps the compiled primary identity and full final router map into both generated output carriers', () =>
       withFixture(async context => {
         const { artifact, compiled } = await nativeCarriers(renderer);
         const authoredFile = path.join(
@@ -264,7 +264,7 @@ describe.each(['solid', 'octane'] as const)(
         ).toBe(false);
       }));
 
-    it('rejects a generated UI carrier without the committed renderer build manifest', async () =>
+    it('rejects a generated UI carrier without the committed renderer build manifest', () =>
       withFixture(async context => {
         const { artifact } = await nativeCarriers(renderer);
         writeJson(
@@ -276,7 +276,7 @@ describe.each(['solid', 'octane'] as const)(
         expectNoStampedOutputs(context);
       }));
 
-    it('rejects malformed final metadata and never stamps candidate identities', async () =>
+    it('rejects malformed final metadata and never stamps candidate identities', () =>
       withFixture(async context => {
         const { artifact, compiled } = await nativeCarriers(renderer);
         writeJson(
@@ -296,7 +296,7 @@ describe.each(['solid', 'octane'] as const)(
         expectNoStampedOutputs(context);
       }));
 
-    it('rejects a compiled manifest with different installed framework dependencies', async () =>
+    it('rejects a compiled manifest with different installed framework dependencies', () =>
       withFixture(async context => {
         const { artifact, compiled } = await nativeCarriers(renderer);
         writeJson(
@@ -323,7 +323,7 @@ describe.each(['solid', 'octane'] as const)(
         expectNoStampedOutputs(context);
       }));
 
-    it('rejects committed identity and router maps that omit an actual analyzed entry', async () =>
+    it('rejects committed identity and router maps that omit an actual analyzed entry', () =>
       withFixture(async context => {
         const { artifact, compiled } = await nativeCarriers(renderer);
         writeJson(
@@ -345,7 +345,7 @@ describe.each(['solid', 'octane'] as const)(
         expectNoStampedOutputs(context);
       }));
 
-    it('rejects a malformed authored generated carrier before emitting output', async () =>
+    it('rejects a malformed authored generated carrier before emitting output', () =>
       withFixture(async context => {
         const { compiled } = await nativeCarriers(renderer);
         writeJson(
@@ -361,7 +361,7 @@ describe.each(['solid', 'octane'] as const)(
         expectNoStampedOutputs(context);
       }));
 
-    it('leaves an ordinary native app without a generated UI carrier unstamped', async () =>
+    it('leaves an ordinary native app without a generated UI carrier unstamped', () =>
       withFixture(async context => {
         const callback = await captureStampCallback(renderer, context);
         await expect(callback()).resolves.toBeUndefined();

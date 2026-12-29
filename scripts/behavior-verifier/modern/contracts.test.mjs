@@ -235,7 +235,7 @@ function writeContract(dir, id, title) {
   );
 }
 
-it('lists nested contracts, selects bound IDs and inventories unbound titles', async () =>
+it('lists nested contracts, selects bound IDs and inventories unbound titles', () =>
   temporary(dir => {
     const bound = 'z/build/html';
     const unbound = 'a/build/html';
@@ -324,14 +324,14 @@ it.each([
   ['other.json', '{}', 'Orphan binding: other'],
   ['nested/example.json', '{', 'Invalid JSON'],
   ['nested/other.txt', 'extra', 'Unexpected suite file: nested/other.txt'],
-])('diagnoses unexpected suite input %s', async (file, text, error) =>
+])('diagnoses unexpected suite input %s', (file, text, error) =>
   temporary(dir => {
     writeContract(dir, 'nested/example', 'title');
     writeFileSync(path.join(dir, file), text);
     expect(() => loadSuite({ suite: dir })).toThrow(error);
   }),
 );
-it('isolates exact IDs during migration and still checks the whole inventory', async () =>
+it('isolates exact IDs during migration and still checks the whole inventory', () =>
   temporary(dir => {
     const id = 'builder/clean-dist-path';
     const target = ['--suite=.', '--behavior', id];
@@ -361,7 +361,7 @@ it('isolates exact IDs during migration and still checks the whole inventory', a
     expect(() => loadSuite({ suite: dir })).toThrow('Invalid JSON');
   }));
 
-it('rejects duplicate titles even across different domains', async () =>
+it('rejects duplicate titles even across different domains', () =>
   temporary(dir => {
     for (const id of ['a/example', 'b/example'])
       writeContract(dir, id, 'shared title');
@@ -568,7 +568,7 @@ it.each([
   ['dev', 'error   Compile error: unresolved entry'],
 ])(
   'distinguishes a %s compiler failure from an executed assertion',
-  async (mode, line) =>
+  (mode, line) =>
     temporary(dir => {
       const file = path.join(dir, `modern-${mode}-123.log`);
       const binding = required(Object.values(bindings)[0]);
@@ -638,7 +638,7 @@ function sample(
 const unexpected = () => {
   throw new Error('unexpected list subprocess');
 };
-it('matches full nested static names without listing even if dynamic cases coexist', async () =>
+it('matches full nested static names without listing even if dynamic cases coexist', () =>
   temporary(async root => {
     const { check, write } = sample(root);
     write(
@@ -658,7 +658,7 @@ it.each([
   "import {register} from '../shared/helper'; describe('outer',()=>register())",
   "import {register} from '../shared/helper'; describe('outer', register)",
   "const {register} = require('../shared/helper'); register()",
-])('lists only if collection can add a matching test: %s', async source =>
+])('lists only if collection can add a matching test: %s', source =>
   temporary(async root => {
     const { check } = sample(root, { source });
     /** @type {ListRequest[]} */
@@ -683,7 +683,7 @@ it.each([
     ).toBe('PREFLIGHT_NO_MATCHING_TEST');
   }),
 );
-it('reports a static non-match without listing', async () =>
+it('reports a static non-match without listing', () =>
   temporary(async root => {
     expect(
       required(
@@ -692,7 +692,7 @@ it('reports a static non-match without listing', async () =>
       ).checks,
     ).toMatchObject([{ code: 'PREFLIGHT_NO_MATCHING_TEST' }]);
   }));
-it('collects control, matrix and transitive copy failures without editing configs', async () =>
+it('collects control, matrix and transitive copy failures without editing configs', () =>
   temporary(async root => {
     /** @type {import('./adapter.mjs').Control} */
     const control = { type: 'configReplace', from: 'enabled', to: 'disabled' };
@@ -765,7 +765,7 @@ it('partitions every real integration directory, reports evidence and counts eac
       .sort(),
   ).toEqual(Object.keys(bindings).sort());
 });
-it('does not mistake page close for browser teardown, or count generated tests as source', async () =>
+it('does not mistake page close for browser teardown, or count generated tests as source', () =>
   temporary(root => {
     const { write } = sample(root);
     write('tests/integration/legacy/dist/tests/copied.test.ts', 'INVALID');

@@ -253,8 +253,8 @@ test('single-quoted and unquoted absolute src values retain every other attribut
   }
 });
 
-test('each admitted absolute module gets its own barrier while classic scripts remain unchanged', async () => {
-  await withAbsoluteProxy(
+test('each admitted absolute module gets its own barrier while classic scripts remain unchanged', () =>
+  withAbsoluteProxy(
     {
       source: target => `${target}/entry.js`,
       entry: source =>
@@ -296,11 +296,10 @@ test('each admitted absolute module gets its own barrier while classic scripts r
         absoluteEntry(`${originalSource}?second=1`).replace('</script>', ''),
       ]);
     },
-  );
-});
+  ));
 
-test('redirect mode passes later native HTML through unchanged so a full-page reload remains observable', async () => {
-  await withAbsoluteProxy(
+test('redirect mode passes later native HTML through unchanged so a full-page reload remains observable', () =>
+  withAbsoluteProxy(
     { source: target => `${target}/entry.js`, entry: absoluteEntry },
     async ({ proxy, url, originalSource }) => {
       const first = await (await fetch(url)).text();
@@ -313,8 +312,7 @@ test('redirect mode passes later native HTML through unchanged so a full-page re
         absoluteEntry(originalSource).replace('</script>', ''),
       );
     },
-  );
-});
+  ));
 
 test('default relative mode still rejects a second document', async () => {
   const upstream = createServer((_request, response) => {
@@ -335,8 +333,8 @@ test('default relative mode still rejects a second document', async () => {
   }
 });
 
-test('default relative mode still rejects absolute module entries', async () => {
-  await withAbsoluteProxy(
+test('default relative mode still rejects absolute module entries', () =>
+  withAbsoluteProxy(
     {
       source: target => `${target}/entry.js`,
       entry: absoluteEntry,
@@ -352,11 +350,10 @@ test('default relative mode still rejects absolute module entries', async () => 
       assert.deepEqual(proxy.proof.entryScripts, []);
       assert.deepEqual(requests, ['/']);
     },
-  );
-});
+  ));
 
-test('redirect mode preserves the current barrier for relative entries', async () => {
-  await withAbsoluteProxy(
+test('redirect mode preserves the current barrier for relative entries', () =>
+  withAbsoluteProxy(
     {
       source: () => '/entry.js',
       entry: absoluteEntry,
@@ -375,8 +372,7 @@ test('redirect mode preserves the current barrier for relative entries', async (
       assert.equal(proxy.proof.deliveredEntries[0]?.markerCaptured, true);
       assert.deepEqual(proxy.proof.redirectedEntries, []);
     },
-  );
-});
+  ));
 
 test('absolute entries reject foreign origins, wrong ports, unlisted paths, and protocol-relative sources', async () => {
   /** @type {EntrySource[]} */
@@ -449,8 +445,8 @@ test('absolute mode requires an explicit loopback port and an exact same-origin 
   }
 });
 
-test('a missing marker times out an absolute barrier without issuing a redirect or native request', async () => {
-  await withAbsoluteProxy(
+test('a missing marker times out an absolute barrier without issuing a redirect or native request', () =>
+  withAbsoluteProxy(
     {
       source: target => `${target}/entry.js`,
       entry: absoluteEntry,
@@ -466,8 +462,7 @@ test('a missing marker times out an absolute barrier without issuing a redirect 
       assert.deepEqual(proxy.proof.redirectedEntries, []);
       assert.deepEqual(requests, ['/']);
     },
-  );
-});
+  ));
 
 test('cancellation retires an absolute barrier without a redirect or native bytes', async () => {
   const cancellation = new AbortController();
@@ -493,8 +488,8 @@ test('cancellation retires an absolute barrier without a redirect or native byte
   );
 });
 
-test('closing the proxy retires pending absolute barriers', async () => {
-  await withAbsoluteProxy(
+test('closing the proxy retires pending absolute barriers', () =>
+  withAbsoluteProxy(
     { source: target => `${target}/entry.js`, entry: absoluteEntry },
     async ({ proxy, url, requests }) => {
       const document = await (await fetch(url)).text();
@@ -509,8 +504,7 @@ test('closing the proxy retires pending absolute barriers', async () => {
       assert.deepEqual(proxy.proof.redirectedEntries, []);
       assert.deepEqual(requests, ['/']);
     },
-  );
-});
+  ));
 
 test('only a matching completed native carrier counts as remote SSR markup', () => {
   const markup = '<div data-testid="native-remote">server widget</div>';

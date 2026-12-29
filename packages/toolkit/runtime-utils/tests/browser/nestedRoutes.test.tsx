@@ -64,7 +64,7 @@ describe('renderNestedRoute loader preload', () => {
   it('handles a failed preload for a route with a loader', async () => {
     const { promise, state } = createTrackedRejection();
     const lazyImport = createLazyImport(promise);
-    const loader = rs.fn(async () => 'data');
+    const loader = rs.fn<() => Promise<string>>().mockResolvedValue('data');
     const element = renderNestedRoute({
       id: 'page',
       type: 'nested',

@@ -168,7 +168,7 @@ describe.sequential('current React server-only data HTTP contract', () => {
     let loaderCalls = 0;
     const response = await dispatch(
       item({
-        loader: () => {
+        loader: (): null => {
           loaderCalls++;
           return null;
         },
@@ -206,7 +206,7 @@ describe.sequential('current React server-only data HTTP contract', () => {
         origin: 'config',
         id: 'other',
         path: 'other',
-        loader: () => null,
+        loader: (): null => null,
       },
     ];
     const first = new Map<string, unknown>();
@@ -231,7 +231,7 @@ describe.sequential('current React server-only data HTTP contract', () => {
         origin: 'config',
         id: 'other',
         path: 'other',
-        loader: () => null,
+        loader: (): null => null,
       },
     ];
     expect((await dispatch(routes, { pathname: '/base/other' }))?.status).toBe(
@@ -360,7 +360,7 @@ describe('browser request helpers over a real HTTP boundary', () => {
         }),
       });
       const thrown = await action.then(
-        () => undefined,
+        (): undefined => undefined,
         error => error,
       );
       expect(thrown).toBeInstanceOf(Response);
