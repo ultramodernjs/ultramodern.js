@@ -1140,6 +1140,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterSSR.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Invoke the fork's SSG template producer at the existing SSR builder integration so one entry can serve both hydrated and script-free documents.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/builder/shared/bundlerPlugins/RouterPlugin.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Preserve the public HTML entry mapping and withhold the client router bootstrap from private SSG templates.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/core/context/runtime.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Propagate a trusted request-local prerender decision to server runtime plugins without relying on headers or mutating shared route state.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/core/server/stream/afterTemplate.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Leave client bootstrap and serialized application data out of the server-only template while retaining the closing document tags.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/src/core/server/string/loadable.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Keep the loadable collector's lazy styles but omit scripts and preload state when a React document will not hydrate.","dispositions":["inline-patch"]},
@@ -4599,6 +4601,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterSSR.ts` | bleedingdev | 2026-12-29 (#217): Invoke the fork's SSG template producer at the existing SSR builder integration so one entry can serve both hydrated and script-free documents. | `inline-patch` |
+| `packages/solutions/app-tools/src/builder/shared/bundlerPlugins/RouterPlugin.ts` | bleedingdev | 2026-12-29 (#217): Preserve the public HTML entry mapping and withhold the client router bootstrap from private SSG templates. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/core/context/runtime.ts` | bleedingdev | 2026-12-29 (#217): Propagate a trusted request-local prerender decision to server runtime plugins without relying on headers or mutating shared route state. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/core/server/stream/afterTemplate.ts` | bleedingdev | 2026-12-29 (#217): Leave client bootstrap and serialized application data out of the server-only template while retaining the closing document tags. | `inline-patch` |
 | `packages/runtime/plugin-runtime/src/core/server/string/loadable.ts` | bleedingdev | 2026-12-29 (#217): Keep the loadable collector's lazy styles but omit scripts and preload state when a React document will not hydrate. | `inline-patch` |
