@@ -12,11 +12,10 @@ import type {
   SSRManifest as RscSSRManifest,
 } from '@modern-js/types/server';
 
-import type { Context, Env, HonoRequest, MiddlewareHandler, Next } from 'hono';
 import type {
-  RequestHandler as BundleRequestHandler,
   OnError,
   OnTiming,
+  RenderHandlerExports,
   RequestHandlerOptions,
   Resource,
 } from './requestHandler';
@@ -50,11 +49,8 @@ export type RscPayloadHandlerOptions = Omit<
   resource: Omit<Resource, 'htmlTemplate'>;
 };
 
-type RenderHandlerExport = BundleRequestHandler | Promise<BundleRequestHandler>;
-
-type ServerRenderBundle = {
-  requestHandler?: RenderHandlerExport;
-  default?: { requestHandler?: RenderHandlerExport };
+type ServerRenderBundle = RenderHandlerExports & {
+  default?: RenderHandlerExports;
   handleAction?: (req: Request) => Promise<Response>;
   rscPayloadHandler?: (
     req: Request,
@@ -128,4 +124,4 @@ export type {
   MiddlewareHandler,
   MiddlewareHandler as Middleware,
   Next,
-};
+} from 'hono';
