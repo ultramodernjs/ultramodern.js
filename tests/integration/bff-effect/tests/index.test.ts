@@ -96,6 +96,9 @@ async function expectEffectRpcRoute(port: number) {
         };
       }>;
   const firstResult = Array.isArray(payload) ? payload[0] : payload;
+  if (firstResult === undefined) {
+    throw new Error('Expected at least one result');
+  }
   expect(firstResult.result).toEqual({
     message: 'Hello from Effect RPC, modern',
   });
@@ -139,7 +142,7 @@ async function expectLegacyLambdaRoutesBlocked(port: number) {
 
 function expectDurationHeader(value: string | null, expectedPath: string) {
   expect(value).toBeTruthy();
-  if (!value) {
+  if (value === null || value === '') {
     return;
   }
   expect(value).toMatch(/^dur=\d+; path=/);
@@ -298,22 +301,23 @@ async function expectOpenTelemetryTraceInBrowser(page: Page, port: number) {
   const visited = new Set<string>();
   let cursor = spansById.get(runSpanId);
   let reachedBrowserClient = false;
-  while (cursor && !visited.has(cursor.spanId)) {
+  while (cursor !== undefined && !visited.has(cursor.spanId)) {
     visited.add(cursor.spanId);
     if (cursor.parentSpanId === clientSpanId) {
       reachedBrowserClient = true;
       break;
     }
-    cursor = cursor.parentSpanId
-      ? spansById.get(cursor.parentSpanId)
-      : undefined;
+    cursor =
+      cursor.parentSpanId !== undefined && cursor.parentSpanId !== ''
+        ? spansById.get(cursor.parentSpanId)
+        : undefined;
   }
   expect(reachedBrowserClient).toBe(true);
 }
 
 describe('bff effect tests', () => {
   describe('bff effect in prod', () => {
-    let app: AppProcess;
+    let app: AppProcess | undefined;
     let browser: Browser | undefined;
     let page: Page | undefined;
     let releaseFixtureLock: ReleaseFixtureLock | undefined;

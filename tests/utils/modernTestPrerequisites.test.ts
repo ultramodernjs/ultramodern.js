@@ -80,8 +80,8 @@ test('startup timeout rejects with output and terminates the unreturned child', 
   const options = command(
     `console.log('booting'); setInterval(() => {}, 1000);`,
   );
-  const previousTimeout = process.env.MODERN_TEST_BOOTUP_TIMEOUT_MS;
-  process.env.MODERN_TEST_BOOTUP_TIMEOUT_MS = '150';
+  const previousTimeout = process.env['MODERN_TEST_BOOTUP_TIMEOUT_MS'];
+  process.env['MODERN_TEST_BOOTUP_TIMEOUT_MS'] = '150';
   try {
     const failure = await launchApp(
       options.cwd,
@@ -95,8 +95,8 @@ test('startup timeout rejects with output and terminates the unreturned child', 
     expect(isProcessAlive(pid)).toBe(false);
   } finally {
     if (previousTimeout === undefined)
-      delete process.env.MODERN_TEST_BOOTUP_TIMEOUT_MS;
-    else process.env.MODERN_TEST_BOOTUP_TIMEOUT_MS = previousTimeout;
+      delete process.env['MODERN_TEST_BOOTUP_TIMEOUT_MS'];
+    else process.env['MODERN_TEST_BOOTUP_TIMEOUT_MS'] = previousTimeout;
   }
 });
 
@@ -170,7 +170,7 @@ test.each([
       const failure = await launchApp(options.cwd, await getPort(), {
         ...options,
         onStdout() {
-          if (children.length) return;
+          if (children.length > 0) return;
           children = JSON.parse(
             readFileSync(path.join(options.cwd, 'children.json'), 'utf8'),
           );

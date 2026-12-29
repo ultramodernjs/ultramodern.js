@@ -43,7 +43,7 @@ async function visitBuild(
       await page.close();
     }
   } finally {
-    if (app) await killApp(app);
+    if (app !== undefined) await killApp(app);
   }
 }
 
@@ -85,6 +85,7 @@ test('applies mobile metadata only when requested', async () => {
       expect(meta.charset).toBe('utf-8');
       expect(meta.viewports).toHaveLength(1);
       const [viewport] = meta.viewports;
+      if (viewport === undefined) throw new Error('Missing viewport meta tag');
       expect(viewport.inHead).toBe(true);
       const directives = viewport.content
         .toLowerCase()

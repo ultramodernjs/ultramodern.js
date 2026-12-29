@@ -82,7 +82,7 @@ describe('create-bff-runtime', () => {
   });
 
   afterAll(() => {
-    if (tempRoot) {
+    if (tempRoot !== '') {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   });

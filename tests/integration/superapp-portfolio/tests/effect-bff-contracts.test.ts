@@ -47,7 +47,7 @@ async function postJson(
       'content-type': 'application/json',
       ...headers,
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
 
@@ -55,7 +55,8 @@ async function readResponse(response: Response) {
   const text = await response.text();
   try {
     return {
-      payload: text ? (JSON.parse(text) as Record<string, unknown>) : undefined,
+      payload:
+        text !== '' ? (JSON.parse(text) as Record<string, unknown>) : undefined,
       text,
     };
   } catch {

@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-/** Keep generated installs isolated while using the runner's cached-store disk. */
+/** Keep generated installs isolated while using the runner's cached-store disk.
+ * @param {string} repoRoot
+ */
 export function generatorTestTempParent(
   repoRoot,
-  runnerTemp = process.env.RUNNER_TEMP,
+  runnerTemp = process.env['RUNNER_TEMP'],
 ) {
   const source = runnerTemp === undefined ? 'os.tmpdir()' : 'RUNNER_TEMP';
   const candidate = runnerTemp === undefined ? os.tmpdir() : runnerTemp;

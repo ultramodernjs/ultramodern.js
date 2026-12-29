@@ -67,7 +67,7 @@ describe.each([
       await browser?.close();
     } finally {
       try {
-        if (app) {
+        if (app !== undefined) {
           await killApp(app);
         }
       } finally {

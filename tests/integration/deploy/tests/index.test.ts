@@ -25,7 +25,10 @@ async function expectBffResponse(response: Response) {
 function scriptPaths(html: string, pageUrl: string) {
   const page = new URL(pageUrl);
   return [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*["']([^"']+)["']/gi)]
-    .map(([, src]) => new URL(src, page))
+    .map(([, src]) => {
+      if (src === undefined) throw new Error('Missing script source');
+      return new URL(src, page);
+    })
     .filter(url => url.origin === page.origin)
     .map(url => url.pathname);
 }
@@ -41,7 +44,7 @@ async function checkStaticCacheControl(host: string, outputDirectory: string) {
   for (const [url, file, cacheControl] of [
     [script!, script!.slice(1), 'public, max-age=86400'],
     ['/robots.txt', 'public/robots.txt', 'public, max-age=300'],
-  ]) {
+  ] as const) {
     const body = await fse.readFile(path.join(outputDirectory, file));
     const response = await fetch(host + url);
     expect(response.status, url).toBe(200);
@@ -92,13 +95,17 @@ async function resolveVercelRequest(
 ) {
   const headers = new Headers();
   for (const rule of routes) {
-    if (rule.handle) {
+    if (rule.handle !== undefined && rule.handle !== '') {
       expect(rule, url).toEqual({ handle: 'filesystem' });
       if (await fse.pathExists(path.join(publishDir, url))) {
         return { kind: 'file', destination: url, headers };
       }
     }
-    if (rule.src && new RegExp(`^(?:${rule.src})$`).test(url)) {
+    if (
+      rule.src !== undefined &&
+      rule.src !== '' &&
+      new RegExp(`^(?:${rule.src})$`).test(url)
+    ) {
       const supportedKeys = ['src', 'dest', 'headers', 'continue'];
       expect(
         Object.keys(rule).filter(key => !supportedKeys.includes(key)),
@@ -107,7 +114,7 @@ async function resolveVercelRequest(
       for (const [name, value] of Object.entries(rule.headers ?? {})) {
         headers.set(name, value);
       }
-      if (!rule.continue)
+      if (rule.continue !== true)
         return { kind: 'rewrite', destination: rule.dest, headers };
     }
   }
@@ -121,8 +128,11 @@ async function readNetlifyRedirects(publishDir: string) {
   );
   return redirects.split(/\r?\n/).flatMap(line => {
     const text = line.trim();
-    if (!text || text.startsWith('#')) return [];
+    if (text === '' || text.startsWith('#')) return [];
     const [source, destination, status, ...conditions] = text.split(/\s+/);
+    if (source === undefined || destination === undefined) {
+      throw new Error(`Invalid Netlify redirect: ${text}`);
+    }
     // The generated rules use literal paths or a trailing splat.
     expect(source, text).toMatch(/^\/[^:*?#]*\*?$/);
     return [{ source, destination, status, conditions }];
@@ -276,7 +286,12 @@ async function withDeploymentServer(
       ]);
       await visit(host, deployDirectory);
     } finally {
-      if (app.pid && app.exitCode === null && app.signalCode === null) {
+      if (
+        app.pid !== undefined &&
+        app.pid !== 0 &&
+        app.exitCode === null &&
+        app.signalCode === null
+      ) {
         await killApp(app, true);
       }
       await exited.catch(() => {});
@@ -310,7 +325,7 @@ describe.sequential('deploy csr', () => {
           ['/one', '#item', 'Hello Modern.js'],
           ['/two', '#item', 'Hello from entry two'],
           ['/one/user', '#home-btn', 'To Home Page'],
-        ]) {
+        ] as const) {
           const response = await page.goto(host + url);
           expect(response?.status(), url).toBe(200);
           const content = await page.waitForSelector(selector, {

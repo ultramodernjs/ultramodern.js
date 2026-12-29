@@ -10,7 +10,7 @@ import {
 const projectDir = path.resolve(__dirname, '..');
 
 describe('app-csr-html-lang', () => {
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let page: Page;
   let browser: Browser;
   let appPort: number;
@@ -25,10 +25,10 @@ describe('app-csr-html-lang', () => {
   });
 
   afterAll(async () => {
-    if (browser) {
+    if (browser !== undefined) {
       await browser.close();
     }
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
   });

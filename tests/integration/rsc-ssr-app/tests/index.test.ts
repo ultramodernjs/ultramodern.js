@@ -24,7 +24,7 @@ interface TestOptions {
 
 function runTests({ mode }: TestConfig) {
   describe(`${mode}`, () => {
-    let app: any;
+    let app: Awaited<ReturnType<typeof launchApp>> | undefined;
     let appPort: number;
     let page: Page;
     let browser: Browser;
@@ -42,7 +42,7 @@ function runTests({ mode }: TestConfig) {
         });
       }
 
-      browser = await puppeteer.launch(launchOptions as any);
+      browser = await puppeteer.launch(launchOptions);
       page = await browser.newPage();
 
       if (mode === 'build') {
@@ -53,9 +53,15 @@ function runTests({ mode }: TestConfig) {
     });
 
     afterAll(async () => {
-      await killApp(app);
-      await page.close();
-      await browser.close();
+      try {
+        if (app !== undefined) await killApp(app);
+      } finally {
+        try {
+          await page?.close();
+        } finally {
+          await browser?.close();
+        }
+      }
     });
 
     describe('client component root', () => {
@@ -129,7 +135,8 @@ async function supportServerAction({ baseUrl, appPort, page }: TestOptions) {
   await page.click('.server-increment');
   await page.waitForFunction(
     () =>
-      !document.querySelector('.server-increment')?.hasAttribute('disabled'),
+      document.querySelector('.server-increment')?.hasAttribute('disabled') !==
+      true,
   );
   serverCount = await page.$eval('.server-count', el => el.textContent);
   expect(serverCount).toBe('1');

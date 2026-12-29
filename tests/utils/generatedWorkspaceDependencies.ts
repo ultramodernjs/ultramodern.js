@@ -25,17 +25,15 @@ type PackageManifest = {
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
 };
-type BleedingdevEdge = {
-  name: string;
-  spec: string;
-  target: string;
-  version: string;
-};
+type BleedingdevEdge = ReturnType<typeof bleedingdevEdges>[number];
 
 function packedBleedingdevSpecifier(
   edge: BleedingdevEdge,
   sidecars: Record<string, PackedSidecar>,
 ): string {
+  if (edge.target === undefined || edge.version === undefined) {
+    throw new Error(`Invalid packed edge: ${edge.name}: ${edge.spec}`);
+  }
   const packed = sidecars[edge.target];
   if (packed?.version !== edge.version) {
     throw new Error(
@@ -98,7 +96,7 @@ export function assertPackedRegistrySidecars(
     if (!key.startsWith('@bleedingdev/') || key.includes('@file:')) continue;
     const match = /^(@bleedingdev\/[^@]+)@([^(@]+)(?:\(|$)/u.exec(key);
     assert.ok(
-      match,
+      match?.[1] !== undefined && match[2] !== undefined,
       'Generated workspace resolved an unaccepted sidecar: ' + key,
     );
     const packed = sidecars[match[1]];
@@ -139,8 +137,8 @@ function registrySidecars(sidecars: Record<string, PackedSidecar>) {
 }
 
 function packedPrerequisites() {
-  const manifestPath = process.env.MODERN_TEST_PACKAGE_MANIFEST;
-  if (!manifestPath) {
+  const manifestPath = process.env['MODERN_TEST_PACKAGE_MANIFEST'];
+  if (manifestPath === undefined || manifestPath === '') {
     throw new Error(
       'Missing packed framework prerequisites. Run pnpm test:framework, or ' +
         'set MODERN_TEST_PACKAGE_MANIFEST to the packages.json produced by ' +
@@ -216,7 +214,7 @@ function prepareSourceUnavailableConsumer(
       required.delete(name);
     }
   }
-  if (required.size)
+  if (required.size > 0)
     throw new Error(
       `Missing packed framework consumer entries: ${[...required].join(', ')}`,
     );
@@ -253,7 +251,9 @@ export async function materializeGeneratedWorkspaceDependencies(
   // Validate authored alias versions without replacing the producer's policy.
   const authoredEdges: BleedingdevEdge[] = [
     ...generatedEdges,
-    ...bleedingdevEdges({ dependencies: workspace.overrides }),
+    ...(workspace.overrides === undefined
+      ? []
+      : bleedingdevEdges({ dependencies: workspace.overrides })),
   ];
   for (const edge of authoredEdges) packedBleedingdevSpecifier(edge, sidecars);
   // Keep the framework file overrides installed: reverting them would invalidate
@@ -295,7 +295,8 @@ export async function materializeGeneratedWorkspaceDependencies(
     try {
       await registry.stop();
     } finally {
-      if (originalNpmrc) fs.writeFileSync(npmrcPath, originalNpmrc);
+      if (originalNpmrc !== undefined)
+        fs.writeFileSync(npmrcPath, originalNpmrc);
       else fs.rmSync(npmrcPath, { force: true });
     }
   }

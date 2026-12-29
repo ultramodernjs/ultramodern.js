@@ -18,7 +18,7 @@ const host = 'http://localhost';
 const productSlug = 'red-shoe';
 
 describe('router-ssr-i18n-localised-urls navigation and API exclusions', () => {
-  let app: Awaited<ReturnType<typeof launchApp>>;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let browser: Browser;
   let page: Page;
   let appPort: number;
@@ -41,10 +41,10 @@ describe('router-ssr-i18n-localised-urls navigation and API exclusions', () => {
   });
 
   afterAll(async () => {
-    if (browser) {
+    if (browser !== undefined) {
       await browser.close();
     }
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
   });

@@ -29,9 +29,9 @@ async function resetPortfolio(port: number) {
 }
 
 async function getByTestIdText(page: Page, testId: string) {
-  return page.getByTestId(testId).evaluate(element => {
-    return element.textContent ?? '';
-  });
+  return page
+    .getByTestId(testId)
+    .evaluate(element => element.textContent ?? '');
 }
 
 async function expectByTestIdText(

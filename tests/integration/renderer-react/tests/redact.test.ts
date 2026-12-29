@@ -26,7 +26,7 @@ const modernBin = path.resolve(
   '../../../../packages/solutions/ultramodern-app-tools/bin/ultramodern.mjs',
 );
 const outputDirectory = path.join(appDir, '.output');
-const usesRedact = process.env.REDACT_ACCEPTANCE_OPTOUT !== 'true';
+const usesRedact = process.env['REDACT_ACCEPTANCE_OPTOUT'] !== 'true';
 const probes = [
   'outside',
   'slow',
@@ -146,7 +146,7 @@ for (const runtime of ['node', 'workerd'] as const) {
         app = await modernServe(appDir, port, { modernBin });
         origin = `http://localhost:${port}`;
       }
-      browser = await puppeteer.launch(launchOptions as any);
+      browser = await puppeteer.launch(launchOptions);
     });
 
     afterAll(async () => {
@@ -159,7 +159,7 @@ for (const runtime of ['node', 'workerd'] as const) {
           await worker?.dispose();
         } finally {
           try {
-            if (app) await killApp(app);
+            if (app !== undefined) await killApp(app);
           } finally {
             await release?.();
           }
@@ -235,9 +235,10 @@ for (const runtime of ['node', 'workerd'] as const) {
             'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
         },
       };
-      const response = worker
-        ? await worker.dispatchFetch(`${origin}/redact`, request)
-        : await fetch(`${origin}/redact`, request);
+      const response =
+        worker !== undefined
+          ? await worker.dispatchFetch(`${origin}/redact`, request)
+          : await fetch(`${origin}/redact`, request);
       expect(response.status).toBe(200);
       let html = '';
       let shellBeforeSlow = false;
@@ -284,9 +285,10 @@ for (const runtime of ['node', 'workerd'] as const) {
         },
         signal: AbortSignal.timeout(20_000),
       };
-      const response = worker
-        ? await worker.dispatchFetch(`${origin}/redact`, request)
-        : await fetch(`${origin}/redact`, request);
+      const response =
+        worker !== undefined
+          ? await worker.dispatchFetch(`${origin}/redact`, request)
+          : await fetch(`${origin}/redact`, request);
       expect(response.status).toBe(200);
       const html = await response.text();
       const slow = html.indexOf('data-probe="slow"');
@@ -417,7 +419,9 @@ for (const runtime of ['node', 'workerd'] as const) {
           if (transport.listening) {
             transport.closeAllConnections();
             await new Promise<void>((resolve, reject) => {
-              transport.close(error => (error ? reject(error) : resolve()));
+              transport.close(error =>
+                error !== undefined ? reject(error) : resolve(),
+              );
             });
           }
         }
@@ -463,7 +467,7 @@ for (const runtime of ['node', 'workerd'] as const) {
         }, probes);
         expect(entry.blockedEntries).toBeGreaterThan(0);
         expect(before.hydrated).toBe('false');
-        expect(before.clientIds).toEqual(probes.map(() => null));
+        expect(before.clientIds).toEqual(probes.map((): null => null));
         expect(before.ids.every(id => /^_modern-js-R_.+_$/.test(id))).toBe(
           true,
         );

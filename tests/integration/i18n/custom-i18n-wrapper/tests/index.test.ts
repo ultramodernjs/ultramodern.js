@@ -16,7 +16,7 @@ const projectDir = path.resolve(__dirname, '..');
 const traditionalText = '你好，世界（繁體中文）';
 
 describe('i18n-custom-i18n-wrapper', () => {
-  let app: Awaited<ReturnType<typeof launchApp>>;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let browser: Browser;
   let context: BrowserContext;
   let page: Page;
@@ -39,10 +39,10 @@ describe('i18n-custom-i18n-wrapper', () => {
   });
 
   afterAll(async () => {
-    if (browser) {
+    if (browser !== undefined) {
       await browser.close();
     }
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
   });

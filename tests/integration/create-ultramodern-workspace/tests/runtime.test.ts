@@ -33,7 +33,7 @@ function expectedBleedingDevSpecifier(
   version = testFrameworkVersion,
 ) {
   const alias = bleedingDevAliases[packageName];
-  if (!alias) {
+  if (alias === undefined || alias === '') {
     throw new Error('No BleedingDev alias configured for ' + packageName);
   }
   return 'npm:' + alias + '@' + version;
@@ -41,7 +41,7 @@ function expectedBleedingDevSpecifier(
 
 function differentUltramodernVersion(version: string) {
   const match = /^(\d+\.\d+\.\d+-ultramodern\.)(\d+)$/u.exec(version);
-  if (!match) {
+  if (match === null || match[1] === undefined || match[2] === undefined) {
     throw new Error('Expected UltraModern test version, got ' + version);
   }
   return match[1] + (Number(match[2]) + 1);
@@ -116,7 +116,7 @@ describe('create-ultramodern-workspace', () => {
   });
 
   afterAll(() => {
-    if (tempRoot) {
+    if (tempRoot !== '') {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   });
@@ -218,11 +218,11 @@ describe('create-ultramodern-workspace', () => {
       const stdout =
         typeof execError.stdout === 'string'
           ? execError.stdout
-          : execError.stdout?.toString() || '';
+          : (execError.stdout?.toString() ?? '');
       const stderr =
         typeof execError.stderr === 'string'
           ? execError.stderr
-          : execError.stderr?.toString() || '';
+          : (execError.stderr?.toString() ?? '');
       expect(`${stdout}\n${stderr}`).toMatch(
         /apps\/shell-super-app\/package\.json @modern-js\/runtime must use the ultramodern catalog/u,
       );

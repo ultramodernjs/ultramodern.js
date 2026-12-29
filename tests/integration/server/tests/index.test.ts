@@ -21,7 +21,9 @@ const ETAG_REGEX = /^W\/"([0-9a-f]+)-[\w-]{22}"$/;
 // The ETag is weak and starts with the size of the body in hex.
 const expectETag = (etag: string | null, body: Buffer) => {
   expect(etag).toMatch(ETAG_REGEX);
-  expect(Number.parseInt(ETAG_REGEX.exec(etag!)![1], 16)).toBe(body.byteLength);
+  const size = etag === null ? undefined : ETAG_REGEX.exec(etag)?.[1];
+  if (size === undefined) throw new Error('Missing ETag body size');
+  expect(Number.parseInt(size, 16)).toBe(body.byteLength);
 };
 
 const getStaticFiles = () => {
@@ -82,7 +84,7 @@ describe.each(['dev', 'prod'])('server in %s', mode => {
   });
 
   afterAll(async () => {
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
   });

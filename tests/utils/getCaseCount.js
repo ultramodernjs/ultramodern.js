@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 let count = 0;
+/** @param {string} root */
 function readDirSync(root) {
   const pa = fs.readdirSync(root);
   pa.forEach(ele => {

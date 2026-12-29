@@ -5,6 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { mapWithConcurrency } from '../../scripts/ultramodern-publish/lib/prepare-bleedingdev-packages/registry-read.mjs';
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {import('node:child_process').SpawnOptions} options
+ * @param {typeof nativeSpawn} spawnProcess
+ * @returns {Promise<string>}
+ */
 export function runPackingCommand(command, args, options, spawnProcess) {
   return new Promise((resolve, reject) => {
     const { signal, ...spawnOptions } = options;
@@ -15,19 +22,31 @@ export function runPackingCommand(command, args, options, spawnProcess) {
     });
     let stdout = '';
     let stderr = '';
+    /** @type {unknown} */
     let failure;
+    /** @type {NodeJS.Timeout | undefined} */
     let forceTimer;
+    /** @type {Promise<void> | undefined} */
     let termination;
+    /** @param {NodeJS.Signals} killSignal */
     const killGroup = killSignal => {
+      if (child.pid === undefined || child.pid === 0) return;
       try {
         process.kill(-child.pid, killSignal);
       } catch (error) {
-        if (error.code !== 'ESRCH') failure ??= error;
+        if (
+          typeof error !== 'object' ||
+          error === null ||
+          !('code' in error) ||
+          error.code !== 'ESRCH'
+        ) {
+          failure ??= error;
+        }
       }
     };
     const abort = () => {
-      failure = signal.reason;
-      if (!child.pid) return;
+      failure = signal?.reason;
+      if (child.pid === undefined || child.pid === 0) return;
       if (process.platform === 'win32') {
         termination = new Promise(done => {
           const killer = nativeSpawn(
@@ -35,8 +54,8 @@ export function runPackingCommand(command, args, options, spawnProcess) {
             ['/pid', String(child.pid), '/T', '/F'],
             { stdio: 'ignore' },
           );
-          killer.once('error', done);
-          killer.once('close', done);
+          killer.once('error', () => done());
+          killer.once('close', () => done());
         });
       } else {
         killGroup('SIGTERM');
@@ -55,28 +74,29 @@ export function runPackingCommand(command, args, options, spawnProcess) {
     child.once('close', async (code, childSignal) => {
       signal?.removeEventListener('abort', abort);
       clearTimeout(forceTimer);
-      if (signal?.aborted) {
+      if (signal?.aborted === true) {
         // The direct child may exit before a lifecycle grandchild. Finish the
         // entire process group before the tarball owner removes its directory.
-        if (process.platform !== 'win32' && child.pid) killGroup('SIGKILL');
+        if (process.platform !== 'win32') killGroup('SIGKILL');
         await termination;
       }
-      if (failure) reject(failure);
+      if (failure !== undefined) reject(failure);
       else if (code !== 0)
         reject(
           new Error(
-            `${command} ${args.join(' ')} failed in ${options.cwd}${childSignal ? ` (${childSignal})` : ''}\n${stdout}\n${stderr}`,
+            `${command} ${args.join(' ')} failed in ${options.cwd}${childSignal !== null ? ` (${childSignal})` : ''}\n${stdout}\n${stderr}`,
           ),
         );
       else resolve(stdout);
     });
     signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) abort();
+    if (signal?.aborted === true) abort();
   });
 }
 
+/** @param {string | number} [value] */
 export function resolvePackConcurrency(
-  value = process.env.MODERN_TEST_PACK_CONCURRENCY,
+  value = process.env['MODERN_TEST_PACK_CONCURRENCY'],
 ) {
   if (value === undefined) return Math.min(4, os.availableParallelism());
   if (!/^[1-8]$/u.test(String(value))) {
@@ -87,7 +107,13 @@ export function resolvePackConcurrency(
   return Number(value);
 }
 
-/** Finish hooks that may rebuild shared dist before parallel read-only packs. */
+/** @typedef {{name: string, path: string}} PackProject */
+
+/** Finish hooks that may rebuild shared dist before parallel read-only packs.
+ * @param {readonly PackProject[]} projects
+ * @param {string} outputDir
+ * @param {{run: (args: string[], options: {cwd: string, stdio: 'pipe', signal: AbortSignal}) => Promise<unknown>, concurrency?: number}} options
+ */
 export async function packProjects(
   projects,
   outputDir,
@@ -96,7 +122,9 @@ export async function packProjects(
   const limit = resolvePackConcurrency(concurrency);
   const controller = new AbortController();
   const interrupt = () => controller.abort();
+  /** @type {PackProject[]} */
   const lifecycleProjects = [];
+  /** @type {PackProject[]} */
   const plainProjects = [];
   for (const project of projects) {
     const { scripts = {} } = JSON.parse(
@@ -107,7 +135,9 @@ export async function packProjects(
       : plainProjects
     ).push(project);
   }
+  /** @type {Record<string, {tarball: string, integrity: string}>} */
   const packages = {};
+  /** @param {PackProject} project */
   const pack = async project => {
     controller.signal.throwIfAborted();
     const tarball = path.join(

@@ -19,7 +19,7 @@ const normalizeJson = (value: unknown): unknown => {
   if (Array.isArray(value)) {
     return value.map(normalizeJson);
   }
-  if (value && typeof value === 'object') {
+  if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
       Object.keys(value as Record<string, unknown>)
         .sort()
@@ -158,7 +158,8 @@ describe('performance.parallelBuild', () => {
       expect(result.code, output).toBe(0);
       const read = async (dir: string) =>
         (await readFiles(path.join(appDir, 'dist', dir), /\.js$/)).flatMap(
-          content => content.match(/TEST_CONFIG_COMMAND=\w+/g) ?? [],
+          (content): string[] =>
+            content.match(/TEST_CONFIG_COMMAND=\w+/g) ?? [],
         );
       return {
         output,
@@ -218,7 +219,10 @@ describe('performance.parallelBuild', () => {
             path.join(appDir, 'dist', dir),
             /test-generated.*\.js$/,
           )
-        ).flatMap(content => content.match(/(STALE|FRESH)_VALUE_?\w*/g) ?? []);
+        ).flatMap(
+          (content): string[] =>
+            content.match(/(STALE|FRESH)_VALUE_?\w*/g) ?? [],
+        );
       return {
         output,
         client: await read('static/js'),

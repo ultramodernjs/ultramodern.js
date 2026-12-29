@@ -36,7 +36,7 @@ async function fetchHtml(url: string) {
 
 describe('routes-tanstack', () => {
   let appPort: number;
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
   let browser: Browser;
   let page: Page;
   const errors: string[] = [];
@@ -47,17 +47,18 @@ describe('routes-tanstack', () => {
     appPort = await getPort();
     app = await modernServe(appDir, appPort);
 
-    browser = await puppeteer.launch(launchOptions as any);
+    browser = await puppeteer.launch(launchOptions);
     page = await browser.newPage();
     await collectBrowserErrors(page, errors);
   });
 
   afterAll(async () => {
-    if (browser) {
-      await browser.close();
-    }
-    if (app) {
-      await killApp(app);
+    try {
+      await browser?.close();
+    } finally {
+      if (app !== undefined) {
+        await killApp(app);
+      }
     }
   });
 
@@ -111,7 +112,7 @@ describe('routes-tanstack', () => {
     await collectBrowserErrors(prefetchPage, prefetchErrors);
 
     let requestedUserChunk = false;
-    const onRequest = (request: any) => {
+    const onRequest = (request: import('puppeteer').HTTPRequest) => {
       if (/string_user\/\(id\)\/page\.[^.]+\.js/.test(request.url())) {
         requestedUserChunk = true;
       }
@@ -252,7 +253,7 @@ describe('routes-tanstack', () => {
 
     await page.click('[data-testid="blocker-stay"]');
     await page.waitForFunction(
-      () => !document.querySelector('[data-testid="blocker-controls"]'),
+      () => document.querySelector('[data-testid="blocker-controls"]') === null,
     );
     expect(page.url()).toBe(`http://localhost:${appPort}/string/blocker`);
 

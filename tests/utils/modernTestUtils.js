@@ -11,6 +11,45 @@ const {
 } = require('../../scripts/ultramodern-production-readiness/renderer-mf-lifecycle-proof/port-lease.mjs');
 const { launchOptions } = require('./launchOptions');
 
+/**
+ * @typedef {{ packageDir: string, packageJson: { main?: string, exports?: Record<string, string | { node?: { require?: string }, default?: string }> } }} WorkspacePackage
+ * @typedef {{ cwd?: string, env?: Record<string, string | number | boolean | undefined>, stdout?: boolean, stderr?: boolean }} ProcessOptions
+ * @typedef {ProcessOptions & {
+ *   modernBin?: string, requiredWorkspacePackages?: readonly string[],
+ *   rejectOnCompileError?: boolean, modernServe?: boolean,
+ *   onStdout?: (message: string) => void, onStderr?: (message: string) => void,
+ *   spawnOptions?: import('node:child_process').SpawnOptions,
+ *   instance?: (child: import('node:child_process').ChildProcess) => void,
+ *   marker?: RegExp, cmd?: string
+ * }} ModernOptions
+ * @typedef {ProcessOptions & { command?: string, waitMessage?: RegExp }} TaskOptions
+ * @typedef {import('node:child_process').ChildProcess & {pid: number}} RunningChild
+ */
+
+/** @param {unknown} error */
+function errorCode(error) {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? error.code
+    : undefined;
+}
+
+/** @param {ProcessOptions['env']} overrides */
+function commandEnvironment(overrides) {
+  const env = { ...process.env };
+  for (const [name, value] of Object.entries(overrides ?? {})) {
+    env[name] = value === undefined ? undefined : String(value);
+  }
+  return env;
+}
+
+/**
+ * @param {import('node:child_process').ChildProcess} child
+ * @returns {child is RunningChild}
+ */
+function hasPid(child) {
+  return typeof child.pid === 'number';
+}
+
 const kRepoRoot = path.join(__dirname, '../..');
 const kTestsRoot = path.join(__dirname, '..');
 const kModernAppTools = path.join(
@@ -36,6 +75,7 @@ const kTestPortStatePath = path.join(
 // or returns a port a claimer owns.
 const { start: kTestPortRangeStart, end: kTestPortRangeEnd } = testPortRange;
 
+/** @param {string} packageDir */
 function resolvePortAllocatorLockDir(packageDir) {
   const digest = crypto
     .createHash('sha1')
@@ -45,6 +85,7 @@ function resolvePortAllocatorLockDir(packageDir) {
   return path.join(os.tmpdir(), `modernjs-port-allocator-${digest}.lock`);
 }
 
+/** @param {string} packageDir */
 async function acquirePortAllocatorLock(packageDir) {
   const lockDir = resolvePortAllocatorLockDir(packageDir);
 
@@ -68,14 +109,14 @@ async function acquirePortAllocatorLock(packageDir) {
       // removing the same directory: the lock is being released, so wait.
       const releasing =
         process.platform === 'win32' &&
-        (error?.code === 'EPERM' || error?.code === 'EACCES');
+        (errorCode(error) === 'EPERM' || errorCode(error) === 'EACCES');
       if (releasing) {
         await new Promise(resolve =>
           setTimeout(resolve, kPortAllocatorLockPollInterval),
         );
         continue;
       }
-      if (error?.code !== 'EEXIST') {
+      if (errorCode(error) !== 'EEXIST') {
         throw error;
       }
 
@@ -96,6 +137,10 @@ async function acquirePortAllocatorLock(packageDir) {
   }
 }
 
+/**
+ * @param {number} port
+ * @param {number} [timeoutMs]
+ */
 async function waitForTcpServer(port, timeoutMs = 10_000) {
   const numericPort = Number(port);
   const deadline = Date.now() + timeoutMs;
@@ -111,7 +156,7 @@ async function waitForTcpServer(port, timeoutMs = 10_000) {
 
         socket.once('connect', () => {
           socket.end();
-          resolve();
+          resolve(undefined);
         });
         socket.once('error', reject);
         socket.setTimeout(500, () => {
@@ -134,6 +179,10 @@ async function waitForTcpServer(port, timeoutMs = 10_000) {
   throw error;
 }
 
+/**
+ * @param {unknown} configuredPort
+ * @param {string} output
+ */
 function resolveReadyPort(configuredPort, output) {
   const numericPort = Number(configuredPort);
   const localUrl = output.match(
@@ -160,6 +209,10 @@ function resolveReadyPort(configuredPort, output) {
   throw new Error('Dev server reported readiness without a usable local port');
 }
 
+/**
+ * @param {string} packageName
+ * @returns {WorkspacePackage}
+ */
 function resolveWorkspacePackageInfo(packageName) {
   try {
     const resolvedEntryPath = require.resolve(packageName, {
@@ -184,14 +237,14 @@ function resolveWorkspacePackageInfo(packageName) {
       packageJson,
     };
   } catch (error) {
-    if (error?.code !== 'MODULE_NOT_FOUND') {
+    if (errorCode(error) !== 'MODULE_NOT_FOUND') {
       throw error;
     }
   }
 
   for (const searchRoot of kWorkspaceSearchRoots) {
     const found = findWorkspacePackageInfo(packageName, searchRoot);
-    if (found) {
+    if (found !== null) {
       return found;
     }
   }
@@ -199,6 +252,11 @@ function resolveWorkspacePackageInfo(packageName) {
   throw new Error(`Failed to resolve workspace package ${packageName}`);
 }
 
+/**
+ * @param {string} packageName
+ * @param {string} currentDir
+ * @returns {WorkspacePackage | null}
+ */
 function findWorkspacePackageInfo(packageName, currentDir) {
   if (!fs.existsSync(currentDir)) {
     return null;
@@ -233,7 +291,7 @@ function findWorkspacePackageInfo(packageName, currentDir) {
     }
 
     const nested = findWorkspacePackageInfo(packageName, entryPath);
-    if (nested) {
+    if (nested !== null) {
       return nested;
     }
   }
@@ -241,8 +299,12 @@ function findWorkspacePackageInfo(packageName, currentDir) {
   return null;
 }
 
+/**
+ * @param {string} packageDir
+ * @param {WorkspacePackage['packageJson']} packageJson
+ */
 function resolvePackageDistEntry(packageDir, packageJson) {
-  if (packageJson.main) {
+  if (packageJson.main != null && packageJson.main !== '') {
     return path.join(packageDir, packageJson.main);
   }
 
@@ -250,20 +312,26 @@ function resolvePackageDistEntry(packageDir, packageJson) {
   if (typeof rootExport === 'string') {
     return path.join(packageDir, rootExport);
   }
-  if (rootExport?.node?.require) {
+  if (rootExport?.node?.require != null && rootExport?.node?.require !== '') {
     return path.join(packageDir, rootExport.node.require);
   }
-  if (rootExport?.default) {
+  if (rootExport?.default != null && rootExport?.default !== '') {
     return path.join(packageDir, rootExport.default);
   }
 
   return path.join(packageDir, 'dist/cjs/index.js');
 }
 
+/** @param {string} value */
 function hasGlobPattern(value) {
   return kGlobPatternCharacters.some(character => value.includes(character));
 }
 
+/**
+ * @param {string} packageDir
+ * @param {unknown} exportValue
+ * @param {string[]} entries
+ */
 function collectExportDistEntries(packageDir, exportValue, entries) {
   if (typeof exportValue === 'string') {
     if (exportValue.startsWith('./dist/') && !exportValue.includes('/types/')) {
@@ -281,7 +349,7 @@ function collectExportDistEntries(packageDir, exportValue, entries) {
     return;
   }
 
-  if (!exportValue || typeof exportValue !== 'object') {
+  if (exportValue === null || typeof exportValue !== 'object') {
     return;
   }
 
@@ -293,7 +361,12 @@ function collectExportDistEntries(packageDir, exportValue, entries) {
   }
 }
 
+/**
+ * @param {string} packageDir
+ * @param {{exports?: unknown, [key: string]: unknown}} packageJson
+ */
 function resolveRequiredPackageDistEntries(packageDir, packageJson) {
+  /** @type {string[]} */
   const entries = [];
   collectExportDistEntries(packageDir, packageJson.exports, entries);
 
@@ -304,6 +377,7 @@ function resolveRequiredPackageDistEntries(packageDir, packageJson) {
 // tree that is missing required entries (e.g. a half-restored nx cache or an
 // interrupted rebuild). Failing here produces an actionable error instead of
 // an opaque ERR_MODULE_NOT_FOUND from a loader thread inside the child.
+/** @param {readonly string[]} [packageNames] */
 function assertWorkspacePackagesBuildComplete(packageNames = []) {
   const missingEntries = [];
 
@@ -333,13 +407,15 @@ function assertWorkspacePackagesBuildComplete(packageNames = []) {
   }
 }
 
+/**
+ * @param {readonly string[]} argv
+ * @param {ModernOptions} [options]
+ * @returns {Promise<{code: number | null, stdout: string, stderr?: string}>}
+ */
 function runModernCommand(argv, options = {}) {
   const { cwd, rejectOnCompileError = true } = options;
   const cmd = argv[0];
-  const env = {
-    ...process.env,
-    ...options.env,
-  };
+  const env = commandEnvironment(options.env);
 
   const commandPromise = new Promise((resolve, reject) => {
     const launch = async () => {
@@ -384,7 +460,7 @@ function runModernCommand(argv, options = {}) {
           reject(new Error(message));
         }
 
-        if (marker?.test(stdoutOutput)) {
+        if (marker?.test(stdoutOutput) === true) {
           resolve({
             code: 0,
             stdout: stdoutOutput,
@@ -402,8 +478,7 @@ function runModernCommand(argv, options = {}) {
       });
 
       instance.on('error', err => {
-        err.stdout = stdoutOutput;
-        err.stderr = stderrOutput;
+        Object.assign(err, { stdout: stdoutOutput, stderr: stderrOutput });
         reject(err);
       });
     };
@@ -414,12 +489,36 @@ function runModernCommand(argv, options = {}) {
   return commandPromise;
 }
 
+/**
+ * @overload
+ * @param {readonly string[]} argv
+ * @param {false} [stdOut]
+ * @param {ModernOptions} [options]
+ * @returns {Promise<RunningChild>}
+ */
+/**
+ * @overload
+ * @param {readonly string[]} argv
+ * @param {true} stdOut
+ * @param {ModernOptions} [options]
+ * @returns {Promise<string>}
+ */
+/**
+ * @overload
+ * @param {readonly string[]} argv
+ * @param {boolean | undefined} [stdOut]
+ * @param {ModernOptions} [options]
+ * @returns {Promise<RunningChild | string>}
+ */
+/**
+ * @param {readonly string[]} argv
+ * @param {boolean} [stdOut]
+ * @param {ModernOptions} [options]
+ * @returns {Promise<RunningChild | string>}
+ */
 function runModernCommandDev(argv, stdOut, options = {}) {
   const { cwd, rejectOnCompileError = true } = options;
-  const env = {
-    ...process.env,
-    ...options.env,
-  };
+  const env = commandEnvironment(options.env);
 
   const commandPromise = new Promise((resolve, reject) => {
     const launch = async () => {
@@ -438,22 +537,24 @@ function runModernCommandDev(argv, stdOut, options = {}) {
       let stderrOutput = '';
       let closed = false;
 
+      /** @param {unknown} error */
       function failStartup(error) {
         if (didResolve) return;
         didResolve = true;
         clearBootupTimer();
-        error.stdout = stdoutOutput;
-        error.stderr = stderrOutput;
+        if (typeof error === 'object' && error !== null) {
+          Object.assign(error, { stdout: stdoutOutput, stderr: stderrOutput });
+        }
         // A rejected startup never returns its child to the caller. Retire it
         // here, preserving the startup failure if cleanup itself also fails.
         void (async () => {
-          let finishClose;
+          /** @type {NodeJS.Timeout | undefined} */
           let closeTimer;
           const childClosed = new Promise(resolve => {
-            finishClose = () => {
+            const finishClose = () => {
               clearTimeout(closeTimer);
               instance.removeListener('close', finishClose);
-              resolve();
+              resolve(undefined);
             };
             if (closed) return finishClose();
             instance.once('close', finishClose);
@@ -461,15 +562,18 @@ function runModernCommandDev(argv, stdOut, options = {}) {
             closeTimer.unref?.();
           });
           try {
-            if (!closed && instance.pid) await killApp(instance);
+            if (!closed && Boolean(instance.pid)) await killApp(instance);
           } catch (cleanupError) {
-            error.cleanupError = cleanupError;
+            if (typeof error === 'object' && error !== null) {
+              Object.assign(error, { cleanupError });
+            }
           }
           await childClosed;
           reject(error);
         })();
       }
 
+      /** @param {Buffer | string} data */
       function handleStdout(data) {
         const message = data.toString();
         stdoutOutput += message;
@@ -486,22 +590,24 @@ function runModernCommandDev(argv, stdOut, options = {}) {
         if (
           !didResolve &&
           !readinessStarted &&
-          bootupMarkers[options.modernServe ? 'serve' : 'dev'].test(message)
+          bootupMarkers[options.modernServe === true ? 'serve' : 'dev'].test(
+            message,
+          )
         ) {
           readinessStarted = true;
           let readyPort;
           try {
-            readyPort = resolveReadyPort(env.PORT, stdoutOutput);
+            readyPort = resolveReadyPort(env['PORT'], stdoutOutput);
           } catch (error) {
             failStartup(error);
             return;
           }
           void waitForTcpServer(readyPort)
             .then(() => {
-              if (!didResolve) {
+              if (!didResolve && hasPid(instance)) {
                 didResolve = true;
                 clearBootupTimer();
-                resolve(stdOut ? message : instance);
+                resolve(stdOut === true ? message : instance);
               }
             })
             .catch(error => {
@@ -543,20 +649,22 @@ function runModernCommandDev(argv, stdOut, options = {}) {
       // Fail with that evidence instead. This does not make a failing fixture
       // pass - it makes an opaque stall readable.
       const bootupTimeoutMs = Number(
-        process.env.MODERN_TEST_BOOTUP_TIMEOUT_MS || 240_000,
+        process.env['MODERN_TEST_BOOTUP_TIMEOUT_MS'] || 240_000,
       );
       const bootupTimer = setTimeout(() => {
         if (didResolve) {
           return;
         }
-        const phase = options.modernServe ? 'serve' : 'dev';
+        const phase = options.modernServe === true ? 'serve' : 'dev';
         const output = [stdoutOutput.trim(), stderrOutput.trim()]
           .filter(Boolean)
           .join('\n');
         const error = new Error(
           `modern ${phase} in ${cwd} produced no readiness marker within ` +
             `${bootupTimeoutMs}ms (pid ${instance.pid}).` +
-            (output ? `\nOutput so far:\n${output}` : '\nIt emitted nothing.'),
+            (output !== ''
+              ? `\nOutput so far:\n${output}`
+              : '\nIt emitted nothing.'),
         );
         failStartup(error);
       }, bootupTimeoutMs);
@@ -572,11 +680,11 @@ function runModernCommandDev(argv, stdOut, options = {}) {
         clearBootupTimer();
         instance.stdout.removeListener('data', handleStdout);
         if (!didResolve) {
-          const phase = options.modernServe ? 'serve' : 'dev';
+          const phase = options.modernServe === true ? 'serve' : 'dev';
           const output = [stdoutOutput.trim(), stderrOutput.trim()]
             .filter(Boolean)
             .join('\n');
-          const detail = output ? `\n${output}` : '';
+          const detail = output !== '' ? `\n${output}` : '';
           const exitCode = code === null ? 'unknown' : String(code);
           const error = new Error(
             `modern ${phase} exited before readiness marker with code ${exitCode}.${detail}`,
@@ -592,11 +700,35 @@ function runModernCommandDev(argv, stdOut, options = {}) {
   return commandPromise;
 }
 
+/**
+ * @overload
+ * @param {readonly string[]} argv
+ * @param {false} [stdOut]
+ * @param {TaskOptions} [options]
+ * @returns {Promise<RunningChild>}
+ */
+/**
+ * @overload
+ * @param {readonly string[]} argv
+ * @param {true} stdOut
+ * @param {TaskOptions} [options]
+ * @returns {Promise<string>}
+ */
+/**
+ * @overload
+ * @param {readonly string[]} argv
+ * @param {boolean | undefined} [stdOut]
+ * @param {TaskOptions} [options]
+ * @returns {Promise<RunningChild | string>}
+ */
+/**
+ * @param {readonly string[]} argv
+ * @param {boolean} [stdOut]
+ * @param {TaskOptions} [options]
+ * @returns {Promise<RunningChild | string>}
+ */
 function runContinuousTask(argv, stdOut, options = {}) {
-  const env = {
-    ...process.env,
-    ...options.env,
-  };
+  const env = commandEnvironment(options.env);
   const command = options.command || process.execPath;
   const waitMessage = options.waitMessage;
 
@@ -611,14 +743,15 @@ function runContinuousTask(argv, stdOut, options = {}) {
     let stdoutOutput = '';
     let stderrOutput = '';
 
+    /** @param {string} message */
     const tryResolve = message => {
-      if (didResolve || !waitMessage) {
+      if (didResolve || waitMessage == null) {
         return;
       }
 
-      if (waitMessage.test(message)) {
+      if (waitMessage.test(message) && hasPid(instance)) {
         didResolve = true;
-        resolve(stdOut ? message : instance);
+        resolve(stdOut === true ? message : instance);
       }
     };
 
@@ -643,8 +776,7 @@ function runContinuousTask(argv, stdOut, options = {}) {
     });
 
     instance.on('error', error => {
-      error.stdout = stdoutOutput;
-      error.stderr = stderrOutput;
+      Object.assign(error, { stdout: stdoutOutput, stderr: stderrOutput });
       reject(error);
     });
 
@@ -653,13 +785,12 @@ function runContinuousTask(argv, stdOut, options = {}) {
         const output = [stdoutOutput.trim(), stderrOutput.trim()]
           .filter(Boolean)
           .join('\n');
-        const detail = output ? `\n${output}` : '';
+        const detail = output !== '' ? `\n${output}` : '';
         const exitCode = code === null ? 'unknown' : String(code);
         const error = new Error(
           `Process exited before readiness marker with code ${exitCode}.${detail}`,
         );
-        error.stdout = stdoutOutput;
-        error.stderr = stderrOutput;
+        Object.assign(error, { stdout: stdoutOutput, stderr: stderrOutput });
         didResolve = true;
         reject(error);
       }
@@ -667,6 +798,11 @@ function runContinuousTask(argv, stdOut, options = {}) {
   });
 }
 
+/**
+ * @param {string} dir
+ * @param {readonly string[]} [args]
+ * @param {ModernOptions} [opts]
+ */
 function modernBuild(dir, args = [], opts = {}) {
   return runModernCommand(['build', ...args], {
     cwd: dir,
@@ -680,6 +816,11 @@ function modernBuild(dir, args = [], opts = {}) {
   });
 }
 
+/**
+ * @param {string} dir
+ * @param {string} [mode]
+ * @param {ModernOptions} [opts]
+ */
 function modernDeploy(dir, mode = '', opts = {}) {
   return runModernCommand(['deploy', `--dir=${dir}`, `--mode=${mode}`], {
     ...opts,
@@ -693,6 +834,13 @@ function modernDeploy(dir, mode = '', opts = {}) {
   });
 }
 
+/**
+ * @param {string} dir
+ * @param {string | number} [port]
+ * @param {ModernOptions} [opts]
+ * @param {ProcessOptions['env']} [env]
+ * @returns {Promise<RunningChild>}
+ */
 function launchApp(dir, port, opts = {}, env = {}) {
   return runModernCommandDev(['dev'], undefined, {
     ...opts,
@@ -706,6 +854,12 @@ function launchApp(dir, port, opts = {}, env = {}) {
   });
 }
 
+/**
+ * @param {string} dir
+ * @param {string | number} [port]
+ * @param {ModernOptions} [opts]
+ * @returns {Promise<RunningChild>}
+ */
 function modernServe(dir, port, opts = {}) {
   return runModernCommandDev(['serve'], undefined, {
     ...opts,
@@ -719,6 +873,7 @@ function modernServe(dir, port, opts = {}) {
   });
 }
 
+/** @param {number} pid */
 function readLinuxProcess(pid) {
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
@@ -730,17 +885,19 @@ function readLinuxProcess(pid) {
       start: fields[19],
     };
   } catch (error) {
-    if (error.code === 'ENOENT' || error.code === 'ESRCH') return undefined;
+    if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ESRCH')
+      return undefined;
     throw error;
   }
 }
 
+/** @param {number} pid */
 function captureLinuxProcessTree(pid) {
   const processes = fs
     .readdirSync('/proc')
     .filter(name => /^\d+$/.test(name))
     .map(name => readLinuxProcess(Number(name)))
-    .filter(Boolean);
+    .filter(process => process !== undefined);
   const owned = new Set([pid]);
   let previousSize;
   do {
@@ -752,6 +909,7 @@ function captureLinuxProcessTree(pid) {
   return processes.filter(process => owned.has(process.pid));
 }
 
+/** @param {ReturnType<typeof captureLinuxProcessTree>} processes */
 async function waitForLinuxProcessTree(processes) {
   const deadline = Date.now() + 10_000;
   while (true) {
@@ -763,7 +921,7 @@ async function waitForLinuxProcessTree(processes) {
         current && current.start === process.start && current.state !== 'Z'
       );
     });
-    if (!live.length) return;
+    if (live.length === 0) return;
     if (Date.now() >= deadline) {
       throw new Error(
         `App processes did not exit after termination: ${live.map(process => process.pid).join(', ')}`,
@@ -773,13 +931,16 @@ async function waitForLinuxProcessTree(processes) {
   }
 }
 
+/** @type {(instance?: Pick<import('node:child_process').ChildProcess, 'pid'> | null, force?: boolean) => Promise<void>} */
 async function killApp(instance) {
-  if (!instance) return;
+  if (instance == null) return;
+  const { pid } = instance;
+  if (pid === undefined) throw new Error('pid must be a number');
   const processes =
-    process.platform === 'linux' ? captureLinuxProcessTree(instance.pid) : [];
+    process.platform === 'linux' ? captureLinuxProcessTree(pid) : [];
   await new Promise((resolve, reject) => {
-    treeKill(instance.pid, err => {
-      if (err) {
+    treeKill(pid, err => {
+      if (err != null) {
         if (
           process.platform === 'win32' &&
           typeof err.message === 'string' &&
@@ -793,11 +954,11 @@ async function killApp(instance) {
           // Command failed: taskkill /pid 6924 /T /F
           // ERROR: The process with PID 6924 (child process of PID 6736) could not be terminated.
           // Reason: There is no running instance of the task.
-          return resolve();
+          return resolve(undefined);
         }
         return reject(err);
       }
-      return resolve();
+      return resolve(undefined);
     });
   });
   // tree-kill acknowledges signal delivery, not process exit. Even inherited
@@ -812,6 +973,7 @@ async function getPort() {
   const releaseLock = await acquirePortAllocatorLock(kTestPortAllocatorKey);
 
   try {
+    /** @type {number} */
     let nextPort = kTestPortRangeStart;
     try {
       const state = JSON.parse(
@@ -835,7 +997,7 @@ async function getPort() {
         const server = net.createServer();
         server.unref();
         server.once('error', error => {
-          if (error?.code === 'EADDRINUSE') {
+          if (errorCode(error) === 'EADDRINUSE') {
             resolve(false);
           } else {
             reject(error);
@@ -843,7 +1005,7 @@ async function getPort() {
         });
         server.listen(port, '127.0.0.1', () => {
           server.close(error => {
-            if (error) {
+            if (error != null) {
               reject(error);
             } else {
               resolve(true);
@@ -852,7 +1014,7 @@ async function getPort() {
         });
       });
 
-      if (!available) {
+      if (available === false) {
         continue;
       }
 
@@ -869,6 +1031,10 @@ async function getPort() {
   }
 }
 
+/**
+ * @param {number} t
+ * @returns {Promise<void>}
+ */
 function sleep(t) {
   return new Promise(resolve => setTimeout(resolve, t));
 }
@@ -883,6 +1049,8 @@ function sleep(t) {
  * copies share `node_modules/.modern-js` (generated code), re-creating the
  * conflict. Every entry is linked individually instead, and `.cache` /
  * `.modern-js` are left out so each copy gets its own.
+ * @param {string} sourceAppDir
+ * @param {{parentDir?: string, prefix?: string, exclude?: readonly string[]}} [options]
  */
 async function createIsolatedTestApp(sourceAppDir, options = {}) {
   const fse = require('fs-extra');
@@ -905,11 +1073,13 @@ async function createIsolatedTestApp(sourceAppDir, options = {}) {
   await fse.copy(sourceAppDir, appDir, {
     filter: src => {
       const relative = path.relative(sourceAppDir, src);
-      if (!relative) {
+      if (relative === '') {
         return true;
       }
       const [firstSegment] = relative.split(path.sep);
-      return !topLevelExcludes.includes(firstSegment);
+      return (
+        firstSegment === undefined || !topLevelExcludes.includes(firstSegment)
+      );
     },
   });
 
@@ -921,6 +1091,7 @@ async function createIsolatedTestApp(sourceAppDir, options = {}) {
       if (entry === '.cache' || entry === '.modern-js') {
         continue;
       }
+      /** @param {string} name */
       const link = async name => {
         const target = path.join(sourceNodeModules, name);
         const destination = path.join(appNodeModules, name);
@@ -931,7 +1102,7 @@ async function createIsolatedTestApp(sourceAppDir, options = {}) {
             : 'file';
           await fse.ensureSymlink(resolved, destination, type);
         } catch (error) {
-          if (error.code !== 'ENOENT') throw error;
+          if (errorCode(error) !== 'ENOENT') throw error;
           if (await fse.pathExists(target)) throw error;
         }
       };

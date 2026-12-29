@@ -10,7 +10,7 @@ import {
 const appDir = path.resolve(__dirname, '..');
 
 describe('server.routes with overlapping fixed and dynamic paths', () => {
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let origin: string;
   let page: Page;
   let browser: Browser;
@@ -19,7 +19,7 @@ describe('server.routes with overlapping fixed and dynamic paths', () => {
     const port = await getPort();
     origin = `http://127.0.0.1:${port}`;
     app = await launchApp(appDir, port);
-    browser = await puppeteer.launch(launchOptions as any);
+    browser = await puppeteer.launch(launchOptions);
     page = await browser.newPage();
   });
 
@@ -27,7 +27,7 @@ describe('server.routes with overlapping fixed and dynamic paths', () => {
     try {
       await browser?.close();
     } finally {
-      if (app) await killApp(app);
+      if (app !== undefined) await killApp(app);
     }
   });
 

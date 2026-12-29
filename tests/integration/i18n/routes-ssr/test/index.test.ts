@@ -13,7 +13,7 @@ rstest.setConfig({ testTimeout: 1000 * 60 * 3, hookTimeout: 1000 * 60 * 3 });
 const projectDir = path.resolve(__dirname, '..');
 
 describe('router-ssr-i18n', () => {
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let page: Page;
   let browser: Browser;
   let appPort: number;
@@ -59,13 +59,13 @@ describe('router-ssr-i18n', () => {
     });
   });
   afterAll(async () => {
-    if (browser) {
+    if (browser !== undefined) {
       await browser.close();
     }
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
-    if (releaseLock) {
+    if (releaseLock !== undefined) {
       await releaseLock();
     }
   });

@@ -34,7 +34,7 @@ async function fetchHtml(url: string) {
 
 describe('routes-tanstack-rsc', () => {
   let appPort: number;
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
   let browser: Browser;
   let page: Page;
   const errors: string[] = [];
@@ -45,17 +45,18 @@ describe('routes-tanstack-rsc', () => {
     appPort = await getPort();
     app = await modernServe(appDir, appPort);
 
-    browser = await puppeteer.launch(launchOptions as any);
+    browser = await puppeteer.launch(launchOptions);
     page = await browser.newPage();
     await collectBrowserErrors(page, errors);
   });
 
   afterAll(async () => {
-    if (browser) {
-      await browser.close();
-    }
-    if (app) {
-      await killApp(app);
+    try {
+      await browser?.close();
+    } finally {
+      if (app !== undefined) {
+        await killApp(app);
+      }
     }
   });
 

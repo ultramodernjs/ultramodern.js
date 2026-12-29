@@ -70,6 +70,9 @@ async function createFederatedPorts(): Promise<FederatedPorts> {
     ports.add(await getPort());
   }
   const [remote, remoteTwo, host] = Array.from(ports);
+  if (remote === undefined || remoteTwo === undefined || host === undefined) {
+    throw new Error('Expected three distinct federated ports');
+  }
   return {
     remote,
     remoteTwo,
@@ -318,12 +321,12 @@ async function assertModuleFederationAssets(remotePort: number) {
     expect((expose.assets?.js?.sync || []).length).toBeGreaterThan(0);
   }
   const mutatorExpose = exposes.find(expose => expose.name === 'Mutator');
-  if (mutatorExpose) {
+  if (mutatorExpose !== undefined) {
     expect((mutatorExpose.assets?.js?.async || []).length).toBeGreaterThan(0);
   }
   const remoteEntryName = manifest.metaData?.remoteEntry?.name;
   expect(remoteEntryName).toBeTruthy();
-  if (!remoteEntryName) {
+  if (!Boolean(remoteEntryName)) {
     throw new Error('Expected remoteEntry name in mf-manifest');
   }
 
@@ -369,7 +372,7 @@ async function buildFederatedFixtureApp(
     }
   }
 
-  if (!result || result.code !== 0) {
+  if (result?.code !== 0) {
     throw new Error(
       `Failed to build ${path.basename(appDir)}.\n${result?.stdout || ''}\n${
         result?.stderr || ''
@@ -394,28 +397,21 @@ async function waitForEffectEntry(appDir: string) {
   );
 }
 
-async function killAppBestEffort(app: unknown) {
-  if (!app) {
-    return;
-  }
-  try {
-    await killApp(app);
-  } catch (error) {
-    if (isIgnorableWindowsTaskkillError(error)) {
-      return;
-    }
-    throw error;
-  }
+type FederatedApp = Awaited<ReturnType<typeof launchApp>> | undefined;
+
+function killAppBestEffort(app: FederatedApp) {
+  if (app === undefined) return;
+  return killApp(app).catch((error: unknown) => {
+    if (!isIgnorableWindowsTaskkillError(error)) throw error;
+  });
 }
 
-async function stopFederatedApps(apps: unknown[]) {
-  const results = await Promise.allSettled(apps.map(killAppBestEffort));
-  const rejected = results.find(
-    (result): result is PromiseRejectedResult => result.status === 'rejected',
-  );
-  if (rejected) {
-    throw rejected.reason;
-  }
+function stopFederatedApps(apps: FederatedApp[]) {
+  return Promise.allSettled(apps.map(killAppBestEffort)).then(results => {
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason;
+    }
+  });
 }
 
 async function assertRemoteComponentInteraction(
@@ -713,7 +709,12 @@ async function assertDistributedTraceFromBrowser(
   expect(remoteRunSpan).toBeDefined();
   expect(remoteDbSpan).toBeDefined();
 
-  if (!hostRunSpan || !hostRemoteCallSpan || !remoteRunSpan || !remoteDbSpan) {
+  if (
+    hostRunSpan === undefined ||
+    hostRemoteCallSpan === undefined ||
+    remoteRunSpan === undefined ||
+    remoteDbSpan === undefined
+  ) {
     throw new Error('Expected distributed trace spans were not found');
   }
 
@@ -734,9 +735,9 @@ async function assertDistributedTraceFromBrowser(
 }
 
 describe('routes-tanstack-mf', () => {
-  let remoteApp: unknown;
-  let remoteTwoApp: unknown;
-  let hostApp: unknown;
+  let remoteApp: FederatedApp;
+  let remoteTwoApp: FederatedApp;
+  let hostApp: FederatedApp;
   let browser: Browser;
   let page: Page;
   let ports: FederatedPorts;
@@ -761,17 +762,18 @@ describe('routes-tanstack-mf', () => {
     hostApp = await launchApp(hostDir, ports.host, { env });
     await waitForAppReady(`http://localhost:${ports.host}/`);
 
-    browser = await puppeteer.launch(launchOptions as any);
+    browser = await puppeteer.launch(launchOptions);
     page = await browser.newPage();
     await collectBrowserErrors(page, errors);
   });
 
   afterAll(async () => {
     try {
-      if (browser) {
-        await browser.close();
+      try {
+        await browser?.close();
+      } finally {
+        await stopFederatedApps([hostApp, remoteTwoApp, remoteApp]);
       }
-      await stopFederatedApps([hostApp, remoteTwoApp, remoteApp]);
     } finally {
       await releaseFixtureLock?.();
     }
@@ -940,9 +942,9 @@ describe('routes-tanstack-mf', () => {
 });
 
 describe('routes-tanstack-mf serve mode', () => {
-  let remoteApp: unknown;
-  let remoteTwoApp: unknown;
-  let hostApp: unknown;
+  let remoteApp: FederatedApp;
+  let remoteTwoApp: FederatedApp;
+  let hostApp: FederatedApp;
   let ports: FederatedPorts;
   let releaseFixtureLock: ReleaseFixtureLock | undefined;
 

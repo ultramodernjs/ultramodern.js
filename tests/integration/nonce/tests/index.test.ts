@@ -38,7 +38,7 @@ test('marks inline and external scripts in the dev SSR response with the configu
             const type = script.type.trim().toLowerCase();
             // Classic and module scripts execute. Other types are data blocks.
             return (
-              !type ||
+              type === '' ||
               type === 'module' ||
               /^(application|text)\/(x-)?(java|ecma)script$/.test(type) ||
               /^text\/(javascript1\.[0-5]|jscript|livescript)$/.test(type)
@@ -62,7 +62,7 @@ test('marks inline and external scripts in the dev SSR response with the configu
       expect(script).toMatchObject({ nonce: 'test-nonce' });
     }
   } finally {
-    if (app) await killApp(app);
+    await killApp(app);
   }
 });
 
@@ -108,6 +108,6 @@ test('keeps the server-rendered button interactive under a nonce-only CSP in pro
       timeout: 5000,
     });
   } finally {
-    if (app) await killApp(app);
+    await killApp(app);
   }
 });

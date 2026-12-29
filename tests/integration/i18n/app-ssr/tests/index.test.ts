@@ -27,7 +27,7 @@ beforeAll(async () => {
   });
 });
 afterAll(async () => {
-  if (releaseFixtureLock) {
+  if (releaseFixtureLock !== undefined) {
     await releaseFixtureLock();
   }
 });
@@ -62,7 +62,7 @@ async function verifyPageContent(
   });
 
   // Only run SSR content check locally
-  if (process.env.LOCAL_TEST === 'true' && response) {
+  if (process.env['LOCAL_TEST'] === 'true' && response !== null) {
     const body = await response.text();
     expect(body).toContain(expectedText);
   }
@@ -86,7 +86,7 @@ async function waitForBuildFile(filePath: string, timeout = 15_000) {
 }
 
 describe('app-ssr-i18n', () => {
-  let app: Awaited<ReturnType<typeof launchApp>>;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let page: Page;
   let browser: Browser;
   let appPort: number;
@@ -103,10 +103,10 @@ describe('app-ssr-i18n', () => {
   });
 
   afterAll(async () => {
-    if (browser) {
+    if (browser !== undefined) {
       await browser.close();
     }
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
   });
@@ -202,7 +202,7 @@ describe('app-ssr-i18n', () => {
 });
 
 describe('app-ssr-i18n-request-detection', () => {
-  let app: Awaited<ReturnType<typeof launchApp>>;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let appPort: number;
 
   beforeAll(async () => {
@@ -216,7 +216,7 @@ describe('app-ssr-i18n-request-detection', () => {
   });
 
   afterAll(async () => {
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
   });
@@ -264,7 +264,7 @@ describe('app-ssr-i18n-request-detection', () => {
 });
 
 describe('app-ssr-i18n-build-and-server', () => {
-  let app: Awaited<ReturnType<typeof modernServe>>;
+  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
   let page: Page;
   let browser: Browser;
   let appPort: number;
@@ -308,10 +308,10 @@ describe('app-ssr-i18n-build-and-server', () => {
   });
 
   afterAll(async () => {
-    if (browser) {
+    if (browser !== undefined) {
       await browser.close();
     }
-    if (app) {
+    if (app !== undefined) {
       await killApp(app);
     }
   });

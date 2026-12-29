@@ -6,7 +6,7 @@ import path from 'node:path';
 import { acquireFixtureLock } from './fixtureLock';
 
 type BuildResult = {
-  code: number;
+  code: number | null;
 };
 
 type BuildFixtureOnceOptions<T extends BuildResult> = {
@@ -127,8 +127,9 @@ function computeLocalRepoStateCacheKey() {
 
 function cacheKeyForCurrentRun() {
   const configuredCacheKey =
-    process.env.MODERNJS_FIXTURE_BUILD_CACHE_KEY || process.env.GITHUB_SHA;
-  if (configuredCacheKey) {
+    process.env['MODERNJS_FIXTURE_BUILD_CACHE_KEY'] ||
+    process.env['GITHUB_SHA'];
+  if (configuredCacheKey !== undefined && configuredCacheKey !== '') {
     return configuredCacheKey;
   }
 
@@ -177,7 +178,7 @@ async function writeMarkerAtomically(
 export async function buildFixtureOnce<T extends BuildResult>(
   fixtureDir: string,
   options: BuildFixtureOnceOptions<T>,
-): Promise<T> {
+): Promise<T | { code: 0 }> {
   const releaseLock = await acquireFixtureLock(fixtureDir);
   const outputDir = options.outputDir ?? 'dist';
   const outputPath = path.join(fixtureDir, outputDir);
@@ -191,7 +192,7 @@ export async function buildFixtureOnce<T extends BuildResult>(
     );
 
     if (await readValidMarker(markerPath, inputHash, outputPath)) {
-      return { code: 0 } as T;
+      return { code: 0 };
     }
 
     await fs.rm(markerPath, { force: true });

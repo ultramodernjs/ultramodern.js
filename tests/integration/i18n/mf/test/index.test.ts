@@ -75,8 +75,8 @@ async function fetchHtml(port: number, pathname: string) {
 
 describe('mf-i18n-tests', () => {
   let releaseLock: (() => Promise<void>) | undefined;
-  let componentProviderApp: unknown;
-  let appProviderApp: unknown;
+  let componentProviderApp: Awaited<ReturnType<typeof launchApp>> | undefined;
+  let appProviderApp: Awaited<ReturnType<typeof launchApp>> | undefined;
   let componentProviderPage: Page;
   let componentProviderBrowser: Browser;
   let appProviderPage: Page;
@@ -128,19 +128,19 @@ describe('mf-i18n-tests', () => {
   });
 
   afterAll(async () => {
-    if (componentProviderBrowser) {
+    if (componentProviderBrowser !== undefined) {
       await componentProviderBrowser.close();
     }
-    if (appProviderBrowser) {
+    if (appProviderBrowser !== undefined) {
       await appProviderBrowser.close();
     }
-    if (componentProviderApp) {
+    if (componentProviderApp !== undefined) {
       await killApp(componentProviderApp);
     }
-    if (appProviderApp) {
+    if (appProviderApp !== undefined) {
       await killApp(appProviderApp);
     }
-    if (releaseLock) {
+    if (releaseLock !== undefined) {
       await releaseLock();
     }
   });
@@ -317,7 +317,7 @@ describe('mf-i18n-tests', () => {
   });
 
   describe('mf-consumer with mf-component', () => {
-    let consumerApp: unknown;
+    let consumerApp: Awaited<ReturnType<typeof launchApp>> | undefined;
     let page: Page;
     let browser: Browser;
     const browserErrors: string[] = [];
@@ -356,10 +356,10 @@ describe('mf-i18n-tests', () => {
     });
 
     afterAll(async () => {
-      if (browser) {
+      if (browser !== undefined) {
         await browser.close();
       }
-      if (consumerApp) {
+      if (consumerApp !== undefined) {
         await killApp(consumerApp);
       }
     });
@@ -381,7 +381,7 @@ describe('mf-i18n-tests', () => {
       await page.waitForFunction(
         () => {
           const aboutEl = document.querySelector('#about');
-          if (!aboutEl) return false;
+          if (aboutEl === null) return false;
           const paragraphs = aboutEl.querySelectorAll('p');
           return paragraphs.length >= 2;
         },
@@ -389,10 +389,11 @@ describe('mf-i18n-tests', () => {
       );
       const remoteText2Content = await page.evaluate(() => {
         const aboutEl = document.querySelector('#about');
-        if (!aboutEl) return null;
+        if (aboutEl === null) return null;
         const paragraphs = aboutEl.querySelectorAll('p');
         if (paragraphs.length >= 2) {
-          return paragraphs[1].textContent?.trim() || null;
+          const text = paragraphs[1]?.textContent?.trim();
+          return text === undefined || text === '' ? null : text;
         }
         return null;
       });
@@ -417,7 +418,7 @@ describe('mf-i18n-tests', () => {
         await page.waitForFunction(
           () => {
             const aboutEl = document.querySelector('#about');
-            if (!aboutEl) return false;
+            if (aboutEl === null) return false;
             const paragraphs = aboutEl.querySelectorAll('p');
             return paragraphs.length >= 2;
           },
@@ -425,10 +426,11 @@ describe('mf-i18n-tests', () => {
         );
         const remoteText2Content = await page.evaluate(() => {
           const aboutEl = document.querySelector('#about');
-          if (!aboutEl) return null;
+          if (aboutEl === null) return null;
           const paragraphs = aboutEl.querySelectorAll('p');
           if (paragraphs.length >= 2) {
-            return paragraphs[1].textContent?.trim() || null;
+            const text = paragraphs[1]?.textContent?.trim();
+            return text === undefined || text === '' ? null : text;
           }
           return null;
         });
@@ -439,7 +441,7 @@ describe('mf-i18n-tests', () => {
   });
 
   describe('mf-consumer with mf-app', () => {
-    let consumerApp: unknown;
+    let consumerApp: Awaited<ReturnType<typeof launchApp>> | undefined;
     let page: Page;
     let browser: Browser;
     const browserErrors: string[] = [];
@@ -478,10 +480,10 @@ describe('mf-i18n-tests', () => {
     });
 
     afterAll(async () => {
-      if (browser) {
+      if (browser !== undefined) {
         await browser.close();
       }
-      if (consumerApp) {
+      if (consumerApp !== undefined) {
         await killApp(consumerApp);
       }
     });
@@ -530,7 +532,7 @@ describe('mf-i18n-tests', () => {
   });
 
   describe('mf-consumer with unavailable app-level remote', () => {
-    let consumerApp: unknown;
+    let consumerApp: Awaited<ReturnType<typeof launchApp>> | undefined;
 
     beforeAll(async () => {
       consumerApp = await launchApp(
@@ -543,7 +545,7 @@ describe('mf-i18n-tests', () => {
     });
 
     afterAll(async () => {
-      if (consumerApp) {
+      if (consumerApp !== undefined) {
         await killApp(consumerApp);
       }
     });

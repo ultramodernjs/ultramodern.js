@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { format } from 'node:util';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
   createIsolatedTestApp,
@@ -56,7 +57,7 @@ async function mountCard(page: Page, html: string) {
       if (event.source !== iframe.contentWindow) return;
       const message = event.data;
       if (message.method === 'ui/initialize') {
-        iframe.dataset.capabilities = JSON.stringify(
+        iframe.dataset['capabilities'] = JSON.stringify(
           message.params.appCapabilities,
         );
         iframe.contentWindow!.postMessage(
@@ -105,14 +106,15 @@ async function mountCard(page: Page, html: string) {
 }
 
 describe('manifest-based MCP Apps', () => {
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
   let port: number;
   let browser: Browser | undefined;
   let originalLabel: string | undefined;
   afterEach(async () => {
-    await browser?.close();
-    browser = undefined;
-    if (app) {
+    try {
+      await browser?.close();
+      browser = undefined;
+    } finally {
       await killApp(app);
       app = undefined;
     }
@@ -237,7 +239,7 @@ describe('manifest-based MCP Apps', () => {
       );
       listTools(path.join(wrapped, 'stdio.mjs'));
     } finally {
-      if (app) {
+      if (app !== undefined) {
         await killApp(app);
         app = undefined;
       }
@@ -423,7 +425,10 @@ describe('manifest-based MCP Apps', () => {
       ),
     } as any);
     const page = await browser.newPage();
-    page.on('pageerror', error => console.error('Page error:', error.message));
+    page.on('pageerror', error => {
+      const message = error instanceof Error ? error.message : error;
+      process.stderr.write(`${format('Page error:', message)}\n`);
+    });
     page.on('console', message => {
       if (message.type() === 'error') console.error('Browser:', message.text());
     });
@@ -455,7 +460,7 @@ describe('manifest-based MCP Apps', () => {
       });
     expect(
       await page.$eval('iframe', iframe =>
-        JSON.parse(iframe.dataset.capabilities!),
+        JSON.parse(iframe.dataset['capabilities']!),
       ),
     ).toEqual({
       availableDisplayModes: ['inline'],
@@ -492,7 +497,7 @@ describe('manifest-based MCP Apps', () => {
       // Start each call with an unmounted view, then render a successful result.
       await notify('tool-input', { arguments: {} });
       await initialFrame.waitForFunction(
-        () => !document.querySelector('section'),
+        () => document.querySelector('section') === null,
       );
       await notify('tool-result', {
         content: [],
@@ -508,7 +513,7 @@ describe('manifest-based MCP Apps', () => {
       await notify(method, params);
       await initialFrame.waitForFunction(
         status =>
-          !document.querySelector('section') &&
+          document.querySelector('section') === null &&
           (document.querySelector('[role="alert"], [role="status"]')
             ?.textContent ?? '') === status,
         {},
@@ -599,7 +604,7 @@ describe('manifest-based MCP Apps', () => {
     );
     expect(
       await page.$eval('iframe', iframe =>
-        JSON.parse(iframe.dataset.capabilities!),
+        JSON.parse(iframe.dataset['capabilities']!),
       ),
     ).toEqual({
       availableDisplayModes: ['inline', 'fullscreen'],

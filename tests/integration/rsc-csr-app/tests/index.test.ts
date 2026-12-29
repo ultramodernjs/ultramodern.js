@@ -24,7 +24,7 @@ interface TestOptions {
 
 function runTests({ mode }: TestConfig) {
   describe(`${mode}`, () => {
-    let app: any;
+    let app: Awaited<ReturnType<typeof launchApp>> | undefined;
     let appPort: number;
     let page: Page;
     let browser: Browser;
@@ -42,7 +42,7 @@ function runTests({ mode }: TestConfig) {
         });
       }
 
-      browser = await puppeteer.launch(launchOptions as any);
+      browser = await puppeteer.launch(launchOptions);
       page = await browser.newPage();
 
       if (mode === 'build') {
@@ -53,9 +53,15 @@ function runTests({ mode }: TestConfig) {
     });
 
     afterAll(async () => {
-      await killApp(app);
-      await page.close();
-      await browser.close();
+      try {
+        if (app !== undefined) await killApp(app);
+      } finally {
+        try {
+          await page?.close();
+        } finally {
+          await browser?.close();
+        }
+      }
     });
 
     describe('csr and rsc', () => {
@@ -96,9 +102,7 @@ async function renderServerRootPageCorrectly({
   for (const { name, selector } of elementsToCheck) {
     const elementExists = await page.$eval(
       selector,
-      (el, name) => {
-        return el.textContent?.includes(name);
-      },
+      (el, name) => el.textContent?.includes(name),
       name,
     );
     expect(elementExists).toBe(true);
@@ -122,7 +126,8 @@ async function supportServerAction({ baseUrl, appPort, page }: TestOptions) {
   await page.click('.server-increment');
   await page.waitForFunction(
     () =>
-      !document.querySelector('.server-increment')?.hasAttribute('disabled'),
+      document.querySelector('.server-increment')?.hasAttribute('disabled') !==
+      true,
   );
   serverCount = await page.$eval('.server-count', el => el.textContent);
   expect(serverCount).toBe('1');
@@ -137,11 +142,15 @@ async function supportCustomEntryBeforeRender({
     waitUntil: ['networkidle0', 'domcontentloaded'],
   });
 
-  await page.waitForFunction(() => {
-    return document.body.textContent?.includes('Client State');
-  });
+  await page.waitForFunction(() =>
+    document.body.textContent?.includes('Client State'),
+  );
 
-  const marker = await page.evaluate(() => window.__ENTRY_BEFORE_RENDER__);
+  const marker = await page.evaluate(() =>
+    '__ENTRY_BEFORE_RENDER__' in window
+      ? window.__ENTRY_BEFORE_RENDER__
+      : undefined,
+  );
   expect(marker).toBe('executed');
 }
 
@@ -156,12 +165,9 @@ async function supportInjectCssFirstScreen({
 
   // Wait for page content to load (RSC stream processing)
   await page.waitForFunction(
-    () => {
-      return (
-        document.body.textContent?.includes('Client State') &&
-        document.body.textContent?.includes('countStateFromServer')
-      );
-    },
+    () =>
+      document.body.textContent?.includes('Client State') &&
+      document.body.textContent?.includes('countStateFromServer'),
     { timeout: 10000 },
   );
 

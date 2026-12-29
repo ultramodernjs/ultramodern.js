@@ -62,7 +62,7 @@ test('previews the production build from the absolute output root', async () => 
     expect(scripts.length).toBeGreaterThan(0);
     for (const file of scripts) expectOnlyInOutputRoot(file);
   } finally {
-    if (server) await killApp(server);
+    if (server !== undefined) await killApp(server);
   }
 });
 

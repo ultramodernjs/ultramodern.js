@@ -13,7 +13,7 @@ import {
 const appDir = path.resolve(__dirname, '..');
 
 describe.each(['dev', 'build + serve'])('CSR app: %s', mode => {
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let origin: string;
   let browser: Browser;
   let page: Page;
@@ -41,7 +41,7 @@ describe.each(['dev', 'build + serve'])('CSR app: %s', mode => {
     try {
       await browser?.close();
     } finally {
-      if (app) await killApp(app);
+      if (app !== undefined) await killApp(app);
     }
   });
 
@@ -62,8 +62,10 @@ describe.each(['dev', 'build + serve'])('CSR app: %s', mode => {
             script.getAttribute('src'),
           ).find(
             src =>
-              src &&
-              /(?:^|\/)account(?:\.[\w-]+)?\.js$/.test(src.split(/[?#]/, 1)[0]),
+              src !== null &&
+              /(?:^|\/)account(?:\.[\w-]+)?\.js$/.test(
+                src.replace(/[?#][\s\S]*$/, ''),
+              ),
           );
         }, html);
         expect(

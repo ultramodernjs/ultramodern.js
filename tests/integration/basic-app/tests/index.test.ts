@@ -17,7 +17,7 @@ function existsSync(filePath: string) {
 }
 
 describe('test dev', () => {
-  let app: unknown;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let page: Page;
   let browser: Browser;
   let appPort: number;
@@ -29,8 +29,8 @@ describe('test dev', () => {
   });
   afterAll(async () => {
     await killApp(app);
-    await page.close();
-    await browser.close();
+    await page?.close();
+    await browser?.close();
   });
   test(`should render page correctly`, async () => {
     await page.goto(`http://localhost:${appPort}`, {
@@ -72,15 +72,15 @@ describe('test dev', () => {
 
 describe('test build', () => {
   let port = 8080;
-  let buildRes: { code: number };
-  let app: unknown;
+  let buildRes: Awaited<ReturnType<typeof modernBuild>>;
+  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
   let page: Page;
   let browser: Browser;
   const host = `http://localhost`;
   beforeAll(async () => {
     port = await getPort();
 
-    process.env.DEBUG = 'rsbuild';
+    process.env['DEBUG'] = 'rsbuild';
     buildRes = await modernBuild(appDir);
 
     browser = await puppeteer.launch(launchOptions as any);
@@ -92,10 +92,13 @@ describe('test build', () => {
   });
 
   afterAll(async () => {
-    await page.close();
-    await browser.close();
-    await killApp(app);
-    delete process.env.DEBUG;
+    try {
+      await page?.close();
+      await browser?.close();
+    } finally {
+      await killApp(app);
+      delete process.env['DEBUG'];
+    }
   });
 
   test(`emits route metadata and entry HTML`, async () => {

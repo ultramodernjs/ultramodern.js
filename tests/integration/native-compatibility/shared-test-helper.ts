@@ -156,7 +156,7 @@ export function registerNativeCompatibilityCases(target: 'upstream' | 'fork') {
         throw error;
       } finally {
         try {
-          if (app) await consumer.stop(app);
+          if (app !== undefined) await consumer.stop(app);
         } finally {
           try {
             await browser?.close();

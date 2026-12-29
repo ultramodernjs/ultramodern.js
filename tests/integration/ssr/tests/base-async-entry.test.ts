@@ -30,10 +30,10 @@ describe('init with SSR', () => {
   });
 
   afterAll(async () => {
-    if (browser) {
+    if (Boolean(browser)) {
       await browser.close();
     }
-    if (app) {
+    if (Boolean(app)) {
       await killApp(app);
     }
   });
@@ -46,25 +46,21 @@ describe('init with SSR', () => {
     const scriptAry = await page.$$eval('script', scripts =>
       scripts
         .filter(script => script.src && script.type !== 'application/json')
-        .map(script => {
-          return new URL(script.src).pathname;
-        }),
+        .map(script => new URL(script.src).pathname),
     );
     const cssAry = await page.$$eval('head > link', links =>
       links
         .filter(link => link.rel === 'stylesheet')
-        .map(link => {
-          return new URL(link.href).pathname;
-        }),
+        .map(link => new URL(link.href).pathname),
     );
 
     const loadableStats = fs.readJSONSync(
       path.join(appDir, 'dist/loadable-stats.json'),
     );
     const chunks = loadableStats.namedChunkGroups['async-index'].assets;
-    const urls: string[] = chunks.map((chunk: { name: string }) => {
-      return `/${chunk.name}`;
-    });
+    const urls: string[] = chunks.map(
+      (chunk: { name: string }) => `/${chunk.name}`,
+    );
     const existAssets = loadableStats.entrypoints.index.assets.map(
       (asset: { name: string }) => `/${asset.name}`,
     );
